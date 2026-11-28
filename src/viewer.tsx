@@ -3,7 +3,7 @@
 // along: none of App's hooks, so no folder, index or agent starts for it.
 import React, { useEffect, useState, type CSSProperties } from "react";
 import ReactDOM from "react-dom/client";
-import "@fontsource-variable/inter/opsz.css";
+import "@fontsource-variable/rubik/index.css";
 import "@fontsource/ibm-plex-sans/400.css";
 import "@fontsource/ibm-plex-sans/600.css";
 import "@fontsource/jetbrains-mono/400.css";

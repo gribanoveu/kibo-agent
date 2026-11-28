@@ -403,9 +403,11 @@ debug-бандла: `Resources/ru.lproj/InfoPlist.strings`, `models/…`, `proto
 
 **Шрифт и язык на первом экране** (по просьбе пользователя, после этапа):
 
-- Оба языка — одна гарнитура: `--font-ui` и `--font-chat` начинаются с **Inter
-  Variable** (`@fontsource-variable/inter`, ось `opsz` плюс вес 100–900, подмножества
-  latin/cyrillic/greek с `unicode-range`), а `IBM Plex Sans` остаётся в стеке запасным.
+- Оба языка — одна гарнитура: `--font-ui` и `--font-chat` начинаются с **Rubik
+  Variable** (`@fontsource-variable/rubik`, вес 300–900, подмножества latin, latin-ext,
+  cyrillic, cyrillic-ext, hebrew и arabic с `unicode-range`), а `IBM Plex Sans` остаётся
+  в стеке запасным. Inter примеряли первым и сняли: Rubik ближе по характеру к тому, что
+  искали (округлый, крупный глаз), и кириллица в нём есть.
   До этого кириллицу рисовали два разных шрифта: системный SF Pro в оформлении и Plex в
   чате, — отсюда и ощущение «другого шрифта» при смене языка. Шрифт в `dependencies`, как
   уже было у Plex и JetBrains Mono.
