@@ -524,7 +524,6 @@ function ConnectStep({
               }}
             />
           </Field>
-          {draft.entry?.trustedCertPem && <p className="onboarding-note">{t("ui.onboarding.connect.certificate")}</p>}
         </div>
 
         {models && (

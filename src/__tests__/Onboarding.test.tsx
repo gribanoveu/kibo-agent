@@ -410,6 +410,9 @@ describe("choosing a provider and connecting it", () => {
     fireEvent.click(card(/AlfaGen/));
     fireEvent.click(button("Continue"));
     await waitFor(() => expect(button("Connect")).toBeTruthy());
+    // The card brings its own certificate: a line under the form saying so is
+    // news the user cannot act on.
+    expect(document.querySelector(".onboarding-note")).toBeNull();
     fireEvent.click(button("Connect"));
 
     await waitFor(() => expect(screen.getByText("A few extras")).toBeTruthy());
@@ -722,7 +725,7 @@ describe("what the key's step promises", () => {
     // The backend does read the key back — to put it in the request — so
     // "never read back" under the field was a promise the app cannot keep.
     expect(document.querySelector(".entry-hint")).toBeNull();
-    expect(screen.getByText(/sent only to the provider you pick/)).toBeTruthy();
+    expect(screen.getByText(/encrypted on disk and sent only to the provider you choose/)).toBeTruthy();
   });
 });
 
