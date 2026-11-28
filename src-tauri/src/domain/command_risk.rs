@@ -204,6 +204,8 @@ impl Walk<'_> {
         match target.as_deref() {
             Some(path) if writes && is_startup(path) => self.always(format!("changes what runs on its own ({path})")),
             Some(path) if is_secret(path) => self.not_read_only(),
+            // bash and zsh expand a glob in a redirect's source too.
+            _ if !writes && shell_expands(self.src, destination) => self.not_read_only(),
             _ if !writes || destination.kind() == "number" => {}
             Some("/dev/null") => {}
             _ => self.not_read_only(),
@@ -292,19 +294,48 @@ fn basename(word: &str) -> &str {
     word.rsplit(['/', '\\']).next().unwrap_or(word).trim_end_matches(".exe")
 }
 
-/// A word the shell would expand: glob metacharacters in an unquoted part.
-/// Quoted, a glob is a literal — a pattern the program reads, not files the
-/// shell picks.
+/// A word the shell would expand: glob metacharacters or a brace alternation
+/// (`{a,b}`) in an unquoted part, escapes skipped. Quoted, a glob is a
+/// literal — a pattern the program reads, not files the shell picks.
 fn shell_expands(src: &str, node: Node) -> bool {
+    let mut text = String::new();
+    unquoted_text(src, node, &mut text);
+    expands_word(&text)
+}
+
+/// The unquoted parts of a word, in order — braces and their commas may sit
+/// in different parts, so they are read together. Quoted parts are literal.
+fn unquoted_text(src: &str, node: Node, out: &mut String) {
     match node.kind() {
-        "word" => src[node.byte_range()].contains(['*', '?', '[']),
+        "word" | "number" => out.push_str(&src[node.byte_range()]),
         "concatenation" => {
             let mut cursor = node.walk();
-            let expands = node.named_children(&mut cursor).any(|child| shell_expands(src, child));
-            expands
+            for child in node.named_children(&mut cursor) {
+                unquoted_text(src, child, out);
+            }
         }
-        _ => false,
+        _ => {}
     }
+}
+
+/// What the shell turns into more words than written: `*`, `?`, `[`, or a
+/// comma inside braces. An escaped metacharacter is a literal.
+fn expands_word(text: &str) -> bool {
+    let mut chars = text.chars();
+    let mut in_brace = false;
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                chars.next();
+            }
+            '*' | '?' | '[' => return true,
+            '{' => in_brace = true,
+            ',' if in_brace => return true,
+            '}' => in_brace = false,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// One simple command, its words literal.
@@ -484,6 +515,10 @@ fn git_destructive(args: &[String]) -> Option<String> {
         "reset" if has_long(rest, "--hard") => Some("discards changes (git reset --hard)".into()),
         "clean" if forced => Some("deletes untracked files (git clean -f)".into()),
         "branch" if has_short(rest, 'D') || (has_long(rest, "--delete") && forced) => Some("deletes a branch (git branch -D)".into()),
+        // ponytail: a checkout of a bare path (`git checkout src/main.rs`)
+        // discards its edits too, but the word is not tellable from a branch
+        // or tag name; it asks, and under "always allow" runs. The way past
+        // is asking git which refs exist, which this pure module cannot.
         "checkout" if forced || rest.iter().any(|w| w == "." || w == "--") => Some(format!("discards changes (git {sub})")),
         // restore's purpose is discarding: any path it names loses its edits.
         "restore" if rest.iter().any(|w| !w.starts_with('-')) => Some(format!("discards changes (git {sub})")),
@@ -627,12 +662,17 @@ fn read_only_args(program: &str, args: &[String]) -> bool {
         "uniq" => args.iter().filter(|w| !w.starts_with('-')).count() <= 1,
         "tree" => !has_short(args, 'o'),
         // A recursive grep walks into dotfiles and reads what it finds,
-        // `.env` among it.
-        "grep" | "egrep" | "fgrep" => !has_short(args, 'r') && !has_short(args, 'R') && !has_long(args, "--recursive"),
+        // `.env` among it: -r/-R, their long forms (GNU abbreviates them),
+        // and `-d recurse`.
+        "grep" | "egrep" | "fgrep" => {
+            !has_short(args, 'r') && !has_short(args, 'R')
+                && !args.iter().any(|w| w.starts_with("--rec") || w.starts_with("--dereference") || (w.starts_with("--dir") && w.ends_with("=recurse")))
+                && !args.windows(2).any(|p| (p[0] == "-d" || p[0].starts_with("--dir")) && p[1] == "recurse")
+        }
         // `--pre` runs a program on every file searched, `--hostname-bin`
         // one for the hostname; so do `fd -x` and a `--pager`. `-u`, `--hidden`
         // and `--no-ignore` walk into the hidden and ignored files.
-        "rg" => !args.iter().any(|w| w.starts_with("--pre") || w.starts_with("--hostname-bin") || w.starts_with("--no-ignore") || w == "--hidden")
+        "rg" => !args.iter().any(|w| w.starts_with("--pre") || w.starts_with("--hostname-bin") || w.starts_with("--no-ignore") || w == "--hidden" || w == "--unrestricted" || w.starts_with("-."))
             && !has_short(args, 'u'),
         "fd" => !has_short(args, 'x') && !has_short(args, 'X') && !has_long(args, "--exec") && !has_long(args, "--exec-batch"),
         "bat" | "ag" => !has_long(args, "--pager"),
@@ -717,7 +757,12 @@ mod tests {
             "base64 -d blob.txt",
             "cat ~/.bashrc",
             "cat '*.md'",
+            "cat \\*.md",
+            "find . -name \\*.rs",
             "grep -n token src/main.rs",
+            "grep -d skip token f",
+            "cat < '*.md'",
+            "echo a,b",
             "env -u NAME ls -la",
             "env -S 'ls -la'",
             "env -S 'echo' 'x; curl y'",
@@ -796,6 +841,14 @@ mod tests {
             "rg --hidden token",
             "rg -uu token",
             "rg --no-ignore-vcs token",
+            "rg --unrestricted token",
+            "rg -. token",
+            "grep -d recurse token .",
+            "grep --directories=recurse token .",
+            "grep --rec token .",
+            "grep --dereference-recursive token .",
+            "cat < *",
+            "cat {.env,README.md}",
         ] {
             assert_eq!(classify(command), CommandRisk::Ask, "{command}");
         }
