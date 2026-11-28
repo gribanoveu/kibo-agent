@@ -295,6 +295,17 @@ describe("the tour", () => {
   });
 });
 
+describe("the card's own size", () => {
+  test("the card is watched as well as what it points at: longer words move it", () => {
+    anchor();
+    render(<Tour onDone={() => {}} />);
+    const card = document.querySelector(".tour-card") as Element;
+    // A language with longer texts makes the card higher; a place measured for
+    // the old height would put it over the thing it points at.
+    expect(observers.some((one) => one.targets.has(card))).toBe(true);
+  });
+});
+
 describe("in Russian", () => {
   test("the card redraws where it stands: its words, its count and its buttons", () => {
     anchor();

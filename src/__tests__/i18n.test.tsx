@@ -77,6 +77,17 @@ describe("Russian counts", () => {
     expect(said(21)).toBe("21 модель");
   });
 
+  test("the counts of the provider list take their forms too", () => {
+    applyLanguage("russian");
+    expect(t("ui.onboarding.provider.more", { count: 1 })).toBe("Искать среди 1 провайдера");
+    expect(t("ui.onboarding.provider.more", { count: 22 })).toBe("Искать среди 22 провайдеров");
+    expect(t("ui.onboarding.catalog.search", { count: 5 })).toBe("Искать среди 5 провайдеров");
+    expect(t("ui.onboarding.catalog.search", { count: 21 })).toBe("Искать среди 21 провайдера");
+    applyLanguage("english");
+    expect(t("ui.onboarding.provider.more", { count: 1 })).toBe("Search 1 more provider");
+    expect(t("ui.onboarding.provider.more", { count: 212 })).toBe("Search 212 more providers");
+  });
+
   test("a count without a form in the catalog falls back to the plain key", () => {
     applyLanguage("english");
     // `ui.settings.agent.default` has no `_one`/`_other` beside it.

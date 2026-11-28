@@ -108,6 +108,9 @@ export function Tour({
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     const target = document.querySelector(step.target);
     if (target) observer?.observe(target);
+    // The card itself too: its text in another language is another height, and
+    // a place measured for the old one can end up over what it points at.
+    observer?.observe(card.current as Element);
     return () => {
       if (retry) clearTimeout(retry);
       observer?.disconnect();
@@ -128,6 +131,7 @@ export function Tour({
         <div className="tour-ring" aria-hidden style={ring} />
       )}
       <div
+        ref={card}
         className="tour-card"
         role="dialog"
         aria-label={t("ui.tour.label", { title: t(step.titleKey) })}

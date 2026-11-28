@@ -343,7 +343,9 @@ function ConnectStep({
   // comes back decides what the one primary button does.
   const [models, setModels] = useState<string[] | null>(null);
   const [checking, setChecking] = useState(false);
-  const [refused, setRefused] = useState<string | null>(null);
+  // What the provider answered, kept as it came: a rendered string would stay
+  // in the language it was read in when the screen changes language.
+  const [refused, setRefused] = useState<unknown>(null);
   // What the saved provider pins; "" is the provider's default (its first).
   const [model, setModel] = useState("");
   const [saving, setSaving] = useState(false);
@@ -394,7 +396,7 @@ function ConnectStep({
       setModel(list[0] ?? "");
     } catch (e) {
       if (at !== seq.current) return;
-      setRefused(errorText(e));
+      setRefused(e);
     } finally {
       if (at === seq.current) setChecking(false);
     }
@@ -523,9 +525,9 @@ function ConnectStep({
           </div>
         )}
 
-        {refused && (
+        {refused !== null && (
           <div className="onboarding-refusal" role="alert">
-            <p>{refused}</p>
+            <p>{errorText(refused)}</p>
             <p className="onboarding-note">{t("ui.onboarding.connect.refused_note")}</p>
           </div>
         )}
@@ -537,7 +539,7 @@ function ConnectStep({
         </button>
         <div className="onboarding-foot-end">
           {provider.error && <span className="onboarding-error">{provider.error}</span>}
-          {refused && (
+          {refused !== null && (
             <button className="btn btn-ghost onboarding-btn" type="button" disabled={busy} onClick={() => void connect(null)}>
               {t("ui.onboarding.connect.save_anyway")}
             </button>

@@ -695,12 +695,15 @@ describe("in Russian", () => {
     applyLanguage("russian");
     open({
       onProbe: mock(async () => {
-        throw { code: "provider.unavailable", params: { message: "no route" }, message: "provider unavailable: no route" };
+        throw { code: "provider.unavailable", params: { message: "no route" }, message: "the provider is unavailable: no route" };
       }),
     });
     fireEvent.click(button("Начать"));
     fireEvent.click(card(/OpenAI/));
     fireEvent.click(button("Продолжить"));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("провайдер недоступен: no route"));
+    // The refusal is kept as it came, so another language reads it again.
+    act(() => applyLanguage("english"));
+    expect(screen.getByRole("alert").textContent).toContain("the provider is unavailable: no route");
   });
 });
