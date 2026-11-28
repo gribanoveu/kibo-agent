@@ -86,7 +86,7 @@
   "ui.onboarding.connect.retry": "Ещё раз",
   "ui.onboarding.connect.save_anyway": "Сохранить всё равно",
   "ui.onboarding.connect.saving": "Сохраняем…",
-  "ui.onboarding.extras.lead": "Несколько возможностей Kibo по умолчанию выключены: например, диктовка и заметки со звонка. Если не хотите включать сейчас, это всегда можно сделать в Каталоге.",
+  "ui.onboarding.extras.lead": "Некоторые возможности Kibo выключены по умолчанию, их можно включить сейчас или позже в разделе Каталог.",
   "ui.onboarding.extras.title": "По желанию",
   "ui.onboarding.language.auto": "Как в системе",
   "ui.onboarding.next": "Далее",

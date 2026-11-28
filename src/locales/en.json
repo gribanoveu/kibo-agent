@@ -102,7 +102,7 @@
   "ui.onboarding.connect.retry": "Try again",
   "ui.onboarding.connect.save_anyway": "Save anyway",
   "ui.onboarding.connect.saving": "Saving…",
-  "ui.onboarding.extras.lead": "A few of Kibo's features are off by default — dictation and notes from a call, for instance. If you don't want to turn them on now, the Catalog is always there.",
+  "ui.onboarding.extras.lead": "Some of Kibo's features are off by default — turn them on now, or later in the Catalog.",
   "ui.onboarding.extras.title": "Optional",
   "ui.onboarding.language.auto": "As the system is",
   "ui.onboarding.next": "Next",
