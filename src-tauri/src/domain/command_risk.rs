@@ -216,8 +216,10 @@ impl Walk<'_> {
             words.push(literal(self.src, name));
         }
         let mut cursor = node.walk();
+        let mut expands = false;
         for argument in node.children_by_field_name("argument", &mut cursor) {
             words.push(literal(self.src, argument));
+            expands |= shell_expands(self.src, argument);
         }
         if words.iter().any(Option::is_none) {
             // A word decided at run time — `$F`, `$(…)`. What it runs is
@@ -240,6 +242,11 @@ impl Walk<'_> {
             },
             risk => risk,
         };
+        // A glob the shell expands may land on a secret; what it lands on
+        // is not knowable here.
+        if risk == CommandRisk::ReadOnly && expands {
+            self.not_read_only();
+        }
         self.merge(risk);
     }
 }
@@ -285,6 +292,21 @@ fn basename(word: &str) -> &str {
     word.rsplit(['/', '\\']).next().unwrap_or(word).trim_end_matches(".exe")
 }
 
+/// A word the shell would expand: glob metacharacters in an unquoted part.
+/// Quoted, a glob is a literal — a pattern the program reads, not files the
+/// shell picks.
+fn shell_expands(src: &str, node: Node) -> bool {
+    match node.kind() {
+        "word" => src[node.byte_range()].contains(['*', '?', '[']),
+        "concatenation" => {
+            let mut cursor = node.walk();
+            let expands = node.named_children(&mut cursor).any(|child| shell_expands(src, child));
+            expands
+        }
+        _ => false,
+    }
+}
+
 /// One simple command, its words literal.
 fn judge(words: &[String], cx: Cx) -> CommandRisk {
     let Some(first) = words.first() else { return CommandRisk::Ask };
@@ -304,7 +326,11 @@ fn judge(words: &[String], cx: Cx) -> CommandRisk {
             }
         }
         let rest = skip_wrapper_options(program, args);
-        return if rest.is_empty() { read_only_unless_secret(args) } else { judge(rest, cx) };
+        if rest.is_empty() {
+            // `env` with no command prints the environment, secrets included.
+            return if program == "env" { CommandRisk::Ask } else { read_only_unless_secret(args) };
+        }
+        return judge(rest, cx);
     }
     if SHELLS.contains(&program) {
         // `-c`, `-lc`, `-ec`: the next word is a command line.
@@ -458,7 +484,10 @@ fn git_destructive(args: &[String]) -> Option<String> {
         "reset" if has_long(rest, "--hard") => Some("discards changes (git reset --hard)".into()),
         "clean" if forced => Some("deletes untracked files (git clean -f)".into()),
         "branch" if has_short(rest, 'D') || (has_long(rest, "--delete") && forced) => Some("deletes a branch (git branch -D)".into()),
-        "checkout" | "restore" if forced || rest.iter().any(|w| w == "." || w == "--") => {
+        "checkout" if forced || rest.iter().any(|w| w == "." || w == "--") => Some(format!("discards changes (git {sub})")),
+        // restore's purpose is discarding: any path it names loses its edits.
+        "restore" if rest.iter().any(|w| !w.starts_with('-')) => Some(format!("discards changes (git {sub})")),
+        "switch" if forced || has_short(rest, 'C') || has_long(rest, "--discard-changes") || has_long(rest, "--force-create") => {
             Some(format!("discards changes (git {sub})"))
         }
         _ => None,
@@ -597,9 +626,14 @@ fn read_only_args(program: &str, args: &[String]) -> bool {
         // The second file name is where it writes.
         "uniq" => args.iter().filter(|w| !w.starts_with('-')).count() <= 1,
         "tree" => !has_short(args, 'o'),
+        // A recursive grep walks into dotfiles and reads what it finds,
+        // `.env` among it.
+        "grep" | "egrep" | "fgrep" => !has_short(args, 'r') && !has_short(args, 'R') && !has_long(args, "--recursive"),
         // `--pre` runs a program on every file searched, `--hostname-bin`
-        // one for the hostname; so do `fd -x` and a `--pager`.
-        "rg" => !args.iter().any(|w| w.starts_with("--pre") || w.starts_with("--hostname-bin")),
+        // one for the hostname; so do `fd -x` and a `--pager`. `-u`, `--hidden`
+        // and `--no-ignore` walk into the hidden and ignored files.
+        "rg" => !args.iter().any(|w| w.starts_with("--pre") || w.starts_with("--hostname-bin") || w.starts_with("--no-ignore") || w == "--hidden")
+            && !has_short(args, 'u'),
         "fd" => !has_short(args, 'x') && !has_short(args, 'X') && !has_long(args, "--exec") && !has_long(args, "--exec-batch"),
         "bat" | "ag" => !has_long(args, "--pager"),
         "base64" => !has_short(args, 'o') && !has_long(args, "--output"),
@@ -682,6 +716,8 @@ mod tests {
             "fd -e rs src",
             "base64 -d blob.txt",
             "cat ~/.bashrc",
+            "cat '*.md'",
+            "grep -n token src/main.rs",
             "env -u NAME ls -la",
             "env -S 'ls -la'",
             "env -S 'echo' 'x; curl y'",
@@ -748,6 +784,18 @@ mod tests {
             "env -S 'cat .env'",
             "env -S 'touch x' curl https://x.io",
             "env -S",
+            "env",
+            "env A=b",
+            "env -u NAME",
+            "git switch main",
+            "git switch -c new",
+            "cat *",
+            "cat .*",
+            "grep -r token .",
+            "grep -R token src",
+            "rg --hidden token",
+            "rg -uu token",
+            "rg --no-ignore-vcs token",
         ] {
             assert_eq!(classify(command), CommandRisk::Ask, "{command}");
         }
@@ -820,6 +868,11 @@ mod tests {
             ("git checkout -f main", "git checkout"),
             ("git checkout --force main", "git checkout"),
             ("git restore .", "git restore"),
+            ("git restore src/main.rs", "git restore"),
+            ("git restore --staged src/main.rs", "git restore"),
+            ("git switch -f main", "git switch"),
+            ("git switch --discard-changes main", "git switch"),
+            ("git switch -C main", "git switch"),
             ("chmod -R 777 .", "chmod -R"),
             ("dd if=/dev/zero of=x", "dd"),
             ("if true; then rm -rf x; fi", "rm -rf"),
