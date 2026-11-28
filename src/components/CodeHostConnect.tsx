@@ -5,6 +5,7 @@ import { Certificate } from "./Certificate";
 import { CopyAction } from "./CopyAction";
 import type { CodeHostServer, FetchedCert } from "../lib/pullRequests";
 import "./CodeHostConnect.css";
+import { errorText } from "../lib/i18n";
 
 type Props = {
   open: boolean;
@@ -69,7 +70,7 @@ export function CodeHostConnect({ open, server, forFolder, onClose, onSave, onDe
       const text = await onDetect(draft());
       if (asked.current === address) setDetected({ ok: true, text });
     } catch (e) {
-      if (asked.current === address) setDetected({ ok: false, text: String(e) });
+      if (asked.current === address) setDetected({ ok: false, text: errorText(e) });
     } finally {
       setBusy(null);
     }
@@ -87,7 +88,7 @@ export function CodeHostConnect({ open, server, forFolder, onClose, onSave, onDe
       setFetched(certificate);
       setError(null);
     } catch (e) {
-      if (asked.current === address) setError(String(e));
+      if (asked.current === address) setError(errorText(e));
     } finally {
       setBusy(null);
     }
@@ -99,7 +100,7 @@ export function CodeHostConnect({ open, server, forFolder, onClose, onSave, onDe
       await onSave(draft(), token.trim() ? token : null);
       onClose();
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     } finally {
       setBusy(null);
     }

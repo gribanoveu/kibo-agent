@@ -11,6 +11,7 @@ import type { useChatHistory } from "./useChatHistory";
 import type { useFolderSwitch } from "./useFolderSwitch";
 import type { usePlainChat } from "./usePlainChat";
 import type { useWorkspace } from "./useWorkspace";
+import { errorText } from "../lib/i18n";
 
 /** What "Implement in Agent mode" says on the user's behalf. Shown in the transcript like anything they type. */
 const IMPLEMENT_PLAN = "Implement the plan above. Work through the checklist in order.";
@@ -183,7 +184,7 @@ export function useChatRouting({
       // The lists re-read as the worktree joins the open folders.
     } catch (e) {
       setPendingChat(null);
-      notify(String(e));
+      notify(errorText(e));
     }
   };
 
@@ -199,7 +200,7 @@ export function useChatRouting({
       await exportChat(chat.id, path);
       notify(`Exported to ${path.split("/").pop()}`);
     } catch (e) {
-      notify(String(e));
+      notify(errorText(e));
     }
   };
 

@@ -1,4 +1,5 @@
 import type { IndexEvent, IndexSnapshot } from "./chat";
+import { errorText } from "./i18n";
 
 /** What the window knows about one folder's index. */
 export type IndexState = {
@@ -46,7 +47,7 @@ export function applyIndexEvent(state: IndexState | undefined, event: IndexEvent
     case "syncFinished":
       return { ...s, phase: "ready", embedded: event.embedded, embeddingError: event.embeddingError };
     case "failed":
-      return { ...s, phase: "failed", error: event.error };
+      return { ...s, phase: "failed", error: errorText(event.error) };
   }
 }
 

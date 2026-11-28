@@ -4,6 +4,7 @@ import { inTauri, requireBackend } from "./backend";
 import type { ImagePart } from "./images";
 import type { McpAnswer, McpQuestion } from "./mcp";
 import type { ProcessInfo } from "./processes";
+import { errorText, isUiError, rawError, type UiError } from "./i18n";
 
 // One typed wrapper per command. Components and hooks call these, never
 // `invoke` directly — the command names and payload shapes live here and
@@ -93,19 +94,19 @@ export type Outcome =
 export type TurnRecovery = { history: LlmMessage[]; todos: Task[]; plan: string | null };
 
 /** A turn that failed with work to keep. Mirrors `domain::turn::TurnFailure`. */
-export type TurnFailure = { message: string; recovery?: TurnRecovery };
+export type TurnFailure = { message: UiError; recovery?: TurnRecovery };
 
 /**
- * Reads a `startChat`/`resumeChat` rejection: a plain message (a refused
- * start, a closed folder) or a failed turn with work to keep. Anything else
- * — a string, an Error — reads as its message with nothing to keep.
+ * Reads a `startChat`/`resumeChat` rejection: the failure itself (a refused
+ * start, a closed folder) or a failed turn with work to keep. Anything else —
+ * a string, an Error — reads as its message with nothing to keep.
  */
 export function asTurnFailure(e: unknown): TurnFailure {
-  if (typeof e === "string") return { message: e };
-  if (typeof e === "object" && e !== null && !(e instanceof Error) && typeof (e as TurnFailure).message === "string") {
+  if (isUiError(e)) return { message: e };
+  if (typeof e === "object" && e !== null && !(e instanceof Error) && isUiError((e as TurnFailure).message)) {
     return e as TurnFailure;
   }
-  return { message: String(e) };
+  return { message: rawError(errorText(e)) };
 }
 
 export type OutputStream = "stdout" | "stderr";
@@ -222,7 +223,7 @@ export type IndexEvent = { root: string } & (
   | { kind: "keywordsReady"; indexed: number; unchanged: number; removed: number; skipped: number }
   | { kind: "embeddingProgress"; done: number; total: number }
   | { kind: "syncFinished"; embedded: number; embeddingError: string | null }
-  | { kind: "failed"; error: string }
+  | { kind: "failed"; error: UiError }
 );
 
 /** The index as it stands, for a window that was not listening when the sync began. */

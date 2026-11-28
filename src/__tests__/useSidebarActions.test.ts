@@ -99,7 +99,7 @@ describe("the sidebar's actions", () => {
     expect(said).toEqual([]);
     const failing = setup(true, { fail: "boom" });
     await act(async () => failing.result.current.onArchiveChat("c1", true));
-    expect(failing.said).toEqual(["Error: boom"]);
+    expect(failing.said).toEqual(["boom"]);
   });
 
   test("Chat's row actions go to its own conversations", async () => {
@@ -133,7 +133,7 @@ describe("the sidebar's actions", () => {
     await act(async () => result.current.onDeleteChat("c1"));
     expect(calls).toEqual(["discard:c1"]);
     expect(drafts).toEqual([]);
-    expect(said).toEqual(["Error: boom"]);
+    expect(said).toEqual(["boom"]);
   });
 
   test("deleting a Chat chat takes its draft; a refusal says to stop the turn, an error is said", async () => {
@@ -147,7 +147,7 @@ describe("the sidebar's actions", () => {
     expect(staying.said).toEqual([STAY]);
     const failing = setup(false, { fail: "boom" });
     await act(async () => failing.result.current.onDeleteChat("c1"));
-    expect(failing.said).toEqual(["Error: boom"]);
+    expect(failing.said).toEqual(["boom"]);
   });
 
   test("a group is created and renamed with the refusal coming back, not thrown", async () => {
@@ -155,8 +155,8 @@ describe("the sidebar's actions", () => {
     expect(await result.current.onCreateGroup("Work")).toEqual({ id: "g1" });
     expect(await result.current.onRenameGroup("g1", "Play")).toEqual({});
     const failing = setup(true, { fail: "boom" });
-    expect(await failing.result.current.onCreateGroup("Work")).toEqual({ error: "Error: boom" });
-    expect(await failing.result.current.onRenameGroup("g1", "Play")).toEqual({ error: "Error: boom" });
+    expect(await failing.result.current.onCreateGroup("Work")).toEqual({ error: "boom" });
+    expect(await failing.result.current.onRenameGroup("g1", "Play")).toEqual({ error: "boom" });
   });
 
   test("deleting a group re-reads the mode's own list; a refusal is said", async () => {
@@ -168,6 +168,6 @@ describe("the sidebar's actions", () => {
     expect(chat.calls).toEqual(["group.remove:g1", "plain.refresh"]);
     const failing = setup(true, { fail: "boom" });
     await act(async () => failing.result.current.onDeleteGroup("g1"));
-    expect(failing.said).toEqual(["Error: boom"]);
+    expect(failing.said).toEqual(["boom"]);
   });
 });

@@ -7,6 +7,7 @@ import type { PrototypePreview as Preview } from "../hooks/usePrototypePreview";
 import { pickSavePath } from "../lib/dialog";
 import { exportPrototype, pointedOf, revealPrototype } from "../lib/prototype";
 import "./PrototypePreview.css";
+import { errorText } from "../lib/i18n";
 
 type Props = {
   preview: Preview;
@@ -81,7 +82,7 @@ export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props
     const page = frame.current;
     page?.requestFullscreen().then(
       () => page.focus(),
-      (e) => onNotify(`Full screen was refused: ${e}`),
+      (e) => onNotify(`Full screen was refused: ${errorText(e)}`),
     );
   };
 
@@ -95,7 +96,7 @@ export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props
       await exportPrototype(chatId, preview.shown, page.path, path);
       onNotify(`Saved to ${path.split(/[\\/]/).pop()}`);
     } catch (e) {
-      onNotify(String(e));
+      onNotify(errorText(e));
     }
   };
 
@@ -162,7 +163,7 @@ export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props
           type="button"
           className="iconbtn"
           title="Show the chat's folder"
-          onClick={() => revealPrototype(chatId).catch((e) => onNotify(String(e)))}
+          onClick={() => revealPrototype(chatId).catch((e) => onNotify(errorText(e)))}
         >
           <FolderOpen size={13} />
         </button>

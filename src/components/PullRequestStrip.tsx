@@ -34,6 +34,7 @@ import { addressCommentsRequest, buildText, offersConnect, prTasksOf, readiness,
 import type { Build, BuildState, PrStrip, PullRequest, ReviewStatus } from "../lib/pullRequests";
 import type { PullRequestState } from "../hooks/usePullRequest";
 import "./PullRequestStrip.css";
+import { errorText } from "../lib/i18n";
 
 type Props = PullRequestState & { onNotify: (msg: string) => void; onTask?: (text: string) => void };
 type Ready = Extract<PrStrip, { state: "ready" }>;
@@ -139,7 +140,7 @@ function ReadyRow({ strip, error, create, approve, merge, setDraft, onNotify, on
       if (done) onNotify(done);
       setConfirm(null);
     } catch (e) {
-      onNotify(String(e));
+      onNotify(errorText(e));
     } finally {
       setBusy(false);
     }

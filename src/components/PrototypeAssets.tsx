@@ -3,6 +3,7 @@ import type { PrototypePreview as Preview } from "../hooks/usePrototypePreview";
 import { pickImages } from "../lib/dialog";
 import { assetUrl, sizeLabel, type Asset } from "../lib/prototype";
 import "./PrototypeAssets.css";
+import { errorText } from "../lib/i18n";
 
 type Props = {
   preview: Preview;
@@ -28,7 +29,7 @@ export function PrototypeAssets({ preview, chatId, onNotify }: Props) {
     if (failed.length > 0) onNotify(failed.join("\n"));
   };
 
-  const remove = (asset: Asset) => preview.removeAsset(asset.name).catch((e) => onNotify(String(e)));
+  const remove = (asset: Asset) => preview.removeAsset(asset.name).catch((e) => onNotify(errorText(e)));
 
   return (
     <section className="prototype-assets">

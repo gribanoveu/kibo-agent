@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { FileUp } from "lucide-react";
 import { certificateCount, pemFromBytes } from "../lib/providerForm";
+import { errorText } from "../lib/i18n";
 import "./Certificate.css";
 
 /**
@@ -29,7 +30,7 @@ export function Certificate({
       onChange(pemFromBytes(new Uint8Array(await chosen.arrayBuffer())));
       setReadError(null);
     } catch (e) {
-      setReadError(`${chosen.name} could not be read: ${e}`);
+      setReadError(`${chosen.name} could not be read: ${errorText(e)}`);
     }
   };
 

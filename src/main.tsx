@@ -9,11 +9,19 @@ import "@fontsource/jetbrains-mono/500.css";
 import "@fontsource/jetbrains-mono/600.css";
 import "./styles/tokens.css";
 import { nativeMenu } from "./lib/window";
+import { startLanguage } from "./lib/i18n";
 
 document.addEventListener("contextmenu", (e) => nativeMenu(e) || e.preventDefault());
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>,
+// The interface language, before the first text is drawn (`docs/65`, LC-5):
+// read first, so a window saved in English does not open in the system's
+// language and switch. A settings file that will not read keeps the system's.
+const language = startLanguage().catch((e: unknown) => console.error("the interface language is the system's:", e));
+
+void language.then(() =>
+  ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+    <React.StrictMode>
+      <App />
+    </React.StrictMode>,
+  ),
 );

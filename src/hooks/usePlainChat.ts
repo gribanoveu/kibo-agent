@@ -50,6 +50,7 @@ import { changesFrom, rewoundNotice } from "../lib/rewind";
 import type { ChatActivity } from "../types";
 import { useChatTokens } from "./useChatTokens";
 import { useStoredState } from "./useStoredState";
+import { errorText } from "../lib/i18n";
 
 const isId = (value: unknown): value is string | null => value === null || typeof value === "string";
 
@@ -243,7 +244,7 @@ export function usePlainChat(
 
   const refresh = useCallback(() => {
     return plainChatList().then(setChats, (e) => {
-      active.current.error = String(e);
+      active.current.error = errorText(e);
       changed(active.current);
     });
   }, [changed]);
@@ -261,9 +262,9 @@ export function usePlainChat(
   const failed = useCallback(
     (session: Session, e: unknown) => {
       session.stopRequested = false;
-      session.error = String(e);
+      session.error = errorText(e);
       stopListening(session);
-      setTurn(session, (state) => appendNotice(endTurn(state), `The turn failed: ${e}`));
+      setTurn(session, (state) => appendNotice(endTurn(state), `The turn failed: ${errorText(e)}`));
     },
     [setTurn, stopListening],
   );
@@ -306,7 +307,7 @@ export function usePlainChat(
         plainChatSave(snapshot.key, snapshot.role, kubeFor(snapshot, lastKubeconfig), snapshot.history, snapshot.turn.blocks)
           .then(() => refresh())
           .catch((e) => {
-            session.error = String(e);
+            session.error = errorText(e);
             changed(session);
           }),
       );
@@ -346,7 +347,7 @@ export function usePlainChat(
       } catch (e) {
         if (request !== openRequest.current || openLoads.current.get(id) !== request) return true;
         openLoads.current.delete(id);
-        active.current.error = String(e);
+        active.current.error = errorText(e);
         changed(active.current);
       }
       return true;
@@ -356,7 +357,7 @@ export function usePlainChat(
 
   useEffect(() => {
     plainChatRoles().then(setRoles, (e) => {
-      active.current.error = String(e);
+      active.current.error = errorText(e);
       redraw();
     });
     void refresh();
@@ -390,7 +391,7 @@ export function usePlainChat(
     changed(session, true);
     trackWrite(session, (snapshot) =>
       setChatModel(snapshot.key, provider, model).catch((e) => {
-        session.error = String(e);
+        session.error = errorText(e);
         changed(session);
       }),
     );
@@ -403,7 +404,7 @@ export function usePlainChat(
     if (session.chatId === null || busy || session.turn.blocks.length === 0) return;
     trackWrite(session, (snapshot) =>
       plainChatSave(snapshot.key, snapshot.role, next, snapshot.history, snapshot.turn.blocks).catch((e) => {
-        session.error = String(e);
+        session.error = errorText(e);
         changed(session);
       }),
     );
@@ -424,7 +425,7 @@ export function usePlainChat(
       try {
         for (const one of attached) kept.push(await addPrototypeAsset(id, one.name, one.image));
       } catch (e) {
-        session.error = `The pictures could not be put in the chat's folder: ${e}`;
+        session.error = `The pictures could not be put in the chat's folder: ${errorText(e)}`;
         changed(session);
         return;
       }
@@ -487,7 +488,7 @@ export function usePlainChat(
     } catch (e) {
       // Admission can refuse a resume while another chat holds the last slot.
       // Keep the checkpoint and its card so the user can answer it again.
-      session.error = String(e);
+      session.error = errorText(e);
       setTurn(session, () => before);
     }
   };
@@ -526,11 +527,11 @@ export function usePlainChat(
       return true;
     } catch (e) {
       end(null);
-      session.error = String(e);
+      session.error = errorText(e);
       changed(session);
       // The reason goes back to the caller: the error on the hook is a
       // render behind by the time this promise lands.
-      return String(e);
+      return errorText(e);
     } finally {
       session.compacting = false;
       // A background compaction has a save to schedule even when no status changed.
@@ -566,7 +567,7 @@ export function usePlainChat(
         summary = await branchSummary(before.slice(cut.history.length), session.chatId);
         spentChanged();
       } catch (e) {
-        session.error = String(e);
+        session.error = errorText(e);
         changed(session);
         return null;
       }
@@ -577,7 +578,7 @@ export function usePlainChat(
     try {
       if (changes.length) files = await rewindApply(changes, session.chatId);
     } catch (e) {
-      session.error = String(e);
+      session.error = errorText(e);
       changed(session);
       return null;
     }
@@ -590,7 +591,7 @@ export function usePlainChat(
     session.draft = { text: cut.text ?? "", seq: (session.draft?.seq ?? 0) + 1 };
     await trackWrite(session, (snapshot) =>
       plainChatSave(snapshot.key, snapshot.role, kubeFor(snapshot, lastKubeconfig), snapshot.history, next.blocks).catch((e) => {
-        session.error = String(e);
+        session.error = errorText(e);
         changed(session);
       }),
     );
@@ -608,7 +609,7 @@ export function usePlainChat(
       await trackWrite(session, (snapshot) => plainChatSave(snapshot.key, snapshot.role, kubeFor(snapshot, lastKubeconfig), snapshot.history, next.blocks));
       return true;
     } catch (e) {
-      session.error = String(e);
+      session.error = errorText(e);
       changed(session);
       return false;
     }
@@ -638,7 +639,7 @@ export function usePlainChat(
     try {
       await setChatArchived(id, archived);
     } catch (e) {
-      active.current.error = String(e);
+      active.current.error = errorText(e);
       changed(active.current);
     }
     void refresh();
@@ -648,7 +649,7 @@ export function usePlainChat(
     try {
       await setChatPinned(id, pinned);
     } catch (e) {
-      active.current.error = String(e);
+      active.current.error = errorText(e);
       changed(active.current);
     }
     void refresh();
@@ -658,7 +659,7 @@ export function usePlainChat(
     try {
       await setChatGroup(id, groupId);
     } catch (e) {
-      active.current.error = String(e);
+      active.current.error = errorText(e);
       changed(active.current);
     }
     void refresh();

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { pickImages } from "../lib/dialog";
 import { type ImagePart, prepareImage, prepareImageFile } from "../lib/images";
 import { onFileDrop } from "../lib/window";
+import { errorText } from "../lib/i18n";
 
 /** Past this many a message takes no more: each is up to a megabyte in the chat file. */
 export const MAX_IMAGES = 10;
@@ -88,7 +89,7 @@ export function useAttachments(enabled: boolean, key?: string) {
           }
           hold([...held.current, { image: part, name: source.name }]);
         } catch (e) {
-          setError(`${source.name}: ${e}`);
+          setError(`${source.name}: ${errorText(e)}`);
         } finally {
           // Its picture has landed, or the error says why there is none.
           setPreparing((ids) => ids.filter((one) => one !== placeholders[at]));
@@ -139,7 +140,7 @@ export function useAttachments(enabled: boolean, key?: string) {
     try {
       attach(await pickImages());
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     }
   };
 

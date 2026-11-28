@@ -13,6 +13,7 @@ import { plantumlSvg } from "../lib/plantuml";
 import { highlight, type Token } from "../lib/highlight";
 import { DiagramView } from "./DiagramView";
 import "./AsciiDocPreview.css";
+import { errorText } from "../lib/i18n";
 
 // The classes asciidoctor marks its blocks with that the look is drawn by
 // (AsciiDocPreview.css), or that are read below — and no others: the window's
@@ -47,7 +48,7 @@ function Diagram({ source }: { source: string }) {
     let current = true;
     plantumlSvg(source).then(
       (done) => current && setSvg(done),
-      (e) => current && setError(String(e)),
+      (e) => current && setError(errorText(e)),
     );
     return () => {
       current = false;
@@ -131,7 +132,7 @@ export function AsciiDocPreview({ text, path, workspace }: { text: string; path:
     let current = true;
     asciidocHtml(text, path, readFile(workspace)).then(
       (done) => current && (setHtml(done), setError(null)),
-      (e) => current && setError(String(e)),
+      (e) => current && setError(errorText(e)),
     );
     return () => {
       current = false;

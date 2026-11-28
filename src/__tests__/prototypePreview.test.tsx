@@ -246,7 +246,7 @@ describe("the panel", () => {
     frame.requestFullscreen = () => Promise.reject(new Error("denied"));
     focused = false;
     fireEvent.click(screen.getByTitle("Play full screen — Escape to come back"));
-    await waitFor(() => expect(told).toEqual(["Full screen was refused: Error: denied"]));
+    await waitFor(() => expect(told).toEqual(["Full screen was refused: denied"]));
     expect(focused).toBe(false);
   });
 

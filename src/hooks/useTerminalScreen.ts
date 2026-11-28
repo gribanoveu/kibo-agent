@@ -6,6 +6,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { pasteAtPrompt } from "../lib/pasteAtPrompt";
 import { terminalAttach, terminalResize, terminalWrite } from "../lib/terminal";
 import "@xterm/xterm/css/xterm.css";
+import { errorText } from "../lib/i18n";
 
 /**
  * How long the size has to hold still before the shell is told it. xterm.js
@@ -118,7 +119,7 @@ export function useTerminalScreen(
     let detach: (() => void) | undefined;
     terminalAttach(id, (bytes) => term.write(bytes)).then(
       (off) => (live ? (detach = off) : off()),
-      (e) => term.write(`\r\n${String(e)}\r\n`),
+      (e) => term.write(`\r\n${errorText(e)}\r\n`),
     );
 
     // Opened from the pane — its "+", a tab — or with nothing else focused:

@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import { type BranchRef, gitBranches, gitCheckout, gitWorktreeAdd } from "../lib/git";
+import { errorText } from "../lib/i18n";
 
 /** A switch refused because it would overwrite these files; held until the user decides. */
 export type BranchConflict = { branch: string; paths: string[] };
@@ -34,7 +35,7 @@ export function useBranchPicker({ workspace, current, guard, open, notify, onSwi
   // Read as the menu opens rather than kept current: a branch made in a
   // terminal is then there the next time anyone looks.
   const load = useCallback(() => {
-    gitBranches(workspace).then(setBranches, (e) => notify(String(e)));
+    gitBranches(workspace).then(setBranches, (e) => notify(errorText(e)));
   }, [notify, workspace]);
 
   /**
@@ -52,7 +53,7 @@ export function useBranchPicker({ workspace, current, guard, open, notify, onSwi
               try {
                 resolve(await open(await gitWorktreeAdd(from, workspace)));
               } catch (e) {
-                notify(String(e));
+                notify(errorText(e));
                 resolve(false);
               }
             })();
@@ -71,7 +72,7 @@ export function useBranchPicker({ workspace, current, guard, open, notify, onSwi
         if (outcome.kind === "conflicts") setConflict({ branch: name, paths: outcome.paths });
         else onSwitched?.();
       } catch (e) {
-        notify(String(e));
+        notify(errorText(e));
       }
     },
     [current, notify, onSwitched, workspace],

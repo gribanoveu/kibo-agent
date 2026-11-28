@@ -7,6 +7,7 @@ import { builtinSourceOf, isBuiltIn, KNOWN_PROVIDERS, type BuiltinProvider } fro
 import "./ProviderSettings.css";
 import "./Segmented.css";
 import { matches } from "../lib/shortcuts";
+import { errorText } from "../lib/i18n";
 
 // The provider form. Segmented controls rather than the app's dropdown,
 // because a popup menu is clipped by the modal's own overflow — the same
@@ -176,7 +177,7 @@ export function ProviderSettings({
       await onProbe(provider, key);
       setListing({ id, loading: false, error: null });
     } catch (e) {
-      setListing({ id, loading: false, error: String(e) });
+      setListing({ id, loading: false, error: errorText(e) });
     }
   };
   const status = listing?.id === draft.id.trim() ? listing : null;

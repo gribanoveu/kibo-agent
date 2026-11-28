@@ -15,9 +15,13 @@ import { AArrowDown, AArrowUp } from "lucide-react";
 import { useShortcuts } from "./hooks/useShortcuts";
 import { useViewerTextSize } from "./hooks/useViewerTextSize";
 import { shortcutText } from "./lib/shortcuts";
-import { nativeFrame, nativeMenu, viewerFile, windowsFrame } from "./lib/window";
+import { nativeFrame, nativeMenu, viewerFile, viewerUiLanguage, windowsFrame } from "./lib/window";
+import { startLanguage, errorText} from "./lib/i18n";
 
 document.addEventListener("contextmenu", (e) => nativeMenu(e) || e.preventDefault());
+
+// This window has its own command for the setting: it may not call the main one.
+void startLanguage(viewerUiLanguage);
 
 function Viewer() {
   useTheme();
@@ -26,7 +30,7 @@ function Viewer() {
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    viewerFile().then(setFile, (e: unknown) => setError(String(e)));
+    viewerFile().then(setFile, (e: unknown) => setError(errorText(e)));
   }, []);
   return (
     <div className={`viewer${nativeFrame || windowsFrame ? " framed" : ""}`}>

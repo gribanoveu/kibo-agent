@@ -135,7 +135,7 @@ describe("the settings dialog", () => {
       expect(titles[i - 1].compareDocumentPosition(titles[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
     expect(screen.getByText("/Users/me/.agents/skills")).toBeDefined();
-    expect(screen.getByText("3/4")).toBeDefined();
+    expect(screen.getByText("3 of 4 folders read")).toBeDefined();
 
     fireEvent.click(screen.getAllByRole("button", { pressed: false })[0]);
     fireEvent.click(screen.getAllByRole("button", { pressed: true })[0]);
@@ -185,11 +185,11 @@ describe("the settings dialog", () => {
     fireEvent.click(screen.getByText("Notifications"));
     expect(screen.getAllByRole("switch").every((s) => s.getAttribute("aria-checked") === "true")).toBe(true);
     // A card has no sound to switch: in Ask one comes with every step that writes.
-    expect(screen.queryByRole("switch", { name: "Waiting for approval: sound" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Waiting for approval: Sound" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("switch", { name: "Finished: sound" }));
-    fireEvent.click(screen.getByRole("switch", { name: "Failed: sound" }));
-    fireEvent.click(screen.getByRole("switch", { name: "Waiting for approval: notification" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Finished: Sound" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Failed: Sound" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Waiting for approval: Notification" }));
     expect(alerts).toEqual([
       { ...DEFAULT_ALERTS, sound: { done: false, failed: true } },
       { ...DEFAULT_ALERTS, sound: { done: true, failed: false } },

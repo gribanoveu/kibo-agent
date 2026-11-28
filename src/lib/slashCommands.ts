@@ -1,5 +1,6 @@
 import type { McpPromptItem } from "./mcp";
 import type { CommandFile } from "./skills";
+import { errorText } from "./i18n";
 
 /**
  * A command typed into the composer as `/name` or `/name arguments`.
@@ -178,7 +179,7 @@ export function mcpPromptCommands(
       run: (args: string) => {
         write(prompt.server, prompt.name, args).then(
           (text) => send(typedCommand(name, args), text),
-          (e) => fail(`${prompt.server} could not write /${name}: ${e}`),
+          (e) => fail(`${prompt.server} could not write /${name}: ${errorText(e)}`),
         );
       },
     }));

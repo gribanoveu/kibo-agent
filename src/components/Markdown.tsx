@@ -10,6 +10,7 @@ import { DiagramView } from "./DiagramView";
 import { wrapAsciiTrees } from "../lib/wrapAsciiTrees";
 import "streamdown/styles.css";
 import "./Markdown.css";
+import { errorText } from "../lib/i18n";
 
 /** A fenced block's text, back out of the React children Streamdown made of it. */
 function textOf(node: ReactNode): string {
@@ -57,7 +58,7 @@ function useDiagram(source: string | null): { svg: string | null; error: string 
     let live = true;
     renderMermaid(source).then(
       (svg) => live && setDrawn({ svg, error: null }),
-      (e: unknown) => live && setDrawn({ svg: null, error: e instanceof Error ? e.message : String(e) }),
+      (e: unknown) => live && setDrawn({ svg: null, error: e instanceof Error ? e.message : errorText(e) }),
     );
     return () => {
       live = false;

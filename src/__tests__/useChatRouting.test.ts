@@ -312,7 +312,7 @@ describe("the offers after an answer", () => {
     const failing = setup();
     await act(async () => failing.result.current.pickOffer({ kind: "worktree", reason: "why" }));
     expect(failing.result.current.pendingChat).toBeNull();
-    expect(failing.said).toEqual(["Error: boom"]);
+    expect(failing.said).toEqual(["boom"]);
     moved.fail = null;
     const noChat = setup({ chatId: null });
     await act(async () => noChat.result.current.pickOffer({ kind: "worktree", reason: "why" }));
@@ -372,7 +372,7 @@ describe("exporting the conversation", () => {
     exportFail.value = "disk full";
     const failing = setup();
     await act(async () => failing.result.current.exportOpenChat());
-    expect(failing.said).toEqual(["Error: disk full"]);
+    expect(failing.said).toEqual(["disk full"]);
     exportFail.value = null;
   });
 });

@@ -34,6 +34,7 @@ import {
   type MongoDocument,
   type MongoTarget,
 } from "../lib/mongo";
+import { errorText } from "../lib/i18n";
 
 // No channel: only this page changes what it shows, and each change answers
 // with the list after it or reads again.
@@ -65,7 +66,7 @@ function useCalls(key: string) {
       const result = await work();
       return asked === current.current ? result : undefined;
     } catch (e) {
-      if (asked === current.current) setError(String(e));
+      if (asked === current.current) setError(errorText(e));
       return undefined;
     } finally {
       if (asked === current.current) setBusy(false);
@@ -86,7 +87,7 @@ export function useMongoConnections() {
       setError(null);
       return list;
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
       return null;
     }
   };
@@ -102,7 +103,7 @@ export function useMongoConnections() {
       try {
         return { ok: true, version: await mongoConnectionTest(draft) };
       } catch (e) {
-        return { ok: false, error: String(e) };
+        return { ok: false, error: errorText(e) };
       }
     },
   };
@@ -266,7 +267,7 @@ export function useMongoDocuments(target: MongoTarget | null) {
       work(target).then(
         () => true,
         (e: unknown) => {
-          refused.reason = String(e);
+          refused.reason = errorText(e);
           throw e;
         },
       ),
@@ -316,7 +317,7 @@ export function useMongoDocuments(target: MongoTarget | null) {
         const counted = await mongoCount(target, request.filter);
         if (of === latest.current) setTotal(counted);
       } catch (e) {
-        if (of === latest.current) setError(String(e));
+        if (of === latest.current) setError(errorText(e));
       } finally {
         if (asked === current.current) setCounting(false);
       }

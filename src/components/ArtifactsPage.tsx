@@ -12,6 +12,7 @@ import { sizeLabel } from "../lib/prototype";
 import { matches } from "../lib/shortcuts";
 import type { PageContext } from "./pages";
 import "./ArtifactsPage.css";
+import { errorText } from "../lib/i18n";
 
 const FILE_ICONS: Record<FileView, typeof File> = {
   markdown: FileText,
@@ -53,14 +54,14 @@ export function ArtifactsPage({ openPage, openChat, removeChat, chats }: PageCon
   // What an action did, or why it did not, on the line over the list.
   const act = (work: () => Promise<unknown>) => {
     setSaid(null);
-    work().catch((e) => setSaid({ text: String(e), error: true }));
+    work().catch((e) => setSaid({ text: errorText(e), error: true }));
   };
   const rename = () => {
     if (!renaming) return;
     const { collection: c, title } = renaming;
     artifacts.rename(c, title).then(
       () => setRenaming(null),
-      (e) => setRenaming({ ...renaming, error: String(e) }),
+      (e) => setRenaming({ ...renaming, error: errorText(e) }),
     );
   };
   const remove = () => {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type RuleListItem, rulesList, setRuleEnabled } from "../lib/skills";
+import { errorText } from "../lib/i18n";
 
 /**
  * The open folder's instruction files, re-read when the tab opens or the
@@ -18,7 +19,7 @@ export function useRules(visible: boolean, workspace: string | null) {
       const read = await rulesList(workspace);
       if (shown.current === workspace) setRules(read);
     } catch (e) {
-      if (shown.current === workspace) setError(String(e));
+      if (shown.current === workspace) setError(errorText(e));
     }
   }, [workspace]);
 
@@ -36,7 +37,7 @@ export function useRules(visible: boolean, workspace: string | null) {
       try {
         await setRuleEnabled(path, enabled);
       } catch (e) {
-        if (shown.current === workspace) setError(String(e));
+        if (shown.current === workspace) setError(errorText(e));
       }
       await reload();
     },

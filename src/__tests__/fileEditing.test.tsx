@@ -615,7 +615,7 @@ describe("editing in the IDE layout", () => {
       "<svg>@startuml\nE -> F\n@enduml</svg>",
     ]);
     const page = document.querySelector(".adoc")!.textContent;
-    expect(page).toContain("Could not draw the diagram: Error: Syntax error");
+    expect(page).toContain("Could not draw the diagram: Syntax error");
     expect(page).toContain("broken ->");
     expect(page).toContain("Unresolved diagram: flows/none.puml");
   });

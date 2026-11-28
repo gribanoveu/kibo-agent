@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { connectMcpServer, mcpConfig, type McpView, onMcpChanged, saveMcpConfig, setMcpServerEnabled, setMcpToolShown } from "../lib/mcp";
+import { errorText } from "../lib/i18n";
 
 /**
  * The MCP configuration, with each server's state in `workspace` — every open
@@ -22,7 +23,7 @@ export function useMcp(visible: boolean, workspace: string | null, refreshKey?: 
       setView(read);
       setError(null);
     } catch (e) {
-      if (shownFolder.current === workspace) setError(String(e));
+      if (shownFolder.current === workspace) setError(errorText(e));
     }
   }, [workspace]);
 
@@ -51,7 +52,7 @@ export function useMcp(visible: boolean, workspace: string | null, refreshKey?: 
       }
       return true;
     } catch (e) {
-      if (shownFolder.current === workspace) setError(String(e));
+      if (shownFolder.current === workspace) setError(errorText(e));
       return false;
     }
   }, [workspace]);
@@ -64,7 +65,7 @@ export function useMcp(visible: boolean, workspace: string | null, refreshKey?: 
       setView(next);
       setError(null);
     } catch (e) {
-      if (shownFolder.current === workspace) setError(String(e));
+      if (shownFolder.current === workspace) setError(errorText(e));
       await reload();
     }
   }, [reload, workspace]);
@@ -77,7 +78,7 @@ export function useMcp(visible: boolean, workspace: string | null, refreshKey?: 
       setView(next);
       setError(null);
     } catch (e) {
-      if (shownFolder.current === workspace) setError(String(e));
+      if (shownFolder.current === workspace) setError(errorText(e));
       await reload();
     }
   }, [reload, workspace]);
@@ -94,7 +95,7 @@ export function useMcp(visible: boolean, workspace: string | null, refreshKey?: 
       setView(answer);
       setError(null);
     } catch (e) {
-      if (shownFolder.current === workspace) setError(String(e));
+      if (shownFolder.current === workspace) setError(errorText(e));
       await reload();
     }
   }, [reload, workspace]);

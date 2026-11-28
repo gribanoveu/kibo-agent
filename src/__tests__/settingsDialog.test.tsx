@@ -63,10 +63,10 @@ describe("the settings dialog", () => {
     played.length = 0;
     const { picked } = setup({ ...DEFAULT_ALERTS, sound: { done: false, failed: false } });
     fireEvent.click(screen.getByText("Notifications"));
-    fireEvent.click(screen.getByRole("switch", { name: "Finished: sound" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Finished: Sound" }));
     expect(played).toEqual(["done"]);
     expect(picked).toEqual([{ ...DEFAULT_ALERTS, sound: { done: true, failed: false } }]);
-    fireEvent.click(screen.getByRole("switch", { name: "Failed: sound" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Failed: Sound" }));
     expect(played).toEqual(["done", "attention"]);
   });
 
@@ -74,7 +74,7 @@ describe("the settings dialog", () => {
     played.length = 0;
     const { picked } = setup(DEFAULT_ALERTS);
     fireEvent.click(screen.getByText("Notifications"));
-    fireEvent.click(screen.getByRole("switch", { name: "Finished: sound" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Finished: Sound" }));
     expect(played).toEqual([]);
     expect(picked).toEqual([{ ...DEFAULT_ALERTS, sound: { done: false, failed: true } }]);
   });

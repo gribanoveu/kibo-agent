@@ -4,6 +4,7 @@ import { meetingMicrophoneGet, meetingMicrophones, meetingMicrophoneSet, type Mi
 import { matches, released, shortcutsHeld } from "../lib/shortcuts";
 import { playTone, type Tone } from "../lib/sounds";
 import { useRecordingAccess } from "./useRecordingAccess";
+import { errorText } from "../lib/i18n";
 
 /** One dictation, from the press on. */
 type Session = {
@@ -109,7 +110,7 @@ export function useDictation({ on, draftKey, text, setText, area, onChange }: Op
     me.started = dictationStart((event) => hear(me, event)).catch((e) => {
       if (session.current !== me) return;
       session.current = null;
-      dispatch({ kind: "refused", message: String(e) });
+      dispatch({ kind: "refused", message: errorText(e) });
     });
   };
 
@@ -213,12 +214,12 @@ export function useDictation({ on, draftKey, text, setText, area, onChange }: Op
     microphones,
     /** The menu opened: the list and the choice, which Meetings may have changed. */
     readMicrophones: () => {
-      void meetingMicrophones().then(setMicrophones, (e) => dispatch({ kind: "noted", message: String(e) }));
-      void meetingMicrophoneGet().then(setMicrophone, (e) => dispatch({ kind: "noted", message: String(e) }));
+      void meetingMicrophones().then(setMicrophones, (e) => dispatch({ kind: "noted", message: errorText(e) }));
+      void meetingMicrophoneGet().then(setMicrophone, (e) => dispatch({ kind: "noted", message: errorText(e) }));
     },
     pickMicrophone: (id: string | null) => {
       setMicrophone(id);
-      void meetingMicrophoneSet(id).catch((e) => dispatch({ kind: "noted", message: String(e) }));
+      void meetingMicrophoneSet(id).catch((e) => dispatch({ kind: "noted", message: errorText(e) }));
     },
   };
 }

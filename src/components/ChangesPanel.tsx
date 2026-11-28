@@ -6,6 +6,7 @@ import { useGitHistory } from "../hooks/useGitHistory";
 import { HistoryView } from "./HistoryView";
 import { Tabs } from "./Tabs";
 import "./ChangesPanel.css";
+import { errorText } from "../lib/i18n";
 
 type Props = {
   /** On screen: the status is read only while it is. */
@@ -79,7 +80,7 @@ export function ChangesPanel({ active, workspace, onNotify, openFile, onOpenFile
 
   const canCommit = staged.length > 0 && message.trim().length > 0 && !committing;
   // A failed action is said once, in a toast; the lists are read back either way.
-  const run = (op: Promise<unknown>) => op.catch((e) => onNotify(String(e)));
+  const run = (op: Promise<unknown>) => op.catch((e) => onNotify(errorText(e)));
   const commitNow = async () => {
     setCommitting(true);
     try {
@@ -87,7 +88,7 @@ export function ChangesPanel({ active, workspace, onNotify, openFile, onOpenFile
       onMessage("");
       onNotify(`Committed ${id}`);
     } catch (e) {
-      onNotify(String(e));
+      onNotify(errorText(e));
     } finally {
       setCommitting(false);
     }
@@ -98,7 +99,7 @@ export function ChangesPanel({ active, workspace, onNotify, openFile, onOpenFile
     try {
       onMessage(await describe(message));
     } catch (e) {
-      onNotify(String(e));
+      onNotify(errorText(e));
     } finally {
       setGenerating(false);
     }

@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import type { FileRewind } from "../lib/chat";
+import { errorText } from "../lib/i18n";
 
 type Deps = {
   preview: (bubbleId: string) => Promise<{ files: FileRewind[]; unrecorded: number } | null>;
@@ -25,7 +26,7 @@ export function useRewind({ preview, rewind, notify }: Deps) {
         const found = await preview(bubbleId);
         if (found) setAsked({ bubbleId, ...found });
       } catch (e) {
-        notify(String(e));
+        notify(errorText(e));
       }
     },
     [preview, notify],

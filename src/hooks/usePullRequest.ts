@@ -17,6 +17,7 @@ import {
   type CodeHostServer,
   type PrStrip,
 } from "../lib/pullRequests";
+import { errorText } from "../lib/i18n";
 
 /**
  * The pull request of the open folder (docs/62-bitbucket-prs.md), read once in
@@ -48,7 +49,7 @@ export function usePullRequest(on: boolean, workspace: string | null) {
       pullRequest()
         .then(
           (next) => live && (setStrip(next), setError(null)),
-          (e) => live && setError(String(e)),
+          (e) => live && setError(errorText(e)),
         )
         .finally(() => live && setReading(false));
     };

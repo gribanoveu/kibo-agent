@@ -11,6 +11,12 @@ import { afterEach } from "bun:test";
 // quietly on the app's `artifact://` scheme — the window is what matters.
 GlobalRegistrator.register({ settings: { enableIframePageLoading: true } });
 
+// English, whatever the machine running the tests is set to: a test that
+// reads a text must not depend on its author's system language
+// (`docs/65-interface-language.md`, decision 3).
+Object.defineProperty(navigator, "language", { value: "en-US", configurable: true });
+Object.defineProperty(navigator, "languages", { value: ["en-US"], configurable: true });
+
 // Unmount whatever the finished test rendered. Registered here rather than
 // repeated in every file because forgetting it is silent until it isn't: a
 // leaked render keeps its effects — and its global event listeners — alive

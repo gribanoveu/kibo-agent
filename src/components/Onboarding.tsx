@@ -11,6 +11,7 @@ import { matches } from "../lib/shortcuts";
 import type { FeatureView } from "../lib/features";
 import type { ProviderConfig, ProviderKind } from "../lib/settings";
 import "./Onboarding.css";
+import { errorText } from "../lib/i18n";
 
 /** Saving a provider and asking one for its models — what Settings' form is given too. */
 export type ProviderOps = {
@@ -399,7 +400,7 @@ function ConnectStep({
       setModel(list[0] ?? "");
     } catch (e) {
       if (at !== seq.current) return;
-      setRefused(String(e));
+      setRefused(errorText(e));
     } finally {
       if (at === seq.current) setChecking(false);
     }

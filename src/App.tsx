@@ -39,6 +39,7 @@ import { usePrototypePreview } from "./hooks/usePrototypePreview";
 import { useChatHistory } from "./hooks/useChatHistory";
 import { useChatGroups } from "./hooks/useChatGroups";
 import { modelChoices, useLlmSettings } from "./hooks/useLlmSettings";
+import { useUiLanguage } from "./hooks/useUiLanguage";
 import { useKubeconfigs } from "./hooks/useKubeconfigs";
 import { useWorkspace } from "./hooks/useWorkspace";
 import { useOnboarding } from "./hooks/useOnboarding";
@@ -112,6 +113,7 @@ export default function App() {
   // Before Chat mode: a new chat starts at the kubeconfig picked last.
   const kube = useKubeconfigs();
   const llm = useLlmSettings();
+  const uiLanguage = useUiLanguage();
   // The first-run screen: up when the settings say no provider is saved, and
   // never asked twice in one launch (docs/66-onboarding.md).
   const onboarding = useOnboarding(llm.settings);
@@ -917,6 +919,8 @@ export default function App() {
         onDebugLogging={llm.debugLogging}
         replyLanguage={llm.settings?.replyLanguage ?? "auto"}
         onReplyLanguage={llm.replyLanguage}
+        uiLanguage={uiLanguage.picked ?? "auto"}
+        onUiLanguage={uiLanguage.choose}
         turnLimits={llm.settings?.turnLimits ?? DEFAULT_TURN_LIMITS}
         onTurnLimits={llm.turnLimits}
         theme={theme.choice}

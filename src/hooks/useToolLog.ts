@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { setToolLogEnabled, toolLogClear, toolLogEnabled, type ToolLogFilter, toolLogQuery, type ToolLogRow } from "../lib/toolLog";
+import { errorText } from "../lib/i18n";
 
 export const PAGE = 100;
 
@@ -22,7 +23,7 @@ export function useToolLog(open: boolean) {
       setTotal(page.total);
       setError(null);
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     }
   }, [filter]);
 
@@ -31,7 +32,7 @@ export function useToolLog(open: boolean) {
   }, [open, load]);
 
   useEffect(() => {
-    if (open) toolLogEnabled().then(setEnabled, (e) => setError(String(e)));
+    if (open) toolLogEnabled().then(setEnabled, (e) => setError(errorText(e)));
   }, [open]);
 
   const toggle = useCallback(async (next: boolean) => {
@@ -39,7 +40,7 @@ export function useToolLog(open: boolean) {
       await setToolLogEnabled(next);
       setEnabled(next);
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     }
   }, []);
 
@@ -48,7 +49,7 @@ export function useToolLog(open: boolean) {
       await toolLogClear();
       await load(0);
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     }
   }, [load]);
 

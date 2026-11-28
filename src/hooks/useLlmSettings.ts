@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { type KeyStore, listModels, llmSettings, type LlmSettings, probeModels, type ProviderConfig, removeProvider, type ReplyLanguage, saveApiKey, saveProvider, setActiveProvider, setDebugLogging, setKeyStore, setReplyLanguage, setTurnLimits, type TurnLimits } from "../lib/settings";
 import type { ChatModel } from "../lib/savedChats";
+import { errorText } from "../lib/i18n";
 
 /** Which provider a turn talks to, and what it needs to get there. */
 export function useLlmSettings() {
@@ -12,7 +13,7 @@ export function useLlmSettings() {
     try {
       setSettings(await llmSettings());
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     }
   }, []);
 
@@ -29,7 +30,7 @@ export function useLlmSettings() {
         await reload();
         return true;
       } catch (e) {
-        setError(String(e));
+        setError(errorText(e));
         return false;
       } finally {
         setBusy(false);
