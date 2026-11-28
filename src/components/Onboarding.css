@@ -503,8 +503,12 @@
   gap: 8px;
 }
 /* A first-run press is the screen's one action, so the buttons are a step
-   bigger than the app's own. */
-.onboarding-btn {
+   bigger than the app's own. The `.btn` in front of the class is there because
+   the app's `.btn` sets a 6px radius at the same specificity: tied, the two
+   rules were settled by the order the sheets happened to be bundled in, and
+   the primary came out square-cornered beside a pill ghost. An ancestor that
+   the shared sheet cannot outrank ends the tie. */
+.onboarding .btn {
   padding: 10px 22px;
   border-radius: var(--radius-pill);
   font-size: var(--fs-md);

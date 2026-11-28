@@ -168,10 +168,10 @@ function Welcome({ onNext, onSkip }: { onNext: () => void; onSkip: () => void })
         <p className="onboarding-lead">{t("ui.onboarding.welcome.lead")}</p>
       </div>
       <footer className="onboarding-foot">
-        <button className="btn btn-primary onboarding-btn" type="button" autoFocus onClick={onNext}>
+        <button className="btn btn-primary" type="button" autoFocus onClick={onNext}>
           {t("ui.onboarding.welcome.start")}
         </button>
-        <button className="btn btn-ghost onboarding-btn" type="button" onClick={onSkip}>
+        <button className="btn btn-ghost" type="button" onClick={onSkip}>
           {t("ui.onboarding.welcome.skip")}
         </button>
       </footer>
@@ -227,11 +227,11 @@ function ExtrasStep({
       </div>
 
       <footer className="onboarding-foot">
-        <button className="btn btn-ghost onboarding-btn" type="button" onClick={onBack}>
+        <button className="btn btn-ghost" type="button" onClick={onBack}>
           {t("ui.onboarding.back")}
         </button>
         <div className="onboarding-foot-end">
-          <button className="btn btn-primary onboarding-btn" type="button" onClick={onNext}>
+          <button className="btn btn-primary" type="button" onClick={onNext}>
             {t("ui.onboarding.next")}
           </button>
         </div>
@@ -255,14 +255,14 @@ function TourStep({ onTour, onBack, onFinish }: { onTour: () => void; onBack: ()
       </div>
 
       <footer className="onboarding-foot">
-        <button className="btn btn-ghost onboarding-btn" type="button" onClick={onBack}>
+        <button className="btn btn-ghost" type="button" onClick={onBack}>
           {t("ui.onboarding.back")}
         </button>
         <div className="onboarding-foot-end">
-          <button className="btn btn-ghost onboarding-btn" type="button" onClick={onFinish}>
+          <button className="btn btn-ghost" type="button" onClick={onFinish}>
             {t("ui.onboarding.tour.start")}
           </button>
-          <button className="btn btn-primary onboarding-btn" type="button" autoFocus onClick={onTour}>
+          <button className="btn btn-primary" type="button" autoFocus onClick={onTour}>
             {t("ui.onboarding.tour.show")}
           </button>
         </div>
@@ -332,7 +332,7 @@ function ProviderStep({
       </div>
 
       <footer className="onboarding-foot">
-        <button className="btn btn-ghost onboarding-btn" type="button" onClick={onBack}>
+        <button className="btn btn-ghost" type="button" onClick={onBack}>
           {t("ui.onboarding.back")}
         </button>
       </footer>
@@ -563,12 +563,12 @@ function ConnectStep({
         <div className="onboarding-foot-end">
           {provider.error && <span className="onboarding-error">{provider.error}</span>}
           {refused !== null && (
-            <button className="btn btn-ghost onboarding-btn" type="button" disabled={busy} onClick={() => void connect(null)}>
+            <button className="btn btn-ghost" type="button" disabled={busy} onClick={() => void connect(null)}>
               {t("ui.onboarding.connect.save_anyway")}
             </button>
           )}
           <button
-            className="btn btn-primary onboarding-btn"
+            className="btn btn-primary"
             type="button"
             disabled={!named || busy || checking}
             title={named ? undefined : t("ui.onboarding.connect.needs_name")}
