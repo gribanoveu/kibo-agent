@@ -87,7 +87,7 @@
   "ui.onboarding.connect.save_anyway": "Сохранить всё равно",
   "ui.onboarding.connect.saving": "Сохраняем…",
   "ui.onboarding.extras.lead": "Некоторые возможности Kibo выключены по умолчанию, их можно включить сейчас или позже в разделе Каталог.",
-  "ui.onboarding.extras.title": "По желанию",
+  "ui.onboarding.extras.title": "Дополнительные возможности",
   "ui.onboarding.language.auto": "Как в системе",
   "ui.onboarding.next": "Далее",
   "ui.onboarding.provider.hide": "Скрыть список",

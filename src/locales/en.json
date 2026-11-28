@@ -103,7 +103,7 @@
   "ui.onboarding.connect.save_anyway": "Save anyway",
   "ui.onboarding.connect.saving": "Saving…",
   "ui.onboarding.extras.lead": "Some of Kibo's features are off by default — turn them on now, or later in the Catalog.",
-  "ui.onboarding.extras.title": "Optional",
+  "ui.onboarding.extras.title": "Additional features",
   "ui.onboarding.language.auto": "As the system is",
   "ui.onboarding.next": "Next",
   "ui.onboarding.provider.hide": "Hide the list",
