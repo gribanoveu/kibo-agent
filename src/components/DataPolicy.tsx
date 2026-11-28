@@ -58,7 +58,7 @@ export function DataPolicy({ provider, debugLogging, mcpServers, hooks }: Props)
     {
       name: "Agent commands",
       value: "can reach the network",
-      note: "A command that runs curl, ssh, git push and the like asks every time, even when commands are always allowed — but not in Auto. Code run by python or node is not seen.",
+      note: "A command that runs curl, ssh, git push and the like asks every time, even when commands are always allowed — but not in Auto. In Auto, what cannot be had back still asks: a tree deleted, a disk rewritten, changes discarded. Code run by python or node is not seen.",
     },
     {
       name: "Request log",

@@ -252,6 +252,33 @@ fn a_command_that_reaches_the_network_asks_even_when_commands_are_allowed() {
     assert!(!policy.requires_approval_for(&run("curl https://x.io")));
 }
 
+/// Auto runs a turn unattended; it is not a licence to lose work no restart
+/// brings back. What is left is silence: a tree deleted, a disk rewritten.
+#[test]
+fn what_cannot_be_had_back_asks_in_auto_too() {
+    let run = |command: &str| {
+        ToolCall::RunCommand(crate::domain::command_exec::CommandRequest { command: command.into(), ..Default::default() })
+    };
+    let mut policy = ApprovalPolicy::default();
+    policy.skip_all = true;
+    for command in [
+        "rm -rf ~",
+        "rm -r build",
+        "dd if=/dev/zero of=/dev/disk2",
+        "mkfs.ext4 /dev/sdb1",
+        "find . -delete",
+        "git reset --hard HEAD~1",
+        "git clean -fdx",
+    ] {
+        assert!(policy.requires_approval_for(&run(command)), "{command} must ask even in Auto");
+    }
+    // The rest of Auto stays Automatic: reaching out and the system are what
+    // the user asked to be left alone with.
+    for command in ["curl https://x.io", "systemctl restart nginx", "cargo test"] {
+        assert!(!policy.requires_approval_for(&run(command)), "{command} runs in Auto");
+    }
+}
+
 /// A pull request notifies its reviewers, so "always allow" given once is
 /// not given for every one after; Auto still means not asking.
 #[test]

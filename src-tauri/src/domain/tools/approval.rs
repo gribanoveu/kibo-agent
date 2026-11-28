@@ -43,6 +43,10 @@ impl ApprovalPolicy {
             // allow runCommand" — CA-12.6, F-2.5. Auto still means not asking.
             ToolCall::RunCommand(request) => match command_risk::classify_with(&request.command, &self.git_aliases) {
                 CommandRisk::ReadOnly => false,
+                // Auto is a turn run unattended, not a licence to lose work
+                // that no restart brings back: a tree deleted or a disk
+                // rewritten asks in every mode.
+                CommandRisk::Unrecoverable(_) => true,
                 CommandRisk::AlwaysAsk(_) => !self.skip_all,
                 CommandRisk::Ask => self.requires_approval(ToolName::RunCommand, true),
             },
@@ -62,7 +66,7 @@ impl ApprovalPolicy {
         match call {
             ToolCall::RunCommand(crate::domain::command_exec::CommandRequest { command, .. }) => {
                 match command_risk::classify_with(command, &self.git_aliases) {
-                    CommandRisk::AlwaysAsk(why) => Some(why),
+                    CommandRisk::AlwaysAsk(why) | CommandRisk::Unrecoverable(why) => Some(why),
                     _ => None,
                 }
             }
