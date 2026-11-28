@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-11-28 Meeting notes and dictation run on GigaAM v4: Russian calls and IT terms transcribed with fewer errors, English speech read correctly where the Russian-only v3 broke it; dictation keeps its speed, and the bundled model grows about 10 MB
+
 ## v0.15.0 — 2026-11-28
 
 - 2026-11-27 A window with no provider has a first-run screen instead of a sidebar panel: a welcome, a provider picked from the ones the app carries or from the catalog, and its key checked against the provider's own model list before anything is saved — with “save anyway” when the provider refuses — then the extras worth turning on (and not the two that are DeepSeek's own, nor the one that keeps a voice print), and a last offer to be shown around the window: ten steps over the app itself — the two modes, the panel menu, the IDE layout, the terminal the agent only reads, Overview, the folder, the model with its ask/auto switch, the Catalog from its row in the sidebar to its filters, and a new chat — what the step names ringed and the rest dimmed, Escape or the cross to leave. The window behind the screen and behind the tour takes no press — the title bar's own buttons dimmed with it, the window's controls still live — and its keys are held; Skip is remembered, and the Getting started carousel is gone
