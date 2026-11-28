@@ -307,7 +307,7 @@ fn shell_expands(src: &str, node: Node) -> bool {
 /// in different parts, so they are read together. Quoted parts are literal.
 fn unquoted_text(src: &str, node: Node, out: &mut String) {
     match node.kind() {
-        "word" | "number" => out.push_str(&src[node.byte_range()]),
+        "word" | "number" | "brace_expression" => out.push_str(&src[node.byte_range()]),
         "concatenation" => {
             let mut cursor = node.walk();
             for child in node.named_children(&mut cursor) {
@@ -330,6 +330,8 @@ fn expands_word(text: &str) -> bool {
             }
             '*' | '?' | '[' => return true,
             '{' => in_brace = true,
+            // A sequence range `{a..b}` expands with no comma in it.
+            '.' if in_brace && chars.clone().next() == Some('.') => return true,
             ',' if in_brace => return true,
             '}' => in_brace = false,
             _ => {}
@@ -520,8 +522,13 @@ fn git_destructive(args: &[String]) -> Option<String> {
         // or tag name; it asks, and under "always allow" runs. The way past
         // is asking git which refs exist, which this pure module cannot.
         "checkout" if forced || rest.iter().any(|w| w == "." || w == "--") => Some(format!("discards changes (git {sub})")),
-        // restore's purpose is discarding: any path it names loses its edits.
-        "restore" if rest.iter().any(|w| !w.starts_with('-')) => Some(format!("discards changes (git {sub})")),
+        // restore discards the edits of any path it names — unless --staged
+        // alone, which only copies HEAD into the index and loses nothing.
+        "restore" if rest.iter().any(|w| !w.starts_with('-'))
+            && (!(has_long(rest, "--staged") || has_short(rest, 'S')) || has_long(rest, "--worktree") || has_short(rest, 'W')) =>
+        {
+            Some(format!("discards changes (git {sub})"))
+        }
         "switch" if forced || has_short(rest, 'C') || has_long(rest, "--discard-changes") || has_long(rest, "--force-create") => {
             Some(format!("discards changes (git {sub})"))
         }
@@ -666,8 +673,8 @@ fn read_only_args(program: &str, args: &[String]) -> bool {
         // and `-d recurse`.
         "grep" | "egrep" | "fgrep" => {
             !has_short(args, 'r') && !has_short(args, 'R')
-                && !args.iter().any(|w| w.starts_with("--rec") || w.starts_with("--dereference") || (w.starts_with("--dir") && w.ends_with("=recurse")))
-                && !args.windows(2).any(|p| (p[0] == "-d" || p[0].starts_with("--dir")) && p[1] == "recurse")
+                && !args.iter().any(|w| w.starts_with("--rec") || w.starts_with("--der") || (w.starts_with("--di") && w.ends_with("=recurse")))
+                && !args.windows(2).any(|p| (p[0] == "-d" || p[0].starts_with("--di")) && p[1] == "recurse")
         }
         // `--pre` runs a program on every file searched, `--hostname-bin`
         // one for the hostname; so do `fd -x` and a `--pager`. `-u`, `--hidden`
@@ -847,6 +854,14 @@ mod tests {
             "grep --directories=recurse token .",
             "grep --rec token .",
             "grep --dereference-recursive token .",
+            "grep --di=recurse token .",
+            "grep --di recurse token .",
+            "grep --der token .",
+            "git restore --staged src/main.rs",
+            "git restore -S src/main.rs",
+            "cat .en{v..w}",
+            "cat < key{1..1}.pem",
+            "cat < id_rs{a..a}",
             "cat < *",
             "cat {.env,README.md}",
         ] {
@@ -922,7 +937,8 @@ mod tests {
             ("git checkout --force main", "git checkout"),
             ("git restore .", "git restore"),
             ("git restore src/main.rs", "git restore"),
-            ("git restore --staged src/main.rs", "git restore"),
+            ("git restore --staged --worktree src/main.rs", "git restore"),
+            ("git restore -S -W src/main.rs", "git restore"),
             ("git switch -f main", "git switch"),
             ("git switch --discard-changes main", "git switch"),
             ("git switch -C main", "git switch"),
