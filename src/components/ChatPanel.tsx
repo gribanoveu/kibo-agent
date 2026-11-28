@@ -64,11 +64,11 @@ import { highlight, splitLines, type Token } from "../lib/highlight";
 import { type AgentInfo, type AgentTokens, agentSpeed, tokensLive, tokensSpent } from "../lib/agents";
 import { compactTokens } from "../lib/usage";
 import { useAgents } from "../hooks/useAgents";
-import { useFollowBottom } from "../hooks/useFollowBottom";
+import { FollowThread } from "./FollowThread";
 import { useSteadyValue } from "../hooks/useSteadyValue";
 import { liveSpeed, type Block, type TurnState } from "../lib/chatTurnReducer";
 import type { ImagePart } from "../lib/images";
-import { type FileDiffStats, type PendingToolCall, previewCalls, type RecentFolder, type Task, type ToolCallDecision, type ToolPreview } from "../lib/chat";
+import { type FileDiffStats, type PendingToolCall, previewCalls, type Task, type ToolCallDecision, type ToolPreview } from "../lib/chat";
 import type { McpAnswer } from "../lib/mcp";
 import { type ProcessInfo, processStatus } from "../lib/processes";
 import { dragOrMaximize } from "./Titlebar";
@@ -947,15 +947,10 @@ type Props = {
   heading?: ReactNode;
   /** Settings from the "…" menu, where the window has no sidebar to open them from. */
   onOpenSettings?: () => void;
-  workspace: string | null;
   /** The open chat: its running subagents feed the Working panel's line. */
   chatId?: string | null;
   turn: TurnState;
   onDecide: (decisions: ToolCallDecision[], always: string[]) => void;
-  onOpenRepo: () => void;
-  /** Folders opened lately, offered on the empty screen when nothing is open. */
-  recent?: RecentFolder[];
-  onOpenFolder?: (path: string) => void;
   /** The agent's checklist, drawn above the clock while a turn runs. */
   checklist?: Task[];
   /** Opens the Terminal tab on a background process a call started. */
@@ -1162,13 +1157,9 @@ export function ChatPanel({
   onOpenPanel,
   heading,
   onOpenSettings,
-  workspace,
   chatId = null,
   turn,
   onDecide,
-  onOpenRepo,
-  recent,
-  onOpenFolder,
   checklist = [],
   onOpenProcess,
   onOpenAgent,
@@ -1193,15 +1184,11 @@ export function ChatPanel({
   // running ones', and a turn at rest has none.
   const { agents: subagents } = useAgents(turn.status === "running", chatId);
   // The thread follows the answer as it grows, until the user scrolls up to
-  // read; scrolling back to the end picks it up again.
-  const { scrollRef, contentRef, scrollToBottom } = useFollowBottom();
-  // A new message, or another chat, is where the user is looking now —
-  // follow it even if they had scrolled away.
+  // read; scrolling back to the end picks it up again. A new message, or
+  // another chat, is where the user is looking now — follow it even if they
+  // had scrolled away.
   const lastUserId = turn.blocks.filter((block) => block.kind === "user").pop()?.id;
   const lastNoteId = steered[steered.length - 1]?.id;
-  useEffect(() => {
-    scrollToBottom();
-  }, [lastUserId, lastNoteId, scrollToBottom]);
 
   // The side panels first — they are what the menu is opened for — then what
   // can be done to the conversation itself.
@@ -1250,13 +1237,14 @@ export function ChatPanel({
             {turn.retrying.maxAttempts})
           </span>
         )}
-        {menu.length > 0 && <ChatMenu items={menu} />}
+        {menu.length > 0 && <ChatMenu items={menu} tour="panes" />}
         {onToggleIde && (
           <button
             type="button"
             className={`iconbtn aside-button${ideLayout ? " on" : ""}`}
             title={`${ideLayout ? "Leave the IDE layout" : "IDE layout: files, the file and the chat"} (${shortcutText("ideLayout")})`}
             aria-pressed={ideLayout}
+            data-tour="ide"
             onClick={onToggleIde}
           >
             <Code size={15} />
@@ -1268,6 +1256,7 @@ export function ChatPanel({
             className={`iconbtn aside-button${terminalOpen ? " on" : ""}`}
             title={`${terminalOpen ? "Hide terminal" : "Show terminal"} (${shortcutText("terminal")})`}
             aria-pressed={terminalOpen}
+            data-tour="terminal"
             onClick={onToggleTerminal}
           >
             <TerminalSquare size={15} />
@@ -1279,6 +1268,7 @@ export function ChatPanel({
             className={`iconbtn aside-button${overviewOpen ? " on" : ""}`}
             title={`${overviewOpen ? "Hide overview" : "Show overview"} (${shortcutText("overview")})`}
             aria-pressed={overviewOpen}
+            data-tour="overview"
             onClick={onToggleOverview}
           >
             <Info size={15} />
@@ -1292,36 +1282,37 @@ export function ChatPanel({
     <section className="chat-panel">
       {headSlot ? createPortal(head, headSlot) : head}
 
-      <div ref={scrollRef} className={`thread chat-text${groups.length === 0 ? " thread-empty" : ""}`}>
-        {groups.length === 0 ? (
-          <ChatEmptyState workspace={workspace} onOpenRepo={onOpenRepo} recent={recent} onOpenFolder={onOpenFolder} />
-        ) : (
-          <div ref={contentRef} className="thread-content">
-            <Transcript
-              turn={turn}
-              onDecide={onDecide}
-              onOpenProcess={onOpenProcess}
-              onOpenAgent={onOpenAgent}
-              runningProcesses={runningProcesses}
-              onPasteCommand={onPasteCommand}
-              onOpenFile={onOpenFile}
-              branchable={branchable}
-              onBranch={onBranch}
-              onRewind={onRewind}
-              onAnswerQuestion={onAnswerQuestion}
-              onFix={onFix}
-              preview={preview}
-              onOffer={onOffer}
-              prTasks={prTasks}
-              onPrTask={onPrTask}
-              checklist={checklist}
-              steered={steered}
-              onWithdraw={onWithdraw}
-              subagents={subagents}
-            />
-          </div>
-        )}
-      </div>
+      <FollowThread
+        className={`thread chat-text${groups.length === 0 ? " thread-empty" : ""}`}
+        empty={groups.length === 0 ? <ChatEmptyState chatId={chatId} /> : undefined}
+        open={chatId}
+        // Either is where the reader is looking now: what they sent, or the
+        // note they steered into the running turn.
+        sent={`${lastUserId ?? ""}|${lastNoteId ?? ""}`}
+      >
+        <Transcript
+          turn={turn}
+          onDecide={onDecide}
+          onOpenProcess={onOpenProcess}
+          onOpenAgent={onOpenAgent}
+          runningProcesses={runningProcesses}
+          onPasteCommand={onPasteCommand}
+          onOpenFile={onOpenFile}
+          branchable={branchable}
+          onBranch={onBranch}
+          onRewind={onRewind}
+          onAnswerQuestion={onAnswerQuestion}
+          onFix={onFix}
+          preview={preview}
+          onOffer={onOffer}
+          prTasks={prTasks}
+          onPrTask={onPrTask}
+          checklist={checklist}
+          steered={steered}
+          onWithdraw={onWithdraw}
+          subagents={subagents}
+        />
+      </FollowThread>
     </section>
   );
 }

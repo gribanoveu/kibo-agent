@@ -1,4 +1,7 @@
 .plain-panel {
+  /* The back-to-bottom button floats against the panel's bottom edge — the
+     thread's, the thread being the last child. */
+  position: relative;
   flex: 1;
   min-height: 0;
   background: var(--bg-panel);
@@ -37,32 +40,6 @@
   font-weight: 600;
   letter-spacing: -0.01em;
 }
-/* One per row, whatever their length: the block's height is what keeps the
-   empty chat's parts in place. */
-.plain-suggest {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 7px;
-  /* Makes the block as tall as the agent's, so the empty chat sits where it does. */
-  margin-top: 7px;
-}
-.plain-suggest button {
-  padding: 7px 11px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border-soft);
-  background: var(--bg-panel-soft);
-  color: var(--text-dim);
-  font-family: inherit;
-  font-size: var(--fs-sm);
-  cursor: pointer;
-}
-.plain-suggest button:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-  border-color: var(--border);
-}
-
 .plain-error {
   font-size: var(--fs-sm);
   color: var(--red);
@@ -198,6 +175,11 @@
 }
 .plain-tab > .provider-balance {
   flex: none;
+}
+/* Outside the card, above it (a new chat), as the agent's strip (Composer.css). */
+.plain-tab.above {
+  margin: 0 14px 6px;
+  padding: 0 4px;
 }
 
 /* Laid out as the agent's box: one line that grows, the buttons on its last row. */
@@ -339,6 +321,23 @@
   color: var(--text-dim);
   font-size: var(--fs-md);
   pointer-events: none;
+}
+
+/* More than one line (PlainChat.tsx measures): the text takes a row of its own
+   at the box's full width and the buttons a row under it, as the agent's box
+   does (Composer.css). */
+.plain-composer-bar.tall {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.plain-composer-bar.tall > textarea {
+  flex: 1 1 100%;
+  order: -1;
+  max-height: min(240px, 34vh);
+  margin-left: 6px;
+}
+.plain-composer-bar.tall > .plain-send {
+  margin-left: auto;
 }
 
 /* The agent's box, and for the same reason (Composer.css): a narrow column

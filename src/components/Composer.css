@@ -116,6 +116,12 @@
   padding: 0 4px;
   min-width: 0;
 }
+/* Outside the card, above it (a new chat): a plain line of its own, aligned
+   to the card's side margins, with only a small gap down to the box. */
+.composer-strip.above {
+  margin: 0 14px 6px;
+  padding: 0 4px;
+}
 .composer-strip > .folder-tab {
   flex: 1 1 200px;
   /* The folder stays read: it is where the message is worked on. */
@@ -243,6 +249,26 @@
   color: var(--text-dim);
   font-size: var(--fs-md);
   pointer-events: none;
+}
+
+/* More than one line (Composer.tsx measures): the text takes a row of its own
+   at the box's full width and the buttons a row under it — the layout the
+   narrow box always uses — so a long message is read at the width of the box,
+   not in a column beside the buttons, and may grow taller before it scrolls. */
+.composer-bar.tall {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.composer-bar.tall > .composer-input {
+  flex: 1 1 100%;
+  order: -1;
+  margin-left: 6px;
+}
+.composer-bar.tall > .send {
+  margin-left: auto;
+}
+.composer-bar.tall textarea {
+  max-height: min(240px, 34vh);
 }
 
 /* A narrow column (the chat's minimum is 400): in one row the buttons take
