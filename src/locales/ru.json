@@ -92,6 +92,7 @@
   "ui.onboarding.extras.lead": "Часть Kibo выключена, пока вы её не попросите — диктовка, страница MongoDB, заметки со звонка. Включите то, чем будете пользоваться.",
   "ui.onboarding.extras.note": "Всё это и остальное — в Каталоге, когда захотите.",
   "ui.onboarding.extras.title": "Ещё несколько возможностей",
+  "ui.onboarding.language.auto": "Как в системе",
   "ui.onboarding.next": "Далее",
   "ui.onboarding.provider.hide": "Скрыть список",
   "ui.onboarding.provider.lead": "Kibo отвечает через провайдера, аккаунт у которого у вас уже есть. Выберите своего.",

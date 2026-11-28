@@ -125,6 +125,16 @@ function fill(text: string, params: Params): string {
 /** A failure as it crosses the IPC boundary (`domain::ui_error::UiError`). */
 export type UiError = { code: string; params?: Record<string, string>; message?: string };
 
+/**
+ * The three choices of the interface language, as both pickers offer them —
+ * the first-run screen's and Settings'.
+ */
+export const UI_LANGUAGE_CHOICES: { value: UiLanguage; label: MessageKey }[] = [
+  { value: "auto", label: "ui.settings.language.auto" },
+  { value: "english", label: "ui.settings.language.english" },
+  { value: "russian", label: "ui.settings.language.russian" },
+];
+
 /** A failure with no code behind it, built on this side — a string a hook was handed. */
 export function rawError(text: string): UiError {
   return { code: "raw", params: { detail: text }, message: text };

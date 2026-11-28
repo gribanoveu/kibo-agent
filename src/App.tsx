@@ -843,6 +843,8 @@ export default function App() {
         />
         {onboarding.open && (
           <Onboarding
+            uiLanguage={uiLanguage.picked ?? "auto"}
+            onUiLanguage={uiLanguage.choose}
             onSkip={onboarding.dismiss}
             onFinish={onboarding.finish}
             onTour={() => {

@@ -6,7 +6,7 @@ import { shouldOnboard, isDeepSeek } from "../lib/onboarding";
 import { IS_MAC } from "../lib/shortcuts";
 import { applyLanguage } from "../lib/i18n";
 import { useShortcuts } from "../hooks/useShortcuts";
-import { DEFAULT_TURN_LIMITS, type LlmSettings, type ProviderConfig, type ProviderView } from "../lib/settings";
+import { DEFAULT_TURN_LIMITS, type LlmSettings, type ProviderConfig, type ProviderView, type UiLanguage } from "../lib/settings";
 import type { FeatureView } from "../lib/features";
 
 const provider = (id: string): ProviderView => ({ id, baseUrl: "https://example.test/v1", hasApiKey: false });
@@ -62,9 +62,15 @@ const ops = (over: Partial<Parameters<typeof Onboarding>[0]["provider"]> = {}) =
   ...over,
 });
 
-const screenProps = (over: Parameters<typeof ops>[0] = {}, extrasOver: Parameters<typeof extras>[0] = {}) => ({
+const screenProps = (
+  over: Parameters<typeof ops>[0] = {},
+  extrasOver: Parameters<typeof extras>[0] = {},
+  language = "auto" as UiLanguage,
+) => ({
   provider: ops(over),
   features: extras(extrasOver),
+  uiLanguage: language,
+  onUiLanguage: mock((_language: UiLanguage) => {}),
   onSkip: mock(() => {}),
   onFinish: mock(() => {}),
   onTour: mock(() => {}),
@@ -705,5 +711,31 @@ describe("in Russian", () => {
     // The refusal is kept as it came, so another language reads it again.
     act(() => applyLanguage("english"));
     expect(screen.getByRole("alert").textContent).toContain("the provider is unavailable: no route");
+  });
+});
+
+describe("the language of the first screen", () => {
+  test("the welcome screen offers it as a tray of three, and the pick is the caller's to keep", () => {
+    const props = open();
+    expect(screen.getByText("Welcome to Kibo Agent")).toBeTruthy();
+    const tray = screen.getByRole("radiogroup", { name: "Interface language" });
+    expect(tray.querySelectorAll('[role="radio"]').length).toBe(3);
+    // A reader who cannot read English changes the language before anything else.
+    fireEvent.click(screen.getByRole("radio", { name: "Русский" }));
+    expect(props.onUiLanguage).toHaveBeenCalledWith("russian");
+  });
+
+  test("the segment of the language in use is the raised one", () => {
+    render(<Onboarding {...screenProps({}, {}, "russian")} />);
+    expect(screen.getByRole("radio", { name: "Русский" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: "English" }).getAttribute("aria-checked")).toBe("false");
+    // The system's own is a globe, and says so.
+    expect(screen.getByRole("radio", { name: "As the system is" }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  test("the tray is on every step, not only the first", () => {
+    open();
+    fireEvent.click(button("Get started"));
+    expect(screen.getByRole("radiogroup", { name: "Interface language" })).toBeTruthy();
   });
 });

@@ -16,7 +16,7 @@ import type { PanelItem } from "../types";
 import { MODES, sideOf, THEME_LABELS, themesOf, type Mode, type Theme, type ThemeChoice } from "../hooks/useTheme";
 import { FONT_SIZES, type FontSize } from "../hooks/useChatFontSize";
 import type { AlertPrefs, Attention } from "../lib/attention";
-import { t, useT, type MessageKey } from "../lib/i18n";
+import { t, UI_LANGUAGE_CHOICES, useT, type MessageKey } from "../lib/i18n";
 import "./Settings.css";
 import "./Segmented.css";
 
@@ -49,13 +49,6 @@ const LANGUAGES: { value: ReplyLanguage; label: MessageKey; hint: MessageKey }[]
   { value: "auto", label: "ui.settings.language.auto", hint: "ui.settings.reply.auto_hint" },
   { value: "english", label: "ui.settings.language.english", hint: "ui.settings.reply.english_hint" },
   { value: "russian", label: "ui.settings.language.russian", hint: "ui.settings.reply.russian_hint" },
-];
-
-/** The interface language itself: what the app's own texts are written in. */
-const UI_LANGUAGES: { value: UiLanguage; label: MessageKey }[] = [
-  { value: "auto", label: "ui.settings.language.auto" },
-  { value: "english", label: "ui.settings.language.english" },
-  { value: "russian", label: "ui.settings.language.russian" },
 ];
 
 /** What each skills folder is called here, and what reading it means. */
@@ -198,8 +191,8 @@ export function Settings({
             <div className="modal-field">
               <label>{t("ui.settings.language.interface")}</label>
               <Dropdown
-                label={t(UI_LANGUAGES.find((l) => l.value === uiLanguage)?.label ?? "ui.settings.language.auto")}
-                options={UI_LANGUAGES.map(({ value, label }) => ({ value, label: t(label) }))}
+                label={t(UI_LANGUAGE_CHOICES.find((l) => l.value === uiLanguage)?.label ?? "ui.settings.language.auto")}
+                options={UI_LANGUAGE_CHOICES.map(({ value, label }) => ({ value, label: t(label) }))}
                 value={uiLanguage}
                 onPick={(value) => onUiLanguage(value as UiLanguage)}
                 below

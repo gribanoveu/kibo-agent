@@ -24,6 +24,51 @@
   justify-content: space-between;
   padding: 12px 20px 4px;
 }
+/* The language stands in the layer's own corner, under every step's words. */
+.onboarding-lang-corner {
+  position: absolute;
+  left: 20px;
+  bottom: 22px;
+}
+/* The language, read as the sidebar reads Agent and Chat: one tray, the chosen
+   segment raised. Icons here, since the three share one slot and a word each
+   would be wider than the dots beside them. */
+.onboarding-lang {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--bg-panel-soft);
+  border-radius: var(--radius-md);
+}
+.onboarding-lang-opt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.onboarding-lang-opt:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.onboarding-lang-opt.active,
+.onboarding-lang-opt.active:hover {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.onboarding-lang-opt.active svg {
+  color: var(--accent);
+}
 .onboarding-dots {
   display: flex;
   align-items: center;
@@ -444,7 +489,9 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 6px 24px 32px;
+  /* A side margin wide enough that the centred buttons never run over the
+     language tray in the corner. */
+  padding: 6px 104px 32px;
 }
 .onboarding-foot-end {
   display: flex;

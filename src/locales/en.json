@@ -108,6 +108,7 @@
   "ui.onboarding.extras.lead": "Some parts of Kibo stay off until you ask for them — dictation, a MongoDB page, notes from a call. Turn on what you'll use.",
   "ui.onboarding.extras.note": "All of them, and the rest, are in the Catalog whenever you want them.",
   "ui.onboarding.extras.title": "A few extras",
+  "ui.onboarding.language.auto": "As the system is",
   "ui.onboarding.next": "Next",
   "ui.onboarding.provider.hide": "Hide the list",
   "ui.onboarding.provider.lead": "Kibo answers through a provider you already have an account with. Pick the one you use.",

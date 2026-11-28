@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Check, Search } from "lucide-react";
+import { Check, Globe, Search } from "lucide-react";
 import { KiboBrand } from "./KiboBrand";
 import { ProviderLogo } from "./ProviderLogo";
 import { useHeldShortcuts } from "../hooks/useShortcuts";
@@ -9,9 +9,9 @@ import { filterBy } from "../lib/providerForm";
 import { ONBOARDING_STEPS, extrasFor, isDeepSeek } from "../lib/onboarding";
 import { matches } from "../lib/shortcuts";
 import type { FeatureView } from "../lib/features";
-import type { ProviderConfig, ProviderKind } from "../lib/settings";
+import type { ProviderConfig, ProviderKind, UiLanguage } from "../lib/settings";
 import "./Onboarding.css";
-import { errorText, t, useT } from "../lib/i18n";
+import { errorText, t, useT, type MessageKey } from "../lib/i18n";
 
 /** Saving a provider and asking one for its models — what Settings' form is given too. */
 export type ProviderOps = {
@@ -35,6 +35,10 @@ export type FeatureOps = {
 type Props = {
   provider: ProviderOps;
   features: FeatureOps;
+  /** The interface language, and the picker's way to change it: the first
+      screen is read before anything in Settings can be reached. */
+  uiLanguage: UiLanguage;
+  onUiLanguage: (language: UiLanguage) => void;
   /** Not now: remembered, so the next launch opens the app as it is. */
   onSkip: () => void;
   /** A provider is saved and the screen is done with. */
@@ -54,7 +58,7 @@ type Props = {
  * the address and the model list want the whole window, not the room left
  * under a grid of them.
  */
-export function Onboarding({ provider, features, onSkip, onFinish, onTour }: Props) {
+export function Onboarding({ provider, features, uiLanguage, onUiLanguage, onSkip, onFinish, onTour }: Props) {
   // Subscribed: the wizard redraws where it stands when the language changes.
   useT();
   const [step, setStep] = useState(0);
@@ -127,6 +131,30 @@ export function Onboarding({ provider, features, onSkip, onFinish, onTour }: Pro
           onFinish={onFinish}
         />
       )}
+      {/* The corner, not the top bar: the top says where in the setup you are,
+          and the bottom-left is where the way out of a first screen has stood
+          in the app's own dialogs. */}
+      <div className="onboarding-lang-corner">
+        {/* The language is the one thing a first screen can be unreadable in:
+            someone who cannot read English reaches it here, before Settings.
+            A tray of three, read the way the sidebar reads Agent and Chat. */}
+        <div className="onboarding-lang" role="radiogroup" aria-label={t("ui.settings.language.interface")}>
+          {LANGUAGE_SEGMENTS.map(({ value, code, title }) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={uiLanguage === value}
+              aria-label={t(title)}
+              title={t(title)}
+              className={`onboarding-lang-opt${uiLanguage === value ? " active" : ""}`}
+              onClick={() => onUiLanguage(value)}
+            >
+              {code ?? <Globe size={13} aria-hidden />}
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
@@ -558,6 +586,17 @@ function ConnectStep({
     </div>
   );
 }
+
+/**
+ * The interface language as a tray: the system's own as a globe, and the two
+ * languages by the codes the world knows them by. The full name is the
+ * button's own, for the reader who is not sure what `EN` means.
+ */
+const LANGUAGE_SEGMENTS: { value: UiLanguage; code?: string; title: MessageKey }[] = [
+  { value: "auto", title: "ui.onboarding.language.auto" },
+  { value: "english", code: "EN", title: "ui.settings.language.english" },
+  { value: "russian", code: "RU", title: "ui.settings.language.russian" },
+];
 
 /** Everything else the form knows by name, searched — the same list Settings offers. */
 function Catalog({ onPick }: { onPick: (entry: BuiltinProvider) => void }) {
