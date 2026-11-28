@@ -125,10 +125,6 @@ pub enum ToolName {
     /// The MongoDB connections the user opened to the agent, read: their
     /// collections, documents, counts, aggregations, indexes (`docs/44-mongodb.md`, M-8).
     Mongo,
-    /// A document the user should read — a plan in `docs/`, a decision record,
-    /// a report — marked after it is written and again after a change worth
-    /// re-reading (`docs/67-document-handover.md`, DH-1).
-    HandOver,
     /// The pull request of the folder's branch on the user's Bitbucket, read:
     /// reviewers, builds, whether it can merge (`docs/62-bitbucket-prs.md`, BB-6).
     PullRequestStatus,
@@ -206,7 +202,6 @@ impl ToolName {
         ToolName::PullRequestStatus,
         ToolName::PullRequestCreate,
         ToolName::Present,
-        ToolName::HandOver,
         ToolName::ToolSearch,
         ToolName::Mcp,
     ];
@@ -265,7 +260,6 @@ impl ToolName {
             ToolName::PullRequestStatus => "pullRequestStatus",
             ToolName::PullRequestCreate => "pullRequestCreate",
             ToolName::Present => "present",
-            ToolName::HandOver => "handOver",
             ToolName::ToolSearch => crate::domain::mcp::TOOL_SEARCH,
             // The prefix, not a name: no tool is called just this.
             ToolName::Mcp => MCP_PREFIX,
@@ -341,7 +335,6 @@ impl ToolName {
                 | ToolName::DeepseekSearch
                 | ToolName::DeepseekFetch
                 | ToolName::Present
-                | ToolName::HandOver
                 | ToolName::ToolSearch
                 | ToolName::Mcp
         )
@@ -423,8 +416,6 @@ impl ToolName {
             | ToolName::PullRequestStatus
             // A copy of the chat's folder beside it; nothing there changes.
             | ToolName::Present
-            // A mark on a file already in the chat; nothing outside the chat.
-            | ToolName::HandOver
             | ToolName::ToolSearch => false,
         }
     }

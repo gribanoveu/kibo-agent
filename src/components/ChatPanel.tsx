@@ -48,9 +48,7 @@ import { OfferCards } from "./OfferCards";
 import { PrTaskCards } from "./PrTaskCards";
 import type { PrTasks } from "../lib/pullRequestView";
 import { presentedOf } from "../lib/prototype";
-import { handedOverOf } from "../lib/documents";
 import { PresentedCard, RestoredCard } from "./PresentedCard";
-import { DocumentCard } from "./DocumentCard";
 import { hasOpen } from "../lib/plan";
 import { ChatMenu, type ChatMenuItem } from "./ChatMenu";
 import { DiffView } from "./DiffView";
@@ -1475,9 +1473,6 @@ function renderBlock(
       // So is a page put in front of the user.
       const presented = presentedOf(block);
       if (presented) return <PresentedCard key={block.id} page={presented} onOpen={onOpenVersion} />;
-      // So is a document the model handed over — a card, not a step.
-      const handed = handedOverOf(block);
-      if (handed) return <DocumentCard key={block.id} doc={handed} onOpen={onOpenFile} />;
       // A helper run is a card of its own, like a background process, not a
       // row in the calls — a review here is the running or the failed one, a
       // settled one stood as its report above.
