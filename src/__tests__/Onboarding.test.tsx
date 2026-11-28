@@ -196,10 +196,10 @@ describe("the keys of the window behind it", () => {
 });
 
 describe("the offer of a tour", () => {
-  test("Show me around hands the window over, and closes the screen", async () => {
+  test("Take the tour hands the window over, and closes the screen", async () => {
     const props = await atExtrasStep();
     fireEvent.click(button("Next"));
-    fireEvent.click(button("Show me around"));
+    fireEvent.click(button("Take the tour"));
     expect(props.onTour).toHaveBeenCalledTimes(1);
     expect(props.onFinish).toHaveBeenCalledTimes(1);
   });
