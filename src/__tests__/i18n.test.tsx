@@ -176,6 +176,18 @@ describe("the catalogs", () => {
     }
   });
 
+  test("the Russian texts speak to one person: no «мы» beside an instruction", () => {
+    // `docs/65`: обращение на «вы»; «Настроим … подключите» переключало лицо
+    // посреди фразы. A first-person plural form in an interface text is that
+    // mistake coming back.
+    const firstPerson = /(^|[^а-яё])(настроим|подключим|проверим|начнём|включим|выключим|покажем|сохраним|вернём|откроем|поднимем|посмотрим|сделаем|запустим)([^а-яё]|$)/i;
+    const offenders = Object.entries(translated)
+      .filter(([key]) => key.startsWith("ui."))
+      .filter(([, text]) => firstPerson.test(text))
+      .map(([key]) => key);
+    expect(offenders).toEqual([]);
+  });
+
   test("the errors the Settings screen shows are translated too", () => {
     const areas = ["settings.", "keys.", "provider.", "workspace.", "chat.", "turn.", "internal"];
     const missing = Object.keys(source).filter(
