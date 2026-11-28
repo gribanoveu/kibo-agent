@@ -9,14 +9,29 @@ export const ONBOARDING_STEPS = ["welcome", "provider", "connect", "extras", "to
 
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
 
+/** What this window remembers about the first run. */
+export type OnboardingState = {
+  /** Said «Пропустить»: never asked again in this window. */
+  dismissed: boolean;
+  /** Walked through to its end: never asked again in this window. */
+  finished: boolean;
+  /** Was opened at least once — a setup begun and left, which comes back. */
+  started: boolean;
+};
+
 /**
- * Whether to show the screen: the settings have loaded, no provider is saved,
- * and it was not skipped. A provider is what makes the app able to answer at
- * all, so its absence — not a launch count — is what asks for setup.
+ * Whether to show the screen: the settings have loaded, it was neither skipped
+ * nor finished, and either no provider is saved or the screen was opened
+ * before. A provider is what makes the app able to answer at all, so its
+ * absence asks for setup; but one saved mid-way is not a finished setup —
+ * quitting there brings the screen back, until it is finished or skipped.
+ * A launch that finds a provider and never started the screen — an upgrade, or
+ * a setup done another way — is left alone (`docs/66-onboarding.md`).
  */
-export function shouldOnboard(settings: LlmSettings | null, dismissed: boolean): boolean {
-  if (dismissed || settings === null) return false;
-  return settings.providers.length === 0;
+export function shouldOnboard(settings: LlmSettings | null, state: OnboardingState): boolean {
+  if (settings === null) return false;
+  if (state.dismissed || state.finished) return false;
+  return settings.providers.length === 0 || state.started;
 }
 
 /**

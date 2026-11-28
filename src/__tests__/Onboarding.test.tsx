@@ -2,7 +2,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Onboarding } from "../components/Onboarding";
 import { useOnboarding } from "../hooks/useOnboarding";
-import { shouldOnboard, isDeepSeek } from "../lib/onboarding";
+import { shouldOnboard, isDeepSeek, type OnboardingState } from "../lib/onboarding";
 import { IS_MAC } from "../lib/shortcuts";
 import { applyLanguage } from "../lib/i18n";
 import { useShortcuts } from "../hooks/useShortcuts";
@@ -115,21 +115,38 @@ afterEach(() => {
   applyLanguage("auto", "en-US");
 });
 
+/** What this window remembers, unless a test says otherwise. */
+const remembered = (over: Partial<OnboardingState> = {}): OnboardingState => ({
+  dismissed: false,
+  finished: false,
+  started: false,
+  ...over,
+});
+
 describe("when the screen is due", () => {
   test("not while the settings are still being read", () => {
-    expect(shouldOnboard(null, false)).toBe(false);
+    expect(shouldOnboard(null, remembered())).toBe(false);
   });
 
   test("when nothing can answer yet", () => {
-    expect(shouldOnboard(settings(), false)).toBe(true);
+    expect(shouldOnboard(settings(), remembered())).toBe(true);
   });
 
-  test("not with a provider saved", () => {
-    expect(shouldOnboard(settings([provider("openai")]), false)).toBe(false);
+  test("not with a provider saved, when the screen was never opened", () => {
+    expect(shouldOnboard(settings([provider("openai")]), remembered())).toBe(false);
+  });
+
+  test("with a provider saved, when the setup was begun and left", () => {
+    // Connected, then quit: the provider is saved and the walk is not over.
+    expect(shouldOnboard(settings([provider("openai")]), remembered({ started: true }))).toBe(true);
   });
 
   test("not after it was skipped", () => {
-    expect(shouldOnboard(settings(), true)).toBe(false);
+    expect(shouldOnboard(settings(), remembered({ dismissed: true, started: true }))).toBe(false);
+  });
+
+  test("not after it was finished, even with no provider left", () => {
+    expect(shouldOnboard(settings(), remembered({ finished: true, started: true }))).toBe(false);
   });
 });
 
@@ -197,12 +214,15 @@ describe("the offer of a tour", () => {
 });
 
 function Harness({ llm }: { llm: LlmSettings | null }) {
-  const { open, dismiss } = useOnboarding(llm);
+  const { open, dismiss, finish } = useOnboarding(llm);
   return (
     <div>
       <span>{open ? "open" : "closed"}</span>
       <button type="button" onClick={dismiss}>
         skip
+      </button>
+      <button type="button" onClick={finish}>
+        finish
       </button>
     </div>
   );
@@ -221,6 +241,30 @@ describe("useOnboarding", () => {
   test("stays closed for a launch that found a provider", async () => {
     render(<Harness llm={settings([provider("openai")])} />);
     await waitFor(() => expect(state()).toBe("closed"));
+  });
+
+  test("opening remembers that the setup was begun", async () => {
+    render(<Harness llm={settings()} />);
+    await waitFor(() => expect(state()).toBe("open"));
+    expect(localStorage.getItem("atlas-onboarding-started")).toBe("true");
+  });
+
+  test("a provider saved mid-way brings it back on the next launch", async () => {
+    // The first launch had nothing to answer with, and its walk was left half done.
+    localStorage.setItem("atlas-onboarding-started", "true");
+    render(<Harness llm={settings([provider("openai")])} />);
+    await waitFor(() => expect(state()).toBe("open"));
+  });
+
+  test("a finish is remembered, and a provider removed later does not ask again", async () => {
+    const { rerender } = render(<Harness llm={settings()} />);
+    await waitFor(() => expect(state()).toBe("open"));
+    fireEvent.click(button("finish"));
+    expect(state()).toBe("closed");
+    expect(localStorage.getItem("atlas-onboarding-finished")).toBe("true");
+    rerender(<Harness llm={settings([])} />);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(state()).toBe("closed");
   });
 
   test("a skip is remembered", async () => {
