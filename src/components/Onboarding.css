@@ -223,11 +223,12 @@
   justify-content: center;
   width: 24px;
   height: 24px;
-  /* Down from the row's middle: a wordmark's optical centre is its x-height,
-     below the box it is drawn in, and a pencil centred in the box reads high
-     and crooked beside it. */
+  /* A chevron, not a pencil: the pencil's diagonal reads crooked wherever it
+     stands beside a wordmark, and this is a choice among cards, which the
+     sidebar's own selectors say with a chevron too. Nudged a breath down, to
+     the wordmark's x-height. */
   position: relative;
-  top: 6px;
+  top: 2px;
   border: 0;
   border-radius: var(--radius-pill);
   background: none;

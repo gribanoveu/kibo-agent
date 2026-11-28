@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Check, Globe, Pencil, Search } from "lucide-react";
+import { Check, ChevronDown, Globe, Search } from "lucide-react";
 import { KiboBrand } from "./KiboBrand";
 import { ProviderLogo } from "./ProviderLogo";
 import { useHeldShortcuts } from "../hooks/useShortcuts";
@@ -467,7 +467,7 @@ function ConnectStep({
             aria-label={t("ui.onboarding.connect.change")}
             onClick={onBack}
           >
-            <Pencil size={13} aria-hidden />
+            <ChevronDown size={16} aria-hidden />
           </button>
         </div>
         {/* An endpoint of its own has no mark to be named by. */}
