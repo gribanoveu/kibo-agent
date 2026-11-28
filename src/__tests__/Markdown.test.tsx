@@ -79,6 +79,10 @@ describe("Markdown", () => {
   });
 
   test("a fenced block has numbered lines and is coloured once closed", async () => {
+    // The first ask pays for the grammar, loaded in the highlight worker: on a
+    // cold machine that is past what `waitFor` gives. Ask once here, so the
+    // block under test finds its answer already made.
+    await highlight("fn main() {\n}", "rust");
     const { container } = render(<Markdown text={"```rust\nfn main() {\n}\n```"} streaming={false} />);
     const gutters = [...container.querySelectorAll(".md-code-gutter")].map((g) => g.textContent);
     expect(gutters).toEqual(["1", "2"]);
