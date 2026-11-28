@@ -224,7 +224,6 @@ function ExtrasStep({
           ))}
         </div>
         {features.error && <p className="onboarding-error">{features.error}</p>}
-        <p className="onboarding-note">{t("ui.onboarding.extras.note")}</p>
       </div>
 
       <footer className="onboarding-foot">

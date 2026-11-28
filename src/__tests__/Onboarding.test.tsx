@@ -104,7 +104,7 @@ const atExtrasStep = async (over: Parameters<typeof ops>[0] = {}, extrasOver: Pa
   fireEvent.click(button("Continue"));
   await waitFor(() => expect(button("Connect")).toBeTruthy());
   fireEvent.click(button("Connect"));
-  await waitFor(() => expect(screen.getByText("A few extras")).toBeTruthy());
+  await waitFor(() => expect(screen.getByText("Optional")).toBeTruthy());
   return props;
 };
 
@@ -366,7 +366,7 @@ describe("choosing a provider and connecting it", () => {
 
     fireEvent.click(button("Connect"));
     // Saved, and on to the extras: closing the screen is the last step's job.
-    await waitFor(() => expect(screen.getByText("A few extras")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Optional")).toBeTruthy());
     expect(props.onFinish).not.toHaveBeenCalled();
     fireEvent.click(button("Next"));
     fireEvent.click(button("Start working"));
@@ -383,7 +383,7 @@ describe("choosing a provider and connecting it", () => {
     await waitFor(() => expect(screen.getByRole("radio", { name: "b-model" })).toBeTruthy());
     fireEvent.click(screen.getByRole("radio", { name: "b-model" }));
     fireEvent.click(button("Connect"));
-    await waitFor(() => expect(screen.getByText("A few extras")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Optional")).toBeTruthy());
     expect((props.provider.onSave as ReturnType<typeof mock>).mock.calls[0][0].model).toBe("b-model");
   });
 
@@ -400,7 +400,7 @@ describe("choosing a provider and connecting it", () => {
     expect(props.provider.onSave).not.toHaveBeenCalled();
 
     fireEvent.click(button("Save anyway"));
-    await waitFor(() => expect(screen.getByText("A few extras")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Optional")).toBeTruthy());
     // Saved without a pin: "auto" is the provider's own default.
     expect((props.provider.onSave as ReturnType<typeof mock>).mock.calls[0][0].model).toBeNull();
   });
@@ -415,7 +415,7 @@ describe("choosing a provider and connecting it", () => {
     expect(document.querySelector(".onboarding-note")).toBeNull();
     fireEvent.click(button("Connect"));
 
-    await waitFor(() => expect(screen.getByText("A few extras")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Optional")).toBeTruthy());
     const saved = (props.provider.onSave as ReturnType<typeof mock>).mock.calls[0][0] as ProviderConfig;
     expect(saved.trustedCertPem).toContain("BEGIN CERTIFICATE");
     expect(saved.requestHeaders?.["User-Agent"]).toContain("Kibo-Agent");
@@ -477,7 +477,7 @@ describe("choosing a provider and connecting it", () => {
     // The new check is the one whose list is pinned and saved.
     await act(async () => release(["new-model"]));
     fireEvent.click(button("Connect"));
-    await waitFor(() => expect(screen.getByText("A few extras")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Optional")).toBeTruthy());
     expect((props.provider.onSave as ReturnType<typeof mock>).mock.calls[0][0]).toMatchObject({
       baseUrl: "https://api.openai.com/v2",
       model: "new-model",
@@ -530,7 +530,7 @@ describe("choosing a provider and connecting it", () => {
 
     await waitFor(() => expect(button("Connect")).toBeTruthy());
     fireEvent.keyDown(field("Name"), { code: "Enter", key: "Enter" });
-    await waitFor(() => expect(screen.getByText("A few extras")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Optional")).toBeTruthy());
     fireEvent.click(button("Next"));
     fireEvent.click(button("Start working"));
     expect(props.onFinish).toHaveBeenCalledTimes(1);
@@ -614,7 +614,7 @@ describe("the extras", () => {
     fireEvent.click(button("Continue"));
     await waitFor(() => expect(button("Connect")).toBeTruthy());
     fireEvent.click(button("Connect"));
-    await waitFor(() => expect(screen.getByText("A few extras")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Optional")).toBeTruthy());
 
     expect(screen.getByText("Provider balance in one line")).toBeTruthy();
     expect(screen.getByText("DeepSeek search in one line")).toBeTruthy();
@@ -663,7 +663,7 @@ describe("the extras", () => {
     fireEvent.click(button("Continue"));
     await waitFor(() => expect(button("Connect")).toBeTruthy());
     fireEvent.click(button("Connect"));
-    await waitFor(() => expect(screen.getByText("A few extras")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Optional")).toBeTruthy());
 
     fireEvent.click(button("Back"));
     // Not a blank form: an empty key deletes the one that was just stored.
@@ -671,7 +671,7 @@ describe("the extras", () => {
     expect(field(/API key/).value).toBe("sk-kept");
 
     fireEvent.click(button("Connect"));
-    await waitFor(() => expect(screen.getByText("A few extras")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Optional")).toBeTruthy());
     expect((props.provider.onSave as ReturnType<typeof mock>).mock.calls[1][1]).toBe("sk-kept");
   });
 });
