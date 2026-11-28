@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Check, ChevronDown, Globe, Search } from "lucide-react";
+import { ArrowLeft, Check, Globe, Search } from "lucide-react";
 import { KiboBrand } from "./KiboBrand";
 import { ProviderLogo } from "./ProviderLogo";
 import { useHeldShortcuts } from "../hooks/useShortcuts";
@@ -457,18 +457,16 @@ function ConnectStep({
         }}
       >
         <div className="onboarding-picked">
-          <ProviderLogo id={custom ? undefined : draft.entry?.id} name={draft.entry?.name} className="onboarding-logo" />
-          {/* Beside the mark, not in a row of its own: the address is the Base
-              URL field's to show, and this only says which provider it is. */}
-          <button
-            className="onboarding-change"
-            type="button"
-            title={t("ui.onboarding.connect.change")}
-            aria-label={t("ui.onboarding.connect.change")}
-            onClick={onBack}
-          >
-            <ChevronDown size={16} aria-hidden />
+          {/* The way back to the cards, at the step's own left edge — the footer's
+              Back is gone from this step, so this is the only one, and a pill
+              says it is a way out rather than a setting. */}
+          <button className="onboarding-back" type="button" onClick={onBack}>
+            <ArrowLeft size={14} aria-hidden />
+            {t("ui.onboarding.back")}
           </button>
+          <ProviderLogo id={custom ? undefined : draft.entry?.id} name={draft.entry?.name} className="onboarding-logo" />
+          {/* The empty third column keeps the mark in the middle of the row. */}
+          <span />
         </div>
         {/* An endpoint of its own has no mark to be named by. */}
         {custom && <h1 className="onboarding-title">{t("ui.onboarding.connect.custom")}</h1>}
@@ -563,9 +561,6 @@ function ConnectStep({
       </div>
 
       <footer className="onboarding-foot">
-        <button className="btn btn-ghost onboarding-btn" type="button" onClick={onBack}>
-          {t("ui.onboarding.back")}
-        </button>
         <div className="onboarding-foot-end">
           {provider.error && <span className="onboarding-error">{provider.error}</span>}
           {refused !== null && (

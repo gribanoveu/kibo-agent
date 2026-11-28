@@ -273,7 +273,7 @@ describe("choosing a provider and connecting it", () => {
     atProviderStep();
     fireEvent.click(card(/OpenAI/));
     expect(field("Name").value).toBe("openai");
-    expect(field("Base URL").value).toBe("https://api.openai.com/v1");
+    expect(field("API address").value).toBe("https://api.openai.com/v1");
   });
 
   test("the card's protocol and address come with it", async () => {
@@ -295,7 +295,7 @@ describe("choosing a provider and connecting it", () => {
     expect(button("Continue").disabled).toBe(true);
     fireEvent.change(field("Name"), { target: { value: "mine" } });
     expect(button("Continue").disabled).toBe(true);
-    fireEvent.change(field("Base URL"), { target: { value: "https://llm.corp.test/v1" } });
+    fireEvent.change(field("API address"), { target: { value: "https://llm.corp.test/v1" } });
     expect(button("Continue").disabled).toBe(false);
   });
 
@@ -304,7 +304,7 @@ describe("choosing a provider and connecting it", () => {
     fireEvent.click(card(/Other/));
     fireEvent.click(screen.getByRole("radio", { name: "Anthropic" }));
     fireEvent.change(field("Name"), { target: { value: "corp" } });
-    fireEvent.change(field("Base URL"), { target: { value: "https://llm.corp.test" } });
+    fireEvent.change(field("API address"), { target: { value: "https://llm.corp.test" } });
     fireEvent.click(button("Continue"));
 
     await waitFor(() => expect(props.provider.onProbe).toHaveBeenCalledTimes(1));
@@ -339,7 +339,7 @@ describe("choosing a provider and connecting it", () => {
     fireEvent.click(button("Continue"));
     await waitFor(() => expect(screen.getByRole("radiogroup", { name: "Model" })).toBeTruthy());
 
-    fireEvent.click(button("Change"));
+    fireEvent.click(button("Back"));
     fireEvent.click(card(/DeepSeek/));
     expect(screen.queryByRole("radiogroup", { name: "Model" })).toBeNull();
     expect(button("Continue")).toBeTruthy();
@@ -451,7 +451,7 @@ describe("choosing a provider and connecting it", () => {
     fireEvent.click(button("Continue"));
     await waitFor(() => expect(screen.getByRole("radiogroup", { name: "Model" })).toBeTruthy());
 
-    fireEvent.change(field("Base URL"), { target: { value: "https://api.openai.com/v2" } });
+    fireEvent.change(field("API address"), { target: { value: "https://api.openai.com/v2" } });
     expect(screen.queryByRole("radiogroup", { name: "Model" })).toBeNull();
     expect(button("Continue")).toBeTruthy();
   });
@@ -465,7 +465,7 @@ describe("choosing a provider and connecting it", () => {
 
     // The address is edited while the check is in flight: the form is ready
     // to check again, and a new check starts before the old one answers.
-    fireEvent.change(field("Base URL"), { target: { value: "https://api.openai.com/v2" } });
+    fireEvent.change(field("API address"), { target: { value: "https://api.openai.com/v2" } });
     expect(button("Continue")).toBeTruthy();
     fireEvent.click(button("Continue"));
 
@@ -514,7 +514,7 @@ describe("choosing a provider and connecting it", () => {
     fireEvent.click(card(/OpenAI/));
     fireEvent.change(field(/API key/), { target: { value: "sk-secret" } });
 
-    fireEvent.click(button("Change"));
+    fireEvent.click(button("Back"));
     fireEvent.click(card(/DeepSeek/));
     expect(field(/API key/).value).toBe("");
     fireEvent.click(button("Continue"));
@@ -564,13 +564,13 @@ describe("choosing a provider and connecting it", () => {
 
     // And a press on the row is the same pick. The list stays open behind the
     // cards, so the way back finds it there.
-    fireEvent.click(button("Change"));
+    fireEvent.click(button("Back"));
     fireEvent.change(search(), { target: { value: "groq" } });
     fireEvent.click(screen.getAllByRole("button", { name: /groq/i })[0]);
     expect(field("Name").value).toBe("groq");
   });
 
-  test("a provider picked takes the cards' place, and Change brings them back", () => {
+  test("a provider picked takes the cards' place, and Back brings them back", () => {
     atProviderStep();
     fireEvent.click(card(/OpenAI/));
 
@@ -578,7 +578,7 @@ describe("choosing a provider and connecting it", () => {
     expect(screen.queryByRole("button", { name: /Anthropic/ })).toBeNull();
     expect(field("Name").value).toBe("openai");
 
-    fireEvent.click(button("Change"));
+    fireEvent.click(button("Back"));
     expect(screen.getByRole("button", { name: /Anthropic/ })).toBeTruthy();
     expect(screen.queryByLabelText("Name")).toBeNull();
 

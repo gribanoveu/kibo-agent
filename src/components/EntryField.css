@@ -1,7 +1,9 @@
 .entry-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  /* The label sits a little clear of its own box: at 4 the two read as one
+     block, and a field's label is read before the field. */
+  gap: 7px;
   min-width: 0;
   flex: 1;
 }

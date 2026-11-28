@@ -210,32 +210,29 @@
   white-space: nowrap;
 }
 
-/* The provider picked, where the cards were: one line, and the way back to
-   them — the step stays as short as the choice makes it. */
+/* The provider picked, where the cards were: the way back at the left edge, the
+   mark in the middle, and nothing beside the name. */
 .onboarding-picked {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  gap: 8px;
+  width: 100%;
 }
-.onboarding-change {
+.onboarding-back {
+  justify-self: start;
   display: flex;
   align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  /* A chevron, not a pencil: the pencil's diagonal reads crooked wherever it
-     stands beside a wordmark, and this is a choice among cards, which the
-     sidebar's own selectors say with a chevron too. Nudged a breath down, to
-     the wordmark's x-height. */
-  position: relative;
-  top: 2px;
-  border: 0;
+  gap: 4px;
+  padding: 5px 12px 5px 9px;
+  border: 1px solid var(--border);
   border-radius: var(--radius-pill);
   background: none;
-  color: var(--text-faint);
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: var(--fs-xs);
   cursor: pointer;
 }
-.onboarding-change:hover {
+.onboarding-back:hover {
   background: var(--bg-hover);
   color: var(--text);
 }
