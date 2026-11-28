@@ -864,6 +864,10 @@ mod tests {
             "cat < id_rs{a..a}",
             "cat < *",
             "cat {.env,README.md}",
+            "cat .en?",
+            "cat .en[vy]",
+            "cat < .en?",
+            "cat < .env[0-9]",
         ] {
             assert_eq!(classify(command), CommandRisk::Ask, "{command}");
         }

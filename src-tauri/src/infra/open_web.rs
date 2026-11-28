@@ -287,7 +287,10 @@ fn unescape(markdown: &str) -> String {
 /// localhost.
 // ponytail: checked at resolution, not at connection — a host that resolves
 // differently a second time (DNS rebinding) gets past it; pin the address in
-// ureq's resolver if that ever matters.
+// ureq's resolver if that ever matters. A network-specific NAT64 prefix
+// (RFC 6052, a length of its own choosing) is the same shape and is not
+// knowable from here: `is_public` reads the well-known and the local-use
+// prefixes, and a host that runs a prefix of its own is the way past this.
 fn public(url: &Url) -> Result<(), WebSearchError> {
     let refuse = |why: &str| Err(WebSearchError::NotAllowed(format!("{url} {why}")));
     if !matches!(url.scheme(), "http" | "https") {
@@ -330,10 +333,18 @@ fn is_public(ip: IpAddr) -> bool {
                 return is_public(IpAddr::V4(v4));
             }
             let seg = a.segments();
-            // NAT64's well-known prefix reaches the IPv4 it carries (RFC 6052).
-            if seg[0] == 0x0064 && seg[1] == 0xff9b && seg[2..6].iter().all(|&s| s == 0) {
-                let v4 = Ipv4Addr::new((seg[6] >> 8) as u8, seg[6] as u8, (seg[7] >> 8) as u8, seg[7] as u8);
-                return is_public(IpAddr::V4(v4));
+            if seg[0] == 0x0064 && seg[1] == 0xff9b {
+                // The local-use prefix (RFC 8215) translates only to the
+                // IPv4s this machine's own network reaches, so it is never
+                // the web — whatever it carries.
+                if seg[2] == 0x0001 {
+                    return false;
+                }
+                // The well-known prefix reaches the IPv4 it carries (RFC 6052).
+                if seg[2..6].iter().all(|&s| s == 0) {
+                    let v4 = Ipv4Addr::new((seg[6] >> 8) as u8, seg[6] as u8, (seg[7] >> 8) as u8, seg[7] as u8);
+                    return is_public(IpAddr::V4(v4));
+                }
             }
             let first = seg[0];
             !(a.is_loopback()
@@ -594,6 +605,8 @@ mod tests {
             "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1",
             // The deprecated compatible form and NAT64 carry an IPv4 too.
             "::127.0.0.1", "::10.0.0.5", "::7f00:1", "64:ff9b::7f00:1", "64:ff9b::a00:5", "64:ff9b::a9fe:a9fe",
+            // The local-use NAT64 prefix reaches this network's IPv4s.
+            "64:ff9b:1::7f00:1", "64:ff9b:1::a00:5", "64:ff9b:1::1",
         ] {
             assert!(!is_public(ip.parse().unwrap()), "{ip}");
         }
