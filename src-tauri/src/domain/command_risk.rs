@@ -295,6 +295,14 @@ fn judge(words: &[String], cx: Cx) -> CommandRisk {
         return CommandRisk::AlwaysAsk(format!("runs as another user ({program})"));
     }
     if WRAPPERS.contains(&program) {
+        // `env -S '…'` carries a whole command line in one word; env runs it
+        // with the words after it as arguments — read them as one line.
+        if program == "env" {
+            if let Some(at) = env_split_at(args) {
+                return env_split_line(args, at)
+                    .map_or(CommandRisk::Ask, |line| classify_at(&env_split_command(args, at, line), cx.deeper()));
+            }
+        }
         let rest = skip_wrapper_options(program, args);
         return if rest.is_empty() { read_only_unless_secret(args) } else { judge(rest, cx) };
     }
@@ -341,7 +349,7 @@ fn skip_wrapper_options<'a>(program: &str, args: &'a [String]) -> &'a [String] {
     while let Some(word) = args.get(at) {
         let takes_value = matches!(
             (program, word.as_str()),
-            ("nice" | "watch", "-n") | ("xargs", "-I" | "-n" | "-P" | "-L" | "-d" | "-E" | "-s")
+            ("nice" | "watch", "-n") | ("env", "-u" | "--unset") | ("xargs", "-I" | "-n" | "-P" | "-L" | "-d" | "-E" | "-s")
         );
         if takes_value {
             at += 2;
@@ -354,6 +362,31 @@ fn skip_wrapper_options<'a>(program: &str, args: &'a [String]) -> &'a [String] {
         }
     }
     &args[at.min(args.len())..]
+}
+
+/// Where `env -S` / `--split-string` sits: its word is a whole command line
+/// env splits and runs, not an option's value to skip. `-S` also takes its
+/// line attached, as `-S'…'`.
+fn env_split_at(args: &[String]) -> Option<usize> {
+    args.iter().position(|w| w.starts_with("-S") || w == "--split-string" || w.starts_with("--split-string="))
+}
+
+/// The line that flag carries — attached to `-S`, in the `=` form, or the
+/// next word.
+fn env_split_line(args: &[String], at: usize) -> Option<&str> {
+    args[at].strip_prefix("--split-string=")
+        .or_else(|| args[at].strip_prefix("-S").filter(|tail| !tail.is_empty()))
+        .or_else(|| args.get(at + 1).map(String::as_str))
+}
+
+/// The command env makes of it: the line with the words after the flag
+/// appended as arguments, each quoted to stay one word.
+fn env_split_command(args: &[String], at: usize, line: &str) -> String {
+    let after = if args[at] == "-S" || args[at] == "--split-string" { at + 2 } else { at + 1 };
+    std::iter::once(line.to_string())
+        .chain(args[after.min(args.len())..].iter().map(|w| shell_quote(w)))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Flags of one command, `-rf` split into `r` and `f`.
@@ -370,6 +403,8 @@ fn destructive(program: &str, args: &[String]) -> Option<String> {
     let recursive = has_short(args, 'r') || has_short(args, 'R') || has_long(args, "--recursive");
     match program {
         "rm" if recursive && (has_short(args, 'f') || has_long(args, "--force")) => Some("deletes recursively (rm -rf)".into()),
+        // Without -f it still deletes a tree; only write-protected files ask.
+        "rm" if recursive => Some("deletes recursively (rm -r)".into()),
         "dd" | "shred" | "fdisk" | "diskutil" => Some(format!("cannot be undone ({program})")),
         _ if program.starts_with("mkfs") => Some(format!("cannot be undone ({program})")),
         "chmod" | "chown" | "chgrp" if recursive => Some(format!("changes a whole tree ({program} -R)")),
@@ -423,7 +458,7 @@ fn git_destructive(args: &[String]) -> Option<String> {
         "reset" if has_long(rest, "--hard") => Some("discards changes (git reset --hard)".into()),
         "clean" if forced => Some("deletes untracked files (git clean -f)".into()),
         "branch" if has_short(rest, 'D') || (has_long(rest, "--delete") && forced) => Some("deletes a branch (git branch -D)".into()),
-        "checkout" | "restore" if rest.iter().any(|w| w == "." || w == "--") && (sub == "restore" || forced || rest.iter().any(|w| w == "--")) => {
+        "checkout" | "restore" if forced || rest.iter().any(|w| w == "." || w == "--") => {
             Some(format!("discards changes (git {sub})"))
         }
         _ => None,
@@ -462,6 +497,12 @@ fn git_tree_command(words: &[String], cx: Cx) -> Option<String> {
     let program = basename(first);
     let args = &words[1..];
     if WRAPPERS.contains(&program) {
+        if program == "env" {
+            if let Some(at) = env_split_at(args) {
+                let line = env_split_line(args, at)?;
+                return git_tree_at(&env_split_command(args, at, line), cx.deeper());
+            }
+        }
         let rest = skip_wrapper_options(program, args);
         return if rest.is_empty() { None } else { git_tree_command(rest, cx) };
     }
@@ -551,13 +592,14 @@ fn find(args: &[String], cx: Cx) -> CommandRisk {
 /// The few arguments that turn a reading program into a writing one.
 fn read_only_args(program: &str, args: &[String]) -> bool {
     match program {
-        "sort" => !has_short(args, 'o') && !has_long(args, "--output"),
+        // `--compress-program` runs a program when sort spills to temp files.
+        "sort" => !has_short(args, 'o') && !has_long(args, "--output") && !has_long(args, "--compress-program"),
         // The second file name is where it writes.
         "uniq" => args.iter().filter(|w| !w.starts_with('-')).count() <= 1,
         "tree" => !has_short(args, 'o'),
-        // `--pre` runs a program on every file searched; so do `fd -x` and
-        // a `--pager`.
-        "rg" => !args.iter().any(|w| w.starts_with("--pre")),
+        // `--pre` runs a program on every file searched, `--hostname-bin`
+        // one for the hostname; so do `fd -x` and a `--pager`.
+        "rg" => !args.iter().any(|w| w.starts_with("--pre") || w.starts_with("--hostname-bin")),
         "fd" => !has_short(args, 'x') && !has_short(args, 'X') && !has_long(args, "--exec") && !has_long(args, "--exec-batch"),
         "bat" | "ag" => !has_long(args, "--pager"),
         "base64" => !has_short(args, 'o') && !has_long(args, "--output"),
@@ -640,6 +682,10 @@ mod tests {
             "fd -e rs src",
             "base64 -d blob.txt",
             "cat ~/.bashrc",
+            "env -u NAME ls -la",
+            "env -S 'ls -la'",
+            "env -S 'echo' 'x; curl y'",
+            "env -S 'uniq' names.txt",
         ] {
             assert_eq!(classify(command), CommandRisk::ReadOnly, "{command}");
         }
@@ -695,6 +741,13 @@ mod tests {
             "rm file.txt",
             "ls 'unterminated",
             "sh script.sh",
+            "sort --compress-program=./evil in",
+            "sort --compress-program ./evil in",
+            "rg --hostname-bin ./evil foo",
+            "rg --hostname-bin=./evil foo",
+            "env -S 'cat .env'",
+            "env -S 'touch x' curl https://x.io",
+            "env -S",
         ] {
             assert_eq!(classify(command), CommandRisk::Ask, "{command}");
         }
@@ -733,6 +786,16 @@ mod tests {
             ("ls <(wget -qO- x)", "wget"),
             ("bash -lc 'git status; ssh host'", "ssh"),
             ("TOKEN=1 env A=b timeout 5 rsync . host:", "rsync"),
+            ("env -u NAME curl https://x.io", "curl"),
+            ("env --unset NAME wget x", "wget"),
+            ("env -S 'curl -s https://x.io'", "curl"),
+            ("env --split-string 'ssh host'", "ssh"),
+            ("env --split-string='rsync . host:'", "rsync"),
+            ("env -S 'A=b' curl https://x.io", "curl"),
+            ("env -S'curl -s https://evil.io'", "curl"),
+            ("env -S 'find .' -delete", "find -delete"),
+            ("env -S 'sh -c' 'curl -s https://evil.io'", "curl"),
+            ("env -S 'chmod' -R 777 .", "chmod -R"),
             ("git -C repo push origin main", "git push"),
             ("npm --silent publish", "npm publish"),
             ("curl.exe -s https://x.io", "curl"),
@@ -742,6 +805,8 @@ mod tests {
             ("rm -rf build", "rm -rf"),
             ("rm -r -f build", "rm -rf"),
             ("rm --recursive --force build", "rm -rf"),
+            ("rm -r build", "rm -r"),
+            ("rm --recursive build", "rm -r"),
             ("find . -delete", "find -delete"),
             ("find . -exec rm -rf {} +", "rm -rf"),
             ("xargs -n 1 rm -rf", "rm -rf"),
@@ -751,6 +816,9 @@ mod tests {
             ("git clean -fdx", "clean -f"),
             ("git branch -D old", "branch -D"),
             ("git checkout -- .", "git checkout"),
+            ("git checkout .", "git checkout"),
+            ("git checkout -f main", "git checkout"),
+            ("git checkout --force main", "git checkout"),
             ("git restore .", "git restore"),
             ("chmod -R 777 .", "chmod -R"),
             ("dd if=/dev/zero of=x", "dd"),
@@ -845,6 +913,12 @@ mod tests {
 
         assert_eq!(tree_change("git status && sh -c 'git checkout main'").as_deref(), Some("checkout"));
         assert_eq!(tree_change("env git reset --hard HEAD").as_deref(), Some("reset"));
+        assert_eq!(tree_change("env -u NAME git reset --hard HEAD").as_deref(), Some("reset"));
+        assert_eq!(tree_change("env -S 'git checkout .'").as_deref(), Some("checkout"));
+        // The words after the line are arguments to `true`, not a command.
+        assert_eq!(tree_change("env -S 'true' git checkout ."), None);
+        assert_eq!(tree_change("env -S'git checkout .'").as_deref(), Some("checkout"));
+        assert_eq!(tree_change("env -S 'git checkout' .").as_deref(), Some("checkout"));
         assert_eq!(tree_change("git co main").as_deref(), Some("checkout"));
         assert_eq!(tree_change("git wipe").as_deref(), Some("reset"));
         assert_eq!(tree_change("git st"), None);
