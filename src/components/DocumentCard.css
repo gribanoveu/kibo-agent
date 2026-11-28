@@ -1,0 +1,51 @@
+.document-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card);
+  font-size: var(--fs-md);
+}
+
+.document-icon {
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.document-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.document-title {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.document-meta {
+  color: var(--text-secondary);
+  font-size: var(--fs-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.document-open {
+  align-self: flex-start;
+  padding: 4px 10px;
+  font-size: var(--fs-sm);
+  color: var(--accent);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-button);
+  cursor: pointer;
+}
+
+.document-open:hover {
+  background: var(--bg-button-hover);
+}

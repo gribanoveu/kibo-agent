@@ -92,6 +92,7 @@ export const LABELS: Record<string, string> = {
   pullRequestStatus: "Pull request",
   pullRequestCreate: "Create pull request",
   present: "Prototype",
+  handOver: "Hand over",
   toolSearch: "Find tools",
 };
 
@@ -741,6 +742,7 @@ const ACTIVE_VERBS: Record<string, string> = {
   Todo: "Updating the checklist",
   Plan: "Writing the plan",
   Finding: "Reporting",
+  "Hand over": "Handing over",
   Status: "Checking git status",
   Diff: "Reading the diff",
   Blame: "Reading the blame of",
@@ -786,6 +788,7 @@ const RUN_PHRASES: Record<string, (n: number) => string> = {
   Todo: () => "updated the checklist",
   Plan: () => "wrote the plan",
   Finding: (n) => `reported ${n === 1 ? "a finding" : `${n} findings`}`,
+  "Hand over": (n) => `handed over ${n === 1 ? "a document" : `${n} documents`}`,
   Explore: (n) => `explored ${n === 1 ? "a question" : `${n} questions`}`,
   "Kube list": (n) => `listed ${n === 1 ? "a kind" : `${n} kinds`}`,
   "Kube get": (n) => `read ${n === 1 ? "an object" : `${n} objects`}`,
