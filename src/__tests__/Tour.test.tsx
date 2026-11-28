@@ -151,7 +151,7 @@ describe("the tour", () => {
     render(<Tour onDone={() => {}} />);
     next();
 
-    expect(screen.getByText(/opens the agent's panels/)).toBeTruthy();
+    expect(screen.getByText(/skills and MCP servers are connected/)).toBeTruthy();
     // Read as a sentence, not as the menu itself: the menu cannot be opened
     // under the dim, and a list of nine is not what a tour is for.
     expect(screen.queryByText("Terminal")).toBeNull();
