@@ -510,7 +510,7 @@ function ConnectStep({
           </Field>
           <Field
             label={t("ui.onboarding.connect.api_key")}
-            hint={draft.id === "ollama" ? t("ui.onboarding.connect.ollama_hint") : t("ui.onboarding.connect.key_hint")}
+            hint={draft.id === "ollama" ? t("ui.onboarding.connect.ollama_hint") : undefined}
           >
             <input
               className="entry-input"

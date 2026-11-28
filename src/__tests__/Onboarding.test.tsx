@@ -714,6 +714,18 @@ describe("in Russian", () => {
   });
 });
 
+describe("what the key's step promises", () => {
+  test("nothing stands under the key's field: the step's own line says where it goes", () => {
+    open();
+    fireEvent.click(button("Get started"));
+    fireEvent.click(card(/OpenAI/));
+    // The backend does read the key back — to put it in the request — so
+    // "never read back" under the field was a promise the app cannot keep.
+    expect(document.querySelector(".entry-hint")).toBeNull();
+    expect(screen.getByText(/sent only to the provider you pick/)).toBeTruthy();
+  });
+});
+
 describe("the language of the first screen", () => {
   test("the welcome screen offers it as a tray of three, and the pick is the caller's to keep", () => {
     const props = open();
