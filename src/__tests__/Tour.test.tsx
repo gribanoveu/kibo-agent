@@ -315,7 +315,7 @@ describe("in Russian", () => {
 
     act(() => applyLanguage("russian"));
     expect(screen.getByText("Агент и чат")).toBeTruthy();
-    expect(screen.getByText(/^В Kibo два режима/)).toBeTruthy();
+    expect(screen.getByText(/^Два режима на выбор/)).toBeTruthy();
     // The step it is on does not move: the first, with Back disabled.
     expect(screen.getByText("1 / 10")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Назад" }) as HTMLButtonElement).disabled).toBe(true);

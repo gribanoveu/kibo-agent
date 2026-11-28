@@ -223,7 +223,7 @@
   "ui.tour.ide.title": "The IDE layout",
   "ui.tour.label": "Tour: {title}",
   "ui.tour.leave": "Leave the tour",
-  "ui.tour.mode.body": "Kibo has two modes. Agent works in a folder: it reads code, edits files and runs commands. It also uses whatever you have added. Chat is simply a conversation with the model, with no files or commands.",
+  "ui.tour.mode.body": "Two modes to choose from. In Agent, Kibo works in a folder: it reads and edits code, runs commands, uses what you have added. In Chat, it just talks with the model. Only Agent needs a folder.",
   "ui.tour.mode.title": "Agent and chat",
   "ui.tour.model.body": "The model that answers is at the top of this panel, its thinking level under it. At the bottom, asking first: on, a whole turn runs without asking — edits and commands alike; off, each of them waits for your yes. The line outside says which it is, ask or auto.",
   "ui.tour.model.title": "The model, and asking first",
