@@ -212,27 +212,27 @@
 
 /* The provider picked, where the cards were: one line, and the way back to
    them — the step stays as short as the choice makes it. */
-.onboarding-chosen {
+/* The provider picked: its mark, and the way back to the list beside it. */
+.onboarding-picked {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  padding: 3px 4px 3px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  text-align: left;
+  gap: 8px;
 }
-.onboarding-chosen .onboarding-btn {
-  padding: 6px 14px;
-  font-size: var(--fs-sm);
-}
-.onboarding-chosen-host {
-  font-size: var(--fs-sm);
+.onboarding-change {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
   color: var(--text-faint);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  cursor: pointer;
+}
+.onboarding-change:hover {
+  background: var(--bg-hover);
+  color: var(--text);
 }
 
 /* The catalog behind the cards: a line of text, not another card. */
@@ -307,7 +307,7 @@
 .onboarding-form {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 16px;
   width: 100%;
   text-align: left;
 }

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Info } from "lucide-react";
 import { matches } from "../lib/shortcuts";
+import { t } from "../lib/i18n";
 import "./InfoTip.css";
 
 /**
@@ -65,7 +66,7 @@ export function InfoTip({ text, below = false }: { text: string; below?: boolean
       <button
         type="button"
         className="info-tip-btn"
-        aria-label="More info"
+        aria-label={t("ui.common.more_info")}
         aria-expanded={shown}
         onPointerEnter={() => setHovered(true)}
         onPointerLeave={() => setHovered(false)}

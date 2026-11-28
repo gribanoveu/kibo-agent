@@ -718,14 +718,18 @@ describe("in Russian", () => {
 });
 
 describe("what the key's step promises", () => {
-  test("nothing stands under the key's field: the step's own line says where it goes", () => {
+  test("nothing stands under the key's field: its own ⓘ carries the sentence", () => {
     open();
     fireEvent.click(button("Get started"));
     fireEvent.click(card(/OpenAI/));
     // The backend does read the key back — to put it in the request — so
     // "never read back" under the field was a promise the app cannot keep.
     expect(document.querySelector(".entry-hint")).toBeNull();
-    expect(screen.getByText(/encrypted on disk and sent only to the provider you choose/)).toBeTruthy();
+    // What it says instead is one press away, beside the label.
+    fireEvent.click(screen.getByRole("button", { name: "More info" }));
+    expect(screen.getByRole("tooltip").textContent).toContain(
+      "encrypted on disk and sent only to the provider you choose",
+    );
   });
 });
 

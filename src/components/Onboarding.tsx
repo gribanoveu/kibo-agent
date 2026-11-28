@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Check, Globe, Search } from "lucide-react";
+import { Check, Globe, Pencil, Search } from "lucide-react";
 import { KiboBrand } from "./KiboBrand";
 import { ProviderLogo } from "./ProviderLogo";
 import { useHeldShortcuts } from "../hooks/useShortcuts";
@@ -456,21 +456,22 @@ function ConnectStep({
           submit();
         }}
       >
-        <ProviderLogo id={custom ? undefined : draft.entry?.id} name={draft.entry?.name} className="onboarding-logo" />
-        {/* A chosen provider is named by its mark and its address below: a
-            heading saying the same thing twice is a line of the window spent
-            on nothing. An endpoint of its own has no mark to be named by. */}
-        {custom && <h1 className="onboarding-title">{t("ui.onboarding.connect.custom")}</h1>}
-        <p className="onboarding-lead">{t("ui.onboarding.connect.lead")}</p>
-
-        <div className="onboarding-chosen">
-          <span className="onboarding-chosen-host">
-            {hostOf(draft.baseUrl) || t("ui.onboarding.connect.own_address")}
-          </span>
-          <button className="btn btn-ghost onboarding-btn" type="button" onClick={onBack}>
-            {t("ui.onboarding.connect.change")}
+        <div className="onboarding-picked">
+          <ProviderLogo id={custom ? undefined : draft.entry?.id} name={draft.entry?.name} className="onboarding-logo" />
+          {/* Beside the mark, not in a row of its own: the address is the Base
+              URL field's to show, and this only says which provider it is. */}
+          <button
+            className="onboarding-change"
+            type="button"
+            title={t("ui.onboarding.connect.change")}
+            aria-label={t("ui.onboarding.connect.change")}
+            onClick={onBack}
+          >
+            <Pencil size={13} aria-hidden />
           </button>
         </div>
+        {/* An endpoint of its own has no mark to be named by. */}
+        {custom && <h1 className="onboarding-title">{t("ui.onboarding.connect.custom")}</h1>}
 
         <div className="onboarding-form">
           {custom && (
@@ -510,6 +511,7 @@ function ConnectStep({
           </Field>
           <Field
             label={t("ui.onboarding.connect.api_key")}
+            info={t("ui.onboarding.connect.key_info")}
             hint={draft.id === "ollama" ? t("ui.onboarding.connect.ollama_hint") : undefined}
           >
             <input
