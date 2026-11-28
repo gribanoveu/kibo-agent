@@ -98,6 +98,18 @@
   background: var(--bg-hover);
 }
 
+/* The steps, in one column the height of the layer: a wrapper only so that the
+   question about leaving can hide them all at once, without unmounting a step
+   whose form and fetched models a Back has to find again. */
+.onboarding-steps {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.onboarding-steps[hidden] {
+  display: none;
+}
 /* A step: its words in the middle of the window, its buttons under them. */
 .onboarding-page {
   flex: 1;

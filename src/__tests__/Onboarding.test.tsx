@@ -299,16 +299,34 @@ describe("the welcome step", () => {
     expect(screen.getByText("Connect a model")).toBeTruthy();
   });
 
-  test("Skip for now on the welcome step", () => {
+  test("Skip for now asks first, and skipping is its own button", () => {
     const props = open();
     fireEvent.click(button("Skip for now"));
+    // Nothing is given up by the question being asked.
+    expect(props.onSkip).not.toHaveBeenCalled();
+    expect(screen.getByText("The wizard will not open again")).toBeTruthy();
+    // Where a provider goes instead, named the way Settings names it.
+    expect(screen.getByText(/in Settings, under Models/)).toBeTruthy();
+    fireEvent.click(button("Okay"));
     expect(props.onSkip).toHaveBeenCalledTimes(1);
   });
 
-  test("the corner Skip leaves from any step", () => {
+  test("the corner Skip asks from any step too", () => {
     const props = atProviderStep();
     fireEvent.click(button("Skip"));
+    expect(props.onSkip).not.toHaveBeenCalled();
+    fireEvent.click(button("Okay"));
     expect(props.onSkip).toHaveBeenCalledTimes(1);
+  });
+
+  test("Back from the question leaves the step as it was, without a mark", () => {
+    const props = atProviderStep();
+    fireEvent.click(card(/OpenAI/));
+    fireEvent.click(button("Skip"));
+    fireEvent.click(button("Back"));
+    // The form it came from, and nothing skipped: a key typed there is still there.
+    expect(field("Name").value).toBe("openai");
+    expect(props.onSkip).not.toHaveBeenCalled();
   });
 });
 

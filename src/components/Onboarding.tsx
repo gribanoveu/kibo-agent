@@ -71,6 +71,9 @@ export function Onboarding({ provider, features, uiLanguage, onUiLanguage, onSki
   // key would be saved as "no key", and that deletes the one that was there.
   const [draft, setDraft] = useState<Draft>(BLANK);
   const [key, setKey] = useState("");
+  // Skipping says what is lost before it is done: the steps stay mounted under
+  // it, so Back finds the step as it was left — models fetched and all.
+  const [confirmingSkip, setConfirmingSkip] = useState(false);
 
   const choose = (entry: BuiltinProvider) => {
     // A key typed for one provider is not the next one's: the check would send
@@ -85,52 +88,61 @@ export function Onboarding({ provider, features, uiLanguage, onUiLanguage, onSki
   return (
     <div className="onboarding text-scale" role="dialog" aria-modal="true" aria-label={t("ui.onboarding.title")}>
       <div className="onboarding-top">
-        <div className="onboarding-dots" aria-hidden="true">
-          {ONBOARDING_STEPS.map((name, i) => (
-            <span key={name} className={`onboarding-dot${i === step ? " active" : ""}`} />
-          ))}
-        </div>
-        <button className="onboarding-skip" type="button" onClick={onSkip}>
-          {t("ui.onboarding.skip")}
-        </button>
+        {/* Where in the setup this is, and nothing while the question is
+            whether to leave it. */}
+        {!confirmingSkip && (
+          <div className="onboarding-dots" aria-hidden="true">
+            {ONBOARDING_STEPS.map((name, i) => (
+              <span key={name} className={`onboarding-dot${i === step ? " active" : ""}`} />
+            ))}
+          </div>
+        )}
+        {!confirmingSkip && (
+          <button className="onboarding-skip" type="button" onClick={() => setConfirmingSkip(true)}>
+            {t("ui.onboarding.skip")}
+          </button>
+        )}
       </div>
-      {step === 0 && <Welcome onNext={() => setStep(1)} onSkip={onSkip} />}
-      {/* Kept mounted while a later step is up, so the way back finds the page
-          as it was left rather than a fresh one. */}
-      {step >= 1 && <ProviderStep hidden={step !== 1} onBack={() => setStep(0)} onChoose={choose} />}
-      {step >= 2 && (
-        <ConnectStep
-          provider={provider}
-          draft={draft}
-          apiKey={key}
-          hidden={step !== 2}
-          onEdit={edit}
-          onKey={setKey}
-          onBack={() => setStep(1)}
-          onDone={() => setStep(3)}
-        />
-      )}
-      {step === 3 && (
-        <ExtrasStep
-          features={features}
-          // A balance and a search are DeepSeek's own endpoints: with another
-          // provider the two switches would change nothing, so they are not
-          // offered here — the Catalog still has them.
-          deepseek={isDeepSeek(draft.baseUrl)}
-          onBack={() => setStep(2)}
-          onNext={() => setStep(4)}
-        />
-      )}
-      {step === 4 && (
-        <TourStep
-          onTour={() => {
-            onTour();
-            onFinish();
-          }}
-          onBack={() => setStep(3)}
-          onFinish={onFinish}
-        />
-      )}
+      <div className="onboarding-steps" hidden={confirmingSkip}>
+        {step === 0 && <Welcome onNext={() => setStep(1)} onSkip={() => setConfirmingSkip(true)} />}
+        {/* Kept mounted while a later step is up, so the way back finds the page
+            as it was left rather than a fresh one. */}
+        {step >= 1 && <ProviderStep hidden={step !== 1} onBack={() => setStep(0)} onChoose={choose} />}
+        {step >= 2 && (
+          <ConnectStep
+            provider={provider}
+            draft={draft}
+            apiKey={key}
+            hidden={step !== 2}
+            onEdit={edit}
+            onKey={setKey}
+            onBack={() => setStep(1)}
+            onDone={() => setStep(3)}
+          />
+        )}
+        {step === 3 && (
+          <ExtrasStep
+            features={features}
+            // A balance and a search are DeepSeek's own endpoints: with another
+            // provider the two switches would change nothing, so they are not
+            // offered here — the Catalog still has them.
+            deepseek={isDeepSeek(draft.baseUrl)}
+            onBack={() => setStep(2)}
+            onNext={() => setStep(4)}
+          />
+        )}
+        {step === 4 && (
+          <TourStep
+            onTour={() => {
+              onTour();
+              onFinish();
+            }}
+            onBack={() => setStep(3)}
+            onFinish={onFinish}
+          />
+        )}
+      </div>
+      {confirmingSkip && <SkipStep onBack={() => setConfirmingSkip(false)} onOk={onSkip} />}
       {/* The corner, not the top bar: the top says where in the setup you are,
           and the bottom-left is where the way out of a first screen has stood
           in the app's own dialogs. */}
@@ -173,6 +185,31 @@ function Welcome({ onNext, onSkip }: { onNext: () => void; onSkip: () => void })
         </button>
         <button className="btn btn-ghost" type="button" onClick={onSkip}>
           {t("ui.onboarding.welcome.skip")}
+        </button>
+      </footer>
+    </div>
+  );
+}
+
+/**
+ * What skipping costs, said before it is done: where a provider goes instead,
+ * and that the wizard will not open by itself again. The only button here that
+ * skips is the one the user means — the corner's and the footer's both lead to
+ * this step, and Back leaves it without a mark.
+ */
+function SkipStep({ onBack, onOk }: { onBack: () => void; onOk: () => void }) {
+  return (
+    <div className="onboarding-page">
+      <div className="onboarding-body">
+        <h1 className="onboarding-title">{t("ui.onboarding.skip_confirm.title")}</h1>
+        <p className="onboarding-lead">{t("ui.onboarding.skip_confirm.lead", { section: t("ui.settings.section.models") })}</p>
+      </div>
+      <footer className="onboarding-foot">
+        <button className="btn btn-primary" type="button" autoFocus onClick={onOk}>
+          {t("ui.onboarding.skip_confirm.ok")}
+        </button>
+        <button className="btn btn-ghost" type="button" onClick={onBack}>
+          {t("ui.onboarding.back")}
         </button>
       </footer>
     </div>
