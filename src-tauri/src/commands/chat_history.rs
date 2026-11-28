@@ -13,6 +13,7 @@ use crate::domain::llm::LlmMessage;
 use crate::domain::tools::Task;
 use crate::infra::chat_store;
 use crate::services::{chat_title, llm_session};
+use crate::domain::ui_error::UiError;
 
 use super::blocking;
 use super::agent_state::AgentState;
@@ -25,7 +26,7 @@ use super::agent_state::AgentState;
 pub async fn chat_list(
     workspace: Option<String>,
     state: State<'_, Arc<AgentState>>,
-) -> Result<Vec<ChatSummary>, String> {
+) -> Result<Vec<ChatSummary>, UiError> {
     let Some(workspace) = state.ui_workspace(&workspace)? else {
         return Ok(Vec::new());
     };
@@ -36,7 +37,7 @@ pub async fn chat_list(
 /// journal: with no turn of this chat running, the journal is replayed
 /// over the record and saved back at once (`services::chat_recovery`).
 #[tauri::command]
-pub async fn chat_load(id: String, state: State<'_, Arc<AgentState>>) -> Result<ChatRecord, String> {
+pub async fn chat_load(id: String, state: State<'_, Arc<AgentState>>) -> Result<ChatRecord, UiError> {
     let state = Arc::clone(&state);
     blocking(move || {
         // Read here, beside the replay, not before the queue: a turn that
@@ -60,7 +61,7 @@ pub async fn chat_journal_blocks(
     todos: Vec<Task>,
     plan: Option<String>,
     from: usize,
-) -> Result<(), String> {
+) -> Result<(), UiError> {
     blocking(move || {
         let body = serde_json::json!({ "blocks": blocks, "todos": todos, "plan": plan, "from": from });
         chat_store::journal_append(&id, &turn_id, "blocks", &body, 0)
@@ -85,7 +86,7 @@ pub async fn chat_save(
     branched_from: Option<String>,
     workspace: Option<String>,
     turn_id: Option<String>,
-) -> Result<ChatSummary, String> {
+) -> Result<ChatSummary, UiError> {
     // A background chat still saves under its own checkout, even if another
     // chat has since opened a different folder in the window; a new one under
     // the folder it was typed in (`workspace`).
@@ -96,7 +97,7 @@ pub async fn chat_save(
         // Read here, beside the write, not before the queue: the next turn
         // may start while this save waits, and its journal must survive.
         let mid_turn = session.is_running() || session.paused.load(std::sync::atomic::Ordering::SeqCst);
-        let first = !chat_store::exists(&id).map_err(|e| e.to_string())?;
+        let first = !chat_store::exists(&id).map_err(UiError::from)?;
         let branch = crate::infra::git_head::current_branch(&workspace);
         let saved = if mid_turn {
             chat_store::save_keep_journal(
@@ -126,7 +127,7 @@ pub async fn chat_save(
                 turn_id.as_deref(),
             )
         };
-        let summary = saved.map_err(|e| e.to_string())?;
+        let summary = saved.map_err(UiError::from)?;
         // The chat speaks through the provider it was begun on: the first
         // save stamps it, later ones are a no-op. Best effort — the chat is
         // saved; an unpinned chat speaks through the active provider, as
@@ -135,7 +136,7 @@ pub async fn chat_save(
         if first {
             super::approval::remember_new_chat(&state, &id);
         }
-        Ok::<_, String>(summary)
+        Ok::<_, UiError>(summary)
     })
     .await
 }
@@ -143,14 +144,14 @@ pub async fn chat_save(
 /// Moves one saved agent chat to a clean worktree from its current branch.
 /// The source checkout and every other chat are left exactly where they are.
 #[tauri::command]
-pub async fn chat_move_to_worktree(id: String, state: State<'_, Arc<AgentState>>) -> Result<String, String> {
+pub async fn chat_move_to_worktree(id: String, state: State<'_, Arc<AgentState>>) -> Result<String, UiError> {
     state.ensure_chat_idle(&id)?;
     let state = Arc::clone(&state);
     blocking(move || move_to_worktree(&id, &state)).await
 }
 
-fn move_to_worktree(id: &str, state: &AgentState) -> Result<String, String> {
-    let record = chat_store::load(id).map_err(|e| e.to_string())?;
+fn move_to_worktree(id: &str, state: &AgentState) -> Result<String, UiError> {
+    let record = chat_store::load(id).map_err(UiError::from)?;
     if record.role.is_some() {
         return Err("only an agent chat can move to a worktree".into());
     }
@@ -158,15 +159,15 @@ fn move_to_worktree(id: &str, state: &AgentState) -> Result<String, String> {
         return Err("this chat is already in its own worktree".into());
     }
     state.ensure_chat_idle(id)?;
-    let root = std::path::Path::new(&record.workspace).canonicalize().map_err(|e| e.to_string())?;
+    let root = std::path::Path::new(&record.workspace).canonicalize().map_err(UiError::from)?;
     let base = crate::infra::git_head::current_branch(&root)
         .ok_or_else(|| "the chat's folder is not on a git branch".to_string())?;
     let worktrees = crate::infra::app_dir::ensure()?.join("worktrees");
-    let path = crate::infra::git_branches::add_agent_worktree(&root, &base, id, &worktrees).map_err(|e| e.to_string())?;
+    let path = crate::infra::git_branches::add_agent_worktree(&root, &base, id, &worktrees).map_err(UiError::from)?;
     // Store the plain spelling `chat_workspace`, cleanup and later turns
     // read it back under (no `\\?\` on Windows).
-    let shown = crate::infra::paths::canonicalize_plain(&path).map_err(|e| e.to_string())?.display().to_string();
-    chat_store::relocate(id, &shown, &base).map_err(|e| e.to_string())?;
+    let shown = crate::infra::paths::canonicalize_plain(&path).map_err(UiError::from)?.display().to_string();
+    chat_store::relocate(id, &shown, &base).map_err(UiError::from)?;
     Ok(shown)
 }
 
@@ -175,11 +176,11 @@ fn move_to_worktree(id: &str, state: &AgentState) -> Result<String, String> {
 /// list when it returns. A failure is only reported: the chat keeps the name it
 /// was saved with.
 #[tauri::command]
-pub async fn chat_generate_title(id: String) -> Result<(), String> {
+pub async fn chat_generate_title(id: String) -> Result<(), UiError> {
     // A request to the provider, which would freeze the IPC loop for its duration.
     blocking(move || {
-        let session = llm_session::resolve_for(None, Some(&id)).map_err(|e| e.to_string())?;
-        chat_title::name(&session, &id).map(|_| ()).map_err(|e| e.to_string())
+        let session = llm_session::resolve_for(None, Some(&id)).map_err(UiError::from)?;
+        chat_title::name(&session, &id).map(|_| ()).map_err(UiError::from)
     })
     .await
 }
@@ -188,12 +189,12 @@ pub async fn chat_generate_title(id: String) -> Result<(), String> {
 /// theirs — it comes back from the system save dialog — so nothing here
 /// second-guesses where it points.
 #[tauri::command]
-pub async fn chat_export(id: String, path: String) -> Result<(), String> {
+pub async fn chat_export(id: String, path: String) -> Result<(), UiError> {
     blocking(move || chat_store::export(&id, std::path::Path::new(&path))).await
 }
 
 #[tauri::command]
-pub async fn chat_set_archived(id: String, archived: bool) -> Result<(), String> {
+pub async fn chat_set_archived(id: String, archived: bool) -> Result<(), UiError> {
     blocking(move || chat_store::set_archived(&id, archived)).await
 }
 
@@ -201,41 +202,41 @@ pub async fn chat_set_archived(id: String, archived: bool) -> Result<(), String>
 /// `model: None` is "auto": the provider's own pin decides. Like pinning a
 /// chat to the sidebar, this is not conversation: `updated_at` stands.
 #[tauri::command]
-pub async fn chat_model_set(id: String, provider: String, model: Option<String>) -> Result<(), String> {
+pub async fn chat_model_set(id: String, provider: String, model: Option<String>) -> Result<(), UiError> {
     blocking(move || chat_store::set_model(&id, &ChatModel { provider, model })).await
 }
 
 #[tauri::command]
-pub async fn chat_set_pinned(id: String, pinned: bool) -> Result<(), String> {
+pub async fn chat_set_pinned(id: String, pinned: bool) -> Result<(), UiError> {
     blocking(move || chat_store::set_pinned(&id, pinned)).await
 }
 
 /// The chat folders of a set — Chat mode's, or the one every project shares —
 /// in the user's order.
 #[tauri::command]
-pub async fn chat_group_list(list: GroupList) -> Result<Vec<ChatGroup>, String> {
+pub async fn chat_group_list(list: GroupList) -> Result<Vec<ChatGroup>, UiError> {
     blocking(move || chat_store::groups(list)).await
 }
 
 #[tauri::command]
-pub async fn chat_group_create(list: GroupList, name: String) -> Result<ChatGroup, String> {
+pub async fn chat_group_create(list: GroupList, name: String) -> Result<ChatGroup, UiError> {
     blocking(move || chat_store::create_group(list, &name)).await
 }
 
 #[tauri::command]
-pub async fn chat_group_rename(list: GroupList, id: String, name: String) -> Result<(), String> {
+pub async fn chat_group_rename(list: GroupList, id: String, name: String) -> Result<(), UiError> {
     blocking(move || chat_store::rename_group(list, &id, &name)).await
 }
 
 /// Removing the folder files its chats under no folder — the chats stay.
 #[tauri::command]
-pub async fn chat_group_delete(list: GroupList, id: String) -> Result<(), String> {
+pub async fn chat_group_delete(list: GroupList, id: String) -> Result<(), UiError> {
     blocking(move || chat_store::delete_group(list, &id)).await
 }
 
 /// Moves a chat into a folder, or out to no folder with `None`.
 #[tauri::command]
-pub async fn chat_set_group(id: String, group: Option<String>) -> Result<(), String> {
+pub async fn chat_set_group(id: String, group: Option<String>) -> Result<(), UiError> {
     blocking(move || chat_store::set_group(&id, group.as_deref())).await
 }
 
@@ -244,12 +245,12 @@ pub async fn chat_delete(
     id: String,
     state: State<'_, Arc<AgentState>>,
     processes: State<'_, Arc<crate::infra::background::Processes>>,
-) -> Result<(), String> {
+) -> Result<(), UiError> {
     let state = Arc::clone(&state);
     let processes = Arc::clone(&processes);
     blocking(move || {
         cleanup_worktree(&id, &state)?;
-        crate::services::plain_chat::delete_chat(&id, &processes).map_err(|e| e.to_string())
+        crate::services::plain_chat::delete_chat(&id, &processes).map_err(UiError::from)
     })
     .await
 }
@@ -257,8 +258,8 @@ pub async fn chat_delete(
 /// A clean, unshared worktree no folder of the window is open in (F-8) can
 /// go with its chat. Anything else stays on disk: deleting a transcript
 /// never deletes work.
-fn cleanup_worktree(id: &str, state: &AgentState) -> Result<(), String> {
-    let record = chat_store::load(id).map_err(|e| e.to_string())?;
+fn cleanup_worktree(id: &str, state: &AgentState) -> Result<(), UiError> {
+    let record = chat_store::load(id).map_err(UiError::from)?;
     if record.role.is_none() {
         state.ensure_chat_idle(id)?;
     }
@@ -275,7 +276,7 @@ fn cleanup_worktree(id: &str, state: &AgentState) -> Result<(), String> {
     if !state.root_is_idle(&root) {
         return Ok(());
     }
-    if chat_store::list(&root.display().to_string()).map_err(|e| e.to_string())?.len() != 1 {
+    if chat_store::list(&root.display().to_string()).map_err(UiError::from)?.len() != 1 {
         return Ok(());
     }
     // A dirty or locked worktree is deliberately left whole. Its transcript
@@ -327,7 +328,7 @@ mod tests {
             assert_eq!(record.worktree_base.as_deref(), Some(base.as_str()));
             assert_eq!(std::fs::read_to_string(root.join("a.rs")).unwrap(), "dirty source\n");
             assert_eq!(std::fs::read_to_string(path.join("a.rs")).unwrap(), "one\n");
-            assert!(move_to_worktree("move-me", &state).unwrap_err().contains("already"));
+            assert!(move_to_worktree("move-me", &state).unwrap_err().message.contains("already"));
         });
     }
 
@@ -349,7 +350,7 @@ mod tests {
             cleanup_worktree("dirty", &state).unwrap();
             cleanup_worktree("shared", &state).unwrap();
             cleanup_worktree("open", &state).unwrap();
-            assert!(cleanup_worktree("running", &state).unwrap_err().contains("running"));
+            assert!(cleanup_worktree("running", &state).unwrap_err().message.contains("running"));
             for path in [&dirty, &shared, &open, &running] {
                 assert!(path.exists(), "{} must stay", path.display());
             }

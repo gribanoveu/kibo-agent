@@ -40,27 +40,35 @@ use crate::infra::background::Processes;
 use crate::services::llm_session;
 use crate::services::turn_setup::{self, FolderHandles, FolderTurn, TurnSetupError};
 use crate::services::workspace_index::WorkspaceIndex;
+use crate::domain::ui_error::UiError;
 
 use super::chat_events::chat_event_sink;
 
 use super::agent_state::{AgentState, SessionHandle, RunningTurn};
 
-/// What a start or a resume refuses with: a plain message (admission, a
-/// closed folder), or a turn that failed with work to keep. Untagged, so
-/// the window reads a string as before and an object as [`TurnFailure`].
+/// What a start or a resume refuses with: a failure (admission, a closed
+/// folder), or a turn that failed with work to keep. Untagged, so the window
+/// tells the two apart by `recovery` (`src/lib/chat.ts`).
 #[derive(Debug, serde::Serialize)]
 #[serde(untagged)]
 pub enum ChatTurnError {
-    Message(String),
+    Message(UiError),
     Failed(TurnFailure),
+}
+
+/// A refusal on its way out of a command with no turn behind it.
+impl From<UiError> for ChatTurnError {
+    fn from(error: UiError) -> Self {
+        Self::Message(error)
+    }
 }
 
 impl ChatTurnError {
     /// The message a window shows, whichever kind this is.
     pub fn message(&self) -> &str {
         match self {
-            Self::Message(message) => message,
-            Self::Failed(failure) => &failure.message,
+            Self::Message(message) => &message.message,
+            Self::Failed(failure) => &failure.message.message,
         }
     }
 }
@@ -156,12 +164,12 @@ pub async fn chat_start<R: Runtime>(
     workspace: Option<String>,
 ) -> Result<ChatStreamOutcome, ChatTurnError> {
     let state = state.inner().clone();
-    let (workspace, worktree_base) = state.chat_workspace_in(&chat_id, workspace.as_deref()).map_err(ChatTurnError::Message)?;
+    let (workspace, worktree_base) = state.chat_workspace_in(&chat_id, workspace.as_deref())?;
     let session = state.session(&chat_id);
     // Admission before anything about the session is touched: a refused
     // start must leave the running turn's stop flag and journal alone.
-    let running = state.begin_running(&chat_id, parallel_limit(), &workspace).map_err(ChatTurnError::Message)?;
-    state.still_open(&workspace).map_err(ChatTurnError::Message)?;
+    let running = state.begin_running(&chat_id, parallel_limit(), &workspace)?;
+    state.still_open(&workspace)?;
     // An unsaved chat stays in this folder when the window moves to another.
     session.home.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(|| workspace.clone());
     // A stray stop from a turn that already finished must not end this one
@@ -191,9 +199,9 @@ pub async fn chat_resume<R: Runtime>(
     plan: Option<String>,
 ) -> Result<ChatStreamOutcome, ChatTurnError> {
     let state = state.inner().clone();
-    let (workspace, worktree_base) = state.chat_workspace(&chat_id).map_err(ChatTurnError::Message)?;
+    let (workspace, worktree_base) = state.chat_workspace(&chat_id)?;
     let session = state.session(&chat_id);
-    let running = state.begin_resume(&chat_id, parallel_limit(), &workspace).map_err(ChatTurnError::Message)?;
+    let running = state.begin_resume(&chat_id, parallel_limit(), &workspace)?;
     if let Err(closed) = state.still_open(&workspace) {
         // `begin_resume` took the card's pause: given back while the turn
         // still counts as running, so no fresh start slips in between and
@@ -217,7 +225,7 @@ pub async fn chat_preview(
     chat_id: String,
     calls: Vec<PendingToolCall>,
     state: State<'_, Arc<AgentState>>,
-) -> Result<Vec<ToolPreview>, String> {
+) -> Result<Vec<ToolPreview>, UiError> {
     let (workspace, worktree_base) = state.chat_workspace(&chat_id)?;
     let calls: Vec<LlmToolCall> = calls
         .into_iter()
@@ -229,8 +237,8 @@ pub async fn chat_preview(
         .collect();
     // Reads the files the calls would change, and diffs them.
     super::blocking(move || {
-        let scope = ToolScope::new(&workspace).map_err(|e| e.to_string())?;
-        Ok::<_, String>(preview::preview_round(&scope, &calls, worktree_base.as_deref()))
+        let scope = ToolScope::new(&workspace).map_err(UiError::raw)?;
+        Ok::<_, UiError>(preview::preview_round(&scope, &calls, worktree_base.as_deref()))
     })
     .await
 }
@@ -263,7 +271,7 @@ pub async fn chat_compact<R: Runtime>(
     chat_id: String,
     app: AppHandle<R>,
     state: State<'_, Arc<AgentState>>,
-) -> Result<Option<CompactedHistory>, String> {
+) -> Result<Option<CompactedHistory>, UiError> {
     let state = Arc::clone(&state);
     let sink = chat_event_sink(&app, turn_id);
     // A summary is an ordinary request to the provider, and a request on the
@@ -272,14 +280,14 @@ pub async fn chat_compact<R: Runtime>(
     // marker row — so it all happens off the loop, as `chat_context_usage`.
     tauri::async_runtime::spawn_blocking(move || {
         let workspace = state.chat_prompt_workspace(&chat_id)?;
-        let session = llm_session::resolve_for(None, Some(&chat_id)).map_err(|e| e.to_string())?;
+        let session = llm_session::resolve_for(None, Some(&chat_id)).map_err(UiError::from)?;
         let (frame, system, tools) = next_request_frame(&app, &state, workspace);
         let anchor = chat_anchor(&state, &chat_id);
         let current = crate::domain::request_marker::fingerprint(&system, &tools, &messages);
         compact_anchored(&session, frame, &messages, force, sink, anchor.as_ref(), &current)
     })
     .await
-    .map_err(|e| format!("the compaction thread failed: {e}"))?
+    .map_err(|e| UiError::internal(format!("the compaction thread failed: {e}")))?
 }
 
 /// Folds the older history when the next request is worth it — or at once,
@@ -291,7 +299,7 @@ pub(super) fn compact(
     messages: &[LlmMessage],
     force: bool,
     sink: ChatEventSink,
-) -> Result<Option<CompactedHistory>, String> {
+) -> Result<Option<CompactedHistory>, UiError> {
     compact_anchored(session, frame, messages, force, sink, None, &crate::domain::request_marker::RequestFingerprint::empty())
 }
 
@@ -305,25 +313,25 @@ pub(super) fn compact_anchored(
     sink: ChatEventSink,
     anchor: Option<&crate::domain::request_marker::Anchor>,
     current: &crate::domain::request_marker::RequestFingerprint,
-) -> Result<Option<CompactedHistory>, String> {
+) -> Result<Option<CompactedHistory>, UiError> {
     let started = || sink(ChatTurnEvent { seq: 1, round: 0, target_id: None, event: ChatEventPayload::HistoryCompacting });
     context_compaction::anchored_compact_if_needed(session, frame, messages, force, &started, anchor, current)
         .map(|compacted| compacted.map(|c| CompactedHistory { history: c.history, folded: c.folded }))
-        .map_err(|e| e.to_string())
+        .map_err(UiError::from)
 }
 
 /// The message that stands for the part of a chat being rewound away from —
 /// `messages`, from the rewound message on — for the window to add after the
 /// conversation it keeps. `None` when the summary came back empty.
 #[tauri::command]
-pub async fn chat_branch_summary(messages: Vec<LlmMessage>, chat_id: String) -> Result<Option<LlmMessage>, String> {
+pub async fn chat_branch_summary(messages: Vec<LlmMessage>, chat_id: String) -> Result<Option<LlmMessage>, UiError> {
     // A request to the provider: off the IPC loop, as a compaction's.
     tauri::async_runtime::spawn_blocking(move || {
-        let session = llm_session::resolve_for(None, Some(&chat_id)).map_err(|e| e.to_string())?;
-        context_compaction::summarize_branch(&session, &messages).map_err(|e| e.to_string())
+        let session = llm_session::resolve_for(None, Some(&chat_id)).map_err(UiError::from)?;
+        context_compaction::summarize_branch(&session, &messages).map_err(UiError::from)
     })
     .await
-    .map_err(|e| format!("the summary thread failed: {e}"))?
+    .map_err(|e| UiError::internal(format!("the summary thread failed: {e}")))?
 }
 
 /// What the next request will cost, for the window's meter.
@@ -340,17 +348,17 @@ pub async fn chat_context_usage<R: Runtime>(
     chat_id: String,
     app: AppHandle<R>,
     state: State<'_, Arc<AgentState>>,
-) -> Result<ContextUsage, String> {
+) -> Result<ContextUsage, UiError> {
     let state = Arc::clone(&state);
     super::blocking(move || {
         let workspace = state.chat_prompt_workspace(&chat_id)?;
         // The chat's own provider: the meter measures the session the turn
         // will actually use (docs/64-chat-model.md).
-        let session = llm_session::resolve_for(None, Some(&chat_id)).map_err(|e| e.to_string())?;
+        let session = llm_session::resolve_for(None, Some(&chat_id)).map_err(UiError::from)?;
         let (frame, system, tools) = next_request_frame(&app, &state, workspace);
         let anchor = chat_anchor(&state, &chat_id);
         let current = crate::domain::request_marker::fingerprint(&system, &tools, &messages);
-        Ok::<_, String>(context_compaction::anchored_usage(&session, frame, &messages, anchor.as_ref(), &current))
+        Ok::<_, UiError>(context_compaction::anchored_usage(&session, frame, &messages, anchor.as_ref(), &current))
     })
     .await
 }
@@ -384,7 +392,7 @@ pub async fn next_prompt_log(
     turn_id: String,
     user: String,
     state: State<'_, Arc<AgentState>>,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, UiError> {
     let Some(finished) = state.session(&chat_id).take_finished(&turn_id) else {
         return Ok(None);
     };
@@ -394,7 +402,7 @@ pub async fn next_prompt_log(
 
 /// What the user sent after the journaled turn `id`.
 #[tauri::command]
-pub async fn next_prompt_sent(id: String, text: String) -> Result<(), String> {
+pub async fn next_prompt_sent(id: String, text: String) -> Result<(), UiError> {
     super::blocking(move || crate::infra::next_prompt_log::record_sent(&id, &next_prompt::clean(&text, &home()))).await
 }
 
@@ -405,7 +413,7 @@ fn home() -> String {
 /// The window's answer to an MCP server's question, by the id the question
 /// came with. A question no longer open — its call stopped — is said to be.
 #[tauri::command]
-pub fn chat_answer_mcp_question(id: String, answer: McpAnswer, questions: State<'_, Arc<McpQuestions>>) -> Result<(), String> {
+pub fn chat_answer_mcp_question(id: String, answer: McpAnswer, questions: State<'_, Arc<McpQuestions>>) -> Result<(), UiError> {
     if questions.answer(&id, answer) {
         Ok(())
     } else {
@@ -530,7 +538,7 @@ where
     R: Runtime,
     F: FnOnce(&Turn) -> Result<ChatStreamOutcome, TurnError> + Send + 'static,
 {
-    let approval = state.approval(&workspace).map_err(ChatTurnError::Message)?;
+    let approval = state.approval(&workspace)?;
     let mode = state.mode();
     let _running = running;
     let (processes, agents) = chats_own(
@@ -598,18 +606,18 @@ where
             // this history, checklist and plan as it saves a finished turn.
             TurnSetupError::Turn(TurnError::Failed { error, history, todos, plan }) => {
                 ChatTurnError::Failed(TurnFailure {
-                    message: error.to_string(),
+                    message: error.into(),
                     recovery: Some(TurnRecovery { history, todos, plan }),
                 })
             }
-            other => ChatTurnError::Message(other.to_string()),
+            other => ChatTurnError::Message(other.into()),
         })?;
         session.paused.store(matches!(&outcome, ChatStreamOutcome::PendingApproval(_)), Ordering::SeqCst);
         session.end_turn(turn_id, &outcome);
         Ok(outcome)
     })
     .await
-    .map_err(|e| ChatTurnError::Message(format!("the turn thread failed: {e}")))?
+    .map_err(|e| ChatTurnError::Message(UiError::internal(format!("the turn thread failed: {e}"))))?
 }
 
 #[cfg(test)]
@@ -1292,9 +1300,12 @@ mod tests {
             let wire = serde_json::to_value(&err).expect("serializes");
             assert_eq!(wire["recovery"]["history"][0]["content"], "go");
             assert_eq!(wire["recovery"]["plan"], "the plan");
-            // A refusal with nothing to keep stays a plain string.
-            let plain = ChatTurnError::Message("already running".into());
-            assert_eq!(serde_json::to_value(&plain).unwrap(), serde_json::json!("already running"));
+            // A refusal with nothing to keep is the failure itself: a code and
+            // its parameters, which the window translates.
+            let plain = ChatTurnError::Message(UiError::raw("already running"));
+            let plain = serde_json::to_value(&plain).unwrap();
+            assert_eq!(plain["code"], "raw");
+            assert_eq!(plain["params"]["detail"], "already running");
         });
     }
 
@@ -1374,7 +1385,7 @@ mod tests {
             assert!(matches!(outcome, Ok(ChatStreamOutcome::PendingApproval(_))), "{outcome:?}");
 
             let refused = state.begin_running("c1", 3, &root).expect_err("a fresh start cannot orphan the card");
-            assert!(refused.contains("waiting for approval"), "{refused}");
+            assert!(refused.message.contains("waiting for approval"), "{refused}");
             // A resume refused because the folder was closed leaves the card
             // waiting, not resumable by nothing.
             state.register_open(root.clone());
@@ -1399,7 +1410,7 @@ mod tests {
             .expect_err("a closed folder resumes nothing");
             assert!(refused.message().contains("not an open folder"), "{refused:?}");
             let still = state.begin_running("c1", 3, &root).expect_err("the card still waits");
-            assert!(still.contains("waiting for approval"), "{still}");
+            assert!(still.message.contains("waiting for approval"), "{still}");
             drop(state.begin_resume("c1", 3, &root).expect("the card resumes its own turn"));
             state.begin_running("c1", 3, &root).expect("after the resume ends, a fresh turn may start");
         });
@@ -1516,7 +1527,7 @@ mod tests {
         chat: &str,
         turn: &str,
         said: &str,
-    ) -> Result<ChatStreamOutcome, String> {
+    ) -> Result<ChatStreamOutcome, UiError> {
         tauri::async_runtime::block_on(chat_start(
             app.clone(),
             app.state(),
@@ -1527,7 +1538,7 @@ mod tests {
             None,
             None,
         ))
-        .map_err(|e| e.message().to_string())
+        .map_err(|e| UiError::raw(e.message()))
     }
 
     /// A start — or a resume — that is expected to refuse, waited on with a
@@ -1536,14 +1547,14 @@ mod tests {
     /// in time. The side thread is detached: only a mutant ever strands it.
     fn expect_refusal<F>(run: F) -> String
     where
-        F: FnOnce() -> Result<ChatStreamOutcome, String> + Send + 'static,
+        F: FnOnce() -> Result<ChatStreamOutcome, UiError> + Send + 'static,
     {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let _ = tx.send(run());
         });
         match rx.recv_timeout(std::time::Duration::from_secs(10)) {
-            Ok(Err(refusal)) => refusal,
+            Ok(Err(refusal)) => refusal.message,
             Ok(Ok(outcome)) => panic!("expected a refusal, the turn ran: {outcome:?}"),
             Err(_) => panic!("no refusal within 10 s — the start is running, not refusing"),
         }
@@ -1603,7 +1614,7 @@ mod tests {
                         None,
                         move |turn| llm_chat::resume(turn, checkpoint, vec![ToolCallDecision { id: "w1".into(), approved: true, reason: None }]),
                     ))
-                    .map_err(|e| e.message().to_string())
+                    .map_err(|e| UiError::raw(e.message()))
                 });
                 assert!(resumed.contains("already running"), "{resumed}");
 

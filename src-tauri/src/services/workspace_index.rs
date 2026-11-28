@@ -214,7 +214,7 @@ impl WorkspaceIndex {
     /// a thread of its own — if it is not open and still in use once the store
     /// is read. Opening a folder that is open changes nothing.
     fn open(&self, root: &Path, sink: &IndexEventSink) -> Result<(), WorkspaceIndexError> {
-        self.try_open(root, sink).inspect_err(|error| sink(IndexEvent::Failed { error: error.to_string() }))
+        self.try_open(root, sink).inspect_err(|error| sink(IndexEvent::Failed { error: crate::domain::ui_error::UiError::of(error) }))
     }
 
     fn try_open(&self, root: &Path, sink: &IndexEventSink) -> Result<(), WorkspaceIndexError> {
@@ -634,7 +634,7 @@ mod tests {
         let background = temp_dir("ws-unwatched-other").join("gone");
         assert!(index.searcher(&background, quiet()).is_some(), "a searcher of an unwatchable folder still searches");
         let said = std::iter::from_fn(|| events.recv_timeout(Duration::from_secs(5)).ok())
-            .any(|event| matches!(&event, IndexEvent::Failed { error } if error.contains("cannot be watched")));
+            .any(|event| matches!(&event, IndexEvent::Failed { error } if error.message.contains("cannot be watched")));
         assert!(said, "the window was not told");
     }
 

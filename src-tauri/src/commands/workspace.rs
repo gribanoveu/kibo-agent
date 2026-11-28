@@ -11,6 +11,7 @@ use crate::infra::background::Processes;
 use crate::infra::terminal::Terminals;
 use crate::services::mcp_servers::McpServers;
 use crate::services::workspace_index::WorkspaceIndex;
+use crate::domain::ui_error::UiError;
 
 use super::workspace_events::index_event_sink;
 use super::agent_state::AgentState;
@@ -29,7 +30,7 @@ pub async fn workspaces_restore<R: Runtime>(
     state: State<'_, Arc<AgentState>>,
     index: State<'_, Arc<WorkspaceIndex>>,
     git_watch: State<'_, super::git::GitWatch>,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, UiError> {
     let _changing = state.folder_change.lock().await;
     if let Ok(active) = state.workspace() {
         return Ok(Some(active.display().to_string()));
@@ -59,9 +60,9 @@ async fn close_folder<R: Runtime>(
     app: &AppHandle<R>,
     state: &AgentState,
     index: &Arc<WorkspaceIndex>,
-) -> Result<(), String> {
+) -> Result<(), UiError> {
     if !state.unregister_if_idle(&root) {
-        return Err(WorkspaceError::TurnRunning.to_string());
+        return Err(WorkspaceError::TurnRunning.into());
     }
     forget_open(&root);
     let processes = app.try_state::<Arc<Processes>>().map(|processes| Arc::clone(&processes));
@@ -97,7 +98,7 @@ pub async fn workspace_add<R: Runtime>(
     state: State<'_, Arc<AgentState>>,
     index: State<'_, Arc<WorkspaceIndex>>,
     git_watch: State<'_, super::git::GitWatch>,
-) -> Result<String, String> {
+) -> Result<String, UiError> {
     let _changing = state.folder_change.lock().await;
     add(path, &app, &state, &index, &git_watch).await
 }
@@ -108,15 +109,15 @@ async fn add<R: Runtime>(
     state: &AgentState,
     index: &Arc<WorkspaceIndex>,
     git_watch: &super::git::GitWatch,
-) -> Result<String, String> {
+) -> Result<String, UiError> {
     // Without `\\?\` on Windows: it is what the folder is known by from
     // here on — the shell started in it (`cmd.exe` refuses that prefix and
     // opens in `C:\Windows`), the tools' root, the index's events, the keys
     // chats and trust are saved under.
     let resolved = crate::infra::paths::canonicalize_plain(Path::new(&path))
-        .map_err(|e| WorkspaceError::CannotOpen { path: path.clone(), reason: e.to_string() }.to_string())?;
+        .map_err(|e| UiError::from(WorkspaceError::CannotOpen { path: path.clone(), reason: e.to_string() }))?;
     if !resolved.is_dir() {
-        return Err(WorkspaceError::NotAFolder { path }.to_string());
+        return Err(WorkspaceError::NotAFolder { path }.into());
     }
     state.register_open(resolved.clone());
     // Only a convenience for the next launch: an open folder stays open even
@@ -136,7 +137,7 @@ async fn activate<R: Runtime>(
     state: &AgentState,
     index: &Arc<WorkspaceIndex>,
     git_watch: &super::git::GitWatch,
-) -> Result<String, String> {
+) -> Result<String, UiError> {
     *state
         .workspace
         .lock()
@@ -159,7 +160,7 @@ pub async fn workspace_close<R: Runtime>(
     state: State<'_, Arc<AgentState>>,
     index: State<'_, Arc<WorkspaceIndex>>,
     git_watch: State<'_, super::git::GitWatch>,
-) -> Result<(), String> {
+) -> Result<(), UiError> {
     let _changing = state.folder_change.lock().await;
     // A folder deleted or renamed while open no longer canonicalizes; it is
     // closed by the spelling it was registered under, or it could never go.
@@ -199,10 +200,10 @@ pub struct OpenFolder {
 /// not `workspace_list` — the latter is the Files tab's tree command. Async:
 /// whose worktree a folder is, git reads off the UI thread.
 #[tauri::command]
-pub async fn workspaces_list(state: State<'_, Arc<AgentState>>) -> Result<Vec<OpenFolder>, String> {
+pub async fn workspaces_list(state: State<'_, Arc<AgentState>>) -> Result<Vec<OpenFolder>, UiError> {
     let active = state.workspace().ok();
     let open = state.open_folders();
-    super::blocking(move || Ok::<_, String>(open_folders(open, active.as_deref()))).await
+    super::blocking(move || Ok::<_, UiError>(open_folders(open, active.as_deref()))).await
 }
 
 fn open_folders(open: Vec<PathBuf>, active: Option<&Path>) -> Vec<OpenFolder> {
@@ -234,8 +235,8 @@ pub fn workspace_recent() -> Vec<RecentFolder> {
 /// is touched — the entry goes, the folder and its chats stay. The open folder
 /// may be dropped too: it stays open, and the next launch opens another one.
 #[tauri::command]
-pub fn workspace_forget(path: String) -> Result<(), String> {
-    crate::infra::recent_workspaces::forget(&path).map_err(|e| e.to_string())
+pub fn workspace_forget(path: String) -> Result<(), UiError> {
+    crate::infra::recent_workspaces::forget(&path).map_err(UiError::from)
 }
 
 fn recent_folders(paths: Vec<String>) -> Vec<RecentFolder> {
@@ -261,17 +262,17 @@ pub fn workspace_current(state: State<'_, Arc<AgentState>>) -> Option<String> {
 /// The branch checked out in the open folder; `None` when it is not a
 /// repository or nothing is open.
 #[tauri::command]
-pub async fn workspace_branch(workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<Option<String>, String> {
+pub async fn workspace_branch(workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<Option<String>, UiError> {
     let Some(root) = state.ui_workspace(&workspace)? else { return Ok(None) };
-    super::blocking(move || Ok::<_, String>(crate::infra::git_head::current_branch(&root))).await
+    super::blocking(move || Ok::<_, UiError>(crate::infra::git_head::current_branch(&root))).await
 }
 
 /// The main working tree when the open folder is a worktree of it; `None`
 /// for an ordinary folder or repository.
 #[tauri::command]
-pub async fn workspace_worktree_of(workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<Option<String>, String> {
+pub async fn workspace_worktree_of(workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<Option<String>, UiError> {
     let Some(root) = state.ui_workspace(&workspace)? else { return Ok(None) };
-    super::blocking(move || Ok::<_, String>(crate::infra::git_head::worktree_of(&root).map(|path| path.display().to_string())))
+    super::blocking(move || Ok::<_, UiError>(crate::infra::git_head::worktree_of(&root).map(|path| path.display().to_string())))
         .await
 }
 
@@ -295,7 +296,7 @@ pub fn workspace_index_status(
     workspace: Option<String>,
     state: State<'_, Arc<AgentState>>,
     index: State<'_, Arc<WorkspaceIndex>>,
-) -> Result<Option<IndexSnapshot>, String> {
+) -> Result<Option<IndexSnapshot>, UiError> {
     let Some(root) = state.ui_workspace(&workspace)? else { return Ok(None) };
     Ok(snapshot(&index, &root))
 }
@@ -672,6 +673,6 @@ mod tests {
 
         let elsewhere = temp_dir("ws-branch-elsewhere");
         let err = tauri::async_runtime::block_on(workspace_branch(Some(elsewhere.display().to_string()), app.state())).unwrap_err();
-        assert!(err.contains("not an open folder"), "{err}");
+        assert!(err.message.contains("not an open folder"), "{err}");
     }
 }

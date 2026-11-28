@@ -11,6 +11,7 @@ use crate::commands::agent_state::AgentState;
 use crate::domain::code_host::{CodeHostServer, FetchedCert, PrStrip, PullRequest, PullRequestChanged, PullRequestEventSink};
 use crate::infra::code_host_store;
 use crate::services::pull_requests::PullRequests;
+use crate::domain::ui_error::UiError;
 
 use super::blocking;
 
@@ -34,7 +35,7 @@ type Prs<'a> = State<'a, Arc<PullRequests>>;
 type Agent<'a> = State<'a, Arc<AgentState>>;
 
 #[tauri::command]
-pub async fn code_hosts() -> Result<Vec<CodeHostServer>, String> {
+pub async fn code_hosts() -> Result<Vec<CodeHostServer>, UiError> {
     blocking(code_host_store::list).await
 }
 
@@ -48,21 +49,21 @@ pub async fn code_host_save(
     for_folder: bool,
     state: Agent<'_>,
     prs: Prs<'_>,
-) -> Result<Vec<CodeHostServer>, String> {
+) -> Result<Vec<CodeHostServer>, UiError> {
     let root = if for_folder { Some(state.workspace()?) } else { None };
     let prs = prs.inner().clone();
     blocking(move || PullRequests::save(&prs, server, token, root.as_deref())).await
 }
 
 #[tauri::command]
-pub async fn code_host_delete(id: String, prs: Prs<'_>) -> Result<Vec<CodeHostServer>, String> {
+pub async fn code_host_delete(id: String, prs: Prs<'_>) -> Result<Vec<CodeHostServer>, UiError> {
     let prs = prs.inner().clone();
     blocking(move || PullRequests::delete(&prs, &id)).await
 }
 
 /// What the address in the form answers as, without a token: "Bitbucket 8.19.26".
 #[tauri::command]
-pub async fn code_host_detect(server: CodeHostServer, prs: Prs<'_>) -> Result<String, String> {
+pub async fn code_host_detect(server: CodeHostServer, prs: Prs<'_>) -> Result<String, UiError> {
     let prs = prs.inner().clone();
     blocking(move || PullRequests::identify(&prs, &server)).await
 }
@@ -70,12 +71,12 @@ pub async fn code_host_detect(server: CodeHostServer, prs: Prs<'_>) -> Result<St
 /// The certificate the address presents, taken without a token and without
 /// trusting it (BB-10): the form shows its fingerprint and asks.
 #[tauri::command]
-pub async fn code_host_fetch_cert(base_url: String) -> Result<FetchedCert, String> {
+pub async fn code_host_fetch_cert(base_url: String) -> Result<FetchedCert, UiError> {
     blocking(move || PullRequests::fetch_cert(&base_url)).await
 }
 
 #[tauri::command]
-pub async fn pull_request(state: Agent<'_>, prs: Prs<'_>) -> Result<PrStrip, String> {
+pub async fn pull_request(state: Agent<'_>, prs: Prs<'_>) -> Result<PrStrip, UiError> {
     let root = state.workspace()?;
     let prs = prs.inner().clone();
     blocking(move || PullRequests::strip(&prs, &root)).await
@@ -88,7 +89,7 @@ pub async fn pull_request_create(
     draft: bool,
     state: Agent<'_>,
     prs: Prs<'_>,
-) -> Result<PullRequest, String> {
+) -> Result<PullRequest, UiError> {
     let root = state.workspace()?;
     let prs = prs.inner().clone();
     blocking(move || PullRequests::create(&prs, &root, &title, "", to.as_deref(), draft)).await
@@ -97,7 +98,7 @@ pub async fn pull_request_create(
 /// Mark ready (`draft: false`) or back to a draft, of the pull request the
 /// strip showed at `version`.
 #[tauri::command]
-pub async fn pull_request_set_draft(id: u64, version: u64, draft: bool, state: Agent<'_>, prs: Prs<'_>) -> Result<(), String> {
+pub async fn pull_request_set_draft(id: u64, version: u64, draft: bool, state: Agent<'_>, prs: Prs<'_>) -> Result<(), UiError> {
     let root = state.workspace()?;
     let prs = prs.inner().clone();
     blocking(move || PullRequests::set_draft(&prs, &root, id, version, draft)).await
@@ -105,7 +106,7 @@ pub async fn pull_request_set_draft(id: u64, version: u64, draft: bool, state: A
 
 /// `approved: false` takes the approval back.
 #[tauri::command]
-pub async fn pull_request_approve(approved: bool, state: Agent<'_>, prs: Prs<'_>) -> Result<(), String> {
+pub async fn pull_request_approve(approved: bool, state: Agent<'_>, prs: Prs<'_>) -> Result<(), UiError> {
     let root = state.workspace()?;
     let prs = prs.inner().clone();
     blocking(move || PullRequests::approve(&prs, &root, approved)).await
@@ -114,7 +115,7 @@ pub async fn pull_request_approve(approved: bool, state: Agent<'_>, prs: Prs<'_>
 /// The pull request the user confirmed, at the version the strip showed: one
 /// that moved since is refused, not merged.
 #[tauri::command]
-pub async fn pull_request_merge(id: u64, version: u64, state: Agent<'_>, prs: Prs<'_>) -> Result<(), String> {
+pub async fn pull_request_merge(id: u64, version: u64, state: Agent<'_>, prs: Prs<'_>) -> Result<(), UiError> {
     let root = state.workspace()?;
     let prs = prs.inner().clone();
     blocking(move || PullRequests::merge(&prs, &root, id, version)).await
@@ -123,24 +124,24 @@ pub async fn pull_request_merge(id: u64, version: u64, state: Agent<'_>, prs: Pr
 /// `.git` changed: whether the strip should read again — only a switch of
 /// branch, a push or a fetch is news to the server.
 #[tauri::command]
-pub async fn pull_request_git_changed(state: Agent<'_>, prs: Prs<'_>) -> Result<bool, String> {
+pub async fn pull_request_git_changed(state: Agent<'_>, prs: Prs<'_>) -> Result<bool, UiError> {
     let root = state.workspace()?;
     let prs = prs.inner().clone();
-    blocking(move || Ok::<_, String>(PullRequests::git_changed(&prs, &root))).await
+    blocking(move || Ok::<_, UiError>(PullRequests::git_changed(&prs, &root))).await
 }
 
 /// What the last read of the open folder gave, asking no server: the strip
 /// shows it at once while `pull_request` asks again. In memory only, so it may
 /// stay on the main thread.
 #[tauri::command]
-pub fn pull_request_last(state: Agent<'_>, prs: Prs<'_>) -> Result<Option<PrStrip>, String> {
+pub fn pull_request_last(state: Agent<'_>, prs: Prs<'_>) -> Result<Option<PrStrip>, UiError> {
     Ok(prs.last(&state.workspace()?))
 }
 
 /// The strip is on screen: the open folder is watched until it says otherwise.
 /// Starts a thread and asks nothing yet, so it may stay on the main thread.
 #[tauri::command]
-pub fn pull_request_watch(state: Agent<'_>, prs: Prs<'_>) -> Result<(), String> {
+pub fn pull_request_watch(state: Agent<'_>, prs: Prs<'_>) -> Result<(), UiError> {
     prs.watch(state.workspace()?);
     Ok(())
 }

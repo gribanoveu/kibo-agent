@@ -120,3 +120,4 @@ pub enum GitChangesError {
     #[error("git: {0}")]
     Git(String),
 }
+

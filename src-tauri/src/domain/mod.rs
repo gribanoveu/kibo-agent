@@ -62,4 +62,5 @@ pub mod commit_message;
 pub mod file_tree;
 pub mod file_write;
 pub mod ui_text;
+pub mod ui_error;
 pub mod workspace;

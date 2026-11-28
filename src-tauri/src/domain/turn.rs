@@ -16,6 +16,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::domain::command_exec::OutputStream;
+use crate::domain::ui_error::UiError;
 use crate::domain::image::ImagePart;
 use crate::domain::llm::{ChatStreamResult, ChatUsage, LlmMessage};
 use crate::domain::tools::{ReadFiles, Task, ToolResult};
@@ -63,7 +64,7 @@ pub struct ChatDone {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TurnFailure {
-    pub message: String,
+    pub message: UiError,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recovery: Option<TurnRecovery>,
 }

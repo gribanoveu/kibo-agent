@@ -13,6 +13,7 @@ use crate::domain::tools::ApprovalPolicy;
 use crate::domain::next_prompt::{FinishedTurn, TurnFeatures};
 use crate::domain::turn::{ChatEventPayload, ChatStreamOutcome};
 use crate::services::llm_chat::SteeringQueue;
+use crate::domain::ui_error::UiError;
 
 /// What a running turn of one chat is reached through while it runs: its stop
 /// flag, the notes typed at it, and its side of the next-prompt journal. One
@@ -173,32 +174,32 @@ impl AgentState {
     /// Marks `chat_id`'s turn as running and hands back the guard that clears
     /// it. Refused when that chat's turn already runs or waits on its card —
     /// one chat, one owned history — and when `limit` turns run already.
-    pub(crate) fn begin_running(&self, chat_id: &str, limit: u32, workspace: &std::path::Path) -> Result<RunningTurn, String> {
+    pub(crate) fn begin_running(&self, chat_id: &str, limit: u32, workspace: &std::path::Path) -> Result<RunningTurn, UiError> {
         self.begin_running_inner(chat_id, limit, workspace, false)
     }
 
-    pub(super) fn begin_resume(&self, chat_id: &str, limit: u32, workspace: &std::path::Path) -> Result<RunningTurn, String> {
+    pub(super) fn begin_resume(&self, chat_id: &str, limit: u32, workspace: &std::path::Path) -> Result<RunningTurn, UiError> {
         self.begin_running_inner(chat_id, limit, workspace, true)
     }
 
-    pub(super) fn begin_running_inner(&self, chat_id: &str, limit: u32, workspace: &std::path::Path, resume: bool) -> Result<RunningTurn, String> {
+    pub(super) fn begin_running_inner(&self, chat_id: &str, limit: u32, workspace: &std::path::Path, resume: bool) -> Result<RunningTurn, UiError> {
         // A hand-edited zero would refuse every turn; one always runs.
         let limit = limit.max(1);
         let _tree = crate::domain::command_risk::git_tree_lock();
         let mut sessions = self.sessions.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let handle = Arc::clone(sessions.entry(chat_id.to_string()).or_default());
         if handle.is_running() {
-            return Err("this chat's turn is already running".to_string());
+            return Err(UiError::raw("this chat's turn is already running"));
         }
         if !resume && handle.paused.load(Ordering::SeqCst) {
-            return Err("this chat's turn is waiting for approval — resume or stop it first".to_string());
+            return Err(UiError::raw("this chat's turn is waiting for approval — resume or stop it first"));
         }
         let running = sessions.values().filter(|s| s.is_running()).count() as u32;
         if running >= limit {
-            return Err(format!(
+            return Err(UiError::raw(format!(
                 "{running} turns are already running — the parallel-turns limit. \
                  Wait for one to finish, or raise it in Settings"
-            ));
+            )));
         }
         *handle.running_root.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(workspace.to_path_buf());
         handle.paused.store(false, Ordering::SeqCst);
@@ -222,9 +223,9 @@ impl AgentState {
         running.into_iter().map(|id| crate::infra::chat_store::title(&id).ok().flatten().unwrap_or(id)).collect()
     }
 
-    pub(crate) fn ensure_chat_idle(&self, chat_id: &str) -> Result<(), String> {
+    pub(crate) fn ensure_chat_idle(&self, chat_id: &str) -> Result<(), UiError> {
         if self.session(chat_id).is_running() {
-            Err(crate::domain::chat_record::ChatError::TurnRunning.to_string())
+            Err(crate::domain::chat_record::ChatError::TurnRunning.into())
         } else {
             Ok(())
         }
@@ -248,20 +249,20 @@ impl AgentState {
     /// The folder's tree may change only when no turn runs in it, or in a
     /// folder around or inside it (F-8) — those share its files and git
     /// index. A turn in an unrelated folder does not hold this one.
-    pub(crate) fn ensure_folder_idle(&self, root: &std::path::Path) -> Result<(), String> {
+    pub(crate) fn ensure_folder_idle(&self, root: &std::path::Path) -> Result<(), UiError> {
         if self.root_is_idle(root) {
             Ok(())
         } else {
-            Err(WorkspaceError::FolderBusy.to_string())
+            Err(WorkspaceError::FolderBusy.into())
         }
     }
 
-    pub(crate) fn workspace(&self) -> Result<PathBuf, String> {
+    pub(crate) fn workspace(&self) -> Result<PathBuf, UiError> {
         self.workspace
             .lock()
-            .map_err(|_| WorkspaceError::LockPoisoned { what: "workspace".into() }.to_string())?
+            .map_err(|_| UiError::from(WorkspaceError::LockPoisoned { what: "workspace".into() }))?
             .clone()
-            .ok_or_else(|| WorkspaceError::NoFolderOpen.to_string())
+            .ok_or_else(|| UiError::from(WorkspaceError::NoFolderOpen))
     }
 
     /// The open folders (F-8), the last added first.
@@ -303,21 +304,21 @@ impl AgentState {
     /// folder no longer open, which would otherwise get the answer back when
     /// opened again. Checked and written under the registry's lock, as a
     /// close removes the folder and its answers under it.
-    pub(super) fn allow_always(&self, root: &std::path::Path, tool: &str) -> Result<(), String> {
+    pub(super) fn allow_always(&self, root: &std::path::Path, tool: &str) -> Result<(), UiError> {
         let open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
         if !open.iter().any(|known| known == root) {
-            return Err(WorkspaceError::NotOpen { path: root.display().to_string() }.to_string());
+            return Err(WorkspaceError::NotOpen { path: root.display().to_string() }.into());
         }
         let mut allowed = self.allowed.lock().unwrap_or_else(PoisonError::into_inner);
-        allowed.entry(root.to_path_buf()).or_default().allow_always(tool)
+        allowed.entry(root.to_path_buf()).or_default().allow_always(tool).map_err(UiError::from)
     }
 
     /// A turn just admitted in `root` may run only while `root` is open:
     /// checked after `begin_running`, see `unregister_if_idle`.
-    pub(crate) fn still_open(&self, root: &std::path::Path) -> Result<(), String> {
+    pub(crate) fn still_open(&self, root: &std::path::Path) -> Result<(), UiError> {
         match self.is_open(root) {
             true => Ok(()),
-            false => Err(WorkspaceError::NotOpenForChat { path: root.display().to_string() }.to_string()),
+            false => Err(WorkspaceError::NotOpenForChat { path: root.display().to_string() }.into()),
         }
     }
 
@@ -325,20 +326,20 @@ impl AgentState {
     /// backend acts on it (F-8, invariant 1): canonicalized — `..` and
     /// symlinks resolve to what they really point at — and accepted only as
     /// one of the open folders.
-    pub(crate) fn require_open(&self, path: &str) -> Result<PathBuf, String> {
+    pub(crate) fn require_open(&self, path: &str) -> Result<PathBuf, UiError> {
         let asked = crate::infra::paths::canonicalize_plain(std::path::Path::new(path))
-            .map_err(|e| WorkspaceError::CannotUse { path: path.to_string(), reason: e.to_string() }.to_string())?;
+            .map_err(|e| UiError::from(WorkspaceError::CannotUse { path: path.to_string(), reason: e.to_string() }))?;
         if self.is_open(&asked) {
             Ok(asked)
         } else {
-            Err(WorkspaceError::NotOpen { path: path.to_string() }.to_string())
+            Err(WorkspaceError::NotOpen { path: path.to_string() }.into())
         }
     }
 
     /// The folder a window-scoped command acts on (F-8): `Some(path)` is
     /// canonicalized and accepted only as an open folder (invariant 1);
     /// `None` is Chat mode's "no folder".
-    pub(crate) fn ui_workspace(&self, workspace: &Option<String>) -> Result<Option<PathBuf>, String> {
+    pub(crate) fn ui_workspace(&self, workspace: &Option<String>) -> Result<Option<PathBuf>, UiError> {
         workspace.as_ref().map(|path| self.require_open(path)).transpose()
     }
 
@@ -352,7 +353,7 @@ impl AgentState {
     /// The checkout this chat belongs to, not whichever folder is open now.
     /// An unsaved chat has no record yet: it is in the folder its first turn
     /// started in, and before that in the active one.
-    pub(crate) fn chat_workspace(&self, chat_id: &str) -> Result<(PathBuf, Option<String>), String> {
+    pub(crate) fn chat_workspace(&self, chat_id: &str) -> Result<(PathBuf, Option<String>), UiError> {
         self.chat_workspace_in(chat_id, None)
     }
 
@@ -361,11 +362,11 @@ impl AgentState {
     /// the window's active folder may already be another one, which the
     /// backend made active while the message was on its way. A folder closed
     /// meanwhile is refused, like any folder from the window (invariant 1).
-    pub(crate) fn chat_workspace_in(&self, chat_id: &str, typed_in: Option<&str>) -> Result<(PathBuf, Option<String>), String> {
+    pub(crate) fn chat_workspace_in(&self, chat_id: &str, typed_in: Option<&str>) -> Result<(PathBuf, Option<String>), UiError> {
         let record = match crate::infra::chat_store::load(chat_id) {
             Ok(record) => Some(record),
             Err(crate::domain::chat_record::ChatError::NotFound(_)) => None,
-            Err(e) => return Err(e.to_string()),
+            Err(e) => return Err(e.into()),
         };
         let Some(record) = record else {
             // A started chat's home wins; closed since, the chat goes on in
@@ -378,9 +379,9 @@ impl AgentState {
             return Ok((root, None));
         };
         let root = crate::infra::paths::canonicalize_plain(std::path::Path::new(&record.workspace))
-            .map_err(|e| format!("cannot open the chat's folder {}: {e}", record.workspace))?;
+            .map_err(|e| UiError::internal(format!("cannot open the chat's folder {}: {e}", record.workspace)))?;
         if !root.is_dir() {
-            return Err(format!("the chat's folder {} is not a folder", record.workspace));
+            return Err(UiError::raw(format!("the chat's folder {} is not a folder", record.workspace)));
         }
         Ok((root, record.worktree_base))
     }
@@ -402,11 +403,11 @@ impl AgentState {
 
     /// Prompt measuring also works before any folder is open, as it did for
     /// an unsaved chat; a saved chat still reads only its own checkout.
-    pub(super) fn chat_prompt_workspace(&self, chat_id: &str) -> Result<Option<PathBuf>, String> {
+    pub(super) fn chat_prompt_workspace(&self, chat_id: &str) -> Result<Option<PathBuf>, UiError> {
         match crate::infra::chat_store::load(chat_id) {
             Ok(_) => self.chat_workspace(chat_id).map(|(root, _)| Some(root)),
             Err(crate::domain::chat_record::ChatError::NotFound(_)) => Ok(self.unsaved_home(chat_id).or_else(|| self.workspace().ok())),
-            Err(e) => Err(e.to_string()),
+            Err(e) => Err(e.into()),
         }
     }
 
@@ -421,8 +422,12 @@ impl AgentState {
 
     /// The policy a turn in `root` runs under: Auto as the app has it, and
     /// "always allow" as given in that folder.
-    pub(super) fn approval(&self, root: &std::path::Path) -> Result<ApprovalPolicy, String> {
-        let mut policy = self.approval.lock().map_err(|_| WorkspaceError::LockPoisoned { what: "approval".into() }.to_string())?.clone();
+    pub(super) fn approval(&self, root: &std::path::Path) -> Result<ApprovalPolicy, UiError> {
+        let mut policy = self
+            .approval
+            .lock()
+            .map_err(|_| UiError::from(WorkspaceError::LockPoisoned { what: "approval".into() }))?
+            .clone();
         let allowed = self.allowed.lock().unwrap_or_else(PoisonError::into_inner);
         let here = allowed.get(root);
         policy.always_allowed = here.map(|here| here.always_allowed.clone()).unwrap_or_default();
@@ -517,11 +522,11 @@ mod tests {
         let root = Path::new("/repo");
         let one = state.begin_running("c1", 3, root).expect("the first turn runs");
         let refused = state.begin_running("c1", 3, root).expect_err("the same chat refuses");
-        assert!(refused.contains("already running"), "{refused}");
+        assert!(refused.message.contains("already running"), "{refused}");
 
         let two = state.begin_running("c2", 2, root).expect("another chat's turn runs beside it");
         let over = state.begin_running("c3", 2, root).expect_err("the limit binds across chats");
-        assert!(over.contains("limit"), "{over}");
+        assert!(over.message.contains("limit"), "{over}");
 
         drop(one);
         state.begin_running("c3", 2, root).expect("a finished turn frees its slot");
@@ -572,7 +577,7 @@ mod tests {
         state.ensure_folder_idle(here).expect("an idle folder can be switched");
         let running = state.begin_running("c1", 2, here).expect("the turn runs");
         let refused = state.ensure_folder_idle(here).expect_err("a running turn holds its folder");
-        assert!(refused.contains("worktree"), "{refused}");
+        assert!(refused.message.contains("worktree"), "{refused}");
         state.ensure_folder_idle(there).expect("another folder is not held");
         drop(running);
         state.ensure_folder_idle(here).expect("the finished turn releases the folder");
@@ -612,7 +617,7 @@ mod tests {
     #[test]
     fn a_turn_needs_a_folder_before_it_can_start() {
         let err = state().workspace().expect_err("nothing is open");
-        assert!(err.contains("no folder"), "{err}");
+        assert!(err.message.contains("no folder"), "{err}");
     }
 
     #[test]

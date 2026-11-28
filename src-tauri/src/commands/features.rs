@@ -11,6 +11,7 @@ use crate::infra::mongo_client::MongoClients;
 use crate::services::features::{self, FeatureView};
 use crate::services::dictation::Dictation;
 use crate::services::meeting_notes::MeetingNotes;
+use crate::domain::ui_error::UiError;
 
 /// A feature was turned on or off.
 pub const FEATURES_EVENT: &str = "features:changed";
@@ -22,8 +23,8 @@ pub fn features_list() -> Vec<FeatureView> {
 
 /// Takes effect from the next turn: a running one keeps what it started with.
 #[tauri::command]
-pub fn features_set<R: Runtime>(app: AppHandle<R>, id: String, on: bool) -> Result<Vec<FeatureView>, String> {
-    features::set(&id, on).map_err(|e| e.to_string())?;
+pub fn features_set<R: Runtime>(app: AppHandle<R>, id: String, on: bool) -> Result<Vec<FeatureView>, UiError> {
+    features::set(&id, on).map_err(UiError::raw)?;
     // Off, its clients go: each keeps a pool and a heartbeat to the user's servers. Off the main
     // thread: the lock waits on a client being made, which can be an SRV lookup.
     if !on && id == Feature::Mongodb.manifest().id {
@@ -44,22 +45,22 @@ pub fn features_set<R: Runtime>(app: AppHandle<R>, id: String, on: bool) -> Resu
 /// Whether the model gets the feature's tools, from the next turn. Its page
 /// and clients stay: the window still uses them.
 #[tauri::command]
-pub fn features_set_tools<R: Runtime>(app: AppHandle<R>, id: String, on: bool) -> Result<Vec<FeatureView>, String> {
-    features::set_tools(&id, on).map_err(|e| e.to_string())?;
+pub fn features_set_tools<R: Runtime>(app: AppHandle<R>, id: String, on: bool) -> Result<Vec<FeatureView>, UiError> {
+    features::set_tools(&id, on).map_err(UiError::raw)?;
     let _ = app.emit(FEATURES_EVENT, ());
     Ok(features::list())
 }
 
 /// Whether Fix also selects the corrected text's dominant system keyboard layout.
 #[tauri::command]
-pub fn features_set_layout_switch<R: Runtime>(app: AppHandle<R>, on: bool) -> Result<Vec<FeatureView>, String> {
-    features::set_layout_switch(on).map_err(|e| e.to_string())?;
+pub fn features_set_layout_switch<R: Runtime>(app: AppHandle<R>, on: bool) -> Result<Vec<FeatureView>, UiError> {
+    features::set_layout_switch(on).map_err(UiError::raw)?;
     let _ = app.emit(FEATURES_EVENT, ());
     Ok(features::list())
 }
 
 #[tauri::command]
-pub fn features_delete_data(id: String, mongo: tauri::State<'_, Arc<MongoClients>>) -> Result<Vec<FeatureView>, String> {
+pub fn features_delete_data(id: String, mongo: tauri::State<'_, Arc<MongoClients>>) -> Result<Vec<FeatureView>, UiError> {
     features::delete_data(&id)?;
     // Its clients were made from the connections just deleted; off the main thread, as in `features_set`.
     if id == Feature::Mongodb.manifest().id {

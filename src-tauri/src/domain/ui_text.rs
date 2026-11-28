@@ -114,12 +114,20 @@ mod tests {
     }
 
     /// A key no error produces is a leftover — the catalog and the domain
-    /// say the same thing. `menu.*` is the menu bar's, held by `menu.rs`.
+    /// say the same thing. `menu.*` is the menu bar's, held by `menu.rs`;
+    /// `raw` is what a command builds with no domain error behind it, held by
+    /// `ui_error.rs`; `ui.*` are the window's own texts, held by the
+    /// interface's catalog test (`src/__tests__/i18n.test.ts`).
     #[test]
     fn the_catalog_has_no_orphan_keys() {
         let produced = all_codes();
         let catalog = catalog();
-        let orphans: Vec<&String> = catalog.keys().filter(|key| !key.starts_with("menu.") && !produced.contains(key.as_str())).collect();
+        let orphans: Vec<&String> = catalog
+            .keys()
+            .filter(|key| {
+                !key.starts_with("menu.") && !key.starts_with("ui.") && key.as_str() != "raw" && !produced.contains(key.as_str())
+            })
+            .collect();
         assert!(orphans.is_empty(), "catalog keys no UiText produces: {orphans:?}");
     }
 }
