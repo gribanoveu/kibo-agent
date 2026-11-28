@@ -4,6 +4,7 @@ import { Onboarding } from "../components/Onboarding";
 import { useOnboarding } from "../hooks/useOnboarding";
 import { shouldOnboard, isDeepSeek } from "../lib/onboarding";
 import { IS_MAC } from "../lib/shortcuts";
+import { applyLanguage } from "../lib/i18n";
 import { useShortcuts } from "../hooks/useShortcuts";
 import { DEFAULT_TURN_LIMITS, type LlmSettings, type ProviderConfig, type ProviderView } from "../lib/settings";
 import type { FeatureView } from "../lib/features";
@@ -101,7 +102,12 @@ const atExtrasStep = async (over: Parameters<typeof ops>[0] = {}, extrasOver: Pa
   return props;
 };
 
-afterEach(() => localStorage.clear());
+afterEach(() => {
+  localStorage.clear();
+  // The language is a store of the whole window, so a test that changes it
+  // puts it back for the next one.
+  applyLanguage("auto", "en-US");
+});
 
 describe("when the screen is due", () => {
   test("not while the settings are still being read", () => {
@@ -658,5 +664,43 @@ describe("the extras", () => {
     fireEvent.click(button("Connect"));
     await waitFor(() => expect(screen.getByText("A few extras")).toBeTruthy());
     expect((props.provider.onSave as ReturnType<typeof mock>).mock.calls[1][1]).toBe("sk-kept");
+  });
+});
+
+describe("in Russian", () => {
+  test("the screen redraws where it stands, keeping the step it is on", () => {
+    applyLanguage("english");
+    open();
+    fireEvent.click(button("Get started"));
+    // Through act(): the store's listeners redraw the tree as React would.
+    act(() => applyLanguage("russian"));
+    // Still on the provider step, in the other language.
+    expect(screen.getByText("Подключите модель")).toBeTruthy();
+    expect(button("Назад")).toBeTruthy();
+    expect(screen.queryByText("Connect a model")).toBeNull();
+  });
+
+  test("a count of models takes the form the number asks for", async () => {
+    applyLanguage("russian");
+    open({ onProbe: mock(async (_p: ProviderConfig, _k: string | null) => ["a", "b", "c"]) });
+    fireEvent.click(button("Начать"));
+    fireEvent.click(card(/OpenAI/));
+    fireEvent.click(button("Продолжить"));
+    await waitFor(() => expect(screen.getByText("3 модели")).toBeTruthy());
+    // The radio the list draws is the provider's own name, not a text.
+    expect(screen.getByRole("radiogroup", { name: "Модель" })).toBeTruthy();
+  });
+
+  test("a failure from the provider is shown in the language of the screen", async () => {
+    applyLanguage("russian");
+    open({
+      onProbe: mock(async () => {
+        throw { code: "provider.unavailable", params: { message: "no route" }, message: "provider unavailable: no route" };
+      }),
+    });
+    fireEvent.click(button("Начать"));
+    fireEvent.click(card(/OpenAI/));
+    fireEvent.click(button("Продолжить"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("провайдер недоступен: no route"));
   });
 });

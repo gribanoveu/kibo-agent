@@ -2,7 +2,7 @@
 //!
 //! Six areas got codes with the backend base (`docs/65-interface-language.md`,
 //! LC-2); the rest get theirs with the stage that translates the screen
-//! showing them (LC-7, LC-8). Until then a command still returns their error,
+//! showing them (LC-8, LC-9). Until then a command still returns their error,
 //! and `?` needs a road into [`UiError`]: the error's own English text, as
 //! `raw`, which the window shows untranslated rather than not at all.
 //!

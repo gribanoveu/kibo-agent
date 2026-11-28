@@ -4,6 +4,7 @@ import { Tour } from "../components/Tour";
 import { placeCard, placeCentred } from "../lib/tour";
 import { IS_MAC } from "../lib/shortcuts";
 import { useShortcuts } from "../hooks/useShortcuts";
+import { applyLanguage } from "../lib/i18n";
 
 const rect = (top: number, left: number, width: number, height: number) =>
   ({ top, left, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
@@ -22,6 +23,9 @@ const done = () => screen.queryByRole("button", { name: "Done" });
 
 afterEach(() => {
   document.body.innerHTML = "";
+  // The language is a store of the whole window, so a test that changes it
+  // puts it back for the next one.
+  applyLanguage("auto", "en-US");
 });
 
 /** The observers the tour opens on what it points at, so a test can say it resized. */
@@ -288,5 +292,23 @@ describe("the tour", () => {
     const card = container.querySelector(".tour-card") as HTMLElement;
     expect(Number.parseFloat(card.style.top)).toBeGreaterThan(0);
     expect(screen.getByText("Agent and chat")).toBeTruthy();
+  });
+});
+
+describe("in Russian", () => {
+  test("the card redraws where it stands: its words, its count and its buttons", () => {
+    anchor();
+    applyLanguage("english");
+    render(<Tour onDone={() => {}} />);
+    expect(screen.getByText("Agent and chat")).toBeTruthy();
+
+    act(() => applyLanguage("russian"));
+    expect(screen.getByText("Агент и чат")).toBeTruthy();
+    expect(screen.getByText(/^Два режима/)).toBeTruthy();
+    // The step it is on does not move: the first, with Back disabled.
+    expect(screen.getByText("1 / 10")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Назад" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("dialog", { name: "Тур: Агент и чат" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Выйти из тура" })).toBeTruthy();
   });
 });

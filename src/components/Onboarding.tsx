@@ -11,7 +11,7 @@ import { matches } from "../lib/shortcuts";
 import type { FeatureView } from "../lib/features";
 import type { ProviderConfig, ProviderKind } from "../lib/settings";
 import "./Onboarding.css";
-import { errorText } from "../lib/i18n";
+import { errorText, t, useT } from "../lib/i18n";
 
 /** Saving a provider and asking one for its models — what Settings' form is given too. */
 export type ProviderOps = {
@@ -55,6 +55,8 @@ type Props = {
  * under a grid of them.
  */
 export function Onboarding({ provider, features, onSkip, onFinish, onTour }: Props) {
+  // Subscribed: the wizard redraws where it stands when the language changes.
+  useT();
   const [step, setStep] = useState(0);
   // The window's keys are the panes' business, and those panes are still
   // mounted behind this layer: held, so ⌘/ cannot open a dialog nobody sees
@@ -77,7 +79,7 @@ export function Onboarding({ provider, features, onSkip, onFinish, onTour }: Pro
   const edit = (next: Partial<Draft>) => setDraft((prev) => ({ ...prev, ...next }));
 
   return (
-    <div className="onboarding text-scale" role="dialog" aria-modal="true" aria-label="First run">
+    <div className="onboarding text-scale" role="dialog" aria-modal="true" aria-label={t("ui.onboarding.title")}>
       <div className="onboarding-top">
         <div className="onboarding-dots" aria-hidden="true">
           {ONBOARDING_STEPS.map((name, i) => (
@@ -85,7 +87,7 @@ export function Onboarding({ provider, features, onSkip, onFinish, onTour }: Pro
           ))}
         </div>
         <button className="onboarding-skip" type="button" onClick={onSkip}>
-          Skip
+          {t("ui.onboarding.skip")}
         </button>
       </div>
       {step === 0 && <Welcome onNext={() => setStep(1)} onSkip={onSkip} />}
@@ -134,17 +136,15 @@ function Welcome({ onNext, onSkip }: { onNext: () => void; onSkip: () => void })
     <div className="onboarding-page">
       <div className="onboarding-body">
         <KiboBrand />
-        <h1 className="onboarding-title">Welcome to Kibo Agent</h1>
-        <p className="onboarding-lead">
-          This short setup gets Kibo ready: connect a provider for the agent to answer with, and you're in.
-        </p>
+        <h1 className="onboarding-title">{t("ui.onboarding.welcome.title")}</h1>
+        <p className="onboarding-lead">{t("ui.onboarding.welcome.lead")}</p>
       </div>
       <footer className="onboarding-foot">
         <button className="btn btn-primary onboarding-btn" type="button" autoFocus onClick={onNext}>
-          Get started
+          {t("ui.onboarding.welcome.start")}
         </button>
         <button className="btn btn-ghost onboarding-btn" type="button" onClick={onSkip}>
-          Skip for now
+          {t("ui.onboarding.welcome.skip")}
         </button>
       </footer>
     </div>
@@ -174,11 +174,8 @@ function ExtrasStep({
   return (
     <div className="onboarding-page">
       <div className="onboarding-body">
-        <h1 className="onboarding-title">A few extras</h1>
-        <p className="onboarding-lead">
-          Some parts of Kibo stay off until you ask for them — dictation, a MongoDB page, notes from a call. Turn on
-          what you'll use.
-        </p>
+        <h1 className="onboarding-title">{t("ui.onboarding.extras.title")}</h1>
+        <p className="onboarding-lead">{t("ui.onboarding.extras.lead")}</p>
 
         <div className="onboarding-extras">
           {extras.map((one) => (
@@ -199,16 +196,16 @@ function ExtrasStep({
           ))}
         </div>
         {features.error && <p className="onboarding-error">{features.error}</p>}
-        <p className="onboarding-note">All of them, and the rest, are in the Catalog whenever you want them.</p>
+        <p className="onboarding-note">{t("ui.onboarding.extras.note")}</p>
       </div>
 
       <footer className="onboarding-foot">
         <button className="btn btn-ghost onboarding-btn" type="button" onClick={onBack}>
-          Back
+          {t("ui.onboarding.back")}
         </button>
         <div className="onboarding-foot-end">
           <button className="btn btn-primary onboarding-btn" type="button" onClick={onNext}>
-            Next
+            {t("ui.onboarding.next")}
           </button>
         </div>
       </footer>
@@ -226,23 +223,20 @@ function TourStep({ onTour, onBack, onFinish }: { onTour: () => void; onBack: ()
   return (
     <div className="onboarding-page">
       <div className="onboarding-body">
-        <h1 className="onboarding-title">One more thing</h1>
-        <p className="onboarding-lead">
-          Want a look around? Three presses through the window: where your chats are, which panels open, and the
-          message box.
-        </p>
+        <h1 className="onboarding-title">{t("ui.onboarding.tour.title")}</h1>
+        <p className="onboarding-lead">{t("ui.onboarding.tour.lead")}</p>
       </div>
 
       <footer className="onboarding-foot">
         <button className="btn btn-ghost onboarding-btn" type="button" onClick={onBack}>
-          Back
+          {t("ui.onboarding.back")}
         </button>
         <div className="onboarding-foot-end">
           <button className="btn btn-ghost onboarding-btn" type="button" onClick={onFinish}>
-            Start working
+            {t("ui.onboarding.tour.start")}
           </button>
           <button className="btn btn-primary onboarding-btn" type="button" autoFocus onClick={onTour}>
-            Show me around
+            {t("ui.onboarding.tour.show")}
           </button>
         </div>
       </footer>
@@ -286,10 +280,8 @@ function ProviderStep({
   return (
     <div className="onboarding-page" hidden={hidden}>
       <div className="onboarding-body">
-        <h1 className="onboarding-title">Connect a model</h1>
-        <p className="onboarding-lead">
-          Kibo answers through a provider you already have an account with. Pick the one you use.
-        </p>
+        <h1 className="onboarding-title">{t("ui.onboarding.provider.title")}</h1>
+        <p className="onboarding-lead">{t("ui.onboarding.provider.lead")}</p>
 
         <div className="onboarding-providers">
           {BUILTIN_PROVIDERS.map((entry) => (
@@ -299,20 +291,22 @@ function ProviderStep({
             </button>
           ))}
           <button type="button" className="onboarding-provider" onClick={() => onChoose(OTHER)}>
-            <span className="onboarding-provider-name">Other…</span>
-            <span className="onboarding-provider-host">any compatible endpoint</span>
+            <span className="onboarding-provider-name">{t("ui.onboarding.provider.other")}</span>
+            <span className="onboarding-provider-host">{t("ui.onboarding.provider.other_desc")}</span>
           </button>
         </div>
 
         <button className="onboarding-more" type="button" onClick={() => setBrowsing((open) => !open)}>
-          {browsing ? "Hide the list" : `Search ${KNOWN_PROVIDERS.length} more providers`}
+          {browsing
+            ? t("ui.onboarding.provider.hide")
+            : t("ui.onboarding.provider.more", { count: KNOWN_PROVIDERS.length })}
         </button>
         {browsing && <Catalog onPick={onChoose} />}
       </div>
 
       <footer className="onboarding-foot">
         <button className="btn btn-ghost onboarding-btn" type="button" onClick={onBack}>
-          Back
+          {t("ui.onboarding.back")}
         </button>
       </footer>
     </div>
@@ -414,7 +408,7 @@ function ConnectStep({
     if (stored !== false) onDone();
   };
 
-  const primary = models ? "Connect" : refused ? "Try again" : "Continue";
+  const primary = models ? "ui.onboarding.connect.connect" : refused ? "ui.onboarding.connect.retry" : "ui.onboarding.connect.continue";
 
   /** What the one primary button does, and what Enter in a field does with it. */
   const submit = () => void (models ? connect(model.trim() || null) : check());
@@ -436,23 +430,27 @@ function ConnectStep({
         {/* A chosen provider is named by its mark and its address below: a
             heading saying the same thing twice is a line of the window spent
             on nothing. An endpoint of its own has no mark to be named by. */}
-        {custom && <h1 className="onboarding-title">Your own endpoint</h1>}
-        <p className="onboarding-lead">
-          The key is sealed on this machine, and messages go to the provider you pick — nowhere else.
-        </p>
+        {custom && <h1 className="onboarding-title">{t("ui.onboarding.connect.custom")}</h1>}
+        <p className="onboarding-lead">{t("ui.onboarding.connect.lead")}</p>
 
         <div className="onboarding-chosen">
-          <span className="onboarding-chosen-host">{hostOf(draft.baseUrl) || "its own address"}</span>
+          <span className="onboarding-chosen-host">
+            {hostOf(draft.baseUrl) || t("ui.onboarding.connect.own_address")}
+          </span>
           <button className="btn btn-ghost onboarding-btn" type="button" onClick={onBack}>
-            Change
+            {t("ui.onboarding.connect.change")}
           </button>
         </div>
 
         <div className="onboarding-form">
           {custom && (
             <div className="onboarding-field">
-              <span className="entry-label">Protocol</span>
-              <div className="onboarding-segmented" role="radiogroup" aria-label="Protocol">
+              <span className="entry-label">{t("ui.onboarding.connect.protocol")}</span>
+              <div
+                className="onboarding-segmented"
+                role="radiogroup"
+                aria-label={t("ui.onboarding.connect.protocol")}
+              >
                 {KINDS.map(([kind, label]) => (
                   <button
                     key={kind}
@@ -468,10 +466,10 @@ function ConnectStep({
               </div>
             </div>
           )}
-          <Field label="Name">
+          <Field label={t("ui.onboarding.connect.name")}>
             <input className="entry-input" type="text" value={draft.id} onChange={(e) => edit({ id: e.target.value })} />
           </Field>
-          <Field label="Base URL">
+          <Field label={t("ui.onboarding.connect.base_url")}>
             <input
               className="entry-input"
               type="text"
@@ -481,18 +479,14 @@ function ConnectStep({
             />
           </Field>
           <Field
-            label="API key"
-            hint={
-              draft.id === "ollama"
-                ? "Nothing to paste — Ollama runs on this machine."
-                : "Sealed on this machine, and never read back."
-            }
+            label={t("ui.onboarding.connect.api_key")}
+            hint={draft.id === "ollama" ? t("ui.onboarding.connect.ollama_hint") : t("ui.onboarding.connect.key_hint")}
           >
             <input
               className="entry-input"
               type="password"
               value={apiKey}
-              placeholder={draft.id === "ollama" ? "not needed" : "paste the key"}
+              placeholder={draft.id === "ollama" ? t("ui.onboarding.connect.not_needed") : t("ui.onboarding.connect.paste_key")}
               onChange={(e) => {
                 onKey(e.target.value);
                 // A different key is a different check.
@@ -500,18 +494,18 @@ function ConnectStep({
               }}
             />
           </Field>
-          {draft.entry?.trustedCertPem && <p className="onboarding-note">Its own certificate travels with it.</p>}
+          {draft.entry?.trustedCertPem && <p className="onboarding-note">{t("ui.onboarding.connect.certificate")}</p>}
         </div>
 
         {models && (
           <div className="onboarding-models">
             <div className="onboarding-models-head">
-              <span>Model</span>
+              <span>{t("ui.onboarding.connect.model")}</span>
               <span className="onboarding-count">
-                {models.length} {models.length === 1 ? "model" : "models"}
+                {t("ui.onboarding.connect.models", { count: models.length })}
               </span>
             </div>
-            <div className="onboarding-model-list" role="radiogroup" aria-label="Model">
+            <div className="onboarding-model-list" role="radiogroup" aria-label={t("ui.onboarding.connect.model")}>
               {(models.length ? models : [""]).map((name) => (
                 <button
                   key={name || "default"}
@@ -521,7 +515,7 @@ function ConnectStep({
                   className={`onboarding-model${model === name ? " active" : ""}`}
                   onClick={() => setModel(name)}
                 >
-                  <span>{name || "The provider's default"}</span>
+                  <span>{name || t("ui.onboarding.connect.default_model")}</span>
                   {model === name && <Check size={12} aria-hidden />}
                 </button>
               ))}
@@ -532,30 +526,30 @@ function ConnectStep({
         {refused && (
           <div className="onboarding-refusal" role="alert">
             <p>{refused}</p>
-            <p className="onboarding-note">The provider refused the address and the key above. Both stay editable.</p>
+            <p className="onboarding-note">{t("ui.onboarding.connect.refused_note")}</p>
           </div>
         )}
       </div>
 
       <footer className="onboarding-foot">
         <button className="btn btn-ghost onboarding-btn" type="button" onClick={onBack}>
-          Back
+          {t("ui.onboarding.back")}
         </button>
         <div className="onboarding-foot-end">
           {provider.error && <span className="onboarding-error">{provider.error}</span>}
           {refused && (
             <button className="btn btn-ghost onboarding-btn" type="button" disabled={busy} onClick={() => void connect(null)}>
-              Save anyway
+              {t("ui.onboarding.connect.save_anyway")}
             </button>
           )}
           <button
             className="btn btn-primary onboarding-btn"
             type="button"
             disabled={!named || busy || checking}
-            title={named ? undefined : "Needs a name and a base URL"}
+            title={named ? undefined : t("ui.onboarding.connect.needs_name")}
             onClick={submit}
           >
-            {checking ? "Checking…" : busy ? "Saving…" : primary}
+            {checking ? t("ui.onboarding.connect.checking") : busy ? t("ui.onboarding.connect.saving") : t(primary)}
           </button>
         </div>
       </footer>
@@ -576,7 +570,7 @@ function Catalog({ onPick }: { onPick: (entry: BuiltinProvider) => void }) {
           type="search"
           className="entry-input"
           value={query}
-          placeholder={`Search ${KNOWN_PROVIDERS.length} providers`}
+          placeholder={t("ui.onboarding.catalog.search", { count: KNOWN_PROVIDERS.length })}
           onChange={(e) => setQuery(e.target.value)}
           // Enter takes the first match rather than going on to the check.
           onKeyDown={(e) => {
@@ -594,7 +588,7 @@ function Catalog({ onPick }: { onPick: (entry: BuiltinProvider) => void }) {
             <span className="onboarding-catalog-host">{hostOf(entry.baseUrl)}</span>
           </button>
         ))}
-        {!shown.length && <p className="onboarding-note">No provider matches.</p>}
+        {!shown.length && <p className="onboarding-note">{t("ui.onboarding.catalog.none")}</p>}
       </div>
     </div>
   );

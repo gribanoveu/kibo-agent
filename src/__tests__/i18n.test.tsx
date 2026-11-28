@@ -2,6 +2,7 @@ import { describe, expect, test, afterEach } from "bun:test";
 import { act, render } from "@testing-library/react";
 import { memo, useState } from "react";
 import { applyLanguage, errorText, language, locale, resolveLanguage, systemChange, t, useT } from "../lib/i18n";
+import { TOUR_STEPS } from "../lib/tour";
 import en from "../locales/en.json";
 import ru from "../locales/ru.json";
 
@@ -34,7 +35,7 @@ describe("reading a text", () => {
 
   test("a key the Russian catalog lacks reads in English, so a half-translated screen reads", () => {
     applyLanguage("russian");
-    // `index.*` belongs to the stage that translates the sidebar (LC-7).
+    // `index.*` belongs to the stage that translates the sidebar (LC-8).
     expect(t("index.open", { reason: "gone" })).toBe("could not open the index: gone");
   });
 
@@ -65,6 +66,15 @@ describe("Russian counts", () => {
     applyLanguage("english");
     expect(t("ui.settings.skills.read", { count: 1, on: 1, total: 4 })).toBe("1 of 4 folder read");
     expect(t("ui.settings.skills.read", { count: 3, on: 3, total: 4 })).toBe("3 of 4 folders read");
+  });
+
+  test("the count of models takes the Russian form too: 1, 2, 5", () => {
+    applyLanguage("russian");
+    const said = (n: number) => t("ui.onboarding.connect.models", { count: n });
+    expect(said(1)).toBe("1 модель");
+    expect(said(3)).toBe("3 модели");
+    expect(said(5)).toBe("5 моделей");
+    expect(said(21)).toBe("21 модель");
   });
 
   test("a count without a form in the catalog falls back to the plain key", () => {
@@ -137,6 +147,22 @@ describe("the catalogs", () => {
   test("every text of the Settings screen is translated", () => {
     const missing = Object.keys(source).filter((key) => key.startsWith("ui.settings.") && translated[key] === undefined);
     expect(missing).toEqual([]);
+  });
+
+  test("the first run and the tour are translated too", () => {
+    const missing = Object.keys(source).filter(
+      (key) => (key.startsWith("ui.onboarding.") || key.startsWith("ui.tour.")) && translated[key] === undefined,
+    );
+    expect(missing).toEqual([]);
+  });
+
+  test("every step of the tour has its words in both catalogs", () => {
+    for (const step of TOUR_STEPS) {
+      for (const key of [step.titleKey, step.bodyKey]) {
+        expect(source[key], `${step.id} is missing ${key}`).toBeString();
+        expect(translated[key], `${step.id} has no Russian ${key}`).toBeString();
+      }
+    }
   });
 
   test("the errors the Settings screen shows are translated too", () => {

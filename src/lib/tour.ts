@@ -1,13 +1,17 @@
 // The tour a new user is offered after setup: which parts of the window are
 // what, and where the card sits — pure, so the placing is a test of its own.
+// What each step says is a pair of catalog keys (`docs/65-interface-language.md`,
+// LC-6): a step added without its words is a `tsc` error and a failed test.
+
+import type { MessageKey } from "./i18n";
 
 /** A step of the tour: what to ring, what to say about it, and what to open for it. */
 export type TourStep = {
   id: string;
   /** A CSS selector for what the step points at. The window carries `data-tour` for it. */
   target: string;
-  title: string;
-  body: string;
+  titleKey: MessageKey;
+  bodyKey: MessageKey;
   /**
    * Something the step needs on screen to point at — the Catalog is a page, not
    * a corner of the chat. The tour asks for it by this id and waits for it to
@@ -31,64 +35,64 @@ export const TOUR_STEPS: TourStep[] = [
   {
     id: "mode",
     target: '[data-tour="mode"]',
-    title: "Agent and chat",
-    body: "Two modes. Agent works in the folder you open: it reads the code, edits it, runs commands, and whatever MCP servers, skills and commands you add are its own. Chat is a plain conversation with the model, and needs no folder.",
+    titleKey: "ui.tour.mode.title",
+    bodyKey: "ui.tour.mode.body",
   },
   {
     id: "panes",
     target: '[data-tour="panes"]',
-    title: "The panels",
-    body: "Everything about the folder and the work in it opens from this menu, beside the chat — and closes again from its own header.",
+    titleKey: "ui.tour.panes.title",
+    bodyKey: "ui.tour.panes.body",
   },
   {
     id: "ide",
     target: '[data-tour="ide"]',
-    title: "The IDE layout",
-    body: "One press turns the window into the work itself: the folder's tree on the left, the open file in the middle, the chat on the right. The changes and any file are read beside the conversation instead of in a panel that covers it.",
+    titleKey: "ui.tour.ide.title",
+    bodyKey: "ui.tour.ide.body",
   },
   {
     id: "terminal",
     target: '[data-tour="terminal"]',
-    title: "The terminal",
-    body: "The button beside it opens a shell in the open folder, in tabs you drive. The agent reads what it prints — nothing else: it never types into it, so what you see there is yours.",
+    titleKey: "ui.tour.terminal.title",
+    bodyKey: "ui.tour.terminal.body",
   },
   {
     id: "overview",
     target: '[data-tour="overview"]',
-    title: "Overview",
-    body: "The work at a glance: the context left in this chat, the MCP servers that are up, what is running, and the files the agent has changed.",
+    titleKey: "ui.tour.overview.title",
+    bodyKey: "ui.tour.overview.body",
   },
   {
     id: "folder",
     target: '[data-tour="folder"]',
-    title: "The folder",
-    body: "An agent chat works in a folder, and this is where it is chosen — the folder this chat is using, with its files, its branch and its changes.",
+    titleKey: "ui.tour.folder.title",
+    bodyKey: "ui.tour.folder.body",
   },
   {
     id: "model",
     target: '[data-tour="approve"]',
-    title: "The model, and asking first",
-    body: "The model that answers is at the top of this panel, its thinking level under it. At the bottom, asking first: on, a whole turn runs without asking — edits and commands alike; off, each of them waits for your yes. The line outside says which it is, ask or auto.",
+    titleKey: "ui.tour.model.title",
+    bodyKey: "ui.tour.model.body",
     presses: '[data-tour="model"]',
   },
   {
     id: "catalog",
     target: '[data-tour="catalog-tab"]',
-    title: "The Catalog",
-    body: "Where everything the agent can be given lives: features to switch on, MCP servers, skills, commands, runbooks and hooks.",
+    titleKey: "ui.tour.catalog.title",
+    bodyKey: "ui.tour.catalog.body",
   },
   {
     id: "catalog-page",
     target: '[data-tour="catalog-tabs"]',
-    title: "Everything, in one place",
-    body: "All of it, one kind after another. The filters above cut the list to one kind; with none chosen, nothing is hidden.",
+    titleKey: "ui.tour.catalog-page.title",
+    bodyKey: "ui.tour.catalog-page.body",
     opens: "catalog",
   },
   {
     id: "new-chat",
     target: '[data-tour="new-chat"]',
-    title: "A new chat",
-    body: "Starts a chat of its own in the open folder — its own messages, its own plan, its own changes.",
+    titleKey: "ui.tour.new-chat.title",
+    bodyKey: "ui.tour.new-chat.body",
   },
 ];
 

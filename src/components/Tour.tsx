@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { placeCard, placeCentred, TOUR_STEPS, type Box } from "../lib/tour";
 import { matches } from "../lib/shortcuts";
+import { t, useT } from "../lib/i18n";
 import { useHeldShortcuts } from "../hooks/useShortcuts";
 import "./Tour.css";
 
@@ -26,6 +27,8 @@ export function Tour({
    */
   onOpen?: (id: string | null) => void;
 }) {
+  // Subscribed: the cards redraw in place when the language changes.
+  useT();
   const [index, setIndex] = useState(0);
   const [ring, setRing] = useState<Box | null>(null);
   const [spot, setSpot] = useState<{ top: number; left: number } | null>(null);
@@ -127,7 +130,7 @@ export function Tour({
       <div
         className="tour-card"
         role="dialog"
-        aria-label={`Tour: ${step.title}`}
+        aria-label={t("ui.tour.label", { title: t(step.titleKey) })}
         // Off screen until measured, rather than drawn once in the corner.
         style={{ top: spot?.top ?? -9999, left: spot?.left ?? -9999 }}
       >
@@ -135,12 +138,18 @@ export function Tour({
           <span className="tour-count">
             {index + 1} / {TOUR_STEPS.length}
           </span>
-          <button className="iconbtn" type="button" title="Leave the tour" aria-label="Leave the tour" onClick={onDone}>
+          <button
+            className="iconbtn"
+            type="button"
+            title={t("ui.tour.leave")}
+            aria-label={t("ui.tour.leave")}
+            onClick={onDone}
+          >
             <X size={14} />
           </button>
         </div>
-        <h2 className="tour-title">{step.title}</h2>
-        <p className="tour-body">{step.body}</p>
+        <h2 className="tour-title">{t(step.titleKey)}</h2>
+        <p className="tour-body">{t(step.bodyKey)}</p>
         <div className="tour-foot">
           <button
             className="btn btn-ghost"
@@ -148,7 +157,7 @@ export function Tour({
             disabled={index === 0}
             onClick={() => setIndex((at) => Math.max(0, at - 1))}
           >
-            Back
+            {t("ui.tour.back")}
           </button>
           <button
             className="btn btn-primary"
@@ -156,7 +165,7 @@ export function Tour({
             autoFocus
             onClick={() => (last ? onDone() : setIndex((at) => at + 1))}
           >
-            {last ? "Done" : "Next"}
+            {last ? t("ui.tour.done") : t("ui.tour.next")}
           </button>
         </div>
       </div>
