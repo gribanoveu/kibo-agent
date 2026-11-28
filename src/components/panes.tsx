@@ -27,7 +27,8 @@ import type { FileTarget } from "../lib/git";
 import type { McpServerItem, McpServerState, McpToolInfo, McpView } from "../lib/mcp";
 import type { RuleListItem, SkillListItem, SkillsView } from "../lib/skills";
 import type { AsideTab, PanelItem } from "../types";
-import type { Block } from "../lib/chatTurnReducer";
+import { handedOverIn } from "../lib/documents";
+import type { HandedOver } from "../lib/documents";
 import type { AgentFocus } from "../lib/describeTool";
 
 /**
@@ -416,15 +417,18 @@ function RulesPane({ active, workspace }: PaneContext) {
 // ─── Overview ──────────────────────────────────────────────────────────────
 
 /** Reads the processes and helper agents itself, as Terminal does, while it is on screen; the pull request is App's one read. */
-function OverviewPane({ active, chatId, mcp, overview, onNotify, pullRequests, pr, onAddToChat }: PaneContext) {
+function OverviewPane({ active, chatId, chatBlocks, mcp, onOpenFile, overview, onNotify, pullRequests, pr, onAddToChat }: PaneContext) {
   const { processes } = useProcesses(active, chatId);
   const { agents } = useAgents(active, chatId);
+  const documents = handedOverIn(chatBlocks ?? []);
   return (
     <OverviewPanel
       servers={mcp.view?.servers ?? []}
       processes={processes}
       agents={agents}
       pullRequest={pullRequests ? <PullRequestStrip {...pr} onNotify={onNotify} onTask={onAddToChat} /> : null}
+      documents={documents}
+      onOpenDocument={(path) => onOpenFile({ path, side: "worktree" })}
       {...overview}
     />
   );

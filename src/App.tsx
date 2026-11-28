@@ -478,6 +478,8 @@ export default function App() {
       onOpenProcesses: () => openProcess(null),
       onOpenAgent: openAgent,
       onOpenPanel: openTab,
+      documents: [],
+      onOpenDocument: () => {},
     },
     plan: {
       plan: agent.plan,

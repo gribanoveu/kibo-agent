@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { ChevronRight, GitBranch, Plug, Telescope, TerminalSquare } from "lucide-react";
+import { ChevronRight, FileText, GitBranch, Plug, Telescope, TerminalSquare } from "lucide-react";
+import type { HandedOver } from "../lib/documents";
 import { ContextDetails } from "./ContextMeter";
 import { type AgentInfo, briefTitle } from "../lib/agents";
 import type { ChatUsage, ContextUsage } from "../lib/chat";
@@ -36,6 +37,10 @@ export type OverviewProps = {
   onOpenPanel: (tab: AsideTab) => void;
   /** The branch's pull request, under the branch: the pane reads it, this only places it. */
   pullRequest?: ReactNode;
+  /** The open chat's handed-over documents, newest first; empty when the chat has none. */
+  documents: HandedOver[];
+  /** Opens a handed-over document in the viewer beside the chat. */
+  onOpenDocument: (path: string) => void;
 };
 
 function serverStatus(server: McpServerItem): { label: string; tone: "ok" | "off" | "warn" } {
@@ -55,11 +60,30 @@ function serverStatus(server: McpServerItem): { label: string; tone: "ok" | "off
   }
 }
 
+/** A row in the Documents card: title, path, note in the tooltip, opens in the viewer. */
+function DocumentRow({ doc, open, onOpenDocument }: { doc: HandedOver; open: boolean; onOpenDocument: (path: string) => void }) {
+  return (
+    <li>
+      <button
+        type="button"
+        className="overview-row"
+        title={`${doc.path}${doc.note ? ` — ${doc.note}` : ""}`}
+        onClick={() => onOpenDocument(doc.path)}
+        aria-current={open ? "page" : undefined}
+      >
+        <FileText size={14} />
+        <span className="overview-name">{doc.title}</span>
+        <span className="overview-status">{doc.path}</span>
+      </button>
+    </li>
+  );
+}
+
 /** The open session at a glance: how full the model's window is, which MCP
-    servers are on, what runs in the background, and what the folder holds
-    against its last commit, on which branch. The folder is under the message box;
-    the branch is picked there only for a new chat.
-    Each section leads to the pane that does something about it. */
+    servers are on, what runs in the background, what the model handed over to
+    read, and what the folder holds against its last commit, on which branch.
+    The folder is under the message box; the branch is picked there only for a
+    new chat. Each section leads to the pane that does something about it. */
 export function OverviewPanel({
   branch,
   changes,
@@ -76,6 +100,8 @@ export function OverviewPanel({
   onOpenAgent,
   onOpenPanel,
   pullRequest,
+  documents,
+  onOpenDocument,
 }: OverviewProps) {
   const on = servers.filter((server) => server.enabled);
   const busyProcesses = processes.filter((process) => process.state.state === "running");
@@ -83,6 +109,20 @@ export function OverviewPanel({
   const ended = processes.length - busyProcesses.length + agents.length - busyAgents.length;
   return (
     <div className="overview">
+      {documents.length > 0 && (
+        <section className="overview-card">
+          <button type="button" className="overview-head overview-link" onClick={() => onOpenPanel("documents")}>
+            Documents
+            <span className="overview-count">{documents.length}</span>
+            <ChevronRight size={13} className="overview-chev" />
+          </button>
+          <ul className="overview-rows">
+            {documents.map((doc) => (
+              <DocumentRow key={doc.path} doc={doc} open={openFile?.path === doc.path} />
+            ))}
+          </ul>
+        </section>
+      )}
       {(context || contextPending) && (
         <section className="overview-card overview-ctx" aria-busy={!context}>
           <ContextDetails context={context} cache={usage} spent={spent} subagents={subagents} onOpenPane={onOpenPanel} />
