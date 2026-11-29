@@ -97,7 +97,11 @@ type Actions = {
 
 /** What is in its place, as the panel names it: a server is a name in a shared file. */
 const placeOf = (item: CatalogEntry) =>
-  item.kind === "mcp" ? `the server ${item.id} in ${item.target}` : item.kind === "hooks" ? `its hooks in ${item.target}` : item.target;
+  item.kind === "mcp"
+    ? t("ui.catalog.place.mcp", { id: item.id, target: item.target ?? "" })
+    : item.kind === "hooks"
+      ? t("ui.catalog.place.hooks", { target: item.target ?? "" })
+      : item.target ?? "";
 
 /** What runs something on its own once installed: shown whole in a dialog before it is. */
 const asks = (kind: CatalogKind) => kind === "mcp" || kind === "hooks";
@@ -183,7 +187,7 @@ function Details({
   const file = item.kind === "skill" ? "SKILL.md" : item.path.split("/").pop();
 
   return (
-    <PageSheet icon={kind.icon} title={kind.one} label={`${item.name} details`} onClose={onClose}>
+    <PageSheet icon={kind.icon} title={t(kind.one)} label={t("ui.catalog.details", { name: item.name })} onClose={onClose}>
       <h3 className="catalog-detail-name">{item.name}</h3>
       {item.description && <p className="catalog-detail-desc">{item.description}</p>}
 
@@ -214,8 +218,11 @@ function Details({
       {item.state === "taken" && (
         <p className="catalog-detail-note">
           {item.kind === "hooks"
-            ? `Hooks named ${item.id} from another catalog are already in ${item.target}. They are left as they are.`
-            : `${item.kind === "mcp" ? `A server named ${item.id} is already in ${item.target}` : `${item.target} is already there`} and was not installed from this catalog — yours, or another catalog's. It is left as it is.`}
+            ? t("ui.catalog.taken.hooks", { id: item.id, target: item.target ?? "" })
+            : t(item.kind === "mcp" ? "ui.catalog.taken.mcp" : "ui.catalog.taken.other", {
+                id: item.id,
+                target: item.target ?? "",
+              })}
         </p>
       )}
       {newer && item.state === "changed" && <p className="catalog-detail-note">{t("ui.catalog.note.newer")}</p>}
@@ -272,7 +279,7 @@ function Details({
       )}
 
       <Modal
-        title={`Remove ${item.name}?`}
+        title={t("ui.catalog.remove.confirm", { name: item.name })}
         open={confirming}
         onClose={() => setConfirming(false)}
         footer={
@@ -288,21 +295,15 @@ function Details({
                 onRemove(key);
               }}
             >
-              Remove
+              {t("ui.catalog.remove")}
             </button>
           </>
         }
       >
         <p className="catalog-detail-confirm">
-          {item.kind === "hooks" ? (
-            <>
-              Some of its hooks were changed here since it was installed: those stay in <b>{item.target}</b>, the rest come out.
-            </>
-          ) : (
-            <>
-              It was changed here since it was installed: <b>{place}</b> goes with those changes, and installing it again brings back the catalog's.
-            </>
-          )}
+          {item.kind === "hooks"
+            ? t("ui.catalog.confirm.hooks", { target: item.target ?? "" })
+            : t("ui.catalog.confirm.other", { place })}
         </p>
       </Modal>
     </PageSheet>

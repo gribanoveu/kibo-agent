@@ -778,7 +778,7 @@ export default function App() {
         }
       >
         {/* The open page's name, or the open chat's where the chat is on screen; the IDE layout's header names it already. */}
-        {onPage?.label ||
+        {(onPage && t(onPage.label)) ||
           (!ide && (agentMode ? chatName(history.chats, agent.chatId, agent.turn) : chatName(plain.chats, plain.chatId, plain.turn))) ||
           "Kibo Agent"}
       </Titlebar>

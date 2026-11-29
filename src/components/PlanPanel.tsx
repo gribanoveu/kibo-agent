@@ -3,7 +3,7 @@ import { ChevronRight, Circle, CircleCheck, CircleDot, CircleX, Pencil } from "l
 import type { Task } from "../lib/chat";
 import { Markdown } from "./Markdown";
 import "./PlanPanel.css";
-import { t, useT } from "../lib/i18n";
+import { t, useT, type MessageKey } from "../lib/i18n";
 import { matches } from "../lib/shortcuts";
 
 type Props = {
@@ -17,11 +17,11 @@ type Props = {
   locked: boolean;
 };
 
-const MARK: Record<Task["status"], { icon: typeof Circle; label: string }> = {
-  completed: { icon: CircleCheck, label: t("ui.plan.done") },
-  inProgress: { icon: CircleDot, label: t("ui.plan.in_progress") },
-  pending: { icon: Circle, label: t("ui.plan.todo") },
-  cancelled: { icon: CircleX, label: t("ui.plan.dropped") },
+const MARK: Record<Task["status"], { icon: typeof Circle; label: MessageKey }> = {
+  completed: { icon: CircleCheck, label: "ui.plan.done" },
+  inProgress: { icon: CircleDot, label: "ui.plan.in_progress" },
+  pending: { icon: Circle, label: "ui.plan.todo" },
+  cancelled: { icon: CircleX, label: "ui.plan.dropped" },
 };
 
 /** The task the work is on: the one in progress, else the next to do; `null`
@@ -34,7 +34,7 @@ function TaskRow({ task, current = false }: { task: Task; current?: boolean }) {
   const { icon: Icon, label } = MARK[task.status];
   return (
     <li className={`plan-task ${task.status}${current ? " plan-current" : ""}`}>
-      <Icon size={14} className="plan-mark" aria-label={label} />
+      <Icon size={14} className="plan-mark" aria-label={t(label)} />
       <div className="plan-task-body">
         <div className="plan-task-title">{task.title}</div>
         {task.note && <div className="plan-task-note">{task.note}</div>}

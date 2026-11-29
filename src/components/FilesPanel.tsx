@@ -23,11 +23,11 @@ type Props = {
 };
 
 /** As a file explorer marks them, with the word in the tooltip. */
-const STATUS: Record<FileStatus, { letter: string; title: string }> = {
-  modified: { letter: "M", title: t("ui.files.modified") },
-  added: { letter: "A", title: t("ui.files.added") },
-  untracked: { letter: "U", title: t("ui.files.untracked") },
-  conflicted: { letter: "!", title: t("ui.files.conflicted") },
+const STATUS: Record<FileStatus, { letter: string; title: MessageKey }> = {
+  modified: { letter: "M", title: "ui.files.modified" },
+  added: { letter: "A", title: "ui.files.added" },
+  untracked: { letter: "U", title: "ui.files.untracked" },
+  conflicted: { letter: "!", title: "ui.files.conflicted" },
 };
 
 type Tree = ReturnType<typeof useFileTree> & { open: (path: string, pin: boolean) => void; shown: string | null };
@@ -81,7 +81,7 @@ function TreeLevel({ dir, depth, tree }: { dir: string; depth: number; tree: Tre
             <File className="tree-icon" size={13} aria-hidden />
             <span className="tree-name">{entry.name}</span>
             {entry.status && (
-              <span className={`tree-status ${entry.status}`} title={STATUS[entry.status].title}>
+              <span className={`tree-status ${entry.status}`} title={t(STATUS[entry.status].title)}>
                 {STATUS[entry.status].letter}
               </span>
             )}
