@@ -187,6 +187,18 @@ describe("the meetings page", () => {
     expect(within(screen.getByRole("region", { name: "Notes" })).getByText("Release on Friday.")).toBeTruthy();
   });
 
+  /// The fact line counts the voices as a speaker count is counted: one speaker
+  /// is one speaker, not "1 speakers".
+  test("a meeting says how many speakers it has, in the singular too", async () => {
+    stored[0].utterances = [{ speaker: 0, start: 3, end: 5, text: "Выпускаем в пятницу." }];
+    render(<MeetingsPage openPane={() => {}} />);
+    await settle();
+    fireEvent.click(screen.getByText("planning.wav"));
+    await settle();
+    expect(screen.getByTitle("Speakers").textContent).toContain("1 speaker");
+    expect(screen.getByTitle("Speakers").textContent).not.toContain("1 speakers");
+  });
+
   test("lists the meetings; one opens to its notes over its transcript", async () => {
     stored[0].utterances.push({ speaker: 1, start: 70, end: 72, text: "И напишу клиентам." });
     render(<MeetingsPage openPane={() => {}} />);

@@ -82,6 +82,22 @@ describe("the chat list", () => {
     expect(screen.getByText("filed away")).toBeTruthy();
   });
 
+  /// Each filter says what its own emptiness means: an archive with nothing in it
+  /// is not the same news as a working list whose every chat was put away.
+  test("says why the list is empty, by the filter it is empty under", () => {
+    const now = Date.now();
+    sidebar({}, "dark", {}, [{ id: "kept", title: "kept in view", updatedAt: now, archived: false }]);
+    pickFilter("Archived");
+    expect(screen.getByText("No archived chats.")).toBeTruthy();
+  });
+
+  test("says every chat here is archived when the working list holds none", () => {
+    const now = Date.now();
+    sidebar({}, "dark", {}, [{ id: "old", title: "filed away", updatedAt: now, archived: true }]);
+    pickFilter("Active");
+    expect(screen.getByText("Every chat here is archived.")).toBeTruthy();
+  });
+
   /// The rest is one list in the order the store gives, under no day heading.
   test("lists the rest in order, without day headings", () => {
     const now = Date.now();
