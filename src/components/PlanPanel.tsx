@@ -54,7 +54,7 @@ function Checklist({ tasks }: { tasks: Task[] }) {
       <div className="section-label">
         <button type="button" className="plan-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
           <ChevronRight size={12} className="plan-fold-chev" />
-          Checklist
+          {t("ui.plan.checklist")}
         </button>
         <span className="count">
           {done}/{tasks.length}
@@ -71,8 +71,8 @@ function Checklist({ tasks }: { tasks: Task[] }) {
           <TaskRow key={current.id} task={current} current />
         ) : (
           <li key="done" className="plan-task plan-current completed">
-            <CircleCheck size={14} className="plan-mark" aria-label="Done" />
-            <div className="plan-task-title">All done</div>
+            <CircleCheck size={14} className="plan-mark" aria-label={t("ui.plan.done")} />
+            <div className="plan-task-title">{t("ui.plan.all_done")}</div>
           </li>
         )}
       </ul>
@@ -106,10 +106,10 @@ export function PlanPanel({ plan, checklist, onEdit, onImplement, locked }: Prop
 
       <div className="panel-section plan-section plan-doc-section">
         <div className="section-label">
-          <span>Plan</span>
+          <span>{t("ui.plan.title")}</span>
           {editing ? (
             <button type="button" className="link-btn" onClick={finish}>
-              Done
+              {t("ui.plan.finish")}
             </button>
           ) : (
             <button
@@ -127,7 +127,7 @@ export function PlanPanel({ plan, checklist, onEdit, onImplement, locked }: Prop
         {editing ? (
           <textarea
             className="plan-text"
-            aria-label="Plan"
+            aria-label={t("ui.plan.title")}
             autoFocus
             placeholder={t("ui.plan.placeholder")}
             value={draft}
@@ -142,18 +142,18 @@ export function PlanPanel({ plan, checklist, onEdit, onImplement, locked }: Prop
           </div>
         ) : (
           <div className="empty">
-            No plan yet. Ask the agent for one and it appears here — or{" "}
+            {t("ui.plan.empty_before")}{" "}
             <button type="button" className="link-btn" disabled={locked} onClick={() => setEditing(true)}>
-              write your own
+              {t("ui.plan.write_own")}
             </button>
-            .
+            {t("ui.plan.empty_after")}
           </div>
         )}
       </div>
 
       {onImplement && plan && (
         <button type="button" className="btn btn-primary plan-implement" disabled={locked} onClick={onImplement}>
-          Implement in Agent mode
+          {t("ui.plan.implement")}
         </button>
       )}
     </div>

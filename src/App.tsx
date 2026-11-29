@@ -25,7 +25,7 @@ import { useFeatures } from "./hooks/useFeatures";
 import { usePages } from "./hooks/usePages";
 import { useDocks } from "./hooks/useDocks";
 import { useConfigDialogs } from "./hooks/useConfigDialogs";
-import { STAY, useSidebarActions } from "./hooks/useSidebarActions";
+import { useSidebarActions } from "./hooks/useSidebarActions";
 import { useChatRouting } from "./hooks/useChatRouting";
 import { useComposerCommands } from "./hooks/useComposerCommands";
 import { ChatSwitcher } from "./components/ChatSwitcher";
@@ -233,7 +233,7 @@ export default function App() {
   // Counted in the chat beside the turn's clock: they outlive the turn.
   const runningProcesses = useRunningProcesses(agent.chatId);
   const approval = useApprovalMemory(agent.chatId, workspace.path, () =>
-    toast.show("Auto is on here — the agent will change files without asking"),
+    toast.show(t("ui.chat.auto_on")),
   );
   const branch = useGitBranch(workspace.path, agent.turn.status);
   const worktreeOf = useWorktreeOf(workspace.path);
@@ -361,7 +361,7 @@ export default function App() {
   const pickUnattended = async (next: boolean) => {
     const failed = await approval.pick(next);
     if (failed) toast.show(failed);
-    else if (next) toast.show("Auto — the agent will change files without asking");
+    else if (next) toast.show(t("ui.chat.auto_now"));
   };
 
   // Read from state rather than after the `await`: the closure there still
@@ -388,7 +388,7 @@ export default function App() {
   // menu still opens, so a worktree — the way round — stays reachable.
   const branchLocked =
     workspace.path && turnsInFolder(workspace.path).length > 0
-      ? "An agent is working in this folder — wait for its turns to finish, or use Worktree for a new chat"
+      ? t("ui.chat.branch_locked")
       : undefined;
   const unstarted = agent.turn.blocks.length === 0 && agent.turn.status !== "running";
   // Either mode's chat before its first message: the empty screen and the box
@@ -653,7 +653,7 @@ export default function App() {
           onCompact={async () => {
             const folded = await plain.compact();
             // The reason comes back from the call: the hook's error is a render behind.
-            if (folded !== true) toast.show(typeof folded === "string" ? folded : "Nothing worth folding away yet");
+            if (folded !== true) toast.show(typeof folded === "string" ? folded : t("ui.chat.nothing_to_fold"));
           }}
           onRewind={rewinding.ask}
           pages={
@@ -719,7 +719,7 @@ export default function App() {
       openChat={(id) => {
         leavePage();
         setMode("chat");
-        void plain.open(id).then((opened) => opened || toast.show(STAY));
+        void plain.open(id).then((opened) => opened || toast.show(t("ui.chat.stay")));
       }}
       removeChat={async (id) => {
         const removed = await plain.remove(id);

@@ -69,10 +69,11 @@ const MODES: Record<AppMode, { label: MessageKey; title: MessageKey; icon: React
   chat: { label: "ui.mode.chat", title: "ui.mode.chat.detail", icon: <MessagesSquare size={14} /> },
 };
 
-const EMPTY: Record<Filter, string> = {
-  active: "Every chat here is archived.",
-  archived: "No archived chats.",
-  all: "No chats yet.",
+/** What an empty list says, by the filter it is empty under: a key, read where it is drawn. */
+const EMPTY: Record<Filter, MessageKey> = {
+  active: "ui.shell.all_archived",
+  archived: "ui.shell.no_archived",
+  all: "ui.shell.no_chats",
 };
 
 /** One section of the list: an open folder's chats, or Chat mode's (`path` null). */
@@ -384,11 +385,11 @@ export function Sidebar({
           </div>
         )}
         {/* Chat folders on screen are the state; "No chats yet." above them contradicts it. */}
-        {sections.length === 0 && groups.length === 0 && <div className="empty">No chats yet.</div>}
+        {sections.length === 0 && groups.length === 0 && <div className="empty">{t("ui.shell.no_chats")}</div>}
         {/* An open folder with nothing matching draws no section; with none matching anywhere, the list says so. */}
         {wanted &&
           sections.every((section) => section.path !== null) &&
-          !sections.some((section) => section.chats.some((chat) => shownBy(chat, filter, wanted))) && <div className="empty">No chats match.</div>}
+          !sections.some((section) => section.chats.some((chat) => shownBy(chat, filter, wanted))) && <div className="empty">{t("ui.shell.no_chats_match")}</div>}
         {/* The chat folders the user made, every folder's, above the folders'
             sections — kept on top as pinned chats are within theirs. */}
         {filter === "active" && (
@@ -783,7 +784,7 @@ function SectionList({ section, groups, filter, wanted, active, row, onNewChat, 
           {/* With chat folders alive above, their Empty lines are the state —
               a "No chats yet." under them contradicts what is on screen. */}
           {listed.length === 0 && !(chats.length === 0 && groups.length > 0) && (
-            <div className="empty">{chats.length === 0 ? "No chats yet." : wanted ? "No chats match." : EMPTY[filter]}</div>
+            <div className="empty">{chats.length === 0 ? t("ui.shell.no_chats") : wanted ? t("ui.shell.no_chats_match") : t(EMPTY[filter])}</div>
           )}
           {pinnedRows.length > 0 && (
             <section>
