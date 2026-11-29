@@ -132,7 +132,8 @@ export function ComposerSettings({ models, onModel, onEffort, onLoadModels, mode
   const effort = models.effort ?? "";
   const efforts = effortOptions(effort);
   const effortLabel = efforts.find((e) => e.value === effort)?.label;
-  const modeLabel = CONVERSATION_MODES.find((c) => c.value === mode?.value)?.label;
+  const modeLabelKey = CONVERSATION_MODES.find((c) => c.value === mode?.value)?.label;
+  const modeLabel = modeLabelKey && t(modeLabelKey);
   // The provider is read in the panel; the line has room for the model alone.
   const label = models.current?.label ?? t("ui.composer.panel.no_model");
   const cut = label.lastIndexOf("/") + 1;
@@ -160,9 +161,9 @@ export function ComposerSettings({ models, onModel, onEffort, onLoadModels, mode
           right
           title={t("ui.composer.panel.mode_title")}
           heading={t("ui.composer.panel.mode")}
-          label={panelRow(<Bot size={14} />, t("ui.composer.panel.mode"), modeLabel ?? "Agent")}
+          label={panelRow(<Bot size={14} />, t("ui.composer.panel.mode"), modeLabel ?? t("ui.mode.agent"))}
           value={mode.value}
-          options={CONVERSATION_MODES.map((c) => ({ value: c.value, label: c.label, hint: c.hint }))}
+          options={CONVERSATION_MODES.map((c) => ({ value: c.value, label: t(c.label), hint: t(c.hint) }))}
           onPick={(v) => mode.onPick(v as ConversationMode)}
         />
       )}

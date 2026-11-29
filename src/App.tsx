@@ -50,6 +50,7 @@ import { useMcp } from "./hooks/useMcp";
 import { useHooks } from "./hooks/useHooks";
 import { useSkills } from "./hooks/useSkills";
 import { useToolLog } from "./hooks/useToolLog";
+import { t, useT } from "./lib/i18n";
 import { usePanelSizes } from "./hooks/usePanelSizes";
 import { sideOf, useTheme } from "./hooks/useTheme";
 import { useChatFontSize } from "./hooks/useChatFontSize";
@@ -177,6 +178,7 @@ export default function App() {
   // does it. Two chips, two questions — and both are enforced on the backend,
   // so these hold only what the chips read back.
   const conversation = useBackendSetting(setConversationMode, "agent" as ConversationMode, getConversationMode);
+  useT();
   const toast = useToast();
   const workspace = useWorkspace();
   const index = useIndexStatus(workspace.path);
@@ -571,7 +573,7 @@ export default function App() {
             // once anything has been counted, and only before the chat starts.
             below={unstarted && workspace.path ? <UsageGlance /> : null}
             index={workspace.path ? index : null}
-            placeholder={unstarted ? "Ask anything, or describe a task…" : undefined}
+            placeholder={unstarted ? t("ui.composer.placeholder.agent") : undefined}
             onSend={(text, images) => send(text, undefined, images)}
             stacked={!unstarted}
             imagesEnabled={imagesEnabled}

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { MessageKey } from "./i18n";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri, requireBackend } from "./backend";
 import type { ImagePart } from "./images";
@@ -394,9 +395,9 @@ export async function contextUsage(chatId: string, messages: LlmMessage[]): Prom
 export type ConversationMode = "agent" | "analyst";
 
 /** The modes as the user sees them, in the composer's panel. The values are what `PickedMode` deserializes. */
-export const CONVERSATION_MODES: { value: ConversationMode; label: string; hint: string }[] = [
-  { value: "agent", label: "Agent", hint: "Reads, edits files and runs commands" },
-  { value: "analyst", label: "Analyst", hint: "Explains how the system works, from the code; edits nothing" },
+export const CONVERSATION_MODES: { value: ConversationMode; label: MessageKey; hint: MessageKey }[] = [
+  { value: "agent", label: "ui.mode.agent", hint: "ui.mode.agent.detail" },
+  { value: "analyst", label: "ui.mode.analyst", hint: "ui.mode.analyst.detail" },
 ];
 
 /**

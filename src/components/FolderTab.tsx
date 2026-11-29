@@ -3,6 +3,7 @@ import { Dropdown } from "./Dropdown";
 import type { RecentFolder } from "../lib/chat";
 import type { BranchRef } from "../lib/git";
 import "./FolderTab.css";
+import { t, useT } from "../lib/i18n";
 
 /** Not a path: no folder is called this. */
 const PICK = "\u0000pick";
@@ -77,6 +78,7 @@ export function FolderTab({
   branchPicker,
   folderFixed = false,
 }: Props) {
+  useT();
   const shownBranch = branch || "";
   const branchShown = path && branch && !folderFixed;
   return (
@@ -102,7 +104,7 @@ export function FolderTab({
           ) : (
             <span className="folder-tab-name">
               {path ? <Folder size={13} /> : <FolderPlus size={13} />}
-              <span className="folder-tab-text">{path ? folderName(path) : "Select folder"}</span>
+              <span className="folder-tab-text">{path ? folderName(path) : t("ui.composer.folder.select")}</span>
             </span>
           )
         }
