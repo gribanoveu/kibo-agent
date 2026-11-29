@@ -37,7 +37,7 @@ import { Modal } from "./Modal";
 import { useShortcuts } from "../hooks/useShortcuts";
 import { isBoolean, useStoredState } from "../hooks/useStoredState";
 import { comboKeys, matches, SHORTCUTS, type ShortcutId } from "../lib/shortcuts";
-import { t, useT, type MessageKey } from "../lib/i18n";
+import { t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
 import type { ChatGroup, ChatSummary } from "../lib/savedChats";
 import { APP_MODES, type AppMode, type ChatActivity } from "../types";
 import type { Scheme } from "../hooks/useTheme";
@@ -50,10 +50,10 @@ const RELEASES = "https://github.com/gribanoveu/kibo-agent/releases";
 
 /** The list's one filter, as Claude Code's sidebar has it: archived chats are
     out of sight until asked for, not in a section of their own. */
-const FILTERS: { value: Filter; label: string }[] = [
-  { value: "active", label: "Active" },
-  { value: "archived", label: "Archived" },
-  { value: "all", label: "All" },
+const FILTERS: { value: Filter; label: MessageKey }[] = [
+  { value: "active", label: "ui.shell.filter.active" },
+  { value: "archived", label: "ui.shell.filter.archived" },
+  { value: "all", label: "ui.shell.filter.all" },
 ];
 
 /** The registry's entries under their group headings, in its order. */
@@ -201,14 +201,14 @@ export function Sidebar({
         type="button"
         className={`chat${page === null && chat.id === activeChat ? " active" : ""}`}
         onClick={() => onSelectChat(chat.id, scope)}
-        title={chat.archived ? "Archived" : chat.branchedFrom ? "A branch of an earlier chat" : undefined}
+        title={chat.archived ? t("ui.shell.archived_chat") : chat.branchedFrom ? t("ui.shell.branch_of") : undefined}
       >
         {chatActivity[chat.id] === "running" ? (
-          <Loader2 className="chat-activity chat-activity-running" size={14} aria-label="Turn running" />
+          <Loader2 className="chat-activity chat-activity-running" size={14} aria-label={t("ui.shell.turn_running")} />
         ) : chatActivity[chat.id] === "awaitingApproval" ? (
-          <MessageCircleQuestion className="chat-activity chat-activity-awaiting" size={14} aria-label="Approval needed" />
+          <MessageCircleQuestion className="chat-activity chat-activity-awaiting" size={14} aria-label={t("ui.shell.approval_needed")} />
         ) : chatActivity[chat.id] === "finished" ? (
-          <CircleCheck className="chat-activity" size={14} aria-label="Finished in background" />
+          <CircleCheck className="chat-activity" size={14} aria-label={t("ui.shell.finished_background")} />
         ) : chat.archived ? (
           <Archive size={14} />
         ) : chat.branchedFrom ? (
@@ -223,23 +223,23 @@ export function Sidebar({
           <MessageSquare size={14} />
         )}
         <ChangingText text={chat.title} />
-        {chat.pinned && <Pin size={12} className="chat-pin" aria-label="Pinned" />}
+        {chat.pinned && <Pin size={12} className="chat-pin" aria-label={t("ui.shell.pinned_icon")} />}
       </button>
       <ChatMenu
         items={[
           {
             id: "move",
-            label: "To folder",
+            label: t("ui.shell.to_folder"),
             icon: <FolderInput size={14} />,
             onSelect: () => {},
             // The folders are the menu's second level — picking one is the
             // move, and a folder is never made without the chat going in.
             submenu: [
-              { id: "no-folder", label: "No folder", onSelect: () => onMoveChat(chat.id, null) },
+              { id: "no-folder", label: t("ui.shell.no_folder"), onSelect: () => onMoveChat(chat.id, null) },
               ...groups.map((group) => ({ id: group.id, label: group.name, onSelect: () => onMoveChat(chat.id, group.id) })),
               {
                 id: "new-folder",
-                label: "New folder…",
+                label: t("ui.shell.new_folder_ellipsis"),
                 divided: true,
                 onSelect: () => {
                   setNaming({ group: null, name: "", chat });
@@ -255,13 +255,13 @@ export function Sidebar({
                 chat.pinned
                   ? {
                       id: "unpin",
-                      label: "Unpin",
+                      label: t("ui.shell.unpin"),
                       icon: <PinOff size={14} />,
                       onSelect: () => onPinChat(chat.id, false),
                     }
                   : {
                       id: "pin",
-                      label: "Pin",
+                      label: t("ui.shell.pin"),
                       icon: <Pin size={14} />,
                       onSelect: () => onPinChat(chat.id, true),
                     },
@@ -270,19 +270,19 @@ export function Sidebar({
           chat.archived
             ? {
                 id: "unarchive",
-                label: "Unarchive",
+                label: t("ui.shell.unarchive"),
                 icon: <ArchiveRestore size={14} />,
                 onSelect: () => onArchiveChat(chat.id, false),
               }
             : {
                 id: "archive",
-                label: "Archive",
+                label: t("ui.shell.archive"),
                 icon: <Archive size={14} />,
                 onSelect: () => onArchiveChat(chat.id, true),
               },
           {
             id: "delete",
-            label: "Delete",
+            label: t("ui.shell.delete_chat"),
             icon: <Trash2 size={14} />,
             divided: true,
             onSelect: () => setDeleting(chat),
@@ -374,9 +374,9 @@ export function Sidebar({
           <div className="group-head">
             <span>{t("ui.shell.chats")}</span>
             <Dropdown
-              label={FILTERS.find((f) => f.value === filter)?.label}
-              title="Which chats to list"
-              options={FILTERS}
+              label={t(FILTERS.find((f) => f.value === filter)?.label ?? "ui.shell.filter.all")}
+              title={t("ui.shell.filter.label")}
+              options={FILTERS.map((f) => ({ value: f.value, label: t(f.label) }))}
               value={filter}
               onPick={(value) => setFilter(value as Filter)}
               below
@@ -427,13 +427,13 @@ export function Sidebar({
       </div>
 
       <Modal
-        title="Delete this chat?"
+        title={t("ui.shell.delete.title")}
         open={deleting !== null}
         onClose={() => setDeleting(null)}
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setDeleting(null)}>
-              Cancel
+              {t("ui.common.cancel")}
             </button>
             <button
               type="button"
@@ -443,25 +443,24 @@ export function Sidebar({
                 setDeleting(null);
               }}
             >
-              Delete
+              {t("ui.shell.delete_chat")}
             </button>
           </>
         }
       >
         <p className="sidebar-delete-text">
-          <b>{deleting?.title}</b> and its whole transcript will be gone for good. Archive it instead to keep it out of
-          the list.
+          <b>{deleting?.title}</b> {t("ui.shell.delete.confirm")}
         </p>
       </Modal>
 
       <Modal
-        title={naming?.group ? `Rename “${naming.group.name}”` : "New folder"}
+        title={naming?.group ? t("ui.shell.rename_group", { name: naming.group.name }) : t("ui.shell.new_folder")}
         open={naming !== null}
         onClose={() => setNaming(null)}
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setNaming(null)}>
-              Cancel
+              {t("ui.common.cancel")}
             </button>
             <button
               type="button"
@@ -469,13 +468,13 @@ export function Sidebar({
               disabled={!naming?.name.trim()}
               onClick={() => void saveName()}
             >
-              {naming?.group ? "Save" : "Create"}
+              {naming?.group ? t("ui.shell.save") : t("ui.shell.create")}
             </button>
           </>
         }
       >
         <label className="sidebar-field">
-          <span>Name</span>
+          <span>{t("ui.shell.name")}</span>
           <input
             type="text"
             value={naming?.name ?? ""}
@@ -714,13 +713,13 @@ function ChatFolders({ mode, groups, sections, wanted, row, onRenameGroup, onDel
           </button>
           <ChatMenu
             items={[
-              { id: "rename", label: "Rename…", icon: <Pencil size={14} />, onSelect: () => onRenameGroup(group) },
-              { id: "delete", label: "Delete…", icon: <Trash2 size={14} />, divided: true, onSelect: () => onDeleteGroup(group) },
+              { id: "rename", label: t("ui.shell.rename_ellipsis"), icon: <Pencil size={14} />, onSelect: () => onRenameGroup(group) },
+              { id: "delete", label: t("ui.shell.delete_ellipsis"), icon: <Trash2 size={14} />, divided: true, onSelect: () => onDeleteGroup(group) },
             ]}
           />
         </div>
         {!shut &&
-          (rows.length > 0 ? rows.map(({ chat, section }) => row(chat, section)) : !wanted && <div className="chat-folder-empty">Empty</div>)}
+          (rows.length > 0 ? rows.map(({ chat, section }) => row(chat, section)) : !wanted && <div className="chat-folder-empty">{t("ui.shell.folder_empty")}</div>)}
       </section>
     );
   });
@@ -758,22 +757,23 @@ function SectionList({ section, groups, filter, wanted, active, row, onNewChat, 
             </span>
           </button>
           {onNewChat && (
-            <button type="button" className="chat-workspace-new" title={`New chat in ${folderName(path)}`} aria-label={`New chat in ${folderName(path)}`} onClick={onNewChat}>
+            <button type="button" className="chat-workspace-new" title={t("ui.shell.new_chat_in", { folder: folderName(path) })}
+              aria-label={t("ui.shell.new_chat_in", { folder: folderName(path) })} onClick={onNewChat}>
               <Plus size={14} />
             </button>
           )}
           {onClose && (
             <ChatMenu
               items={[
-                ...(onNewChat ? [{ id: "new", label: "New chat", icon: <Plus size={14} />, onSelect: onNewChat }] : []),
+                ...(onNewChat ? [{ id: "new", label: t("ui.shell.new_chat"), icon: <Plus size={14} />, onSelect: onNewChat }] : []),
                 // Shown while either neighbour exists; the edge one is disabled.
                 ...(onMoveUp || onMoveDown
                   ? [
-                      { id: "up", label: "Move up", icon: <ArrowUp size={14} />, disabled: !onMoveUp, hint: onMoveUp ? undefined : "Already first", onSelect: () => onMoveUp?.() },
-                      { id: "down", label: "Move down", icon: <ArrowDown size={14} />, disabled: !onMoveDown, hint: onMoveDown ? undefined : "Already last", onSelect: () => onMoveDown?.() },
+                      { id: "up", label: t("ui.shell.move_up"), icon: <ArrowUp size={14} />, disabled: !onMoveUp, hint: onMoveUp ? undefined : t("ui.shell.already_first"), onSelect: () => onMoveUp?.() },
+                      { id: "down", label: t("ui.shell.move_down"), icon: <ArrowDown size={14} />, disabled: !onMoveDown, hint: onMoveDown ? undefined : t("ui.shell.already_last"), onSelect: () => onMoveDown?.() },
                     ]
                   : []),
-                { id: "close", label: "Close folder", icon: <X size={14} />, divided: true, onSelect: onClose },
+                { id: "close", label: t("ui.shell.close_folder"), icon: <X size={14} />, divided: true, onSelect: onClose },
               ]}
             />
           )}
@@ -788,7 +788,7 @@ function SectionList({ section, groups, filter, wanted, active, row, onNewChat, 
           )}
           {pinnedRows.length > 0 && (
             <section>
-              <div className="chat-day">Pinned</div>
+              <div className="chat-day">{t("ui.shell.pinned")}</div>
               {pinnedRows.map(row)}
             </section>
           )}
@@ -799,7 +799,7 @@ function SectionList({ section, groups, filter, wanted, active, row, onNewChat, 
               {shownRest.map(row)}
               {shownRest.length < restRows.length && (
                 <button type="button" className="chat-show-all" onClick={() => setShowAll(true)}>
-                  Show all {restRows.length} chats
+                  {t("ui.shell.show_all" as PluralBase, { count: restRows.length })}
                 </button>
               )}
             </section>
