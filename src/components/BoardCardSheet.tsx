@@ -71,7 +71,7 @@ export function BoardCardSheet({ card, tags, dictate, error, onChange, onClose }
       <Editable className="board-sheet-title" label={t("ui.board.field.title")} value={card.title} required onSave={(title) => edit({ title })} />
       {error && <div className="board-sheet-error">{error}</div>}
 
-      <h4 className="board-sheet-heading">Description</h4>
+      <h4 className="board-sheet-heading">{t("ui.board.description")}</h4>
       <Editable
         className="board-sheet-note"
         label={t("ui.board.description")}
@@ -199,7 +199,7 @@ function Tags({ tags, known, onChange }: { tags: string[]; known: string[]; onCh
           }}
         />
         {listed && (
-          <span id="board-sheet-tag-list" className="board-sheet-tag-list" role="listbox" aria-label="Tags">
+          <span id="board-sheet-tag-list" className="board-sheet-tag-list" role="listbox" aria-label={t("ui.board.tags")}>
             {choices.map((choice, at) => (
               <span
                 key={`${choice.create}-${choice.tag}`}
