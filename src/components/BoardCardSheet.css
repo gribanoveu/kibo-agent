@@ -217,7 +217,7 @@
 }
 .board-sheet-comment-actions {
   display: flex;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 6px;
   /* Enough air over the pair that they read as the end of what was written in
      the box above, not as part of it. */
