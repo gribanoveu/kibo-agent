@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2, ShieldAlert } from "lucide-react";
 import { Modal } from "./Modal";
 import { Certificate } from "./Certificate";
+import { InfoTip } from "./InfoTip";
 import { CopyAction } from "./CopyAction";
 import type { CodeHostServer, FetchedCert } from "../lib/pullRequests";
 import "./CodeHostConnect.css";
@@ -125,7 +126,7 @@ export function CodeHostConnect({ open, server, forFolder, onClose, onSave, onDe
         </>
       }
     >
-      <div className="modal-field">
+      <div className="modal-field code-host-field">
         <label htmlFor="code-host-url">{t("ui.host.address")}</label>
         <div className="code-host-row">
           <input
@@ -222,8 +223,16 @@ export function CodeHostConnect({ open, server, forFolder, onClose, onSave, onDe
 
       <Certificate pem={cert} onChange={setCert} />
 
-      <div className="modal-field code-host-token">
-        <label htmlFor="code-host-token">{t("ui.host.token")}</label>
+      <div className="modal-field code-host-field code-host-token">
+        {/* The sentence about where the token goes is what a reader wants once and
+            then knows: an icon beside the label, not a paragraph under the field. */}
+        <div className="code-host-field-head">
+          <label htmlFor="code-host-token">{t("ui.host.token")}</label>
+          <InfoTip
+            below
+            text={`${t("ui.host.token_note")}${forFolder ? t("ui.host.token_note_folder") : ""}`}
+          />
+        </div>
         <input
           id="code-host-token"
           type="password"
@@ -232,10 +241,6 @@ export function CodeHostConnect({ open, server, forFolder, onClose, onSave, onDe
           autoComplete="off"
           onChange={(e) => setToken(e.target.value)}
         />
-        <p className="modal-note">
-          {t("ui.host.token_note")}
-          {forFolder && t("ui.host.token_note_folder")}
-        </p>
       </div>
       {error && <p className="modal-note code-host-error">{error}</p>}
     </Modal>

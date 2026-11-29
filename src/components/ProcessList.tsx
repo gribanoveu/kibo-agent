@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronRight, Folder, Square } from "lucide-react";
 import { processStatus, type ProcessView } from "../lib/processes";
 import "./ProcessList.css";
+import { t } from "../lib/i18n";
 
 type Props = {
   processes: ProcessView[];
@@ -19,7 +20,7 @@ function Tail({ text }: { text: string }) {
   }, [text]);
   return (
     <pre ref={ref} className={`process-tail${text ? "" : " empty"}`}>
-      {text || "No output yet."}
+      {text || t("ui.process.no_output")}
     </pre>
   );
 }
@@ -40,8 +41,7 @@ export function ProcessList({ processes, error, onStop, focus = null }: Props) {
   if (!processes.length) {
     return (
       <div className="process-list-empty">
-        {error ??
-          "No background processes. The agent starts one with runCommand in the background — a dev server, a watcher — and it runs until stopped."}
+        {error ?? t("ui.process.empty")}
       </div>
     );
   }
@@ -80,14 +80,14 @@ export function ProcessList({ processes, error, onStop, focus = null }: Props) {
                 <button
                   type="button"
                   className="process-stop"
-                  title="Stop"
+                  title={t("ui.process.stop")}
                   onClick={(e) => {
                     e.stopPropagation();
                     onStop(p.id);
                   }}
                 >
                   <Square size={10} fill="currentColor" aria-hidden />
-                  Stop
+                  {t("ui.process.stop")}
                 </button>
               )}
               <ChevronRight className="process-chev" size={13} aria-hidden />

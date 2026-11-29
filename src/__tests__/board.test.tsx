@@ -337,7 +337,9 @@ describe("the board page", () => {
     fireEvent.click(column("To do").getByText("File the memory request"));
     const sheet = within(screen.getByRole("complementary", { name: "T1 details" }));
     fireEvent.click(sheet.getByRole("button", { name: "More info" }));
-    expect(sheet.getByRole("tooltip").textContent).toContain("the Assistant does not see a card's tags");
+    // The tip is drawn in the body, not in the sheet: a box hanging under the icon
+    // would count toward the sheet's scroll.
+    expect(screen.getByRole("tooltip").textContent).toContain("the Assistant does not see a card's tags");
 
     const box = sheet.getByLabelText("New tag") as HTMLInputElement;
     for (const tag of ["work", " bank "]) {

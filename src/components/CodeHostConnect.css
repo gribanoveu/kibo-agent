@@ -11,9 +11,14 @@
 }
 .code-host-ok {
   color: var(--green);
+  margin: 8px 0;
 }
 .code-host-error {
   color: var(--red);
+  /* The answer to Check sits between the field and the button it explains:
+     a line of air over and under it keeps it from reading as part of either. */
+  margin: 8px 0;
+  line-height: 1.45;
 }
 .code-host-spin {
   animation: code-host-spin 0.8s linear infinite;
@@ -104,4 +109,23 @@
   to {
     transform: rotate(360deg);
   }
+}
+
+/* The label a step further from its box than a settings form's: the address and
+   the token are what this dialog is for, and the space is what ties a label to
+   the field under it rather than to the section above. */
+.code-host-field label {
+  margin-bottom: 8px;
+}
+
+/* A label and the icon that explains it, on one line; the field stands under
+   them at the same distance as the address's. */
+.code-host-field-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.code-host-field-head label {
+  margin-bottom: 0;
 }

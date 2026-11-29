@@ -1,3 +1,4 @@
+import { InfoTip } from "./InfoTip";
 import { useRef, useState } from "react";
 import { FileUp } from "lucide-react";
 import { certificateCount, pemFromBytes } from "../lib/providerForm";
@@ -37,7 +38,10 @@ export function Certificate({
   return (
     <section className="cert-card">
       <div className="cert-head">
-        <h4 className="cert-title">{t("ui.cert.title")}</h4>
+        <h4 className="cert-title">
+          {t("ui.cert.title")}
+          <InfoTip below text={t("ui.cert.note")} />
+        </h4>
         <div className="cert-actions">
           <button type="button" className="btn btn-ghost" onClick={() => file.current?.click()}>
             <FileUp size={12} />
@@ -83,7 +87,7 @@ export function Certificate({
         />
       )}
       {readError && <p className="modal-note cert-error">{readError}</p>}
-      <p className="modal-note">{t("ui.cert.note")}</p>
+
     </section>
   );
 }
