@@ -1,17 +1,18 @@
 import { CornerDownLeft, GitCommitHorizontal, GitFork, GitPullRequest, ListChecks, MessageSquarePlus, RefreshCw, SearchCheck, Trash2 } from "lucide-react";
 import type { Offer, OfferKind } from "../lib/offer";
+import { t, type MessageKey } from "../lib/i18n";
 import "./OfferCards.css";
 
-const LOOK: Record<OfferKind, { label: string; icon: typeof SearchCheck }> = {
-  review: { label: "Run a subagent for review", icon: SearchCheck },
-  commit: { label: "Commit", icon: GitCommitHorizontal },
-  worktree: { label: "Move this chat to a worktree", icon: GitFork },
-  pullRequest: { label: "Create a pull request", icon: GitPullRequest },
-  syncBase: { label: "Update from the base branch", icon: RefreshCw },
-  cleanup: { label: "Remove the worktree", icon: Trash2 },
-  plan: { label: "Open the plan", icon: ListChecks },
+const LOOK: Record<OfferKind, { label: MessageKey; icon: typeof SearchCheck }> = {
+  review: { label: "ui.offer.review", icon: SearchCheck },
+  commit: { label: "ui.offer.commit", icon: GitCommitHorizontal },
+  worktree: { label: "ui.offer.worktree", icon: GitFork },
+  pullRequest: { label: "ui.offer.pullRequest", icon: GitPullRequest },
+  syncBase: { label: "ui.offer.syncBase", icon: RefreshCw },
+  cleanup: { label: "ui.offer.cleanup", icon: Trash2 },
+  plan: { label: "ui.offer.plan", icon: ListChecks },
   // A message offer's label is its own text; this one is never shown.
-  message: { label: "", icon: MessageSquarePlus },
+  message: { label: "ui.offer.message", icon: MessageSquarePlus },
 };
 
 /** The next steps the agent offered, after its answer: each a button that takes it — a message sent, or the plan opened. */
@@ -24,13 +25,13 @@ export function OfferCards({
 }) {
   if (offers.length === 0) return null;
   return (
-    <section className="offer-cards" aria-label="Suggested next steps">
+    <section className="offer-cards" aria-label={t("ui.offer.aria")}>
       <span className="offer-cards-caption" aria-hidden="true">
-        {offers.length === 1 ? "Suggested next step" : "Suggested next steps"}
+        {offers.length === 1 ? t("ui.offer.one") : t("ui.offer.many")}
       </span>
       {offers.map((offer) => {
         const { label, icon: Icon } = LOOK[offer.kind];
-        const title = offer.kind === "message" ? (offer.text ?? label) : label;
+        const title = offer.kind === "message" ? (offer.text ?? "") : t(label);
         return (
           <button
             key={offer.kind === "message" ? `message:${offer.text}` : offer.kind}

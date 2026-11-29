@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { useState } from "react";
 import { Dropdown } from "./Dropdown";
 import { Field } from "./EntryField";
@@ -81,30 +82,30 @@ export function HookForm({ index, text, error, onSave, onClose, onEditJson }: Co
         void submit();
       }}
     >
-      <Field label="When" menu>
+      <Field label={t("ui.hook.when")} menu>
         <Dropdown
           below
-          title="Event"
+          title={t("ui.hook.event")}
           label={fields.event}
           value={fields.event}
           options={[
-            { value: "PreToolUse", hint: "Before a tool call; exit code 2 refuses it" },
-            { value: "PostToolUse", hint: "After a tool call that succeeded" },
-            { value: "Stop", hint: "When the agent finishes; exit code 2 sends it back" },
+            { value: "PreToolUse", hint: t("ui.hook.pre.hint") },
+            { value: "PostToolUse", hint: t("ui.hook.post.hint") },
+            { value: "Stop", hint: t("ui.hook.stop.hint") },
           ]}
           onPick={(event) => setFields((f) => ({ ...f, event }))}
         />
       </Field>
       {fields.event !== "Stop" && (
-        <Field label="Tools" hint={<>A regular expression over the tool name; empty for every tool. Here: {TOOL_NAMES}…</>}>
+        <Field label={t("ui.hook.tools")} hint={<>{t("ui.hook.tools.hint", { names: TOOL_NAMES })}</>}>
           <input className="entry-input mono" value={fields.matcher} onChange={set("matcher")} placeholder="runCommand|editFile" />
         </Field>
       )}
-      <Field label="Command" hint="Gets the event as JSON on stdin. Exit code 2 blocks, with stderr as the reason.">
+      <Field label={t("ui.hook.command")} hint={t("ui.hook.command.hint")}>
         <input className="entry-input mono" value={fields.command} onChange={set("command")} autoFocus={index === null} />
       </Field>
       <div className="entry-row">
-        <Field label="Timeout, s" hint="60 when empty.">
+        <Field label={t("ui.hook.timeout")} hint={t("ui.hook.timeout.hint")}>
           <input className="entry-input" inputMode="numeric" value={fields.timeout} onChange={set("timeout")} />
         </Field>
       </div>
