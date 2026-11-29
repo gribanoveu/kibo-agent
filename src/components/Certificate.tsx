@@ -83,9 +83,7 @@ export function Certificate({
         />
       )}
       {readError && <p className="modal-note cert-error">{readError}</p>}
-      <p className="modal-note">
-        The server's own certificate, if it is self-signed, or the CA that issued it. A chain can be pasted whole.
-      </p>
+      <p className="modal-note">{t("ui.cert.note")}</p>
     </section>
   );
 }

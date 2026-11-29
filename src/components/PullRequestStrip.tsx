@@ -90,7 +90,7 @@ export function PullRequestStrip(props: Props) {
       <span className="pr-failed-text" title={error}>
         {error}
       </span>
-      <button type="button" className="pr-icon-btn" title="Read again" aria-label="Refresh pull request" onClick={refresh}>
+      <button type="button" className="pr-icon-btn" title={t("ui.pr.read_again")} aria-label={t("ui.pr.refresh")} onClick={refresh}>
         <RefreshCw size={12} className={reading ? "pr-spin" : undefined} />
       </button>
     </div>
@@ -105,9 +105,9 @@ export function PullRequestStrip(props: Props) {
     if (!offersConnect(remote.host)) return failed || null;
     return (
       <>
-        <button type="button" className="pr-row pr-quiet" title={`No Bitbucket server added for ${remote.host}`} onClick={() => setConnecting(true)}>
+        <button type="button" className="pr-row pr-quiet" title={t("ui.pr.connect.hint", { host: remote.host })} onClick={() => setConnecting(true)}>
           <GitPullRequest size={14} />
-          <span className="pr-name">Connect Bitbucket…</span>
+          <span className="pr-name">{t("ui.pr.connect")}</span>
         </button>
         <CodeHostConnect
           open={connecting}
