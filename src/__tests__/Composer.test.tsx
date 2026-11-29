@@ -1128,7 +1128,7 @@ describe("the queue", () => {
   test("a message that is only a picture is listed as one", () => {
     const picture: ImagePart = { mediaType: "image/png", data: "PNG", width: 4, height: 3 };
     queueing(true, [{ id: 1, text: "", images: [picture] }]);
-    expect(screen.getByRole("button", { name: "A picture" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "1 picture" })).toBeTruthy();
   });
 
   test("a message of several pictures says how many", () => {
@@ -1143,7 +1143,7 @@ describe("the queue", () => {
   test("a row with words says it carries a picture too", () => {
     const picture: ImagePart = { mediaType: "image/png", data: "PNG", width: 4, height: 3 };
     queueing(true, [{ id: 1, text: "then the docs", images: [picture] }]);
-    expect(screen.getByRole("button", { name: "then the docs · a picture" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "then the docs · 1 picture" })).toBeTruthy();
   });
 
   /// What a row is and when it is read is said on it, not in a tooltip; a long

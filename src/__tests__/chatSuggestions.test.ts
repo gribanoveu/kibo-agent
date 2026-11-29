@@ -21,13 +21,13 @@ describe("pickSuggestions", () => {
   });
 
   test("a greeting fits the hour: no good morning at night, the general ones always", () => {
-    expect(greetingsAt(9)).toContain("Good morning");
-    expect(greetingsAt(14)).toContain("Good afternoon");
-    expect(greetingsAt(20)).toContain("Good evening");
-    for (const hour of [23, 0, 4]) expect(greetingsAt(hour)).toContain("Up late?");
-    expect(greetingsAt(5)).toContain("Good morning");
-    expect(greetingsAt(2)).not.toContain("Good morning");
-    for (const hour of [0, 9, 14, 20]) expect(greetingsAt(hour)).toContain("How can I help?");
+    expect(greetingsAt(9)).toContain("ui.greeting.morning");
+    expect(greetingsAt(14)).toContain("ui.greeting.afternoon");
+    expect(greetingsAt(20)).toContain("ui.greeting.evening");
+    for (const hour of [23, 0, 4]) expect(greetingsAt(hour)).toContain("ui.greeting.night_late");
+    expect(greetingsAt(5)).toContain("ui.greeting.morning");
+    expect(greetingsAt(2)).not.toContain("ui.greeting.morning");
+    for (const hour of [0, 9, 14, 20]) expect(greetingsAt(hour)).toContain("ui.greeting.help");
   });
 
   test("the set is left as it was", () => {

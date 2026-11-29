@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, MoreVertical } from "lucide-react";
 import "./ChatMenu.css";
+import { t, useT } from "../lib/i18n";
 import { matches } from "../lib/shortcuts";
 
 /**
@@ -117,6 +118,7 @@ export function ChatMenu({
     };
   }, [open, close]);
 
+  useT();
   const shown = trail.length > 0 ? trail[trail.length - 1] : items;
 
   return (
@@ -124,7 +126,7 @@ export function ChatMenu({
       <button
         type="button"
         className={`iconbtn chat-menu-button${open ? " on" : ""}`}
-        title="More"
+        title={t("ui.chat.more")}
         aria-haspopup="menu"
         aria-expanded={open}
         data-tour={tour}
@@ -150,7 +152,7 @@ export function ChatMenu({
                   <ChevronLeft size={14} />
                 </span>
                 <span className="chat-menu-text">
-                  <span>Back</span>
+                  <span>{t("ui.chat.back")}</span>
                 </span>
               </button>
             )}

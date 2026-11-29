@@ -6,6 +6,7 @@ import { matches } from "../lib/shortcuts";
 import { CONVERSATION_MODES, type ConversationMode } from "../lib/chat";
 import { choiceKey, type ModelChoice } from "../hooks/useLlmSettings";
 import { effortOptions } from "../lib/providerForm";
+import { t, useT } from "../lib/i18n";
 import "./ComposerSettings.css";
 
 /** A row of a panel: for a `Dropdown`'s `label`, stretched across the panel. */
@@ -127,17 +128,18 @@ type Props = {
 
 /** What the next message goes out with: the mode, the model, its thinking level. */
 export function ComposerSettings({ models, onModel, onEffort, onLoadModels, mode, toggles = [], note, status }: Props) {
+  useT();
   const effort = models.effort ?? "";
   const efforts = effortOptions(effort);
   const effortLabel = efforts.find((e) => e.value === effort)?.label;
   const modeLabel = CONVERSATION_MODES.find((c) => c.value === mode?.value)?.label;
   // The provider is read in the panel; the line has room for the model alone.
-  const label = models.current?.label ?? "no model";
+  const label = models.current?.label ?? t("ui.composer.panel.no_model");
   const cut = label.lastIndexOf("/") + 1;
 
   return (
     <ComposerPanel
-      title="Mode, model and thinking"
+      title={t("ui.composer.panel.title")}
       className="composer-settings"
       tour="model"
       summary={
@@ -156,9 +158,9 @@ export function ComposerSettings({ models, onModel, onEffort, onLoadModels, mode
       {mode && (
         <Dropdown
           right
-          title="What the agent may do"
-          heading="Mode"
-          label={panelRow(<Bot size={14} />, "Mode", modeLabel ?? "Agent")}
+          title={t("ui.composer.panel.mode_title")}
+          heading={t("ui.composer.panel.mode")}
+          label={panelRow(<Bot size={14} />, t("ui.composer.panel.mode"), modeLabel ?? "Agent")}
           value={mode.value}
           options={CONVERSATION_MODES.map((c) => ({ value: c.value, label: c.label, hint: c.hint }))}
           onPick={(v) => mode.onPick(v as ConversationMode)}
@@ -166,11 +168,11 @@ export function ComposerSettings({ models, onModel, onEffort, onLoadModels, mode
       )}
       <Dropdown
         right
-        title="Model"
-        heading="Model"
+        title={t("ui.composer.panel.model")}
+        heading={t("ui.composer.panel.model")}
         label={panelRow(
           <Cpu size={14} />,
-          "Model",
+          t("ui.composer.panel.model"),
           <>
             <span className="composer-settings-provider">{label.slice(0, cut)}</span>
             <span className="composer-settings-model">{label.slice(cut)}</span>
@@ -183,9 +185,9 @@ export function ComposerSettings({ models, onModel, onEffort, onLoadModels, mode
           // on every one: what is left on the row is the model alone.
           label: choice.label.slice(choice.providerId.length + 1),
           group: choice.providerId,
-          hint: choice.model ? undefined : "The first model the provider lists",
+          hint: choice.model ? undefined : t("ui.composer.panel.first_model"),
         }))}
-        emptyLabel="No provider yet — add one in Settings → Models"
+        emptyLabel={t("ui.composer.panel.no_provider")}
         onOpen={onLoadModels}
         onPick={(key) => {
           const choice = models.choices.find((c) => choiceKey(c) === key);
@@ -197,9 +199,9 @@ export function ComposerSettings({ models, onModel, onEffort, onLoadModels, mode
       {models.current && (
         <Dropdown
           right
-          title="Thinking level"
-          heading="Thinking"
-          label={panelRow(<Brain size={14} />, "Thinking", effortLabel)}
+          title={t("ui.composer.panel.thinking_title")}
+          heading={t("ui.composer.panel.thinking")}
+          label={panelRow(<Brain size={14} />, t("ui.composer.panel.thinking"), effortLabel)}
           value={effort}
           options={efforts}
           onPick={(v) => onEffort(v || null)}
@@ -212,7 +214,7 @@ export function ComposerSettings({ models, onModel, onEffort, onLoadModels, mode
       {status && (
         <div className="composer-settings-status">
           <Database size={14} />
-          <span className="composer-settings-name">Index</span>
+          <span className="composer-settings-name">{t("ui.composer.panel.index")}</span>
           {status}
         </div>
       )}
