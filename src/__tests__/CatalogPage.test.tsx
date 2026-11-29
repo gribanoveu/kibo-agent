@@ -288,8 +288,11 @@ describe("the catalog page", () => {
     render(<CatalogPage openPane={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: "Kibana" }));
     const panel = screen.getByRole("complementary", { name: "Kibana details" });
-    expect(await within(panel).findByText(".kibo/kibana-sources.json")).toBeTruthy();
-    expect(within(panel).getByText(/into the open folder/)).toBeTruthy();
+    // The path is prose in the note now, not a `<span>` of its own: the sentence is
+    // one key, so a translator keeps its word order.
+    expect((await within(panel).findAllByText((text) => text.includes(".kibo/kibana-sources.json"))).length).toBeGreaterThan(0);
+    // The note is drawn in the panel and again in the install dialog: one sentence, several places.
+    expect(within(panel).getAllByText(/into the open folder/).length).toBeGreaterThan(0);
 
     fireEvent.click(within(panel).getByRole("button", { name: "Install" }));
     const dialog = screen.getByRole("dialog", { name: "Install Kibana?" });

@@ -10,6 +10,7 @@ import { CodeHostServers } from "./CodeHostServers";
 import { Page, PageEmpty, PageSheet } from "./Page";
 import { PAGES, type PageDef } from "./pages";
 import { sameEntry, useCatalog, useCatalogPreview, useCatalogUpdatePreview, type EntryKey } from "../hooks/useCatalog";
+import { t, useT, type MessageKey } from "../lib/i18n";
 import { useFeatures } from "../hooks/useFeatures";
 import { Switch } from "./Switch";
 import type { FeatureView } from "../lib/features";
@@ -17,26 +18,26 @@ import type { CatalogEntry, CatalogKind, CatalogSource } from "../lib/catalog";
 import "./CatalogPage.css";
 
 // In the order the page lists them.
-const KINDS: { kind: CatalogKind; label: string; one: string; icon: LucideIcon }[] = [
-  { kind: "skill", label: "Skills", one: "Skill", icon: Sparkles },
-  { kind: "mcp", label: "MCP servers", one: "MCP server", icon: Plug },
-  { kind: "command", label: "Commands", one: "Command", icon: SquareSlash },
-  { kind: "runbook", label: "Runbooks", one: "Runbook", icon: BookOpen },
-  { kind: "hooks", label: "Hooks", one: "Hooks", icon: Webhook },
+const KINDS: { kind: CatalogKind; label: MessageKey; one: MessageKey; icon: LucideIcon }[] = [
+  { kind: "skill", label: "ui.catalog.kind.skills", one: "ui.catalog.kind.skills.one", icon: Sparkles },
+  { kind: "mcp", label: "ui.catalog.kind.mcp", one: "ui.catalog.kind.mcp.one", icon: Plug },
+  { kind: "command", label: "ui.catalog.kind.commands", one: "ui.catalog.kind.commands.one", icon: SquareSlash },
+  { kind: "runbook", label: "ui.catalog.kind.runbooks", one: "ui.catalog.kind.runbooks.one", icon: BookOpen },
+  { kind: "hooks", label: "ui.catalog.kind.hooks", one: "ui.catalog.kind.hooks.one", icon: Webhook },
 ];
 const kindOf = (kind: CatalogKind) => KINDS.find((k) => k.kind === kind) ?? KINDS[0];
 
 type Tab = CatalogKind | "all" | "features";
-const TABS: { value: Tab; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "features", label: "Features" },
+const TABS: { value: Tab; label: MessageKey }[] = [
+  { value: "all", label: "ui.catalog.tab.all" },
+  { value: "features", label: "ui.catalog.tab.features" },
   ...KINDS.map(({ kind, label }) => ({ value: kind, label })),
 ];
 
 /** The two halves of a feature's sheet: what it adds to the window, and what it gives the model. */
 const SHEET_TABS = [
-  { value: "settings", label: "Settings" },
-  { value: "tools", label: "Tools" },
+  { value: "settings", label: "ui.catalog.sheet.settings" },
+  { value: "tools", label: "ui.catalog.sheet.tools" },
 ] as const;
 
 /** A feature's icon, by its id; one without its own gets the generic piece. */
@@ -82,10 +83,10 @@ function matches({ item }: Entry, query: string): boolean {
 /** What the card's button and the panel's line say for each state. */
 const STATE_NOTE: Record<CatalogEntry["state"], string | null> = {
   available: null,
-  installed: "Installed",
-  update: "Installed — the catalog has a newer version",
-  changed: "Installed, and changed here since",
-  taken: "Something of this name is already in its place",
+  installed: "ui.catalog.state.installed",
+  update: "ui.catalog.state.update",
+  changed: "ui.catalog.state.changed",
+  taken: "ui.catalog.state.taken",
 };
 
 type Actions = {
@@ -103,7 +104,7 @@ const asks = (kind: CatalogKind) => kind === "mcp" || kind === "hooks";
 
 function Card({ entry, icon: Icon, selected, onOpen, busy, onInstall }: { entry: Entry; icon: LucideIcon; selected: boolean; onOpen: () => void } & Actions) {
   const { item, source } = entry;
-  const role = item.role && `For the ${roleName(item.role)} role`;
+  const role = item.role && t("ui.catalog.role", { role: roleName(item.role) });
   const working = sameEntry(busy, keyOf(entry));
   // What the details' Update would write: the rev this source installed is not its anymore.
   const updateReady = item.installedRev !== null && item.installedRev !== item.rev;
@@ -138,8 +139,8 @@ function Card({ entry, icon: Icon, selected, onOpen, busy, onInstall }: { entry:
           type="button"
           className="catalog-card-add"
           disabled={item.target === null || busy !== null}
-          title="Install"
-          aria-label={`Install ${item.name}`}
+          title={t("ui.catalog.install")}
+          aria-label={t("ui.catalog.install.aria", { name: item.name })}
           onClick={(e) => {
             e.stopPropagation();
             onInstall(keyOf(entry));
@@ -148,7 +149,11 @@ function Card({ entry, icon: Icon, selected, onOpen, busy, onInstall }: { entry:
           {working ? <Loader2 size={14} className="catalog-spin" /> : <Plus size={14} />}
         </button>
       ) : (
-        <span className={`catalog-card-state ${item.state}`} title={STATE_NOTE[item.state] ?? undefined} aria-label={STATE_NOTE[item.state] ?? undefined}>
+        <span
+          className={`catalog-card-state ${item.state}`}
+          title={STATE_NOTE[item.state] ? t(STATE_NOTE[item.state] as MessageKey) : undefined}
+          aria-label={STATE_NOTE[item.state] ? t(STATE_NOTE[item.state] as MessageKey) : undefined}
+        >
           {item.state === "taken" ? <X size={14} /> : <Check size={14} />}
         </span>
       )}
@@ -187,21 +192,23 @@ function Details({
           <>
             {newer && (
               <button type="button" className="btn btn-primary" disabled={busy !== null} onClick={() => onUpdate(key)}>
-                Update
+                {t("ui.catalog.update")}
               </button>
             )}
             <button type="button" className="btn btn-ghost" disabled={busy !== null} onClick={() => (item.state === "changed" ? setConfirming(true) : onRemove(key))}>
               {working && <Loader2 size={13} className="catalog-spin" />}
-              Remove
+              {t("ui.catalog.remove")}
             </button>
           </>
         ) : (
           <button type="button" className="btn btn-primary" disabled={item.state !== "available" || item.target === null || busy !== null} onClick={() => onInstall(key)}>
             {working && <Loader2 size={13} className="catalog-spin" />}
-            Install
+            {t("ui.catalog.install")}
           </button>
         )}
-        {STATE_NOTE[item.state] && <span className={`catalog-detail-state ${item.state}`}>{STATE_NOTE[item.state]}</span>}
+        {STATE_NOTE[item.state] && (
+          <span className={`catalog-detail-state ${item.state}`}>{t(STATE_NOTE[item.state] as MessageKey)}</span>
+        )}
       </div>
       {error && <div className="catalog-detail-error">{error}</div>}
       {item.state === "taken" && (
@@ -211,31 +218,31 @@ function Details({
             : `${item.kind === "mcp" ? `A server named ${item.id} is already in ${item.target}` : `${item.target} is already there`} and was not installed from this catalog — yours, or another catalog's. It is left as it is.`}
         </p>
       )}
-      {newer && item.state === "changed" && <p className="catalog-detail-note">The catalog has a newer version too.</p>}
+      {newer && item.state === "changed" && <p className="catalog-detail-note">{t("ui.catalog.note.newer")}</p>}
       {item.replacesBuiltIn && item.state !== "taken" && (
-        <p className="catalog-detail-note">The app ships a runbook named {item.id}: this one is read instead while it is installed.</p>
+        <p className="catalog-detail-note">{t("ui.catalog.note.replaces_builtin", { id: item.id })}</p>
       )}
 
       <dl className="catalog-detail-facts">
-        <dt>Source</dt>
+        <dt>{t("ui.catalog.fact.source")}</dt>
         <dd title={source}>{sourceName(source)}</dd>
-        <dt>Version</dt>
-        <dd>{newer ? `${item.rev} — ${item.installedRev} installed` : item.rev}</dd>
+        <dt>{t("ui.catalog.fact.version")}</dt>
+        <dd>{newer ? t("ui.catalog.installed_version", { rev: item.rev, installed: item.installedRev ?? "" }) : item.rev}</dd>
         {item.role && (
           <>
-            <dt>Role</dt>
+            <dt>{t("ui.catalog.fact.role")}</dt>
             <dd>{roleName(item.role)}</dd>
           </>
         )}
         {item.target && (
           <>
-            <dt>Installs to</dt>
+            <dt>{t("ui.catalog.fact.target")}</dt>
             <dd className="mono">{item.target}</dd>
           </>
         )}
         {item.files.length > 0 && (
           <>
-            <dt>Files</dt>
+            <dt>{t("ui.catalog.fact.files")}</dt>
             <dd className="mono">
               {item.files.map((f) => (
                 <div key={f}>{f}</div>
@@ -247,8 +254,7 @@ function Details({
 
       {preview?.read && preview.read.projectFiles.length > 0 && (
         <p className="catalog-detail-note">
-          Installing it also writes <span className="mono">{preview.read.projectFiles.map((file) => file.path).join(", ")}</span> into the open folder — the config this server
-          reads beside itself, from the catalog's template. A file already there is left as it is.
+          {t("ui.catalog.note.projects", { files: preview.read.projectFiles.map((file) => file.path).join(", ") })}
         </p>
       )}
 
@@ -256,7 +262,7 @@ function Details({
       {preview?.error ? (
         <div className="catalog-detail-error">{preview.error}</div>
       ) : !preview?.read ? (
-        <div className="catalog-detail-note">Reading…</div>
+        <div className="catalog-detail-note">{t("ui.catalog.preview.reading")}</div>
       ) : file?.endsWith(".json") ? (
         <pre className="catalog-detail-text">{preview.read.text}</pre>
       ) : (
@@ -329,7 +335,7 @@ function FeatureCard({ feature, selected, onOpen, onTurnOn }: { feature: Feature
       <div className="catalog-card-body">
         <h3>{feature.name}</h3>
         <p title={feature.description}>{feature.summary}</p>
-        <div className="catalog-card-meta">Built into the app</div>
+        <div className="catalog-card-meta">{t("ui.catalog.builtin")}</div>
       </div>
       {feature.on ? (
         <span className="catalog-card-state installed" title="On" aria-label="On">
@@ -339,8 +345,8 @@ function FeatureCard({ feature, selected, onOpen, onTurnOn }: { feature: Feature
         <button
           type="button"
           className="catalog-card-add"
-          title="Turn on"
-          aria-label={`Turn on ${feature.name}`}
+          title={t("ui.catalog.turn_on")}
+          aria-label={t("ui.catalog.turn_on.aria", { name: feature.name })}
           onClick={(e) => {
             e.stopPropagation();
             onTurnOn();
@@ -377,7 +383,12 @@ function FeatureDetails({
   // Whether it brings a page of its own — what the Tools tab says when there are no tools.
   const hasPage = PAGES.some((page) => (page as PageDef).feature === feature.id);
   return (
-    <PageSheet icon={featureIcon(feature.id)} title="Feature" label={`${feature.name} details`} onClose={onClose}>
+    <PageSheet
+      icon={featureIcon(feature.id)}
+      title={t("ui.feature.title")}
+      label={t("ui.feature.label", { name: feature.name })}
+      onClose={onClose}
+    >
       <h3 className="catalog-detail-name">{feature.name}</h3>
       <p className="catalog-detail-desc">{feature.summary}</p>
 
@@ -385,21 +396,21 @@ function FeatureDetails({
           must be read where it was clicked. */}
       {error && <div className="catalog-detail-error">{error}</div>}
 
-      <div className="catalog-sheet-tabs" role="tablist" aria-label={`${feature.name} sections`}>
+      <div className="catalog-sheet-tabs" role="tablist" aria-label={t("ui.feature.tabs", { name: feature.name })}>
         {SHEET_TABS.map(({ value, label }) => (
           <button key={value} type="button" role="tab" aria-selected={tab === value} className={tab === value ? "active" : ""} onClick={() => setTab(value)}>
-            {label}
+            {t(label)}
           </button>
         ))}
       </div>
 
       {tab === "settings" && (
-        <div role="tabpanel" aria-label="Settings">
+        <div role="tabpanel" aria-label={t("ui.catalog.sheet.settings")}>
           {/* The state and its control in one row, as the switches below it: a button
               named for the opposite of the state made the reader work out which it was. */}
           <label className="catalog-detail-switch">
-            <span>Enabled</span>
-            <Switch label={`${feature.name} enabled`} on={feature.on} onChange={onSet} />
+            <span>{t("ui.feature.enabled")}</span>
+            <Switch label={t("ui.feature.enabled.aria", { name: feature.name })} on={feature.on} onChange={onSet} />
           </label>
           {feature.tools.length > 0 && (
             <p className="catalog-detail-note">
@@ -408,24 +419,24 @@ function FeatureDetails({
                   turned off are not promised either. */}
               {!feature.on
                 ? hasPage
-                  ? "Off: the model gets no tools from it, and its page leaves the sidebar."
-                  : "Off: the model gets no tools from it."
+                  ? t("ui.feature.off.page")
+                  : t("ui.feature.off")
                 : feature.toolsOn
-                  ? "The model gets its tools from your next message."
-                  : "On, but the model gets no tools: they are switched off on the Tools tab."}
+                  ? t("ui.feature.on.next")
+                  : t("ui.feature.on.no_tools")}
             </p>
           )}
           {!feature.on && feature.hasData && (
             <div className="catalog-detail-actions">
               <button type="button" className="btn btn-ghost" onClick={() => setConfirming(true)}>
-                Delete data
+                {t("ui.feature.delete_data")}
               </button>
             </div>
           )}
           {feature.id === "layout-correction" && feature.layoutSwitchSupported && (
             <label className="catalog-detail-switch">
-              <span>Switch keyboard layout after Fix</span>
-              <Switch label="Switch keyboard layout after Fix" on={feature.layoutSwitchOn} onChange={onSetLayoutSwitch} />
+              <span>{t("ui.feature.layout_switch")}</span>
+              <Switch label={t("ui.feature.layout_switch")} on={feature.layoutSwitchOn} onChange={onSetLayoutSwitch} />
             </label>
           )}
           {/* Its servers where it is turned on, rather than a trip to Settings after. */}
@@ -434,17 +445,17 @@ function FeatureDetails({
           {/* The long text and the facts about the build: read when wanted, out of the
               way of the switch and the servers above. */}
           <details className="catalog-detail-more">
-            <summary>More about {feature.name}</summary>
+            <summary>{t("ui.feature.more", { name: feature.name })}</summary>
             <div className="catalog-detail-text">{feature.description}</div>
             <dl className="catalog-detail-facts">
-              <dt>Source</dt>
-              <dd>Built into the app</dd>
+              <dt>{t("ui.catalog.fact.source")}</dt>
+              <dd>{t("ui.catalog.builtin")}</dd>
               {/* What it is until the user decides — the answer to "why is this on?" */}
-              <dt>Default</dt>
-              <dd>{feature.defaultOn ? "On — until you choose otherwise" : "Off — as it ships"}</dd>
+              <dt>{t("ui.feature.default")}</dt>
+              <dd>{feature.defaultOn ? t("ui.feature.default.on") : t("ui.feature.default.off")}</dd>
               {feature.data && (
                 <>
-                  <dt>Keeps</dt>
+                  <dt>{t("ui.feature.keeps")}</dt>
                   <dd className="mono">{feature.data}</dd>
                 </>
               )}
@@ -454,22 +465,20 @@ function FeatureDetails({
       )}
 
       {tab === "tools" && (
-        <div role="tabpanel" aria-label="Tools">
+        <div role="tabpanel" aria-label={t("ui.catalog.sheet.tools")}>
           {feature.tools.length === 0 ? (
             // Said rather than hidden: no tools is a fact about the feature, and an
             // empty list would read as something that failed to load.
             <p className="catalog-detail-text">
-              {hasPage
-                ? "No tools for the model: this feature adds its page to the sidebar, and nothing to the model."
-                : "No tools for the model: everything this feature adds is for you in the window."}
+              {hasPage ? t("ui.feature.no_tools.page") : t("ui.feature.no_tools")}
             </p>
           ) : (
             <>
               <label className="catalog-detail-switch">
-                <span>Tools for the model</span>
-                <Switch label="Tools for the model" on={feature.toolsOn} onChange={onSetTools} />
+                <span>{t("ui.feature.tools_for_model")}</span>
+                <Switch label={t("ui.feature.tools_for_model")} on={feature.toolsOn} onChange={onSetTools} />
               </label>
-              {feature.places.length > 0 && <p className="catalog-detail-note">Where: {feature.places.join(", ")}</p>}
+              {feature.places.length > 0 && <p className="catalog-detail-note">{t("ui.feature.where", { places: feature.places.join(", ") })}</p>}
               {feature.tools.map((tool) => (
                 <div key={tool.name}>
                   <h4 className="catalog-detail-file">{tool.name}</h4>
@@ -482,7 +491,7 @@ function FeatureDetails({
       )}
 
       <Modal
-        title={`Delete ${feature.name}'s data?`}
+        title={t("ui.feature.delete_data.confirm", { name: feature.name })}
         open={confirming}
         onClose={() => setConfirming(false)}
         footer={
@@ -498,13 +507,13 @@ function FeatureDetails({
                 onDeleteData();
               }}
             >
-              Delete
+              {t("ui.feature.delete")}
             </button>
           </>
         }
       >
         <p className="catalog-detail-confirm">
-          <b>{feature.data}</b> is deleted, and everything in it with it. This cannot be undone.
+          {t("ui.feature.delete_data.note", { data: feature.data ?? "" })}
         </p>
       </Modal>
     </PageSheet>
@@ -568,7 +577,7 @@ function UpdateDialog({ entry, onUpdate, onClose }: { entry: Entry; onUpdate: (s
       {preview?.error ? (
         <div className="catalog-detail-error">{preview.error}</div>
       ) : !read ? (
-        <div className="catalog-detail-note">Reading…</div>
+        <div className="catalog-detail-note">{t("ui.catalog.preview.reading")}</div>
       ) : (
         <>
           {read.edited && (
@@ -706,7 +715,7 @@ function InstallDialog({ entry, onInstall, onClose }: { entry: Entry; onInstall:
             {preview?.error ? (
               <div className="catalog-detail-error">{preview.error}</div>
             ) : !read ? (
-              <div className="catalog-detail-note">Reading…</div>
+              <div className="catalog-detail-note">{t("ui.catalog.preview.reading")}</div>
             ) : hooks ? (
               hooks.map(({ event, matcher, command }, i) => (
                 <div key={i} className="catalog-hook">
@@ -787,6 +796,7 @@ export function CatalogPage() {
   const shown = entries.find((entry) => sameEntry(keyOf(entry), open)) ?? null;
   const asked = entries.find((entry) => sameEntry(keyOf(entry), asking)) ?? null;
   const toUpdate = entries.find((entry) => sameEntry(keyOf(entry), updating)) ?? null;
+  useT();
   const onInstall = (key: EntryKey) => (asks(key.kind) ? setAsking(key) : void install(key));
 
   return (
@@ -795,7 +805,7 @@ export function CatalogPage() {
       tour="catalog-page"
       bar={
         <>
-          <div className="catalog-tabs" role="tablist" aria-label="Kind" data-tour="catalog-tabs">
+          <div className="catalog-tabs" role="tablist" aria-label={t("ui.catalog.kind")} data-tour="catalog-tabs">
             {TABS.map(({ value, label }) => (
               <button
                 key={value}
@@ -805,15 +815,15 @@ export function CatalogPage() {
                 className={tab === value ? "active" : undefined}
                 onClick={() => setTab(value)}
               >
-                {label}
+                {t(label)}
               </button>
             ))}
           </div>
           <label className="catalog-search">
             <Search size={14} />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search the catalog" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("ui.catalog.search")} aria-label={t("ui.catalog.search.aria")} />
           </label>
-          <button type="button" className="catalog-refresh" onClick={() => void refresh()} disabled={loading} title="Ask the catalogs again" aria-label="Refresh">
+          <button type="button" className="catalog-refresh" onClick={() => void refresh()} disabled={loading} title={t("ui.catalog.refresh.title")} aria-label={t("ui.catalog.refresh")}>
             <RefreshCw size={15} className={loading ? "catalog-spin" : undefined} />
           </button>
         </>
@@ -850,13 +860,13 @@ export function CatalogPage() {
       {/* An action's failure, when its panel is not open to say so. */}
       {failed && !sameEntry(failed.entry, open) && <div className="catalog-source-error">{failed.error}</div>}
       {sources === null
-        ? !error && <div className="catalog-empty">Reading the catalog…</div>
+        ? !error && <div className="catalog-empty">{t("ui.catalog.reading")}</div>
         : sources.map((source) => <SourceLine key={source.url} source={source} />)}
 
       {featuresFound.length > 0 && (
-        <section className="catalog-section" aria-label="Features">
+        <section className="catalog-section" aria-label={t("ui.catalog.section.features")}>
           <div className="catalog-section-head">
-            <h2>Features</h2>
+            <h2>{t("ui.catalog.section.features")}</h2>
           </div>
           <div className="catalog-grid">
             {featuresFound.map((feature) => (
@@ -874,9 +884,9 @@ export function CatalogPage() {
       {sections.map(({ kind, label, icon, entries }) => {
         const cut = tab === "all" && entries.length > PREVIEW;
         return (
-          <section key={kind} className="catalog-section" aria-label={label}>
+          <section key={kind} className="catalog-section" aria-label={t(label)}>
             <div className="catalog-section-head">
-              <h2>{label}</h2>
+              <h2>{t(label)}</h2>
             </div>
             <div className="catalog-grid">
               {(cut ? entries.slice(0, PREVIEW - 1) : entries).map((entry) => (
@@ -923,7 +933,7 @@ export function CatalogPage() {
         />
       )}
       {sources !== null && entries.length > 0 && sections.length === 0 && featuresFound.length === 0 && (
-        <PageEmpty icon={Store}>{query.trim() ? `Nothing matches “${query.trim()}”.` : "Nothing of this kind yet."}</PageEmpty>
+        <PageEmpty icon={Store}>{query.trim() ? t("ui.catalog.empty.matches", { query: query.trim() }) : t("ui.catalog.empty.kind")}</PageEmpty>
       )}
     </Page>
   );
