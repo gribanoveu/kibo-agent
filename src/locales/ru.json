@@ -83,6 +83,8 @@
   "ui.chat.compact.failed.title": "История не сжата",
   "ui.chat.compact.running.detail": "Пересказываем старые сообщения, чтобы разговор поместился в контекстное окно",
   "ui.chat.compact.running.title": "Сжимаем историю…",
+  "ui.chat.copied": "Скопировано",
+  "ui.chat.copy": "Копировать",
   "ui.chat.element.about": "Элемент страницы, о котором это сообщение",
   "ui.chat.export": "Экспорт в Markdown…",
   "ui.chat.failed_one": "{count} с ошибкой",

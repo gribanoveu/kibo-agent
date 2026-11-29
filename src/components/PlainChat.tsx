@@ -378,7 +378,7 @@ export function PlainChat({
             <ErrorNote className="plain-attach-error" message={attachments.error} onClose={attachments.clearError} />
           )}
           {dictation.error && <ErrorNote className="plain-attach-error" message={dictation.error} onClose={dictation.clearError} />}
-          <div className={`plain-composer-bar${tall || !empty ? " tall" : ""}`}>
+          <div className={`plain-composer-bar${tall || !empty ? " tall" : ""}${empty ? " start" : ""}`}>
             {/* The same rule as in the agent's box: the hook decides, and
                 there is no button when it refuses. */}
             {attachments.enabled && <AttachImagesButton onPick={attachments.pick} />}

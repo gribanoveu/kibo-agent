@@ -226,6 +226,28 @@
   align-items: flex-end;
   gap: 6px;
 }
+/* The text at the box's full width, the buttons a row under it with Send at the
+   right end — as the agent's box on a start screen (Composer.css `.tall`). The
+   start screen wears it always, as the agent's does; a turn under way wears it
+   when the text no longer fits beside the buttons. */
+.plain-composer-bar.tall,
+.plain-composer-bar.start {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.plain-composer-bar.tall > textarea,
+.plain-composer-bar.start > textarea {
+  flex: 1 1 100%;
+  order: -1;
+}
+.plain-composer-bar.tall > .plain-send,
+.plain-composer-bar.start > .plain-send {
+  margin-left: auto;
+}
+.plain-composer-bar.tall textarea,
+.plain-composer-bar.start textarea {
+  max-height: min(240px, 34vh);
+}
 .plain-composer-bar > :not(textarea) {
   flex: none;
 }
@@ -330,13 +352,15 @@
   flex-wrap: wrap;
   row-gap: 2px;
 }
-.plain-composer-bar.tall > textarea {
+.plain-composer-bar.tall > textarea,
+.plain-composer-bar.start > textarea {
   flex: 1 1 100%;
   order: -1;
   max-height: min(240px, 34vh);
   margin-left: 6px;
 }
-.plain-composer-bar.tall > .plain-send {
+.plain-composer-bar.tall > .plain-send,
+.plain-composer-bar.start > .plain-send {
   margin-left: auto;
 }
 
