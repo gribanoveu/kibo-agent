@@ -492,8 +492,9 @@ fn destructive(program: &str, args: &[String]) -> Option<CommandRisk> {
         "rm" if recursive && (has_short(args, 'f') || has_long(args, "--force")) => cannot_undo("deletes recursively (rm -rf)".into()),
         // Without -f it still deletes a tree; only write-protected files ask.
         "rm" if recursive => cannot_undo("deletes recursively (rm -r)".into()),
-        // One file too: an untracked one is in git nowhere, so git cannot give it back.
-        "rm" if args.iter().any(|w| !w.starts_with('-')) => cannot_undo("deletes a file (rm)".into()),
+        // One file is not a tree: it asks like every other line that changes
+        // the folder (`Ask`), which Auto lets through as it lets `deleteFile`
+        // through — the same loss, answered the same way.
         // `dd` without `of=` writes to stdout, and `-l` lists: neither loses anything.
         "dd" if args.iter().any(|w| w.strip_prefix("of=").is_some_and(|to| to != "/dev/null")) => {
             cannot_undo("cannot be undone (dd of=)".into())
@@ -883,6 +884,7 @@ mod tests {
             "cat < .env",
             "grep token ~/.aws/credentials",
             "mkdir x",
+            "rm file.txt",
             "ls 'unterminated",
             "sh script.sh",
             "sort --compress-program=./evil in",

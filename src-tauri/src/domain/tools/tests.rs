@@ -263,7 +263,6 @@ fn what_cannot_be_had_back_asks_in_auto_too() {
     policy.skip_all = true;
     for command in [
         "rm -rf ~",
-        "rm file.txt",
         "rm -r build",
         "dd if=/dev/zero of=/dev/disk2",
         "mkfs.ext4 /dev/sdb1",
@@ -276,7 +275,16 @@ fn what_cannot_be_had_back_asks_in_auto_too() {
     }
     // The rest of Auto stays Automatic: reaching out and the system are what
     // the user asked to be left alone with.
-    for command in ["curl https://x.io", "systemctl restart nginx", "cargo test", "git clean -fdn", "diskutil list"] {
+    for command in [
+        "curl https://x.io",
+        "systemctl restart nginx",
+        "cargo test",
+        "git clean -fdn",
+        "diskutil list",
+        // One file of many: the tool `deleteFile` is answered the same way.
+        "rm file.txt",
+        "rm -f src/scratch.test.ts",
+    ] {
         assert!(!policy.requires_approval_for(&run(command)), "{command} runs in Auto");
     }
 }
