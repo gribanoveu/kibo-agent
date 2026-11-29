@@ -37,6 +37,7 @@ import { Modal } from "./Modal";
 import { useShortcuts } from "../hooks/useShortcuts";
 import { isBoolean, useStoredState } from "../hooks/useStoredState";
 import { comboKeys, matches, SHORTCUTS, type ShortcutId } from "../lib/shortcuts";
+import { t, useT, type MessageKey } from "../lib/i18n";
 import type { ChatGroup, ChatSummary } from "../lib/savedChats";
 import { APP_MODES, type AppMode, type ChatActivity } from "../types";
 import type { Scheme } from "../hooks/useTheme";
@@ -63,9 +64,9 @@ const SHORTCUT_GROUPS = Object.entries(SHORTCUTS).reduce<Record<string, Listed[]
 }, {});
 
 // Keyed by mode, so a mode added to APP_MODES does not build until it has a row here.
-const MODES: Record<AppMode, { label: string; title: string; icon: React.ReactNode }> = {
-  agent: { label: "Agent", title: "Agent — works in the open folder with tools", icon: <CodeXml size={14} /> },
-  chat: { label: "Chat", title: "Chat — talks with the model, no files or tools", icon: <MessagesSquare size={14} /> },
+const MODES: Record<AppMode, { label: MessageKey; title: MessageKey; icon: React.ReactNode }> = {
+  agent: { label: "ui.mode.agent", title: "ui.mode.agent.detail", icon: <CodeXml size={14} /> },
+  chat: { label: "ui.mode.chat", title: "ui.mode.chat.detail", icon: <MessagesSquare size={14} /> },
 };
 
 const EMPTY: Record<Filter, string> = {
@@ -167,6 +168,7 @@ export function Sidebar({
   );
   const [nameError, setNameError] = useState<string | null>(null);
   const [deletingGroup, setDeletingGroup] = useState<ChatGroup | null>(null);
+  useT();
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   useShortcuts({ shortcuts: () => setShortcutsOpen((v) => !v) });
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -313,7 +315,7 @@ export function Sidebar({
   return (
     <nav className="sidebar">
       <div className="sidebar-top">
-        <div className="mode-switch" role="tablist" aria-label="Mode" data-tour="mode">
+        <div className="mode-switch" role="tablist" aria-label={t("ui.shell.mode")} data-tour="mode">
           {APP_MODES.map((value) => {
             const active = mode === value;
             return (
@@ -323,11 +325,11 @@ export function Sidebar({
                 role="tab"
                 aria-selected={active}
                 className={`mode-opt${active ? " active" : ""}`}
-                title={MODES[value].title}
+                title={t(MODES[value].title)}
                 onClick={() => onMode(value)}
               >
                 <span className="mode-tile">{MODES[value].icon}</span>
-                <span className="mode-label">{MODES[value].label}</span>
+                <span className="mode-label">{t(MODES[value].label)}</span>
               </button>
             );
           })}
@@ -336,8 +338,8 @@ export function Sidebar({
           <Search size={14} />
           <input
             type="text"
-            placeholder="Search chats"
-            aria-label="Search chats"
+            placeholder={t("ui.shell.search_chats")}
+            aria-label={t("ui.shell.search_chats")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -345,8 +347,8 @@ export function Sidebar({
             }}
           />
         </label>
-        {pages.length > 0 && <div className="sidebar-pages-head">Workspace</div>}
-        <div className="mode-switch sidebar-pages" role="tablist" aria-label="Pages">
+        {pages.length > 0 && <div className="sidebar-pages-head">{t("ui.shell.workspace")}</div>}
+        <div className="mode-switch sidebar-pages" role="tablist" aria-label={t("ui.shell.pages")}>
           {pages.map(({ id, label, title, icon: Icon }) => (
             <button
               key={id}
@@ -354,13 +356,13 @@ export function Sidebar({
               role="tab"
               aria-selected={page === id}
               className={`mode-opt${page === id ? " active" : ""}`}
-              title={title}
+              title={t(title)}
               // The tour rings this row before it opens what is behind it.
               data-tour={id === "catalog" ? "catalog-tab" : undefined}
               onClick={() => onPage(id)}
             >
               <Icon size={15} />
-              <span className="mode-label">{label}</span>
+              <span className="mode-label">{t(label)}</span>
             </button>
           ))}
         </div>
@@ -369,7 +371,7 @@ export function Sidebar({
       <div className="group">
         {anything && (
           <div className="group-head">
-            <span>Chats</span>
+            <span>{t("ui.shell.chats")}</span>
             <Dropdown
               label={FILTERS.find((f) => f.value === filter)?.label}
               title="Which chats to list"
@@ -518,29 +520,27 @@ export function Sidebar({
       </Modal>
 
       <Modal
-        title="About Kibo Agent"
+        title={t("ui.shell.about")}
         open={aboutOpen}
         onClose={() => setAboutOpen(false)}
         footer={
           <button type="button" className="btn btn-primary" title={RELEASES} onClick={() => void openExternal(RELEASES)}>
-            Download page
+            {t("ui.shell.about.download")}
           </button>
         }
       >
-        <p className="sidebar-about-version">Version {version ?? "…"}</p>
-        <p className="sidebar-about-note">
-          New versions are on GitHub: releases, and a nightly build of main marked as a pre-release.
-        </p>
+        <p className="sidebar-about-version">{t("ui.shell.about.version", { version: version ?? "…" })}</p>
+        <p className="sidebar-about-note">{t("ui.shell.about.note")}</p>
       </Modal>
-      <Modal title="Keyboard shortcuts" wide open={shortcutsOpen} onClose={() => setShortcutsOpen(false)}>
+      <Modal title={t("ui.shell.shortcuts")} wide open={shortcutsOpen} onClose={() => setShortcutsOpen(false)}>
         <div className="sidebar-shortcut-groups">
           {Object.entries(SHORTCUT_GROUPS).map(([group, entries]) => (
             <section key={group} className="sidebar-shortcuts">
-              <h3>{group}</h3>
+              <h3>{t(group as MessageKey)}</h3>
               <dl>
                 {entries.map(({ id, label, combos }) => (
                   <div key={id}>
-                    <dt>{label}</dt>
+                    <dt>{t(label)}</dt>
                     <dd>
                       {combos.map((combo) => (
                         <span key={combo.code} className="combo">
@@ -585,7 +585,7 @@ export function Sidebar({
                 }}
               >
                 <span className="ico">{themeSide === "light" ? <Moon size={14} /> : <Sun size={14} />}</span>
-                {themeSide === "light" ? "Dark theme" : "Light theme"}
+                {themeSide === "light" ? t("ui.shell.theme.dark") : t("ui.shell.theme.light")}
               </button>
               <button
                 className="user-menu-item"

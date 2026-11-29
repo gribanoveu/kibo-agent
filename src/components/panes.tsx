@@ -1,3 +1,4 @@
+import type { MessageKey } from "../lib/i18n";
 import { lazy, Suspense, type ReactNode } from "react";
 import {
   BookText,
@@ -89,7 +90,7 @@ export type Dock = "right" | "bottom";
 
 export type PaneDef = {
   id: AsideTab;
-  label: string;
+  label: MessageKey;
   icon: typeof FileDiff;
   dock: Dock;
   /** Drawn without the dock's heading and close button: its own button in the chat header names it and closes it. */
@@ -449,15 +450,15 @@ function FilesPane({ active, workspace, ide, chatBlocks, openFile, onOpenFile }:
 const TerminalPanel = lazy(() => import("./TerminalPanel").then((m) => ({ default: m.TerminalPanel })));
 
 export const PANES: PaneDef[] = [
-  { id: "overview", label: "Overview", icon: Info, dock: "right", headless: true, Component: OverviewPane },
-  { id: "changes", label: "Changes", icon: FileDiff, dock: "right", Component: ({ active, workspace, onNotify, commitDraft, openFile, onOpenFile }) => <ChangesPanel active={active} workspace={workspace} onNotify={onNotify} openFile={openFile} onOpenFile={onOpenFile} {...commitDraft} /> },
-  { id: "plan", label: "Plan", icon: ClipboardList, dock: "right", Component: ({ plan }) => <PlanPanel {...plan} /> },
-  { id: "files", label: "Files", icon: FolderClosed, dock: "right", Component: FilesPane },
-  { id: "rules", label: "Rules", icon: BookText, dock: "right", Component: RulesPane },
-  { id: "skills", label: "Skills", icon: Sparkles, dock: "right", Component: SkillsPane },
-  { id: "mcp", label: "MCP", icon: Plug, dock: "right", Component: ({ mcp }) => <McpList {...mcp} /> },
-  { id: "hooks", label: "Hooks", icon: Webhook, dock: "right", Component: ({ hooks }) => <HooksList {...hooks} /> },
-  { id: "terminal", label: "Terminal", icon: SquareTerminal, dock: "bottom", headless: true, Component: (ctx) => (
+  { id: "overview", label: "ui.pane.overview", icon: Info, dock: "right", headless: true, Component: OverviewPane },
+  { id: "changes", label: "ui.pane.changes", icon: FileDiff, dock: "right", Component: ({ active, workspace, onNotify, commitDraft, openFile, onOpenFile }) => <ChangesPanel active={active} workspace={workspace} onNotify={onNotify} openFile={openFile} onOpenFile={onOpenFile} {...commitDraft} /> },
+  { id: "plan", label: "ui.pane.plan", icon: ClipboardList, dock: "right", Component: ({ plan }) => <PlanPanel {...plan} /> },
+  { id: "files", label: "ui.pane.files", icon: FolderClosed, dock: "right", Component: FilesPane },
+  { id: "rules", label: "ui.pane.rules", icon: BookText, dock: "right", Component: RulesPane },
+  { id: "skills", label: "ui.pane.skills", icon: Sparkles, dock: "right", Component: SkillsPane },
+  { id: "mcp", label: "ui.pane.mcp", icon: Plug, dock: "right", Component: ({ mcp }) => <McpList {...mcp} /> },
+  { id: "hooks", label: "ui.pane.hooks", icon: Webhook, dock: "right", Component: ({ hooks }) => <HooksList {...hooks} /> },
+  { id: "terminal", label: "ui.pane.terminal", icon: SquareTerminal, dock: "bottom", headless: true, Component: (ctx) => (
       <Suspense fallback={null}>
         <TerminalPanel {...ctx} />
       </Suspense>

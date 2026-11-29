@@ -1202,7 +1202,7 @@ export function ChatPanel({
     ...(onOpenPanel
       ? PANES.filter((p) => !(onToggleTerminal && p.id === "terminal")).map(({ id, label, icon: Icon }) => ({
           id,
-          label,
+          label: t(label),
           icon: <Icon size={14} />,
           shortcut: shortcutText(id),
           onSelect: () => onOpenPanel(id),
