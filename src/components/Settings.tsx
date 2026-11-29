@@ -7,7 +7,6 @@ import { WebSearchSettings } from "./WebSearchSettings";
 import { ShellSettings } from "./ShellSettings";
 import { UsagePane } from "./UsageHeatmap";
 import { DataPolicy } from "./DataPolicy";
-import { Dropdown } from "./Dropdown";
 import { ItemList } from "./ItemList";
 import type { RememberScope } from "../lib/chat";
 import { DEFAULT_TURN_LIMITS, type ReplyLanguage, type TurnLimits, type UiLanguage } from "../lib/settings";
@@ -44,6 +43,14 @@ const REMEMBER: { value: RememberScope; label: MessageKey; hint: MessageKey }[] 
   { value: "chat", label: "ui.settings.permissions.chat", hint: "ui.settings.permissions.chat_hint" },
   { value: "repository", label: "ui.settings.permissions.repository", hint: "ui.settings.permissions.repository_hint" },
 ];
+
+/** What each interface language does, said under the segments as the reply
+    language's own hint is — the two pickers read and behave the same. */
+const UI_LANGUAGE_HINTS: Record<UiLanguage, MessageKey> = {
+  auto: "ui.settings.interface.auto_hint",
+  english: "ui.settings.interface.english_hint",
+  russian: "ui.settings.interface.russian_hint",
+};
 
 const LANGUAGES: { value: ReplyLanguage; label: MessageKey; hint: MessageKey }[] = [
   { value: "auto", label: "ui.settings.language.auto", hint: "ui.settings.reply.auto_hint" },
@@ -190,15 +197,22 @@ export function Settings({
             <h3 className="settings-title">{t("ui.settings.title.language")}</h3>
             <div className="modal-field">
               <label>{t("ui.settings.language.interface")}</label>
-              <Dropdown
-                label={t(UI_LANGUAGE_CHOICES.find((l) => l.value === uiLanguage)?.label ?? "ui.settings.language.auto")}
-                options={UI_LANGUAGE_CHOICES.map(({ value, label }) => ({ value, label: t(label) }))}
-                value={uiLanguage}
-                onPick={(value) => onUiLanguage(value as UiLanguage)}
-                below
-              />
+              <div className="segmented" role="radiogroup" aria-label={t("ui.settings.language.interface")}>
+                {UI_LANGUAGE_CHOICES.map(({ value, label }) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={uiLanguage === value}
+                    className={`segment${uiLanguage === value ? " active" : ""}`}
+                    onClick={() => onUiLanguage(value)}
+                  >
+                    {t(label)}
+                  </button>
+                ))}
+              </div>
             </div>
-            <p className="modal-note settings-hint">{t("ui.settings.language.interface_hint")}</p>
+            <p className="modal-note settings-hint">{t(UI_LANGUAGE_HINTS[uiLanguage])}</p>
             <div className="modal-field">
               <label>{t("ui.settings.reply.title")}</label>
               <div className="segmented" role="radiogroup" aria-label={t("ui.settings.reply.title")}>
