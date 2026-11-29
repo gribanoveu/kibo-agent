@@ -1,4 +1,4 @@
-import type { MessageKey } from "../lib/i18n";
+import { t, type MessageKey, type PluralBase } from "../lib/i18n";
 import { lazy, Suspense, type ReactNode } from "react";
 import {
   BookText,
@@ -129,7 +129,7 @@ function mcpItems(view: McpView | null): PanelItem[] {
           badge: "!",
           kind: "mcp",
           title: server.name,
-          status: { label: "won't start", tone: "warn" },
+          status: { label: t("ui.pane.mcp.wont_start"), tone: "warn" },
           desc: server.error,
           source: server.command || undefined,
         }
@@ -151,17 +151,17 @@ function mcpItems(view: McpView | null): PanelItem[] {
 /** "12 tools", and how many of them the model does not see. */
 function toolCount(tools: McpToolInfo[]): string {
   const hidden = tools.filter((t) => t.exposure === "hidden").length;
-  const all = `${tools.length} ${tools.length === 1 ? "tool" : "tools"}`;
-  return hidden ? `${all} · ${hidden} hidden` : all;
+  const all = t("ui.pane.mcp.tool" as PluralBase, { count: tools.length });
+  return hidden ? `${all} · ${t("ui.pane.mcp.hidden" as PluralBase, { count: hidden })}` : all;
 }
 
 /** What the process is doing, for a server that is switched on. */
 function mcpState(state: McpServerState, warning: string | null): Partial<PanelItem> {
   switch (state.state) {
     case "notStarted":
-      return { meta: "Open this row to start it and see its tools" };
+      return { meta: t("ui.pane.mcp.start") };
     case "starting":
-      return { status: { label: "starting", tone: "off" }, meta: "Asking it for its tools" };
+      return { status: { label: t("ui.pane.mcp.starting"), tone: "off" }, meta: t("ui.pane.mcp.asking") };
     case "running":
       return {
         status: { label: toolCount(state.tools), tone: "ok" },
@@ -181,9 +181,9 @@ function mcpState(state: McpServerState, warning: string | null): Partial<PanelI
           : {}),
       };
     case "exited":
-      return { status: { label: "exited", tone: "warn" }, meta: "Restarts with the next call", note: state.error };
+      return { status: { label: t("ui.pane.mcp.exited"), tone: "warn" }, meta: t("ui.pane.mcp.restarts"), note: state.error };
     case "failed":
-      return { status: { label: "failed", tone: "warn" }, meta: "Switch off and on to try again", note: state.error };
+      return { status: { label: t("ui.pane.mcp.failed"), tone: "warn" }, meta: t("ui.pane.mcp.try_again"), note: state.error };
   }
 }
 
@@ -230,11 +230,11 @@ function hookItems(view: HooksView | null): PanelItem[] {
     id: `${i}`,
     badge: HOOK_BADGES[hook.event] ?? "?",
     kind: "hook",
-    title: hook.event === "Stop" ? "Stop" : `${hook.event} · ${hook.matcher.trim() || "every tool"}`,
+    title: hook.event === "Stop" ? hook.event : `${hook.event} · ${hook.matcher.trim() || t("ui.pane.hook.every_tool")}`,
     desc: hook.command,
     ...(hook.problem
-      ? { status: { label: "won't run", tone: "warn" as const }, meta: hook.problem }
-      : { meta: `Stopped after ${hook.timeoutSecs} s` }),
+      ? { status: { label: t("ui.pane.hook.wont_run"), tone: "warn" as const }, meta: hook.problem }
+      : { meta: t("ui.pane.hook.stopped_after", { secs: hook.timeoutSecs }) }),
   }));
 }
 
@@ -295,7 +295,7 @@ function skillItems(found: SkillListItem[], project: boolean, all: SkillListItem
           badge: "!",
           kind: "skill",
           title: skill.name,
-          status: { label: "invalid", tone: "warn" },
+          status: { label: t("ui.pane.skill.invalid"), tone: "warn" },
           desc: skill.error,
           source: skill.path,
         }
@@ -306,7 +306,10 @@ function skillItems(found: SkillListItem[], project: boolean, all: SkillListItem
           title: skill.name,
           // On, but another skill of this name comes first and is the one used.
           ...(skill.shadowedBy
-            ? { status: { label: "hidden", tone: "off" as const }, meta: `Used instead: ${usedFrom(skill.shadowedBy)}` }
+            ? {
+                status: { label: t("ui.pane.skill.hidden"), tone: "off" as const },
+                meta: t("ui.pane.skill.used_instead", { name: usedFrom(skill.shadowedBy) }),
+              }
             : {}),
           ...(project ? {} : { tags: [folderOf(skill.path)] }),
           desc: skill.description,
@@ -375,7 +378,7 @@ function ruleItems(rules: RuleListItem[]): PanelItem[] {
           badge: "!",
           kind: "rule",
           title: rule.name,
-          status: { label: "not sent", tone: "warn" },
+          status: { label: t("ui.pane.rule.not_sent"), tone: "warn" },
           desc: rule.error,
           source: rule.path,
         }
@@ -384,8 +387,10 @@ function ruleItems(rules: RuleListItem[]): PanelItem[] {
           badge: rule.name.slice(0, 2).toUpperCase(),
           kind: "rule",
           title: rule.name,
-          ...(rule.truncated ? { status: { label: "cut", tone: "warn" as const } } : {}),
-          desc: `${rule.content.split("\n").length} lines${rule.truncated ? " sent, the rest cut" : ""}`,
+          ...(rule.truncated ? { status: { label: t("ui.pane.rule.cut"), tone: "warn" as const } } : {}),
+          desc:
+            t("ui.pane.rule.lines" as PluralBase, { count: rule.content.split("\n").length }) +
+            (rule.truncated ? t("ui.pane.rule.cut_suffix") : ""),
           enabled: rule.enabled,
           note: rule.content,
           source: rule.path,
