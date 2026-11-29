@@ -50,7 +50,7 @@ import { changesFrom, rewoundNotice } from "../lib/rewind";
 import type { ChatActivity } from "../types";
 import { useChatTokens } from "./useChatTokens";
 import { useStoredState } from "./useStoredState";
-import { errorText } from "../lib/i18n";
+import { errorText, t } from "../lib/i18n";
 
 const isId = (value: unknown): value is string | null => value === null || typeof value === "string";
 
@@ -264,7 +264,7 @@ export function usePlainChat(
       session.stopRequested = false;
       session.error = errorText(e);
       stopListening(session);
-      setTurn(session, (state) => appendNotice(endTurn(state), `The turn failed: ${errorText(e)}`));
+      setTurn(session, (state) => appendNotice(endTurn(state), t("ui.chat.turn_failed", { reason: errorText(e) })));
     },
     [setTurn, stopListening],
   );
@@ -425,7 +425,7 @@ export function usePlainChat(
       try {
         for (const one of attached) kept.push(await addPrototypeAsset(id, one.name, one.image));
       } catch (e) {
-        session.error = `The pictures could not be put in the chat's folder: ${errorText(e)}`;
+        session.error = t("ui.chat.pictures_failed", { reason: errorText(e) });
         changed(session);
         return;
       }

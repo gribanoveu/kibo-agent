@@ -6,6 +6,7 @@ import { useAgents } from "../hooks/useAgents";
 import { type AgentInfo, agentSpeed, agentStatus, briefTitle, splitStep, tokensSpent } from "../lib/agents";
 import { toolLabel, type AgentFocus } from "../lib/describeTool";
 import "./AgentSheet.css";
+import { t, useT } from "../lib/i18n";
 
 /** The tools a run called, oldest first, the one under way marked while it runs; kept scrolled to the newest. */
 function Steps({ steps, running }: { steps: string[]; running: boolean }) {
@@ -61,7 +62,7 @@ export function AgentRun({
           `<changes>`, which Markdown would take for HTML and lose — so it is
           shown as written. Folded, so the panel opens on the run itself. */}
       <details className="agent-brief">
-        <summary title="What the agent asked it, as written">
+        <summary title={t("ui.agent.brief")}>
           <ChevronRight className="chev" size={12} aria-hidden />
           Brief
         </summary>
@@ -76,14 +77,14 @@ export function AgentRun({
         {spent && <span>{spent}</span>}
         {speed !== null && <span>~{Math.round(speed)} tok/s</span>}
         {running && (
-          <button type="button" className="agent-detail-stop" title="Stop this helper — the agent carries on without its answer" onClick={() => onStop(a.id)}>
+          <button type="button" className="agent-detail-stop" title={t("ui.agent.stop")} onClick={() => onStop(a.id)}>
             <Square size={9} fill="currentColor" aria-hidden />
             Stop
           </button>
         )}
       </div>
       {a.steps.length > 0 && <Steps steps={a.steps} running={running} />}
-      {running && !a.steps.length && <div className="agent-waiting">Thinking…</div>}
+      {running && !a.steps.length && <div className="agent-waiting">{t("ui.agent.thinking")}</div>}
       {a.state.state === "failed" && <div className="agent-reason">{a.state.reason}</div>}
       {a.answer && (
         <div className="agent-answer">
@@ -109,16 +110,17 @@ type Props = {
     over the chat's right side. Read while it is open, and again each time the
     backend says a run changed, so a running one moves on under the user's eyes. */
 export function AgentSheet({ chatId, run, onClose, onOpenFile }: Props) {
+  useT();
   const { agents, loaded, error, stop } = useAgents(true, chatId);
   const agent = agents.find((a) => a.id === run.id && a.task.startsWith(run.task));
   return (
-    <PageSheet icon={Bot} title="Agent" label={briefTitle(run.task)} onClose={onClose}>
+    <PageSheet icon={Bot} title={t("ui.agent.sheet")} label={briefTitle(run.task)} onClose={onClose}>
       {agent ? (
         <AgentRun agent={agent} onStop={stop} onOpenFile={onOpenFile} />
       ) : (
         <div className="agent-detail">
           <div className="agent-task">{run.task}</div>
-          {(error || loaded) && <div className="agent-waiting">{error ?? "This run is no longer listed."}</div>}
+          {(error || loaded) && <div className="agent-waiting">{error ?? t("ui.agent.gone")}</div>}
         </div>
       )}
     </PageSheet>

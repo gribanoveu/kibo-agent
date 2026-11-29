@@ -2,6 +2,7 @@ import { ChevronRight, Square } from "lucide-react";
 import { type AgentInfo, agentStatus, briefTitle, splitStep } from "../lib/agents";
 import { toolLabel, type AgentFocus } from "../lib/describeTool";
 import "./AgentList.css";
+import { t, useT } from "../lib/i18n";
 
 type Props = {
   agents: AgentInfo[];
@@ -14,6 +15,7 @@ type Props = {
 /** The helper agents, a line each: what it was asked, how far it got — the
     tool it is calling now, or how it ended. A click opens the run in full. */
 export function AgentList({ agents, error, onStop, onOpen }: Props) {
+  useT();
   if (!agents.length) {
     return (
       <div className="agent-list-empty">
@@ -45,8 +47,8 @@ export function AgentList({ agents, error, onStop, onOpen }: Props) {
                 <button
                   type="button"
                   className="agent-stop"
-                  title="Stop this helper — the agent carries on without its answer"
-                  aria-label="Stop"
+                  title={t("ui.agent.stop")}
+                  aria-label={t("ui.agent.stop.short")}
                   onClick={() => onStop(a.id)}
                 >
                   <Square size={9} fill="currentColor" aria-hidden />
