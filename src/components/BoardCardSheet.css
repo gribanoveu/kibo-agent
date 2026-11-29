@@ -219,7 +219,10 @@
   display: flex;
   justify-content: flex-end;
   gap: 6px;
-  margin-top: 6px;
+  /* Enough air over the pair that they read as the end of what was written in
+     the box above, not as part of it. */
+  margin-top: 12px;
+  margin-bottom: 4px;
 }
 .board-sheet-comment-list {
   display: flex;
