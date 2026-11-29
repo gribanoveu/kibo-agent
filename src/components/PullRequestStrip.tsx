@@ -30,11 +30,11 @@ import { Switch } from "./Switch";
 import { matches } from "../lib/shortcuts";
 import type { BranchRef } from "../lib/git";
 import { openExternal } from "../lib/window";
-import { addressCommentsRequest, buildText, offersConnect, prTasksOf, readiness, resolveConflictsRequest, REVIEW_WORD, reviewersInOrder, reviewsAtAGlance } from "../lib/pullRequestView";
+import { addressCommentsRequest, buildText, offersConnect, prTasksOf, readiness, resolveConflictsRequest, reviewWord, reviewersInOrder, reviewsAtAGlance } from "../lib/pullRequestView";
 import type { Build, BuildState, PrStrip, PullRequest, ReviewStatus } from "../lib/pullRequests";
 import type { PullRequestState } from "../hooks/usePullRequest";
 import "./PullRequestStrip.css";
-import { errorText } from "../lib/i18n";
+import { errorText, t, useT, type PluralBase } from "../lib/i18n";
 
 type Props = PullRequestState & { onNotify: (msg: string) => void; onTask?: (text: string) => void };
 type Ready = Extract<PrStrip, { state: "ready" }>;
@@ -80,6 +80,7 @@ function BuildIcon({ state }: { state: BuildState }) {
  * grey, with the reason and a way to read again.
  */
 export function PullRequestStrip(props: Props) {
+  useT();
   const { strip, error, reading, refresh } = props;
   const [connecting, setConnecting] = useState(false);
 
@@ -158,7 +159,7 @@ function ReadyRow({ strip, error, create, approve, merge, setDraft, onNotify, on
         {!onDefault && (
           <button type="button" className="pr-row pr-quiet" disabled={busy} onClick={() => setConfirm("create")}>
             <GitPullRequestCreate size={14} />
-            <span className="pr-name">Create pull request…</span>
+            <span className="pr-name">{t("ui.pr.create.cta")}</span>
           </button>
         )}
         {failed}
@@ -170,7 +171,7 @@ function ReadyRow({ strip, error, create, approve, merge, setDraft, onNotify, on
           onLoadBranches={loadBranches}
           busy={busy}
           onClose={() => setConfirm(null)}
-          onCreate={(title, to, draft) => void run(() => create(title, to, draft), draft ? "Draft pull request created" : "Pull request created")}
+          onCreate={(title, to, draft) => void run(() => create(title, to, draft), draft ? t("ui.pr.created_draft") : t("ui.pr.created"))}
         />
       </div>
     );
@@ -192,7 +193,7 @@ function ReadyRow({ strip, error, create, approve, merge, setDraft, onNotify, on
       ? [
           {
             id: "approve",
-            label: strip.approved ? "Unapprove" : "Approve",
+            label: strip.approved ? t("ui.pr.unapprove") : t("ui.pr.approve"),
             icon: <Check size={14} />,
             disabled: busy,
             onSelect: () => void run(() => approve(!strip.approved)),
@@ -205,12 +206,12 @@ function ReadyRow({ strip, error, create, approve, merge, setDraft, onNotify, on
       : [
           {
             id: "draft",
-            label: "Convert to draft",
-            hint: "Reviewers still see it; nothing merges it until it is marked ready",
+            label: t("ui.pr.convert_draft"),
+            hint: t("ui.pr.convert_draft.hint"),
             icon: <Undo2 size={14} />,
             divided: true,
             disabled: busy,
-            onSelect: () => void run(() => setDraft(pr.id, pr.version, true), "Converted to draft"),
+            onSelect: () => void run(() => setDraft(pr.id, pr.version, true), t("ui.pr.converted_draft")),
           },
         ]),
   ];
@@ -229,7 +230,7 @@ function ReadyRow({ strip, error, create, approve, merge, setDraft, onNotify, on
             <span className="pr-sub" title={`${strip.repo} #${pr.id}`}>
               {/* Neither the number nor the repository is in the line — both only
                   cut it short — they wait under the pointer, as the folder is open. */}
-              {draft && <span className="pr-draft">Draft</span>}
+              {draft && <span className="pr-draft">{t("ui.pr.draft")}</span>}
               {reviews && (
                 <>
                   {/* A separator only where something stands before it. */}
@@ -261,23 +262,23 @@ function ReadyRow({ strip, error, create, approve, merge, setDraft, onNotify, on
           link to the page is not something the "⋯" should hide. */}
       <div className="pr-actions">
         {draft ? (
-          <button type="button" className="pr-next" disabled={busy} onClick={() => void run(() => setDraft(pr.id, pr.version, false), "Marked ready for review")}>
-            Mark ready
+          <button type="button" className="pr-next" disabled={busy} onClick={() => void run(() => setDraft(pr.id, pr.version, false), t("ui.pr.marked_ready"))}>
+            {t("ui.pr.mark_ready")}
           </button>
         ) : (
           canMerge && (
             <button type="button" className="pr-next" disabled={busy} onClick={() => setConfirm("merge")}>
-              <GitMerge size={12} /> Merge
+              <GitMerge size={12} /> {t("ui.pr.merge")}
             </button>
           )
         )}
         <button
           type="button"
           className="pr-next"
-          title={`Open ${strip.repo} #${pr.id} in Bitbucket`}
+          title={t("ui.pr.open_in", { repo: strip.repo, id: pr.id })}
           onClick={() => void openExternal(pr.url)}
         >
-          <ExternalLink size={12} /> Open
+          <ExternalLink size={12} /> {t("ui.pr.open")}
         </button>
       </div>
       {/* The agent's tasks, each putting its request in the message box — the
@@ -286,12 +287,12 @@ function ReadyRow({ strip, error, create, approve, merge, setDraft, onNotify, on
         <div className="pr-tasks">
           {tasks.conflicted && (
             <button type="button" className="pr-next" onClick={() => onTask(resolveConflictsRequest(pr))}>
-              <GitCompare size={12} /> Resolve conflicts
+              <GitCompare size={12} /> {t("ui.pr.resolve_conflicts")}
             </button>
           )}
           {tasks.comments.length > 0 && (
             <button type="button" className="pr-next" onClick={() => onTask(addressCommentsRequest(pr, tasks.comments))}>
-              <MessagesSquare size={12} /> Address comments
+              <MessagesSquare size={12} /> {t("ui.pr.address_comments")}
             </button>
           )}
         </div>
@@ -304,7 +305,7 @@ function ReadyRow({ strip, error, create, approve, merge, setDraft, onNotify, on
             <span title={pr.author}>{pr.authorName}</span> → {pr.toBranch}
           </div>
           {blocked.length > 0 && (
-            <ul className="pr-vetoes" aria-label="Why it cannot be merged">
+            <ul className="pr-vetoes" aria-label={t("ui.pr.why_blocked")}>
               {blocked.map((veto) => (
                 <li key={veto}>{veto}</li>
               ))}
@@ -314,23 +315,27 @@ function ReadyRow({ strip, error, create, approve, merge, setDraft, onNotify, on
       )}
 
       <Modal
-        title="Merge pull request"
+        title={t("ui.pr.merge.title")}
         open={confirm === "merge"}
         onClose={() => setConfirm(null)}
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setConfirm(null)}>
-              Cancel
+              {t("ui.common.cancel")}
             </button>
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void run(() => merge(pr.id, pr.version), `Merged #${pr.id}`)}>
-              Merge
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy}
+              onClick={() => void run(() => merge(pr.id, pr.version), t("ui.pr.merged", { id: pr.id }))}
+            >
+              {t("ui.pr.merge")}
             </button>
           </>
         }
       >
         <p className="pr-confirm">
-          Merge <b>#{pr.id} {pr.title}</b> from {pr.fromBranch} into <b>{pr.toBranch}</b> on the server? This cannot be undone
-          from here.
+          {t("ui.pr.merge.confirm", { id: pr.id, title: pr.title, from: pr.fromBranch, to: pr.toBranch })}
         </p>
       </Modal>
     </div>
@@ -405,8 +410,8 @@ function ReviewsPopover({ reviewers, glance }: { reviewers: PullRequest["reviewe
         type="button"
         ref={trigger}
         className="pr-glance"
-        title={`${approved} of ${reviewers.length} reviewers approved`}
-        aria-label={`Reviewers — ${approved} of ${reviewers.length} approved`}
+        title={t("ui.pr.reviewers_count", { approved, total: reviewers.length })}
+        aria-label={t("ui.pr.reviewers_aria", { approved, total: reviewers.length })}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => {
@@ -425,7 +430,7 @@ function ReviewsPopover({ reviewers, glance }: { reviewers: PullRequest["reviewe
       {open &&
         pos &&
         createPortal(
-          <div ref={popover} className="pr-reviewers-pop" role="dialog" aria-label="Reviewers" style={{ position: "fixed", top: pos.top, left: pos.left }}>
+          <div ref={popover} className="pr-reviewers-pop" role="dialog" aria-label={t("ui.pr.reviewers")} style={{ position: "fixed", top: pos.top, left: pos.left }}>
             <Reviewers reviewers={reviewers} />
           </div>,
           document.body,
@@ -441,21 +446,21 @@ function Reviewers({ reviewers }: { reviewers: PullRequest["reviewers"] }) {
   // Folding one name away saves no line: "1 more" takes its place.
   const shown = all || ordered.length <= REVIEWERS_SHOWN + 1 ? ordered : ordered.slice(0, REVIEWERS_SHOWN);
   return (
-    <ul className="pr-reviewers" aria-label="Reviewers">
+    <ul className="pr-reviewers" aria-label={t("ui.pr.reviewers")}>
       {shown.map((r) => {
         const Mark = REVIEW_ICON[r.status];
         return (
           <li key={r.slug} className={r.status} title={r.slug}>
             <Mark size={12} />
             <span className="pr-reviewer-name">{r.displayName}</span>
-            <span className="pr-reviewer-status">{REVIEW_WORD[r.status]}</span>
+            <span className="pr-reviewer-status">{reviewWord(r.status)}</span>
           </li>
         );
       })}
       {shown.length < ordered.length && (
         <li>
           <button type="button" className="pr-reviewers-more" onClick={() => setAll(true)}>
-            {ordered.length - shown.length} more
+            {t("ui.pr.more_reviewers" as PluralBase, { count: ordered.length - shown.length })}
           </button>
         </li>
       )}
@@ -469,7 +474,7 @@ function BuildRow({ build }: { build: Build }) {
     <button
       type="button"
       className="pr-row pr-quiet"
-      title={build.url ? `${build.name} — open` : build.name}
+      title={build.url ? t("ui.pr.build_open", { name: build.name }) : build.name}
       disabled={!build.url}
       onClick={() => void openExternal(build.url)}
     >
@@ -489,7 +494,7 @@ function BuildRow({ build }: { build: Build }) {
 function intoBranches(branches: BranchRef[], target: string, from: string): { value: string; hint?: string }[] {
   const local = branches.filter((branch) => !branch.remote).map((branch) => branch.name);
   const rest = local.filter((name) => name !== target && name !== from).map((value) => ({ value }));
-  return target && target !== from ? [{ value: target, hint: "default" }, ...rest] : rest;
+  return target && target !== from ? [{ value: target, hint: t("ui.pr.default_branch") }, ...rest] : rest;
 }
 
 function CreateDialog({
@@ -521,47 +526,47 @@ function CreateDialog({
   }, [open, onLoadBranches]);
   return (
     <Modal
-      title="Create pull request"
+      title={t("ui.pr.create")}
       open={open}
       onClose={onClose}
       footer={
         <>
           <button type="button" className="btn btn-ghost" onClick={onClose}>
-            Cancel
+            {t("ui.common.cancel")}
           </button>
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => onCreate(title, to.trim() || null, draft)}>
-            {draft ? "Create draft" : "Create"}
+            {draft ? t("ui.pr.create.do_draft") : t("ui.pr.create.do")}
           </button>
         </>
       }
     >
       <div className="modal-field">
-        <label htmlFor="pr-title">Title</label>
+        <label htmlFor="pr-title">{t("ui.pr.create.title")}</label>
         <input id="pr-title" value={title} placeholder={branch} onChange={(e) => setTitle(e.target.value)} />
       </div>
       <div className="modal-field">
-        <label>Into</label>
+        <label>{t("ui.pr.create.into")}</label>
         {/* The branches this folder has, the default one first — and a branch not
             read here can still be typed, the server being the one that knows. */}
         <div className="pr-create-into">
           <Dropdown
             label={to}
-            title="The branch the pull request goes into"
+            title={t("ui.pr.create.into.title")}
             options={intoBranches(branches, target, branch)}
             value={to}
             onPick={setTo}
             below
-            custom={{ placeholder: "Another branch", onEnter: setTo, onType: setTo }}
-            emptyLabel="No branch read yet"
+            custom={{ placeholder: t("ui.pr.create.another"), onEnter: setTo, onType: setTo }}
+            emptyLabel={t("ui.pr.create.no_branch")}
           />
         </div>
       </div>
       <label className="pr-create-draft">
-        <span>As a draft — reviewers see it, nothing merges it until it is marked ready</span>
-        <Switch label="Create as draft" on={draft} onChange={setDraft} />
+        <span>{t("ui.pr.create.as_draft")}</span>
+        <Switch label={t("ui.pr.create.switch")} on={draft} onChange={setDraft} />
       </label>
       <p className="modal-note">
-        From {branch}. The pull request is opened on the server, where it stays until it is declined there.
+        {t("ui.pr.create.note", { branch })}
       </p>
     </Modal>
   );
