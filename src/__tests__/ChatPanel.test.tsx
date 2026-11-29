@@ -220,7 +220,7 @@ describe("the transcript in the window's language", () => {
           preview={async () => [{ kind: "nothing" }]}
         />,
       );
-      expect(screen.getByText(/Требуется одобрение/).textContent).toContain("Write");
+      expect(screen.getByText(/Требуется одобрение/).textContent).toContain("Запись");
       expect(screen.getByRole("button", { name: "Разрешить" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "Всегда" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "Отклонить" })).toBeTruthy();

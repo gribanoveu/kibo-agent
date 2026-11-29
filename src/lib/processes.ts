@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri, requireBackend } from "./backend";
@@ -44,10 +45,10 @@ export async function stopProcess(id: number, chatId: string): Promise<ProcessVi
 export function processStatus(state: ProcessState): string {
   switch (state.state) {
     case "running":
-      return "running";
+      return t("ui.process.running");
     case "stopped":
-      return "stopped";
+      return t("ui.process.stopped");
     case "exited":
-      return state.code === null ? "killed by a signal" : `exit ${state.code}`;
+      return state.code === null ? t("ui.process.killed") : t("ui.process.exit", { code: state.code });
   }
 }

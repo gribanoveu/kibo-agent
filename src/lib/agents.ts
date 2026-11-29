@@ -1,3 +1,4 @@
+import { t, type MessageKey } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri, requireBackend } from "./backend";
@@ -87,7 +88,10 @@ export function tokensSpent(tokens: AgentTokens): string {
 
 /** How a run stands, in a word or two. */
 export function agentStatus(state: AgentState): string {
-  return state.state === "failed" ? "failed" : state.state;
+  // The run's own four states, said in the window's language.
+  const key = `ui.agent.${state.state}` as MessageKey;
+  const text = t(key);
+  return text === key ? state.state : text;
 }
 
 /** Characters per token of the run's finished rounds — or the chat's own guess
