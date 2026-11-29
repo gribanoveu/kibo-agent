@@ -263,18 +263,20 @@ fn what_cannot_be_had_back_asks_in_auto_too() {
     policy.skip_all = true;
     for command in [
         "rm -rf ~",
+        "rm file.txt",
         "rm -r build",
         "dd if=/dev/zero of=/dev/disk2",
         "mkfs.ext4 /dev/sdb1",
         "find . -delete",
         "git reset --hard HEAD~1",
         "git clean -fdx",
+        "git stash clear",
     ] {
         assert!(policy.requires_approval_for(&run(command)), "{command} must ask even in Auto");
     }
     // The rest of Auto stays Automatic: reaching out and the system are what
     // the user asked to be left alone with.
-    for command in ["curl https://x.io", "systemctl restart nginx", "cargo test"] {
+    for command in ["curl https://x.io", "systemctl restart nginx", "cargo test", "git clean -fdn", "diskutil list"] {
         assert!(!policy.requires_approval_for(&run(command)), "{command} runs in Auto");
     }
 }

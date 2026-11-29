@@ -471,6 +471,17 @@ fn has_long(args: &[String], flag: &str) -> bool {
     args.iter().any(|w| w == flag || w.starts_with(&format!("{flag}=")))
 }
 
+/// `diskutil` writes when one of its first two words is a verb that rewrites a
+/// disk — `eraseDisk`, `partitionDisk`, `zeroDisk`, and `apfs deleteVolume`
+/// with its verb second. Listing and info are not verbs of that kind.
+fn diskutil_writes(args: &[String]) -> bool {
+    const VERBS: &[&str] = &["erase", "partition", "zero", "secure", "delete", "reformat", "split", "merge", "resize"];
+    args.iter()
+        .filter(|w| !w.starts_with('-'))
+        .take(2)
+        .any(|w| VERBS.iter().any(|verb| w.starts_with(verb)))
+}
+
 /// Cannot be undone, or reaches outside the project. The two are told apart:
 /// losing files is asked about in every mode, reaching out is not.
 fn destructive(program: &str, args: &[String]) -> Option<CommandRisk> {
@@ -481,7 +492,15 @@ fn destructive(program: &str, args: &[String]) -> Option<CommandRisk> {
         "rm" if recursive && (has_short(args, 'f') || has_long(args, "--force")) => cannot_undo("deletes recursively (rm -rf)".into()),
         // Without -f it still deletes a tree; only write-protected files ask.
         "rm" if recursive => cannot_undo("deletes recursively (rm -r)".into()),
-        "dd" | "shred" | "fdisk" | "diskutil" => cannot_undo(format!("cannot be undone ({program})")),
+        // One file too: an untracked one is in git nowhere, so git cannot give it back.
+        "rm" if args.iter().any(|w| !w.starts_with('-')) => cannot_undo("deletes a file (rm)".into()),
+        // `dd` without `of=` writes to stdout, and `-l` lists: neither loses anything.
+        "dd" if args.iter().any(|w| w.strip_prefix("of=").is_some_and(|to| to != "/dev/null")) => {
+            cannot_undo("cannot be undone (dd of=)".into())
+        }
+        "fdisk" if !has_short(args, 'l') => cannot_undo("cannot be undone (fdisk)".into()),
+        "diskutil" if diskutil_writes(args) => cannot_undo("cannot be undone (diskutil)".into()),
+        "shred" => cannot_undo("cannot be undone (shred)".into()),
         _ if program.starts_with("mkfs") => cannot_undo(format!("cannot be undone ({program})")),
         "chmod" | "chown" | "chgrp" if recursive => outside(format!("changes a whole tree ({program} -R)")),
         "chmod" if args.iter().any(|w| w == "777" || w.ends_with("+s") || (w.len() == 4 && w.starts_with(['2', '4', '6']) && w.chars().all(|c| c.is_ascii_digit()))) => {
@@ -537,7 +556,13 @@ fn git_destructive(args: &[String]) -> Option<CommandRisk> {
         "push" if forced || rest.iter().any(|w| w.starts_with('+')) => outside("rewrites a remote (git push --force)".into()),
         "push" | "send-email" => outside(format!("sends data off the machine (git {sub})")),
         "reset" if has_long(rest, "--hard") => lost("discards changes (git reset --hard)".into()),
-        "clean" if forced => lost("deletes untracked files (git clean -f)".into()),
+        // `-n` and `--dry-run` say what would go, and remove nothing.
+        "clean" if forced && !has_short(rest, 'n') && !has_long(rest, "--dry-run") => {
+            lost("deletes untracked files (git clean -f)".into())
+        }
+        "stash" if rest.first().is_some_and(|w| w == "drop" || w == "clear") => {
+            lost(format!("discards a stash (git stash {})", rest[0]))
+        }
         "branch" if has_short(rest, 'D') || (has_long(rest, "--delete") && forced) => outside("deletes a branch (git branch -D)".into()),
         // ponytail: a checkout of a bare path (`git checkout src/main.rs`)
         // discards its edits too, but the word is not tellable from a branch
@@ -551,8 +576,11 @@ fn git_destructive(args: &[String]) -> Option<CommandRisk> {
         {
             lost(format!("discards changes (git {sub})"))
         }
-        "switch" if forced || has_short(rest, 'C') || has_long(rest, "--discard-changes") || has_long(rest, "--force-create") => {
-            lost(format!("discards changes (git {sub})"))
+        "switch" if forced || has_long(rest, "--discard-changes") => lost(format!("discards changes (git {sub})")),
+        // `-C` moves a branch ref and keeps the working tree; the ref is in the
+        // reflog, so it reaches outside rather than past undoing.
+        "switch" if has_short(rest, 'C') || has_long(rest, "--force-create") => {
+            outside("resets a branch (git switch -C)".into())
         }
         _ => None,
     }
@@ -855,7 +883,6 @@ mod tests {
             "cat < .env",
             "grep token ~/.aws/credentials",
             "mkdir x",
-            "rm file.txt",
             "ls 'unterminated",
             "sh script.sh",
             "sort --compress-program=./evil in",
@@ -1012,6 +1039,8 @@ mod tests {
             ("bash -lc 'rm -rf ~'", "rm -rf"),
             ("git reset --hard HEAD~1", "git reset --hard"),
             ("git clean -fdx", "git clean -f"),
+            ("git stash drop", "git stash drop"),
+            ("git stash clear", "git stash clear"),
             ("git checkout -- .", "git checkout"),
             ("git restore src/main.rs", "git restore"),
             ("git switch --discard-changes main", "git switch"),
@@ -1026,6 +1055,7 @@ mod tests {
             "git push origin main",
             "git push --force origin main",
             "git branch -D old",
+            "git switch -C main",
             "systemctl restart nginx",
             "chmod -R 777 .",
             "npm publish",
@@ -1034,6 +1064,20 @@ mod tests {
                 CommandRisk::AlwaysAsk(_) => {}
                 other => panic!("{command}: {other:?}"),
             }
+        }
+        // And the ones that only look: they must not stop an unattended turn.
+        for command in [
+            "git clean -fdn",
+            "git clean -n -d",
+            "git clean --dry-run -fd",
+            "dd if=/dev/zero",
+            "dd if=a.img of=/dev/null",
+            "fdisk -l",
+            "diskutil list",
+            "diskutil info /dev/disk2",
+            "diskutil apfs list",
+        ] {
+            assert_eq!(classify(command), CommandRisk::Ask, "{command}");
         }
     }
 
