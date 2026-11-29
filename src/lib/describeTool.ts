@@ -1,5 +1,5 @@
 import type { Block } from "./chatTurnReducer";
-import { t, type MessageKey } from "./i18n";
+import { t, type MessageKey, type PluralBase } from "./i18n";
 import { type AgentTokens, briefTitle, tokensSpent } from "./agents";
 import { type ProcessState, processStatus } from "./processes";
 
@@ -756,77 +756,89 @@ function statusMark(status: string | undefined) {
 
 // What a call is doing while it runs, for the folded line: "Reading a.rs",
 // "Running cargo test". A label without a verb here keeps its own name.
-const ACTIVE_VERBS: Record<string, string> = {
-  Read: "Reading",
-  Grep: "Searching",
-  Search: "Searching the code for",
-  Web: "Searching the web for",
-  Page: "Reading",
-  "DeepSeek web": "Searching the web with DeepSeek for",
-  "DeepSeek page": "Reading with DeepSeek",
-  "Find tools": "Finding tools for",
-  List: "Listing",
-  Write: "Writing",
-  Edit: "Editing",
-  Delete: "Deleting",
-  Mkdir: "Creating",
-  Move: "Moving",
-  Bash: "Running",
-  Todo: "Updating the checklist",
-  Plan: "Writing the plan",
-  Finding: "Reporting",
-  Status: "Checking git status",
-  Diff: "Reading the diff",
-  Blame: "Reading the blame of",
-  Output: "Reading the output of",
-  Stop: "Stopping",
-  Explore: "Exploring",
-  Memory: "Saving to memory",
+const ACTIVE_VERBS: Record<string, MessageKey> = {
+  readFile: "ui.tool.act.readFile",
+  grep: "ui.tool.act.grep",
+  semanticSearch: "ui.tool.act.semanticSearch",
+  webSearch: "ui.tool.act.webSearch",
+  webFetch: "ui.tool.act.webFetch",
+  deepseekSearch: "ui.tool.act.deepseekSearch",
+  deepseekFetch: "ui.tool.act.deepseekFetch",
+  toolSearch: "ui.tool.act.toolSearch",
+  listFiles: "ui.tool.act.listFiles",
+  writeFile: "ui.tool.act.writeFile",
+  editFile: "ui.tool.act.editFile",
+  delete: "ui.tool.act.delete",
+  createDirectory: "ui.tool.act.createDirectory",
+  move: "ui.tool.act.move",
+  runCommand: "ui.tool.act.runCommand",
+  todo: "ui.tool.act.todo",
+  writePlan: "ui.tool.act.writePlan",
+  reportFinding: "ui.tool.act.reportFinding",
+  gitStatus: "ui.tool.act.gitStatus",
+  gitDiff: "ui.tool.act.gitDiff",
+  gitBlame: "ui.tool.act.gitBlame",
+  readOutput: "ui.tool.act.readOutput",
+  stopProcess: "ui.tool.act.stopProcess",
+  explore: "ui.tool.act.explore",
+  remember: "ui.tool.act.remember",
+};
+
+/** A verb for the tool, or its own name when this build has none. */
+const activeVerb = (wireName: string) => {
+  const key = ACTIVE_VERBS[wireName];
+  return key ? t(key) : toolLabel(wireName);
 };
 
 export function describeActive(block: Extract<Block, { kind: "tool" }>): string {
-  const { name, arg, note } = describeTool(block);
+  const { arg, note } = describeTool(block);
   // A command's own description, when the model gave one, says what it is
   // doing better than the line itself; without it, the line as before.
   if (block.name === "runCommand" && note) return note;
-  return [ACTIVE_VERBS[name] ?? name, arg].filter(Boolean).join(" ");
+  return [activeVerb(block.name), arg].filter(Boolean).join(" ");
 }
 
 /** A helper's step as the folded line says a call: `readFile src/a.rs` → `Reading src/a.rs`. */
 export function describeHelperStep(line: string): string {
   const gap = line.indexOf(" ");
-  const label = toolLabel(gap < 0 ? line : line.slice(0, gap));
-  return [ACTIVE_VERBS[label] ?? label, gap < 0 ? "" : line.slice(gap + 1)].filter(Boolean).join(" ");
+  const wireName = gap < 0 ? line : line.slice(0, gap);
+  return [activeVerb(wireName), gap < 0 ? "" : line.slice(gap + 1)].filter(Boolean).join(" ");
 }
 
 // A run of calls folded into one line, the way a person would say it: "Read 3
 // files, searched 2 patterns, ran a command". Each verb takes the count; a
 // label without a phrase here is counted under its own name.
-const RUN_PHRASES: Record<string, (n: number) => string> = {
-  Read: (n) => `read ${n === 1 ? "a file" : `${n} files`}`,
-  Grep: (n) => `searched ${n === 1 ? "a pattern" : `${n} patterns`}`,
-  Search: (n) => `searched the code${n > 1 ? ` ${n} times` : ""}`,
-  Web: (n) => `searched the web${n > 1 ? ` ${n} times` : ""}`,
-  Page: (n) => `read ${n === 1 ? "a page" : `${n} pages`}`,
-  "DeepSeek web": (n) => `searched the web with DeepSeek${n > 1 ? ` ${n} times` : ""}`,
-  "DeepSeek page": (n) => `read ${n === 1 ? "a page" : `${n} pages`} with DeepSeek`,
-  List: (n) => `listed ${n === 1 ? "a folder" : `${n} folders`}`,
-  Write: (n) => `wrote ${n === 1 ? "a file" : `${n} files`}`,
-  Edit: (n) => `edited ${n === 1 ? "a file" : `${n} files`}`,
-  Delete: (n) => `deleted ${n === 1 ? "an item" : `${n} items`}`,
-  Mkdir: (n) => `created ${n === 1 ? "a folder" : `${n} folders`}`,
-  Move: (n) => `moved ${n === 1 ? "an item" : `${n} items`}`,
-  Bash: (n) => `ran ${n === 1 ? "a command" : `${n} commands`}`,
-  Todo: () => "updated the checklist",
-  Plan: () => "wrote the plan",
-  Finding: (n) => `reported ${n === 1 ? "a finding" : `${n} findings`}`,
-  Explore: (n) => `explored ${n === 1 ? "a question" : `${n} questions`}`,
-  "Kube list": (n) => `listed ${n === 1 ? "a kind" : `${n} kinds`}`,
-  "Kube get": (n) => `read ${n === 1 ? "an object" : `${n} objects`}`,
-  Events: () => "read events",
-  Logs: (n) => `read ${n === 1 ? "a log" : `${n} logs`}`,
-  Scale: (n) => `scaled ${n === 1 ? "a workload" : `${n} workloads`}`,
-  Diagnose: (n) => `diagnosed ${n === 1 ? "a workload" : `${n} workloads`}`,
+const RUN_PHRASES: Record<string, PluralBase> = {
+  readFile: "ui.tool.ran.readFile",
+  grep: "ui.tool.ran.grep",
+  semanticSearch: "ui.tool.ran.semanticSearch",
+  webSearch: "ui.tool.ran.webSearch",
+  webFetch: "ui.tool.ran.webFetch",
+  deepseekSearch: "ui.tool.ran.deepseekSearch",
+  deepseekFetch: "ui.tool.ran.deepseekFetch",
+  listFiles: "ui.tool.ran.listFiles",
+  writeFile: "ui.tool.ran.writeFile",
+  editFile: "ui.tool.ran.editFile",
+  delete: "ui.tool.ran.delete",
+  createDirectory: "ui.tool.ran.createDirectory",
+  move: "ui.tool.ran.move",
+  runCommand: "ui.tool.ran.runCommand",
+  todo: "ui.tool.ran.todo",
+  writePlan: "ui.tool.ran.writePlan",
+  reportFinding: "ui.tool.ran.reportFinding",
+  explore: "ui.tool.ran.explore",
+  kubeList: "ui.tool.ran.kubeList",
+  kubeGet: "ui.tool.ran.kubeGet",
+  kubeEvents: "ui.tool.ran.kubeEvents",
+  kubeLogs: "ui.tool.ran.kubeLogs",
+  kubeScale: "ui.tool.ran.kubeScale",
+  kubeDiagnose: "ui.tool.ran.kubeDiagnose",
+};
+
+/** A run's phrase for the tool: `read 2 files`, in the window's language. */
+const runPhrase = (wireName: string, n: number) => {
+  const key = RUN_PHRASES[wireName];
+  return key ? t(key, { count: n }) : `${toolLabel(wireName)}${n === 1 ? "" : ` ×${n}`}`;
 };
 
 /** The calls that change the tree, as `touchedFiles` counts them: a read-only
@@ -856,10 +868,9 @@ export function diffStatOf(block: Extract<Block, { kind: "tool" }>): { added: nu
 export function describeRun(tools: Extract<Block, { kind: "tool" }>[]): string {
   const counts = new Map<string, number>();
   for (const tool of tools) {
-    const name = toolLabel(tool.name);
-    counts.set(name, (counts.get(name) ?? 0) + 1);
+    counts.set(tool.name, (counts.get(tool.name) ?? 0) + 1);
   }
-  const parts = [...counts].map(([name, n]) => RUN_PHRASES[name]?.(n) ?? (n === 1 ? name : `${name} ×${n}`));
+  const parts = [...counts].map(([wireName, n]) => runPhrase(wireName, n));
   const text = parts.join(", ");
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

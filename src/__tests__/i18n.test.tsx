@@ -147,9 +147,14 @@ describe("the catalogs", () => {
   test("every Russian key is in the English one with the same placeholders", () => {
     for (const [key, text] of Object.entries(translated)) {
       const base = baseOf(key) ?? key;
-      // Russian has four forms where English has two: a `_few` is the base's,
-      // and the base's forms are what it is read against.
-      const english = source[key] ?? Object.entries(source).find(([other]) => other.startsWith(`${base}_`))?.[1];
+      // Russian has four forms where English has two. A `_few` or a `_many` is
+      // the plural, so it is read against the English `_other`; its `_one` may
+      // carry no count at all («read a file» beside «прочитал {count} файла»).
+      const suffix = key.slice(base.length);
+      const english =
+        source[key] ??
+        source[`${base}_${suffix === "_one" ? "one" : "other"}`] ??
+        Object.entries(source).find(([other]) => other.startsWith(`${base}_`))?.[1];
       expect(english, `${key} has no English text under ${base}`).toBeString();
       expect(placeholders(text), key).toEqual(placeholders(english as string));
     }
