@@ -287,7 +287,7 @@ describe("what each call shows", () => {
           result: { matches: [{ path: "a.java", line: 1, text: "x" }], truncated, total: 347, totalFiles: 58 },
         }),
       ).meta;
-    expect(files(false)).toBe("1 files");
+    expect(files(false)).toBe("1 file");
     expect(files(true)).toBe("1 of 58 files");
     // Grouped by file, as grep prints it, with the lines around a hit.
     expect(shown.detail).toBe("a.java\n1: getIncome()\n--\n7- // why\n8- // because\n9: getIncome()\n10- }\n\nb.java\n4: getIncome()");

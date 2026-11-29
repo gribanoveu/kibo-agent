@@ -207,7 +207,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
         return {
           name,
           arg: paths.join(", "),
-          meta: `${count} ${count === 1 ? "file" : "files"}`,
+          meta: t("ui.tool.files", { count, mark: "" }),
           detail: files.map((f) => `==> ${str(f.path)}${f.error ? `: ${str(f.error)}` : ""} <==\n${str(f.content) ?? ""}`).join("\n"),
         };
       }
@@ -216,7 +216,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
         return {
           name,
           arg: str(args.path) ?? "",
-          meta: `outline · ${entries.length} entries · ${num(result.totalLines) ?? 0} lines`,
+          meta: t("ui.tool.outline", { entries: entries.length, lines: num(result.totalLines) ?? 0 }),
           detail: entries.map((e) => `${num(e.startLine)}-${num(e.endLine)}  ${str(e.name)}`).join("\n"),
         };
       }
@@ -225,7 +225,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       return {
         name,
         arg: str(args.path) ?? "",
-        meta: from && to ? `lines ${from}-${to}` : undefined,
+        meta: from && to ? t("ui.tool.lines", { from, to }) : undefined,
         detail: str(result.content) ?? "",
       };
     }
@@ -240,10 +240,12 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
         // saved before it did.
         meta: matches.length
           ? args.filesOnly
-            ? `${matches.length}${result.truncated ? ` of ${num(result.totalFiles)}` : ""} files`
+            ? result.truncated
+              ? t("ui.tool.of_files", { count: matches.length, total: num(result.totalFiles) ?? 0 })
+              : t("ui.tool.files", { count: matches.length, mark: "" })
             : result.truncated && num(result.total)
-            ? `${matches.length} of ${num(result.total)}${result.totalIsFloor ? "+" : ""} matches · ${num(result.totalFiles)} files`
-            : `${matches.length}${result.truncated ? "+" : ""} matches · ${files.size} files`
+              ? `${t("ui.tool.of_matches", { count: matches.length, total: `${num(result.total) ?? 0}${result.totalIsFloor ? "+" : ""}` })} · ${t("ui.tool.files", { count: num(result.totalFiles) ?? files.size, mark: "" })}`
+              : `${t("ui.tool.matches", { count: matches.length, mark: result.truncated ? "+" : "" })} · ${t("ui.tool.files", { count: files.size, mark: "" })}`
           : undefined,
         detail: grepDetail(matches),
       };
@@ -264,7 +266,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       return {
         name,
         arg: str(args.query) ?? "",
-        meta: block.result === undefined ? undefined : `${matches.length} matches`,
+        meta: block.result === undefined ? undefined : t("ui.tool.matches", { count: matches.length, mark: "" }),
         detail: [...also.map((q) => `also: ${q}`), ...(also.length ? [""] : []), ...lines, ...(hint ? ["", hint] : [])].join("\n"),
       };
     }
@@ -276,7 +278,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       return {
         name,
         arg: str(args.query) ?? "",
-        meta: block.result === undefined ? undefined : `${hits.length} ${hits.length === 1 ? "page" : "pages"}`,
+        meta: block.result === undefined ? undefined : t("ui.tool.pages", { count: hits.length }),
         detail: hits.map((h, i) => `[${i + 1}] ${str(h.title) ?? ""}\n${str(h.url) ?? ""}\n${str(h.content) ?? ""}`).join("\n\n"),
       };
     }
@@ -289,7 +291,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       return {
         name,
         arg: str(args.url) ?? "",
-        meta: block.result === undefined ? undefined : cut ? "part of the page" : undefined,
+        meta: block.result === undefined ? undefined : cut ? t("ui.tool.part_of_page") : undefined,
         detail: page.url === undefined ? "" : `${str(page.title) ?? ""}\n${str(page.url) ?? ""}\n\n${str(page.content) ?? ""}`,
       };
     }
@@ -307,8 +309,8 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
               ? `${str(args.id) ?? ""} → ${str(args.column) ?? ""}`
               : op === "edit"
                 ? `${str(args.id) ?? ""} ${str(args.title) ?? ""}`.trim()
-                : "list",
-        meta: cards === undefined ? undefined : `${cards} ${cards === 1 ? "card" : "cards"}`,
+                : t("ui.tool.list"),
+        meta: cards === undefined ? undefined : t("ui.tool.cards", { count: cards }),
         detail: [str(args.note), str(args.due) && `due ${str(args.due)}`].filter(Boolean).join("\n"),
       };
     }
@@ -340,7 +342,12 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       return {
         name,
         arg: str(result.title) ?? str(args.title) ?? "",
-        meta: id === undefined ? (args.draft === true ? "draft" : undefined) : `#${id}${result.draft === true ? " · draft" : ""}`,
+        meta:
+          id === undefined
+            ? args.draft === true
+              ? t("ui.tool.draft")
+              : undefined
+            : `#${id}${result.draft === true ? ` · ${t("ui.tool.draft")}` : ""}`,
         detail: [str(result.from) && str(result.to) && `${str(result.from)} → ${str(result.to)}`, str(result.url)].filter(Boolean).join("\n"),
       };
     }
@@ -351,7 +358,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       return {
         name,
         arg: str(result.title) ?? str(args.title) ?? "",
-        meta: version === undefined ? undefined : `version ${version}`,
+        meta: version === undefined ? undefined : t("ui.tool.version", { version }),
         detail: str(result.path) ?? str(args.path) ?? "",
       };
     }
@@ -362,7 +369,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       return {
         name,
         arg: str(args.query) ?? "",
-        meta: block.result === undefined ? undefined : `${tools.length} ${tools.length === 1 ? "tool" : "tools"}`,
+        meta: block.result === undefined ? undefined : t("ui.tool.tools", { count: tools.length }),
         detail: tools.map((t) => `${toolLabel(str(t.name) ?? "")} — ${str(t.description) ?? ""}`).join("\n"),
       };
     }
@@ -372,7 +379,10 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       return {
         name,
         arg: str(args.path) ?? ".",
-        meta: entries.length ? `${entries.length}${result.truncated ? "+" : ""} entries` : undefined,
+        meta:
+          entries.length
+            ? t("ui.tool.entries", { count: entries.length, mark: result.truncated ? "+" : "" })
+            : undefined,
         detail: entries.map((e) => str(e.path) ?? "").join("\n"),
       };
     }
@@ -402,7 +412,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
         return {
           name,
           arg: str(args.path) ?? str(result.path) ?? "",
-          meta: `${files.length}${result.truncated ? "+" : ""} ${files.length === 1 ? "file" : "files"} +${added} -${removed}`,
+          meta: `${t("ui.tool.files", { count: files.length, mark: result.truncated ? "+" : "" })} +${added} -${removed}`,
           detail: files
             .map((f) => [str(f.path) ?? "", str(asObject(f.diff).unifiedDiff) ?? ""] as const)
             .filter(([, unified]) => unified)
@@ -416,7 +426,12 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       return {
         name,
         arg: str(args.path) ?? str(result.path) ?? "",
-        meta: result.isBinary === true ? "binary" : added === undefined ? str(result.label) : `+${added} -${num(diff.linesRemoved) ?? 0}`,
+        meta:
+          result.isBinary === true
+            ? t("ui.tool.binary")
+            : added === undefined
+              ? str(result.label)
+              : `+${added} -${num(diff.linesRemoved) ?? 0}`,
         detail: str(diff.unifiedDiff) ?? "",
         diff: true,
       };
@@ -445,7 +460,8 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
         meta:
           block.result === undefined
             ? undefined
-            : (changed ? `${changed}${result.truncated ? "+" : ""} changed` : "clean") + apart,
+            : (changed ? t("ui.tool.changed", { count: changed, mark: result.truncated ? "+" : "" }) : t("ui.tool.clean")) +
+              apart,
         detail: lists
           .filter(([, files]) => files.length)
           .map(([title, files]) => [`${title}:`, ...files.map((f) => `  ${str(f.status)} ${str(f.path)}`)].join("\n"))
@@ -458,7 +474,10 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       return {
         name,
         arg: [str(args.path), str(args.query) && `"${str(args.query)}"`].filter(Boolean).join(" "),
-        meta: block.result === undefined ? undefined : `${commits.length}${result.truncated ? "+" : ""} commits`,
+        meta:
+          block.result === undefined
+            ? undefined
+            : t("ui.tool.commits", { count: commits.length, mark: result.truncated ? "+" : "" }),
         detail: commits
           .map((c) => `${str(c.commit)}  ${str(c.date)}  ${str(c.author)}  ${str(c.summary)}`)
           .join("\n"),
@@ -470,7 +489,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       return {
         name,
         arg: str(args.path) ?? "",
-        meta: hunks.length ? `${hunks.length}${result.truncated ? "+" : ""} hunks` : undefined,
+        meta: hunks.length ? t("ui.tool.hunks", { count: hunks.length, mark: result.truncated ? "+" : "" }) : undefined,
         detail: hunks
           .map((h) => {
             const start = num(h.startLine) ?? 0;
@@ -526,7 +545,16 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
         // Two different facts, and a reader needs to tell them apart: a killed
         // command has no exit code at all, and calling that "exit 0" would read
         // as success.
-        meta: [result.stopped ? "stopped" : result.timedOut ? "timed out" : code === undefined ? undefined : `exit ${code}`, took(num(result.durationMs))]
+        meta: [
+          result.stopped
+            ? t("ui.tool.stopped")
+            : result.timedOut
+              ? t("ui.tool.timed_out")
+              : code === undefined
+                ? undefined
+                : t("ui.tool.exit", { code }),
+          took(num(result.durationMs)),
+        ]
           .filter(Boolean)
           .join(" · ") || undefined,
         note,
@@ -589,7 +617,11 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
         name,
         arg: primaryArgument(block.name, args),
         meta:
-          [steps ? `${steps} ${steps === 1 ? "step" : "steps"}` : "", spent, agent === undefined ? "" : `agent #${agent}`]
+          [
+            steps ? t("ui.tool.steps", { count: steps }) : "",
+            spent,
+            agent === undefined ? "" : t("ui.tool.agent", { id: agent }),
+          ]
             .filter(Boolean)
             .join(" · ") || undefined,
         detail: str(result.text) ?? block.output,
