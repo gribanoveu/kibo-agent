@@ -75,7 +75,7 @@ function Item({ item, onToggle, onToggleRow, onOpen, onEdit, onRemove }: ItemPro
                   type="button"
                   className={`toggle${row.enabled ? " on" : ""}`}
                   aria-pressed={row.enabled}
-                  aria-label={`${row.id ?? row.name}: ${row.enabled ? "offered to the model" : "hidden from the model"}`}
+                  aria-label={t(row.enabled ? "ui.list.offered" : "ui.list.hidden", { name: row.id ?? row.name })}
                   onClick={() => onToggleRow(item.id, row.id ?? row.name, !row.enabled)}
                 />
               )}

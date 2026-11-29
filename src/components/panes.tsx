@@ -192,11 +192,11 @@ export function McpList({ view, error, onToggle, onToggleTool, onOpen, onAdd, on
   return (
     <>
       <ItemList
-        label="Servers"
+        label={t("ui.list.servers")}
         count={`${items.filter((s) => s.enabled).length}/${items.length}`}
         items={items}
-        emptyLabel="No MCP servers configured."
-        addLabel="Add MCP server"
+        emptyLabel={t("ui.list.no_servers")}
+        addLabel={t("ui.list.add_server")}
         onAdd={onAdd}
         onToggle={onToggle}
         onToggleRow={onToggleTool}
@@ -243,11 +243,11 @@ export function HooksList({ view, error, onAdd, onEditHook, onRemoveHook, onEdit
   return (
     <>
       <ItemList
-        label="Hooks"
+        label={t("ui.list.hooks")}
         count={`${items.filter((h) => !h.status).length}/${items.length}`}
         items={items}
-        emptyLabel="No hooks. A hook runs a command before a tool call, after one, or when the agent finishes."
-        addLabel="Add a hook"
+        emptyLabel={t("ui.list.no_hooks")}
+        addLabel={t("ui.list.add_hook")}
         onAdd={onAdd}
         onEdit={(id) => onEditHook(Number(id))}
         onRemove={(id) => onRemoveHook(Number(id))}
@@ -338,17 +338,15 @@ export function SkillsList({ view, error, onToggle }: SkillsListProps) {
   return (
     <>
       {project.length > 0 && (
-        <ItemList label="This repository" count={count(project)} items={project} emptyLabel="" onToggle={toggle} />
+        <ItemList label={t("ui.list.repository")} count={count(project)} items={project} emptyLabel="" onToggle={toggle} />
       )}
       <ItemList
-        label={project.length > 0 ? "Yours" : "Skills"}
+        label={project.length > 0 ? t("ui.list.yours") : t("ui.list.skills")}
         count={count(mine)}
         items={mine}
-        emptyLabel={
-          project.length > 0
-            ? `None of your own. A skill is a folder with a SKILL.md in ${view?.dir || "the app directory"}, ~/.agents/skills or ~/.claude/skills.`
-            : `No skills yet. A skill is a folder with a SKILL.md — in ${view?.dir || "the app directory"}, ~/.agents/skills or ~/.claude/skills for every repository, or in the repository's .claude/skills or .agents/skills.`
-        }
+        emptyLabel={t(project.length > 0 ? "ui.list.no_own_skills" : "ui.list.no_skills", {
+          dir: view?.dir || t("ui.list.app_dir"),
+        })}
         onToggle={toggle}
       />
       {error && <div className="empty">{error}</div>}
@@ -403,10 +401,10 @@ export function RulesList({ rules, error, onToggle }: RulesListProps) {
   return (
     <>
       <ItemList
-        label="Project instructions"
+        label={t("ui.list.rules")}
         count={`${items.filter((r) => r.enabled).length}/${items.length}`}
         items={items}
-        emptyLabel="No AGENTS.md or CLAUDE.md at the root of the open folder."
+        emptyLabel={t("ui.list.no_rules")}
         onToggle={onToggle}
       />
       {error && <div className="empty">{error}</div>}
