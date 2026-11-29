@@ -653,7 +653,7 @@ describe("the box of a plain chat", () => {
       />,
     );
     await settled();
-    return screen.getByPlaceholderText("Message the model…") as HTMLTextAreaElement;
+    return screen.getByPlaceholderText("Ask anything…") as HTMLTextAreaElement;
   }
   const dictating = async () => {
     fireEvent.click(screen.getByRole("button", { name: /^Dictate —/ }));
