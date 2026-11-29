@@ -271,12 +271,23 @@
   background: var(--red);
   animation: meetings-pulse 1.2s ease-in-out infinite;
 }
+/* A grid, so the two meters start their bars at one line whatever their labels
+   are called: a fixed 36px held "You" and overflowed "Собеседник", which ran into
+   the bar beside it. */
 .meetings-recorder-body {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 3px;
+}
+.meetings-recorder-body > .meetings-job-head {
+  grid-column: 1 / -1;
+}
+.meetings-meter {
+  display: contents;
 }
 .meetings-recorder-time {
   flex: none;
@@ -284,14 +295,9 @@
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
 }
-.meetings-meter {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
 .meetings-meter-label {
   flex: none;
-  width: 36px;
+  white-space: nowrap;
   font-size: var(--fs-sm);
   color: var(--text-dim);
 }

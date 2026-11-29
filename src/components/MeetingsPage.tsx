@@ -127,14 +127,14 @@ export function MeetingsPage({ item }: PageContext) {
         {!openId && (
           <button type="button" className="btn btn-ghost" disabled={job !== null} onClick={() => void meetings.importRecording()}>
             <Plus size={14} />
-            Import recording
+            {t("ui.meet.import")}
           </button>
         )}
         {meeting && <PlayerBar player={player} seconds={meeting.seconds} />}
         {remembering && (
           <button type="button" className="btn btn-ghost meetings-voices-toggle" data-sheet-opener aria-pressed={voicesOpen} onClick={() => setVoicesOpen(!voicesOpen)}>
             <Users size={14} />
-            Voices
+            {t("ui.meet.voices.toggle")}
           </button>
         )}
       </div>
@@ -188,13 +188,13 @@ export function MeetingsPage({ item }: PageContext) {
         )
       )}
       <Modal
-        title={`Delete ${deleting?.title ?? ""}?`}
+        title={t("ui.meet.delete.title", { name: deleting?.title ?? "" })}
         open={deleting !== null}
         onClose={() => setDeleting(null)}
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setDeleting(null)}>
-              Cancel
+              {t("ui.common.cancel")}
             </button>
             <button
               type="button"
@@ -205,7 +205,7 @@ export function MeetingsPage({ item }: PageContext) {
                 setDeleting(null);
               }}
             >
-              Delete
+              {t("ui.meet.delete")}
             </button>
           </>
         }
@@ -332,13 +332,13 @@ function RecordingOptions({
               options={micOptions(microphone, microphones)}
             />
           </div>
-          <label className="meetings-auto" title="A recording is made into a meeting as soon as you press Stop">
+          <label className="meetings-auto" title={t("ui.meet.rec.auto.hint")}>
             <Switch label={t("ui.meet.rec.auto")} on={autoProcess} onChange={onAutoProcess} />
-            Transcribe when a recording stops
+            {t("ui.meet.rec.auto")}
           </label>
-          <label className="meetings-auto" title="Background noise on your microphone is reduced before the call is transcribed; the recording itself stays as it was">
+          <label className="meetings-auto" title={t("ui.meet.rec.denoise.hint")}>
             <Switch label={t("ui.meet.rec.denoise")} on={denoise} onChange={onDenoise} />
-            Reduce noise on my side before transcribing
+            {t("ui.meet.rec.denoise")}
           </label>
         </div>
       )}
@@ -362,18 +362,18 @@ function RecorderCard({
   onStop: () => void;
 }) {
   return (
-    <div className="meetings-recorder" role="status" aria-label="Recording">
+    <div className="meetings-recorder" role="status" aria-label={t("ui.meet.player.label")}>
       <span className="meetings-recorder-dot" aria-hidden />
       <div className="meetings-recorder-body">
         <div className="meetings-job-head">
-          <span className="meetings-job-title">Recording</span>
+          <span className="meetings-job-title">{t("ui.meet.recording")}</span>
           <span className="meetings-recorder-time">{clock(recording.seconds)}</span>
         </div>
         <Meter label={t("ui.meet.meter.you")} level={recording.mic} muted={recording.muted} />
         <Meter label={t("ui.meet.meter.call")} level={recording.call} />
         {/* Windows' loopback asks no leave: a call silent there is a quiet one. */}
         {!windowsFrame && callSilent(recording) && (
-          <p className="meetings-recorder-hint">No sound from the call — check the System Audio Recording permission in System Settings → Privacy & Security.</p>
+          <p className="meetings-recorder-hint">{t("ui.meet.call.silent")}</p>
         )}
       </div>
       <button
@@ -399,7 +399,7 @@ function Meter({ label, level, muted = false }: { label: string; level: number; 
   return (
     <div className="meetings-meter">
       <span className="meetings-meter-label">{label}</span>
-      {muted && <span className="meetings-meter-muted">Muted</span>}
+      {muted && <span className="meetings-meter-muted">{t("ui.meet.meter.muted")}</span>}
       <span className="meetings-meter-track" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={1} aria-valuenow={level}>
         {/* A square root: speech peaks low, and a meter that barely moves says nothing. */}
         <span className="meetings-meter-fill" style={{ width: `${Math.round(100 * Math.sqrt(Math.min(1, level)))}%` }} />
@@ -510,18 +510,18 @@ function MeetingState({ summarized, writing }: { summarized: boolean; writing: b
     return (
       <span className="meetings-state writing">
         <LoaderCircle size={11} />
-        Writing notes
+        {t("ui.meet.state.writing_notes")}
       </span>
     );
   return summarized ? (
     <span className="meetings-state done">
       <Sparkles size={11} />
-      Notes
+      {t("ui.meet.state.notes")}
     </span>
   ) : (
     <span className="meetings-state">
       <FileText size={11} />
-      Transcript only
+      {t("ui.meet.state.transcript_only")}
     </span>
   );
 }
@@ -551,7 +551,7 @@ function MeetingList({
   if (list.length === 0 && recordings.length === 0) {
     return (
       <PageEmpty icon={AudioLines}>
-        No meetings yet. Record a call, or import its recording — sound or video — and its notes are written here: what was decided, who does what.
+        {t("ui.meet.none")}
       </PageEmpty>
     );
   }
@@ -883,7 +883,7 @@ function DocumentCard({
           )}
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={onWrite}>
             <RefreshCw size={12} />
-            Write again
+            {t("ui.meet.write_again")}
           </button>
           <button type="button" className="btn btn-ghost" aria-label={t("ui.meet.delete.meeting", { name: document.topic })} title={t("ui.meet.delete")} disabled={busy} onClick={onDelete}>
             <Trash2 size={12} />

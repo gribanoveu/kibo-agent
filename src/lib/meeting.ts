@@ -319,9 +319,9 @@ export const DEFAULT_MIC = "";
 
 /** The trigger's words for the microphone chosen; one not plugged in now says so, once the list is read. */
 export function micLabel(microphone: string | null, microphones: Microphone[] | null): string {
-  if (microphone === null) return "System default microphone";
-  if (microphones === null) return "Chosen microphone";
-  return microphones.find((m) => m.id === microphone)?.name ?? "Chosen microphone, not plugged in";
+  if (microphone === null) return t("ui.meet.mic.default");
+  if (microphones === null) return t("ui.meet.mic.chosen");
+  return microphones.find((m) => m.id === microphone)?.name ?? t("ui.meet.mic.unplugged");
 }
 
 /** A microphone menu's rows: the default, those plugged in, and the one chosen if it is not. */
