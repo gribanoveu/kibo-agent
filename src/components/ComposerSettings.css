@@ -37,6 +37,12 @@
 .composer-settings-summary > span {
   flex: none;
 }
+/* The mode, in the voice of a label rather than of a name beside the model's. */
+.composer-settings-summary > .composer-settings-mode {
+  color: var(--text-faint);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
 /* A name is what ellipsises: the words round it are short. */
 .composer-settings-summary > .composer-settings-shrink {
   flex: 0 1 auto;

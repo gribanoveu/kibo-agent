@@ -7,7 +7,7 @@ import { builtinSourceOf, isBuiltIn, KNOWN_PROVIDERS, type BuiltinProvider } fro
 import "./ProviderSettings.css";
 import "./Segmented.css";
 import { matches } from "../lib/shortcuts";
-import { errorText } from "../lib/i18n";
+import { errorText, t } from "../lib/i18n";
 
 // The provider form. Segmented controls rather than the app's dropdown,
 // because a popup menu is clipped by the modal's own overflow — the same
@@ -411,7 +411,7 @@ export function ProviderSettings({
                   className={`segment${draft.reasoningEffort.trim() === value ? " active" : ""}`}
                   onClick={() => edit({ reasoningEffort: value })}
                 >
-                  {label}
+                  {t(label)}
                 </button>
               ))}
             </div>

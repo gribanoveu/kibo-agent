@@ -26,13 +26,13 @@
   flex-direction: column;
   justify-content: center;
   /* The agent's empty chat's rhythm: the title and the text sit where its do. */
-  gap: 10px;
+  gap: 14px;
   text-align: center;
 }
 /* The mark is the start screen's, the same size as the agent's: a greeting
    under it, not a logo in a list. */
 .plain-welcome .kibo-brand {
-  height: calc(var(--fs-lg) * 4.4);
+  height: calc(var(--fs-lg) * 2.6);
 }
 /* As in the agent's empty chat: the logo, then the greeting. */
 .plain-welcome h2 {
@@ -187,7 +187,7 @@
   flex: none;
   margin: 0 14px;
   background: var(--bg-box);
-  border: 1px solid var(--border-soft);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 8px;
 }

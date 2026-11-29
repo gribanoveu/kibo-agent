@@ -145,7 +145,7 @@ export function ComposerSettings({ models, onModel, onEffort, onLoadModels, mode
       tour="model"
       summary={
         <>
-          {modeLabel && <span>{modeLabel.toLowerCase()}</span>}
+          {modeLabel && <span className="composer-settings-mode">{modeLabel.toLowerCase()}</span>}
           <span className="composer-settings-shrink">{label.slice(cut)}</span>
           {models.current && <span>{effortLabel?.toLowerCase()}</span>}
           {note}
