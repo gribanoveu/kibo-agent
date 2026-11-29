@@ -297,7 +297,9 @@ describe("the catalog page", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "Install" }));
     const dialog = screen.getByRole("dialog", { name: "Install Kibana?" });
     // The dialog reads the entry again on open, as the hooks dialog does.
-    expect(await within(dialog).findByText(".kibo/kibana-sources.json")).toBeTruthy();
+    expect(
+      (await within(dialog).findAllByText((text) => text.includes(".kibo/kibana-sources.json"))).length,
+    ).toBeGreaterThan(0);
     expect(within(dialog).getByText(/left as it is/)).toBeTruthy();
   });
 
@@ -352,7 +354,9 @@ describe("the catalog page", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Kibana" }));
     fireEvent.click(within(screen.getByRole("complementary")).getByRole("button", { name: "Update" }));
     const dialog = screen.getByRole("dialog", { name: "Update Kibana?" });
-    expect(await within(dialog).findByText(".kibo/kibana-sources.json")).toBeTruthy();
+    expect(
+      (await within(dialog).findAllByText((text) => text.includes(".kibo/kibana-sources.json"))).length,
+    ).toBeGreaterThan(0);
     expect(within(dialog).getByText(/when that file is not there yet/)).toBeTruthy();
   });
 

@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import "./Steps.css";
 
 /**
@@ -16,7 +17,7 @@ export function Steps<T extends string>({
 }) {
   const at = steps.findIndex((step) => step.id === current);
   return (
-    <nav className="steps" aria-label="Steps">
+    <nav className="steps" aria-label={t("ui.steps")}>
       {steps.map(({ id, label }, i) => (
         <button
           key={id}

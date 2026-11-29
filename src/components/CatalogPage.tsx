@@ -10,7 +10,7 @@ import { CodeHostServers } from "./CodeHostServers";
 import { Page, PageEmpty, PageSheet } from "./Page";
 import { PAGES, type PageDef } from "./pages";
 import { sameEntry, useCatalog, useCatalogPreview, useCatalogUpdatePreview, type EntryKey } from "../hooks/useCatalog";
-import { t, useT, type MessageKey } from "../lib/i18n";
+import { t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
 import { useFeatures } from "../hooks/useFeatures";
 import { Switch } from "./Switch";
 import type { FeatureView } from "../lib/features";
@@ -278,7 +278,7 @@ function Details({
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setConfirming(false)}>
-              Cancel
+              {t("ui.catalog.cancel")}
             </button>
             <button
               type="button"
@@ -497,7 +497,7 @@ function FeatureDetails({
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setConfirming(false)}>
-              Cancel
+              {t("ui.catalog.cancel")}
             </button>
             <button
               type="button"
@@ -538,7 +538,7 @@ function SecretFields({ names, values, onChange, target }: { names: string[]; va
           />
         </div>
       ))}
-      <p className="modal-note">Written into {target} in place of each {"${…}"}, and kept nowhere else.</p>
+      <p className="modal-note">{t("ui.catalog.secrets.note", { target: target ?? "" })}</p>
     </>
   );
 }
@@ -556,17 +556,17 @@ function UpdateDialog({ entry, onUpdate, onClose }: { entry: Entry; onUpdate: (s
 
   return (
     <Modal
-      title={`Update ${item.name}?`}
+      title={t("ui.catalog.update.title", { name: item.name })}
       open
       wide
       onClose={onClose}
       footer={
         <>
           <button type="button" className="btn btn-ghost" onClick={onClose}>
-            Cancel
+            {t("ui.catalog.cancel")}
           </button>
           <button type="button" className="btn btn-primary" disabled={!read || !filled(read.secrets, secrets)} onClick={() => onUpdate(secrets)}>
-            Update
+            {t("ui.catalog.update")}
           </button>
         </>
       }
@@ -582,9 +582,7 @@ function UpdateDialog({ entry, onUpdate, onClose }: { entry: Entry; onUpdate: (s
         <>
           {read.edited && (
             <p className="catalog-update-edited">
-              {item.kind === "hooks"
-                ? "Some of its hooks were changed here since it was installed: those stay as they are, and the catalog's new ones go in beside them."
-                : "It was changed here since it was installed. The update writes over those changes — they are the lines it removes below."}
+              {item.kind === "hooks" ? t("ui.catalog.update.edited.hooks") : t("ui.catalog.update.edited")}
             </p>
           )}
           {changed.map((change) => (
@@ -595,19 +593,22 @@ function UpdateDialog({ entry, onUpdate, onClose }: { entry: Entry; onUpdate: (s
               <DiffView unified={change.diff} />
             </div>
           ))}
-          {changed.length === 0 && <p className="catalog-detail-note">The text is the same; only the version changes.</p>}
-          {same.length > 0 && <p className="modal-note">Unchanged: {same.map((change) => change.name).join(", ")}</p>}
+          {changed.length === 0 && <p className="catalog-detail-note">{t("ui.catalog.update.same")}</p>}
+          {same.length > 0 && (
+            <p className="modal-note">
+              {t("ui.catalog.update.unchanged", { files: same.map((change) => change.name).join(", ") })}
+            </p>
+          )}
           {read.projectFiles.length > 0 && (
             <p className="catalog-detail-note">
-              It also writes <span className="mono">{read.projectFiles.map((file) => file.path).join(", ")}</span> into the open folder — the config it reads beside itself —
-              when that file is not there yet.
+              {t("ui.catalog.update.projects", { files: read.projectFiles.map((file) => file.path).join(", ") })}
             </p>
           )}
           <SecretFields names={read.secrets} values={secrets} onChange={setSecrets} target={item.target} />
         </>
       )}
       {(item.kind === "mcp" || item.kind === "hooks") && (
-        <p className="modal-note">The app writes {item.target} in its own layout: spacing and key order typed there by hand are not kept.</p>
+        <p className="modal-note">{t("ui.catalog.layout.note", { target: item.target ?? "" })}</p>
       )}
     </Modal>
   );
@@ -631,9 +632,9 @@ type InstallStep = "entry" | "secrets";
 
 // The install dialog's steps; the second is only there when the entry holds a
 // `${NAME}` to fill.
-const INSTALL_STEPS: { id: InstallStep; label: string }[] = [
-  { id: "entry", label: "What goes in" },
-  { id: "secrets", label: "Secrets" },
+const INSTALL_STEPS: { id: InstallStep; label: MessageKey }[] = [
+  { id: "entry", label: "ui.catalog.install.step.entry" },
+  { id: "secrets", label: "ui.catalog.install.step.secrets" },
 ];
 
 /** A server is a command the app will run, or an address it will send to;
@@ -653,31 +654,31 @@ function InstallDialog({ entry, onInstall, onClose }: { entry: Entry; onInstall:
 
   return (
     <Modal
-      title={`Install ${item.name}?`}
+      title={t("ui.catalog.install.title", { name: item.name })}
       open
       onClose={onClose}
       footer={
         step === "secrets" ? (
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setStep("entry")}>
-              Back
+              {t("ui.catalog.install.back")}
             </button>
             <button type="button" className="btn btn-primary" disabled={!ready} onClick={() => onInstall(secrets)}>
-              Install
+              {t("ui.catalog.install")}
             </button>
           </>
         ) : (
           <>
             <button type="button" className="btn btn-ghost" onClick={onClose}>
-              Cancel
+              {t("ui.catalog.cancel")}
             </button>
             {askSecrets ? (
               <button type="button" className="btn btn-primary" onClick={() => setStep("secrets")}>
-                Next
+                {t("ui.catalog.install.next")}
               </button>
             ) : (
               <button type="button" className="btn btn-primary" disabled={!ready} onClick={() => onInstall(secrets)}>
-                Install
+                {t("ui.catalog.install")}
               </button>
             )}
           </>
@@ -689,7 +690,11 @@ function InstallDialog({ entry, onInstall, onClose }: { entry: Entry; onInstall:
       <div className="text-scale">
         {askSecrets && (
           <div className="catalog-install-steps">
-            <Steps steps={INSTALL_STEPS} current={step} onGo={setStep} />
+            <Steps
+              steps={INSTALL_STEPS.map(({ id, label }) => ({ id, label: t(label) }))}
+              current={step}
+              onGo={setStep}
+            />
           </div>
         )}
         {step === "secrets" ? (
@@ -697,19 +702,13 @@ function InstallDialog({ entry, onInstall, onClose }: { entry: Entry; onInstall:
         ) : (
           <>
             {item.kind === "hooks" ? (
-              <p className="catalog-detail-confirm">
-                Adds these hooks to {item.target}. From the next Agent turn each command runs on every tool call its <b>matcher</b> names, with no card to approve it:
-              </p>
+              <p className="catalog-detail-confirm">{t("ui.catalog.install.hooks", { target: item.target ?? "" })}</p>
             ) : (
-              <p className="catalog-detail-confirm">
-                Adds the server <b>{item.id}</b> to {item.target}. It starts with the next Agent or Analyst turn, as this entry says — the command it runs or the address it
-                sends to:
-              </p>
+              <p className="catalog-detail-confirm">{t("ui.catalog.install.mcp", { id: item.id, target: item.target ?? "" })}</p>
             )}
             {item.kind === "mcp" && read && read.projectFiles.length > 0 && (
               <p className="catalog-detail-note">
-                It also writes <span className="mono">{read.projectFiles.map((file) => file.path).join(", ")}</span> into the open folder — the config it reads beside itself.
-                A file already there is left as it is.
+                {t("ui.catalog.install.projects", { files: read.projectFiles.map((file) => file.path).join(", ") })}
               </p>
             )}
             {preview?.error ? (
@@ -730,7 +729,7 @@ function InstallDialog({ entry, onInstall, onClose }: { entry: Entry; onInstall:
             )}
           </>
         )}
-        <p className="modal-note">The app writes {item.target} in its own layout: spacing and key order typed there by hand are not kept.</p>
+        <p className="modal-note">{t("ui.catalog.layout.note", { target: item.target ?? "" })}</p>
       </div>
     </Modal>
   );
@@ -743,14 +742,14 @@ function SourceLine({ source }: { source: CatalogSource }) {
     <div className="catalog-source">
       {source.error && (
         <div className="catalog-source-error">
-          {sourceName(source.url)}: {source.fetchedAt !== null ? "showing the copy kept from last time — " : ""}
+          {sourceName(source.url)}: {source.fetchedAt !== null ? t("ui.catalog.source.stale") : ""}
           {source.error}
         </div>
       )}
       {source.problems.length > 0 && (
         <details className="catalog-problems">
           <summary>
-            {source.problems.length} {source.problems.length === 1 ? "entry" : "entries"} left out
+            {t("ui.catalog.problems" as PluralBase, { count: source.problems.length })}
           </summary>
           <ul>
             {source.problems.map((problem) => (
