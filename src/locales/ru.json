@@ -151,7 +151,7 @@
   "ui.catalog.update.title": "Обновить «{name}»?",
   "ui.catalog.update.unchanged": "Без изменений: {files}",
   "ui.changes.describe": "Опишите коммит…",
-  "ui.changes.generate": "Сгенерировать описание",
+  "ui.changes.generate": "Сгенерировать",
   "ui.changes.generating": "Генерирую…",
   "ui.changes.history": "История",
   "ui.changes.message": "Сообщение коммита",
