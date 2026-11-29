@@ -10,7 +10,7 @@ import { DiagramView } from "./DiagramView";
 import { wrapAsciiTrees } from "../lib/wrapAsciiTrees";
 import "streamdown/styles.css";
 import "./Markdown.css";
-import { errorText } from "../lib/i18n";
+import { errorText, t, useT } from "../lib/i18n";
 
 /** A fenced block's text, back out of the React children Streamdown made of it. */
 function textOf(node: ReactNode): string {
@@ -86,6 +86,7 @@ function Code({
   onPaste?: (command: string) => void;
   children?: ReactNode;
 }) {
+  useT();
   const lang = block ? (/language-(\S+)/.exec(className ?? "")?.[1]?.toLowerCase() ?? "text") : null;
   const source = lang === null ? "" : textOf(children);
   const incomplete = useIsCodeFenceIncomplete();
@@ -117,14 +118,14 @@ function Code({
             type="button"
             className="md-code-action"
             title={showCode ? "Show diagram" : "Show code"}
-            aria-label={showCode ? "Show diagram" : "Show code"}
+            aria-label={showCode ? t("ui.markdown.show_diagram") : t("ui.markdown.show_code")}
             onClick={() => setShowCode((v) => !v)}
           >
             {showCode ? <Workflow size={13} aria-hidden /> : <Code2 size={13} aria-hidden />}
           </button>
         )}
         {onPaste && SHELLS.has(lang) && !incomplete && (
-          <button type="button" className="md-code-action" title="Paste into terminal" aria-label="Paste into terminal" onClick={() => onPaste(source.replace(/\n$/, ""))}>
+          <button type="button" className="md-code-action" title={t("ui.markdown.paste_terminal")} aria-label={t("ui.markdown.paste_terminal")} onClick={() => onPaste(source.replace(/\n$/, ""))}>
             <SquareTerminal size={13} aria-hidden />
           </button>
         )}
@@ -132,8 +133,8 @@ function Code({
       </div>
       {drawing ? (
         // Shrunk to the thread's width; a click opens it the whole window over.
-        <button type="button" className="md-diagram" title="Open larger" onClick={() => setLarge(true)}>
-          <img src={image} alt="Diagram" />
+        <button type="button" className="md-diagram" title={t("ui.markdown.open_larger")} onClick={() => setLarge(true)}>
+          <img src={image} alt={t("ui.markdown.diagram_alt")} />
         </button>
       ) : (
       <div className="md-code-scroll">
@@ -159,7 +160,7 @@ function Code({
       )}
       {/* Out of the message, whose styles would reach into it. */}
       {large && image && createPortal(<DiagramView src={image} themed onClose={() => setLarge(false)} />, document.body)}
-      {diagram.error !== null && <div className="md-diagram-error">Not drawn as a diagram: {diagram.error}</div>}
+      {diagram.error !== null && <div className="md-diagram-error">{t("ui.markdown.not_drawn", { reason: diagram.error })}</div>}
     </div>
   );
 }
