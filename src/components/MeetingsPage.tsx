@@ -369,8 +369,10 @@ function RecorderCard({
           <span className="meetings-job-title">{t("ui.meet.recording")}</span>
           <span className="meetings-recorder-time">{clock(recording.seconds)}</span>
         </div>
-        <Meter label={t("ui.meet.meter.you")} level={recording.mic} muted={recording.muted} />
-        <Meter label={t("ui.meet.meter.call")} level={recording.call} />
+        <div className="meetings-meters">
+          <Meter label={t("ui.meet.meter.you")} level={recording.mic} muted={recording.muted} />
+          <Meter label={t("ui.meet.meter.call")} level={recording.call} />
+        </div>
         {/* Windows' loopback asks no leave: a call silent there is a quiet one. */}
         {!windowsFrame && callSilent(recording) && (
           <p className="meetings-recorder-hint">{t("ui.meet.call.silent")}</p>
@@ -398,8 +400,10 @@ function RecorderCard({
 function Meter({ label, level, muted = false }: { label: string; level: number; muted?: boolean }) {
   return (
     <div className="meetings-meter">
-      <span className="meetings-meter-label">{label}</span>
-      {muted && <span className="meetings-meter-muted">{t("ui.meet.meter.muted")}</span>}
+      <span className="meetings-meter-label">
+        {label}
+        {muted && <span className="meetings-meter-muted">{t("ui.meet.meter.muted")}</span>}
+      </span>
       <span className="meetings-meter-track" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={1} aria-valuenow={level}>
         {/* A square root: speech peaks low, and a meter that barely moves says nothing. */}
         <span className="meetings-meter-fill" style={{ width: `${Math.round(100 * Math.sqrt(Math.min(1, level)))}%` }} />
