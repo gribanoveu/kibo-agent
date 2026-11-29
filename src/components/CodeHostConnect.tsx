@@ -5,7 +5,7 @@ import { Certificate } from "./Certificate";
 import { CopyAction } from "./CopyAction";
 import type { CodeHostServer, FetchedCert } from "../lib/pullRequests";
 import "./CodeHostConnect.css";
-import { errorText } from "../lib/i18n";
+import { errorText, t, useT } from "../lib/i18n";
 
 type Props = {
   open: boolean;
@@ -33,6 +33,7 @@ const hostOf = (url: string) => url.trim().match(NEW_HOST)?.[2] ?? url.trim();
  * token. Check asks the address what it is, without the token.
  */
 export function CodeHostConnect({ open, server, forFolder, onClose, onSave, onDetect, onFetch }: Props) {
+  useT();
   const [baseUrl, setBaseUrl] = useState(server.baseUrl);
   const [cert, setCert] = useState(server.trustedCertPem ?? "");
   const [token, setToken] = useState("");
@@ -109,23 +110,23 @@ export function CodeHostConnect({ open, server, forFolder, onClose, onSave, onDe
   const tokenNeeded = !server.tokenSet && !token.trim();
   return (
     <Modal
-      title={server.id ? "Bitbucket server" : "Connect Bitbucket"}
+      title={server.id ? t("ui.host.edit.title") : t("ui.host.connect")}
       open={open}
       onClose={onClose}
       footer={
         <>
           <button type="button" className="btn btn-ghost" onClick={onClose}>
-            Cancel
+            {t("ui.common.cancel")}
           </button>
           <button type="button" className="btn btn-primary" disabled={!baseUrl.trim() || tokenNeeded || busy !== null} onClick={save}>
             {busy === "save" && <Loader2 className="code-host-spin" size={12} />}
-            {forFolder ? "Connect" : "Save"}
+            {forFolder ? t("ui.host.connect.do") : t("ui.host.save")}
           </button>
         </>
       }
     >
       <div className="modal-field">
-        <label htmlFor="code-host-url">Address</label>
+        <label htmlFor="code-host-url">{t("ui.host.address")}</label>
         <div className="code-host-row">
           <input
             id="code-host-url"
@@ -145,7 +146,7 @@ export function CodeHostConnect({ open, server, forFolder, onClose, onSave, onDe
           />
           <button type="button" className="btn btn-ghost" disabled={!baseUrl.trim() || busy !== null} onClick={check}>
             {busy === "check" && <Loader2 className="code-host-spin" size={12} />}
-            Check
+            {t("ui.host.check")}
           </button>
         </div>
         {detected && (
@@ -153,7 +154,7 @@ export function CodeHostConnect({ open, server, forFolder, onClose, onSave, onDe
             {/* The refusal names the Catalog panel the user is already in, and rustls'
                 own words; the short line is what they need, the whole text a hover away. */}
             {!detected.ok && detected.text.includes("certificate is not trusted")
-              ? "The server's certificate is not trusted yet."
+              ? t("ui.host.untrusted")
               : detected.text}
           </p>
         )}
@@ -161,25 +162,25 @@ export function CodeHostConnect({ open, server, forFolder, onClose, onSave, onDe
         {detected && !detected.ok && !fetched && (
           <button type="button" className="btn btn-ghost" disabled={busy !== null} onClick={fetch}>
             {busy === "fetch" && <Loader2 className="code-host-spin" size={12} />}
-            Fetch certificate
+            {t("ui.host.fetch_cert")}
           </button>
         )}
         {fetched && (
           <div className="code-host-fetched">
-            <h4 className="code-host-fetched-title">Certificate from {hostOf(baseUrl)}</h4>
+            <h4 className="code-host-fetched-title">{t("ui.host.cert_from", { host: hostOf(baseUrl) })}</h4>
             <dl className="code-host-facts">
-              <dt>Issued to</dt>
+              <dt>{t("ui.host.issued_to")}</dt>
               <dd>{fetched.subject}</dd>
-              <dt>Issued by</dt>
+              <dt>{t("ui.host.issued_by")}</dt>
               <dd>
                 {fetched.issuer}
-                {fetched.selfSigned && <span className="code-host-badge">Self-signed</span>}
+                {fetched.selfSigned && <span className="code-host-badge">{t("ui.host.self_signed")}</span>}
               </dd>
-              <dt>Valid until</dt>
+              <dt>{t("ui.host.valid_until")}</dt>
               <dd className={fetched.expired || fetched.notYetValid ? "code-host-error" : undefined}>
                 {fetched.validUntil}
-                {fetched.expired && " — expired"}
-                {fetched.notYetValid && " — not valid yet"}
+                {fetched.expired && t("ui.host.expired")}
+                {fetched.notYetValid && t("ui.host.not_yet")}
                 
               </dd>
               <dt>SHA-256</dt>
@@ -192,15 +193,15 @@ export function CodeHostConnect({ open, server, forFolder, onClose, onSave, onDe
               className="modal-note code-host-caution"
               title="openssl s_client -showcerts -connect host:443"
             >
-              <ShieldAlert size={14} /> Shown over a connection you do not trust yet — compare the fingerprint with your IT's.
+              <ShieldAlert size={14} /> {t("ui.host.caution")}
               {fetched.chain > 1 &&
                 (fetched.selfSigned
-                  ? ` The server sent ${fetched.chain} certificates; this is its root.`
-                  : ` The server sent ${fetched.chain} certificates and none is a root; this is the last one it sent.`)}
+                  ? t("ui.host.chain_root", { count: fetched.chain })
+                  : t("ui.host.chain_last", { count: fetched.chain }))}
             </p>
             <div className="code-host-fetched-actions">
               <button type="button" className="btn btn-ghost" onClick={() => setFetched(null)}>
-                Discard
+                {t("ui.host.discard")}
               </button>
               <button
                 type="button"
@@ -212,7 +213,7 @@ export function CodeHostConnect({ open, server, forFolder, onClose, onSave, onDe
                   setDetected(null);
                 }}
               >
-                Use this certificate
+                {t("ui.host.use_cert")}
               </button>
             </div>
           </div>
@@ -222,18 +223,18 @@ export function CodeHostConnect({ open, server, forFolder, onClose, onSave, onDe
       <Certificate pem={cert} onChange={setCert} />
 
       <div className="modal-field code-host-token">
-        <label htmlFor="code-host-token">HTTP access token</label>
+        <label htmlFor="code-host-token">{t("ui.host.token")}</label>
         <input
           id="code-host-token"
           type="password"
           value={token}
-          placeholder={server.tokenSet ? "Kept — type to replace" : "Repository read; write for Approve, Merge and Create"}
+          placeholder={server.tokenSet ? t("ui.host.token_kept_hint") : t("ui.host.token_hint")}
           autoComplete="off"
           onChange={(e) => setToken(e.target.value)}
         />
         <p className="modal-note">
-          Sealed on this computer as the API keys are, and sent to this server only.
-          {forFolder && " Connect checks that this folder's repository is on it."}
+          {t("ui.host.token_note")}
+          {forFolder && t("ui.host.token_note_folder")}
         </p>
       </div>
       {error && <p className="modal-note code-host-error">{error}</p>}
