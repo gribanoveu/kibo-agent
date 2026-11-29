@@ -121,7 +121,7 @@
   "ui.board.description": "Описание",
   "ui.board.description.placeholder": "Добавить описание…",
   "ui.board.details": "Подробности",
-  "ui.board.done.keeps": "В «Готово» хранятся последние {count} карточек; более старые уходят в архив.",
+  "ui.board.done.keeps": "Хранятся последние {count} карточек, остальные уходят в Архив",
   "ui.board.due": "Срок",
   "ui.board.due.clear": "Убрать срок",
   "ui.board.empty.doing": "Перетащите сюда, когда задача в работе",
