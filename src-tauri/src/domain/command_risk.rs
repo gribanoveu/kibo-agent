@@ -430,7 +430,11 @@ fn skip_wrapper_options<'a>(program: &str, args: &'a [String]) -> &'a [String] {
             ("nice" | "watch", "-n")
                 | ("env", "-u" | "--unset")
                 | ("xargs", "-I" | "-n" | "-P" | "-L" | "-d" | "-E" | "-s")
-                | ("sudo", "-u" | "-g" | "-U" | "-p" | "-C" | "-r" | "-t" | "-h" | "--user" | "--group" | "--prompt" | "--close-from" | "--role" | "--type" | "--host")
+                | (
+                    "sudo",
+                    "-u" | "-g" | "-U" | "-p" | "-C" | "-r" | "-t" | "-h" | "-D" | "-T" | "-R" | "--user" | "--group"
+                        | "--prompt" | "--close-from" | "--role" | "--type" | "--host" | "--chdir" | "--timeout" | "--chroot",
+                )
                 | ("doas", "-u" | "-C")
                 | ("su", "-s" | "-g" | "-G" | "-w" | "--shell" | "--group" | "--supp-group" | "--whitelist-environment")
         );
@@ -452,10 +456,11 @@ fn skip_wrapper_options<'a>(program: &str, args: &'a [String]) -> &'a [String] {
 /// runs as root — it asks in every mode. Anything else answers as running as
 /// another user always has.
 fn as_another_user(program: &str, args: &[String], cx: Cx) -> CommandRisk {
-    // `su -c '…'` carries a whole line in one word.
+    // `su -c '…'` carries a whole line in one word — also as `-lc`, which is
+    // the same flag beside the login one, and as `--command=…`.
     if program == "su" {
-        if let Some(at) = args.iter().position(|w| w == "-c" || w == "--command") {
-            if let CommandRisk::Unrecoverable(why) = args.get(at + 1).map_or(CommandRisk::Ask, |line| classify_at(line, cx.deeper())) {
+        if let Some(line) = su_command(args) {
+            if let CommandRisk::Unrecoverable(why) = classify_at(line, cx.deeper()) {
                 return CommandRisk::Unrecoverable(format!("{why} ({program})"));
             }
             return CommandRisk::AlwaysAsk(format!("runs as another user ({program})"));
@@ -465,6 +470,18 @@ fn as_another_user(program: &str, args: &[String], cx: Cx) -> CommandRisk {
         CommandRisk::Unrecoverable(why) => CommandRisk::Unrecoverable(format!("{why} ({program})")),
         _ => CommandRisk::AlwaysAsk(format!("runs as another user ({program})")),
     }
+}
+
+/// The line `su` runs: the word after `-c`, after a bundle that holds `c`
+/// (`su -lc '…'`), or the tail of `--command=…`.
+fn su_command(args: &[String]) -> Option<&str> {
+    let at = args.iter().position(|w| {
+        w == "--command" || (w.starts_with('-') && !w.starts_with("--") && w.contains('c'))
+    });
+    if let Some(at) = at {
+        return args.get(at + 1).map(String::as_str);
+    }
+    args.iter().find_map(|w| w.strip_prefix("--command="))
 }
 
 /// Where `env -S` / `--split-string` sits: its word is a whole command line
@@ -535,6 +552,27 @@ fn destructive(program: &str, args: &[String]) -> Option<CommandRisk> {
         "diskutil" if diskutil_writes(args) => cannot_undo("cannot be undone (diskutil)".into()),
         "shred" => cannot_undo("cannot be undone (shred)".into()),
         _ if program.starts_with("mkfs") => cannot_undo(format!("cannot be undone ({program})")),
+        _ if program.starts_with("newfs") => cannot_undo(format!("cannot be undone ({program})")),
+        // The other tools that write a partition table or a filesystem over a
+        // disk: `parted` and `gpt` read in their listing forms, `wipefs` in
+        // its dry run.
+        "parted" if !has_short(args, 'l') && !has_long(args, "--list") && !args.iter().any(|w| w == "print") => {
+            cannot_undo("cannot be undone (parted)".into())
+        }
+        "wipefs" if (has_short(args, 'a') || has_long(args, "--all") || has_short(args, 'o') || has_long(args, "--offset"))
+            && !has_short(args, 'n')
+            && !has_long(args, "--no-act") =>
+        {
+            cannot_undo("cannot be undone (wipefs)".into())
+        }
+        "blkdiscard" => cannot_undo("cannot be undone (blkdiscard)".into()),
+        "gpt" if args
+            .iter()
+            .find(|w| !w.starts_with('-'))
+            .is_some_and(|w| matches!(w.as_str(), "destroy" | "remove" | "add" | "create" | "init" | "recover")) =>
+        {
+            cannot_undo("cannot be undone (gpt)".into())
+        }
         "chmod" | "chown" | "chgrp" if recursive => outside(format!("changes a whole tree ({program} -R)")),
         "chmod" if args.iter().any(|w| w == "777" || w.ends_with("+s") || (w.len() == 4 && w.starts_with(['2', '4', '6']) && w.chars().all(|c| c.is_ascii_digit()))) => {
             outside("opens up permissions (chmod 777 or setuid)".into())
@@ -1085,6 +1123,20 @@ mod tests {
             ("su -c 'rm -rf ~'", "rm -rf"),
             ("doas git clean -fdx", "git clean -f"),
             ("diskutil randomDisk disk2", "diskutil"),
+            // `su` runs its line however the flag is spelled.
+            ("su -lc 'rm -rf ~'", "rm -rf"),
+            ("su --command='rm -rf ~'", "rm -rf"),
+            // And sudo's own flags take a word before the command.
+            ("sudo -D /tmp rm -rf x", "rm -rf"),
+            ("sudo -T 5 rm -rf x", "rm -rf"),
+            ("sudo --chdir=/tmp rm -rf x", "rm -rf"),
+            ("sudo -R / rm -rf x", "rm -rf"),
+            // The rest of what writes a disk.
+            ("parted -s /dev/disk2 mklabel gpt", "parted"),
+            ("wipefs -a /dev/disk2", "wipefs"),
+            ("blkdiscard /dev/disk2", "blkdiscard"),
+            ("newfs_apfs /dev/disk2", "newfs_apfs"),
+            ("gpt destroy disk2", "gpt"),
         ] {
             assert!(unrecoverable(command).contains(why), "{command}: {}", unrecoverable(command));
         }
@@ -1115,6 +1167,11 @@ mod tests {
             "dd if=a.img of=/dev/null",
             "fdisk -l",
             "fdisk --list /dev/sda",
+            "parted -l",
+            "parted /dev/disk2 print",
+            "wipefs /dev/disk2",
+            "wipefs -n -a /dev/disk2",
+            "gpt -r show disk0",
             "diskutil list",
             "diskutil info /dev/disk2",
             "diskutil apfs list",
