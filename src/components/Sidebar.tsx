@@ -567,8 +567,10 @@ export function Sidebar({
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((v) => !v)}
           >
+            {/* The app's own initial: the row opens the app's menu, and there is no
+                account behind it. */}
             <span className="user-avatar" aria-hidden="true">
-              A
+              K
             </span>
             <span className="meta">{t("ui.shell.account")}</span>
             <ChevronRight className="chev" size={12} />

@@ -1120,7 +1120,7 @@
   "ui.shell.about.download": "Download page",
   "ui.shell.about.note": "New versions are on GitHub: releases, and a nightly build of main marked as a pre-release.",
   "ui.shell.about.version": "Version {version}",
-  "ui.shell.account": "Account",
+  "ui.shell.account": "Kibo Agent",
   "ui.shell.all_archived": "Every chat here is archived.",
   "ui.shell.already_first": "Already first",
   "ui.shell.already_last": "Already last",

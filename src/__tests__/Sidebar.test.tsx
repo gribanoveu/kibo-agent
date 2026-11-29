@@ -417,7 +417,7 @@ describe("the account menu", () => {
   test("switches to the other theme, named by where it goes", () => {
     let toggled = 0;
     sidebar({ toggleTheme: () => toggled++ }, "dark");
-    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    fireEvent.click(screen.getByRole("button", { name: "Kibo Agent" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Light theme" }));
     expect(toggled).toBe(1);
     expect(screen.queryByRole("menu")).toBeNull();
@@ -425,13 +425,13 @@ describe("the account menu", () => {
 
   test("on the light side it offers the dark one", () => {
     sidebar({}, "light");
-    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    fireEvent.click(screen.getByRole("button", { name: "Kibo Agent" }));
     expect(screen.getByRole("menuitem", { name: "Dark theme" })).toBeTruthy();
   });
 
   test("opens the keyboard shortcuts, and Escape closes them", () => {
     sidebar();
-    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    fireEvent.click(screen.getByRole("button", { name: "Kibo Agent" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Keyboard shortcuts" }));
     expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeTruthy();
     expect(screen.getByText("Show or hide the sidebar")).toBeTruthy();
@@ -453,7 +453,7 @@ describe("the account menu", () => {
 describe("about", () => {
   test("shows the running version and where to download a new one", async () => {
     sidebar();
-    fireEvent.click(screen.getByRole("button", { name: /Account/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Kibo Agent/ }));
     fireEvent.click(screen.getByRole("menuitem", { name: /About Kibo Agent/ }));
     expect(await screen.findByText("Version 9.9.9-1")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Download page" }));

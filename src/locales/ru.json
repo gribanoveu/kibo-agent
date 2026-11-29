@@ -1114,7 +1114,7 @@
   "ui.shell.about.download": "Страница загрузки",
   "ui.shell.about.note": "Новые версии — на GitHub: релизы и ночная сборка main, помеченная как предварительная.",
   "ui.shell.about.version": "Версия {version}",
-  "ui.shell.account": "Аккаунт",
+  "ui.shell.account": "Kibo Agent",
   "ui.shell.all_archived": "Все чаты здесь в архиве.",
   "ui.shell.already_first": "Уже первый",
   "ui.shell.already_last": "Уже последний",
