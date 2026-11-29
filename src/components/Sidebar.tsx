@@ -570,7 +570,7 @@ export function Sidebar({
             <span className="user-avatar" aria-hidden="true">
               A
             </span>
-            <span className="meta">Account</span>
+            <span className="meta">{t("ui.shell.account")}</span>
             <ChevronRight className="chev" size={12} />
           </button>
           {menuOpen && (
@@ -599,7 +599,7 @@ export function Sidebar({
                 <span className="ico">
                   <Settings size={14} />
                 </span>
-                Settings
+                {t("ui.settings.title")}
               </button>
               <button
                 className="user-menu-item"
@@ -613,7 +613,7 @@ export function Sidebar({
                 <span className="ico">
                   <Keyboard size={14} />
                 </span>
-                Keyboard shortcuts
+                {t("ui.shell.shortcuts")}
               </button>
               <button
                 className="user-menu-item"
@@ -627,7 +627,7 @@ export function Sidebar({
                 <span className="ico">
                   <Info size={14} />
                 </span>
-                About Kibo Agent
+                {t("ui.shell.about")}
               </button>
             </div>
           )}
