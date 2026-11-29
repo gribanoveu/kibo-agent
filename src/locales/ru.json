@@ -1128,7 +1128,7 @@
   "ui.shell.delete.title": "Удалить этот чат?",
   "ui.shell.delete_chat": "Удалить",
   "ui.shell.delete_ellipsis": "Удалить…",
-  "ui.shell.filter.active": "Активные",
+  "ui.shell.filter.active": "Открытые",
   "ui.shell.filter.all": "Все",
   "ui.shell.filter.archived": "Архив",
   "ui.shell.filter.label": "Какие чаты показывать",
