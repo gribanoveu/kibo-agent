@@ -270,6 +270,7 @@ fn what_cannot_be_had_back_asks_in_auto_too() {
         "git reset --hard HEAD~1",
         "git clean -fdx",
         "git stash clear",
+        "sudo rm -rf ~",
     ] {
         assert!(policy.requires_approval_for(&run(command)), "{command} must ask even in Auto");
     }
@@ -306,6 +307,21 @@ fn a_pull_request_asks_even_when_allowed_always() {
 
     policy.skip_all = true;
     assert!(!policy.requires_approval_for(&call));
+}
+
+/// The app's own tool removes a tree, and `rm -rf` on the same folder asks in
+/// every mode: one loss, one answer.
+#[test]
+fn a_folder_removed_by_the_tool_asks_in_auto_too() {
+    let delete = |recursive: bool| {
+        ToolCall::Delete(crate::domain::tools::DeleteArgs { path: "build".into(), recursive: Some(recursive) })
+    };
+    let mut policy = ApprovalPolicy::default();
+    assert!(policy.requires_approval_for(&delete(true)));
+    policy.skip_all = true;
+    assert!(policy.requires_approval_for(&delete(true)), "a tree removed asks in Auto");
+    assert!(!policy.requires_approval_for(&delete(false)), "one file runs in Auto, as `rm file` does");
+    assert!(policy.approval_reason(&delete(true)).unwrap().contains("folder"));
 }
 
 /// The turn's aliases are the ones the gate reads with.

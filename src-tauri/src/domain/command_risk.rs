@@ -1,10 +1,15 @@
 //! What a command line would do, for the approval gate (F-2.5, CA-12.6).
 //!
-//! Three answers. **ReadOnly** runs without a card: every command on the line
+//! Four answers. **ReadOnly** runs without a card: every command on the line
 //! only reads, every word is literal, nothing is written but `/dev/null`, and
-//! no secret is read. **AlwaysAsk** asks even under "always allow runCommand"
-//! — it sends data off the machine or cannot be undone. **Ask** is everything
-//! else, including whatever could not be parsed: the default is the card.
+//! no secret is read. **Ask** is everything else that changes the folder,
+//! including whatever could not be parsed: the default is the card.
+//! **AlwaysAsk** asks even under "always allow runCommand" — it sends data off
+//! the machine or reaches past the folder: the network, the system, a secret
+//! read, a branch ref reset. Auto silences it, which is what Auto is for.
+//! **Unrecoverable** asks even in Auto: a tree deleted, a disk rewritten,
+//! changes thrown away — work that is in neither the repository nor the
+//! reflog, so no restart brings it back.
 //!
 //! The line is parsed by tree-sitter-bash into commands, wherever they sit —
 //! pipelines, `&&`, `$(…)`, `<(…)`, `if`, loops — and `sh -c "…"` is parsed
@@ -361,7 +366,7 @@ fn judge(words: &[String], cx: Cx) -> CommandRisk {
     let args = &words[1..];
 
     if program == "sudo" || program == "doas" || program == "su" {
-        return CommandRisk::AlwaysAsk(format!("runs as another user ({program})"));
+        return as_another_user(program, args, cx);
     }
     if WRAPPERS.contains(&program) {
         // `env -S '…'` carries a whole command line in one word; env runs it
@@ -422,7 +427,12 @@ fn skip_wrapper_options<'a>(program: &str, args: &'a [String]) -> &'a [String] {
     while let Some(word) = args.get(at) {
         let takes_value = matches!(
             (program, word.as_str()),
-            ("nice" | "watch", "-n") | ("env", "-u" | "--unset") | ("xargs", "-I" | "-n" | "-P" | "-L" | "-d" | "-E" | "-s")
+            ("nice" | "watch", "-n")
+                | ("env", "-u" | "--unset")
+                | ("xargs", "-I" | "-n" | "-P" | "-L" | "-d" | "-E" | "-s")
+                | ("sudo", "-u" | "-g" | "-U" | "-p" | "-C" | "-r" | "-t" | "-h" | "--user" | "--group" | "--prompt" | "--close-from" | "--role" | "--type" | "--host")
+                | ("doas", "-u" | "-C")
+                | ("su", "-s" | "-g" | "-G" | "-w" | "--shell" | "--group" | "--supp-group" | "--whitelist-environment")
         );
         if takes_value {
             at += 2;
@@ -435,6 +445,26 @@ fn skip_wrapper_options<'a>(program: &str, args: &'a [String]) -> &'a [String] {
         }
     }
     &args[at.min(args.len())..]
+}
+
+/// `sudo`, `doas`, `su`: the line behind them is read as it would be on its
+/// own, so `sudo rm -rf ~` is a tree deleted rather than a line that merely
+/// runs as root — it asks in every mode. Anything else answers as running as
+/// another user always has.
+fn as_another_user(program: &str, args: &[String], cx: Cx) -> CommandRisk {
+    // `su -c '…'` carries a whole line in one word.
+    if program == "su" {
+        if let Some(at) = args.iter().position(|w| w == "-c" || w == "--command") {
+            if let CommandRisk::Unrecoverable(why) = args.get(at + 1).map_or(CommandRisk::Ask, |line| classify_at(line, cx.deeper())) {
+                return CommandRisk::Unrecoverable(format!("{why} ({program})"));
+            }
+            return CommandRisk::AlwaysAsk(format!("runs as another user ({program})"));
+        }
+    }
+    match judge(skip_wrapper_options(program, args), cx) {
+        CommandRisk::Unrecoverable(why) => CommandRisk::Unrecoverable(format!("{why} ({program})")),
+        _ => CommandRisk::AlwaysAsk(format!("runs as another user ({program})")),
+    }
 }
 
 /// Where `env -S` / `--split-string` sits: its word is a whole command line
@@ -475,7 +505,9 @@ fn has_long(args: &[String], flag: &str) -> bool {
 /// disk — `eraseDisk`, `partitionDisk`, `zeroDisk`, and `apfs deleteVolume`
 /// with its verb second. Listing and info are not verbs of that kind.
 fn diskutil_writes(args: &[String]) -> bool {
-    const VERBS: &[&str] = &["erase", "partition", "zero", "secure", "delete", "reformat", "split", "merge", "resize"];
+    const VERBS: &[&str] = &[
+        "erase", "partition", "zero", "secure", "delete", "reformat", "split", "merge", "resize", "random", "reset",
+    ];
     args.iter()
         .filter(|w| !w.starts_with('-'))
         .take(2)
@@ -499,7 +531,7 @@ fn destructive(program: &str, args: &[String]) -> Option<CommandRisk> {
         "dd" if args.iter().any(|w| w.strip_prefix("of=").is_some_and(|to| to != "/dev/null")) => {
             cannot_undo("cannot be undone (dd of=)".into())
         }
-        "fdisk" if !has_short(args, 'l') => cannot_undo("cannot be undone (fdisk)".into()),
+        "fdisk" if !has_short(args, 'l') && !has_long(args, "--list") => cannot_undo("cannot be undone (fdisk)".into()),
         "diskutil" if diskutil_writes(args) => cannot_undo("cannot be undone (diskutil)".into()),
         "shred" => cannot_undo("cannot be undone (shred)".into()),
         _ if program.starts_with("mkfs") => cannot_undo(format!("cannot be undone ({program})")),
@@ -1046,6 +1078,13 @@ mod tests {
             ("git checkout -- .", "git checkout"),
             ("git restore src/main.rs", "git restore"),
             ("git switch --discard-changes main", "git switch"),
+            // Behind a right to the machine, the loss is the same one.
+            ("sudo rm -rf ~", "rm -rf"),
+            ("sudo -u root rm -rf /tmp/x", "rm -rf"),
+            ("sudo find . -delete", "find -delete"),
+            ("su -c 'rm -rf ~'", "rm -rf"),
+            ("doas git clean -fdx", "git clean -f"),
+            ("diskutil randomDisk disk2", "diskutil"),
         ] {
             assert!(unrecoverable(command).contains(why), "{command}: {}", unrecoverable(command));
         }
@@ -1075,6 +1114,7 @@ mod tests {
             "dd if=/dev/zero",
             "dd if=a.img of=/dev/null",
             "fdisk -l",
+            "fdisk --list /dev/sda",
             "diskutil list",
             "diskutil info /dev/disk2",
             "diskutil apfs list",

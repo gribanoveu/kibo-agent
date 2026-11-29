@@ -56,6 +56,9 @@ impl ApprovalPolicy {
             // Others are notified of it, as of a push: one "always allow"
             // given for a draft is not given for every one after.
             ToolCall::PullRequestCreate(_) => !self.skip_all,
+            // The app's own tool removes a whole tree, and `rm -rf` on the same
+            // folder asks in every mode: one loss, one answer (finding 3).
+            ToolCall::Delete(args) if args.recursive.unwrap_or(false) => true,
             _ => self.requires_approval(call.name(), call.is_risky()),
         }
     }
@@ -71,6 +74,9 @@ impl ApprovalPolicy {
                 }
             }
             ToolCall::PullRequestCreate(_) => Some("opens a pull request its reviewers are notified of".to_string()),
+            ToolCall::Delete(args) if args.recursive.unwrap_or(false) => {
+                Some("removes a folder with everything in it".to_string())
+            }
             _ => None,
         }
     }
