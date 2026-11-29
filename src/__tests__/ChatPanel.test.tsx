@@ -4,6 +4,7 @@ import { ChatPanel, Preview, Transcript, formatDuration, formatTokens } from "..
 import { emptyTurn, type Block, type TurnState } from "../lib/chatTurnReducer";
 import type { AgentInfo } from "../lib/agents";
 import type { PrTasks } from "../lib/pullRequestView";
+import { applyLanguage } from "../lib/i18n";
 
 // The transcript's own rules: who a block belongs to, and what the approval
 // card sends back. Both are decided here rather than by the backend, so both
@@ -191,6 +192,60 @@ describe("a run of calls", () => {
 
 /** The card asks the backend what its calls would do; let that answer land. */
 const settle = () => act(async () => {});
+
+// The window's language reaches the transcript: the panel draws its own words
+// from the catalog, and a counter takes Russian's forms (1, 2, 5).
+describe("the transcript in the window's language", () => {
+  const call = (id: string, name: string) => ({
+    id,
+    name,
+    arguments: "{}",
+    requiresConfirmation: true,
+    reason: null,
+  });
+
+  test("the approval card, its buttons and what a removal would take", () => {
+    applyLanguage("russian");
+    try {
+      render(
+        <ChatPanel
+          turn={state([
+            {
+              kind: "approval",
+              id: "approval:ru",
+              calls: [call("a1", "writeFile"), call("a2", "writeFile")],
+            } as Block,
+          ])}
+          onDecide={() => {}}
+          preview={async () => [{ kind: "nothing" }]}
+        />,
+      );
+      expect(screen.getByText(/Требуется одобрение/).textContent).toContain("Write");
+      expect(screen.getByRole("button", { name: "Разрешить" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Всегда" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Отклонить" })).toBeTruthy();
+      expect((screen.getByPlaceholderText(/Почему нет/) as HTMLInputElement).value).toBe("");
+    } finally {
+      applyLanguage("auto", "en-US");
+    }
+  });
+
+  test("a count takes the Russian form it has", () => {
+    applyLanguage("russian");
+    try {
+      const { rerender } = render(<Preview preview={{ kind: "removes", files: 1, path: "src" }} />);
+      expect(screen.getByText("Удалит 1 файл в src")).toBeTruthy();
+      rerender(<Preview preview={{ kind: "removes", files: 2, path: "src" }} />);
+      expect(screen.getByText("Удалит 2 файла в src")).toBeTruthy();
+      rerender(<Preview preview={{ kind: "removes", files: 5, path: "src" }} />);
+      expect(screen.getByText("Удалит 5 файлов в src")).toBeTruthy();
+      rerender(<Preview preview={{ kind: "failed", reason: "anchor not found" }} />);
+      expect(screen.getByText("Это не сработает: anchor not found")).toBeTruthy();
+    } finally {
+      applyLanguage("auto", "en-US");
+    }
+  });
+});
 
 describe("the approval card", () => {
   const approval: Block = {
