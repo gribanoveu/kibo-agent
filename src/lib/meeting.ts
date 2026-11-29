@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri } from "./backend";
@@ -326,7 +327,7 @@ export function micLabel(microphone: string | null, microphones: Microphone[] | 
 /** A microphone menu's rows: the default, those plugged in, and the one chosen if it is not. */
 export function micOptions(microphone: string | null, microphones: Microphone[] | null): { value: string; label: string }[] {
   return [
-    { value: DEFAULT_MIC, label: "System default" },
+    { value: DEFAULT_MIC, label: t("ui.dictate.system_default") },
     ...(microphones ?? []).map((m) => ({ value: m.id, label: m.name })),
     ...(microphone !== null && !microphones?.some((m) => m.id === microphone) ? [{ value: microphone, label: micLabel(microphone, microphones) }] : []),
   ];
