@@ -144,10 +144,10 @@ export function BoardPage() {
         })}
       </div>
       {archived.length > 0 && (
-        <section className="board-archive" aria-label="Archive">
+        <section className="board-archive" aria-label={t("ui.board.archive")}>
           <button type="button" className="board-archive-toggle" aria-expanded={archiveOpen} onClick={() => setArchiveOpen(!archiveOpen)}>
             <Archive size={14} />
-            Archive
+            {t("ui.board.archive")}
             <span className="board-count">{archived.length}</span>
             {archiveOpen ? <ChevronUp className="board-archive-chev" size={14} /> : <ChevronDown className="board-archive-chev" size={14} />}
           </button>
@@ -169,9 +169,9 @@ export function BoardPage() {
     them; with some picked, the cards that have any of them are shown. */
 function TagFilter({ tags, picked, onPick }: { tags: string[]; picked: string[]; onPick: (picked: string[]) => void }) {
   return (
-    <div className="board-filter" role="group" aria-label="Show cards tagged">
+    <div className="board-filter" role="group" aria-label={t("ui.board.show_tagged")}>
       <button type="button" aria-pressed={picked.length === 0} onClick={() => onPick([])}>
-        All
+        {t("ui.board.all")}
       </button>
       {tags.map((tag) => (
         <button
