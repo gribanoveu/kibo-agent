@@ -158,7 +158,7 @@
   "ui.composer.folder.select": "Выбрать папку",
   "ui.composer.folder.worktree_of": "worktree от {name}",
   "ui.composer.folder.worktree_title": "Worktree от {parent}\nЭта папка: {path}",
-  "ui.composer.mode.ask": "спросит",
+  "ui.composer.mode.ask": "по запросу",
   "ui.composer.mode.auto": "авто",
   "ui.composer.panel.first_model": "Первая модель, которую отдаёт провайдер",
   "ui.composer.panel.index": "Индекс",

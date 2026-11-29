@@ -104,7 +104,7 @@ describe("the settings panel", () => {
       />,
     );
     const words = [...document.querySelectorAll(".composer-settings-summary > span")].map((el) => el.textContent);
-    expect(words).toEqual(["analyst", "claude-sonnet-5", "high", "ask"]);
+    expect(words).toEqual(["analyst", "claude-sonnet-5", "high", "on request"]);
   });
 
   /// The app's words are lower case on the line; a model's name is its own.
@@ -134,7 +134,7 @@ describe("the settings panel", () => {
   test("with no model, the line says so and no level", () => {
     composer("agent");
     const words = [...document.querySelectorAll(".composer-settings-summary > span")].map((el) => el.textContent);
-    expect(words).toEqual(["agent", "no model", "ask"]);
+    expect(words).toEqual(["agent", "no model", "on request"]);
   });
 
   test("opens and closes on its button, and stays open while a row is used", () => {
@@ -258,7 +258,7 @@ describe("the permission switch", () => {
     first.unmount();
 
     composer("agent", () => {}, false);
-    expect(words().at(-1)?.textContent).toBe("ask");
+    expect(words().at(-1)?.textContent).toBe("on request");
   });
 });
 

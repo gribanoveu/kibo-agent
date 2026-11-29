@@ -178,7 +178,7 @@
   "ui.composer.folder.select": "Select folder",
   "ui.composer.folder.worktree_of": "worktree of {name}",
   "ui.composer.folder.worktree_title": "A worktree of {parent}\nThis folder: {path}",
-  "ui.composer.mode.ask": "ask",
+  "ui.composer.mode.ask": "on request",
   "ui.composer.mode.auto": "auto",
   "ui.composer.panel.first_model": "The first model the provider lists",
   "ui.composer.panel.index": "Index",
