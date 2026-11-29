@@ -183,7 +183,7 @@
   "ui.composer.take_back": "Вернуть в поле ввода",
   "ui.composer.unattended": "Одобрять автоматически",
   "ui.composer.unattended.title": "Провести ход целиком без вопросов; выключено — правки и команды подтверждаются",
-  "ui.effort.default": "По умолчанию",
+  "ui.effort.default": "Обычно",
   "ui.effort.high": "Высокий",
   "ui.effort.low": "Низкий",
   "ui.effort.medium": "Средний",
