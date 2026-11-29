@@ -150,7 +150,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
   const name = toolLabel(block.name);
 
   if (block.error) {
-    return { name, arg: primaryArgument(block.name, args), meta: "failed", detail: block.error };
+    return { name, arg: primaryArgument(block.name, args), meta: t("ui.tool.failed"), detail: block.error };
   }
 
   // A connected server's tool. Its arguments are shown whole: nothing here
@@ -646,7 +646,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
 
     // The note is the whole call; a refused one says why in the error.
     case "remember":
-      return { name, arg: str(args.fact) ?? "", meta: result.already ? "already saved" : undefined, detail: "" };
+      return { name, arg: str(args.fact) ?? "", meta: result.already ? t("ui.tool.already_saved") : undefined, detail: "" };
 
     // A review's finding: the one refused is what shows here, a kept one
     // stands on its own card (`lib/finding.ts`).
@@ -677,7 +677,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       return {
         name,
         arg: str(args.op) ?? "",
-        meta: tasks.length ? `${done}/${tasks.length} done` : undefined,
+        meta: tasks.length ? t("ui.tool.done_of", { done, total: tasks.length }) : undefined,
         detail: tasks.map((t) => `${statusMark(str(t.status))} ${str(t.title) ?? ""}`).join("\n"),
       };
     }
@@ -769,6 +769,8 @@ const ACTIVE_VERBS: Record<string, MessageKey> = {
   writeFile: "ui.tool.act.writeFile",
   editFile: "ui.tool.act.editFile",
   delete: "ui.tool.act.delete",
+  deleteFile: "ui.tool.act.delete",
+  deleteDirectory: "ui.tool.act.delete",
   createDirectory: "ui.tool.act.createDirectory",
   move: "ui.tool.act.move",
   runCommand: "ui.tool.act.runCommand",
@@ -820,6 +822,8 @@ const RUN_PHRASES: Record<string, PluralBase> = {
   writeFile: "ui.tool.ran.writeFile",
   editFile: "ui.tool.ran.editFile",
   delete: "ui.tool.ran.delete",
+  deleteFile: "ui.tool.ran.delete",
+  deleteDirectory: "ui.tool.ran.delete",
   createDirectory: "ui.tool.ran.createDirectory",
   move: "ui.tool.ran.move",
   runCommand: "ui.tool.ran.runCommand",
@@ -868,9 +872,12 @@ export function diffStatOf(block: Extract<Block, { kind: "tool" }>): { added: nu
 export function describeRun(tools: Extract<Block, { kind: "tool" }>[]): string {
   const counts = new Map<string, number>();
   for (const tool of tools) {
-    counts.set(tool.name, (counts.get(tool.name) ?? 0) + 1);
+    // Counted by the phrase, not the name: `delete` and the older `deleteFile`
+    // are one line, and a tool without a phrase keeps its own name.
+    const key = RUN_PHRASES[tool.name] ?? tool.name;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  const parts = [...counts].map(([wireName, n]) => runPhrase(wireName, n));
+  const parts = [...counts].map(([key, n]) => (key.startsWith("ui.tool.ran.") ? t(key as PluralBase, { count: n }) : runPhrase(key, n)));
   const text = parts.join(", ");
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

@@ -27,13 +27,20 @@ const STATUSES: { value: string; label: MessageKey }[] = [
 
 const TONE: Record<CallStatus, string> = { ok: "ok", error: "bad", denied: "warn" };
 
+/** A row's own word for how the call ended. */
+const STATUS_LABEL: Record<CallStatus, MessageKey> = {
+  ok: "ui.log.ok",
+  error: "ui.log.error",
+  denied: "ui.log.denied",
+};
+
 /** What the call was about, in one line: the path, the command, the query or the skill. */
 function target(row: ToolLogRow): string {
   const args = row.args?.args ?? {};
   for (const key of ["path", "command", "query", "pattern", "name"]) {
     if (typeof args[key] === "string") return args[key] as string;
   }
-  return row.args === null ? "(arguments did not parse)" : "";
+  return row.args === null ? t("ui.log.unparsed") : "";
 }
 
 function time(tsMs: number): string {
@@ -50,13 +57,13 @@ function Row({ row }: { row: ToolLogRow }) {
         <span className="log-time">{time(row.tsMs)}</span>
         <span className="log-tool">{toolLabel(row.tool)}</span>
         <span className="log-target">{target(row)}</span>
-        <span className={`log-status ${TONE[row.status]}`}>{row.status}</span>
+        <span className={`log-status ${TONE[row.status]}`}>{t(STATUS_LABEL[row.status])}</span>
         <span className="log-ms">{row.durationMs} ms</span>
       </button>
       {open && (
         <div className="log-detail">
           <div className="log-meta">
-            {row.providerId} · {row.model} · round {row.round} · {row.repoRoot}
+            {row.providerId} · {row.model} · {t("ui.log.round", { round: row.round })} · {row.repoRoot}
           </div>
           {row.error && <div className="log-error">{row.error}</div>}
           <pre>{JSON.stringify(row.args, null, 2)}</pre>
