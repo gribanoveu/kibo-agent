@@ -6,7 +6,7 @@ import { useGitHistory } from "../hooks/useGitHistory";
 import { HistoryView } from "./HistoryView";
 import { Tabs } from "./Tabs";
 import "./ChangesPanel.css";
-import { errorText } from "../lib/i18n";
+import { errorText, t, useT } from "../lib/i18n";
 
 type Props = {
   /** On screen: the status is read only while it is. */
@@ -45,7 +45,7 @@ function StageRow({
       <button
         type="button"
         className={`stage-btn${staged ? " unstage" : ""}`}
-        title={staged ? "Unstage" : "Stage"}
+        title={staged ? t("ui.changes.unstage") : t("ui.changes.stage")}
         onClick={onToggle}
       >
         {staged ? <Minus size={12} /> : <Plus size={12} />}
@@ -72,6 +72,7 @@ function StageRow({
 }
 
 export function ChangesPanel({ active, workspace, onNotify, openFile, onOpenFile, message, onMessage }: Props) {
+  useT();
   const [view, setView] = useState<"changes" | "history">("changes");
   const { unstaged, staged, error, stage, unstage, commit, describe } = useStaging(active, workspace);
   const history = useGitHistory(active && view === "history", workspace);
@@ -108,12 +109,12 @@ export function ChangesPanel({ active, workspace, onNotify, openFile, onOpenFile
   return (
     <div className="changes-panel">
       <Tabs
-        label="Changes"
+        label={t("ui.changes.title")}
         value={view}
         onChange={setView}
         tabs={[
-          { id: "changes", label: "Changes", count: unstaged.length + staged.length },
-          { id: "history", label: "History" },
+          { id: "changes", label: t("ui.changes.tab"), count: unstaged.length + staged.length },
+          { id: "history", label: t("ui.changes.history") },
         ]}
       />
       {view === "history" ? (
@@ -142,7 +143,7 @@ export function ChangesPanel({ active, workspace, onNotify, openFile, onOpenFile
                   onShowDiff={(pin) => onOpenFile({ path: f.path, side: "unstaged" }, pin)}
                 />
               ))}
-              {unstaged.length === 0 && <div className="stage-empty">No unstaged changes</div>}
+              {unstaged.length === 0 && <div className="stage-empty">{t("ui.changes.none_unstaged")}</div>}
             </div>
           </div>
 
@@ -162,18 +163,18 @@ export function ChangesPanel({ active, workspace, onNotify, openFile, onOpenFile
                   onShowDiff={(pin) => onOpenFile({ path: f.path, side: "staged" }, pin)}
                 />
               ))}
-              {staged.length === 0 && <div className="stage-empty">Stage files to commit</div>}
+              {staged.length === 0 && <div className="stage-empty">{t("ui.changes.stage_to_commit")}</div>}
             </div>
           </div>
 
           <div className="panel-section commit-section">
             <div className="section-label">
-              <span>Commit message</span>
+              <span>{t("ui.changes.message")}</span>
             </div>
             <textarea
               className="commit-msg"
               rows={4}
-              placeholder="Describe the commit…"
+              placeholder={t("ui.changes.describe")}
               value={message}
               onChange={(e) => onMessage(e.target.value)}
             />
@@ -185,7 +186,7 @@ export function ChangesPanel({ active, workspace, onNotify, openFile, onOpenFile
                 onClick={generate}
               >
                 {generating ? <Loader2 className="commit-gen-spin" size={13} /> : <Sparkles size={13} />}
-                {generating ? "Generating…" : "Generate description"}
+                {generating ? t("ui.changes.generating") : t("ui.changes.generate")}
               </button>
               <button className="btn btn-primary" type="button" disabled={!canCommit} onClick={commitNow}>
                 Commit

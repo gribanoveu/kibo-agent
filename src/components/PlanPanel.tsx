@@ -3,6 +3,7 @@ import { ChevronRight, Circle, CircleCheck, CircleDot, CircleX, Pencil } from "l
 import type { Task } from "../lib/chat";
 import { Markdown } from "./Markdown";
 import "./PlanPanel.css";
+import { t, useT } from "../lib/i18n";
 import { matches } from "../lib/shortcuts";
 
 type Props = {
@@ -17,10 +18,10 @@ type Props = {
 };
 
 const MARK: Record<Task["status"], { icon: typeof Circle; label: string }> = {
-  completed: { icon: CircleCheck, label: "Done" },
-  inProgress: { icon: CircleDot, label: "In progress" },
-  pending: { icon: Circle, label: "To do" },
-  cancelled: { icon: CircleX, label: "Dropped" },
+  completed: { icon: CircleCheck, label: t("ui.plan.done") },
+  inProgress: { icon: CircleDot, label: t("ui.plan.in_progress") },
+  pending: { icon: Circle, label: t("ui.plan.todo") },
+  cancelled: { icon: CircleX, label: t("ui.plan.dropped") },
 };
 
 /** The task the work is on: the one in progress, else the next to do; `null`
@@ -87,6 +88,7 @@ function Checklist({ tasks }: { tasks: Task[] }) {
  * and the plan has the whole panel.
  */
 export function PlanPanel({ plan, checklist, onEdit, onImplement, locked }: Props) {
+  useT();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(plan ?? "");
   // A new plan from the agent, or another chat opened, replaces the draft.
@@ -113,8 +115,8 @@ export function PlanPanel({ plan, checklist, onEdit, onImplement, locked }: Prop
             <button
               type="button"
               className="iconbtn plan-edit"
-              title={locked ? "The agent is working on the plan" : "Edit plan"}
-              aria-label="Edit plan"
+              title={locked ? t("ui.plan.locked") : t("ui.plan.edit")}
+              aria-label={t("ui.plan.edit")}
               disabled={locked}
               onClick={() => setEditing(true)}
             >
@@ -127,7 +129,7 @@ export function PlanPanel({ plan, checklist, onEdit, onImplement, locked }: Prop
             className="plan-text"
             aria-label="Plan"
             autoFocus
-            placeholder="Write the plan in Markdown."
+            placeholder={t("ui.plan.placeholder")}
             value={draft}
             readOnly={locked}
             onChange={(e) => setDraft(e.target.value)}

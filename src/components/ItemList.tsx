@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import type { PanelItem } from "../types";
 import "./ItemList.css";
+import { t, useT } from "../lib/i18n";
 
 type ItemProps = {
   item: PanelItem;
@@ -53,7 +54,7 @@ function Item({ item, onToggle, onToggleRow, onOpen, onEdit, onRemove }: ItemPro
               type="button"
               className={`toggle${enabled ? " on" : ""}`}
               aria-pressed={enabled}
-              aria-label={enabled ? "Enabled" : "Disabled"}
+              aria-label={enabled ? t("ui.list.enabled") : t("ui.list.disabled")}
               onClick={(e) => {
                 e.stopPropagation();
                 onToggle(item.id, !enabled);
@@ -157,6 +158,7 @@ export function ItemList({
   onRemove,
   onEditFile,
 }: Props) {
+  useT();
   return (
     <div className="panel-section">
       <div className="section-label">
