@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { useRef, useState } from "react";
 import { ZoomIn, ZoomOut } from "lucide-react";
 import { Modal } from "./Modal";
@@ -27,17 +28,17 @@ export function DiagramView({ src, onClose, themed = false }: { src: string; onC
   const width = zoom !== null && image.current ? image.current.naturalWidth * zoom : undefined;
   return (
     <Modal
-      title="Diagram"
+      title={t("ui.diagram.title")}
       open
       full
       onClose={onClose}
       footer={
         <div className="diagram-zoom">
-          <button type="button" className="iconbtn" title="Zoom out" aria-label="Zoom out" onClick={() => by(1 / 1.25)}>
+          <button type="button" className="iconbtn" title={t("ui.diagram.zoom_out")} aria-label={t("ui.diagram.zoom_out")} onClick={() => by(1 / 1.25)}>
             <ZoomOut size={15} />
           </button>
-          <span className="diagram-zoom-level">{zoom === null ? "Fit" : `${Math.round(zoom * 100)}%`}</span>
-          <button type="button" className="iconbtn" title="Zoom in" aria-label="Zoom in" onClick={() => by(1.25)}>
+          <span className="diagram-zoom-level">{zoom === null ? t("ui.diagram.fit") : `${Math.round(zoom * 100)}%`}</span>
+          <button type="button" className="iconbtn" title={t("ui.diagram.zoom_in")} aria-label={t("ui.diagram.zoom_in")} onClick={() => by(1.25)}>
             <ZoomIn size={15} />
           </button>
           <button type="button" className="btn btn-ghost" onClick={() => setZoom(null)}>
@@ -62,7 +63,7 @@ export function DiagramView({ src, onClose, themed = false }: { src: string; onC
           e.currentTarget.scrollTop -= e.movementY;
         }}
       >
-        <img ref={image} src={src} alt="Diagram" style={width === undefined ? undefined : { width }} />
+        <img ref={image} src={src} alt={t("ui.diagram.title")} style={width === undefined ? undefined : { width }} />
       </div>
     </Modal>
   );

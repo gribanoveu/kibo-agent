@@ -1,3 +1,4 @@
+import { t, type PluralBase } from "../lib/i18n";
 import { Bot, ChevronRight, SearchCheck, Wrench } from "lucide-react";
 import type { Finding, Review } from "../lib/finding";
 import { Markdown } from "./Markdown";
@@ -27,11 +28,11 @@ export function FindingCard({ finding, onOpenFile, onFix }: Props) {
           <button
             type="button"
             className="review-fix"
-            title="Ask the agent to fix this"
+            title={t("ui.review.fix.hint")}
             onClick={() => onFix(`Fix the finding from the review: ${finding.title} (${place})`)}
           >
             <Wrench size={12} />
-            Fix
+            {t("ui.review.fix")}
           </button>
         )}
       </div>
@@ -68,25 +69,25 @@ export function ReviewReport({
 }) {
   const count = review.findings.length;
   return (
-    <section className="review-report" aria-label="Review">
+    <section className="review-report" aria-label={t("ui.review.label")}>
       <div className="review-report-head">
         <span className="review-report-icon">
           <SearchCheck size={14} />
         </span>
-        <span className="review-report-title">Review</span>
+        <span className="review-report-title">{t("ui.review.label")}</span>
         <span className="review-report-meta">
-          {count === 0 ? "no findings" : count === 1 ? "1 finding" : `${count} findings`}
+          {count === 0 ? t("ui.review.none") : t("ui.review" as PluralBase, { count })}
         </span>
         {onOpenAgent && (
           <button
             type="button"
             className="review-fix"
-            title="Open the subagent's run"
+            title={t("ui.review.subagent.hint")}
             data-sheet-opener
-            onClick={() => onOpenAgent({ id: review.agent, task: "Review the change in this repository" })}
+            onClick={() => onOpenAgent({ id: review.agent, task: t("ui.review.task") })}
           >
             <Bot size={12} />
-            Subagent
+            {t("ui.review.subagent")}
           </button>
         )}
       </div>
@@ -103,9 +104,9 @@ export function ReviewReport({
           and stand open. */}
       {(review.range || review.summary) && (
         <details className="review-notes" open={count === 0 || undefined}>
-          <summary title="What the reviewer said and what it compared">
+          <summary title={t("ui.review.summary.hint")}>
             <ChevronRight className="chev" size={12} aria-hidden />
-            Summary
+            {t("ui.review.summary")}
           </summary>
           {review.range && <div className="review-report-range">{review.range}</div>}
           {review.summary && (

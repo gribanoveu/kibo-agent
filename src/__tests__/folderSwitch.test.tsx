@@ -208,8 +208,9 @@ describe("the dialog", () => {
     );
     expect(screen.getByText("bun run dev")).toBeTruthy();
     expect(screen.getByText("terminal: zsh")).toBeTruthy();
-    // The folder closing, not the active one.
-    expect(screen.getByText("other")).toBeTruthy();
+    // The folder closing, not the active one — named inside the sentence that says
+    // what closing it stops, by the folder's own name.
+    expect(screen.getByText(/stops what runs in it/).textContent).toContain("other");
     fireEvent.click(screen.getByText("Cancel"));
     expect(went).toBe(0);
     fireEvent.click(screen.getByText("Stop them and close"));

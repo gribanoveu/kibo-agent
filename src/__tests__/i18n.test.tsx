@@ -160,6 +160,28 @@ describe("the catalogs", () => {
     }
   });
 
+  /// A count is read through the group's base: `t("x" as PluralBase, { count })`
+  /// looks up `x_one`, `x_few` and so on, and falls back to `x` itself — a base
+  /// with no forms of its own reads «1 findings» and says nothing about why.
+  test("every count a screen asks for has its base and both forms in the catalogs", () => {
+    const roots = ["src/components", "src/lib", "src/hooks"];
+    const files = roots.flatMap((root) =>
+      [...new Bun.Glob("*.{ts,tsx}").scanSync({ cwd: `${import.meta.dir}/../${root.replace("src/", "")}` })].map(
+        (name) => `${import.meta.dir}/../${root.replace("src/", "")}/${name}`,
+      ),
+    );
+    const bases = new Set<string>();
+    for (const file of files) {
+      const text = require("fs").readFileSync(file, "utf8") as string;
+      for (const match of text.matchAll(/t\("([a-z0-9.]+)" as PluralBase/g)) bases.add(match[1]);
+    }
+    expect(bases.size).toBeGreaterThan(10);
+    const missing = [...bases].flatMap((base) =>
+      [base, `${base}_one`, `${base}_other`].filter((key) => source[key] === undefined || translated[key] === undefined),
+    );
+    expect(missing).toEqual([]);
+  });
+
   test("every text of the Settings screen is translated", () => {
     const missing = Object.keys(source).filter((key) => key.startsWith("ui.settings.") && translated[key] === undefined);
     expect(missing).toEqual([]);
