@@ -138,6 +138,16 @@ describe("choosing the language", () => {
     }
   });
 
+  /// `auto` on a Russian system resolves to the language the module already
+  /// holds, so the early return must not skip `<html lang>`: the page ships
+  /// `lang="en"`, and a reader goes by the attribute, not the catalog.
+  test("the html lang is said even when the language does not move", () => {
+    applyLanguage("russian");
+    document.documentElement.lang = "en"; // as index.html ships it
+    applyLanguage("auto", "ru-RU");
+    expect(document.documentElement.lang).toBe("ru");
+  });
+
   test("Intl formats with the language on screen", () => {
     applyLanguage("russian");
     expect(locale()).toBe("ru-RU");

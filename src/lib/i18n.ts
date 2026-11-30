@@ -49,11 +49,13 @@ export function locale(): string {
 /** Applies the setting — from the window's first read, or once it changed. */
 export function applyLanguage(picked: UiLanguage, system: string = navigator.language): void {
   const next = resolveLanguage(picked, system);
+  // What the window says of itself: `<html lang>` is what a reader and the
+  // hyphenator go by, and it is not English once the window is Russian. Set
+  // even when the language does not move: `auto` on a Russian system resolves
+  // to the module's initial `current`, and the page ships `lang="en"`.
+  if (typeof document !== "undefined") document.documentElement.lang = next;
   if (next === current) return;
   current = next;
-  // What the window says of itself: `<html lang>` is what a reader and the
-  // hyphenator go by, and it is not English once the window is Russian.
-  if (typeof document !== "undefined") document.documentElement.lang = next;
   for (const listener of listeners) listener();
 }
 

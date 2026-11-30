@@ -557,29 +557,26 @@ function cacheMiss(cache: TurnState["cache"], usage: ChatUsage, model?: string, 
   const idle = (cache.sentAt ?? cache.last.endedAt) - cache.last.endedAt;
   // What the window saw itself comes first — a model switch, a long pause;
   // the backend's marker names the rest, down to "nothing changed on our
-  // side", which is the provider losing the cache.
-  const why =
-    model !== cache.last.model
-      ? t("ui.turn.cause.model")
-      : idle >= CACHE_TTL_MS
-        ? t("ui.turn.cause.idle", { minutes: Math.round(idle / 60_000) })
-        : cause
-          ? causeText(cause)
-          : "";
-  return { code: "ui.turn.cache_miss", params: { why, tokens: Math.round(missed / 1000) } };
-}
-
-function causeText(cause: MissCause): string {
-  switch (cause.kind) {
-    case "system":
-      return t("ui.turn.cause.system");
-    case "tools":
-      return t("ui.turn.cause.tools");
-    case "history":
-      return t("ui.turn.cause.history", { from: cause.from + 1, of: cause.of });
-    case "unchanged":
-      return t("ui.turn.cause.unchanged");
+  // side", which is the provider losing the cache. The cause is part of the
+  // code, not a fragment built here: a notice is drawn again in the language
+  // the window has then, and a translated fragment would freeze in the old one.
+  const tokens = Math.round(missed / 1000);
+  const said = (code: MessageKey, params: Record<string, number> = {}): Notice => ({ code, params: { tokens, ...params } });
+  if (model !== cache.last.model) return said("ui.turn.cache_miss_model");
+  if (idle >= CACHE_TTL_MS) return said("ui.turn.cache_miss_idle", { minutes: Math.round(idle / 60_000) });
+  if (cause) {
+    switch (cause.kind) {
+      case "system":
+        return said("ui.turn.cache_miss_system");
+      case "tools":
+        return said("ui.turn.cache_miss_tools");
+      case "history":
+        return said("ui.turn.cache_miss_history", { from: cause.from + 1, of: cause.of });
+      case "unchanged":
+        return said("ui.turn.cache_miss_unchanged");
+    }
   }
+  return said("ui.turn.cache_miss");
 }
 
 function appendText(
