@@ -317,9 +317,9 @@ const BLANK: Draft = { id: "", kind: "openAiCompatible", baseUrl: "", entry: nul
 const OTHER: BuiltinProvider = { id: "", name: "Other", kind: "openAiCompatible", baseUrl: "" };
 
 /** The two wires the app speaks: a card brings its own, a typed endpoint picks one. */
-const KINDS: [ProviderKind, string][] = [
-  ["openAiCompatible", "OpenAI-compatible"],
-  ["anthropic", "Anthropic"],
+const KINDS: [ProviderKind, MessageKey][] = [
+  ["openAiCompatible", "ui.onb.kind.openai"],
+  ["anthropic", "ui.onb.kind.anthropic"],
 ];
 
 const hostOf = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
@@ -525,7 +525,7 @@ function ConnectStep({
                     className={`onboarding-segment${draft.kind === kind ? " active" : ""}`}
                     onClick={() => edit({ kind })}
                   >
-                    {label}
+                    {t(label)}
                   </button>
                 ))}
               </div>

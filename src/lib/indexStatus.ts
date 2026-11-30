@@ -1,5 +1,5 @@
 import type { IndexEvent, IndexSnapshot } from "./chat";
-import { errorText } from "./i18n";
+import { errorText, t, type PluralBase } from "./i18n";
 
 /** What the window knows about one folder's index. */
 export type IndexState = {
@@ -57,33 +57,32 @@ export function describeIndex(state: IndexState): {
   detail: string;
   tone: "busy" | "ok" | "warn" | "error";
 } {
-  const skipped =
-    state.skipped > 0 ? `${state.skipped} file${state.skipped === 1 ? "" : "s"} not indexed (binary, too large or unreadable).` : "";
+  const skipped = state.skipped > 0 ? t("ui.index.skipped" as PluralBase, { count: state.skipped }) : "";
   const lines = (...parts: string[]) => parts.filter(Boolean).join("\n");
   switch (state.phase) {
     case "syncing":
-      return { label: "Indexing…", detail: "Reading the folder for search.", tone: "busy" };
+      return { label: t("ui.index.syncing"), detail: t("ui.index.syncing.detail"), tone: "busy" };
     case "embedding": {
       const percent = state.total > 0 ? Math.floor((state.done / state.total) * 100) : 0;
       return {
-        label: `Indexing ${percent}%`,
-        detail: lines("Search by words works already; search by meaning is being built.", skipped),
+        label: t("ui.index.embedding", { percent }),
+        detail: lines(t("ui.index.embedding.detail"), skipped),
         tone: "busy",
       };
     }
     case "failed":
-      return { label: "Index failed", detail: lines(state.error ?? "", skipped), tone: "error" };
+      return { label: t("ui.index.failed"), detail: lines(state.error ?? "", skipped), tone: "error" };
     case "ready":
       if (state.embeddingError) {
         return {
-          label: "Words only",
-          detail: lines(`Search by meaning is unavailable: ${state.embeddingError}`, skipped),
+          label: t("ui.index.words_only"),
+          detail: lines(t("ui.index.words_only.detail", { reason: state.embeddingError }), skipped),
           tone: "warn",
         };
       }
       return {
-        label: "Indexed",
-        detail: lines(`${state.embedded} passages searchable by meaning.`, skipped),
+        label: t("ui.index.ready"),
+        detail: lines(t("ui.index.ready.detail" as PluralBase, { count: state.embedded }), skipped),
         tone: "ok",
       };
   }

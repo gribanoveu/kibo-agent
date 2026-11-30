@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { useEffect, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { jsonError, type Merged } from "../lib/configSnippets";
 import { matches } from "../lib/shortcuts";
@@ -96,7 +97,9 @@ export function ConfigFileEditor({ label, text, error, note, merge, onSave, onCl
         />
         {problem ? (
           <p className="config-file-status bad" role="status">
-            {problem.line ? `Line ${problem.line}, column ${problem.column}: ` : "Not valid JSON: "}
+            {problem.line
+              ? t("ui.config.line", { line: problem.line, column: problem.column ?? 0 })
+              : t("ui.config.not_json")}
             {problem.message}
           </p>
         ) : merged ? (

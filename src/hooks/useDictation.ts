@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { useEffect, useReducer, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { dictationCancel, dictationStart, dictationStep, dictationStop, holdKey, insertPhrase, micButton, NOT_DICTATING, type DictationEvent } from "../lib/dictation";
 import { meetingMicrophoneGet, meetingMicrophones, meetingMicrophoneSet, type Microphone } from "../lib/meeting";
@@ -90,7 +91,7 @@ export function useDictation({ on, draftKey, text, setText, area, onChange }: Op
       return;
     }
     if (access?.microphone === "denied") {
-      dispatch({ kind: "refused", message: "The app may not use the microphone — allow it in the system's settings." });
+      dispatch({ kind: "refused", message: t("ui.dictate.refused.hint") });
       return;
     }
     const me: Session = { before: "", at: 0, wrote: "", started: Promise.resolve(), asking: false, stopping: false };

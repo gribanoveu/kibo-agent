@@ -166,7 +166,7 @@ export async function onMeetingEvent(handler: (event: MeetingEvent) => void): Pr
 }
 
 const requireBackend = () => {
-  if (!inTauri()) throw new Error("This needs the desktop app — there is no backend in a plain browser.");
+  if (!inTauri()) throw new Error(t("ui.desktop_only"));
 };
 
 /** Newest first. */

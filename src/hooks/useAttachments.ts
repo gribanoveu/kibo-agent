@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { pickImages } from "../lib/dialog";
 import { type ImagePart, prepareImage, prepareImageFile } from "../lib/images";
 import { onFileDrop } from "../lib/window";
-import { errorText } from "../lib/i18n";
+import { errorText, t } from "../lib/i18n";
 
 /** Past this many a message takes no more: each is up to a megabyte in the chat file. */
 export const MAX_IMAGES = 10;
@@ -58,7 +58,7 @@ export function useAttachments(enabled: boolean, key?: string) {
 
   const add = async (sources: Source[]) => {
     if (!enabled) {
-      setError("This model is set to text only — turn images on in Settings → Models.");
+      setError(t("ui.attach.text_only"));
       return;
     }
     if (held.current.length >= MAX_IMAGES) {
@@ -187,7 +187,7 @@ export function useAttachments(enabled: boolean, key?: string) {
       return;
     }
     if (!enabled) {
-      setError("This model is set to text only — turn images on in Settings → Models to attach the pictures that came back with the message.");
+      setError(t("ui.attach.text_only_returned"));
       return;
     }
     const room = replace ? MAX_IMAGES : MAX_IMAGES - held.current.length;

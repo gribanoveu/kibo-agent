@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri } from "./backend";
+import { t } from "./i18n";
 
 /** The Assistant's board (`domain::board`): what the user asked to keep for later. */
 /** `archived`: Done's oldest, past the last eight (`domain::board::MAX_DONE`). */
@@ -120,6 +121,6 @@ export async function boardList(): Promise<Card[]> {
 
 /** The board after the change. */
 export async function boardChange(change: BoardChange): Promise<Card[]> {
-  if (!inTauri()) throw new Error("This needs the desktop app — there is no backend in a plain browser.");
+  if (!inTauri()) throw new Error(t("ui.desktop_only"));
   return invoke<Card[]>("board_change", { change });
 }

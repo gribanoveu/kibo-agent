@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { inTauri } from "./backend";
 
@@ -40,7 +41,7 @@ export interface DailyMetric {
 
 /** Every day `metrics` counted anything, oldest first. */
 export async function dailyMetrics(metrics: Metric[]): Promise<DailyMetric[]> {
-  if (!inTauri()) throw new Error("This needs the desktop app — there is no backend in a plain browser.");
+  if (!inTauri()) throw new Error(t("ui.desktop_only"));
   return invoke<DailyMetric[]>("daily_metrics", { metrics });
 }
 

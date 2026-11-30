@@ -16,7 +16,7 @@ export type DictationEvent =
 
 /** Resolves once it is begun; a refusal rejects, and everything after comes to `onEvent`. */
 export async function dictationStart(onEvent: (event: DictationEvent) => void): Promise<void> {
-  if (!inTauri()) throw new Error("This needs the desktop app — there is no backend in a plain browser.");
+  if (!inTauri()) throw new Error(t("ui.desktop_only"));
   const channel = new Channel<DictationEvent>();
   channel.onmessage = onEvent;
   await invoke("dictation_start", { onEvent: channel });
