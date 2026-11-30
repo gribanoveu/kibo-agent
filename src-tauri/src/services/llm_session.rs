@@ -27,9 +27,15 @@ pub struct LlmSession {
     /// The model's context window, when it is known. See
     /// `domain::compaction`.
     pub context_limit: Option<u32>,
-    /// What the model is told to write in; `None` tells it nothing. See
-    /// `domain::settings::ReplyLanguage`.
+    /// What the model is told to write in — always a language, `Auto` being
+    /// the interface's own, and passed as `Some` everywhere a turn builds a
+    /// message. See `domain::settings::ReplyLanguage`.
     pub reply_language: Option<&'static str>,
+    /// What the user picked, `Auto` left as `None`: a meeting's notes read
+    /// `None` as "write them in the language the meeting was held in", and a
+    /// Russian call recorded on an English window is the case that shows why
+    /// a turn's answer and a recording's notes are not the same question.
+    pub notes_language: Option<&'static str>,
     /// How far an agent turn on this session may run.
     pub limits: TurnLimits,
 }
@@ -85,6 +91,7 @@ pub fn resolve_for(provider_id: Option<&str>, chat: Option<&str>) -> Result<LlmS
         debug_logging: settings.debug_logging,
         context_limit: Some(config.context_limit.unwrap_or(DEFAULT_CONTEXT_LIMIT)),
         reply_language: Some(settings.reply_language.name(interface)),
+        notes_language: settings.reply_language.chosen(),
         limits: settings.turn_limits,
     })
 }
@@ -418,6 +425,10 @@ mod tests {
             settings.ui_language = crate::domain::settings::UiLanguage::Russian;
             settings_store::save(&settings).unwrap();
             assert_eq!(resolve(None).unwrap().reply_language, Some("Russian"), "Auto, on a Russian window");
+            // A meeting's notes are another question: nothing picked means the
+            // recording's own language, and a Russian call on an English window
+            // must not come back in English.
+            assert_eq!(resolve(None).unwrap().notes_language, None, "Auto leaves the notes to the meeting");
 
             let mut settings = settings_store::load().unwrap();
             settings.llm.reply_language = ReplyLanguage::English;

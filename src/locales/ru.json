@@ -182,6 +182,7 @@
   "metrics.app_dir": "{reason}",
   "metrics.sqlite": "метрики: {reason}",
   "mongo.bad_uri": "{reason}",
+  "mongo.bad_value": "значение поля {field} — не то, что читает mongosh; строка {line}, столбец {column}",
   "mongo.find_closed": "эти результаты закрыты — найдите заново",
   "mongo.gone": "документа с таким _id больше нет — его удалили или изменили в другом месте",
   "mongo.id_changed": "_id изменить нельзя — вставьте копию, а эту удалите",

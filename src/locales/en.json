@@ -182,6 +182,7 @@
   "metrics.app_dir": "{reason}",
   "metrics.sqlite": "metrics: {reason}",
   "mongo.bad_uri": "{reason}",
+  "mongo.bad_value": "the value for {field} is not one mongosh reads — line {line}, column {column}",
   "mongo.find_closed": "these results are closed — find again",
   "mongo.gone": "no document has that _id any more — it was deleted or changed elsewhere",
   "mongo.id_changed": "the _id cannot change — insert a copy and delete this one instead",

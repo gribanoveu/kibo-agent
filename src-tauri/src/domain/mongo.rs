@@ -230,8 +230,10 @@ pub enum MongoError {
     BadInput(ParseError),
     #[error(transparent)]
     WrongShape(Shape),
-    #[error(transparent)]
-    BadValue(ParseError),
+    /// A value typed for one field of a document: the field is the user's own
+    /// key path, and a card sets several at once — the message names which.
+    #[error("the value for {field} is not one mongosh reads — line {line}, column {column}")]
+    BadValue { field: String, line: usize, column: usize },
     #[error("the _id cannot change — insert a copy and delete this one instead")]
     IdChanged,
     #[error("no document has that _id any more — it was deleted or changed elsewhere")]
@@ -265,7 +267,8 @@ impl UiText for MongoError {
             Self::NoConnection(_) => "mongo.no_connection",
             Self::BadUri(_) => "mongo.bad_uri",
             Self::NoName => "mongo.no_name",
-            Self::BadInput(error) | Self::BadValue(error) => error.code(),
+            Self::BadInput(error) => error.code(),
+            Self::BadValue { .. } => "mongo.bad_value",
             Self::WrongShape(shape) => shape.code(),
             Self::IdChanged => "mongo.id_changed",
             Self::Gone => "mongo.gone",
@@ -287,7 +290,10 @@ impl UiText for MongoError {
             Self::NoConnection(name) => vec![("name", name.clone())],
             Self::BadUri(reason) => vec![("reason", reason.clone())],
             // The parser's own words, with where they stopped: the frame is ours.
-            Self::BadInput(error) | Self::BadValue(error) => error.params(),
+            Self::BadInput(error) => error.params(),
+            Self::BadValue { field, line, column } => {
+                vec![("field", field.clone()), ("line", line.to_string()), ("column", column.to_string())]
+            }
             Self::WrongShape(shape) => shape.params(),
             Self::PartlyInserted { inserted, total, reason } => {
                 vec![("inserted", inserted.to_string()), ("total", total.to_string()), ("reason", reason.clone())]
@@ -315,7 +321,7 @@ impl MongoError {
             Self::NoName,
             Self::BadInput(parse()),
             Self::WrongShape(Shape::AndNeedsConditions),
-            Self::BadValue(parse()),
+            Self::BadValue { field: "op.n".into(), line: 1, column: 2 },
             Self::IdChanged,
             Self::Gone,
             Self::TimedOut,
@@ -773,7 +779,7 @@ pub fn set_fields(changes: &[FieldChange]) -> Result<Map<String, Value>, MongoEr
             return Err(MongoError::IdChanged);
         }
         let field = dotted(path).ok_or(MongoError::WrongShape(Shape::FieldToEdit))?;
-        let value = parse(text).map_err(MongoError::BadValue)?;
+        let value = parse(text).map_err(|error| MongoError::BadValue { field: field.clone(), line: error.line, column: error.column })?;
         set.insert(field, value);
     }
     Ok(Map::from_iter([("$set".to_string(), Value::Object(set))]))
@@ -785,7 +791,7 @@ pub fn set_fields(changes: &[FieldChange]) -> Result<Map<String, Value>, MongoEr
 pub fn add_condition(filter: &str, path: &[String], text: &str, exclude: bool) -> Result<String, MongoError> {
     let mut filter = parse_document(filter, Shape::Filter)?;
     let field = dotted(path).ok_or(MongoError::WrongShape(Shape::FieldToSearch))?;
-    let value = parse(text).map_err(MongoError::BadValue)?;
+    let value = parse(text).map_err(|error| MongoError::BadValue { field: field.clone(), line: error.line, column: error.column })?;
     let condition = if exclude { Value::Object(Map::from_iter([("$ne".to_string(), value)])) } else { value };
     match filter.get(&field) {
         None => {
@@ -1739,7 +1745,7 @@ mod tests {
             assert!(matches!(set(&[one(keys, "1")]), Err(MongoError::WrongShape(Shape::FieldToEdit))), "{keys:?}");
         }
         let error = set(&[one(&["name"], "'ok'"), one(&["op", "n"], "Bea")]).unwrap_err();
-        assert!(error.to_string().starts_with("line 1, column 1"), "{error}");
+        assert_eq!(error.to_string(), "the value for op.n is not one mongosh reads — line 1, column 1", "{error}");
     }
 
     #[test]
@@ -1756,7 +1762,7 @@ mod tests {
         assert!(matches!(add("{ name: 1, $and: 2 }", &["name"], "3", false), Err(MongoError::WrongShape(Shape::AndNeedsConditions))));
         assert!(matches!(add("{ name", &["name"], "1", false), Err(MongoError::BadInput(_))));
         assert!(matches!(add("", &["a.b"], "1", false), Err(MongoError::WrongShape(Shape::FieldToSearch))));
-        assert!(add("", &["op", "n"], "Bea", false).unwrap_err().to_string().starts_with("line 1, column 1"));
+        assert!(add("", &["op", "n"], "Bea", false).unwrap_err().to_string().starts_with("the value for op.n is not one"));
     }
 
     #[test]

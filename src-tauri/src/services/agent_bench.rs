@@ -112,6 +112,7 @@ pub(super) fn session() -> LlmSession {
         debug_logging: false,
         context_limit: Some(DEFAULT_CONTEXT_LIMIT),
         reply_language: None,
+        notes_language: None,
         limits: Default::default(),
     }
 }

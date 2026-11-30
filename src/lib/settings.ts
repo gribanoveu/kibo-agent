@@ -31,7 +31,7 @@ export type ProviderConfig = {
 /** A provider as the window sees it: the configuration, plus whether a key is stored. */
 export type ProviderView = ProviderConfig & { hasApiKey: boolean };
 
-/** Mirrors `domain::settings::ReplyLanguage`: what the model writes in; `auto` asks nothing. */
+/** Mirrors `domain::settings::ReplyLanguage`: what the model writes in; `auto` is the interface language's, and it is said like any other. */
 export type ReplyLanguage = "auto" | "english" | "russian";
 
 /** Mirrors `domain::settings::UiLanguage`: the language the app's own texts are written in; `auto` follows the system. */

@@ -155,8 +155,10 @@ impl Default for TurnLimits {
 }
 
 /// The language the model is told to write in — answers, plans, findings,
-/// summaries. `Auto` tells it nothing: it answers in the language it is
-/// written to, and in English where nothing was written, as in `/review`.
+/// summaries. `Auto` is the interface language's, said like any other: a reply
+/// left to guess answered in Chinese, and `/review` has no words of the user's
+/// to go by. A meeting's notes are the one place that reads `Auto` as "the
+/// language the recording was in" (`chosen`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ReplyLanguage {
@@ -176,6 +178,16 @@ impl ReplyLanguage {
             ReplyLanguage::Auto => interface.resolve(sys_locale::get_locale().as_deref()).name(),
             ReplyLanguage::English => "English",
             ReplyLanguage::Russian => "Russian",
+        }
+    }
+
+    /// What the user picked, `Auto` as `None` — the question a meeting's notes
+    /// ask, where nothing picked means the recording's own language.
+    pub fn chosen(self) -> Option<&'static str> {
+        match self {
+            ReplyLanguage::Auto => None,
+            ReplyLanguage::English => Some("English"),
+            ReplyLanguage::Russian => Some("Russian"),
         }
     }
 }
