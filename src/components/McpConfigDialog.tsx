@@ -1,5 +1,6 @@
 import { Modal } from "./Modal";
 import { McpInstall } from "./McpInstall";
+import { t } from "../lib/i18n";
 import { ConfigFileEditor } from "./ConfigFileEditor";
 import { mergeMcp } from "../lib/configSnippets";
 import type { McpView } from "../lib/mcp";
@@ -23,7 +24,7 @@ export function McpConfigDialog({
 }) {
   return (
     <Modal
-      title={dialog === "json" || dialog === null ? "MCP servers" : dialog.entry ?? "Add an MCP server"}
+      title={dialog === "json" || dialog === null ? t("ui.mcp.dialog.file") : dialog.entry ?? t("ui.mcp.dialog.add")}
       wide
       open={dialog !== null}
       onClose={onClose}
@@ -41,20 +42,13 @@ export function McpConfigDialog({
         />
       ) : (
       <ConfigFileEditor
-        label="MCP configuration"
+        label={t("ui.mcp.dialog.label")}
         merge={mergeMcp}
         text={view?.text}
         error={error}
         onSave={onSave}
         onClose={onClose}
-        note={
-          <>
-            The <code>mcpServers</code> format of Claude Desktop and Cursor: paste a server's snippet as it is.
-            Optional per server: <code>weight</code> (cost of a call in the turn's budget, 3 by default) and{" "}
-            <code>timeoutSecs</code> (120). Kept in {view?.path || "the app directory"}, readable only by you —
-            it may hold tokens.
-          </>
-        }
+        note={<>{t("ui.mcp.dialog.note", { path: view?.path || t("ui.mcp.dialog.app_dir") })}</>}
       />
       )}
     </Modal>

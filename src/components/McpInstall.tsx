@@ -74,12 +74,12 @@ type Step = "paste" | "connection" | "tools" | "secrets" | "review";
 
 // In the order the screen walks them. `secrets` is only there when the entry
 // holds a placeholder to fill.
-const STEPS: { id: Step; label: string }[] = [
-  { id: "paste", label: "Paste" },
-  { id: "connection", label: "Connection" },
-  { id: "tools", label: "Tools" },
-  { id: "secrets", label: "Secrets" },
-  { id: "review", label: "Review" },
+const STEPS: { id: Step; label: MessageKey }[] = [
+  { id: "paste", label: "ui.mcpi.step.paste" },
+  { id: "connection", label: "ui.mcpi.step.connection" },
+  { id: "tools", label: "ui.mcpi.step.tools" },
+  { id: "secrets", label: "ui.mcpi.step.secrets" },
+  { id: "review", label: "ui.mcpi.step.review" },
 ];
 
 type Props = {
@@ -241,7 +241,7 @@ export function McpInstall({ name, text, path, error, onSave, onClose, onEditJso
         submit();
       }}
     >
-      <Steps steps={steps} current={shown} onGo={go} />
+      <Steps steps={steps.map((s) => ({ id: s.id, label: t(s.label) }))} current={shown} onGo={go} />
 
       {/* Any refusal, wherever it came from, stands here until the next move. */}
       {(problem ?? error) && <p className="entry-error">{problem ?? error}</p>}
@@ -249,8 +249,7 @@ export function McpInstall({ name, text, path, error, onSave, onClose, onEditJso
       {shown === "paste" && (
         <div className="mcp-install-paste">
           <p className="modal-note">
-            Paste a server as its README prints it: a whole <code>{'{"mcpServers": {…}}'}</code>, a bare{" "}
-            <code>{'{"name": {…}}'}</code>, or the entry alone. What is read fills the fields next step.
+            {t("ui.mcpi.paste.hint")}
           </p>
           <textarea
             className="mcp-install-text"
@@ -265,8 +264,7 @@ export function McpInstall({ name, text, path, error, onSave, onClose, onEditJso
           {found && "servers" in found && found.servers.length > 1 && (
             <div className="mcp-install-found">
               <p className="modal-note">
-                The paste holds {found.servers.length} servers. Set one up here; to add them all as they are, paste
-                them into the file's JSON editor.
+                {t("ui.mcpi.found.count", { count: found.servers.length })}
               </p>
               {found.servers.map((server, i) => (
                 <button

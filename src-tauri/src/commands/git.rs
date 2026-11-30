@@ -178,10 +178,10 @@ fn removable(path: &str, open: &[PathBuf], recent: &[String]) -> Result<PathBuf,
     let target = plain(Path::new(path)).map_err(|e| UiError::internal(format!("{path}: {e}")))?;
     let same = |folder: &Path| plain(folder).is_ok_and(|folder| folder == target);
     if open.iter().any(|folder| same(folder)) {
-        return Err("this worktree is an open folder — close it to remove it".into());
+        return Err(crate::domain::git_branches::WorktreeError::StillOpen.into());
     }
     if !recent.iter().any(|folder| same(Path::new(folder))) {
-        return Err(UiError::raw(format!("{path} is not a folder Kibo has opened")));
+        return Err(crate::domain::git_branches::WorktreeError::NotOpened { path: path.to_string() }.into());
     }
     Ok(target)
 }

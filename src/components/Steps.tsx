@@ -24,7 +24,7 @@ export function Steps<T extends string>({
           type="button"
           className="step"
           aria-current={current === id ? "step" : undefined}
-          title={i > at ? "Fill this step in first" : undefined}
+          title={i > at ? t("ui.steps.not_yet") : undefined}
           disabled={i > at}
           onClick={() => onGo(id)}
         >

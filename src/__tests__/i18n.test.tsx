@@ -182,6 +182,26 @@ describe("the catalogs", () => {
     expect(missing).toEqual([]);
   });
 
+  /// A key nothing reads is a screen still in English: `ui.mcpi.paste.hint` was
+  /// written, translated and never called, and the paste step stayed as it was.
+  /// A key built by a template (`ui.files.touch.${touch}`) counts as read.
+  test("every text a screen may show is read by the code", () => {
+    const roots = ["components", "lib", "hooks"];
+    // `App.tsx` and `main.tsx` stand at the root of `src/`, beside the folders.
+    const sources = [...roots, "."].flatMap((root) =>
+      [...new Bun.Glob("*.{ts,tsx}").scanSync({ cwd: `${import.meta.dir}/../${root}` })].map((name) =>
+        require("fs").readFileSync(`${import.meta.dir}/../${root}/${name}`, "utf8"),
+      ),
+    );
+    const code = sources.join("\n");
+    const templated = [...code.matchAll(/`([a-z0-9.]+)\$\{/g)].map((m) => m[1]);
+    const form = /_(one|few|many|other)$/;
+    const unread = Object.keys(source)
+      .filter((key) => key.startsWith("ui.") && !form.test(key))
+      .filter((key) => !code.includes(`"${key}"`) && !templated.some((prefix) => key.startsWith(prefix)));
+    expect(unread).toEqual([]);
+  });
+
   test("every text of the Settings screen is translated", () => {
     const missing = Object.keys(source).filter((key) => key.startsWith("ui.settings.") && translated[key] === undefined);
     expect(missing).toEqual([]);

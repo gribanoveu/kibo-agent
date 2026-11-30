@@ -55,6 +55,44 @@ pub enum GitBranchError {
     Git(String),
 }
 
+/// Why a worktree is not the window's to remove — the refusals before the
+/// folder is looked at, each with a code the catalog translates
+/// (`docs/65`): a refusal a command builds itself reaches the screen in
+/// English.
+#[derive(Debug, Error)]
+pub enum WorktreeError {
+    /// Its processes, terminals and watchers run in it until it is closed (F-8).
+    #[error("this worktree is an open folder — close it to remove it")]
+    StillOpen,
+    #[error("{path} is not a folder Kibo has opened")]
+    NotOpened { path: String },
+}
+
+impl crate::domain::ui_text::UiText for WorktreeError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::StillOpen => "worktree.still_open",
+            Self::NotOpened { .. } => "worktree.not_opened",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::StillOpen => Vec::new(),
+            Self::NotOpened { path } => vec![("path", path.clone())],
+        }
+    }
+}
+
+#[cfg(test)]
+impl WorktreeError {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        vec![Self::StillOpen, Self::NotOpened { path: "/x".into() }]
+    }
+}
+
 /// A linked worktree as removing it would find it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
