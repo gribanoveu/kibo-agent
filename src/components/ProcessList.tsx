@@ -71,7 +71,7 @@ export function ProcessList({ processes, error, onStop, focus = null }: Props) {
                   <span className="process-id">#{p.id}</span>
                   <span className="process-cwd" title={t("ui.process.where")}>
                     <Folder size={11} aria-hidden />
-                    {p.cwd === "." ? "project root" : p.cwd}
+                    {p.cwd === "." ? t("ui.process.project_root") : p.cwd}
                   </span>
                   <span className="process-state">{processStatus(p.state)}</span>
                 </div>

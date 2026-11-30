@@ -211,6 +211,29 @@ describe("the catalogs", () => {
     expect(unread).toEqual([]);
   });
 
+  /// A key Russian never got is a line of the window still in English, and the
+  /// other tests only looked at the namespaces they happened to name.
+  test("every text of the English catalog has its Russian", () => {
+    const missing = Object.keys(source).filter((key) => translated[key] === undefined);
+    expect(missing).toEqual([]);
+  });
+
+  /// A feature's name, summary and description reach the Catalog through the
+  /// catalog by its id (`CatalogPage`'s `featureText`); a feature without them
+  /// shows its key.
+  test("every feature in the manifest has its words in both catalogs", () => {
+    const manifest = require("fs").readFileSync(`${import.meta.dir}/../../src-tauri/src/domain/features.rs`, "utf8") as string;
+    const ids = [...manifest.matchAll(/^\s*id: "([a-z-]+)",$/gm)].map((m) => m[1]);
+    expect(ids.length).toBeGreaterThan(5);
+    const missing = ids.flatMap((id) =>
+      ["name", "summary", "description"].flatMap((part) => {
+        const key = `ui.feature.${id}.${part}`;
+        return source[key] === undefined || translated[key] === undefined ? [key] : [];
+      }),
+    );
+    expect(missing).toEqual([]);
+  });
+
   test("every text of the Settings screen is translated", () => {
     const missing = Object.keys(source).filter((key) => key.startsWith("ui.settings.") && translated[key] === undefined);
     expect(missing).toEqual([]);

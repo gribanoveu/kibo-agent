@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Copy, SquareKanban, Trash2, X } from "lucide-react";
 import { PageSheet } from "./Page";
-import { t, useT, type MessageKey } from "../lib/i18n";
+import { t, useT, type MessageKey, locale } from "../lib/i18n";
 import { Dropdown } from "./Dropdown";
 import { ChatMenu } from "./ChatMenu";
 import { Markdown } from "./Markdown";
@@ -231,7 +231,7 @@ const DAY = 24 * HOUR;
 function DueFromNow({ due, open }: { due: string; open: boolean }) {
   const today = localDay();
   const days = Math.round((new Date(`${due}T00:00`).getTime() - new Date(`${today}T00:00`).getTime()) / DAY);
-  const text = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" }).format(days, "day");
+  const text = new Intl.RelativeTimeFormat(locale(), { numeric: "auto" }).format(days, "day");
   return <span className={`board-sheet-due-when ${open ? dueState(due, today) : "ahead"}`}>{text}</span>;
 }
 
@@ -240,12 +240,12 @@ function DueFromNow({ due, open }: { due: string; open: boolean }) {
 export function ago(at: string, now = Date.now()): string {
   const then = new Date(at).getTime();
   const past = now - then;
-  const words = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  const words = new Intl.RelativeTimeFormat(locale(), { numeric: "auto" });
   if (past < MINUTE) return words.format(0, "second");
   if (past < HOUR) return words.format(-Math.floor(past / MINUTE), "minute");
   if (past < DAY) return words.format(-Math.floor(past / HOUR), "hour");
   if (past < 7 * DAY) return words.format(-Math.floor(past / DAY), "day");
-  return new Date(then).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  return new Date(then).toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" });
 }
 
 type CommentsProps = {
@@ -325,7 +325,7 @@ function Comments({ card, dictate, comments, onAdd, onRemove }: CommentsProps) {
         {[...comments].reverse().map((comment) => (
           <li key={comment.id} className="board-sheet-comment">
             <div className="board-sheet-comment-head">
-              <time dateTime={comment.at} title={new Date(comment.at).toLocaleString()}>
+              <time dateTime={comment.at} title={new Date(comment.at).toLocaleString(locale())}>
                 {ago(comment.at)}
               </time>
               <button type="button" title={t("ui.board.comment.delete")} aria-label={t("ui.board.comment.delete")} onClick={() => onRemove(comment.id)}>

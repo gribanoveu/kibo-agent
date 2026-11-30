@@ -38,7 +38,7 @@ import {
   type VoiceInfo,
 } from "../lib/meeting";
 import type { PageContext } from "./pages";
-import { t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
+import { t, useT, type MessageKey, type PluralBase, locale } from "../lib/i18n";
 import "./MeetingsPage.css";
 
 const STAGES: Record<Stage, MessageKey> = {
@@ -69,13 +69,13 @@ export function day(created: string, now = new Date()): string {
   if (ago === 0) return t("ui.meet.today");
   if (ago === 1) return t("ui.meet.yesterday");
   const year = date.getFullYear() === now.getFullYear() ? undefined : "numeric";
-  return date.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "long", year });
+  return date.toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "long", year });
 }
 
-const time = (created: string) => new Date(created).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+const time = (created: string) => new Date(created).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
 
 const when = (created: string) =>
-  new Date(created).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  new Date(created).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /** A call's recording in, its notes out: the summary first, the transcript
     with speakers and times under it. Recognition runs on this computer; the

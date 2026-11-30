@@ -172,7 +172,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
         : revision !== undefined
           ? `→ revision ${revision}`
           : typeof args.suspend === "boolean"
-            ? `→ ${args.suspend ? "suspended" : "active"}`
+            ? `→ ${args.suspend ? t("ui.tool.suspended") : t("ui.tool.active_state")}`
             : str(args.target)
               ? `→ ${str(args.target)}`
               : null;
@@ -331,7 +331,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
     case "pullRequestStatus":
       return {
         name,
-        arg: str(args.branch)?.trim() || "current branch",
+        arg: str(args.branch)?.trim() || t("ui.tool.current_branch"),
         meta: str(result.summary),
         detail: str(result.text) ?? "",
       };
@@ -664,7 +664,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       return {
         name,
         arg: [str(args.name) ?? "", path].filter(Boolean).join("/"),
-        meta: files.length ? `${files.length} ${files.length === 1 ? "file" : "files"}` : undefined,
+        meta: files.length ? t("ui.count.files" as PluralBase, { count: files.length }) : undefined,
         detail: [(str(result.instructions) ?? str(result.content) ?? "").trimEnd(), files.map((f) => `· ${f}`).join("\n")]
           .filter(Boolean)
           .join("\n\n"),

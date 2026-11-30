@@ -1,4 +1,4 @@
-import { t } from "../lib/i18n";
+import { t, type MessageKey } from "../lib/i18n";
 import { useState } from "react";
 import { openExternal } from "../lib/window";
 import { MessageCircleQuestion } from "lucide-react";
@@ -11,6 +11,14 @@ type Question = Extract<Block, { kind: "question" }>;
 
 /** What a field holds while the form is filled in: what was typed, not yet the value sent. */
 type Draft = Record<string, string>;
+
+/** What a closed question's card says it came to, by the status it ended in. */
+const SAID: Record<string, MessageKey> = {
+  accept: "ui.mcpq.answered",
+  decline: "ui.mcpq.declined",
+  cancel: "ui.mcpq.unanswered",
+  open: "ui.mcpq.unanswered",
+};
 
 const drafted = (fields: McpField[]): Draft =>
   Object.fromEntries(fields.map((field) => [field.name, field.default == null ? "" : String(field.default)]));
@@ -61,11 +69,11 @@ export function McpQuestionCard({
   const answer = (given: McpAnswer) => onAnswer?.(block.id, given);
 
   if (block.status !== "open" || !live) {
-    const said = { accept: "answered", decline: "declined", cancel: "left unanswered", open: "left unanswered" }[block.status];
+    const said = t(SAID[block.status]);
     return (
       <div className="mcp-question closed">
         <div className="mcp-question-label">
-          <MessageCircleQuestion size={13} aria-hidden /> {server} asked · {said}
+          <MessageCircleQuestion size={13} aria-hidden /> {t("ui.mcpq.asked", { server, state: said })}
         </div>
         <div className="mcp-question-message">{question.message}</div>
       </div>
@@ -130,8 +138,8 @@ function FieldInput({ field, value, onChange }: { field: McpField; value: string
       return (
         <div className="mcp-question-choice" role="radiogroup" aria-label={field.label}>
           {[
-            ["Yes", "true"],
-            ["No", "false"],
+            [t("ui.mcpq.yes"), "true"],
+            [t("ui.mcpq.no"), "false"],
           ].map(([label, v]) => (
             <button key={v} type="button" role="radio" aria-checked={value === v} className={value === v ? "active" : ""} onClick={() => onChange(v)}>
               {label}
@@ -144,7 +152,7 @@ function FieldInput({ field, value, onChange }: { field: McpField; value: string
       const options = values.map((v, i) => ({ value: v, label: labels[i] || v }));
       return (
         <Dropdown
-          label={options.find((o) => o.value === value)?.label ?? "Choose…"}
+          label={options.find((o) => o.value === value)?.label ?? t("ui.mcpq.choose")}
           title={field.label}
           options={options}
           value={value}

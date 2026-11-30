@@ -12,7 +12,7 @@ import { sizeLabel } from "../lib/prototype";
 import { matches } from "../lib/shortcuts";
 import type { PageContext } from "./pages";
 import "./ArtifactsPage.css";
-import { errorText, t, useT } from "../lib/i18n";
+import { errorText, t, useT, locale } from "../lib/i18n";
 
 const FILE_ICONS: Record<FileView, typeof File> = {
   markdown: FileText,
@@ -24,7 +24,7 @@ const FILE_ICONS: Record<FileView, typeof File> = {
 };
 
 const when = (rfc3339: string) =>
-  new Date(rfc3339).toLocaleString(undefined, {
+  new Date(rfc3339).toLocaleString(locale(), {
     day: "numeric",
     month: "short",
     year: "numeric",

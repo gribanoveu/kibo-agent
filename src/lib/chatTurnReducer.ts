@@ -554,25 +554,25 @@ function cacheMiss(cache: TurnState["cache"], usage: ChatUsage, model?: string, 
   // side", which is the provider losing the cache.
   const why =
     model !== cache.last.model
-      ? " after the model switch"
+      ? t("ui.turn.cause.model")
       : idle >= CACHE_TTL_MS
-        ? ` after ${Math.round(idle / 60_000)} min idle`
+        ? t("ui.turn.cause.idle", { minutes: Math.round(idle / 60_000) })
         : cause
-          ? ` ${causeText(cause)}`
+          ? causeText(cause)
           : "";
-  return `Cache miss${why} — ~${Math.round(missed / 1000)}k tokens of the prompt were sent again at full price`;
+  return t("ui.turn.cache_miss", { why, tokens: Math.round(missed / 1000) });
 }
 
 function causeText(cause: MissCause): string {
   switch (cause.kind) {
     case "system":
-      return "after the system prompt changed";
+      return t("ui.turn.cause.system");
     case "tools":
-      return "after the tool set changed";
+      return t("ui.turn.cause.tools");
     case "history":
-      return `after history changed at message ${cause.from + 1} of ${cause.of}`;
+      return t("ui.turn.cause.history", { from: cause.from + 1, of: cause.of });
     case "unchanged":
-      return "(nothing changed on our side — the provider dropped the cache)";
+      return t("ui.turn.cause.unchanged");
   }
 }
 

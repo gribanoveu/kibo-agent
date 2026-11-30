@@ -583,6 +583,35 @@ running», `[from]`, `[what to focus on]`, «— from {server}» для пром
 (Anthropic, Ollama), имена клавиш и платформ (Esc, Ctrl, Mac), имена событий хуков (Stop — это ключ
 файла), типы BSON (String, Object) и текст, который уходит модели (`[Reply in English.]`).
 
+**Опрос после этапа (2026-11-30) нашёл ещё два десятка мест**, куда механизм не достал, и они
+закрыты: тосты в `src/hooks` (пять фраз), три кнопки окна `src/viewer.tsx`, выражения внутри JSX
+(`Nothing matches «…»` в `Dropdown`, статусы закрытой карточки MCP, `{count} of {total}` в журнале,
+`Due/Overdue` у карточки доски, `every tool` в диалоге хуков), возвраты в `src/lib` (заметка отмотки,
+промах кэша с причинами, `suspended/active` и `current branch` в журнале вызовов, `describeUsage`,
+диапазон страниц Mongo), десять сообщений разборщика JSON во вставке конфига и имя функции фичи.
+Храповик расширен: он читает `src/hooks/*.ts`, `src/viewer.tsx`, детей JSX, собранных выражением, и
+первый аргумент `notify`/`fail`/`warn` — мутанты на `notify` и на тернарник в JSX пойманы.
+
+**Локаль подключена**: `locale()` наконец зовётся — даты и числа (`toLocaleString`,
+`Intl.RelativeTimeFormat`, `describeUsage`, `pageRange`) идут по языку окна, а `applyLanguage`
+выставляет `<html lang>`, так что `index.html` больше не навсегда английский.
+
+**Бэкенд**: `features.rs` отдаёт имя, пересказ и описание фичи через каталог по id
+(`ui.feature.<id>.*`, 27 ключей, тест сверяет манифест с каталогами), блокировка workspace больше не
+превращается в строку (`UiError::from`, а не `.to_string()`), отказ про `~` без домашней папки стал
+кодом `settings.no_home`. Прибавлены два теста каталогов: каждый английский ключ имеет русский и у
+каждой фичи манифеста есть её слова.
+
+**Что осталось (записано как потолок, а не пропуск):** двенадцать областей ошибок идут через
+`UiError::raw` — английский `Display` под русской рамкой `internal` (`ArtifactError`, `BoardError`,
+`CatalogError`, `CodeHostError`, `DailyMetricsError`, `DictationError`, `GitBranchError`,
+`GitChangesError`, `MeetingError`, `MongoError`, `PrototypeError`, `ToolCallLogError`), и у
+`KubeError`, `SkillError`, `FileTreeError`, `HooksConfigError`, `ToolError`, `WebSearchError` нет
+`UiText` вовсе — это следующий шаг, по одному enum'у с ключами и тестом на варианты; три отказа
+строкой (`commands/viewer.rs`, `commands/chat_history.rs`, `commands/meeting.rs`) ждут того же;
+заметки хода через `append_note` (`services/llm_chat/notes.rs`) идут без строки `[Reply in …]`;
+`/review` читает язык из настроек в момент вызова, а ход держит его в сессии.
+
 Правило записано в `AGENTS.md` (раздел UI). **Не сделано:** запись в `CHANGELOG.md` — она уходит с
 релизом; `docs/README.md` уже ссылается на этот документ.
 

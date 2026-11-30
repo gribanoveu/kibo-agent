@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri, requireBackend } from "./backend";
+import { locale, t } from "./i18n";
 
 // Settings: providers, keys, web search, the shell, how replies are written.
 
@@ -164,11 +165,11 @@ export type WebUsage = { plan: string | null; used: number; limit: number | null
 
 /** "Researcher · 150 of 1,000 credits used this billing cycle, 850 left". */
 export function describeUsage({ plan, used, limit }: WebUsage): string {
-  const n = (value: number) => value.toLocaleString("en-US");
+  const n = (value: number) => value.toLocaleString(locale());
   const spent =
     limit === null
-      ? `${n(used)} credits used this billing cycle`
-      : `${n(used)} of ${n(limit)} credits used this billing cycle, ${n(Math.max(limit - used, 0))} left`;
+      ? t("ui.web.usage_no_limit", { used: n(used) })
+      : t("ui.web.usage", { used: n(used), limit: n(limit), left: n(Math.max(limit - used, 0)) });
   return plan ? `${plan} · ${spent}` : spent;
 }
 

@@ -11,7 +11,7 @@ import type { useChatHistory } from "./useChatHistory";
 import type { useFolderSwitch } from "./useFolderSwitch";
 import type { usePlainChat } from "./usePlainChat";
 import type { useWorkspace } from "./useWorkspace";
-import { errorText } from "../lib/i18n";
+import { errorText, t } from "../lib/i18n";
 
 /** What "Implement in Agent mode" says on the user's behalf. Shown in the transcript like anything they type. */
 const IMPLEMENT_PLAN = "Implement the plan above. Work through the checklist in order.";
@@ -80,7 +80,7 @@ export function useChatRouting({
     // A chat of another folder still on its way is not opened over this one,
     // picked since.
     setPendingChat(null);
-    void (agentMode ? agent.open(id) : plain.open(id)).then((opened) => opened || notify(STAY));
+    void (agentMode ? agent.open(id) : plain.open(id)).then((opened) => opened || notify(STAY()));
   };
 
   // The conversation just left is already on disk and stays in the sidebar;
@@ -88,10 +88,10 @@ export function useChatRouting({
   const newChat = () => {
     leavePage();
     if (!agentMode) {
-      if (!plain.newChat()) return notify(STAY);
+      if (!plain.newChat()) return notify(STAY());
       return focusComposer();
     }
-    if (!agent.reset()) return notify(STAY);
+    if (!agent.reset()) return notify(STAY());
     focusComposer();
   };
 
@@ -107,10 +107,10 @@ export function useChatRouting({
   // The window the meter is drawn against.
   const busy = agent.turn.status === "running" || agent.turn.status === "awaitingApproval";
   const compactNow = async () => {
-    if (busy) return notify("Not while a turn is running");
+    if (busy) return notify(t("ui.chat.busy"));
     const folded = await agent.compact(true);
     // The reason comes back from the call: the hook's error is a render behind.
-    if (folded !== true) notify(typeof folded === "string" ? folded : "Nothing worth folding away yet");
+    if (folded !== true) notify(typeof folded === "string" ? folded : t("ui.chat.nothing_to_fold"));
   };
 
   // Asking before the first message rather than refusing it — and then sending
@@ -152,7 +152,7 @@ export function useChatRouting({
       // Not silent: the card is pressable, so an unknown main checkout has to
       // say why nothing follows — the folder list can still remove it.
       if (!path || !worktreeMain) {
-        return notify("The main checkout of this worktree is unknown — open it in the folder list and remove the worktree there");
+        return notify(t("ui.chat.worktree_unknown"));
       }
       // Closing a worktree stops its processes and terminals, and an open
       // folder is never removable: the guard asks first — a turn still
@@ -193,12 +193,12 @@ export function useChatRouting({
   // exports everything up to the one still running.
   const exportOpenChat = async () => {
     const chat = history.chats.find((one) => one.id === agent.chatId);
-    if (!chat) return notify("Nothing saved to export yet");
+    if (!chat) return notify(t("ui.chat.nothing_to_export"));
     const path = await pickSavePath(chat.title, "md");
     if (!path) return;
     try {
       await exportChat(chat.id, path);
-      notify(`Exported to ${path.split("/").pop()}`);
+      notify(t("ui.chat.exported_to", { name: path.split("/").pop() ?? path }));
     } catch (e) {
       notify(errorText(e));
     }

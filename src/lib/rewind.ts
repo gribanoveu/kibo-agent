@@ -1,3 +1,4 @@
+import { t, type PluralBase } from "./i18n";
 import type { Block } from "./chatTurnReducer";
 import type { FileChange, FileRewind } from "./chat";
 
@@ -69,12 +70,12 @@ export function changesFrom(blocks: Block[], bubbleId: string): { changes: FileC
 export function rewoundNotice(files: FileRewind[], summarized = false): string {
   const back = files.filter((file) => file.skip === null).length;
   const left = files.length - back;
-  const plural = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
+  const counted = (n: number) => t("ui.count.files" as PluralBase, { count: n });
   const said =
     files.length === 0
-      ? "Rewound to before this message — no files to put back"
+      ? t("ui.rewind.notice.none")
       : left === 0
-        ? `Rewound to before this message — ${plural(back)} put back`
-        : `Rewound to before this message — ${plural(back)} put back, ${plural(left)} left as ${left === 1 ? "it is" : "they are"}`;
-  return summarized ? `${said}; the agent keeps a summary of what was tried` : said;
+        ? t("ui.rewind.notice.back", { files: counted(back) })
+        : t(left === 1 ? "ui.rewind.notice.some_one" : "ui.rewind.notice.some", { files: counted(back), left: counted(left) });
+  return summarized ? `${said}${t("ui.rewind.notice.summary")}` : said;
 }

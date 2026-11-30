@@ -169,7 +169,7 @@ describe("picking a chat", () => {
     expect(said).toEqual([]);
     const refused = setup({ openAnswer: false });
     await act(async () => refused.result.current.selectChat("c1"));
-    expect(refused.said).toEqual([STAY]);
+    expect(refused.said).toEqual([STAY()]);
     const chat = setup({ agentMode: false });
     await act(async () => chat.result.current.selectChat("c1"));
     expect(chat.calls).toEqual(["plain.open:c1"]);
@@ -204,11 +204,11 @@ describe("picking a chat", () => {
     expect(agent.focused()).toBe(1);
     const busy = setup({ resetAnswer: false });
     act(() => busy.result.current.newChat());
-    expect(busy.said).toEqual([STAY]);
+    expect(busy.said).toEqual([STAY()]);
     expect(busy.focused()).toBe(0);
     const chat = setup({ agentMode: false, newChatAnswer: false });
     act(() => chat.result.current.newChat());
-    expect(chat.said).toEqual([STAY]);
+    expect(chat.said).toEqual([STAY()]);
   });
 
   test("the section's + opens another folder through the guard; its own folder starts a chat", async () => {

@@ -704,9 +704,7 @@ export function useAgentTurn({
       session.turnStart = cut.blocks.length;
       session.turn = appendNotice(
         restoredTurn(cut.blocks),
-        whole
-          ? "Forked — a copy of the conversation; the original chat is left as it is"
-          : "Branched from here — files the agent changed later in the original chat are left as they are now",
+        whole ? t("ui.chat.forked") : t("ui.chat.branched"),
       );
       session.draft = cut.text === null ? null : { text: cut.text, seq: (from.draft?.seq ?? 0) + 1 };
       sessions.current.set(session.key, session);

@@ -1,6 +1,6 @@
 import type { CommitSummary, GitHistory } from "../lib/git";
 import "./HistoryView.css";
-import { t, useT } from "../lib/i18n";
+import { t, useT, locale } from "../lib/i18n";
 
 /** How long ago, as a person says it: "now", "55m ago", "yesterday", "3d ago", then the date. */
 export function ago(seconds: number, now = Date.now() / 1000) {
@@ -10,7 +10,7 @@ export function ago(seconds: number, now = Date.now() / 1000) {
   if (s < 86400) return t("ui.history.hours", { count: Math.floor(s / 3600) });
   if (s < 2 * 86400) return t("ui.history.yesterday");
   if (s < 7 * 86400) return t("ui.history.days", { count: Math.floor(s / 86400) });
-  return new Date(seconds * 1000).toLocaleDateString();
+  return new Date(seconds * 1000).toLocaleDateString(locale());
 }
 
 function CommitRow({ commit }: { commit: CommitSummary }) {
@@ -21,7 +21,7 @@ function CommitRow({ commit }: { commit: CommitSummary }) {
         <div className="history-summary" title={commit.summary}>
           {commit.summary}
         </div>
-        <div className="history-meta" title={new Date(commit.time * 1000).toLocaleString()}>
+        <div className="history-meta" title={new Date(commit.time * 1000).toLocaleString(locale())}>
           {commit.head && <span className="history-ref head">HEAD</span>}
           {commit.refs.map((name) => (
             <span key={name} className="history-ref">

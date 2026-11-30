@@ -2,10 +2,10 @@ import type { useAgentTurn } from "./useAgentTurn";
 import type { useChatGroups } from "./useChatGroups";
 import type { useChatHistory } from "./useChatHistory";
 import type { usePlainChat } from "./usePlainChat";
-import { errorText } from "../lib/i18n";
+import { errorText, t } from "../lib/i18n";
 
 /** Why the open chat cannot be left: its turn would land in the next one. */
-export const STAY = "Stop the running turn before leaving this chat";
+export const STAY = (): string => t("ui.sidebar.stay_leaving");
 
 /**
  * The sidebar's chat and group actions, in either mode: Agent's go through
@@ -60,13 +60,13 @@ export function useSidebarActions({
   const onDeleteChat = (id: string) => {
     if (!agentMode)
       return void plain.remove(id).then(
-        (removed) => (removed ? dropDraft("chat", id) : notify(STAY)),
+        (removed) => (removed ? dropDraft("chat", id) : notify(STAY())),
         (e) => notify(errorText(e)),
       );
     // Deleting first would let a save already in flight recreate the row.
     void agent.discard(id).then(
       (discarded) => {
-        if (!discarded) return notify("Stop the running turn before deleting this chat");
+        if (!discarded) return notify(t("ui.sidebar.stay_deleting"));
         history.remove(id).then(
           () => dropDraft("agent", id),
           (e) => notify(errorText(e)),

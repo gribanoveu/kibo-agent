@@ -285,7 +285,7 @@ pub fn kubeconfig_save(name: String, path: String) -> Result<(), UiError> {
     if name.is_empty() {
         return Err(SettingsError::KubeconfigNeedsName.into());
     }
-    let path = expand_home(path.trim()).ok_or("the path starts with ~, and there is no home folder")?;
+    let path = expand_home(path.trim()).ok_or(SettingsError::AppDir(crate::domain::settings::AppDirError::NoHome))?;
     if !path.is_absolute() {
         return Err(SettingsError::KubeconfigNeedsPath.into());
     }

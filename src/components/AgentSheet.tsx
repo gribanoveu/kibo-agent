@@ -6,7 +6,7 @@ import { useAgents } from "../hooks/useAgents";
 import { type AgentInfo, agentSpeed, agentStatus, briefTitle, splitStep, tokensSpent } from "../lib/agents";
 import { toolLabel, type AgentFocus } from "../lib/describeTool";
 import "./AgentSheet.css";
-import { t, useT } from "../lib/i18n";
+import { t, useT, type PluralBase } from "../lib/i18n";
 
 /** The tools a run called, oldest first, the one under way marked while it runs; kept scrolled to the newest. */
 function Steps({ steps, running }: { steps: string[]; running: boolean }) {
@@ -71,9 +71,7 @@ export function AgentRun({
       <div className="agent-meta">
         <span className="agent-id">#{a.id}</span>
         <span className="agent-state">{agentStatus(a.state)}</span>
-        <span>
-          {a.steps.length} {a.steps.length === 1 ? "step" : "steps"}
-        </span>
+        <span>{t("ui.agent.steps" as PluralBase, { count: a.steps.length })}</span>
         {spent && <span>{spent}</span>}
         {speed !== null && <span>~{Math.round(speed)} tok/s</span>}
         {running && (

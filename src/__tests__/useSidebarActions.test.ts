@@ -144,7 +144,7 @@ describe("the sidebar's actions", () => {
     const staying = setup(false, { removed: false });
     await act(async () => staying.result.current.onDeleteChat("c1"));
     expect(staying.drafts).toEqual([]);
-    expect(staying.said).toEqual([STAY]);
+    expect(staying.said).toEqual([STAY()]);
     const failing = setup(false, { fail: "boom" });
     await act(async () => failing.result.current.onDeleteChat("c1"));
     expect(failing.said).toEqual(["boom"]);

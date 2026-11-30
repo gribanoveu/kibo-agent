@@ -53,9 +53,20 @@ const FEATURE_ICONS: Record<string, ComponentType<{ size?: number }>> = {
   "pull-requests": GitPullRequest,
 };
 const featureIcon = (id: string) => FEATURE_ICONS[id] ?? Puzzle;
+/**
+ * A feature's own words come from the catalog by its id — the manifest's are
+ * the backend's, in English, for its error messages and the DTO's fallback.
+ */
+const featureText = (feature: FeatureView) => ({
+  name: t(`ui.feature.${feature.id}.name` as MessageKey),
+  summary: t(`ui.feature.${feature.id}.summary` as MessageKey),
+  description: t(`ui.feature.${feature.id}.description` as MessageKey),
+});
+
 const featureMatches = (feature: FeatureView, query: string) => {
   const q = query.trim().toLowerCase();
-  return !q || [feature.id, feature.name, feature.summary, feature.description].some((text) => text.toLowerCase().includes(q));
+  const words = featureText(feature);
+  return !q || [feature.id, words.name, words.summary, words.description].some((text) => text.toLowerCase().includes(q));
 };
 
 /** How many cells a kind fills under All: a row is one to four wide, so eight is two rows of four — seven cards and "Show all" in the eighth's place. */
@@ -313,6 +324,7 @@ function Details({
 /** A feature of the app's own (docs/33-features.md): a card like an entry's, turned on rather than installed. */
 function FeatureCard({ feature, selected, onOpen, onTurnOn }: { feature: FeatureView; selected: boolean; onOpen: () => void; onTurnOn: () => void }) {
   const Icon = featureIcon(feature.id);
+  const words = featureText(feature);
   const open = (e: KeyboardEvent) => {
     if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
       e.preventDefault();
@@ -325,7 +337,7 @@ function FeatureCard({ feature, selected, onOpen, onTurnOn }: { feature: Feature
       role="button"
       data-sheet-opener
       tabIndex={0}
-      aria-label={feature.name}
+      aria-label={words.name}
       aria-pressed={selected}
       onClick={onOpen}
       onKeyDown={open}
@@ -334,8 +346,8 @@ function FeatureCard({ feature, selected, onOpen, onTurnOn }: { feature: Feature
         <Icon size={16} />
       </div>
       <div className="catalog-card-body">
-        <h3>{feature.name}</h3>
-        <p title={feature.description}>{feature.summary}</p>
+        <h3>{words.name}</h3>
+        <p title={words.description}>{words.summary}</p>
         <div className="catalog-card-meta">{t("ui.catalog.builtin")}</div>
       </div>
       {feature.on ? (
@@ -347,7 +359,7 @@ function FeatureCard({ feature, selected, onOpen, onTurnOn }: { feature: Feature
           type="button"
           className="catalog-card-add"
           title={t("ui.catalog.turn_on")}
-          aria-label={t("ui.catalog.turn_on.aria", { name: feature.name })}
+          aria-label={t("ui.catalog.turn_on.aria", { name: words.name })}
           onClick={(e) => {
             e.stopPropagation();
             onTurnOn();
@@ -379,6 +391,7 @@ function FeatureDetails({
   onClose: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const words = featureText(feature);
   // Settings first: turning a feature on is what most openings are about.
   const [tab, setTab] = useState<(typeof SHEET_TABS)[number]["value"]>("settings");
   // Whether it brings a page of its own — what the Tools tab says when there are no tools.
@@ -387,17 +400,17 @@ function FeatureDetails({
     <PageSheet
       icon={featureIcon(feature.id)}
       title={t("ui.feature.title")}
-      label={t("ui.feature.label", { name: feature.name })}
+      label={t("ui.feature.label", { name: words.name })}
       onClose={onClose}
     >
-      <h3 className="catalog-detail-name">{feature.name}</h3>
-      <p className="catalog-detail-desc">{feature.summary}</p>
+      <h3 className="catalog-detail-name">{words.name}</h3>
+      <p className="catalog-detail-desc">{words.summary}</p>
 
       {/* Above the tabs: a switch on either tab can fail, and the message about it
           must be read where it was clicked. */}
       {error && <div className="catalog-detail-error">{error}</div>}
 
-      <div className="catalog-sheet-tabs" role="tablist" aria-label={t("ui.feature.tabs", { name: feature.name })}>
+      <div className="catalog-sheet-tabs" role="tablist" aria-label={t("ui.feature.tabs", { name: words.name })}>
         {SHEET_TABS.map(({ value, label }) => (
           <button key={value} type="button" role="tab" aria-selected={tab === value} className={tab === value ? "active" : ""} onClick={() => setTab(value)}>
             {t(label)}
@@ -411,7 +424,7 @@ function FeatureDetails({
               named for the opposite of the state made the reader work out which it was. */}
           <label className="catalog-detail-switch">
             <span>{t("ui.feature.enabled")}</span>
-            <Switch label={t("ui.feature.enabled.aria", { name: feature.name })} on={feature.on} onChange={onSet} />
+            <Switch label={t("ui.feature.enabled.aria", { name: words.name })} on={feature.on} onChange={onSet} />
           </label>
           {feature.tools.length > 0 && (
             <p className="catalog-detail-note">
@@ -446,8 +459,8 @@ function FeatureDetails({
           {/* The long text and the facts about the build: read when wanted, out of the
               way of the switch and the servers above. */}
           <details className="catalog-detail-more">
-            <summary>{t("ui.feature.more", { name: feature.name })}</summary>
-            <div className="catalog-detail-text">{feature.description}</div>
+            <summary>{t("ui.feature.more", { name: words.name })}</summary>
+            <div className="catalog-detail-text">{words.description}</div>
             <dl className="catalog-detail-facts">
               <dt>{t("ui.catalog.fact.source")}</dt>
               <dd>{t("ui.catalog.builtin")}</dd>
@@ -492,7 +505,7 @@ function FeatureDetails({
       )}
 
       <Modal
-        title={t("ui.feature.delete_data.confirm", { name: feature.name })}
+        title={t("ui.feature.delete_data.confirm", { name: words.name })}
         open={confirming}
         onClose={() => setConfirming(false)}
         footer={
@@ -622,7 +635,7 @@ function hookLines(text: string): { event: string; matcher: string; command: str
   try {
     const { hooks } = JSON.parse(text) as { hooks: Record<string, { matcher?: string; hooks: { command: string }[] }[]> };
     return Object.entries(hooks).flatMap(([event, groups]) =>
-      groups.flatMap((group) => group.hooks.map(({ command }) => ({ event, matcher: group.matcher || "every tool", command }))),
+      groups.flatMap((group) => group.hooks.map(({ command }) => ({ event, matcher: group.matcher || t("ui.pane.hook.every_tool"), command }))),
     );
   } catch {
     return null;

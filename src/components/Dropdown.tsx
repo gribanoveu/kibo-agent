@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
@@ -203,7 +204,7 @@ export function Dropdown({ label, title, options, value, onPick, emptyLabel, bel
             )}
             {note && <div className="dropdown-note">{note}</div>}
             {shown.length === 0 && (said || !custom) && (
-              <div className="dropdown-empty">{said ? `Nothing matches “${typed.trim()}”` : emptyLabel ?? "Nothing here yet"}</div>
+              <div className="dropdown-empty">{said ? t("ui.dropdown.nothing_matches", { typed: typed.trim() }) : emptyLabel ?? t("ui.dropdown.empty")}</div>
             )}
             {shown.map((opt, index) => {
               const item = (

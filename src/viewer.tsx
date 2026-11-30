@@ -17,7 +17,7 @@ import { useShortcuts } from "./hooks/useShortcuts";
 import { useViewerTextSize } from "./hooks/useViewerTextSize";
 import { shortcutText } from "./lib/shortcuts";
 import { nativeFrame, nativeMenu, viewerFile, viewerUiLanguage, windowsFrame } from "./lib/window";
-import { startLanguage, errorText} from "./lib/i18n";
+import { startLanguage, errorText, t, useT } from "./lib/i18n";
 
 document.addEventListener("contextmenu", (e) => nativeMenu(e) || e.preventDefault());
 
@@ -26,6 +26,8 @@ void startLanguage(viewerUiLanguage);
 
 function Viewer() {
   useTheme();
+  // Redraws the window's own three buttons when the language changes.
+  useT();
   const size = useViewerTextSize();
   useShortcuts({ textLarger: size.larger, textSmaller: size.smaller, textReset: size.reset });
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
@@ -38,13 +40,13 @@ function Viewer() {
       <Titlebar
         actions={
           <>
-            <button type="button" className="viewer-size" title={`Smaller text (${shortcutText("textSmaller")})`} aria-label="Smaller text" onClick={size.smaller}>
+            <button type="button" className="viewer-size" title={t("ui.viewer.smaller", { keys: shortcutText("textSmaller") })} aria-label={t("ui.shortcut.textSmaller")} onClick={size.smaller}>
               <AArrowDown size={15} aria-hidden />
             </button>
-            <button type="button" className="viewer-size percent" title={`Text at its usual size (${shortcutText("textReset")})`} onClick={size.reset}>
+            <button type="button" className="viewer-size percent" title={t("ui.viewer.reset", { keys: shortcutText("textReset") })} onClick={size.reset}>
               {size.scale !== null && `${Math.round(size.scale * 100)}%`}
             </button>
-            <button type="button" className="viewer-size" title={`Larger text (${shortcutText("textLarger")})`} aria-label="Larger text" onClick={size.larger}>
+            <button type="button" className="viewer-size" title={t("ui.viewer.larger", { keys: shortcutText("textLarger") })} aria-label={t("ui.shortcut.textLarger")} onClick={size.larger}>
               <AArrowUp size={15} aria-hidden />
             </button>
           </>

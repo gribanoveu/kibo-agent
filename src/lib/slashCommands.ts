@@ -179,7 +179,7 @@ export function mcpPromptCommands(
       run: (args: string) => {
         write(prompt.server, prompt.name, args).then(
           (text) => send(typedCommand(name, args), text),
-          (e) => fail(`${prompt.server} could not write /${name}: ${errorText(e)}`),
+          (e) => fail(t("ui.slash.mcp_write_failed", { server: prompt.server, name, reason: errorText(e) })),
         );
       },
     }));

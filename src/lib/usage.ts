@@ -1,4 +1,4 @@
-import { t } from "./i18n";
+import { t, locale } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { inTauri } from "./backend";
 
@@ -190,7 +190,7 @@ export function usageHeatmap(rows: DailyMetric[], today: Date): UsageHeatmap {
 
   let shown = "";
   const months = weeks.map((week) => {
-    const month = parse(week[0]!.day).toLocaleString("en", { month: "short" });
+    const month = parse(week[0]!.day).toLocaleString(locale(), { month: "short" });
     if (month === shown) return null;
     shown = month;
     return month;
@@ -261,4 +261,4 @@ export function usageStats(rows: DailyMetric[], range: UsageRange, today: Date):
 }
 
 /** `2026-10-03` as `Oct 3`. */
-export const shortDay = (day: string) => parse(day).toLocaleString("en", { month: "short", day: "numeric" });
+export const shortDay = (day: string) => parse(day).toLocaleString(locale(), { month: "short", day: "numeric" });

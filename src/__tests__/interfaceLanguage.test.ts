@@ -65,12 +65,19 @@ function isProse(text: string): boolean {
   return word !== undefined && word.length >= 3 && /^[A-Z][a-z]/.test(word);
 }
 
+/**
+ * The functions a hook says a thing to the window with: a toast, a refusal, a
+ * warning. Their first argument is a sentence the reader takes in.
+ */
+const SPEAKS = new Set(["notify", "toast", "warn", "fail"]);
+
 /** The properties that carry text to a screen from a module that has no JSX. */
 const SHOWN_PROPERTIES = new Set([...SHOWN_ATTRIBUTES, "unavailable", "detail", "error", "problem", "why", "summary", "argumentHint"]);
 
 /** A property's name, whether it is written as an identifier or as a string. */
-function nameOf(name: ts.PropertyName | ts.JsxAttributeName): string {
+function nameOf(name: ts.PropertyName | ts.JsxAttributeName | ts.Expression): string {
   if (ts.isIdentifier(name) || ts.isStringLiteral(name)) return name.text;
+  if (ts.isPropertyAccessExpression(name)) return name.name.text;
   return "";
 }
 
@@ -124,6 +131,16 @@ export function unreadable(file: string, text: string): Finding[] {
       const shown = initializerText(node.initializer);
       if (shown !== null) add(node, shown);
     }
+    // A child built in an expression: `{done ? "Saved" : "Save"}`.
+    if (ts.isJsxExpression(node) && node.expression && !ts.isJsxAttribute(node.parent)) {
+      const shown = expressionText(node.expression);
+      if (shown !== null) add(node, shown);
+    }
+    // What a hook says to the window: `notify("Nothing to export yet")`.
+    if (ts.isCallExpression(node) && SPEAKS.has(nameOf(node.expression)) && node.arguments[0]) {
+      const shown = initializerText(node.arguments[0]);
+      if (shown !== null) add(node, shown);
+    }
     ts.forEachChild(node, visit);
   };
   visit(source);
@@ -138,7 +155,10 @@ describe("the interface's words", () => {
       ...new Bun.Glob("*").scanSync({ cwd: `${here}/../components` }).filter((name) => name.endsWith(".tsx")).map((name) => `components/${name}`),
       // A module's properties that carry a label to a screen.
       ...new Bun.Glob("*.ts").scanSync({ cwd: `${here}/../lib` }).map((name) => `lib/${name}`),
+      // A hook's toasts, and the Markdown window's own toolbar.
+      ...new Bun.Glob("*.ts").scanSync({ cwd: `${here}/../hooks` }).map((name) => `hooks/${name}`),
       "App.tsx",
+      "viewer.tsx",
     ];
     const findings = files.flatMap((file) => unreadable(file, readFileSync(`${here}/../${file}`, "utf8")));
     expect(findings.map((f) => `${f.file}:${f.line}: ${f.text}`)).toEqual([]);

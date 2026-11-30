@@ -6,7 +6,7 @@ import { Archive, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronU
 import { Page } from "./Page";
 import { BoardCardSheet } from "./BoardCardSheet";
 import { useBoard } from "../hooks/useBoard";
-import { t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
+import { t, useT, type MessageKey, type PluralBase, locale } from "../lib/i18n";
 import { InfoTip } from "./InfoTip";
 import { useFeatures } from "../hooks/useFeatures";
 import { DONE_KEEP, dropChange, dueState, filterOrder, hasAnyTag, localDay, orderOf, tagsOf, type BoardChange, type Card, type Column, type OpenColumn, type Order } from "../lib/board";
@@ -337,10 +337,10 @@ function Note({ note }: { note: string }) {
 function Due({ due, open }: { due: string; open: boolean }) {
   const day = new Date(`${due}T00:00`);
   const thisYear = day.getFullYear() === new Date().getFullYear();
-  const text = day.toLocaleDateString(undefined, { day: "numeric", month: "short", year: thisYear ? undefined : "numeric" });
+  const text = day.toLocaleDateString(locale(), { day: "numeric", month: "short", year: thisYear ? undefined : "numeric" });
   const state = open ? dueState(due, localDay()) : "ahead";
   return (
-    <span className={`board-card-due ${state}`} title={state === "past" ? `Overdue — was due ${text}` : `Due ${text}`}>
+    <span className={`board-card-due ${state}`} title={state === "past" ? t("ui.board.overdue", { date: text }) : t("ui.board.due_on", { date: text })}>
       <CalendarDays size={12} />
       {text}
     </span>

@@ -6,7 +6,7 @@ import { useKubeChanges } from "../hooks/useKubeChanges";
 import { useKubeRunbooks } from "../hooks/useKubeRunbooks";
 import { Markdown } from "./Markdown";
 import { Tabs, type TabItem } from "./Tabs";
-import { t } from "../lib/i18n";
+import { t, locale } from "../lib/i18n";
 import "./KubeSettings.css";
 
 type View = "clusters" | "runbooks" | "changes";
@@ -201,7 +201,7 @@ export function KubeSettings({ kube }: { kube: KubeconfigsState }) {
                       {change.error && <span className="kube-row-badge">{t("ui.kube.refused")}</span>}
                     </span>
                     <span className="kube-row-path">
-                      {change.id} · {change.context} · {change.namespace} · {new Date(change.at).toLocaleString()}
+                      {change.id} · {change.context} · {change.namespace} · {new Date(change.at).toLocaleString(locale())}
                     </span>
                   </span>
                 </li>

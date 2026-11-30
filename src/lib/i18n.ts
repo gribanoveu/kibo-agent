@@ -51,6 +51,9 @@ export function applyLanguage(picked: UiLanguage, system: string = navigator.lan
   const next = resolveLanguage(picked, system);
   if (next === current) return;
   current = next;
+  // What the window says of itself: `<html lang>` is what a reader and the
+  // hyphenator go by, and it is not English once the window is Russian.
+  if (typeof document !== "undefined") document.documentElement.lang = next;
   for (const listener of listeners) listener();
 }
 

@@ -61,7 +61,7 @@ const REVIEW_ICON: Record<ReviewStatus, typeof Circle> = {
 
 function BuildIcon({ state }: { state: BuildState }) {
   const Icon = BUILD_ICON[state];
-  return <Icon size={12} className={`pr-build ${state}`} aria-label={`build ${state}`} />;
+  return <Icon size={12} className={`pr-build ${state}`} aria-label={t("ui.pr.build_title", { state })} />;
 }
 
 /**

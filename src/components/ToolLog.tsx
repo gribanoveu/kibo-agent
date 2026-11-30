@@ -3,7 +3,7 @@ import { Dropdown } from "./Dropdown";
 import { LABELS, toolLabel } from "../lib/describeTool";
 import type { CallStatus, ToolLogFilter, ToolLogRow } from "../lib/toolLog";
 import "./ToolLog.css";
-import { t, useT, type MessageKey } from "../lib/i18n";
+import { t, useT, type MessageKey, locale } from "../lib/i18n";
 import "./Segmented.css";
 
 type Props = {
@@ -45,8 +45,8 @@ function target(row: ToolLogRow): string {
 
 function time(tsMs: number): string {
   const at = new Date(tsMs);
-  const clock = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  return at.toDateString() === new Date().toDateString() ? clock : `${at.toLocaleDateString()} ${clock}`;
+  const clock = at.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return at.toDateString() === new Date().toDateString() ? clock : `${at.toLocaleDateString(locale())} ${clock}`;
 }
 
 function Row({ row }: { row: ToolLogRow }) {
@@ -125,9 +125,7 @@ export function ToolLog({ rows, total, filter, onFilter, onMore, onClear, enable
       )}
 
       <div className="log-foot">
-        <span className="log-count">
-          {rows.length} of {total}
-        </span>
+        <span className="log-count">{t("ui.log.count", { shown: rows.length, total })}</span>
         {rows.length < total && (
           <button type="button" className="btn btn-ghost" onClick={onMore}>
             {t("ui.log.more")}

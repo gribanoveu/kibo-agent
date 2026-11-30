@@ -38,7 +38,7 @@ export function PrototypeAssets({ preview, chatId, onNotify }: Props) {
         <span className="prototype-assets-title">{t("ui.proto.assets")}</span>
         {folder && (
           <span className="prototype-assets-meta" title={t("ui.proto.assets.size")}>
-            {assets.length} · {sizeLabel(folder.folderBytes)} of {sizeLabel(folder.limitBytes)}
+            {t("ui.proto.assets.count", { count: assets.length, used: sizeLabel(folder.folderBytes), limit: sizeLabel(folder.limitBytes) })}
           </span>
         )}
       </button>

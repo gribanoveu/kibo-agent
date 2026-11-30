@@ -141,7 +141,7 @@ async fn activate<R: Runtime>(
     *state
         .workspace
         .lock()
-        .map_err(|_| WorkspaceError::LockPoisoned { what: "workspace".into() }.to_string())? = Some(root.clone());
+        .map_err(|_| UiError::from(WorkspaceError::LockPoisoned { what: "workspace".into() }))? = Some(root.clone());
     let shown = root.display().to_string();
     super::git::watch_git(app, git_watch, &root, shown.clone());
     let index = Arc::clone(index);
@@ -174,7 +174,7 @@ pub async fn workspace_close<R: Runtime>(
         *state
             .workspace
             .lock()
-            .map_err(|_| WorkspaceError::LockPoisoned { what: "workspace".into() }.to_string())? = next.clone();
+            .map_err(|_| UiError::from(WorkspaceError::LockPoisoned { what: "workspace".into() }))? = next.clone();
         match next {
             Some(next) => drop(activate(next, &app, &state, &index, &git_watch).await?),
             None => git_watch.stop(),
