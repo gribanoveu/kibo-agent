@@ -377,7 +377,10 @@ impl AgentState {
             return Ok((root, None));
         };
         let root = crate::infra::paths::canonicalize_plain(std::path::Path::new(&record.workspace))
-            .map_err(|e| UiError::internal(format!("cannot open the chat's folder {}: {e}", record.workspace)))?;
+            .map_err(|e| crate::domain::workspace::WorkspaceError::CannotOpen {
+                path: record.workspace.clone(),
+                reason: e.to_string(),
+            })?;
         if !root.is_dir() {
             return Err(crate::domain::workspace::WorkspaceError::NotAFolder { path: record.workspace.clone() }.into());
         }

@@ -108,7 +108,7 @@ fn save_provider(mut provider: ProviderConfig, renamed_from: Option<&str>) -> Re
     // does not parse would read as a provider that does not answer.
     provider.trusted_cert_pem = provider.trusted_cert_pem.filter(|pem| !pem.trim().is_empty());
     if let Some(pem) = &provider.trusted_cert_pem {
-        http_agent::parse_trusted_certs(pem).map_err(|e| UiError::internal(format!("the certificate: {}", e.0)))?;
+        http_agent::parse_trusted_certs(pem).map_err(|e| SettingsError::Certificate { reason: e.0 })?;
     }
     llm_session::save_provider(provider, renamed_from).map_err(UiError::from)
 }

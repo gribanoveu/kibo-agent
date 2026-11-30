@@ -175,7 +175,10 @@ fn removable(path: &str, open: &[PathBuf], recent: &[String]) -> Result<PathBuf,
     // Plain (no `\\?\` on Windows): the target's chats are found and deleted
     // by the spelling they were saved under.
     let plain = crate::infra::paths::canonicalize_plain;
-    let target = plain(Path::new(path)).map_err(|e| UiError::internal(format!("{path}: {e}")))?;
+    let target = plain(Path::new(path)).map_err(|e| crate::domain::workspace::WorkspaceError::CannotOpen {
+        path: path.to_string(),
+        reason: e.to_string(),
+    })?;
     let same = |folder: &Path| plain(folder).is_ok_and(|folder| folder == target);
     if open.iter().any(|folder| same(folder)) {
         return Err(crate::domain::git_branches::WorktreeError::StillOpen.into());

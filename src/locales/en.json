@@ -63,6 +63,7 @@
   "provider.tls": "tls configuration error: {detail}",
   "provider.unavailable": "the provider is unavailable: {message}",
   "raw": "{detail}",
+  "settings.certificate": "the certificate: {reason}",
   "settings.kubeconfig_missing": "there is no file at {path}",
   "settings.kubeconfig_name": "a kubeconfig needs a name",
   "settings.kubeconfig_path": "give the whole path, from / or ~",

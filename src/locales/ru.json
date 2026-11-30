@@ -43,6 +43,7 @@
   "provider.tls": "ошибка настройки tls: {detail}",
   "provider.unavailable": "провайдер недоступен: {message}",
   "raw": "{detail}",
+  "settings.certificate": "сертификат: {reason}",
   "settings.kubeconfig_missing": "по пути {path} нет файла",
   "settings.kubeconfig_name": "kubeconfig'у нужно имя",
   "settings.kubeconfig_path": "укажите полный путь, от / или ~",

@@ -1,5 +1,5 @@
 import type { IndexEvent, IndexSnapshot } from "./chat";
-import { errorText, t, type PluralBase } from "./i18n";
+import { errorText, t, type PluralBase, type UiError } from "./i18n";
 
 /** What the window knows about one folder's index. */
 export type IndexState = {
@@ -11,8 +11,12 @@ export type IndexState = {
   skipped: number;
   /** Why search by meaning is off; search by words still works. */
   embeddingError: string | null;
-  /** Why the index is not current at all. */
-  error: string | null;
+  /**
+   * Why the index is not current at all, as the backend sent it: a code and
+   * its values, translated where it is drawn — a failure kept as text would
+   * stay in the language it arrived in (`docs/65`, decision 5).
+   */
+  error: UiError | null;
 };
 
 const EMPTY: IndexState = {
@@ -47,7 +51,7 @@ export function applyIndexEvent(state: IndexState | undefined, event: IndexEvent
     case "syncFinished":
       return { ...s, phase: "ready", embedded: event.embedded, embeddingError: event.embeddingError };
     case "failed":
-      return { ...s, phase: "failed", error: errorText(event.error) };
+      return { ...s, phase: "failed", error: event.error };
   }
 }
 
@@ -71,7 +75,7 @@ export function describeIndex(state: IndexState): {
       };
     }
     case "failed":
-      return { label: t("ui.index.failed"), detail: lines(state.error ?? "", skipped), tone: "error" };
+      return { label: t("ui.index.failed"), detail: lines(state.error ? errorText(state.error) : "", skipped), tone: "error" };
     case "ready":
       if (state.embeddingError) {
         return {

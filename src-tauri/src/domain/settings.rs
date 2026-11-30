@@ -625,6 +625,10 @@ pub enum SettingsError {
     TavilyBalance { reason: String },
     #[error("text size {scale} is out of range")]
     TextScale { scale: String },
+    /// The PEM the form pasted does not parse: a certificate is the user's
+    /// file, so its refusal is the form's, not the app's plumbing.
+    #[error("the certificate: {reason}")]
+    Certificate { reason: String },
 }
 
 impl UiText for AppDirError {
@@ -688,6 +692,7 @@ impl UiText for SettingsError {
             Self::TavilyKeyRefused => "settings.tavily_key",
             Self::TavilyBalance { .. } => "settings.tavily_balance",
             Self::TextScale { .. } => "settings.text_scale",
+            Self::Certificate { .. } => "settings.certificate",
         }
     }
 
@@ -702,6 +707,7 @@ impl UiText for SettingsError {
             Self::KubeconfigMissing { path } => vec![("path", path.clone())],
             Self::TavilyBalance { reason } => vec![("reason", reason.clone())],
             Self::TextScale { scale } => vec![("scale", scale.clone())],
+            Self::Certificate { reason } => vec![("reason", reason.clone())],
             Self::ProviderNeedsName
             | Self::ProviderNeedsUrl
             | Self::TemperatureRange
@@ -769,6 +775,7 @@ impl SettingsError {
             Self::TavilyKeyRefused,
             Self::TavilyBalance { reason: "offline".into() },
             Self::TextScale { scale: "9".into() },
+            Self::Certificate { reason: "not a PEM".into() },
         ]
     }
 }
