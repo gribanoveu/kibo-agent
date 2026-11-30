@@ -37,7 +37,7 @@ export function RewindDialog({ asked, summarizing = false, onConfirm, onClose }:
       footer={
         <>
           <button type="button" className="btn btn-ghost" onClick={onClose} disabled={summarizing}>
-            Cancel
+            {t("ui.common.cancel")}
           </button>
           <button type="button" className="btn btn-ghost" onClick={() => onConfirm(true)} disabled={summarizing}>
             {summarizing ? t("ui.rewind.summarizing") : t("ui.rewind.with_summary")}

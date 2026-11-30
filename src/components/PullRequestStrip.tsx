@@ -220,7 +220,7 @@ function ReadyRow({ strip, error, create, approve, merge, setDraft, onNotify, on
       {build}
       <div className="pr-card">
         <div className="pr-row pr-head">
-          <Icon size={14} aria-label={draft ? "draft pull request" : "pull request"} />
+          <Icon size={14} aria-label={draft ? t("ui.pr.kind.draft") : t("ui.pr.kind.open")} />
           <span className="pr-lines">
             {/* The head is not one button: "N/M approved" on the line under the
                 title is a button of its own, and a button may not hold one. */}

@@ -1134,7 +1134,7 @@ export function Transcript({
       {prTasks && onPrTask && turn.status === "done" && <PrTaskCards tasks={prTasks} onTask={onPrTask} />}
       {steered.length > 0 && (
         <div className="turn">
-          <div className="role">You</div>
+          <div className="role">{t("ui.chat.you")}</div>
           {steered.map((note) => (
             <UnreadNote key={note.id} note={note} onWithdraw={onWithdraw} />
           ))}

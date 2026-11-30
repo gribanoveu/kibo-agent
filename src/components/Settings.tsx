@@ -519,8 +519,8 @@ function ThemePreview({ theme }: { theme: Theme }) {
           </span>
         </span>
         <span className="theme-preview-actions">
-          <span className="btn btn-primary">Implement</span>
-          <span className="btn btn-ghost">Review</span>
+          <span className="btn btn-primary">{t("ui.settings.preview.implement")}</span>
+          <span className="btn btn-ghost">{t("ui.settings.preview.review")}</span>
         </span>
       </span>
     </span>

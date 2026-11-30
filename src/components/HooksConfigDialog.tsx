@@ -24,7 +24,13 @@ export function HooksConfigDialog({
 }) {
   return (
     <Modal
-      title={dialog === "json" || dialog === null ? "Hooks" : dialog.entry === null ? "Add a hook" : "Edit hook"}
+      title={
+        dialog === "json" || dialog === null
+          ? t("ui.hooks.title")
+          : dialog.entry === null
+            ? t("ui.hooks.add")
+            : t("ui.hooks.edit")
+      }
       wide={dialog === "json"}
       open={dialog !== null}
       onClose={onClose}
@@ -49,11 +55,7 @@ export function HooksConfigDialog({
         onClose={onClose}
         note={
           <>
-            Claude Code's <code>hooks</code> format: <code>PreToolUse</code>, <code>PostToolUse</code> and{" "}
-            <code>Stop</code> run here. The command gets the event as JSON on stdin; exit code 2 refuses the call,
-            or sends the agent back from Stop, with stderr as the reason. A <code>matcher</code> names this app's
-            tools — <code>runCommand</code>, <code>editFile</code> — not Claude Code's. Kept in{" "}
-            {view?.path || "the app directory"}.
+            {t("ui.hooks.note", { path: view?.path || t("ui.mcp.dialog.app_dir") })}
           </>
         }
       />

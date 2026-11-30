@@ -19,7 +19,7 @@ export function PrTaskCards({ tasks, onTask }: { tasks: PrTasks; onTask: (text: 
         <button
           type="button"
           className="pr-task-card conflicts"
-          title={`Merge conflicts with ${tasks.pr.toBranch}`}
+          title={t("ui.pr.task.conflicts.hint", { branch: tasks.pr.toBranch })}
           onClick={() => onTask(resolveConflictsRequest(tasks.pr))}
         >
           <span className="pr-task-card-icon">

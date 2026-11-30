@@ -57,7 +57,7 @@ function TreeLevel({ dir, depth, tree }: { dir: string; depth: number; tree: Tre
   if (!listing) {
     return (
       <div className="tree-note" style={indent}>
-        Loading…
+        {t("ui.tree.loading")}
       </div>
     );
   }

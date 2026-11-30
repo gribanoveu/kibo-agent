@@ -206,7 +206,7 @@ export function ArtifactsPage({ openPage, openChat, removeChat, chats }: PageCon
       }
       sheet={
         file && place.kind && place.id ? (
-          <PageSheet icon={FILE_ICONS[file.view]} title={file.path.split("/").pop() ?? file.path} label={`File ${file.path}`} onClose={() => setPicked(null)}>
+          <PageSheet icon={FILE_ICONS[file.view]} title={file.path.split("/").pop() ?? file.path} label={t("ui.artifacts.file_label", { path: file.path })} onClose={() => setPicked(null)}>
             <ArtifactViewer kind={place.kind} id={place.id} file={file} />
           </PageSheet>
         ) : undefined

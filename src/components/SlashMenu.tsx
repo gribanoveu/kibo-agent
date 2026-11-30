@@ -56,12 +56,11 @@ export function SlashMenu({ commands, active, onPick, pending }: Props) {
       <div className="slash-keys" aria-hidden="true">
         {takesArguments ? (
           <>
-            <kbd>{shortcutText("commandComplete")}</kbd> or <kbd>{shortcutText("send")}</kbd> to fill it in, then type
-            the arguments
+            {t("ui.slash.args", { fill: shortcutText("commandComplete"), run: shortcutText("send") })}
           </>
         ) : (
           <>
-            <kbd>{shortcutText("send")}</kbd> to run · <kbd>{shortcutText("commandComplete")}</kbd> to fill it in
+            {t("ui.slash.no_args", { run: shortcutText("send"), fill: shortcutText("commandComplete") })}
           </>
         )}
       </div>

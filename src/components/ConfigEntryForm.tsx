@@ -37,13 +37,13 @@ function Actions({
       {(problem || error) && <p className="entry-error">{problem ?? error}</p>}
       <div className="entry-actions">
         <button className="btn btn-primary" type="submit">
-          Save
+          {t("ui.mongo.save")}
         </button>
         <button className="btn btn-ghost" type="button" onClick={onClose}>
-          Cancel
+          {t("ui.common.cancel")}
         </button>
         <button className="link-btn entry-json" type="button" onClick={onEditJson}>
-          Edit as JSON
+          {t("ui.config.edit_json")}
         </button>
       </div>
     </>

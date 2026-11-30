@@ -124,10 +124,10 @@ export function ConfigFileEditor({ label, text, error, note, merge, onSave, onCl
           title={problem ? t("ui.config.fix_first") : t("ui.config.save_hint")}
           onClick={save}
         >
-          Save
+          {t("ui.mongo.save")}
         </button>
         <button className="btn btn-ghost" type="button" onClick={onClose}>
-          Cancel
+          {t("ui.common.cancel")}
         </button>
       </div>
     </div>

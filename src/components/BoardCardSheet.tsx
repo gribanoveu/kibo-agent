@@ -161,7 +161,7 @@ function Tags({ tags, known, onChange }: { tags: string[]; known: string[]; onCh
       {tags.map((tag) => (
         <span key={tag} className="board-sheet-tag">
           {tag}
-          <button type="button" title={`Remove the tag ${tag}`} aria-label={`Remove the tag ${tag}`} onClick={() => void onChange(tags.filter((t) => t !== tag))}>
+          <button type="button" title={t("ui.board.tag.remove", { tag })} aria-label={t("ui.board.tag.remove", { tag })} onClick={() => void onChange(tags.filter((t) => t !== tag))}>
             <X size={12} />
           </button>
         </span>
@@ -395,7 +395,7 @@ function Editable({ label, value, className, multiline, required, view, onSave }
         className={`${className} board-sheet-view`}
         role="button"
         tabIndex={0}
-        aria-label={`Edit ${label.toLowerCase()}`}
+        aria-label={t("ui.board.edit", { what: label.toLowerCase() })}
         onClick={(e) => !(e.target instanceof Element && e.target.closest("a")) && setWriting(true)}
         onKeyDown={(e) => e.target === e.currentTarget && matches(e.nativeEvent, "accept") && (e.preventDefault(), setWriting(true))}
       >

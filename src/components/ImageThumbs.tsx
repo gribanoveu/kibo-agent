@@ -34,7 +34,7 @@ export function ImageThumbs({ images, preparing = 0, onRemove, align = "start" }
               title={t("ui.image.open", { size: `${image.width}×${image.height}` })}
               onClick={() => setOpen(index)}
             >
-              <img src={imageUrl(image)} alt={`Image ${index + 1}, ${image.width}×${image.height}`} />
+              <img src={imageUrl(image)} alt={t("ui.image.alt", { index: index + 1, size: `${image.width}×${image.height}` })} />
             </button>
             {onRemove && (
               <button
@@ -67,7 +67,7 @@ export function ImageThumbs({ images, preparing = 0, onRemove, align = "start" }
           diagram takes (Markdown.tsx). */}
       {shown &&
         createPortal(
-          <Modal title={`Image · ${shown.width}×${shown.height}`} open onClose={() => setOpen(null)} wide>
+          <Modal title={t("ui.image.title", { size: `${shown.width}×${shown.height}` })} open onClose={() => setOpen(null)} wide>
             <img className="image-full" src={imageUrl(shown)} alt="" />
           </Modal>,
           document.body,

@@ -573,7 +573,7 @@ function UpdateDialog({ entry, onUpdate, onClose }: { entry: Entry; onUpdate: (s
       }
     >
       <p className="catalog-detail-confirm">
-        From version {item.installedRev} to {item.rev}. Each file as it is now, with the lines the update takes out (−) and puts in (+):
+        {t("ui.catalog.update.from_to", { from: item.installedRev ?? "", rev: item.rev })}
       </p>
       {preview?.error ? (
         <div className="catalog-detail-error">{preview.error}</div>
@@ -903,7 +903,7 @@ export function CatalogPage() {
               {/* The rest of the list, as the grid's last card: the cut is visible where the cards are. */}
               {cut && (
                 <button type="button" className="catalog-card catalog-card-all" onClick={() => setTab(kind)}>
-                  Show all {entries.length} <ArrowRight size={14} />
+                  {t("ui.catalog.card.show_all", { count: entries.length })} <ArrowRight size={14} />
                 </button>
               )}
             </div>

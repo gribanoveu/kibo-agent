@@ -753,7 +753,7 @@ function SectionList({ section, groups, filter, wanted, active, row, onNewChat, 
             <ChevronRight size={12} className={open ? "chat-workspace-chev chat-workspace-open" : "chat-workspace-chev"} aria-hidden />
             <span className="chat-workspace-name">
               {folderName(path)}
-              {worktreeOf && <span className="chat-workspace-of"> · worktree of {folderName(worktreeOf)}</span>}
+              {worktreeOf && <span className="chat-workspace-of">{t("ui.shell.worktree_of", { main: folderName(worktreeOf) })}</span>}
             </span>
           </button>
           {onNewChat && (

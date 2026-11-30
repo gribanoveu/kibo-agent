@@ -33,7 +33,7 @@ export function RestoredCard({
       </span>
       {onOpen && (
         <button type="button" className="presented-open" onClick={() => onOpen(version)}>
-          Open
+          {t("ui.presented.open")}
         </button>
       )}
     </div>
@@ -48,12 +48,12 @@ export function PresentedCard({ page, onOpen }: Props) {
       <span className="presented-text">
         <span className="presented-title">{page.title}</span>
         <span className="presented-meta">
-          version {page.version} · {page.path}
+          {t("ui.presented.version", { version: page.version, path: page.path })}
         </span>
       </span>
       {onOpen && (
         <button type="button" className="presented-open" onClick={() => onOpen(page.version)}>
-          Open
+          {t("ui.presented.open")}
         </button>
       )}
     </div>

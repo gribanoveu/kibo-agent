@@ -832,7 +832,7 @@ function QueryField({ label, kind, fields, value, placeholder, onChange, onKeyDo
         right
       />
       {shown && (
-        <div className="mongo-suggest" role="listbox" id={`${id}-list`} aria-label={`Suggestions for the ${label.toLowerCase()}`}>
+        <div className="mongo-suggest" role="listbox" id={`${id}-list`} aria-label={t("ui.mongo.suggest", { field: label.toLowerCase() })}>
           {shown.items.map((item, i) => (
             <div
               key={item.label}
@@ -954,7 +954,8 @@ function DocumentCard({ doc, actions, onSave, error, filterBy }: { doc: MongoDoc
       <header className="mongo-document-head">
         <span className="mongo-document-count">{t("ui.mongo.fields" as PluralBase, { count: doc.fields.length })}</span>
         <div className="mongo-document-actions">
-          <button type="button" className="mongo-icon-button" title={expanded ? "Collapse all" : "Expand all"} aria-label={expanded ? "Collapse all" : "Expand all"} onClick={() => setExpanded(!expanded)}>
+          <button type="button" className="mongo-icon-button" title={expanded ? t("ui.mongo.collapse_all") : t("ui.mongo.expand_all")}
+            aria-label={expanded ? t("ui.mongo.collapse_all") : t("ui.mongo.expand_all")} onClick={() => setExpanded(!expanded)}>
             {expanded ? <ChevronsDownUp size={13} /> : <ChevronsUpDown size={13} />}
           </button>
           <button type="button" className="mongo-icon-button" title={t("ui.mongo.copy")} aria-label={t("ui.mongo.copy.aria")} onClick={() => copy(doc.text)}>
@@ -1090,7 +1091,7 @@ function Field({ name, value, open, path, where, edit, filterBy }: { name: strin
         {draft ? (
           <input
             className={`mongo-entry-input${draft.text !== draft.was ? " mongo-entry-changed" : ""}`}
-            aria-label={`Edit ${path.join(".")}`}
+            aria-label={t("ui.mongo.edit_path", { path: path.join(".") })}
             autoFocus
             spellCheck={false}
             value={draft.text}
@@ -1116,7 +1117,7 @@ function Field({ name, value, open, path, where, edit, filterBy }: { name: strin
             {value.text}
           </span>
         )}
-        <CopyButton text={plain(value)} label={`Copy ${name}`} />
+        <CopyButton text={plain(value)} label={t("ui.mongo.copy_path", { path: name })} />
         <span className="mongo-entry-type">{value.bson}</span>
       </li>
     );

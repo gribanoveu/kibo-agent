@@ -76,7 +76,7 @@ export function McpQuestionCard({
   return (
     <div className="mcp-question">
       <div className="mcp-question-label">
-        <MessageCircleQuestion size={13} aria-hidden /> {server} asks — the call waits for your answer
+        <MessageCircleQuestion size={13} aria-hidden /> {t("ui.mcpq.asks", { server })}
       </div>
       <div className="mcp-question-message">{question.message}</div>
       {question.mode === "url" ? (

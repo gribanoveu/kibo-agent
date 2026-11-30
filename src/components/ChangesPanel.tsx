@@ -125,7 +125,7 @@ export function ChangesPanel({ active, workspace, onNotify, openFile, onOpenFile
         <>
           <div className="panel-section stage-section">
             <div className="section-label">
-              <span>Changes</span>
+              <span>{t("ui.changes.tab")}</span>
               {unstaged.length > 0 && (
                 <button className="link-btn" type="button" onClick={() => run(stage(unstaged.map((f) => f.path)))}>
                   {t("ui.changes.stage_all")}
@@ -149,7 +149,7 @@ export function ChangesPanel({ active, workspace, onNotify, openFile, onOpenFile
 
           <div className="panel-section stage-section">
             <div className="section-label">
-              <span>Staged</span>
+              <span>{t("ui.changes.staged")}</span>
               <span className="count">{staged.length}</span>
             </div>
             <div className="stage-list">
