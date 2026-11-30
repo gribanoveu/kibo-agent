@@ -639,8 +639,16 @@ running», `[from]`, `[what to focus on]`, «— from {server}» для пром
   `ui_samples()` и в списке `architecture.rs`, ключи в обоих каталогах. Мутант: код, которого нет в
   каталоге, роняет `ui_text` двумя тестами. Строка `"Markdown document"` в `tauri.conf.json` переводу не
   подлежит: в Finder виден `CFBundleTypeName` из `Info.plist` — «Markdown», имя формата.
-- **LC-12. Области, уходящие `raw`** — три подэтапа: a) `GitBranchError`, `GitChangesError`,
-  `BoardError`, `CatalogError`; b) `MongoError`, `ArtifactError`, `PrototypeError`; c) `MeetingError`,
+- **LC-12a. Git, доска, каталог — сделано 2026-11-30.** `GitBranchError`, `GitChangesError`,
+  `BoardError`, `CatalogError` получили `UiText` (49 кодов), образцы в `ui_samples()`, строки в
+  `architecture.rs`, ключи в обоих каталогах; их строки в `untranslated!` удалены, и `?` теперь идёт
+  через общий `From<E: UiText>`. Один случай потребовал нового варианта: `BoardError::NotFound` печатал
+  `the board has: no cards`, и русский текст не мог повторить английский — пустая доска стала
+  `NotFoundEmpty`, где у обоих языков своя фраза. Чужие строки (ответ git, ошибка диска) остались
+  параметром `{reason}`: рамка переводится, текст нет. Мутационный прогон 5/5: счётчик меток взят из
+  комментариев, пустая доска названа кодом непустой, файлы склеены через «; », код ответа подменён
+  нулём, в параметр подмешан пробел — все пойманы тестом каталога.
+- **LC-12. Области, уходящие `raw`** — осталось два подэтапа: b) `MongoError`, `ArtifactError`, `PrototypeError`; c) `MeetingError`,
   `DictationError`, `CodeHostError`, `DailyMetricsError`, `ToolCallLogError`. Отказ про системную
   настройку в `commands/meeting.rs` входит в (c) — он ждёт `UiText` у `MeetingError`.
 - **LC-13. Enum'ы без `UiText`:** `KubeError`, `SkillError`, `FileTreeError`, `HooksConfigError`,

@@ -12,12 +12,8 @@
 //! and the boundary is the only layer that knows about the shortcut.
 
 use crate::domain::artifacts::ArtifactError;
-use crate::domain::board::BoardError;
-use crate::domain::catalog::CatalogError;
 use crate::domain::code_host::CodeHostError;
 use crate::domain::dictation::DictationError;
-use crate::domain::git_branches::GitBranchError;
-use crate::domain::git_changes::GitChangesError;
 use crate::domain::meeting::MeetingError;
 use crate::domain::mongo::MongoError;
 use crate::domain::prototype::PrototypeError;
@@ -39,13 +35,9 @@ macro_rules! untranslated {
 
 untranslated!(
     ArtifactError,
-    BoardError,
-    CatalogError,
     CodeHostError,
     DailyMetricsError,
     DictationError,
-    GitBranchError,
-    GitChangesError,
     MeetingError,
     MongoError,
     PrototypeError,

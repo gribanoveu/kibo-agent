@@ -93,6 +93,10 @@ mod tests {
         check(crate::domain::git_branches::WorktreeError::ui_samples(), &mut codes);
         check(crate::domain::turn::TurnBusy::ui_samples(), &mut codes);
         check(crate::domain::viewer::ViewerError::ui_samples(), &mut codes);
+        check(crate::domain::git_branches::GitBranchError::ui_samples(), &mut codes);
+        check(crate::domain::git_changes::GitChangesError::ui_samples(), &mut codes);
+        check(crate::domain::board::BoardError::ui_samples(), &mut codes);
+        check(crate::domain::catalog::CatalogError::ui_samples(), &mut codes);
         codes
     }
 

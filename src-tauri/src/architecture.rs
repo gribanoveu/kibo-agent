@@ -363,6 +363,10 @@ fn every_ui_text_variant_has_a_sample() {
         ("domain/git_branches.rs", "pub enum WorktreeError", "WorktreeError", crate::domain::git_branches::WorktreeError::ui_samples().len()),
         ("domain/turn.rs", "pub enum TurnBusy", "TurnBusy", crate::domain::turn::TurnBusy::ui_samples().len()),
         ("domain/viewer.rs", "pub enum ViewerError", "ViewerError", crate::domain::viewer::ViewerError::ui_samples().len()),
+        ("domain/git_branches.rs", "pub enum GitBranchError", "GitBranchError", crate::domain::git_branches::GitBranchError::ui_samples().len()),
+        ("domain/git_changes.rs", "pub enum GitChangesError", "GitChangesError", crate::domain::git_changes::GitChangesError::ui_samples().len()),
+        ("domain/board.rs", "pub enum BoardError", "BoardError", crate::domain::board::BoardError::ui_samples().len()),
+        ("domain/catalog.rs", "pub enum CatalogError", "CatalogError", crate::domain::catalog::CatalogError::ui_samples().len()),
     ];
     let mut failures = Vec::new();
     for (file, decl, name, samples) in cases {
