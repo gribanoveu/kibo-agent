@@ -105,6 +105,7 @@ mod tests {
             let blocks = record.blocks.as_array().unwrap();
             assert_eq!(blocks[1]["status"], "failed");
             assert_eq!(blocks.last().unwrap()["text"], "The turn was interrupted — 1 rounds kept");
+            assert_eq!(blocks.last().unwrap()["code"], "ui.chat.recovered");
             // Saved at once, journal gone: the next load is the record itself.
             assert!(chat_store::journal_entries("c1").unwrap().is_empty());
             let again = load("c1", false).unwrap();

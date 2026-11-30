@@ -264,7 +264,7 @@ export function usePlainChat(
       session.stopRequested = false;
       session.error = errorText(e);
       stopListening(session);
-      setTurn(session, (state) => appendNotice(endTurn(state), t("ui.chat.turn_failed", { reason: errorText(e) })));
+      setTurn(session, (state) => appendNotice(endTurn(state), { code: "ui.chat.turn_failed", params: { reason: errorText(e) } }));
     },
     [setTurn, stopListening],
   );

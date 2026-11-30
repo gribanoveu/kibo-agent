@@ -674,9 +674,12 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
     case "todo": {
       const tasks = Array.isArray(result.tasks) ? (result.tasks as Json[]) : [];
       const done = tasks.filter((t) => str(t.status) === "completed").length;
+      // The operation is the app's word, not the model's: `write` and `update`
+      // are what the wire carries, and the row reads in the window's language.
+      const op = str(args.op);
       return {
         name,
-        arg: str(args.op) ?? "",
+        arg: op === "write" ? t("ui.tool.todo.op.write") : op === "update" ? t("ui.tool.todo.op.update") : (op ?? ""),
         meta: tasks.length ? t("ui.tool.done_of", { done, total: tasks.length }) : undefined,
         detail: tasks.map((t) => `${statusMark(str(t.status))} ${str(t.title) ?? ""}`).join("\n"),
       };

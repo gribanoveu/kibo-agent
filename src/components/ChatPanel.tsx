@@ -1430,9 +1430,14 @@ function renderBlock(
         </div>
       );
     case "notice":
+      // A coded notice is said in the window's language with its plural form;
+      // one the backend wrote out whole — a record from before the codes — is
+      // shown as it was saved.
       return (
         <p className="notice" key={block.id}>
-          {block.text}
+          {block.code
+            ? t(block.code, { ...block.params, ...(block.count !== undefined ? { count: block.count } : {}) })
+            : block.text}
         </p>
       );
     case "restored":

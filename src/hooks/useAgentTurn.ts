@@ -42,7 +42,7 @@ import {
   type TurnState,
 } from "../lib/chatTurnReducer";
 import type { ChatActivity } from "../types";
-import { errorText, t } from "../lib/i18n";
+import { errorText } from "../lib/i18n";
 
 // Every open conversation has its own session. The active one is drawn; the
 // others keep their subscriptions, histories and queues, and save themselves.
@@ -280,7 +280,7 @@ export function useAgentTurn({
       }
       session.error = errorText(failure.message);
       stop(session);
-      setTurn(session, (state) => appendNotice(endTurn(state), t("ui.chat.turn_failed", { reason: errorText(failure.message) })));
+      setTurn(session, (state) => appendNotice(endTurn(state), { code: "ui.chat.turn_failed", params: { reason: errorText(failure.message) } }));
     },
     [setTurn, stop],
   );
@@ -668,7 +668,7 @@ export function useAgentTurn({
       try {
         await answerMcpQuestion(id, answer);
       } catch (e) {
-        setTurn(session, (state) => appendNotice(state, t("ui.chat.unreached", { reason: errorText(e) })));
+        setTurn(session, (state) => appendNotice(state, { code: "ui.chat.unreached", params: { reason: errorText(e) } }));
       }
     },
     [setTurn],
@@ -704,7 +704,7 @@ export function useAgentTurn({
       session.turnStart = cut.blocks.length;
       session.turn = appendNotice(
         restoredTurn(cut.blocks),
-        whole ? t("ui.chat.forked") : t("ui.chat.branched"),
+        { code: whole ? "ui.chat.forked" : "ui.chat.branched" },
       );
       session.draft = cut.text === null ? null : { text: cut.text, seq: (from.draft?.seq ?? 0) + 1 };
       sessions.current.set(session.key, session);

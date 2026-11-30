@@ -680,6 +680,21 @@ describe("a notice", () => {
     expect(screen.getByText("Older history compacted")).toBeTruthy();
     expect(screen.queryByText("Agent")).toBeNull();
   });
+
+  /// A recovered turn's notice carries a code and a count, so the window says
+  /// it in its own language, with the right form for the number.
+  test("a recovered turn is said in the window's language, in the right form", async () => {
+    const { applyLanguage } = await import("../lib/i18n");
+    applyLanguage("russian");
+    const recovered = (count: number) => [
+      { kind: "notice" as const, id: "n0", text: `The turn was interrupted — ${count} rounds kept`, code: "ui.chat.recovered" as const, count },
+    ];
+    panel(state(recovered(56)));
+    expect(screen.getByText("Ход прерван — сохранено 56 ходов")).toBeTruthy();
+    panel(state(recovered(2)));
+    expect(screen.getByText("Ход прерван — сохранено 2 хода")).toBeTruthy();
+    applyLanguage("auto");
+  });
 });
 
 describe("a compaction", () => {
