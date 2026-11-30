@@ -666,6 +666,21 @@ running», `[from]`, `[what to focus on]`, «— from {server}» для пром
   строит код. Мутационный прогон 7/7 после одной правки: первый заход дал выжившего — `ArtifactError`
   передавал параметры вложенной встречи, а образец был на `NoSpeech` без параметров; образец заменён
   на `MeetingError::NotFound("m1")`, и мутант пойман.
+- **LC-12d. Слова парсера Mongo — сделано 2026-11-30.** `ParseError.message: String` стал
+  `kind: ParseKind` — 32 варианта, каждый со своей фразой и кодом `mongo.parse.*`, а позиция
+  (`line`, `column`) идёт параметрами, так что текст каталога — вся фраза целиком, включая место.
+  Фразы `the filter` / `a field` / `an array of conditions`, которые передавались как `what` и
+  `expected`, стали enum'ом `Shape` — 14 вариантов, по одному на ситуацию («фильтр — один документ»,
+  «поле для поиска называется без точки»), поэтому склейки из двух переводимых кусков больше нет:
+  `BadInput`, `BadValue` и `WrongShape` делегируют свою фразу вложенному. `BadInput` и `BadValue`
+  больше не называют поле — его называет поле ввода, в котором набирали; зато `Shape` называет
+  вещь там, где это важно. `Mistake(String)` тоже стал `Mistake(ParseKind)`.
+  Попутно: литеральные фигурные скобки в тексте каталога невозможны (плейсхолдеры), поэтому три
+  фразы переписаны без них — `expected hex digits and a closing brace after \u`,
+  `the character code {code} is past the last one, 10FFFF`, `Timestamp takes seconds and an
+  increment, like 1700000000 and 1`.
+  Мутационный прогон 6/6 одним заходом; выживший на прогоне, где тест был сужен до `mongo`, поймался
+  полным `cargo test --lib` — урок: план мутаций гоняет полный набор тестов, а не подмножество.
 - **LC-13. Enum'ы без `UiText` — сделано 2026-11-30.** `KubeError`, `WebSearchError`, `SkillError`,
   `FileTreeError`, `HooksConfigError` — 32 кода, образцы, строки в `architecture.rs`, ключи. У
   `ToolError` `UiText` нет намеренно: он адресован модели (`docs/65`, решение 10), и его текст остаётся

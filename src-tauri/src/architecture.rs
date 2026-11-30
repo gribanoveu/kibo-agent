@@ -368,6 +368,8 @@ fn every_ui_text_variant_has_a_sample() {
         ("domain/board.rs", "pub enum BoardError", "BoardError", crate::domain::board::BoardError::ui_samples().len()),
         ("domain/catalog.rs", "pub enum CatalogError", "CatalogError", crate::domain::catalog::CatalogError::ui_samples().len()),
         ("domain/mongo.rs", "pub enum MongoError", "MongoError", crate::domain::mongo::MongoError::ui_samples().len()),
+        ("domain/mongo.rs", "pub enum ParseKind", "ParseKind", crate::domain::mongo::ParseKind::ui_samples().len()),
+        ("domain/mongo.rs", "pub enum Shape", "Shape", crate::domain::mongo::Shape::ui_samples().len()),
         ("domain/prototype.rs", "pub enum PrototypeError", "PrototypeError", crate::domain::prototype::PrototypeError::ui_samples().len()),
         ("domain/meeting.rs", "pub enum MeetingError", "MeetingError", crate::domain::meeting::MeetingError::ui_samples().len()),
         ("domain/artifacts.rs", "pub enum ArtifactError", "ArtifactError", crate::domain::artifacts::ArtifactError::ui_samples().len()),
