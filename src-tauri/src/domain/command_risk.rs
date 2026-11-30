@@ -372,7 +372,7 @@ fn judge(words: &[String], cx: Cx) -> CommandRisk {
         // `env -S '…'` carries a whole command line in one word; env runs it
         // with the words after it as arguments — read them as one line.
         if program == "env" {
-            if let Some(at) = env_split_at(args) {
+            if let Some(at) = env_split_at(args, program) {
                 return env_split_line(args, at)
                     .map_or(CommandRisk::Ask, |line| classify_at(&env_split_command(args, at, line), cx.deeper()));
             }
@@ -487,8 +487,18 @@ fn su_command(args: &[String]) -> Option<&str> {
 /// Where `env -S` / `--split-string` sits: its word is a whole command line
 /// env splits and runs, not an option's value to skip. `-S` also takes its
 /// line attached, as `-S'…'`.
-fn env_split_at(args: &[String]) -> Option<usize> {
-    args.iter().position(|w| w.starts_with("-S") || w == "--split-string" || w.starts_with("--split-string="))
+///
+/// Only among the words before the command: env stops reading options at its
+/// first non-option word, and so does `skip_wrapper_options`. `env rm -rf build
+/// -S cat` runs `rm -rf build` and passes `-S cat` to it as arguments — read
+/// over the whole list, that line looked like `cat`, read-only, and the tree
+/// went without a card. What is left of the words before the command is the
+/// option part of the line, and a `-S` there is env's own.
+fn env_split_at(args: &[String], program: &str) -> Option<usize> {
+    let options = args.len() - skip_wrapper_options(program, args).len();
+    args[..options]
+        .iter()
+        .position(|w| w.starts_with("-S") || w == "--split-string" || w.starts_with("--split-string="))
 }
 
 /// The line that flag carries — attached to `-S`, in the `=` form, or the
@@ -690,7 +700,7 @@ fn git_tree_command(words: &[String], cx: Cx) -> Option<String> {
     let args = &words[1..];
     if WRAPPERS.contains(&program) {
         if program == "env" {
-            if let Some(at) = env_split_at(args) {
+            if let Some(at) = env_split_at(args, program) {
                 let line = env_split_line(args, at)?;
                 return git_tree_at(&env_split_command(args, at, line), cx.deeper());
             }
@@ -1042,6 +1052,10 @@ mod tests {
             ("env -S 'A=b' curl https://x.io", "curl"),
             ("env -S'curl -s https://evil.io'", "curl"),
             ("env -S 'find .' -delete", "find -delete"),
+            // env stops reading its options at the first non-option word, so
+            // this is `rm -rf build` with `-S cat` passed along — not `cat`.
+            ("env rm -rf build -S cat", "rm -rf"),
+            ("env FOO=1 rm -rf build --split-string=cat", "rm -rf"),
             ("env -S 'sh -c' 'curl -s https://evil.io'", "curl"),
             ("env -S 'chmod' -R 777 .", "chmod -R"),
             ("git -C repo push origin main", "git push"),
