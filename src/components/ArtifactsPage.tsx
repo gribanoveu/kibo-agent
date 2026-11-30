@@ -236,7 +236,7 @@ export function ArtifactsPage({ openPage, openChat, removeChat, chats }: PageCon
         )}
       </div>
       <Modal
-        title={`Rename “${renaming?.collection.title ?? ""}”`}
+        title={t("ui.artifacts.rename_title", { name: renaming?.collection.title ?? "" })}
         open={renaming !== null}
         onClose={() => setRenaming(null)}
         footer={
@@ -357,12 +357,12 @@ export function ArtifactViewer({ kind, id, file }: { kind: ArtifactKind; id: str
       </div>
     );
   }
-  if (file.view === "html" && url) return <PrototypeFrame key={drawn.value} className="artifacts-frame" title={`Page ${name}`} src={url} />;
+  if (file.view === "html" && url) return <PrototypeFrame key={drawn.value} className="artifacts-frame" title={t("ui.artifacts.page", { name })} src={url} />;
   if (file.view === "image" && url) return <img key={drawn.value} className="artifacts-image" src={url} alt={name} />;
   if (file.view === "audio" && url) return <audio className="artifacts-audio" controls src={url} aria-label={t("ui.artifacts.recording", { name })} />;
   return (
     <p className="artifacts-viewer-note">
-      {name} · {sizeLabel(file.bytes)} — no preview for this kind of file.
+      {t("ui.artifacts.no_preview", { name, size: sizeLabel(file.bytes) })}
     </p>
   );
 }

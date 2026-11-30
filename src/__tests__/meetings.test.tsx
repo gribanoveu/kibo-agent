@@ -588,7 +588,7 @@ describe("the meetings page", () => {
   test("noise reduction on the microphone is on until turned off, and stays as set", async () => {
     render(<MeetingsPage openPane={() => {}} />);
     await settle();
-    const toggle = () => screen.getByRole("switch", { name: "Reduce noise on my side before transcribing" });
+    const toggle = () => screen.getByRole("switch", { name: "Reduce noise on your side before transcribing" });
     const gear = () => screen.getByRole("button", { name: "Recording settings" });
     fireEvent.click(gear());
     await settle();

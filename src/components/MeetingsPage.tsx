@@ -168,7 +168,7 @@ export function MeetingsPage({ item }: PageContext) {
           onOpen={meetings.open}
           onDelete={(m) => setDeleting({ id: m.id, title: meetingTitle(m), recording: false })}
           onTranscribe={meetings.transcribe}
-          onDeleteRecording={(r) => setDeleting({ id: r.id, title: recordedTitle(), recording: true })}
+          onDeleteRecording={(r) => setDeleting({ id: r.id, title: "", recording: true })}
           job={job}
         />
       ) : (
@@ -188,7 +188,9 @@ export function MeetingsPage({ item }: PageContext) {
         )
       )}
       <Modal
-        title={t("ui.meet.delete.title", { name: deleting?.title ?? "" })}
+        title={t("ui.meet.delete.title", {
+          name: deleting?.recording ? recordedTitle() : (deleting?.title ?? ""),
+        })}
         open={deleting !== null}
         onClose={() => setDeleting(null)}
         footer={
@@ -320,8 +322,8 @@ function RecordingOptions({
         <Settings2 size={14} />
       </button>
       {open && (
-        <div className="meetings-options" role="dialog" aria-label="Recording settings">
-          <div className="meetings-mic" title="Your side of the call, from the next recording on; while the one chosen is unplugged or will not open, the system's default records instead">
+        <div className="meetings-options" role="dialog" aria-label={t("ui.meet.rec.settings")}>
+          <div className="meetings-mic" title={t("ui.meet.mic.side.hint")}>
             <Mic size={14} />
             <Dropdown
               below
@@ -623,7 +625,7 @@ function MeetingRow({ m, job, busy, onOpen, onDelete }: { m: MeetingInfo; job: J
         </span>
         <MeetingState summarized={m.summarized} writing={job?.id === m.id && job.stage === "notes"} />
       </button>
-      <button type="button" className="meetings-row-delete" title="Delete" aria-label={t("ui.meet.delete.meeting", { name: meetingTitle(m) })}
+      <button type="button" className="meetings-row-delete" title={t("ui.meet.delete")} aria-label={t("ui.meet.delete.meeting", { name: meetingTitle(m) })}
         disabled={busy}
         onClick={() => onDelete(m)}
       >
@@ -686,7 +688,7 @@ function RecordingRow({
           </>
         )}
       </div>
-      <button type="button" className="meetings-row-delete" title="Delete" aria-label={t("ui.meet.delete.recorded", { name: recordedTitle(), time: time(r.created) })}
+      <button type="button" className="meetings-row-delete" title={t("ui.meet.delete")} aria-label={t("ui.meet.delete.recorded", { name: recordedTitle(), time: time(r.created) })}
         disabled={queued || transcribing}
         onClick={() => onDelete(r)}
       >

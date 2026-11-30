@@ -125,7 +125,7 @@ export function UsagePane() {
   return (
     <div className="usage">
       <header className="usage-header">
-        <h3 className="usage-title">Usage</h3>
+        <h3 className="usage-title">{t("ui.usage.title")}</h3>
         <div className="usage-ranges" role="radiogroup" aria-label={t("ui.usage.range")}>
           {RANGES.map(({ value, label }) => (
             <button

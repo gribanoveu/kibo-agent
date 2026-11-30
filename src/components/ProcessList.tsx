@@ -69,7 +69,7 @@ export function ProcessList({ processes, error, onStop, focus = null }: Props) {
                 <code className="process-command">{p.command}</code>
                 <div className="process-meta">
                   <span className="process-id">#{p.id}</span>
-                  <span className="process-cwd" title="Where it runs, from the open folder">
+                  <span className="process-cwd" title={t("ui.process.where")}>
                     <Folder size={11} aria-hidden />
                     {p.cwd === "." ? "project root" : p.cwd}
                   </span>
