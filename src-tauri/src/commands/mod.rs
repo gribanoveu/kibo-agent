@@ -8,7 +8,6 @@
 use crate::domain::ui_error::UiError;
 
 pub mod chat;
-pub mod ui_error;
 pub mod agent_state;
 pub mod approval;
 pub mod workspace;

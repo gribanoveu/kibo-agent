@@ -99,6 +99,12 @@ mod tests {
         check(crate::domain::catalog::CatalogError::ui_samples(), &mut codes);
         check(crate::domain::mongo::MongoError::ui_samples(), &mut codes);
         check(crate::domain::prototype::PrototypeError::ui_samples(), &mut codes);
+        check(crate::domain::meeting::MeetingError::ui_samples(), &mut codes);
+        check(crate::domain::artifacts::ArtifactError::ui_samples(), &mut codes);
+        check(crate::domain::dictation::DictationError::ui_samples(), &mut codes);
+        check(crate::domain::code_host::CodeHostError::ui_samples(), &mut codes);
+        check(crate::infra::daily_metrics::DailyMetricsError::ui_samples(), &mut codes);
+        check(crate::infra::tool_call_log::ToolCallLogError::ui_samples(), &mut codes);
         codes
     }
 

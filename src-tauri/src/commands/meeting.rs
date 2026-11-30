@@ -162,7 +162,7 @@ pub async fn meeting_recording_access_request(source: Source) -> Result<Access, 
 /// System Settings opened where `source` is turned on — for one refused, which no prompt asks again.
 #[tauri::command]
 pub fn meeting_recording_access_settings(source: Source) -> Result<(), UiError> {
-    let url = recording_access::settings_url(source).ok_or("this system has no such setting")?;
+    let url = recording_access::settings_url(source).ok_or(crate::domain::meeting::MeetingError::NoSystemSetting)?;
     tauri_plugin_opener::open_url(url, None::<&str>).map_err(UiError::raw)
 }
 

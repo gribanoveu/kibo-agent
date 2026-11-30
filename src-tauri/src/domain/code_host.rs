@@ -17,6 +17,8 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::ui_text::UiText;
+
 #[derive(Debug, Clone, Error, PartialEq, Eq)]
 pub enum CodeHostError {
     /// Not an address this app can read a project and a repository out of. The
@@ -79,6 +81,77 @@ pub enum CodeHostError {
     /// for a pull request to come from.
     #[error("no branch is checked out")]
     NoBranch,
+}
+
+impl UiText for CodeHostError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::UnreadableRemote(_) => "code_host.unreadable_remote",
+            Self::Http(..) => "code_host.http",
+            Self::Unauthorized => "code_host.unauthorized",
+            Self::Forbidden => "code_host.forbidden",
+            Self::Conflict => "code_host.conflict",
+            Self::Tls(_) => "code_host.tls",
+            Self::BadAnswer(_) => "code_host.bad_answer",
+            Self::Network(_) => "code_host.network",
+            Self::Unreachable(_) => "code_host.unreachable",
+            Self::NoServer(_) => "code_host.no_server",
+            Self::NoToken(_) => "code_host.no_token",
+            Self::Insecure(_) => "code_host.insecure",
+            Self::Store(_) => "code_host.store",
+            Self::NotOnServer(_) => "code_host.not_on_server",
+            Self::NoRemote => "code_host.no_remote",
+            Self::NoPullRequest(_) => "code_host.no_pull_request",
+            Self::NotPushed(_) => "code_host.not_pushed",
+            Self::BadAddress(_) => "code_host.bad_address",
+            Self::NoBranch => "code_host.no_branch",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::UnreadableRemote(remote) => vec![("remote", remote.clone())],
+            Self::Http(status, answer) => vec![("status", status.to_string()), ("answer", answer.clone())],
+            // The server's own words, and the OS's.
+            Self::Tls(reason) | Self::BadAnswer(reason) | Self::Network(reason) | Self::Unreachable(reason) | Self::Store(reason) => {
+                vec![("reason", reason.clone())]
+            }
+            Self::NoServer(name) | Self::NoToken(name) => vec![("name", name.clone())],
+            Self::Insecure(address) | Self::BadAddress(address) => vec![("address", address.clone())],
+            Self::NotOnServer(remote) => vec![("remote", remote.clone())],
+            Self::NoPullRequest(branch) | Self::NotPushed(branch) => vec![("branch", branch.clone())],
+            Self::Unauthorized | Self::Forbidden | Self::Conflict | Self::NoRemote | Self::NoBranch => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl CodeHostError {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        vec![
+            Self::UnreadableRemote("https://host/x".into()),
+            Self::Http(503, "Service Unavailable".into()),
+            Self::Unauthorized,
+            Self::Forbidden,
+            Self::Conflict,
+            Self::Tls("self-signed certificate".into()),
+            Self::BadAnswer("not JSON".into()),
+            Self::Network("connection reset".into()),
+            Self::Unreachable("no route to host".into()),
+            Self::NoServer("bitbucket".into()),
+            Self::NoToken("bitbucket".into()),
+            Self::Insecure("http://host".into()),
+            Self::Store("disk full".into()),
+            Self::NotOnServer("https://host/x".into()),
+            Self::NoRemote,
+            Self::NoPullRequest("feature/x".into()),
+            Self::NotPushed("feature/x".into()),
+            Self::BadAddress("host/x".into()),
+            Self::NoBranch,
+        ]
+    }
 }
 
 fn unreadable(url: &str) -> CodeHostError {

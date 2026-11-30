@@ -13,6 +13,8 @@ use nalgebra::{DMatrix, SymmetricEigen};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::ui_text::UiText;
+
 use super::chat_record;
 use super::compaction;
 use super::voices::{Speech, MIN_PHRASE_WORDS};
@@ -182,6 +184,101 @@ pub enum MeetingError {
     StillRecording,
     #[error("the recording stopped: one file holds no more")]
     RecordingFull,
+    /// System Settings has no page for the access asked about: the OS has
+    /// nothing to open.
+    #[error("this system has no such setting")]
+    NoSystemSetting,
+}
+
+impl UiText for MeetingError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::ModelsMissing => "meeting.models_missing",
+            Self::Unreadable(_) => "meeting.unreadable",
+            Self::Silent => "meeting.silent",
+            Self::ModelFailed(_) => "meeting.model_failed",
+            Self::Recognition(_) => "meeting.recognition",
+            Self::NoSpeech => "meeting.no_speech",
+            Self::Cancelled => "meeting.cancelled",
+            Self::Busy => "meeting.busy",
+            Self::InUse => "meeting.in_use",
+            Self::Off => "meeting.off",
+            Self::NotFound(_) => "meeting.not_found",
+            Self::Store(_) => "meeting.store",
+            Self::TooLong { .. } => "meeting.too_long",
+            Self::Summary(_) => "meeting.summary",
+            Self::NoSpeaker(_) => "meeting.no_speaker",
+            Self::NameTooLong(_) => "meeting.name_too_long",
+            Self::BadTopic(_) => "meeting.bad_topic",
+            Self::NoDevice(_) => "meeting.no_device",
+            Self::Device(_) => "meeting.device",
+            Self::AlreadyRecording => "meeting.already_recording",
+            Self::NotRecording => "meeting.not_recording",
+            Self::StillRecording => "meeting.still_recording",
+            Self::RecordingFull => "meeting.recording_full",
+            Self::NoSystemSetting => "meeting.no_setting",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::Unreadable(reason) => vec![("reason", reason.clone())],
+            Self::ModelFailed(model) => vec![("model", (*model).to_string())],
+            Self::Recognition(reason) | Self::Summary(reason) => vec![("reason", reason.clone())],
+            Self::NotFound(id) => vec![("id", id.clone())],
+            Self::Store(reason) | Self::Device(reason) => vec![("reason", reason.clone())],
+            Self::TooLong { tokens, limit } => vec![("tokens", tokens.to_string()), ("limit", limit.to_string())],
+            Self::NoSpeaker(speaker) => vec![("speaker", speaker.to_string())],
+            Self::NameTooLong(max) | Self::BadTopic(max) => vec![("max", max.to_string())],
+            Self::NoDevice(device) => vec![("device", (*device).to_string())],
+            Self::ModelsMissing
+            | Self::Silent
+            | Self::NoSpeech
+            | Self::Cancelled
+            | Self::Busy
+            | Self::InUse
+            | Self::Off
+            | Self::AlreadyRecording
+            | Self::NotRecording
+            | Self::StillRecording
+            | Self::RecordingFull
+            | Self::NoSystemSetting => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl MeetingError {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        vec![
+            Self::ModelsMissing,
+            Self::Unreadable("not a WAV".into()),
+            Self::Silent,
+            Self::ModelFailed("GigaAM"),
+            Self::Recognition("out of memory".into()),
+            Self::NoSpeech,
+            Self::Cancelled,
+            Self::Busy,
+            Self::InUse,
+            Self::Off,
+            Self::NotFound("m1".into()),
+            Self::Store("disk full".into()),
+            Self::TooLong { tokens: 900_000, limit: 64_000 },
+            Self::Summary("the model refused".into()),
+            Self::NoSpeaker(2),
+            Self::NameTooLong(40),
+            Self::BadTopic(120),
+            Self::NoDevice("microphone"),
+            Self::Device("the stream ended".into()),
+            Self::AlreadyRecording,
+            Self::NotRecording,
+            Self::StillRecording,
+            Self::RecordingFull,
+            Self::NoSystemSetting,
+        ]
+    }
 }
 
 /// A recording made into notes. Its sound is kept beside it (`infra::meeting_store`).

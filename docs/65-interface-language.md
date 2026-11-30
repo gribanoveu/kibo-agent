@@ -658,9 +658,14 @@ running», `[from]`, `[what to focus on]`, «— from {server}» для пром
   (`line 1, column 2: unexpected text after the value`), а также фразы `the filter` / `a field` /
   `an array of conditions` — они наши, но их перевод требует вариантов у `ParseError` и enum'а полей:
   это отдельный шаг, LC-12d.
-- **LC-12c. Остальные области** — `MeetingError`, `ArtifactError` (после `MeetingError`),
-  `DictationError`, `CodeHostError`, `DailyMetricsError`, `ToolCallLogError`. Отказ про системную
-  настройку в `commands/meeting.rs` входит в (c) — он ждёт `UiText` у `MeetingError`.
+- **LC-12c. Остальные области — сделано 2026-11-30.** `MeetingError` (24 кода, вместе с новым
+  вариантом `NoSystemSetting` вместо отказа строкой в `commands/meeting.rs`), `ArtifactError`
+  (делегирует вложенным ошибкам встречи и прототипа), `DictationError`, `CodeHostError`,
+  `DailyMetricsError` и `ToolCallLogError` — 64 ключа. **С этим список `untranslated!` опустел, и
+  `commands/ui_error.rs` удалён**: граница больше не знает ни одной «переходной» области, `?` везде
+  строит код. Мутационный прогон 7/7 после одной правки: первый заход дал выжившего — `ArtifactError`
+  передавал параметры вложенной встречи, а образец был на `NoSpeech` без параметров; образец заменён
+  на `MeetingError::NotFound("m1")`, и мутант пойман.
 - **LC-13. Enum'ы без `UiText`:** `KubeError`, `SkillError`, `FileTreeError`, `HooksConfigError`,
   `WebSearchError` (у `ToolError` его нет намеренно — он адресован модели).
 - **LC-14. Модель:** строка `[Reply in …]` для заметок, идущих через `append_note`, и `/review`,
