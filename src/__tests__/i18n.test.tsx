@@ -33,10 +33,19 @@ describe("reading a text", () => {
     expect(t("ui.settings.title.models")).toBe("Model provider");
   });
 
+  /// Both catalogs hold every key the backend can send now — the test beside
+  /// this one keeps them level — so the fallback is asked of a key only the
+  /// English catalog has, which is what a half-translated screen would meet.
   test("a key the Russian catalog lacks reads in English, so a half-translated screen reads", () => {
-    applyLanguage("russian");
-    // `index.*` belongs to the stage that translates the sidebar (LC-8).
-    expect(t("index.open", { reason: "gone" })).toBe("could not open the index: gone");
+    const onlyEnglish = "ui.settings.only_in_english";
+    (en as Record<string, string>)[onlyEnglish] = "kept in English: {reason}";
+    try {
+      applyLanguage("russian");
+      expect(t(onlyEnglish as never, { reason: "gone" })).toBe("kept in English: gone");
+    } finally {
+      delete (en as Record<string, string>)[onlyEnglish];
+      applyLanguage("english");
+    }
   });
 
   test("a key nobody wrote is shown as itself rather than swallowed", () => {
