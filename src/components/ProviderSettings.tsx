@@ -7,7 +7,7 @@ import { builtinSourceOf, isBuiltIn, KNOWN_PROVIDERS, type BuiltinProvider } fro
 import "./ProviderSettings.css";
 import "./Segmented.css";
 import { matches } from "../lib/shortcuts";
-import { errorText, t } from "../lib/i18n";
+import { errorText, t, useT, type MessageKey } from "../lib/i18n";
 
 // The provider form. Segmented controls rather than the app's dropdown,
 // because a popup menu is clipped by the modal's own overflow — the same
@@ -39,9 +39,9 @@ const BLANK = {
 
 type Draft = typeof BLANK;
 
-const KINDS: [ProviderKind, string, string][] = [
-  ["openAiCompatible", "OpenAI-compatible", "https://api.openai.com/v1"],
-  ["anthropic", "Anthropic", "https://api.anthropic.com/v1"],
+const KINDS: [ProviderKind, MessageKey, string][] = [
+  ["openAiCompatible", "ui.prov.kind.openai", "https://api.openai.com/v1"],
+  ["anthropic", "ui.prov.kind.anthropic", "https://api.anthropic.com/v1"],
 ];
 
 type Props = {
@@ -94,6 +94,7 @@ export function ProviderSettings({
   onProbe,
   served = {},
 }: Props) {
+  useT();
   const providers = settings?.providers ?? [];
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(BLANK);
@@ -192,7 +193,7 @@ export function ProviderSettings({
   return (
     <div className="provider-settings">
       {providers.length > 0 && (
-        <div className="provider-tabs" role="radiogroup" aria-label="Provider">
+        <div className="provider-tabs" role="radiogroup" aria-label={t("ui.prov.group")}>
           {providers.map((provider) => (
             <button
               key={provider.id}
@@ -202,7 +203,11 @@ export function ProviderSettings({
               className={`provider-tab${provider.id === editing ? " active" : ""}`}
               // The active provider is where a new chat starts; an open chat
               // keeps its own (docs/64-chat-model.md).
-              title={provider.id === settings?.activeProviderId ? "New chats start with this provider" : "Start new chats with this provider"}
+              title={
+                provider.id === settings?.activeProviderId
+                  ? t("ui.prov.tab.active")
+                  : t("ui.prov.tab.start")
+              }
               onClick={() => pick(provider.id)}
             >
               {provider.id}
@@ -212,10 +217,10 @@ export function ProviderSettings({
             type="button"
             className={`provider-tab provider-tab-add${editing === null ? " active" : ""}`}
             onClick={() => pick(null)}
-            title="Add another provider"
+            title={t("ui.prov.add")}
           >
             <Plus size={12} />
-            Add
+            {t("ui.prov.add.short")}
           </button>
         </div>
       )}
@@ -262,14 +267,14 @@ export function ProviderSettings({
         )}
 
         <section className="provider-card">
-          <h4 className="provider-card-title">Connection</h4>
+          <h4 className="provider-card-title">{t("ui.prov.connection")}</h4>
           <div className="modal-field">
-            <label>Name</label>
+            <label>{t("ui.prov.name")}</label>
             <input type="text" value={draft.id} placeholder="openai" onChange={(e) => edit({ id: e.target.value })} />
           </div>
           <div className="modal-field">
-            <label>Protocol</label>
-            <div className="segmented" role="radiogroup" aria-label="Protocol">
+            <label>{t("ui.prov.protocol")}</label>
+            <div className="segmented" role="radiogroup" aria-label={t("ui.prov.protocol")}>
               {KINDS.map(([kind, label]) => (
                 <button
                   key={kind}
@@ -279,13 +284,13 @@ export function ProviderSettings({
                   className={`segment${draft.kind === kind ? " active" : ""}`}
                   onClick={() => edit({ kind })}
                 >
-                  {label}
+                  {t(label)}
                 </button>
               ))}
             </div>
           </div>
           <div className="modal-field">
-            <label>Base URL</label>
+            <label>{t("ui.prov.base_url")}</label>
             <input
               type="text"
               value={draft.baseUrl}
@@ -294,22 +299,26 @@ export function ProviderSettings({
             />
           </div>
           <div className="modal-field">
-            <label>Models URL</label>
+            <label>{t("ui.prov.models_url")}</label>
             <input
               type="text"
               value={draft.modelsUrl}
               // The path it takes when left blank, spelled out: that is what
               // someone correcting it starts from.
-              placeholder={draft.baseUrl.trim() ? `${draft.baseUrl.trim().replace(/\/+$/, "")}/models` : "base URL + /models"}
+              placeholder={
+                draft.baseUrl.trim()
+                  ? `${draft.baseUrl.trim().replace(/\/+$/, "")}/models`
+                  : t("ui.prov.models_url.hint")
+              }
               onChange={(e) => edit({ modelsUrl: e.target.value })}
             />
           </div>
           <div className="modal-field">
-            <label>API key</label>
+            <label>{t("ui.prov.key")}</label>
             <input
               type="password"
               value={apiKey ?? ""}
-              placeholder={chosen?.hasApiKey ? "stored — type to replace" : "not configured"}
+              placeholder={chosen?.hasApiKey ? t("ui.prov.key.stored") : t("ui.prov.key.none")}
               onChange={(e) => {
                 setApiKey(e.target.value);
                 setSaved(false);
@@ -331,7 +340,7 @@ export function ProviderSettings({
         <section className="provider-card">
           <div className="provider-card-head">
             <h4 className="provider-card-title">
-              Models
+              {t("ui.prov.models")}
               {models && models.length > 0 && <span className="provider-count">{models.length}</span>}
             </h4>
             <button
@@ -339,10 +348,10 @@ export function ProviderSettings({
               className="btn btn-ghost provider-refresh"
               disabled={!canList || status?.loading}
               onClick={() => list()}
-              title={canList ? "Ask the provider what it serves" : "Needs a name and a base URL"}
+              title={canList ? t("ui.prov.list") : t("ui.prov.list.blocked")}
             >
               <RefreshCw size={12} className={status?.loading ? "spinning" : undefined} />
-              {models ? "Refresh" : "Load list"}
+              {models ? t("ui.prov.refresh") : t("ui.prov.load_list")}
             </button>
           </div>
           {status?.error && <p className="modal-note provider-error">{status.error}</p>}
@@ -350,21 +359,21 @@ export function ProviderSettings({
             <ModelList models={models} current={draft.model.trim()} onPick={(model) => edit({ model })} />
           ) : (
             <div className="modal-field">
-              <label>Model</label>
+              <label>{t("ui.prov.model")}</label>
               <input
                 type="text"
                 value={draft.model}
-                placeholder="auto — the first one the provider lists"
+                placeholder={t("ui.prov.model.auto")}
                 onChange={(e) => edit({ model: e.target.value })}
               />
             </div>
           )}
           <div className="modal-field">
-            <label>Images</label>
-            <div className="segmented" role="radiogroup" aria-label="Images">
+            <label>{t("ui.prov.images")}</label>
+            <div className="segmented" role="radiogroup" aria-label={t("ui.prov.images")}>
               {([
-                [false, "Text only"],
-                [true, "Text and images"],
+                [false, t("ui.prov.images.text")],
+                [true, t("ui.prov.images.both")],
               ] as const).map(([value, label]) => (
                 <button
                   key={label}
@@ -380,28 +389,27 @@ export function ProviderSettings({
             </div>
           </div>
           <p className="modal-note settings-hint">
-            Pictures pasted into a chat go to this model. Only for a model that sees them — one that does not
-            refuses the request. Text only, each picture is left out with a note saying so.
+            {t("ui.prov.images.note")}
           </p>
         </section>
 
         <section className="provider-card">
-          <h4 className="provider-card-title">Generation</h4>
+          <h4 className="provider-card-title">{t("ui.prov.generation")}</h4>
           <Slider
-            label="Temperature"
+            label={t("ui.prov.temperature")}
             value={draft.temperature}
             max={2}
             onChange={(temperature) => edit({ temperature })}
           />
-          <Slider label="Top P" value={draft.topP} max={1} onChange={(topP) => edit({ topP })} />
+          <Slider label={t("ui.prov.top_p")} value={draft.topP} max={1} onChange={(topP) => edit({ topP })} />
           {draft.kind === "anthropic" && draft.temperature !== "" && draft.topP !== "" && (
             <p className="modal-note settings-hint provider-warn">
-              Newer Claude models refuse a request that sets both — keep one at the default.
+              {t("ui.prov.both_warn")}
             </p>
           )}
           <div className="modal-field">
-            <label>Reasoning effort</label>
-            <div className="segmented" role="radiogroup" aria-label="Reasoning effort">
+            <label>{t("ui.prov.effort")}</label>
+            <div className="segmented" role="radiogroup" aria-label={t("ui.prov.effort")}>
               {EFFORTS.map(({ value, label }) => (
                 <button
                   key={value}
@@ -416,29 +424,29 @@ export function ProviderSettings({
               ))}
             </div>
             <div className="provider-effort-custom">
-              <span>Custom</span>
+              <span>{t("ui.prov.effort.custom")}</span>
               <input
                 type="text"
                 value={draft.reasoningEffort}
                 placeholder={
-                  draft.kind === "anthropic" ? "max, or a token budget for older models" : "minimal, xhigh…"
+                  draft.kind === "anthropic" ? t("ui.prov.effort.anthropic_hint") : t("ui.prov.effort.hint")
                 }
                 onChange={(e) => edit({ reasoningEffort: e.target.value })}
               />
             </div>
           </div>
           <div className="modal-field">
-            <label>Context window</label>
+            <label>{t("ui.prov.context")}</label>
             <input
               type="text"
               inputMode="numeric"
               value={draft.contextLimit}
-              placeholder={`${DEFAULT_CONTEXT_LIMIT} tokens`}
+              placeholder={t("ui.prov.context.tokens", { limit: DEFAULT_CONTEXT_LIMIT })}
               onChange={(e) => edit({ contextLimit: e.target.value.replace(/\D/g, "") })}
             />
           </div>
           <p className="modal-note settings-hint">
-            In tokens. The older part of a chat is folded into a summary as it nears this.
+            {t("ui.prov.context.note")}
           </p>
         </section>
 
@@ -450,7 +458,7 @@ export function ProviderSettings({
 
         <div className="provider-foot">
           <button className="btn btn-primary" type="submit" disabled={busy}>
-            Save
+            {t("ui.prov.save")}
           </button>
           {chosen && (
             <button
@@ -459,14 +467,14 @@ export function ProviderSettings({
               disabled={busy}
               onClick={() => onRemove(chosen.id)}
             >
-              Remove
+              {t("ui.prov.remove")}
             </button>
           )}
           {error && <span className="modal-note provider-error">{error}</span>}
           {saved && !error && (
             <span className="modal-note provider-saved">
               <Check size={12} />
-              Saved.
+              {t("ui.prov.saved")}
             </span>
           )}
         </div>
@@ -493,19 +501,17 @@ function KeyStorage({
   return (
     <div className="provider-key-store">
       <p className="modal-note">
-        {inKeychain
-          ? "Keys are sealed on disk, under a key held in the system keychain."
-          : "Keys are sealed in ~/.kibo, readable only by your account. The system keychain also keeps them out of backups and synced folders."}
+        {inKeychain ? t("ui.prov.keys.keychain") : t("ui.prov.keys.file")}
       </p>
       {onMove && (
         <button
           type="button"
           className="btn btn-ghost"
           disabled={busy}
-          title={inKeychain ? undefined : "The system will ask to allow access"}
+          title={inKeychain ? undefined : t("ui.prov.keys.ask")}
           onClick={() => onMove(inKeychain ? "file" : "keychain")}
         >
-          {inKeychain ? "Move to ~/.kibo" : "Move to keychain"}
+          {inKeychain ? t("ui.prov.keys.to_file") : t("ui.prov.keys.to_keychain")}
         </button>
       )}
     </div>
@@ -549,7 +555,7 @@ function ModelList({
       )}
       <span className="model-name">{label}</span>
       {hint && <span className="model-hint">{hint}</span>}
-      {model === current && <span className="model-badge">for new chats</span>}
+      {model === current && <span className="model-badge">{t("ui.prov.model.for_new")}</span>}
     </button>
   );
 
@@ -561,7 +567,7 @@ function ModelList({
           <input
             type="search"
             value={query}
-            placeholder={`Search ${models.length} models`}
+            placeholder={t("ui.prov.model.search", { count: models.length })}
             onChange={(e) => setQuery(e.target.value)}
             // Enter picks the first match rather than saving the form.
             onKeyDown={(e) => {
@@ -574,12 +580,12 @@ function ModelList({
           />
         </label>
       )}
-      <div className="model-list" role="radiogroup" aria-label="Default model">
-        {!typed && row("", "Auto", "the first one the provider lists")}
-        {pinned.map((model) => row(model, model, "not listed"))}
+      <div className="model-list" role="radiogroup" aria-label={t("ui.prov.model.group")}>
+        {!typed && row("", "Auto", t("ui.prov.model.auto.hint"))}
+        {pinned.map((model) => row(model, model, t("ui.prov.model.not_listed")))}
         {shown.map((model) => row(model))}
-        {typed && !models.includes(typed) && row(typed, `Use “${typed}”`)}
-        {typed && !shown.length && <p className="model-empty">No model matches.</p>}
+        {typed && !models.includes(typed) && row(typed, t("ui.prov.model.use", { name: typed }))}
+        {typed && !shown.length && <p className="model-empty">{t("ui.prov.model.none")}</p>}
       </div>
     </div>
   );
@@ -618,7 +624,7 @@ function Catalog({
         <input
           type="search"
           value={query}
-          placeholder={`Search ${entries.length} providers`}
+          placeholder={t("ui.prov.catalog.search", { count: entries.length })}
           onChange={(e) => setQuery(e.target.value)}
           // Enter picks the first match rather than saving the form.
           onKeyDown={(e) => {
@@ -629,7 +635,7 @@ function Catalog({
           }}
         />
       </label>
-      <div className="model-list" role="radiogroup" aria-label="Known provider">
+      <div className="model-list" role="radiogroup" aria-label={t("ui.prov.catalog.group")}>
         {shown.map((entry) => {
           const active = entry.id === picked && entry.baseUrl === baseUrl;
           return (
@@ -648,11 +654,11 @@ function Catalog({
               )}
               <span className="model-name">{entry.name}</span>
               <span className="model-hint">{entry.baseUrl.replace(/^https:\/\//, "")}</span>
-              {isBuiltIn(entry.id) && <span className="model-note">built in</span>}
+              {isBuiltIn(entry.id) && <span className="model-note">{t("ui.prov.catalog.builtin")}</span>}
             </button>
           );
         })}
-        {!shown.length && <p className="model-empty">No provider matches.</p>}
+        {!shown.length && <p className="model-empty">{t("ui.prov.catalog.none")}</p>}
       </div>
     </div>
   );
@@ -681,7 +687,7 @@ function Slider({
         <input
           type="range"
           aria-label={label}
-          aria-valuetext={unset ? "model default" : value}
+          aria-valuetext={unset ? t("ui.prov.slider.model_default") : value}
           min={0}
           max={max}
           step={0.05}
@@ -689,13 +695,13 @@ function Slider({
           style={{ "--fill": `${((unset ? 0 : Number(value)) / max) * 100}%` } as React.CSSProperties}
           onChange={(e) => onChange(String(Number(e.target.value)))}
         />
-        <span className="provider-slider-value">{unset ? "default" : Number(value).toFixed(2)}</span>
+        <span className="provider-slider-value">{unset ? t("ui.prov.slider.default") : Number(value).toFixed(2)}</span>
         <button
           type="button"
           className="provider-slider-reset"
           disabled={unset}
-          title="Use the model's default"
-          aria-label={`Reset ${label}`}
+          title={t("ui.prov.slider.use_default")}
+          aria-label={t("ui.prov.slider.reset", { label })}
           onClick={() => onChange("")}
         >
           <X size={12} />
