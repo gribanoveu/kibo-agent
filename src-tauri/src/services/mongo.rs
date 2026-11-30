@@ -171,7 +171,9 @@ pub fn aggregate(clients: &MongoClients, target: &Target, pipeline: &str, writes
 #[serde(rename_all = "camelCase")]
 pub struct Inserted {
     pub count: usize,
-    pub refused: Option<String>,
+    /// Why it stopped, as a code the window translates — a sentence here would
+    /// reach a Russian window in English.
+    pub refused: Option<crate::domain::ui_error::UiError>,
     pub rest: Option<String>,
 }
 
@@ -185,17 +187,17 @@ pub fn insert(clients: &MongoClients, target: &Target, text: &str) -> Result<Ins
 fn outcome(inserted: Result<usize, MongoError>, kept: Vec<Map<String, Value>>) -> Result<Inserted, MongoError> {
     match inserted {
         Ok(count) => Ok(Inserted { count, refused: None, rest: None }),
-        Err(refused @ MongoError::PartlyInserted { inserted, .. }) => Ok(refused_after(kept, inserted, refused.to_string())),
-        Err(unconfirmed @ MongoError::Unconfirmed { inserted, .. }) => Ok(Inserted { count: inserted, refused: Some(unconfirmed.to_string()), rest: None }),
+        Err(refused @ MongoError::PartlyInserted { inserted, .. }) => Ok(refused_after(kept, inserted, refused)),
+        Err(unconfirmed @ MongoError::Unconfirmed { inserted, .. }) => Ok(Inserted { count: inserted, refused: Some(unconfirmed.into()), rest: None }),
         Err(error) => Err(error),
     }
 }
 
 /// The documents from the one refused on, written as they are typed: one alone, or an array.
-fn refused_after(documents: Vec<Map<String, Value>>, inserted: usize, reason: String) -> Inserted {
+fn refused_after(documents: Vec<Map<String, Value>>, inserted: usize, refused: MongoError) -> Inserted {
     let mut rest: Vec<Value> = documents.into_iter().skip(inserted).map(Value::Object).collect();
     let rest = if rest.len() == 1 { rest.remove(0) } else { Value::Array(rest) };
-    Inserted { count: inserted, refused: Some(reason), rest: Some(mongo::to_shell(&rest)) }
+    Inserted { count: inserted, refused: Some(refused.into()), rest: Some(mongo::to_shell(&rest)) }
 }
 
 /// The `_id` a card sent back, as [`DocumentView::id`] wrote it.
@@ -405,13 +407,18 @@ mod tests {
     fn an_insert_refused_part_way_leaves_the_rest_to_try_again() {
         let documents = mongo::parse_documents("[{ name: 'a' }, { name: 'b', n: NumberLong(2) }, { name: 'c' }]").unwrap();
         let after = outcome(Err(MongoError::PartlyInserted { inserted: 1, total: 3, reason: "dup".into() }), documents.clone()).unwrap();
-        assert_eq!((after.count, after.refused.as_deref()), (1, Some("1 of 3 went in before one was refused, and stay in: dup")));
+        // The window gets the code, not a sentence it cannot translate.
+        assert_eq!(after.count, 1);
+        let refused = after.refused.expect("a refusal");
+        assert_eq!(refused.code, "mongo.partly_inserted");
+        assert_eq!(refused.params.get("inserted").map(String::as_str), Some("1"));
         assert_eq!(after.rest.as_deref(), Some("[\n  {\n    name: \"b\",\n    n: NumberLong(2)\n  },\n  {\n    name: \"c\"\n  }\n]"));
-        assert_eq!(refused_after(documents, 2, String::new()).rest.as_deref(), Some("{\n  name: \"c\"\n}"), "one left is one document");
+        let one = refused_after(documents, 2, MongoError::Gone);
+        assert_eq!(one.rest.as_deref(), Some("{\n  name: \"c\"\n}"), "one left is one document");
         // All in, the write concern not met: they stay in, and nothing is left to insert again.
         let unconfirmed = outcome(Err(MongoError::Unconfirmed { inserted: 3, reason: "w".into() }), Vec::new()).unwrap();
         assert_eq!((unconfirmed.count, unconfirmed.rest), (3, None));
-        assert!(unconfirmed.refused.is_some_and(|m| m.starts_with("3 went in, but")));
+        assert!(unconfirmed.refused.is_some_and(|e| e.code == "mongo.unconfirmed"));
         assert!(matches!(outcome(Err(MongoError::Gone), Vec::new()), Err(MongoError::Gone)), "none went in: the call failed");
         assert_eq!(outcome(Ok(2), Vec::new()).unwrap(), Inserted { count: 2, refused: None, rest: None });
     }

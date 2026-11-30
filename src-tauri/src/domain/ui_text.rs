@@ -71,6 +71,21 @@ mod tests {
         }
     }
 
+    /// A parse's sentence is its own words with where it stopped, and the
+    /// Russian for that prefix is Russian too: a new kind copied from `en.json`
+    /// leaves an English "line 1, column 6" inside a Russian sentence, which
+    /// no parity test can see.
+    #[test]
+    fn a_parse_sentence_says_where_it_stopped_in_its_own_language() {
+        let ru: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(include_str!("../../../src/locales/ru.json")).unwrap();
+        for kind in crate::domain::mongo::ParseKind::ui_samples() {
+            let code = kind.code();
+            let text = ru.get(code).and_then(|v| v.as_str()).unwrap_or_else(|| panic!("{code} is not in ru.json"));
+            assert!(text.starts_with("строка {line}, столбец {column}: "), "{code}: {text}");
+        }
+    }
+
     /// All codes the domain produces, one sample per variant (`ui_samples`
     /// beside each enum; `architecture.rs` holds the samples complete).
     fn all_codes() -> HashSet<&'static str> {

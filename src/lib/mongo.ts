@@ -1,4 +1,4 @@
-import { locale, t } from "./i18n";
+import { locale, t, type UiError } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { inTauri, requireBackend } from "./backend";
 
@@ -104,8 +104,8 @@ export async function mongoAggregate(target: MongoTarget, pipeline: string, writ
   return invoke<Aggregated>("mongo_aggregate", { target, pipeline, writes });
 }
 
-/** What an insert did; refused part way, why and the documents still to go, as text. */
-export type Inserted = { count: number; refused: string | null; rest: string | null };
+/** What an insert did; refused part way, why — as a code the window translates — and the documents still to go, as text. */
+export type Inserted = { count: number; refused: UiError | null; rest: string | null };
 
 /** `text` is a document or an array of them. */
 export async function mongoInsert(target: MongoTarget, text: string): Promise<Inserted> {
