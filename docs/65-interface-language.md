@@ -528,7 +528,10 @@ debug-бандла: `Resources/ru.lproj/InfoPlist.strings`, `models/…`, `proto
 «Занято контекста»), все исправлены в `f660e65e` вместе с английским, найденным рядом
 (заголовок Usage, диалог настроек записи, где работает фоновый процесс, три строки
 Artifacts). Тесты: 1966 pass / 0 fail, `tsc` чисто.
-**Сделано следом (LC-9g), сверх нарезки:** `McpInstall` с диалогом MCP, `ProviderSettings`,
+**Сделано следом (LC-9g), сверх нарезки:** `MongoPage` (129 мест на экране и подсказки mongosh),
+`PrototypePreview`, `DataPolicy`, `PrototypeAssets`, диалоги доверия, отмотки и конфликта ветки,
+настройки веб-поиска, каталог, редакторы конфигов, превью темы — и все 20 кодов ошибок бэкенда,
+которых не было в `ru.json` (`index.*`, `mcp.*`). Сверху — прежний список: `McpInstall` с диалогом MCP, `ProviderSettings`,
 `DataPolicy`, `PrototypePreview`, статус индекса, диалог удаления worktree, баланс, онбординг и
 мелкие подписи в `hooks/` и `lib/`; `App.tsx` тоже в проверке. Остались `MongoPage` и `Onboarding`
 (остаток строк).
