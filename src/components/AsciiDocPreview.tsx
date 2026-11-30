@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ComponentProps, type MouseEvent } from "react";
 import { openExternal } from "../lib/window";
+import { t } from "../lib/i18n";
 import type { Element as HastElement, Nodes } from "hast";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { createPortal } from "react-dom";
@@ -69,7 +70,7 @@ function Diagram({ source }: { source: string }) {
   }
   return (
     <div className="listingblock">
-      {error && <div className="title">Could not draw the diagram: {error}</div>}
+      {error && <div className="title">{t("ui.asciidoc.diagram", { reason: error })}</div>}
       <pre>{source}</pre>
     </div>
   );
@@ -152,7 +153,7 @@ export function AsciiDocPreview({ text, path, workspace }: { text: string; path:
     else if (/^(https?:|mailto:)/i.test(href)) void openExternal(href);
   };
 
-  if (error) return <div className="file-viewer-note">Could not render: {error}</div>;
+  if (error) return <div className="file-viewer-note">{t("ui.asciidoc.render", { reason: error })}</div>;
   return (
     <div className="adoc" onClick={follow}>
       {content}

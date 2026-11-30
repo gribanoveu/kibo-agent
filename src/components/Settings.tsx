@@ -500,10 +500,9 @@ function ThemePreview({ theme }: { theme: Theme }) {
   return (
     <span className="theme-preview" data-theme={theme} aria-hidden>
       <span className="theme-preview-body">
-        <span className="bubble theme-preview-ask">Why does the index rebuild?</span>
+        <span className="bubble theme-preview-ask">{t("ui.settings.preview.ask")}</span>
         <span className="theme-preview-answer">
-          The watcher reports the path, and <code className="md-code-inline">index_sync.rs</code> updates the
-          keywords. <span className="md-link">Notes</span>
+          {t("ui.settings.preview.answer")} <span className="md-link">{t("ui.settings.preview.notes")}</span>
         </span>
         <span className="theme-preview-diff">
           <span className="diff-row diff-del">

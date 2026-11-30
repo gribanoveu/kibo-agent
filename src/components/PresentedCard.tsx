@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { AppWindow, RotateCcw } from "lucide-react";
 import type { Presented } from "../lib/prototype";
 import "./PresentedCard.css";
@@ -24,9 +25,9 @@ export function RestoredCard({
     <div className="presented restored">
       <RotateCcw size={14} className="presented-icon" aria-hidden />
       <span className="presented-text">
-        <span className="presented-title">Restored version {from}</span>
+        <span className="presented-title">{t("ui.presented.restored", { from })}</span>
         <span className="presented-meta">
-          now version {version}
+          {t("ui.presented.now", { version })}
           {before !== null && ` · the folder before it kept as version ${before}`}
         </span>
       </span>

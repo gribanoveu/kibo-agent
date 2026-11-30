@@ -107,7 +107,7 @@ export function ConfigFileEditor({ label, text, error, note, merge, onSave, onCl
             {merged}
           </p>
         ) : (
-          merge && <p className="config-file-status hint">Paste a snippet anywhere — it is added to the file.</p>
+          merge && <p className="config-file-status hint">{t("ui.config.merge.hint")}</p>
         )}
         {error && <p className="modal-note config-file-error">{error}</p>}
       </div>

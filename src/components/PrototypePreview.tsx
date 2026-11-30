@@ -7,7 +7,7 @@ import type { PrototypePreview as Preview } from "../hooks/usePrototypePreview";
 import { pickSavePath } from "../lib/dialog";
 import { exportPrototype, pointedOf, revealPrototype } from "../lib/prototype";
 import "./PrototypePreview.css";
-import { errorText } from "../lib/i18n";
+import { errorText, t } from "../lib/i18n";
 
 type Props = {
   preview: Preview;
@@ -61,11 +61,11 @@ export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props
   }, [preview.key]);
 
   const options = [
-    { value: NOW, label: "Now", hint: "The folder as it is" },
+    { value: NOW, label: t("ui.proto.version.now"), hint: t("ui.proto.version.now.hint") },
     ...preview.versions
       .slice()
       .reverse()
-      .map((v) => ({ value: `${v.version}`, label: `Version ${v.version}`, hint: v.title })),
+      .map((v) => ({ value: `${v.version}`, label: t("ui.proto.version.n", { version: v.version }), hint: v.title })),
   ];
   const value = preview.shown === null ? NOW : `${preview.shown}`;
 
@@ -82,7 +82,7 @@ export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props
     const page = frame.current;
     page?.requestFullscreen().then(
       () => page.focus(),
-      (e) => onNotify(`Full screen was refused: ${errorText(e)}`),
+      (e) => onNotify(t("ui.proto.fullscreen.refused", { reason: errorText(e) })),
     );
   };
 
@@ -105,12 +105,12 @@ export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props
       <div className="prototype-preview-head">
         <h2 className="prototype-preview-title">
           <AppWindow size={14} />
-          <span className="prototype-preview-title-text">Preview</span>
+          <span className="prototype-preview-title-text">{t("ui.proto.preview")}</span>
         </h2>
         <Dropdown
-          title="Which version the panel shows"
-          heading="Show"
-          label={value === NOW ? "Now" : `Version ${value}`}
+          title={t("ui.proto.version.pick")}
+          heading={t("ui.proto.version.show")}
+          label={value === NOW ? t("ui.proto.version.now") : t("ui.proto.version.n", { version: value })}
           options={options}
           value={value}
           onPick={(picked) => preview.show(picked === NOW ? null : Number(picked))}
@@ -121,19 +121,19 @@ export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props
           <button
             type="button"
             className="prototype-preview-restore"
-            title={onRestore ? "Make the folder this version again — kept as a new version, nothing is lost" : "Wait for the turn to finish"}
+            title={onRestore ? t("ui.proto.restore.hint") : t("ui.proto.restore.wait")}
             disabled={!onRestore}
             onClick={() => preview.shown !== null && onRestore?.(preview.shown)}
           >
             <RotateCcw size={12} />
-            <span className="prototype-preview-restore-label">Restore</span>
+            <span className="prototype-preview-restore-label">{t("ui.proto.restore")}</span>
           </button>
         )}
         {preview.shown === null && (
           <button
             type="button"
             className={`iconbtn${picking ? " on" : ""}`}
-            title={picking ? "Stop pointing (Escape on the page)" : "Point at an element to ask for a change to it alone"}
+            title={picking ? t("ui.proto.point.stop") : t("ui.proto.point.start")}
             aria-pressed={picking}
             onClick={pointer}
           >
@@ -143,26 +143,26 @@ export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props
         <button
           type="button"
           className={`iconbtn prototype-preview-assets${preview.assetsOpen ? " on" : ""}`}
-          title={preview.assetsOpen ? "Hide the pictures" : "Show the pictures in the chat's folder"}
+          title={preview.assetsOpen ? t("ui.proto.assets.hide") : t("ui.proto.assets.show")}
           aria-pressed={preview.assetsOpen}
           onClick={preview.toggleAssets}
         >
           <Images size={13} />
           {(preview.assets?.assets.length ?? 0) > 0 && <span>{preview.assets?.assets.length}</span>}
         </button>
-        <button type="button" className="iconbtn" title="Play full screen — Escape to come back" disabled={!preview.url} onClick={play}>
+        <button type="button" className="iconbtn" title={t("ui.proto.play")} disabled={!preview.url} onClick={play}>
           <Play size={13} />
         </button>
-        <button type="button" className="iconbtn" title="Reload the page" onClick={preview.refresh}>
+        <button type="button" className="iconbtn" title={t("ui.proto.reload")} onClick={preview.refresh}>
           <RotateCw size={13} />
         </button>
-        <button type="button" className="iconbtn" title="Save as one HTML file, for any browser" onClick={saveAs}>
+        <button type="button" className="iconbtn" title={t("ui.proto.save")} onClick={saveAs}>
           <Download size={13} />
         </button>
         <button
           type="button"
           className="iconbtn"
-          title="Show the chat's folder"
+          title={t("ui.proto.folder")}
           onClick={() => revealPrototype(chatId).catch((e) => onNotify(errorText(e)))}
         >
           <FolderOpen size={13} />
@@ -170,19 +170,19 @@ export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props
         <button
           type="button"
           className="iconbtn"
-          title={preview.expanded ? "Back beside the chat" : "Expand over the chat"}
+          title={preview.expanded ? t("ui.proto.collapse") : t("ui.proto.expand")}
           aria-pressed={preview.expanded}
           onClick={preview.toggleExpanded}
         >
           {preview.expanded ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
         </button>
-        <button type="button" className="iconbtn" title="Close the preview" onClick={preview.close}>
+        <button type="button" className="iconbtn" title={t("ui.proto.close")} onClick={preview.close}>
           <X size={14} />
         </button>
       </div>
-      {!preview.url && <p className="prototype-preview-empty">No page yet — ask for one, and it is drawn here.</p>}
+      {!preview.url && <p className="prototype-preview-empty">{t("ui.proto.empty")}</p>}
       {preview.url && (
-        <PrototypeFrame key={preview.key} ref={frame} className="prototype-preview-frame" title="Preview of the page" src={preview.url} />
+        <PrototypeFrame key={preview.key} ref={frame} className="prototype-preview-frame" title={t("ui.proto.frame")} src={preview.url} />
       )}
       {errors.length > 0 && (
         <div className="prototype-preview-errors">
@@ -192,11 +192,11 @@ export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props
               <button
                 type="button"
                 className="prototype-preview-fix"
-                title="Put this error in the message box"
+                title={t("ui.proto.fix.hint")}
                 onClick={() => preview.askFix(`The page shows an error: ${message}. Fix it.`)}
               >
                 <Wrench size={12} />
-                Fix
+                {t("ui.proto.fix")}
               </button>
             </div>
           ))}

@@ -766,8 +766,8 @@ export default function App() {
               <button
                 className="iconbtn"
                 type="button"
-                title={`New chat (${shortcutText("newChat")})`}
-                aria-label="New chat"
+                title={t("ui.chat.new.shortcut", { keys: shortcutText("newChat") })}
+                aria-label={t("ui.chat.new")}
                 data-tour="new-chat"
                 onClick={newChat}
               >
@@ -950,7 +950,7 @@ export default function App() {
         }}
       />
 
-      <Modal title="Tool calls" wide open={logOpen} onClose={() => setLogOpen(false)}>
+      <Modal title={t("ui.log.title")} wide open={logOpen} onClose={() => setLogOpen(false)}>
         <ToolLog
           rows={toolLog.rows}
           total={toolLog.total}

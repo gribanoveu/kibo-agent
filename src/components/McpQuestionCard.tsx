@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { useState } from "react";
 import { openExternal } from "../lib/window";
 import { MessageCircleQuestion } from "lucide-react";
@@ -81,7 +82,7 @@ export function McpQuestionCard({
       {question.mode === "url" ? (
         <>
           <div className="mcp-question-url">{question.url}</div>
-          <div className="mcp-question-note">Opens in your browser. The server is told only that you agreed.</div>
+          <div className="mcp-question-note">{t("ui.mcpq.browser")}</div>
         </>
       ) : (
         question.fields.map((field) => (

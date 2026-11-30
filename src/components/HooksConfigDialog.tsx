@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { Modal } from "./Modal";
 import { HookForm } from "./ConfigEntryForm";
 import { ConfigFileEditor } from "./ConfigFileEditor";
@@ -40,7 +41,7 @@ export function HooksConfigDialog({
         />
       ) : (
       <ConfigFileEditor
-        label="Hooks configuration"
+        label={t("ui.hooks.config")}
         merge={mergeHooks}
         text={view?.text}
         error={error}

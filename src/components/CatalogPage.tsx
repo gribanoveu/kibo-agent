@@ -801,7 +801,7 @@ export function CatalogPage() {
 
   return (
     <Page
-      title="Catalog"
+      title={t("ui.catalog.page")}
       tour="catalog-page"
       bar={
         <>

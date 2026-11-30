@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { Modal } from "./Modal";
 import type { RewindSkip } from "../lib/chat";
 import type { RewindAsk } from "../hooks/useRewind";
@@ -31,7 +32,7 @@ export function RewindDialog({ asked, summarizing = false, onConfirm, onClose }:
   const ready = files.filter((file) => file.skip === null).length;
   return (
     <Modal
-      title="Rewind to before this message?"
+      title={t("ui.rewind.title")}
       open={asked !== null}
       onClose={onClose}
       wide={files.length > 0}
@@ -41,28 +42,24 @@ export function RewindDialog({ asked, summarizing = false, onConfirm, onClose }:
             Cancel
           </button>
           <button type="button" className="btn btn-ghost" onClick={() => onConfirm(true)} disabled={summarizing}>
-            {summarizing ? "Summarizing…" : "Rewind with a summary"}
+            {summarizing ? t("ui.rewind.summarizing") : t("ui.rewind.with_summary")}
           </button>
           <button type="button" className="btn btn-primary" onClick={() => onConfirm(false)} disabled={summarizing}>
-            Rewind
+            {t("ui.rewind")}
           </button>
         </>
       }
     >
       <p className="rewind-text">
-        The messages from this one on are removed from the chat, and this one goes back to the message box to change and
-        send again. With a summary, the agent keeps a short account of what was tried from here on and why it did not
-        work — one request to the model.
+        {t("ui.rewind.text")}
       </p>
       {files.length === 0 ? (
-        <p className="rewind-text">The agent changed no files after it.</p>
+        <p className="rewind-text">{t("ui.rewind.no_files")}</p>
       ) : (
         <>
           <p className="rewind-text">
-            Files the agent changed after it go back to how they were:{" "}
-            <b>
-              {ready} ready · {files.length - ready} left as they are
-            </b>
+            {t("ui.rewind.files")}{" "}
+            <b>{t("ui.rewind.files.count", { ready, left: files.length - ready })}</b>
           </p>
           <ul className="rewind-files">
             {files.map((file) => (

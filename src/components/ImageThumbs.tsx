@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Loader2, X } from "lucide-react";
@@ -39,8 +40,8 @@ export function ImageThumbs({ images, preparing = 0, onRemove, align = "start" }
               <button
                 type="button"
                 className="image-thumb-remove"
-                title="Remove"
-                aria-label={`Remove image ${index + 1}`}
+                title={t("ui.image.remove")}
+                aria-label={t("ui.image.remove.aria", { index: index + 1 })}
                 onClick={() => onRemove(index)}
               >
                 <X size={11} />
@@ -54,8 +55,8 @@ export function ImageThumbs({ images, preparing = 0, onRemove, align = "start" }
           <li
             key={`preparing-${at}`}
             className="image-thumb-pending"
-            aria-label={`Preparing a picture ${at + 1}`}
-            title="Preparing…"
+            aria-label={t("ui.image.preparing.aria", { index: at + 1 })}
+            title={t("ui.image.preparing")}
           >
             <Loader2 size={16} className="image-thumb-spin" aria-hidden="true" />
           </li>

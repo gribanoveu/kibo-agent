@@ -3,7 +3,7 @@ import type { PrototypePreview as Preview } from "../hooks/usePrototypePreview";
 import { pickImages } from "../lib/dialog";
 import { assetUrl, sizeLabel, type Asset } from "../lib/prototype";
 import "./PrototypeAssets.css";
-import { errorText } from "../lib/i18n";
+import { errorText, t } from "../lib/i18n";
 
 type Props = {
   preview: Preview;
@@ -57,7 +57,7 @@ export function PrototypeAssets({ preview, chatId, onNotify }: Props) {
                   <button
                     type="button"
                     className="iconbtn"
-                    title="Put its name in the message"
+                    title={t("ui.proto.assets.name")}
                     onClick={() => preview.askFix(`\`assets/${asset.name}\``)}
                   >
                     <MessageSquarePlus size={12} />

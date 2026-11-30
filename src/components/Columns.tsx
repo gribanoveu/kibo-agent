@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import type { ReactElement } from "react";
 import { PanelResizeHandle } from "./PanelResizeHandle";
 import type { usePanelSizes } from "../hooks/usePanelSizes";
@@ -44,7 +45,7 @@ export function Columns({ ide, chat, page, pageShown, viewer, top, topShown, pan
       </div>,
       topShown && dockHandle,
       <div key="middle" className={`ide-middle${viewer ? " has-file" : ""}`}>
-        {viewer ?? <div className="ide-empty">Pick a file in the tree to read it here.</div>}
+        {viewer ?? <div className="ide-empty">{t("ui.columns.empty")}</div>}
       </div>,
       <PanelResizeHandle
         key="chat-handle"
