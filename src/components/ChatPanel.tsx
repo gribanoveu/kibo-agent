@@ -1462,7 +1462,9 @@ function renderBlock(
             <span className="ico">
               <Brain size={13} />
             </span>
-            <span className="name">{t("ui.chat.thinking")}</span>
+            {/* The round it belongs to is under way here, or it was — the
+                settings already call the thing "размышления". */}
+            <span className="name">{t(streaming ? "ui.chat.thinking" : "ui.chat.thought")}</span>
             <span className="arg reasoning-preview">{block.text.split("\n", 1)[0]}</span>
             <ChevronRight className="chev" size={12} />
           </summary>

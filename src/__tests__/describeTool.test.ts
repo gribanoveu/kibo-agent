@@ -798,14 +798,14 @@ describe("a run of calls in one line", () => {
       tool({ name: "readFile" }),
       tool({ name: "runCommand" }),
     ];
-    expect(describeRun(run)).toBe("Read 2 files, searched a pattern, ran a command");
+    expect(describeRun(run)).toBe("Read 2 files, searched for a match, ran a command");
   });
 
   // Two names for one tool: `deleteFile` and `deleteDirectory` are what older
   // chats saved, and they answer with the same verb and phrase as the new name.
   test("an old name answers as the tool it is", () => {
-    expect(describeRun([tool({ name: "deleteFile" }), tool({ name: "delete" })])).toBe("Deleted 2 items");
-    expect(describeRun([tool({ name: "deleteDirectory" })])).toBe("Deleted an item");
+    expect(describeRun([tool({ name: "deleteFile" }), tool({ name: "delete" })])).toBe("Deleted 2 files");
+    expect(describeRun([tool({ name: "deleteDirectory" })])).toBe("Deleted a file");
     expect(describeActive(tool({ name: "deleteFile", arguments: '{"path":"a.rs"}' }))).toBe("Deleting a.rs");
   });
 

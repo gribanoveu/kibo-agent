@@ -156,7 +156,7 @@ describe("a run of calls", () => {
       ] as Block[]),
     );
     const runs = [...container.querySelectorAll(".tool-run > summary")].map((s) => s.textContent);
-    expect(runs).toEqual(["Read a file, searched a pattern", "Ran a command"]);
+    expect(runs).toEqual(["Read a file, searched for a match", "Ran a command"]);
   });
 
   test("thinking with no calls folds into a line of its own", () => {
