@@ -15,7 +15,7 @@ use crate::domain::ui_error::UiError;
 #[tauri::command]
 pub async fn image_prepare(request: Request<'_>) -> Result<ImagePart, UiError> {
     let InvokeBody::Raw(bytes) = request.body() else {
-        return Err(UiError::raw("expected the image's bytes as the request body"));
+        return Err(UiError::internal("expected the image's bytes as the request body"));
     };
     let bytes = bytes.clone();
     tauri::async_runtime::spawn_blocking(move || image_sanitize::sanitize(&bytes))

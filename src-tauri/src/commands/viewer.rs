@@ -188,7 +188,7 @@ pub fn viewer_ui_language_get() -> UiLanguage {
 #[tauri::command]
 pub fn viewer_text_scale_set(scale: f64) -> Result<(), UiError> {
     if !TEXT_SCALES.contains(&scale) {
-        return Err(UiError::raw(format!("text size {scale} is out of range")));
+        return Err(crate::domain::settings::SettingsError::TextScale { scale: scale.to_string() }.into());
     }
     let json = serde_json::to_vec(&ViewerSettings { text_scale: Some(scale) }).map_err(UiError::raw)?;
     let path = settings_path()?;

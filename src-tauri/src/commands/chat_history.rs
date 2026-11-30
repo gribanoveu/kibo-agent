@@ -153,10 +153,10 @@ pub async fn chat_move_to_worktree(id: String, state: State<'_, Arc<AgentState>>
 fn move_to_worktree(id: &str, state: &AgentState) -> Result<String, UiError> {
     let record = chat_store::load(id).map_err(UiError::from)?;
     if record.role.is_some() {
-        return Err("only an agent chat can move to a worktree".into());
+        return Err(crate::domain::git_branches::WorktreeError::NeedsAgent.into());
     }
     if record.worktree_base.is_some() {
-        return Err("this chat is already in its own worktree".into());
+        return Err(crate::domain::git_branches::WorktreeError::AlreadyInOne.into());
     }
     state.ensure_chat_idle(id)?;
     let root = std::path::Path::new(&record.workspace).canonicalize().map_err(UiError::from)?;

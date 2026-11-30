@@ -1,6 +1,7 @@
 //! What the window's turns are reached through: each chat's `SessionHandle`,
 //! the open folder, the approval policy and the mode — and who may start a turn.
 
+use crate::domain::turn::TurnBusy;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -189,17 +190,14 @@ impl AgentState {
         let mut sessions = self.sessions.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let handle = Arc::clone(sessions.entry(chat_id.to_string()).or_default());
         if handle.is_running() {
-            return Err(UiError::raw("this chat's turn is already running"));
+            return Err(TurnBusy::Running.into());
         }
         if !resume && handle.paused.load(Ordering::SeqCst) {
-            return Err(UiError::raw("this chat's turn is waiting for approval — resume or stop it first"));
+            return Err(TurnBusy::Waiting.into());
         }
         let running = sessions.values().filter(|s| s.is_running()).count() as u32;
         if running >= limit {
-            return Err(UiError::raw(format!(
-                "{running} turns are already running — the parallel-turns limit. \
-                 Wait for one to finish, or raise it in Settings"
-            )));
+            return Err(TurnBusy::LimitReached { running }.into());
         }
         *handle.running_root.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(workspace.to_path_buf());
         handle.paused.store(false, Ordering::SeqCst);
@@ -381,7 +379,7 @@ impl AgentState {
         let root = crate::infra::paths::canonicalize_plain(std::path::Path::new(&record.workspace))
             .map_err(|e| UiError::internal(format!("cannot open the chat's folder {}: {e}", record.workspace)))?;
         if !root.is_dir() {
-            return Err(UiError::raw(format!("the chat's folder {} is not a folder", record.workspace)));
+            return Err(crate::domain::workspace::WorkspaceError::NotAFolder { path: record.workspace.clone() }.into());
         }
         Ok((root, record.worktree_base))
     }

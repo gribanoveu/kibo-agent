@@ -184,6 +184,46 @@ pub enum DecisionError {
     Missing(String),
     #[error("decision for unknown tool call {0}")]
     Unknown(String),
+    /// The call the question was asked about has ended: nothing is left to decide.
+    #[error("the question is no longer open: its call has ended")]
+    Closed,
+}
+
+/// Why a chat's turn cannot start, or cannot be decided: what already runs,
+/// what waits for an answer, or a question whose call has ended. Each with a
+/// code, so the screen says it in the window's language (`docs/65`).
+#[derive(Debug, thiserror::Error)]
+pub enum TurnBusy {
+    #[error("this chat's turn is already running")]
+    Running,
+    #[error("this chat's turn is waiting for approval — resume or stop it first")]
+    Waiting,
+    #[error("{running} turns are already running — the parallel-turns limit. Wait for one to finish, or raise the limit in Settings")]
+    LimitReached { running: u32 },
+}
+
+impl crate::domain::ui_text::UiText for TurnBusy {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::Running => "turn.busy",
+            Self::Waiting => "turn.waiting",
+            Self::LimitReached { .. } => "turn.limit",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::LimitReached { running } => vec![("running", running.to_string())],
+            Self::Running | Self::Waiting => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl TurnBusy {
+    pub fn ui_samples() -> Vec<Self> {
+        vec![Self::Running, Self::Waiting, Self::LimitReached { running: 2 }]
+    }
 }
 
 impl crate::domain::ui_text::UiText for DecisionError {
@@ -191,12 +231,14 @@ impl crate::domain::ui_text::UiText for DecisionError {
         match self {
             Self::Missing(_) => "turn.decision_missing",
             Self::Unknown(_) => "turn.decision_unknown",
+            Self::Closed => "turn.decision_closed",
         }
     }
 
     fn params(&self) -> Vec<(&'static str, String)> {
         match self {
             Self::Missing(call) | Self::Unknown(call) => vec![("call", call.clone())],
+            Self::Closed => Vec::new(),
         }
     }
 }
@@ -204,7 +246,7 @@ impl crate::domain::ui_text::UiText for DecisionError {
 #[cfg(test)]
 impl DecisionError {
     pub fn ui_samples() -> Vec<Self> {
-        vec![Self::Missing("call-1".into()), Self::Unknown("call-1".into())]
+        vec![Self::Missing("call-1".into()), Self::Unknown("call-1".into()), Self::Closed]
     }
 }
 

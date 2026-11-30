@@ -601,6 +601,30 @@ pub enum SettingsError {
     /// renamed, so the user can retry once it is reachable.
     #[error(transparent)]
     Credentials(#[from] CredentialsError),
+    #[error("a provider needs a name")]
+    ProviderNeedsName,
+    #[error("a provider needs a base URL")]
+    ProviderNeedsUrl,
+    #[error("temperature is between 0 and 2")]
+    TemperatureRange,
+    #[error("top P is between 0 and 1")]
+    TopPRange,
+    #[error("turn limits are at least 1")]
+    TurnLimit,
+    #[error("a kubeconfig needs a name")]
+    KubeconfigNeedsName,
+    #[error("give the whole path, from / or ~")]
+    KubeconfigNeedsPath,
+    #[error("there is no file at {path}")]
+    KubeconfigMissing { path: String },
+    #[error("a namespace needs a name")]
+    NamespaceNeedsName,
+    #[error("Tavily refused this key — check it and save it again")]
+    TavilyKeyRefused,
+    #[error("could not ask Tavily what the key has spent: {reason}")]
+    TavilyBalance { reason: String },
+    #[error("text size {scale} is out of range")]
+    TextScale { scale: String },
 }
 
 impl UiText for AppDirError {
@@ -652,6 +676,18 @@ impl UiText for SettingsError {
             Self::Serialize(_) => "settings.serialize",
             Self::NameTaken(_) => "settings.name_taken",
             Self::Credentials(e) => e.code(),
+            Self::ProviderNeedsName => "settings.provider_name",
+            Self::ProviderNeedsUrl => "settings.provider_url",
+            Self::TemperatureRange => "settings.temperature",
+            Self::TopPRange => "settings.top_p",
+            Self::TurnLimit => "settings.turn_limit",
+            Self::KubeconfigNeedsName => "settings.kubeconfig_name",
+            Self::KubeconfigNeedsPath => "settings.kubeconfig_path",
+            Self::KubeconfigMissing { .. } => "settings.kubeconfig_missing",
+            Self::NamespaceNeedsName => "settings.namespace_name",
+            Self::TavilyKeyRefused => "settings.tavily_key",
+            Self::TavilyBalance { .. } => "settings.tavily_balance",
+            Self::TextScale { .. } => "settings.text_scale",
         }
     }
 
@@ -663,6 +699,18 @@ impl UiText for SettingsError {
             Self::Parse(e) | Self::Serialize(e) => reason(e),
             Self::NameTaken(name) => vec![("name", name.clone())],
             Self::Credentials(e) => e.params(),
+            Self::KubeconfigMissing { path } => vec![("path", path.clone())],
+            Self::TavilyBalance { reason } => vec![("reason", reason.clone())],
+            Self::TextScale { scale } => vec![("scale", scale.clone())],
+            Self::ProviderNeedsName
+            | Self::ProviderNeedsUrl
+            | Self::TemperatureRange
+            | Self::TopPRange
+            | Self::TurnLimit
+            | Self::KubeconfigNeedsName
+            | Self::KubeconfigNeedsPath
+            | Self::NamespaceNeedsName
+            | Self::TavilyKeyRefused => Vec::new(),
         }
     }
 }
@@ -709,6 +757,18 @@ impl SettingsError {
             Self::Serialize(serde_json::from_str::<u8>("x").unwrap_err()),
             Self::NameTaken("local".into()),
             Self::Credentials(CredentialsError::Save("disk full".into())),
+            Self::ProviderNeedsName,
+            Self::ProviderNeedsUrl,
+            Self::TemperatureRange,
+            Self::TopPRange,
+            Self::TurnLimit,
+            Self::KubeconfigNeedsName,
+            Self::KubeconfigNeedsPath,
+            Self::KubeconfigMissing { path: "/x".into() },
+            Self::NamespaceNeedsName,
+            Self::TavilyKeyRefused,
+            Self::TavilyBalance { reason: "offline".into() },
+            Self::TextScale { scale: "9".into() },
         ]
     }
 }

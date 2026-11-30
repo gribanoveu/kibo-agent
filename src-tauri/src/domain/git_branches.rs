@@ -66,6 +66,12 @@ pub enum WorktreeError {
     StillOpen,
     #[error("{path} is not a folder Kibo has opened")]
     NotOpened { path: String },
+    /// A chat in a role has its own place already (a Kubernetes namespace, a
+    /// prototype's folder); there is no branch for it to move onto.
+    #[error("only an agent chat can move to a worktree")]
+    NeedsAgent,
+    #[error("this chat is already in its own worktree")]
+    AlreadyInOne,
 }
 
 impl crate::domain::ui_text::UiText for WorktreeError {
@@ -73,6 +79,8 @@ impl crate::domain::ui_text::UiText for WorktreeError {
         match self {
             Self::StillOpen => "worktree.still_open",
             Self::NotOpened { .. } => "worktree.not_opened",
+            Self::NeedsAgent => "worktree.needs_agent",
+            Self::AlreadyInOne => "worktree.already_in_one",
         }
     }
 
@@ -80,6 +88,7 @@ impl crate::domain::ui_text::UiText for WorktreeError {
         match self {
             Self::StillOpen => Vec::new(),
             Self::NotOpened { path } => vec![("path", path.clone())],
+            Self::NeedsAgent | Self::AlreadyInOne => Vec::new(),
         }
     }
 }
@@ -89,7 +98,7 @@ impl WorktreeError {
     /// One per variant — the catalog test checks each, `architecture.rs`
     /// holds the list complete.
     pub fn ui_samples() -> Vec<Self> {
-        vec![Self::StillOpen, Self::NotOpened { path: "/x".into() }]
+        vec![Self::StillOpen, Self::NotOpened { path: "/x".into() }, Self::NeedsAgent, Self::AlreadyInOne]
     }
 }
 

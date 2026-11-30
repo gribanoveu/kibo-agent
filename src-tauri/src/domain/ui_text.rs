@@ -91,6 +91,7 @@ mod tests {
         check(crate::services::turn_setup::TurnSetupError::ui_samples(), &mut codes);
         check(crate::domain::chat_record::ChatError::ui_samples(), &mut codes);
         check(crate::domain::git_branches::WorktreeError::ui_samples(), &mut codes);
+        check(crate::domain::turn::TurnBusy::ui_samples(), &mut codes);
         codes
     }
 

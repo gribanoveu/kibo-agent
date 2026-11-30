@@ -3,6 +3,7 @@
 //! saves it. A saved one opens, archives and goes with `chat_load`,
 //! `chat_set_archived` and `chat_delete`, as the agent's do.
 
+use crate::domain::turn::TurnBusy;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -73,14 +74,14 @@ impl PlainChatState {
         let mut sessions = self.sessions.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let session = Arc::clone(sessions.entry(chat_id.to_string()).or_default());
         if session.running.load(Ordering::SeqCst) {
-            return Err(UiError::raw("this chat's turn is already running"));
+            return Err(TurnBusy::Running.into());
         }
         if !resume && session.paused.load(Ordering::SeqCst) {
-            return Err(UiError::raw("this chat's turn is waiting for approval — resume or stop it first"));
+            return Err(TurnBusy::Waiting.into());
         }
         let running = sessions.values().filter(|session| session.running.load(Ordering::SeqCst)).count() as u32;
         if running >= limit {
-            return Err(UiError::raw(format!("{running} chat turns are already running — wait for one to finish, or raise the parallel-turns limit in Settings")));
+            return Err(TurnBusy::LimitReached { running }.into());
         }
         session.running.store(true, Ordering::SeqCst);
         session.paused.store(false, Ordering::SeqCst);
@@ -149,7 +150,7 @@ pub async fn plain_chat_resume<R: Runtime>(
 /// turns only, and as long as the app runs, as the agent's is.
 #[tauri::command]
 pub fn plain_chat_always_allow(tool: String, state: State<'_, Arc<PlainChatState>>) -> Result<(), UiError> {
-    state.approval.lock().map_err(|_| UiError::raw("approval lock poisoned"))?.allow_always(&tool).map_err(UiError::from)
+    state.approval.lock().map_err(|_| UiError::internal("approval lock poisoned"))?.allow_always(&tool).map_err(UiError::from)
 }
 
 /// Off the event loop: a turn is synchronous — provider calls and tool calls —
@@ -174,7 +175,7 @@ where
     let board: Arc<dyn crate::domain::board::TaskBoard> = app.state::<Arc<crate::infra::board_store::Board>>().inner().clone();
     let embeddings = app.state::<Arc<crate::services::workspace_index::WorkspaceIndex>>().embeddings();
     let mongo = super::chat::mongo_servers_of(&app);
-    let approval = state.approval.lock().map_err(|_| UiError::raw("approval lock poisoned"))?.clone();
+    let approval = state.approval.lock().map_err(|_| UiError::internal("approval lock poisoned"))?.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _running = running;
         let cancelled = || session.cancel.load(Ordering::SeqCst);

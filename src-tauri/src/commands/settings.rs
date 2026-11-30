@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use crate::domain::command_exec::{ShellKind, ShellOption};
 use crate::domain::kube::{KubeContexts, KubePin};
 use crate::domain::provider_balance::ProviderBalance;
+use crate::domain::settings::SettingsError;
 use crate::domain::settings::{KubeSettings, Kubeconfig, ProviderConfig, ReplyLanguage, TurnLimits, UiLanguage, WebSearchBackend, WebSearchPlace};
 use crate::infra::kube_client::Clusters;
 use crate::infra::master_key::{self, KeyStore};
@@ -92,16 +93,16 @@ pub async fn llm_provider_save(provider: ProviderConfig, renamed_from: Option<St
 
 fn save_provider(mut provider: ProviderConfig, renamed_from: Option<&str>) -> Result<(), UiError> {
     if provider.id.trim().is_empty() {
-        return Err(UiError::raw("a provider needs a name"));
+        return Err(SettingsError::ProviderNeedsName.into());
     }
     if provider.base_url.trim().is_empty() {
-        return Err(UiError::raw("a provider needs a base URL"));
+        return Err(SettingsError::ProviderNeedsUrl.into());
     }
     if provider.temperature.is_some_and(|t| !(0.0..=2.0).contains(&t)) {
-        return Err(UiError::raw("temperature is between 0 and 2"));
+        return Err(SettingsError::TemperatureRange.into());
     }
     if provider.top_p.is_some_and(|p| !(0.0..=1.0).contains(&p)) {
-        return Err(UiError::raw("top P is between 0 and 1"));
+        return Err(SettingsError::TopPRange.into());
     }
     // Refused here rather than at the first turn, where a certificate that
     // does not parse would read as a provider that does not answer.
@@ -202,8 +203,8 @@ pub async fn web_search_usage() -> Result<Option<crate::domain::web_search::WebU
     match asked {
         None => Ok(None),
         Some(Ok(usage)) => Ok(Some(usage)),
-        Some(Err(WebSearchError::KeyRefused)) => Err(UiError::raw("Tavily refused this key — check it and save it again")),
-        Some(Err(e)) => Err(UiError::raw(format!("could not ask Tavily what the key has spent: {e}"))),
+        Some(Err(WebSearchError::KeyRefused)) => Err(SettingsError::TavilyKeyRefused.into()),
+        Some(Err(e)) => Err(SettingsError::TavilyBalance { reason: e.to_string() }.into()),
     }
 }
 
@@ -265,7 +266,7 @@ pub fn ui_language_set<R: Runtime>(app: AppHandle<R>, language: UiLanguage) -> R
 pub fn llm_turn_limits_set(limits: TurnLimits) -> Result<(), UiError> {
     // A zero would end every turn before its first round — or refuse it.
     if limits.rounds == 0 || limits.budget == 0 || limits.parallel == 0 {
-        return Err(UiError::raw("turn limits are at least 1"));
+        return Err(SettingsError::TurnLimit.into());
     }
     llm_session::set_turn_limits(limits).map_err(UiError::from)
 }
@@ -282,14 +283,14 @@ pub fn kube_settings_get() -> Result<KubeSettings, UiError> {
 pub fn kubeconfig_save(name: String, path: String) -> Result<(), UiError> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(UiError::raw("a kubeconfig needs a name"));
+        return Err(SettingsError::KubeconfigNeedsName.into());
     }
     let path = expand_home(path.trim()).ok_or("the path starts with ~, and there is no home folder")?;
     if !path.is_absolute() {
-        return Err(UiError::raw("give the whole path, from / or ~"));
+        return Err(SettingsError::KubeconfigNeedsPath.into());
     }
     if !path.is_file() {
-        return Err(UiError::raw(format!("there is no file at {}", path.display())));
+        return Err(SettingsError::KubeconfigMissing { path: path.display().to_string() }.into());
     }
     let config = Kubeconfig { name: name.to_string(), path: path.to_string_lossy().into_owned(), production: false };
     kubeconfigs::save(config).map_err(UiError::from)
@@ -335,7 +336,7 @@ pub async fn kube_namespaces(pin: KubePin, clusters: State<'_, Arc<Clusters>>) -
 pub fn kube_namespace_remember(kubeconfig: String, namespace: String) -> Result<(), UiError> {
     let namespace = namespace.trim();
     if namespace.is_empty() {
-        return Err(UiError::raw("a namespace needs a name"));
+        return Err(SettingsError::NamespaceNeedsName.into());
     }
     kubeconfigs::remember_namespace(&kubeconfig, namespace).map_err(UiError::from)
 }

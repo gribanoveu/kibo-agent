@@ -417,7 +417,7 @@ pub fn chat_answer_mcp_question(id: String, answer: McpAnswer, questions: State<
     if questions.answer(&id, answer) {
         Ok(())
     } else {
-        Err("the question is no longer open: its call has ended".into())
+        Err(crate::domain::turn::DecisionError::Closed.into())
     }
 }
 
