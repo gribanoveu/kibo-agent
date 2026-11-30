@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { render, screen, fireEvent, act, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, act, cleanup, within } from "@testing-library/react";
 import { ProviderSettings } from "../components/ProviderSettings";
 import type { LlmSettings, ProviderConfig } from "../lib/settings";
 import { BUILTIN_PROVIDERS, KNOWN_PROVIDERS } from "../lib/builtinProviders";
@@ -706,10 +706,13 @@ describe("where the keys are kept", () => {
     return moved;
   };
 
-  test("the file is the default, and the keychain is offered", () => {
+  test("the file is the default, and the keychain is offered", async () => {
     const moved = withStore("file");
 
-    expect(screen.getByText(/sealed in ~\/\.kibo/)).toBeTruthy();
+    // The note lives in the info tip beside the key now, not under the form.
+    const key = screen.getByText("API key").closest(".modal-field") as HTMLElement;
+    fireEvent.click(within(key).getByRole("button", { name: "More info" }));
+    expect(await screen.findByText(/sealed in ~\/\.kibo/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Move to keychain" }));
     expect(moved).toEqual(["keychain"]);
   });

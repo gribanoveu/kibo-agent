@@ -5,6 +5,7 @@ import { EFFORTS, filterBy, filterModels, freeName } from "../lib/providerForm";
 import { Certificate } from "./Certificate";
 import { builtinSourceOf, isBuiltIn, KNOWN_PROVIDERS, type BuiltinProvider } from "../lib/builtinProviders";
 import "./ProviderSettings.css";
+import { InfoTip } from "./InfoTip";
 import "./Segmented.css";
 import { matches } from "../lib/shortcuts";
 import { errorText, t, useT, type MessageKey } from "../lib/i18n";
@@ -314,7 +315,10 @@ export function ProviderSettings({
             />
           </div>
           <div className="modal-field">
-            <label>{t("ui.prov.key")}</label>
+            <label>
+              {t("ui.prov.key")}
+              <InfoTip below text={keyStoreText(t, settings?.keyStore ?? "file")} />
+            </label>
             <input
               type="password"
               value={apiKey ?? ""}
@@ -369,7 +373,10 @@ export function ProviderSettings({
             </div>
           )}
           <div className="modal-field">
-            <label>{t("ui.prov.images")}</label>
+            <label>
+              {t("ui.prov.images")}
+              <InfoTip below text={t("ui.prov.images.note")} />
+            </label>
             <div className="segmented" role="radiogroup" aria-label={t("ui.prov.images")}>
               {([
                 [false, t("ui.prov.images.text")],
@@ -388,9 +395,6 @@ export function ProviderSettings({
               ))}
             </div>
           </div>
-          <p className="modal-note settings-hint">
-            {t("ui.prov.images.note")}
-          </p>
         </section>
 
         <section className="provider-card">
@@ -436,7 +440,10 @@ export function ProviderSettings({
             </div>
           </div>
           <div className="modal-field">
-            <label>{t("ui.prov.context")}</label>
+            <label>
+              {t("ui.prov.context")}
+              <InfoTip below text={t("ui.prov.context.note")} />
+            </label>
             <input
               type="text"
               inputMode="numeric"
@@ -445,9 +452,6 @@ export function ProviderSettings({
               onChange={(e) => edit({ contextLimit: e.target.value.replace(/\D/g, "") })}
             />
           </div>
-          <p className="modal-note settings-hint">
-            {t("ui.prov.context.note")}
-          </p>
         </section>
 
         <Certificate
@@ -488,6 +492,11 @@ export function ProviderSettings({
  * Opt-in: the keychain asks the user for access, which on a first launch reads
  * as distrust — and after every update, for an ad-hoc signed build.
  */
+/** The note beside the key: how the keys are kept, said once, in the tip. */
+function keyStoreText(t: typeof import("../lib/i18n").t, store: KeyStore): string {
+  return store === "keychain" ? t("ui.prov.keys.keychain") : t("ui.prov.keys.file");
+}
+
 function KeyStorage({
   store,
   busy,
@@ -500,9 +509,6 @@ function KeyStorage({
   const inKeychain = store === "keychain";
   return (
     <div className="provider-key-store">
-      <p className="modal-note">
-        {inKeychain ? t("ui.prov.keys.keychain") : t("ui.prov.keys.file")}
-      </p>
       {onMove && (
         <button
           type="button"
