@@ -15,8 +15,6 @@ use crate::domain::artifacts::ArtifactError;
 use crate::domain::code_host::CodeHostError;
 use crate::domain::dictation::DictationError;
 use crate::domain::meeting::MeetingError;
-use crate::domain::mongo::MongoError;
-use crate::domain::prototype::PrototypeError;
 use crate::domain::ui_error::UiError;
 use crate::infra::daily_metrics::DailyMetricsError;
 use crate::infra::tool_call_log::ToolCallLogError;
@@ -39,7 +37,5 @@ untranslated!(
     DailyMetricsError,
     DictationError,
     MeetingError,
-    MongoError,
-    PrototypeError,
     ToolCallLogError,
 );

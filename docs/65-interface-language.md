@@ -648,7 +648,17 @@ running», `[from]`, `[what to focus on]`, «— from {server}» для пром
   параметром `{reason}`: рамка переводится, текст нет. Мутационный прогон 5/5: счётчик меток взят из
   комментариев, пустая доска названа кодом непустой, файлы склеены через «; », код ответа подменён
   нулём, в параметр подмешан пробел — все пойманы тестом каталога.
-- **LC-12. Области, уходящие `raw`** — осталось два подэтапа: b) `MongoError`, `ArtifactError`, `PrototypeError`; c) `MeetingError`,
+- **LC-12b. Mongo и прототип — сделано 2026-11-30.** `MongoError` (18 кодов) и `PrototypeError`
+  (12 кодов, с делегированием вложенным `AppDirError` и `ChatError`) получили `UiText`, образцы, строки
+  в `architecture.rs` и ключи; из `untranslated!` сняты. `ArtifactError` остался намеренно: он
+  оборачивает `MeetingError`, у которого кодов ещё нет, — его место после LC-12c. Мутационный прогон
+  5/5: стадия конвейера выпала из параметров, «всего» на одну больше вставленного, мегабайты посчитаны
+  по 1000, вложенная ошибка потеряла код, в список открытых подмешан разделитель — все пойманы.
+  **Потолок этого подэтапа:** у `MongoError` в параметрах остаются английскими слова самого парсера
+  (`line 1, column 2: unexpected text after the value`), а также фразы `the filter` / `a field` /
+  `an array of conditions` — они наши, но их перевод требует вариантов у `ParseError` и enum'а полей:
+  это отдельный шаг, LC-12d.
+- **LC-12c. Остальные области** — `MeetingError`, `ArtifactError` (после `MeetingError`),
   `DictationError`, `CodeHostError`, `DailyMetricsError`, `ToolCallLogError`. Отказ про системную
   настройку в `commands/meeting.rs` входит в (c) — он ждёт `UiText` у `MeetingError`.
 - **LC-13. Enum'ы без `UiText`:** `KubeError`, `SkillError`, `FileTreeError`, `HooksConfigError`,

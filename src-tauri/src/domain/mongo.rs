@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use thiserror::Error;
 
+use super::ui_text::UiText;
+
 /// A saved connection, as it is sealed: the URI carries the password.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Connection {
@@ -253,6 +255,81 @@ pub enum MongoError {
     SameName { name: String, count: usize },
     #[error("this pipeline writes with {0}, and the agent only reads — leave the stage out")]
     Writes(&'static str),
+}
+
+impl UiText for MongoError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::NoConnection(_) => "mongo.no_connection",
+            Self::BadUri(_) => "mongo.bad_uri",
+            Self::NoName => "mongo.no_name",
+            Self::BadInput { .. } => "mongo.bad_input",
+            Self::WrongShape { .. } => "mongo.wrong_shape",
+            Self::BadValue { .. } => "mongo.bad_value",
+            Self::IdChanged => "mongo.id_changed",
+            Self::Gone => "mongo.gone",
+            Self::TimedOut => "mongo.timed_out",
+            Self::FindClosed => "mongo.find_closed",
+            Self::PartlyInserted { .. } => "mongo.partly_inserted",
+            Self::Unconfirmed { .. } => "mongo.unconfirmed",
+            Self::Server(_) => "mongo.server",
+            Self::Store(_) => "mongo.store",
+            Self::NoneOpen => "mongo.none_open",
+            Self::NotOpen { .. } => "mongo.not_open",
+            Self::SameName { .. } => "mongo.same_name",
+            Self::Writes(_) => "mongo.writes",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::NoConnection(name) => vec![("name", name.clone())],
+            Self::BadUri(reason) => vec![("reason", reason.clone())],
+            // The parser's own words, with where they stopped: the frame is ours.
+            Self::BadInput { what, error } => vec![("what", (*what).to_string()), ("error", error.to_string())],
+            Self::WrongShape { what, expected } => vec![("what", (*what).to_string()), ("expected", (*expected).to_string())],
+            Self::BadValue { field, error } => vec![("field", field.clone()), ("error", error.to_string())],
+            Self::PartlyInserted { inserted, total, reason } => {
+                vec![("inserted", inserted.to_string()), ("total", total.to_string()), ("reason", reason.clone())]
+            }
+            Self::Unconfirmed { inserted, reason } => vec![("inserted", inserted.to_string()), ("reason", reason.clone())],
+            // The server's answer, and the store's: foreign text under our frame.
+            Self::Server(reason) | Self::Store(reason) => vec![("reason", reason.clone())],
+            Self::NotOpen { name, open } => vec![("name", name.clone()), ("open", open.clone())],
+            Self::SameName { name, count } => vec![("name", name.clone()), ("count", count.to_string())],
+            Self::Writes(stage) => vec![("stage", (*stage).to_string())],
+            Self::NoName | Self::IdChanged | Self::Gone | Self::TimedOut | Self::FindClosed | Self::NoneOpen => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl MongoError {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        let parse = || ParseError { line: 1, column: 2, message: "unexpected text after the value".into() };
+        vec![
+            Self::NoConnection("Local".into()),
+            Self::BadUri("a connection string starts with mongodb:// or mongodb+srv://".into()),
+            Self::NoName,
+            Self::BadInput { what: "the filter", error: parse() },
+            Self::WrongShape { what: "a field", expected: "an array of conditions" },
+            Self::BadValue { field: "at".into(), error: parse() },
+            Self::IdChanged,
+            Self::Gone,
+            Self::TimedOut,
+            Self::FindClosed,
+            Self::PartlyInserted { inserted: 2, total: 3, reason: "duplicate key".into() },
+            Self::Unconfirmed { inserted: 2, reason: "write concern not met".into() },
+            Self::Server("connection refused".into()),
+            Self::Store("disk full".into()),
+            Self::NoneOpen,
+            Self::NotOpen { name: "Local".into(), open: "Local, Staging".into() },
+            Self::SameName { name: "Local".into(), count: 2 },
+            Self::Writes("$out"),
+        ]
+    }
 }
 
 /// A `mongodb://` or `mongodb+srv://` URI with a host. The driver checks the
