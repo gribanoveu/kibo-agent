@@ -43,6 +43,10 @@ impl ApprovalPolicy {
             // allow runCommand" — CA-12.6, F-2.5. Auto still means not asking.
             ToolCall::RunCommand(request) => match command_risk::classify_with(&request.command, &self.git_aliases) {
                 CommandRisk::ReadOnly => false,
+                // Auto is a turn run unattended, not a licence to lose work
+                // that no restart brings back: a tree deleted or a disk
+                // rewritten asks in every mode.
+                CommandRisk::Unrecoverable(_) => true,
                 CommandRisk::AlwaysAsk(_) => !self.skip_all,
                 CommandRisk::Ask => self.requires_approval(ToolName::RunCommand, true),
             },
@@ -52,6 +56,9 @@ impl ApprovalPolicy {
             // Others are notified of it, as of a push: one "always allow"
             // given for a draft is not given for every one after.
             ToolCall::PullRequestCreate(_) => !self.skip_all,
+            // The app's own tool removes a whole tree, and `rm -rf` on the same
+            // folder asks in every mode: one loss, one answer (finding 3).
+            ToolCall::Delete(args) if args.recursive.unwrap_or(false) => true,
             _ => self.requires_approval(call.name(), call.is_risky()),
         }
     }
@@ -62,11 +69,14 @@ impl ApprovalPolicy {
         match call {
             ToolCall::RunCommand(crate::domain::command_exec::CommandRequest { command, .. }) => {
                 match command_risk::classify_with(command, &self.git_aliases) {
-                    CommandRisk::AlwaysAsk(why) => Some(why),
+                    CommandRisk::AlwaysAsk(why) | CommandRisk::Unrecoverable(why) => Some(why),
                     _ => None,
                 }
             }
             ToolCall::PullRequestCreate(_) => Some("opens a pull request its reviewers are notified of".to_string()),
+            ToolCall::Delete(args) if args.recursive.unwrap_or(false) => {
+                Some("removes a folder with everything in it".to_string())
+            }
             _ => None,
         }
     }
