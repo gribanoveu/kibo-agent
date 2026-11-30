@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::settings::Kubeconfig;
+use super::ui_text::UiText;
 
 /// Where a chat works: a kubeconfig from Settings by name, one of its
 /// contexts, a namespace. Kept with the chat, so switching the namespace in one
@@ -77,6 +78,53 @@ pub enum KubeError {
     /// model's to say.
     #[error("`{asked}` is served by more than one API group — name one of: {options}")]
     AmbiguousKind { asked: String, options: String },
+}
+
+impl UiText for KubeError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::Kubeconfig(_) => "kube.kubeconfig",
+            Self::Timeout(_) => "kube.timeout",
+            Self::Cluster(_) => "kube.cluster",
+            Self::Forbidden(_) => "kube.forbidden",
+            Self::Unreachable(_) => "kube.unreachable",
+            Self::NoExec(_) => "kube.no_exec",
+            Self::NotFound(_) => "kube.not_found",
+            Self::UnknownKind(_) => "kube.unknown_kind",
+            Self::AmbiguousKind { .. } => "kube.ambiguous_kind",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::Timeout(seconds) => vec![("seconds", seconds.to_string())],
+            Self::UnknownKind(kind) => vec![("kind", kind.clone())],
+            Self::AmbiguousKind { asked, options } => vec![("asked", asked.clone()), ("options", options.clone())],
+            // The server's own answer, and the OS's: foreign text under our frame.
+            Self::Kubeconfig(reason) | Self::Cluster(reason) | Self::Forbidden(reason) | Self::Unreachable(reason) | Self::NoExec(reason) | Self::NotFound(reason) => {
+                vec![("reason", reason.clone())]
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+impl KubeError {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        vec![
+            Self::Kubeconfig("/x/config: no such file".into()),
+            Self::Timeout(30),
+            Self::Cluster("connection reset".into()),
+            Self::Forbidden("pods is forbidden".into()),
+            Self::Unreachable("no route to host".into()),
+            Self::NoExec("upgrade refused".into()),
+            Self::NotFound("deployments.apps \"x\" not found".into()),
+            Self::UnknownKind("widget".into()),
+            Self::AmbiguousKind { asked: "deployment".into(), options: "apps/v1, extensions/v1beta1".into() },
+        ]
+    }
 }
 
 /// One kind the cluster serves, as discovery reported it.

@@ -375,6 +375,11 @@ fn every_ui_text_variant_has_a_sample() {
         ("domain/code_host.rs", "pub enum CodeHostError", "CodeHostError", crate::domain::code_host::CodeHostError::ui_samples().len()),
         ("infra/daily_metrics.rs", "pub enum DailyMetricsError", "DailyMetricsError", crate::infra::daily_metrics::DailyMetricsError::ui_samples().len()),
         ("infra/tool_call_log.rs", "pub enum ToolCallLogError", "ToolCallLogError", crate::infra::tool_call_log::ToolCallLogError::ui_samples().len()),
+        ("domain/kube.rs", "pub enum KubeError", "KubeError", crate::domain::kube::KubeError::ui_samples().len()),
+        ("domain/web_search.rs", "pub enum WebSearchError", "WebSearchError", crate::domain::web_search::WebSearchError::ui_samples().len()),
+        ("domain/skills.rs", "pub enum SkillError", "SkillError", crate::domain::skills::SkillError::ui_samples().len()),
+        ("domain/file_tree.rs", "pub enum FileTreeError", "FileTreeError", crate::domain::file_tree::FileTreeError::ui_samples().len()),
+        ("domain/hooks.rs", "pub enum HooksConfigError", "HooksConfigError", crate::domain::hooks::HooksConfigError::ui_samples().len()),
     ];
     let mut failures = Vec::new();
     for (file, decl, name, samples) in cases {

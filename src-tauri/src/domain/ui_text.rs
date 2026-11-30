@@ -105,6 +105,11 @@ mod tests {
         check(crate::domain::code_host::CodeHostError::ui_samples(), &mut codes);
         check(crate::infra::daily_metrics::DailyMetricsError::ui_samples(), &mut codes);
         check(crate::infra::tool_call_log::ToolCallLogError::ui_samples(), &mut codes);
+        check(crate::domain::kube::KubeError::ui_samples(), &mut codes);
+        check(crate::domain::web_search::WebSearchError::ui_samples(), &mut codes);
+        check(crate::domain::skills::SkillError::ui_samples(), &mut codes);
+        check(crate::domain::file_tree::FileTreeError::ui_samples(), &mut codes);
+        check(crate::domain::hooks::HooksConfigError::ui_samples(), &mut codes);
         codes
     }
 
