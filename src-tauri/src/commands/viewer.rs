@@ -139,7 +139,9 @@ pub struct ViewerFile {
 /// The file this viewer was opened on: its name, for the title bar, and its text.
 #[tauri::command]
 pub async fn viewer_file(window: WebviewWindow, viewers: State<'_, Arc<Viewers>>) -> Result<ViewerFile, UiError> {
-    let path = viewers.file(window.label()).ok_or("this window has no file")?;
+    let path = viewers
+        .file(window.label())
+        .ok_or(crate::domain::viewer::ViewerError::NoFile)?;
     tauri::async_runtime::spawn_blocking(move || {
         let text = std::fs::read_to_string(&path).map_err(|e| UiError::internal(format!("{}: {e}", path.display())))?;
         Ok(ViewerFile { name: name_of(&path), text })

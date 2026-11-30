@@ -631,6 +631,24 @@ running», `[from]`, `[what to focus on]`, «— from {server}» для пром
   если смешение языков на одном экране окажется заметным.
 - **Перевод записей Catalog** — их пишут авторы репозитория каталога, а не приложение.
 
+## Остатки: LC-11…LC-15
+
+- **LC-11. Отказы без кода — сделано 2026-11-30.** `domain/viewer.rs` завёл `ViewerError::NoFile`
+  (код `viewer.no_file`) вместо `ok_or("this window has no file")`; отказ «папка чата не на ветке git»
+  стал `WorktreeError::NoBranch` (`worktree.no_branch`) — он и по смыслу про worktree. Оба в
+  `ui_samples()` и в списке `architecture.rs`, ключи в обоих каталогах. Мутант: код, которого нет в
+  каталоге, роняет `ui_text` двумя тестами. Строка `"Markdown document"` в `tauri.conf.json` переводу не
+  подлежит: в Finder виден `CFBundleTypeName` из `Info.plist` — «Markdown», имя формата.
+- **LC-12. Области, уходящие `raw`** — три подэтапа: a) `GitBranchError`, `GitChangesError`,
+  `BoardError`, `CatalogError`; b) `MongoError`, `ArtifactError`, `PrototypeError`; c) `MeetingError`,
+  `DictationError`, `CodeHostError`, `DailyMetricsError`, `ToolCallLogError`. Отказ про системную
+  настройку в `commands/meeting.rs` входит в (c) — он ждёт `UiText` у `MeetingError`.
+- **LC-13. Enum'ы без `UiText`:** `KubeError`, `SkillError`, `FileTreeError`, `HooksConfigError`,
+  `WebSearchError` (у `ToolError` его нет намеренно — он адресован модели).
+- **LC-14. Модель:** строка `[Reply in …]` для заметок, идущих через `append_note`, и `/review`,
+  читающий язык из сессии, а не из настроек в момент вызова.
+- **LC-15. Глазами:** экраны в русском окне, узкие панели, окно Markdown, смена языка посреди хода.
+
 ## Открытые вопросы
 
 1. ~~Только English и Русский — или сразу закладывать третий язык?~~ — **решено

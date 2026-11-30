@@ -92,6 +92,7 @@ mod tests {
         check(crate::domain::chat_record::ChatError::ui_samples(), &mut codes);
         check(crate::domain::git_branches::WorktreeError::ui_samples(), &mut codes);
         check(crate::domain::turn::TurnBusy::ui_samples(), &mut codes);
+        check(crate::domain::viewer::ViewerError::ui_samples(), &mut codes);
         codes
     }
 

@@ -161,7 +161,7 @@ fn move_to_worktree(id: &str, state: &AgentState) -> Result<String, UiError> {
     state.ensure_chat_idle(id)?;
     let root = std::path::Path::new(&record.workspace).canonicalize().map_err(UiError::from)?;
     let base = crate::infra::git_head::current_branch(&root)
-        .ok_or_else(|| "the chat's folder is not on a git branch".to_string())?;
+        .ok_or(crate::domain::git_branches::WorktreeError::NoBranch)?;
     let worktrees = crate::infra::app_dir::ensure()?.join("worktrees");
     let path = crate::infra::git_branches::add_agent_worktree(&root, &base, id, &worktrees).map_err(UiError::from)?;
     // Store the plain spelling `chat_workspace`, cleanup and later turns

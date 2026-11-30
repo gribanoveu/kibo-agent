@@ -2261,6 +2261,7 @@
   "ui.wt.refused": "This worktree has work in it",
   "ui.wt.remove": "Remove",
   "ui.wt.title": "Remove this worktree?",
+  "viewer.no_file": "this window has no file",
   "workspace.cannot_open": "cannot open {path}: {reason}",
   "workspace.cannot_use": "cannot use {path}: {reason}",
   "workspace.folder_busy": "an agent turn is running in this folder — wait for it to finish, or start a worktree for the new chat",
@@ -2273,6 +2274,7 @@
   "workspace.turn_running": "an agent turn is running in this folder — stop it before closing the folder",
   "worktree.already_in_one": "this chat is already in its own worktree",
   "worktree.needs_agent": "only an agent chat can move to a worktree",
+  "worktree.no_branch": "the chat's folder is not on a git branch",
   "worktree.not_opened": "{path} is not a folder Kibo has opened",
   "worktree.still_open": "this worktree is an open folder — close it to remove it"
 }

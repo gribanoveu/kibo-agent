@@ -2337,6 +2337,7 @@
   "ui.wt.refused": "В этом worktree есть работа",
   "ui.wt.remove": "Удалить",
   "ui.wt.title": "Удалить этот worktree?",
+  "viewer.no_file": "в этом окне нет файла",
   "workspace.cannot_open": "не удалось открыть {path}: {reason}",
   "workspace.cannot_use": "не удалось использовать {path}: {reason}",
   "workspace.folder_busy": "в этой папке идёт ход агента — дождитесь его окончания или начните новый чат в отдельном worktree",
@@ -2349,6 +2350,7 @@
   "workspace.turn_running": "в этой папке идёт ход агента — остановите его, прежде чем закрывать папку",
   "worktree.already_in_one": "этот чат уже в своём worktree",
   "worktree.needs_agent": "в worktree может переехать только чат агента",
+  "worktree.no_branch": "папка этого чата не на ветке git",
   "worktree.not_opened": "{path} — не папка, которую открывал Kibo",
   "worktree.still_open": "этот worktree — открытая папка: закройте её, чтобы удалить"
 }
