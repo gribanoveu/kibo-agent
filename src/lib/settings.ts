@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri, requireBackend } from "./backend";
-import { locale, t } from "./i18n";
+import { language as language_, locale, t } from "./i18n";
 
 // Settings: providers, keys, web search, the shell, how replies are written.
 
@@ -44,8 +44,9 @@ export type UiLanguage = "auto" | "english" | "russian";
  * one thing in their language — is not what the model gets.
  */
 export function withLanguageReminder(prompt: string, language: ReplyLanguage): string {
-  if (language === "auto") return prompt;
-  const name = language === "english" ? "English" : "Russian";
+  // `auto` is the interface language's own, said as plainly as a picked one:
+  // a reply left to guess the language answered in Chinese, mid-review.
+  const name = language === "auto" ? (language_() === "ru" ? "Russian" : "English") : language === "english" ? "English" : "Russian";
   return `${prompt}\n\n[Reply in ${name}.]`;
 }
 

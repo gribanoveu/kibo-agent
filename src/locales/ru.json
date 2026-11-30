@@ -1919,7 +1919,7 @@
   "ui.settings.privacy.open_log": "Открыть журнал",
   "ui.settings.privacy.request_log": "Журнал запросов",
   "ui.settings.privacy.tool_calls": "Вызовы инструментов",
-  "ui.settings.reply.auto_hint": "Язык, на котором вы пишете. У /review нет вашего текста, и он отвечает по-английски.",
+  "ui.settings.reply.auto_hint": "Язык интерфейса, и он называется модели на каждом ходу — даже если вашего текста в запросе нет.",
   "ui.settings.reply.english_hint": "Каждый ответ, план и ревью — по-английски, на каком бы языке вы ни писали.",
   "ui.settings.reply.russian_hint": "Каждый ответ, план и ревью — по-русски, на каком бы языке вы ни писали. Код остаётся как есть.",
   "ui.settings.reply.title": "Язык ответов",

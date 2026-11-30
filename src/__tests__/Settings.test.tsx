@@ -100,12 +100,14 @@ describe("the settings dialog", () => {
 
   /// Auto leaves /review in English, and the hint says so: that is the case
   /// the setting exists for.
-  test("the reply language has its own section, and Auto says what it does to /review", () => {
+  test("the reply language has its own section, and Auto says it is the window's own", () => {
     const { languages } = dialog();
     fireEvent.click(screen.getByText("Language"));
     const group = screen.getByRole("radiogroup", { name: "Reply language" });
     expect(within(group).getByRole("radio", { name: "Auto" }).getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByText(/\/review has nothing you wrote to go by/)).toBeDefined();
+    // Auto is the interface's own language now, and it is always said: the
+    // hint says so, because `auto` used to mean "say nothing".
+    expect(screen.getByText(/said to the model on every turn/)).toBeDefined();
     fireEvent.click(within(group).getByRole("radio", { name: "Русский" }));
     expect(languages).toEqual(["russian"]);
   });

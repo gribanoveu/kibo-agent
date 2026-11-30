@@ -48,7 +48,9 @@ pub fn resolve(provider_id: Option<&str>) -> Result<LlmSession, LlmError> {
 /// the Overview's total for the open chat. A turn's helpers and checks ask
 /// through the turn's session, so they count with it.
 pub fn resolve_for(provider_id: Option<&str>, chat: Option<&str>) -> Result<LlmSession, LlmError> {
-    let settings = settings_store::load().map_err(settings_error)?.llm;
+    let all = settings_store::load().map_err(settings_error)?;
+    let interface = all.ui_language;
+    let settings = all.llm;
     // The chat's own pin speaks for it (docs/64-chat-model.md): a turn, a
     // recovery, a title and a compaction all resolve through here, so they
     // agree without each knowing about pins. An explicit id — the settings
@@ -82,7 +84,7 @@ pub fn resolve_for(provider_id: Option<&str>, chat: Option<&str>) -> Result<LlmS
         model,
         debug_logging: settings.debug_logging,
         context_limit: Some(config.context_limit.unwrap_or(DEFAULT_CONTEXT_LIMIT)),
-        reply_language: settings.reply_language.name(),
+        reply_language: Some(settings.reply_language.name(interface)),
         limits: settings.turn_limits,
     })
 }
@@ -90,7 +92,8 @@ pub fn resolve_for(provider_id: Option<&str>, chat: Option<&str>) -> Result<LlmS
 /// The language the user chose for replies, for a message built before the
 /// turn has a session — `/review`'s. Settings that cannot be read say none.
 pub fn reply_language() -> Option<&'static str> {
-    settings_store::load().ok()?.llm.reply_language.name()
+    let settings = settings_store::load().ok()?;
+    Some(settings.llm.reply_language.name(settings.ui_language))
 }
 
 /// The model to send: the pin when there is one, otherwise whatever the
@@ -403,17 +406,23 @@ mod tests {
         });
     }
 
+    /// `Auto` is never silence: the model is told a language on every turn,
+    /// the interface's own when the user picked none (`docs/65`, decision 10 —
+    /// a reply left to guess answered in Chinese).
     #[test]
-    fn the_reply_language_comes_from_settings_and_auto_says_nothing() {
+    fn the_reply_language_comes_from_settings_and_auto_names_the_interface_one() {
         with_app_dir("session-language", || {
             configure(vec![provider("local", Some("qwen"))], None);
             llm_credentials_store::save_api_key("local", "sk").unwrap();
-            assert_eq!(resolve(None).unwrap().reply_language, None, "Auto by default");
+            let mut settings = settings_store::load().unwrap();
+            settings.ui_language = crate::domain::settings::UiLanguage::Russian;
+            settings_store::save(&settings).unwrap();
+            assert_eq!(resolve(None).unwrap().reply_language, Some("Russian"), "Auto, on a Russian window");
 
             let mut settings = settings_store::load().unwrap();
-            settings.llm.reply_language = ReplyLanguage::Russian;
+            settings.llm.reply_language = ReplyLanguage::English;
             settings_store::save(&settings).unwrap();
-            assert_eq!(resolve(None).unwrap().reply_language, Some("Russian"));
+            assert_eq!(resolve(None).unwrap().reply_language, Some("English"));
         });
     }
 

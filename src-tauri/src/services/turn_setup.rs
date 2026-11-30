@@ -281,7 +281,7 @@ pub fn next_folder_frame(workspace: Option<&Path>, mode: ConversationMode, serve
             worktree_base: None,
             parallel: None,
             // Read like the rest of the frame: as the next turn will read it.
-            language: crate::infra::settings_store::load().ok().and_then(|s| s.llm.reply_language.name()),
+            language: crate::infra::settings_store::load().ok().map(|s| s.llm.reply_language.name(s.ui_language)),
             mcp_servers: mcp.notes(),
         },
         &mcp,

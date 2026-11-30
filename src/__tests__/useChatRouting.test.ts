@@ -232,13 +232,14 @@ describe("sending", () => {
     expect(picked.sent).toEqual([["fix it", undefined, [], undefined]]);
   });
 
-  test("a command's prompt ends with the reply language; auto adds nothing", async () => {
+  test("a command's prompt ends with the reply language; auto names the window's own", async () => {
     const { result, sent } = setup({ replyLanguage: "russian" });
     await act(async () => result.current.send("/init", "Write AGENTS.md."));
     expect(sent).toEqual([["/init", withLanguageReminder("Write AGENTS.md.", "russian"), [], undefined]]);
+    // `auto` is never silence: the model is told a language on every turn.
     const auto = setup();
     await act(async () => auto.result.current.send("/init", "Write AGENTS.md."));
-    expect(auto.sent[0][1]).toBe("Write AGENTS.md.");
+    expect(auto.sent[0][1]).toMatch(/^Write AGENTS\.md\.\n\n\[Reply in (English|Russian)\.\]$/);
   });
 
   test("folding is refused while a turn runs; a failure says its reason, nothing to fold says so", async () => {

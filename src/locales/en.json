@@ -1907,7 +1907,7 @@
   "ui.settings.privacy.open_log": "Open the log",
   "ui.settings.privacy.request_log": "Request log",
   "ui.settings.privacy.tool_calls": "Tool calls",
-  "ui.settings.reply.auto_hint": "The language you write in. /review has nothing you wrote to go by and answers in English.",
+  "ui.settings.reply.auto_hint": "The interface's own language, said to the model on every turn — the request need not hold a word of yours.",
   "ui.settings.reply.english_hint": "Every answer, plan and review in English, whatever you write in.",
   "ui.settings.reply.russian_hint": "Every answer, plan and review in Russian, whatever you write in. Code stays as it is.",
   "ui.settings.reply.title": "Reply language",

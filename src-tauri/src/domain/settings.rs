@@ -167,12 +167,15 @@ pub enum ReplyLanguage {
 }
 
 impl ReplyLanguage {
-    /// The language's name as the prompt says it; `None` for `Auto`.
-    pub fn name(self) -> Option<&'static str> {
+    /// The language's name as the prompt says it, always one of the two: `Auto`
+    /// is the interface language's own. Nothing is left for the model to guess
+    /// — a reply left to guess answered in Chinese thirty-four English messages
+    /// into a review (`prompt::with_language_reminder`).
+    pub fn name(self, interface: UiLanguage) -> &'static str {
         match self {
-            ReplyLanguage::Auto => None,
-            ReplyLanguage::English => Some("English"),
-            ReplyLanguage::Russian => Some("Russian"),
+            ReplyLanguage::Auto => interface.resolve(sys_locale::get_locale().as_deref()).name(),
+            ReplyLanguage::English => "English",
+            ReplyLanguage::Russian => "Russian",
         }
     }
 }
@@ -192,6 +195,15 @@ pub enum UiLanguage {
 }
 
 impl UiLanguage {
+    /// The language, `auto` included, as the prompt and the menu spell it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Russian => "Russian",
+            Self::English | Self::Auto => "English",
+        }
+    }
+
+
     /// The language `auto` follows: the system locale's own language —
     /// Russian for any `ru…`, English for everything else, including no
     /// locale at all. A picked language ignores the system.
