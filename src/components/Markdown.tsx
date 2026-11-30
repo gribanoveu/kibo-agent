@@ -23,7 +23,7 @@ function textOf(node: ReactNode): string {
 
 function CopyButton({ text }: { text: string }) {
   const { copied, copy } = useCopied();
-  const label = copied ? "Copied" : "Copy code";
+  const label = copied ? t("ui.markdown.copied") : t("ui.markdown.copy_code");
   return (
     <button
       type="button"
@@ -117,7 +117,7 @@ function Code({
           <button
             type="button"
             className="md-code-action"
-            title={showCode ? "Show diagram" : "Show code"}
+            title={showCode ? t("ui.markdown.show_diagram_title") : t("ui.markdown.show_code_title")}
             aria-label={showCode ? t("ui.markdown.show_diagram") : t("ui.markdown.show_code")}
             onClick={() => setShowCode((v) => !v)}
           >

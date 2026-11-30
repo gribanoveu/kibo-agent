@@ -493,13 +493,13 @@ export function Sidebar({
       </Modal>
 
       <Modal
-        title={`Delete folder “${deletingGroup?.name ?? ""}”?`}
+        title={t("ui.shell.delete_folder.title", { name: deletingGroup?.name ?? "" })}
         open={deletingGroup !== null}
         onClose={() => setDeletingGroup(null)}
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setDeletingGroup(null)}>
-              Cancel
+              {t("ui.common.cancel")}
             </button>
             <button
               type="button"
@@ -509,14 +509,12 @@ export function Sidebar({
                 setDeletingGroup(null);
               }}
             >
-              Delete
+              {t("ui.common.delete")}
             </button>
           </>
         }
       >
-        <p className="sidebar-delete-text">
-          Its chats stay in the list, filed under no folder.
-        </p>
+        <p className="sidebar-delete-text">{t("ui.shell.delete_folder.text")}</p>
       </Modal>
 
       <Modal
@@ -749,7 +747,7 @@ function SectionList({ section, groups, filter, wanted, active, row, onNewChat, 
       {path !== null && (
         <div
           className={`chat-workspace-head${active ? " active" : ""}`}
-          title={worktreeOf ? `A worktree of ${worktreeOf}\nThis folder: ${path}` : path}
+          title={worktreeOf ? t("ui.shell.worktree.title", { main: worktreeOf, path }) : path}
         >
           <button type="button" className="chat-workspace-toggle" aria-expanded={open} onClick={() => setFolded(!folded)}>
             <ChevronRight size={12} className={open ? "chat-workspace-chev chat-workspace-open" : "chat-workspace-chev"} aria-hidden />

@@ -33,7 +33,7 @@ export function Columns({ ide, chat, page, pageShown, viewer, top, topShown, pan
     <PanelResizeHandle
       key="dock-handle"
       invert={!ide}
-      ariaLabel="Resize the side panel"
+      ariaLabel={t("ui.columns.resize.aside")}
       onResize={panels.resizeAsideBy}
       onResizeEnd={(size) => panels.endResize("aside", size)}
     />
@@ -50,7 +50,7 @@ export function Columns({ ide, chat, page, pageShown, viewer, top, topShown, pan
       <PanelResizeHandle
         key="chat-handle"
         invert
-        ariaLabel="Resize the chat"
+        ariaLabel={t("ui.columns.resize.chat")}
         onResize={panels.resizeChatBy}
         onResizeEnd={(size) => panels.endResize("chat", size)}
       />,
@@ -64,7 +64,7 @@ export function Columns({ ide, chat, page, pageShown, viewer, top, topShown, pan
       <PanelResizeHandle
         key="viewer-handle"
         invert
-        ariaLabel="Resize the file viewer"
+        ariaLabel={t("ui.columns.resize.viewer")}
         onResize={panels.resizeViewerBy}
         onResizeEnd={(size) => panels.endResize("viewer", size)}
       />

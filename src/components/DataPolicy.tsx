@@ -26,7 +26,7 @@ function host(baseUrl: string): string {
 }
 
 function listed(names: string[]): string {
-  return names.length <= 3 ? names.join(", ") : `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`;
+  return names.length <= 3 ? names.join(", ") : t("ui.data.more" as PluralBase, { names: names.slice(0, 3).join(", "), count: names.length - 3 });
 }
 
 export function DataPolicy({ provider, debugLogging, mcpServers, hooks }: Props) {

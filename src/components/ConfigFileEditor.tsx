@@ -121,7 +121,7 @@ export function ConfigFileEditor({ label, text, error, note, merge, onSave, onCl
           className="btn btn-primary"
           type="button"
           disabled={!!problem}
-          title={problem ? "Fix the JSON first" : "Save (⌘S)"}
+          title={problem ? t("ui.config.fix_first") : t("ui.config.save_hint")}
           onClick={save}
         >
           Save

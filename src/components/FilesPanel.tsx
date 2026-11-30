@@ -125,7 +125,7 @@ function FolderRow({ entry, depth, tree }: { entry: TreeEntry; depth: number; tr
             </span>
           ))}
         </span>
-        {entry.changed && <span className="tree-changed" title="Changes inside" />}
+        {entry.changed && <span className="tree-changed" title={t("ui.tree.changed")} />}
       </button>
       {open && <TreeLevel dir={last.path} depth={depth + 1} tree={tree} />}
     </div>

@@ -11,9 +11,9 @@ import "./PrTaskCards.css";
  */
 export function PrTaskCards({ tasks, onTask }: { tasks: PrTasks; onTask: (text: string) => void }) {
   return (
-    <section className="pr-task-cards" aria-label="Pull request next steps">
+    <section className="pr-task-cards" aria-label={t("ui.pr.tasks")}>
       <span className="pr-task-cards-caption" aria-hidden="true">
-        Pull request next steps
+        {t("ui.pr.tasks")}
       </span>
       {tasks.conflicted && (
         <button

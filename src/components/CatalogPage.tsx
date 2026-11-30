@@ -339,7 +339,7 @@ function FeatureCard({ feature, selected, onOpen, onTurnOn }: { feature: Feature
         <div className="catalog-card-meta">{t("ui.catalog.builtin")}</div>
       </div>
       {feature.on ? (
-        <span className="catalog-card-state installed" title="On" aria-label="On">
+        <span className="catalog-card-state installed" title={t("ui.catalog.card.on")} aria-label={t("ui.catalog.card.on")}>
           <Check size={14} />
         </span>
       ) : (

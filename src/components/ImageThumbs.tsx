@@ -25,13 +25,13 @@ export function ImageThumbs({ images, preparing = 0, onRemove, align = "start" }
   const shown = open === null ? null : (images[open] ?? null);
   return (
     <>
-      <ul className={`image-thumbs${align === "end" ? " end" : ""}`} aria-label="Attached images">
+      <ul className={`image-thumbs${align === "end" ? " end" : ""}`} aria-label={t("ui.compose.images")}>
         {images.map((image, index) => (
           <li key={index}>
             <button
               type="button"
               className="image-thumb"
-              title={`${image.width}×${image.height} — click to open`}
+              title={t("ui.image.open", { size: `${image.width}×${image.height}` })}
               onClick={() => setOpen(index)}
             >
               <img src={imageUrl(image)} alt={`Image ${index + 1}, ${image.width}×${image.height}`} />

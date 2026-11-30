@@ -60,8 +60,8 @@ function Diagram({ source }: { source: string }) {
     const src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
     return (
       <>
-        <button type="button" className="adoc-diagram" title="Open larger" onClick={() => setLarge(true)}>
-          <img alt="PlantUML diagram" src={src} />
+        <button type="button" className="adoc-diagram" title={t("ui.asciidoc.open_larger")} onClick={() => setLarge(true)}>
+          <img alt={t("ui.asciidoc.diagram_alt")} src={src} />
         </button>
         {/* Out of the document, whose styles would reach into it. */}
         {large && createPortal(<DiagramView src={src} onClose={() => setLarge(false)} />, document.body)}

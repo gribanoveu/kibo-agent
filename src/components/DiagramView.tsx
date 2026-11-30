@@ -42,7 +42,7 @@ export function DiagramView({ src, onClose, themed = false }: { src: string; onC
             <ZoomIn size={15} />
           </button>
           <button type="button" className="btn btn-ghost" onClick={() => setZoom(null)}>
-            Fit
+            {t("ui.diagram.fit")}
           </button>
           <button type="button" className="btn btn-ghost" onClick={() => setZoom(1)}>
             100%

@@ -67,14 +67,14 @@ function FileTabs({
             key={`${file.side}:${file.path}`}
             ref={on ? shown : undefined}
             className={`file-tab${on ? " active" : ""}${passing ? " preview" : ""}`}
-            title={passing ? `${file.path} — double-click to keep` : file.path}
+            title={passing ? t("ui.fileviewer.keep", { path: file.path }) : file.path}
             onDoubleClick={() => onPin(file)}
             onAuxClick={(e) => e.button === 1 && onClose(file)}
           >
             <button type="button" role="tab" aria-selected={on} className="file-tab-name" onClick={() => onActivate(file)}>
               {fileName(file.path)}
               {twin && SIDE_LETTER[file.side] && <span className="file-tab-side">{SIDE_LETTER[file.side]}</span>}
-              {unsaved(file) && <span className="file-tab-unsaved" title="Not saved" aria-label="Not saved" />}
+              {unsaved(file) && <span className="file-tab-unsaved" title={t("ui.fileviewer.unsaved")} aria-label={t("ui.fileviewer.unsaved")} />}
             </button>
             <button type="button" className="file-tab-close" title={t("ui.fileviewer.close")} onClick={() => onClose(file)}>
               <X size={12} />

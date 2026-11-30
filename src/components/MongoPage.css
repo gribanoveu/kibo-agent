@@ -229,6 +229,12 @@
   gap: 12px;
   margin-bottom: 12px;
 }
+/* The view tabs carry a panel's own margins (Tabs.css); in this row the header's
+   gap is the space, and their bottom margin would lift them out of its centre,
+   leaving the menu beside them a few pixels low. */
+.mongo-main-head .tabs {
+  margin: 0;
+}
 .mongo-namespace {
   flex: 1;
   min-width: 0;
@@ -696,6 +702,13 @@
   color: var(--text-dim);
   font-size: var(--fs-sm);
 }
+/* A label that carries an info icon: the sentence sits in the tip, not under the field. */
+.mongo-field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .mongo-field input,
 .mongo-editor {
   box-sizing: border-box;

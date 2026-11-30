@@ -1,4 +1,4 @@
-import { t } from "../lib/i18n";
+import { t, type PluralBase } from "../lib/i18n";
 import { Modal } from "./Modal";
 import type { RewindSkip } from "../lib/chat";
 import type { RewindAsk } from "../hooks/useRewind";
@@ -23,8 +23,6 @@ export const SKIP_TEXT: Record<RewindSkip, string> = {
   unsafePath: "outside the folder",
   writeFailed: "could not be written",
 };
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** What rewinding the chat to before a message does to it and to the files. */
 export function RewindDialog({ asked, summarizing = false, onConfirm, onClose }: Props) {
@@ -73,10 +71,7 @@ export function RewindDialog({ asked, summarizing = false, onConfirm, onClose }:
         </>
       )}
       {asked && asked.unrecorded > 0 && (
-        <p className="rewind-text">
-          {plural(asked.unrecorded, "command or external tool", "commands or external tools")} ran after it — whatever{" "}
-          {asked.unrecorded === 1 ? "it" : "they"} changed stays as it is.
-        </p>
+        <p className="rewind-text">{t("ui.rewind.ran" as PluralBase, { count: asked.unrecorded })}</p>
       )}
     </Modal>
   );

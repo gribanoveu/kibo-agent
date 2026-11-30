@@ -92,12 +92,12 @@ function Item({ item, onToggle, onToggleRow, onOpen, onEdit, onRemove }: ItemPro
             <div className="item-row-actions">
               {confirming ? (
                 <>
-                  <span className="item-confirm">Remove {item.title} from the file?</span>
+                  <span className="item-confirm">{t("ui.itemlist.remove.title", { name: item.title })}</span>
                   <button type="button" className="link-btn danger" onClick={() => onRemove?.(item.id)}>
-                    Remove
+                    {t("ui.itemlist.remove")}
                   </button>
                   <button type="button" className="link-btn" onClick={() => setConfirming(false)}>
-                    Keep
+                    {t("ui.itemlist.keep")}
                   </button>
                 </>
               ) : (
@@ -105,13 +105,13 @@ function Item({ item, onToggle, onToggleRow, onOpen, onEdit, onRemove }: ItemPro
                   {onEdit && (
                     <button type="button" className="link-btn" onClick={() => onEdit(item.id)}>
                       <Pencil size={11} />
-                      Edit
+                      {t("ui.itemlist.edit")}
                     </button>
                   )}
                   {onRemove && (
                     <button type="button" className="link-btn danger" onClick={() => setConfirming(true)}>
                       <Trash2 size={11} />
-                      Remove
+                      {t("ui.itemlist.remove")}
                     </button>
                   )}
                 </>
@@ -166,7 +166,7 @@ export function ItemList({
         <span className="section-tail">
           {onEditFile && (
             <button type="button" className="link-btn" onClick={onEditFile}>
-              Edit JSON
+              {t("ui.itemlist.edit_json")}
             </button>
           )}
           <span className="count">{count}</span>

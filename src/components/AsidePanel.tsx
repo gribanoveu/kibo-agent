@@ -47,7 +47,7 @@ export function AsidePanel({ tab, dock, ctx, onClose }: Props) {
               <ArrowLeft size={14} />
             </button>
           ) : (
-            <button type="button" className="iconbtn aside-close" title="Close panel" onClick={onClose}>
+            <button type="button" className="iconbtn aside-close" title={t("ui.panel.close")} onClick={onClose}>
               <X size={14} />
             </button>
           )}

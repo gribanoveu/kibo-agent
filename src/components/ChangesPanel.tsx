@@ -52,7 +52,7 @@ function StageRow({
       </button>
       <span
         className="stage-label"
-        title={`${file.path} — show diff`}
+        title={t("ui.changes.show_diff", { path: file.path })}
         onClick={() => onShowDiff(false)}
         onDoubleClick={() => onShowDiff(true)}
       >
@@ -128,7 +128,7 @@ export function ChangesPanel({ active, workspace, onNotify, openFile, onOpenFile
               <span>Changes</span>
               {unstaged.length > 0 && (
                 <button className="link-btn" type="button" onClick={() => run(stage(unstaged.map((f) => f.path)))}>
-                  Stage all
+                  {t("ui.changes.stage_all")}
                 </button>
               )}
             </div>
@@ -189,7 +189,7 @@ export function ChangesPanel({ active, workspace, onNotify, openFile, onOpenFile
                 {generating ? t("ui.changes.generating") : t("ui.changes.generate")}
               </button>
               <button className="btn btn-primary" type="button" disabled={!canCommit} onClick={commitNow}>
-                Commit
+                {t("ui.changes.commit")}
               </button>
             </div>
           </div>

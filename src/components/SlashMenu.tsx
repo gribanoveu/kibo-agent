@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import type { SlashCommand } from "../lib/slashCommands";
 import { shortcutText } from "../lib/shortcuts";
 import "./SlashMenu.css";
@@ -23,7 +24,7 @@ export function SlashMenu({ commands, active, onPick, pending }: Props) {
   const takesArguments = !!commands[active]?.argumentHint;
   return (
     <div className="slash-menu">
-      <div className="slash-list" role="listbox" aria-label="Commands">
+      <div className="slash-list" role="listbox" aria-label={t("ui.slash.commands")}>
         {commands.map((command, at) => (
           <button
             key={command.name}

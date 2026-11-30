@@ -177,7 +177,7 @@ function mcpState(state: McpServerState, warning: string | null): Partial<PanelI
         })),
         // What the server tells the model is said on the user's behalf, so the user can read it.
         ...(state.instructions
-          ? { note: [warning, `It tells the model: ${state.instructions}`].filter(Boolean).join("\n\n") }
+          ? { note: [warning, t("ui.pane.mcp.instructions", { instructions: state.instructions })].filter(Boolean).join("\n\n") }
           : {}),
       };
     case "exited":

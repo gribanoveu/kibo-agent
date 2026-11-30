@@ -615,13 +615,13 @@ export default function App() {
               commandFiles.reload();
               serverPrompts.start();
             }}
-            pendingCommands={serverPrompts.starting ? "Loading MCP prompts…" : undefined}
+            pendingCommands={serverPrompts.starting ? t("ui.mcp.loading_prompts") : undefined}
           />
           {bottomPane && (
             <PanelResizeHandle
               axis="y"
               invert
-              ariaLabel="Resize the terminal"
+              ariaLabel={t("ui.columns.resize.terminal")}
               onResize={panels.resizeBottomBy}
               onResizeEnd={(size) => panels.endResize("bottom", size)}
             />
@@ -757,7 +757,7 @@ export default function App() {
               <button
                 className="iconbtn"
                 type="button"
-                title={`${rail ? "Show the sidebar" : "Hide the sidebar"} (${shortcutText("sidebar")})`}
+                title={t(rail ? "ui.shell.sidebar.show" : "ui.shell.sidebar.hide", { keys: shortcutText("sidebar") })}
                 aria-pressed={!rail}
                 onClick={toggleSidebar}
               >
@@ -817,7 +817,7 @@ export default function App() {
         />
 
         <PanelResizeHandle
-          ariaLabel="Resize the chat list"
+          ariaLabel={t("ui.columns.resize.list")}
           onResize={panels.resizeSidebarBy}
           onResizeEnd={(size) => panels.endResize("sidebar", size)}
         />

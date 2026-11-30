@@ -109,15 +109,15 @@ export function McpQuestionCard({
               answer({ action: "accept" });
             }}
           >
-            Open in browser
+            {t("ui.mcpq.open")}
           </button>
         ) : (
           <button type="button" className="btn btn-primary" disabled={!open || values === null} onClick={() => values && answer({ action: "accept", content: values })}>
-            Send
+            {t("ui.mcpq.send")}
           </button>
         )}
         <button type="button" className="btn btn-ghost" disabled={!open} onClick={() => answer({ action: "decline" })}>
-          Decline
+          {t("ui.mcpq.decline")}
         </button>
       </div>
     </div>

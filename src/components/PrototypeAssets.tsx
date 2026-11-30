@@ -35,9 +35,9 @@ export function PrototypeAssets({ preview, chatId, onNotify }: Props) {
     <section className="prototype-assets">
       <button type="button" className="prototype-assets-head" aria-expanded={preview.assetsOpen} onClick={preview.toggleAssets}>
         {preview.assetsOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-        <span className="prototype-assets-title">Assets</span>
+        <span className="prototype-assets-title">{t("ui.proto.assets")}</span>
         {folder && (
-          <span className="prototype-assets-meta" title="The chat's folder against the most a version keeps">
+          <span className="prototype-assets-meta" title={t("ui.proto.assets.size")}>
             {assets.length} · {sizeLabel(folder.folderBytes)} of {sizeLabel(folder.limitBytes)}
           </span>
         )}
@@ -62,7 +62,7 @@ export function PrototypeAssets({ preview, chatId, onNotify }: Props) {
                   >
                     <MessageSquarePlus size={12} />
                   </button>
-                  <button type="button" className="iconbtn" title="Delete from the folder — versions keep their copy" onClick={() => void remove(asset)}>
+                  <button type="button" className="iconbtn" title={t("ui.proto.assets.delete")} onClick={() => void remove(asset)}>
                     <Trash2 size={12} />
                   </button>
                 </div>
@@ -76,9 +76,9 @@ export function PrototypeAssets({ preview, chatId, onNotify }: Props) {
             </li>
           ))}
           <li className="prototype-assets-item">
-            <button type="button" className="prototype-assets-add" title="Add pictures to the chat's folder" onClick={() => void add()}>
+            <button type="button" className="prototype-assets-add" title={t("ui.proto.assets.add")} onClick={() => void add()}>
               <Plus size={16} />
-              <span>Add</span>
+              <span>{t("ui.proto.add")}</span>
             </button>
           </li>
         </ul>

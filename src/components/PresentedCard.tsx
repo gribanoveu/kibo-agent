@@ -28,7 +28,7 @@ export function RestoredCard({
         <span className="presented-title">{t("ui.presented.restored", { from })}</span>
         <span className="presented-meta">
           {t("ui.presented.now", { version })}
-          {before !== null && ` · the folder before it kept as version ${before}`}
+          {before !== null && t("ui.presented.before", { version: before })}
         </span>
       </span>
       {onOpen && (

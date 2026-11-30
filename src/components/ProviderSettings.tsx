@@ -242,7 +242,7 @@ export function ProviderSettings({
         {editing === null && (
           <section className="provider-card">
             <h4 className="provider-card-title">
-              Known providers
+              {t("ui.provider.known")}
               <span className="provider-count">{KNOWN_PROVIDERS.length}</span>
             </h4>
             <Catalog

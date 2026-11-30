@@ -64,7 +64,7 @@ export function AgentRun({
       <details className="agent-brief">
         <summary title={t("ui.agent.brief")}>
           <ChevronRight className="chev" size={12} aria-hidden />
-          Brief
+          {t("ui.agent.brief.label")}
         </summary>
         <div className="agent-task">{a.task}</div>
       </details>
@@ -79,7 +79,7 @@ export function AgentRun({
         {running && (
           <button type="button" className="agent-detail-stop" title={t("ui.agent.stop")} onClick={() => onStop(a.id)}>
             <Square size={9} fill="currentColor" aria-hidden />
-            Stop
+            {t("ui.agent.stop.short")}
           </button>
         )}
       </div>

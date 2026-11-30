@@ -1,4 +1,5 @@
 import { t, type PluralBase } from "../lib/i18n";
+import { InfoTip } from "./InfoTip";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, CopyPlus, Database, Eye, History, Lightbulb, Loader2, Minus, MoreHorizontal, Pencil, Play, Plus, RefreshCw, Settings2, Table, Trash2, X } from "lucide-react";
 import { Dropdown } from "./Dropdown";
@@ -249,7 +250,7 @@ export function MongoPage(_: PageContext) {
               {t("ui.common.cancel")}
             </button>
             <button type="button" className="btn btn-primary" disabled={!creating?.database.trim() || !creating?.collection.trim() || tree.busy} onClick={() => void createCollection()}>
-              Create
+              {t("ui.mongo.create")}
             </button>
           </>
         }
@@ -377,6 +378,7 @@ type FormProps = {
 function ConnectionForm({ form, onChange, store, onSaved, onDelete }: FormProps) {
   const [tested, setTested] = useState<{ ok: boolean; text: string } | null>(null);
   const [testing, setTesting] = useState(false);
+  const uriId = useId();
   // One save at a time: a second Enter or click before the first is back would seal the connection twice.
   const saving = useRef(false);
   useEffect(() => {
@@ -415,7 +417,7 @@ function ConnectionForm({ form, onChange, store, onSaved, onDelete }: FormProps)
           {editing && saved && (
             <button type="button" className="btn btn-ghost mongo-foot-left" onClick={() => onDelete(saved)}>
               <Trash2 size={14} />
-              Delete
+              {t("ui.common.delete")}
             </button>
           )}
           <button type="button" className="btn btn-ghost" disabled={testing || (!editing && !draft.uri)} onClick={() => void test()}>
@@ -425,7 +427,7 @@ function ConnectionForm({ form, onChange, store, onSaved, onDelete }: FormProps)
             {t("ui.common.cancel")}
           </button>
           <button type="button" className="btn btn-primary" disabled={!form.name.trim() || (!editing && !draft.uri)} onClick={() => void save()}>
-            Save
+            {t("ui.mongo.save")}
           </button>
         </>
       }
@@ -434,12 +436,18 @@ function ConnectionForm({ form, onChange, store, onSaved, onDelete }: FormProps)
         <span>{t("ui.mongo.name")}</span>
         <input autoFocus value={form.name} placeholder="Local, Staging…" onChange={(e) => onChange({ ...form, name: e.target.value })} />
       </label>
-      <label className="mongo-field">
-        <span>
-          {t("ui.mongo.uri")}
-          {editing ? t("ui.mongo.uri.keep") : ""}
+      {/* A label of its own: an info button inside a <label> takes the label's
+          whole sentence as its name, and the field is then named twice. */}
+      <div className="mongo-field">
+        <span className="mongo-field-label">
+          <label htmlFor={uriId}>
+            {t("ui.mongo.uri")}
+            {editing ? t("ui.mongo.uri.keep") : ""}
+          </label>
+          <InfoTip text={t("ui.mongo.sealed")} />
         </span>
         <input
+          id={uriId}
           className="mongo-mono"
           type="password"
           spellCheck={false}
@@ -456,8 +464,7 @@ function ConnectionForm({ form, onChange, store, onSaved, onDelete }: FormProps)
             void save();
           }}
         />
-      </label>
-      <p className="mongo-quiet">{t("ui.mongo.sealed")}</p>
+      </div>
       <label className="mongo-switch-row">
         <Switch label={t("ui.mongo.agent")} on={form.agent} onChange={(agent) => onChange({ ...form, agent })} />
         {t("ui.mongo.agent.note")}
@@ -856,7 +863,7 @@ const plain = (value: { text: string; bson: string }) => (value.bson === "String
 function CopyButton({ text, label }: { text: string; label: string }) {
   const { copied, copy } = useCopied();
   return (
-    <button type="button" className="mongo-icon-button mongo-copy" title="Copy" aria-label={label} onClick={() => copy(text)}>
+    <button type="button" className="mongo-icon-button mongo-copy" title={t("ui.mongo.copy")} aria-label={label} onClick={() => copy(text)}>
       {copied ? <Check size={12} /> : <Copy size={12} />}
     </button>
   );
@@ -945,7 +952,7 @@ function DocumentCard({ doc, actions, onSave, error, filterBy }: { doc: MongoDoc
   return (
     <article className={`mongo-document${drafts ? " mongo-document-editing" : ""}`}>
       <header className="mongo-document-head">
-        <span className="mongo-document-count">{doc.fields.length === 1 ? "1 field" : `${doc.fields.length} fields`}</span>
+        <span className="mongo-document-count">{t("ui.mongo.fields" as PluralBase, { count: doc.fields.length })}</span>
         <div className="mongo-document-actions">
           <button type="button" className="mongo-icon-button" title={expanded ? "Collapse all" : "Expand all"} aria-label={expanded ? "Collapse all" : "Expand all"} onClick={() => setExpanded(!expanded)}>
             {expanded ? <ChevronsDownUp size={13} /> : <ChevronsUpDown size={13} />}
