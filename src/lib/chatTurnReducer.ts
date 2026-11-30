@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import type { ChatUsage, Checkpoint, ContextUsage, FileChange, MissCause, Outcome, PendingToolCall, TurnEvent } from "./chat";
 import type { ImagePart } from "./images";
 import type { McpAnswer, McpQuestion } from "./mcp";
@@ -252,13 +253,13 @@ function hookNotice({ event, message, blocked }: { event: string; message: strin
   if (!blocked) return `${event} hook: ${message}`;
   switch (event) {
     case "PreToolUse":
-      return `A hook refused the call: ${message}`;
+      return t("ui.hooks.refused", { message });
     case "PostToolUse":
-      return `A hook, after the call: ${message}`;
+      return t("ui.hooks.after", { message });
     case "Stop":
-      return `A Stop hook sent the agent back: ${message}`;
+      return t("ui.hooks.stop", { message });
     default:
-      return `${event} hook: ${message}`;
+      return t("ui.hooks.other", { event, message });
   }
 }
 

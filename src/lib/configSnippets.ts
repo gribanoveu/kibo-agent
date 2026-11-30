@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 // The MCP and hooks files are edited as JSON, in one box. What makes that box
 // bearable lives here: where the text stops being JSON, and how a snippet
 // copied from a README joins the file instead of breaking it.
@@ -176,5 +177,5 @@ export function mergeHooks(current: string, pasted: string): Merged | null {
     const seen = new Set(had.map((group) => JSON.stringify(group)));
     next[event] = [...had, ...groups.filter((group) => !seen.has(JSON.stringify(group)))];
   }
-  return { text: stringify({ ...file, hooks: next }), message: `Added hooks for ${entries.map(([e]) => e).join(", ")}` };
+  return { text: stringify({ ...file, hooks: next }), message: t("ui.hooks.added", { events: entries.map(([e]) => e).join(", ") }) };
 }

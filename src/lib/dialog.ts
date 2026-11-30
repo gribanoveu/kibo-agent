@@ -1,4 +1,5 @@
 import { open, save } from "@tauri-apps/plugin-dialog";
+import { t } from "./i18n";
 
 /**
  * The platform's folder picker.
@@ -13,7 +14,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
  */
 export async function pickFolder(): Promise<string | null> {
   if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return null;
-  const chosen = await open({ directory: true, multiple: false, title: "Open folder" });
+  const chosen = await open({ directory: true, multiple: false, title: t("ui.dialog.open_folder") });
   return typeof chosen === "string" ? chosen : null;
 }
 
@@ -23,7 +24,7 @@ export async function pickFolder(): Promise<string | null> {
  */
 export async function pickImages(): Promise<string[]> {
   if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return [];
-  const chosen = await open({ multiple: true, title: "Add pictures", filters: [{ name: "Pictures", extensions: ["png", "jpg", "jpeg"] }] });
+  const chosen = await open({ multiple: true, title: t("ui.dialog.add_pictures"), filters: [{ name: t("ui.dialog.pictures"), extensions: ["png", "jpg", "jpeg"] }] });
   return Array.isArray(chosen) ? chosen : typeof chosen === "string" ? [chosen] : [];
 }
 
@@ -45,7 +46,7 @@ export async function pickSavePath(defaultName: string, extension: string): Prom
 /** A file name from text that was never meant to be one — a chat title, say. */
 export function safeName(text: string, extension: string): string {
   const cleaned = text.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim();
-  return `${(cleaned || "chat").slice(0, 60)}.${extension}`;
+  return `${(cleaned || t("ui.dialog.default_name")).slice(0, 60)}.${extension}`;
 }
 
 /**
@@ -69,6 +70,6 @@ const RECORDINGS = ["wav", "mp3", "m4a", "mp4", "mov", "aac", "flac", "ogg", "mk
  */
 export async function pickRecording(): Promise<string | null> {
   if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return null;
-  const chosen = await open({ multiple: false, title: "Import a recording", filters: [{ name: "Recordings", extensions: RECORDINGS }] });
+  const chosen = await open({ multiple: false, title: t("ui.dialog.import_recording"), filters: [{ name: t("ui.dialog.recordings"), extensions: RECORDINGS }] });
   return typeof chosen === "string" ? chosen : null;
 }

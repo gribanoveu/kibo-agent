@@ -571,6 +571,18 @@ poisoned`, тело запроса картинки), стали `UiError::inter
 «Collapse all / Expand all» у документа Mongo. Проверено мутантами: голое слово в JSX и английский
 `text=` валят тест, восстановленный код — проходит.
 
+Храповик читает и `src/lib/*.ts`: у модуля нет JSX, но есть свойства, которыми он отдаёт текст на
+экран (`hint`, `unavailable`, `label`, `title`, `text`, `message`, `note`, `detail`, `error`, `reason`…),
+и литерал в них проверяется так же. На `.ts` он нашёл ещё **29 мест**, и почти все — настоящие:
+всё меню `/` (пять подсказок, «Nothing to fork yet», «Open a folder first», «Not while a turn is
+running», `[from]`, `[what to focus on]`, «— from {server}» для промптов MCP), заголовки системных
+диалогов («Open folder», «Add pictures», «Import a recording» и имена фильтров), 24 сообщения форм
+конфигов MCP и хуков (`configEntries.ts`: «The server needs a URL», «Header lines are Name: value…»,
+«{name}: args must be a list»), группы журнала вызовов («Conflicted», «Staged», «Not staged»),
+сообщения хуков в транскрипте и заголовки версий прототипа. Осталось английским по делу: имена
+(Anthropic, Ollama), имена клавиш и платформ (Esc, Ctrl, Mac), имена событий хуков (Stop — это ключ
+файла), типы BSON (String, Object) и текст, который уходит модели (`[Reply in English.]`).
+
 Правило записано в `AGENTS.md` (раздел UI). **Не сделано:** запись в `CHANGELOG.md` — она уходит с
 релизом; `docs/README.md` уже ссылается на этот документ.
 

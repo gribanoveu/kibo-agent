@@ -445,9 +445,9 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
 
     case "gitStatus": {
       const groups: [string, unknown][] = [
-        ["Conflicted", result.conflicted],
-        ["Staged", result.staged],
-        ["Not staged", result.unstaged],
+        [t("ui.tool.git.conflicted"), result.conflicted],
+        [t("ui.tool.git.staged"), result.staged],
+        [t("ui.tool.git.unstaged"), result.unstaged],
       ];
       const lists = groups.map(([title, files]) => [title, Array.isArray(files) ? (files as Json[]) : []] as const);
       const changed = lists.reduce((n, [, files]) => n + files.length, 0);

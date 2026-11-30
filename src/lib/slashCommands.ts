@@ -1,6 +1,6 @@
 import type { McpPromptItem } from "./mcp";
 import type { CommandFile } from "./skills";
-import { errorText } from "./i18n";
+import { errorText, t } from "./i18n";
 
 /**
  * A command typed into the composer as `/name` or `/name arguments`.
@@ -174,7 +174,7 @@ export function mcpPromptCommands(
     .filter(({ name }) => !taken.some((c) => c.name === name))
     .map(({ prompt, name }) => ({
       name,
-      hint: `${prompt.title || prompt.description || prompt.name} — from ${prompt.server}`,
+      hint: t("ui.slash.from_server", { title: prompt.title || prompt.description || prompt.name, server: prompt.server }),
       argumentHint: prompt.arguments.map((a) => (a.required ? `<${a.name}>` : `[${a.name}]`)).join(" ") || undefined,
       run: (args: string) => {
         write(prompt.server, prompt.name, args).then(
@@ -206,7 +206,7 @@ export type BuiltInActions = {
   trust: () => void;
 };
 
-const NOT_NOW = "Not while a turn is running";
+const NOT_NOW = () => t("ui.slash.not_now");
 
 /** The app's own `/` commands, each with why it cannot run now when it cannot. */
 export function builtInCommands(state: BuiltInState, run: BuiltInActions): SlashCommand[] {
@@ -214,34 +214,34 @@ export function builtInCommands(state: BuiltInState, run: BuiltInActions): Slash
   return [
     {
       name: "compact",
-      hint: "Fold older history into a summary to free the context window",
-      unavailable: busy ? NOT_NOW : undefined,
+      hint: t("ui.slash.compact.hint"),
+      unavailable: busy ? NOT_NOW() : undefined,
       run: () => run.compact(),
     },
     {
       name: "fork",
-      hint: "Continue in a new chat with a copy of this conversation",
-      unavailable: busy ? NOT_NOW : !started ? "Nothing to fork yet" : undefined,
+      hint: t("ui.slash.fork.hint"),
+      unavailable: busy ? NOT_NOW() : !started ? t("ui.slash.fork.empty") : undefined,
       run: () => run.fork(),
     },
     {
       name: "review",
-      hint: "Review the change with the review tool, in a helper of its own, and list what it finds",
-      argumentHint: "[from]",
-      unavailable: busy ? NOT_NOW : !folder ? "Open a folder first" : undefined,
+      hint: t("ui.slash.review.hint"),
+      argumentHint: `[${t("ui.slash.review.arg")}]`,
+      unavailable: busy ? NOT_NOW() : !folder ? t("ui.slash.needs_folder") : undefined,
       run: (args) => run.review(args),
     },
     {
       name: "init",
-      hint: "Write AGENTS.md and CLAUDE.md for this repository, or suggest edits to the ones it has",
-      argumentHint: "[what to focus on]",
-      unavailable: busy ? NOT_NOW : !agentMode ? "Switch to Agent mode — it writes files" : undefined,
+      hint: t("ui.slash.init.hint"),
+      argumentHint: `[${t("ui.slash.init.arg")}]`,
+      unavailable: busy ? NOT_NOW() : !agentMode ? t("ui.slash.needs_agent") : undefined,
       run: (args) => run.init(args),
     },
     {
       name: "trust",
-      hint: "Trust this folder with its own skills and / commands, or stop trusting it",
-      unavailable: !folder ? "Open a folder first" : undefined,
+      hint: t("ui.slash.trust.hint"),
+      unavailable: !folder ? t("ui.slash.needs_folder") : undefined,
       run: () => run.trust(),
     },
   ];

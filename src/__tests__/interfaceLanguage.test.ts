@@ -65,13 +65,31 @@ function isProse(text: string): boolean {
   return word !== undefined && word.length >= 3 && /^[A-Z][a-z]/.test(word);
 }
 
+/** The properties that carry text to a screen from a module that has no JSX. */
+const SHOWN_PROPERTIES = new Set([...SHOWN_ATTRIBUTES, "unavailable", "detail", "error", "problem", "why", "summary", "argumentHint"]);
+
+/** A property's name, whether it is written as an identifier or as a string. */
+function nameOf(name: ts.PropertyName | ts.JsxAttributeName): string {
+  if (ts.isIdentifier(name) || ts.isStringLiteral(name)) return name.text;
+  return "";
+}
+
 /** The text an attribute shows, when it is not an expression that builds it. */
 function attributeText(node: ts.JsxAttribute): string | null {
   const init = node.initializer;
   if (init === undefined) return null;
   if (ts.isStringLiteral(init)) return init.text;
   if (!ts.isJsxExpression(init) || !init.expression) return null;
-  const expr = init.expression;
+  return expressionText(init.expression);
+}
+
+/** The text a property's value shows, when it is a literal rather than built. */
+function initializerText(init: ts.Expression): string | null {
+  return expressionText(init);
+}
+
+/** The literal text of an expression: a string, a template, a choice of two. */
+function expressionText(expr: ts.Expression): string | null {
   if (ts.isNoSubstitutionTemplateLiteral(expr) || ts.isStringLiteral(expr)) return expr.text;
   if (ts.isTemplateExpression(expr)) return [expr.head.text, ...expr.templateSpans.map((span) => span.literal.text)].join(" ");
   // A choice between literals: `{open ? "Show" : "Hide"}` shows one of them.
@@ -86,7 +104,8 @@ type Finding = { file: string; line: number; text: string };
 
 /** Every text a component shows without asking the catalog for it. */
 export function unreadable(file: string, text: string): Finding[] {
-  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const kind = file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
   const found: Finding[] = [];
   const add = (node: ts.Node, shown: string) => {
     const trimmed = shown.replace(/\s+/g, " ").trim();
@@ -101,6 +120,10 @@ export function unreadable(file: string, text: string): Finding[] {
       const shown = attributeText(node);
       if (shown !== null) add(node, shown);
     }
+    if (ts.isPropertyAssignment(node) && SHOWN_PROPERTIES.has(nameOf(node.name))) {
+      const shown = initializerText(node.initializer);
+      if (shown !== null) add(node, shown);
+    }
     ts.forEachChild(node, visit);
   };
   visit(source);
@@ -108,15 +131,16 @@ export function unreadable(file: string, text: string): Finding[] {
 }
 
 describe("the interface's words", () => {
-  test("every text a component shows is asked of the catalog", () => {
-    const roots = ["src/components", "src/lib"];
-    const files = roots.flatMap((root) =>
-      [...new Bun.Glob("*.{tsx,ts}").scanSync({ cwd: `${import.meta.dir}/../${root.replace("src/", "")}` })]
-        .filter((name) => name.endsWith(".tsx"))
-        .map((name) => `src/${root.replace("src/", "")}/${name}`),
-    );
-    files.push("src/App.tsx");
-    const findings = files.flatMap((file) => unreadable(file, readFileSync(`${import.meta.dir}/../${file.replace("src/", "")}`, "utf8")));
+  test("every text a screen is shown is asked of the catalog", () => {
+    const here = import.meta.dir;
+    const files = [
+      // A component's text nodes and attributes.
+      ...new Bun.Glob("*").scanSync({ cwd: `${here}/../components` }).filter((name) => name.endsWith(".tsx")).map((name) => `components/${name}`),
+      // A module's properties that carry a label to a screen.
+      ...new Bun.Glob("*.ts").scanSync({ cwd: `${here}/../lib` }).map((name) => `lib/${name}`),
+      "App.tsx",
+    ];
+    const findings = files.flatMap((file) => unreadable(file, readFileSync(`${here}/../${file}`, "utf8")));
     expect(findings.map((f) => `${f.file}:${f.line}: ${f.text}`)).toEqual([]);
   });
 });
