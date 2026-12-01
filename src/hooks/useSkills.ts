@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { setSkillEnabled, setSkillSourceEnabled, skillsList, type SkillSourceItem, type SkillsView } from "../lib/skills";
+import { errorText } from "../lib/i18n";
 
 /**
  * The skills — the open folder's and the user's — re-read whenever the tab
@@ -20,7 +21,7 @@ export function useSkills(visible: boolean, workspace: string | null = null) {
       const read = await skillsList(workspace);
       if (shown.current === workspace) setView(read);
     } catch (e) {
-      if (shown.current === workspace) setError(String(e));
+      if (shown.current === workspace) setError(errorText(e));
     }
   }, [workspace]);
 
@@ -40,7 +41,7 @@ export function useSkills(visible: boolean, workspace: string | null = null) {
       try {
         await setSkillEnabled(name, enabled);
       } catch (e) {
-        if (shown.current === workspace) setError(String(e));
+        if (shown.current === workspace) setError(errorText(e));
       }
       await reload();
     },
@@ -55,7 +56,7 @@ export function useSkills(visible: boolean, workspace: string | null = null) {
       try {
         await setSkillSourceEnabled(id, enabled);
       } catch (e) {
-        if (shown.current === workspace) setError(String(e));
+        if (shown.current === workspace) setError(errorText(e));
       }
       await reload();
     },

@@ -12,7 +12,7 @@ use serde_json::{Map, Value};
 
 use std::sync::Arc;
 
-use crate::domain::mongo::{self, CollectionInfo, Connection, ConnectionDraft, ConnectionView, DatabaseInfo, FieldChange, FindSpec, IndexView, MongoError, MongoServers};
+use crate::domain::mongo::{Shape, self, CollectionInfo, Connection, ConnectionDraft, ConnectionView, DatabaseInfo, FieldChange, FindSpec, IndexView, MongoError, MongoServers};
 pub use crate::domain::mongo::Target;
 use crate::infra::mongo_client::{self, Found, MongoClients, Place};
 use crate::infra::mongo_store;
@@ -119,9 +119,9 @@ pub fn collections(clients: &MongoClients, connection: &str, database: &str) -> 
 
 pub fn find(clients: &MongoClients, target: &Target, request: &FindRequest) -> Result<FindPage, MongoError> {
     let spec = FindSpec {
-        filter: mongo::parse_document(&request.filter, "the filter")?,
-        projection: mongo::parse_document(&request.projection, "the projection")?,
-        sort: mongo::parse_document(&request.sort, "the sort")?,
+        filter: mongo::parse_document(&request.filter, Shape::Filter)?,
+        projection: mongo::parse_document(&request.projection, Shape::Projection)?,
+        sort: mongo::parse_document(&request.sort, Shape::Sort)?,
         skip: request.skip,
         limit: request.limit.clamp(1, MAX_PAGE) as usize,
     };
@@ -136,7 +136,7 @@ pub fn find_more(clients: &MongoClients, next: u64) -> Result<FindPage, MongoErr
 
 /// Every document the filter matches.
 pub fn count(clients: &MongoClients, target: &Target, filter: &str) -> Result<u64, MongoError> {
-    let filter = mongo::parse_document(filter, "the filter")?;
+    let filter = mongo::parse_document(filter, Shape::Filter)?;
     mongo_client::count(&client(clients, &target.connection)?, &target.database, &target.collection, filter)
 }
 
@@ -171,12 +171,14 @@ pub fn aggregate(clients: &MongoClients, target: &Target, pipeline: &str, writes
 #[serde(rename_all = "camelCase")]
 pub struct Inserted {
     pub count: usize,
-    pub refused: Option<String>,
+    /// Why it stopped, as a code the window translates — a sentence here would
+    /// reach a Russian window in English.
+    pub refused: Option<crate::domain::ui_error::UiError>,
     pub rest: Option<String>,
 }
 
 pub fn insert(clients: &MongoClients, target: &Target, text: &str) -> Result<Inserted, MongoError> {
-    let documents = mongo::parse_documents(text, "the documents")?;
+    let documents = mongo::parse_documents(text)?;
     let kept = documents.clone();
     outcome(mongo_client::insert(&client(clients, &target.connection)?, &target.database, &target.collection, documents), kept)
 }
@@ -185,17 +187,17 @@ pub fn insert(clients: &MongoClients, target: &Target, text: &str) -> Result<Ins
 fn outcome(inserted: Result<usize, MongoError>, kept: Vec<Map<String, Value>>) -> Result<Inserted, MongoError> {
     match inserted {
         Ok(count) => Ok(Inserted { count, refused: None, rest: None }),
-        Err(refused @ MongoError::PartlyInserted { inserted, .. }) => Ok(refused_after(kept, inserted, refused.to_string())),
-        Err(unconfirmed @ MongoError::Unconfirmed { inserted, .. }) => Ok(Inserted { count: inserted, refused: Some(unconfirmed.to_string()), rest: None }),
+        Err(refused @ MongoError::PartlyInserted { inserted, .. }) => Ok(refused_after(kept, inserted, refused)),
+        Err(unconfirmed @ MongoError::Unconfirmed { inserted, .. }) => Ok(Inserted { count: inserted, refused: Some(unconfirmed.into()), rest: None }),
         Err(error) => Err(error),
     }
 }
 
 /// The documents from the one refused on, written as they are typed: one alone, or an array.
-fn refused_after(documents: Vec<Map<String, Value>>, inserted: usize, reason: String) -> Inserted {
+fn refused_after(documents: Vec<Map<String, Value>>, inserted: usize, refused: MongoError) -> Inserted {
     let mut rest: Vec<Value> = documents.into_iter().skip(inserted).map(Value::Object).collect();
     let rest = if rest.len() == 1 { rest.remove(0) } else { Value::Array(rest) };
-    Inserted { count: inserted, refused: Some(reason), rest: Some(mongo::to_shell(&rest)) }
+    Inserted { count: inserted, refused: Some(refused.into()), rest: Some(mongo::to_shell(&rest)) }
 }
 
 /// The `_id` a card sent back, as [`DocumentView::id`] wrote it.
@@ -204,9 +206,9 @@ fn id_of(id: &str) -> Result<Value, MongoError> {
 }
 
 pub fn replace(clients: &MongoClients, target: &Target, id: &str, text: &str) -> Result<(), MongoError> {
-    let replacement = mongo::parse_document(text, "the document")?;
+    let replacement = mongo::parse_document(text, Shape::Document)?;
     if replacement.is_empty() {
-        return Err(MongoError::WrongShape { what: "the document", expected: "a document with its fields — delete it to remove it" });
+        return Err(MongoError::WrongShape(Shape::ReplacementNeedsFields));
     }
     mongo_client::replace(&client(clients, &target.connection)?, &target.database, &target.collection, id_of(id)?, replacement)
 }
@@ -226,9 +228,9 @@ pub fn indexes(clients: &MongoClients, target: &Target) -> Result<Vec<IndexView>
 
 /// The new index's name.
 pub fn create_index(clients: &MongoClients, target: &Target, keys: &str, unique: bool, name: Option<String>) -> Result<String, MongoError> {
-    let keys = mongo::parse_document(keys, "the keys")?;
+    let keys = mongo::parse_document(keys, Shape::IndexKeys)?;
     if keys.is_empty() {
-        return Err(MongoError::WrongShape { what: "the keys", expected: "a field and its order, { name: 1 }" });
+        return Err(MongoError::WrongShape(Shape::IndexKeysNeedOrder));
     }
     let name = name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
     mongo_client::create_index(&client(clients, &target.connection)?, &target.database, &target.collection, keys, unique, name)
@@ -242,7 +244,7 @@ pub fn drop_index(clients: &MongoClients, target: &Target, name: &str) -> Result
 pub fn create_collection(clients: &MongoClients, target: &Target) -> Result<(), MongoError> {
     let (database, collection) = (target.database.trim(), target.collection.trim());
     if database.is_empty() || collection.is_empty() {
-        return Err(MongoError::WrongShape { what: "a new collection", expected: "named, in a named database" });
+        return Err(MongoError::WrongShape(Shape::NewCollectionNeedsNames));
     }
     mongo_client::create_collection(&client(clients, &target.connection)?, database, collection)
 }
@@ -382,19 +384,20 @@ mod tests {
             let target = Target { connection: id, database: "d".into(), collection: "c".into() };
             let clients = MongoClients::default();
             let request = FindRequest { filter: "{ a: }".into(), ..Default::default() };
+            // The box it was typed in says what it was; the refusal says where and what.
             let refused = find(&clients, &target, &request).unwrap_err().to_string();
-            assert!(refused.starts_with("the filter: line 1"), "{refused}");
+            assert_eq!(refused, "line 1, column 6: unexpected '}'", "{refused}");
             let request = FindRequest { sort: "[1]".into(), ..Default::default() };
-            assert!(find(&clients, &target, &request).unwrap_err().to_string().starts_with("the sort must be"));
-            assert!(aggregate(&clients, &target, "[1]", false).unwrap_err().to_string().starts_with("the pipeline must be"));
+            assert_eq!(find(&clients, &target, &request).unwrap_err().to_string(), "a sort must be one document");
+            assert_eq!(aggregate(&clients, &target, "[1]", false).unwrap_err().to_string(), "a pipeline must be an array of stages");
             // One that writes waits to be said so, and no server is asked; said so, it goes on — here to a connection not there.
             let gone = Target { connection: "gone".into(), ..target.clone() };
             assert_eq!(aggregate(&clients, &gone, "[{ $match: {} }, { $out: 'copy' }]", false).unwrap(), Aggregated { documents: Vec::new(), writes: Some("$out".into()) });
             assert!(matches!(aggregate(&clients, &gone, "{ $merge: 'copy' }", true), Err(MongoError::NoConnection(_))));
             assert!(matches!(aggregate(&clients, &gone, "[{ $match: {} }]", false), Err(MongoError::NoConnection(_))), "one that only reads runs");
-            assert!(insert(&clients, &target, "[]").unwrap_err().to_string().starts_with("the documents must be"));
-            assert!(replace(&clients, &target, "1", "{}").unwrap_err().to_string().contains("delete it"));
-            assert!(create_index(&clients, &target, "", false, None).unwrap_err().to_string().starts_with("the keys must be"));
+            assert!(insert(&clients, &target, "[]").unwrap_err().to_string().starts_with("documents must be"));
+            assert!(replace(&clients, &target, "1", "{}").unwrap_err().to_string().contains("delete the document to remove it"));
+            assert!(create_index(&clients, &target, "", false, None).unwrap_err().to_string().contains("a field and its order"));
             let unnamed = Target { collection: " ".into(), ..target.clone() };
             assert!(create_collection(&clients, &unnamed).is_err());
         });
@@ -402,15 +405,20 @@ mod tests {
 
     #[test]
     fn an_insert_refused_part_way_leaves_the_rest_to_try_again() {
-        let documents = mongo::parse_documents("[{ name: 'a' }, { name: 'b', n: NumberLong(2) }, { name: 'c' }]", "d").unwrap();
+        let documents = mongo::parse_documents("[{ name: 'a' }, { name: 'b', n: NumberLong(2) }, { name: 'c' }]").unwrap();
         let after = outcome(Err(MongoError::PartlyInserted { inserted: 1, total: 3, reason: "dup".into() }), documents.clone()).unwrap();
-        assert_eq!((after.count, after.refused.as_deref()), (1, Some("1 of 3 went in before one was refused, and stay in: dup")));
+        // The window gets the code, not a sentence it cannot translate.
+        assert_eq!(after.count, 1);
+        let refused = after.refused.expect("a refusal");
+        assert_eq!(refused.code, "mongo.partly_inserted");
+        assert_eq!(refused.params.get("inserted").map(String::as_str), Some("1"));
         assert_eq!(after.rest.as_deref(), Some("[\n  {\n    name: \"b\",\n    n: NumberLong(2)\n  },\n  {\n    name: \"c\"\n  }\n]"));
-        assert_eq!(refused_after(documents, 2, String::new()).rest.as_deref(), Some("{\n  name: \"c\"\n}"), "one left is one document");
+        let one = refused_after(documents, 2, MongoError::Gone);
+        assert_eq!(one.rest.as_deref(), Some("{\n  name: \"c\"\n}"), "one left is one document");
         // All in, the write concern not met: they stay in, and nothing is left to insert again.
         let unconfirmed = outcome(Err(MongoError::Unconfirmed { inserted: 3, reason: "w".into() }), Vec::new()).unwrap();
         assert_eq!((unconfirmed.count, unconfirmed.rest), (3, None));
-        assert!(unconfirmed.refused.is_some_and(|m| m.starts_with("3 went in, but")));
+        assert!(unconfirmed.refused.is_some_and(|e| e.code == "mongo.unconfirmed"));
         assert!(matches!(outcome(Err(MongoError::Gone), Vec::new()), Err(MongoError::Gone)), "none went in: the call failed");
         assert_eq!(outcome(Ok(2), Vec::new()).unwrap(), Inserted { count: 2, refused: None, rest: None });
     }
@@ -441,7 +449,7 @@ mod tests {
             let target = Target { connection: id.clone(), database: "kibo_live_test".into(), collection: collection.clone() };
             insert(&clients, &target, "[{ n: 1 }, { n: 2 }, { n: 3 }]").unwrap();
 
-            let sort = mongo::parse_document("{ n: 1 }", "s").unwrap();
+            let sort = mongo::parse_document("{ n: 1 }", Shape::Sort).unwrap();
             let found = servers.find(&target, FindSpec { sort, limit: 2, ..Default::default() }).unwrap();
             assert_eq!(found.len(), 2);
             assert!(matches!(clients.find_more(0), Err(MongoError::FindClosed)), "nothing left open");

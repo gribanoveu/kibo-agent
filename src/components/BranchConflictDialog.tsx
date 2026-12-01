@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { Modal } from "./Modal";
 import type { BranchConflict } from "../hooks/useBranchPicker";
 import "./BranchConflictDialog.css";
@@ -12,16 +13,16 @@ type Props = {
 export function BranchConflictDialog({ conflict, onWorktree, onClose }: Props) {
   return (
     <Modal
-      title="Changes are in the way"
+      title={t("ui.conflict.title")}
       open={conflict !== null}
       onClose={onClose}
       footer={
         <>
           <button type="button" className="btn btn-ghost" onClick={onClose}>
-            Cancel
+            {t("ui.common.cancel")}
           </button>
           <button type="button" className="btn btn-primary" onClick={() => conflict && onWorktree(conflict.branch)}>
-            Start a worktree
+            {t("ui.conflict.worktree")}
           </button>
         </>
       }
@@ -29,7 +30,7 @@ export function BranchConflictDialog({ conflict, onWorktree, onClose }: Props) {
       {conflict && (
         <>
           <p className="conflict-text">
-            Switching to <b>{conflict.branch}</b> would overwrite uncommitted changes in:
+            {t("ui.conflict.overwrite", { branch: conflict.branch })}
           </p>
           <ul className="conflict-paths">
             {conflict.paths.map((path) => (
@@ -37,8 +38,7 @@ export function BranchConflictDialog({ conflict, onWorktree, onClose }: Props) {
             ))}
           </ul>
           <p className="conflict-text">
-            Nothing was changed. Commit or stash them first — or ask the agent to — or start a worktree from{" "}
-            <b>{conflict.branch}</b>, which leaves this folder as it is.
+            {t("ui.conflict.nothing", { branch: conflict.branch })}
           </p>
         </>
       )}

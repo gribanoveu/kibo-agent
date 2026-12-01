@@ -1,5 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { t } from "../lib/i18n";
 
 // Who the model is in Chat mode: small chips under the empty card, each its
 // own press. One role per chat — what was said was said to it — so once the
@@ -73,8 +74,9 @@ describe("the role chips under Chat mode's card", () => {
     expect(chips().map((c) => c.textContent)).toEqual(["Assistant", "Kubernetes", "Prototype"]);
     expect(chips().map((c) => c.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
     expect(screen.getByRole("radiogroup", { name: "Role" })).toBeTruthy();
-    // Each says what the role is for, as the menu's hints did.
-    expect(chips()[1].getAttribute("title")).toBe("Reads the cluster");
+    // Each says what the role is for: the catalog's line by the role's id, the
+    // backend's own words only for a role this build has no text for.
+    expect(chips()[1].getAttribute("title")).toBe(t("ui.role.kubernetes.detail"));
 
     fireEvent.click(chips()[2]);
     expect(picked).toEqual(["prototype"]);

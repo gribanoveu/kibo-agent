@@ -298,7 +298,7 @@ describe("the board page", () => {
     await settle();
     expect(calls.at(-1)).toEqual({ command: "board_change", args: { change: { op: "uncomment", id: "T1", comment: 1 } } });
     expect(sheet.queryByText("asked the bank")).toBeNull();
-    expect(column("To do").getByTitle("1 comments")).toBeTruthy();
+    expect(column("To do").getByTitle("1 comment")).toBeTruthy();
   });
 
   test("a comment can be dictated while voice input is on, and not otherwise", async () => {
@@ -337,7 +337,9 @@ describe("the board page", () => {
     fireEvent.click(column("To do").getByText("File the memory request"));
     const sheet = within(screen.getByRole("complementary", { name: "T1 details" }));
     fireEvent.click(sheet.getByRole("button", { name: "More info" }));
-    expect(sheet.getByRole("tooltip").textContent).toContain("the Assistant does not see a card's tags");
+    // The tip is drawn in the body, not in the sheet: a box hanging under the icon
+    // would count toward the sheet's scroll.
+    expect(screen.getByRole("tooltip").textContent).toContain("the Assistant does not see a card's tags");
 
     const box = sheet.getByLabelText("New tag") as HTMLInputElement;
     for (const tag of ["work", " bank "]) {
@@ -559,11 +561,15 @@ describe("the board page", () => {
     expect(column("To do").getByText("Call the bank")).toBeTruthy();
   });
 
-  test("a board with only an archive says how cards get there", async () => {
+  test("a board with only an archive stands on its columns, with no line over them", async () => {
     stored = [{ id: "T3", title: "Old one", column: "archived" }];
     render(<BoardPage openPane={() => {}} />);
     await settle();
-    expect(screen.getByText(/Add a card, or ask the Assistant to remind you/)).toBeTruthy();
+    // The line that used to say what a card is for over three empty columns said
+    // nothing the first of them does not: it is gone, and the columns' own hints
+    // are what tells a reader where a card goes.
+    expect(screen.queryByText(/Nothing here yet/)).toBeNull();
+    expect(column("To do").getByText("Add a card with + above")).toBeTruthy();
   });
 });
 

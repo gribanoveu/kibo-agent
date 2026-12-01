@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri, requireBackend } from "./backend";
+import { language as language_, locale, t } from "./i18n";
 
 // Settings: providers, keys, web search, the shell, how replies are written.
 
@@ -29,8 +31,11 @@ export type ProviderConfig = {
 /** A provider as the window sees it: the configuration, plus whether a key is stored. */
 export type ProviderView = ProviderConfig & { hasApiKey: boolean };
 
-/** Mirrors `domain::settings::ReplyLanguage`: what the model writes in; `auto` asks nothing. */
+/** Mirrors `domain::settings::ReplyLanguage`: what the model writes in; `auto` is the interface language's, and it is said like any other. */
 export type ReplyLanguage = "auto" | "english" | "russian";
+
+/** Mirrors `domain::settings::UiLanguage`: the language the app's own texts are written in; `auto` follows the system. */
+export type UiLanguage = "auto" | "english" | "russian";
 
 /**
  * A `/` command's prompt with the reply language said at its end, as
@@ -39,8 +44,9 @@ export type ReplyLanguage = "auto" | "english" | "russian";
  * one thing in their language — is not what the model gets.
  */
 export function withLanguageReminder(prompt: string, language: ReplyLanguage): string {
-  if (language === "auto") return prompt;
-  const name = language === "english" ? "English" : "Russian";
+  // `auto` is the interface language's own, said as plainly as a picked one:
+  // a reply left to guess the language answered in Chinese, mid-review.
+  const name = language === "auto" ? (language_() === "ru" ? "Russian" : "English") : language === "english" ? "English" : "Russian";
   return `${prompt}\n\n[Reply in ${name}.]`;
 }
 
@@ -160,11 +166,11 @@ export type WebUsage = { plan: string | null; used: number; limit: number | null
 
 /** "Researcher · 150 of 1,000 credits used this billing cycle, 850 left". */
 export function describeUsage({ plan, used, limit }: WebUsage): string {
-  const n = (value: number) => value.toLocaleString("en-US");
+  const n = (value: number) => value.toLocaleString(locale());
   const spent =
     limit === null
-      ? `${n(used)} credits used this billing cycle`
-      : `${n(used)} of ${n(limit)} credits used this billing cycle, ${n(Math.max(limit - used, 0))} left`;
+      ? t("ui.web.usage_no_limit", { used: n(used) })
+      : t("ui.web.usage", { used: n(used), limit: n(limit), left: n(Math.max(limit - used, 0)) });
   return plan ? `${plan} · ${spent}` : spent;
 }
 
@@ -199,6 +205,26 @@ export async function setDebugLogging(enabled: boolean): Promise<void> {
 export async function setReplyLanguage(language: ReplyLanguage): Promise<void> {
   requireBackend();
   return invoke<void>("llm_reply_language_set", { language });
+}
+
+/** The interface language, as saved; `auto` is the system's. */
+export async function uiLanguage(): Promise<UiLanguage> {
+  if (!inTauri()) return "auto";
+  return invoke<UiLanguage>("ui_language_get");
+}
+
+/** Every window re-reads it on `ui-language:changed`. */
+export async function setUiLanguage(language: UiLanguage): Promise<void> {
+  requireBackend();
+  return invoke<void>("ui_language_set", { language });
+}
+
+/** Mirrors `commands::settings::UI_LANGUAGE_EVENT`: the language was saved. */
+export const UI_LANGUAGE_EVENT = "ui-language:changed";
+
+export async function onUiLanguageChanged(handler: () => void): Promise<UnlistenFn> {
+  if (!inTauri()) return () => {};
+  return listen(UI_LANGUAGE_EVENT, () => handler());
 }
 
 /** From the next turn on; each limit is at least 1. */

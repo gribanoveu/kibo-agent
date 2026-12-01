@@ -119,7 +119,7 @@ describe("the composer's commands", () => {
     failing.byName("github:issue")!.run("42");
     await Promise.resolve();
     await Promise.resolve();
-    expect(failing.said).toEqual(["GitHub could not write /github:issue: Error: boom"]);
+    expect(failing.said).toEqual(["GitHub could not write /github:issue: boom"]);
     written.fail = null;
     // A name a file already has stays the file's.
     const taken = setup({ files: [{ name: "github:issue", description: "Mine", template: "x" }], prompts: [prompt("GitHub", "issue")] });

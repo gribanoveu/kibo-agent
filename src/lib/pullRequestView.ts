@@ -1,33 +1,37 @@
 import type { BuildState, PrComment, PrStrip, PullRequest, Reviewer } from "./pullRequests";
+import { t, type MessageKey, type PluralBase } from "./i18n";
 
 // What the Overview rows say in a word.
 
-const BUILD_TEXT: Record<BuildState, string> = {
-  successful: "Build passed",
-  failed: "Build failed",
-  inProgress: "Build in progress",
-  unknown: "Build status unknown",
+const BUILD_TEXT: Record<BuildState, MessageKey> = {
+  successful: "ui.pr.build.successful",
+  failed: "ui.pr.build.failed",
+  inProgress: "ui.pr.build.inProgress",
+  unknown: "ui.pr.build.unknown",
 };
 
 /** The build row's text: what the latest build is doing. */
-export const buildText = (state: BuildState): string => BUILD_TEXT[state];
+export const buildText = (state: BuildState): string => t(BUILD_TEXT[state]);
 
 /** "1/2 approved", "needs work" when anyone said so, `null` with no reviewers. */
 export function reviewsAtAGlance(reviewers: Reviewer[]): string | null {
   if (reviewers.length === 0) return null;
-  if (reviewers.some((r) => r.status === "needsWork")) return "needs work";
+  if (reviewers.some((r) => r.status === "needsWork")) return t("ui.pr.needs_work");
   const approved = reviewers.filter((r) => r.status === "approved").length;
-  return `${approved}/${reviewers.length} approved`;
+  return t("ui.pr.approved" as PluralBase, { count: approved, total: reviewers.length });
 }
 
 /** The line under the pull request: whether it can go in — `label` on the line, `text` under the pointer. */
 export function readiness(draft: boolean, mergeBlocked: string[] | null): { kind: "draft" | "ready" | "blocked"; label: string; text: string } {
-  if (draft) return { kind: "draft", label: "Not ready for review", text: "Draft — mark it ready to merge" };
-  if (mergeBlocked === null) return { kind: "ready", label: "Ready to merge", text: "Ready to merge" };
+  if (draft) return { kind: "draft", label: t("ui.pr.draft_state"), text: t("ui.pr.draft_hint") };
+  if (mergeBlocked === null) return { kind: "ready", label: t("ui.pr.ready"), text: t("ui.pr.ready") };
   return {
     kind: "blocked",
-    label: "Cannot merge yet",
-    text: mergeBlocked.length > 0 ? `Cannot merge yet: ${mergeBlocked.join("; ")}` : "Cannot merge yet",
+    label: t("ui.pr.cannot_merge"),
+    text:
+      mergeBlocked.length > 0
+        ? t("ui.pr.cannot_merge_reasons", { reasons: mergeBlocked.join("; ") })
+        : t("ui.pr.cannot_merge"),
   };
 }
 
@@ -38,8 +42,14 @@ export function reviewersInOrder(reviewers: Reviewer[]): Reviewer[] {
   return [...reviewers].sort((a, b) => REVIEW_ORDER[a.status] - REVIEW_ORDER[b.status]);
 }
 
+const REVIEW_WORD: Record<Reviewer["status"], MessageKey> = {
+  approved: "ui.pr.review.approved",
+  needsWork: "ui.pr.review.needsWork",
+  unapproved: "ui.pr.review.unapproved",
+};
+
 /** A reviewer's status in words, at the end of their line. */
-export const REVIEW_WORD: Record<Reviewer["status"], string> = { approved: "approved", needsWork: "needs work", unapproved: "not yet" };
+export const reviewWord = (status: Reviewer["status"]): string => t(REVIEW_WORD[status]);
 
 /** Hosts that are never a Bitbucket Data Center: a folder cloned from one is not offered Connect. */
 const NOT_BITBUCKET = ["github.com", "gitlab.com"];

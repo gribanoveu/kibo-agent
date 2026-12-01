@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 // The MCP and hooks files are edited as JSON, in one box. What makes that box
 // bearable lives here: where the text stops being JSON, and how a snippet
 // copied from a README joins the file instead of breaking it.
@@ -34,10 +35,10 @@ function locate(text: string): { at: number; message: string } | null {
     while (i < text.length) {
       const c = text[i];
       if (c === '"') return void i++;
-      if (c === "\n") fail("The string is not closed on this line");
+      if (c === "\n") fail(t("ui.snippet.err.string_line"));
       i += c === "\\" ? 2 : 1;
     }
-    fail("The string is not closed");
+    fail(t("ui.snippet.err.string_open"));
   };
   const NUMBER = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
   const members = (close: string, member: () => void) => {
@@ -48,10 +49,10 @@ function locate(text: string): { at: number; message: string } | null {
       member();
       ws();
       if (text[i] === close) return void i++;
-      if (text[i] !== ",") fail(`Expected "," or "${close}"`);
+      if (text[i] !== ",") fail(t("ui.snippet.err.comma_or", { close }));
       i++;
       ws();
-      if (text[i] === close) fail(`A comma before "${close}" is not allowed in JSON`);
+      if (text[i] === close) fail(t("ui.snippet.err.comma_before", { close }));
     }
   };
   const value = (): void => {
@@ -60,10 +61,10 @@ function locate(text: string): { at: number; message: string } | null {
     if (c === "{")
       return members("}", () => {
         ws();
-        if (text[i] !== '"') fail("Expected a key in double quotes");
+        if (text[i] !== '"') fail(t("ui.snippet.err.key"));
         string();
         ws();
-        if (text[i] !== ":") fail('Expected ":" after the key');
+        if (text[i] !== ":") fail(t("ui.snippet.err.colon"));
         i++;
         value();
       });
@@ -72,12 +73,12 @@ function locate(text: string): { at: number; message: string } | null {
     NUMBER.lastIndex = i;
     if (NUMBER.test(text)) return void (i = NUMBER.lastIndex);
     for (const word of ["true", "false", "null"]) if (text.startsWith(word, i)) return void (i += word.length);
-    fail(i >= text.length ? "The text ends too early" : `Unexpected ${JSON.stringify(c)}`);
+    fail(i >= text.length ? t("ui.snippet.err.ends") : t("ui.snippet.err.unexpected", { what: JSON.stringify(c) ?? "" }));
   };
   try {
     value();
     ws();
-    if (i < text.length) fail("Unexpected text after the end");
+    if (i < text.length) fail(t("ui.snippet.err.after_end"));
     return null;
   } catch (e) {
     return e as { at: number; message: string };
@@ -176,5 +177,5 @@ export function mergeHooks(current: string, pasted: string): Merged | null {
     const seen = new Set(had.map((group) => JSON.stringify(group)));
     next[event] = [...had, ...groups.filter((group) => !seen.has(JSON.stringify(group)))];
   }
-  return { text: stringify({ ...file, hooks: next }), message: `Added hooks for ${entries.map(([e]) => e).join(", ")}` };
+  return { text: stringify({ ...file, hooks: next }), message: t("ui.hooks.added", { events: entries.map(([e]) => e).join(", ") }) };
 }

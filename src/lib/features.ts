@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri } from "./backend";
@@ -42,7 +43,7 @@ export async function featuresList(): Promise<FeatureView[]> {
 }
 
 const requireBackend = () => {
-  if (!inTauri()) throw new Error("This needs the desktop app — there is no backend in a plain browser.");
+  if (!inTauri()) throw new Error(t("ui.desktop_only"));
 };
 
 /** From the next turn on. The list after it. */

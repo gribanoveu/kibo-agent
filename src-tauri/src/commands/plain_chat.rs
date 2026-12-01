@@ -3,6 +3,7 @@
 //! saves it. A saved one opens, archives and goes with `chat_load`,
 //! `chat_set_archived` and `chat_delete`, as the agent's do.
 
+use crate::domain::turn::TurnBusy;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -25,6 +26,7 @@ use crate::infra::chat_store;
 use crate::domain::compaction::{ContextUsage, RequestFrame};
 use crate::services::turn_setup::{self, ChatTurnInput};
 use crate::services::{context_compaction, kubeconfigs, llm_session, plain_chat};
+use crate::domain::ui_error::UiError;
 
 use super::chat::CompactedHistory;
 use super::chat_events::chat_event_sink;
@@ -67,19 +69,19 @@ impl PlainChatState {
         Arc::clone(sessions.entry(chat_id.to_string()).or_default())
     }
 
-    fn begin(&self, chat_id: &str, limit: u32, resume: bool) -> Result<RunningPlainTurn, String> {
+    fn begin(&self, chat_id: &str, limit: u32, resume: bool) -> Result<RunningPlainTurn, UiError> {
         let limit = limit.max(1);
         let mut sessions = self.sessions.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let session = Arc::clone(sessions.entry(chat_id.to_string()).or_default());
         if session.running.load(Ordering::SeqCst) {
-            return Err("this chat's turn is already running".to_string());
+            return Err(TurnBusy::Running.into());
         }
         if !resume && session.paused.load(Ordering::SeqCst) {
-            return Err("this chat's turn is waiting for approval — resume or stop it first".to_string());
+            return Err(TurnBusy::Waiting.into());
         }
         let running = sessions.values().filter(|session| session.running.load(Ordering::SeqCst)).count() as u32;
         if running >= limit {
-            return Err(format!("{running} chat turns are already running — wait for one to finish, or raise the parallel-turns limit in Settings"));
+            return Err(TurnBusy::LimitReached { running }.into());
         }
         session.running.store(true, Ordering::SeqCst);
         session.paused.store(false, Ordering::SeqCst);
@@ -113,7 +115,7 @@ pub async fn plain_chat_send<R: Runtime>(
     role: ChatRole,
     kube: Option<KubePin>,
     messages: Vec<LlmMessage>,
-) -> Result<ChatStreamOutcome, String> {
+) -> Result<ChatStreamOutcome, UiError> {
     let state = state.inner().clone();
     let running = state.begin(&chat_id, super::chat::parallel_limit(), false)?;
     let session = state.session(&chat_id);
@@ -137,7 +139,7 @@ pub async fn plain_chat_resume<R: Runtime>(
     kube: Option<KubePin>,
     checkpoint: PendingApproval,
     decisions: Vec<ToolCallDecision>,
-) -> Result<ChatStreamOutcome, String> {
+) -> Result<ChatStreamOutcome, UiError> {
     let state = state.inner().clone();
     let running = state.begin(&chat_id, super::chat::parallel_limit(), true)?;
     let session = state.session(&chat_id);
@@ -147,8 +149,8 @@ pub async fn plain_chat_resume<R: Runtime>(
 /// "Always allow this tool", from a chat's approval card — for Chat mode's
 /// turns only, and as long as the app runs, as the agent's is.
 #[tauri::command]
-pub fn plain_chat_always_allow(tool: String, state: State<'_, Arc<PlainChatState>>) -> Result<(), String> {
-    state.approval.lock().map_err(|_| "approval lock poisoned".to_string())?.allow_always(&tool)
+pub fn plain_chat_always_allow(tool: String, state: State<'_, Arc<PlainChatState>>) -> Result<(), UiError> {
+    state.approval.lock().map_err(|_| UiError::internal("approval lock poisoned"))?.allow_always(&tool).map_err(UiError::from)
 }
 
 /// Off the event loop: a turn is synchronous — provider calls and tool calls —
@@ -163,7 +165,7 @@ async fn run_turn<R, F>(
     role: ChatRole,
     kube: Option<KubePin>,
     run: F,
-) -> Result<ChatStreamOutcome, String>
+) -> Result<ChatStreamOutcome, UiError>
 where
     R: Runtime,
     F: FnOnce(&plain_chat::ChatTurn) -> Result<ChatStreamOutcome, TurnError> + Send + 'static,
@@ -173,17 +175,17 @@ where
     let board: Arc<dyn crate::domain::board::TaskBoard> = app.state::<Arc<crate::infra::board_store::Board>>().inner().clone();
     let embeddings = app.state::<Arc<crate::services::workspace_index::WorkspaceIndex>>().embeddings();
     let mongo = super::chat::mongo_servers_of(&app);
-    let approval = state.approval.lock().map_err(|_| "approval lock poisoned".to_string())?.clone();
+    let approval = state.approval.lock().map_err(|_| UiError::internal("approval lock poisoned"))?.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _running = running;
         let cancelled = || session.cancel.load(Ordering::SeqCst);
         let chat = ChatTurnInput { chat_id, turn_id, role, kube, clusters, board, mongo, embeddings, approval, events: &events, cancelled: &cancelled };
-        let outcome = turn_setup::run_in_chat(chat, run).map_err(|e| e.to_string())?;
+        let outcome = turn_setup::run_in_chat(chat, run).map_err(UiError::from)?;
         session.paused.store(matches!(&outcome, ChatStreamOutcome::PendingApproval(_)), Ordering::SeqCst);
         Ok(outcome)
     })
     .await
-    .map_err(|e| format!("the chat thread failed: {e}"))?
+    .map_err(|e| UiError::internal(format!("the chat thread failed: {e}")))?
 }
 
 /// What the next request of a chat in `role` will cost, for its meter — the
@@ -196,7 +198,7 @@ pub async fn plain_chat_context_usage<R: Runtime>(
     kube: Option<KubePin>,
     messages: Vec<LlmMessage>,
     chat_id: Option<String>,
-) -> Result<ContextUsage, String> {
+) -> Result<ContextUsage, UiError> {
     let clusters = app.state::<Arc<Clusters>>().inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         // The chat's own provider, when it is saved yet: the meter measures
@@ -205,7 +207,7 @@ pub async fn plain_chat_context_usage<R: Runtime>(
         Ok(context_compaction::usage(&session, frame, &messages))
     })
     .await
-    .map_err(|e| format!("the context thread failed: {e}"))?
+    .map_err(|e| UiError::internal(format!("the context thread failed: {e}")))?
 }
 
 /// The agent's `chat_compact` for a chat in `role`: sent before each message,
@@ -219,7 +221,7 @@ pub async fn plain_chat_compact<R: Runtime>(
     force: bool,
     turn_id: String,
     chat_id: Option<String>,
-) -> Result<Option<CompactedHistory>, String> {
+) -> Result<Option<CompactedHistory>, UiError> {
     let clusters = app.state::<Arc<Clusters>>().inner().clone();
     let sink = chat_event_sink(&app, turn_id);
     tauri::async_runtime::spawn_blocking(move || {
@@ -227,14 +229,14 @@ pub async fn plain_chat_compact<R: Runtime>(
         super::chat::compact(&session, frame, &messages, force, sink)
     })
     .await
-    .map_err(|e| format!("the compaction thread failed: {e}"))?
+    .map_err(|e| UiError::internal(format!("the compaction thread failed: {e}")))?
 }
 
 /// The provider, and what a chat's request sends in front of the conversation.
 /// What the session spends is counted under `chat`, when there is one yet.
-fn chat_frame(clusters: &Clusters, role: ChatRole, kube: Option<&KubePin>, chat: Option<&str>) -> Result<(LlmSession, RequestFrame), String> {
-    let session = llm_session::resolve_for(None, chat).map_err(|e| e.to_string())?;
-    let kube = kubeconfigs::setup(kube, clusters).map_err(|e| e.to_string())?;
+fn chat_frame(clusters: &Clusters, role: ChatRole, kube: Option<&KubePin>, chat: Option<&str>) -> Result<(LlmSession, RequestFrame), UiError> {
+    let session = llm_session::resolve_for(None, chat).map_err(UiError::from)?;
+    let kube = kubeconfigs::setup(kube, clusters).map_err(UiError::from)?;
     let frame = context_compaction::chat_request_frame(role, &kube, &runbooks::merged(runbooks_store::own()),
         session.reply_language,
         crate::services::web_search::is_on(crate::domain::settings::WebSearchPlace::Chat),
@@ -251,10 +253,10 @@ pub async fn plain_chat_preview<R: Runtime>(
     app: AppHandle<R>,
     kube: Option<KubePin>,
     calls: Vec<PendingToolCall>,
-) -> Result<Vec<ToolPreview>, String> {
+) -> Result<Vec<ToolPreview>, UiError> {
     let clusters = app.state::<Arc<Clusters>>().inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let setup = kubeconfigs::setup(kube.as_ref(), &clusters).map_err(|e| e.to_string())?;
+        let setup = kubeconfigs::setup(kube.as_ref(), &clusters).map_err(UiError::from)?;
         let api = match &setup {
             KubeSetup::Pinned(target) => {
                 Some(ClusterApi::new(clusters.clone(), std::path::Path::new(&target.config.path), &target.context))
@@ -266,12 +268,12 @@ pub async fn plain_chat_preview<R: Runtime>(
         Ok(plain_chat::preview(&setup, api.as_ref().map(|api| api as &dyn KubeApi), &calls))
     })
     .await
-    .map_err(|e| format!("the preview thread failed: {e}"))?
+    .map_err(|e| UiError::internal(format!("the preview thread failed: {e}")))?
 }
 
 /// Chat mode's conversations, newest first — whatever folder is open.
 #[tauri::command]
-pub async fn plain_chat_list() -> Result<Vec<ChatSummary>, String> {
+pub async fn plain_chat_list() -> Result<Vec<ChatSummary>, UiError> {
     super::blocking(|| chat_store::list(NO_FOLDER)).await
 }
 
@@ -285,7 +287,7 @@ pub async fn plain_chat_save(
     kube: Option<KubePin>,
     messages: Vec<LlmMessage>,
     blocks: serde_json::Value,
-) -> Result<ChatSummary, String> {
+) -> Result<ChatSummary, UiError> {
     super::blocking(move || -> Result<ChatSummary, crate::domain::chat_record::ChatError> {
         let saved = chat_store::save_plain(&id, role, kube, &messages, &blocks)?;
         // The chat speaks through the provider it was begun on, as the
@@ -315,14 +317,14 @@ mod tests {
         let one = state.begin("c1", 2, false).expect("the first chat runs");
         let _two = state.begin("c2", 2, false).expect("a second chat runs beside it");
         let refused = state.begin("c3", 2, false).expect_err("the limit binds across chats");
-        assert!(refused.contains("limit"), "{refused}");
+        assert!(refused.message.contains("limit"), "{refused}");
 
         state.session("c1").cancel.store(true, Ordering::SeqCst);
         assert!(!state.session("c2").cancel.load(Ordering::SeqCst), "one chat's stop is not another's");
         drop(one);
         state.session("c1").paused.store(true, Ordering::SeqCst);
         let paused = state.begin("c1", 2, false).expect_err("a fresh start cannot orphan the card");
-        assert!(paused.contains("waiting for approval"), "{paused}");
+        assert!(paused.message.contains("waiting for approval"), "{paused}");
         state.begin("c1", 2, true).expect("the card resumes its own chat");
 
         let state = Arc::new(state);

@@ -7,7 +7,8 @@ import { languages } from "@codemirror/language-data";
 import { closeSearchPanel, findNext, findPrevious, openSearchPanel, search } from "@codemirror/search";
 import { markdown } from "@codemirror/lang-markdown";
 import { unifiedMergeView } from "@codemirror/merge";
-import { tags as t } from "@lezer/highlight";
+import { tags } from "@lezer/highlight";
+import { t } from "../lib/i18n";
 import { asciidoc } from "codemirror-asciidoc";
 import { languageOf } from "../lib/highlight";
 import { REVEAL_MS, sameText } from "../hooks/useOpenFiles";
@@ -87,19 +88,19 @@ const theme = EditorView.theme({
 });
 
 const colours = HighlightStyle.define([
-  { tag: t.heading, color: "var(--text)", fontWeight: "600" },
-  { tag: t.strong, fontWeight: "600" },
-  { tag: t.emphasis, fontStyle: "italic" },
-  { tag: [t.link, t.url], color: "var(--accent)" },
-  { tag: t.comment, color: "var(--text-faint)", fontStyle: "italic" },
-  { tag: [t.keyword, t.meta, t.processingInstruction], color: "var(--purple)" },
-  { tag: [t.string, t.monospace, t.literal], color: "var(--green)" },
-  { tag: t.quote, color: "var(--text-dim)", fontStyle: "italic" },
-  { tag: [t.list, t.special(t.variableName), t.modifier, t.tagName], color: "var(--amber)" },
-  { tag: [t.typeName, t.className, t.namespace], color: "var(--amber)" },
-  { tag: [t.function(t.variableName), t.function(t.propertyName), t.labelName, t.attributeName], color: "var(--accent)" },
-  { tag: [t.number, t.bool, t.null, t.atom, t.escape], color: "var(--red)" },
-  { tag: t.invalid, color: "var(--red)" },
+  { tag: tags.heading, color: "var(--text)", fontWeight: "600" },
+  { tag: tags.strong, fontWeight: "600" },
+  { tag: tags.emphasis, fontStyle: "italic" },
+  { tag: [tags.link, tags.url], color: "var(--accent)" },
+  { tag: tags.comment, color: "var(--text-faint)", fontStyle: "italic" },
+  { tag: [tags.keyword, tags.meta, tags.processingInstruction], color: "var(--purple)" },
+  { tag: [tags.string, tags.monospace, tags.literal], color: "var(--green)" },
+  { tag: tags.quote, color: "var(--text-dim)", fontStyle: "italic" },
+  { tag: [tags.list, tags.special(tags.variableName), tags.modifier, tags.tagName], color: "var(--amber)" },
+  { tag: [tags.typeName, tags.className, tags.namespace], color: "var(--amber)" },
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.labelName, tags.attributeName], color: "var(--accent)" },
+  { tag: [tags.number, tags.bool, tags.null, tags.atom, tags.escape], color: "var(--red)" },
+  { tag: tags.invalid, color: "var(--red)" },
 ]);
 
 // Search's keys by the registry rather than its own keymap, so the shortcuts
@@ -126,8 +127,8 @@ const undoOnly = (type: "accept" | "reject", action: (e: MouseEvent) => void): H
   if (type === "accept") return document.createElement("span");
   const button = document.createElement("button");
   button.type = "button";
-  button.textContent = "Undo";
-  button.title = "Put this change back as git has it";
+  button.textContent = t("ui.fileeditor.undo");
+  button.title = t("ui.fileeditor.restore");
   button.onmousedown = action;
   return button;
 };

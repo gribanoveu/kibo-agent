@@ -7,6 +7,7 @@ use tauri::State;
 
 use crate::domain::conversation_mode::PickedMode;
 use crate::domain::settings::RememberScope;
+use crate::domain::ui_error::UiError;
 
 use super::agent_state::AgentState;
 
@@ -16,7 +17,7 @@ use super::agent_state::AgentState;
 /// folder stays open and the app runs, no longer. Async: the chat's folder
 /// is read from its saved record.
 #[tauri::command]
-pub async fn approval_always_allow(tool: String, chat_id: String, state: State<'_, Arc<AgentState>>) -> Result<(), String> {
+pub async fn approval_always_allow(tool: String, chat_id: String, state: State<'_, Arc<AgentState>>) -> Result<(), UiError> {
     let state = Arc::clone(&state);
     super::blocking(move || {
         let (root, _) = state.chat_workspace(&chat_id)?;
@@ -32,14 +33,14 @@ pub async fn approval_always_allow(tool: String, chat_id: String, state: State<'
 pub fn chat_set_mode(
     mode: PickedMode,
     state: State<'_, Arc<AgentState>>,
-) -> Result<(), String> {
+) -> Result<(), UiError> {
     set_mode(&state, mode)
 }
 
 /// Written first: a choice that cannot be kept is refused whole, and the chip,
 /// which moves when this says yes, never shows what the backend is not doing.
-fn set_mode(state: &AgentState, mode: PickedMode) -> Result<(), String> {
-    crate::infra::settings_store::update(|s| s.conversation_mode = mode).map_err(|e| e.to_string())?;
+fn set_mode(state: &AgentState, mode: PickedMode) -> Result<(), UiError> {
+    crate::infra::settings_store::update(|s| s.conversation_mode = mode).map_err(UiError::from)?;
     *state.mode.lock().map_err(|_| "mode lock poisoned".to_string())? = mode;
     Ok(())
 }
@@ -57,19 +58,19 @@ pub async fn approval_set_unattended(
     unattended: bool,
     chat_id: Option<String>,
     state: State<'_, Arc<AgentState>>,
-) -> Result<(), String> {
+) -> Result<(), UiError> {
     let state = Arc::clone(&state);
     super::blocking(move || set_unattended(&state, unattended, chat_id.as_deref())).await
 }
 
-fn set_unattended(state: &AgentState, unattended: bool, chat_id: Option<&str>) -> Result<(), String> {
+fn set_unattended(state: &AgentState, unattended: bool, chat_id: Option<&str>) -> Result<(), UiError> {
     set_skip_all(state, unattended)?;
     // Remembered after it took effect: a settings file that cannot be read
     // costs the memory, not the choice made for this turn.
     // No folder, nothing to remember it for.
     let Some(folder) = auto_folder(state, chat_id) else { return Ok(()) };
     crate::infra::settings_store::update(|s| s.approval.set_auto(chat_id, &folder.display().to_string(), unattended))
-        .map_err(|e| e.to_string())?;
+        .map_err(UiError::from)?;
     Ok(())
 }
 
@@ -87,13 +88,13 @@ fn auto_folder(state: &AgentState, chat_id: Option<&str>) -> Option<std::path::P
 /// Puts back what was chosen for this chat, or for the open folder, and says
 /// what it is. Ask when nothing was, or no folder is open.
 #[tauri::command]
-pub async fn approval_restore(chat_id: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<bool, String> {
+pub async fn approval_restore(chat_id: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<bool, UiError> {
     let state = Arc::clone(&state);
     super::blocking(move || restore_unattended(&state, chat_id.as_deref())).await
 }
 
-fn restore_unattended(state: &AgentState, chat_id: Option<&str>) -> Result<bool, String> {
-    let settings = crate::infra::settings_store::load().map_err(|e| e.to_string())?;
+fn restore_unattended(state: &AgentState, chat_id: Option<&str>) -> Result<bool, UiError> {
+    let settings = crate::infra::settings_store::load().map_err(UiError::from)?;
     let auto = auto_folder(state, chat_id)
         .is_some_and(|folder| settings.approval.is_auto(chat_id, &folder.display().to_string()));
     set_skip_all(state, auto)?;
@@ -101,14 +102,14 @@ fn restore_unattended(state: &AgentState, chat_id: Option<&str>) -> Result<bool,
 }
 
 #[tauri::command]
-pub fn approval_remember_get() -> Result<RememberScope, String> {
-    Ok(crate::infra::settings_store::load().map_err(|e| e.to_string())?.approval.remember)
+pub fn approval_remember_get() -> Result<RememberScope, UiError> {
+    Ok(crate::infra::settings_store::load().map_err(UiError::from)?.approval.remember)
 }
 
 /// Refuses on settings it cannot read, rather than saving defaults over them.
 #[tauri::command]
-pub fn approval_remember_set(remember: RememberScope) -> Result<(), String> {
-    crate::infra::settings_store::update(|s| s.approval.remember = remember).map_err(|e| e.to_string())
+pub fn approval_remember_set(remember: RememberScope) -> Result<(), UiError> {
+    crate::infra::settings_store::update(|s| s.approval.remember = remember).map_err(UiError::from)
 }
 
 /// A chat switched to Auto before its first save had no id to be remembered
@@ -124,7 +125,7 @@ pub(super) fn remember_new_chat(state: &AgentState, id: &str) {
     });
 }
 
-fn set_skip_all(state: &AgentState, unattended: bool) -> Result<(), String> {
+fn set_skip_all(state: &AgentState, unattended: bool) -> Result<(), UiError> {
     state.approval.lock().map_err(|_| "approval lock poisoned".to_string())?.skip_all = unattended;
     Ok(())
 }

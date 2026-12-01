@@ -48,15 +48,16 @@
   color: var(--text);
 }
 /* Opening a panel and acting on the chat are two different things. The line is
-   in the gap above the row, so a hovered row is as tall as the others. */
+   in the gap above the row, so a hovered row is as tall as the others — a small
+   gap, because the line already says what the gap was there to say. */
 .chat-menu-item.divided {
   position: relative;
-  margin-top: 9px;
+  margin-top: 5px;
 }
 .chat-menu-item.divided::before {
   content: "";
   position: absolute;
-  top: -5px;
+  top: -3px;
   left: 0;
   right: 0;
   border-top: 1px solid var(--border-soft);

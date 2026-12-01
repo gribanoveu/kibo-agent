@@ -1,3 +1,4 @@
+import { t, locale } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { inTauri } from "./backend";
 
@@ -40,7 +41,7 @@ export interface DailyMetric {
 
 /** Every day `metrics` counted anything, oldest first. */
 export async function dailyMetrics(metrics: Metric[]): Promise<DailyMetric[]> {
-  if (!inTauri()) throw new Error("This needs the desktop app — there is no backend in a plain browser.");
+  if (!inTauri()) throw new Error(t("ui.desktop_only"));
   return invoke<DailyMetric[]>("daily_metrics", { metrics });
 }
 
@@ -189,7 +190,7 @@ export function usageHeatmap(rows: DailyMetric[], today: Date): UsageHeatmap {
 
   let shown = "";
   const months = weeks.map((week) => {
-    const month = parse(week[0]!.day).toLocaleString("en", { month: "short" });
+    const month = parse(week[0]!.day).toLocaleString(locale(), { month: "short" });
     if (month === shown) return null;
     shown = month;
     return month;
@@ -260,4 +261,4 @@ export function usageStats(rows: DailyMetric[], range: UsageRange, today: Date):
 }
 
 /** `2026-10-03` as `Oct 3`. */
-export const shortDay = (day: string) => parse(day).toLocaleString("en", { month: "short", day: "numeric" });
+export const shortDay = (day: string) => parse(day).toLocaleString(locale(), { month: "short", day: "numeric" });

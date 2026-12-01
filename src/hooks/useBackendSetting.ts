@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { errorText } from "../lib/i18n";
 
 /**
  * A control whose value lives on the backend, and the one rule about changing
@@ -36,7 +37,7 @@ export function useBackendSetting<T>(apply: (value: T) => Promise<void>, initial
       setValue(next);
       return null;
     } catch (e) {
-      return String(e);
+      return errorText(e);
     }
   };
 

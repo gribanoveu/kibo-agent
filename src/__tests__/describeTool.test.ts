@@ -287,7 +287,7 @@ describe("what each call shows", () => {
           result: { matches: [{ path: "a.java", line: 1, text: "x" }], truncated, total: 347, totalFiles: 58 },
         }),
       ).meta;
-    expect(files(false)).toBe("1 files");
+    expect(files(false)).toBe("1 file");
     expect(files(true)).toBe("1 of 58 files");
     // Grouped by file, as grep prints it, with the lines around a hit.
     expect(shown.detail).toBe("a.java\n1: getIncome()\n--\n7- // why\n8- // because\n9: getIncome()\n10- }\n\nb.java\n4: getIncome()");
@@ -798,7 +798,15 @@ describe("a run of calls in one line", () => {
       tool({ name: "readFile" }),
       tool({ name: "runCommand" }),
     ];
-    expect(describeRun(run)).toBe("Read 2 files, searched a pattern, ran a command");
+    expect(describeRun(run)).toBe("Read 2 files, searched for a match, ran a command");
+  });
+
+  // Two names for one tool: `deleteFile` and `deleteDirectory` are what older
+  // chats saved, and they answer with the same verb and phrase as the new name.
+  test("an old name answers as the tool it is", () => {
+    expect(describeRun([tool({ name: "deleteFile" }), tool({ name: "delete" })])).toBe("Deleted 2 entries");
+    expect(describeRun([tool({ name: "deleteDirectory" })])).toBe("Deleted an entry");
+    expect(describeActive(tool({ name: "deleteFile", arguments: '{"path":"a.rs"}' }))).toBe("Deleting a.rs");
   });
 
   test("a tool without a phrase is counted under its own name", () => {

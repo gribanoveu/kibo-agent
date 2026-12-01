@@ -27,6 +27,8 @@ import { useDictation } from "../hooks/useDictation";
 import { useLayoutCorrection } from "../hooks/useLayoutCorrection";
 import type { KubeconfigsState } from "../hooks/useKubeconfigs";
 import "./PlainChat.css";
+import { t, useT } from "../lib/i18n";
+import { roleDescription, roleName } from "../lib/chatRoleText";
 
 
 /** Each role's sign, on its chip under the message box. */
@@ -173,7 +175,9 @@ export function PlainChat({
   useEffect(() => {
     if (pointed) input.current?.focus();
   }, [pointed]);
-  const roleName = chat.roles.find((r) => r.id === chat.role)?.name ?? "Assistant";
+  useT();
+  const role = chat.roles.find((r) => r.id === chat.role);
+  const speaker = role ? roleName(role.id, role.name) : t("ui.plain.assistant");
   // The box fits what is in it, wherever it came from.
   const grownAt = useRef(0);
   /** More than one line: the text takes a row of its own at the box's full
@@ -259,7 +263,7 @@ export function PlainChat({
   // strip beside the model, where the role's menu was; the row under the card
   // is the empty chat's pick.
   const rolesRow = chat.roles.length > 0 && (
-    <div className="plain-roles" role="radiogroup" aria-label="Role" ref={rolesRef}>
+    <div className="plain-roles" role="radiogroup" aria-label={t("ui.plain.role")} ref={rolesRef}>
       {(empty ? chat.roles : chat.roles.filter((r) => r.id === chat.role)).map((r, at) => {
         const Icon = ROLE_ICONS[r.id];
         const on = r.id === chat.role;
@@ -274,7 +278,7 @@ export function PlainChat({
             // move the choice, and the focus follows it.
             tabIndex={on ? 0 : -1}
             className={`plain-role${on ? " on" : ""}`}
-            title={empty ? r.description : "The chat's role — start a new chat for another"}
+            title={empty ? roleDescription(r.id, r.description) : t("ui.plain.role_title")}
             onClick={() => {
               if (empty) chat.setRole(r.id);
             }}
@@ -289,7 +293,7 @@ export function PlainChat({
             }}
           >
             <Icon size={12} />
-            <span>{r.name}</span>
+            <span>{roleName(r.id, r.name)}</span>
           </button>
         );
       })}
@@ -308,11 +312,11 @@ export function PlainChat({
         <button
           type="button"
           className={`plain-preview-toggle${pages.open ? " on" : ""}`}
-          title={pages.open ? "Hide the preview" : "Show the preview"}
+          title={pages.open ? t("ui.plain.preview.hide") : t("ui.plain.preview.show")}
           onClick={pages.onToggle}
         >
           <AppWindow size={13} />
-          <span>Preview</span>
+          <span>{t("ui.plain.preview")}</span>
         </button>
       )}
       <ComposerSettings models={models} onModel={onModel} onEffort={onEffort} onLoadModels={onLoadModels} />
@@ -329,7 +333,7 @@ export function PlainChat({
             empty ? (
               <div className="plain-welcome">
                 <KiboBrand />
-                <h2>{greeting}</h2>
+                <h2>{t(greeting)}</h2>
               </div>
             ) : undefined
           }
@@ -339,7 +343,7 @@ export function PlainChat({
           <Transcript
             turn={chat.turn}
             onDecide={chat.decide}
-            speaker={roleName}
+            speaker={speaker}
             preview={chat.preview}
             branchable={chat.branchable}
             onRewind={onRewind}
@@ -357,7 +361,7 @@ export function PlainChat({
         <section className={`plain-composer${attachments.dragging ? " dropping" : ""}`}>
           {attachments.dragging && (
             <div className="plain-drop" aria-hidden="true">
-              Drop to attach
+              {t("ui.composer.drop")}
             </div>
           )}
           <ImageThumbs images={attachments.images} preparing={attachments.preparing} onRemove={attachments.remove} />
@@ -365,7 +369,7 @@ export function PlainChat({
             <div className="plain-pointed" title={pointed.text || pointed.selector}>
               <MousePointerClick size={12} />
               <code className="plain-pointed-selector">{pointed.selector}</code>
-              <button type="button" className="plain-pointed-drop" title="Don't send the element" onClick={pages?.onUnpoint}>
+              <button type="button" className="plain-pointed-drop" title={t("ui.plain.element.drop")} onClick={pages?.onUnpoint}>
                 <X size={12} />
               </button>
             </div>
@@ -374,7 +378,7 @@ export function PlainChat({
             <ErrorNote className="plain-attach-error" message={attachments.error} onClose={attachments.clearError} />
           )}
           {dictation.error && <ErrorNote className="plain-attach-error" message={dictation.error} onClose={dictation.clearError} />}
-          <div className={`plain-composer-bar${tall || !empty ? " tall" : ""}`}>
+          <div className={`plain-composer-bar${tall || !empty ? " tall" : ""}${empty ? " start" : ""}`}>
             {/* The same rule as in the agent's box: the hook decides, and
                 there is no button when it refuses. */}
             {attachments.enabled && <AttachImagesButton onPick={attachments.pick} />}
@@ -383,7 +387,7 @@ export function PlainChat({
               className="chat-text"
               rows={1}
               readOnly={dictation.active}
-              placeholder="Message the model…"
+              placeholder={t("ui.plain.placeholder")}
               value={draft}
               onPaste={(e) => attachments.paste(Array.from(e.clipboardData.files), e)}
               onChange={(e) => setDraft(e.target.value)}
@@ -412,14 +416,14 @@ export function PlainChat({
             )}
             {dictate && <DictateButton dictation={dictation} />}
             {running ? (
-              <button type="button" className="plain-send stop" title="Stop" onClick={chat.stop}>
+              <button type="button" className="plain-send stop" title={t("ui.composer.stop")} onClick={chat.stop}>
                 <Square size={14} />
               </button>
             ) : (
               <button
                 type="button"
                 className="plain-send"
-                title="Send"
+                title={t("ui.composer.send")}
                 disabled={chat.busy || dictation.active || (!draft.trim() && attachments.images.length === 0 && attachments.preparing === 0)}
                 onClick={send}
               >

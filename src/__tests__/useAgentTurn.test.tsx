@@ -1,6 +1,7 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { Block } from "../lib/chatTurnReducer";
+import { rawError } from "../lib/i18n";
 
 // When a conversation is written down, and with what. The interesting part is
 // not the call itself but its timing: a turn that ended is history, a turn
@@ -1070,7 +1071,7 @@ describe("a turn that fails after doing work", () => {
   /// It is saved as a finished turn is, and the next message is sent with it
   /// — the model knows what it read, not only what the user asked.
   test("the work it did is saved, and the next message is sent with it", async () => {
-    results.chat_start = () => Promise.reject({ message: "peer closed connection", recovery });
+    results.chat_start = () => Promise.reject({ message: rawError("peer closed connection"), recovery });
     const { result } = renderHook(() => useAgentTurn());
 
     await act(async () => {
@@ -1101,7 +1102,7 @@ describe("a turn that fails after doing work", () => {
   /// the recovery's `null`.
   test("a recovery without a plan keeps the window's plan", async () => {
     results.chat_load = { id: "kept", title: "t", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [], plan: "# Kept" };
-    results.chat_start = () => Promise.reject({ message: "peer closed connection", recovery: { ...recovery, plan: null } });
+    results.chat_start = () => Promise.reject({ message: rawError("peer closed connection"), recovery: { ...recovery, plan: null } });
     const { result } = renderHook(() => useAgentTurn());
     await act(async () => result.current.open("kept"));
     await act(async () => result.current.send("fix it"));
@@ -1137,7 +1138,7 @@ describe("a turn that fails after doing work", () => {
         reads: {},
       },
     };
-    results.chat_resume = () => Promise.reject({ message: "peer closed connection", recovery });
+    results.chat_resume = () => Promise.reject({ message: rawError("peer closed connection"), recovery });
     const { result } = renderHook(() => useAgentTurn());
     await act(async () => result.current.send("write it"));
     expect(result.current.turn.status).toBe("awaitingApproval");

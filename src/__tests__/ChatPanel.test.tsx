@@ -4,6 +4,7 @@ import { ChatPanel, Preview, Transcript, formatDuration, formatTokens } from "..
 import { emptyTurn, type Block, type TurnState } from "../lib/chatTurnReducer";
 import type { AgentInfo } from "../lib/agents";
 import type { PrTasks } from "../lib/pullRequestView";
+import { applyLanguage } from "../lib/i18n";
 
 // The transcript's own rules: who a block belongs to, and what the approval
 // card sends back. Both are decided here rather than by the backend, so both
@@ -155,7 +156,7 @@ describe("a run of calls", () => {
       ] as Block[]),
     );
     const runs = [...container.querySelectorAll(".tool-run > summary")].map((s) => s.textContent);
-    expect(runs).toEqual(["Read a file, searched a pattern", "Ran a command"]);
+    expect(runs).toEqual(["Read a file, searched for a match", "Ran a command"]);
   });
 
   test("thinking with no calls folds into a line of its own", () => {
@@ -191,6 +192,60 @@ describe("a run of calls", () => {
 
 /** The card asks the backend what its calls would do; let that answer land. */
 const settle = () => act(async () => {});
+
+// The window's language reaches the transcript: the panel draws its own words
+// from the catalog, and a counter takes Russian's forms (1, 2, 5).
+describe("the transcript in the window's language", () => {
+  const call = (id: string, name: string) => ({
+    id,
+    name,
+    arguments: "{}",
+    requiresConfirmation: true,
+    reason: null,
+  });
+
+  test("the approval card, its buttons and what a removal would take", () => {
+    applyLanguage("russian");
+    try {
+      render(
+        <ChatPanel
+          turn={state([
+            {
+              kind: "approval",
+              id: "approval:ru",
+              calls: [call("a1", "writeFile"), call("a2", "writeFile")],
+            } as Block,
+          ])}
+          onDecide={() => {}}
+          preview={async () => [{ kind: "nothing" }]}
+        />,
+      );
+      expect(screen.getByText(/Требуется одобрение/).textContent).toContain("Запись");
+      expect(screen.getByRole("button", { name: "Разрешить" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Всегда" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Отклонить" })).toBeTruthy();
+      expect((screen.getByPlaceholderText(/Почему нет/) as HTMLInputElement).value).toBe("");
+    } finally {
+      applyLanguage("auto", "en-US");
+    }
+  });
+
+  test("a count takes the Russian form it has", () => {
+    applyLanguage("russian");
+    try {
+      const { rerender } = render(<Preview preview={{ kind: "removes", files: 1, path: "src" }} />);
+      expect(screen.getByText("Удалит 1 файл в src")).toBeTruthy();
+      rerender(<Preview preview={{ kind: "removes", files: 2, path: "src" }} />);
+      expect(screen.getByText("Удалит 2 файла в src")).toBeTruthy();
+      rerender(<Preview preview={{ kind: "removes", files: 5, path: "src" }} />);
+      expect(screen.getByText("Удалит 5 файлов в src")).toBeTruthy();
+      rerender(<Preview preview={{ kind: "failed", reason: "anchor not found" }} />);
+      expect(screen.getByText("Это не сработает: anchor not found")).toBeTruthy();
+    } finally {
+      applyLanguage("auto", "en-US");
+    }
+  });
+});
 
 describe("the approval card", () => {
   const approval: Block = {
@@ -624,6 +679,21 @@ describe("a notice", () => {
 
     expect(screen.getByText("Older history compacted")).toBeTruthy();
     expect(screen.queryByText("Agent")).toBeNull();
+  });
+
+  /// A recovered turn's notice carries a code and a count, so the window says
+  /// it in its own language, with the right form for the number.
+  test("a recovered turn is said in the window's language, in the right form", async () => {
+    const { applyLanguage } = await import("../lib/i18n");
+    applyLanguage("russian");
+    const recovered = (count: number) => [
+      { kind: "notice" as const, id: "n0", text: `The turn was interrupted — ${count} rounds kept`, code: "ui.chat.recovered" as const, count },
+    ];
+    panel(state(recovered(56)));
+    expect(screen.getByText("Ход прерван — сохранено 56 ходов")).toBeTruthy();
+    panel(state(recovered(2)));
+    expect(screen.getByText("Ход прерван — сохранено 2 хода")).toBeTruthy();
+    applyLanguage("auto");
   });
 });
 

@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { useEffect, useRef, type ComponentType, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { matches } from "../lib/shortcuts";
@@ -88,7 +89,7 @@ export function PageSheet({ icon: Icon, title, label, onClose, children }: Panel
           <Icon size={14} />
           {title}
         </h2>
-        <button type="button" className="page-sheet-close" title="Close panel" aria-label="Close panel" onClick={onClose}>
+        <button type="button" className="page-sheet-close" title={t("ui.panel.close")} aria-label={t("ui.panel.close")} onClick={onClose}>
           <X size={14} />
         </button>
       </div>

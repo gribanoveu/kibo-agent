@@ -1,3 +1,4 @@
+import type { MessageKey } from "../lib/i18n";
 import { useState } from "react";
 import { useLiveRead } from "./useLiveRead";
 import {
@@ -22,12 +23,15 @@ const TOP: Place = { kind: null, id: null, folder: "" };
 
 /** A row of the list where the page is; `id` is unique among its neighbours. */
 export type Row =
-  | { type: "kind"; id: string; kind: ArtifactKind; name: string; count: number }
+  | { type: "kind"; id: string; kind: ArtifactKind; name: MessageKey; count: number }
   | { type: "collection"; id: string; collection: Collection; name: string }
   | { type: "folder"; id: string; name: string; path: string; bytes: number }
   | { type: "file"; id: string; name: string; file: ArtifactFile };
 
-export const KIND_NAMES: Record<ArtifactKind, string> = { meetings: "Meetings", prototypes: "Prototypes" };
+export const KIND_NAMES: Record<ArtifactKind, MessageKey> = {
+  meetings: "ui.artifacts.kind.meetings",
+  prototypes: "ui.artifacts.kind.prototypes",
+};
 const KINDS = Object.keys(KIND_NAMES) as ArtifactKind[];
 
 /**

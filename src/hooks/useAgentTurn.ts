@@ -42,6 +42,7 @@ import {
   type TurnState,
 } from "../lib/chatTurnReducer";
 import type { ChatActivity } from "../types";
+import { errorText } from "../lib/i18n";
 
 // Every open conversation has its own session. The active one is drawn; the
 // others keep their subscriptions, histories and queues, and save themselves.
@@ -277,9 +278,9 @@ export function useAgentTurn({
         session.todos = failure.recovery.todos;
         if (failure.recovery.plan !== null) session.plan = failure.recovery.plan;
       }
-      session.error = failure.message;
+      session.error = errorText(failure.message);
       stop(session);
-      setTurn(session, (state) => appendNotice(endTurn(state), `The turn failed: ${failure.message}`));
+      setTurn(session, (state) => appendNotice(endTurn(state), { code: "ui.chat.turn_failed", params: { reason: errorText(failure.message) } }));
     },
     [setTurn, stop],
   );
@@ -315,7 +316,7 @@ export function useAgentTurn({
             }, () => {});
           })
           .catch((e) => {
-            session.error = String(e);
+            session.error = errorText(e);
             changed(session);
           }),
       );
@@ -343,7 +344,7 @@ export function useAgentTurn({
         (snapshot) => saveChat(snapshot.key, snapshot.history, snapshot.turn.blocks, snapshot.todos, snapshot.plan, snapshot.branchedFrom, snapshot.folder, `${snapshot.key}/turn-${snapshot.turnId}`)
           .then(() => savedRef.current?.())
           .catch((e) => {
-            session.error = String(e);
+            session.error = errorText(e);
             changed(session);
           }),
       );
@@ -415,11 +416,11 @@ export function useAgentTurn({
       } catch (e) {
         end(null);
         if (force) {
-          session.error = String(e);
+          session.error = errorText(e);
           changed(session);
           // The reason goes back to the caller: the error on the hook is a
           // render behind by the time this promise lands.
-          return String(e);
+          return errorText(e);
         }
         return null;
       } finally {
@@ -537,7 +538,7 @@ export function useAgentTurn({
       } catch (e) {
         if (request !== openRequest.current || openLoads.current.get(id) !== request) return true;
         openLoads.current.delete(id);
-        active.current.error = String(e);
+        active.current.error = errorText(e);
         changed(active.current);
       }
       return true;
@@ -614,7 +615,7 @@ export function useAgentTurn({
           changed(session);
         }
       } catch (e) {
-        session.error = String(e);
+        session.error = errorText(e);
         changed(session);
       }
     },
@@ -642,7 +643,7 @@ export function useAgentTurn({
         } else {
           // Admission can refuse a resume while another chat holds the last slot.
           // Keep the checkpoint and its card so the user can answer it again.
-          session.error = failure.message;
+          session.error = errorText(failure.message);
           setTurn(session, () => before);
         }
       }
@@ -667,7 +668,7 @@ export function useAgentTurn({
       try {
         await answerMcpQuestion(id, answer);
       } catch (e) {
-        setTurn(session, (state) => appendNotice(state, `The answer did not reach the server: ${e}`));
+        setTurn(session, (state) => appendNotice(state, { code: "ui.chat.unreached", params: { reason: errorText(e) } }));
       }
     },
     [setTurn],
@@ -703,9 +704,7 @@ export function useAgentTurn({
       session.turnStart = cut.blocks.length;
       session.turn = appendNotice(
         restoredTurn(cut.blocks),
-        whole
-          ? "Forked — a copy of the conversation; the original chat is left as it is"
-          : "Branched from here — files the agent changed later in the original chat are left as they are now",
+        { code: whole ? "ui.chat.forked" : "ui.chat.branched" },
       );
       session.draft = cut.text === null ? null : { text: cut.text, seq: (from.draft?.seq ?? 0) + 1 };
       sessions.current.set(session.key, session);
@@ -741,7 +740,7 @@ export function useAgentTurn({
           summary = await branchSummary(before.slice(cut.history.length), session.key);
           spentChanged();
         } catch (e) {
-          session.error = String(e);
+          session.error = errorText(e);
           changed(session);
           return null;
         }
@@ -752,7 +751,7 @@ export function useAgentTurn({
       try {
         if (changes.length) files = await rewindApply(changes, undefined, session.key);
       } catch (e) {
-        session.error = String(e);
+        session.error = errorText(e);
         changed(session);
         return null;
       }
@@ -781,7 +780,7 @@ export function useAgentTurn({
       trackWrite(
         session,
         (snapshot) => saveChat(snapshot.key, snapshot.history, snapshot.turn.blocks, snapshot.todos, value, snapshot.branchedFrom, snapshot.folder).catch((e) => {
-          session.error = String(e);
+          session.error = errorText(e);
           changed(session);
         }),
       );
@@ -797,7 +796,7 @@ export function useAgentTurn({
       (snapshot) => saveChat(snapshot.key, snapshot.history, snapshot.turn.blocks, snapshot.todos, snapshot.plan, snapshot.branchedFrom, snapshot.folder)
         .then(() => savedRef.current?.())
         .catch((e) => {
-          session.error = String(e);
+          session.error = errorText(e);
           changed(session);
         }),
     );
@@ -835,7 +834,7 @@ export function useAgentTurn({
       changed(session, true);
       trackWrite(session, (snapshot) =>
         setChatModel(snapshot.key, provider, model).catch((e) => {
-          session.error = String(e);
+          session.error = errorText(e);
           changed(session);
         }),
       );

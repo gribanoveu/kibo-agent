@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { useProviderBalance } from "../hooks/useProviderBalance";
 import { balanceText, balanceTitle } from "../lib/providerBalance";
 import "./ProviderBalance.css";
@@ -8,7 +9,7 @@ export function ProviderBalance({ providerId, running }: { providerId: string | 
   const { balance, error } = useProviderBalance(providerId, running);
   if (error) {
     return (
-      <span className="provider-balance unknown" title={`Balance: ${error}`}>
+      <span className="provider-balance unknown" title={t("ui.balance.with_error", { reason: error })}>
         —
       </span>
     );

@@ -2,10 +2,11 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Onboarding } from "../components/Onboarding";
 import { useOnboarding } from "../hooks/useOnboarding";
-import { shouldOnboard, isDeepSeek } from "../lib/onboarding";
+import { shouldOnboard, isDeepSeek, type OnboardingState } from "../lib/onboarding";
 import { IS_MAC } from "../lib/shortcuts";
+import { applyLanguage } from "../lib/i18n";
 import { useShortcuts } from "../hooks/useShortcuts";
-import { DEFAULT_TURN_LIMITS, type LlmSettings, type ProviderConfig, type ProviderView } from "../lib/settings";
+import { DEFAULT_TURN_LIMITS, type LlmSettings, type ProviderConfig, type ProviderView, type UiLanguage } from "../lib/settings";
 import type { FeatureView } from "../lib/features";
 
 const provider = (id: string): ProviderView => ({ id, baseUrl: "https://example.test/v1", hasApiKey: false });
@@ -61,9 +62,15 @@ const ops = (over: Partial<Parameters<typeof Onboarding>[0]["provider"]> = {}) =
   ...over,
 });
 
-const screenProps = (over: Parameters<typeof ops>[0] = {}, extrasOver: Parameters<typeof extras>[0] = {}) => ({
+const screenProps = (
+  over: Parameters<typeof ops>[0] = {},
+  extrasOver: Parameters<typeof extras>[0] = {},
+  language = "auto" as UiLanguage,
+) => ({
   provider: ops(over),
   features: extras(extrasOver),
+  uiLanguage: language,
+  onUiLanguage: mock((_language: UiLanguage) => {}),
   onSkip: mock(() => {}),
   onFinish: mock(() => {}),
   onTour: mock(() => {}),
@@ -97,27 +104,49 @@ const atExtrasStep = async (over: Parameters<typeof ops>[0] = {}, extrasOver: Pa
   fireEvent.click(button("Continue"));
   await waitFor(() => expect(button("Connect")).toBeTruthy());
   fireEvent.click(button("Connect"));
-  await waitFor(() => expect(screen.getByText("A few extras")).toBeTruthy());
+  await waitFor(() => expect(screen.getByText("Additional features")).toBeTruthy());
   return props;
 };
 
-afterEach(() => localStorage.clear());
+afterEach(() => {
+  localStorage.clear();
+  // The language is a store of the whole window, so a test that changes it
+  // puts it back for the next one.
+  applyLanguage("auto", "en-US");
+});
+
+/** What this window remembers, unless a test says otherwise. */
+const remembered = (over: Partial<OnboardingState> = {}): OnboardingState => ({
+  dismissed: false,
+  finished: false,
+  started: false,
+  ...over,
+});
 
 describe("when the screen is due", () => {
   test("not while the settings are still being read", () => {
-    expect(shouldOnboard(null, false)).toBe(false);
+    expect(shouldOnboard(null, remembered())).toBe(false);
   });
 
   test("when nothing can answer yet", () => {
-    expect(shouldOnboard(settings(), false)).toBe(true);
+    expect(shouldOnboard(settings(), remembered())).toBe(true);
   });
 
-  test("not with a provider saved", () => {
-    expect(shouldOnboard(settings([provider("openai")]), false)).toBe(false);
+  test("not with a provider saved, when the screen was never opened", () => {
+    expect(shouldOnboard(settings([provider("openai")]), remembered())).toBe(false);
+  });
+
+  test("with a provider saved, when the setup was begun and left", () => {
+    // Connected, then quit: the provider is saved and the walk is not over.
+    expect(shouldOnboard(settings([provider("openai")]), remembered({ started: true }))).toBe(true);
   });
 
   test("not after it was skipped", () => {
-    expect(shouldOnboard(settings(), true)).toBe(false);
+    expect(shouldOnboard(settings(), remembered({ dismissed: true, started: true }))).toBe(false);
+  });
+
+  test("not after it was finished, even with no provider left", () => {
+    expect(shouldOnboard(settings(), remembered({ finished: true, started: true }))).toBe(false);
   });
 });
 
@@ -167,10 +196,10 @@ describe("the keys of the window behind it", () => {
 });
 
 describe("the offer of a tour", () => {
-  test("Show me around hands the window over, and closes the screen", async () => {
+  test("Take the tour hands the window over, and closes the screen", async () => {
     const props = await atExtrasStep();
     fireEvent.click(button("Next"));
-    fireEvent.click(button("Show me around"));
+    fireEvent.click(button("Take the tour"));
     expect(props.onTour).toHaveBeenCalledTimes(1);
     expect(props.onFinish).toHaveBeenCalledTimes(1);
   });
@@ -185,12 +214,15 @@ describe("the offer of a tour", () => {
 });
 
 function Harness({ llm }: { llm: LlmSettings | null }) {
-  const { open, dismiss } = useOnboarding(llm);
+  const { open, dismiss, finish } = useOnboarding(llm);
   return (
     <div>
       <span>{open ? "open" : "closed"}</span>
       <button type="button" onClick={dismiss}>
         skip
+      </button>
+      <button type="button" onClick={finish}>
+        finish
       </button>
     </div>
   );
@@ -209,6 +241,30 @@ describe("useOnboarding", () => {
   test("stays closed for a launch that found a provider", async () => {
     render(<Harness llm={settings([provider("openai")])} />);
     await waitFor(() => expect(state()).toBe("closed"));
+  });
+
+  test("opening remembers that the setup was begun", async () => {
+    render(<Harness llm={settings()} />);
+    await waitFor(() => expect(state()).toBe("open"));
+    expect(localStorage.getItem("atlas-onboarding-started")).toBe("true");
+  });
+
+  test("a provider saved mid-way brings it back on the next launch", async () => {
+    // The first launch had nothing to answer with, and its walk was left half done.
+    localStorage.setItem("atlas-onboarding-started", "true");
+    render(<Harness llm={settings([provider("openai")])} />);
+    await waitFor(() => expect(state()).toBe("open"));
+  });
+
+  test("a finish is remembered, and a provider removed later does not ask again", async () => {
+    const { rerender } = render(<Harness llm={settings()} />);
+    await waitFor(() => expect(state()).toBe("open"));
+    fireEvent.click(button("finish"));
+    expect(state()).toBe("closed");
+    expect(localStorage.getItem("atlas-onboarding-finished")).toBe("true");
+    rerender(<Harness llm={settings([])} />);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(state()).toBe("closed");
   });
 
   test("a skip is remembered", async () => {
@@ -243,16 +299,34 @@ describe("the welcome step", () => {
     expect(screen.getByText("Connect a model")).toBeTruthy();
   });
 
-  test("Skip for now on the welcome step", () => {
+  test("Skip for now asks first, and skipping is its own button", () => {
     const props = open();
     fireEvent.click(button("Skip for now"));
+    // Nothing is given up by the question being asked.
+    expect(props.onSkip).not.toHaveBeenCalled();
+    expect(screen.getByText("The wizard will not open again")).toBeTruthy();
+    // Where a provider goes instead, named the way Settings names it.
+    expect(screen.getByText(/in Settings, under Models/)).toBeTruthy();
+    fireEvent.click(button("Okay"));
     expect(props.onSkip).toHaveBeenCalledTimes(1);
   });
 
-  test("the corner Skip leaves from any step", () => {
+  test("the corner Skip asks from any step too", () => {
     const props = atProviderStep();
     fireEvent.click(button("Skip"));
+    expect(props.onSkip).not.toHaveBeenCalled();
+    fireEvent.click(button("Okay"));
     expect(props.onSkip).toHaveBeenCalledTimes(1);
+  });
+
+  test("Back from the question leaves the step as it was, without a mark", () => {
+    const props = atProviderStep();
+    fireEvent.click(card(/OpenAI/));
+    fireEvent.click(button("Skip"));
+    fireEvent.click(button("Back"));
+    // The form it came from, and nothing skipped: a key typed there is still there.
+    expect(field("Name").value).toBe("openai");
+    expect(props.onSkip).not.toHaveBeenCalled();
   });
 });
 
@@ -261,7 +335,7 @@ describe("choosing a provider and connecting it", () => {
     atProviderStep();
     fireEvent.click(card(/OpenAI/));
     expect(field("Name").value).toBe("openai");
-    expect(field("Base URL").value).toBe("https://api.openai.com/v1");
+    expect(field("API address").value).toBe("https://api.openai.com/v1");
   });
 
   test("the card's protocol and address come with it", async () => {
@@ -283,7 +357,7 @@ describe("choosing a provider and connecting it", () => {
     expect(button("Continue").disabled).toBe(true);
     fireEvent.change(field("Name"), { target: { value: "mine" } });
     expect(button("Continue").disabled).toBe(true);
-    fireEvent.change(field("Base URL"), { target: { value: "https://llm.corp.test/v1" } });
+    fireEvent.change(field("API address"), { target: { value: "https://llm.corp.test/v1" } });
     expect(button("Continue").disabled).toBe(false);
   });
 
@@ -292,7 +366,7 @@ describe("choosing a provider and connecting it", () => {
     fireEvent.click(card(/Other/));
     fireEvent.click(screen.getByRole("radio", { name: "Anthropic" }));
     fireEvent.change(field("Name"), { target: { value: "corp" } });
-    fireEvent.change(field("Base URL"), { target: { value: "https://llm.corp.test" } });
+    fireEvent.change(field("API address"), { target: { value: "https://llm.corp.test" } });
     fireEvent.click(button("Continue"));
 
     await waitFor(() => expect(props.provider.onProbe).toHaveBeenCalledTimes(1));
@@ -327,7 +401,7 @@ describe("choosing a provider and connecting it", () => {
     fireEvent.click(button("Continue"));
     await waitFor(() => expect(screen.getByRole("radiogroup", { name: "Model" })).toBeTruthy());
 
-    fireEvent.click(button("Change"));
+    fireEvent.click(button("Back"));
     fireEvent.click(card(/DeepSeek/));
     expect(screen.queryByRole("radiogroup", { name: "Model" })).toBeNull();
     expect(button("Continue")).toBeTruthy();
@@ -354,7 +428,7 @@ describe("choosing a provider and connecting it", () => {
 
     fireEvent.click(button("Connect"));
     // Saved, and on to the extras: closing the screen is the last step's job.
-    await waitFor(() => expect(screen.getByText("A few extras")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Additional features")).toBeTruthy());
     expect(props.onFinish).not.toHaveBeenCalled();
     fireEvent.click(button("Next"));
     fireEvent.click(button("Start working"));
@@ -371,7 +445,7 @@ describe("choosing a provider and connecting it", () => {
     await waitFor(() => expect(screen.getByRole("radio", { name: "b-model" })).toBeTruthy());
     fireEvent.click(screen.getByRole("radio", { name: "b-model" }));
     fireEvent.click(button("Connect"));
-    await waitFor(() => expect(screen.getByText("A few extras")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Additional features")).toBeTruthy());
     expect((props.provider.onSave as ReturnType<typeof mock>).mock.calls[0][0].model).toBe("b-model");
   });
 
@@ -388,7 +462,7 @@ describe("choosing a provider and connecting it", () => {
     expect(props.provider.onSave).not.toHaveBeenCalled();
 
     fireEvent.click(button("Save anyway"));
-    await waitFor(() => expect(screen.getByText("A few extras")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Additional features")).toBeTruthy());
     // Saved without a pin: "auto" is the provider's own default.
     expect((props.provider.onSave as ReturnType<typeof mock>).mock.calls[0][0].model).toBeNull();
   });
@@ -398,9 +472,12 @@ describe("choosing a provider and connecting it", () => {
     fireEvent.click(card(/AlfaGen/));
     fireEvent.click(button("Continue"));
     await waitFor(() => expect(button("Connect")).toBeTruthy());
+    // The card brings its own certificate: a line under the form saying so is
+    // news the user cannot act on.
+    expect(document.querySelector(".onboarding-note")).toBeNull();
     fireEvent.click(button("Connect"));
 
-    await waitFor(() => expect(screen.getByText("A few extras")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Additional features")).toBeTruthy());
     const saved = (props.provider.onSave as ReturnType<typeof mock>).mock.calls[0][0] as ProviderConfig;
     expect(saved.trustedCertPem).toContain("BEGIN CERTIFICATE");
     expect(saved.requestHeaders?.["User-Agent"]).toContain("Kibo-Agent");
@@ -436,7 +513,7 @@ describe("choosing a provider and connecting it", () => {
     fireEvent.click(button("Continue"));
     await waitFor(() => expect(screen.getByRole("radiogroup", { name: "Model" })).toBeTruthy());
 
-    fireEvent.change(field("Base URL"), { target: { value: "https://api.openai.com/v2" } });
+    fireEvent.change(field("API address"), { target: { value: "https://api.openai.com/v2" } });
     expect(screen.queryByRole("radiogroup", { name: "Model" })).toBeNull();
     expect(button("Continue")).toBeTruthy();
   });
@@ -450,7 +527,7 @@ describe("choosing a provider and connecting it", () => {
 
     // The address is edited while the check is in flight: the form is ready
     // to check again, and a new check starts before the old one answers.
-    fireEvent.change(field("Base URL"), { target: { value: "https://api.openai.com/v2" } });
+    fireEvent.change(field("API address"), { target: { value: "https://api.openai.com/v2" } });
     expect(button("Continue")).toBeTruthy();
     fireEvent.click(button("Continue"));
 
@@ -462,7 +539,7 @@ describe("choosing a provider and connecting it", () => {
     // The new check is the one whose list is pinned and saved.
     await act(async () => release(["new-model"]));
     fireEvent.click(button("Connect"));
-    await waitFor(() => expect(screen.getByText("A few extras")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Additional features")).toBeTruthy());
     expect((props.provider.onSave as ReturnType<typeof mock>).mock.calls[0][0]).toMatchObject({
       baseUrl: "https://api.openai.com/v2",
       model: "new-model",
@@ -499,7 +576,7 @@ describe("choosing a provider and connecting it", () => {
     fireEvent.click(card(/OpenAI/));
     fireEvent.change(field(/API key/), { target: { value: "sk-secret" } });
 
-    fireEvent.click(button("Change"));
+    fireEvent.click(button("Back"));
     fireEvent.click(card(/DeepSeek/));
     expect(field(/API key/).value).toBe("");
     fireEvent.click(button("Continue"));
@@ -515,7 +592,7 @@ describe("choosing a provider and connecting it", () => {
 
     await waitFor(() => expect(button("Connect")).toBeTruthy());
     fireEvent.keyDown(field("Name"), { code: "Enter", key: "Enter" });
-    await waitFor(() => expect(screen.getByText("A few extras")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Additional features")).toBeTruthy());
     fireEvent.click(button("Next"));
     fireEvent.click(button("Start working"));
     expect(props.onFinish).toHaveBeenCalledTimes(1);
@@ -549,13 +626,13 @@ describe("choosing a provider and connecting it", () => {
 
     // And a press on the row is the same pick. The list stays open behind the
     // cards, so the way back finds it there.
-    fireEvent.click(button("Change"));
+    fireEvent.click(button("Back"));
     fireEvent.change(search(), { target: { value: "groq" } });
     fireEvent.click(screen.getAllByRole("button", { name: /groq/i })[0]);
     expect(field("Name").value).toBe("groq");
   });
 
-  test("a provider picked takes the cards' place, and Change brings them back", () => {
+  test("a provider picked takes the cards' place, and Back brings them back", () => {
     atProviderStep();
     fireEvent.click(card(/OpenAI/));
 
@@ -563,7 +640,7 @@ describe("choosing a provider and connecting it", () => {
     expect(screen.queryByRole("button", { name: /Anthropic/ })).toBeNull();
     expect(field("Name").value).toBe("openai");
 
-    fireEvent.click(button("Change"));
+    fireEvent.click(button("Back"));
     expect(screen.getByRole("button", { name: /Anthropic/ })).toBeTruthy();
     expect(screen.queryByLabelText("Name")).toBeNull();
 
@@ -599,7 +676,7 @@ describe("the extras", () => {
     fireEvent.click(button("Continue"));
     await waitFor(() => expect(button("Connect")).toBeTruthy());
     fireEvent.click(button("Connect"));
-    await waitFor(() => expect(screen.getByText("A few extras")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Additional features")).toBeTruthy());
 
     expect(screen.getByText("Provider balance in one line")).toBeTruthy();
     expect(screen.getByText("DeepSeek search in one line")).toBeTruthy();
@@ -648,7 +725,7 @@ describe("the extras", () => {
     fireEvent.click(button("Continue"));
     await waitFor(() => expect(button("Connect")).toBeTruthy());
     fireEvent.click(button("Connect"));
-    await waitFor(() => expect(screen.getByText("A few extras")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Additional features")).toBeTruthy());
 
     fireEvent.click(button("Back"));
     // Not a blank form: an empty key deletes the one that was just stored.
@@ -656,7 +733,90 @@ describe("the extras", () => {
     expect(field(/API key/).value).toBe("sk-kept");
 
     fireEvent.click(button("Connect"));
-    await waitFor(() => expect(screen.getByText("A few extras")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Additional features")).toBeTruthy());
     expect((props.provider.onSave as ReturnType<typeof mock>).mock.calls[1][1]).toBe("sk-kept");
+  });
+});
+
+describe("in Russian", () => {
+  test("the screen redraws where it stands, keeping the step it is on", () => {
+    applyLanguage("english");
+    open();
+    fireEvent.click(button("Get started"));
+    // Through act(): the store's listeners redraw the tree as React would.
+    act(() => applyLanguage("russian"));
+    // Still on the provider step, in the other language.
+    expect(screen.getByText("Подключите модель")).toBeTruthy();
+    expect(button("Назад")).toBeTruthy();
+    expect(screen.queryByText("Connect a model")).toBeNull();
+  });
+
+  test("a count of models takes the form the number asks for", async () => {
+    applyLanguage("russian");
+    open({ onProbe: mock(async (_p: ProviderConfig, _k: string | null) => ["a", "b", "c"]) });
+    fireEvent.click(button("Начать"));
+    fireEvent.click(card(/OpenAI/));
+    fireEvent.click(button("Продолжить"));
+    await waitFor(() => expect(screen.getByText("3 модели")).toBeTruthy());
+    // The radio the list draws is the provider's own name, not a text.
+    expect(screen.getByRole("radiogroup", { name: "Модель" })).toBeTruthy();
+  });
+
+  test("a failure from the provider is shown in the language of the screen", async () => {
+    applyLanguage("russian");
+    open({
+      onProbe: mock(async () => {
+        throw { code: "provider.unavailable", params: { message: "no route" }, message: "the provider is unavailable: no route" };
+      }),
+    });
+    fireEvent.click(button("Начать"));
+    fireEvent.click(card(/OpenAI/));
+    fireEvent.click(button("Продолжить"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("провайдер недоступен: no route"));
+    // The refusal is kept as it came, so another language reads it again.
+    act(() => applyLanguage("english"));
+    expect(screen.getByRole("alert").textContent).toContain("the provider is unavailable: no route");
+  });
+});
+
+describe("what the key's step promises", () => {
+  test("nothing stands under the key's field: its own ⓘ carries the sentence", () => {
+    open();
+    fireEvent.click(button("Get started"));
+    fireEvent.click(card(/OpenAI/));
+    // The backend does read the key back — to put it in the request — so
+    // "never read back" under the field was a promise the app cannot keep.
+    expect(document.querySelector(".entry-hint")).toBeNull();
+    // What it says instead is one press away, beside the label.
+    fireEvent.click(screen.getByRole("button", { name: "More info" }));
+    expect(screen.getByRole("tooltip").textContent).toContain(
+      "encrypted on disk and sent only to the provider you choose",
+    );
+  });
+});
+
+describe("the language of the first screen", () => {
+  test("the welcome screen offers it as a tray of three, and the pick is the caller's to keep", () => {
+    const props = open();
+    expect(screen.getByText("Welcome to Kibo Agent")).toBeTruthy();
+    const tray = screen.getByRole("radiogroup", { name: "Interface language" });
+    expect(tray.querySelectorAll('[role="radio"]').length).toBe(3);
+    // A reader who cannot read English changes the language before anything else.
+    fireEvent.click(screen.getByRole("radio", { name: "Русский" }));
+    expect(props.onUiLanguage).toHaveBeenCalledWith("russian");
+  });
+
+  test("the segment of the language in use is the raised one", () => {
+    render(<Onboarding {...screenProps({}, {}, "russian")} />);
+    expect(screen.getByRole("radio", { name: "Русский" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: "English" }).getAttribute("aria-checked")).toBe("false");
+    // The system's own is a globe, and says so.
+    expect(screen.getByRole("radio", { name: "As the system is" }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  test("the tray is on every step, not only the first", () => {
+    open();
+    fireEvent.click(button("Get started"));
+    expect(screen.getByRole("radiogroup", { name: "Interface language" })).toBeTruthy();
   });
 });

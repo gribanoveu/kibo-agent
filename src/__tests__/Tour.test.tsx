@@ -4,6 +4,7 @@ import { Tour } from "../components/Tour";
 import { placeCard, placeCentred } from "../lib/tour";
 import { IS_MAC } from "../lib/shortcuts";
 import { useShortcuts } from "../hooks/useShortcuts";
+import { applyLanguage } from "../lib/i18n";
 
 const rect = (top: number, left: number, width: number, height: number) =>
   ({ top, left, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
@@ -22,6 +23,9 @@ const done = () => screen.queryByRole("button", { name: "Done" });
 
 afterEach(() => {
   document.body.innerHTML = "";
+  // The language is a store of the whole window, so a test that changes it
+  // puts it back for the next one.
+  applyLanguage("auto", "en-US");
 });
 
 /** The observers the tour opens on what it points at, so a test can say it resized. */
@@ -147,7 +151,7 @@ describe("the tour", () => {
     render(<Tour onDone={() => {}} />);
     next();
 
-    expect(screen.getByText(/Everything about the folder and the work in it/)).toBeTruthy();
+    expect(screen.getByText(/skills and MCP servers are connected/)).toBeTruthy();
     // Read as a sentence, not as the menu itself: the menu cannot be opened
     // under the dim, and a list of nine is not what a tour is for.
     expect(screen.queryByText("Terminal")).toBeNull();
@@ -288,5 +292,34 @@ describe("the tour", () => {
     const card = container.querySelector(".tour-card") as HTMLElement;
     expect(Number.parseFloat(card.style.top)).toBeGreaterThan(0);
     expect(screen.getByText("Agent and chat")).toBeTruthy();
+  });
+});
+
+describe("the card's own size", () => {
+  test("the card is watched as well as what it points at: longer words move it", () => {
+    anchor();
+    render(<Tour onDone={() => {}} />);
+    const card = document.querySelector(".tour-card") as Element;
+    // A language with longer texts makes the card higher; a place measured for
+    // the old height would put it over the thing it points at.
+    expect(observers.some((one) => one.targets.has(card))).toBe(true);
+  });
+});
+
+describe("in Russian", () => {
+  test("the card redraws where it stands: its words, its count and its buttons", () => {
+    anchor();
+    applyLanguage("english");
+    render(<Tour onDone={() => {}} />);
+    expect(screen.getByText("Agent and chat")).toBeTruthy();
+
+    act(() => applyLanguage("russian"));
+    expect(screen.getByText("Агент и чат")).toBeTruthy();
+    expect(screen.getByText(/^Два режима на выбор/)).toBeTruthy();
+    // The step it is on does not move: the first, with Back disabled.
+    expect(screen.getByText("1 / 10")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Назад" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("dialog", { name: "Тур: Агент и чат" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Выйти из тура" })).toBeTruthy();
   });
 });

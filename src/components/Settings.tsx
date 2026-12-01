@@ -9,67 +9,65 @@ import { UsagePane } from "./UsageHeatmap";
 import { DataPolicy } from "./DataPolicy";
 import { ItemList } from "./ItemList";
 import type { RememberScope } from "../lib/chat";
-import { DEFAULT_TURN_LIMITS, type ReplyLanguage, type TurnLimits } from "../lib/settings";
+import { DEFAULT_TURN_LIMITS, type ReplyLanguage, type TurnLimits, type UiLanguage } from "../lib/settings";
 import type { SkillSourceItem, SkillsView } from "../lib/skills";
 import type { PanelItem } from "../types";
 import { MODES, sideOf, THEME_LABELS, themesOf, type Mode, type Theme, type ThemeChoice } from "../hooks/useTheme";
 import { FONT_SIZES, type FontSize } from "../hooks/useChatFontSize";
 import type { AlertPrefs, Attention } from "../lib/attention";
+import { t, UI_LANGUAGE_CHOICES, useT, type MessageKey } from "../lib/i18n";
 import "./Settings.css";
 import "./Segmented.css";
 
 // The settings dialog: one subject per section, picked on the left, so the
-// provider form is not scrolled past to reach the theme.
+// provider form is not scrolled past to reach the theme. Its texts are keys
+// (`docs/65-interface-language.md`, LC-5): the words are in the catalogs.
 
 const SECTIONS = [
-  { id: "models", label: "Models", icon: Bot },
-  { id: "language", label: "Language", icon: Languages },
-  { id: "agent", label: "Agent", icon: Gauge },
-  { id: "appearance", label: "Appearance", icon: Palette },
-  { id: "notifications", label: "Notifications", icon: Bell },
-  { id: "skills", label: "Skills", icon: Sparkles },
-  { id: "kubernetes", label: "Kubernetes", icon: ShipWheel },
-  { id: "web", label: "Web search", icon: Globe },
-  { id: "permissions", label: "Permissions", icon: ShieldCheck },
-  { id: "privacy", label: "Privacy", icon: Shield },
-  { id: "usage", label: "Usage", icon: Activity },
-] as const;
+  { id: "models", label: "ui.settings.section.models", icon: Bot },
+  { id: "language", label: "ui.settings.section.language", icon: Languages },
+  { id: "agent", label: "ui.settings.section.agent", icon: Gauge },
+  { id: "appearance", label: "ui.settings.section.appearance", icon: Palette },
+  { id: "notifications", label: "ui.settings.section.notifications", icon: Bell },
+  { id: "skills", label: "ui.settings.section.skills", icon: Sparkles },
+  { id: "kubernetes", label: "ui.settings.section.kubernetes", icon: ShipWheel },
+  { id: "web", label: "ui.settings.section.web", icon: Globe },
+  { id: "permissions", label: "ui.settings.section.permissions", icon: ShieldCheck },
+  { id: "privacy", label: "ui.settings.section.privacy", icon: Shield },
+  { id: "usage", label: "ui.settings.section.usage", icon: Activity },
+] as const satisfies readonly { id: string; label: MessageKey; icon: unknown }[];
 
 export type SettingsSection = (typeof SECTIONS)[number]["id"];
 
-const REMEMBER: { value: RememberScope; label: string; hint: string }[] = [
-  {
-    value: "chat",
-    label: "Per chat",
-    hint: "Each chat keeps the Ask or Auto it was left in. A new chat starts in Ask.",
-  },
-  {
-    value: "repository",
-    label: "Per repository",
-    hint: "One choice for every chat in the open folder, new ones included. Other folders keep their own.",
-  },
+const REMEMBER: { value: RememberScope; label: MessageKey; hint: MessageKey }[] = [
+  { value: "chat", label: "ui.settings.permissions.chat", hint: "ui.settings.permissions.chat_hint" },
+  { value: "repository", label: "ui.settings.permissions.repository", hint: "ui.settings.permissions.repository_hint" },
 ];
 
-const LANGUAGES: { value: ReplyLanguage; label: string; hint: string }[] = [
-  {
-    value: "auto",
-    label: "Auto",
-    hint: "The language you write in. /review has nothing you wrote to go by and answers in English.",
-  },
-  { value: "english", label: "English", hint: "Every answer, plan and review in English, whatever you write in." },
-  { value: "russian", label: "Русский", hint: "Every answer, plan and review in Russian, whatever you write in. Code stays as it is." },
+/** What each interface language does, said under the segments as the reply
+    language's own hint is — the two pickers read and behave the same. */
+const UI_LANGUAGE_HINTS: Record<UiLanguage, MessageKey> = {
+  auto: "ui.settings.interface.auto_hint",
+  english: "ui.settings.interface.english_hint",
+  russian: "ui.settings.interface.russian_hint",
+};
+
+const LANGUAGES: { value: ReplyLanguage; label: MessageKey; hint: MessageKey }[] = [
+  { value: "auto", label: "ui.settings.language.auto", hint: "ui.settings.reply.auto_hint" },
+  { value: "english", label: "ui.settings.language.english", hint: "ui.settings.reply.english_hint" },
+  { value: "russian", label: "ui.settings.language.russian", hint: "ui.settings.reply.russian_hint" },
 ];
 
 /** What each skills folder is called here, and what reading it means. */
-const SOURCES: Record<SkillSourceItem["id"], { badge: string; title: string; desc: string }> = {
+const SOURCES: Record<SkillSourceItem["id"], { badge: string; title: MessageKey; desc: MessageKey }> = {
   project: {
     badge: "PR",
-    title: "The repository's",
-    desc: ".claude/skills and .agents/skills, from the open folder up to the git root",
+    title: "ui.settings.skills.source.project",
+    desc: "ui.settings.skills.source.project_desc",
   },
-  app: { badge: "KI", title: "Kibo's", desc: "This app's own skills folder" },
-  agents: { badge: "AG", title: "Codex and other agents'", desc: "Where skill installers put them" },
-  claude: { badge: "CL", title: "Claude Code's", desc: "Your personal Claude Code skills" },
+  app: { badge: "KI", title: "ui.settings.skills.source.app", desc: "ui.settings.skills.source.app_desc" },
+  agents: { badge: "AG", title: "ui.settings.skills.source.agents", desc: "ui.settings.skills.source.agents_desc" },
+  claude: { badge: "CL", title: "ui.settings.skills.source.claude", desc: "ui.settings.skills.source.claude_desc" },
 };
 
 /** A row opens to the skills its folder gave: the user's by the folder they sit in, the repository's by source. */
@@ -83,16 +81,20 @@ function sourceItems({ sources, skills }: SkillsView): PanelItem[] {
       )
       .map((s) => ({
         name: s.name,
-        desc: s.error ?? (s.shadowedBy ? "Hidden — a folder higher up has one of this name. " : !s.enabled ? "Off. " : "") + s.description,
+        desc:
+          s.error ??
+          (s.shadowedBy ? t("ui.settings.skills.hidden") : !s.enabled ? t("ui.settings.skills.disabled") : "") + s.description,
       }));
     return {
       id: source.id,
       kind: "skill",
-      ...SOURCES[source.id],
+      badge: SOURCES[source.id].badge,
+      title: t(SOURCES[source.id].title),
+      desc: t(SOURCES[source.id].desc),
       enabled: source.enabled,
-      meta: source.path || "No folder open",
+      meta: source.path || t("ui.settings.skills.no_folder"),
       rows,
-      note: !source.enabled ? "Switched off — not read." : rows.length === 0 ? "No skills here." : undefined,
+      note: !source.enabled ? t("ui.settings.skills.off") : rows.length === 0 ? t("ui.settings.skills.none") : undefined,
     };
   });
 }
@@ -112,6 +114,9 @@ type Props = {
   /** What the model writes its replies in. */
   replyLanguage: ReplyLanguage;
   onReplyLanguage: (language: ReplyLanguage) => void;
+  /** What the app writes its own texts in. */
+  uiLanguage: UiLanguage;
+  onUiLanguage: (language: UiLanguage) => void;
   /** How far one agent turn may run before it stops. */
   turnLimits: TurnLimits;
   onTurnLimits: (limits: TurnLimits) => void;
@@ -141,6 +146,8 @@ export function Settings({
   onDebugLogging,
   replyLanguage,
   onReplyLanguage,
+  uiLanguage,
+  onUiLanguage,
   turnLimits,
   onTurnLimits,
   theme,
@@ -156,10 +163,13 @@ export function Settings({
   policy,
 }: Props) {
   const [section, setSection] = useState<SettingsSection>(opening);
+  // Subscribed so the language changing under the dialog redraws it as it is:
+  // the section picked and every draft field stay where they were.
+  useT();
 
   return (
     <div className="settings">
-      <nav className="settings-nav" aria-label="Settings sections">
+      <nav className="settings-nav" aria-label={t("ui.settings.sections")}>
         {SECTIONS.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
@@ -169,7 +179,7 @@ export function Settings({
             onClick={() => setSection(id)}
           >
             <Icon size={14} />
-            {label}
+            {t(label)}
           </button>
         ))}
       </nav>
@@ -177,17 +187,35 @@ export function Settings({
       <div className="settings-pane">
         {section === "models" && (
           <>
-            <h3 className="settings-title">Model provider</h3>
+            <h3 className="settings-title">{t("ui.settings.title.models")}</h3>
             <ProviderSettings {...provider} />
           </>
         )}
 
         {section === "language" && (
           <>
-            <h3 className="settings-title">Language</h3>
+            <h3 className="settings-title">{t("ui.settings.title.language")}</h3>
             <div className="modal-field">
-              <label>Reply language</label>
-              <div className="segmented" role="radiogroup" aria-label="Reply language">
+              <label>{t("ui.settings.language.interface")}</label>
+              <div className="segmented" role="radiogroup" aria-label={t("ui.settings.language.interface")}>
+                {UI_LANGUAGE_CHOICES.map(({ value, label }) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={uiLanguage === value}
+                    className={`segment${uiLanguage === value ? " active" : ""}`}
+                    onClick={() => onUiLanguage(value)}
+                  >
+                    {t(label)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <p className="modal-note settings-hint">{t(UI_LANGUAGE_HINTS[uiLanguage])}</p>
+            <div className="modal-field">
+              <label>{t("ui.settings.reply.title")}</label>
+              <div className="segmented" role="radiogroup" aria-label={t("ui.settings.reply.title")}>
                 {LANGUAGES.map(({ value, label }) => (
                   <button
                     key={value}
@@ -197,18 +225,20 @@ export function Settings({
                     className={`segment${replyLanguage === value ? " active" : ""}`}
                     onClick={() => onReplyLanguage(value)}
                   >
-                    {label}
+                    {t(label)}
                   </button>
                 ))}
               </div>
             </div>
-            <p className="modal-note settings-hint">{LANGUAGES.find((l) => l.value === replyLanguage)?.hint}</p>
+            <p className="modal-note settings-hint">
+              {t(LANGUAGES.find((l) => l.value === replyLanguage)?.hint ?? "ui.settings.reply.auto_hint")}
+            </p>
           </>
         )}
 
         {section === "agent" && (
           <>
-            <h3 className="settings-title">Agent</h3>
+            <h3 className="settings-title">{t("ui.settings.title.agent")}</h3>
             {/* Keyed on the saved values, so a save or a reset redraws the fields from them. */}
             <TurnLimitsFields key={`${turnLimits.rounds}/${turnLimits.budget}/${turnLimits.parallel}`} limits={turnLimits} onSave={onTurnLimits} />
             <ShellSettings />
@@ -217,10 +247,10 @@ export function Settings({
 
         {section === "appearance" && (
           <>
-            <h3 className="settings-title">Appearance</h3>
+            <h3 className="settings-title">{t("ui.settings.title.appearance")}</h3>
             <div className="modal-field">
-              <label>Theme</label>
-              <div className="segmented" role="radiogroup" aria-label="Theme">
+              <label>{t("ui.settings.appearance.theme")}</label>
+              <div className="segmented" role="radiogroup" aria-label={t("ui.settings.appearance.theme")}>
                 {MODES.map((mode) => (
                   <button
                     key={mode}
@@ -230,23 +260,27 @@ export function Settings({
                     className={`segment${theme.mode === mode ? " active" : ""}`}
                     onClick={() => onThemeMode(mode)}
                   >
-                    {MODE_LABELS[mode]}
+                    {t(MODE_LABELS[mode])}
                   </button>
                 ))}
               </div>
             </div>
             <p className="modal-note settings-hint">
               {theme.mode === "system"
-                ? `As the system is set: ${THEME_LABELS[theme.light]} by day, ${THEME_LABELS[theme.dark]} at night.`
-                : `Always ${THEME_LABELS[theme[theme.mode]]}, whatever the system is set to.`}
+                ? t("ui.settings.appearance.system_hint", { light: THEME_LABELS[theme.light], dark: THEME_LABELS[theme.dark] })
+                : t("ui.settings.appearance.always_hint", { theme: THEME_LABELS[theme[theme.mode]] })}
             </p>
             {(["light", "dark"] as const).map((side) => (
               <section key={side} className="theme-group">
                 <h4 className="theme-group-title">
-                  {side === "light" ? "Light theme" : "Dark theme"}
-                  {sideOf(theme) === side && <span className="theme-group-badge">showing</span>}
+                  {t(side === "light" ? "ui.settings.appearance.light" : "ui.settings.appearance.dark")}
+                  {sideOf(theme) === side && <span className="theme-group-badge">{t("ui.settings.appearance.showing")}</span>}
                 </h4>
-                <div className="theme-cards" role="radiogroup" aria-label={side === "light" ? "Light theme" : "Dark theme"}>
+                <div
+                  className="theme-cards"
+                  role="radiogroup"
+                  aria-label={t(side === "light" ? "ui.settings.appearance.light" : "ui.settings.appearance.dark")}
+                >
                   {themesOf(side).map((name) => (
                     <button
                       key={name}
@@ -267,8 +301,8 @@ export function Settings({
               </section>
             ))}
             <div className="modal-field">
-              <label>Text size</label>
-              <div className="segmented" role="radiogroup" aria-label="Text size">
+              <label>{t("ui.settings.appearance.text_size")}</label>
+              <div className="segmented" role="radiogroup" aria-label={t("ui.settings.appearance.text_size")}>
                 {(Object.keys(FONT_SIZES) as FontSize[]).map((name) => (
                   <button
                     key={name}
@@ -284,12 +318,12 @@ export function Settings({
               </div>
             </div>
             <div className="modal-field">
-              <label>Long lines in the file viewer</label>
-              <div className="segmented" role="radiogroup" aria-label="Long lines in the file viewer">
+              <label>{t("ui.settings.appearance.long_lines")}</label>
+              <div className="segmented" role="radiogroup" aria-label={t("ui.settings.appearance.long_lines")}>
                 {(
                   [
-                    ["wrap", true],
-                    ["scroll sideways", false],
+                    ["ui.settings.appearance.wrap", true],
+                    ["ui.settings.appearance.scroll", false],
                   ] as const
                 ).map(([label, value]) => (
                   <button
@@ -300,7 +334,7 @@ export function Settings({
                     className={`segment${wrapLines === value ? " active" : ""}`}
                     onClick={() => onWrapLines(value)}
                   >
-                    {label}
+                    {t(label)}
                   </button>
                 ))}
               </div>
@@ -310,27 +344,27 @@ export function Settings({
 
         {section === "notifications" && (
           <>
-            <h3 className="settings-title">Notifications</h3>
+            <h3 className="settings-title">{t("ui.settings.title.notifications")}</h3>
             <table className="alert-table">
               <thead>
                 <tr>
                   <th />
-                  <th scope="col">Sound</th>
-                  <th scope="col">Notification</th>
+                  <th scope="col">{t("ui.settings.notifications.sound")}</th>
+                  <th scope="col">{t("ui.settings.notifications.notification")}</th>
                 </tr>
               </thead>
               <tbody>
                 {ALERT_ROWS.map(({ attention, label }) => (
                   <tr key={attention}>
-                    <th scope="row">{label}</th>
+                    <th scope="row">{t(label)}</th>
                     <td>
                       {attention === "approval" ? (
-                        <span className="alert-none" title="In Ask a card comes with every step that writes">
+                        <span className="alert-none" title={t("ui.settings.notifications.none")}>
                           —
                         </span>
                       ) : (
                         <Switch
-                          label={`${label}: sound`}
+                          label={`${t(label)}: ${t("ui.settings.notifications.sound")}`}
                           on={alerts.sound[attention]}
                           onChange={(on) => onAlerts({ ...alerts, sound: { ...alerts.sound, [attention]: on } })}
                         />
@@ -338,7 +372,7 @@ export function Settings({
                     </td>
                     <td>
                       <Switch
-                        label={`${label}: notification`}
+                        label={`${t(label)}: ${t("ui.settings.notifications.notification")}`}
                         on={alerts.notify[attention]}
                         onChange={(on) => onAlerts({ ...alerts, notify: { ...alerts.notify, [attention]: on } })}
                       />
@@ -347,28 +381,26 @@ export function Settings({
                 ))}
               </tbody>
             </table>
-            <p className="modal-note settings-list-note">
-              A card has no sound: in Ask one comes with every step that writes. Notifications come only while Kibo is
-              in the background; the system&apos;s notification settings can silence them all.
-            </p>
+            <p className="modal-note settings-list-note">{t("ui.settings.notifications.note")}</p>
           </>
         )}
 
         {section === "skills" && (
           <>
-            <h3 className="settings-title">Skills</h3>
+            <h3 className="settings-title">{t("ui.settings.title.skills")}</h3>
             <ItemList
-              label="Where skills come from"
-              count={`${(skills.view?.sources ?? []).filter((s) => s.enabled).length}/${skills.view?.sources.length ?? 0}`}
+              label={t("ui.settings.skills.sources")}
+              count={t("ui.settings.skills.read", {
+                count: (skills.view?.sources ?? []).filter((s) => s.enabled).length,
+                on: (skills.view?.sources ?? []).filter((s) => s.enabled).length,
+                total: skills.view?.sources.length ?? 0,
+              })}
               items={skills.view ? sourceItems(skills.view) : []}
-              emptyLabel="Reading the folders…"
+              emptyLabel={t("ui.settings.skills.reading")}
               onToggle={(id, enabled) => skills.onToggle(id as SkillSourceItem["id"], enabled)}
             />
             {skills.error && <p className="modal-note settings-error">{skills.error}</p>}
-            <p className="modal-note settings-list-note">
-              A folder switched off is not read at all, in any repository. When two folders have a skill of the same
-              name, the one higher in this list is used. Single skills are switched off in the Skills panel.
-            </p>
+            <p className="modal-note settings-list-note">{t("ui.settings.skills.note")}</p>
           </>
         )}
 
@@ -378,10 +410,10 @@ export function Settings({
 
         {section === "permissions" && (
           <>
-            <h3 className="settings-title">Permissions</h3>
+            <h3 className="settings-title">{t("ui.settings.title.permissions")}</h3>
             <div className="modal-field">
-              <label>Remember Ask / Auto</label>
-              <div className="segmented" role="radiogroup" aria-label="Remember Ask / Auto">
+              <label>{t("ui.settings.permissions.remember")}</label>
+              <div className="segmented" role="radiogroup" aria-label={t("ui.settings.permissions.remember")}>
                 {REMEMBER.map(({ value, label }) => (
                   <button
                     key={value}
@@ -391,46 +423,48 @@ export function Settings({
                     className={`segment${remember === value ? " active" : ""}`}
                     onClick={() => onRemember(value)}
                   >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <p className="modal-note settings-hint">{REMEMBER.find((r) => r.value === remember)?.hint}</p>
-          </>
-        )}
-
-        {section === "privacy" && (
-          <>
-            <h3 className="settings-title">Privacy</h3>
-            <div className="modal-field">
-              <label>Request log</label>
-              <div className="segmented" role="radiogroup" aria-label="Request log">
-                {[
-                  ["off", false],
-                  ["on", true],
-                ].map(([label, value]) => (
-                  <button
-                    key={String(label)}
-                    type="button"
-                    role="radio"
-                    aria-checked={debugLogging === value}
-                    className={`segment${debugLogging === value ? " active" : ""}`}
-                    onClick={() => onDebugLogging(Boolean(value))}
-                  >
-                    {label}
+                    {t(label)}
                   </button>
                 ))}
               </div>
             </div>
             <p className="modal-note settings-hint">
-              Writes whole conversations, including every file the agent read, to a file in your home directory.
+              {t(REMEMBER.find((r) => r.value === remember)?.hint ?? "ui.settings.permissions.chat_hint")}
             </p>
+          </>
+        )}
+
+        {section === "privacy" && (
+          <>
+            <h3 className="settings-title">{t("ui.settings.title.privacy")}</h3>
             <div className="modal-field">
-              <label>Tool calls</label>
+              <label>{t("ui.settings.privacy.request_log")}</label>
+              <div className="segmented" role="radiogroup" aria-label={t("ui.settings.privacy.request_log")}>
+                {(
+                  [
+                    ["ui.settings.privacy.off", false],
+                    ["ui.settings.privacy.on", true],
+                  ] as const
+                ).map(([label, value]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    role="radio"
+                    aria-checked={debugLogging === value}
+                    className={`segment${debugLogging === value ? " active" : ""}`}
+                    onClick={() => onDebugLogging(value)}
+                  >
+                    {t(label)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <p className="modal-note settings-hint">{t("ui.settings.privacy.log_hint")}</p>
+            <div className="modal-field">
+              <label>{t("ui.settings.privacy.tool_calls")}</label>
               <div>
                 <button className="btn btn-ghost" type="button" onClick={onOpenLog}>
-                  Open the log
+                  {t("ui.settings.privacy.open_log")}
                 </button>
               </div>
             </div>
@@ -442,29 +476,33 @@ export function Settings({
   );
 }
 
-const ALERT_ROWS: { attention: Attention; label: string }[] = [
-  { attention: "done", label: "Finished" },
-  { attention: "failed", label: "Failed" },
-  { attention: "approval", label: "Waiting for approval" },
+const ALERT_ROWS: { attention: Attention; label: MessageKey }[] = [
+  { attention: "done", label: "ui.settings.notifications.finished" },
+  { attention: "failed", label: "ui.settings.notifications.failed" },
+  { attention: "approval", label: "ui.settings.notifications.approval" },
 ];
 
-
-const MODE_LABELS: Record<Mode, string> = { system: "System", light: "Light", dark: "Dark" };
+const MODE_LABELS: Record<Mode, MessageKey> = {
+  system: "ui.settings.theme.system",
+  light: "ui.settings.theme.light",
+  dark: "ui.settings.theme.dark",
+};
 
 /**
  * A few of the app's own elements — a message, an answer with code and a
  * link, a changed line, a button — in `theme`'s palette, drawn with the classes
  * the chat and the diff use, so a card shows what the app will look like
  * rather than a picture of it. The palette comes from `data-theme` on it.
+ * The words are sample content, not the app's own text: a theme card is a
+ * picture of a conversation.
  */
 function ThemePreview({ theme }: { theme: Theme }) {
   return (
     <span className="theme-preview" data-theme={theme} aria-hidden>
       <span className="theme-preview-body">
-        <span className="bubble theme-preview-ask">Why does the index rebuild?</span>
+        <span className="bubble theme-preview-ask">{t("ui.settings.preview.ask")}</span>
         <span className="theme-preview-answer">
-          The watcher reports the path, and <code className="md-code-inline">index_sync.rs</code> updates the
-          keywords. <span className="md-link">Notes</span>
+          {t("ui.settings.preview.answer")} <span className="md-link">{t("ui.settings.preview.notes")}</span>
         </span>
         <span className="theme-preview-diff">
           <span className="diff-row diff-del">
@@ -481,26 +519,18 @@ function ThemePreview({ theme }: { theme: Theme }) {
           </span>
         </span>
         <span className="theme-preview-actions">
-          <span className="btn btn-primary">Implement</span>
-          <span className="btn btn-ghost">Review</span>
+          <span className="btn btn-primary">{t("ui.settings.preview.implement")}</span>
+          <span className="btn btn-ghost">{t("ui.settings.preview.review")}</span>
         </span>
       </span>
     </span>
   );
 }
 
-const LIMIT_FIELDS: { key: keyof TurnLimits; label: string; hint: string }[] = [
-  { key: "rounds", label: "Rounds per turn", hint: "Model↔tool round trips." },
-  {
-    key: "budget",
-    label: "Tool budget per turn",
-    hint: "Weighted calls: a file read costs 1, a search across the repository more.",
-  },
-  {
-    key: "parallel",
-    label: "Parallel turns",
-    hint: "Chats whose turns may run at once; a start past the limit is refused.",
-  },
+const LIMIT_FIELDS: { key: keyof TurnLimits; label: MessageKey; hint: MessageKey }[] = [
+  { key: "rounds", label: "ui.settings.agent.rounds", hint: "ui.settings.agent.rounds_hint" },
+  { key: "budget", label: "ui.settings.agent.budget", hint: "ui.settings.agent.budget_hint" },
+  { key: "parallel", label: "ui.settings.agent.parallel", hint: "ui.settings.agent.parallel_hint" },
 ];
 
 /**
@@ -508,6 +538,7 @@ const LIMIT_FIELDS: { key: keyof TurnLimits; label: string; hint: string }[] = [
  * field or a zero is not a limit: it goes back to the saved value.
  */
 function TurnLimitsFields({ limits, onSave }: { limits: TurnLimits; onSave: (limits: TurnLimits) => void }) {
+  useT();
   const [draft, setDraft] = useState({
     rounds: String(limits.rounds),
     budget: String(limits.budget),
@@ -531,7 +562,7 @@ function TurnLimitsFields({ limits, onSave }: { limits: TurnLimits; onSave: (lim
       {LIMIT_FIELDS.map(({ key, label, hint }) => (
         <Fragment key={key}>
           <div className="modal-field">
-            <label htmlFor={`turn-limit-${key}`}>{label}</label>
+            <label htmlFor={`turn-limit-${key}`}>{t(label)}</label>
             <input
               id={`turn-limit-${key}`}
               type="text"
@@ -543,20 +574,17 @@ function TurnLimitsFields({ limits, onSave }: { limits: TurnLimits; onSave: (lim
             />
           </div>
           <p className="modal-note settings-hint">
-            {hint} Default {DEFAULT_TURN_LIMITS[key]}.
+            {t(hint)} {t("ui.settings.agent.default", { value: DEFAULT_TURN_LIMITS[key] })}
           </p>
         </Fragment>
       ))}
-      <p className="modal-note settings-hint">
-        A turn stops at whichever runs out first and says so; asking it to continue starts a new count. Raise them for
-        a long task you are watching; a model stuck in a loop spends all of it.
-      </p>
+      <p className="modal-note settings-hint">{t("ui.settings.agent.note")}</p>
       {!isDefault && (
         <div className="modal-field">
           <label />
           <div>
             <button className="btn btn-ghost" type="button" onClick={() => onSave(DEFAULT_TURN_LIMITS)}>
-              Back to defaults
+              {t("ui.settings.agent.reset")}
             </button>
           </div>
         </div>

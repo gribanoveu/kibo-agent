@@ -13,6 +13,10 @@
 }
 .cert-title {
   margin: 0;
+  /* The icon that explains the card sits on the title's line, not under it. */
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: var(--fs-2xs);
   font-weight: 500;
   letter-spacing: var(--tracking-label);

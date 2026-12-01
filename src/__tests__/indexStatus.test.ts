@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { IndexEvent } from "../lib/chat";
 import { applyIndexEvent, describeIndex, fromSnapshot, type IndexState } from "../lib/indexStatus";
+import { applyLanguage } from "../lib/i18n";
 
 const root = "/repo";
 const run = (...events: IndexEvent[]) =>
@@ -29,13 +30,29 @@ describe("the index status", () => {
   });
 
   test("a failure shows until the next sync starts", () => {
-    const failed = run({ root, kind: "failed", error: "the folder cannot be watched" });
+    const failed = run({ root, kind: "failed", error: { code: "raw", params: { detail: "the folder cannot be watched" } } });
     expect(describeIndex(failed)).toMatchObject({ label: "Index failed", tone: "error" });
     expect(describeIndex(failed).detail).toContain("cannot be watched");
 
     const again = applyIndexEvent(failed, { root, kind: "syncStarted" });
     expect(again.error).toBeNull();
     expect(describeIndex(again).tone).toBe("busy");
+  });
+
+  /// The failure is kept as the backend sent it — a code and its values — so a
+  /// badge that failed in one language reads in the other once the window's
+  /// language changes.
+  test("a failure reads in the language the window is in now", () => {
+    const failed = run({
+      root,
+      kind: "failed",
+      error: { code: "workspace.cannot_open", params: { path: "/x", reason: "gone" } },
+    });
+    applyLanguage("english");
+    expect(describeIndex(failed).detail).toContain("cannot open /x: gone");
+    applyLanguage("russian");
+    expect(describeIndex(failed).detail).toContain("не удалось открыть /x: gone");
+    applyLanguage("english");
   });
 
   test("a new sync keeps what the last one found until it knows better", () => {

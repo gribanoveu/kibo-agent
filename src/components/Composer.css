@@ -4,7 +4,7 @@
   flex: none;
   margin: 0 14px;
   background: var(--bg-box);
-  border: 1px solid var(--border-soft);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 8px;
 }

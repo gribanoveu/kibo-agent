@@ -26,13 +26,13 @@
   flex-direction: column;
   justify-content: center;
   /* The agent's empty chat's rhythm: the title and the text sit where its do. */
-  gap: 10px;
+  gap: 14px;
   text-align: center;
 }
 /* The mark is the start screen's, the same size as the agent's: a greeting
    under it, not a logo in a list. */
 .plain-welcome .kibo-brand {
-  height: calc(var(--fs-lg) * 4.4);
+  height: calc(var(--fs-lg) * 2.6);
 }
 /* As in the agent's empty chat: the logo, then the greeting. */
 .plain-welcome h2 {
@@ -187,7 +187,7 @@
   flex: none;
   margin: 0 14px;
   background: var(--bg-box);
-  border: 1px solid var(--border-soft);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 8px;
 }
@@ -225,6 +225,28 @@
   display: flex;
   align-items: flex-end;
   gap: 6px;
+}
+/* The text at the box's full width, the buttons a row under it with Send at the
+   right end — as the agent's box on a start screen (Composer.css `.tall`). The
+   start screen wears it always, as the agent's does; a turn under way wears it
+   when the text no longer fits beside the buttons. */
+.plain-composer-bar.tall,
+.plain-composer-bar.start {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.plain-composer-bar.tall > textarea,
+.plain-composer-bar.start > textarea {
+  flex: 1 1 100%;
+  order: -1;
+}
+.plain-composer-bar.tall > .plain-send,
+.plain-composer-bar.start > .plain-send {
+  margin-left: auto;
+}
+.plain-composer-bar.tall textarea,
+.plain-composer-bar.start textarea {
+  max-height: min(240px, 34vh);
 }
 .plain-composer-bar > :not(textarea) {
   flex: none;
@@ -330,13 +352,15 @@
   flex-wrap: wrap;
   row-gap: 2px;
 }
-.plain-composer-bar.tall > textarea {
+.plain-composer-bar.tall > textarea,
+.plain-composer-bar.start > textarea {
   flex: 1 1 100%;
   order: -1;
   max-height: min(240px, 34vh);
   margin-left: 6px;
 }
-.plain-composer-bar.tall > .plain-send {
+.plain-composer-bar.tall > .plain-send,
+.plain-composer-bar.start > .plain-send {
   margin-left: auto;
 }
 

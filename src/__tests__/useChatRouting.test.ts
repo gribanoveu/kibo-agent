@@ -169,7 +169,7 @@ describe("picking a chat", () => {
     expect(said).toEqual([]);
     const refused = setup({ openAnswer: false });
     await act(async () => refused.result.current.selectChat("c1"));
-    expect(refused.said).toEqual([STAY]);
+    expect(refused.said).toEqual([STAY()]);
     const chat = setup({ agentMode: false });
     await act(async () => chat.result.current.selectChat("c1"));
     expect(chat.calls).toEqual(["plain.open:c1"]);
@@ -204,11 +204,11 @@ describe("picking a chat", () => {
     expect(agent.focused()).toBe(1);
     const busy = setup({ resetAnswer: false });
     act(() => busy.result.current.newChat());
-    expect(busy.said).toEqual([STAY]);
+    expect(busy.said).toEqual([STAY()]);
     expect(busy.focused()).toBe(0);
     const chat = setup({ agentMode: false, newChatAnswer: false });
     act(() => chat.result.current.newChat());
-    expect(chat.said).toEqual([STAY]);
+    expect(chat.said).toEqual([STAY()]);
   });
 
   test("the section's + opens another folder through the guard; its own folder starts a chat", async () => {
@@ -232,13 +232,14 @@ describe("sending", () => {
     expect(picked.sent).toEqual([["fix it", undefined, [], undefined]]);
   });
 
-  test("a command's prompt ends with the reply language; auto adds nothing", async () => {
+  test("a command's prompt ends with the reply language; auto names the window's own", async () => {
     const { result, sent } = setup({ replyLanguage: "russian" });
     await act(async () => result.current.send("/init", "Write AGENTS.md."));
     expect(sent).toEqual([["/init", withLanguageReminder("Write AGENTS.md.", "russian"), [], undefined]]);
+    // `auto` is never silence: the model is told a language on every turn.
     const auto = setup();
     await act(async () => auto.result.current.send("/init", "Write AGENTS.md."));
-    expect(auto.sent[0][1]).toBe("Write AGENTS.md.");
+    expect(auto.sent[0][1]).toMatch(/^Write AGENTS\.md\.\n\n\[Reply in (English|Russian)\.\]$/);
   });
 
   test("folding is refused while a turn runs; a failure says its reason, nothing to fold says so", async () => {
@@ -312,7 +313,7 @@ describe("the offers after an answer", () => {
     const failing = setup();
     await act(async () => failing.result.current.pickOffer({ kind: "worktree", reason: "why" }));
     expect(failing.result.current.pendingChat).toBeNull();
-    expect(failing.said).toEqual(["Error: boom"]);
+    expect(failing.said).toEqual(["boom"]);
     moved.fail = null;
     const noChat = setup({ chatId: null });
     await act(async () => noChat.result.current.pickOffer({ kind: "worktree", reason: "why" }));
@@ -372,7 +373,7 @@ describe("exporting the conversation", () => {
     exportFail.value = "disk full";
     const failing = setup();
     await act(async () => failing.result.current.exportOpenChat());
-    expect(failing.said).toEqual(["Error: disk full"]);
+    expect(failing.said).toEqual(["disk full"]);
     exportFail.value = null;
   });
 });

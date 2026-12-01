@@ -406,6 +406,7 @@ mod tests {
             debug_logging: false,
             context_limit: None,
             reply_language: None,
+            notes_language: None,
             limits: Default::default(),
         }
     }
@@ -414,6 +415,7 @@ mod tests {
         LlmSession {
             context_limit: Some(tokens),
             reply_language: None,
+            notes_language: None,
             ..session(provider)
         }
     }
@@ -786,7 +788,7 @@ mod tests {
             worktree_of: None,
             worktree_base: None,
             parallel: None,
-            language: crate::infra::settings_store::load().ok().and_then(|s| s.llm.reply_language.name()),
+            language: crate::infra::settings_store::load().ok().map(|s| s.llm.reply_language.name(s.ui_language)),
             mcp_servers: McpTools::default().notes(),
         });
         let hash = |messages: &[LlmMessage]| crate::domain::request_marker::fingerprint(messages, &[], &[]).system;

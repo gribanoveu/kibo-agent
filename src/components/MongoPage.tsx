@@ -1,3 +1,5 @@
+import { t, type PluralBase } from "../lib/i18n";
+import { InfoTip } from "./InfoTip";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, CopyPlus, Database, Eye, History, Lightbulb, Loader2, Minus, MoreHorizontal, Pencil, Play, Plus, RefreshCw, Settings2, Table, Trash2, X } from "lucide-react";
 import { Dropdown } from "./Dropdown";
@@ -107,25 +109,25 @@ export function MongoPage(_: PageContext) {
               label={
                 <span className="mongo-connection-label">
                   <Database size={14} />
-                  {connection?.name ?? "Connection"}
+                  {connection?.name ?? t("ui.mongo.connection")}
                 </span>
               }
               title={connection?.address}
-              heading="Connection"
+              heading={t("ui.mongo.connection")}
               options={store.connections.map((c) => ({ value: c.id, label: c.name, hint: c.address }))}
               value={connection?.id ?? ""}
               onPick={setChosen}
               below
             />
             {connection && (
-              <button type="button" className="btn btn-ghost" title="Change this connection" onClick={() => setForm({ id: connection.id, name: connection.name, uri: "", agent: connection.agent, saved: connection.address })}>
+              <button type="button" className="btn btn-ghost" title={t("ui.mongo.change_connection")} onClick={() => setForm({ id: connection.id, name: connection.name, uri: "", agent: connection.agent, saved: connection.address })}>
                 <Settings2 size={14} />
-                Edit
+                {t("ui.mongo.edit")}
               </button>
             )}
             <button type="button" className="btn btn-ghost" onClick={() => setForm({ name: "", uri: "", agent: false })}>
               <Plus size={14} />
-              Connection
+              {t("ui.mongo.new_connection")}
             </button>
           </>
         )
@@ -138,26 +140,26 @@ export function MongoPage(_: PageContext) {
           action={
             <button type="button" className="btn btn-primary" onClick={() => setForm({ name: "", uri: "", agent: false })}>
               <Plus size={14} />
-              Add connection
+              {t("ui.mongo.add_connection")}
             </button>
           }
         >
-          No connections yet. Add one with its connection string — it is sealed on this computer as the API keys are, and this window never sees the password again.
+          {t("ui.mongo.no_connections")}
         </PageEmpty>
       ) : (
         <div className="mongo-layout">
-          <nav className="mongo-tree" aria-label="Databases">
+          <nav className="mongo-tree" aria-label={t("ui.mongo.databases")}>
             <div className="mongo-tree-head">
-              <span>Databases</span>
-              <button type="button" className="mongo-icon-button" title="New collection" aria-label="New collection" onClick={() => setCreating({ database: selected?.database ?? "", collection: "" })}>
+              <span>{t("ui.mongo.databases")}</span>
+              <button type="button" className="mongo-icon-button" title={t("ui.mongo.new_collection")} aria-label={t("ui.mongo.new_collection")} onClick={() => setCreating({ database: selected?.database ?? "", collection: "" })}>
                 <Plus size={14} />
               </button>
-              <button type="button" className="mongo-icon-button" title="Read again" aria-label="Read the databases again" disabled={tree.busy} onClick={() => void tree.refresh()}>
+              <button type="button" className="mongo-icon-button" title={t("ui.mongo.read_again")} aria-label={t("ui.mongo.read_again.aria")} disabled={tree.busy} onClick={() => void tree.refresh()}>
                 <RefreshCw size={13} />
               </button>
             </div>
             {tree.error && <p className="mongo-error">{tree.error}</p>}
-            {!tree.error && tree.busy && tree.databases.length === 0 && <p className="mongo-quiet">Connecting…</p>}
+            {!tree.error && tree.busy && tree.databases.length === 0 && <p className="mongo-quiet">{t("ui.mongo.connecting")}</p>}
             <ul className="mongo-tree-list">
               {tree.databases.map((db) => {
                 const open = tree.open.includes(db.name);
@@ -170,7 +172,7 @@ export function MongoPage(_: PageContext) {
                       <span className="mongo-quiet">{sizeLabel(db.sizeOnDisk)}</span>
                     </button>
                     {open && (
-                      <ul className="mongo-tree-list" aria-label={`Collections of ${db.name}`}>
+                      <ul className="mongo-tree-list" aria-label={t("ui.mongo.collections_of", { database: db.name })}>
                         {(tree.collections[db.name] ?? []).map((c) => {
                           const on = selected?.database === db.name && selected.collection === c.name;
                           return (
@@ -188,7 +190,7 @@ export function MongoPage(_: PageContext) {
                             </li>
                           );
                         })}
-                        {tree.collections[db.name]?.length === 0 && <li className="mongo-quiet mongo-tree-empty">No collections</li>}
+                        {tree.collections[db.name]?.length === 0 && <li className="mongo-quiet mongo-tree-empty">{t("ui.mongo.no_collections")}</li>}
                       </ul>
                     )}
                   </li>
@@ -197,17 +199,23 @@ export function MongoPage(_: PageContext) {
             </ul>
           </nav>
 
-          <section className="mongo-main" aria-label={selected ? keyOf(selected) : "Collection"}>
+          <section className="mongo-main" aria-label={selected ? keyOf(selected) : t("ui.mongo.collection")}>
             {tabs.length > 0 && (
-              <div className="mongo-tabs" role="tablist" aria-label="Open collections">
-                {tabs.map((t) => {
-                  const on = keyOf(t) === active;
+              <div className="mongo-tabs" role="tablist" aria-label={t("ui.mongo.open_collections")}>
+                {tabs.map((tab) => {
+                  const on = keyOf(tab) === active;
                   return (
-                    <div key={keyOf(t)} className={`mongo-tab${on ? " active" : ""}`} title={keyOf(t)} onAuxClick={(e) => e.button === 1 && closeTab(t)}>
-                      <button type="button" role="tab" aria-selected={on} className="mongo-tab-name" onClick={() => setActive(keyOf(t))}>
-                        {t.collection}
+                    <div key={keyOf(tab)} className={`mongo-tab${on ? " active" : ""}`} title={keyOf(tab)} onAuxClick={(e) => e.button === 1 && closeTab(tab)}>
+                      <button type="button" role="tab" aria-selected={on} className="mongo-tab-name" onClick={() => setActive(keyOf(tab))}>
+                        {tab.collection}
                       </button>
-                      <button type="button" className="mongo-tab-close" title="Close" aria-label={`Close ${keyOf(t)}`} onClick={() => closeTab(t)}>
+                      <button
+                        type="button"
+                        className="mongo-tab-close"
+                        title={t("ui.mongo.close")}
+                        aria-label={t("ui.mongo.close_tab", { tab: keyOf(tab) })}
+                        onClick={() => closeTab(tab)}
+                      >
                         <X size={12} />
                       </button>
                     </div>
@@ -217,12 +225,12 @@ export function MongoPage(_: PageContext) {
             )}
             {/* Every open tab stays mounted, so its query and page are there when it comes back. */}
             {connection &&
-              tabs.map((t) => (
-                <div key={keyOf(t)} className="mongo-open" hidden={keyOf(t) !== active}>
-                  <Collection target={{ connection: connection.id, ...t }} onDrop={() => setConfirm({ what: "collection", target: { connection: connection.id, ...t } })} />
+              tabs.map((tab) => (
+                <div key={keyOf(tab)} className="mongo-open" hidden={keyOf(tab) !== active}>
+                  <Collection target={{ connection: connection.id, ...tab }} onDrop={() => setConfirm({ what: "collection", target: { connection: connection.id, ...tab } })} />
                 </div>
               ))}
-            {tabs.length === 0 && <p className="mongo-quiet mongo-pick">{tree.databases.length > 0 ? "Pick a collection on the left." : ""}</p>}
+            {tabs.length === 0 && <p className="mongo-quiet mongo-pick">{tree.databases.length > 0 ? t("ui.mongo.pick") : ""}</p>}
           </section>
         </div>
       )}
@@ -233,26 +241,26 @@ export function MongoPage(_: PageContext) {
         }} onDelete={(c) => setConfirm({ what: "connection", connection: c })} />
 
       <Modal
-        title="New collection"
+        title={t("ui.mongo.new_collection")}
         open={creating !== null}
         onClose={() => setCreating(null)}
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setCreating(null)}>
-              Cancel
+              {t("ui.common.cancel")}
             </button>
             <button type="button" className="btn btn-primary" disabled={!creating?.database.trim() || !creating?.collection.trim() || tree.busy} onClick={() => void createCollection()}>
-              Create
+              {t("ui.mongo.create")}
             </button>
           </>
         }
       >
         <label className="mongo-field">
-          <span>Database — a new name makes a new one</span>
+          <span>{t("ui.mongo.database.new")}</span>
           <input autoFocus spellCheck={false} value={creating?.database ?? ""} onChange={(e) => creating && setCreating({ ...creating, database: e.target.value })} />
         </label>
         <label className="mongo-field">
-          <span>Collection</span>
+          <span>{t("ui.mongo.collection")}</span>
           <input
             spellCheck={false}
             value={creating?.collection ?? ""}
@@ -268,15 +276,21 @@ export function MongoPage(_: PageContext) {
       </Modal>
 
       <ConfirmModal
-        title={confirm?.what === "connection" ? `Delete “${confirm.connection.name}”?` : confirm?.what === "collection" ? `Drop ${confirm.target.database}.${confirm.target.collection}?` : ""}
-        action={confirm?.what === "collection" ? "Drop" : "Delete"}
+        title={
+          confirm?.what === "connection"
+            ? t("ui.mongo.delete_connection.title", { name: confirm.connection.name })
+            : confirm?.what === "collection"
+              ? t("ui.mongo.drop_collection.title", { database: confirm.target.database, collection: confirm.target.collection })
+              : ""
+        }
+        action={confirm?.what === "collection" ? t("ui.mongo.drop") : t("ui.common.delete")}
         subject={confirm}
         onClose={() => setConfirm(null)}
         onConfirm={(c) => void confirmed(c)}
       >
         <p className="mongo-confirm">
-          {confirm?.what === "connection" && `Forgets the connection and its saved connection string. Nothing on the server changes.`}
-          {confirm?.what === "collection" && `Deletes every document of ${confirm.target.collection} and its indexes, on the server. This cannot be undone.`}
+          {confirm?.what === "connection" && t("ui.mongo.delete_connection.text")}
+          {confirm?.what === "collection" && t("ui.mongo.drop_collection.text", { collection: confirm.target.collection })}
         </p>
       </ConfirmModal>
     </Page>
@@ -293,7 +307,7 @@ function ConfirmModal<T>({ title, action, subject, onClose, onConfirm, children 
       footer={
         <>
           <button type="button" className="btn btn-ghost" onClick={onClose}>
-            Cancel
+            {t("ui.common.cancel")}
           </button>
           <button
             type="button"
@@ -325,19 +339,19 @@ function Collection({ target, onDrop }: { target: MongoTarget; onDrop: () => voi
           {target.collection}
         </h2>
         <Tabs<View>
-          label="What to show"
+          label={t("ui.mongo.view")}
           tabs={[
-            { id: "documents", label: "Documents" },
-            { id: "aggregations", label: "Aggregations" },
-            { id: "indexes", label: "Indexes" },
+            { id: "documents", label: t("ui.mongo.view.documents") },
+            { id: "aggregations", label: t("ui.mongo.view.aggregations") },
+            { id: "indexes", label: t("ui.mongo.view.indexes") },
           ]}
           value={view}
           onChange={setView}
         />
         <Dropdown
-          label={<MoreHorizontal size={14} aria-label="Collection actions" />}
-          title="Collection actions"
-          options={[{ value: "drop", label: "Drop collection…", hint: "Its documents and indexes go with it" }]}
+          label={<MoreHorizontal size={14} aria-label={t("ui.mongo.actions")} />}
+          title={t("ui.mongo.actions")}
+          options={[{ value: "drop", label: t("ui.mongo.drop.ellipsis"), hint: t("ui.mongo.drop.hint") }]}
           value=""
           onPick={onDrop}
           below
@@ -364,6 +378,7 @@ type FormProps = {
 function ConnectionForm({ form, onChange, store, onSaved, onDelete }: FormProps) {
   const [tested, setTested] = useState<{ ok: boolean; text: string } | null>(null);
   const [testing, setTesting] = useState(false);
+  const uriId = useId();
   // One save at a time: a second Enter or click before the first is back would seal the connection twice.
   const saving = useRef(false);
   useEffect(() => {
@@ -379,7 +394,7 @@ function ConnectionForm({ form, onChange, store, onSaved, onDelete }: FormProps)
     setTesting(true);
     const result = await store.test(draft);
     setTesting(false);
-    setTested(result.ok ? { ok: true, text: `Connected — MongoDB ${result.version}` } : { ok: false, text: result.error });
+    setTested(result.ok ? { ok: true, text: t("ui.mongo.connected", { version: result.version }) } : { ok: false, text: result.error });
   };
   const save = async () => {
     if (saving.current) return;
@@ -394,7 +409,7 @@ function ConnectionForm({ form, onChange, store, onSaved, onDelete }: FormProps)
 
   return (
     <Modal
-      title={editing ? `Edit “${saved?.name ?? form.name}”` : "New connection"}
+      title={editing ? t("ui.mongo.edit_connection", { name: saved?.name ?? form.name }) : t("ui.mongo.new_connection")}
       open
       onClose={() => onChange(null)}
       footer={
@@ -402,28 +417,37 @@ function ConnectionForm({ form, onChange, store, onSaved, onDelete }: FormProps)
           {editing && saved && (
             <button type="button" className="btn btn-ghost mongo-foot-left" onClick={() => onDelete(saved)}>
               <Trash2 size={14} />
-              Delete
+              {t("ui.common.delete")}
             </button>
           )}
           <button type="button" className="btn btn-ghost" disabled={testing || (!editing && !draft.uri)} onClick={() => void test()}>
-            {testing ? "Testing…" : "Test"}
+            {testing ? t("ui.mongo.testing") : t("ui.mongo.test")}
           </button>
           <button type="button" className="btn btn-ghost" onClick={() => onChange(null)}>
-            Cancel
+            {t("ui.common.cancel")}
           </button>
           <button type="button" className="btn btn-primary" disabled={!form.name.trim() || (!editing && !draft.uri)} onClick={() => void save()}>
-            Save
+            {t("ui.mongo.save")}
           </button>
         </>
       }
     >
       <label className="mongo-field">
-        <span>Name</span>
+        <span>{t("ui.mongo.name")}</span>
         <input autoFocus value={form.name} placeholder="Local, Staging…" onChange={(e) => onChange({ ...form, name: e.target.value })} />
       </label>
-      <label className="mongo-field">
-        <span>Connection string{editing ? " — leave empty to keep the saved one" : ""}</span>
+      {/* A label of its own: an info button inside a <label> takes the label's
+          whole sentence as its name, and the field is then named twice. */}
+      <div className="mongo-field">
+        <span className="mongo-field-label">
+          <label htmlFor={uriId}>
+            {t("ui.mongo.uri")}
+            {editing ? t("ui.mongo.uri.keep") : ""}
+          </label>
+          <InfoTip text={t("ui.mongo.sealed")} />
+        </span>
         <input
+          id={uriId}
           className="mongo-mono"
           type="password"
           spellCheck={false}
@@ -440,11 +464,10 @@ function ConnectionForm({ form, onChange, store, onSaved, onDelete }: FormProps)
             void save();
           }}
         />
-      </label>
-      <p className="mongo-quiet">Sealed on this computer under the app's master key, as the API keys are. Only the host and the user name are shown again.</p>
+      </div>
       <label className="mongo-switch-row">
-        <Switch label="Open to the agent" on={form.agent} onChange={(agent) => onChange({ ...form, agent })} />
-        Open to the agent — it may find collections here and read them, never write
+        <Switch label={t("ui.mongo.agent")} on={form.agent} onChange={(agent) => onChange({ ...form, agent })} />
+        {t("ui.mongo.agent.note")}
       </label>
       {tested && <p className={tested.ok ? "mongo-ok" : "mongo-error"}>{tested.text}</p>}
       {store.error && <p className="mongo-error">{store.error}</p>}
@@ -528,7 +551,7 @@ function Documents({ target }: { target: MongoTarget }) {
     <div className="mongo-view">
       <div className="mongo-query">
         <QueryField
-          label="Filter"
+          label={t("ui.mongo.filter")}
           kind="filter"
           fields={fields}
           value={draft.filter}
@@ -538,9 +561,9 @@ function Documents({ target }: { target: MongoTarget }) {
           lead={
             <Dropdown
               label={<History size={14} />}
-              title="History"
-              heading="Queries run in this collection"
-              emptyLabel="No queries run yet"
+              title={t("ui.mongo.history")}
+              heading={t("ui.mongo.history.heading")}
+              emptyLabel={t("ui.mongo.history.empty")}
               onOpen={() => setOpenedAt(Date.now())}
               below
               options={history.map((query, i) => ({
@@ -554,59 +577,59 @@ function Documents({ target }: { target: MongoTarget }) {
           }
         />
         <button type="button" className="btn btn-ghost" aria-expanded={options} onClick={() => setOptions(!options)}>
-          Options
+          {t("ui.mongo.options")}
           {options ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
         </button>
         <button type="button" className="btn btn-ghost" disabled={docs.busy} onClick={() => setDraft({ ...draft, filter: "", projection: "", sort: "" })}>
-          Reset
+          {t("ui.mongo.reset")}
         </button>
         <button type="button" className="btn btn-primary" disabled={docs.busy} onClick={() => run()}>
-          Find
+          {t("ui.mongo.find")}
         </button>
       </div>
       {options && (
         <div className="mongo-query mongo-query-options">
-          <QueryField label="Project" kind="projection" fields={fields} value={draft.projection} placeholder="{ field: 1 }" onChange={(projection) => setDraft((now) => ({ ...now, projection }))} onKeyDown={onEnter} />
-          <QueryField label="Sort" kind="sort" fields={fields} value={draft.sort} placeholder="{ field: -1 }" onChange={(sort) => setDraft((now) => ({ ...now, sort }))} onKeyDown={onEnter} />
+          <QueryField label={t("ui.mongo.project")} kind="projection" fields={fields} value={draft.projection} placeholder="{ field: 1 }" onChange={(projection) => setDraft((now) => ({ ...now, projection }))} onKeyDown={onEnter} />
+          <QueryField label={t("ui.mongo.sort")} kind="sort" fields={fields} value={draft.sort} placeholder="{ field: -1 }" onChange={(sort) => setDraft((now) => ({ ...now, sort }))} onKeyDown={onEnter} />
         </div>
       )}
 
       <div className="mongo-toolbar">
         <button type="button" className="btn btn-ghost" onClick={() => showEditor({ text: newDocument() })}>
           <Plus size={14} />
-          Insert document
+          {t("ui.mongo.insert")}
         </button>
         <span className="mongo-spacer" />
         {documents && <span className="mongo-quiet">{pageRange(skip, documents.length, docs.total)}</span>}
         {documents && docs.total === null && (
-          <button type="button" className="btn btn-ghost mongo-count" title="Count every match — on a view, its whole pipeline runs" disabled={docs.counting} onClick={() => void docs.count()}>
+          <button type="button" className="btn btn-ghost mongo-count" title={t("ui.mongo.count.title")} disabled={docs.counting} onClick={() => void docs.count()}>
             {docs.counting && <Loader2 size={12} className="mongo-spin" />}
-            {docs.counting ? "Counting…" : "Count"}
+            {docs.counting ? t("ui.mongo.counting") : t("ui.mongo.count")}
           </button>
         )}
         <Dropdown
-          label={`${limit} per page`}
-          title="How many to show"
-          options={LIMITS.map((n) => ({ value: String(n), label: `${n} per page` }))}
+          label={t("ui.mongo.per_page", { count: limit })}
+          title={t("ui.mongo.per_page.title")}
+          options={LIMITS.map((n) => ({ value: String(n), label: t("ui.mongo.per_page", { count: n }) }))}
           value={String(limit)}
           onPick={(value) => run({ limit: Number(value) })}
           below
           right
         />
-        <button type="button" className="mongo-icon-button" title="Previous page" aria-label="Previous page" disabled={docs.busy || !docs.hasPrevious} onClick={docs.previous}>
+        <button type="button" className="mongo-icon-button" title={t("ui.mongo.prev")} aria-label={t("ui.mongo.prev")} disabled={docs.busy || !docs.hasPrevious} onClick={docs.previous}>
           <ChevronLeft size={14} />
         </button>
         <button
           type="button"
           className="mongo-icon-button"
-          title="Next page"
-          aria-label="Next page"
+          title={t("ui.mongo.next")}
+          aria-label={t("ui.mongo.next")}
           disabled={docs.busy || !docs.hasNext}
           onClick={() => void docs.next()}
         >
           <ChevronRight size={14} />
         </button>
-        <button type="button" className="mongo-icon-button" title="Find again" aria-label="Find again" disabled={docs.busy} onClick={() => void docs.find({ ...docs.request, skip })}>
+        <button type="button" className="mongo-icon-button" title={t("ui.mongo.find_again")} aria-label={t("ui.mongo.find_again")} disabled={docs.busy} onClick={() => void docs.find({ ...docs.request, skip })}>
           <RefreshCw size={13} className={docs.busy ? "mongo-spin" : undefined} />
         </button>
       </div>
@@ -615,10 +638,10 @@ function Documents({ target }: { target: MongoTarget }) {
       {!documents && docs.busy && (
         <p className="mongo-quiet mongo-loading" role="status">
           <Loader2 size={14} className="mongo-spin" />
-          Loading documents…
+          {t("ui.mongo.loading")}
         </p>
       )}
-      {documents && documents.length === 0 && !docs.error && <p className="mongo-quiet">No documents match.</p>}
+      {documents && documents.length === 0 && !docs.error && <p className="mongo-quiet">{t("ui.mongo.no_match")}</p>}
       <div className="mongo-documents" aria-busy={docs.busy}>
         {documents?.map((doc, i) => {
           // Not under a projection: it reshapes what is shown — `$slice`, `$elemMatch`, a computed field — so a path on the card
@@ -634,13 +657,13 @@ function Documents({ target }: { target: MongoTarget }) {
               actions={
                 id !== null && (
                   <>
-                    <button type="button" className="mongo-icon-button" title="Edit" aria-label="Edit document" onClick={() => showEditor({ id, text: doc.text })}>
+                    <button type="button" className="mongo-icon-button" title={t("ui.mongo.edit")} aria-label={t("ui.mongo.edit_document.aria")} onClick={() => showEditor({ id, text: doc.text })}>
                       <Pencil size={13} />
                     </button>
-                    <button type="button" className="mongo-icon-button" title="Clone — insert a copy with a new _id" aria-label="Clone document" onClick={() => showEditor({ text: withoutId(doc.text) })}>
+                    <button type="button" className="mongo-icon-button" title={t("ui.mongo.clone")} aria-label={t("ui.mongo.clone.aria")} onClick={() => showEditor({ text: withoutId(doc.text) })}>
                       <CopyPlus size={13} />
                     </button>
-                    <button type="button" className="mongo-icon-button" title="Delete" aria-label="Delete document" onClick={() => setDeleting({ id, text: doc.text })}>
+                    <button type="button" className="mongo-icon-button" title={t("ui.common.delete")} aria-label={t("ui.mongo.delete_document.aria")} onClick={() => setDeleting({ id, text: doc.text })}>
                       <Trash2 size={13} />
                     </button>
                   </>
@@ -652,23 +675,24 @@ function Documents({ target }: { target: MongoTarget }) {
       </div>
 
       <Modal
-        title={editor?.id !== undefined ? "Edit document" : "Insert document"}
+        title={editor?.id !== undefined ? t("ui.mongo.edit_document") : t("ui.mongo.insert_document")}
         open={editor !== null}
         onClose={() => showEditor(null)}
         wide
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => showEditor(null)}>
-              Cancel
+              {t("ui.common.cancel")}
             </button>
             <button type="button" className="btn btn-primary" disabled={docs.busy} onClick={() => void saveEditor()}>
-              {editor?.id !== undefined ? "Replace" : "Insert"}
+              {editor?.id !== undefined ? t("ui.mongo.replace") : t("ui.mongo.insert.button")}
             </button>
           </>
         }
       >
         <p className="mongo-quiet">
-          {editor?.id !== undefined ? "The whole document is replaced with this one; its _id stays." : "One document, or an array of them. Without an _id, one is made."} Write it as mongosh does: ObjectId('…'), ISODate('…'), NumberLong(…).
+          {editor?.id !== undefined ? t("ui.mongo.editor.replace") : t("ui.mongo.editor.insert")}{" "}
+          {t("ui.mongo.editor.syntax")}
         </p>
         <textarea
           className="mongo-editor mongo-mono"
@@ -685,7 +709,7 @@ function Documents({ target }: { target: MongoTarget }) {
         />
         {docs.error && <ErrorNote message={docs.error} onClose={docs.clearError} />}
       </Modal>
-      <ConfirmModal title="Delete this document?" action="Delete" subject={deleting} onClose={() => setDeleting(null)} onConfirm={(doc) => void docs.remove(doc.id)}>
+      <ConfirmModal title={t("ui.mongo.delete_document.title")} action={t("ui.common.delete")} subject={deleting} onClose={() => setDeleting(null)} onConfirm={(doc) => void docs.remove(doc.id)}>
         <pre className="mongo-document-text mongo-mono mongo-confirm-doc">{deleting?.text.split("\n").slice(0, 8).join("\n")}</pre>
       </ConfirmModal>
     </div>
@@ -793,9 +817,9 @@ function QueryField({ label, kind, fields, value, placeholder, onChange, onKeyDo
       />
       <Dropdown
         label={<Lightbulb size={12} />}
-        title="Examples"
-        heading={`Start the ${label.toLowerCase()} from an example`}
-        options={EXAMPLES[kind].map((example) => ({ value: example.label, hint: example.text }))}
+        title={t("ui.mongo.examples")}
+        heading={t("ui.mongo.examples.heading", { field: label.toLowerCase() })}
+        options={EXAMPLES[kind].map((example) => ({ value: example.label, label: t(example.label), hint: example.text }))}
         value=""
         onPick={(picked) => {
           const text = EXAMPLES[kind].find((example) => example.label === picked)?.text ?? "";
@@ -808,7 +832,7 @@ function QueryField({ label, kind, fields, value, placeholder, onChange, onKeyDo
         right
       />
       {shown && (
-        <div className="mongo-suggest" role="listbox" id={`${id}-list`} aria-label={`Suggestions for the ${label.toLowerCase()}`}>
+        <div className="mongo-suggest" role="listbox" id={`${id}-list`} aria-label={t("ui.mongo.suggest", { field: label.toLowerCase() })}>
           {shown.items.map((item, i) => (
             <div
               key={item.label}
@@ -823,7 +847,7 @@ function QueryField({ label, kind, fields, value, placeholder, onChange, onKeyDo
               }}
             >
               <span className="mongo-mono">{item.label}</span>
-              <span className="mongo-suggest-detail">{item.detail}</span>
+              <span className="mongo-suggest-detail">{item.asks ? t(item.asks) : item.detail}</span>
               {i === 0 && i === active && <kbd className="mongo-suggest-key">Tab</kbd>}
             </div>
           ))}
@@ -839,7 +863,7 @@ const plain = (value: { text: string; bson: string }) => (value.bson === "String
 function CopyButton({ text, label }: { text: string; label: string }) {
   const { copied, copy } = useCopied();
   return (
-    <button type="button" className="mongo-icon-button mongo-copy" title="Copy" aria-label={label} onClick={() => copy(text)}>
+    <button type="button" className="mongo-icon-button mongo-copy" title={t("ui.mongo.copy")} aria-label={label} onClick={() => copy(text)}>
       {copied ? <Check size={12} /> : <Copy size={12} />}
     </button>
   );
@@ -928,12 +952,13 @@ function DocumentCard({ doc, actions, onSave, error, filterBy }: { doc: MongoDoc
   return (
     <article className={`mongo-document${drafts ? " mongo-document-editing" : ""}`}>
       <header className="mongo-document-head">
-        <span className="mongo-document-count">{doc.fields.length === 1 ? "1 field" : `${doc.fields.length} fields`}</span>
+        <span className="mongo-document-count">{t("ui.mongo.fields" as PluralBase, { count: doc.fields.length })}</span>
         <div className="mongo-document-actions">
-          <button type="button" className="mongo-icon-button" title={expanded ? "Collapse all" : "Expand all"} aria-label={expanded ? "Collapse all" : "Expand all"} onClick={() => setExpanded(!expanded)}>
+          <button type="button" className="mongo-icon-button" title={expanded ? t("ui.mongo.collapse_all") : t("ui.mongo.expand_all")}
+            aria-label={expanded ? t("ui.mongo.collapse_all") : t("ui.mongo.expand_all")} onClick={() => setExpanded(!expanded)}>
             {expanded ? <ChevronsDownUp size={13} /> : <ChevronsUpDown size={13} />}
           </button>
-          <button type="button" className="mongo-icon-button" title="Copy" aria-label="Copy document" onClick={() => copy(doc.text)}>
+          <button type="button" className="mongo-icon-button" title={t("ui.mongo.copy")} aria-label={t("ui.mongo.copy.aria")} onClick={() => copy(doc.text)}>
             {copied ? <Check size={13} /> : <Copy size={13} />}
           </button>
           {actions}
@@ -944,13 +969,13 @@ function DocumentCard({ doc, actions, onSave, error, filterBy }: { doc: MongoDoc
         <Fields key={String(expanded)} entries={long && !unfolded ? doc.fields.slice(0, FOLDED_FIELDS) : doc.fields} open={expanded} path={[]} where={[]} edit={edit} filterBy={filterBy} />
         {long && (
           <button type="button" className="mongo-unfold" onClick={() => setUnfolded(!unfolded)}>
-            {unfolded ? "Show less" : `Show ${doc.fields.length - FOLDED_FIELDS} more fields`}
+            {unfolded ? t("ui.mongo.show.less") : t("ui.mongo.show.more" as PluralBase, { count: doc.fields.length - FOLDED_FIELDS })}
           </button>
         )}
         {edit && drafts && (
           <button type="button" className="mongo-add-field" onClick={() => edit.add([], false, 0)}>
             <Plus size={12} />
-            Add field
+            {t("ui.mongo.add_field")}
           </button>
         )}
       </div>
@@ -959,13 +984,17 @@ function DocumentCard({ doc, actions, onSave, error, filterBy }: { doc: MongoDoc
           {failed && error ? (
             <span className="mongo-error">{error}</span>
           ) : (
-            <span className="mongo-quiet">{changed.length === 0 ? "Double-click a value to change it; + on an object or array adds to it" : changed.length === 1 ? "1 field changed" : `${changed.length} fields changed`}</span>
+            <span className="mongo-quiet">
+              {changed.length === 0
+                ? t("ui.mongo.edit.hint")
+                : t("ui.mongo.changed" as PluralBase, { count: changed.length })}
+            </span>
           )}
           <button type="button" className="btn btn-ghost" onClick={cancel}>
-            Cancel
+            {t("ui.common.cancel")}
           </button>
           <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void save()}>
-            Save
+            {t("ui.mongo.save")}
           </button>
         </footer>
       )}
@@ -989,7 +1018,7 @@ function Fields({ entries, open, path, where, array, edit, filterBy }: FieldsPro
 
 /** A field or item added while editing: a name and a value, or for an item its index and a value. */
 function AddedField({ one, edit }: { one: Added; edit: Edit }) {
-  const into = one.parent.join(".") || "the document";
+  const into = one.parent.join(".") || t("ui.mongo.document");
   const keyDown = (e: KeyboardEvent) => {
     if (matches(e, "accept")) {
       e.preventDefault();
@@ -1006,7 +1035,7 @@ function AddedField({ one, edit }: { one: Added; edit: Edit }) {
       ) : (
         <input
           className="mongo-entry-input mongo-entry-name"
-          aria-label={`New field name in ${into}`}
+          aria-label={t("ui.mongo.field.name", { path: into })}
           placeholder="name"
           autoFocus
           spellCheck={false}
@@ -1018,7 +1047,7 @@ function AddedField({ one, edit }: { one: Added; edit: Edit }) {
       {": "}
       <input
         className="mongo-entry-input"
-        aria-label={one.array ? `New item of ${into}` : `New field value in ${into}`}
+        aria-label={one.array ? t("ui.mongo.item.value", { path: into }) : t("ui.mongo.field.value", { path: into })}
         placeholder={'"text", 5, { a: 1 }, []'}
         autoFocus={one.array}
         spellCheck={false}
@@ -1026,7 +1055,7 @@ function AddedField({ one, edit }: { one: Added; edit: Edit }) {
         onChange={(e) => edit.changeAdded(one.id, { text: e.target.value })}
         onKeyDown={keyDown}
       />
-      <button type="button" className="mongo-icon-button mongo-entry-drop" title="Remove" aria-label={one.array ? `Remove the new item of ${into}` : `Remove the new field in ${into}`} onClick={() => edit.drop(one.id)}>
+      <button type="button" className="mongo-icon-button mongo-entry-drop" title={t("ui.mongo.remove")} aria-label={one.array ? t("ui.mongo.item.remove", { path: into }) : t("ui.mongo.field.remove", { path: into })} onClick={() => edit.drop(one.id)}>
         <X size={12} />
       </button>
     </li>
@@ -1049,10 +1078,10 @@ function Field({ name, value, open, path, where, edit, filterBy }: { name: strin
       <li className="mongo-entry">
         {filterBy && !edit?.drafts && (
           <span className="mongo-entry-filter">
-            <button type="button" title="Add to the filter" aria-label={`Filter by ${where.join(".")}`} onClick={() => filterBy(where, value.text, false)}>
+            <button type="button" title={t("ui.mongo.filter.by.hint")} aria-label={t("ui.mongo.filter.by", { path: where.join(".") })} onClick={() => filterBy(where, value.text, false)}>
               <Plus size={11} />
             </button>
-            <button type="button" title="Add to the filter as not equal" aria-label={`Filter out ${where.join(".")}`} onClick={() => filterBy(where, value.text, true)}>
+            <button type="button" title={t("ui.mongo.filter.out.hint")} aria-label={t("ui.mongo.filter.out", { path: where.join(".") })} onClick={() => filterBy(where, value.text, true)}>
               <Minus size={11} />
             </button>
           </span>
@@ -1062,7 +1091,7 @@ function Field({ name, value, open, path, where, edit, filterBy }: { name: strin
         {draft ? (
           <input
             className={`mongo-entry-input${draft.text !== draft.was ? " mongo-entry-changed" : ""}`}
-            aria-label={`Edit ${path.join(".")}`}
+            aria-label={t("ui.mongo.edit_path", { path: path.join(".") })}
             autoFocus
             spellCheck={false}
             value={draft.text}
@@ -1080,7 +1109,7 @@ function Field({ name, value, open, path, where, edit, filterBy }: { name: strin
         ) : (
           <span
             className={`mongo-entry-value mongo-bson-${value.bson}${wrapped ? " mongo-entry-wrapped" : ""}`}
-            title={editable ? "Double-click to edit" : undefined}
+            title={editable ? t("ui.mongo.dblclick") : undefined}
             // A drag that selects text ends in a click too; that one is a copy, not a toggle.
             onClick={() => !window.getSelection()?.toString() && setWrapped(!wrapped)}
             onDoubleClick={editable ? () => edit.open(path, value.text) : undefined}
@@ -1088,7 +1117,7 @@ function Field({ name, value, open, path, where, edit, filterBy }: { name: strin
             {value.text}
           </span>
         )}
-        <CopyButton text={plain(value)} label={`Copy ${name}`} />
+        <CopyButton text={plain(value)} label={t("ui.mongo.copy_path", { path: name })} />
         <span className="mongo-entry-type">{value.bson}</span>
       </li>
     );
@@ -1101,8 +1130,10 @@ function Field({ name, value, open, path, where, edit, filterBy }: { name: strin
           <span className="mongo-entry-filter">
             <button
               type="button"
-              title={value.kind === "array" ? "Add an item" : "Add a field"}
-              aria-label={`${value.kind === "array" ? "Add item to" : "Add field to"} ${path.join(".")}`}
+              title={value.kind === "array" ? t("ui.mongo.add.item") : t("ui.mongo.add.field")}
+              aria-label={value.kind === "array"
+            ? t("ui.mongo.add.item.to", { path: path.join(".") })
+            : t("ui.mongo.add.field.to", { path: path.join(".") })}
               onClick={() => {
                 setShown(true);
                 edit.add(path, value.kind === "array", value.kind === "array" ? value.items.length : 0);
@@ -1138,7 +1169,7 @@ function Aggregations({ target }: { target: MongoTarget }) {
   return (
     <div className="mongo-view">
       <label className="mongo-field">
-        <span>Pipeline — an array of stages, as in mongosh</span>
+        <span>{t("ui.mongo.pipeline")}</span>
         <textarea
           className="mongo-editor mongo-mono"
           spellCheck={false}
@@ -1155,12 +1186,14 @@ function Aggregations({ target }: { target: MongoTarget }) {
       <div className="mongo-toolbar">
         <button type="button" className="btn btn-primary" disabled={aggregation.busy} onClick={() => void run()}>
           <Play size={13} />
-          Run
+          {t("ui.mongo.run")}
         </button>
         <span className="mongo-spacer" />
         {aggregation.results && (
           <span className="mongo-quiet">
-            {aggregation.results.length === 200 ? "The first 200 results" : `${aggregation.results.length} ${aggregation.results.length === 1 ? "result" : "results"}`}
+            {aggregation.results.length === 200
+              ? t("ui.mongo.first_200")
+              : t("ui.mongo.results" as PluralBase, { count: aggregation.results.length })}
           </span>
         )}
       </div>
@@ -1168,9 +1201,10 @@ function Aggregations({ target }: { target: MongoTarget }) {
       <div className="mongo-documents">
         {aggregation.results?.map((doc, i) => <DocumentCard key={`${i}-${doc.text.length}`} doc={doc} />)}
       </div>
-      <ConfirmModal title={`Run a pipeline with ${asking?.stage ?? ""}?`} action="Run" subject={asking} onClose={() => setAsking(null)} onConfirm={(asked) => void aggregation.run(asked.pipeline, true)}>
+      <ConfirmModal title={t("ui.mongo.pipeline.ask", { stage: asking?.stage ?? "" })} action={t("ui.mongo.run")} subject={asking} onClose={() => setAsking(null)} onConfirm={(asked) => void aggregation.run(asked.pipeline, true)}>
         <p className="mongo-confirm">
-          {asking?.stage === "$out" ? "$out replaces the whole collection it names with the results" : "$merge writes the results into the collection it names, over documents already there"}, on the server. This cannot be undone.
+          {asking?.stage === "$out" ? t("ui.mongo.pipeline.out") : t("ui.mongo.pipeline.merge")}
+          {t("ui.mongo.pipeline.ask.tail")}
         </p>
       </ConfirmModal>
     </div>
@@ -1197,19 +1231,19 @@ function Indexes({ target }: { target: MongoTarget }) {
       <div className="mongo-toolbar">
         <button type="button" className="btn btn-ghost" onClick={() => showMaking({ keys: "{ field: 1 }", name: "", unique: false })}>
           <Plus size={14} />
-          Create index
+          {t("ui.mongo.create_index")}
         </button>
         <span className="mongo-spacer" />
-        <span className="mongo-quiet">{indexes.indexes.length > 0 && `${indexes.indexes.length} ${indexes.indexes.length === 1 ? "index" : "indexes"}`}</span>
+        <span className="mongo-quiet">{indexes.indexes.length > 0 && t("ui.mongo.indexes.count" as PluralBase, { count: indexes.indexes.length })}</span>
       </div>
       {indexes.error && !making && <ErrorNote message={indexes.error} onClose={indexes.clearError} />}
       <table className="mongo-indexes">
         <thead>
           <tr>
-            <th>Name</th>
-            <th>Keys</th>
-            <th>Properties</th>
-            <th aria-label="Actions" />
+            <th>{t("ui.mongo.name")}</th>
+            <th>{t("ui.mongo.keys")}</th>
+            <th>{t("ui.mongo.properties")}</th>
+            <th aria-label={t("ui.mongo.actions")} />
           </tr>
         </thead>
         <tbody>
@@ -1220,7 +1254,7 @@ function Indexes({ target }: { target: MongoTarget }) {
               <td className="mongo-quiet">{properties(index)}</td>
               <td>
                 {index.name !== "_id_" && (
-                  <button type="button" className="mongo-icon-button" title="Drop index" aria-label={`Drop index ${index.name}`} onClick={() => setDropping(index)}>
+                  <button type="button" className="mongo-icon-button" title={t("ui.mongo.drop_index")} aria-label={t("ui.mongo.drop_index.aria", { name: index.name })} onClick={() => setDropping(index)}>
                     <Trash2 size={13} />
                   </button>
                 )}
@@ -1231,37 +1265,40 @@ function Indexes({ target }: { target: MongoTarget }) {
       </table>
 
       <Modal
-        title="Create index"
+        title={t("ui.mongo.create_index")}
         open={making !== null}
         onClose={() => showMaking(null)}
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => showMaking(null)}>
-              Cancel
+              {t("ui.common.cancel")}
             </button>
             <button type="button" className="btn btn-primary" disabled={indexes.busy} onClick={() => void make()}>
-              Create
+              {t("ui.mongo.create")}
             </button>
           </>
         }
       >
         <label className="mongo-field">
-          <span>Keys — 1 ascending, -1 descending, 'text', '2dsphere'</span>
+          <span>{t("ui.mongo.keys.hint")}</span>
           <input autoFocus className="mongo-mono" spellCheck={false} value={making?.keys ?? ""} onChange={(e) => making && setMaking({ ...making, keys: e.target.value })} />
         </label>
         <label className="mongo-field">
-          <span>Name — the server makes one when left empty</span>
+          <span>{t("ui.mongo.name.hint")}</span>
           <input spellCheck={false} value={making?.name ?? ""} onChange={(e) => making && setMaking({ ...making, name: e.target.value })} />
         </label>
         <label className="mongo-switch-row">
-          <Switch label="Unique" on={making?.unique ?? false} onChange={(unique) => making && setMaking({ ...making, unique })} />
-          Unique — no two documents with the same keys
+          <Switch label={t("ui.mongo.unique")} on={making?.unique ?? false} onChange={(unique) => making && setMaking({ ...making, unique })} />
+          {t("ui.mongo.unique.note")}
         </label>
         {indexes.error && <ErrorNote message={indexes.error} onClose={indexes.clearError} />}
       </Modal>
-      <ConfirmModal title={`Drop index “${dropping?.name ?? ""}”?`} action="Drop" subject={dropping} onClose={() => setDropping(null)} onConfirm={(index) => void indexes.drop(index.name)}>
+      <ConfirmModal title={t("ui.mongo.drop_index.title", { name: dropping?.name ?? "" })} action={t("ui.mongo.drop")} subject={dropping} onClose={() => setDropping(null)} onConfirm={(index) => void indexes.drop(index.name)}>
         <p className="mongo-confirm">
-          Queries that used <code className="mongo-mono">{dropping?.keys}</code> read the whole collection after it{dropping?.unique ? ", and duplicates are no longer refused" : ""}.
+          {t("ui.mongo.drop_index.text", {
+            keys: dropping?.keys ?? "",
+            duplicates: dropping?.unique ? t("ui.mongo.drop_index.duplicates") : "",
+          })}
         </p>
       </ConfirmModal>
     </div>

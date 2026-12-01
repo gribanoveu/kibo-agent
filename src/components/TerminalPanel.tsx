@@ -8,6 +8,7 @@ import { useTerminals } from "../hooks/useTerminals";
 import { useTerminalScreen } from "../hooks/useTerminalScreen";
 import { queuePaste } from "../lib/pasteAtPrompt";
 import { shortcutText } from "../lib/shortcuts";
+import { t, useT } from "../lib/i18n";
 import { terminalQuote, terminalTitle, type TerminalInfo } from "../lib/terminal";
 import "./TerminalPanel.css";
 import type { AgentFocus } from "../lib/describeTool";
@@ -54,7 +55,7 @@ function TerminalView({ terminal, onAddToChat }: { terminal: TerminalInfo; onAdd
             setSelection("");
           }}
         >
-          Add to chat
+          {t("ui.term.add_to_chat")}
         </button>
       )}
     </div>
@@ -69,6 +70,7 @@ function TerminalView({ terminal, onAddToChat }: { terminal: TerminalInfo; onAdd
  * the last is closed.
  */
 export function TerminalPanel({ active, workspace, chatId, processFocus, onOpenAgent, onFocusTaken, terminalPaste, onTerminalPasted, onAddToChat, onClosePane }: Props) {
+  useT();
   const { processes, error: processError, stop } = useProcesses(active, chatId);
   const { agents, error: agentError, stop: stopAgent } = useAgents(active, chatId);
   const shells = useTerminals(active, workspace);
@@ -122,24 +124,24 @@ export function TerminalPanel({ active, workspace, chatId, processFocus, onOpenA
 
   return (
     <div className="terminal-panel">
-      <div className="terminal-tabs" role="tablist" aria-label="Terminals">
-        {shells.terminals.map((t) => (
-          <div key={t.id} className={`terminal-tab${shown === t.id ? " selected" : ""}`}>
+      <div className="terminal-tabs" role="tablist" aria-label={t("ui.term.tabs")}>
+        {shells.terminals.map((slot) => (
+          <div key={slot.id} className={`terminal-tab${shown === slot.id ? " selected" : ""}`}>
             <button
               type="button"
               role="tab"
-              aria-selected={shown === t.id}
-              className={`terminal-tab-name${t.state.state === "running" ? "" : " ended"}`}
-              onClick={() => setPicked(t.id)}
+              aria-selected={shown === slot.id}
+              className={`terminal-tab-name${slot.state.state === "running" ? "" : " ended"}`}
+              onClick={() => setPicked(slot.id)}
             >
-              {terminalTitle(t)}
+              {terminalTitle(slot)}
             </button>
             <button
               type="button"
               className="terminal-tab-close"
-              aria-label={`Close ${t.shell}`}
-              title="Close — ends what runs in it"
-              onClick={() => void shells.close(t.id)}
+              aria-label={t("ui.term.close", { shell: slot.shell })}
+              title={t("ui.term.close.title")}
+              onClick={() => void shells.close(slot.id)}
             >
               <X size={12} />
             </button>
@@ -148,8 +150,8 @@ export function TerminalPanel({ active, workspace, chatId, processFocus, onOpenA
         <button
           type="button"
           className="iconbtn terminal-new"
-          title={workspace ? "New terminal" : "Open a folder first"}
-          aria-label="New terminal"
+          title={workspace ? t("ui.term.new") : t("ui.term.new.no_folder")}
+          aria-label={t("ui.term.new")}
           disabled={!workspace}
           onClick={newShell}
         >
@@ -162,7 +164,8 @@ export function TerminalPanel({ active, workspace, chatId, processFocus, onOpenA
           className={`terminal-tab-name terminal-processes-tab${shown === "processes" ? " selected" : ""}`}
           onClick={() => setPicked("processes")}
         >
-          Processes{running > 0 && <span className="terminal-running">{running}</span>}
+          {t("ui.term.processes")}
+          {running > 0 && <span className="terminal-running">{running}</span>}
         </button>
         <button
           type="button"
@@ -171,14 +174,15 @@ export function TerminalPanel({ active, workspace, chatId, processFocus, onOpenA
           className={`terminal-tab-name terminal-processes-tab${shown === "agents" ? " selected" : ""}`}
           onClick={() => setPicked("agents")}
         >
-          Agents{helping > 0 && <span className="terminal-running">{helping}</span>}
+          {t("ui.term.agents")}
+          {helping > 0 && <span className="terminal-running">{helping}</span>}
         </button>
         {onClosePane && (
           <button
             type="button"
             className="iconbtn terminal-hide"
-            title={`Hide terminal (${shortcutText("terminal")}) — the shells keep running`}
-            aria-label="Hide terminal"
+            title={t("ui.term.hide", { key: shortcutText("terminal") ?? "" })}
+            aria-label={t("ui.term.hide.short")}
             onClick={onClosePane}
           >
             <X size={14} />

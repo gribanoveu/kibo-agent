@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import type { ReactElement } from "react";
 import { PanelResizeHandle } from "./PanelResizeHandle";
 import type { usePanelSizes } from "../hooks/usePanelSizes";
@@ -32,7 +33,7 @@ export function Columns({ ide, chat, page, pageShown, viewer, top, topShown, pan
     <PanelResizeHandle
       key="dock-handle"
       invert={!ide}
-      ariaLabel="Resize the side panel"
+      ariaLabel={t("ui.columns.resize.aside")}
       onResize={panels.resizeAsideBy}
       onResizeEnd={(size) => panels.endResize("aside", size)}
     />
@@ -44,12 +45,12 @@ export function Columns({ ide, chat, page, pageShown, viewer, top, topShown, pan
       </div>,
       topShown && dockHandle,
       <div key="middle" className={`ide-middle${viewer ? " has-file" : ""}`}>
-        {viewer ?? <div className="ide-empty">Pick a file in the tree to read it here.</div>}
+        {viewer ?? <div className="ide-empty">{t("ui.columns.empty")}</div>}
       </div>,
       <PanelResizeHandle
         key="chat-handle"
         invert
-        ariaLabel="Resize the chat"
+        ariaLabel={t("ui.columns.resize.chat")}
         onResize={panels.resizeChatBy}
         onResizeEnd={(size) => panels.endResize("chat", size)}
       />,
@@ -63,7 +64,7 @@ export function Columns({ ide, chat, page, pageShown, viewer, top, topShown, pan
       <PanelResizeHandle
         key="viewer-handle"
         invert
-        ariaLabel="Resize the file viewer"
+        ariaLabel={t("ui.columns.resize.viewer")}
         onResize={panels.resizeViewerBy}
         onResizeEnd={(size) => panels.endResize("viewer", size)}
       />

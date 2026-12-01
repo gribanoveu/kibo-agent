@@ -13,6 +13,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
+
+use super::ui_text::UiText;
 use url::Url;
 
 use super::hooks::{HookEvent, HookGroup, HooksConfig};
@@ -147,6 +149,72 @@ pub enum CatalogError {
     NoFolder(String),
     #[error("{0} in the open folder is a symlink — the file would be written through it, out of the folder")]
     SymlinkParent(String),
+}
+
+impl UiText for CatalogError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::BadSource(..) => "catalog.bad_source",
+            Self::BadIndex(_) => "catalog.bad_index",
+            Self::NewerIndex(_) => "catalog.newer_index",
+            Self::Unavailable(_) => "catalog.unavailable",
+            Self::Status(_) => "catalog.status",
+            Self::NotListed(_) => "catalog.not_listed",
+            Self::NotYet(_) => "catalog.not_yet",
+            Self::Present(_) => "catalog.present",
+            Self::NotInstalled(_) => "catalog.not_installed",
+            Self::UpToDate(_) => "catalog.up_to_date",
+            Self::Record(_) => "catalog.record",
+            Self::Disk(_) => "catalog.disk",
+            Self::BadEntry(_) => "catalog.bad_entry",
+            Self::MissingSecret(_) => "catalog.missing_secret",
+            Self::BadSecret(_) => "catalog.bad_secret",
+            Self::NoFolder(_) => "catalog.no_folder",
+            Self::SymlinkParent(_) => "catalog.symlink_parent",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::BadSource(source, reason) => vec![("source", source.clone()), ("reason", reason.clone())],
+            Self::BadIndex(reason) | Self::Unavailable(reason) | Self::Record(reason) | Self::Disk(reason) | Self::BadEntry(reason) => {
+                vec![("reason", reason.clone())]
+            }
+            Self::NewerIndex(version) => vec![("version", version.to_string()), ("mine", INDEX_VERSION.to_string())],
+            Self::Status(status) => vec![("status", status.to_string())],
+            Self::NotListed(name) | Self::NotYet(name) | Self::Present(name) | Self::NotInstalled(name) | Self::UpToDate(name) | Self::NoFolder(name) | Self::SymlinkParent(name) => {
+                vec![("name", name.clone())]
+            }
+            Self::MissingSecret(secret) | Self::BadSecret(secret) => vec![("secret", secret.clone())],
+        }
+    }
+}
+
+#[cfg(test)]
+impl CatalogError {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        vec![
+            Self::BadSource("ftp://x".into(), "only https addresses are read".into()),
+            Self::BadIndex("no entries key".into()),
+            Self::NewerIndex(INDEX_VERSION + 1),
+            Self::Unavailable("connection refused".into()),
+            Self::Status(503),
+            Self::NotListed("tool".into()),
+            Self::NotYet("tool".into()),
+            Self::Present("tool".into()),
+            Self::NotInstalled("tool".into()),
+            Self::UpToDate("tool".into()),
+            Self::Record("no such file".into()),
+            Self::Disk("permission denied".into()),
+            Self::BadEntry("a page of another kind".into()),
+            Self::MissingSecret("TOKEN".into()),
+            Self::BadSecret("TOKEN".into()),
+            Self::NoFolder("tool".into()),
+            Self::SymlinkParent("tool".into()),
+        ]
+    }
 }
 
 /// A source's address as the base its paths are joined to: `https`, or

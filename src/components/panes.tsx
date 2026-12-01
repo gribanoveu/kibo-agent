@@ -1,3 +1,4 @@
+import { t, type MessageKey, type PluralBase } from "../lib/i18n";
 import { lazy, Suspense, type ReactNode } from "react";
 import {
   BookText,
@@ -89,7 +90,7 @@ export type Dock = "right" | "bottom";
 
 export type PaneDef = {
   id: AsideTab;
-  label: string;
+  label: MessageKey;
   icon: typeof FileDiff;
   dock: Dock;
   /** Drawn without the dock's heading and close button: its own button in the chat header names it and closes it. */
@@ -128,7 +129,7 @@ function mcpItems(view: McpView | null): PanelItem[] {
           badge: "!",
           kind: "mcp",
           title: server.name,
-          status: { label: "won't start", tone: "warn" },
+          status: { label: t("ui.pane.mcp.wont_start"), tone: "warn" },
           desc: server.error,
           source: server.command || undefined,
         }
@@ -150,17 +151,17 @@ function mcpItems(view: McpView | null): PanelItem[] {
 /** "12 tools", and how many of them the model does not see. */
 function toolCount(tools: McpToolInfo[]): string {
   const hidden = tools.filter((t) => t.exposure === "hidden").length;
-  const all = `${tools.length} ${tools.length === 1 ? "tool" : "tools"}`;
-  return hidden ? `${all} · ${hidden} hidden` : all;
+  const all = t("ui.pane.mcp.tool" as PluralBase, { count: tools.length });
+  return hidden ? `${all} · ${t("ui.pane.mcp.hidden" as PluralBase, { count: hidden })}` : all;
 }
 
 /** What the process is doing, for a server that is switched on. */
 function mcpState(state: McpServerState, warning: string | null): Partial<PanelItem> {
   switch (state.state) {
     case "notStarted":
-      return { meta: "Open this row to start it and see its tools" };
+      return { meta: t("ui.pane.mcp.start") };
     case "starting":
-      return { status: { label: "starting", tone: "off" }, meta: "Asking it for its tools" };
+      return { status: { label: t("ui.pane.mcp.starting"), tone: "off" }, meta: t("ui.pane.mcp.asking") };
     case "running":
       return {
         status: { label: toolCount(state.tools), tone: "ok" },
@@ -176,13 +177,13 @@ function mcpState(state: McpServerState, warning: string | null): Partial<PanelI
         })),
         // What the server tells the model is said on the user's behalf, so the user can read it.
         ...(state.instructions
-          ? { note: [warning, `It tells the model: ${state.instructions}`].filter(Boolean).join("\n\n") }
+          ? { note: [warning, t("ui.pane.mcp.instructions", { instructions: state.instructions })].filter(Boolean).join("\n\n") }
           : {}),
       };
     case "exited":
-      return { status: { label: "exited", tone: "warn" }, meta: "Restarts with the next call", note: state.error };
+      return { status: { label: t("ui.pane.mcp.exited"), tone: "warn" }, meta: t("ui.pane.mcp.restarts"), note: state.error };
     case "failed":
-      return { status: { label: "failed", tone: "warn" }, meta: "Switch off and on to try again", note: state.error };
+      return { status: { label: t("ui.pane.mcp.failed"), tone: "warn" }, meta: t("ui.pane.mcp.try_again"), note: state.error };
   }
 }
 
@@ -191,11 +192,11 @@ export function McpList({ view, error, onToggle, onToggleTool, onOpen, onAdd, on
   return (
     <>
       <ItemList
-        label="Servers"
+        label={t("ui.list.servers")}
         count={`${items.filter((s) => s.enabled).length}/${items.length}`}
         items={items}
-        emptyLabel="No MCP servers configured."
-        addLabel="Add MCP server"
+        emptyLabel={t("ui.list.no_servers")}
+        addLabel={t("ui.list.add_server")}
         onAdd={onAdd}
         onToggle={onToggle}
         onToggleRow={onToggleTool}
@@ -229,11 +230,11 @@ function hookItems(view: HooksView | null): PanelItem[] {
     id: `${i}`,
     badge: HOOK_BADGES[hook.event] ?? "?",
     kind: "hook",
-    title: hook.event === "Stop" ? "Stop" : `${hook.event} · ${hook.matcher.trim() || "every tool"}`,
+    title: hook.event === "Stop" ? hook.event : `${hook.event} · ${hook.matcher.trim() || t("ui.pane.hook.every_tool")}`,
     desc: hook.command,
     ...(hook.problem
-      ? { status: { label: "won't run", tone: "warn" as const }, meta: hook.problem }
-      : { meta: `Stopped after ${hook.timeoutSecs} s` }),
+      ? { status: { label: t("ui.pane.hook.wont_run"), tone: "warn" as const }, meta: hook.problem }
+      : { meta: t("ui.pane.hook.stopped_after", { secs: hook.timeoutSecs }) }),
   }));
 }
 
@@ -242,11 +243,11 @@ export function HooksList({ view, error, onAdd, onEditHook, onRemoveHook, onEdit
   return (
     <>
       <ItemList
-        label="Hooks"
+        label={t("ui.list.hooks")}
         count={`${items.filter((h) => !h.status).length}/${items.length}`}
         items={items}
-        emptyLabel="No hooks. A hook runs a command before a tool call, after one, or when the agent finishes."
-        addLabel="Add a hook"
+        emptyLabel={t("ui.list.no_hooks")}
+        addLabel={t("ui.list.add_hook")}
         onAdd={onAdd}
         onEdit={(id) => onEditHook(Number(id))}
         onRemove={(id) => onRemoveHook(Number(id))}
@@ -294,7 +295,7 @@ function skillItems(found: SkillListItem[], project: boolean, all: SkillListItem
           badge: "!",
           kind: "skill",
           title: skill.name,
-          status: { label: "invalid", tone: "warn" },
+          status: { label: t("ui.pane.skill.invalid"), tone: "warn" },
           desc: skill.error,
           source: skill.path,
         }
@@ -305,7 +306,10 @@ function skillItems(found: SkillListItem[], project: boolean, all: SkillListItem
           title: skill.name,
           // On, but another skill of this name comes first and is the one used.
           ...(skill.shadowedBy
-            ? { status: { label: "hidden", tone: "off" as const }, meta: `Used instead: ${usedFrom(skill.shadowedBy)}` }
+            ? {
+                status: { label: t("ui.pane.skill.hidden"), tone: "off" as const },
+                meta: t("ui.pane.skill.used_instead", { name: usedFrom(skill.shadowedBy) }),
+              }
             : {}),
           ...(project ? {} : { tags: [folderOf(skill.path)] }),
           desc: skill.description,
@@ -334,17 +338,15 @@ export function SkillsList({ view, error, onToggle }: SkillsListProps) {
   return (
     <>
       {project.length > 0 && (
-        <ItemList label="This repository" count={count(project)} items={project} emptyLabel="" onToggle={toggle} />
+        <ItemList label={t("ui.list.repository")} count={count(project)} items={project} emptyLabel="" onToggle={toggle} />
       )}
       <ItemList
-        label={project.length > 0 ? "Yours" : "Skills"}
+        label={project.length > 0 ? t("ui.list.yours") : t("ui.list.skills")}
         count={count(mine)}
         items={mine}
-        emptyLabel={
-          project.length > 0
-            ? `None of your own. A skill is a folder with a SKILL.md in ${view?.dir || "the app directory"}, ~/.agents/skills or ~/.claude/skills.`
-            : `No skills yet. A skill is a folder with a SKILL.md — in ${view?.dir || "the app directory"}, ~/.agents/skills or ~/.claude/skills for every repository, or in the repository's .claude/skills or .agents/skills.`
-        }
+        emptyLabel={t(project.length > 0 ? "ui.list.no_own_skills" : "ui.list.no_skills", {
+          dir: view?.dir || t("ui.list.app_dir"),
+        })}
         onToggle={toggle}
       />
       {error && <div className="empty">{error}</div>}
@@ -374,7 +376,7 @@ function ruleItems(rules: RuleListItem[]): PanelItem[] {
           badge: "!",
           kind: "rule",
           title: rule.name,
-          status: { label: "not sent", tone: "warn" },
+          status: { label: t("ui.pane.rule.not_sent"), tone: "warn" },
           desc: rule.error,
           source: rule.path,
         }
@@ -383,8 +385,10 @@ function ruleItems(rules: RuleListItem[]): PanelItem[] {
           badge: rule.name.slice(0, 2).toUpperCase(),
           kind: "rule",
           title: rule.name,
-          ...(rule.truncated ? { status: { label: "cut", tone: "warn" as const } } : {}),
-          desc: `${rule.content.split("\n").length} lines${rule.truncated ? " sent, the rest cut" : ""}`,
+          ...(rule.truncated ? { status: { label: t("ui.pane.rule.cut"), tone: "warn" as const } } : {}),
+          desc:
+            t("ui.pane.rule.lines" as PluralBase, { count: rule.content.split("\n").length }) +
+            (rule.truncated ? t("ui.pane.rule.cut_suffix") : ""),
           enabled: rule.enabled,
           note: rule.content,
           source: rule.path,
@@ -397,10 +401,10 @@ export function RulesList({ rules, error, onToggle }: RulesListProps) {
   return (
     <>
       <ItemList
-        label="Project instructions"
+        label={t("ui.list.rules")}
         count={`${items.filter((r) => r.enabled).length}/${items.length}`}
         items={items}
-        emptyLabel="No AGENTS.md or CLAUDE.md at the root of the open folder."
+        emptyLabel={t("ui.list.no_rules")}
         onToggle={onToggle}
       />
       {error && <div className="empty">{error}</div>}
@@ -449,15 +453,15 @@ function FilesPane({ active, workspace, ide, chatBlocks, openFile, onOpenFile }:
 const TerminalPanel = lazy(() => import("./TerminalPanel").then((m) => ({ default: m.TerminalPanel })));
 
 export const PANES: PaneDef[] = [
-  { id: "overview", label: "Overview", icon: Info, dock: "right", headless: true, Component: OverviewPane },
-  { id: "changes", label: "Changes", icon: FileDiff, dock: "right", Component: ({ active, workspace, onNotify, commitDraft, openFile, onOpenFile }) => <ChangesPanel active={active} workspace={workspace} onNotify={onNotify} openFile={openFile} onOpenFile={onOpenFile} {...commitDraft} /> },
-  { id: "plan", label: "Plan", icon: ClipboardList, dock: "right", Component: ({ plan }) => <PlanPanel {...plan} /> },
-  { id: "files", label: "Files", icon: FolderClosed, dock: "right", Component: FilesPane },
-  { id: "rules", label: "Rules", icon: BookText, dock: "right", Component: RulesPane },
-  { id: "skills", label: "Skills", icon: Sparkles, dock: "right", Component: SkillsPane },
-  { id: "mcp", label: "MCP", icon: Plug, dock: "right", Component: ({ mcp }) => <McpList {...mcp} /> },
-  { id: "hooks", label: "Hooks", icon: Webhook, dock: "right", Component: ({ hooks }) => <HooksList {...hooks} /> },
-  { id: "terminal", label: "Terminal", icon: SquareTerminal, dock: "bottom", headless: true, Component: (ctx) => (
+  { id: "overview", label: "ui.pane.overview", icon: Info, dock: "right", headless: true, Component: OverviewPane },
+  { id: "changes", label: "ui.pane.changes", icon: FileDiff, dock: "right", Component: ({ active, workspace, onNotify, commitDraft, openFile, onOpenFile }) => <ChangesPanel active={active} workspace={workspace} onNotify={onNotify} openFile={openFile} onOpenFile={onOpenFile} {...commitDraft} /> },
+  { id: "plan", label: "ui.pane.plan", icon: ClipboardList, dock: "right", Component: ({ plan }) => <PlanPanel {...plan} /> },
+  { id: "files", label: "ui.pane.files", icon: FolderClosed, dock: "right", Component: FilesPane },
+  { id: "rules", label: "ui.pane.rules", icon: BookText, dock: "right", Component: RulesPane },
+  { id: "skills", label: "ui.pane.skills", icon: Sparkles, dock: "right", Component: SkillsPane },
+  { id: "mcp", label: "ui.pane.mcp", icon: Plug, dock: "right", Component: ({ mcp }) => <McpList {...mcp} /> },
+  { id: "hooks", label: "ui.pane.hooks", icon: Webhook, dock: "right", Component: ({ hooks }) => <HooksList {...hooks} /> },
+  { id: "terminal", label: "ui.pane.terminal", icon: SquareTerminal, dock: "bottom", headless: true, Component: (ctx) => (
       <Suspense fallback={null}>
         <TerminalPanel {...ctx} />
       </Suspense>

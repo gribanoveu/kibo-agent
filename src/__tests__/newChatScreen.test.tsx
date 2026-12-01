@@ -9,6 +9,7 @@ mock.module("@tauri-apps/api/core", () => ({ invoke: () => Promise.resolve(null)
 
 const { ChatEmptyState } = await import("../components/ChatEmptyState");
 const { greetingsAt } = await import("../lib/chatSuggestions");
+const { applyLanguage, t } = await import("../lib/i18n");
 
 beforeEach(() => {
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
@@ -18,11 +19,25 @@ afterAll(() => {
 });
 
 describe("a new chat's screen", () => {
+  test("the greeting is read in the window's language", () => {
+    applyLanguage("russian");
+    try {
+      render(<ChatEmptyState />);
+      const greeting = screen.getByRole("heading", { level: 2 }).textContent ?? "";
+      expect(greetingsAt(new Date().getHours()).map((key) => t(key))).toContain(greeting);
+      // Russian, not the English source of the same key.
+      expect(/[а-яё]/i.test(greeting)).toBe(true);
+    } finally {
+      applyLanguage("auto", "en-US");
+    }
+  });
+
   test("is the wordmark and the hour's greeting — no folder picker, no button", () => {
     render(<ChatEmptyState />);
     expect(document.querySelector(".chat-empty .kibo-brand")).toBeTruthy();
     const greeting = screen.getByRole("heading", { level: 2 }).textContent ?? "";
-    expect(greetingsAt(new Date().getHours())).toContain(greeting);
+    // The hour's greeting is a key in the catalog; the screen draws its text.
+    expect(greetingsAt(new Date().getHours()).map((key) => t(key))).toContain(greeting);
     expect(screen.queryByText("Nothing is open")).toBeNull();
     expect(screen.queryByText("kibo")).toBeNull();
     expect(document.querySelector(".chat-empty-recent")).toBeNull();

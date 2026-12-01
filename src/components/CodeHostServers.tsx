@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { Modal } from "./Modal";
 import { CodeHostConnect } from "./CodeHostConnect";
+import { t, useT, type PluralBase } from "../lib/i18n";
 import { useCodeHosts } from "../hooks/useCodeHosts";
 import { certificateCount } from "../lib/providerForm";
 import type { CodeHostServer } from "../lib/pullRequests";
@@ -16,14 +17,15 @@ const NEW: CodeHostServer = { id: "", baseUrl: "", hosts: [], trustedCertPem: nu
  * whether a token is kept. The token goes in and never comes back.
  */
 export function CodeHostServers() {
+  useT();
   const { servers, error, save, remove, detect, fetchCert } = useCodeHosts();
   const [editing, setEditing] = useState<CodeHostServer | null>(null);
   const [deleting, setDeleting] = useState<CodeHostServer | null>(null);
 
   return (
-    <section className="code-hosts-section" aria-label="Bitbucket servers">
-      <h4 className="code-hosts-title">Bitbucket servers</h4>
-      <p className="code-hosts-intro">Servers the pull request in Overview is read from. A folder finds its server by its remote.</p>
+    <section className="code-hosts-section" aria-label={t("ui.host.servers")}>
+      <h4 className="code-hosts-title">{t("ui.host.servers")}</h4>
+      <p className="code-hosts-intro">{t("ui.host.intro")}</p>
       {error && <p className="code-hosts-error">{error}</p>}
       <ul className="code-hosts">
         {servers.map((server) => {
@@ -34,27 +36,27 @@ export function CodeHostServers() {
                 <span className="code-host-url">{server.baseUrl}</span>
                 <span className="code-host-meta">
                   {[
-                    server.tokenSet ? "token kept" : "no token",
-                    server.hosts.length > 0 && `also ${server.hosts.join(", ")}`,
-                    certs > 0 && `${certs} certificate${certs === 1 ? "" : "s"}`,
+                    server.tokenSet ? t("ui.host.token_kept") : t("ui.host.no_token"),
+                    server.hosts.length > 0 && t("ui.host.also", { hosts: server.hosts.join(", ") }),
+                    certs > 0 && t("ui.host.certificates" as PluralBase, { count: certs }),
                   ]
                     .filter(Boolean)
                     .join(" · ")}
                 </span>
               </div>
-              <button type="button" className="code-host-icon" aria-label={`Edit ${server.baseUrl}`} onClick={() => setEditing(server)}>
+              <button type="button" className="code-host-icon" aria-label={t("ui.host.edit", { url: server.baseUrl })} onClick={() => setEditing(server)}>
                 <Pencil size={12} />
               </button>
-              <button type="button" className="code-host-icon" aria-label={`Delete ${server.baseUrl}`} onClick={() => setDeleting(server)}>
+              <button type="button" className="code-host-icon" aria-label={t("ui.host.delete", { url: server.baseUrl })} onClick={() => setDeleting(server)}>
                 <Trash2 size={12} />
               </button>
             </li>
           );
         })}
-        {servers.length === 0 && <li className="code-host-empty">None yet. A folder whose remote no server answers to offers to connect one.</li>}
+        {servers.length === 0 && <li className="code-host-empty">{t("ui.host.empty")}</li>}
       </ul>
       <button type="button" className="btn btn-ghost" onClick={() => setEditing(NEW)}>
-        <Plus size={12} /> Add server
+        <Plus size={12} /> {t("ui.host.add")}
       </button>
 
       <CodeHostConnect
@@ -67,13 +69,13 @@ export function CodeHostServers() {
         onFetch={fetchCert}
       />
       <Modal
-        title="Delete server"
+        title={t("ui.host.delete.title")}
         open={deleting !== null}
         onClose={() => setDeleting(null)}
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setDeleting(null)}>
-              Cancel
+              {t("ui.common.cancel")}
             </button>
             <button
               type="button"
@@ -83,13 +85,13 @@ export function CodeHostServers() {
                 setDeleting(null);
               }}
             >
-              Delete
+              {t("ui.common.delete")}
             </button>
           </>
         }
       >
         <p className="modal-note">
-          Forget {deleting?.baseUrl} and its token? Its folders show "not connected" until it is added again.
+          {t("ui.host.delete.confirm", { url: deleting?.baseUrl ?? "" })}
         </p>
       </Modal>
     </section>

@@ -1,3 +1,4 @@
+import { t, useT, type MessageKey } from "../lib/i18n";
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ChatUsage, ContextUsage } from "../lib/chat";
@@ -21,8 +22,11 @@ import type { AsideTab } from "../types";
 // called a miss.
 const cacheNote = ({ promptTokens, cachedTokens = 0 }: ChatUsage) =>
   cachedTokens && promptTokens
-    ? `, ${compactTokens(cachedTokens)} of it (${Math.round((cachedTokens / promptTokens) * 100)}%) from the cache`
-    : ", none of it reported as cached";
+    ? t("ui.ctx.cache.part", {
+        tokens: compactTokens(cachedTokens),
+        percent: Math.round((cachedTokens / promptTokens) * 100),
+      })
+    : t("ui.ctx.cache.none");
 
 // Of the last request; a dash where nothing was reported as cached, for the same reason.
 const cacheShare = ({ promptTokens, cachedTokens = 0 }: ChatUsage) =>
@@ -30,11 +34,11 @@ const cacheShare = ({ promptTokens, cachedTokens = 0 }: ChatUsage) =>
 
 // In the order of the bar: the fixed parts first, the conversation last.
 const PARTS = [
-  { key: "instructions", label: "Instructions and rules" },
-  { key: "tools", label: "Built-in tools" },
-  { key: "skills", label: "Skills" },
-  { key: "mcp", label: "MCP servers" },
-  { key: "conversation", label: "Conversation" },
+  { key: "instructions", label: "ui.ctx.part.instructions" },
+  { key: "tools", label: "ui.ctx.part.tools" },
+  { key: "skills", label: "ui.ctx.part.skills" },
+  { key: "mcp", label: "ui.ctx.part.mcp" },
+  { key: "conversation", label: "ui.ctx.part.conversation" },
 ] as const;
 
 /** The parts something can be done about: the pane each is made in. */
@@ -69,13 +73,14 @@ export function ContextDetails({
   onOpenPane?: (pane: AsideTab) => void;
   children?: ReactNode;
 }) {
+  useT();
   const share = context && shareOf(context);
   const percent = share == null ? null : Math.round(share * 100);
   const reading = <span className="ctx-skeleton" />;
   return (
     <>
       <div className="ctx-head">
-        <span>Context window</span>
+        <span>{t("ui.ctx.window")}</span>
         {percent !== null && <span className="ctx-percent">{percent}%</span>}
       </div>
 
@@ -96,13 +101,12 @@ export function ContextDetails({
             ))}
           </div>
           <p className="ctx-total">
-            {compactTokens(context.total)} of {compactTokens(context.limit)} tokens
+            {t("ui.ctx.of_tokens", { used: compactTokens(context.total), limit: compactTokens(context.limit) })}
           </p>
         </>
       ) : (
         <p className="ctx-total">
-          About {compactTokens(context.total)} tokens in the next request. The model's window is not known —
-          set it in Settings → Models.
+          {t("ui.ctx.unknown_limit", { total: compactTokens(context.total) })}
         </p>
       )}
 
@@ -115,10 +119,10 @@ export function ContextDetails({
                 <i className={`ctx-dot ctx-part--${key}`} />
                 {pane && onOpenPane ? (
                   <button type="button" className="ctx-link" onClick={() => onOpenPane(pane)}>
-                    {label}
+                    {t(label as MessageKey)}
                   </button>
                 ) : (
-                  label
+                  t(label as MessageKey)
                 )}
               </dt>
               <dd>{context ? compactTokens(context[key]) : reading}</dd>
@@ -129,16 +133,16 @@ export function ContextDetails({
           <div>
             <dt>
               <i className="ctx-dot ctx-dot--cache" />
-              Cache hit
+              {t("ui.ctx.cache")}
             </dt>
             <dd>{cache ? cacheShare(cache) : context ? "—" : reading}</dd>
           </div>
         )}
         {spent !== undefined && (
-          <div title="Every model call of this chat: its turns, helpers, title, checks and summaries">
+          <div title={t("ui.ctx.session.hint")}>
             <dt>
               <i className="ctx-dot ctx-dot--spent" />
-              Session tokens
+              {t("ui.ctx.session")}
             </dt>
             <dd>{spent !== null ? compactTokens(spent) : context ? "—" : reading}</dd>
           </div>
@@ -147,8 +151,8 @@ export function ContextDetails({
           <div>
             <dt>
               <i className="ctx-dot ctx-dot--subagents" />
-              Subagents tokens
-              <InfoTip text="Only this chat's subagents' model calls. Session tokens above count every call of the chat — these included." />
+              {t("ui.ctx.subagents")}
+              <InfoTip text={t("ui.ctx.subagents.hint")} />
             </dt>
             <dd>{subagents !== null ? compactTokens(subagents) : context ? "—" : reading}</dd>
           </div>
@@ -173,6 +177,7 @@ type Props = {
 };
 
 export function ContextMeter({ context, usage, running, onCompact, up = false, spent }: Props) {
+  useT();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const pop = useRef<HTMLDivElement>(null);
@@ -237,7 +242,9 @@ export function ContextMeter({ context, usage, running, onCompact, up = false, s
       <button
         type="button"
         className={`ctx-ring ctx-ring--${tone}${open ? " open" : ""}`}
-        aria-label={percent === null ? "Context usage" : `Context usage: ${percent}%`}
+        aria-label={
+          percent === null ? t("ui.ctx.usage") : t("ui.ctx.usage.percent", { percent })
+        }
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
@@ -258,28 +265,27 @@ export function ContextMeter({ context, usage, running, onCompact, up = false, s
 
       {open &&
         createPortal(
-        <div ref={pop} className="ctx-pop" style={place ?? undefined} role="dialog" aria-label="Context">
+        <div ref={pop} className="ctx-pop" style={place ?? undefined} role="dialog" aria-label={t("ui.ctx.aria")}>
           <ContextDetails context={context} spent={spent}>
             {context.compactsAt && (
-              <p className="ctx-note">Folds the older part on its own at {compactTokens(context.compactsAt)}.</p>
+              <p className="ctx-note">{t("ui.ctx.folds_at", { at: compactTokens(context.compactsAt) })}</p>
             )}
             {usage && (
               <p className="ctx-note">
-                The last request actually cost {compactTokens(usage.promptTokens)}
-                {cacheNote(usage)}.
+                {t("ui.ctx.cost", { tokens: compactTokens(usage.promptTokens), cache: cacheNote(usage) })}
               </p>
             )}
             <button
               type="button"
               className="btn btn-ghost ctx-compact"
               disabled={running}
-              title={running ? "Not while a turn is running" : undefined}
+              title={running ? t("ui.ctx.compact.blocked") : undefined}
               onClick={() => {
                 setOpen(false);
                 onCompact();
               }}
             >
-              Compact now
+              {t("ui.ctx.compact")}
             </button>
           </ContextDetails>
         </div>,

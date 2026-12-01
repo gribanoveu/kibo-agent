@@ -549,9 +549,15 @@
   /* The width the conversation is read at on a wide monitor: the thread's
      column and the message box under it keep to it, centred in the panel. */
   --thread-width: 750px;
-  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "IBM Plex Sans", sans-serif;
-  /* The chat keeps the face it was drawn in. */
-  --font-chat: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  /* One family for both languages of the interface (`docs/65`): Rubik is
+     bundled with the Latin, Cyrillic, Hebrew and Arabic subsets it carries,
+     where the system's own face drew the two scripts of the interface
+     differently. Plex stays behind it, so a build that somehow misses Rubik
+     still has Cyrillic. */
+  --font-ui: "Rubik Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "IBM Plex Sans", sans-serif;
+  /* The chat reads in the same face as the chrome: a reply and its labels side
+     by side in two families was two voices for one window. */
+  --font-chat: "Rubik Variable", "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --font-scale: 1;

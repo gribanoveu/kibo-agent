@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { gitChanges, gitCommit, gitCommitMessage, gitStage, gitUnstage, onFolderChanged, type WorkingChanges } from "../lib/git";
+import { errorText } from "../lib/i18n";
 
 const none: WorkingChanges = { staged: [], unstaged: [] };
 
@@ -34,7 +35,7 @@ export function useStaging(visible: boolean, workspace: string | null) {
         (e) => {
           if (shown.current !== workspace) return;
           setChanges(none);
-          setError(String(e));
+          setError(errorText(e));
         },
       ),
     [workspace],

@@ -12,6 +12,7 @@ import { boxTakesPictures, type ImagePart } from "../lib/images";
 import type { IndexState } from "../lib/indexStatus";
 import type { ModelChoice } from "../hooks/useLlmSettings";
 import { useAttachments } from "../hooks/useAttachments";
+import { t, useT } from "../lib/i18n";
 import { useDictation } from "../hooks/useDictation";
 import { useArrival } from "../hooks/useArrival";
 import { useChatDraft } from "../hooks/useChatDraft";
@@ -353,19 +354,20 @@ export function Composer({
 
   // A card of the queue: what it is and when it is read, said in words rather
   // than in a tooltip, over its text, cut to a line until clicked open.
+  useT();
   const queueRow = (item: { id: number; text: string; images?: ImagePart[] }) => {
     const open = openRow === item.id;
     return (
       <li key={item.id}>
         <div className="composer-queue-head">
           <CornerDownRight size={13} />
-          <span className="composer-queue-kind">Queued</span>
-          <span className="composer-queue-when">After this turn</span>
+          <span className="composer-queue-kind">{t("ui.composer.queued")}</span>
+          <span className="composer-queue-when">{t("ui.composer.after_this_turn")}</span>
           <button
             type="button"
             className="composer-queue-back"
-            title="Back to the message box"
-            aria-label="Back to the message box"
+            title={t("ui.composer.take_back")}
+            aria-label={t("ui.composer.take_back")}
             onClick={() => onUnqueue?.(item.id)}
           >
             <X size={13} />
@@ -389,7 +391,7 @@ export function Composer({
   const rowText = (text: string, images?: ImagePart[]) => {
     const count = images?.length ?? 0;
     if (count === 0) return text;
-    const said = count === 1 ? "a picture" : `${count} pictures`;
+    const said = t("ui.composer.pictures", { count });
     return text ? `${text} · ${said}` : `${said[0].toUpperCase()}${said.slice(1)}`;
   };
 
@@ -410,13 +412,13 @@ export function Composer({
         // asking. "Always allow this tool" is the third real one, answered on
         // the card, about one tool, in the moment. Set in the panel; read on
         // the line, where Auto is not to be missed.
-        note={<span>{unattended ? "auto" : "ask"}</span>}
+        note={<span>{unattended ? t("ui.composer.mode.auto") : t("ui.composer.mode.ask")}</span>}
         status={index && <IndexBadge state={index} />}
         toggles={[
           {
-            label: "Approve automatically",
+            label: t("ui.composer.unattended"),
             icon: <ShieldCheck size={14} />,
-            title: "Run the whole turn without asking; off, edits and commands are confirmed",
+            title: t("ui.composer.unattended.title"),
             on: unattended,
             onChange: onUnattended,
             tour: "approve",
@@ -430,7 +432,7 @@ export function Composer({
   return (
     <div className="composer-wrap">
       {queued.length > 0 && (
-        <ul className="composer-queue" aria-label="Queued messages">
+        <ul className="composer-queue" aria-label={t("ui.composer.queue")}>
           {queued.map((item) => queueRow(item))}
         </ul>
       )}
@@ -439,7 +441,7 @@ export function Composer({
       <section className={`composer${attachments.dragging ? " dropping" : ""}`} ref={box}>
         {attachments.dragging && (
           <div className="composer-drop" aria-hidden="true">
-            Drop to attach
+            {t("ui.composer.drop")}
           </div>
         )}
         {menuOpen && <SlashMenu commands={offered} active={at} onPick={pick} pending={pendingCommands} />}
@@ -471,8 +473,8 @@ export function Composer({
               readOnly={dictation.active}
               placeholder={
                 running
-                  ? `Add something — ${shortcutText("queue")} to send it after`
-                  : placeholder ?? "Describe your task…"
+                  ? t("ui.composer.add_something", { shortcut: shortcutText("queue") })
+                  : (placeholder ?? t("ui.composer.placeholder"))
               }
               value={text}
               onPaste={(e) => attachments.paste(Array.from(e.clipboardData.files), e)}
@@ -541,11 +543,11 @@ export function Composer({
               with it is stopping — and a send button that does nothing during a
               turn is worse than no button. */}
           {running ? (
-            <button className="send stop" type="button" title="Stop" onClick={onStop}>
+            <button className="send stop" type="button" title={t("ui.composer.stop")} onClick={onStop}>
               <Square size={14} />
             </button>
           ) : (
-            <button className="send" type="button" title="Send" onClick={send}>
+            <button className="send" type="button" title={t("ui.composer.send")} onClick={send}>
               <SendHorizontal size={16} />
             </button>
           )}

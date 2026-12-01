@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { useSyncExternalStore } from "react";
 import { ArrowDown } from "lucide-react";
 import type { FollowBottom } from "../hooks/useFollowBottom";
@@ -20,7 +21,7 @@ export function ScrollToBottomButton({ follow }: { follow: FollowBottom }) {
     <button
       type="button"
       className="scroll-to-bottom"
-      title="Back to the end of the conversation"
+      title={t("ui.scroll.bottom")}
       onClick={() => follow.scrollToBottom()}
     >
       <ArrowDown size={14} />

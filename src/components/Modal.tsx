@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import "./Modal.css";
@@ -39,7 +40,7 @@ export function Modal({ title, open, onClose, children, footer, wide, full }: Pr
       <div className={`modal${wide ? " wide" : ""}${full ? " full" : ""}`} role="dialog" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
-          <button className="modal-close" type="button" aria-label="Close" onClick={onClose}>
+          <button className="modal-close" type="button" aria-label={t("ui.common.close")} onClick={onClose}>
             <X size={14} />
           </button>
         </div>

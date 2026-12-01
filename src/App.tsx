@@ -25,7 +25,7 @@ import { useFeatures } from "./hooks/useFeatures";
 import { usePages } from "./hooks/usePages";
 import { useDocks } from "./hooks/useDocks";
 import { useConfigDialogs } from "./hooks/useConfigDialogs";
-import { STAY, useSidebarActions } from "./hooks/useSidebarActions";
+import { useSidebarActions } from "./hooks/useSidebarActions";
 import { useChatRouting } from "./hooks/useChatRouting";
 import { useComposerCommands } from "./hooks/useComposerCommands";
 import { ChatSwitcher } from "./components/ChatSwitcher";
@@ -39,6 +39,7 @@ import { usePrototypePreview } from "./hooks/usePrototypePreview";
 import { useChatHistory } from "./hooks/useChatHistory";
 import { useChatGroups } from "./hooks/useChatGroups";
 import { modelChoices, useLlmSettings } from "./hooks/useLlmSettings";
+import { useUiLanguage } from "./hooks/useUiLanguage";
 import { useKubeconfigs } from "./hooks/useKubeconfigs";
 import { useWorkspace } from "./hooks/useWorkspace";
 import { useOnboarding } from "./hooks/useOnboarding";
@@ -49,6 +50,7 @@ import { useMcp } from "./hooks/useMcp";
 import { useHooks } from "./hooks/useHooks";
 import { useSkills } from "./hooks/useSkills";
 import { useToolLog } from "./hooks/useToolLog";
+import { t, useT } from "./lib/i18n";
 import { usePanelSizes } from "./hooks/usePanelSizes";
 import { sideOf, useTheme } from "./hooks/useTheme";
 import { useChatFontSize } from "./hooks/useChatFontSize";
@@ -112,6 +114,7 @@ export default function App() {
   // Before Chat mode: a new chat starts at the kubeconfig picked last.
   const kube = useKubeconfigs();
   const llm = useLlmSettings();
+  const uiLanguage = useUiLanguage();
   // The first-run screen: up when the settings say no provider is saved, and
   // never asked twice in one launch (docs/66-onboarding.md).
   const onboarding = useOnboarding(llm.settings);
@@ -175,6 +178,7 @@ export default function App() {
   // does it. Two chips, two questions — and both are enforced on the backend,
   // so these hold only what the chips read back.
   const conversation = useBackendSetting(setConversationMode, "agent" as ConversationMode, getConversationMode);
+  useT();
   const toast = useToast();
   const workspace = useWorkspace();
   const index = useIndexStatus(workspace.path);
@@ -229,7 +233,7 @@ export default function App() {
   // Counted in the chat beside the turn's clock: they outlive the turn.
   const runningProcesses = useRunningProcesses(agent.chatId);
   const approval = useApprovalMemory(agent.chatId, workspace.path, () =>
-    toast.show("Auto is on here — the agent will change files without asking"),
+    toast.show(t("ui.chat.auto_on")),
   );
   const branch = useGitBranch(workspace.path, agent.turn.status);
   const worktreeOf = useWorktreeOf(workspace.path);
@@ -357,7 +361,7 @@ export default function App() {
   const pickUnattended = async (next: boolean) => {
     const failed = await approval.pick(next);
     if (failed) toast.show(failed);
-    else if (next) toast.show("Auto — the agent will change files without asking");
+    else if (next) toast.show(t("ui.chat.auto_now"));
   };
 
   // Read from state rather than after the `await`: the closure there still
@@ -384,7 +388,7 @@ export default function App() {
   // menu still opens, so a worktree — the way round — stays reachable.
   const branchLocked =
     workspace.path && turnsInFolder(workspace.path).length > 0
-      ? "An agent is working in this folder — wait for its turns to finish, or use Worktree for a new chat"
+      ? t("ui.chat.branch_locked")
       : undefined;
   const unstarted = agent.turn.blocks.length === 0 && agent.turn.status !== "running";
   // Either mode's chat before its first message: the empty screen and the box
@@ -569,7 +573,7 @@ export default function App() {
             // once anything has been counted, and only before the chat starts.
             below={unstarted && workspace.path ? <UsageGlance /> : null}
             index={workspace.path ? index : null}
-            placeholder={unstarted ? "Ask anything, or describe a task…" : undefined}
+            placeholder={unstarted ? t("ui.composer.placeholder.agent") : undefined}
             onSend={(text, images) => send(text, undefined, images)}
             stacked={!unstarted}
             imagesEnabled={imagesEnabled}
@@ -611,13 +615,13 @@ export default function App() {
               commandFiles.reload();
               serverPrompts.start();
             }}
-            pendingCommands={serverPrompts.starting ? "Loading MCP prompts…" : undefined}
+            pendingCommands={serverPrompts.starting ? t("ui.mcp.loading_prompts") : undefined}
           />
           {bottomPane && (
             <PanelResizeHandle
               axis="y"
               invert
-              ariaLabel="Resize the terminal"
+              ariaLabel={t("ui.columns.resize.terminal")}
               onResize={panels.resizeBottomBy}
               onResizeEnd={(size) => panels.endResize("bottom", size)}
             />
@@ -649,7 +653,7 @@ export default function App() {
           onCompact={async () => {
             const folded = await plain.compact();
             // The reason comes back from the call: the hook's error is a render behind.
-            if (folded !== true) toast.show(typeof folded === "string" ? folded : "Nothing worth folding away yet");
+            if (folded !== true) toast.show(typeof folded === "string" ? folded : t("ui.chat.nothing_to_fold"));
           }}
           onRewind={rewinding.ask}
           pages={
@@ -715,7 +719,7 @@ export default function App() {
       openChat={(id) => {
         leavePage();
         setMode("chat");
-        void plain.open(id).then((opened) => opened || toast.show(STAY));
+        void plain.open(id).then((opened) => opened || toast.show(t("ui.chat.stay")));
       }}
       removeChat={async (id) => {
         const removed = await plain.remove(id);
@@ -753,7 +757,7 @@ export default function App() {
               <button
                 className="iconbtn"
                 type="button"
-                title={`${rail ? "Show the sidebar" : "Hide the sidebar"} (${shortcutText("sidebar")})`}
+                title={t(rail ? "ui.shell.sidebar.show" : "ui.shell.sidebar.hide", { keys: shortcutText("sidebar") })}
                 aria-pressed={!rail}
                 onClick={toggleSidebar}
               >
@@ -762,8 +766,8 @@ export default function App() {
               <button
                 className="iconbtn"
                 type="button"
-                title={`New chat (${shortcutText("newChat")})`}
-                aria-label="New chat"
+                title={t("ui.chat.new.shortcut", { keys: shortcutText("newChat") })}
+                aria-label={t("ui.chat.new")}
                 data-tour="new-chat"
                 onClick={newChat}
               >
@@ -774,7 +778,7 @@ export default function App() {
         }
       >
         {/* The open page's name, or the open chat's where the chat is on screen; the IDE layout's header names it already. */}
-        {onPage?.label ||
+        {(onPage && t(onPage.label)) ||
           (!ide && (agentMode ? chatName(history.chats, agent.chatId, agent.turn) : chatName(plain.chats, plain.chatId, plain.turn))) ||
           "Kibo Agent"}
       </Titlebar>
@@ -813,7 +817,7 @@ export default function App() {
         />
 
         <PanelResizeHandle
-          ariaLabel="Resize the chat list"
+          ariaLabel={t("ui.columns.resize.list")}
           onResize={panels.resizeSidebarBy}
           onResizeEnd={(size) => panels.endResize("sidebar", size)}
         />
@@ -841,6 +845,8 @@ export default function App() {
         />
         {onboarding.open && (
           <Onboarding
+            uiLanguage={uiLanguage.picked ?? "auto"}
+            onUiLanguage={uiLanguage.choose}
             onSkip={onboarding.dismiss}
             onFinish={onboarding.finish}
             onTour={() => {
@@ -917,6 +923,8 @@ export default function App() {
         onDebugLogging={llm.debugLogging}
         replyLanguage={llm.settings?.replyLanguage ?? "auto"}
         onReplyLanguage={llm.replyLanguage}
+        uiLanguage={uiLanguage.picked ?? "auto"}
+        onUiLanguage={uiLanguage.choose}
         turnLimits={llm.settings?.turnLimits ?? DEFAULT_TURN_LIMITS}
         onTurnLimits={llm.turnLimits}
         theme={theme.choice}
@@ -942,7 +950,7 @@ export default function App() {
         }}
       />
 
-      <Modal title="Tool calls" wide open={logOpen} onClose={() => setLogOpen(false)}>
+      <Modal title={t("ui.log.title")} wide open={logOpen} onClose={() => setLogOpen(false)}>
         <ToolLog
           rows={toolLog.rows}
           total={toolLog.total}

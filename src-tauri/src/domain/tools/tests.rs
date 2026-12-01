@@ -252,6 +252,44 @@ fn a_command_that_reaches_the_network_asks_even_when_commands_are_allowed() {
     assert!(!policy.requires_approval_for(&run("curl https://x.io")));
 }
 
+/// Auto runs a turn unattended; it is not a licence to lose work no restart
+/// brings back. What is left is silence: a tree deleted, a disk rewritten.
+#[test]
+fn what_cannot_be_had_back_asks_in_auto_too() {
+    let run = |command: &str| {
+        ToolCall::RunCommand(crate::domain::command_exec::CommandRequest { command: command.into(), ..Default::default() })
+    };
+    let mut policy = ApprovalPolicy::default();
+    policy.skip_all = true;
+    for command in [
+        "rm -rf ~",
+        "rm -r build",
+        "dd if=/dev/zero of=/dev/disk2",
+        "mkfs.ext4 /dev/sdb1",
+        "find . -delete",
+        "git reset --hard HEAD~1",
+        "git clean -fdx",
+        "git stash clear",
+        "sudo rm -rf ~",
+    ] {
+        assert!(policy.requires_approval_for(&run(command)), "{command} must ask even in Auto");
+    }
+    // The rest of Auto stays Automatic: reaching out and the system are what
+    // the user asked to be left alone with.
+    for command in [
+        "curl https://x.io",
+        "systemctl restart nginx",
+        "cargo test",
+        "git clean -fdn",
+        "diskutil list",
+        // One file of many: the tool `deleteFile` is answered the same way.
+        "rm file.txt",
+        "rm -f src/scratch.test.ts",
+    ] {
+        assert!(!policy.requires_approval_for(&run(command)), "{command} runs in Auto");
+    }
+}
+
 /// A pull request notifies its reviewers, so "always allow" given once is
 /// not given for every one after; Auto still means not asking.
 #[test]
@@ -269,6 +307,21 @@ fn a_pull_request_asks_even_when_allowed_always() {
 
     policy.skip_all = true;
     assert!(!policy.requires_approval_for(&call));
+}
+
+/// The app's own tool removes a tree, and `rm -rf` on the same folder asks in
+/// every mode: one loss, one answer.
+#[test]
+fn a_folder_removed_by_the_tool_asks_in_auto_too() {
+    let delete = |recursive: bool| {
+        ToolCall::Delete(crate::domain::tools::DeleteArgs { path: "build".into(), recursive: Some(recursive) })
+    };
+    let mut policy = ApprovalPolicy::default();
+    assert!(policy.requires_approval_for(&delete(true)));
+    policy.skip_all = true;
+    assert!(policy.requires_approval_for(&delete(true)), "a tree removed asks in Auto");
+    assert!(!policy.requires_approval_for(&delete(false)), "one file runs in Auto, as `rm file` does");
+    assert!(policy.approval_reason(&delete(true)).unwrap().contains("folder"));
 }
 
 /// The turn's aliases are the ones the gate reads with.

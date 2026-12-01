@@ -6,6 +6,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Runtime, State};
 
 use crate::domain::agents::{AgentChanged, AgentEventSink, AgentInfo, Agents};
+use crate::domain::ui_error::UiError;
 
 /// A helper agent started, took a step, spent tokens or ended.
 pub const AGENT_EVENT: &str = "agents:changed";
@@ -25,20 +26,20 @@ fn newest_first(agents: &Agents, chat: &str) -> Vec<AgentInfo> {
 /// Read when the tab opens and on each [`AGENT_EVENT`]. The chat's stored
 /// runs are read too, hence off the main thread.
 #[tauri::command]
-pub async fn agents_list(chat_id: String, agents: State<'_, Arc<Agents>>) -> Result<Vec<AgentInfo>, String> {
+pub async fn agents_list(chat_id: String, agents: State<'_, Arc<Agents>>) -> Result<Vec<AgentInfo>, UiError> {
     let agents = Arc::clone(&agents);
-    super::blocking(move || Ok::<_, String>(newest_first(&agents, &chat_id))).await
+    super::blocking(move || Ok::<_, UiError>(newest_first(&agents, &chat_id))).await
 }
 
 /// The helper ends at its next check; the turn that started it reads why.
 #[tauri::command]
-pub async fn agent_stop(id: u32, chat_id: String, agents: State<'_, Arc<Agents>>) -> Result<Vec<AgentInfo>, String> {
+pub async fn agent_stop(id: u32, chat_id: String, agents: State<'_, Arc<Agents>>) -> Result<Vec<AgentInfo>, UiError> {
     let agents = Arc::clone(&agents);
     super::blocking(move || stop(&agents, id, &chat_id)).await
 }
 
-fn stop(agents: &Agents, id: u32, chat: &str) -> Result<Vec<AgentInfo>, String> {
-    agents.stop(id).map_err(|e| e.to_string())?;
+fn stop(agents: &Agents, id: u32, chat: &str) -> Result<Vec<AgentInfo>, UiError> {
+    agents.stop(id).map_err(UiError::raw)?;
     Ok(newest_first(agents, chat))
 }
 
@@ -76,6 +77,6 @@ mod tests {
         assert_eq!(newest_first(&agents, "c").iter().map(|a| a.task.as_str()).collect::<Vec<_>>(), ["second", "first"]);
         assert_eq!(stop(&agents, 1, "c").unwrap().len(), 2);
         assert!(agents.stop_asked(1) && !agents.stop_asked(3));
-        assert!(stop(&agents, 7, "c").unwrap_err().contains("no helper agent #7"));
+        assert!(stop(&agents, 7, "c").unwrap_err().message.contains("no helper agent #7"));
     }
 }

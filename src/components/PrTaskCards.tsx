@@ -1,5 +1,6 @@
 import { GitCompare, MessagesSquare } from "lucide-react";
 import { addressCommentsRequest, resolveConflictsRequest, type PrTasks } from "../lib/pullRequestView";
+import { t, type PluralBase } from "../lib/i18n";
 import "./PrTaskCards.css";
 
 /**
@@ -10,34 +11,34 @@ import "./PrTaskCards.css";
  */
 export function PrTaskCards({ tasks, onTask }: { tasks: PrTasks; onTask: (text: string) => void }) {
   return (
-    <section className="pr-task-cards" aria-label="Pull request next steps">
+    <section className="pr-task-cards" aria-label={t("ui.pr.tasks")}>
       <span className="pr-task-cards-caption" aria-hidden="true">
-        Pull request next steps
+        {t("ui.pr.tasks")}
       </span>
       {tasks.conflicted && (
         <button
           type="button"
           className="pr-task-card conflicts"
-          title={`Merge conflicts with ${tasks.pr.toBranch}`}
+          title={t("ui.pr.task.conflicts.hint", { branch: tasks.pr.toBranch })}
           onClick={() => onTask(resolveConflictsRequest(tasks.pr))}
         >
           <span className="pr-task-card-icon">
             <GitCompare size={14} />
           </span>
-          <span className="pr-task-card-label">Resolve conflicts</span>
+          <span className="pr-task-card-label">{t("ui.pr.task.conflicts")}</span>
         </button>
       )}
       {tasks.comments.length > 0 && (
         <button
           type="button"
           className="pr-task-card"
-          title={`${tasks.comments.length} open review ${tasks.comments.length === 1 ? "remark" : "remarks"}`}
+          title={t("ui.pr.task.comments.hint" as PluralBase, { count: tasks.comments.length })}
           onClick={() => onTask(addressCommentsRequest(tasks.pr, tasks.comments))}
         >
           <span className="pr-task-card-icon">
             <MessagesSquare size={14} />
           </span>
-          <span className="pr-task-card-label">Address comments</span>
+          <span className="pr-task-card-label">{t("ui.pr.task.comments")}</span>
         </button>
       )}
     </section>

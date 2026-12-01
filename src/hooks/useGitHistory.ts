@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { gitHistory, type GitHistory, onGitChanged } from "../lib/git";
+import { errorText } from "../lib/i18n";
 
 /** Commits asked for at a time: the first screen, then each "Load more". */
 const PAGE = 50;
@@ -33,7 +34,7 @@ export function useGitHistory(visible: boolean, workspace: string | null) {
         (e) => {
           if (shown.current !== workspace) return;
           setHistory(null);
-          setError(String(e));
+          setError(errorText(e));
         },
       ),
     [limit, workspace],

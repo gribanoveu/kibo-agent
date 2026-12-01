@@ -82,6 +82,22 @@ describe("the chat list", () => {
     expect(screen.getByText("filed away")).toBeTruthy();
   });
 
+  /// Each filter says what its own emptiness means: an archive with nothing in it
+  /// is not the same news as a working list whose every chat was put away.
+  test("says why the list is empty, by the filter it is empty under", () => {
+    const now = Date.now();
+    sidebar({}, "dark", {}, [{ id: "kept", title: "kept in view", updatedAt: now, archived: false }]);
+    pickFilter("Archived");
+    expect(screen.getByText("No archived chats.")).toBeTruthy();
+  });
+
+  test("says every chat here is archived when the working list holds none", () => {
+    const now = Date.now();
+    sidebar({}, "dark", {}, [{ id: "old", title: "filed away", updatedAt: now, archived: true }]);
+    pickFilter("Active");
+    expect(screen.getByText("Every chat here is archived.")).toBeTruthy();
+  });
+
   /// The rest is one list in the order the store gives, under no day heading.
   test("lists the rest in order, without day headings", () => {
     const now = Date.now();
@@ -417,7 +433,7 @@ describe("the account menu", () => {
   test("switches to the other theme, named by where it goes", () => {
     let toggled = 0;
     sidebar({ toggleTheme: () => toggled++ }, "dark");
-    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    fireEvent.click(screen.getByRole("button", { name: "Kibo Agent" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Light theme" }));
     expect(toggled).toBe(1);
     expect(screen.queryByRole("menu")).toBeNull();
@@ -425,13 +441,13 @@ describe("the account menu", () => {
 
   test("on the light side it offers the dark one", () => {
     sidebar({}, "light");
-    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    fireEvent.click(screen.getByRole("button", { name: "Kibo Agent" }));
     expect(screen.getByRole("menuitem", { name: "Dark theme" })).toBeTruthy();
   });
 
   test("opens the keyboard shortcuts, and Escape closes them", () => {
     sidebar();
-    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    fireEvent.click(screen.getByRole("button", { name: "Kibo Agent" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Keyboard shortcuts" }));
     expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeTruthy();
     expect(screen.getByText("Show or hide the sidebar")).toBeTruthy();
@@ -453,7 +469,7 @@ describe("the account menu", () => {
 describe("about", () => {
   test("shows the running version and where to download a new one", async () => {
     sidebar();
-    fireEvent.click(screen.getByRole("button", { name: /Account/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Kibo Agent/ }));
     fireEvent.click(screen.getByRole("menuitem", { name: /About Kibo Agent/ }));
     expect(await screen.findByText("Version 9.9.9-1")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Download page" }));

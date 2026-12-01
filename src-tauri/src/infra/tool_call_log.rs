@@ -12,6 +12,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{Connection, Row, ToSql, params};
 use thiserror::Error;
 
+use crate::domain::ui_text::UiText;
+
 use crate::domain::request_marker::RequestRecord;
 use crate::domain::tool_call_log::{CallStatus, ToolCallLogEntry, ToolCallLogFilter, ToolCallLogPage, ToolCallLogRow};
 use crate::infra::app_dir;
@@ -85,6 +87,32 @@ pub enum ToolCallLogError {
     AppDir(String),
     #[error("tool call log: {0}")]
     Sqlite(#[from] rusqlite::Error),
+}
+
+impl UiText for ToolCallLogError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::AppDir(_) => "tool_log.app_dir",
+            Self::Sqlite(_) => "tool_log.sqlite",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::AppDir(reason) => vec![("reason", reason.clone())],
+            // The driver's own words under our frame.
+            Self::Sqlite(error) => vec![("reason", error.to_string())],
+        }
+    }
+}
+
+#[cfg(test)]
+impl ToolCallLogError {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        vec![Self::AppDir("permission denied".into()), Self::Sqlite(rusqlite::Error::ExecuteReturnedResults)]
+    }
 }
 
 fn path() -> Result<PathBuf, ToolCallLogError> {

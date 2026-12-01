@@ -10,6 +10,7 @@ use crate::commands::agent_state::AgentState;
 use crate::domain::mcp::{self, McpChanged, McpConfig, McpEventSink, McpServerItem, McpServerState};
 use crate::infra::mcp_config;
 use crate::services::mcp_servers::McpServers;
+use crate::domain::ui_error::UiError;
 
 /// A server started, ended, stopped or listed its tools anew: the tab reads
 /// its view again.
@@ -34,15 +35,15 @@ pub struct McpView {
 
 /// The rows as they stand in the folder `cwd` — each folder runs servers of
 /// its own (F-8.4). With no folder, nothing runs.
-fn view(config: McpConfig, servers: &McpServers, cwd: Option<&Path>) -> Result<McpView, String> {
+fn view(config: McpConfig, servers: &McpServers, cwd: Option<&Path>) -> Result<McpView, UiError> {
     let state = |name: &str| match cwd {
         Some(cwd) => servers.state(name, &config.mcp_servers[name], cwd),
         None => McpServerState::NotStarted,
     };
     let items = mcp::items(&config).into_iter().map(|item| McpServerItem { state: state(&item.name), ..item }).collect();
     Ok(McpView {
-        path: mcp_config::path().map_err(|e| e.to_string())?.display().to_string(),
-        text: mcp_config::read_text().map_err(|e| e.to_string())?,
+        path: mcp_config::path().map_err(UiError::from)?.display().to_string(),
+        text: mcp_config::read_text().map_err(UiError::from)?,
         servers: items,
     })
 }
@@ -69,7 +70,7 @@ fn unless_closed(state: &AgentState, servers: &McpServers, root: &Path) {
 }
 
 /// In every open folder: the file is one for all of them.
-fn changed(config: McpConfig, servers: &McpServers, cwd: Option<&Path>) -> Result<McpView, String> {
+fn changed(config: McpConfig, servers: &McpServers, cwd: Option<&Path>) -> Result<McpView, UiError> {
     servers.prune(&config);
     view(config, servers, cwd)
 }
@@ -81,9 +82,9 @@ pub fn mcp_config_get(
     workspace: Option<String>,
     state: State<'_, Arc<AgentState>>,
     servers: State<'_, Arc<McpServers>>,
-) -> Result<McpView, String> {
+) -> Result<McpView, UiError> {
     let cwd = shown_folder(&state, &workspace);
-    view(mcp_config::load().map_err(|e| e.to_string())?, &servers, cwd.as_deref())
+    view(mcp_config::load().map_err(UiError::from)?, &servers, cwd.as_deref())
 }
 
 #[tauri::command]
@@ -92,9 +93,9 @@ pub fn mcp_config_save(
     workspace: Option<String>,
     state: State<'_, Arc<AgentState>>,
     servers: State<'_, Arc<McpServers>>,
-) -> Result<McpView, String> {
+) -> Result<McpView, UiError> {
     let cwd = shown_folder(&state, &workspace);
-    changed(mcp_config::save_text(&text).map_err(|e| e.to_string())?, &servers, cwd.as_deref())
+    changed(mcp_config::save_text(&text).map_err(UiError::from)?, &servers, cwd.as_deref())
 }
 
 #[tauri::command]
@@ -104,9 +105,9 @@ pub fn mcp_server_set_enabled(
     workspace: Option<String>,
     state: State<'_, Arc<AgentState>>,
     servers: State<'_, Arc<McpServers>>,
-) -> Result<McpView, String> {
+) -> Result<McpView, UiError> {
     let cwd = shown_folder(&state, &workspace);
-    changed(mcp_config::set_enabled(&name, enabled).map_err(|e| e.to_string())?, &servers, cwd.as_deref())
+    changed(mcp_config::set_enabled(&name, enabled).map_err(UiError::from)?, &servers, cwd.as_deref())
 }
 
 /// A tool's switch in the tab. Its server keeps running: what the model is
@@ -119,9 +120,9 @@ pub fn mcp_tool_set_shown(
     workspace: Option<String>,
     state: State<'_, Arc<AgentState>>,
     servers: State<'_, Arc<McpServers>>,
-) -> Result<McpView, String> {
+) -> Result<McpView, UiError> {
     let cwd = shown_folder(&state, &workspace);
-    changed(mcp_config::set_tool_shown(&server, &tool, shown).map_err(|e| e.to_string())?, &servers, cwd.as_deref())
+    changed(mcp_config::set_tool_shown(&server, &tool, shown).map_err(UiError::from)?, &servers, cwd.as_deref())
 }
 
 /// Starts one server now, without a turn, so that opening its row in
@@ -136,19 +137,19 @@ pub async fn mcp_server_connect(
     workspace: Option<String>,
     state: State<'_, Arc<AgentState>>,
     servers: State<'_, Arc<McpServers>>,
-) -> Result<McpView, String> {
+) -> Result<McpView, UiError> {
     let workspace = state
         .ui_workspace(&workspace)?
-        .ok_or_else(|| "no folder is open".to_string())?;
+        .ok_or_else(|| UiError::from(crate::domain::workspace::WorkspaceError::NoFolderOpen))?;
     let (servers, state) = (Arc::clone(&servers), Arc::clone(&state));
     tauri::async_runtime::spawn_blocking(move || {
-        let config = mcp_config::load().map_err(|e| e.to_string())?;
+        let config = mcp_config::load().map_err(UiError::from)?;
         servers.connect(&name, &config, &workspace);
         unless_closed(&state, &servers, &workspace);
         view(config, &servers, Some(&workspace))
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(UiError::raw)?
 }
 
 /// A prompt a running server offers, as the composer lists it.
@@ -169,7 +170,7 @@ pub fn mcp_prompts(
     workspace: Option<String>,
     state: State<'_, Arc<AgentState>>,
     servers: State<'_, Arc<McpServers>>,
-) -> Result<Vec<McpPromptItem>, String> {
+) -> Result<Vec<McpPromptItem>, UiError> {
     let workspace = state.ui_workspace(&workspace)?;
     Ok(workspace.map_or_else(Vec::new, |root| prompt_items(&servers, &root)))
 }
@@ -186,10 +187,10 @@ pub async fn mcp_prompts_start(
     workspace: Option<String>,
     state: State<'_, Arc<AgentState>>,
     servers: State<'_, Arc<McpServers>>,
-) -> Result<Vec<McpPromptItem>, String> {
+) -> Result<Vec<McpPromptItem>, UiError> {
     let workspace = state
         .ui_workspace(&workspace)?
-        .ok_or_else(|| "no folder is open".to_string())?;
+        .ok_or_else(|| UiError::from(crate::domain::workspace::WorkspaceError::NoFolderOpen))?;
     let (servers, state) = (Arc::clone(&servers), Arc::clone(&state));
     tauri::async_runtime::spawn_blocking(move || {
         if let Ok(config) = mcp_config::load() {
@@ -199,7 +200,7 @@ pub async fn mcp_prompts_start(
         prompt_items(&servers, &workspace)
     })
     .await
-    .map_err(|e| e.to_string())
+    .map_err(UiError::raw)
 }
 
 fn prompt_items(servers: &McpServers, workspace: &std::path::Path) -> Vec<McpPromptItem> {
@@ -216,14 +217,14 @@ pub async fn mcp_prompt_get(
     workspace: Option<String>,
     state: State<'_, Arc<AgentState>>,
     servers: State<'_, Arc<McpServers>>,
-) -> Result<String, String> {
+) -> Result<String, UiError> {
     let workspace = state
         .ui_workspace(&workspace)?
-        .ok_or_else(|| "no folder is open".to_string())?;
+        .ok_or_else(|| UiError::from(crate::domain::workspace::WorkspaceError::NoFolderOpen))?;
     let servers = Arc::clone(&servers);
-    tauri::async_runtime::spawn_blocking(move || servers.get_prompt(&server, &name, &typed, &workspace).map_err(|e| e.to_string()))
+    tauri::async_runtime::spawn_blocking(move || servers.get_prompt(&server, &name, &typed, &workspace).map_err(UiError::raw))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(UiError::raw)?
 }
 
 #[cfg(test)]

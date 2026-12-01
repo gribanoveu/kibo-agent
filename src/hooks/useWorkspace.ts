@@ -10,6 +10,7 @@ import {
   restoreWorkspaces,
 } from "../lib/chat";
 import { pickFolder } from "../lib/dialog";
+import { errorText } from "../lib/i18n";
 
 /**
  * Where the sidebar's sections stay put: a folder keeps its place, and one
@@ -93,7 +94,7 @@ export function useWorkspace() {
         setError(null);
         return true;
       } catch (e) {
-        setError(String(e));
+        setError(errorText(e));
         return false;
       } finally {
         recentWorkspaces().then(setRecent).catch(() => {});
@@ -111,7 +112,7 @@ export function useWorkspace() {
         setError(null);
         return true;
       } catch (e) {
-        setError(String(e));
+        setError(errorText(e));
         return false;
       } finally {
         await reread();
@@ -167,7 +168,7 @@ export function useWorkspace() {
         await forgetWorkspace(path);
         setError(null);
       } catch (e) {
-        setError(String(e));
+        setError(errorText(e));
       } finally {
         refreshRecent();
       }

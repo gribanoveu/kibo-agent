@@ -1,9 +1,11 @@
+import { t } from "../lib/i18n";
 import { useEffect, useReducer, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { dictationCancel, dictationStart, dictationStep, dictationStop, holdKey, insertPhrase, micButton, NOT_DICTATING, type DictationEvent } from "../lib/dictation";
 import { meetingMicrophoneGet, meetingMicrophones, meetingMicrophoneSet, type Microphone } from "../lib/meeting";
 import { matches, released, shortcutsHeld } from "../lib/shortcuts";
 import { playTone, type Tone } from "../lib/sounds";
 import { useRecordingAccess } from "./useRecordingAccess";
+import { errorText } from "../lib/i18n";
 
 /** One dictation, from the press on. */
 type Session = {
@@ -89,7 +91,7 @@ export function useDictation({ on, draftKey, text, setText, area, onChange }: Op
       return;
     }
     if (access?.microphone === "denied") {
-      dispatch({ kind: "refused", message: "The app may not use the microphone — allow it in the system's settings." });
+      dispatch({ kind: "refused", message: t("ui.dictate.refused.hint") });
       return;
     }
     const me: Session = { before: "", at: 0, wrote: "", started: Promise.resolve(), asking: false, stopping: false };
@@ -109,7 +111,7 @@ export function useDictation({ on, draftKey, text, setText, area, onChange }: Op
     me.started = dictationStart((event) => hear(me, event)).catch((e) => {
       if (session.current !== me) return;
       session.current = null;
-      dispatch({ kind: "refused", message: String(e) });
+      dispatch({ kind: "refused", message: errorText(e) });
     });
   };
 
@@ -213,12 +215,12 @@ export function useDictation({ on, draftKey, text, setText, area, onChange }: Op
     microphones,
     /** The menu opened: the list and the choice, which Meetings may have changed. */
     readMicrophones: () => {
-      void meetingMicrophones().then(setMicrophones, (e) => dispatch({ kind: "noted", message: String(e) }));
-      void meetingMicrophoneGet().then(setMicrophone, (e) => dispatch({ kind: "noted", message: String(e) }));
+      void meetingMicrophones().then(setMicrophones, (e) => dispatch({ kind: "noted", message: errorText(e) }));
+      void meetingMicrophoneGet().then(setMicrophone, (e) => dispatch({ kind: "noted", message: errorText(e) }));
     },
     pickMicrophone: (id: string | null) => {
       setMicrophone(id);
-      void meetingMicrophoneSet(id).catch((e) => dispatch({ kind: "noted", message: String(e) }));
+      void meetingMicrophoneSet(id).catch((e) => dispatch({ kind: "noted", message: errorText(e) }));
     },
   };
 }

@@ -5,14 +5,14 @@
   align-items: center;
   justify-content: center;
   text-align: center;
-  gap: 12px;
+  gap: 14px;
   padding: 24px 28px;
 }
 
-/* The wordmark is the whole screen with a folder open — a start screen's mark,
-   with the box under it. */
+/* A start screen's mark, with the box under it. Smaller than it was beside the
+   greeting: the words are what the reader came for, the mark is its signature. */
 .chat-empty .kibo-brand {
-  height: calc(var(--fs-lg) * 4.4);
+  height: calc(var(--fs-lg) * 2.6);
 }
 /* The hour's greeting under the mark, as Chat mode's empty chat has it. */
 .chat-empty h2 {

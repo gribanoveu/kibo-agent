@@ -3,6 +3,7 @@ import { Modal } from "./Modal";
 import { Settings } from "./Settings";
 import { playSound } from "../lib/sounds";
 import type { AlertPrefs } from "../lib/attention";
+import { t } from "../lib/i18n";
 
 type SettingsProps = ComponentProps<typeof Settings>;
 
@@ -23,7 +24,7 @@ export function SettingsDialog({
   onAlerts: (next: AlertPrefs) => void;
 }) {
   return (
-    <Modal title="Settings" wide open={open} onClose={onClose}>
+    <Modal title={t("ui.settings.title")} wide open={open} onClose={onClose}>
       <Settings
         {...settings}
         alerts={alerts}

@@ -2,6 +2,7 @@ import { isPermissionGranted, requestPermission, sendNotification } from "@tauri
 import { inTauri } from "./backend";
 import type { TurnStatus } from "./chatTurnReducer";
 import type { Sound } from "./sounds";
+import type { MessageKey } from "./i18n";
 
 /** A moment the user is wanted back: the work is done, it failed, or a card is waiting. */
 export type Attention = "done" | "failed" | "approval";
@@ -18,10 +19,10 @@ export function attentionFor(prev: TurnStatus, next: TurnStatus, failed: boolean
   return null;
 }
 
-export const ATTENTION_TEXT: Record<Attention, string> = {
-  done: "The agent has finished.",
-  failed: "The turn failed.",
-  approval: "The agent is waiting for your approval.",
+export const ATTENTION_TEXT: Record<Attention, MessageKey> = {
+  done: "ui.attention.done",
+  failed: "ui.attention.failed",
+  approval: "ui.attention.approval",
 };
 
 /**

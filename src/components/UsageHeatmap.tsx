@@ -10,22 +10,23 @@ import {
   type UsageRange,
 } from "../lib/usage";
 import { formatTokens } from "./ChatPanel";
+import { t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
 import "./UsageHeatmap.css";
 
-const RANGES: { value: UsageRange; label: string }[] = [
-  { value: "all", label: "All time" },
-  { value: "30", label: "30 days" },
-  { value: "7", label: "7 days" },
+const RANGES: { value: UsageRange; label: MessageKey }[] = [
+  { value: "all", label: "ui.usage.range.all" },
+  { value: "30", label: "ui.usage.range.30" },
+  { value: "7", label: "ui.usage.range.7" },
 ];
 
-const WEEKDAYS = ["Mon", "", "Wed", "", "Fri", "", ""];
+const WEEKDAYS = ["ui.usage.weekday.mon", "", "ui.usage.weekday.wed", "", "ui.usage.weekday.fri", "", ""];
 
-const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
+const days = (n: number) => t("ui.usage.days" as PluralBase, { count: n });
 const percent = (part: number, whole: number) => `${whole ? Math.round((part / whole) * 100) : 0}%`;
 const ratio = (part: number, whole: number) => (whole ? (part / whole).toFixed(1) : "0");
 
 /** A folder by its last segment; Chat mode's chats have none. */
-const projectName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? "Chat mode";
+const projectName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? t("ui.usage.chat_mode");
 
 const hourLabel = (h: number) => `${String(h).padStart(2, "0")}:00`;
 
@@ -37,8 +38,13 @@ function Cell({ day, at }: { day: UsageDay; at?: CSSProperties }) {
       className={`usage-cell level-${day.level}`}
       title={
         day.tokens
-          ? `${shortDay(day.day)}: ${formatTokens(day.tokens)} tokens, ${formatTokens(day.cached)} cached, ${formatTokens(day.completion)} output`
-          : `${shortDay(day.day)}: no tokens`
+          ? t("ui.usage.cell.tokens", {
+              day: shortDay(day.day),
+              tokens: formatTokens(day.tokens),
+              cached: formatTokens(day.cached),
+              output: formatTokens(day.completion),
+            })
+          : t("ui.usage.cell.none", { day: shortDay(day.day) })
       }
     />
   );
@@ -60,7 +66,7 @@ function Card({ title, aside, children }: { title: string; aside?: string; child
 /** The leaders of one counter, each with its share of the whole as a bar. */
 function Ranking({ items, name, figure }: { items: Ranked[]; name: (key: string) => string; figure: (item: Ranked, total: number) => string }) {
   const total = items.reduce((sum, i) => sum + i.value, 0);
-  if (!items.length) return <p className="usage-none">Nothing yet</p>;
+  if (!items.length) return <p className="usage-none">{t("ui.usage.nothing")}</p>;
   return (
     <ol className="usage-ranking">
       {items.map((item) => (
@@ -82,6 +88,7 @@ function Ranking({ items, name, figure }: { items: Ranked[]; name: (key: string)
  * commits, then which models, which hours, which folders and which tools.
  */
 export function UsagePane() {
+  useT();
   const { rows, error } = useUsage();
   const [range, setRange] = useState<UsageRange>("all");
   const map = useMemo(() => usageHeatmap(rows ?? [], new Date()), [rows]);
@@ -90,23 +97,36 @@ export function UsagePane() {
 
   // Label, figure, the line under it, and what hovering says beyond that.
   const tiles: [string, string, string, string?][] = [
-    ["Tokens", formatTokens(stats.total), `${percent(stats.cached, stats.total)} cached`, `${formatTokens(stats.completion)} of them output`],
-    ["Sessions", `${stats.sessions}`, `${days(stats.activeDays)} active of ${stats.days}`],
-    ["Prompts", `${stats.prompts}`, `${ratio(stats.prompts, stats.sessions)} per session`],
-    ["Tool calls", `${stats.toolCalls}`, `${ratio(stats.toolCalls, stats.prompts)} per prompt`],
+    [
+      t("ui.usage.tokens"),
+      formatTokens(stats.total),
+      t("ui.usage.tokens.cached", { percent: percent(stats.cached, stats.total) }),
+      t("ui.usage.tokens.output", { tokens: formatTokens(stats.completion) }),
+    ],
+    [
+      t("ui.usage.sessions"),
+      `${stats.sessions}`,
+      t("ui.usage.sessions.active", { days: days(stats.activeDays), of: days(stats.days) }),
+    ],
+    [t("ui.usage.prompts"), `${stats.prompts}`, t("ui.usage.prompts.per", { ratio: ratio(stats.prompts, stats.sessions) })],
+    [
+      t("ui.usage.tools"),
+      `${stats.toolCalls}`,
+      t("ui.usage.tools.per", { ratio: ratio(stats.toolCalls, stats.prompts) }),
+    ],
   ];
   const activity: [string, string][] = [
-    ["Current streak", days(stats.currentStreak)],
-    ["Longest streak", days(stats.longestStreak)],
-    ["Most active day", stats.mostActive ? shortDay(stats.mostActive) : "—"],
-    ["Per active day", formatTokens(stats.activeDays ? Math.round(stats.total / stats.activeDays) : 0)],
+    [t("ui.usage.streak.current"), days(stats.currentStreak)],
+    [t("ui.usage.streak.longest"), days(stats.longestStreak)],
+    [t("ui.usage.day.most_active"), stats.mostActive ? shortDay(stats.mostActive) : "—"],
+    [t("ui.usage.day.per_active"), formatTokens(stats.activeDays ? Math.round(stats.total / stats.activeDays) : 0)],
   ];
 
   return (
     <div className="usage">
       <header className="usage-header">
-        <h3 className="usage-title">Usage</h3>
-        <div className="usage-ranges" role="radiogroup" aria-label="Range">
+        <h3 className="usage-title">{t("ui.usage.title")}</h3>
+        <div className="usage-ranges" role="radiogroup" aria-label={t("ui.usage.range")}>
           {RANGES.map(({ value, label }) => (
             <button
               key={value}
@@ -116,7 +136,7 @@ export function UsagePane() {
               className={`usage-range${range === value ? " active" : ""}`}
               onClick={() => setRange(value)}
             >
-              {label}
+              {t(label)}
             </button>
           ))}
         </div>
@@ -134,13 +154,13 @@ export function UsagePane() {
         ))}
       </dl>
 
-      <Card title="Activity" aside={`Last ${HEATMAP_WEEKS} weeks`}>
+      <Card title={t("ui.usage.activity")} aside={t("ui.usage.activity.aside", { weeks: HEATMAP_WEEKS })}>
         {/* One grid across the card: a column of weekday names, then a
             column per week sharing the rest, square cells. */}
         <div
           className="usage-map"
           role="grid"
-          aria-label="Tokens per day"
+          aria-label={t("ui.usage.per_day")}
           style={{ gridTemplateColumns: `auto repeat(${map.weeks.length}, minmax(0, 1fr))` }}
         >
           {map.months.map(
@@ -153,7 +173,7 @@ export function UsagePane() {
           )}
           {WEEKDAYS.map((name, j) => (
             <span key={`d${j}`} className="usage-weekday" aria-hidden style={{ gridColumn: 1, gridRow: j + 2 }}>
-              {name}
+              {name && t(name as MessageKey)}
             </span>
           ))}
           {map.weeks.map((week, i) => (
@@ -163,11 +183,11 @@ export function UsagePane() {
           ))}
         </div>
         <div className="usage-legend" aria-hidden>
-          Less
+          {t("ui.usage.legend.less")}
           {[0, 1, 2, 3, 4].map((level) => (
             <span key={level} className={`usage-cell level-${level}`} />
           ))}
-          More
+          {t("ui.usage.legend.more")}
         </div>
         <dl className="usage-facts">
           {activity.map(([label, value]) => (
@@ -180,17 +200,17 @@ export function UsagePane() {
       </Card>
 
       <div className="usage-pair">
-        <Card title="Models">
+        <Card title={t("ui.usage.models")}>
           <Ranking items={stats.topModels} name={(key) => key} figure={(m, total) => percent(m.value, total)} />
         </Card>
-        <Card title="Peak hours" aside={stats.hours[peak] > 0 ? `${hourLabel(peak)}–${hourLabel((peak + 1) % 24)}` : undefined}>
-          <div className="usage-bars" role="img" aria-label="Tokens by hour of the day">
+        <Card title={t("ui.usage.peak")} aside={stats.hours[peak] > 0 ? `${hourLabel(peak)}–${hourLabel((peak + 1) % 24)}` : undefined}>
+          <div className="usage-bars" role="img" aria-label={t("ui.usage.by_hour")}>
             {stats.hours.map((tokens, h) => (
               <span
                 key={h}
                 className={h === peak && tokens > 0 ? "peak" : undefined}
                 style={{ height: `${stats.hours[peak] ? Math.max((tokens / stats.hours[peak]) * 100, tokens ? 6 : 0) : 0}%` }}
-                title={`${hourLabel(h)}: ${formatTokens(tokens)} tokens`}
+                title={t("ui.usage.hour_tokens", { hour: hourLabel(h), tokens: formatTokens(tokens) })}
               />
             ))}
           </div>
@@ -205,17 +225,16 @@ export function UsagePane() {
       </div>
 
       <div className="usage-pair">
-        <Card title="Projects">
+        <Card title={t("ui.usage.projects")}>
           <Ranking items={stats.topProjects} name={projectName} figure={(p, total) => percent(p.value, total)} />
         </Card>
-        <Card title="Tools">
+        <Card title={t("ui.usage.tools_card")}>
           <Ranking items={stats.topTools} name={(key) => key} figure={(t) => `${t.value}`} />
         </Card>
       </div>
 
       <p className="usage-note">
-        Every request to the model counts — the chat's own and its helpers', titles, commit messages and summaries —
-        by what the provider reports. A provider that reports nothing adds nothing.
+        {t("ui.usage.note")}
       </p>
     </div>
   );

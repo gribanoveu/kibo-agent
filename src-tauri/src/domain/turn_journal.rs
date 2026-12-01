@@ -132,10 +132,14 @@ pub fn recover(
                 block["error"] = Value::String("Interrupted — the app closed before this call finished.".into());
             }
         }
+        // The window says it in its own language: the code and the count, the
+        // English text kept for a record no renderer translates (`text`).
         items.push(serde_json::json!({
             "kind": "notice",
             "id": format!("notice:{}", items.len()),
             "text": format!("{INTERRUPTED} — {rounds} rounds kept"),
+            "code": "ui.chat.recovered",
+            "count": rounds,
         }));
     }
     Some(Recovered { messages: history, blocks: shown, todos: tasks, plan: written })
@@ -203,6 +207,8 @@ mod tests {
         assert!(items[1]["error"].as_str().unwrap().contains("Interrupted"));
         assert_eq!(items.last().unwrap()["kind"], "notice");
         assert_eq!(items.last().unwrap()["text"], "The turn was interrupted — 2 rounds kept");
+        assert_eq!(items.last().unwrap()["code"], "ui.chat.recovered");
+        assert_eq!(items.last().unwrap()["count"], 2);
         // The history carries no interruption note: the prefix stays whole.
         assert!(recovered.messages.iter().all(|m| m.content.as_deref() != Some("Interrupted — the app closed before this call finished.")));
     }

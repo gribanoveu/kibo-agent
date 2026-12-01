@@ -9,6 +9,8 @@ use std::cmp::Ordering;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::ui_text::UiText;
+
 use super::meeting::{render_transcript, Meeting, MeetingError};
 use super::prototype::PrototypeError;
 
@@ -97,6 +99,58 @@ pub enum ArtifactError {
     Meeting(#[from] MeetingError),
     #[error(transparent)]
     Prototype(#[from] PrototypeError),
+}
+
+impl UiText for ArtifactError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::NotFound(_) => "artifacts.not_found",
+            Self::TooBig { .. } => "artifacts.too_big",
+            Self::NotText(_) => "artifacts.not_text",
+            Self::NoTitle => "artifacts.no_title",
+            Self::TitleTooLong(_) => "artifacts.title_too_long",
+            Self::NotADestination(_) => "artifacts.not_a_destination",
+            Self::Io { .. } => "artifacts.io",
+            // A meeting's or a prototype's refusal, said as that area says it.
+            Self::Meeting(e) => e.code(),
+            Self::Prototype(e) => e.code(),
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::NotFound(what) => vec![("what", what.clone())],
+            Self::TooBig { path, limit } => vec![("path", path.clone()), ("limit", (limit / (1024 * 1024)).to_string())],
+            Self::NotText(name) => vec![("name", name.clone())],
+            Self::TitleTooLong(max) => vec![("max", max.to_string())],
+            Self::NotADestination(path) => vec![("path", path.clone())],
+            Self::Io { path, source } => vec![("path", path.clone()), ("reason", source.to_string())],
+            Self::Meeting(e) => e.params(),
+            Self::Prototype(e) => e.params(),
+            Self::NoTitle => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl ArtifactError {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        vec![
+            Self::NotFound("readme".into()),
+            Self::TooBig { path: "/x/big.txt".into(), limit: 8 * 1024 * 1024 },
+            Self::NotText("voice.wav".into()),
+            Self::NoTitle,
+            Self::TitleTooLong(MAX_TITLE_CHARS + 1),
+            Self::NotADestination("/x".into()),
+            Self::Io { path: "/x/a.md".into(), source: std::io::Error::from(std::io::ErrorKind::NotFound) },
+            // A nested refusal that carries a value: an empty one would leave
+            // the delegation to `params()` untested.
+            Self::Meeting(MeetingError::NotFound("m1".into())),
+            Self::Prototype(PrototypeError::NoVersion(3)),
+        ]
+    }
 }
 
 /// The most a collection's name may be: a few words, as a `present` card's.

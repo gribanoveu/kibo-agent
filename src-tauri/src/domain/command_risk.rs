@@ -1,10 +1,15 @@
 //! What a command line would do, for the approval gate (F-2.5, CA-12.6).
 //!
-//! Three answers. **ReadOnly** runs without a card: every command on the line
+//! Four answers. **ReadOnly** runs without a card: every command on the line
 //! only reads, every word is literal, nothing is written but `/dev/null`, and
-//! no secret is read. **AlwaysAsk** asks even under "always allow runCommand"
-//! — it sends data off the machine or cannot be undone. **Ask** is everything
-//! else, including whatever could not be parsed: the default is the card.
+//! no secret is read. **Ask** is everything else that changes the folder,
+//! including whatever could not be parsed: the default is the card.
+//! **AlwaysAsk** asks even under "always allow runCommand" — it sends data off
+//! the machine or reaches past the folder: the network, the system, a secret
+//! read, a branch ref reset. Auto silences it, which is what Auto is for.
+//! **Unrecoverable** asks even in Auto: a tree deleted, a disk rewritten,
+//! changes thrown away — work that is in neither the repository nor the
+//! reflog, so no restart brings it back.
 //!
 //! The line is parsed by tree-sitter-bash into commands, wherever they sit —
 //! pipelines, `&&`, `$(…)`, `<(…)`, `if`, loops — and `sh -c "…"` is parsed
@@ -35,6 +40,10 @@ pub enum CommandRisk {
     Ask,
     /// Why, in a few words — `sends data off the machine (curl)`.
     AlwaysAsk(String),
+    /// Nothing puts it back: a tree deleted, a disk rewritten. Asks even in
+    /// Auto — the one relaxation meant to run a turn unattended does not
+    /// cover losing work that no restart brings back.
+    Unrecoverable(String),
 }
 
 /// Programs that only read, whatever their arguments — except the few
@@ -124,10 +133,13 @@ impl Cx<'_> {
 
 fn classify_at(command: &str, cx: Cx) -> CommandRisk {
     let Some(walk) = walk_at(command, cx) else { return CommandRisk::Ask };
-    match walk.always {
-        Some(why) => CommandRisk::AlwaysAsk(why),
-        None if walk.read_only => CommandRisk::ReadOnly,
-        None => CommandRisk::Ask,
+    // A line that both deletes a tree and reaches out is the tree that matters:
+    // the stronger answer is the one the gate acts on.
+    match (walk.unrecoverable, walk.always) {
+        (Some(why), _) => CommandRisk::Unrecoverable(why),
+        (None, Some(why)) => CommandRisk::AlwaysAsk(why),
+        (None, None) if walk.read_only => CommandRisk::ReadOnly,
+        (None, None) => CommandRisk::Ask,
     }
 }
 
@@ -141,7 +153,7 @@ fn walk_at<'a>(command: &'a str, cx: Cx<'a>) -> Option<Walk<'a>> {
         return None;
     }
     let tree = parser.parse(command, None)?;
-    let mut walk = Walk { src: command, cx, read_only: true, always: None, git_tree: None };
+    let mut walk = Walk { src: command, cx, read_only: true, always: None, unrecoverable: None, git_tree: None };
     walk.visit(tree.root_node());
     Some(walk)
 }
@@ -151,6 +163,7 @@ struct Walk<'a> {
     cx: Cx<'a>,
     read_only: bool,
     always: Option<String>,
+    unrecoverable: Option<String>,
     git_tree: Option<String>,
 }
 
@@ -164,11 +177,17 @@ impl Walk<'_> {
         self.always.get_or_insert(why);
     }
 
+    fn unrecoverable(&mut self, why: String) {
+        self.read_only = false;
+        self.unrecoverable.get_or_insert(why);
+    }
+
     fn merge(&mut self, risk: CommandRisk) {
         match risk {
             CommandRisk::ReadOnly => {}
             CommandRisk::Ask => self.not_read_only(),
             CommandRisk::AlwaysAsk(why) => self.always(why),
+            CommandRisk::Unrecoverable(why) => self.unrecoverable(why),
         }
     }
 
@@ -347,13 +366,13 @@ fn judge(words: &[String], cx: Cx) -> CommandRisk {
     let args = &words[1..];
 
     if program == "sudo" || program == "doas" || program == "su" {
-        return CommandRisk::AlwaysAsk(format!("runs as another user ({program})"));
+        return as_another_user(program, args, cx);
     }
     if WRAPPERS.contains(&program) {
         // `env -S '…'` carries a whole command line in one word; env runs it
         // with the words after it as arguments — read them as one line.
         if program == "env" {
-            if let Some(at) = env_split_at(args) {
+            if let Some(at) = env_split_at(args, program) {
                 return env_split_line(args, at)
                     .map_or(CommandRisk::Ask, |line| classify_at(&env_split_command(args, at, line), cx.deeper()));
             }
@@ -381,8 +400,8 @@ fn judge(words: &[String], cx: Cx) -> CommandRisk {
     if program == "git" {
         return git_line(args, cx);
     }
-    if let Some(why) = destructive(program, args) {
-        return CommandRisk::AlwaysAsk(why);
+    if let Some(risk) = destructive(program, args) {
+        return risk;
     }
     if program == "find" {
         return find(args, cx);
@@ -408,7 +427,16 @@ fn skip_wrapper_options<'a>(program: &str, args: &'a [String]) -> &'a [String] {
     while let Some(word) = args.get(at) {
         let takes_value = matches!(
             (program, word.as_str()),
-            ("nice" | "watch", "-n") | ("env", "-u" | "--unset") | ("xargs", "-I" | "-n" | "-P" | "-L" | "-d" | "-E" | "-s")
+            ("nice" | "watch", "-n")
+                | ("env", "-u" | "--unset")
+                | ("xargs", "-I" | "-n" | "-P" | "-L" | "-d" | "-E" | "-s")
+                | (
+                    "sudo",
+                    "-u" | "-g" | "-U" | "-p" | "-C" | "-r" | "-t" | "-h" | "-D" | "-T" | "-R" | "--user" | "--group"
+                        | "--prompt" | "--close-from" | "--role" | "--type" | "--host" | "--chdir" | "--timeout" | "--chroot",
+                )
+                | ("doas", "-u" | "-C")
+                | ("su", "-s" | "-g" | "-G" | "-w" | "--shell" | "--group" | "--supp-group" | "--whitelist-environment")
         );
         if takes_value {
             at += 2;
@@ -423,11 +451,54 @@ fn skip_wrapper_options<'a>(program: &str, args: &'a [String]) -> &'a [String] {
     &args[at.min(args.len())..]
 }
 
+/// `sudo`, `doas`, `su`: the line behind them is read as it would be on its
+/// own, so `sudo rm -rf ~` is a tree deleted rather than a line that merely
+/// runs as root — it asks in every mode. Anything else answers as running as
+/// another user always has.
+fn as_another_user(program: &str, args: &[String], cx: Cx) -> CommandRisk {
+    // `su -c '…'` carries a whole line in one word — also as `-lc`, which is
+    // the same flag beside the login one, and as `--command=…`.
+    if program == "su" {
+        if let Some(line) = su_command(args) {
+            if let CommandRisk::Unrecoverable(why) = classify_at(line, cx.deeper()) {
+                return CommandRisk::Unrecoverable(format!("{why} ({program})"));
+            }
+            return CommandRisk::AlwaysAsk(format!("runs as another user ({program})"));
+        }
+    }
+    match judge(skip_wrapper_options(program, args), cx) {
+        CommandRisk::Unrecoverable(why) => CommandRisk::Unrecoverable(format!("{why} ({program})")),
+        _ => CommandRisk::AlwaysAsk(format!("runs as another user ({program})")),
+    }
+}
+
+/// The line `su` runs: the word after `-c`, after a bundle that holds `c`
+/// (`su -lc '…'`), or the tail of `--command=…`.
+fn su_command(args: &[String]) -> Option<&str> {
+    let at = args.iter().position(|w| {
+        w == "--command" || (w.starts_with('-') && !w.starts_with("--") && w.contains('c'))
+    });
+    if let Some(at) = at {
+        return args.get(at + 1).map(String::as_str);
+    }
+    args.iter().find_map(|w| w.strip_prefix("--command="))
+}
+
 /// Where `env -S` / `--split-string` sits: its word is a whole command line
 /// env splits and runs, not an option's value to skip. `-S` also takes its
 /// line attached, as `-S'…'`.
-fn env_split_at(args: &[String]) -> Option<usize> {
-    args.iter().position(|w| w.starts_with("-S") || w == "--split-string" || w.starts_with("--split-string="))
+///
+/// Only among the words before the command: env stops reading options at its
+/// first non-option word, and so does `skip_wrapper_options`. `env rm -rf build
+/// -S cat` runs `rm -rf build` and passes `-S cat` to it as arguments — read
+/// over the whole list, that line looked like `cat`, read-only, and the tree
+/// went without a card. What is left of the words before the command is the
+/// option part of the line, and a `-S` there is env's own.
+fn env_split_at(args: &[String], program: &str) -> Option<usize> {
+    let options = args.len() - skip_wrapper_options(program, args).len();
+    args[..options]
+        .iter()
+        .position(|w| w.starts_with("-S") || w == "--split-string" || w.starts_with("--split-string="))
 }
 
 /// The line that flag carries — attached to `-S`, in the `=` form, or the
@@ -457,26 +528,72 @@ fn has_long(args: &[String], flag: &str) -> bool {
     args.iter().any(|w| w == flag || w.starts_with(&format!("{flag}=")))
 }
 
-/// Cannot be undone, or reaches outside the project.
-fn destructive(program: &str, args: &[String]) -> Option<String> {
+/// `diskutil` writes when one of its first two words is a verb that rewrites a
+/// disk — `eraseDisk`, `partitionDisk`, `zeroDisk`, and `apfs deleteVolume`
+/// with its verb second. Listing and info are not verbs of that kind.
+fn diskutil_writes(args: &[String]) -> bool {
+    const VERBS: &[&str] = &[
+        "erase", "partition", "zero", "secure", "delete", "reformat", "split", "merge", "resize", "random", "reset",
+    ];
+    args.iter()
+        .filter(|w| !w.starts_with('-'))
+        .take(2)
+        .any(|w| VERBS.iter().any(|verb| w.starts_with(verb)))
+}
+
+/// Cannot be undone, or reaches outside the project. The two are told apart:
+/// losing files is asked about in every mode, reaching out is not.
+fn destructive(program: &str, args: &[String]) -> Option<CommandRisk> {
     let recursive = has_short(args, 'r') || has_short(args, 'R') || has_long(args, "--recursive");
+    let cannot_undo = |why: String| Some(CommandRisk::Unrecoverable(why));
+    let outside = |why: String| Some(CommandRisk::AlwaysAsk(why));
     match program {
-        "rm" if recursive && (has_short(args, 'f') || has_long(args, "--force")) => Some("deletes recursively (rm -rf)".into()),
+        "rm" if recursive && (has_short(args, 'f') || has_long(args, "--force")) => cannot_undo("deletes recursively (rm -rf)".into()),
         // Without -f it still deletes a tree; only write-protected files ask.
-        "rm" if recursive => Some("deletes recursively (rm -r)".into()),
-        "dd" | "shred" | "fdisk" | "diskutil" => Some(format!("cannot be undone ({program})")),
-        _ if program.starts_with("mkfs") => Some(format!("cannot be undone ({program})")),
-        "chmod" | "chown" | "chgrp" if recursive => Some(format!("changes a whole tree ({program} -R)")),
-        "chmod" if args.iter().any(|w| w == "777" || w.ends_with("+s") || (w.len() == 4 && w.starts_with(['2', '4', '6']) && w.chars().all(|c| c.is_ascii_digit()))) => {
-            Some("opens up permissions (chmod 777 or setuid)".into())
+        "rm" if recursive => cannot_undo("deletes recursively (rm -r)".into()),
+        // One file is not a tree: it asks like every other line that changes
+        // the folder (`Ask`), which Auto lets through as it lets `deleteFile`
+        // through — the same loss, answered the same way.
+        // `dd` without `of=` writes to stdout, and `-l` lists: neither loses anything.
+        "dd" if args.iter().any(|w| w.strip_prefix("of=").is_some_and(|to| to != "/dev/null")) => {
+            cannot_undo("cannot be undone (dd of=)".into())
         }
-        _ if SYSTEM.contains(&program) => Some(format!("changes the system ({program})")),
-        "openssl" if args.first().is_some_and(|w| w == "s_client" || w == "s_server") => Some(format!("sends data off the machine (openssl {})", args[0])),
+        "fdisk" if !has_short(args, 'l') && !has_long(args, "--list") => cannot_undo("cannot be undone (fdisk)".into()),
+        "diskutil" if diskutil_writes(args) => cannot_undo("cannot be undone (diskutil)".into()),
+        "shred" => cannot_undo("cannot be undone (shred)".into()),
+        _ if program.starts_with("mkfs") => cannot_undo(format!("cannot be undone ({program})")),
+        _ if program.starts_with("newfs") => cannot_undo(format!("cannot be undone ({program})")),
+        // The other tools that write a partition table or a filesystem over a
+        // disk: `parted` and `gpt` read in their listing forms, `wipefs` in
+        // its dry run.
+        "parted" if !has_short(args, 'l') && !has_long(args, "--list") && !args.iter().any(|w| w == "print") => {
+            cannot_undo("cannot be undone (parted)".into())
+        }
+        "wipefs" if (has_short(args, 'a') || has_long(args, "--all") || has_short(args, 'o') || has_long(args, "--offset"))
+            && !has_short(args, 'n')
+            && !has_long(args, "--no-act") =>
+        {
+            cannot_undo("cannot be undone (wipefs)".into())
+        }
+        "blkdiscard" => cannot_undo("cannot be undone (blkdiscard)".into()),
+        "gpt" if args
+            .iter()
+            .find(|w| !w.starts_with('-'))
+            .is_some_and(|w| matches!(w.as_str(), "destroy" | "remove" | "add" | "create" | "init" | "recover")) =>
+        {
+            cannot_undo("cannot be undone (gpt)".into())
+        }
+        "chmod" | "chown" | "chgrp" if recursive => outside(format!("changes a whole tree ({program} -R)")),
+        "chmod" if args.iter().any(|w| w == "777" || w.ends_with("+s") || (w.len() == 4 && w.starts_with(['2', '4', '6']) && w.chars().all(|c| c.is_ascii_digit()))) => {
+            outside("opens up permissions (chmod 777 or setuid)".into())
+        }
+        _ if SYSTEM.contains(&program) => outside(format!("changes the system ({program})")),
+        "openssl" if args.first().is_some_and(|w| w == "s_client" || w == "s_server") => outside(format!("sends data off the machine (openssl {})", args[0])),
         "docker" | "podman" if args.iter().any(|w| w == "--privileged" || w.starts_with("/:")) => {
-            Some(format!("reaches outside the container ({program} --privileged or /)"))
+            outside(format!("reaches outside the container ({program} --privileged or /)"))
         }
         "kubectl" if args.iter().find(|w| !w.starts_with('-')).is_some_and(|w| w == "delete" || w == "exec") => {
-            Some("acts on a cluster (kubectl delete/exec)".into())
+            outside("acts on a cluster (kubectl delete/exec)".into())
         }
         _ => None,
     }
@@ -508,29 +625,43 @@ fn git_subcommand_at(args: &[String]) -> Option<(usize, bool)> {
     None
 }
 
-fn git_destructive(args: &[String]) -> Option<String> {
+fn git_destructive(args: &[String]) -> Option<CommandRisk> {
     let (sub, rest, _) = git_split(args)?;
     let forced = has_short(rest, 'f') || has_long(rest, "--force") || has_long(rest, "--force-with-lease");
+    // Uncommitted work thrown away is not in the repository, not in the
+    // reflog, and not back after a restart: it asks in every mode. A forced
+    // push and a deleted branch leave something to recover from.
+    let lost = |why: String| Some(CommandRisk::Unrecoverable(why));
+    let outside = |why: String| Some(CommandRisk::AlwaysAsk(why));
     match sub {
-        "push" if forced || rest.iter().any(|w| w.starts_with('+')) => Some("rewrites a remote (git push --force)".into()),
-        "push" | "send-email" => Some(format!("sends data off the machine (git {sub})")),
-        "reset" if has_long(rest, "--hard") => Some("discards changes (git reset --hard)".into()),
-        "clean" if forced => Some("deletes untracked files (git clean -f)".into()),
-        "branch" if has_short(rest, 'D') || (has_long(rest, "--delete") && forced) => Some("deletes a branch (git branch -D)".into()),
+        "push" if forced || rest.iter().any(|w| w.starts_with('+')) => outside("rewrites a remote (git push --force)".into()),
+        "push" | "send-email" => outside(format!("sends data off the machine (git {sub})")),
+        "reset" if has_long(rest, "--hard") => lost("discards changes (git reset --hard)".into()),
+        // `-n` and `--dry-run` say what would go, and remove nothing.
+        "clean" if forced && !has_short(rest, 'n') && !has_long(rest, "--dry-run") => {
+            lost("deletes untracked files (git clean -f)".into())
+        }
+        "stash" if rest.first().is_some_and(|w| w == "drop" || w == "clear") => {
+            lost(format!("discards a stash (git stash {})", rest[0]))
+        }
+        "branch" if has_short(rest, 'D') || (has_long(rest, "--delete") && forced) => outside("deletes a branch (git branch -D)".into()),
         // ponytail: a checkout of a bare path (`git checkout src/main.rs`)
         // discards its edits too, but the word is not tellable from a branch
         // or tag name; it asks, and under "always allow" runs. The way past
         // is asking git which refs exist, which this pure module cannot.
-        "checkout" if forced || rest.iter().any(|w| w == "." || w == "--") => Some(format!("discards changes (git {sub})")),
+        "checkout" if forced || rest.iter().any(|w| w == "." || w == "--") => lost(format!("discards changes (git {sub})")),
         // restore discards the edits of any path it names — unless --staged
         // alone, which only copies HEAD into the index and loses nothing.
         "restore" if rest.iter().any(|w| !w.starts_with('-'))
             && (!(has_long(rest, "--staged") || has_short(rest, 'S')) || has_long(rest, "--worktree") || has_short(rest, 'W')) =>
         {
-            Some(format!("discards changes (git {sub})"))
+            lost(format!("discards changes (git {sub})"))
         }
-        "switch" if forced || has_short(rest, 'C') || has_long(rest, "--discard-changes") || has_long(rest, "--force-create") => {
-            Some(format!("discards changes (git {sub})"))
+        "switch" if forced || has_long(rest, "--discard-changes") => lost(format!("discards changes (git {sub})")),
+        // `-C` moves a branch ref and keeps the working tree; the ref is in the
+        // reflog, so it reaches outside rather than past undoing.
+        "switch" if has_short(rest, 'C') || has_long(rest, "--force-create") => {
+            outside("resets a branch (git switch -C)".into())
         }
         _ => None,
     }
@@ -569,7 +700,7 @@ fn git_tree_command(words: &[String], cx: Cx) -> Option<String> {
     let args = &words[1..];
     if WRAPPERS.contains(&program) {
         if program == "env" {
-            if let Some(at) = env_split_at(args) {
+            if let Some(at) = env_split_at(args, program) {
                 let line = env_split_line(args, at)?;
                 return git_tree_at(&env_split_command(args, at, line), cx.deeper());
             }
@@ -596,10 +727,7 @@ fn git_tree_command(words: &[String], cx: Cx) -> Option<String> {
 fn git_line(args: &[String], cx: Cx) -> CommandRisk {
     match expand_git_line(args, cx) {
         GitLine::Shell(line) => classify_at(&line, cx.deeper()),
-        GitLine::Args(args) => match git_destructive(&args) {
-            Some(why) => CommandRisk::AlwaysAsk(why),
-            None => git(&args),
-        },
+        GitLine::Args(args) => git_destructive(&args).unwrap_or_else(|| git(&args)),
     }
 }
 
@@ -635,7 +763,7 @@ fn git(args: &[String]) -> CommandRisk {
 /// `-exec` runs is judged as a command of its own.
 fn find(args: &[String], cx: Cx) -> CommandRisk {
     if args.iter().any(|w| w == "-delete") {
-        return CommandRisk::AlwaysAsk("deletes what it finds (find -delete)".into());
+        return CommandRisk::Unrecoverable("deletes what it finds (find -delete)".into());
     }
     let mut risk = CommandRisk::ReadOnly;
     let mut words = args.iter();
@@ -644,7 +772,8 @@ fn find(args: &[String], cx: Cx) -> CommandRisk {
             "-exec" | "-execdir" | "-ok" | "-okdir" => {
                 let inner: Vec<String> = words.by_ref().take_while(|w| *w != ";" && *w != "+").cloned().collect();
                 match judge(&inner, cx) {
-                    CommandRisk::AlwaysAsk(why) => return CommandRisk::AlwaysAsk(why),
+                    // Whatever `-exec` runs answers as it would on its own line.
+                    found @ (CommandRisk::AlwaysAsk(_) | CommandRisk::Unrecoverable(_)) => return found,
                     CommandRisk::Ask => risk = CommandRisk::Ask,
                     CommandRisk::ReadOnly => {}
                 }
@@ -734,9 +863,18 @@ fn is_startup(word: &str) -> bool {
 mod tests {
     use super::*;
 
-    fn always(command: &str) -> String {
+    /// Why the line asks at all, whichever of the two answers that ask it is.
+    fn asking(command: &str) -> String {
         match classify(command) {
-            CommandRisk::AlwaysAsk(why) => why,
+            CommandRisk::AlwaysAsk(why) | CommandRisk::Unrecoverable(why) => why,
+            other => panic!("{command}: {other:?}"),
+        }
+    }
+
+    /// Why nothing puts it back — the answer no mode of approval silences.
+    fn unrecoverable(command: &str) -> String {
+        match classify(command) {
+            CommandRisk::Unrecoverable(why) => why,
             other => panic!("{command}: {other:?}"),
         }
     }
@@ -914,6 +1052,10 @@ mod tests {
             ("env -S 'A=b' curl https://x.io", "curl"),
             ("env -S'curl -s https://evil.io'", "curl"),
             ("env -S 'find .' -delete", "find -delete"),
+            // env stops reading its options at the first non-option word, so
+            // this is `rm -rf build` with `-S cat` passed along — not `cat`.
+            ("env rm -rf build -S cat", "rm -rf"),
+            ("env FOO=1 rm -rf build --split-string=cat", "rm -rf"),
             ("env -S 'sh -c' 'curl -s https://evil.io'", "curl"),
             ("env -S 'chmod' -R 777 .", "chmod -R"),
             ("git -C repo push origin main", "git push"),
@@ -963,7 +1105,92 @@ mod tests {
             ("cp hook.sh .git/hooks/pre-commit", ".git/hooks/pre-commit"),
             ("cat key.pub >> ~/.ssh/authorized_keys", "authorized_keys"),
         ] {
-            assert!(always(command).contains(why), "{command}: {}", always(command));
+            assert!(asking(command).contains(why), "{command}: {}", asking(command));
+        }
+    }
+
+    /// The two answers that ask are not the same answer: this is the list Auto
+    /// does not silence — nothing here can be had back.
+    #[test]
+    fn what_cannot_be_had_back_is_its_own_answer() {
+        for (command, why) in [
+            ("rm -rf build", "rm -rf"),
+            ("rm -r build", "rm -r"),
+            ("dd if=/dev/zero of=/dev/disk2", "dd"),
+            ("shred -u secret.txt", "shred"),
+            ("diskutil eraseDisk JHFS+ X /dev/disk2", "diskutil"),
+            ("mkfs.ext4 /dev/sdb1", "mkfs"),
+            ("find . -delete", "find -delete"),
+            ("find . -exec rm -rf {} +", "rm -rf"),
+            ("bash -lc 'rm -rf ~'", "rm -rf"),
+            ("git reset --hard HEAD~1", "git reset --hard"),
+            ("git clean -fdx", "git clean -f"),
+            ("git stash drop", "git stash drop"),
+            ("git stash clear", "git stash clear"),
+            ("git checkout -- .", "git checkout"),
+            ("git restore src/main.rs", "git restore"),
+            ("git switch --discard-changes main", "git switch"),
+            // Behind a right to the machine, the loss is the same one.
+            ("sudo rm -rf ~", "rm -rf"),
+            ("sudo -u root rm -rf /tmp/x", "rm -rf"),
+            ("sudo find . -delete", "find -delete"),
+            ("su -c 'rm -rf ~'", "rm -rf"),
+            ("doas git clean -fdx", "git clean -f"),
+            ("diskutil randomDisk disk2", "diskutil"),
+            // `su` runs its line however the flag is spelled.
+            ("su -lc 'rm -rf ~'", "rm -rf"),
+            ("su --command='rm -rf ~'", "rm -rf"),
+            // And sudo's own flags take a word before the command.
+            ("sudo -D /tmp rm -rf x", "rm -rf"),
+            ("sudo -T 5 rm -rf x", "rm -rf"),
+            ("sudo --chdir=/tmp rm -rf x", "rm -rf"),
+            ("sudo -R / rm -rf x", "rm -rf"),
+            // The rest of what writes a disk.
+            ("parted -s /dev/disk2 mklabel gpt", "parted"),
+            ("wipefs -a /dev/disk2", "wipefs"),
+            ("blkdiscard /dev/disk2", "blkdiscard"),
+            ("newfs_apfs /dev/disk2", "newfs_apfs"),
+            ("gpt destroy disk2", "gpt"),
+        ] {
+            assert!(unrecoverable(command).contains(why), "{command}: {}", unrecoverable(command));
+        }
+        // And the other side: reaching out, or the system, is what Auto lets
+        // through on purpose.
+        for command in [
+            "curl https://example.com",
+            "ssh host",
+            "git push origin main",
+            "git push --force origin main",
+            "git branch -D old",
+            "git switch -C main",
+            "systemctl restart nginx",
+            "chmod -R 777 .",
+            "npm publish",
+        ] {
+            match classify(command) {
+                CommandRisk::AlwaysAsk(_) => {}
+                other => panic!("{command}: {other:?}"),
+            }
+        }
+        // And the ones that only look: they must not stop an unattended turn.
+        for command in [
+            "git clean -fdn",
+            "git clean -n -d",
+            "git clean --dry-run -fd",
+            "dd if=/dev/zero",
+            "dd if=a.img of=/dev/null",
+            "fdisk -l",
+            "fdisk --list /dev/sda",
+            "parted -l",
+            "parted /dev/disk2 print",
+            "wipefs /dev/disk2",
+            "wipefs -n -a /dev/disk2",
+            "gpt -r show disk0",
+            "diskutil list",
+            "diskutil info /dev/disk2",
+            "diskutil apfs list",
+        ] {
+            assert_eq!(classify(command), CommandRisk::Ask, "{command}");
         }
     }
 
@@ -1003,10 +1230,10 @@ mod tests {
         assert!(matches!(risk("git pf origin main"), CommandRisk::AlwaysAsk(why) if why.contains("--force")));
         assert_eq!(risk("git st"), CommandRisk::ReadOnly);
         assert_eq!(risk("git -C sub lg -5"), CommandRisk::ReadOnly);
-        assert!(matches!(risk("git wipe"), CommandRisk::AlwaysAsk(why) if why.contains("reset --hard")));
+        assert!(matches!(risk("git wipe"), CommandRisk::Unrecoverable(why) if why.contains("reset --hard")));
         assert!(matches!(risk("git up"), CommandRisk::AlwaysAsk(why) if why.contains("curl")));
         // The arguments follow the alias into its shell line.
-        assert!(matches!(risk("git hr --hard"), CommandRisk::AlwaysAsk(why) if why.contains("reset --hard")));
+        assert!(matches!(risk("git hr --hard"), CommandRisk::Unrecoverable(why) if why.contains("reset --hard")));
         // An argument stays one argument: git passes it to the shell as `$1`.
         assert_eq!(risk("git say 'x; curl y'"), CommandRisk::ReadOnly);
         assert_eq!(risk("git loop"), CommandRisk::Ask, "an alias naming itself stops, and asks");

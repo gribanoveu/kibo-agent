@@ -719,4 +719,22 @@ describe("cache misses", () => {
       "Cache miss after 7 min idle — ~84k tokens of the prompt were sent again at full price",
     ]);
   });
+
+  /// The cause is part of the notice's code, not a fragment translated when
+  /// the event arrived: the panel draws the code again in the language the
+  /// window has then, and the whole line must follow — cause included.
+  test("the whole line follows the language, cause included", async () => {
+    const { applyLanguage, t } = await import("../lib/i18n");
+    const state = request(warm(), { prompt: 95_000, cached: 6_000, sentAt: MIN, cause: { kind: "history", from: 4, of: 12 } });
+    const notice = state.blocks.find((b) => b.kind === "notice") as Extract<Block, { kind: "notice" }>;
+    applyLanguage("russian");
+    try {
+      // What the panel draws: the code with its parameters, in the language now.
+      expect(notice.code && t(notice.code, notice.params)).toBe(
+        "Промах кэша после изменения истории на сообщении 5 из 12 — ~84k токенов промпта отправлены заново по полной цене",
+      );
+    } finally {
+      applyLanguage("auto", "en-US");
+    }
+  });
 });

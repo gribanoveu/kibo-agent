@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useUsage } from "../hooks/useUsage";
 import { tokensToday, usageStats } from "../lib/usage";
 import { formatTokens } from "./ChatPanel";
+import { t, useT, type PluralBase } from "../lib/i18n";
 import "./UsageGlance.css";
 
 /**
@@ -12,6 +13,7 @@ import "./UsageGlance.css";
  * Settings.
  */
 export function UsageGlance() {
+  useT();
   const { rows } = useUsage();
   const today = useMemo(() => tokensToday(rows ?? [], new Date()), [rows]);
   // The calendar week — Monday to Sunday — not the last seven days: on a
@@ -23,9 +25,11 @@ export function UsageGlance() {
   if (!rows?.length) return null;
 
   const parts = [
-    today > 0 ? `today ${formatTokens(today)}` : null,
-    `${formatTokens(week.total)} this week`,
-    run.currentStreak > 1 ? `${run.currentStreak}-day streak` : null,
+    today > 0 ? t("ui.glance.today", { tokens: formatTokens(today) }) : null,
+    t("ui.glance.week", { tokens: formatTokens(week.total) }),
+    run.currentStreak > 1
+      ? t("ui.glance.streak" as PluralBase, { count: run.currentStreak })
+      : null,
   ].filter((part): part is string => part !== null);
   return (
     <p className="usage-glance">

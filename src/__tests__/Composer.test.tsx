@@ -104,7 +104,7 @@ describe("the settings panel", () => {
       />,
     );
     const words = [...document.querySelectorAll(".composer-settings-summary > span")].map((el) => el.textContent);
-    expect(words).toEqual(["analyst", "claude-sonnet-5", "high", "ask"]);
+    expect(words).toEqual(["analyst", "claude-sonnet-5", "high", "on request"]);
   });
 
   /// The app's words are lower case on the line; a model's name is its own.
@@ -134,7 +134,7 @@ describe("the settings panel", () => {
   test("with no model, the line says so and no level", () => {
     composer("agent");
     const words = [...document.querySelectorAll(".composer-settings-summary > span")].map((el) => el.textContent);
-    expect(words).toEqual(["agent", "no model", "ask"]);
+    expect(words).toEqual(["agent", "no model", "on request"]);
   });
 
   test("opens and closes on its button, and stays open while a row is used", () => {
@@ -258,7 +258,7 @@ describe("the permission switch", () => {
     first.unmount();
 
     composer("agent", () => {}, false);
-    expect(words().at(-1)?.textContent).toBe("ask");
+    expect(words().at(-1)?.textContent).toBe("on request");
   });
 });
 
@@ -1128,7 +1128,7 @@ describe("the queue", () => {
   test("a message that is only a picture is listed as one", () => {
     const picture: ImagePart = { mediaType: "image/png", data: "PNG", width: 4, height: 3 };
     queueing(true, [{ id: 1, text: "", images: [picture] }]);
-    expect(screen.getByRole("button", { name: "A picture" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "1 picture" })).toBeTruthy();
   });
 
   test("a message of several pictures says how many", () => {
@@ -1143,7 +1143,7 @@ describe("the queue", () => {
   test("a row with words says it carries a picture too", () => {
     const picture: ImagePart = { mediaType: "image/png", data: "PNG", width: 4, height: 3 };
     queueing(true, [{ id: 1, text: "then the docs", images: [picture] }]);
-    expect(screen.getByRole("button", { name: "then the docs · a picture" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "then the docs · 1 picture" })).toBeTruthy();
   });
 
   /// What a row is and when it is read is said on it, not in a tooltip; a long

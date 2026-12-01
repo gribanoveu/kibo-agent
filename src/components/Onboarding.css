@@ -24,6 +24,51 @@
   justify-content: space-between;
   padding: 12px 20px 4px;
 }
+/* The language stands in the layer's own corner, under every step's words. */
+.onboarding-lang-corner {
+  position: absolute;
+  left: 20px;
+  bottom: 22px;
+}
+/* The language, read as the sidebar reads Agent and Chat: one tray, the chosen
+   segment raised. Icons here, since the three share one slot and a word each
+   would be wider than the dots beside them. */
+.onboarding-lang {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--bg-panel-soft);
+  border-radius: var(--radius-md);
+}
+.onboarding-lang-opt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.onboarding-lang-opt:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.onboarding-lang-opt.active,
+.onboarding-lang-opt.active:hover {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.onboarding-lang-opt.active svg {
+  color: var(--accent);
+}
 .onboarding-dots {
   display: flex;
   align-items: center;
@@ -53,6 +98,18 @@
   background: var(--bg-hover);
 }
 
+/* The steps, in one column the height of the layer: a wrapper only so that the
+   question about leaving can hide them all at once, without unmounting a step
+   whose form and fetched models a Back has to find again. */
+.onboarding-steps {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.onboarding-steps[hidden] {
+  display: none;
+}
 /* A step: its words in the middle of the window, its buttons under them. */
 .onboarding-page {
   flex: 1;
@@ -100,7 +157,9 @@
 }
 .onboarding-title {
   margin: 2px 0 0;
-  font-size: calc(var(--fs-lg) * 1.9);
+  /* Rubik's eye is high, so the same size read larger than the system's face
+     did: a step down, and the heading keeps its rank over the lead below. */
+  font-size: calc(var(--fs-lg) * 1.6);
   font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--text);
@@ -163,29 +222,31 @@
   white-space: nowrap;
 }
 
-/* The provider picked, where the cards were: one line, and the way back to
-   them — the step stays as short as the choice makes it. */
-.onboarding-chosen {
+/* The provider picked, where the cards were: the way back at the left edge, the
+   mark in the middle, and nothing beside the name. */
+.onboarding-picked {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  width: 100%;
+}
+.onboarding-back {
+  justify-self: start;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  padding: 3px 4px 3px 14px;
+  gap: 4px;
+  padding: 5px 12px 5px 9px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  text-align: left;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
 }
-.onboarding-chosen .onboarding-btn {
-  padding: 6px 14px;
-  font-size: var(--fs-sm);
-}
-.onboarding-chosen-host {
-  font-size: var(--fs-sm);
-  color: var(--text-faint);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.onboarding-back:hover {
+  background: var(--bg-hover);
+  color: var(--text);
 }
 
 /* The catalog behind the cards: a line of text, not another card. */
@@ -260,7 +321,7 @@
 .onboarding-form {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 16px;
   width: 100%;
   text-align: left;
 }
@@ -444,7 +505,9 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 6px 24px 32px;
+  /* A side margin wide enough that the centred buttons never run over the
+     language tray in the corner. */
+  padding: 6px 104px 32px;
 }
 .onboarding-foot-end {
   display: flex;
@@ -452,8 +515,12 @@
   gap: 8px;
 }
 /* A first-run press is the screen's one action, so the buttons are a step
-   bigger than the app's own. */
-.onboarding-btn {
+   bigger than the app's own. The `.btn` in front of the class is there because
+   the app's `.btn` sets a 6px radius at the same specificity: tied, the two
+   rules were settled by the order the sheets happened to be bundled in, and
+   the primary came out square-cornered beside a pill ghost. An ancestor that
+   the shared sheet cannot outrank ends the tie. */
+.onboarding .btn {
   padding: 10px 22px;
   border-radius: var(--radius-pill);
   font-size: var(--fs-md);

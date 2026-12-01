@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { ImagePlus } from "lucide-react";
 import "./AttachImagesButton.css";
 
@@ -17,7 +18,7 @@ type Props = {
  */
 export function AttachImagesButton({ onPick }: Props) {
   return (
-    <button type="button" className="attach-images" title="Attach a picture — PNG or JPEG" aria-label="Attach a picture" onClick={onPick}>
+    <button type="button" className="attach-images" title={t("ui.compose.attach.hint")} aria-label={t("ui.compose.attach")} onClick={onPick}>
       <ImagePlus size={16} />
     </button>
   );

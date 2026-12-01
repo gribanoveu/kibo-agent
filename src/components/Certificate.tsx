@@ -1,6 +1,8 @@
+import { InfoTip } from "./InfoTip";
 import { useRef, useState } from "react";
 import { FileUp } from "lucide-react";
 import { certificateCount, pemFromBytes } from "../lib/providerForm";
+import { errorText, t, type PluralBase } from "../lib/i18n";
 import "./Certificate.css";
 
 /**
@@ -29,25 +31,28 @@ export function Certificate({
       onChange(pemFromBytes(new Uint8Array(await chosen.arrayBuffer())));
       setReadError(null);
     } catch (e) {
-      setReadError(`${chosen.name} could not be read: ${e}`);
+      setReadError(t("ui.cert.unreadable", { name: chosen.name, reason: errorText(e) }));
     }
   };
 
   return (
     <section className="cert-card">
       <div className="cert-head">
-        <h4 className="cert-title">Certificate</h4>
+        <h4 className="cert-title">
+          {t("ui.cert.title")}
+          <InfoTip below text={t("ui.cert.note")} />
+        </h4>
         <div className="cert-actions">
           <button type="button" className="btn btn-ghost" onClick={() => file.current?.click()}>
             <FileUp size={12} />
-            {pem.trim() ? "Replace…" : "Load file…"}
+            {pem.trim() ? t("ui.cert.replace") : t("ui.cert.load")}
           </button>
           <button type="button" className="btn btn-ghost" onClick={() => setOpen(!open)}>
-            {open ? "Hide" : pem.trim() ? "Show" : "Paste"}
+            {open ? t("ui.cert.hide") : pem.trim() ? t("ui.cert.show") : t("ui.cert.paste")}
           </button>
           {pem.trim() && (
             <button type="button" className="btn btn-ghost" onClick={() => onChange("")}>
-              Remove
+              {t("ui.cert.remove")}
             </button>
           )}
         </div>
@@ -66,10 +71,10 @@ export function Certificate({
         {pem.trim()
           ? count
             ? source
-              ? `${count} certificate${count === 1 ? "" : "s"} — the one ${source} comes with, trusted instead of the public roots`
-              : `${count} certificate${count === 1 ? "" : "s"} — trusted instead of the public roots`
-            : "No certificate found in this text"
-          : "None — the server is checked against the public roots"}
+              ? t("ui.cert.with_source", { certs: t("ui.cert.count" as PluralBase, { count }), source })
+              : t("ui.cert.roots", { certs: t("ui.cert.count" as PluralBase, { count }) })
+            : t("ui.cert.none_in_text")
+          : t("ui.cert.none")}
       </p>
       {open && (
         <textarea
@@ -82,9 +87,7 @@ export function Certificate({
         />
       )}
       {readError && <p className="modal-note cert-error">{readError}</p>}
-      <p className="modal-note">
-        The server's own certificate, if it is self-signed, or the CA that issued it. A chain can be pasted whole.
-      </p>
+
     </section>
   );
 }

@@ -74,6 +74,7 @@ import { type ProcessInfo, processStatus } from "../lib/processes";
 import { dragOrMaximize } from "./Titlebar";
 import "./ChatPanel.css";
 import { useToolPreviews } from "../hooks/useToolPreviews";
+import { t, useT, type MessageKey } from "../lib/i18n";
 
 const TOOL_ICON: Record<string, typeof FileText> = {
   Read: FileText,
@@ -141,12 +142,12 @@ function ProcessEndedCard({ process, onOpen }: { process: ProcessInfo; onOpen?: 
       <button
         type="button"
         className={`process-ended ${tone}${open ? " open" : ""}`}
-        title={onOpen ? "Show in Terminal" : undefined}
+        title={onOpen ? t("ui.chat.process.open") : undefined}
         disabled={!onOpen}
         onClick={() => onOpen?.(process.id)}
       >
         <span className="process-ended-eyebrow">
-          Background process
+          {t("ui.chat.process.background")}
           <span className="process-ended-exit">{processStatus(state)}</span>
         </span>
         <span className="process-ended-head">
@@ -169,13 +170,13 @@ function ProcessEndedCard({ process, onOpen }: { process: ProcessInfo; onOpen?: 
           <span className="process-ended-num">#{process.id}</span>
           <span className="process-ended-cwd">
             <Folder size={11} aria-hidden />
-            {process.cwd === "." ? "project root" : process.cwd}
+            {process.cwd === "." ? t("ui.chat.process.root") : process.cwd}
           </span>
         </span>
       </button>
       {(cut || open) && (
         <button type="button" className="process-ended-more" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? "Show less" : "Show more"}
+          {open ? t("ui.chat.show_less") : t("ui.chat.show_more")}
         </button>
       )}
     </div>
@@ -190,13 +191,10 @@ function CompactionCard({ block }: { block: Extract<Block, { kind: "compaction" 
   const n = block.folded ?? 0;
   const [title, detail] =
     block.status === "running"
-      ? ["Compacting history…", "Summarizing older messages so the conversation fits the context window"]
+      ? [t("ui.chat.compact.running.title"), t("ui.chat.compact.running.detail")]
       : block.status === "done"
-        ? [
-            "History compacted",
-            `${n} message${n === 1 ? "" : "s"} folded into a summary — the model sees the summary, this transcript keeps them all`,
-          ]
-        : ["History not compacted", "No summary was made — the conversation was left as it was"];
+        ? [t("ui.chat.compact.done.title"), t("ui.chat.compact.done.detail", { count: n })]
+        : [t("ui.chat.compact.failed.title"), t("ui.chat.compact.failed.detail")];
   return (
     <div className={`compaction-card ${block.status}`} role="status">
       <span className="compaction-ico" aria-hidden>
@@ -288,7 +286,7 @@ function ToolRow({
       <button
         className="tool"
         type="button"
-        title={process !== undefined ? "Show in Terminal" : undefined}
+        title={process !== undefined ? t("ui.chat.process.open") : undefined}
         onClick={() => (process !== undefined ? onOpenProcess?.(process) : setOpen((v) => !v))}
         disabled={!detail && process === undefined}
       >
@@ -308,7 +306,7 @@ function ToolRow({
           answer stays readable here after the app has forgotten the run. */}
       {open && shown.agent && onOpenAgent && (
         <button type="button" className="tool-open-agent" data-sheet-opener onClick={() => onOpenAgent(shown.agent!)}>
-          Show run
+          {t("ui.chat.show_run")}
           <ArrowUpRight size={12} aria-hidden />
         </button>
       )}
@@ -433,7 +431,7 @@ function SubagentCard({
   const liveSpeed = running && agent ? agentSpeed(agent, nowMs) : null;
   const liveTokens = running && agent ? tokensLive(agent) : null;
   const facts = [
-    steps.length > 0 ? `${steps.length} ${steps.length === 1 ? "step" : "steps"}` : "",
+    steps.length > 0 ? t("ui.chat.steps", { count: steps.length }) : "",
     tokens ? tokensSpent(tokens) : liveTokens !== null ? `~${compactTokens(liveTokens)} tokens` : "",
     liveSpeed !== null ? `~${Math.round(liveSpeed)} tok/s` : "",
   ]
@@ -451,7 +449,7 @@ function SubagentCard({
           <span className={`subagent-title${awaiting ? " skeleton" : ""}`}>{awaiting ? "" : title}</span>
           <span className="subagent-meta">
             {awaiting && !now ? (
-              <span className="subagent-now">writing the task…</span>
+              <span className="subagent-now">{t("ui.chat.subagent.writing_task")}</span>
             ) : (
               now && <span className="subagent-now">{now}</span>
             )}
@@ -466,7 +464,7 @@ function SubagentCard({
       </button>
       {open && shown.agent && onOpenAgent && (
         <button type="button" className="tool-open-agent" data-sheet-opener onClick={() => onOpenAgent(shown.agent!)}>
-          Show run
+          {t("ui.chat.show_run")}
           <ArrowUpRight size={12} aria-hidden />
         </button>
       )}
@@ -506,9 +504,13 @@ function ApprovalCard({
   return (
     <div className="approval-card">
       <div className="approval-label">
-        Approval required · {asked.map((call) => describeTool({ ...emptyTool, ...call }).name).join(", ")}
+        {t("ui.chat.approval.required", {
+          tools: asked.map((call) => describeTool({ ...emptyTool, ...call }).name).join(", "),
+        })}
       </div>
-      {previewError && <div className="approval-why">Preview unavailable: {previewError}</div>}
+      {previewError && (
+        <div className="approval-why">{t("ui.chat.approval.preview_unavailable", { reason: previewError })}</div>
+      )}
       {block.calls.map((call, index) =>
         call.requiresConfirmation ? (
           <div key={call.id}>
@@ -517,9 +519,9 @@ function ApprovalCard({
               <div className="approval-cmd">{describeTool({ ...emptyTool, ...call }).arg}</div>
             )}
             {call.reason && (
-              <div className="approval-why" title="Asked even when this tool is always allowed">
+              <div className="approval-why" title={t("ui.chat.approval.always_title")}>
                 <ShieldAlert size={13} aria-hidden />
-                <span>Always asks: {call.reason}</span>
+                <span>{t("ui.chat.approval.always", { reason: call.reason })}</span>
               </div>
             )}
             <Preview preview={previews[index]} />
@@ -527,28 +529,28 @@ function ApprovalCard({
         ) : null,
       )}
       {passive.length > 0 && (
-        <div className="approval-cmd passive">Also runs, no approval needed: {passive}</div>
+        <div className="approval-cmd passive">{t("ui.chat.approval.also_runs", { tools: passive })}</div>
       )}
       <input
         className="approval-reason"
         type="text"
-        placeholder="Why not? (optional — the agent is told)"
+        placeholder={t("ui.chat.approval.reason")}
         value={reason}
         onChange={(e) => setReason(e.target.value)}
       />
       <div className="approval-actions">
         <button className="btn btn-primary" type="button" onClick={() => answer(true)}>
-          Allow
+          {t("ui.chat.approval.allow")}
         </button>
         <button
           className="btn btn-ghost"
           type="button"
           onClick={() => answer(true, asked.map((call) => call.name))}
         >
-          Always
+          {t("ui.chat.approval.always_allow")}
         </button>
         <button className="btn btn-ghost" type="button" onClick={() => answer(false)}>
-          Deny
+          {t("ui.chat.approval.deny")}
         </button>
       </div>
     </div>
@@ -562,14 +564,12 @@ export function Preview({ preview }: { preview?: ToolPreview }) {
   if (preview.kind === "failed") {
     // Worth as much as a successful preview: an edit whose anchor no longer
     // matches is better refused before agreeing to it than after.
-    return <p className="approval-preview failed">This would not succeed: {preview.reason}</p>;
+    return <p className="approval-preview failed">{t("ui.chat.preview.failed", { reason: preview.reason })}</p>;
   }
 
   if (preview.kind === "removes") {
     return (
-      <p className="approval-preview">
-        Removes {preview.files} {preview.files === 1 ? "file" : "files"} under {preview.path}
-      </p>
+      <p className="approval-preview">{t("ui.chat.preview.removes", { count: preview.files, path: preview.path })}</p>
     );
   }
 
@@ -598,7 +598,7 @@ export function Preview({ preview }: { preview?: ToolPreview }) {
       <>
         {/* The model's own words for the line — the line itself stays the thing read before agreeing. */}
         {preview.description && <p className="approval-preview approval-desc">{preview.description}</p>}
-        <p className="approval-preview">Runs in {preview.cwd}</p>
+        <p className="approval-preview">{t("ui.chat.preview.runs_in", { cwd: preview.cwd })}</p>
       </>
     );
   }
@@ -618,7 +618,7 @@ function DiffPreview({ title, diff }: { title: string; diff: FileDiffStats }) {
         </span>
       </div>
       <DiffView unified={diff.unifiedDiff} />
-      {diff.truncated && <p className="approval-preview">…the rest is not shown</p>}
+      {diff.truncated && <p className="approval-preview">{t("ui.chat.preview.truncated")}</p>}
     </div>
   );
 }
@@ -690,12 +690,12 @@ export function formatTokens(n: number): string {
  */
 function RunningProcesses({ ids, onOpen }: { ids: number[]; onOpen?: (id: number) => void }) {
   if (ids.length === 0) return null;
-  const label = `${ids.length} ${ids.length === 1 ? "process" : "processes"}`;
+  const label = t("ui.chat.processes", { count: ids.length });
   return (
     <>
       <span className="turn-clock-sep">·</span>
       {onOpen ? (
-        <button type="button" className="turn-processes" title="Show in the Terminal tab" onClick={() => onOpen(ids[0])}>
+        <button type="button" className="turn-processes" title={t("ui.chat.process.open_tab")} onClick={() => onOpen(ids[0])}>
           {label}
         </button>
       ) : (
@@ -759,7 +759,7 @@ function WorkingClock({
   return (
     <div className="turn-clock live" role="timer">
       <PawLoader />
-      <span className="turn-clock-text">Working…</span>{" "}
+      <span className="turn-clock-text">{t("ui.chat.working")}</span>{" "}
       <span className="turn-clock-time">{formatDuration(before + Math.max(0, now - since))}</span>
       {live === null ? <Speed rate={turn.speed.last} /> : <Speed rate={live} prefix="~" />}
       <Spent spent={turn.spent} />
@@ -819,7 +819,7 @@ function workedFooter(groups: Group[], index: number, turn: TurnState, extra?: R
   if (live || !worked) return null;
   return (
     <div className={`turn-clock${next ? "" : " tail"}`}>
-      <span>Worked for {formatDuration(worked)}</span>
+      <span>{t("ui.chat.worked_for", { duration: formatDuration(worked) })}</span>
       {extra}
     </div>
   );
@@ -862,7 +862,7 @@ const STEP_MS = 700;
 function activity(run: Run): string {
   const running = run.blocks.filter((b): b is Tool => b.kind === "tool" && b.status === "running").pop();
   const last = running ?? run.blocks[run.blocks.length - 1];
-  return last.kind === "tool" ? describeActive(last) : "Thinking";
+  return last.kind === "tool" ? describeActive(last) : t("ui.chat.thinking");
 }
 
 function ToolRun({
@@ -903,17 +903,17 @@ function ToolRun({
           </span>
         ) : (
           // A run that is only thinking has no calls to describe.
-          <span className="tool-run-text">{tools.length > 0 ? describeRun(tools) : "Thinking"}</span>
+          <span className="tool-run-text">{tools.length > 0 ? describeRun(tools) : t("ui.chat.thinking")}</span>
         )}
         {live && tools.length > 0 && (
           <span className="tool-run-count">
-            {tools.length} {tools.length === 1 ? "call" : "calls"}
+            {t("ui.chat.calls", { count: tools.length })}
           </span>
         )}
         {(stat.added > 0 || stat.removed > 0) && (
           <span className="tool-run-stat">{metaStat(`+${stat.added} -${stat.removed}`)}</span>
         )}
-        {failed > 0 && <span className="tool-run-failed">{failed} failed</span>}
+        {failed > 0 && <span className="tool-run-failed">{t("ui.chat.failed", { count: failed })}</span>}
         <ChevronRight className="chev" size={12} />
       </summary>
       <div className="tools">
@@ -1039,11 +1039,16 @@ function UnreadNote({ note, onWithdraw }: { note: SteeredNote; onWithdraw?: (id:
       <ImageThumbs images={note.images ?? []} align="end" />
       {note.text && <div className="bubble">{note.text}</div>}
       <div className="bubble-foot unread">
-        <button type="button" className="bubble-action" title="Take back to the message box" onClick={() => onWithdraw?.(note.id)}>
+        <button
+          type="button"
+          className="bubble-action"
+          title={t("ui.chat.take_back")}
+          onClick={() => onWithdraw?.(note.id)}
+        >
           <Undo2 size={12} />
-          Take back
+          {t("ui.chat.take_back.short")}
         </button>
-        Not read yet
+        {t("ui.chat.not_read")}
       </div>
     </div>
   );
@@ -1052,7 +1057,7 @@ function UnreadNote({ note, onWithdraw }: { note: SteeredNote; onWithdraw?: (id:
 export function Transcript({
   turn,
   onDecide,
-  speaker = "Agent",
+  speaker,
   preview,
   onOpenProcess,
   onOpenAgent,
@@ -1073,6 +1078,7 @@ export function Transcript({
   onWithdraw,
   subagents = [],
 }: TranscriptProps) {
+  useT();
   const groups = group(turn.blocks);
   // Under a finished answer only, gathered from the whole last turn — a notice
   // after the answer does not hide them — and gone once the user says more.
@@ -1088,7 +1094,7 @@ export function Transcript({
         <div className="turn" key={index}>
           {turnGroup.role !== "notice" && (
             <div className={`role${turnGroup.role === "agent" ? " agent" : ""}`}>
-              {turnGroup.role === "agent" ? speaker : "You"}
+              {turnGroup.role === "agent" ? (speaker ?? t("ui.chat.speaker.agent")) : t("ui.chat.speaker.you")}
             </div>
           )}
           {fold(turnGroup.blocks).map((block, at, items) =>
@@ -1128,7 +1134,7 @@ export function Transcript({
       {prTasks && onPrTask && turn.status === "done" && <PrTaskCards tasks={prTasks} onTask={onPrTask} />}
       {steered.length > 0 && (
         <div className="turn">
-          <div className="role">You</div>
+          <div className="role">{t("ui.chat.you")}</div>
           {steered.map((note) => (
             <UnreadNote key={note.id} note={note} onWithdraw={onWithdraw} />
           ))}
@@ -1196,7 +1202,7 @@ export function ChatPanel({
     ...(onOpenPanel
       ? PANES.filter((p) => !(onToggleTerminal && p.id === "terminal")).map(({ id, label, icon: Icon }) => ({
           id,
-          label,
+          label: t(label),
           icon: <Icon size={14} />,
           shortcut: shortcutText(id),
           onSelect: () => onOpenPanel(id),
@@ -1206,7 +1212,7 @@ export function ChatPanel({
       ? [
           {
             id: "settings",
-            label: "Settings",
+            label: t("ui.settings.title"),
             icon: <Settings size={14} />,
             shortcut: shortcutText("settings"),
             divided: Boolean(onOpenPanel),
@@ -1218,7 +1224,7 @@ export function ChatPanel({
       ? [
           {
             id: "export",
-            label: "Export as Markdown…",
+            label: t("ui.chat.export"),
             icon: <Download size={14} />,
             divided: Boolean(onOpenPanel) && !onOpenSettings,
             onSelect: onExport,
@@ -1232,9 +1238,12 @@ export function ChatPanel({
       <div className="head-left">{heading}</div>
       <div className="head-right">
         {turn.retrying && (
-          <span className="head-time" title="The provider refused; waiting before trying again">
-            retrying in {turn.retrying.delaySeconds}s ({turn.retrying.attempt}/
-            {turn.retrying.maxAttempts})
+          <span className="head-time" title={t("ui.chat.retry.title")}>
+            {t("ui.chat.retry.countdown", {
+              seconds: turn.retrying.delaySeconds,
+              attempt: turn.retrying.attempt,
+              max: turn.retrying.maxAttempts,
+            })}
           </span>
         )}
         {menu.length > 0 && <ChatMenu items={menu} tour="panes" />}
@@ -1242,7 +1251,7 @@ export function ChatPanel({
           <button
             type="button"
             className={`iconbtn aside-button${ideLayout ? " on" : ""}`}
-            title={`${ideLayout ? "Leave the IDE layout" : "IDE layout: files, the file and the chat"} (${shortcutText("ideLayout")})`}
+            title={`${ideLayout ? t("ui.chat.layout.leave_ide") : t("ui.chat.layout.enter_ide")} (${shortcutText("ideLayout")})`}
             aria-pressed={ideLayout}
             data-tour="ide"
             onClick={onToggleIde}
@@ -1254,7 +1263,7 @@ export function ChatPanel({
           <button
             type="button"
             className={`iconbtn aside-button${terminalOpen ? " on" : ""}`}
-            title={`${terminalOpen ? "Hide terminal" : "Show terminal"} (${shortcutText("terminal")})`}
+            title={`${terminalOpen ? t("ui.chat.terminal.hide") : t("ui.chat.terminal.show")} (${shortcutText("terminal")})`}
             aria-pressed={terminalOpen}
             data-tour="terminal"
             onClick={onToggleTerminal}
@@ -1266,7 +1275,7 @@ export function ChatPanel({
           <button
             type="button"
             className={`iconbtn aside-button${overviewOpen ? " on" : ""}`}
-            title={`${overviewOpen ? "Hide overview" : "Show overview"} (${shortcutText("overview")})`}
+            title={`${overviewOpen ? t("ui.chat.overview.hide") : t("ui.chat.overview.show")} (${shortcutText("overview")})`}
             aria-pressed={overviewOpen}
             data-tour="overview"
             onClick={onToggleOverview}
@@ -1346,7 +1355,7 @@ function UserBubble({
       {/* A picture sent alone has no words to put in a bubble. */}
       {/* The element of a Prototype chat's page it is about. */}
       {block.element && (
-        <div className="bubble-element" title="The element on the page this message is about">
+        <div className="bubble-element" title={t("ui.chat.element.about")}>
           <MousePointerClick size={11} />
           <code>{block.element}</code>
         </div>
@@ -1360,15 +1369,11 @@ function UserBubble({
             type="button"
             className="bubble-action"
             disabled={!can}
-            title={
-              can
-                ? "A new chat with the conversation up to this message, which you can change and send again"
-                : "Folded into the summary of earlier conversation — the model no longer sees what came before it, so a branch cannot start here"
-            }
+            title={can ? t("ui.chat.branch.title") : t("ui.chat.branch.unavailable")}
             onClick={() => onBranch(block.id)}
           >
             <GitBranch size={12} />
-            Branch from here
+            {t("ui.chat.branch.action")}
           </button>
         )}
         {branchable !== null && onRewind && (
@@ -1376,15 +1381,11 @@ function UserBubble({
             type="button"
             className="bubble-action"
             disabled={!can}
-            title={
-              can
-                ? "Take this chat back to before this message, and the files the agent changed since, to change it and send again"
-                : "Folded into the summary of earlier conversation — the chat cannot be taken back to here"
-            }
+            title={can ? t("ui.chat.rewind.title") : t("ui.chat.rewind.unavailable")}
             onClick={() => onRewind(block.id)}
           >
             <RotateCcw size={12} />
-            Rewind
+            {t("ui.chat.rewind.action")}
           </button>
         )}
       </div>
@@ -1424,14 +1425,19 @@ function renderBlock(
           <div className="bubble-foot">
             {/* A picture sent alone has no words to copy. */}
             {block.text && <CopyAction text={block.text} />}
-            Sent while the agent was working
+            {t("ui.chat.sent_while_working")}
           </div>
         </div>
       );
     case "notice":
+      // A coded notice is said in the window's language with its plural form;
+      // one the backend wrote out whole — a record from before the codes — is
+      // shown as it was saved.
       return (
         <p className="notice" key={block.id}>
-          {block.text}
+          {block.code
+            ? t(block.code, { ...block.params, ...(block.count !== undefined ? { count: block.count } : {}) })
+            : block.text}
         </p>
       );
     case "restored":
@@ -1456,7 +1462,9 @@ function renderBlock(
             <span className="ico">
               <Brain size={13} />
             </span>
-            <span className="name">Thinking</span>
+            {/* The round it belongs to is under way here, or it was — the
+                settings already call the thing "размышления". */}
+            <span className="name">{t(streaming ? "ui.chat.thinking" : "ui.chat.thought")}</span>
             <span className="arg reasoning-preview">{block.text.split("\n", 1)[0]}</span>
             <ChevronRight className="chev" size={12} />
           </summary>
@@ -1500,11 +1508,11 @@ function renderBlock(
   }
 }
 
-const TASK_MARK: Record<Task["status"], { icon: typeof Circle; label: string }> = {
-  completed: { icon: CircleCheck, label: "Done" },
-  inProgress: { icon: Loader2, label: "In progress" },
-  pending: { icon: CircleDashed, label: "To do" },
-  cancelled: { icon: CircleX, label: "Dropped" },
+const TASK_MARK: Record<Task["status"], { icon: typeof Circle; label: MessageKey }> = {
+  completed: { icon: CircleCheck, label: "ui.chat.task.completed" },
+  inProgress: { icon: Loader2, label: "ui.chat.task.in_progress" },
+  pending: { icon: CircleDashed, label: "ui.chat.task.pending" },
+  cancelled: { icon: CircleX, label: "ui.chat.task.cancelled" },
 };
 
 /**
@@ -1531,18 +1539,18 @@ function TaskTicker({ checklist }: { checklist: Task[] }) {
   // never shows half above or below the border.
   return (
     <div className="task-ticker">
-      <ul ref={list} className="task-ticker-list" aria-label="Checklist">
+      <ul ref={list} className="task-ticker-list" aria-label={t("ui.chat.checklist.aria")}>
         {checklist.map((task, index) => {
           const { icon: Icon, label } = TASK_MARK[task.status];
           return (
             <li key={task.id} className={`task-ticker-row ${task.status}`} aria-current={index === current || undefined}>
-              <Icon size={14} className="task-ticker-mark" aria-label={label} />
+              <Icon size={14} className="task-ticker-mark" aria-label={t(label)} />
               <span className="task-ticker-title">{task.title}</span>
             </li>
           );
         })}
       </ul>
-      <span className="task-ticker-count" title={`${done} of ${checklist.length} done`}>
+      <span className="task-ticker-count" title={t("ui.chat.checklist.progress", { done, total: checklist.length })}>
         {done}/{checklist.length}
       </span>
     </div>

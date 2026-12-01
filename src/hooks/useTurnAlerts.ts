@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { ATTENTION_TEXT, attentionFor, notifyInBackground, soundFor, type AlertPrefs } from "../lib/attention";
+import { t } from "../lib/i18n";
 import type { TurnStatus } from "../lib/chatTurnReducer";
 import { playSound, preloadSounds } from "../lib/sounds";
 
@@ -47,7 +48,7 @@ export function useTurnAlerts({ turns, prefs }: { turns: Record<string, TurnAler
       // permission, only means the user is not told this way.
       const sound = soundFor(attention, prefs);
       if (sound) playSound(sound).catch(() => {});
-      if (prefs.notify[attention]) notifyInBackground(turn.chatTitle || "Kibo Agent", ATTENTION_TEXT[attention]).catch(() => {});
+      if (prefs.notify[attention]) notifyInBackground(turn.chatTitle || "Kibo Agent", t(ATTENTION_TEXT[attention])).catch(() => {});
     }
   }, [turns, prefs]);
 }

@@ -178,11 +178,17 @@ describe("the /init prompt", () => {
 describe("a command's prompt and the reply language", () => {
   // The prompt is the app's words; what the user typed — the one thing in
   // their language — is not what the model gets, so the prompt says it.
-  test("ends by naming the chosen language, and auto adds nothing", async () => {
+  test("ends by naming the chosen language, and auto names the window's own", async () => {
     const { withLanguageReminder } = await import("../lib/settings");
+    const { applyLanguage } = await import("../lib/i18n");
     expect(withLanguageReminder("Write AGENTS.md.", "russian")).toBe("Write AGENTS.md.\n\n[Reply in Russian.]");
     expect(withLanguageReminder("Write AGENTS.md.", "english")).toBe("Write AGENTS.md.\n\n[Reply in English.]");
-    expect(withLanguageReminder("Write AGENTS.md.", "auto")).toBe("Write AGENTS.md.");
+    // Never nothing: left to guess, the model answered in the wrong language.
+    applyLanguage("russian");
+    expect(withLanguageReminder("Write AGENTS.md.", "auto")).toBe("Write AGENTS.md.\n\n[Reply in Russian.]");
+    applyLanguage("english");
+    expect(withLanguageReminder("Write AGENTS.md.", "auto")).toBe("Write AGENTS.md.\n\n[Reply in English.]");
+    applyLanguage("auto");
   });
 });
 

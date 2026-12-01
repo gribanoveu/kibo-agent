@@ -93,6 +93,7 @@ mod tests {
             debug_logging: false,
             context_limit: None,
             reply_language: None,
+            notes_language: None,
             limits: Default::default(),
         };
         (session, namer)
