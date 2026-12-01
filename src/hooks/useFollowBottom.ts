@@ -16,6 +16,9 @@ const LOG_MAX = 4096;
 /** Frames of sampling past the last animation the sampler knows of: the
  *  library starts its own a frame or two after the growth that causes it. */
 const SAMPLE_GRACE = 4;
+/** How long a hand on the thread counts as the reader's: a selection drag, or
+ *  a scrollbar pressed and held. */
+const GESTURE_MS = 500;
 
 export type FollowBottom = {
   /** Goes on the scrolling box. */
@@ -36,10 +39,11 @@ export type FollowBottom = {
  * away from the end; scrolling back to it picks it up again.
  *
  * Delegates to `use-stick-to-bottom` (StackBlitz), written for streaming AI
- * chat: it knows the writes its own animation makes and reads the direction
- * of every other scroll, so a drag or a lone scrollbar click lets go at once.
- * No time windows to pick a let go by, and no `overflow-anchor` — WebKit has
- * none.
+ * chat: it knows the writes its own animation makes and reads the direction of
+ * every other scroll. That direction is not enough on its own — the box is
+ * moved by others too, below — and neither is `overflow-anchor`: this WebKit
+ * has it, and it moves the box under a block replaced at the end of the
+ * thread.
  *
  * `scrollRef` goes on the scrolling box, `contentRef` on the one child that
  * holds everything inside it. The content is what is observed, never the box:
@@ -65,9 +69,9 @@ export type FollowBottom = {
  * output scroll inside their own boxes, and their wheel events bubble up here
  * without the thread moving a pixel.
  *
- * Two reads of our own would otherwise be taken for the reader's, and both
- * stop the following with the button hidden, the box no further from its end
- * than before:
+ * The box is moved by others too, and each step back of theirs is taken by the
+ * library for the reader scrolling up — which stops the following with the
+ * button hidden, the box no further from its end than before:
  *
  * - the clamp of a box that grew. The composer shrank after a send, the window
  *   got taller, a panel closed: `scrollTop` is pulled back a step with the
@@ -76,14 +80,24 @@ export type FollowBottom = {
  * - a commit that lands a frame or two behind our latest write. WebKit hands
  *   the position over late, so the read reports a position the spring left a
  *   moment ago: one this hook wrote, not one the reader moved to.
+ * - a block replaced at the end of the thread. A note steered into a running
+ *   turn is read by a round and becomes a `steer` block in its place, and
+ *   WebKit's scroll anchoring moves the position by the difference — 459px in
+ *   one read, with the thread's height unchanged and no resize event to say so
+ *   (`docs/65-stick-to-bottom.md`, SB-1e).
  *
- * Both are recognized here — a read at the end, or at a position the spring
- * wrote (`writes`, sampled from the library's own record a frame at a time and
- * dropped with every read, since a commit can only be reported late by a read
- * that follows it) — and claimed as `ignoreScrollToTop` before the library's
- * scroll listener runs, which is the library's own way of saying "this read is
- * mine". A read that is neither is the reader's: the library lets go, and
- * scrolling back to the end resumes.
+ * So the release belongs to the reader's gestures, not to the direction of a
+ * read. The wheel and the scroll keys let go by themselves, above. What is left
+ * is a hand on the thread — a selection started, a scrollbar pressed — which
+ * this hook can see and the library cannot: a step back within a moment of one
+ * is the reader's at once. And a step back nobody gestured for is claimed as
+ * the thread's own — one of the three above — as `ignoreScrollToTop` before the
+ * library's scroll listener runs, which is the library's own way of saying
+ * "this read is mine". A second step back in a row is the reader's: a scrollbar
+ * dragged is a gesture nobody here can see, and it moves the box read after
+ * read. A read at the end, or at a position the spring wrote (`writes`), is the
+ * thread's whatever came before. Scrolling back to the end resumes the
+ * following.
  *
  * `atBottom` — the library's own 70px zone, read off the box — is what the
  * back-to-bottom button shows by. It goes when the reader asks for the end (a
@@ -169,6 +183,15 @@ export function useFollowBottom(): FollowBottom {
         return;
       }
       box.current = el;
+      // Where the last read left the box, whether it was a step back nobody has
+      // accounted for, and when the reader last gestured — the three facts the
+      // release is decided by.
+      let lastTop: number | null = null;
+      let stepped = false;
+      let gesturedAt = -Infinity;
+      const gesture = () => {
+        gesturedAt = performance.now();
+      };
       // Only where there is something to scroll up to: a wheel turned up on a
       // thread shorter than its box moves nothing, and a let go there would
       // stop the following with no scroll able to pick it back up.
@@ -176,10 +199,6 @@ export function useFollowBottom(): FollowBottom {
         if (el.scrollHeight > el.clientHeight) stopScroll();
       };
       const onWheel = (e: WheelEvent) => {
-        // Up only, and only where the thread can move: a wheel turned up at
-        // the very top scrolls nothing, and a let go there would stop the
-        // following with no scroll able to pick it back up.
-        if (e.deltaY >= 0 || el.scrollTop <= 0) return;
         // The wheel belongs to the innermost box it can scroll: a preview or
         // a diff with its own scrollbar takes it, and the thread must not let
         // go for a scroll that never moves it. At the inner box's own top the
@@ -195,6 +214,10 @@ export function useFollowBottom(): FollowBottom {
           }
           node = node.parentElement;
         }
+        // Up only, and only where the thread can move: a wheel turned up at
+        // the very top scrolls nothing, and a let go there would stop the
+        // following with no scroll able to pick it back up.
+        if (e.deltaY >= 0 || el.scrollTop <= 0) return;
         letGo();
       };
       // These keys scroll the box natively; the app answers to no shortcut
@@ -202,14 +225,32 @@ export function useFollowBottom(): FollowBottom {
       const onKey = (e: KeyboardEvent) => {
         if (e.key === "PageUp" || e.key === "ArrowUp" || e.key === "Home") letGo();
       };
+      // A hand on the thread: dragging its scrollbar, or selecting what is in
+      // it. The drag of an overlay scrollbar never reaches the document, so it
+      // is the second read in a row that tells that one apart (see `onScroll`).
+      const onPointer = (e: PointerEvent) => {
+        if (e.type === "pointermove" && e.buttons === 0) return;
+        gesture();
+      };
       const onScroll = () => {
         const top = el.scrollTop;
         const toEnd = el.scrollHeight - el.clientHeight - top;
-        // At the end (within a pixel: the library's own target is a pixel above
-        // the bottom), or at a position our spring wrote — the read is ours,
-        // not the reader's. Said before the library's listener runs, this is
-        // what makes it skip the read, exactly as it does its own writes.
-        const mine = state.isAtBottom && (toEnd <= SLACK || ours(top));
+        const trailNow = ours(top);
+        const oursNow = toEnd <= SLACK || trailNow;
+        // A step back, and one nobody has accounted for: the browser moves the
+        // box on its own (see the note on the hook), and a lone step of its is
+        // not the reader's, while a second one in a row is.
+        const back = lastTop !== null && top < lastTop - SLACK;
+        const gest = performance.now() - gesturedAt <= GESTURE_MS;
+        // At the end, or on a position the spring wrote, a read is the thread's
+        // whatever came before it: the box easing back from an overscroll is at
+        // its end with `toEnd` below zero, and every step of that settle is a
+        // read of ours — two of them in a row stopped the following in the live
+        // log this rule came from.
+        const theirs = back && !oursNow && (gest || stepped);
+        // Claimed before the library's listener runs: this is what makes it skip
+        // the read, exactly as it does its own writes.
+        const mine = state.isAtBottom && !theirs && (oursNow || back);
         if (mine) {
           state.ignoreScrollToTop = top;
           if (toEnd <= AT_END_PX) setAtBottom(true);
@@ -224,17 +265,23 @@ export function useFollowBottom(): FollowBottom {
           setAtBottom(toEnd <= AT_END_PX);
         }
         startSampling();
+        lastTop = top;
+        stepped = back && !oursNow && !theirs;
       };
       // The scroll listener goes on first: the claim above holds only if it is
       // already made when the library's own listener looks at the read.
       el.addEventListener("scroll", onScroll, { passive: true });
       el.addEventListener("wheel", onWheel, { passive: true });
       el.addEventListener("keydown", onKey);
+      el.addEventListener("pointerdown", onPointer, { passive: true });
+      el.addEventListener("pointermove", onPointer, { passive: true });
       stickRef(el);
       return () => {
         el.removeEventListener("scroll", onScroll);
         el.removeEventListener("wheel", onWheel);
         el.removeEventListener("keydown", onKey);
+        el.removeEventListener("pointerdown", onPointer);
+        el.removeEventListener("pointermove", onPointer);
         // React runs a returned cleanup instead of calling the ref with null.
         // Nulling the library's current makes its handlers ignore this box;
         // their physical removal the library leaves to the detached element's
