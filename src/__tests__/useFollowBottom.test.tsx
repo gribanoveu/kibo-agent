@@ -86,6 +86,28 @@ function setup(start = 1000) {
     });
     await settle();
   };
+  // A hand on the thread — a selection begun, a pressed scrollbar — is a
+  // gesture the hook can see.
+  const pointerDown = async () => {
+    act(() => {
+      box.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    });
+    await settle();
+  };
+  // A hand on the scrollbar: reads in a row, which is what tells a drag of the
+  // reader's from the browser moving the box once. The first read is where the
+  // box already stood — the browser reported the spring's last write — and the
+  // rest are the drag itself.
+  const dragTo = async (...tops: number[]) => {
+    act(() => {
+      box.dispatchEvent(new Event("scroll"));
+      for (const top of tops) {
+        box.scrollTop = top;
+        box.dispatchEvent(new Event("scroll"));
+      }
+    });
+    await settle();
+  };
   // The box itself gets taller — the composer shrank after a send, the window
   // grew: the browser clamps scrollTop back with the content unchanged.
   const boxGrowsTo = async (next: number) => {
@@ -135,6 +157,8 @@ function setup(start = 1000) {
     wheelUp,
     wheelOn,
     nested,
+    dragTo,
+    pointerDown,
     end,
     openChat,
     queryByTitle: view.queryByTitle,
@@ -257,25 +281,85 @@ describe("following the end of the thread", () => {
   });
 
   test("a drag up lets go, and the thread stays where the reader left it", async () => {
-    const { box, grow, userScrollsTo } = setup();
+    const { box, grow, dragTo } = setup();
     await grow(200);
-    await userScrollsTo(400);
-    await userScrollsTo(380);
+    await dragTo(400, 380);
     await grow(200);
     expect(box.scrollTop).toBe(380);
   });
 
-  test("a lone scrollbar click lets go on its single read", async () => {
-    const { box, grow, userScrollsTo } = setup();
+  /// A single step back with nobody's hand on the thread is not the reader's:
+  /// WebKit moves the box itself — the clamp of a box that grew, a commit that
+  /// lands a frame late. A reader's scroll is a gesture (the wheel, the keys) or
+  /// a drag, and a drag reads step by step.
+  test("a lone step back nobody asked for does not let go", async () => {
+    const { box, grow, userScrollsTo, end } = setup();
     await grow(0);
+    await userScrollsTo(end()); // a read at the end, as the spring leaves constantly
+    await userScrollsTo(400); // one step back, unasked
+    await grow(200);
+    await glide();
+    expect(box.scrollTop).toBeCloseTo(end(), 0);
+  });
+
+  /// At the end wins over a gesture: a hand on the thread while the box is
+  /// still at its end — an overscroll easing back — must not let go of it.
+  test("a hand on the thread at the end does not let go", async () => {
+    const { box, grow, dragTo, pointerDown, end } = setup();
+    await grow(200);
+    await settle();
+    await pointerDown();
+    await dragTo(end() + 20, end() + 2, end() + 1);
+    await grow(200);
+    await glide();
+    expect(box.scrollTop).toBeCloseTo(end(), 0);
+  });
+
+  /// The box beyond its end — an overscroll — eases back down, and every step
+  /// of that settle is a step back while the box is at its end. Taken for the
+  /// reader's, two of them stopped the following in the live log this rule came
+  /// from.
+  test("an overscroll settling back onto the end does not let go", async () => {
+    const { box, grow, dragTo, end } = setup();
+    await grow(200);
+    await settle();
+    await dragTo(end() + 20, end() + 8, end() - 4);
+    await grow(200);
+    await glide();
+    expect(box.scrollTop).toBeCloseTo(end(), 0);
+  });
+
+  /// The case this rule was written for (`docs/65-stick-to-bottom.md`, SB-1e):
+  /// a note steered into a running turn is read by a round and becomes a `steer`
+  /// block in its place, and WebKit's scroll anchoring moves the position 459px
+  /// up in one read with the thread's height unchanged. Not the reader's — and
+  /// the following used to stop there for the rest of the turn.
+  test("a block replaced at the end steps the box back, and the following holds", async () => {
+    const { box, grow, userScrollsTo, end } = setup();
+    await grow(0);
+    await userScrollsTo(end());
+    await userScrollsTo(box.scrollTop - 459);
+    await grow(120);
+    await glide();
+    expect(box.scrollTop).toBeCloseTo(end(), 0);
+  });
+
+  /// A hand on the thread is a gesture the hook can see, so a step back after
+  /// it is the reader's at once, without waiting for the second read.
+  test("a step back right after a press on the thread lets go", async () => {
+    const { box, grow, pointerDown, userScrollsTo, end } = setup();
+    await grow(0);
+    await userScrollsTo(end());
+    await pointerDown();
     await userScrollsTo(400);
     await grow(200);
     expect(box.scrollTop).toBe(400);
   });
 
   test("returning to the end picks following back up", async () => {
-    const { box, grow, userScrollsTo, end } = setup();
+    const { box, grow, userScrollsTo, wheelUp, end } = setup();
     await grow(0);
+    await wheelUp();
     await userScrollsTo(400);
     await grow(200);
     await userScrollsTo(end());
@@ -333,7 +417,7 @@ describe("following the end of the thread", () => {
   /// read of ours is the frame before, not the whole stream behind it. A drag
   /// that lands where the spring passed must still let go.
   test("a drag inside the ground the spring covered lets go", async () => {
-    const { box, grow, userScrollsTo } = setup();
+    const { box, grow, dragTo } = setup();
     for (let i = 0; i < 20; i += 1) {
       await grow(30); // a word of the answer, over and over
       // The browser reports each write of the spring; this read stands in.
@@ -343,9 +427,9 @@ describe("following the end of the thread", () => {
       await settle(10);
     }
     const put = box.scrollTop;
-    await userScrollsTo(put - 100); // a throw up through it
+    await dragTo(put - 100, put - 110); // a throw up through it
     await grow(30);
-    expect(box.scrollTop).toBe(put - 100);
+    expect(box.scrollTop).toBe(put - 110);
   });
 
   /// Under load the commits come late one after another: the first is ours, and
@@ -424,11 +508,11 @@ describe("following the end of the thread", () => {
         if (op.target !== rendered.box) continue;
         balance.set(op.type, (balance.get(op.type) ?? 0) + op.delta);
       }
-      // The hook's wheel and keydown are removed by its cleanup. The
-      // library's scroll/wheel physically stay on the detached element (its
-      // unmount removes nothing), but its attach removes from the just-set
-      // current first, so those phantom removals balance the count to zero.
-      expect([...balance.keys()].sort()).toEqual(["keydown", "scroll", "wheel"]);
+      // The hook's wheel, keydown and pointer listeners are removed by its
+      // cleanup. The library's scroll/wheel physically stay on the detached
+      // element (its unmount removes nothing), but its attach removes from the
+      // just-set current first, so those phantom removals balance to zero.
+      expect([...balance.keys()].sort()).toEqual(["keydown", "pointerdown", "pointermove", "scroll", "wheel"]);
       expect([...balance.values()].every((n) => n === 0)).toBe(true);
     } finally {
       proto.addEventListener = realAdd;
