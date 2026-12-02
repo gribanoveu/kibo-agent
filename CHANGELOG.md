@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-02 The box's settings panel stays inside the box: it hangs from the row it is opened in — which spans the box — rather than from the chip, so at the column's 400px minimum the 320px panel no longer reaches 36px past the composer's left edge, over the sidebar. It still opens right above that row: over the box's bottom where the row sits under the box in a narrow window, 11px above the chip rather than a box-height away
 - 2026-12-02 The settings and log segments keep their own capital now that the shared style no longer capitalises: the request log reads «Вкл» / «Выкл» and the tool log «Пишется» / «Выключено» again, and the mode chip says the mode it is in — «Что агент может делать — Аналитик» — where the icon alone left it to be guessed
 - 2026-12-02 Settings: the interface/reply language hints live on the label's ⓘ instead of a paragraph under the choice; Appearance puts text size and long lines above the themes; the long-lines choices read «Переносить» / «Прокручивать вбок» («Wrap» / «Scroll sideways») with a capital, as a normal choice; a usage tile's note wraps to a second line instead of being cut at the tile's edge; the ⓘ beside a label is centred on its line with a little air from the words, and no double gap where the row already spaces its children
 - 2026-12-02 The processes and helpers panes, when empty, read as the meetings' empty page — icon and words together, centred in the pane, icon left and words right so a short pane never grows a scrollbar — instead of a line at the top left

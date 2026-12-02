@@ -151,6 +151,10 @@
 /* Where the message is worked on, and what it goes out with. The folder side
    and the settings give up width together; the balance keeps its own. */
 .composer-strip {
+  /* The settings panel hangs from here: this row spans the box, where the chip
+     it was opened from sits near the row's middle — a panel anchored to the
+     chip hung past the box's left edge on a narrow column. */
+  position: relative;
   flex: none;
   display: flex;
   align-items: center;
@@ -176,7 +180,7 @@
 
 .composer-wrap {
   /* What may hang from the box as a whole stays inside it; the settings panel
-     hangs from its own chip, one level down. */
+     hangs from the strip, one level down (ComposerSettings.css). */
   position: relative;
   /* Two percent of the reading width wider than the text on each side, plus
      the box's own 14px side margins twice: on a wide monitor the box overhangs

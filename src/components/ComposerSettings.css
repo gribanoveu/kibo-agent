@@ -1,8 +1,9 @@
-/* The panel hangs from the chip it was opened from, so it opens right above the
-   row that asked for it rather than above the box; short of room the model's
-   name ellipsises, down to what keeps the words round it whole. */
+/* The panel hangs from the strip the chip sits in, not from the chip itself:
+   the strip spans the box, so a 320px panel stays inside it however narrow the
+   column is, while a chip near the row's middle carried the panel past the
+   box's left edge. Short of room the model's name ellipsises, down to what
+   keeps the words round it whole. */
 .composer-settings {
-  position: relative;
   flex: 0 1 auto;
   min-width: 180px;
   max-width: 55%;
@@ -68,7 +69,7 @@
   flex-direction: column;
   gap: 2px;
   width: 320px;
-  max-width: calc(100vw - 24px);
+  max-width: calc(100% - 8px);
   padding: 4px;
   background: var(--bg-menu);
   border: 1px solid var(--border);

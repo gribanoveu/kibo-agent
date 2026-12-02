@@ -50,7 +50,6 @@
 /* The box and the strip under it — the agent's, measured the same, so the
    thread above is as tall in either mode. */
 .plain-composer-wrap {
-  /* The settings panel hangs from here. */
   position: relative;
   /* As the agent's box (Composer.css): two percent of the reading width wider
      than the text on each side, plus the box's own 14px side margins twice,
@@ -63,6 +62,10 @@
   flex-direction: column;
 }
 .plain-tab {
+  /* The settings panel hangs from here, as the agent's (ComposerSettings.css):
+     this row spans the card, where the chip it was opened from sits near the
+     row's middle. */
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
