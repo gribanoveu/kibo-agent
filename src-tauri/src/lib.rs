@@ -427,6 +427,8 @@ pub fn run() {
             commands::mongo::mongo_connections,
             commands::mongo::mongo_connection_save,
             commands::mongo::mongo_connection_delete,
+            commands::mongo::mongo_disconnect,
+            commands::mongo::mongo_connection_string,
             commands::mongo::mongo_connection_test,
             commands::mongo::mongo_databases,
             commands::mongo::mongo_collections,

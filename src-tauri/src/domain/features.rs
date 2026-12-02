@@ -117,7 +117,8 @@ impl Feature {
                 summary: "A MongoDB page: your connections, their documents, queries and indexes.",
                 description: "A MongoDB page in the spirit of Compass: your connections, their databases and collections; \
                     documents found with a filter, a sort and a projection, edited, added and deleted; aggregations; indexes. \
-                    Connection strings are sealed on this computer as the API keys are, and the window never sees a password. \
+                    Connection strings are sealed on this computer as the API keys are; the window sees only a masked \
+                    address, and the full string reaches it only for the explicit copy-connection-string action. \
                     The agent reads the connections you open to it — finds a collection by its name, looks at its fields, \
                     finds, counts and aggregates — and writes nothing.",
                 enabled_by_default: false,

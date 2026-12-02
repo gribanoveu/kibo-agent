@@ -1,7 +1,7 @@
-import { t, type PluralBase } from "../lib/i18n";
+import { errorText, t, type PluralBase } from "../lib/i18n";
 import { InfoTip } from "./InfoTip";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, CopyPlus, Database, Eye, History, Lightbulb, Loader2, Minus, MoreHorizontal, Pencil, Play, Plus, RefreshCw, Settings2, Table, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, CopyPlus, Database, Eye, History, Lightbulb, Loader2, Minus, MoreHorizontal, Pencil, Play, Plus, RefreshCw, Table, Trash2, X } from "lucide-react";
 import { Dropdown } from "./Dropdown";
 import { ErrorNote } from "./ErrorNote";
 import { Modal } from "./Modal";
@@ -9,10 +9,10 @@ import { Page, PageEmpty } from "./Page";
 import { Switch } from "./Switch";
 import { Tabs } from "./Tabs";
 import { useCopied } from "../hooks/useCopied";
-import { useMongoAggregation, useMongoConnections, useMongoDocuments, useMongoIndexes, useMongoTree } from "../hooks/useMongo";
+import { useMongoAggregation, useMongoConnections, useMongoDocuments, useMongoForest, useMongoIndexes, type ConnectionTree } from "../hooks/useMongo";
 import { useStoredState } from "../hooks/useStoredState";
 import { sizeLabel } from "../lib/prototype";
-import { forgetHistory, historyKey, isHistory, newDocument, pageRange, ranAgo, remember, withoutId, type QueryRan, type QueryRun, type FindRequest, type IndexView, type MongoConnection, type FieldChange, type MongoDocument, type MongoTarget, type Shown } from "../lib/mongo";
+import { forgetHistory, historyKey, isHistory, mongoConnectionString, newDocument, pageRange, ranAgo, remember, withoutId, type QueryRan, type QueryRun, type FindRequest, type IndexView, type MongoConnection, type FieldChange, type MongoDocument, type MongoTarget, type Shown } from "../lib/mongo";
 import { apply, erased, EXAMPLES, knownFields, suggest, typed, type Edit as TextEdit, type KnownField, type QueryKind, type Suggestion } from "../lib/mongoQuery";
 import { matches } from "../lib/shortcuts";
 import type { PageContext } from "./pages";
@@ -33,8 +33,6 @@ type Form = { id?: string; name: string; uri: string; agent: boolean; saved?: st
 // A collection to drop names its connection: the one asked about, whatever is chosen when Drop is pressed.
 type Confirm = { what: "connection"; connection: MongoConnection } | { what: "collection"; target: MongoTarget };
 
-const isId = (value: unknown): value is string | null => value === null || typeof value === "string";
-
 const LIMITS = [10, 20, 50, 100];
 
 /** Documents past this many fields are folded until asked for. */
@@ -45,48 +43,97 @@ const FOLDED_FIELDS = 14;
  * (docs/44-mongodb.md): a saved connection's databases and collections on the
  * left; on the right a collection's documents — found with a filter, a sort
  * and a projection, edited, added, deleted — its aggregations and its indexes.
- * Query text is mongosh's. Connection strings are sealed in the backend; this
- * page only ever sees them masked.
+ * Query text is mongosh's. Connection strings are sealed in the backend: the
+ * page sees them masked, and a full one crosses only for the explicit copy
+ * into the clipboard, which hands it on and shows nothing of it (docs/68).
  */
 export function MongoPage(_: PageContext) {
   const store = useMongoConnections();
-  const [chosen, setChosen] = useStoredState<string | null>("mongo.connection", null, isId);
-  const connection = store.connections.find((c) => c.id === chosen) ?? store.connections[0] ?? null;
-  // Bumped when a saved connection gets a new URI: same id, another server — what was read from the last one goes.
-  const [server, setServer] = useState(0);
-  const tree = useMongoTree(connection?.id ?? null, server);
-  // The tabs belong to the connection they were opened on: another one chosen
-  // shows none from its first render, so no tab of the last one reads from it.
-  const on = connection ? `${connection.id}#${server}` : null;
+  // Bumped per connection when a saved one gets a new URI: same id, another
+  // server — what was read from the last one goes.
+  const [servers, setServers] = useState<Record<string, number>>({});
+  const forest = useMongoForest(store.connections, servers);
+  const connKey = (id: string) => `${id}#${servers[id] ?? 0}`;
+  // The sidebar lists every connection (docs/68), so nothing is "chosen": the
+  // open tabs say which connection reads, and they belong to the one they were
+  // opened on — another one's tabs never read from it.
   const [opened, setOpened] = useState<{ connection: string | null; tabs: Open[]; active: string | null }>({ connection: null, tabs: [], active: null });
-  const { tabs, active } = opened.connection === on ? opened : { tabs: [], active: null };
-  const setActive = (key: string | null) => setOpened({ connection: on, tabs, active: key });
+  const { tabs, active } = opened;
+  const setActive = (key: string | null) => setOpened((was) => ({ ...was, active: key }));
   const selected = tabs.find((t) => keyOf(t) === active) ?? null;
+  const shown = store.connections.find((c) => connKey(c.id) === opened.connection) ?? null;
+  // A connection given a new URI is another server: tabs opened on the last one
+  // close with it, as a deleted connection's do.
+  useEffect(() => {
+    setOpened((was) =>
+      was.connection !== null && !store.connections.some((c) => connKey(c.id) === was.connection)
+        ? { connection: null, tabs: [], active: null }
+        : was,
+    );
+  }, [store.connections, servers]);
   const [form, setForm] = useState<Form | null>(null);
-  const [creating, setCreating] = useState<{ database: string; collection: string } | null>(null);
+  const [creating, setCreating] = useState<{ connection: string; database: string; collection: string } | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
 
+  // What became of the last connection copy, under its row for a moment: the
+  // string goes to the clipboard, so nothing on screen would say it arrived —
+  // and a clipboard that refuses it must not go unsaid either (docs/68).
+  const [note, setNote] = useState<{ connection: string; text: string; failed: boolean } | null>(null);
+  const noteTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(noteTimer.current), []);
+  const say = (connection: string, text: string, failed = false) => {
+    setNote({ connection, text, failed });
+    clearTimeout(noteTimer.current);
+    noteTimer.current = setTimeout(() => setNote(null), 2200);
+  };
+  /** The saved string straight to the clipboard, never to the screen. */
+  const copyString = async (id: string) => {
+    let text: string;
+    try {
+      text = await mongoConnectionString(id);
+    } catch (e) {
+      say(id, errorText(e), true);
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      say(id, t("ui.mongo.copied"));
+    } catch {
+      say(id, t("ui.mongo.copy_failed"), true);
+    }
+  };
+
   // From the state as it is by then: both also run after an await.
-  const openTab = (open: Open) =>
+  const openTab = (id: string, open: Open) =>
     setOpened((was) => {
-      const all = was.connection === on ? was.tabs : [];
-      return { connection: on, tabs: all.some((t) => keyOf(t) === keyOf(open)) ? all : [...all, open], active: keyOf(open) };
+      const key = connKey(id);
+      const all = was.connection === key ? was.tabs : [];
+      return { connection: key, tabs: all.some((t) => keyOf(t) === keyOf(open)) ? all : [...all, open], active: keyOf(open) };
     });
-  const closeTab = (open: Open) =>
+  const closeTab = (open: Open, key: string | null = opened.connection) =>
     setOpened((was) => {
-      const rest = (was.connection === on ? was.tabs : []).filter((t) => keyOf(t) !== keyOf(open));
-      const active = was.connection === on && was.active !== keyOf(open) ? was.active : rest.length > 0 ? keyOf(rest[rest.length - 1]) : null;
-      return { connection: on, tabs: rest, active };
+      if (was.connection !== key) return was;
+      const rest = was.tabs.filter((t) => keyOf(t) !== keyOf(open));
+      const active = was.active !== keyOf(open) ? was.active : rest.length > 0 ? keyOf(rest[rest.length - 1]) : null;
+      return { connection: key, tabs: rest, active };
     });
+
+  // Let a connection go: its tabs read from a server it is no longer joined
+  // to, so they close with it (docs/68); the next expand joins again.
+  const disconnect = async (id: string) => {
+    const key = connKey(id);
+    const done = await forest.disconnect(id);
+    if (done) setOpened((was) => (was.connection === key ? { connection: null, tabs: [], active: null } : was));
+  };
 
   // One at a time: a held or doubled Enter would make it again, and the second's "already exists" would show.
   const making = useRef(false);
   const createCollection = async () => {
     if (!creating || making.current) return;
     making.current = true;
-    const made = await tree.createCollection(creating.database.trim(), creating.collection.trim()).finally(() => (making.current = false));
+    const made = await forest.createCollection(creating.connection, creating.database.trim(), creating.collection.trim()).finally(() => (making.current = false));
     if (made) {
-      openTab({ database: creating.database.trim(), collection: creating.collection.trim() });
+      openTab(creating.connection, { database: creating.database.trim(), collection: creating.collection.trim() });
       setCreating(null);
     }
   };
@@ -96,7 +143,7 @@ export function MongoPage(_: PageContext) {
       forgetHistory(c.connection.id);
       setForm(null);
     }
-    if (c.what === "collection" && (await tree.dropCollection(c.target))) closeTab(c.target);
+    if (c.what === "collection" && (await forest.dropCollection(c.target))) closeTab(c.target, connKey(c.target.connection));
   };
 
   return (
@@ -105,26 +152,6 @@ export function MongoPage(_: PageContext) {
       bar={
         store.connections.length > 0 && (
           <>
-            <Dropdown
-              label={
-                <span className="mongo-connection-label">
-                  <Database size={14} />
-                  {connection?.name ?? t("ui.mongo.connection")}
-                </span>
-              }
-              title={connection?.address}
-              heading={t("ui.mongo.connection")}
-              options={store.connections.map((c) => ({ value: c.id, label: c.name, hint: c.address }))}
-              value={connection?.id ?? ""}
-              onPick={setChosen}
-              below
-            />
-            {connection && (
-              <button type="button" className="btn btn-ghost" title={t("ui.mongo.change_connection")} onClick={() => setForm({ id: connection.id, name: connection.name, uri: "", agent: connection.agent, saved: connection.address })}>
-                <Settings2 size={14} />
-                {t("ui.mongo.edit")}
-              </button>
-            )}
             <button type="button" className="btn btn-ghost" onClick={() => setForm({ name: "", uri: "", agent: false })}>
               <Plus size={14} />
               {t("ui.mongo.new_connection")}
@@ -148,55 +175,96 @@ export function MongoPage(_: PageContext) {
         </PageEmpty>
       ) : (
         <div className="mongo-layout">
-          <nav className="mongo-tree" aria-label={t("ui.mongo.databases")}>
-            <div className="mongo-tree-head">
-              <span>{t("ui.mongo.databases")}</span>
-              <button type="button" className="mongo-icon-button" title={t("ui.mongo.new_collection")} aria-label={t("ui.mongo.new_collection")} onClick={() => setCreating({ database: selected?.database ?? "", collection: "" })}>
-                <Plus size={14} />
-              </button>
-              <button type="button" className="mongo-icon-button" title={t("ui.mongo.read_again")} aria-label={t("ui.mongo.read_again.aria")} disabled={tree.busy} onClick={() => void tree.refresh()}>
-                <RefreshCw size={13} />
-              </button>
-            </div>
-            {tree.error && <p className="mongo-error">{tree.error}</p>}
-            {!tree.error && tree.busy && tree.databases.length === 0 && <p className="mongo-quiet">{t("ui.mongo.connecting")}</p>}
-            <ul className="mongo-tree-list">
-              {tree.databases.map((db) => {
-                const open = tree.open.includes(db.name);
-                return (
-                  <li key={db.name}>
-                    <button type="button" className="mongo-tree-db" aria-expanded={open} onClick={() => tree.toggle(db.name)}>
-                      {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+          <nav className="mongo-tree" aria-label={t("ui.mongo.connections")}>
+            {/* Every saved connection a row, as Compass's sidebar: asleep until
+                expanded, and the place its disconnect / copy / edit / delete live. */}
+            {store.connections.map((c) => {
+              const tree: ConnectionTree = forest.trees[c.id] ?? { expanded: false, connected: false, busy: false, error: null, databases: [], collections: {}, open: [] };
+              return (
+                <div key={c.id} className="mongo-conn-block" role="group" aria-label={c.name}>
+                  <div className="mongo-conn">
+                    <button type="button" className="mongo-conn-toggle" aria-expanded={tree.expanded} title={c.address} onClick={() => forest.expand(c.id)}>
+                      {tree.expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                       <Database size={13} className="mongo-tree-icon" />
-                      <span className="mongo-tree-name">{db.name}</span>
-                      <span className="mongo-quiet">{sizeLabel(db.sizeOnDisk)}</span>
+                      <span className="mongo-conn-name">{c.name}</span>
                     </button>
-                    {open && (
-                      <ul className="mongo-tree-list" aria-label={t("ui.mongo.collections_of", { database: db.name })}>
-                        {(tree.collections[db.name] ?? []).map((c) => {
-                          const on = selected?.database === db.name && selected.collection === c.name;
+                    <Dropdown
+                      label={<MoreHorizontal size={14} aria-label={t("ui.mongo.connection_actions")} />}
+                      title={t("ui.mongo.connection_actions")}
+                      options={[
+                        { value: "disconnect", label: t("ui.mongo.disconnect") },
+                        { value: "copy", label: t("ui.mongo.copy_string") },
+                        { value: "edit", label: t("ui.mongo.edit") },
+                        { value: "delete", label: t("ui.common.delete") },
+                      ]}
+                      value=""
+                      onPick={(what) => {
+                        if (what === "disconnect") void disconnect(c.id);
+                        else if (what === "copy") void copyString(c.id);
+                        else if (what === "edit") setForm({ id: c.id, name: c.name, uri: "", agent: c.agent, saved: c.address });
+                        else setConfirm({ what: "connection", connection: c });
+                      }}
+                      below
+                    />
+                  </div>
+                  {note?.connection === c.id && (
+                    <p className={`mongo-conn-note ${note.failed ? "mongo-error" : "mongo-ok"}`}>{note.text}</p>
+                  )}
+                  {tree.expanded && (
+                    <>
+                      <div className="mongo-tree-head">
+                        <span>{t("ui.mongo.databases")}</span>
+                        <button type="button" className="mongo-icon-button" title={t("ui.mongo.new_collection")} aria-label={t("ui.mongo.new_collection")} disabled={!tree.connected} onClick={() => setCreating({ connection: c.id, database: shown?.id === c.id ? (selected?.database ?? "") : "", collection: "" })}>
+                          <Plus size={14} />
+                        </button>
+                        <button type="button" className="mongo-icon-button" title={t("ui.mongo.read_again")} aria-label={t("ui.mongo.read_again.aria")} disabled={tree.busy || !tree.connected} onClick={() => void forest.refresh(c.id)}>
+                          <RefreshCw size={13} />
+                        </button>
+                      </div>
+                      {tree.error && <p className="mongo-error">{tree.error}</p>}
+                      {!tree.error && tree.busy && tree.databases.length === 0 && <p className="mongo-quiet">{t("ui.mongo.connecting")}</p>}
+                      <ul className="mongo-tree-list">
+                        {tree.databases.map((db) => {
+                          const open = tree.open.includes(db.name);
                           return (
-                            <li key={c.name}>
-                              <button
-                                type="button"
-                                className={`mongo-tree-collection${on ? " on" : ""}`}
-                                aria-current={on ? "true" : undefined}
-                                onClick={() => openTab({ database: db.name, collection: c.name })}
-                              >
-                                {c.kind === "view" ? <Eye size={13} className="mongo-tree-icon" /> : <Table size={13} className="mongo-tree-icon" />}
-                                <span className="mongo-tree-name">{c.name}</span>
-                                {c.kind !== "collection" && <span className="mongo-kind">{c.kind}</span>}
+                            <li key={db.name}>
+                              <button type="button" className="mongo-tree-db" aria-expanded={open} onClick={() => forest.toggle(c.id, db.name)}>
+                                {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                                <Database size={13} className="mongo-tree-icon" />
+                                <span className="mongo-tree-name">{db.name}</span>
+                                <span className="mongo-quiet">{sizeLabel(db.sizeOnDisk)}</span>
                               </button>
+                              {open && (
+                                <ul className="mongo-tree-list" aria-label={t("ui.mongo.collections_of", { database: db.name })}>
+                                  {(tree.collections[db.name] ?? []).map((coll) => {
+                                    const on = shown?.id === c.id && selected?.database === db.name && selected.collection === coll.name;
+                                    return (
+                                      <li key={coll.name}>
+                                        <button
+                                          type="button"
+                                          className={`mongo-tree-collection${on ? " on" : ""}`}
+                                          aria-current={on ? "true" : undefined}
+                                          onClick={() => openTab(c.id, { database: db.name, collection: coll.name })}
+                                        >
+                                          {coll.kind === "view" ? <Eye size={13} className="mongo-tree-icon" /> : <Table size={13} className="mongo-tree-icon" />}
+                                          <span className="mongo-tree-name">{coll.name}</span>
+                                          {coll.kind !== "collection" && <span className="mongo-kind">{coll.kind}</span>}
+                                        </button>
+                                      </li>
+                                    );
+                                  })}
+                                  {tree.collections[db.name]?.length === 0 && <li className="mongo-quiet mongo-tree-empty">{t("ui.mongo.no_collections")}</li>}
+                                </ul>
+                              )}
                             </li>
                           );
                         })}
-                        {tree.collections[db.name]?.length === 0 && <li className="mongo-quiet mongo-tree-empty">{t("ui.mongo.no_collections")}</li>}
                       </ul>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
+                    </>
+                  )}
+                </div>
+              );
+            })}
           </nav>
 
           <section className="mongo-main" aria-label={selected ? keyOf(selected) : t("ui.mongo.collection")}>
@@ -224,20 +292,19 @@ export function MongoPage(_: PageContext) {
               </div>
             )}
             {/* Every open tab stays mounted, so its query and page are there when it comes back. */}
-            {connection &&
+            {shown &&
               tabs.map((tab) => (
                 <div key={keyOf(tab)} className="mongo-open" hidden={keyOf(tab) !== active}>
-                  <Collection target={{ connection: connection.id, ...tab }} onDrop={() => setConfirm({ what: "collection", target: { connection: connection.id, ...tab } })} />
+                  <Collection target={{ connection: shown.id, ...tab }} onDrop={() => setConfirm({ what: "collection", target: { connection: shown.id, ...tab } })} />
                 </div>
               ))}
-            {tabs.length === 0 && <p className="mongo-quiet mongo-pick">{tree.databases.length > 0 ? t("ui.mongo.pick") : ""}</p>}
+            {tabs.length === 0 && <p className="mongo-quiet mongo-pick">{shown && (forest.trees[shown.id]?.databases.length ?? 0) > 0 ? t("ui.mongo.pick") : ""}</p>}
           </section>
         </div>
       )}
 
       <ConnectionForm form={form} onChange={setForm} store={store} onSaved={(id, moved) => {
-          setChosen(id);
-          if (moved) setServer((n) => n + 1);
+          if (moved) setServers((s) => ({ ...s, [id]: (s[id] ?? 0) + 1 }));
         }} onDelete={(c) => setConfirm({ what: "connection", connection: c })} />
 
       <Modal
@@ -249,7 +316,7 @@ export function MongoPage(_: PageContext) {
             <button type="button" className="btn btn-ghost" onClick={() => setCreating(null)}>
               {t("ui.common.cancel")}
             </button>
-            <button type="button" className="btn btn-primary" disabled={!creating?.database.trim() || !creating?.collection.trim() || tree.busy} onClick={() => void createCollection()}>
+            <button type="button" className="btn btn-primary" disabled={!creating?.database.trim() || !creating?.collection.trim() || (creating ? forest.trees[creating.connection]?.busy : false)} onClick={() => void createCollection()}>
               {t("ui.mongo.create")}
             </button>
           </>
@@ -272,7 +339,7 @@ export function MongoPage(_: PageContext) {
             }}
           />
         </label>
-        {tree.error && <p className="mongo-error">{tree.error}</p>}
+        {creating && forest.trees[creating.connection]?.error && <p className="mongo-error">{forest.trees[creating.connection]?.error}</p>}
       </Modal>
 
       <ConfirmModal

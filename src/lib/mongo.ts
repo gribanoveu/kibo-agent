@@ -56,6 +56,18 @@ export async function mongoConnectionDelete(id: string): Promise<MongoConnection
   return invoke<MongoConnection[]>("mongo_connection_delete", { id });
 }
 
+/** A connection let go without deleting it: its client and open finds dropped. */
+export async function mongoDisconnect(connection: string): Promise<void> {
+  requireBackend();
+  return invoke<void>("mongo_disconnect", { connection });
+}
+
+/** The saved connection string, for the explicit copy action only — never shown. */
+export async function mongoConnectionString(connection: string): Promise<string> {
+  requireBackend();
+  return invoke<string>("mongo_connection_string", { connection });
+}
+
 /** The server's version. With no `uri`, the saved connection's. */
 export async function mongoConnectionTest(draft: ConnectionDraft): Promise<string> {
   requireBackend();
