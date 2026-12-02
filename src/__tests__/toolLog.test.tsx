@@ -181,4 +181,12 @@ describe("the log window", () => {
     );
     expect(screen.getByText(/The log is off/)).toBeTruthy();
   });
+
+  /// The two states side by side, each with a capital of its own: the shared
+  /// segment style stopped capitalising, so the catalogue has to say it.
+  test("the record switch names both states", () => {
+    view([]);
+    expect(screen.getByRole("radio", { name: "Recording" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: "Off" }).getAttribute("aria-checked")).toBe("false");
+  });
 });

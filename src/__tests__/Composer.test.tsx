@@ -241,7 +241,16 @@ describe("the conversation mode", () => {
     expect(approve).toBeTruthy();
     expect(approve?.closest(".composer-settings-panel")).toBeNull();
     openSettings();
-    expect(screen.getByTitle("What the agent may do")).toBeTruthy();
+    expect(screen.getByTitle("What the agent may do — Agent")).toBeTruthy();
+  });
+
+  /// The chip is an icon alone, so the mode it stands for is said where a screen
+  /// reader — or a reader who does not know the glyph — can find it.
+  test("names the mode in force on the chip", () => {
+    composer("agent");
+    composer("analyst");
+    expect(screen.getByTitle("What the agent may do — Agent")).toBeTruthy();
+    expect(screen.getByTitle("What the agent may do — Analyst")).toBeTruthy();
   });
 });
 

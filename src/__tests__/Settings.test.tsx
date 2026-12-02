@@ -204,8 +204,8 @@ describe("the settings dialog", () => {
     const { logging } = dialog();
     fireEvent.click(screen.getByText("Privacy"));
 
-    expect(screen.getByRole("radio", { name: "off" }).getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(screen.getByRole("radio", { name: "on" }));
+    expect(screen.getByRole("radio", { name: "Off" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("radio", { name: "On" }));
     expect(logging).toEqual([true]);
   });
 

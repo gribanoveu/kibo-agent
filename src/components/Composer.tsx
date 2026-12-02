@@ -532,7 +532,11 @@ export function Composer({
           <span className="composer-mode">
             <Dropdown
               right
-              title={t("ui.composer.panel.mode_title")}
+              // The icon says the mode to no one who does not know the glyph: the
+              // name carries it, as the approval chip's own words do.
+              title={t("ui.composer.panel.mode_current", {
+                mode: t(CONVERSATION_MODES.find((mode) => mode.value === conversation)?.label ?? "ui.mode.agent"),
+              })}
               heading={t("ui.composer.panel.mode")}
               label={
                 <span className="composer-chip-icon">
