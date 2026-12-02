@@ -1,8 +1,9 @@
 //! The MongoDB page's use cases (`docs/44-mongodb.md`): a connection saved,
 //! tested and forgotten; a collection browsed, queried and edited. The page's
 //! text is read here (`domain::mongo`), the URI comes from the sealed store,
-//! and the driver gets both — the window never sees a URI, and the driver
-//! never sees the window's text.
+//! and the driver gets both — the window sees only the mask (the full string
+//! crosses once, for the explicit copy), and the driver never sees the
+//! window's text.
 //!
 //! The model's tools, when they come (`docs/44-mongodb.md`), go through these
 //! same functions.
@@ -88,6 +89,21 @@ pub fn delete_connection(clients: &MongoClients, id: &str) -> Result<Vec<Connect
     mongo_store::delete(id)?;
     clients.forget(id);
     mongo_store::list()
+}
+
+/// A connection let go without deleting it (`docs/68-mongo-lazy-connect.md`): its
+/// client and its open finds dropped, made again from the saved URI on the next
+/// call. The saved connection itself stays in the list.
+pub fn disconnect(clients: &MongoClients, connection: &str) {
+    clients.forget(connection);
+}
+
+/// The saved connection string, for the page's explicit «copy» only (`docs/68`):
+/// the one place the raw URI crosses to the window, straight into the clipboard;
+/// everywhere else the window sees the mask. Only a saved connection's id resolves.
+pub fn connection_string(connection: &str) -> Result<String, MongoError> {
+    let uri = mongo_store::uri(connection)?;
+    Ok(secrecy::ExposeSecret::expose_secret(&uri).to_string())
 }
 
 /// The server's version — with the URI typed in the form, on a client made
@@ -342,6 +358,32 @@ mod tests {
             assert_eq!(delete_connection(&clients, &id).unwrap().len(), 1);
             assert!(!kept(), "a deleted connection's client goes");
             assert!(clients.client(&other, || Err(MongoError::NoName)).is_ok(), "the others' stay");
+        });
+    }
+
+    #[test]
+    fn disconnect_lets_the_client_go_but_keeps_the_connection_and_its_string() {
+        with_app_dir("mongo-service-disconnect", || {
+            let clients = MongoClients::default();
+            let list = save_connection(&clients, draft(None, "Local", Some("mongodb://u:pw@localhost"))).unwrap();
+            let id = list[0].id.clone();
+            let other = save_connection(&clients, draft(None, "Other", Some("mongodb://h"))).unwrap()[1].id.clone();
+            client(&clients, &id).unwrap();
+            client(&clients, &other).unwrap();
+            let kept = || clients.client(&id, || Err(MongoError::NoName)).is_ok();
+            assert!(kept());
+
+            disconnect(&clients, &id);
+            assert!(!kept(), "a disconnected connection's client goes");
+            assert!(clients.client(&other, || Err(MongoError::NoName)).is_ok(), "the others' stay");
+            // The connection itself stays, and its string is what was saved — unmasked,
+            // for the copy action alone.
+            assert_eq!(connections().unwrap().len(), 2);
+            assert_eq!(connection_string(&id).unwrap(), "mongodb://u:pw@localhost");
+            // A client is made again from the saved URI on the next call.
+            client(&clients, &id).unwrap();
+            assert!(kept());
+            assert!(connection_string("nope").is_err(), "only a saved id resolves");
         });
     }
 

@@ -126,12 +126,20 @@ nothing не уходит. Отвергнуто: копировать маску
 
 ## Нарезка
 
-**LC-1. Backend: disconnect и строка для копирования.** `services::mongo::disconnect`,
+**LC-1. Backend: disconnect и строка для копирования — сделано.** `services::mongo::disconnect`,
 `services::mongo::connection_string`, команды `mongo_disconnect` и `mongo_connection_string`,
-обёртки `mongoDisconnect` / `mongoConnectionString`, метод хука. Тесты: сервис —
+обёртки `mongoDisconnect` / `mongoConnectionString`. Тесты: сервис —
 disconnect сбрасывает клиент соединения и его find'ы, чужие клиенты остаются;
 `connection_string` возвращает сохранённую строку и ошибку для чужого id;
 architecture и data_policy зелёные; команды в манифесте.
+Мутационная проверка: 4 мутанта, все пойманы (disconnect — no-op; disconnect сбрасывает все;
+копирование отдаёт маску; копирование отдаёт пустое умолчание).
+Ревью сабагентом: 1 medium — абсолютные обещания «окно не видит пароль/URI» стали ложными;
+исправлено в заголовках `mongo_store.rs`/`services/mongo.rs`, описании фичи `features.rs`
+и локалях en/ru (включая `ui.mongo.no_connections`): окно видит маску, полная строка —
+лишь при явном копировании. Метод хука и UI — в LC-2.
+Не проверено: живой сервер (`live_server`, `#[ignore]`) — сброс find'ов при disconnect
+покрыт поведением `forget` в infra, юнит-тест find'ов без сервера невозможен.
 
 **LC-2. Frontend: ленивое дерево и «⋯».** `useMongoTree` без авто-подключения; строка
 соединения с шевроном и меню (Disconnect, Копировать строку, Изменить, Удалить);
