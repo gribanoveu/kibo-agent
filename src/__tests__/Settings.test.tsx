@@ -106,7 +106,8 @@ describe("the settings dialog", () => {
     const group = screen.getByRole("radiogroup", { name: "Reply language" });
     expect(within(group).getByRole("radio", { name: "Auto" }).getAttribute("aria-checked")).toBe("true");
     // Auto is the interface's own language now, and it is always said: the
-    // hint says so, because `auto` used to mean "say nothing".
+    // label's tip says so, because `auto` used to mean "say nothing".
+    fireEvent.click(group.closest(".modal-field")?.querySelector(".info-tip-btn") as HTMLElement);
     expect(screen.getByText(/said to the model on every turn/)).toBeDefined();
     fireEvent.click(within(group).getByRole("radio", { name: "Русский" }));
     expect(languages).toEqual(["russian"]);
@@ -177,8 +178,8 @@ describe("the settings dialog", () => {
     const { wraps } = dialog();
     fireEvent.click(screen.getByText("Appearance"));
     const group = screen.getByRole("radiogroup", { name: "Long lines in the file viewer" });
-    expect(group.querySelector('[aria-checked="true"]')?.textContent).toBe("wrap");
-    fireEvent.click(screen.getByRole("radio", { name: "scroll sideways" }));
+    expect(group.querySelector('[aria-checked="true"]')?.textContent).toBe("Wrap");
+    fireEvent.click(screen.getByRole("radio", { name: "Scroll sideways" }));
     expect(wraps).toEqual([false]);
   });
 
