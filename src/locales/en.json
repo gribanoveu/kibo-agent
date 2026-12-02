@@ -537,7 +537,7 @@
   "ui.chat.approval.allow": "Allow",
   "ui.chat.approval.also_runs": "Also runs, no approval needed: {tools}",
   "ui.chat.approval.always": "Always asks: {reason}",
-  "ui.chat.approval.always_allow": "Always",
+  "ui.chat.approval.always_allow": "Always allow",
   "ui.chat.approval.always_title": "Asked even when this tool is always allowed",
   "ui.chat.approval.deny": "Deny",
   "ui.chat.approval.preview_unavailable": "Preview unavailable: {reason}",

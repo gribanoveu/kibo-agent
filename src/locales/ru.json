@@ -537,7 +537,7 @@
   "ui.chat.approval.allow": "Разрешить",
   "ui.chat.approval.also_runs": "Ещё выполнится без одобрения: {tools}",
   "ui.chat.approval.always": "Всегда спрашивает: {reason}",
-  "ui.chat.approval.always_allow": "Всегда",
+  "ui.chat.approval.always_allow": "Всегда разрешать",
   "ui.chat.approval.always_title": "Спрашивает, даже если инструмент разрешён всегда",
   "ui.chat.approval.deny": "Отклонить",
   "ui.chat.approval.preview_unavailable": "Предпросмотр недоступен: {reason}",
