@@ -33,6 +33,23 @@ pub async fn mongo_connection_delete(id: String, clients: Clients<'_>) -> Result
     blocking(move || mongo::delete_connection(&clients, &id)).await
 }
 
+/// A connection let go without deleting it: its client and open finds dropped.
+#[tauri::command]
+pub async fn mongo_disconnect(connection: String, clients: Clients<'_>) -> Result<(), UiError> {
+    let clients = clients.inner().clone();
+    blocking(move || {
+        mongo::disconnect(&clients, &connection);
+        Ok::<_, UiError>(())
+    })
+    .await
+}
+
+/// The saved connection string, for the page's explicit copy into the clipboard.
+#[tauri::command]
+pub async fn mongo_connection_string(connection: String) -> Result<String, UiError> {
+    blocking(move || mongo::connection_string(&connection)).await
+}
+
 /// The server's version.
 #[tauri::command]
 pub async fn mongo_connection_test(draft: ConnectionDraft, clients: Clients<'_>) -> Result<String, UiError> {

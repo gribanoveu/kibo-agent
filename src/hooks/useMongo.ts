@@ -11,6 +11,7 @@ import {
   mongoConnectionTest,
   mongoConnections,
   mongoDatabases,
+  mongoDisconnect,
   mongoDelete,
   mongoFilterAdd,
   mongoCount,
@@ -109,68 +110,140 @@ export function useMongoConnections() {
   };
 }
 
-/** A connection's databases, and the collections of those opened. */
-/** `server` changes when the connection, kept by its id, was given another URI. */
-export function useMongoTree(connection: string | null, server = 0) {
-  const { busy, error, call } = useCalls(connection === null ? "" : `${connection}#${server}`);
-  const [databases, setDatabases] = useState<DatabaseInfo[]>([]);
-  const [collections, setCollections] = useState<Record<string, CollectionInfo[]>>({});
-  const [open, setOpen] = useState<string[]>([]);
+/** One connection's tree: asleep until its row is expanded (docs/68). */
+export type ConnectionTree = {
+  expanded: boolean;
+  connected: boolean;
+  busy: boolean;
+  error: string | null;
+  databases: DatabaseInfo[];
+  collections: Record<string, CollectionInfo[]>;
+  open: string[];
+};
 
-  const loadCollections = useCallback(
-    async (database: string) => {
-      if (!connection) return;
-      const found = await call(() => mongoCollections(connection, database));
-      if (found) setCollections((all) => ({ ...all, [database]: found }));
-    },
-    [connection, call],
-  );
+const asleep = (): ConnectionTree => ({ expanded: false, connected: false, busy: false, error: null, databases: [], collections: {}, open: [] });
 
-  const refresh = useCallback(
-    async (opened: string[]) => {
-      if (!connection) return;
-      const found = await call(() => mongoDatabases(connection));
-      if (!found) return;
-      setDatabases(found);
-      for (const database of opened.filter((d) => found.some((f) => f.name === d))) await loadCollections(database);
-    },
-    [connection, call, loadCollections],
-  );
+/**
+ * The reading a call belongs to: its key and generation, taken once by the
+ * operation that owns it, not by each call the operation makes — a disconnect
+ * or a new URI ends it, and no call of that operation may start after.
+ */
+type Reading = { key: string; gen: number };
+
+/**
+ * Every saved connection's tree, as Compass's sidebar lists them: a row each,
+ * asleep until expanded, each keeping its own databases, collections and reads
+ * in flight. `servers` bumps a connection's generation when it gets a new URI.
+ */
+export function useMongoForest(connections: MongoConnection[], servers: Record<string, number>) {
+  const [trees, setTrees] = useState<Record<string, ConnectionTree>>({});
+  const treesRef = useRef(trees);
+  treesRef.current = trees;
+  // A read in flight belongs to the generation and server it started in: a
+  // disconnect or a new URI ends it, so a late answer cannot revive a tree let go.
+  const generation = useRef<Record<string, number>>({});
+  const keys = useRef<Record<string, string>>({});
+  const live = (id: string, key: string, gen: number) => keys.current[id] === key && (generation.current[id] ?? 0) === gen;
+  const patch = (id: string, fn: (t: ConnectionTree) => ConnectionTree) =>
+    setTrees((all) => ({ ...all, [id]: fn(all[id] ?? asleep()) }));
 
   useEffect(() => {
-    setDatabases([]);
-    setCollections({});
-    setOpen([]);
-    void refresh([]);
-  }, [connection, server]);
+    const now: Record<string, string> = {};
+    for (const c of connections) now[c.id] = `${c.id}#${servers[c.id] ?? 0}`;
+    const was = keys.current;
+    keys.current = now;
+    for (const id of Object.keys(now)) if (was[id] !== now[id]) generation.current[id] = (generation.current[id] ?? 0) + 1;
+    setTrees((all) => {
+      const next: Record<string, ConnectionTree> = {};
+      for (const c of connections) next[c.id] = was[c.id] === now[c.id] ? (all[c.id] ?? asleep()) : asleep();
+      return next;
+    });
+  }, [connections, servers]);
+
+  /** The key and generation a call belongs to, taken as its operation starts. */
+  const reading = useCallback(
+    (id: string): Reading => ({ key: keys.current[id] ?? `${id}#0`, gen: generation.current[id] ?? 0 }),
+    [],
+  );
+
+  /**
+   * One connection's call: busy and error are its own, and a call whose reading
+   * has ended — a disconnect, a new URI — neither starts nor lands.
+   */
+  const call = useCallback(async <T>(id: string, work: () => Promise<T>, from: Reading): Promise<T | undefined> => {
+    const { key, gen } = from;
+    if (!live(id, key, gen)) return undefined;
+    patch(id, (t) => ({ ...t, busy: true, error: null }));
+    try {
+      const result = await work();
+      return live(id, key, gen) ? result : undefined;
+    } catch (e) {
+      if (live(id, key, gen)) patch(id, (t) => ({ ...t, error: errorText(e) }));
+      return undefined;
+    } finally {
+      if (live(id, key, gen)) patch(id, (t) => ({ ...t, busy: false }));
+    }
+  }, []);
+
+  const loadCollections = useCallback(async (id: string, database: string, from: Reading) => {
+    const found = await call(id, () => mongoCollections(id, database), from);
+    if (found) patch(id, (t) => ({ ...t, collections: { ...t.collections, [database]: found } }));
+  }, [call]);
+
+  const refresh = useCallback(async (id: string) => {
+    // One reading for the whole refresh: its databases and every collection
+    // after them belong to the generation it started in.
+    const from = reading(id);
+    const found = await call(id, () => mongoDatabases(id), from);
+    if (!found) return;
+    patch(id, (t) => ({ ...t, databases: found }));
+    const opened = treesRef.current[id]?.open ?? [];
+    for (const database of opened.filter((d) => found.some((f) => f.name === d))) await loadCollections(id, database, from);
+  }, [call, loadCollections, reading]);
+
+  /** The first read of a server: the handshake happens here, on expand. */
+  const connect = useCallback(async (id: string) => {
+    const found = await call(id, () => mongoDatabases(id), reading(id));
+    if (found) patch(id, (t) => ({ ...t, databases: found, connected: true }));
+  }, [call, reading]);
 
   return {
-    databases,
-    collections,
-    open,
-    busy,
-    error,
-    refresh: () => refresh(open),
-    toggle: (database: string) => {
-      const opening = !open.includes(database);
-      setOpen(opening ? [...open, database] : open.filter((d) => d !== database));
-      if (opening && !collections[database]) void loadCollections(database);
+    trees,
+    /** Expand a connection's row; the first expand connects. */
+    expand: (id: string) => {
+      const t = trees[id] ?? asleep();
+      const opening = !t.expanded;
+      patch(id, (s) => ({ ...s, expanded: opening }));
+      if (opening && !t.connected && !t.busy) void connect(id);
     },
+    toggle: (id: string, database: string) => {
+      const t = trees[id] ?? asleep();
+      const opening = !t.open.includes(database);
+      patch(id, (s) => ({ ...s, open: opening ? [...s.open, database] : s.open.filter((d) => d !== database) }));
+      if (opening && !t.collections[database]) void loadCollections(id, database, reading(id));
+    },
+    refresh: (id: string) => refresh(id),
     /** Opens the database it went into. */
-    createCollection: async (database: string, collection: string) => {
-      if (!connection) return false;
-      const done = await call(() => mongoCollectionCreate({ connection, database, collection }).then(() => true));
+    createCollection: async (id: string, database: string, collection: string) => {
+      const done = await call(id, () => mongoCollectionCreate({ connection: id, database, collection }).then(() => true), reading(id));
       if (!done) return false;
-      const opened = open.includes(database) ? open : [...open, database];
-      setOpen(opened);
-      await refresh(opened);
+      patch(id, (t) => ({ ...t, open: t.open.includes(database) ? t.open : [...t.open, database] }));
+      await refresh(id);
       return true;
     },
-    /** On the connection `target` names; the tree is read again when it is the one shown. */
+    /** On the connection `target` names; that tree is read again after it. */
     dropCollection: async (target: MongoTarget) => {
-      const done = await call(() => mongoCollectionDrop(target).then(() => true));
-      if (done && target.connection === connection) await refresh(open);
+      const done = await call(target.connection, () => mongoCollectionDrop(target).then(() => true), reading(target.connection));
+      if (done) await refresh(target.connection);
       return !!done;
+    },
+    /** Let a connection go: client and finds dropped, its tree asleep again. */
+    disconnect: async (id: string) => {
+      generation.current[id] = (generation.current[id] ?? 0) + 1;
+      const done = await call(id, () => mongoDisconnect(id).then(() => true), reading(id));
+      if (!done) return false;
+      patch(id, () => asleep());
+      return true;
     },
   };
 }

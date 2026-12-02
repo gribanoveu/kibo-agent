@@ -26,12 +26,6 @@
   flex: 1;
 }
 
-.mongo-connection-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
 .mongo-icon-button {
   display: grid;
   place-items: center;
@@ -73,6 +67,48 @@
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-md);
   background: var(--bg-panel-soft);
+}
+.mongo-conn {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 2px 6px 2px;
+}
+.mongo-conn-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+.mongo-conn-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.mongo-conn-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mongo-conn-block + .mongo-conn-block {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-soft);
+}
+/* What became of the row's last copy, under it: the string went to the
+   clipboard, so the row is where it is said. */
+.mongo-conn-note {
+  margin: 0 0 4px;
+  padding: 0 4px 0 22px;
+  font-size: var(--fs-sm);
 }
 .mongo-tree-head {
   display: flex;
