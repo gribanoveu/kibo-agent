@@ -26,12 +26,6 @@
   flex: 1;
 }
 
-.mongo-connection-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
 .mongo-icon-button {
   display: grid;
   place-items: center;
@@ -103,6 +97,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.mongo-conn-block + .mongo-conn-block {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-soft);
 }
 .mongo-tree-head {
   display: flex;

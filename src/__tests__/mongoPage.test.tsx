@@ -153,10 +153,16 @@ const openOrders = async () => {
   await settle();
 };
 
-/** The connection's row: the first expand is what joins the server (docs/68). */
-const expandConnection = async () => {
-  fireEvent.click(document.querySelector(".mongo-conn-toggle") as HTMLElement);
+/** A connection's row: the first expand is what joins the server (docs/68). */
+const expandConnection = async (name = "Local") => {
+  fireEvent.click(within(screen.getByRole("group", { name })).getByRole("button", { name }));
   await settle();
+};
+
+/** The row's menu: Edit lives there now, not in the header. */
+const editConnection = (name = "Local") => {
+  fireEvent.click(within(screen.getByRole("group", { name })).getByRole("button", { name: "Connection actions" }));
+  fireEvent.click(screen.getByRole("option", { name: "Edit" }));
 };
 
 describe("connections", () => {
@@ -178,7 +184,7 @@ describe("connections", () => {
     expect(screen.getByTitle("mongodb://admin:•••@db:27017")).toBeTruthy();
     // Asleep until its row is expanded: saving alone costs no handshake.
     expect(sent("mongo_databases")).toEqual([]);
-    await expandConnection();
+    await expandConnection("Prod");
     expect(sent("mongo_databases")).toContainEqual({ connection: "c1" });
   });
 
@@ -209,7 +215,7 @@ describe("connections", () => {
   test("an edit with the string left empty keeps the saved one: no uri is sent", async () => {
     page();
     await settle();
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    editConnection();
     expect((dialog().getByLabelText(/leave empty to keep/) as HTMLInputElement).placeholder).toBe("mongodb://root:•••@localhost:27017");
     fireEvent.change(dialog().getByLabelText("Name"), { target: { value: "Laptop" } });
     fireEvent.click(dialog().getByRole("button", { name: "Save" }));
@@ -220,7 +226,7 @@ describe("connections", () => {
   test("the agent switch shows what was saved, and its change is sent", async () => {
     page();
     await settle();
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    editConnection();
     const open = dialog().getByRole("switch", { name: "Open to the agent" });
     expect(open.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(open);
@@ -232,7 +238,7 @@ describe("connections", () => {
   test("deleting one asks first", async () => {
     page();
     await settle();
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    editConnection();
     fireEvent.click(dialog().getByRole("button", { name: "Delete" }));
     expect(screen.getByRole("dialog", { name: "Delete “Local”?" })).toBeTruthy();
     fireEvent.click(within(screen.getByRole("dialog", { name: "Delete “Local”?" })).getByRole("button", { name: "Delete" }));
@@ -720,7 +726,7 @@ describe("a collection", () => {
 
   test("a saved connection given a new URI is another server: its tabs close and its databases are read again on expand", async () => {
     await openOrders();
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    editConnection();
     fireEvent.change(dialog().getByLabelText(/Connection string/), { target: { value: "mongodb://elsewhere" } });
     fireEvent.click(dialog().getByRole("button", { name: "Save" }));
     await settle();
@@ -736,7 +742,7 @@ describe("a collection", () => {
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "orders" }));
     await settle();
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    editConnection();
     fireEvent.change(dialog().getByLabelText("Name"), { target: { value: "Laptop" } });
     fireEvent.click(dialog().getByRole("button", { name: "Save" }));
     await settle();
@@ -869,7 +875,7 @@ describe("a collection", () => {
     localStorage.setItem("mongo.history.c2.shop.orders", "[]");
     page();
     await settle();
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    editConnection();
     fireEvent.click(dialog().getByRole("button", { name: "Delete" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Delete “Local”?" })).getByRole("button", { name: "Delete" }));
     await settle();
@@ -903,18 +909,23 @@ describe("a collection", () => {
     expect(screen.getByText("No queries run yet")).toBeTruthy();
   });
 
-  test("another connection chosen reads nothing of the last one's tabs, and leaves its history alone", async () => {
+  test("another connection's row reads its own server, and the last one's tabs stay until its own open", async () => {
     connections = [...connections, { id: "c2", name: "Other", address: "mongodb://other" }];
     const theirs = [{ filter: "{ b: 2 }", projection: "", sort: "", at: 1 }];
     localStorage.setItem("mongo.history.c2.shop.orders", JSON.stringify(theirs));
     await openOrders();
-    fireEvent.click(screen.getByTitle("mongodb://root:•••@localhost:27017"));
-    fireEvent.click(screen.getByRole("option", { name: /Other/ }));
-    await settle();
+    await expandConnection("Other");
     const toOther = calls.filter((c) => (c.args?.target as { connection?: string } | undefined)?.connection === "c2");
     expect(toOther).toEqual([]);
     expect(JSON.parse(localStorage.getItem("mongo.history.c2.shop.orders")!)).toEqual(theirs);
-    expect(screen.queryByRole("tab", { name: "orders" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "orders" }).getAttribute("aria-selected")).toBe("true");
+    // Opening its collection is what moves the tabs to it.
+    const other = within(screen.getByRole("group", { name: "Other" }));
+    fireEvent.click(other.getByRole("button", { name: /shop/ }));
+    await settle();
+    fireEvent.click(other.getByRole("button", { name: "orders" }));
+    await settle();
+    expect(sent("mongo_find").at(-1)?.target).toEqual({ connection: "c2", database: "shop", collection: "orders" });
   });
 
   test("indexes are read when their tab opens, and _id_ cannot be dropped", async () => {
@@ -1110,20 +1121,25 @@ describe("a collection", () => {
     expect(sent("mongo_databases").length).toBe(databasesRead + 1);
   });
 
-  test("a drop confirmed after another connection was chosen drops on the one asked about", async () => {
+  test("a drop confirmed after another connection's collection opened drops on the one asked about", async () => {
     connections = [...connections, { id: "c2", name: "Other", address: "mongodb://other" }];
     await openOrders();
     fireEvent.click(screen.getByRole("button", { name: "Collection actions" }));
     fireEvent.click(screen.getByRole("option", { name: /Drop collection/ }));
     const confirm = dialog().getByRole("button", { name: "Drop" });
-    fireEvent.click(screen.getByTitle("mongodb://root:•••@localhost:27017"));
-    fireEvent.click(screen.getByRole("option", { name: /Other/ }));
+    await expandConnection("Other");
+    const other = within(screen.getByRole("group", { name: "Other" }));
+    fireEvent.click(other.getByRole("button", { name: /shop/ }));
+    await settle();
+    fireEvent.click(other.getByRole("button", { name: "orders" }));
     await settle();
     const databasesRead = sent("mongo_databases").length;
     fireEvent.click(confirm);
     await settle();
     expect(sent("mongo_collection_drop")).toEqual([{ target: { connection: "c1", database: "shop", collection: "orders" } }]);
-    expect(sent("mongo_databases").length).toBe(databasesRead);
+    // The dropped connection's tree is read again; the shown one's tabs stay.
+    expect(sent("mongo_databases").length).toBe(databasesRead + 1);
+    expect(screen.getByRole("tab", { name: "orders" }).getAttribute("aria-selected")).toBe("true");
   });
 });
 
@@ -1201,6 +1217,27 @@ describe("the connection row", () => {
     holds["mongo_databases"]!();
     await settle();
     expect(screen.getByRole("button", { name: /shop/ })).toBeTruthy();
+  });
+
+  test("two connections expand at once; disconnecting one leaves the other's tree and tabs", async () => {
+    connections = [...connections, { id: "c2", name: "Other", address: "mongodb://other" }];
+    await openOrders();
+    await expandConnection("Other");
+    const local = within(screen.getByRole("group", { name: "Local" }));
+    const other = within(screen.getByRole("group", { name: "Other" }));
+    expect(local.getByRole("button", { name: /shop/ })).toBeTruthy();
+    expect(other.getByRole("button", { name: /shop/ })).toBeTruthy();
+    // A new collection on Other is not pre-filled from Local's open tab.
+    fireEvent.click(other.getByRole("button", { name: "New collection" }));
+    expect(dialog().getByLabelText(/Database/).value).toBe("");
+    fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
+    fireEvent.click(other.getByRole("button", { name: "Connection actions" }));
+    fireEvent.click(screen.getByRole("option", { name: "Disconnect" }));
+    await settle();
+    expect(sent("mongo_disconnect")).toEqual([{ connection: "c2" }]);
+    expect(other.queryByRole("button", { name: /shop/ })).toBeNull();
+    expect(local.getByRole("button", { name: /shop/ })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "orders" }).getAttribute("aria-selected")).toBe("true");
   });
 
   test("a refused copy says why on the list, and copies nothing", async () => {
