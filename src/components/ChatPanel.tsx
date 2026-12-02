@@ -1296,8 +1296,10 @@ export function ChatPanel({
         empty={groups.length === 0 ? <ChatEmptyState chatId={chatId} /> : undefined}
         open={chatId}
         // Either is where the reader is looking now: what they sent, or the
-        // note they steered into the running turn.
-        sent={`${lastUserId ?? ""}|${lastNoteId ?? ""}`}
+        // note they steered into the running turn. A note a round has read
+        // leaves the list, and that is the round's doing, not the reader's.
+        sent={lastUserId}
+        note={lastNoteId}
       >
         <Transcript
           turn={turn}

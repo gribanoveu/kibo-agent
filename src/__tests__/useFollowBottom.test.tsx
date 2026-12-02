@@ -33,10 +33,10 @@ afterEach(() => {
  *  the button, and `painted` counts how often the panel around it renders —
  *  a scroll must not repaint the conversation. */
 let painted = 0;
-function Page({ open = "chat", sent = "0" }: { open?: string; sent?: string }) {
+function Page({ open = "chat", sent = "0", note }: { open?: string; sent?: string; note?: string }) {
   painted += 1;
   return (
-    <FollowThread className="thread" open={open} sent={sent}>
+    <FollowThread className="thread" open={open} sent={sent} note={note}>
       <div data-testid="content" />
     </FollowThread>
   );
@@ -147,6 +147,12 @@ function setup(start = 1000) {
     view.rerender(<Page open={name} />);
     await settle(ms);
   };
+  // The reader sends a message, or steers a note (`note`); a note a round has
+  // read is the same call with it left out.
+  const show = async (next: { open?: string; sent?: string; note?: string }, ms = 80) => {
+    view.rerender(<Page {...next} />);
+    await settle(ms);
+  };
   return {
     box,
     content,
@@ -159,6 +165,7 @@ function setup(start = 1000) {
     nested,
     dragTo,
     pointerDown,
+    show,
     end,
     openChat,
     queryByTitle: view.queryByTitle,
@@ -354,6 +361,52 @@ describe("following the end of the thread", () => {
     await userScrollsTo(400);
     await grow(200);
     expect(box.scrollTop).toBe(400);
+  });
+
+  /// The reader steered a note and then went up to read what came before: a
+  /// round reading the note (it becomes a `steer` block and leaves the pending
+  /// list) is not a send, and the thread must not drag them back down.
+  test("a note the round has read does not drag the reader down", async () => {
+    const { box, grow, userScrollsTo, wheelUp, show, end } = setup();
+    await grow(200);
+    await show({ sent: "u1", note: "n1" }); // steered: the reader is looking at it
+    await settle();
+    expect(box.scrollTop).toBeCloseTo(end(), 0);
+    await wheelUp();
+    await userScrollsTo(300); // up to read the answer the note interrupted
+    await show({ sent: "u1" }); // the round reads the note
+    await settle(400);
+    expect(box.scrollTop).toBe(300);
+  });
+
+  /// A note the reader steers is where they are looking, as a message they
+  /// send is: the thread glides back to the end for it.
+  test("a note just steered is followed again", async () => {
+    const { box, grow, userScrollsTo, wheelUp, show, end } = setup();
+    await grow(200);
+    await wheelUp();
+    await userScrollsTo(300);
+    await show({ sent: "u1", note: "n1" });
+    await glide();
+    expect(box.scrollTop).toBeCloseTo(end(), 0);
+  });
+
+  /// WebKit's scroll anchoring moved the box on its own when the pending note
+  /// became a `steer` block — 459px up, with nobody asking — so the box carries
+  /// no anchor while the thread follows: the spring writes the position, and
+  /// the browser's move under a replaced block is the bounce at the moment a
+  /// round reads the note (`docs/65-stick-to-bottom.md`, SB-1f). Away from the
+  /// end nothing writes, and there the anchor is what keeps the text the reader
+  /// is reading still while a block above it changes height.
+  test("the thread's box keeps the browser's anchor only away from the end", async () => {
+    const { box, grow, userScrollsTo, wheelUp, end } = setup();
+    await grow(200);
+    expect(box.style.overflowAnchor).toBe("none"); // following
+    await wheelUp();
+    await userScrollsTo(300); // away: a picture loads above, a tool card grows
+    expect(box.style.overflowAnchor).toBe("auto");
+    await userScrollsTo(end()); // back at the end, following again
+    expect(box.style.overflowAnchor).toBe("none");
   });
 
   test("returning to the end picks following back up", async () => {
