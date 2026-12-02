@@ -735,6 +735,8 @@ describe("the model row", () => {
     expect(picked).toEqual(["OpenRouter|openai/gpt-5"]);
   });
 
+  /// A level typed by hand in Settings is still the one in force: it stands as
+  /// a stop of its own at the end of the scale, and the row says it.
   test("the thinking row shows the active provider's level and reports the pick", () => {
     const models = modelChoices(
       { ...settings, providers: settings.providers.map((p) => ({ ...p, reasoningEffort: "max" })) },
@@ -762,13 +764,83 @@ describe("the model row", () => {
     );
 
     openSettings();
-    // A level typed by hand in Settings is still the one shown as chosen.
-    expect(screen.getByTitle("Thinking level").textContent).toContain("max");
-    fireEvent.click(screen.getByTitle("Thinking level"));
-    press(screen.getByRole("option", { name: /High/ }));
-    fireEvent.click(screen.getByTitle("Thinking level"));
-    press(screen.getByRole("option", { name: /Default/ }));
-    expect(picked).toEqual(["high", null]);
+    const scale = screen.getByRole("slider", { name: "Thinking level" });
+    expect(scale.getAttribute("aria-valuetext")).toBe("max");
+    expect(document.querySelector(".thinking-level")?.textContent).toBe("max");
+    // Every stop before the one in force is lit: the scale reads as a path taken.
+    expect(document.querySelectorAll(".thinking-stop.passed").length).toBe(4);
+
+    // One stop back is the level under it.
+    fireEvent.keyDown(scale, { key: "ArrowLeft", code: "ArrowLeft" });
+    expect(picked).toEqual(["high"]);
+  });
+
+  /// The folder's index is the panel's first row: it is what a new chat waits
+  /// on, while the model and its level are set once.
+  test("the index row stands first in the panel", () => {
+    render(
+      <Composer
+        draftKey="draft"
+        onSend={() => {}}
+        onStop={() => {}}
+        running={false}
+        conversation="agent"
+        onConversation={() => {}}
+        unattended={false}
+        onUnattended={() => {}}
+        models={modelChoices(settings, {})}
+        onModel={() => {}}
+        onEffort={() => {}}
+        onLoadModels={() => {}}
+        index={{ phase: "ready", done: 0, total: 0, embedded: 0, skipped: 0, embeddingError: null, error: null }}
+        context={null}
+        usage={null}
+        onCompact={() => {}}
+      />,
+    );
+    openSettings();
+    const first = document.querySelector(".composer-settings-panel")?.firstElementChild;
+    expect(first?.className).toContain("composer-settings-status");
+    expect(first?.textContent).toContain("Index");
+  });
+
+  /// The scale is its stops: the level in force is read on the row above, and
+  /// nothing is written under the track.
+  test("the scale is four stops with the knob on the one in force", () => {
+    render(
+      <Composer
+        draftKey="draft"
+        onSend={() => {}}
+        onStop={() => {}}
+        running={false}
+        conversation="agent"
+        onConversation={() => {}}
+        unattended={false}
+        onUnattended={() => {}}
+        models={modelChoices(settings, {})}
+        onModel={() => {}}
+        onEffort={() => {}}
+        onLoadModels={() => {}}
+        context={null}
+        usage={null}
+        onCompact={() => {}}
+      />,
+    );
+    openSettings();
+    expect(document.querySelectorAll(".thinking-stop").length).toBe(4);
+    expect(document.querySelector(".thinking-stop.on")).toBeTruthy();
+    expect(document.querySelector(".thinking-ends")).toBeNull();
+    expect(document.querySelector(".thinking-level")?.textContent).toBe("Default");
+    // The life of the scale is an impulse from the knob, not a band crossing it.
+    expect(document.querySelector(".thinking-pulse")).toBeTruthy();
+    // The light is clipped to the selected part: the band lives in a rounded
+    // clipper inside the track, and the dot field lives inside the band.
+    expect(document.querySelector(".thinking-aurora")).toBeNull();
+    expect(document.querySelector(".thinking-track > .thinking-clip")).toBeTruthy();
+    expect(document.querySelector(".thinking-clip > .thinking-fill")).toBeTruthy();
+    expect(document.querySelector(".thinking-fill > .thinking-field")).toBeTruthy();
+    // At the model's own default nothing is selected, so no stop is passed.
+    expect(document.querySelectorAll(".thinking-stop.passed").length).toBe(0);
   });
 
   /// A fresh chat's row is already four controls: a ring reading zero is one

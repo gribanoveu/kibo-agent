@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Brain, ChevronDown, Cpu, Database } from "lucide-react";
+import { ChevronDown, Cpu, Database } from "lucide-react";
 import { Dropdown } from "./Dropdown";
 import { Switch } from "./Switch";
+import { ThinkingSlider } from "./ThinkingSlider";
 import { matches } from "../lib/shortcuts";
 import { choiceKey, type ModelChoice } from "../hooks/useLlmSettings";
 import { effortOptions } from "../lib/providerForm";
@@ -125,8 +126,9 @@ type Props = {
 export function ComposerSettings({ models, onModel, onEffort, onLoadModels, status }: Props) {
   useT();
   const effort = models.effort ?? "";
-  const efforts = effortOptions(effort);
-  const effortLabel = efforts.find((e) => e.value === effort)?.label;
+  // What the line under the box says: the scale's own words, a level typed by
+  // hand said as it was typed.
+  const effortLabel = effortOptions(effort).find((level) => level.value === effort)?.label;
   // The provider is read in the panel; the line has room for the model alone.
   const label = models.current?.label ?? t("ui.composer.panel.no_model");
   const cut = label.lastIndexOf("/") + 1;
@@ -143,6 +145,15 @@ export function ComposerSettings({ models, onModel, onEffort, onLoadModels, stat
         </>
       }
     >
+      {/* The folder's index first: it is what a new chat waits on before an
+          answer can name a file, and the two things under it are set once. */}
+      {status && (
+        <div className="composer-settings-status">
+          <Database size={14} />
+          <span className="composer-settings-name">{t("ui.composer.panel.index")}</span>
+          {status}
+        </div>
+      )}
       {/* What the agent is for and who agrees before it acts are both at the
           box's own row now: an Analyst turn still asks before a server's tool,
           and an unattended agent still cannot edit a file there. */}
@@ -174,26 +185,10 @@ export function ComposerSettings({ models, onModel, onEffort, onLoadModels, stat
           if (choice) onModel(choice);
         }}
       />
-      {/* The active provider's setting, as in Settings → Models — so it follows
-          the model it was set for, and a switch back finds it still set. */}
-      {models.current && (
-        <Dropdown
-          right
-          title={t("ui.composer.panel.thinking_title")}
-          heading={t("ui.composer.panel.thinking")}
-          label={panelRow(<Brain size={14} />, t("ui.composer.panel.thinking"), effortLabel)}
-          value={effort}
-          options={efforts}
-          onPick={(v) => onEffort(v || null)}
-        />
-      )}
-      {status && (
-        <div className="composer-settings-status">
-          <Database size={14} />
-          <span className="composer-settings-name">{t("ui.composer.panel.index")}</span>
-          {status}
-        </div>
-      )}
+      {/* The level as a scale rather than a menu: the levels are ordinal, and
+          where the turn sits between the fastest and the longest is the thing
+          being chosen. */}
+      {models.current && <ThinkingSlider value={effort} onPick={(level) => onEffort(level || null)} />}
     </ComposerPanel>
   );
 }

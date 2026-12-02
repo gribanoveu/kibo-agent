@@ -1,0 +1,215 @@
+/* The scale has no words under it: the stops are the scale, and the level in
+   force is read on the row above. */
+.thinking-slider {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 7px 9px 8px;
+}
+.thinking-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: var(--fs-sm);
+}
+.thinking-row > svg {
+  flex: none;
+  color: var(--text-faint);
+}
+.thinking-level {
+  margin-left: auto;
+  color: var(--text);
+  /* The word is keyed by the level, so a pick reads as a small arrival, not a
+     swap in place. */
+  animation: thinking-level-in 0.25s ease;
+}
+@keyframes thinking-level-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.thinking-track {
+  position: relative;
+  height: 22px;
+  /* The band clips itself (.thinking-clip); the track must not clip, or the
+     knob's halo and pulse would be cut square at its ends. */
+  isolation: isolate;
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  background: var(--bg-bubble);
+  cursor: pointer;
+  touch-action: none;
+}
+.thinking-track:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+/* The rounded window the band lives in: it clips the fill and the spring's
+   overshoot to the track's pill, and nothing else. */
+.thinking-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 999px;
+}
+/* The stops and the knob are inset by the knob's own radius, so neither end of
+   the scale hangs outside the track it belongs to. */
+.thinking-scale {
+  position: absolute;
+  inset: 0 9px;
+}
+/* The selected part: a faint tint of the accent under the dot field, from the
+   track's own left edge to under the knob (--share is the level's place on the
+   scale). Both ends are pill caps: the left follows the track's curve so no
+   seam shows, the right tucks under the knob so no square corner peeks above
+   or below it. The spring is the knob's own, so the two arrive together. */
+.thinking-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  overflow: hidden;
+  border-radius: 999px;
+  width: calc((100% - 9px) * var(--share));
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent) 10%, transparent),
+    color-mix(in srgb, var(--accent) 16%, transparent)
+  );
+  transition: width 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+/* The living dot matrix (ThinkingField): it fills the selected part and is
+   clipped by it, so at the model's own default the track stays calm. */
+.thinking-field {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* A ring of light leaving the knob now and then: the motion belongs to the
+   level that is set, not to a direction across the track. */
+.thinking-pulse {
+  position: absolute;
+  top: 50%;
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 38%, transparent), transparent 70%);
+  mix-blend-mode: plus-lighter;
+  transition: left 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  animation: thinking-pulse 4.2s ease-out infinite;
+}
+@keyframes thinking-pulse {
+  0% {
+    transform: scale(0.35);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+.thinking-stop {
+  position: absolute;
+  top: 50%;
+  width: 3px;
+  height: 3px;
+  margin: -1.5px 0 0 -1.5px;
+  border-radius: 50%;
+  background: var(--text-faint);
+  opacity: 0.55;
+  transition:
+    background 0.25s ease,
+    opacity 0.25s ease;
+}
+/* A stop the knob has passed lights up: the scale reads as a path taken. */
+.thinking-stop.passed {
+  background: var(--accent);
+  opacity: 0.9;
+}
+/* The stop in force is under the knob, not beside it. */
+.thinking-stop.on {
+  background: transparent;
+}
+.thinking-knob {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  background: var(--accent);
+  /* A ring of the panel colour separates the knob from the tint under it;
+     the shadow gives it the one bit of depth on the flat track. */
+  box-shadow:
+    0 0 0 2px var(--bg-panel),
+    0 1px 4px color-mix(in srgb, var(--text) 30%, transparent);
+  /* The snap overshoots a little and settles — a level picked, not a value
+     dragged. */
+  transition:
+    left 0.3s cubic-bezier(0.34, 1.56, 0.64, 1),
+    transform 0.15s ease;
+}
+/* The halo under the knob breathes: light spilling into the track, not a
+   drawn ring. */
+.thinking-knob::before {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 60%, transparent);
+  filter: blur(5px);
+  animation: thinking-halo 3.2s ease-in-out infinite;
+}
+@keyframes thinking-halo {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+.thinking-track:hover .thinking-knob {
+  transform: scale(1.12);
+}
+.thinking-track:active .thinking-knob {
+  transform: scale(1.22);
+}
+/* While the pointer is down the knob follows it directly — the spring is for
+   the snap between stops, not for chasing the hand. */
+.thinking-track:active .thinking-knob,
+.thinking-track:active .thinking-fill,
+.thinking-track:active .thinking-pulse {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .thinking-fill,
+  .thinking-knob,
+  .thinking-pulse,
+  .thinking-stop {
+    transition: none;
+  }
+  .thinking-level,
+  .thinking-knob::before,
+  .thinking-pulse {
+    animation: none;
+  }
+  /* Nothing moves, and nothing is left half-lit by a stopped animation. The
+     dot field draws one static frame of its own under this preference. */
+  .thinking-pulse {
+    display: none;
+  }
+  .thinking-knob::before {
+    opacity: 0.5;
+  }
+}
