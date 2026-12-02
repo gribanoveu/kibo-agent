@@ -168,8 +168,8 @@ describe("the settings dialog", () => {
     const { sizes } = dialog();
     fireEvent.click(screen.getByText("Appearance"));
 
-    expect(screen.getByRole("radio", { name: "large" }).getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(screen.getByRole("radio", { name: "small" }));
+    expect(screen.getByRole("radio", { name: "Large" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("radio", { name: "Small" }));
     expect(sizes).toEqual(["small"]);
   });
 

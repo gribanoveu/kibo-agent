@@ -135,6 +135,15 @@ type Props = {
   policy: ComponentProps<typeof DataPolicy>;
 };
 
+/** The chat text sizes as the catalog says them — the segmented control no
+    longer capitalizes, so the raw factor keys must not reach the screen. */
+const SIZE_LABELS: Record<FontSize, MessageKey> = {
+  small: "ui.settings.appearance.text_size.small",
+  medium: "ui.settings.appearance.text_size.medium",
+  large: "ui.settings.appearance.text_size.large",
+  larger: "ui.settings.appearance.text_size.larger",
+};
+
 export function Settings({
   section: opening = "models",
   provider,
@@ -312,7 +321,7 @@ export function Settings({
                     className={`segment${fontSize === name ? " active" : ""}`}
                     onClick={() => onFontSize(name)}
                   >
-                    {name}
+                    {t(SIZE_LABELS[name])}
                   </button>
                 ))}
               </div>
