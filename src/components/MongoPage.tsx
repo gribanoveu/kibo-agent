@@ -1,4 +1,4 @@
-import { t, type PluralBase } from "../lib/i18n";
+import { errorText, t, type PluralBase } from "../lib/i18n";
 import { InfoTip } from "./InfoTip";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, CopyPlus, Database, Eye, History, Lightbulb, Loader2, Minus, MoreHorizontal, Pencil, Play, Plus, RefreshCw, Table, Trash2, X } from "lucide-react";
@@ -43,8 +43,9 @@ const FOLDED_FIELDS = 14;
  * (docs/44-mongodb.md): a saved connection's databases and collections on the
  * left; on the right a collection's documents — found with a filter, a sort
  * and a projection, edited, added, deleted — its aggregations and its indexes.
- * Query text is mongosh's. Connection strings are sealed in the backend; this
- * page only ever sees them masked.
+ * Query text is mongosh's. Connection strings are sealed in the backend: the
+ * page sees them masked, and a full one crosses only for the explicit copy
+ * into the clipboard, which hands it on and shows nothing of it (docs/68).
  */
 export function MongoPage(_: PageContext) {
   const store = useMongoConnections();
@@ -74,6 +75,34 @@ export function MongoPage(_: PageContext) {
   const [creating, setCreating] = useState<{ connection: string; database: string; collection: string } | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
 
+  // What became of the last connection copy, under its row for a moment: the
+  // string goes to the clipboard, so nothing on screen would say it arrived —
+  // and a clipboard that refuses it must not go unsaid either (docs/68).
+  const [note, setNote] = useState<{ connection: string; text: string; failed: boolean } | null>(null);
+  const noteTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(noteTimer.current), []);
+  const say = (connection: string, text: string, failed = false) => {
+    setNote({ connection, text, failed });
+    clearTimeout(noteTimer.current);
+    noteTimer.current = setTimeout(() => setNote(null), 2200);
+  };
+  /** The saved string straight to the clipboard, never to the screen. */
+  const copyString = async (id: string) => {
+    let text: string;
+    try {
+      text = await mongoConnectionString(id);
+    } catch (e) {
+      say(id, errorText(e), true);
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      say(id, t("ui.mongo.copied"));
+    } catch {
+      say(id, t("ui.mongo.copy_failed"), true);
+    }
+  };
+
   // From the state as it is by then: both also run after an await.
   const openTab = (id: string, open: Open) =>
     setOpened((was) => {
@@ -89,7 +118,6 @@ export function MongoPage(_: PageContext) {
       return { connection: key, tabs: rest, active };
     });
 
-  const { copy } = useCopied();
   // Let a connection go: its tabs read from a server it is no longer joined
   // to, so they close with it (docs/68); the next expand joins again.
   const disconnect = async (id: string) => {
@@ -147,7 +175,7 @@ export function MongoPage(_: PageContext) {
         </PageEmpty>
       ) : (
         <div className="mongo-layout">
-          <nav className="mongo-tree" aria-label={t("ui.mongo.databases")}>
+          <nav className="mongo-tree" aria-label={t("ui.mongo.connections")}>
             {/* Every saved connection a row, as Compass's sidebar: asleep until
                 expanded, and the place its disconnect / copy / edit / delete live. */}
             {store.connections.map((c) => {
@@ -172,13 +200,16 @@ export function MongoPage(_: PageContext) {
                       value=""
                       onPick={(what) => {
                         if (what === "disconnect") void disconnect(c.id);
-                        else if (what === "copy") void mongoConnectionString(c.id).then(copy, store.fail);
+                        else if (what === "copy") void copyString(c.id);
                         else if (what === "edit") setForm({ id: c.id, name: c.name, uri: "", agent: c.agent, saved: c.address });
                         else setConfirm({ what: "connection", connection: c });
                       }}
                       below
                     />
                   </div>
+                  {note?.connection === c.id && (
+                    <p className={`mongo-conn-note ${note.failed ? "mongo-error" : "mongo-ok"}`}>{note.text}</p>
+                  )}
                   {tree.expanded && (
                     <>
                       <div className="mongo-tree-head">

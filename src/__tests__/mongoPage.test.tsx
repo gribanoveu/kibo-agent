@@ -21,6 +21,8 @@ let inserted: { count: number; refused: string | null; rest: string | null };
 let holdCount = false;
 const ID_INDEX = { name: "_id_", keys: "{ _id: 1 }", unique: false, sparse: false, ttlSeconds: null, partial: null };
 let indexList: unknown[] = [];
+/** The databases the server lists; a test with two of them owns a refresh across both. */
+let databases: { name: string; sizeOnDisk: number }[] = [];
 
 const value = (text: string, bson: string) => ({ kind: "value", text, bson }) as const;
 const DOC = {
@@ -70,7 +72,7 @@ function answer(command: string, args?: Record<string, unknown>): Promise<unknow
     case "mongo_connection_string":
       return Promise.resolve("mongodb://root:secret@localhost:27017");
     case "mongo_databases":
-      return Promise.resolve([{ name: "shop", sizeOnDisk: 2_621_440 }]);
+      return Promise.resolve(structuredClone(databases));
     case "mongo_collections":
       return Promise.resolve([
         { name: "orders", kind: "collection" },
@@ -138,6 +140,7 @@ beforeEach(() => {
   holdCount = false;
   holding = new Set();
   indexList = [ID_INDEX];
+  databases = [{ name: "shop", sizeOnDisk: 2_621_440 }];
   holds = {};
   inserted = { count: 1, refused: null, rest: null };
   connections = [{ id: "c1", name: "Local", address: "mongodb://root:•••@localhost:27017", agent: true }];
@@ -1184,6 +1187,23 @@ describe("the connection row", () => {
     expect(sent("mongo_connection_string")).toEqual([{ connection: "c1" }]);
     expect(copied).toEqual(["mongodb://root:secret@localhost:27017"]);
     expect(screen.queryByText(/secret/)).toBeNull();
+    // Said under the row, since nothing on screen holds the string.
+    expect(screen.getByText("Copied to the clipboard")).toBeTruthy();
+  });
+
+  test("a clipboard that refuses the string says so under the row", async () => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: () => Promise.reject(new Error("NotAllowedError")) },
+    });
+    page();
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Connection actions" }));
+    await act(async () => fireEvent.click(screen.getByRole("option", { name: "Copy connection string" })));
+    await settle();
+    expect(sent("mongo_connection_string")).toEqual([{ connection: "c1" }]);
+    expect(screen.getByText("The clipboard did not take the connection string")).toBeTruthy();
+    expect(screen.queryByText("Copied to the clipboard")).toBeNull();
   });
 
   test("a disconnect while the first read is in flight is not undone by its late answer", async () => {
@@ -1217,6 +1237,42 @@ describe("the connection row", () => {
     holds["mongo_databases"]!();
     await settle();
     expect(screen.getByRole("button", { name: /shop/ })).toBeTruthy();
+  });
+
+  test("a disconnect in the middle of a refresh stops the rest of it, and the next expand reads afresh", async () => {
+    databases = [
+      { name: "shop", sizeOnDisk: 2_621_440 },
+      { name: "archive", sizeOnDisk: 1024 },
+    ];
+    page();
+    await settle();
+    await expandConnection();
+    const tree = () => within(screen.getByRole("group", { name: "Local" }));
+    fireEvent.click(tree().getByRole("button", { name: /shop/ }));
+    await settle();
+    fireEvent.click(tree().getByRole("button", { name: /archive/ }));
+    await settle();
+    expect(sent("mongo_collections")).toHaveLength(2);
+
+    // A refresh with its first collection read held, so the disconnect lands between the two.
+    holding.add("mongo_collections");
+    fireEvent.click(tree().getByRole("button", { name: "Read the databases again" }));
+    await settle();
+    fireEvent.click(tree().getByRole("button", { name: "Connection actions" }));
+    fireEvent.click(screen.getByRole("option", { name: "Disconnect" }));
+    await settle();
+    holds.mongo_collections();
+    await settle();
+    // The second database of the loop is not asked for: its reading ended with the connection.
+    expect(sent("mongo_collections")).toHaveLength(3);
+
+    // Nothing read after the disconnect is kept: expanding again reads the list afresh.
+    await expandConnection();
+    expect(sent("mongo_databases")).toHaveLength(3);
+    fireEvent.click(tree().getByRole("button", { name: /archive/ }));
+    await settle();
+    expect(sent("mongo_collections")).toHaveLength(4);
+    expect(tree().getByRole("button", { name: "orders" })).toBeTruthy();
   });
 
   test("two connections expand at once; disconnecting one leaves the other's tree and tabs", async () => {

@@ -103,6 +103,13 @@
   padding-top: 4px;
   border-top: 1px solid var(--border-soft);
 }
+/* What became of the row's last copy, under it: the string went to the
+   clipboard, so the row is where it is said. */
+.mongo-conn-note {
+  margin: 0 0 4px;
+  padding: 0 4px 0 22px;
+  font-size: var(--fs-sm);
+}
 .mongo-tree-head {
   display: flex;
   align-items: center;
