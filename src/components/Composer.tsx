@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { SendHorizontal, Square, ShieldCheck, CornerDownRight, X } from "lucide-react";
+import { SendHorizontal, Square, ShieldCheck, MessageSquare, Bot, BookOpen, CornerDownRight, X } from "lucide-react";
 import { AttachImagesButton } from "./AttachImagesButton";
 import { ComposerSettings } from "./ComposerSettings";
+import { Dropdown } from "./Dropdown";
 import { ContextMeter } from "./ContextMeter";
 import { IndexBadge } from "./IndexBadge";
 import { SlashMenu } from "./SlashMenu";
 import { commandFor, pendingHint, suggestCommands, typingCommandName, type SlashCommand } from "../lib/slashCommands";
 import { matches, shortcutText } from "../lib/shortcuts";
 import type { ChatUsage, ContextUsage, ConversationMode } from "../lib/chat";
+import { CONVERSATION_MODES } from "../lib/chat";
 import { boxTakesPictures, type ImagePart } from "../lib/images";
 import type { IndexState } from "../lib/indexStatus";
 import type { ModelChoice } from "../hooks/useLlmSettings";
@@ -406,25 +408,17 @@ export function Composer({
         onModel={onModel}
         onEffort={onEffort}
         onLoadModels={onLoadModels}
-        mode={{ value: conversation, onPick: onConversation }}
-        // Two states, because two is what `ApprovalPolicy` has: ask before
-        // anything that changes the tree, or run the whole turn without
-        // asking. "Always allow this tool" is the third real one, answered on
-        // the card, about one tool, in the moment. Set in the panel; read on
-        // the line, where Auto is not to be missed.
-        note={<span>{unattended ? t("ui.composer.mode.auto") : t("ui.composer.mode.ask")}</span>}
         status={index && <IndexBadge state={index} />}
-        toggles={[
-          {
-            label: t("ui.composer.unattended"),
-            icon: <ShieldCheck size={14} />,
-            title: t("ui.composer.unattended.title"),
-            on: unattended,
-            onChange: onUnattended,
-            tour: "approve",
-          },
-        ]}
       />
+      {/* What the turn costs, with the rest of its numbers — the model, its
+          thinking, the balance — rather than among the controls that write and
+          send: a ring at zero is a glyph that tells nothing, and an empty chat's
+          prompt and schemas are read in Overview. */}
+      {context && context.total > 0 && (
+        <span className="composer-meter">
+          <ContextMeter context={context} usage={usage} running={running} onCompact={onCompact} up />
+        </span>
+      )}
       {end}
     </div>
   );
@@ -531,13 +525,56 @@ export function Composer({
               }}
             />
           </div>
-          {/* What the next request costs, once the caller has a conversation to
-              measure: an empty chat's prompt and schemas are read in Overview. */}
-          {context && (
-            <span className="composer-meter">
-              <ContextMeter context={context} usage={usage} running={running} onCompact={onCompact} up />
-            </span>
-          )}
+          {/* What the agent is for, at the row a turn starts from: an icon,
+              because the two words are in the menu under it — a bot for Agent, a
+              book for Analyst, whose work is reading the code and explaining it
+              — and the chip under the box keeps the model and its thinking. */}
+          <span className="composer-mode">
+            <Dropdown
+              right
+              // The icon says the mode to no one who does not know the glyph: the
+              // name carries it, as the approval chip's own words do.
+              title={t("ui.composer.panel.mode_current", {
+                mode: t(CONVERSATION_MODES.find((mode) => mode.value === conversation)?.label ?? "ui.mode.agent"),
+              })}
+              heading={t("ui.composer.panel.mode")}
+              label={
+                <span className="composer-chip-icon">
+                  {conversation === "analyst" ? <BookOpen size={14} /> : <Bot size={14} />}
+                </span>
+              }
+              value={conversation}
+              options={CONVERSATION_MODES.map((mode) => ({ value: mode.value, label: t(mode.label), hint: t(mode.hint) }))}
+              onPick={(picked) => onConversation(picked as ConversationMode)}
+            />
+          </span>
+          {/* Who agrees before an edit or a command, at the row a turn starts
+              from. The chip names the state and draws it: a green shield while
+              the agent runs on its own — the classifier still holding the
+              unrecoverable back — and a speech bubble while every change is put
+              to the reader. The menu holds the two sentences, each with its
+              price. */}
+          <span className={`composer-approve${unattended ? " auto" : ""}`} data-tour="approve">
+            <Dropdown
+              right
+              title={t("ui.composer.unattended.title")}
+              heading={t("ui.composer.panel.approval")}
+              label={
+                <span className="composer-chip-icon">
+                  {unattended ? <ShieldCheck size={14} /> : <MessageSquare size={14} />}
+                  {t(unattended ? "ui.composer.approval.auto" : "ui.composer.approval.ask")}
+                </span>
+              }
+              value={unattended ? "auto" : "ask"}
+              options={[
+                { value: "ask", label: t("ui.composer.unattended.ask"), hint: t("ui.composer.unattended.ask.hint") },
+                { value: "auto", label: t("ui.composer.unattended"), hint: t("ui.composer.unattended.hint") },
+              ]}
+              onPick={(picked) => onUnattended(picked === "auto")}
+            />
+          </span>
+          {/* Last, where the hand already is: the microphone stands beside the
+              button that sends, and the state chips sit to their left. */}
           {dictate && <DictateButton dictation={dictation} />}
           {/* One button, two jobs: while a turn runs the only thing worth doing
               with it is stopping — and a send button that does nothing during a

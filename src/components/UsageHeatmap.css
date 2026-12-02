@@ -76,12 +76,11 @@
   font-variant-numeric: tabular-nums;
 }
 .usage-tile .usage-tile-note {
-  overflow: hidden;
   font-size: var(--fs-2xs);
   font-weight: 400;
   color: var(--text-faint);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* The note is a sentence («50 дней активных из 120»), not a label: it wraps
+     to a second line rather than being cut at the tile's edge. */
 }
 
 .usage-card {

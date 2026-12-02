@@ -1,6 +1,11 @@
 .info-tip {
   position: relative;
   display: inline-flex;
+  /* Centre the icon on the label's line: baseline alignment would sit the
+     svg's bottom on the text baseline and leave the icon raised. */
+  vertical-align: middle;
+  /* A little air between the label's words and the icon. */
+  margin-left: 4px;
 }
 .info-tip-btn {
   display: inline-flex;

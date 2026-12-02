@@ -822,8 +822,8 @@ button.turn-processes:hover {
 }
 
 .approval-card {
-  margin: 6px 0 4px;
-  padding: 7px 9px;
+  margin: 12px 0 6px;
+  padding: 14px 16px;
   border: 1px solid color-mix(in srgb, var(--amber) 40%, transparent);
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--amber) 8%, transparent);
@@ -834,9 +834,36 @@ button.turn-processes:hover {
   opacity: 0.85;
 }
 .approval-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 10px;
   font-size: var(--fs-xs);
   color: var(--amber);
-  margin-bottom: 4px;
+}
+/* What the call is for, in the model's own words: the question the reader
+   answers, read before the line that answers it. */
+.approval-ask {
+  margin-bottom: 10px;
+  font-size: var(--fs-sm);
+  color: var(--text);
+}
+/* The line itself. A pipeline of five commands is read, not scrolled through:
+   wrapped at its own spaces, in a band of its own, and no taller than a glance.
+   The band reaches the card's edges and carries the card's own inset, so its
+   first character stands where every other line of the card does. */
+.approval-shell {
+  max-height: 7.5em;
+  margin: 0 -16px 10px;
+  padding: 9px 16px;
+  overflow-y: auto;
+  background: var(--bg-bubble);
+  border-radius: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .approval-card.approved .approval-label {
   color: var(--text-faint);
@@ -845,15 +872,25 @@ button.turn-processes:hover {
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   color: var(--text-dim);
-  margin-bottom: 8px;
+  margin-bottom: 10px;
   word-break: break-all;
 }
-/* Why a card appears although its tool is always allowed. */
+/* Why a card appears although its tool is always allowed — one line per call,
+   said where the answer is given, under everything read. */
+.approval-always {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 2px 0 12px;
+}
+.approval-always .approval-why {
+  margin: 0;
+}
 .approval-why {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: -4px 0 8px;
+  margin: 0 0 10px;
   font-size: var(--fs-xs);
   color: var(--amber);
 }
@@ -861,13 +898,24 @@ button.turn-processes:hover {
 .approval-card.approved .approval-cmd {
   margin-bottom: 0;
 }
+/* Where a call runs, when it is not the folder's root: a place, marked as one
+   by the folder it belongs to. */
+.approval-where {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-dim);
+}
+.approval-where > svg {
+  flex: none;
+}
 .approval-actions {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 .approval-actions .btn {
-  padding: 5px 9px;
+  padding: 6px 12px;
   font-size: var(--fs-xs);
 }
 
@@ -876,8 +924,8 @@ button.turn-processes:hover {
    already answered. */
 .approval-reason {
   width: 100%;
-  margin-bottom: 8px;
-  padding: 5px 7px;
+  margin: 2px 0 12px;
+  padding: 7px 9px;
   background: var(--bg-bubble);
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-sm);
@@ -1015,10 +1063,6 @@ button.turn-processes:hover {
   margin: 0 0 8px;
   font-size: var(--fs-xs);
   color: var(--text-faint);
-}
-/* What the model says the command does — shown beside the line, never instead of it. */
-.approval-desc {
-  color: var(--text-dim);
 }
 /* A change to a cluster: where it lands is read before what it does. */
 .approval-change-place {

@@ -504,6 +504,7 @@ function ApprovalCard({
   return (
     <div className="approval-card">
       <div className="approval-label">
+        <ShieldAlert size={13} aria-hidden />
         {t("ui.chat.approval.required", {
           tools: asked.map((call) => describeTool({ ...emptyTool, ...call }).name).join(", "),
         })}
@@ -513,20 +514,34 @@ function ApprovalCard({
       )}
       {block.calls.map((call, index) =>
         call.requiresConfirmation ? (
-          <div key={call.id}>
-            {/* A diff names its file in its own header. */}
-            {previews[index]?.kind !== "diff" && previews[index]?.kind !== "change" && (
-              <div className="approval-cmd">{describeTool({ ...emptyTool, ...call }).arg}</div>
+          <div key={call.id} className="approval-call">
+            {/* What the call is for, in the model's own words — the question the
+                reader answers, before the line that answers it. */}
+            {previews[index]?.kind === "command" && previews[index].description && (
+              <p className="approval-ask">{previews[index].description}</p>
             )}
-            {call.reason && (
-              <div className="approval-why" title={t("ui.chat.approval.always_title")}>
-                <ShieldAlert size={13} aria-hidden />
-                <span>{t("ui.chat.approval.always", { reason: call.reason })}</span>
-              </div>
+            {/* A diff or a cluster change names itself below; the line a command
+                runs is this block's own. */}
+            {previews[index]?.kind !== "diff" && previews[index]?.kind !== "change" && (
+              <pre className="approval-shell">{describeTool({ ...emptyTool, ...call }).arg}</pre>
             )}
             <Preview preview={previews[index]} />
           </div>
         ) : null,
+      )}
+      {/* Why a tool is asked about although it is always allowed: at the foot,
+          where the answer is given, and not in the middle of what is read. */}
+      {asked.some((call) => call.reason) && (
+        <div className="approval-always">
+          {asked.map((call) =>
+            call.reason ? (
+              <div className="approval-why" key={call.id} title={t("ui.chat.approval.always_title")}>
+                <ShieldAlert size={13} aria-hidden />
+                <span>{t("ui.chat.approval.always", { reason: call.reason })}</span>
+              </div>
+            ) : null,
+          )}
+        </div>
       )}
       {passive.length > 0 && (
         <div className="approval-cmd passive">{t("ui.chat.approval.also_runs", { tools: passive })}</div>
@@ -594,12 +609,15 @@ export function Preview({ preview }: { preview?: ToolPreview }) {
   }
 
   if (preview.kind === "command") {
+    // A command in the folder's root needs no line of its own — that is where
+    // the thread already is. A subfolder is worth saying, and is marked as the
+    // place it is rather than left as loose small print.
+    if (preview.cwd === "." || preview.cwd === "") return null;
     return (
-      <>
-        {/* The model's own words for the line — the line itself stays the thing read before agreeing. */}
-        {preview.description && <p className="approval-preview approval-desc">{preview.description}</p>}
-        <p className="approval-preview">{t("ui.chat.preview.runs_in", { cwd: preview.cwd })}</p>
-      </>
+      <p className="approval-preview approval-where">
+        <Folder size={12} aria-hidden />
+        {t("ui.chat.preview.runs_in", { cwd: preview.cwd })}
+      </p>
     );
   }
 
@@ -1296,8 +1314,10 @@ export function ChatPanel({
         empty={groups.length === 0 ? <ChatEmptyState chatId={chatId} /> : undefined}
         open={chatId}
         // Either is where the reader is looking now: what they sent, or the
-        // note they steered into the running turn.
-        sent={`${lastUserId ?? ""}|${lastNoteId ?? ""}`}
+        // note they steered into the running turn. A note a round has read
+        // leaves the list, and that is the round's doing, not the reader's.
+        sent={lastUserId}
+        note={lastNoteId}
       >
         <Transcript
           turn={turn}
@@ -1462,9 +1482,11 @@ function renderBlock(
             <span className="ico">
               <Brain size={13} />
             </span>
-            {/* The round it belongs to is under way here, or it was — the
-                settings already call the thing "размышления". */}
-            <span className="name">{t(streaming ? "ui.chat.thinking" : "ui.chat.thought")}</span>
+            {/* A block of the model's thoughts, named as the thing it is
+                rather than as an action: one word reads the same whether the
+                round is under way or over, and leaves the first line of them
+                more room. */}
+            <span className="name">{t("ui.chat.thoughts")}</span>
             <span className="arg reasoning-preview">{block.text.split("\n", 1)[0]}</span>
             <ChevronRight className="chev" size={12} />
           </summary>
@@ -1494,11 +1516,9 @@ function renderBlock(
       );
     }
     case "approval":
-      return (
-        <div className="tools" key={block.id}>
-          <ApprovalCard block={block} onDecide={onDecide} preview={preview} />
-        </div>
-      );
+      // Its own block, not a row of the tool group: the group's rail belongs to
+      // calls, and this card is a question that answers across the thread.
+      return <ApprovalCard key={block.id} block={block} onDecide={onDecide} preview={preview} />;
     case "question":
       return (
         <div className="tools" key={block.id}>

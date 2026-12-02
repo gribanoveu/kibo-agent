@@ -114,6 +114,11 @@
   align-items: center;
   gap: 7px;
 }
+/* The row's own gap already spaces the ⓘ; the global inline margin would
+   double it. */
+.ctx-rows dt .info-tip {
+  margin-left: 0;
+}
 .ctx-link {
   padding: 0;
   border: 0;

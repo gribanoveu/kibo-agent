@@ -105,9 +105,56 @@
   height: var(--control);
 }
 
+/* Who agrees before the agent acts, at the row a turn starts from: the chip
+   names the state as well as drawing it, so a reader who does not know the two
+   icons is not left guessing, and the icon is the second word of the label. */
+.composer-approve {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.composer-approve .chip {
+  height: var(--control);
+  padding: 4px 7px;
+  border-radius: var(--radius-md);
+}
+.composer-chip-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+/* What the agent is for, beside the policy: an icon only, because its two words
+   are in the menu under it and the row has no width to spare. The same narrow
+   box as the buttons it stands between, so the glyphs sit close on one line. */
+.composer-mode {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.composer-mode .chip {
+  justify-content: center;
+  width: var(--control-sm);
+  height: var(--control);
+  padding: 0;
+  border-radius: var(--radius-md);
+}
+.composer-mode .chip-chev {
+  display: none;
+}
+/* Running on its own is the usual way to work, not a warning: the shield is the
+   classifier still holding the unrecoverable back, so it reads as kept rather
+   than loose. */
+.composer-approve.auto .chip {
+  color: var(--green);
+}
+
 /* Where the message is worked on, and what it goes out with. The folder side
    and the settings give up width together; the balance keeps its own. */
 .composer-strip {
+  /* The settings panel hangs from here: this row spans the box, where the chip
+     it was opened from sits near the row's middle — a panel anchored to the
+     chip hung past the box's left edge on a narrow column. */
+  position: relative;
   flex: none;
   display: flex;
   align-items: center;
@@ -132,7 +179,8 @@
 }
 
 .composer-wrap {
-  /* The settings panel hangs from here. */
+  /* What may hang from the box as a whole stays inside it; the settings panel
+     hangs from the strip, one level down (ComposerSettings.css). */
   position: relative;
   /* Two percent of the reading width wider than the text on each side, plus
      the box's own 14px side margins twice: on a wide monitor the box overhangs
@@ -267,6 +315,14 @@
 .composer-bar.tall > .send {
   margin-left: auto;
 }
+/* The microphone and the button that sends are one group at the right end of
+   the row, not two: whichever of them comes first carries the gap. */
+.composer-bar.tall > .dictate {
+  margin-left: auto;
+}
+.composer-bar.tall > .dictate + .send {
+  margin-left: 0;
+}
 .composer-bar.tall textarea {
   max-height: min(240px, 34vh);
 }
@@ -295,6 +351,12 @@
   }
   .composer-bar > .send {
     margin-left: auto;
+  }
+  .composer-bar > .dictate {
+    margin-left: auto;
+  }
+  .composer-bar > .dictate + .send {
+    margin-left: 0;
   }
   .composer textarea {
     max-height: min(240px, 34vh);

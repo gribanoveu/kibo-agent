@@ -1,6 +1,7 @@
 import { Fragment, useState, type ComponentProps } from "react";
 import { Activity, Bell, Bot, Check, Gauge, Globe, Languages, Palette, Shield, ShieldCheck, ShipWheel, Sparkles } from "lucide-react";
 import { ProviderSettings } from "./ProviderSettings";
+import { InfoTip } from "./InfoTip";
 import { Switch } from "./Switch";
 import { KubeSettings } from "./KubeSettings";
 import { WebSearchSettings } from "./WebSearchSettings";
@@ -135,6 +136,15 @@ type Props = {
   policy: ComponentProps<typeof DataPolicy>;
 };
 
+/** The chat text sizes as the catalog says them — the segmented control no
+    longer capitalizes, so the raw factor keys must not reach the screen. */
+const SIZE_LABELS: Record<FontSize, MessageKey> = {
+  small: "ui.settings.appearance.text_size.small",
+  medium: "ui.settings.appearance.text_size.medium",
+  large: "ui.settings.appearance.text_size.large",
+  larger: "ui.settings.appearance.text_size.larger",
+};
+
 export function Settings({
   section: opening = "models",
   provider,
@@ -196,7 +206,10 @@ export function Settings({
           <>
             <h3 className="settings-title">{t("ui.settings.title.language")}</h3>
             <div className="modal-field">
-              <label>{t("ui.settings.language.interface")}</label>
+              <label>
+                {t("ui.settings.language.interface")}
+                <InfoTip below text={t(UI_LANGUAGE_HINTS[uiLanguage])} />
+              </label>
               <div className="segmented" role="radiogroup" aria-label={t("ui.settings.language.interface")}>
                 {UI_LANGUAGE_CHOICES.map(({ value, label }) => (
                   <button
@@ -212,9 +225,14 @@ export function Settings({
                 ))}
               </div>
             </div>
-            <p className="modal-note settings-hint">{t(UI_LANGUAGE_HINTS[uiLanguage])}</p>
             <div className="modal-field">
-              <label>{t("ui.settings.reply.title")}</label>
+              <label>
+                {t("ui.settings.reply.title")}
+                <InfoTip
+                  below
+                  text={t(LANGUAGES.find((l) => l.value === replyLanguage)?.hint ?? "ui.settings.reply.auto_hint")}
+                />
+              </label>
               <div className="segmented" role="radiogroup" aria-label={t("ui.settings.reply.title")}>
                 {LANGUAGES.map(({ value, label }) => (
                   <button
@@ -230,9 +248,6 @@ export function Settings({
                 ))}
               </div>
             </div>
-            <p className="modal-note settings-hint">
-              {t(LANGUAGES.find((l) => l.value === replyLanguage)?.hint ?? "ui.settings.reply.auto_hint")}
-            </p>
           </>
         )}
 
@@ -248,6 +263,45 @@ export function Settings({
         {section === "appearance" && (
           <>
             <h3 className="settings-title">{t("ui.settings.title.appearance")}</h3>
+            <div className="modal-field">
+              <label>{t("ui.settings.appearance.text_size")}</label>
+              <div className="segmented" role="radiogroup" aria-label={t("ui.settings.appearance.text_size")}>
+                {(Object.keys(FONT_SIZES) as FontSize[]).map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    role="radio"
+                    aria-checked={fontSize === name}
+                    className={`segment${fontSize === name ? " active" : ""}`}
+                    onClick={() => onFontSize(name)}
+                  >
+                    {t(SIZE_LABELS[name])}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="modal-field">
+              <label>{t("ui.settings.appearance.long_lines")}</label>
+              <div className="segmented" role="radiogroup" aria-label={t("ui.settings.appearance.long_lines")}>
+                {(
+                  [
+                    ["ui.settings.appearance.wrap", true],
+                    ["ui.settings.appearance.scroll", false],
+                  ] as const
+                ).map(([label, value]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    role="radio"
+                    aria-checked={wrapLines === value}
+                    className={`segment${wrapLines === value ? " active" : ""}`}
+                    onClick={() => onWrapLines(value)}
+                  >
+                    {t(label)}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="modal-field">
               <label>{t("ui.settings.appearance.theme")}</label>
               <div className="segmented" role="radiogroup" aria-label={t("ui.settings.appearance.theme")}>
@@ -300,45 +354,6 @@ export function Settings({
                 </div>
               </section>
             ))}
-            <div className="modal-field">
-              <label>{t("ui.settings.appearance.text_size")}</label>
-              <div className="segmented" role="radiogroup" aria-label={t("ui.settings.appearance.text_size")}>
-                {(Object.keys(FONT_SIZES) as FontSize[]).map((name) => (
-                  <button
-                    key={name}
-                    type="button"
-                    role="radio"
-                    aria-checked={fontSize === name}
-                    className={`segment${fontSize === name ? " active" : ""}`}
-                    onClick={() => onFontSize(name)}
-                  >
-                    {name}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="modal-field">
-              <label>{t("ui.settings.appearance.long_lines")}</label>
-              <div className="segmented" role="radiogroup" aria-label={t("ui.settings.appearance.long_lines")}>
-                {(
-                  [
-                    ["ui.settings.appearance.wrap", true],
-                    ["ui.settings.appearance.scroll", false],
-                  ] as const
-                ).map(([label, value]) => (
-                  <button
-                    key={label}
-                    type="button"
-                    role="radio"
-                    aria-checked={wrapLines === value}
-                    className={`segment${wrapLines === value ? " active" : ""}`}
-                    onClick={() => onWrapLines(value)}
-                  >
-                    {t(label)}
-                  </button>
-                ))}
-              </div>
-            </div>
           </>
         )}
 

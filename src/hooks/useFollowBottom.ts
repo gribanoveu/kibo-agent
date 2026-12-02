@@ -41,9 +41,10 @@ export type FollowBottom = {
  * Delegates to `use-stick-to-bottom` (StackBlitz), written for streaming AI
  * chat: it knows the writes its own animation makes and reads the direction of
  * every other scroll. That direction is not enough on its own — the box is
- * moved by others too, below — and neither is `overflow-anchor`: this WebKit
- * has it, and it moves the box under a block replaced at the end of the
- * thread.
+ * moved by others too, below — and `overflow-anchor` is no help either: this
+ * WebKit has it, and it moves the box under a block replaced at the end of the
+ * thread. The follower owns the position while it follows, and there the box's
+ * anchoring is off (`anchor`, below).
  *
  * `scrollRef` goes on the scrolling box, `contentRef` on the one child that
  * holds everything inside it. The content is what is observed, never the box:
@@ -84,14 +85,18 @@ export type FollowBottom = {
  *   turn is read by a round and becomes a `steer` block in its place, and
  *   WebKit's scroll anchoring moves the position by the difference — 459px in
  *   one read, with the thread's height unchanged and no resize event to say so
- *   (`docs/65-stick-to-bottom.md`, SB-1e).
+ *   (`docs/65-stick-to-bottom.md`, SB-1e). That mover is gone while the thread
+ *   follows — the box's anchoring is off there (`anchor`) — and the claim stays
+ *   for the two above.
+ * - the box shrinking at the end, which clamps it back as the end moves up —
+ *   the `steer` block being shorter than the pending note it replaced.
  *
  * So the release belongs to the reader's gestures, not to the direction of a
  * read. The wheel and the scroll keys let go by themselves, above. What is left
  * is a hand on the thread — a selection started, a scrollbar pressed — which
  * this hook can see and the library cannot: a step back within a moment of one
  * is the reader's at once. And a step back nobody gestured for is claimed as
- * the thread's own — one of the three above — as `ignoreScrollToTop` before the
+ * the thread's own — one of the movers above — as `ignoreScrollToTop` before the
  * library's scroll listener runs, which is the library's own way of saying
  * "this read is mine". A second step back in a row is the reader's: a scrollbar
  * dragged is a gesture nobody here can see, and it moves the box read after
@@ -127,13 +132,25 @@ export function useFollowBottom(): FollowBottom {
   // The button's flag and who to tell. Not React state: see the note above.
   const atBottom = useRef({ value: true, listeners: new Set<() => void>() });
 
+  /** The browser's anchoring is the box being moved by nobody the app knows of.
+   *  Off while the thread follows — the hook writes the position, and the
+   *  browser's move under a replaced block is the bounce this hook exists to
+   *  prevent (`docs/65-stick-to-bottom.md`, SB-1f) — and on once the reader is
+   *  away from the end, where nothing writes and anchoring is the only thing
+   *  keeping the text they read still while a block above it changes height: a
+   *  picture loading, a tool card growing, a code block highlighted. */
+  const anchor = useCallback((following: boolean) => {
+    if (box.current) box.current.style.overflowAnchor = following ? "none" : "auto";
+  }, []);
+
   /** The button's flag, told to whoever listens — only when it flips. */
   const setAtBottom = useCallback((next: boolean) => {
     const flag = atBottom.current;
     if (flag.value === next) return;
     flag.value = next;
+    anchor(next);
     for (const onChange of flag.listeners) onChange();
-  }, []);
+  }, [anchor]);
 
   const announce = useCallback(() => {
     const el = box.current;
@@ -183,6 +200,12 @@ export function useFollowBottom(): FollowBottom {
         return;
       }
       box.current = el;
+      // The follower owns the position while it follows: with the browser's
+      // anchoring left on, replacing the pending note with a `steer` block
+      // moved the box 459px up under the reader and the spring dragged it back
+      // — the thread bounced at the moment a round read the note (SB-1f). Away
+      // from the end nothing writes, so the box keeps the anchor (see `anchor`).
+      anchor(atBottom.current.value);
       // Where the last read left the box, whether it was a step back nobody has
       // accounted for, and when the reader last gestured — the three facts the
       // release is decided by.
@@ -292,7 +315,7 @@ export function useFollowBottom(): FollowBottom {
         sampling.current = 0;
       };
     },
-    [stickRef, stopScroll, state, ours, setAtBottom, startSampling],
+    [stickRef, stopScroll, state, ours, setAtBottom, anchor, startSampling],
   );
 
   const contentRef = useCallback(

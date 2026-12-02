@@ -222,7 +222,7 @@ describe("the transcript in the window's language", () => {
       );
       expect(screen.getByText(/Требуется одобрение/).textContent).toContain("Запись");
       expect(screen.getByRole("button", { name: "Разрешить" })).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Всегда" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Всегда разрешать" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "Отклонить" })).toBeTruthy();
       expect((screen.getByPlaceholderText(/Почему нет/) as HTMLInputElement).value).toBe("");
     } finally {
@@ -316,6 +316,66 @@ describe("the approval card", () => {
     expect(screen.queryByText("update")).toBeNull();
   });
 
+  /// The card asks a question, so the purpose comes first: the model's own
+  /// words for the call, then the line that answers them. Why the tool is asked
+  /// about at all waits at the foot, above the answer — and a command in the
+  /// folder's root says nothing of the root, because that is where the thread is.
+  test("the purpose comes before the line, and the reason at the foot", async () => {
+    const call = {
+      id: "c1",
+      name: "runCommand",
+      arguments: '{"command":"rm -rf out","description":"Clear the build"}',
+      requiresConfirmation: true,
+      reason: "deletes recursively (rm -rf)",
+    };
+    render(
+      <Transcript
+        turn={state([{ kind: "approval", id: "approval:cmd", round: 1, calls: [call] } as Block])}
+        onDecide={() => {}}
+        preview={async () => [{ kind: "command", command: "rm -rf out", description: "Clear the build", cwd: "." }]}
+      />,
+    );
+    await settle();
+
+    const ask = document.querySelector(".approval-ask");
+    const shell = document.querySelector(".approval-shell");
+    const why = document.querySelector(".approval-always");
+    const actions = document.querySelector(".approval-actions");
+    const after = (one: Element | null, other: Element | null) =>
+      one && other && one.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING;
+
+    expect(ask?.textContent).toBe("Clear the build");
+    expect(shell?.textContent).toContain("rm -rf out");
+    expect(after(ask, shell)).toBeTruthy();
+    expect(after(shell, why)).toBeTruthy();
+    expect(after(why, actions)).toBeTruthy();
+    expect(why?.textContent).toContain("deletes recursively (rm -rf)");
+    expect(document.querySelector(".approval-where")).toBeNull();
+  });
+
+  /// A subfolder is worth saying, and is marked as the place it is.
+  test("a command in a subfolder says where, under the line", async () => {
+    const call = {
+      id: "c1",
+      name: "runCommand",
+      arguments: '{"command":"cargo test","cwd":"crate"}',
+      requiresConfirmation: true,
+    };
+    render(
+      <Transcript
+        turn={state([{ kind: "approval", id: "approval:cwd", round: 1, calls: [call] } as Block])}
+        onDecide={() => {}}
+        preview={async () => [{ kind: "command", command: "cargo test", cwd: "crate" }]}
+      />,
+    );
+    await settle();
+
+    const shell = document.querySelector(".approval-shell");
+    const where = document.querySelector(".approval-where");
+    expect(where?.textContent).toContain("Runs in crate");
+    expect(shell && where && shell.compareDocumentPosition(where) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   /// A card without its diff says so: otherwise it reads as a call that
   /// changes nothing, and is approved as one.
   test("says why a call's preview is missing", async () => {
@@ -329,7 +389,7 @@ describe("the approval card", () => {
     panel(state([approval]), (_decisions, always) => decided.push({ always }));
     await settle();
 
-    fireEvent.click(screen.getByText("Always"));
+    fireEvent.click(screen.getByText("Always allow"));
 
     expect(decided[0]?.always).toEqual(["writeFile"]);
   });

@@ -15,6 +15,11 @@
   font-weight: 500;
   color: var(--text-dim);
 }
+/* The label's own gap already spaces the ⓘ; the global inline margin would
+   double it. */
+.entry-label .info-tip {
+  margin-left: 0;
+}
 .entry-hint {
   font-size: var(--fs-xs);
   color: var(--text-faint);

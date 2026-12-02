@@ -6,7 +6,7 @@
   gap: 8px;
   width: 100%;
   min-width: 0;
-  padding: 4px 6px;
+  padding: 6px;
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
@@ -286,7 +286,7 @@
   align-items: center;
   gap: 5px;
   margin: 4px 0 2px 28px;
-  padding: 3px 8px;
+  padding: 4px 10px;
   border: none;
   border-radius: var(--radius-sm);
   background: var(--bg-hover);
@@ -300,11 +300,11 @@
 .pr-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 6px;
   margin-left: 28px;
 }
 .pr-actions .pr-next {
-  margin: 6px 0 2px;
+  margin: 7px 0 4px;
 }
 /* The agent's tasks — Resolve conflicts, Address comments — a row of their
    own under the next step, in the same column. */
@@ -315,7 +315,7 @@
   margin-left: 28px;
 }
 .pr-tasks .pr-next {
-  margin: 4px 0 2px;
+  margin: 8px 0 2px;
 }
 .pr-next:hover:not(:disabled) {
   background: var(--bg-active);
