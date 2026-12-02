@@ -687,7 +687,7 @@
   "ui.composer.panel.no_provider": "No provider yet — add one in Settings → Models",
   "ui.composer.panel.thinking": "Thinking",
   "ui.composer.panel.thinking_title": "Thinking level",
-  "ui.composer.panel.title": "Mode, model and thinking",
+  "ui.composer.panel.title": "Model and thinking",
   "ui.composer.pictures_few": "{count} pictures",
   "ui.composer.pictures_many": "{count} pictures",
   "ui.composer.pictures_one": "{count} picture",

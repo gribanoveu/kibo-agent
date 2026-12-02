@@ -206,7 +206,7 @@ describe("a Kubernetes chat's box", () => {
       onCompact={() => {}}
     />
   );
-  const settings = () => fireEvent.click(screen.getByTitle("Mode, model and thinking"));
+  const settings = () => fireEvent.click(screen.getByTitle("Model and thinking"));
   const cluster = () => fireEvent.click(screen.getAllByTitle("Kubeconfig, context, namespace and access")[0]);
   const line = () =>
     [...document.querySelectorAll(".kube-panel .composer-settings-summary > span")].map((el) => el.textContent);

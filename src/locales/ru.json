@@ -689,7 +689,7 @@
   "ui.composer.panel.no_provider": "Провайдера ещё нет — добавьте в «Настройки → Модели»",
   "ui.composer.panel.thinking": "Размышления",
   "ui.composer.panel.thinking_title": "Уровень размышлений",
-  "ui.composer.panel.title": "Режим, модель и размышления",
+  "ui.composer.panel.title": "Модель и размышления",
   "ui.composer.pictures_few": "{count} картинки",
   "ui.composer.pictures_many": "{count} картинок",
   "ui.composer.pictures_one": "{count} картинка",

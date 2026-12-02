@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Bot, Brain, ChevronDown, Cpu, Database } from "lucide-react";
+import { Brain, ChevronDown, Cpu, Database } from "lucide-react";
 import { Dropdown } from "./Dropdown";
 import { Switch } from "./Switch";
 import { matches } from "../lib/shortcuts";
-import { CONVERSATION_MODES, type ConversationMode } from "../lib/chat";
 import { choiceKey, type ModelChoice } from "../hooks/useLlmSettings";
 import { effortOptions } from "../lib/providerForm";
 import { t, useT } from "../lib/i18n";
@@ -116,20 +115,17 @@ type Props = {
   onEffort: (effort: string | null) => void;
   /** Asks the providers what they serve; called when the model menu opens. */
   onLoadModels: () => void;
-  /** What the agent is for; a plain chat has no such question. */
-  mode?: { value: ConversationMode; onPick: (mode: ConversationMode) => void };
   /** The folder's index, at the panel's end: read, not set. */
   status?: ReactNode;
 };
 
-/** What the next message goes out with: the mode, the model, its thinking level. */
-export function ComposerSettings({ models, onModel, onEffort, onLoadModels, mode, status }: Props) {
+/** What the next message goes out with: the model and its thinking level — the
+ *  mode and who approves are at the box's own row. */
+export function ComposerSettings({ models, onModel, onEffort, onLoadModels, status }: Props) {
   useT();
   const effort = models.effort ?? "";
   const efforts = effortOptions(effort);
   const effortLabel = efforts.find((e) => e.value === effort)?.label;
-  const modeLabelKey = CONVERSATION_MODES.find((c) => c.value === mode?.value)?.label;
-  const modeLabel = modeLabelKey && t(modeLabelKey);
   // The provider is read in the panel; the line has room for the model alone.
   const label = models.current?.label ?? t("ui.composer.panel.no_model");
   const cut = label.lastIndexOf("/") + 1;
@@ -141,27 +137,14 @@ export function ComposerSettings({ models, onModel, onEffort, onLoadModels, mode
       tour="model"
       summary={
         <>
-          {modeLabel && <span>{modeLabel.toLowerCase()}</span>}
           <span className="composer-settings-shrink">{label.slice(cut)}</span>
           {models.current && <span>{effortLabel?.toLowerCase()}</span>}
         </>
       }
     >
-      {/* Two questions, not one: this row is what the agent is for; who has to
-          agree before it acts is at the box's own row, beside the microphone —
-          an Analyst turn still asks before a server's tool, and an unattended
-          agent still cannot edit a file there. */}
-      {mode && (
-        <Dropdown
-          right
-          title={t("ui.composer.panel.mode_title")}
-          heading={t("ui.composer.panel.mode")}
-          label={panelRow(<Bot size={14} />, t("ui.composer.panel.mode"), modeLabel ?? t("ui.mode.agent"))}
-          value={mode.value}
-          options={CONVERSATION_MODES.map((c) => ({ value: c.value, label: t(c.label), hint: t(c.hint) }))}
-          onPick={(v) => mode.onPick(v as ConversationMode)}
-        />
-      )}
+      {/* What the agent is for and who agrees before it acts are both at the
+          box's own row now: an Analyst turn still asks before a server's tool,
+          and an unattended agent still cannot edit a file there. */}
       <Dropdown
         right
         title={t("ui.composer.panel.model")}

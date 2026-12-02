@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { SendHorizontal, Square, ShieldCheck, MessageSquare, CornerDownRight, X } from "lucide-react";
+import { SendHorizontal, Square, ShieldCheck, MessageSquare, Bot, BookOpen, CornerDownRight, X } from "lucide-react";
 import { AttachImagesButton } from "./AttachImagesButton";
 import { ComposerSettings } from "./ComposerSettings";
 import { Dropdown } from "./Dropdown";
@@ -9,6 +9,7 @@ import { SlashMenu } from "./SlashMenu";
 import { commandFor, pendingHint, suggestCommands, typingCommandName, type SlashCommand } from "../lib/slashCommands";
 import { matches, shortcutText } from "../lib/shortcuts";
 import type { ChatUsage, ContextUsage, ConversationMode } from "../lib/chat";
+import { CONVERSATION_MODES } from "../lib/chat";
 import { boxTakesPictures, type ImagePart } from "../lib/images";
 import type { IndexState } from "../lib/indexStatus";
 import type { ModelChoice } from "../hooks/useLlmSettings";
@@ -407,7 +408,6 @@ export function Composer({
         onModel={onModel}
         onEffort={onEffort}
         onLoadModels={onLoadModels}
-        mode={{ value: conversation, onPick: onConversation }}
         status={index && <IndexBadge state={index} />}
       />
       {end}
@@ -524,6 +524,21 @@ export function Composer({
             </span>
           )}
           {dictate && <DictateButton dictation={dictation} />}
+          {/* What the agent is for, at the row a turn starts from: an icon,
+              because the two words are in the menu under it — a bot for Agent, a
+              book for Analyst, whose work is reading the code and explaining it
+              — and the chip under the box keeps the model and its thinking. */}
+          <span className="composer-mode">
+            <Dropdown
+              right
+              title={t("ui.composer.panel.mode_title")}
+              heading={t("ui.composer.panel.mode")}
+              label={conversation === "analyst" ? <BookOpen size={14} /> : <Bot size={14} />}
+              value={conversation}
+              options={CONVERSATION_MODES.map((mode) => ({ value: mode.value, label: t(mode.label), hint: t(mode.hint) }))}
+              onPick={(picked) => onConversation(picked as ConversationMode)}
+            />
+          </span>
           {/* Who agrees before an edit or a command, at the row a turn starts
               from. The chip names the state and draws it: a green shield while
               the agent runs on its own — the classifier still holding the

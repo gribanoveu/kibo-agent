@@ -37,7 +37,9 @@ afterEach(() => {
 });
 
 /** The panel the mode, the model and the switches live in. */
-const openSettings = () => fireEvent.click(screen.getByTitle("Mode, model and thinking"));
+const openSettings = () => fireEvent.click(screen.getByTitle("Model and thinking"));
+/** The mode at the box's row: an icon whose menu holds the two words. */
+const openMode = () => fireEvent.click(document.querySelector(".composer-mode .chip") as HTMLElement);
 
 /**
  * A press as the browser sends it: pointerdown, then click. Worth spelling out:
@@ -104,7 +106,7 @@ describe("the settings panel", () => {
       />,
     );
     const words = [...document.querySelectorAll(".composer-settings-summary > span")].map((el) => el.textContent);
-    expect(words).toEqual(["analyst", "claude-sonnet-5", "high"]);
+    expect(words).toEqual(["claude-sonnet-5", "high"]);
   });
 
   /// The app's words are lower case on the line; a model's name is its own.
@@ -134,18 +136,36 @@ describe("the settings panel", () => {
   test("with no model, the line says so and no level", () => {
     composer("agent");
     const words = [...document.querySelectorAll(".composer-settings-summary > span")].map((el) => el.textContent);
-    expect(words).toEqual(["agent", "no model"]);
+    expect(words).toEqual(["no model"]);
   });
 
   test("opens and closes on its button, and stays open while a row is used", () => {
     const picked: string[] = [];
-    composer("agent", (mode) => picked.push(mode));
+    render(
+      <Composer
+        draftKey="draft"
+        onSend={() => {}}
+        onStop={() => {}}
+        running={false}
+        conversation="agent"
+        onConversation={() => {}}
+        unattended={false}
+        onUnattended={() => {}}
+        models={{ choices: [{ providerId: "Local", model: "GPT-4o", label: "local/GPT-4o" }], current: null }}
+        onModel={(model) => picked.push(model.label)}
+        onEffort={() => {}}
+        onLoadModels={() => {}}
+        context={null}
+        usage={null}
+        onCompact={() => {}}
+      />,
+    );
     expect(screen.queryByRole("dialog")).toBeNull();
 
     openSettings();
-    fireEvent.click(screen.getByTitle("What the agent may do"));
-    press(screen.getByRole("option", { name: /Analyst/ }));
-    expect(picked).toEqual(["analyst"]);
+    fireEvent.click(screen.getByTitle("Model"));
+    press(screen.getByRole("option", { name: /GPT-4o/ }));
+    expect(picked).toEqual(["local/GPT-4o"]);
     expect(screen.getByRole("dialog")).toBeTruthy();
 
     openSettings();
@@ -156,7 +176,7 @@ describe("the settings panel", () => {
   test("Escape closes a menu open in it first, then the panel", () => {
     composer("agent");
     openSettings();
-    fireEvent.click(screen.getByTitle("What the agent may do"));
+    fireEvent.click(screen.getByTitle("Model"));
     expect(screen.getByRole("listbox")).toBeTruthy();
 
     fireEvent.keyDown(document.body, { code: "Escape", key: "Escape" });
@@ -183,34 +203,33 @@ describe("the conversation mode", () => {
     const picked: string[] = [];
     composer("agent", (mode) => picked.push(mode));
 
-    openSettings();
-    fireEvent.click(screen.getByTitle("What the agent may do"));
+    openMode();
     expect(screen.getAllByRole("option").map((option) => option.textContent?.split(/(?<=[a-z])(?=[A-Z])/)[0])).toEqual(["Agent", "Analyst"]);
 
     press(screen.getByRole("option", { name: /Analyst/ }));
     expect(picked).toEqual(["analyst"]);
   });
 
-  /// Back the other way, with a press that also lands on the panel's own
-  /// outside-press listener: an analyst that cannot return to Agent is stuck.
+  /// Back the other way, with a real press: an analyst that cannot return to
+  /// Agent is stuck.
   test("switches back from analyst with a real press", () => {
     const picked: string[] = [];
     composer("analyst", (mode) => picked.push(mode));
 
-    openSettings();
-    fireEvent.click(screen.getByTitle("What the agent may do"));
+    openMode();
     press(screen.getByRole("option", { name: /Agent/ }));
     expect(picked).toEqual(["agent"]);
-    expect(screen.getByRole("dialog")).toBeTruthy();
   });
 
   /// The wire value and the word on screen are different things: "analyst" is
   /// what `domain::conversation_mode` deserializes, not a word for a menu.
   test("shows the word, not the wire value", () => {
     composer("analyst");
-    openSettings();
-    expect(screen.getByTitle("What the agent may do").textContent).toContain("Analyst");
-    expect(screen.getByTitle("What the agent may do").textContent).not.toContain("analyst");
+    openMode();
+    const words = screen.getAllByRole("option").map((option) => option.textContent ?? "");
+    expect(words[0]).toContain("Agent");
+    expect(words[1]).toContain("Analyst");
+    expect(words.join(" ")).not.toMatch(/\banalyst\b/);
   });
 
   /// Two controls, two questions. Permissions decide who agrees before a call;
@@ -764,10 +783,12 @@ describe("the model row", () => {
     const ring = screen.getByRole("button", { name: "Context usage: 4%" });
     const meter = ring.closest(".composer-meter");
     expect(meter?.parentElement?.className).toContain("composer-bar");
-    // Beside the send button still, with the approval menu between them: who
-    // agrees before the agent acts is what the reader looks at there.
-    expect(meter?.nextElementSibling?.className).toContain("composer-approve");
-    expect(document.querySelector(".composer-bar .send")).toBeTruthy();
+    // Beside the send button still, with the mode and the approval chip between
+    // them: what the turn goes out with and who agrees to it, at the row.
+    const bar = meter?.parentElement;
+    expect(bar?.querySelector(".composer-mode")).toBeTruthy();
+    expect(bar?.querySelector(".composer-approve")).toBeTruthy();
+    expect(bar?.querySelector(".send")).toBeTruthy();
   });
 });
 

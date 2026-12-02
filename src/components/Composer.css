@@ -123,6 +123,23 @@
   align-items: center;
   gap: 5px;
 }
+/* What the agent is for, beside the policy: an icon only, because its two words
+   are in the menu under it and the row has no width to spare. */
+.composer-mode {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.composer-mode .chip {
+  justify-content: center;
+  width: var(--control-sm);
+  height: var(--control);
+  padding: 0;
+  border-radius: var(--radius-md);
+}
+.composer-mode .chip-chev {
+  display: none;
+}
 /* Running on its own is the usual way to work, not a warning: the shield is the
    classifier still holding the unrecoverable back, so it reads as kept rather
    than loose. */
