@@ -12,7 +12,7 @@ import { useCopied } from "../hooks/useCopied";
 import { useMongoAggregation, useMongoConnections, useMongoDocuments, useMongoIndexes, useMongoTree } from "../hooks/useMongo";
 import { useStoredState } from "../hooks/useStoredState";
 import { sizeLabel } from "../lib/prototype";
-import { forgetHistory, historyKey, isHistory, newDocument, pageRange, ranAgo, remember, withoutId, type QueryRan, type QueryRun, type FindRequest, type IndexView, type MongoConnection, type FieldChange, type MongoDocument, type MongoTarget, type Shown } from "../lib/mongo";
+import { forgetHistory, historyKey, isHistory, mongoConnectionString, newDocument, pageRange, ranAgo, remember, withoutId, type QueryRan, type QueryRun, type FindRequest, type IndexView, type MongoConnection, type FieldChange, type MongoDocument, type MongoTarget, type Shown } from "../lib/mongo";
 import { apply, erased, EXAMPLES, knownFields, suggest, typed, type Edit as TextEdit, type KnownField, type QueryKind, type Suggestion } from "../lib/mongoQuery";
 import { matches } from "../lib/shortcuts";
 import type { PageContext } from "./pages";
@@ -78,6 +78,16 @@ export function MongoPage(_: PageContext) {
       const active = was.connection === on && was.active !== keyOf(open) ? was.active : rest.length > 0 ? keyOf(rest[rest.length - 1]) : null;
       return { connection: on, tabs: rest, active };
     });
+
+  const { copy } = useCopied();
+  // Let the connection go: its tabs read from a server it is no longer joined
+  // to, so they close with it (docs/68); the next expand joins again.
+  const disconnect = async () => {
+    const key = on;
+    if (!key) return;
+    const done = await tree.disconnect();
+    if (done) setOpened((was) => (was.connection === key ? { connection: null, tabs: [], active: null } : was));
+  };
 
   // One at a time: a held or doubled Enter would make it again, and the second's "already exists" would show.
   const making = useRef(false);
@@ -149,12 +159,43 @@ export function MongoPage(_: PageContext) {
       ) : (
         <div className="mongo-layout">
           <nav className="mongo-tree" aria-label={t("ui.mongo.databases")}>
+            {/* The connection's own row: asleep until expanded, and the place
+                its disconnect / copy / edit / delete live (docs/68). */}
+            <div className="mongo-conn">
+              <button type="button" className="mongo-conn-toggle" aria-expanded={tree.expanded} onClick={tree.expand}>
+                {tree.expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                <Database size={13} className="mongo-tree-icon" />
+                <span className="mongo-conn-name">{connection?.name}</span>
+              </button>
+              {connection && (
+                <Dropdown
+                  label={<MoreHorizontal size={14} aria-label={t("ui.mongo.connection_actions")} />}
+                  title={t("ui.mongo.connection_actions")}
+                  options={[
+                    { value: "disconnect", label: t("ui.mongo.disconnect") },
+                    { value: "copy", label: t("ui.mongo.copy_string") },
+                    { value: "edit", label: t("ui.mongo.edit") },
+                    { value: "delete", label: t("ui.common.delete") },
+                  ]}
+                  value=""
+                  onPick={(what) => {
+                    if (what === "disconnect") void disconnect();
+                    else if (what === "copy") void mongoConnectionString(connection.id).then(copy, store.fail);
+                    else if (what === "edit") setForm({ id: connection.id, name: connection.name, uri: "", agent: connection.agent, saved: connection.address });
+                    else setConfirm({ what: "connection", connection });
+                  }}
+                  below
+                />
+              )}
+            </div>
+            {tree.expanded && (
+              <>
             <div className="mongo-tree-head">
               <span>{t("ui.mongo.databases")}</span>
-              <button type="button" className="mongo-icon-button" title={t("ui.mongo.new_collection")} aria-label={t("ui.mongo.new_collection")} onClick={() => setCreating({ database: selected?.database ?? "", collection: "" })}>
+              <button type="button" className="mongo-icon-button" title={t("ui.mongo.new_collection")} aria-label={t("ui.mongo.new_collection")} disabled={!tree.connected} onClick={() => setCreating({ database: selected?.database ?? "", collection: "" })}>
                 <Plus size={14} />
               </button>
-              <button type="button" className="mongo-icon-button" title={t("ui.mongo.read_again")} aria-label={t("ui.mongo.read_again.aria")} disabled={tree.busy} onClick={() => void tree.refresh()}>
+              <button type="button" className="mongo-icon-button" title={t("ui.mongo.read_again")} aria-label={t("ui.mongo.read_again.aria")} disabled={tree.busy || !tree.connected} onClick={() => void tree.refresh()}>
                 <RefreshCw size={13} />
               </button>
             </div>
@@ -197,6 +238,8 @@ export function MongoPage(_: PageContext) {
                 );
               })}
             </ul>
+              </>
+            )}
           </nav>
 
           <section className="mongo-main" aria-label={selected ? keyOf(selected) : t("ui.mongo.collection")}>

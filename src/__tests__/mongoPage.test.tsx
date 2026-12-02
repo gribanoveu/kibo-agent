@@ -65,6 +65,10 @@ function answer(command: string, args?: Record<string, unknown>): Promise<unknow
       return Promise.resolve(structuredClone(connections));
     case "mongo_connection_test":
       return Promise.resolve("8.0.4");
+    case "mongo_disconnect":
+      return Promise.resolve(null);
+    case "mongo_connection_string":
+      return Promise.resolve("mongodb://root:secret@localhost:27017");
     case "mongo_databases":
       return Promise.resolve([{ name: "shop", sizeOnDisk: 2_621_440 }]);
     case "mongo_collections":
@@ -142,9 +146,16 @@ beforeEach(() => {
 const openOrders = async () => {
   page();
   await settle();
+  await expandConnection();
   fireEvent.click(screen.getByRole("button", { name: /shop/ }));
   await settle();
   fireEvent.click(screen.getByRole("button", { name: "orders" }));
+  await settle();
+};
+
+/** The connection's row: the first expand is what joins the server (docs/68). */
+const expandConnection = async () => {
+  fireEvent.click(document.querySelector(".mongo-conn-toggle") as HTMLElement);
   await settle();
 };
 
@@ -164,7 +175,10 @@ describe("connections", () => {
 
     expect(sent("mongo_connection_save")).toEqual([{ draft: { id: undefined, name: "Prod", uri: "mongodb://admin:secret@db:27017", agent: false } }]);
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByRole("button", { name: /Prod/ }).getAttribute("title")).toBe("mongodb://admin:•••@db:27017");
+    expect(screen.getByTitle("mongodb://admin:•••@db:27017")).toBeTruthy();
+    // Asleep until its row is expanded: saving alone costs no handshake.
+    expect(sent("mongo_databases")).toEqual([]);
+    await expandConnection();
     expect(sent("mongo_databases")).toContainEqual({ connection: "c1" });
   });
 
@@ -505,6 +519,7 @@ describe("a collection", () => {
     findNext = null;
     page();
     await settle();
+    await expandConnection();
     fireEvent.click(screen.getByRole("button", { name: /shop/ }));
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "orders" }));
@@ -703,7 +718,7 @@ describe("a collection", () => {
     expect(sent("mongo_find_close")).toEqual([{ next: 7 }, { next: 8 }, { next: 9 }, { next: 10 }]);
   });
 
-  test("a saved connection given a new URI is another server: its tabs close and its databases are read again", async () => {
+  test("a saved connection given a new URI is another server: its tabs close and its databases are read again on expand", async () => {
     await openOrders();
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     fireEvent.change(dialog().getByLabelText(/Connection string/), { target: { value: "mongodb://elsewhere" } });
@@ -711,6 +726,9 @@ describe("a collection", () => {
     await settle();
     expect(screen.queryByRole("tab", { name: "orders" })).toBeNull();
     expect(sent("mongo_find_close")).toEqual([{ next: 7 }]);
+    // A new URI sleeps the tree: the next expand is what reads the new server.
+    expect(sent("mongo_databases")).toHaveLength(1);
+    await expandConnection();
     expect(sent("mongo_databases")).toHaveLength(2);
 
     // A new name alone is the same server: nothing is read again.
@@ -890,7 +908,7 @@ describe("a collection", () => {
     const theirs = [{ filter: "{ b: 2 }", projection: "", sort: "", at: 1 }];
     localStorage.setItem("mongo.history.c2.shop.orders", JSON.stringify(theirs));
     await openOrders();
-    fireEvent.click(screen.getByRole("button", { name: /Local/ }));
+    fireEvent.click(screen.getByTitle("mongodb://root:•••@localhost:27017"));
     fireEvent.click(screen.getByRole("option", { name: /Other/ }));
     await settle();
     const toOther = calls.filter((c) => (c.args?.target as { connection?: string } | undefined)?.connection === "c2");
@@ -1098,7 +1116,7 @@ describe("a collection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Collection actions" }));
     fireEvent.click(screen.getByRole("option", { name: /Drop collection/ }));
     const confirm = dialog().getByRole("button", { name: "Drop" });
-    fireEvent.click(screen.getByRole("button", { name: /Local/ }));
+    fireEvent.click(screen.getByTitle("mongodb://root:•••@localhost:27017"));
     fireEvent.click(screen.getByRole("option", { name: /Other/ }));
     await settle();
     const databasesRead = sent("mongo_databases").length;
@@ -1106,6 +1124,96 @@ describe("a collection", () => {
     await settle();
     expect(sent("mongo_collection_drop")).toEqual([{ target: { connection: "c1", database: "shop", collection: "orders" } }]);
     expect(sent("mongo_databases").length).toBe(databasesRead);
+  });
+});
+
+describe("the connection row", () => {
+  test("asleep until expanded: the first expand reads once, re-expanding does not reconnect", async () => {
+    page();
+    await settle();
+    expect(sent("mongo_databases")).toEqual([]);
+    expect(screen.queryByRole("button", { name: /shop/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Read the databases again" })).toBeNull();
+    await expandConnection();
+    expect(sent("mongo_databases")).toEqual([{ connection: "c1" }]);
+    expect(screen.getByRole("button", { name: /shop/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Read the databases again" }).hasAttribute("disabled")).toBe(false);
+    // Folded and opened again: already joined, no second handshake.
+    await expandConnection();
+    await expandConnection();
+    expect(sent("mongo_databases")).toHaveLength(1);
+  });
+
+  test("disconnect closes the connection's tabs and sleeps the tree; the next expand joins again", async () => {
+    await openOrders();
+    expect(screen.getByRole("tab", { name: "orders" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Connection actions" }));
+    fireEvent.click(screen.getByRole("option", { name: "Disconnect" }));
+    await settle();
+    expect(sent("mongo_disconnect")).toEqual([{ connection: "c1" }]);
+    expect(screen.queryByRole("tab", { name: "orders" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /shop/ })).toBeNull();
+    await expandConnection();
+    expect(sent("mongo_databases")).toHaveLength(2);
+  });
+
+  test("copy connection string hands the saved string to the clipboard, not to the screen", async () => {
+    const copied: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void copied.push(text) } });
+    page();
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Connection actions" }));
+    await act(async () => fireEvent.click(screen.getByRole("option", { name: "Copy connection string" })));
+    await settle();
+    expect(sent("mongo_connection_string")).toEqual([{ connection: "c1" }]);
+    expect(copied).toEqual(["mongodb://root:secret@localhost:27017"]);
+    expect(screen.queryByText(/secret/)).toBeNull();
+  });
+
+  test("a disconnect while the first read is in flight is not undone by its late answer", async () => {
+    page();
+    await settle();
+    holding.add("mongo_databases");
+    await expandConnection();
+    fireEvent.click(screen.getByRole("button", { name: "Connection actions" }));
+    fireEvent.click(screen.getByRole("option", { name: "Disconnect" }));
+    await settle();
+    holds["mongo_databases"]!();
+    await settle();
+    expect(sent("mongo_disconnect")).toEqual([{ connection: "c1" }]);
+    expect(screen.queryByRole("button", { name: /shop/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Read the databases again" })).toBeNull();
+    expect(sent("mongo_databases")).toHaveLength(1);
+    // The next expand joins again: the late answer left nothing "connected".
+    await expandConnection();
+    expect(sent("mongo_databases")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: /shop/ })).toBeTruthy();
+  });
+
+  test("folding and opening again while the first read is in flight asks once", async () => {
+    page();
+    await settle();
+    holding.add("mongo_databases");
+    await expandConnection();
+    await expandConnection();
+    await expandConnection();
+    expect(sent("mongo_databases")).toHaveLength(1);
+    holds["mongo_databases"]!();
+    await settle();
+    expect(screen.getByRole("button", { name: /shop/ })).toBeTruthy();
+  });
+
+  test("a refused copy says why on the list, and copies nothing", async () => {
+    const copied: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void copied.push(text) } });
+    refusals.mongo_connection_string = "the sealed store cannot be read";
+    page();
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Connection actions" }));
+    await act(async () => fireEvent.click(screen.getByRole("option", { name: "Copy connection string" })));
+    await settle();
+    expect(screen.getByText("the sealed store cannot be read")).toBeTruthy();
+    expect(copied).toEqual([]);
   });
 });
 

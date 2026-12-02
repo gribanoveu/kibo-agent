@@ -11,6 +11,7 @@ import {
   mongoConnectionTest,
   mongoConnections,
   mongoDatabases,
+  mongoDisconnect,
   mongoDelete,
   mongoFilterAdd,
   mongoCount,
@@ -98,6 +99,8 @@ export function useMongoConnections() {
     save: (draft: ConnectionDraft) => change(() => mongoConnectionSave(draft)),
     remove: async (id: string) => (await change(() => mongoConnectionDelete(id))) !== null,
     clearError: () => setError(null),
+    /** A refusal of a call the page makes outside a form (the copy), said on the list. */
+    fail: (e: unknown) => setError(errorText(e)),
     /** The server's version, or why it could not be reached. */
     test: async (draft: ConnectionDraft): Promise<{ ok: true; version: string } | { ok: false; error: string }> => {
       try {
@@ -116,12 +119,21 @@ export function useMongoTree(connection: string | null, server = 0) {
   const [databases, setDatabases] = useState<DatabaseInfo[]>([]);
   const [collections, setCollections] = useState<Record<string, CollectionInfo[]>>({});
   const [open, setOpen] = useState<string[]>([]);
+  // Asleep until the connection's row is expanded (docs/68): choosing a
+  // connection costs no handshake; the first expand is what connects.
+  const [expanded, setExpanded] = useState(false);
+  const [connected, setConnected] = useState(false);
+  // A read in flight belongs to the generation it started in: a disconnect or
+  // another server ends that generation, so a late answer cannot revive a tree
+  // the user let go (docs/68).
+  const generation = useRef(0);
 
   const loadCollections = useCallback(
     async (database: string) => {
       if (!connection) return;
+      const gen = generation.current;
       const found = await call(() => mongoCollections(connection, database));
-      if (found) setCollections((all) => ({ ...all, [database]: found }));
+      if (found && generation.current === gen) setCollections((all) => ({ ...all, [database]: found }));
     },
     [connection, call],
   );
@@ -129,8 +141,9 @@ export function useMongoTree(connection: string | null, server = 0) {
   const refresh = useCallback(
     async (opened: string[]) => {
       if (!connection) return;
+      const gen = generation.current;
       const found = await call(() => mongoDatabases(connection));
-      if (!found) return;
+      if (!found || generation.current !== gen) return;
       setDatabases(found);
       for (const database of opened.filter((d) => found.some((f) => f.name === d))) await loadCollections(database);
     },
@@ -141,8 +154,20 @@ export function useMongoTree(connection: string | null, server = 0) {
     setDatabases([]);
     setCollections({});
     setOpen([]);
-    void refresh([]);
+    setExpanded(false);
+    setConnected(false);
+    generation.current += 1;
   }, [connection, server]);
+
+  /** The first read of the server: the handshake happens here, on expand. */
+  const connect = useCallback(async () => {
+    if (!connection) return;
+    const gen = generation.current;
+    const found = await call(() => mongoDatabases(connection));
+    if (!found || generation.current !== gen) return;
+    setDatabases(found);
+    setConnected(true);
+  }, [connection, call]);
 
   return {
     databases,
@@ -150,6 +175,14 @@ export function useMongoTree(connection: string | null, server = 0) {
     open,
     busy,
     error,
+    expanded,
+    connected,
+    /** Expand the connection's row; the first expand connects. */
+    expand: () => {
+      const opening = !expanded;
+      setExpanded(opening);
+      if (opening && !connected && !busy) void connect();
+    },
     refresh: () => refresh(open),
     toggle: (database: string) => {
       const opening = !open.includes(database);
@@ -171,6 +204,19 @@ export function useMongoTree(connection: string | null, server = 0) {
       const done = await call(() => mongoCollectionDrop(target).then(() => true));
       if (done && target.connection === connection) await refresh(open);
       return !!done;
+    },
+    /** Let the connection go: client and finds dropped, tree asleep again. */
+    disconnect: async () => {
+      if (!connection) return false;
+      generation.current += 1;
+      const done = await call(() => mongoDisconnect(connection).then(() => true));
+      if (!done) return false;
+      setDatabases([]);
+      setCollections({});
+      setOpen([]);
+      setExpanded(false);
+      setConnected(false);
+      return true;
     },
   };
 }
