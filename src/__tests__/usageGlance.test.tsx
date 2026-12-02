@@ -46,9 +46,9 @@ const parts = () => [...document.querySelectorAll(".usage-glance span")].map((on
 describe("the line under a new chat's box", () => {
   test("today, this week, and the run of days up to today", async () => {
     rows = thisWeek(100);
-    const streak = weekDays() > 1 ? [`${weekDays()}-day streak`] : [];
+    const streak = weekDays() > 1 ? [`${weekDays()}-day streak with the agent`] : [];
     render(<UsageGlance />);
-    await waitFor(() => expect(parts()).toEqual(["today 100", `${100 * weekDays()} this week`, ...streak]));
+    await waitFor(() => expect(parts()).toEqual(["today 100", `${100 * weekDays()} tokens this week`, ...streak]));
   });
 
   /// The week is the calendar's, Monday to Sunday: what the Sunday before it
@@ -56,7 +56,7 @@ describe("the line under a new chat's box", () => {
   test("the week starts at its Monday, not seven days back", async () => {
     rows = [spent(weekDays(), 999), ...thisWeek(100)];
     render(<UsageGlance />);
-    await waitFor(() => expect(parts()).toContain(`${100 * weekDays()} this week`));
+    await waitFor(() => expect(parts()).toContain(`${100 * weekDays()} tokens this week`));
     expect(parts().join(" ")).not.toContain("999");
     expect(parts().join(" ")).not.toContain("1.1k");
   });
@@ -66,8 +66,8 @@ describe("the line under a new chat's box", () => {
   test("a run longer than the week is still said whole", async () => {
     rows = run(10, 100);
     render(<UsageGlance />);
-    await waitFor(() => expect(parts()).toContain("10-day streak"));
-    expect(parts()).toContain(`${100 * weekDays()} this week`);
+    await waitFor(() => expect(parts()).toContain("10-day streak with the agent"));
+    expect(parts()).toContain(`${100 * weekDays()} tokens this week`);
   });
 
   /// A day with nothing spent yet is not a zero to read, and it does not break
@@ -75,7 +75,7 @@ describe("the line under a new chat's box", () => {
   test("nothing today drops that part, and yesterday's run still stands", async () => {
     rows = [spent(2, 300), spent(1, 300)];
     render(<UsageGlance />);
-    await waitFor(() => expect(parts()).toContain("2-day streak"));
+    await waitFor(() => expect(parts()).toContain("2-day streak with the agent"));
     expect(parts().some((p) => p.startsWith("today"))).toBe(false);
     expect(parts().some((p) => p.endsWith("this week"))).toBe(true);
   });
