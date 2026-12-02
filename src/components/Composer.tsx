@@ -410,6 +410,15 @@ export function Composer({
         onLoadModels={onLoadModels}
         status={index && <IndexBadge state={index} />}
       />
+      {/* What the turn costs, with the rest of its numbers — the model, its
+          thinking, the balance — rather than among the controls that write and
+          send: a ring at zero is a glyph that tells nothing, and an empty chat's
+          prompt and schemas are read in Overview. */}
+      {context && context.total > 0 && (
+        <span className="composer-meter">
+          <ContextMeter context={context} usage={usage} running={running} onCompact={onCompact} up />
+        </span>
+      )}
       {end}
     </div>
   );
@@ -516,14 +525,6 @@ export function Composer({
               }}
             />
           </div>
-          {/* What the next request costs, once the caller has a conversation to
-              measure: an empty chat's prompt and schemas are read in Overview. */}
-          {context && (
-            <span className="composer-meter">
-              <ContextMeter context={context} usage={usage} running={running} onCompact={onCompact} up />
-            </span>
-          )}
-          {dictate && <DictateButton dictation={dictation} />}
           {/* What the agent is for, at the row a turn starts from: an icon,
               because the two words are in the menu under it — a bot for Agent, a
               book for Analyst, whose work is reading the code and explaining it
@@ -533,7 +534,11 @@ export function Composer({
               right
               title={t("ui.composer.panel.mode_title")}
               heading={t("ui.composer.panel.mode")}
-              label={conversation === "analyst" ? <BookOpen size={14} /> : <Bot size={14} />}
+              label={
+                <span className="composer-chip-icon">
+                  {conversation === "analyst" ? <BookOpen size={14} /> : <Bot size={14} />}
+                </span>
+              }
               value={conversation}
               options={CONVERSATION_MODES.map((mode) => ({ value: mode.value, label: t(mode.label), hint: t(mode.hint) }))}
               onPick={(picked) => onConversation(picked as ConversationMode)}
@@ -549,8 +554,9 @@ export function Composer({
             <Dropdown
               right
               title={t("ui.composer.unattended.title")}
+              heading={t("ui.composer.panel.approval")}
               label={
-                <span className="composer-approve-label">
+                <span className="composer-chip-icon">
                   {unattended ? <ShieldCheck size={14} /> : <MessageSquare size={14} />}
                   {t(unattended ? "ui.composer.approval.auto" : "ui.composer.approval.ask")}
                 </span>
@@ -563,6 +569,9 @@ export function Composer({
               onPick={(picked) => onUnattended(picked === "auto")}
             />
           </span>
+          {/* Last, where the hand already is: the microphone stands beside the
+              button that sends, and the state chips sit to their left. */}
+          {dictate && <DictateButton dictation={dictation} />}
           {/* One button, two jobs: while a turn runs the only thing worth doing
               with it is stopping — and a send button that does nothing during a
               turn is worse than no button. */}

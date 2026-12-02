@@ -65,8 +65,13 @@ describe("the context ring in Chat mode", () => {
     expect(document.querySelector(".plain-meter")).toBeNull();
   });
 
-  test("is beside the box from the first message on", () => {
+  test("is on the line under the box from the first message on, not in the row", () => {
     screenWith(true);
-    expect(document.querySelector(".plain-meter")).toBeTruthy();
+    const meter = document.querySelector(".plain-meter");
+    expect(meter).toBeTruthy();
+    // With the other numbers of the turn — the model, the balance — as in the
+    // agent's box (Composer.tsx), not among the controls that write and send.
+    expect(meter?.parentElement?.className).toContain("plain-tab");
+    expect(document.querySelector(".plain-composer-bar .plain-meter")).toBeNull();
   });
 });

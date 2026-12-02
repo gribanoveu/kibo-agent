@@ -320,6 +320,15 @@ export function PlainChat({
         </button>
       )}
       <ComposerSettings models={models} onModel={onModel} onEffort={onEffort} onLoadModels={onLoadModels} />
+      {/* What the chat costs, with the rest of its numbers — the model, the
+          balance — rather than among the controls that write and send: the
+          agent's box keeps its ring here too. It waits for the first message:
+          an empty chat's prompt and schemas are read in Overview. */}
+      {!empty && chat.context && (
+        <span className="plain-meter">
+          <ContextMeter context={chat.context} usage={chat.turn.usage} running={chat.busy} onCompact={onCompact} up spent={chat.spent} />
+        </span>
+      )}
       <ProviderBalance providerId={models.current?.providerId ?? null} running={chat.busy} />
     </div>
   );
@@ -407,13 +416,8 @@ export function PlainChat({
                 }
               }}
             />
-            {/* The ring waits for the first message: an empty chat's prompt and
-                schemas are read in Overview, not on a start screen. */}
-            {!empty && chat.context && (
-              <span className="plain-meter">
-                <ContextMeter context={chat.context} usage={chat.turn.usage} running={chat.busy} onCompact={onCompact} up spent={chat.spent} />
-              </span>
-            )}
+            {/* Last, where the hand already is: the microphone stands beside
+                the button that sends, as in the agent's box. */}
             {dictate && <DictateButton dictation={dictation} />}
             {running ? (
               <button type="button" className="plain-send stop" title={t("ui.composer.stop")} onClick={chat.stop}>

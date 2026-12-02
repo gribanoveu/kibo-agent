@@ -118,13 +118,14 @@
   padding: 4px 7px;
   border-radius: var(--radius-md);
 }
-.composer-approve-label {
+.composer-chip-icon {
   display: inline-flex;
   align-items: center;
   gap: 5px;
 }
 /* What the agent is for, beside the policy: an icon only, because its two words
-   are in the menu under it and the row has no width to spare. */
+   are in the menu under it and the row has no width to spare. The same narrow
+   box as the buttons it stands between, so the glyphs sit close on one line. */
 .composer-mode {
   display: flex;
   flex: none;
@@ -174,7 +175,8 @@
 }
 
 .composer-wrap {
-  /* The settings panel hangs from here. */
+  /* What may hang from the box as a whole stays inside it; the settings panel
+     hangs from its own chip, one level down. */
   position: relative;
   /* Two percent of the reading width wider than the text on each side, plus
      the box's own 14px side margins twice: on a wide monitor the box overhangs
@@ -309,6 +311,14 @@
 .composer-bar.tall > .send {
   margin-left: auto;
 }
+/* The microphone and the button that sends are one group at the right end of
+   the row, not two: whichever of them comes first carries the gap. */
+.composer-bar.tall > .dictate {
+  margin-left: auto;
+}
+.composer-bar.tall > .dictate + .send {
+  margin-left: 0;
+}
 .composer-bar.tall textarea {
   max-height: min(240px, 34vh);
 }
@@ -337,6 +347,12 @@
   }
   .composer-bar > .send {
     margin-left: auto;
+  }
+  .composer-bar > .dictate {
+    margin-left: auto;
+  }
+  .composer-bar > .dictate + .send {
+    margin-left: 0;
   }
   .composer textarea {
     max-height: min(240px, 34vh);

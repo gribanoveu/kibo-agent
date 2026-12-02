@@ -267,6 +267,18 @@ describe("the permission menu", () => {
     expect(screen.getByRole("option", { name: /Ask before each change/ }).getAttribute("aria-selected")).toBe("false");
   });
 
+  /// Two menus, two names: each says what it asks, as the settings panel's own
+  /// rows do.
+  test("each menu is named for its question", () => {
+    composer("agent");
+    openMenu();
+    expect(screen.getByRole("listbox", { name: "Approval" })).toBeTruthy();
+    fireEvent.pointerDown(document.body);
+
+    openMode();
+    expect(screen.getByRole("listbox", { name: "Mode" })).toBeTruthy();
+  });
+
   test("picking asking turns it off again", () => {
     const picked: boolean[] = [];
     composer("agent", () => {}, true, (v) => picked.push(v));
@@ -282,7 +294,7 @@ describe("the permission menu", () => {
   test("the chip is the state", () => {
     const chip = () => document.querySelector(".composer-approve .chip");
     const icon = () => chip()?.querySelector("svg")?.classList;
-    const word = () => document.querySelector(".composer-approve-label")?.textContent;
+    const word = () => document.querySelector(".composer-approve .composer-chip-icon")?.textContent;
 
     const first = composer("agent", () => {}, false);
     expect(icon()?.contains("lucide-message-square")).toBe(true);
@@ -759,7 +771,56 @@ describe("the model row", () => {
     expect(picked).toEqual(["high", null]);
   });
 
-  test("the context ring sits in the bar, beside the send button", () => {
+  /// A fresh chat's row is already four controls: a ring reading zero is one
+  /// glyph that tells nothing, and the empty chat's parts are read in Overview.
+  test("a ring at zero is not drawn, one with something spent is", () => {
+    const { rerender } = render(
+      <Composer
+        draftKey="draft"
+        onSend={() => {}}
+        onStop={() => {}}
+        running={false}
+        conversation="agent"
+        onConversation={() => {}}
+        unattended={false}
+        onUnattended={() => {}}
+        models={{ choices: [], current: null }}
+        onModel={() => {}}
+        onEffort={() => {}}
+        onLoadModels={() => {}}
+        context={{ instructions: 0, tools: 0, conversation: 0, total: 0, limit: 200_000, compactsAt: null }}
+        usage={null}
+        onCompact={() => {}}
+      />,
+    );
+    expect(document.querySelector(".composer-meter")).toBeNull();
+
+    rerender(
+      <Composer
+        draftKey="draft"
+        onSend={() => {}}
+        onStop={() => {}}
+        running={false}
+        conversation="agent"
+        onConversation={() => {}}
+        unattended={false}
+        onUnattended={() => {}}
+        models={{ choices: [], current: null }}
+        onModel={() => {}}
+        onEffort={() => {}}
+        onLoadModels={() => {}}
+        context={{ instructions: 1_000, tools: 3_000, conversation: 4_000, total: 8_000, limit: 200_000, compactsAt: null }}
+        usage={null}
+        onCompact={() => {}}
+      />,
+    );
+    expect(document.querySelector(".composer-meter")).toBeTruthy();
+  });
+
+  /// The ring is a number about the turn, so it stands with the other numbers of
+  /// it — the model, its thinking, the balance — and not among the controls that
+  /// write and send.
+  test("the context ring sits on the line under the box, beside the model", () => {
     render(
       <Composer
         draftKey="draft"
@@ -773,8 +834,7 @@ describe("the model row", () => {
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}
-        onEffort={() => {}}
-      onLoadModels={() => {}}
+        onLoadModels={() => {}}
         context={{ instructions: 1_000, tools: 3_000, conversation: 4_000, total: 8_000, limit: 200_000, compactsAt: null }}
         usage={null}
         onCompact={() => {}}
@@ -782,13 +842,38 @@ describe("the model row", () => {
     );
     const ring = screen.getByRole("button", { name: "Context usage: 4%" });
     const meter = ring.closest(".composer-meter");
-    expect(meter?.parentElement?.className).toContain("composer-bar");
-    // Beside the send button still, with the mode and the approval chip between
-    // them: what the turn goes out with and who agrees to it, at the row.
-    const bar = meter?.parentElement;
-    expect(bar?.querySelector(".composer-mode")).toBeTruthy();
-    expect(bar?.querySelector(".composer-approve")).toBeTruthy();
-    expect(bar?.querySelector(".send")).toBeTruthy();
+    expect(meter?.parentElement?.className).toContain("composer-strip");
+    expect(document.querySelector(".composer-bar .composer-meter")).toBeNull();
+  });
+
+  /// The microphone is the control next to send: the hand is already there for
+  /// the button, and the state chips sit to their left.
+  test("the microphone stands beside the send button", () => {
+    render(
+      <Composer
+        draftKey="draft"
+        onSend={() => {}}
+        onStop={() => {}}
+        running={false}
+        conversation="agent"
+        onConversation={() => {}}
+        unattended={false}
+        onUnattended={() => {}}
+        models={{ choices: [], current: null }}
+        onModel={() => {}}
+        onEffort={() => {}}
+        onLoadModels={() => {}}
+        context={null}
+        usage={null}
+        onCompact={() => {}}
+        dictate
+      />,
+    );
+    const bar = document.querySelector(".composer-bar");
+    const mic = bar?.querySelector(".dictate");
+    expect(mic).toBeTruthy();
+    expect(mic?.nextElementSibling).toBe(bar?.querySelector(".send"));
+    expect(bar?.querySelector(".composer-approve")?.compareDocumentPosition(mic!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 

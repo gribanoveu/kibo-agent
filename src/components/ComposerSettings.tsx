@@ -43,8 +43,9 @@ export function PanelSwitch({ label, icon, title, on, onChange, warn, tour }: Sw
 
 /**
  * Settings said in one line under the box and changed in a panel over it. The
- * button has no position of its own, so the panel hangs from the box's wrapper:
- * above the box and what waits on it, neither of which it covers.
+ * panel hangs from the button that opens it, so it opens right above the row
+ * it belongs to — the box below is covered while it stands, which a press
+ * outside or Escape ends.
  */
 export function ComposerPanel({
   title,
