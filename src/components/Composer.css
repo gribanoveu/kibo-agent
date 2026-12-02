@@ -105,6 +105,31 @@
   height: var(--control);
 }
 
+/* Who agrees before the agent acts, at the row a turn starts from: the chip
+   names the state as well as drawing it, so a reader who does not know the two
+   icons is not left guessing, and the icon is the second word of the label. */
+.composer-approve {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.composer-approve .chip {
+  height: var(--control);
+  padding: 4px 7px;
+  border-radius: var(--radius-md);
+}
+.composer-approve-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+/* Running on its own is the usual way to work, not a warning: the shield is the
+   classifier still holding the unrecoverable back, so it reads as kept rather
+   than loose. */
+.composer-approve.auto .chip {
+  color: var(--green);
+}
+
 /* Where the message is worked on, and what it goes out with. The folder side
    and the settings give up width together; the balance keeps its own. */
 .composer-strip {

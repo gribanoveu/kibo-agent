@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { SendHorizontal, Square, ShieldCheck, CornerDownRight, X } from "lucide-react";
+import { SendHorizontal, Square, ShieldCheck, MessageSquare, CornerDownRight, X } from "lucide-react";
 import { AttachImagesButton } from "./AttachImagesButton";
 import { ComposerSettings } from "./ComposerSettings";
+import { Dropdown } from "./Dropdown";
 import { ContextMeter } from "./ContextMeter";
 import { IndexBadge } from "./IndexBadge";
 import { SlashMenu } from "./SlashMenu";
@@ -407,23 +408,7 @@ export function Composer({
         onEffort={onEffort}
         onLoadModels={onLoadModels}
         mode={{ value: conversation, onPick: onConversation }}
-        // Two states, because two is what `ApprovalPolicy` has: ask before
-        // anything that changes the tree, or run the whole turn without
-        // asking. "Always allow this tool" is the third real one, answered on
-        // the card, about one tool, in the moment. Set in the panel; read on
-        // the line, where Auto is not to be missed.
-        note={<span>{unattended ? t("ui.composer.mode.auto") : t("ui.composer.mode.ask")}</span>}
         status={index && <IndexBadge state={index} />}
-        toggles={[
-          {
-            label: t("ui.composer.unattended"),
-            icon: <ShieldCheck size={14} />,
-            title: t("ui.composer.unattended.title"),
-            on: unattended,
-            onChange: onUnattended,
-            tour: "approve",
-          },
-        ]}
       />
       {end}
     </div>
@@ -539,6 +524,30 @@ export function Composer({
             </span>
           )}
           {dictate && <DictateButton dictation={dictation} />}
+          {/* Who agrees before an edit or a command, at the row a turn starts
+              from. The chip names the state and draws it: a green shield while
+              the agent runs on its own — the classifier still holding the
+              unrecoverable back — and a speech bubble while every change is put
+              to the reader. The menu holds the two sentences, each with its
+              price. */}
+          <span className={`composer-approve${unattended ? " auto" : ""}`} data-tour="approve">
+            <Dropdown
+              right
+              title={t("ui.composer.unattended.title")}
+              label={
+                <span className="composer-approve-label">
+                  {unattended ? <ShieldCheck size={14} /> : <MessageSquare size={14} />}
+                  {t(unattended ? "ui.composer.approval.auto" : "ui.composer.approval.ask")}
+                </span>
+              }
+              value={unattended ? "auto" : "ask"}
+              options={[
+                { value: "ask", label: t("ui.composer.unattended.ask"), hint: t("ui.composer.unattended.ask.hint") },
+                { value: "auto", label: t("ui.composer.unattended"), hint: t("ui.composer.unattended.hint") },
+              ]}
+              onPick={(picked) => onUnattended(picked === "auto")}
+            />
+          </span>
           {/* One button, two jobs: while a turn runs the only thing worth doing
               with it is stopping — and a send button that does nothing during a
               turn is worse than no button. */}

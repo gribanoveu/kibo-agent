@@ -118,16 +118,12 @@ type Props = {
   onLoadModels: () => void;
   /** What the agent is for; a plain chat has no such question. */
   mode?: { value: ConversationMode; onPick: (mode: ConversationMode) => void };
-  /** Under the line: what is simply on or off. */
-  toggles?: SwitchRow[];
-  /** A span said last on the line under the box. */
-  note?: ReactNode;
   /** The folder's index, at the panel's end: read, not set. */
   status?: ReactNode;
 };
 
 /** What the next message goes out with: the mode, the model, its thinking level. */
-export function ComposerSettings({ models, onModel, onEffort, onLoadModels, mode, toggles = [], note, status }: Props) {
+export function ComposerSettings({ models, onModel, onEffort, onLoadModels, mode, status }: Props) {
   useT();
   const effort = models.effort ?? "";
   const efforts = effortOptions(effort);
@@ -148,13 +144,12 @@ export function ComposerSettings({ models, onModel, onEffort, onLoadModels, mode
           {modeLabel && <span>{modeLabel.toLowerCase()}</span>}
           <span className="composer-settings-shrink">{label.slice(cut)}</span>
           {models.current && <span>{effortLabel?.toLowerCase()}</span>}
-          {note}
         </>
       }
     >
-      {/* Two questions, not one: this row is what the agent is for; the
-          switch under the line is who has to agree before it acts — an
-          Analyst turn still asks before a server's tool, and an unattended
+      {/* Two questions, not one: this row is what the agent is for; who has to
+          agree before it acts is at the box's own row, beside the microphone —
+          an Analyst turn still asks before a server's tool, and an unattended
           agent still cannot edit a file there. */}
       {mode && (
         <Dropdown
@@ -208,10 +203,6 @@ export function ComposerSettings({ models, onModel, onEffort, onLoadModels, mode
           onPick={(v) => onEffort(v || null)}
         />
       )}
-      {toggles.length > 0 && <PanelLine />}
-      {toggles.map((toggle) => (
-        <PanelSwitch key={toggle.label} {...toggle} />
-      ))}
       {status && (
         <div className="composer-settings-status">
           <Database size={14} />

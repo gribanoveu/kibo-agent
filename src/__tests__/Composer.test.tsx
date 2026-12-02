@@ -104,7 +104,7 @@ describe("the settings panel", () => {
       />,
     );
     const words = [...document.querySelectorAll(".composer-settings-summary > span")].map((el) => el.textContent);
-    expect(words).toEqual(["analyst", "claude-sonnet-5", "high", "on request"]);
+    expect(words).toEqual(["analyst", "claude-sonnet-5", "high"]);
   });
 
   /// The app's words are lower case on the line; a model's name is its own.
@@ -134,7 +134,7 @@ describe("the settings panel", () => {
   test("with no model, the line says so and no level", () => {
     composer("agent");
     const words = [...document.querySelectorAll(".composer-settings-summary > span")].map((el) => el.textContent);
-    expect(words).toEqual(["agent", "no model", "on request"]);
+    expect(words).toEqual(["agent", "no model"]);
   });
 
   test("opens and closes on its button, and stays open while a row is used", () => {
@@ -215,50 +215,73 @@ describe("the conversation mode", () => {
 
   /// Two controls, two questions. Permissions decide who agrees before a call;
   /// the mode decides whether the call exists at all.
-  test("does not replace the permission switch", () => {
+  test("does not replace the permission menu", () => {
     composer("agent");
+    // At the box's row, not inside the panel this opens.
+    const approve = document.querySelector(".composer-approve");
+    expect(approve).toBeTruthy();
+    expect(approve?.closest(".composer-settings-panel")).toBeNull();
     openSettings();
-    expect(screen.getByRole("switch", { name: "Approve automatically" })).toBeTruthy();
     expect(screen.getByTitle("What the agent may do")).toBeTruthy();
   });
 });
 
-describe("the permission switch", () => {
-  test("turned on, reports that nothing will be asked", () => {
+describe("the permission menu", () => {
+  /** The icon in the box's row, which opens the two states. */
+  const openMenu = () => fireEvent.click(document.querySelector(".composer-approve .chip") as HTMLElement);
+
+  test("picking automatic approval reports that nothing will be asked", () => {
     const picked: boolean[] = [];
     composer("agent", () => {}, false, (v) => picked.push(v));
 
-    openSettings();
-    fireEvent.click(screen.getByRole("switch", { name: "Approve automatically" }));
+    openMenu();
+    fireEvent.click(screen.getByRole("option", { name: /Approve automatically/ }));
     expect(picked).toEqual([true]);
   });
 
-  /// Its word is part of the control: a click on it does what one on the switch does.
-  test("a click on its name turns it too, once", () => {
+  /// Both states are always offered: the menu says what the one in force is and
+  /// what the other would be.
+  test("marks the state it was given", () => {
+    composer("agent", () => {}, true);
+    openMenu();
+    expect(screen.getByRole("option", { name: /Approve automatically/ }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("option", { name: /Ask before each change/ }).getAttribute("aria-selected")).toBe("false");
+  });
+
+  test("picking asking turns it off again", () => {
     const picked: boolean[] = [];
     composer("agent", () => {}, true, (v) => picked.push(v));
-
-    openSettings();
-    fireEvent.click(screen.getByText("Approve automatically"));
+    openMenu();
+    fireEvent.click(screen.getByRole("option", { name: /Ask before each change/ }));
     expect(picked).toEqual([false]);
   });
 
-  /// What it shows is the backend's state, not a click this component remembered.
-  test("shows the state it was given", () => {
-    composer("agent", () => {}, true);
-    openSettings();
-    expect(screen.getByRole("switch", { name: "Approve automatically" }).getAttribute("aria-checked")).toBe("true");
-  });
+  /// The chip says which policy is in force before anything is opened: the word
+  /// of the state, and an icon that is the second word of it — a shield while
+  /// the agent runs on its own, the classifier still holding the unrecoverable
+  /// back, and a speech bubble while every change is put to the reader.
+  test("the chip is the state", () => {
+    const chip = () => document.querySelector(".composer-approve .chip");
+    const icon = () => chip()?.querySelector("svg")?.classList;
+    const word = () => document.querySelector(".composer-approve-label")?.textContent;
 
-  /// Read before sending, with the panel closed.
-  test("what it says is on the line, last", () => {
-    const first = composer("agent", () => {}, true);
-    const words = () => [...document.querySelectorAll(".composer-settings-summary > span")];
-    expect(words().at(-1)?.textContent).toBe("auto");
+    const first = composer("agent", () => {}, false);
+    expect(icon()?.contains("lucide-message-square")).toBe(true);
+    expect(word()).toBe("Will ask");
     first.unmount();
 
-    composer("agent", () => {}, false);
-    expect(words().at(-1)?.textContent).toBe("on request");
+    composer("agent", () => {}, true);
+    expect(icon()?.contains("lucide-shield-check")).toBe(true);
+    expect(word()).toBe("Auto");
+  });
+
+  /// The settings chip under the box is the mode, the model and its thinking;
+  /// the policy is not repeated there — the shield in the row is where it lives.
+  test("the settings line does not repeat the policy", () => {
+    composer("agent", () => {}, true);
+    const words = [...document.querySelectorAll(".composer-settings-summary > span")].map((one) => one.textContent);
+    expect(words).not.toContain("auto");
+    expect(words).not.toContain("on request");
   });
 });
 
@@ -739,7 +762,12 @@ describe("the model row", () => {
       />,
     );
     const ring = screen.getByRole("button", { name: "Context usage: 4%" });
-    expect(ring.closest(".composer-meter")?.nextElementSibling?.className).toContain("send");
+    const meter = ring.closest(".composer-meter");
+    expect(meter?.parentElement?.className).toContain("composer-bar");
+    // Beside the send button still, with the approval menu between them: who
+    // agrees before the agent acts is what the reader looks at there.
+    expect(meter?.nextElementSibling?.className).toContain("composer-approve");
+    expect(document.querySelector(".composer-bar .send")).toBeTruthy();
   });
 });
 
