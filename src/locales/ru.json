@@ -638,7 +638,7 @@
   "ui.chat.terminal.hide": "Скрыть терминал",
   "ui.chat.terminal.show": "Показать терминал",
   "ui.chat.thinking": "Размышляю",
-  "ui.chat.thought": "Размышлял",
+  "ui.chat.thoughts": "Мысли",
   "ui.chat.turn_failed": "Ход завершился ошибкой: {reason}",
   "ui.chat.unreached": "Ответ не дошёл до сервера: {reason}",
   "ui.chat.worked_for": "Работал {duration}",

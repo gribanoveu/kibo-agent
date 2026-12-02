@@ -636,7 +636,7 @@
   "ui.chat.terminal.hide": "Hide terminal",
   "ui.chat.terminal.show": "Show terminal",
   "ui.chat.thinking": "Thinking",
-  "ui.chat.thought": "Thought",
+  "ui.chat.thoughts": "Thoughts",
   "ui.chat.turn_failed": "The turn failed: {reason}",
   "ui.chat.unreached": "The answer did not reach the server: {reason}",
   "ui.chat.worked_for": "Worked for {duration}",
