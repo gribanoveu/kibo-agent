@@ -3,7 +3,6 @@
   flex-direction: column;
   gap: 1px;
 }
-.agent-list-empty,
 .agent-list-error {
   color: var(--text-faint);
   font-size: var(--fs-sm);

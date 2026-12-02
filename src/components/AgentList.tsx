@@ -1,6 +1,7 @@
-import { ChevronRight, Square } from "lucide-react";
+import { Bot, ChevronRight, Square } from "lucide-react";
 import { type AgentInfo, agentStatus, briefTitle, splitStep } from "../lib/agents";
 import { toolLabel, type AgentFocus } from "../lib/describeTool";
+import { PageEmpty } from "./Page";
 import "./AgentList.css";
 import { t, useT } from "../lib/i18n";
 
@@ -17,11 +18,8 @@ type Props = {
 export function AgentList({ agents, error, onStop, onOpen }: Props) {
   useT();
   if (!agents.length) {
-    return (
-      <div className="agent-list-empty">
-        {error ?? t("ui.agent.empty")}
-      </div>
-    );
+    if (error) return <div className="agent-list-error">{error}</div>;
+    return <PageEmpty icon={Bot}>{t("ui.agent.empty")}</PageEmpty>;
   }
   return (
     <div className="agent-list">
