@@ -26,6 +26,12 @@ use crate::domain::flexible_args::{FALSY, NULLISH, TRUTHY};
 /// rather than walked forever.
 const MAX_DEPTH: usize = 32;
 
+/// How many nodes one pass may visit. A schema comes from a server, so its
+/// `anyOf` nesting is unbounded work — two branches per level, each tried
+/// whole, is 2^n — while this check runs on the turn's own thread. Past the
+/// budget the rest is unread, as a schema we cannot read is (cw-1 review).
+const BUDGET: usize = 2000;
+
 /// A value that passed: as the model sent it, or repaired where the schema
 /// left no doubt.
 #[derive(Debug)]
@@ -64,15 +70,16 @@ pub fn check(schema: &Value, value: Value) -> Result<Checked, SchemaError> {
     // A value that fits as the model sent it is never changed: repairs are
     // for what cannot pass otherwise. A branch may accept the string `"007"`
     // that a repair into an integer branch would turn into `7`.
-    let mut state = State { root: schema, problems: Vec::new(), repairs: Vec::new() };
+    let mut state = State { root: schema, problems: Vec::new(), repairs: Vec::new(), budget: BUDGET };
     let mut as_sent = value.clone();
-    state.walk(schema, &mut as_sent, "", 0, false);
+    state.walk(schema, &mut as_sent, "", 0, false, false);
     if state.problems.is_empty() {
         return Ok(Checked { value, repairs: Vec::new() });
     }
     state.problems.clear();
+    state.budget = BUDGET;
     let mut value = value;
-    state.walk(schema, &mut value, "", 0, true);
+    state.walk(schema, &mut value, "", 0, true, false);
     if !state.problems.is_empty() {
         return Err(SchemaError::Invalid(state.problems));
     }
@@ -83,13 +90,19 @@ struct State<'a> {
     root: &'a Value,
     problems: Vec<Problem>,
     repairs: Vec<String>,
+    budget: usize,
 }
 
 impl<'a> State<'a> {
-    fn walk(&mut self, schema: &'a Value, value: &mut Value, path: &str, depth: usize, repairing: bool) {
-        if depth > MAX_DEPTH {
+    /// `optional` is a property the schema does not require: flexible_args
+    /// reads it as "not set", so a nullish spelling or null there is that,
+    /// not a type error (cw-1 review — built-in schemas write `Option` fields
+    /// without `null`).
+    fn walk(&mut self, schema: &'a Value, value: &mut Value, path: &str, depth: usize, repairing: bool, optional: bool) {
+        if depth > MAX_DEPTH || self.budget == 0 {
             return;
         }
+        self.budget -= 1;
         let Some(schema) = follow(schema, self.root) else { return };
         let Some(schema) = schema.as_object() else { return };
 
@@ -103,10 +116,10 @@ impl<'a> State<'a> {
             // string whatever else in the call needed mending. Only when no
             // branch fits as sent are repairs tried.
             let mut best: Option<((usize, usize), Vec<Problem>)> = None;
-            let fitted = if let Some((trial, _)) = self.try_branches(branches, value, path, depth, false, &mut best) {
+            let fitted = if let Some((trial, _)) = self.try_branches(branches, value, path, depth, false, optional, &mut best) {
                 Some(trial)
             } else if repairing {
-                self.try_branches(branches, value, path, depth, true, &mut best).map(|(trial, repairs)| {
+                self.try_branches(branches, value, path, depth, true, optional, &mut best).map(|(trial, repairs)| {
                     self.repairs.extend(repairs);
                     trial
                 })
@@ -128,7 +141,12 @@ impl<'a> State<'a> {
         }
 
         if repairing {
-            self.repair(schema, value, path);
+            self.repair(schema, value, path, optional);
+        }
+        // A nullish spelling became null: for an optional property that is
+        // "not set", and the type check does not apply to it.
+        if value.is_null() && optional {
+            return;
         }
 
         if let Some(wanted) = schema.get("const") {
@@ -162,7 +180,11 @@ impl<'a> State<'a> {
             if let Some(properties) = properties {
                 for (key, property) in properties {
                     if let Some(inner) = map.get_mut(key) {
-                        self.walk(property, inner, &child(path, key), depth + 1, repairing);
+                        let optional = !schema
+                            .get("required")
+                            .and_then(Value::as_array)
+                            .is_some_and(|required| required.iter().any(|r| r.as_str() == Some(key.as_str())));
+                        self.walk(property, inner, &child(path, key), depth + 1, repairing, optional);
                     }
                 }
             }
@@ -186,7 +208,7 @@ impl<'a> State<'a> {
                     Some(extra @ Value::Object(_)) => {
                         for (key, inner) in map.iter_mut() {
                             if !known(key) {
-                                self.walk(extra, inner, &child(path, key), depth + 1, repairing);
+                                self.walk(extra, inner, &child(path, key), depth + 1, repairing, true);
                             }
                         }
                     }
@@ -197,7 +219,7 @@ impl<'a> State<'a> {
         if let Value::Array(items) = value {
             if let Some(item_schema @ Value::Object(_)) = schema.get("items") {
                 for (i, item) in items.iter_mut().enumerate() {
-                    self.walk(item_schema, item, &format!("{}[{i}]", shown(path)), depth + 1, repairing);
+                    self.walk(item_schema, item, &format!("{}[{i}]", shown(path)), depth + 1, repairing, false);
                 }
             }
         }
@@ -218,12 +240,13 @@ impl<'a> State<'a> {
         path: &str,
         depth: usize,
         repairing: bool,
+        optional: bool,
         best: &mut Option<((usize, usize), Vec<Problem>)>,
     ) -> Option<(Value, Vec<String>)> {
         for branch in branches {
             let mut trial = value.clone();
             let (problems, repairs) = (self.problems.len(), self.repairs.len());
-            self.walk(branch, &mut trial, path, depth + 1, repairing);
+            self.walk(branch, &mut trial, path, depth + 1, repairing, optional);
             let branch_problems = self.problems.split_off(problems);
             let branch_repairs = self.repairs.split_off(repairs);
             if branch_problems.is_empty() {
@@ -243,11 +266,12 @@ impl<'a> State<'a> {
     /// object or an array, and an object or array as the text of a string
     /// field. Anything less certain — a type union, a string that is not
     /// whole JSON — is left for the type check to refuse.
-    fn repair(&mut self, schema: &Map<String, Value>, value: &mut Value, path: &str) {
+    fn repair(&mut self, schema: &Map<String, Value>, value: &mut Value, path: &str, optional: bool) {
         // The spellings of "not set" flexible_args reads for a built-in: a
         // call the app accepts today must not become an error once the check
-        // stands in front of it (cw-2). Only where the schema allows null.
-        if value.is_string() && allows_null(schema) {
+        // stands in front of it (cw-2). Where the schema allows null, or the
+        // property is one the schema does not require.
+        if value.is_string() && (allows_null(schema) || optional) {
             let text = value.as_str().unwrap_or_default().to_string();
             if NULLISH.iter().any(|s| s.eq_ignore_ascii_case(text.trim())) {
                 self.repairs.push(format!("{}: {} → null (sent as a string)", shown(path), quote(&text)));
@@ -306,6 +330,11 @@ impl<'a> State<'a> {
             },
             "array" => match serde_json::from_str::<Value>(trimmed) {
                 Ok(parsed @ Value::Array(_)) => parsed,
+                // One string is a one-item list when the items are strings,
+                // as opt_string_list reads `"fts": "read_source"`.
+                _ if schema.get("items").and_then(|i| i.get("type")) == Some(&Value::from("string")) => {
+                    Value::Array(vec![Value::String(text.clone())])
+                }
                 _ => return,
             },
             _ => return,
@@ -651,10 +680,17 @@ mod tests {
 
     #[test]
     fn a_string_that_is_not_json_stays_a_type_error() {
-        let found = problems(&fixture(ZOD), json!({ "title": "t", "start": "s", "attendees": "[not json" }));
+        // An object field: text that is not JSON is not the object.
+        let schema = json!({ "type": "object", "properties": { "filter": { "type": "object" } } });
+        let found = problems(&schema, json!({ "filter": "{not json" }));
         assert_eq!(found.len(), 1);
-        assert_eq!(found[0].path, "attendees");
-        assert!(found[0].message.contains("an array"), "{}", found[0].message);
+        assert_eq!(found[0].path, "filter");
+        assert!(found[0].message.contains("an object"), "{}", found[0].message);
+
+        // An array of strings: any string is a one-item list, as
+        // opt_string_list reads it — even one that only looks like JSON.
+        let attendees = check(&fixture(ZOD), json!({ "title": "t", "start": "s", "attendees": "[not json" })).unwrap();
+        assert_eq!(attendees.value["attendees"], json!(["[not json"]));
     }
 
     #[test]
@@ -884,5 +920,55 @@ mod tests {
             assert_eq!(checked.value["code"], json!("007"), "{checked:?}");
             assert_eq!(checked.value["n"], json!(5));
         }
+    }
+
+    /// Built-in schemas write an `Option` field as a plain type — `limit`,
+    /// `id`, `namespace` — while flexible_args reads "not set" there; a
+    /// non-required property must not become an error because of that.
+    #[test]
+    fn an_optional_property_takes_the_nullish_spellings_too() {
+        let schema = json!({ "type": "object", "properties": { "limit": { "type": "integer" } } });
+        let checked = check(&schema, json!({ "limit": "" })).unwrap();
+        assert!(checked.value["limit"].is_null());
+        assert!(check(&schema, json!({ "limit": null })).is_ok());
+        assert_eq!(check(&schema, json!({ "limit": 0 })).unwrap().value["limit"], json!(0));
+
+        // Required is another matter: nothing reads "not set" as right there.
+        let required = json!({ "type": "object", "properties": { "limit": { "type": "integer" } }, "required": ["limit"] });
+        assert!(check(&required, json!({ "limit": "" })).is_err());
+        assert!(check(&required, json!({ "limit": null })).is_err());
+    }
+
+    /// `opt_string_list` reads one string as a one-item list
+    /// (`"fts": "read_source"`); an array of strings here does the same,
+    /// an array of anything else does not.
+    #[test]
+    fn one_string_is_a_one_item_list_of_strings() {
+        let schema = json!({ "type": "object", "properties": { "paths": { "type": ["array", "null"], "items": { "type": "string" } } } });
+        let checked = check(&schema, json!({ "paths": "src/a.rs" })).unwrap();
+        assert_eq!(checked.value["paths"], json!(["src/a.rs"]));
+
+        let numbers = json!({ "type": "object", "properties": { "ids": { "type": "array", "items": { "type": "integer" } } } });
+        assert!(check(&numbers, json!({ "ids": "7" })).is_err());
+    }
+
+    /// A schema comes from a server: nested `anyOf` over shared `$ref`s is
+    /// 2^n work, and the check must stop rather than hang the turn.
+    #[test]
+    fn a_branching_schema_is_bounded() {
+        let mut defs = serde_json::Map::new();
+        defs.insert("l0".into(), json!({ "type": "object", "properties": { "x": { "type": "integer" } }, "required": ["x"] }));
+        for level in 1..=24 {
+            let lower = format!("#/$defs/l{}", level - 1);
+            defs.insert(
+                format!("l{level}"),
+                json!({ "anyOf": [{ "$ref": lower }, { "$ref": lower }] }),
+            );
+        }
+        defs.insert("top".into(), json!({ "$ref": "#/$defs/l24" }));
+        let schema = json!({ "$defs": defs, "$ref": "#/$defs/top" });
+        let started = std::time::Instant::now();
+        let _ = check(&schema, json!({ "x": "bad" }));
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
     }
 }
