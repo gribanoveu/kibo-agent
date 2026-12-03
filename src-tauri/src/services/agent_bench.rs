@@ -39,8 +39,13 @@
 //! model before the turn (so `git lfs pull` first), and synced again before
 //! every search, as the app's watcher would after an edit.
 //!
-//! Not wired in yet: skills, MCP, hooks, background processes and terminals.
-//! A task that needs one of them needs it wired here first.
+//! Not wired in yet: skills, hooks, background processes and terminals.
+//! MCP is wired as an in-process stub: a task's `mcp.json` beside `repo/`
+//! describes one deferred server — its tools' schemas, what each call answers
+//! and the files it writes; every call is recorded to the file `MCP_CALLS`
+//! names for `check.sh`, so a check judges the calls as well as the folder.
+
+mod mcp_stub;
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -57,7 +62,6 @@ use crate::domain::embeddings::EmbeddingProvider;
 use crate::domain::conversation_mode::ConversationMode;
 use crate::domain::hooks::Hooks;
 use crate::domain::llm::LlmMessage;
-use crate::domain::mcp::McpTools;
 use crate::domain::result_clearing::STUB_PREFIX;
 use crate::domain::settings::{DEFAULT_CONTEXT_LIMIT, ProviderConfig, ProviderKind};
 use crate::domain::tool_call_log::{CallStatus, ToolCallLogEntry};
@@ -318,7 +322,8 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
     let shell = Shell::default();
     let shell_described = describe_shell(&shell.program, probe_shell(&shell).as_ref());
     let approval = ApprovalPolicy { skip_all: true, ..ApprovalPolicy::default() };
-    let mcp = McpTools::default();
+    let stub = mcp_stub::load(&task.dir, &work);
+    let mcp = stub.as_ref().map(|(tools, _)| tools.clone()).unwrap_or_default();
     let hooks = Hooks::default();
     let agents = Arc::new(crate::domain::agents::Agents::default());
     let no_parallel = Vec::new;
@@ -369,6 +374,12 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
     };
     std::fs::write(&plan_file, plan.unwrap_or_default()).unwrap();
 
+    // What the stub server was asked, beside the copy as the plan is: the
+    // hidden check reads it through MCP_CALLS. No stub — an empty list.
+    let mcp_calls_file = work.with_extension("mcp-calls.json");
+    let mcp_calls = stub.as_ref().map(|(_, s)| s.calls_json()).unwrap_or_else(|| "[]".to_string());
+    std::fs::write(&mcp_calls_file, mcp_calls).unwrap();
+
     // Stubs left in the history: how many results the turn cleared.
     let stubs = |history: &[LlmMessage]| {
         history.iter().filter(|m| m.content.as_deref().is_some_and(|c| c.starts_with(STUB_PREFIX))).count()
@@ -388,6 +399,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         .env("ORIG", task.dir.join("repo"))
         .env("TASK", &task.dir)
         .env("PLAN", &plan_file)
+        .env("MCP_CALLS", &mcp_calls_file)
         .output()
         .unwrap();
     let check_output = format!("{}{}", String::from_utf8_lossy(&check.stdout), String::from_utf8_lossy(&check.stderr));

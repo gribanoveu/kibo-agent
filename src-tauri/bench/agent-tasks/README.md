@@ -6,8 +6,16 @@ One directory per task, run by `src/services/agent_bench.rs`:
 - `repo/` — the folder the agent opens. Copied fresh for every run.
 - `check.sh` — run afterwards in the copy; exit 0 means solved. It and anything
   beside it (hidden tests) stay outside the copy, so the agent never sees them.
-  It gets `WORKSPACE` (the copy), `ORIG` (this `repo/`), `TASK` (this directory) and
-  `PLAN` (a file with what the turn's last `writePlan` said, empty if none).
+  It gets `WORKSPACE` (the copy), `ORIG` (this `repo/`), `TASK` (this directory),
+  `PLAN` (a file with what the turn's last `writePlan` said, empty if none) and
+  `MCP_CALLS` (a JSON list of the calls the task's stub server received, in
+  order; empty when the task has no server).
+- `mcp.json` (optional) — one in-process MCP server for the task, wired as
+  `Exposure::Deferred`: `server`, `instructions`, and `tools` with `name`,
+  `description`, `inputSchema` (write it as a live server would — `$defs` with
+  `$ref`, `enum`, nullable through a type array), the `result` text each call
+  answers, `isError`, and `writes` — files the call creates in the copy,
+  relative to its root. See `mcp-tracker/`.
 
 Files here are byte-exact (`-text` in `.gitattributes`): `crlf-edit` depends on it.
 
@@ -27,6 +35,8 @@ Files here are byte-exact (`-text` in `.gitattributes`): `crlf-edit` depends on 
 | `log-forensics` | 1 MB of logs, two causes of 500s — one of them three lines in one file; tests required |
 | `plan-on-request` | asked for a plan, not the work: the plan is written and the tree stays as it was — only the prompt holds this |
 | `mixed-endings` | a file half LF, half CRLF; the line to fix repeats, so one line cannot anchor it and two cross a CRLF `editFile` refuses — the route has to change (the loop guard's case) |
+| `mcp-tracker` | a deferred MCP server (the stub): find the task the release fixed and close it — the check reads the calls the server received |
+| `deferred-move` | a deferred built-in (`move`) named in the prompt: rename a module and fix its imports; a copy instead of a move fails |
 
 Every check was run three ways when written: on the untouched repo (fails), with a
 reference fix (passes), and with a plausible wrong fix (fails).
