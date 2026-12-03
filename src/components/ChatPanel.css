@@ -404,7 +404,7 @@
   margin-top: 14px;
   color: var(--text-dim);
 }
-/* The last turn's line keeps the ticking clock's box — the paw's height and
+/* The last turn's line keeps the ticking clock's box — the loader's height and
    its gap. The two swap places the moment the turn ends, and the thread is
    pinned to its end: a shorter line pulls the whole answer down by the
    difference, which reads as the answer jumping as it finishes. */
@@ -412,15 +412,59 @@
   min-height: 26px;
   margin-top: 14px;
 }
-.turn-clock-paw {
+/* The working line's loader: a grid of nine dots, each swelling and lighting a
+   beat after the one before it. Nine circles and one keyframe — no player: a
+   lottie one cost 73 KB gzipped for what a spinner needs. */
+.turn-clock-grid {
   display: inline-flex;
   width: 26px;
   height: 26px;
-  transform: translateY(3px);
+  /* No nudge: the grid is centred in its own viewBox, and the row centres the
+     box — the paw's translateY was for artwork that sat off-centre in its
+     frame. The 26px keeps the live line's height, which the tail's own line
+     matches (see `.turn-clock.tail`). */
 }
-/* The file's own purple gives way to the theme's accent. */
-.turn-clock-paw path {
+.turn-clock-grid svg {
+  width: 100%;
+  height: 100%;
+}
+.turn-clock-grid circle {
+  fill: var(--text-faint);
+  /* Each dot beats about its own centre, not the grid's. */
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: turn-clock-beat 1.2s ease-in-out infinite;
+}
+.turn-clock-grid circle.lit {
   fill: var(--accent);
+}
+/* The wave's own order: a step for each beat, so no two neighbours swell at
+   once. */
+.turn-clock-grid circle.beat-2 {
+  animation-delay: 0.15s;
+}
+.turn-clock-grid circle.beat-3 {
+  animation-delay: 0.3s;
+}
+.turn-clock-grid circle.beat-4 {
+  animation-delay: 0.45s;
+}
+@keyframes turn-clock-beat {
+  0%,
+  100% {
+    transform: scale(0.3);
+    opacity: 0.2;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 1;
+  }
+}
+/* Nothing beats: the dots hold their size. */
+@media (prefers-reduced-motion: reduce) {
+  .turn-clock-grid circle {
+    animation: none;
+  }
 }
 .turn-clock-text {
   color: var(--text);
@@ -1092,7 +1136,7 @@ button.turn-processes:hover {
 
 /* A narrow column (the chat's minimum is 400, `.main` in App.css is the
    container): the Working line keeps the facts that are acted on — the time,
-   the tokens, the processes — and gives up the speed, which the paw already
+   the tokens, the processes — and gives up the speed, which the grid already
    says is alive. The checklist shows two rows instead of three and sits
    tighter, the count beside it doing the work the cut titles cannot. */
 @container (max-width: 500px) {
