@@ -1,14 +1,38 @@
 # Документ, который стоит прочитать: `handOver` и пункт Documents в Overview
 
-План, предложен 2026-11-28. Модель пишет документ — план фичи в `docs/`, запись решения,
-отчёт — и не может сказать, что его стоит прочитать: файл виден только в Files и строкой
-вызова в ленте, а Overview показывает окружение и изменения, но не то, что написано для
-пользователя. Фича добавляет отдельный акт «передать документ»: инструмент `handOver`,
-карточку в ленте и секцию Documents в Overview открытого чата. Строится на двух прецедентах
-— `present` (карточка из вызова) и `writePlan` (документ, который читают), — и нового
-состояния не вводит.
+План, предложен 2026-11-28, сверен с main 0.16.0 2026-12-03. Модель пишет документ — план
+фичи в `docs/`, запись решения, отчёт — и не может сказать, что его стоит прочитать: файл
+виден только в Files и строкой вызова в ленте, а Overview показывает окружение и изменения,
+но не то, что написано для пользователя. Фича добавляет отдельный акт «передать документ»:
+инструмент `handOver`, карточку в ленте и секцию Documents в Overview открытого чата.
+Строится на двух прецедентах — `present` (карточка из вызова) и `writePlan` (документ,
+который читают), — и нового состояния не вводит.
 
 Кода в документе нет — только решения.
+
+## Сверка с main 0.16.0 (2026-12-03)
+
+Проверено по коду: `ToolName::ALL` — 52 варианта (тест `all_is_complete`), `handOver` не
+встречается нигде; `PaneContext` по-прежнему несёт `chatBlocks`, `openFile` и `onOpenFile`
+(`panes.tsx:70–74`); `presentedOf`/`versionsOf` на месте (`prototype.ts:17`, `:29`); блоки
+ленты хранятся отдельно от истории сообщений (`chatTurnReducer.ts`, `turn_journal.rs`), а
+`compaction.rs` и `infra/chat_store.rs` в 0.16.0 не менялись. Решения плана остаются в силе.
+Изменились два места, оба учтены ниже:
+
+- **Язык интерфейса стал правилом** (`docs/65-interface-language.md`, LC-5…LC-10): текст с
+  экрана спрашивается у каталога — `t("ui.…")`, `useT()` для перерисовки при смене языка,
+  ключи в `src/locales/{en,ru}.json`, счёт — `PluralBase`; `interfaceLanguage.test.ts`
+  читает JSX и падает на литерале. `OverviewPanel`, `PresentedCard` и `describeTool` уже
+  переведены: `LABELS` — карта wire → `MessageKey` (`ui.tool.*`), `ACTIVE_VERBS` —
+  `ui.tool.act.*`, `RUN_PHRASES` — `ui.tool.ran.*`. Поэтому DH-2 и DH-3 добавляют ключи в
+  оба каталога, а не английские строки.
+- **Номер документа.** 67 занят дважды (`67-gigaam-v4.md`), 68 — `68-mongo-lazy-connect.md`;
+  план переехал в 69.
+
+Строки, на которые план ссылается, сверены: `agent_mode_offers_every_tool_there_is` —
+`conversation_mode.rs:304`, `every_tools_rewind_flag_matches_the_window` —
+`architecture.rs:441`, `overview: {…}` — `App.tsx:470`, ветка карточки `present` в ленте —
+`ChatPanel.tsx:1503`.
 
 ## Что уже есть
 
@@ -19,10 +43,11 @@
 | Запись файла | `services/ai_tools/tools/write_file.rs`, `ToolResult::FileWritten` (`domain/tools/call.rs:213`) | ничего не меняем: пометка идёт после записи отдельным вызовом |
 | Транскрипт | `Block` в `src/lib/chatTurnReducer.ts`, `src/lib/touchedFiles.ts` | список файлов уже выводится из блоков вызовов без бэкенда — тот же приём |
 | Сохранение транскрипта | `chat_save`, журнал хода (`domain/turn_journal.rs`), сжатие (`domain/compaction.rs`) | блоки ленты хранятся отдельно от истории сообщений и сжатием не переписываются: пометка переживает сжатие и падает только откатом |
-| Overview | `OverviewPanel.tsx`, `OverviewPane` в `panes.tsx`, `overview: {…}` в `App.tsx:466` | карточки Context, Connectors, Background, Changes (+ полоска PR). `PaneContext` уже даёт панели `chatBlocks`, `onOpenFile` и `openFile` — панель может считать список сама, без правки `App` |
+| Overview | `OverviewPanel.tsx`, `OverviewPane` в `panes.tsx`, `overview: {…}` в `App.tsx:470` | карточки Context, Connectors, Background, Changes (+ полоска PR). `PaneContext` уже даёт панели `chatBlocks`, `onOpenFile` и `openFile` — панель может считать список сама, без правки `App` |
 | Открытие файла | `FileTarget { path, side }` (`src/lib/git.ts:148`), `onOpenFile` в `ChatPanel` и viewer | строка Documents открывает файл в viewer рядом с чатом, как ссылка в ответе |
-| Таблица мест инструмента | `AGENTS.md` | тринадцать мест, включая те, что не держит ни компилятор, ни тест (`describeTool.ts`, иконка) |
-| Тесты, которые держат места | `what_waits_for_tool_search_is_these` (`domain/tools/tests.rs:122`), `agent_mode_offers_every_tool_there_is` (`conversation_mode.rs:302`), `every_tool_is_redacted` (`tool_call_log.rs`), `every_tool_in_all_reaches_its_variant` (`parse.rs:305`), `every_tools_rewind_flag_matches_the_window` (`architecture.rs:348`) | новый вариант попадает в них сам; правки — только там, где выбор осознанный |
+| Язык интерфейса | `src/lib/i18n.ts` (`t`, `useT`, `MessageKey`, `PluralBase`), `src/locales/{en,ru}.json`, `src/__tests__/interfaceLanguage.test.ts`, `docs/65-interface-language.md` | тексты новой карточки и строки Overview — ключи в двух каталогах; `describeTool` уже говорит ключами, а не строками |
+| Таблица мест инструмента | `AGENTS.md:71–80` | десять строк: пять держит компилятор или тест, `loads_up_front` — свой тест, а подпись и иконка — никто |
+| Тесты, которые держат места | `what_waits_for_tool_search_is_these` (`domain/tools/tests.rs:122`), `agent_mode_offers_every_tool_there_is` (`conversation_mode.rs:304`), `every_tool_is_redacted` (`tool_call_log.rs`), `every_tool_in_all_reaches_its_variant` (`parse.rs:305`), `every_tools_rewind_flag_matches_the_window` (`architecture.rs:441`), `interfaceLanguage.test.ts` | новый вариант попадает в них сам; правки — только там, где выбор осознанный |
 | Тесты панелей | `src/__tests__/OverviewPanel.test.tsx`, `asideLists.test.tsx` | карточка и её поведение проверяются там же |
 
 ## Решения
@@ -68,7 +93,8 @@
 есть такой же приём.
 
 Строка: заголовок, путь, `note` в подсказке; клик открывает файл в viewer (`side: "worktree"`),
-открытый файл помечен `aria-current`, как строка в Files. Счётчик — сколько документов.
+открытый файл помечен `aria-current`, как строка в Files. Счётчик — сколько документов
+(число, как у Connectors, — без формы множественного числа).
 
 Отвергнуто: **отдельная панель Documents** (новый `AsideTab`, очередь в меню «⋮» ради того,
 что нужно раз в разговор) и **список по папке** (нужен свой стор, и в нём были бы документы
@@ -78,8 +104,10 @@
 
 Вызов `handOver` рисуется карточкой: иконка файла, заголовок, путь, `note`, кнопка Open.
 Карточка — результат работы («вот что прочитать»), а не шаг, как чтение или grep; строка
-вызова с сырым JSON ничего не говорит. Ветка в `renderBlock` рядом с `presentedOf`,
-открытие — через тот же `onOpenFile`, что у ссылок в ответе.
+вызова с сырым JSON ничего не говорит. Ветка в `renderBlock` рядом с `presentedOf`
+(`ChatPanel.tsx:1503`), открытие — через тот же `onOpenFile`, что у ссылок в ответе. Тексты
+карточки — `t("ui.presented.open")` у кнопки и новые ключи у подписи; `note` — слова модели,
+то есть данные, а не текст интерфейса.
 
 ### 5. Предлагается в Agent; Analyst, хелперы и роли — нет
 
@@ -103,8 +131,9 @@
 документ, который пользователь должен прочитать (план в `docs/`, запись решения, отчёт),
 передаётся `handOver` после записи и снова после правки, достойной перечитывания; план
 самого разговора — это `writePlan`, не он. Раз промпт называет инструмент, он объявляется в
-каждом запросе (`loads_up_front`), и тест `what_waits_for_tool_search_is_these` получает
-строку с этой причиной.
+каждом запросе (`loads_up_front`). Тест `what_waits_for_tool_search_is_these` перечисляет
+тех, кто ждёт `toolSearch`, и сравнением с точным списком: инструмент, не добавленный в
+`loads_up_front`, попадёт туда и упадёт тест — то есть выбор придётся сделать явно.
 
 ### 8. Форма вызова и результата: путь и заголовок, без версий
 
@@ -130,7 +159,8 @@
   `domain/conversation_mode.rs`; `domain/prompt.rs`.
 - Фронт: `src/lib/documents.ts` (тип и деривация), `src/components/DocumentCard.tsx` + `.css`,
   `OverviewPanel.tsx` + `.css`, `OverviewPane` в `panes.tsx`, ветка в `ChatPanel.tsx`,
-  `LABELS`/`ACTIVE_VERBS` в `describeTool.ts`, `handOver` в `ACCOUNTED` (`src/lib/rewind.ts`).
+  `LABELS`/`ACTIVE_VERBS`/`RUN_PHRASES` в `describeTool.ts`, ключи в `src/locales/{en,ru}.json`,
+  `handOver` в `ACCOUNTED` (`src/lib/rewind.ts`).
 - События и команды не нужны: пометка приходит в ленте тем же потоком, что и вызов, а
   Overview читает транскрипт, который у него уже есть.
 
@@ -153,35 +183,43 @@ UI ещё нет — вызов виден сырым именем.
   одному тесту на каждый (пустой заголовок, 81 символ, нет файла, папка, путь за корень),
   заголовок и `note` обрезаны и без пробелов по краям, путь в результате относительный,
   `every_tool_is_redacted` (в образце `note` — слова модели, как `reason` у `offer`),
-  `what_waits_for_tool_search_is_these`, `every_tools_rewind_flag_matches_the_window`,
-  `mode_instructions(Agent)` содержит `handOver`, а Analyst/Review/Explore его не получают.
+  `what_waits_for_tool_search_is_these` (новый инструмент в нём не появляется),
+  `every_tools_rewind_flag_matches_the_window`, `mode_instructions(Agent)` содержит
+  `handOver`, а Analyst/Review/Explore его не получают.
 - Готово: `cargo check && cargo test`, `bun run tsc --noEmit` (из-за `ACCOUNTED`).
 
 **DH-2. Карточка в ленте.**
 - `src/lib/documents.ts` — `HandedOver`, `handedOverOf(block)` (только `status === "done"`,
   только `result.result === "handedOver"`), `handedOverIn(blocks)` (последняя пометка на путь
   побеждает — как `versionsOf`, — свежие сверху).
-- `DocumentCard.tsx` + `.css`: иконка `FileText`, заголовок, путь, `note`, кнопка Open;
-  ветка в `renderBlock` рядом с `presentedOf`, открытие через `onOpenFile`.
-- `describeTool.ts` — `handOver: "Hand over"`, `Handing over` в `ACTIVE_VERBS`,
-  `handed over … documents` в `RUN_PHRASES`.
+- `DocumentCard.tsx` + `.css`: иконка `FileText`, заголовок, путь, `note`, кнопка
+  `t("ui.presented.open")`; ветка в `renderBlock` рядом с `presentedOf`, открытие через
+  `onOpenFile`.
+- `describeTool.ts` — `case "handOver"` (в строке заголовок, путём — то, что раскрывается) и
+  три ключа вместо строк: `ui.tool.handOver` в `LABELS`, `ui.tool.act.handOver` в
+  `ACTIVE_VERBS`, `ui.tool.ran.handOver` (форма множественного числа) в `RUN_PHRASES`; сами
+  ключи — в `src/locales/en.json` и `ru.json` с формами, которых требует каталог.
 - Тесты `src/__tests__/`: деривация (порядок, дубли, отказ и незавершённый вызов не
-  считаются, битый результат не рисует карточку), рендер карточки, строка `describeTool`.
+  считаются, битый результат не рисует карточку), рендер карточки (включая текст кнопки),
+  строка `describeTool`; `interfaceLanguage.test.ts` проходит без добавлений в `STAYS`.
 - Готово: `bun run tsc --noEmit && bun test`.
 
 **DH-3. Пункт в Overview.**
 - `OverviewPanel.tsx` — `documents`, `onOpenDocument`, `openFile`; карточка первой и скрыта
-  при пустом списке, строки в стиле Connectors, `aria-current` у открытого файла.
+  при пустом списке, строки в стиле Connectors, `aria-current` у открытого файла; заголовок и
+  подсказка — ключами `ui.overview.documents*` в обоих каталогах, `useT()` уже вызван в
+  компоненте.
 - `OverviewPane` в `panes.tsx` — `handedOverIn(chatBlocks)` и открытие
   `{ path, side: "worktree" }`; `App` не меняется.
 - Тесты в `OverviewPanel.test.tsx`: без документов карточки нет; строки в порядке свежести;
   клик открывает файл; повторная пометка того же пути не дублирует строку.
 - Готово: `bun run tsc --noEmit && bun test`.
 
-**DH-4. Документы и проверка.** `CHANGELOG.md` (строка под `## Unreleased`), строка статуса в
-`docs/README.md`; прогон `agent_bench` той же моделью, что и раньше, — промпт и набор
-инструментов менялись (`CLAUDE.md`); ручная проверка в запущенном приложении: написать
-план, пометить, увидеть карточку и строку Overview, открыть файл.
+**DH-4. Документы и проверка.** `CHANGELOG.md` (строка под `## Unreleased`, сейчас это
+третья строка файла), строка статуса в `docs/README.md`; прогон `agent_bench` той же
+моделью, что и раньше, — промпт и набор инструментов менялись (`CLAUDE.md`); ручная
+проверка в запущенном приложении: написать план, пометить, увидеть карточку и строку
+Overview, открыть файл, переключить язык и увидеть переведённые подписи.
 
 ## Вне плана
 
