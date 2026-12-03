@@ -56,7 +56,8 @@ pub fn request_parts(ctx: &prompt::TurnContext, mcp: &McpTools, web: bool, featu
     // counted. `toolSearch` is the servers' while any has tools waiting, and
     // the app's own otherwise.
     let servers_search = mcp.has_deferred();
-    let tools = tool_definitions_for(ctx.mode, mcp, web, features);
+    // A frame has no conversation: the threshold is read as a fresh one.
+    let tools = tool_definitions_for(ctx.mode, mcp, web, features, &[], None);
     let (mcp_tools, built_in): (Vec<_>, Vec<_>) = tools.clone().into_iter().partition(|definition| match ToolName::from_wire_name(&definition.name) {
         Some(ToolName::Mcp) => true,
         Some(ToolName::ToolSearch) => servers_search,
@@ -346,10 +347,12 @@ mod tests {
             tools: vec![McpTool { name: "find".into(), description: "Finds issues. ".repeat(200), ..Default::default() }],
             instructions: None,
         }]);
-        let waiting = frame_with(ConversationMode::Agent, &[], &[], &deferred);
-        assert!(waiting.mcp > 0 && waiting.mcp < with_server.mcp, "the search and the list, not the schema: {waiting:?}");
-        // Without a server's tools waiting the search is the app's own; with them, theirs.
-        assert!(waiting.tools < base.tools, "the search is the servers' cost: {waiting:?} {base:?}");
+        // A fresh frame is a fresh conversation: the waiting set is declared
+        // up front while it fits the window (decision 9), so a deferred
+        // tool's schema counts on the MCP row like a direct one's, and
+        // toolSearch — which the request would not offer — is not charged.
+        let up_front = frame_with(ConversationMode::Agent, &[], &[], &deferred);
+        assert!(up_front.mcp > 600, "the schema is counted where it is sent: {up_front:?}");
 
         assert!(frame_with(ConversationMode::Analyst, &[], &[], &server()).mcp > 0, "Analyst offers a server's tools");
         let review = frame_with(ConversationMode::Review, &[], &[], &server());

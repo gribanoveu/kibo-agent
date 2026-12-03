@@ -91,6 +91,8 @@ fn a_conversation_keeps_its_tools_so_the_marker_never_names_them() {
             Step::Reply(ChatStreamResult { text: "done".into(), usage: Some(usage(1200, 0, 5)), ..Default::default() }),
         ],
     );
+    // A narrow window: the waiting set stays behind the search.
+    h.session.context_limit = Some(1_000);
     let markers = with_markers(&mut h);
 
     let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![]));

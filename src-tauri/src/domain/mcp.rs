@@ -912,6 +912,34 @@ impl McpTools {
             .collect()
     }
 
+    /// Every server tool, deferred ones included: what a conversation whose
+    /// waiting set fits the window declares up front (decision 9).
+    pub fn definitions_with_deferred(&self) -> Vec<LlmToolDefinition> {
+        self.entries
+            .iter()
+            .map(|entry| LlmToolDefinition {
+                name: entry.wire_name.clone(),
+                description: format!("[MCP server \"{}\"] {}", entry.server, entry.tool.description),
+                parameters: entry.tool.input_schema.clone(),
+            })
+            .collect()
+    }
+
+    /// The schemas of the deferred tools — what a conversation declares up
+    /// front while they fit the window's share (`compaction::declares_up_front`,
+    /// decision 9). All of them, or none: the caller decides.
+    pub fn deferred_definitions(&self) -> Vec<LlmToolDefinition> {
+        self.entries
+            .iter()
+            .filter(|entry| entry.deferred)
+            .map(|entry| LlmToolDefinition {
+                name: entry.wire_name.clone(),
+                description: format!("[MCP server \"{}\"] {}", entry.server, entry.tool.description),
+                parameters: entry.tool.input_schema.clone(),
+            })
+            .collect()
+    }
+
     /// The deferred tools that best match `query`, best first, at most
     /// `limit`. A word of the query found in the tool's name counts three
     /// times one found in its title, description or server's name; a query

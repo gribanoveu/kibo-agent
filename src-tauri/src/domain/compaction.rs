@@ -63,6 +63,23 @@ pub fn share_of_window(context_limit: Option<u32>, percent: u64) -> usize {
     (u64::from(limit) * percent / 100) as usize
 }
 
+/// The share of the window deferred schemas may take and still be declared up
+/// front, in percent — Claude Code's `ENABLE_TOOL_SEARCH=auto:10`, and the
+/// plan's decision 9: with the wrapper the cache is safe anyway, so a scheme
+/// that costs a search round every conversation is worth only while those
+/// schemas are a real slice of the request.
+pub const UP_FRONT_SHARE_PERCENT: u64 = 10;
+
+/// Whether the tools a conversation would otherwise leave behind a
+/// `toolSearch` are declared up front instead: their schemas together fit
+/// the window's share. All or nothing — a partial set would leave an
+/// arbitrary subset behind the search, and any search still costs a round.
+/// `history` decides the rest: a conversation that has searched stays in
+/// search mode (decision 9), so this is asked only where nothing found yet.
+pub fn declares_up_front(waiting: &[LlmToolDefinition], context_limit: Option<u32>) -> bool {
+    estimate_tool_schema_tokens(waiting) <= share_of_window(context_limit, UP_FRONT_SHARE_PERCENT)
+}
+
 /// What the summary message says it is. The model is told plainly that it is
 /// reading a summary rather than a transcript — a summary presented as the
 /// real conversation invites it to quote things nobody said.
@@ -1304,5 +1321,22 @@ mod tests {
         let history = folded(&[ran("1", "writeFile", "{\"path\":\"a.rs\",\"content\":\"\"}}", "ok")]);
 
         assert_eq!(with_file_lists("S.", &history), "S.\n\n<modified-files>\na.rs\n</modified-files>");
+    }
+    /// The share is exactly ten percent: at it the waiting set is declared,
+    /// one token over it is not (`docs/69-tool-call-wrapper.md`, decision 9).
+    #[test]
+    fn the_threshold_is_the_share_and_not_a_token_more() {
+        let tools = vec![LlmToolDefinition {
+            name: "waiting".into(),
+            description: "A tool that waits. ".repeat(60),
+            parameters: serde_json::json!({ "type": "object", "properties": { "path": { "type": "string" } } }),
+        }];
+        let tokens = estimate_tool_schema_tokens(&tools);
+        assert!(tokens > 0);
+        let window = (tokens as u64 * 100 / UP_FRONT_SHARE_PERCENT) as u32;
+        assert!(declares_up_front(&tools, Some(window)), "exactly at the share");
+        assert!(!declares_up_front(&tools, Some(window - 10)), "one share below");
+        assert!(!declares_up_front(&tools, Some(1)), "no window at all");
+        assert!(declares_up_front(&[], Some(1)), "nothing waiting costs nothing");
     }
 }

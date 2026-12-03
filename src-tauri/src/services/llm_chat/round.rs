@@ -446,7 +446,7 @@ pub(super) fn ask_the_model(
     loop {
         let request = ChatRequest {
             messages: request_messages(turn, history),
-            tools: offered(turn),
+            tools: offered(turn, history),
             model: turn.session.model.clone(),
         };
         // The marker, taken before the request goes out: what it carries,
@@ -540,7 +540,7 @@ pub(super) fn fold(
 /// reports one.
 pub fn estimate_request(turn: &Turn, history: &[LlmMessage]) -> usize {
     compaction::estimate_tokens(&request_messages(turn, history))
-        + compaction::estimate_tool_schema_tokens(&offered(turn))
+        + compaction::estimate_tool_schema_tokens(&offered(turn, history))
 }
 
 /// The request's messages: what the model is told, then the conversation.
@@ -599,7 +599,7 @@ pub(super) fn request_usage(turn: &Turn, history: &[LlmMessage]) -> crate::domai
             // compares against exactly what is about to be sent.
             let messages = request_messages(turn, history);
             let split = messages.len() - history.len();
-            let current = request_marker::fingerprint(&messages[..split], &offered(turn), history);
+            let current = request_marker::fingerprint(&messages[..split], &offered(turn, history), history);
             (frame, current)
         }
         Place::Chat { role, kube, runbooks, web, .. } => {
