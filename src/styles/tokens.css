@@ -682,14 +682,14 @@
    blurring what passes beneath. A plain blur, no saturation: on macOS WebKit's
    backdrop takes in the system's glass too, and a saturated copy of it read as
    a band of its own. */
-[data-glass] :is(.group-head, .chat-day, .provider-foot) {
+[data-glass] :is(.chat-day, .provider-foot) {
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
 }
 /* Under the system's glass WebKit draws any backdrop as a flat band, whatever
    is behind the window, so the sidebar's headings drop it there — and with it
    staying put, or the rows would scroll through their words. */
-[data-glass] .native-frame :is(.group-head, .chat-day) {
+[data-glass] .native-frame :is(.chat-day) {
   position: relative;
   top: auto;
   -webkit-backdrop-filter: none;
