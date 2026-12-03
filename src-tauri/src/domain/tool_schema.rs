@@ -1,0 +1,594 @@
+//! Checking a tool call's arguments against its JSON Schema — one lenient
+//! check for MCP servers and built-ins alike (`docs/69-tool-call-wrapper.md`,
+//! CW-1).
+//!
+//! Not a JSON Schema implementation: the schemas servers send are sloppy in
+//! both directions — stricter than the server accepts (`format` nobody
+//! honours), stringified values the server itself tolerates (Claude Code's
+//! issue #86933: an array of objects sent as JSON text, rejected by zod) —
+//! and the call has to reach the server with what the model meant. So the
+//! check understands the keywords that decide a call, skips anything it
+//! cannot read, repairs the unambiguous spellings and refuses only where the
+//! server would refuse too.
+//!
+//! Pure: schema and value in, the repaired value with a list of repairs —
+//! one line each, for the note at the head of the result — or the list of
+//! violations with paths that name the field (`filters.status: expected one
+//! of open, closed`), which the caller puts beside the tool's schema.
+
+use std::collections::BTreeSet;
+
+use serde_json::{Map, Value};
+use thiserror::Error;
+
+/// How far a chain of `$ref`s and nested objects may go. A cyclic `$ref` —
+/// pydantic and FastMCP produce those for recursive models — is skipped
+/// rather than walked forever.
+const MAX_DEPTH: usize = 32;
+
+/// A value that passed: as the model sent it, or repaired where the schema
+/// left no doubt.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Checked {
+    pub value: Value,
+    /// One line per repair, in the order they were made. Empty when the call
+    /// was already right — the common case, and the one that writes nothing.
+    pub repairs: Vec<String>,
+}
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum SchemaError {
+    #[error("{}", render(&.0))]
+    Invalid(Vec<Problem>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    /// Where in the arguments: `filters.status`, `ids[2]`; `arguments` at the
+    /// root.
+    pub path: String,
+    /// What the schema expected, or why the value cannot pass.
+    pub message: String,
+}
+
+fn render(problems: &[Problem]) -> String {
+    problems.iter().map(|p| format!("{}: {}", p.path, p.message)).collect::<Vec<_>>().join("; ")
+}
+
+/// The arguments of a call, checked against the tool's schema.
+///
+/// A schema that is not an object, a `$ref` to another document, an unknown
+/// keyword, a chain deeper than [`MAX_DEPTH`] — each is skipped, and the call
+/// goes on as it did before the check existed.
+pub fn check(schema: &Value, value: Value) -> Result<Checked, SchemaError> {
+    let mut state = State { root: schema, problems: Vec::new(), repairs: Vec::new() };
+    let mut value = value;
+    state.walk(schema, &mut value, "", 0);
+    if !state.problems.is_empty() {
+        return Err(SchemaError::Invalid(state.problems));
+    }
+    Ok(Checked { value, repairs: state.repairs })
+}
+
+struct State<'a> {
+    root: &'a Value,
+    problems: Vec<Problem>,
+    repairs: Vec<String>,
+}
+
+impl<'a> State<'a> {
+    fn walk(&mut self, schema: &'a Value, value: &mut Value, path: &str, depth: usize) {
+        if depth > MAX_DEPTH {
+            return;
+        }
+        let Some(schema) = follow(schema, self.root) else { return };
+        let Some(schema) = schema.as_object() else { return };
+
+        // `anyOf`/`oneOf`: any branch that fits is enough (`oneOf` is not
+        // checked for "exactly one" — the distinction matters to a server,
+        // not to a call that already fits one branch). The first fitting
+        // branch decides, and its repairs are the ones kept.
+        if let Some(branches) = branches(schema) {
+            // The most informative branch is what the model is told: the one
+            // with the fewest problems (a bare `null` branch says nothing
+            // useful next to `filters.status: expected one of …`).
+            let mut best: Option<(usize, Vec<Problem>)> = None;
+            for branch in branches {
+                let mut trial = value.clone();
+                let (problems, repairs) = (self.problems.len(), self.repairs.len());
+                self.walk(branch, &mut trial, path, depth + 1);
+                let branch_problems = self.problems.split_off(problems);
+                let branch_repairs = self.repairs.split_off(repairs);
+                if branch_problems.is_empty() {
+                    *value = trial;
+                    self.repairs.extend(branch_repairs);
+                    return;
+                }
+                if best.as_ref().is_none_or(|(n, _)| branch_problems.len() < *n) {
+                    best = Some((branch_problems.len(), branch_problems));
+                }
+            }
+            match best {
+                Some((_, problems)) => self.problems.extend(problems),
+                None => self.problem(path, "does not match any of the allowed forms"),
+            }
+            return;
+        }
+
+        self.repair(schema, value, path);
+
+        if let Some(wanted) = schema.get("const") {
+            if wanted != value {
+                self.problem(path, format!("expected {}", show(wanted)));
+                return;
+            }
+        }
+        if let Some(allowed) = schema.get("enum").and_then(Value::as_array) {
+            if !allowed.iter().any(|a| a == value) {
+                self.problem(path, format!("expected one of {}", allowed.iter().map(literal).collect::<Vec<_>>().join(", ")));
+                return;
+            }
+        }
+        if let Some(kind) = schema.get("type") {
+            if !type_matches(kind, value) {
+                self.problem(path, format!("expected {}, got {}", type_words(kind), kind_of(value)));
+                return;
+            }
+        }
+
+        if let Value::Object(map) = value {
+            if let Some(required) = schema.get("required").and_then(Value::as_array) {
+                for key in required.iter().filter_map(Value::as_str) {
+                    if !map.contains_key(key) {
+                        self.problem(&child(path, key), "required");
+                    }
+                }
+            }
+            let properties = schema.get("properties").and_then(Value::as_object);
+            if let Some(properties) = properties {
+                for (key, property) in properties {
+                    if let Some(inner) = map.get_mut(key) {
+                        self.walk(property, inner, &child(path, key), depth + 1);
+                    }
+                }
+            }
+            match schema.get("additionalProperties") {
+                Some(Value::Bool(false)) => {
+                    let known: BTreeSet<&str> = properties.into_iter().flat_map(|p| p.keys()).map(String::as_str).collect();
+                    for key in map.keys() {
+                        if !known.contains(key.as_str()) {
+                            self.problem(&child(path, key), "unexpected field");
+                        }
+                    }
+                }
+                Some(extra @ Value::Object(_)) => {
+                    let known: BTreeSet<&str> = properties.into_iter().flat_map(|p| p.keys()).map(String::as_str).collect();
+                    for (key, inner) in map.iter_mut() {
+                        if !known.contains(key.as_str()) {
+                            self.walk(extra, inner, &child(path, key), depth + 1);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Value::Array(items) = value {
+            if let Some(item_schema @ Value::Object(_)) = schema.get("items") {
+                for (i, item) in items.iter_mut().enumerate() {
+                    self.walk(item_schema, item, &format!("{path}[{i}]"), depth + 1);
+                }
+            }
+        }
+    }
+
+    fn problem(&mut self, path: &str, message: impl Into<String>) {
+        self.problems.push(Problem { path: shown(path).to_string(), message: message.into() });
+    }
+
+    /// The unambiguous spellings, repaired in place: a number sent as a
+    /// string where the schema names one non-null type, `"true"` for a
+    /// boolean, JSON text for an object or an array. Anything less certain —
+    /// a type union, a string that is not whole JSON — is left for the type
+    /// check to refuse.
+    fn repair(&mut self, schema: &Map<String, Value>, value: &mut Value, path: &str) {
+        let Value::String(text) = value else { return };
+        let Some(kind) = single_type(schema) else { return };
+        let trimmed = text.trim();
+        let repaired = match kind {
+            "integer" => match trimmed.parse::<i64>() {
+                Ok(n) => Value::from(n),
+                // `"12.0"` is unambiguously twelve, as flexible_args reads it.
+                Err(_) => match trimmed.parse::<f64>() {
+                    Ok(f) if f.is_finite() && f.fract() == 0.0 && f >= i64::MIN as f64 && f <= i64::MAX as f64 => Value::from(f as i64),
+                    _ => return,
+                },
+            },
+            "number" => match trimmed.parse::<f64>() {
+                Ok(f) if f.is_finite() => Value::from(f),
+                _ => return,
+            },
+            "boolean" => match trimmed.to_ascii_lowercase().as_str() {
+                "true" => Value::Bool(true),
+                "false" => Value::Bool(false),
+                _ => return,
+            },
+            "object" => match serde_json::from_str::<Value>(trimmed) {
+                Ok(parsed @ Value::Object(_)) => parsed,
+                _ => return,
+            },
+            "array" => match serde_json::from_str::<Value>(trimmed) {
+                Ok(parsed @ Value::Array(_)) => parsed,
+                _ => return,
+            },
+            _ => return,
+        };
+        self.repairs.push(format!("{}: {} → {} (sent as a string)", shown(path), quote(text), short(&repaired)));
+        *value = repaired;
+    }
+}
+
+/// The schema a `$ref` points at, when the pointer stays inside this document
+/// (`#/$defs/…`, `#/definitions/…`). Another document or a chain longer than
+/// the limit — a cycle — is not ours to read: `None` skips the check there.
+fn follow<'a>(mut schema: &'a Value, root: &'a Value) -> Option<&'a Value> {
+    for _ in 0..MAX_DEPTH {
+        let object = schema.as_object()?;
+        let Some(Value::String(reference)) = object.get("$ref") else { return Some(schema) };
+        let pointer = reference.strip_prefix('#')?;
+        if !(pointer.starts_with("/$defs/") || pointer.starts_with("/definitions/")) {
+            return None;
+        }
+        schema = root.pointer(pointer)?;
+    }
+    None
+}
+
+fn branches(schema: &Map<String, Value>) -> Option<Vec<&Value>> {
+    let list = schema.get("anyOf").or_else(|| schema.get("oneOf"))?.as_array()?;
+    Some(list.iter().collect())
+}
+
+/// The one type the schema names, counting "nullable" that zod and pydantic
+/// write as a type array: `["integer", "null"]` is an integer. Two real types
+/// is a union — a repair into either would be a guess.
+fn single_type<'a>(schema: &'a Map<String, Value>) -> Option<&'a str> {
+    match schema.get("type")? {
+        Value::String(one) => Some(one),
+        Value::Array(types) => {
+            let named: Vec<&str> = types.iter().filter_map(Value::as_str).filter(|t| *t != "null").collect();
+            (named.len() == 1).then(|| named[0])
+        }
+        _ => None,
+    }
+}
+
+fn type_matches(kind: &Value, value: &Value) -> bool {
+    match kind {
+        Value::String(one) => one_type_matches(one, value),
+        Value::Array(types) => types.iter().any(|t| t.as_str().is_none_or(|t| one_type_matches(t, value))),
+        // A type that cannot be read constrains nothing.
+        _ => true,
+    }
+}
+
+fn one_type_matches(one: &str, value: &Value) -> bool {
+    match one {
+        "object" => value.is_object(),
+        "array" => value.is_array(),
+        "string" => value.is_string(),
+        "boolean" => value.is_boolean(),
+        "number" => value.is_number(),
+        "null" => value.is_null(),
+        // JSON Schema's integer is a number with no fractional part, however
+        // it was written: `7` and `7.0`.
+        "integer" => match value {
+            Value::Number(n) => n.is_i64() || n.is_u64() || n.as_f64().is_some_and(|f| f.fract() == 0.0),
+            _ => false,
+        },
+        // An unknown type name is not ours to refuse.
+        _ => true,
+    }
+}
+
+fn type_words(kind: &Value) -> String {
+    match kind {
+        Value::String(one) => one_word(one).to_string(),
+        Value::Array(types) => types.iter().filter_map(Value::as_str).map(one_word).collect::<Vec<_>>().join(" or "),
+        _ => "a value".to_string(),
+    }
+}
+
+/// A type name as a message says it: "an object", not "object".
+fn one_word(one: &str) -> &'static str {
+    match one {
+        "object" => "an object",
+        "array" => "an array",
+        "string" => "a string",
+        "boolean" => "a boolean",
+        "number" => "a number",
+        "integer" => "a whole number",
+        "null" => "null",
+        _ => "a value",
+    }
+}
+
+/// The JSON kind, worded for a model rather than for a Rust reader.
+fn kind_of(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "null",
+        Value::Bool(_) => "a boolean",
+        Value::Number(_) => "a number",
+        Value::String(_) => "a string",
+        Value::Array(_) => "an array",
+        Value::Object(_) => "an object",
+    }
+}
+
+/// A value as the message shows it: short, and readable next to its path.
+fn show(value: &Value) -> String {
+    match value {
+        Value::String(s) => quote(s),
+        other => short(other),
+    }
+}
+
+/// An allowed value as a list names it: a string bare, as the plan's own
+/// wording has it (`expected one of open, closed`).
+fn literal(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.to_string(),
+        other => short(other),
+    }
+}
+
+fn short(value: &Value) -> String {
+    let rendered = value.to_string();
+    if rendered.chars().count() <= 60 {
+        rendered
+    } else {
+        let kind = kind_of(value);
+        match kind {
+            "an object" | "an array" => format!("{kind} ({} characters)", rendered.chars().count()),
+            _ => rendered.chars().take(60).collect::<String>() + "…",
+        }
+    }
+}
+
+fn quote(text: &str) -> String {
+    let cut: String = text.chars().take(40).collect();
+    if cut.chars().count() < text.chars().count() {
+        format!("\"{cut}…\"")
+    } else {
+        format!("\"{cut}\"")
+    }
+}
+
+fn child(path: &str, key: &str) -> String {
+    if path.is_empty() {
+        key.to_string()
+    } else {
+        format!("{path}.{key}")
+    }
+}
+
+fn shown(path: &str) -> &str {
+    if path.is_empty() {
+        "arguments"
+    } else {
+        path
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// As a popular server sends it: GitHub's issue tool, generated from the
+    /// OpenAPI description, with the fields closed.
+    const GITHUB: &str = include_str!("tool_schema/fixtures/github-get-issue.json");
+    /// FastMCP: a nested model in `$defs`, reached through `anyOf` and a `$ref`.
+    const FASTMCP: &str = include_str!("tool_schema/fixtures/fastmcp-search.json");
+    /// zod: nullable written as a type array, an enum, an array of strings.
+    const ZOD: &str = include_str!("tool_schema/fixtures/zod-create-event.json");
+    /// context7: two required strings.
+    const CONTEXT7: &str = include_str!("tool_schema/fixtures/context7-resolve-library-id.json");
+
+    fn fixture(text: &str) -> Value {
+        serde_json::from_str(text).unwrap()
+    }
+
+    fn problems(schema: &Value, value: Value) -> Vec<Problem> {
+        match check(schema, value) {
+            Ok(checked) => panic!("accepted: {:?}", checked.value),
+            Err(SchemaError::Invalid(problems)) => problems,
+        }
+    }
+
+    #[test]
+    fn a_correct_call_passes_unchanged() {
+        let call = json!({ "owner": "octo", "repo": "hello", "issue_number": 7 });
+        let checked = check(&fixture(GITHUB), call.clone()).unwrap();
+        assert_eq!(checked.value, call);
+        assert!(checked.repairs.is_empty());
+
+        let checked = check(&fixture(CONTEXT7), json!({ "libraryName": "react", "query": "hooks" })).unwrap();
+        assert!(checked.repairs.is_empty());
+    }
+
+    #[test]
+    fn a_quoted_integer_is_repaired_when_the_schema_names_one_type() {
+        let checked = check(&fixture(GITHUB), json!({ "owner": "o", "repo": "r", "issue_number": "7" })).unwrap();
+        assert_eq!(checked.value["issue_number"], json!(7));
+        assert_eq!(checked.repairs.len(), 1);
+        assert!(checked.repairs[0].contains("issue_number"), "{:?}", checked.repairs);
+        assert!(checked.repairs[0].contains('7'), "{:?}", checked.repairs);
+
+        // `12.0` is unambiguously twelve, as flexible_args reads it.
+        let checked = check(&fixture(GITHUB), json!({ "owner": "o", "repo": "r", "issue_number": "12.0" })).unwrap();
+        assert_eq!(checked.value["issue_number"], json!(12));
+
+        // A real fraction is a mistake about the parameter, not a spelling:
+        // rounding it would quietly answer a different question.
+        assert!(check(&fixture(GITHUB), json!({ "owner": "o", "repo": "r", "issue_number": "12.5" })).is_err());
+        assert!(check(&fixture(GITHUB), json!({ "owner": "o", "repo": "r", "issue_number": "seven" })).is_err());
+    }
+
+    /// Only the two spellings the plan names become a boolean; `"yes"` is a
+    /// different word, and guessing at it hides a mistake.
+    #[test]
+    fn a_boolean_takes_true_and_false_and_nothing_else() {
+        let schema = json!({ "type": "object", "properties": { "draft": { "type": "boolean" } } });
+        assert_eq!(check(&schema, json!({ "draft": "true" })).unwrap().value["draft"], json!(true));
+        assert_eq!(check(&schema, json!({ "draft": "false" })).unwrap().value["draft"], json!(false));
+        assert!(check(&schema, json!({ "draft": "yes" })).is_err());
+    }
+
+    /// A union is a guess: the model may have meant either, so nothing is
+    /// changed and the value stands as sent.
+    #[test]
+    fn a_type_union_is_never_repaired() {
+        let schema = json!({ "type": "object", "properties": { "id": { "type": ["integer", "string"] } } });
+        let checked = check(&schema, json!({ "id": "7" })).unwrap();
+        assert_eq!(checked.value["id"], json!("7"));
+        assert!(checked.repairs.is_empty());
+    }
+
+    /// Claude Code's issue #86933: an array of objects arrives as JSON text,
+    /// and a strict server rejects it with -32602.
+    #[test]
+    fn json_text_becomes_the_object_or_array_it_describes() {
+        let checked = check(&fixture(ZOD), json!({ "title": "t", "start": "s", "attendees": "[\"a\", \"b\"]" })).unwrap();
+        assert_eq!(checked.value["attendees"], json!(["a", "b"]));
+
+        let schema = json!({ "type": "object", "properties": { "filter": { "type": "object" } } });
+        let checked = check(&schema, json!({ "filter": "{\"age\": 3}" })).unwrap();
+        assert_eq!(checked.value["filter"], json!({ "age": 3 }));
+        assert_eq!(checked.repairs.len(), 1);
+    }
+
+    #[test]
+    fn a_string_that_is_not_json_stays_a_type_error() {
+        let found = problems(&fixture(ZOD), json!({ "title": "t", "start": "s", "attendees": "[not json" }));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].path, "attendees");
+        assert!(found[0].message.contains("an array"), "{}", found[0].message);
+    }
+
+    #[test]
+    fn a_missing_required_field_is_named() {
+        let found = problems(&fixture(GITHUB), json!({ "owner": "o", "issue_number": 7 }));
+        assert_eq!(found.iter().map(|p| p.path.as_str()).collect::<Vec<_>>(), ["repo"]);
+        assert_eq!(found[0].message, "required");
+    }
+
+    #[test]
+    fn additional_properties_false_makes_an_unknown_field_an_error() {
+        let found = problems(&fixture(GITHUB), json!({ "owner": "o", "repo": "r", "issue_number": 7, "labels": [] }));
+        assert_eq!(found[0].path, "labels");
+        assert!(found[0].message.contains("unexpected"), "{}", found[0].message);
+    }
+
+    #[test]
+    fn an_enum_lists_what_it_accepts() {
+        let found = problems(&fixture(FASTMCP), json!({ "query": "q", "filters": { "status": "bogus" } }));
+        assert_eq!(found[0].path, "filters.status");
+        assert_eq!(found[0].message, "expected one of open, closed, all");
+    }
+
+    /// FastMCP reaches the nested model through `anyOf` + `$ref`; a valid
+    /// value must walk that path, and an invalid one must be refused inside
+    /// the referenced model.
+    #[test]
+    fn a_local_ref_is_followed_and_checked() {
+        let checked = check(&fixture(FASTMCP), json!({ "query": "q", "filters": { "status": "open" } })).unwrap();
+        assert_eq!(checked.value["filters"]["status"], json!("open"));
+
+        let found = problems(&fixture(FASTMCP), json!({ "query": "q", "filters": { "status": "open", "unexpected": 1 } }));
+        assert_eq!(found[0].path, "filters.unexpected", "{found:?}");
+    }
+
+    /// A `$ref` to another document is not ours to read: the value passes.
+    #[test]
+    fn an_external_ref_is_skipped() {
+        let schema = json!({
+            "type": "object",
+            "properties": { "x": { "$ref": "https://example.com/schema.json#/x" } }
+        });
+        assert!(check(&schema, json!({ "x": 42 })).is_ok());
+    }
+
+    /// pydantic and FastMCP produce recursive models; the check must stop,
+    /// not hang.
+    #[test]
+    fn a_ref_cycle_does_not_hang() {
+        let schema = json!({
+            "$defs": {
+                "a": { "$ref": "#/$defs/b" },
+                "b": { "$ref": "#/$defs/a" }
+            },
+            "type": "object",
+            "properties": { "x": { "$ref": "#/$defs/a" } }
+        });
+        assert!(check(&schema, json!({ "x": 1 })).is_ok());
+    }
+
+    #[test]
+    fn a_path_points_at_an_array_element() {
+        let found = problems(&fixture(FASTMCP), json!({ "query": "q", "filters": { "labels": ["a", 3] } }));
+        assert_eq!(found[0].path, "filters.labels[1]");
+        assert!(found[0].message.contains("a string"), "{}", found[0].message);
+    }
+
+    /// A keyword nobody honours (`format`, `pattern`, …) is skipped, and an
+    /// unknown keyword in one `anyOf` branch does not stop another from
+    /// fitting.
+    #[test]
+    fn an_unknown_keyword_does_not_interfere() {
+        let schema = json!({
+            "type": "object",
+            "properties": {
+                "when": { "anyOf": [{ "type": "string", "format": "date-time" }, { "type": "null" }] }
+            }
+        });
+        assert!(check(&schema, json!({ "when": "2026-12-03" })).is_ok());
+        assert!(check(&schema, json!({ "when": null })).is_ok());
+        assert!(check(&schema, json!({ "when": 3 })).is_err());
+    }
+
+    #[test]
+    fn nullable_accepts_null_and_a_value() {
+        let checked = check(&fixture(ZOD), json!({ "title": "t", "start": "s", "end": null })).unwrap();
+        assert!(checked.value["end"].is_null());
+        let checked = check(&fixture(ZOD), json!({ "title": "t", "start": "s", "end": "e" })).unwrap();
+        assert_eq!(checked.value["end"], json!("e"));
+    }
+
+    #[test]
+    fn const_and_one_of() {
+        let schema = json!({ "type": "object", "properties": { "kind": { "const": "note" } } });
+        assert!(check(&schema, json!({ "kind": "note" })).is_ok());
+        assert_eq!(problems(&schema, json!({ "kind": "task" }))[0].path, "kind");
+
+        let one_of = json!({ "oneOf": [{ "type": "string" }, { "type": "integer" }] });
+        assert!(check(&one_of, json!(5)).is_ok());
+        assert!(check(&one_of, json!("5")).is_ok());
+        assert!(check(&one_of, json!(true)).is_err());
+    }
+
+    /// A schema that cannot be read constrains nothing: the call goes on.
+    #[test]
+    fn an_unreadable_schema_is_skipped() {
+        for schema in [json!(true), json!({}), json!(42), json!("string")] {
+            assert!(check(&schema, json!({ "anything": 1 })).is_ok(), "{schema}");
+        }
+    }
+
+    #[test]
+    fn the_root_problem_is_called_arguments() {
+        let schema = json!({ "type": "object" });
+        let found = problems(&schema, json!([1, 2]));
+        assert_eq!(found[0].path, "arguments");
+        assert!(found[0].message.contains("an object"), "{}", found[0].message);
+    }
+}
