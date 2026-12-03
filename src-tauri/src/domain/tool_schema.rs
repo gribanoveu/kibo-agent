@@ -103,22 +103,28 @@ impl<'a> State<'a> {
             // string whatever else in the call needed mending. Only when no
             // branch fits as sent are repairs tried.
             let mut best: Option<((usize, usize), usize, Vec<Problem>)> = None;
-            if let Some((trial, _)) = self.try_branches(&branches, value, path, depth, false, &mut best) {
-                *value = trial;
-                return;
-            }
-            if repairing {
-                if let Some((trial, repairs)) = self.try_branches(&branches, value, path, depth, true, &mut best) {
-                    *value = trial;
+            let fitted = if let Some((trial, _)) = self.try_branches(&branches, value, path, depth, false, &mut best) {
+                Some(trial)
+            } else if repairing {
+                self.try_branches(&branches, value, path, depth, true, &mut best).map(|(trial, repairs)| {
                     self.repairs.extend(repairs);
+                    trial
+                })
+            } else {
+                None
+            };
+            match fitted {
+                Some(trial) => *value = trial,
+                None => {
+                    match best {
+                        Some((_, _, problems)) => self.problems.extend(problems),
+                        None => self.problem(path, "does not match any of the allowed forms"),
+                    }
                     return;
                 }
             }
-            match best {
-                Some((_, _, problems)) => self.problems.extend(problems),
-                None => self.problem(path, "does not match any of the allowed forms"),
-            }
-            return;
+            // A union is one condition beside the node's own keywords
+            // (`type`, `properties`, `required`): the walk goes on.
         }
 
         if repairing {
@@ -126,13 +132,13 @@ impl<'a> State<'a> {
         }
 
         if let Some(wanted) = schema.get("const") {
-            if wanted != value {
+            if !same_value(wanted, value) {
                 self.problem(path, format!("expected {}", show(wanted)));
                 return;
             }
         }
         if let Some(allowed) = schema.get("enum").and_then(Value::as_array) {
-            if !allowed.iter().any(|a| a == value) {
+            if !allowed.iter().any(|a| same_value(a, value)) {
                 self.problem(path, format!("expected one of {}", allowed.iter().map(literal).collect::<Vec<_>>().join(", ")));
                 return;
             }
@@ -233,13 +239,44 @@ impl<'a> State<'a> {
     }
 
     /// The unambiguous spellings, repaired in place: a number sent as a
-    /// string where the schema names one non-null type, `"true"` for a
-    /// boolean, JSON text for an object or an array. Anything less certain —
-    /// a type union, a string that is not whole JSON — is left for the type
-    /// check to refuse.
+    /// string where the schema names one non-null type, `"true"` and the
+    /// spellings flexible_args already takes for a boolean, JSON text for an
+    /// object or an array, and an object or array as the text of a string
+    /// field. Anything less certain — a type union, a string that is not
+    /// whole JSON — is left for the type check to refuse.
     fn repair(&mut self, schema: &Map<String, Value>, value: &mut Value, path: &str) {
-        let Value::String(text) = value else { return };
+        // The spellings of "not set" flexible_args reads for a built-in: a
+        // call the app accepts today must not become an error once the check
+        // stands in front of it (cw-2). Only where the schema allows null.
+        if value.is_string() && allows_null(schema) {
+            let text = value.as_str().unwrap_or_default().to_string();
+            if is_nullish(&text) {
+                self.repairs.push(format!("{}: {} → null (sent as a string)", shown(path), quote(&text)));
+                *value = Value::Null;
+                return;
+            }
+        }
         let Some(kind) = single_type(schema) else { return };
+        if kind == "boolean" {
+            if let Some(n) = value.as_i64() {
+                if n == 0 || n == 1 {
+                    let flag = n == 1;
+                    self.repairs.push(format!("{}: {} → {} (a number for a boolean)", shown(path), n, flag));
+                    *value = Value::Bool(flag);
+                    return;
+                }
+            }
+        }
+        // A structured value where the schema wants text is that text, as
+        // flexible_args takes `{"age": 3}` for `"{ age: 3 }"`; numbers and
+        // booleans for a text field stay mistakes.
+        if kind == "string" && (value.is_object() || value.is_array()) {
+            let text = value.to_string();
+            self.repairs.push(format!("{}: {} → {} (a text field got its JSON text)", shown(path), kind_of(value), quote(&text)));
+            *value = Value::String(text);
+            return;
+        }
+        let Value::String(text) = value else { return };
         let trimmed = text.trim();
         let repaired = match kind {
             "integer" => match trimmed.parse::<i64>() {
@@ -255,8 +292,8 @@ impl<'a> State<'a> {
                 _ => return,
             },
             "boolean" => match trimmed.to_ascii_lowercase().as_str() {
-                "true" => Value::Bool(true),
-                "false" => Value::Bool(false),
+                "true" | "yes" | "y" | "1" => Value::Bool(true),
+                "false" | "no" | "n" | "0" => Value::Bool(false),
                 _ => return,
             },
             "object" => match serde_json::from_str::<Value>(trimmed) {
@@ -366,6 +403,32 @@ fn one_word(one: &str) -> &'static str {
         "integer" => "a whole number",
         "null" => "null",
         _ => "a value",
+    }
+}
+
+/// Spellings of "no value" flexible_args reads as `None`.
+const NULLISH: [&str; 4] = ["", "null", "none", "undefined"];
+
+fn is_nullish(text: &str) -> bool {
+    NULLISH.iter().any(|s| s.eq_ignore_ascii_case(text.trim()))
+}
+
+/// Whether the schema's own type lets null through — the type array zod and
+/// pydantic write for a nullable field.
+fn allows_null(schema: &Map<String, Value>) -> bool {
+    match schema.get("type") {
+        Some(Value::String(one)) => one == "null",
+        Some(Value::Array(types)) => types.iter().any(|t| t.as_str() == Some("null")),
+        _ => false,
+    }
+}
+
+/// Numbers compare by value: `5.0` — written that way, or repaired from
+/// `"5"` — is the `5` an enum names.
+fn same_value(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        _ => a == b,
     }
 }
 
@@ -492,16 +555,81 @@ mod tests {
         // rounding it would quietly answer a different question.
         assert!(check(&fixture(GITHUB), json!({ "owner": "o", "repo": "r", "issue_number": "12.5" })).is_err());
         assert!(check(&fixture(GITHUB), json!({ "owner": "o", "repo": "r", "issue_number": "seven" })).is_err());
+
+        // Spaces around a number are a spelling, not a mistake.
+        let checked = check(&fixture(GITHUB), json!({ "owner": "o", "repo": "r", "issue_number": " 12 " })).unwrap();
+        assert_eq!(checked.value["issue_number"], json!(12));
     }
 
-    /// Only the two spellings the plan names become a boolean; `"yes"` is a
-    /// different word, and guessing at it hides a mistake.
+    /// The two spellings the plan names, and those `flexible_args` already
+    /// takes for a built-in — a call the app accepts today must not become an
+    /// error once the check stands in front of it.
     #[test]
-    fn a_boolean_takes_true_and_false_and_nothing_else() {
+    fn a_boolean_takes_the_spellings_flexible_args_takes() {
         let schema = json!({ "type": "object", "properties": { "draft": { "type": "boolean" } } });
-        assert_eq!(check(&schema, json!({ "draft": "true" })).unwrap().value["draft"], json!(true));
-        assert_eq!(check(&schema, json!({ "draft": "false" })).unwrap().value["draft"], json!(false));
-        assert!(check(&schema, json!({ "draft": "yes" })).is_err());
+        for (sent, want) in [
+            (json!("true"), json!(true)),
+            (json!("TRUE"), json!(true)),
+            (json!("false"), json!(false)),
+            (json!("yes"), json!(true)),
+            (json!("no"), json!(false)),
+            (json!("1"), json!(true)),
+            (json!("0"), json!(false)),
+            (json!(1), json!(true)),
+            (json!(0), json!(false)),
+        ] {
+            assert_eq!(check(&schema, json!({ "draft": sent.clone() })).unwrap().value["draft"], want, "{sent}");
+        }
+        assert!(check(&schema, json!({ "draft": "maybe" })).is_err());
+        assert!(check(&schema, json!({ "draft": 2 })).is_err());
+    }
+
+    /// The nullish spellings mean "not set" where the schema allows null, as
+    /// `flexible_args` reads them for a built-in; a structured value where the
+    /// schema wants text is that text.
+    #[test]
+    fn the_nullish_and_text_spellings_flexible_args_takes() {
+        let nullable = json!({ "type": "object", "properties": { "startLine": { "type": ["integer", "null"] } } });
+        for sent in ["", "null", "none", "undefined", " NONE "] {
+            let checked = check(&nullable, json!({ "startLine": sent })).unwrap();
+            assert!(checked.value["startLine"].is_null(), "{sent}");
+        }
+
+        let text = json!({ "type": "object", "properties": { "body": { "type": ["string", "null"] } } });
+        let checked = check(&text, json!({ "body": { "age": 3 } })).unwrap();
+        assert_eq!(checked.value["body"], json!("{\"age\":3}"));
+        // A number is not a text field's value: that stays a mistake.
+        assert!(check(&text, json!({ "body": 3 })).is_err());
+    }
+
+    /// `5.0` and the `5` a repaired `"5"` becomes are the number the enum
+    /// names: comparing serde_json values by representation would refuse it.
+    #[test]
+    fn a_number_enum_compares_by_value() {
+        let schema = json!({ "type": "object", "properties": { "n": { "type": "number", "enum": [5] } } });
+        assert!(check(&schema, json!({ "n": 5.0 })).is_ok());
+        let checked = check(&schema, json!({ "n": "5" })).unwrap();
+        assert!(checked.value["n"].is_number());
+
+        let konst = json!({ "type": "object", "properties": { "n": { "const": 7 } } });
+        assert!(check(&konst, json!({ "n": 7.0 })).is_ok());
+    }
+
+    /// A union is one condition beside the node's own keywords: `required`
+    /// and `properties` of the same node still apply.
+    #[test]
+    fn a_union_does_not_switch_off_its_siblings() {
+        let schema = json!({
+            "type": "object",
+            "properties": { "a": { "type": "integer" } },
+            "required": ["a"],
+            "anyOf": [{ "required": ["b"] }, { "required": ["c"] }]
+        });
+        let found = problems(&schema, json!({ "b": 1 }));
+        assert_eq!(found.iter().map(|p| p.path.as_str()).collect::<Vec<_>>(), ["a"]);
+
+        let checked = check(&schema, json!({ "a": "5", "b": 1 })).unwrap();
+        assert_eq!(checked.value["a"], json!(5));
     }
 
     /// A union is a guess: the model may have meant either, so nothing is
