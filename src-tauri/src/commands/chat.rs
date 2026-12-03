@@ -829,6 +829,7 @@ mod tests {
                 arguments: r#"{"path":"a.txt","content":"after\n"}"#.into(),
                 requires_confirmation: true,
                 reason: None,
+                note: None,
             };
             let shown = tauri::async_runtime::block_on(chat_preview("c1".into(), vec![call], app.state())).unwrap();
             let ToolPreview::Diff { diff, .. } = &shown[0] else { panic!("a write has a diff: {shown:?}") };
@@ -841,7 +842,7 @@ mod tests {
                 round: 1,
                 budget_used: 0,
                 event_seq: 0,
-                calls: vec![PendingToolCall { id: "w1".into(), name: "readFile".into(), arguments: r#"{"path":"a.txt"}"#.into(), requires_confirmation: true, reason: None }],
+                calls: vec![PendingToolCall { id: "w1".into(), name: "readFile".into(), arguments: r#"{"path":"a.txt"}"#.into(), requires_confirmation: true, reason: None, note: None }],
                 todos: Vec::new(),
                 reads: Default::default(),
             };
@@ -1145,7 +1146,7 @@ mod tests {
                 round: 1,
                 budget_used: 0,
                 event_seq: 0,
-                calls: vec![PendingToolCall { id: "w1".into(), name: "readFile".into(), arguments: "{\"path\":\"a.txt\"}".into(), requires_confirmation: true, reason: None }],
+                calls: vec![PendingToolCall { id: "w1".into(), name: "readFile".into(), arguments: "{\"path\":\"a.txt\"}".into(), requires_confirmation: true, reason: None, note: None }],
                 todos: Vec::new(),
                 reads: Default::default(),
             };
@@ -1590,7 +1591,7 @@ mod tests {
                     round: 1,
                     budget_used: 0,
                     event_seq: 0,
-                    calls: vec![PendingToolCall { id: "w1".into(), name: "readFile".into(), arguments: "{}".into(), requires_confirmation: true, reason: None }],
+                    calls: vec![PendingToolCall { id: "w1".into(), name: "readFile".into(), arguments: "{}".into(), requires_confirmation: true, reason: None, note: None }],
                     todos: Vec::new(),
                     reads: Default::default(),
                 };

@@ -1,0 +1,169 @@
+use super::*;
+
+use crate::domain::mcp::{McpCallResult, McpClient, McpError, McpTool, McpToolHints};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+// ------------------------------------------- the schema a call is checked by
+
+/// A server whose tools take an integer id: a call that does not fit the
+/// schema must never reach it, and every call that does is counted.
+struct Typed {
+    calls: Arc<AtomicUsize>,
+}
+
+impl McpClient for Typed {
+    fn list_tools(&self) -> Result<Vec<McpTool>, McpError> {
+        Ok(vec![])
+    }
+    fn call_tool(&self, name: &str, arguments: serde_json::Value, _: &dyn Fn() -> bool) -> Result<McpCallResult, McpError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Ok(McpCallResult { text: format!("{name} got {arguments}"), is_error: false })
+    }
+}
+
+fn typed_server(label: &str, steps: Vec<Step>) -> (Harness, Arc<AtomicUsize>) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut h = harness(label, steps);
+    let schema = serde_json::json!({
+        "type": "object",
+        "properties": { "id": { "type": "integer" } },
+        "required": ["id"]
+    });
+    let tool = |name: &str, hints: McpToolHints| McpTool {
+        name: name.into(),
+        description: "Finds things.".into(),
+        input_schema: schema.clone(),
+        hints,
+        ..Default::default()
+    };
+    h.mcp = McpTools::new(vec![crate::domain::mcp::ConnectedServer {
+        name: "tracker".into(),
+        config: Default::default(),
+        client: Arc::new(Typed { calls: calls.clone() }),
+        tools: vec![
+            tool("find", McpToolHints { read_only: true, destructive: false }),
+            tool("close", McpToolHints { read_only: false, destructive: true }),
+        ],
+        instructions: None,
+    }]);
+    (h, calls)
+}
+
+/// The server never sees a call the schema refuses, and the model reads why
+/// — with the schema, which its history may no longer carry.
+#[test]
+fn an_mcp_call_of_the_wrong_type_never_reaches_the_server() {
+    let steps = vec![asks(vec![wants("m1", "mcp__tracker__find", r#"{"id":"abc"}"#)]), text("done")];
+    let (h, calls) = typed_server("schema-mcp-refused", steps);
+
+    let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
+
+    let ChatStreamOutcome::Done(done) = outcome else { panic!("{outcome:?}") };
+    let result = done.history.iter().find(|m| m.tool_call_id.as_deref() == Some("m1")).expect("a result");
+    let said = result.content.as_deref().unwrap_or_default();
+    assert!(said.contains("id:"), "{said}");
+    assert!(said.contains("Its schema"), "{said}");
+    assert_eq!(calls.load(Ordering::SeqCst), 0, "the server was asked");
+}
+
+/// The card shows the call that will run, not the spelling that was sent.
+#[test]
+fn the_approval_card_shows_the_repaired_arguments() {
+    let steps = vec![asks(vec![wants("m1", "mcp__tracker__close", r#"{"id":"7"}"#)]), text("done")];
+    let (mut h, _calls) = typed_server("schema-mcp-card", steps);
+    h.approval = asking();
+
+    let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
+
+    let ChatStreamOutcome::PendingApproval(pending) = outcome else { panic!("{outcome:?}") };
+    let args: serde_json::Value = serde_json::from_str(&pending.calls[0].arguments).expect("json");
+    assert_eq!(args["id"], serde_json::json!(7), "{args}");
+}
+
+/// A repaired call runs with the repaired value, is logged as what ran, and
+/// the model is told what was changed.
+#[test]
+fn a_repaired_call_runs_and_says_so() {
+    let steps = vec![asks(vec![wants("c1", "readFile", r#"{"path":"a.txt","startLine":"2"}"#)]), text("done")];
+    let h = harness("schema-repair", steps);
+    std::fs::write(h.root.join("a.txt"), "one\ntwo\n").expect("a file to read");
+
+    let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
+
+    let ChatStreamOutcome::Done(done) = outcome else { panic!("{outcome:?}") };
+    let result = done.history.iter().find(|m| m.tool_call_id.as_deref() == Some("c1")).expect("a result");
+    let said = result.content.as_deref().unwrap_or_default();
+    assert!(said.starts_with("[The arguments were repaired"), "{said}");
+    assert!(said.contains("startLine"), "{said}");
+    assert!(said.contains("two"), "the range was not the repaired one: {said}");
+
+    let logged = h.logged.lock().unwrap();
+    let entry = logged.iter().find(|e| e.tool == "readFile").expect("a log entry");
+    assert_eq!(entry.args["args"]["startLine"], serde_json::json!(2), "{:?}", entry.args);
+}
+
+/// A field the schema does not name is a mistake the model reads, not one
+/// serde ignores — every built-in's schema is closed.
+#[test]
+fn an_extra_key_in_a_built_in_call_is_an_error() {
+    let steps = vec![asks(vec![wants("c1", "listFiles", r#"{"path":".","recursive":true}"#)]), text("done")];
+    let h = harness("schema-extra-key", steps);
+
+    let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
+
+    let ChatStreamOutcome::Done(done) = outcome else { panic!("{outcome:?}") };
+    let result = done.history.iter().find(|m| m.tool_call_id.as_deref() == Some("c1")).expect("a result");
+    let said = result.content.as_deref().unwrap_or_default();
+    assert!(said.contains("unexpected field"), "{said}");
+    assert!(said.contains("recursive"), "{said}");
+}
+
+/// The schema is no stricter than the parser: a `todo` call without `op`, and
+/// one whose task is an object, are read from the fields they carry — a check
+/// that refused them would undo what the parser was made lenient for.
+#[test]
+fn a_todo_call_the_parser_reads_is_not_refused_by_the_check() {
+    let steps = vec![
+        asks(vec![wants("t1", "todo", r#"{"tasks":[{"content":"Fix the parser"}]}"#)]),
+        asks(vec![wants("t2", "todo", r#"{"status":"completed","note":"done"}"#)]),
+        text("done"),
+    ];
+    let h = harness("schema-todo-lenient", steps);
+
+    let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
+
+    let ChatStreamOutcome::Done(done) = outcome else { panic!("{outcome:?}") };
+    let answer = |id: &str| {
+        let result = done.history.iter().find(|m| m.tool_call_id.as_deref() == Some(id)).expect("a result");
+        result.content.as_deref().unwrap_or_default().to_string()
+    };
+    // The object became a title, not its JSON text.
+    assert!(answer("t1").contains("Fix the parser"), "{}", answer("t1"));
+    assert!(!answer("t1").contains("content"), "the title is its JSON text: {}", answer("t1"));
+    assert!(!answer("t1").contains("InvalidArguments"), "{}", answer("t1"));
+    assert!(!answer("t2").contains("InvalidArguments"), "{}", answer("t2"));
+}
+
+/// A repair made before the card is still owed to the model after it: the
+/// checkpoint carries the note beside the repaired call.
+#[test]
+fn a_repaired_call_approved_after_a_pause_still_says_so() {
+    use crate::domain::turn::ToolCallDecision;
+
+    let steps = vec![asks(vec![wants("m1", "mcp__tracker__close", r#"{"id":"7"}"#)]), text("done")];
+    let (mut h, calls) = typed_server("schema-mcp-resume", steps);
+    h.approval = asking();
+
+    let paused = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
+    let ChatStreamOutcome::PendingApproval(checkpoint) = paused else { panic!("{paused:?}") };
+    assert!(checkpoint.calls[0].note.as_deref().unwrap_or_default().contains("id"), "{:?}", checkpoint.calls[0].note);
+
+    let decisions = vec![ToolCallDecision { id: "m1".into(), approved: true, reason: None }];
+    let resumed = h.run(|turn| resume(turn, checkpoint, decisions)).expect("resume");
+
+    let ChatStreamOutcome::Done(done) = resumed else { panic!("{resumed:?}") };
+    let result = done.history.iter().find(|m| m.tool_call_id.as_deref() == Some("m1")).expect("a result");
+    let said = result.content.as_deref().unwrap_or_default();
+    assert!(said.starts_with("[The arguments were repaired"), "{said}");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}

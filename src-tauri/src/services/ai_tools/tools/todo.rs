@@ -138,11 +138,7 @@ pub(super) fn definition() -> LlmToolDefinition {
             "properties": {
                 "op": {
                     "type": "string",
-                    "enum": [
-                        "write",
-                        "update"
-                    ],
-                    "description": "\"write\" to append tasks, \"update\" to change one."
+                    "description": "\"write\" to append tasks, \"update\" to change one. A call without it — or with a task title here — is read from the fields it carries."
                 },
                 "tasks": {
                     "type": [
@@ -150,9 +146,27 @@ pub(super) fn definition() -> LlmToolDefinition {
                         "null"
                     ],
                     "items": {
-                        "type": "string"
+                        "anyOf": [
+                            {
+                                "type": "string"
+                            },
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "title": {
+                                        "type": "string"
+                                    },
+                                    "content": {
+                                        "type": "string"
+                                    },
+                                    "task": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        ]
                     },
-                    "description": "Only for op \"write\": task titles to append, each a short imperative phrase."
+                    "description": "Only for op \"write\": task titles to append, each a short imperative phrase. A title may come as a string or as an object with it under `title`, `content` or `task`."
                 },
                 "id": {
                     "type": [
@@ -191,9 +205,7 @@ pub(super) fn definition() -> LlmToolDefinition {
                     "description": "Only for op \"update\": a short result for a completed task, the reason for a cancelled one, or — with no status — progress on the task."
                 }
             },
-            "required": [
-                "op"
-            ]
+            "required": []
         }),
     }
 }

@@ -281,6 +281,7 @@ fn a_resume_missing_a_decision_is_refused() {
             arguments: "{}".to_string(),
             requires_confirmation: true,
             reason: None,
+            note: None,
         }],
         todos: vec![],
         reads: ReadFiles::default(),

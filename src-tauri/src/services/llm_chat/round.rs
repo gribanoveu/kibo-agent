@@ -218,28 +218,18 @@ fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass:
     // which is the case the truncation note exists for.
     let mut runnable: Vec<LlmToolCall> = Vec::new();
     for call in &result.tool_calls {
-        match preflight(turn, &state.reads, call) {
-            Ok(()) => runnable.push(call.clone()),
-            Err(e) => {
-                report_call(&events, round, call);
-                // Refused before running — a path out of the folder,
-                // a write without a read — which is exactly what an
-                // audit trail is read for.
-                let args = parse_tool_call(call).map_or(serde_json::Value::Null, |p| tool_call_log::redact_args(&p));
-                log_call(turn, round, call, args, CallStatus::Error, Some(tool_call_log::redact_error(&e)), None, Instant::now());
-                let message = format!("{TOOL_ERROR_PREFIX}{e}");
-                pass.settled.push(Settled {
-                    tool: call.name.clone(),
-                    arguments: call.arguments.clone(),
-                    content: message.clone(),
-                    error: Some(loop_guard::error_kind(&e)),
-                });
-                report_result(&events, round, &call.id, None, Some(&message), Vec::new());
-                state.history.push(tool_message(
-                    &call.id,
-                    truncated_round_note(round_truncated, true, message),
-                ));
+        // Containment first — a path out of the folder is refused before
+        // anyone is asked to approve it — then the tool's own schema, which
+        // may refuse the call or repair a spelling and say so.
+        let checked = preflight(turn, &state.reads, call).and_then(|()| checked_call(turn, call));
+        match checked {
+            Ok((call, note)) => {
+                if let Some(note) = note {
+                    state.repairs.insert(call.id.clone(), note);
+                }
+                runnable.push(call);
             }
+            Err(e) => refuse(turn, &events, round, state, pass, call, &e, round_truncated),
         }
     }
     if runnable.is_empty() {
@@ -258,6 +248,7 @@ fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass:
                 id: call.id.clone(),
                 name: call.name.clone(),
                 arguments: call.arguments.clone(),
+                note: state.repairs.get(&call.id).cloned(),
             }
         })
         .collect();
@@ -268,6 +259,71 @@ fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass:
         return Next::Paused(pending);
     }
     Next::Run(runnable, round_truncated)
+}
+
+/// Answers a call refused before it ran — a path out of the folder, a write
+/// without a read, arguments that do not fit the tool's schema — as a tool
+/// error: the event, the log, the settled set and the history all see it,
+/// because an audit trail is read for exactly this.
+#[allow(clippy::too_many_arguments)]
+fn refuse(
+    turn: &Turn,
+    events: &Events,
+    round: u32,
+    state: &mut State,
+    pass: &mut Pass,
+    call: &LlmToolCall,
+    e: &crate::domain::tools::ToolError,
+    round_truncated: bool,
+) {
+    report_call(events, round, call);
+    let args = parse_tool_call(call).map_or(serde_json::Value::Null, |p| tool_call_log::redact_args(&p));
+    log_call(turn, round, call, args, CallStatus::Error, Some(tool_call_log::redact_error(e)), None, Instant::now());
+    let message = format!("{TOOL_ERROR_PREFIX}{e}");
+    pass.settled.push(Settled {
+        tool: call.name.clone(),
+        arguments: call.arguments.clone(),
+        content: message.clone(),
+        error: Some(loop_guard::error_kind(e)),
+    });
+    report_result(events, round, &call.id, None, Some(&message), Vec::new());
+    state.history.push(tool_message(&call.id, truncated_round_note(round_truncated, true, message)));
+}
+
+/// The schema a call is checked against: the server's for an MCP tool, the
+/// built-in's definition otherwise. `None` — a name no schema covers — lets
+/// the call go as sent, as it did before the check existed.
+fn schema_of(turn: &Turn, name: &str) -> Option<serde_json::Value> {
+    if name.starts_with(crate::domain::tools::MCP_PREFIX) {
+        return turn.mcp.get(name).map(|entry| entry.tool.input_schema.clone());
+    }
+    let tool = ToolName::from_wire_name(name)?;
+    crate::services::ai_tools::tools::definition_of(tool).map(|definition| definition.parameters)
+}
+
+/// The call as it will run, and the note the model is owed when the check
+/// repaired its arguments. Arguments that are not JSON are left to the
+/// preflight, whose wording a severed call already has.
+fn checked_call(turn: &Turn, call: &LlmToolCall) -> Result<(LlmToolCall, Option<String>), crate::domain::tools::ToolError> {
+    let Some(schema) = schema_of(turn, &call.name) else { return Ok((call.clone(), None)) };
+    let Ok(arguments) = serde_json::from_str::<serde_json::Value>(&call.arguments) else {
+        return Ok((call.clone(), None));
+    };
+    match crate::domain::tool_schema::check(&schema, arguments) {
+        Ok(checked) if checked.repairs.is_empty() => Ok((call.clone(), None)),
+        Ok(checked) => {
+            let mut repaired = call.clone();
+            repaired.arguments = checked.value.to_string();
+            // The model sent one spelling and the schema took another; it
+            // reads why at the head of the result.
+            let note = format!("[The arguments were repaired against the tool's schema: {}]\n", checked.repairs.join("; "));
+            Ok((repaired, Some(note)))
+        }
+        Err(invalid) => Err(crate::domain::tools::ToolError::InvalidArguments {
+            tool: call.name.clone(),
+            reason: format!("{invalid}\n\nIts schema:\n{schema}"),
+        }),
+    }
 }
 
 /// Replaces old tool results with stubs once the history has grown — the

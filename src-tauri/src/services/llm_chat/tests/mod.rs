@@ -428,6 +428,7 @@ mod steering;
 mod stage;
 mod explore;
 mod parallel;
+mod schema;
 
 use approval::*;
 use explore::*;
