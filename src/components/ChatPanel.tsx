@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   AppWindow,
@@ -257,7 +257,7 @@ function ShellCommand({ command }: { command: string }) {
   );
 }
 
-function ToolRow({
+const ToolRow = memo(function ToolRow({
   block,
   onOpenProcess,
   onOpenAgent,
@@ -266,6 +266,10 @@ function ToolRow({
   onOpenProcess?: OpenProcess;
   onOpenAgent?: OpenAgent;
 }) {
+  // The subscription, not a read: a memoised row is skipped when the language
+  // changes, so it has to hear the change itself (`docs/65-interface-language.md`,
+  // decision 5).
+  useT();
   const [open, setOpen] = useState(false);
   const shown = describeTool(block);
   // The row reads the model's intent when it said one; the command itself
@@ -328,7 +332,7 @@ function ToolRow({
         ))}
     </div>
   );
-}
+});
 
 const previewInOpenWorkspace: PreviewCalls = (calls) => previewCalls("", calls);
 
@@ -948,7 +952,7 @@ function ToolRun({
           block.kind === "tool" ? (
             <ToolRow key={block.id} block={block} onOpenProcess={onOpenProcess} onOpenAgent={onOpenAgent} />
           ) : (
-            renderBlock(block, () => {}, false)
+            <Row key={block.id} block={block} streaming={false} live={false} onDecide={nothing} onOpenProcess={onOpenProcess} onOpenAgent={onOpenAgent} />
           ),
         )}
       </div>
@@ -1113,8 +1117,13 @@ export function Transcript({
   const offers = onOffer && turn.status === "done" ? offersOf(turn.blocks.slice(lastAsked + 1)) : [];
   // The one answer still arriving: the last block of a running turn.
   const streamingId = turn.status === "running" ? turn.blocks[turn.blocks.length - 1]?.id : undefined;
-  // Each helper card's own run, matched once for the whole transcript.
-  const helper = useMemo(() => helperAgents(turn.blocks, subagents), [turn.blocks, subagents]);
+  // Each helper card's own run, matched once for the whole transcript — and
+  // one empty map for a transcript with no helper runs at all, so a block that
+  // did not change does not re-render because a fresh map appeared.
+  const helper = useMemo(
+    () => (subagents.length === 0 ? noHelpers : helperAgents(turn.blocks, subagents)),
+    [turn.blocks, subagents],
+  );
   return (
     <>
       {groups.map((turnGroup, index) => (
@@ -1138,10 +1147,22 @@ export function Transcript({
             ) : block.kind === "user" ? (
               <UserBubble key={block.id} block={block} branchable={branchable} onBranch={onBranch} onRewind={onRewind} />
             ) : (
-              renderBlock(block, onDecide, block.id === streamingId, onOpenProcess, onPasteCommand, onOpenFile, onFix, onOpenAgent, preview, {
-                live: turn.status === "running",
-                onAnswer: onAnswerQuestion,
-              }, onOpenVersion, helper.get(block.id))
+              <Row
+                key={block.id}
+                block={block}
+                streaming={block.id === streamingId}
+                live={turn.status === "running"}
+                onDecide={onDecide}
+                onOpenProcess={onOpenProcess}
+                onPasteCommand={onPasteCommand}
+                onOpenFile={onOpenFile}
+                onFix={onFix}
+                onOpenAgent={onOpenAgent}
+                preview={preview}
+                onAnswer={onAnswerQuestion}
+                onOpenVersion={onOpenVersion}
+                agent={helper.get(block.id)}
+              />
             ),
           )}
           {workedFooter(
@@ -1363,7 +1384,7 @@ export function ChatPanel({
  * summary — the model no longer has what came before it. That button stays,
  * disabled, so its absence is not a mystery.
  */
-function UserBubble({
+const UserBubble = memo(function UserBubble({
   block,
   branchable,
   onBranch,
@@ -1374,6 +1395,8 @@ function UserBubble({
   onBranch?: (bubbleId: string) => void;
   onRewind?: (bubbleId: string) => void;
 }) {
+  // As a row of the transcript: memoised, so the language is its own to hear.
+  useT();
   const offered = branchable !== null && onBranch !== undefined;
   const can = branchable?.has(block.id) ?? false;
   // The action sits under the message, shown on hover in room kept for it,
@@ -1420,7 +1443,7 @@ function UserBubble({
       </div>
     </div>
   );
-}
+});
 
 function renderBlock(
   block: Block,
@@ -1536,6 +1559,60 @@ function renderBlock(
       );
   }
 }
+
+/** The one decision a call inside a run has: none — an approval is the thread's. */
+const nothing = () => {};
+
+/** The helper runs a transcript has none of: one map for all of them, so a block
+ *  that did not change keeps the props it had, and with them its render. */
+const noHelpers: Map<string, AgentInfo> = new Map();
+
+/**
+ * A block of the thread, rendered once. The turn is a new object on every
+ * delta, but a block that did not change is the same object — `replace` in the
+ * reducer maps and keeps the rest — so `memo` stops at the one that changed and
+ * the thousands above it are never walked. Props are the callbacks, which
+ * `App.tsx` keeps steady for the same reason.
+ */
+const Row = memo(function Row({
+  block,
+  streaming,
+  live,
+  onDecide,
+  onOpenProcess,
+  onPasteCommand,
+  onOpenFile,
+  onFix,
+  onOpenAgent,
+  preview,
+  onAnswer,
+  onOpenVersion,
+  agent,
+}: {
+  block: Block;
+  /** The answer still arriving: the last block of a running turn. */
+  streaming: boolean;
+  /** The turn is under way — an MCP question is answered only then. */
+  live: boolean;
+  onDecide: (decisions: ToolCallDecision[], always: string[]) => void;
+  onOpenProcess?: OpenProcess;
+  onPasteCommand?: (command: string) => void;
+  onOpenFile?: (link: string) => void;
+  onFix?: (text: string) => void;
+  onOpenAgent?: OpenAgent;
+  preview?: PreviewCalls;
+  onAnswer?: (id: string, answer: McpAnswer) => void;
+  onOpenVersion?: (version: number) => void;
+  agent?: AgentInfo;
+}) {
+  // As `ToolRow`: a memoised row hears the language's change itself.
+  useT();
+  return (
+    <>
+      {renderBlock(block, onDecide, streaming, onOpenProcess, onPasteCommand, onOpenFile, onFix, onOpenAgent, preview, { live, onAnswer }, onOpenVersion, agent)}
+    </>
+  );
+});
 
 const TASK_MARK: Record<Task["status"], { icon: typeof Circle; label: MessageKey }> = {
   completed: { icon: CircleCheck, label: "ui.chat.task.completed" },

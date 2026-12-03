@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Sidebar } from "./components/Sidebar";
 import { ChatPanel } from "./components/ChatPanel";
 import { AgentSheet } from "./components/AgentSheet";
@@ -69,7 +69,7 @@ import { isBoolean, useStoredState } from "./hooks/useStoredState";
 import { removeHook, removeMcpServer } from "./lib/configEntries";
 import { togglePane, toggleTerminal } from "./lib/docks";
 import { useShortcuts } from "./hooks/useShortcuts";
-import { type ConversationMode, getConversationMode, previewCalls, setConversationMode } from "./lib/chat";
+import { type ConversationMode, getConversationMode, type PendingToolCall, previewCalls, setConversationMode } from "./lib/chat";
 import type { ImagePart } from "./lib/images";
 import { type ChatSummary } from "./lib/savedChats";
 import { DEFAULT_TURN_LIMITS, policyProvider } from "./lib/settings";
@@ -160,7 +160,7 @@ export default function App() {
   // Text put into the box: a message not sent after all (the composer had
   // cleared the box), a terminal selection, a fix to ask for — with the
   // pictures that were going to be sent with it.
-  const giveBack = (text: string, images: ImagePart[] = []) => setQuote((last) => ({ text, images, seq: (last?.seq ?? 0) + 1 }));
+  const giveBack = useCallback((text: string, images: ImagePart[] = []) => setQuote((last) => ({ text, images, seq: (last?.seq ?? 0) + 1 })), []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Which section it opens at: Models, unless something sent the user elsewhere.
   const [settingsAt, setSettingsAt] = useState<SettingsSection | undefined>();
@@ -413,13 +413,19 @@ export default function App() {
 
   const openChat = history.chats.find((one) => one.id === agent.chatId);
 
-  // A chat row or Overview asking to see one: Terminal shows it.
-  const openProcess = (id: number | null) => {
-    openTab("terminal");
+  // A chat row or Overview asking to see one: Terminal shows it. The layout's
+  // `openTab` is rebuilt with the layout on every render, and `App` renders on
+  // every delta — the ref keeps the handler the transcript is given steady.
+  const openTabNow = useRef(openTab);
+  useEffect(() => {
+    openTabNow.current = openTab;
+  });
+  const openProcess = useCallback((id: number | null) => {
+    openTabNow.current("terminal");
     setProcessFocus({ id });
-  };
+  }, []);
   // A chat row, Overview or the Agents tab: the run opens over the chat.
-  const openAgent = (run: AgentFocus) => setAgentShown({ run, chatId: agent.chatId });
+  const openAgent = useCallback((run: AgentFocus) => setAgentShown({ run, chatId: agent.chatId }), [agent.chatId]);
   // Held only till Terminal takes it, as `terminalPaste` is: the pane is drawn
   // anew each time it opens, and an ask still held would be taken again.
   const focusTaken = useCallback(() => setProcessFocus(null), []);
@@ -497,6 +503,19 @@ export default function App() {
     <AsidePanel key="bottom" tab={bottomShown} dock="bottom" ctx={{ ...panes, active: true }} onClose={closeBottom} />
   );
 
+  // Kept steady for the transcript's sake: its rows are memoised by their props,
+  // and a fresh array or arrow on every delta would walk every one of them.
+  const processIds = useMemo(() => runningProcesses.map((process) => process.id), [runningProcesses]);
+  const previewFor = useCallback((calls: PendingToolCall[]) => previewCalls(agent.chatId ?? "", calls), [agent.chatId]);
+  // `useRewind`'s `ask` is rebuilt whenever the chat's own preview and rewind
+  // are, and Chat mode's are not callbacks — the ref keeps the handler the
+  // bubbles are given the same for every render, which is what their memo needs.
+  const askRewind = useRef(rewinding.ask);
+  useEffect(() => {
+    askRewind.current = rewinding.ask;
+  });
+  const rewindTo = useCallback((id: string) => void askRewind.current(id), []);
+
   const chat = (
     <main key="chat" className={`main${unstartedChat && !onPage ? " chat-new" : ""}`}>
       {agentMode ? (
@@ -525,13 +544,13 @@ export default function App() {
             checklist={agent.checklist}
             onOpenProcess={openProcess}
             onOpenAgent={openAgent}
-            runningProcesses={runningProcesses.map((process) => process.id)}
+            runningProcesses={processIds}
             onPasteCommand={workspace.path ? pasteInTerminal : undefined}
             onOpenFile={workspace.path ? openFileLink : undefined}
-            preview={(calls) => previewCalls(agent.chatId ?? "", calls)}
+            preview={previewFor}
             branchable={agent.branchable}
             onBranch={agent.branch}
-            onRewind={(id) => void rewinding.ask(id)}
+            onRewind={rewindTo}
             onFix={giveBack}
             onOffer={conversation.value === "agent" ? (offer) => void pickOffer(offer) : undefined}
             prTasks={conversation.value === "agent" ? prTasksOf(pr.strip) : null}

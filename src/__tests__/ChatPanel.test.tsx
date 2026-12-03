@@ -230,6 +230,33 @@ describe("the transcript in the window's language", () => {
     }
   });
 
+  /// A row is memoised: a re-render of the transcript skips it, so the
+  /// language has to reach it another way — the row subscribes itself
+  /// (`docs/65-interface-language.md`, decision 5).
+  test("a row already on screen follows the language it is switched to", () => {
+    render(
+      <Transcript
+        turn={state([
+          { kind: "user", id: "u1", text: "hi" },
+          { kind: "notice", id: "n1", text: "", code: "ui.chat.recovered", count: 2 },
+        ])}
+        onDecide={() => {}}
+        branchable={new Set(["u1"])}
+        onBranch={() => {}}
+      />,
+    );
+    expect(screen.getByText(/The turn was interrupted/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Branch from here" })).toBeTruthy();
+
+    act(() => applyLanguage("russian"));
+    try {
+      expect(screen.getByText(/Ход прерван/)).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Ответвить отсюда" })).toBeTruthy();
+    } finally {
+      applyLanguage("auto", "en-US");
+    }
+  });
+
   test("a count takes the Russian form it has", () => {
     applyLanguage("russian");
     try {
