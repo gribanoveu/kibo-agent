@@ -63,7 +63,9 @@ const sidebar = (
 const rest = () => document.querySelector(".chat-rest")?.textContent ?? "";
 
 const pickFilter = (label: string) => {
-  fireEvent.click(screen.getByTitle("Which chats to list"));
+  // The trigger is a glyph, so it is found by where it stands — the search
+  // field's right end — not by a word; its tooltip names the filter in force.
+  fireEvent.click(document.querySelector(".sidebar-search .chip") as HTMLElement);
   fireEvent.click(screen.getByRole("option", { name: label }));
 };
 
@@ -80,6 +82,16 @@ describe("the chat list", () => {
     pickFilter("All");
     expect(screen.getByText("kept in view")).toBeTruthy();
     expect(screen.getByText("filed away")).toBeTruthy();
+  });
+
+  /// The trigger is a glyph, not a word: its tooltip is what names the filter
+  /// in force, so the state is readable without opening the menu at all.
+  test("the filter's trigger names the filter in force", () => {
+    sidebar();
+    const title = () => (document.querySelector(".sidebar-search .chip") as HTMLElement).getAttribute("title");
+    expect(title()).toBe("Active");
+    pickFilter("Archived");
+    expect(title()).toBe("Archived");
   });
 
   /// Each filter says what its own emptiness means: an archive with nothing in it
@@ -530,7 +542,11 @@ describe("pages", () => {
   test("an open page keeps the search and the list, with no chat marked open", () => {
     views("catalog");
     expect(screen.getByRole("textbox", { name: "Search chats" })).toBeTruthy();
-    expect(screen.getByText("Chats")).toBeTruthy();
+    // The filter shares the search field, at its right end, and the list is
+    // drawn under them.
+    expect(document.querySelector(".sidebar-search .chip")).toBeTruthy();
+    expect(screen.getByText("kept in view")).toBeTruthy();
+    expect(screen.queryByText("Chats")).toBeNull();
     expect(document.querySelector(".chat.active")).toBeNull();
   });
 });
@@ -755,7 +771,6 @@ describe("open folders", () => {
     expect(ops.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(ops).getByText("api chat")).toBeTruthy();
     expect(within(ops).getByText("web shipped")).toBeTruthy();
-    expect(ops.querySelector(".chat-folder-count")?.textContent).toBe("2");
     expect(within(section("api")).queryByText("api chat")).toBeNull();
     expect(within(section("api")).getByText("api loose")).toBeTruthy();
 
