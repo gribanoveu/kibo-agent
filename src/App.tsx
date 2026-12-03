@@ -4,21 +4,30 @@ import { ChatPanel } from "./components/ChatPanel";
 import { AgentSheet } from "./components/AgentSheet";
 import { PlanSheet } from "./components/PlanSheet";
 import { Composer } from "./components/Composer";
+import { UsageGlance } from "./components/UsageGlance";
 import { ProviderBalance } from "./components/ProviderBalance";
 import { PlainChat } from "./components/PlainChat";
 import { FolderTab } from "./components/FolderTab";
 import { AsidePanel } from "./components/AsidePanel";
 import { PrototypePreview } from "./components/PrototypePreview";
 import { FileViewer } from "./components/FileViewer";
-import { PANES, type Dock, type PaneContext } from "./components/panes";
+import { PANES, type PaneContext } from "./components/panes";
 import { Modal } from "./components/Modal";
-import { Settings, type SettingsSection } from "./components/Settings";
+import { type SettingsSection } from "./components/Settings";
+import { SettingsDialog } from "./components/SettingsDialog";
 import { ToolLog } from "./components/ToolLog";
-import { ConfigFileEditor } from "./components/ConfigFileEditor";
+import { McpConfigDialog } from "./components/McpConfigDialog";
+import { HooksConfigDialog } from "./components/HooksConfigDialog";
 import { PanelResizeHandle } from "./components/PanelResizeHandle";
 import { Columns } from "./components/Columns";
-import { pagesShown, type PageId } from "./components/pages";
+import { pagesShown, type PageDef } from "./components/pages";
 import { useFeatures } from "./hooks/useFeatures";
+import { usePages } from "./hooks/usePages";
+import { useDocks } from "./hooks/useDocks";
+import { useConfigDialogs } from "./hooks/useConfigDialogs";
+import { useSidebarActions } from "./hooks/useSidebarActions";
+import { useChatRouting } from "./hooks/useChatRouting";
+import { useComposerCommands } from "./hooks/useComposerCommands";
 import { ChatSwitcher } from "./components/ChatSwitcher";
 import { Toast } from "./components/Toast";
 import { PanelLeft, SquarePen } from "lucide-react";
@@ -29,90 +38,67 @@ import { usePlainChat } from "./hooks/usePlainChat";
 import { usePrototypePreview } from "./hooks/usePrototypePreview";
 import { useChatHistory } from "./hooks/useChatHistory";
 import { useChatGroups } from "./hooks/useChatGroups";
-import { useMediaQuery } from "./hooks/useMediaQuery";
-import { useLlmSettings } from "./hooks/useLlmSettings";
+import { modelChoices, useLlmSettings } from "./hooks/useLlmSettings";
+import { useUiLanguage } from "./hooks/useUiLanguage";
 import { useKubeconfigs } from "./hooks/useKubeconfigs";
 import { useWorkspace } from "./hooks/useWorkspace";
+import { useOnboarding } from "./hooks/useOnboarding";
+import { Onboarding } from "./components/Onboarding";
+import { Tour } from "./components/Tour";
 import { useIndexStatus } from "./hooks/useIndexStatus";
 import { useMcp } from "./hooks/useMcp";
 import { useHooks } from "./hooks/useHooks";
 import { useSkills } from "./hooks/useSkills";
 import { useToolLog } from "./hooks/useToolLog";
-import { roomFor, usePanelSizes } from "./hooks/usePanelSizes";
+import { t, useT } from "./lib/i18n";
+import { usePanelSizes } from "./hooks/usePanelSizes";
 import { sideOf, useTheme } from "./hooks/useTheme";
 import { useChatFontSize } from "./hooks/useChatFontSize";
 import { useGitBranch, useWorktreeOf } from "./hooks/useGitBranch";
 import { useChangeTotals } from "./hooks/useChangeTotals";
 import { useToast } from "./hooks/useToast";
 import { nativeFrame, windowsFrame } from "./lib/window";
-import { pickSavePath } from "./lib/dialog";
 import { useBackendSetting } from "./hooks/useBackendSetting";
 import { useApprovalMemory } from "./hooks/useApprovalMemory";
 import { useFolderConversation } from "./hooks/useFolderConversation";
 import { chatDraftKey, forgetChatDraft } from "./hooks/useChatDraft";
 import { useTurnAlerts } from "./hooks/useTurnAlerts";
 import { useRunningProcesses } from "./hooks/useProcesses";
-import { playSound } from "./lib/sounds";
 import { DEFAULT_ALERTS, isAlertPrefs } from "./lib/attention";
 import { isBoolean, useStoredState } from "./hooks/useStoredState";
-import { HookForm } from "./components/ConfigEntryForm";
-import { McpInstall } from "./components/McpInstall";
 import { removeHook, removeMcpServer } from "./lib/configEntries";
-import { mergeHooks, mergeMcp } from "./lib/configSnippets";
-import { ideDocks, isSavedDocks, openPane, togglePane, toggleTerminal, type Docks } from "./lib/docks";
+import { togglePane, toggleTerminal } from "./lib/docks";
 import { useShortcuts } from "./hooks/useShortcuts";
 import { type ConversationMode, getConversationMode, previewCalls, setConversationMode } from "./lib/chat";
-import { COMMIT_REQUEST, type OfferKind, PULL_REQUEST, REVIEW_REQUEST } from "./lib/offer";
 import type { ImagePart } from "./lib/images";
-import { mcpPromptGet } from "./lib/mcp";
-import { type ChatSummary, exportChat, moveChatToWorktree } from "./lib/savedChats";
-import { DEFAULT_TURN_LIMITS, withLanguageReminder } from "./lib/settings";
+import { type ChatSummary } from "./lib/savedChats";
+import { DEFAULT_TURN_LIMITS, policyProvider } from "./lib/settings";
 import type { TurnState } from "./lib/chatTurnReducer";
-import { isAppMode, isAsideTab, type AppMode, type AsideTab } from "./types";
+import { isAppMode, type AppMode } from "./types";
 import { turnsIn, useFolderSwitch } from "./hooks/useFolderSwitch";
-import { fileLinkPath, useOpenFiles } from "./hooks/useOpenFiles";
+import { fileLink, useOpenFiles } from "./hooks/useOpenFiles";
 import { FolderSwitchDialog } from "./components/FolderSwitchDialog";
 import { FolderTrustDialog } from "./components/FolderTrustDialog";
 import { useFolderTrust } from "./hooks/useFolderTrust";
 import { useBranchPicker } from "./hooks/useBranchPicker";
 import { BranchConflictDialog } from "./components/BranchConflictDialog";
 import { useWorktreeRemoval } from "./hooks/useWorktreeRemoval";
+import { usePullRequest } from "./hooks/usePullRequest";
+import { prTasksOf } from "./lib/pullRequestView";
 import { WorktreeRemoveDialog } from "./components/WorktreeRemoveDialog";
 import { RewindDialog } from "./components/RewindDialog";
 import { useRewind } from "./hooks/useRewind";
-import { builtInCommands, expandTemplate, fileCommands, mcpPromptCommands, typedCommand } from "./lib/slashCommands";
-import initPrompt from "./prompts/init.md?raw";
-import reviewPrompt from "./prompts/review.md?raw";
 import { useCommandFiles } from "./hooks/useCommandFiles";
 import { useMcpPrompts } from "./hooks/useMcpPrompts";
 import "./App.css";
 import type { AgentFocus } from "./lib/describeTool";
-
-/** A stored pane id, if it still opens in `dock` — a pane may have moved docks since it was stored. */
-const isPaneIn =
-  (dock: Dock) =>
-  (value: unknown): value is AsideTab =>
-    isAsideTab(value) && PANES.find((p) => p.id === value)?.dock === dock;
-// Any pane may sit under the top one: Changes goes there when the top is taken.
-const isBottomTab = (value: unknown): value is AsideTab | null => value === null || isAsideTab(value);
-
-/** A config file's dialog: the whole file, one entry of it (null for a new one), or closed. */
-type EntryDialog<K> = "json" | { entry: K | null } | null;
-
-/** What "Implement in Agent mode" says on the user's behalf. Shown in the transcript like anything they type. */
-const IMPLEMENT_PLAN = "Implement the plan above. Work through the checklist in order.";
 
 /** The open chat's name. A chat's first turn ends before it is saved and named: its first message is its name. */
 function chatName(chats: ChatSummary[], id: string | null, turn: TurnState): string | null {
   return chats.find((one) => one.id === id)?.title ?? turn.blocks.find((block) => block.kind === "user")?.text ?? null;
 }
 
-/** Why the open chat cannot be left: its turn would land in the next one. */
-const STAY = "Stop the running turn before leaving this chat";
-
 export default function App() {
-  // Laid out as it was left.
-  const [collapsed, setCollapsed] = useStoredState("atlas-sidebar-collapsed", false, isBoolean);
   // Agent works in the open folder; Chat only talks. Chat's conversations live
   // here rather than in its panel: the sidebar lists them, and a reply keeps
   // arriving while Agent is shown.
@@ -122,37 +108,32 @@ export default function App() {
   const [ideLayout, setIdeLayout] = useStoredState("atlas-ide-layout", false, isBoolean);
   const ide = agentMode && ideLayout;
   // A sidebar page in the chat's place; picking a mode or a chat leaves it.
-  // The IDE layout has no sidebar to pick one from.
-  const [page, setPage] = useState<PageId | null>(null);
-  // What the page was opened on by another page — a meeting from Artifacts; none from the sidebar.
-  const [pageItem, setPageItem] = useState<string | undefined>(undefined);
-  // A feature's page only while it is on: turned off, an open one closes.
   const features = useFeatures();
   const pages = pagesShown(features.isOn);
-  const onPage = ide ? null : (pages.find((one) => one.id === page) ?? null);
-  // The `keep` pages opened so far, mounted from then on; a feature turned off drops its page.
-  const [kept, setKept] = useState<PageId[]>([]);
-  const keptPages = pages.filter((one) => kept.includes(one.id) || (one === onPage && "keep" in one && one.keep));
-  useEffect(() => {
-    if (onPage && keptPages.includes(onPage) && !kept.includes(onPage.id)) setKept([...kept, onPage.id]);
-  }, [onPage]);
-  // A page gone with its feature is not kept: turned on again, it waits to be opened before it mounts.
-  useEffect(() => {
-    const listed = kept.filter((id) => pages.some((one) => one.id === id));
-    if (listed.length !== kept.length) setKept(listed);
-  }, [pages]);
+  const { onPage, pageItem, keptPages, openPage, leavePage } = usePages(ide, pages);
   // Before Chat mode: a new chat starts at the kubeconfig picked last.
   const kube = useKubeconfigs();
   const llm = useLlmSettings();
-  // The model turns run on, for saying a cache miss came with a switch.
-  const model = llm.models.current?.label;
-  const plain = usePlainChat(kube.active?.name ?? null, model, !agentMode && !onPage);
+  const uiLanguage = useUiLanguage();
+  // The first-run screen: up when the settings say no provider is saved, and
+  // never asked twice in one launch (docs/66-onboarding.md).
+  const onboarding = useOnboarding(llm.settings);
+  // The first run hands the window over as the agent's: a chat mode left from
+  // an earlier launch has no panel menu, folder or Overview, and the wizard
+  // talks about the window the agent works in. Switched under the screen, so
+  // the tour that follows finds what it names.
+  useEffect(() => {
+    if (onboarding.open) setMode("agent");
+  }, [onboarding.open, setMode]);
+  // The window itself shown a step at a time, once, when the first run offers it.
+  const [tourOpen, setTourOpen] = useState(false);
+  // Each provider's own model pin, auto resolved: the cache-miss hint compares
+  // the model a turn actually sends, not the chip's display label.
+  const providerModels = Object.fromEntries((llm.settings?.providers ?? []).map((p) => [p.id, p.model ?? llm.served[p.id]?.[0] ?? null]));
+  // The global choice goes to the chat hooks: its pair is what a new chat's
+  // first save stamps.
+  const plain = usePlainChat(kube.active?.name ?? null, llm.models.current, !agentMode && !onPage, providerModels);
   const prototypePreview = usePrototypePreview(plain.chatId, plain.role === "prototype" ? plain.turn.blocks : null, plain.turn.status === "running");
-  // Hidden until the chat header's button asks for it.
-  const [asideHidden, setAsideHidden] = useStoredState("atlas-aside-hidden", true, isBoolean);
-  const [tab, setTab] = useStoredState<AsideTab>("atlas-aside-tab", "changes", isPaneIn("right"));
-  // The terminal under the message box: closed when null.
-  const [bottomTab, setBottomTab] = useStoredState<AsideTab | null>("atlas-bottom-tab", null, isBottomTab);
   // Held here, not in the Changes pane: closing the pane, or moving it to the
   // other dock, would otherwise throw away a message half written. A different
   // folder is a different repository, and starts empty.
@@ -191,16 +172,13 @@ export default function App() {
   const [composerFocus, setComposerFocus] = useState(0);
   const focusComposer = () => setComposerFocus((n) => n + 1);
   const [logOpen, setLogOpen] = useState(false);
-  // The MCP and hooks files open as a whole (JSON) or one entry at a time
-  // (a form): `entry` is the server's name or the hook's row, null for a new one.
-  const [mcpDialog, setMcpDialog] = useState<EntryDialog<string>>(null);
-  const [hooksDialog, setHooksDialog] = useState<EntryDialog<number>>(null);
-  const mcpEditing = mcpDialog !== null;
-  const hooksEditing = hooksDialog !== null;
+  // The MCP and hooks dialogs: a form for one entry, or the whole file as JSON.
+  const { mcpDialog, hooksDialog, mcpEditing, hooksEditing, addMcp, editMcp, editMcpFile, closeMcp, addHook, editHook, editHooksFile, closeHooks } = useConfigDialogs();
   // What the agent may do this turn, and whether anyone is asked before it
   // does it. Two chips, two questions — and both are enforced on the backend,
   // so these hold only what the chips read back.
   const conversation = useBackendSetting(setConversationMode, "agent" as ConversationMode, getConversationMode);
+  useT();
   const toast = useToast();
   const workspace = useWorkspace();
   const index = useIndexStatus(workspace.path);
@@ -209,67 +187,84 @@ export default function App() {
   const viewer = useOpenFiles(workspace.path);
   const openFileLink = useCallback(
     (link: string) => {
-      const path = workspace.path && fileLinkPath(link, workspace.path);
-      if (path) viewer.open({ path, side: "worktree" });
+      const place = workspace.path && fileLink(link, workspace.path);
+      if (place) viewer.openAt(place);
     },
-    [workspace.path, viewer.open],
+    [workspace.path, viewer.openAt],
   );
   // On unless turned off in Settings: the viewer is a column beside the chat,
   // rarely wide enough for a long line.
   const [wrapLines, setWrapLines] = useStoredState("viewer-wrap", true, isBoolean);
-  // A window too narrow for every open panel at its minimum: the sidebar
-  // falls back to its rail first, then the column right of the viewer hides.
-  // Neither is stored — wider again, both come back as they were left.
-  const frame = nativeFrame || windowsFrame ? 0 : 2;
   // Chat mode has no folder to show: the panes beside the chat stay out of
   // it, and the viewer's place holds a Prototype chat's preview — a page
   // wants the width of a file, not of a side panel.
   const previewShown = !agentMode && !onPage && prototypePreview.open && plain.chatId !== null;
   const viewerOpen = (agentMode && !onPage && viewer.active !== null) || previewShown;
-  const dockFits = useMediaQuery(`(min-width: ${roomFor({ rail: true, viewer: viewerOpen, dock: true, frame, ide })}px)`);
-  // What the column shows: what was opened, while it fits — beside an Agent
-  // chat, or beside a page that keeps it.
-  const docked = onPage ? onPage.dock : agentMode;
-  const topHidden = asideHidden || !dockFits || !docked;
-  // The terminal is not in the column: it opens under the message box, as wide
-  // as the chat, so it needs no width of the window's own.
-  const bottomShown = agentMode ? bottomTab : null;
-  // The plan is read in a sheet over the chat (PlanSheet, in the chat below)
-  // rather than in the column: it asks the window for none of the width the
-  // column needs, so it opens wherever it fits, a narrow window included.
-  const planSheet = agentMode && !onPage && !asideHidden && tab === "plan";
-  // The column, and its handle: away while the plan's sheet has the corner.
-  const dockShown = !topHidden && !planSheet;
-  const sidebarFits = useMediaQuery(`(min-width: ${roomFor({ rail: false, viewer: viewerOpen, dock: dockShown, frame, ide })}px)`);
-  const rail = collapsed || !sidebarFits;
-  // On screen in either dock: what decides whether a pane's data is read.
-  const shown = (pane: AsideTab) => (tab === pane && !topHidden) || bottomShown === pane;
+  // The layout: what fits the window, what is shown, and the panes' own keys.
+  const { rail, tab, topHidden, bottomShown, planSheet, dockShown, docks, setDocks, openTab, toggleIde, toggleSidebar, shown, setCollapsed, hideAside, closeBottom } = useDocks({
+    agentMode,
+    ideLayout,
+    setIdeLayout,
+    page: onPage,
+    panes: PANES,
+    viewerOpen,
+    closeViewer: viewer.closeAll,
+    swapViewer: viewer.swap,
+    terminalPaste,
+  });
   const toolLog = useToolLog(logOpen);
   const history = useChatHistory(workspace.folders, workspace.path);
   const chatGroups = useChatGroups(agentMode ? "projects" : "chat");
-  // A chat to open once its folder is the active one: one moved to its
-  // worktree, or one of another folder picked in the sidebar. Opened only
-  // then, or the folder change's reset of the thread would close it again.
-  const [pendingChat, setPendingChat] = useState<{ id: string; path: string } | null>(null);
-  const pendingChatOpened = useCallback(() => setPendingChat(null), []);
   // The list is redrawn from disk after every save rather than guessed at
   // here: what belongs in it, and in what order, is the store's rule.
   // Queued messages that will not be sent after all go back to the box.
   const agent = useAgentTurn({
-    model,
+    choice: llm.models.current,
+    providerModels,
     folder: workspace.path,
     onSaved: history.refresh,
     onGiveBack: giveBack,
     spentShown: agentMode && shown("overview"),
   });
+  // The chip shows the open chat's own model; a new chat shows the global
+  // choice. Assembled here, not in useLlmSettings: the chat hooks already
+  // take the global choice from it, and the pin travels the other way.
+  const models = modelChoices(llm.settings, llm.served, agentMode ? agent.chatModel : plain.chatModel);
   // Counted in the chat beside the turn's clock: they outlive the turn.
   const runningProcesses = useRunningProcesses(agent.chatId);
   const approval = useApprovalMemory(agent.chatId, workspace.path, () =>
-    toast.show("Auto is on here — the agent will change files without asking"),
+    toast.show(t("ui.chat.auto_on")),
   );
   const branch = useGitBranch(workspace.path, agent.turn.status);
   const worktreeOf = useWorktreeOf(workspace.path);
   const changeTotals = useChangeTotals(workspace.path);
+  // The branch's pull request, read once for the whole window: Overview's strip
+  // and the task buttons under the agent's answer draw the same read (BB-8).
+  const pr = usePullRequest(features.isOn("pull-requests"), workspace.path);
+  // A turn keeps its own folder while the window moves (F-8.7): only closing
+  // that folder, or switching its branch, waits for it.
+  const turnsInFolder = turnsIn(agent.chatActivity, history.folderOf);
+  const folderSwitch = useFolderSwitch(turnsInFolder);
+  // Getting a chat on screen and a message out of the box.
+  const { pendingChat, pendingChatOpened, selectChat, newChat, newChatIn, send, pickOffer, implement, exportOpenChat, compactNow } = useChatRouting({
+    agentMode,
+    agent,
+    plain,
+    history,
+    workspace,
+    folderSwitch,
+    conversation,
+    replyLanguage: llm.settings?.replyLanguage ?? "auto",
+    notify: toast.show,
+    focusComposer,
+    leavePage,
+    giveBack,
+    worktreeMain: worktreeOf,
+    pullRequestsOn: features.isOn("pull-requests"),
+    openPlan: () => openTab("plan"),
+    // Declared below; the closure runs on a press, long after this render.
+    askWorktreeRemoval: (path) => worktreeRemoval.ask(path),
+  });
   // An archived chat is not where the user left off, even when it was touched last.
   useFolderConversation(
     workspace.path,
@@ -320,151 +315,40 @@ export default function App() {
     },
   });
 
-  // Where each pane goes is `lib/docks.ts`'s rule; this only stores the answer.
-  // The plan's sheet asks for no room, so a narrow window is no reason for its
-  // key to think it is away: what the key toggles is the user's wish.
-  const docks: Docks = { top: tab, topHidden: planSheet ? false : topHidden, bottom: bottomShown, swap: ide };
-  const putDocks = (next: Docks) => {
-    setTab(next.top);
-    setAsideHidden(next.topHidden);
-    setBottomTab(next.bottom);
-  };
-  const setDocks = (next: Docks) => {
-    // A pane asked for where the viewer leaves the column no room: the viewer
-    // gives way, or the pane would open out of sight. The plan opens in a sheet
-    // over the chat, so it asks for none of that room.
-    if (!dockFits && !next.topHidden && next.top !== "plan") viewer.closeAll();
-    putDocks(next);
-  };
-  // The tree is what the layout is for: it opens with it, in the dock now on the
-  // left. Leaving puts back the panes the user had open — as asked for, not as
-  // the window's width last let them show.
-  const [beforeIde, setBeforeIde] = useStoredState<Docks | null>("atlas-docks-before-ide", null, isSavedDocks);
-  // Not through `setDocks` either way: there a pane with no room closes the
-  // files, and these are the layout's own, put away by the swap below.
-  const toggleIde = () => {
-    if (!ideLayout) {
-      setBeforeIde({ top: tab, topHidden: asideHidden, bottom: bottomTab });
-      putDocks(ideDocks(docks));
-    } else if (beforeIde) {
-      putDocks(beforeIde);
-    }
-    // Each layout keeps its own files open.
-    viewer.swap();
-    setIdeLayout(!ideLayout);
-  };
-  const openTab = (next: AsideTab) =>
-    setDocks(openPane(docks, next, PANES.find((p) => p.id === next)?.dock ?? "right"));
-  // A command sent to a shell shows the shell.
-  useEffect(() => {
-    if (terminalPaste) openTab("terminal");
-    // Once per ask: not again when the layout changes.
-  }, [terminalPaste]);
-
-  // Held on its rail by the viewer beside the chat: opening it closes the viewer.
-  const toggleSidebar = () => (rail && !collapsed ? viewer.closeAll() : setCollapsed((v) => !v));
-
-  // A pane's key shows it, or hides it where it already is (`lib/shortcuts.ts`).
-  useShortcuts({
-    ...Object.fromEntries(
-      PANES.map(({ id, dock }) => [
-        id,
-        () => {
-          // Focus leaves the composer, so the shell that opens takes the typing.
-          if (id === "terminal") (document.activeElement as HTMLElement | null)?.blur();
-          setDocks(togglePane(docks, id, dock));
+  // The window's own keys; a pane's key lives in `useDocks`. The first-run
+  // screen has the window to itself: nothing behind it answers a key, so the
+  // Settings dialog cannot be opened over it and a provider saved there cannot
+  // slip past what the screen assumes.
+  useShortcuts(
+    onboarding.open
+      ? {}
+      : {
+          newChat: () => newChat(),
+          focusInput: focusComposer,
+          sidebar: toggleSidebar,
+          settings: () => openSettings(),
+          ideLayout: agentMode ? toggleIde : undefined,
         },
-      ]),
-    ),
-    newChat: () => newChat(),
-    focusInput: focusComposer,
-    sidebar: toggleSidebar,
-    settings: () => openSettings(),
-    ideLayout: agentMode ? toggleIde : undefined,
-  });
-
-  // A chat of another folder makes that folder the active one first (F-8.6):
-  // the right panel and the next new chat follow the chat on screen.
-  const selectChat = (id: string, folder: string | null = agentMode ? history.folderOf(id) : null) => {
-    setPage(null);
-    if (agentMode && folder && folder !== workspace.path) {
-      return void folderSwitch.guard(() => {
-        setPendingChat({ id, path: folder });
-        // A failed open drops only its own chat, not one picked since.
-        void workspace.open(folder).then((opened) => opened || setPendingChat((pending) => (pending?.id === id ? null : pending)));
-      });
-    }
-    // A chat of another folder still on its way is not opened over this one,
-    // picked since.
-    setPendingChat(null);
-    void (agentMode ? agent.open(id) : plain.open(id)).then((opened) => opened || toast.show(STAY));
-  };
+  );
 
   // A deleted chat takes its unsent message with it — the sidebar's own path
   // and the Artifacts page's prototype, which deletes its chat through the same
   // `plain.remove`.
   const dropDraft = (mode: "agent" | "chat", id: string) => forgetChatDraft(chatDraftKey(mode, id));
+  const sidebarActions = useSidebarActions({ agentMode, agent, plain, history, groups: chatGroups, notify: toast.show, dropDraft });
 
-  // The conversation just left is already on disk and stays in the sidebar;
-  // this only stops pointing at it.
-  const newChat = () => {
-    setPage(null);
-    if (!agentMode) {
-      if (!plain.newChat()) return toast.show(STAY);
-      return focusComposer();
-    }
-    if (!agent.reset()) return toast.show(STAY);
-    focusComposer();
-  };
-
-  // The section's "+": in the active folder an ordinary new chat; in another
-  // one the folder becomes active, and its change starts the thread afresh.
-  const newChatIn = (folder: string) => {
-    setPendingChat(null);
-    if (folder === workspace.path) return newChat();
-    setPage(null);
-    void folderSwitch.guard(() => void workspace.open(folder));
-  };
-
-  // The window the meter is drawn against, and the provider a turn talks to.
-  const busy = agent.turn.status === "running" || agent.turn.status === "awaitingApproval";
-  const compactNow = async () => {
-    if (busy) return toast.show("Not while a turn is running");
-    if (!(await agent.compact(true))) {
-      toast.show(agent.error ?? "Nothing worth folding away yet");
-    }
-  };
-
-  // What `/name` in the composer runs: the app's own, then the user's files
-  // in `.kibo/commands`. The composer takes whatever is in the list.
-  const builtIn = builtInCommands(
-    {
-      busy,
-      started: agent.turn.blocks.length > 0,
-      folder: !!workspace.path,
-      agentMode: conversation.value === "agent",
-    },
-    {
-      compact: () => void compactNow(),
-      fork: () => agent.branch(),
-      review: (args) => void send(typedCommand("review", args), expandTemplate(reviewPrompt, args)),
-      // `send` is declared further down; the arrow reaches it when a command runs.
-      init: (args) => void send(typedCommand("init", args), expandTemplate(initPrompt, args)),
-      trust: trust.ask,
-    },
-  );
-  // `send` is declared further down; the arrow reaches it when a command runs.
-  const ownCommands = [...builtIn, ...fileCommands(commandFiles.files, builtIn, (text, sent) => void send(text, sent))];
-  const commands = [
-    ...ownCommands,
-    ...mcpPromptCommands(
-      serverPrompts.prompts,
-      ownCommands,
-      (server, name, typed) => mcpPromptGet(server, name, typed, workspace.path),
-      (text, sent) => void send(text, sent),
-      toast.show,
-    ),
-  ];
+  // What `/name` in the composer runs: the app's own, the user's files, the servers' prompts.
+  const commands = useComposerCommands({
+    agent,
+    folder: workspace.path,
+    agentMode: conversation.value === "agent",
+    compact: () => void compactNow(),
+    send,
+    trust: trust.ask,
+    commandFiles,
+    serverPrompts,
+    notify: toast.show,
+  });
 
   const pickConversation = async (mode: ConversationMode) => {
     const failed = await conversation.pick(mode);
@@ -477,7 +361,7 @@ export default function App() {
   const pickUnattended = async (next: boolean) => {
     const failed = await approval.pick(next);
     if (failed) toast.show(failed);
-    else if (next) toast.show("Auto — the agent will change files without asking");
+    else if (next) toast.show(t("ui.chat.auto_now"));
   };
 
   // Read from state rather than after the `await`: the closure there still
@@ -486,10 +370,6 @@ export default function App() {
     if (workspace.error) toast.show(workspace.error);
   }, [workspace.error]);
 
-  // A turn keeps its own folder while the window moves (F-8.7): only closing
-  // that folder, or switching its branch, waits for it.
-  const turnsInFolder = turnsIn(agent.chatActivity, history.folderOf);
-  const folderSwitch = useFolderSwitch(turnsInFolder);
   // Opening a folder closes none (F-8.6); closing one stops what runs in it, and says so first.
   const openFolder = (path: string) => folderSwitch.guard(() => void workspace.open(path));
   const chooseFolder = () => folderSwitch.guard(() => void workspace.pick());
@@ -508,12 +388,21 @@ export default function App() {
   // menu still opens, so a worktree — the way round — stays reachable.
   const branchLocked =
     workspace.path && turnsInFolder(workspace.path).length > 0
-      ? "An agent is working in this folder — wait for its turns to finish, or use Worktree for a new chat"
+      ? t("ui.chat.branch_locked")
       : undefined;
   const unstarted = agent.turn.blocks.length === 0 && agent.turn.status !== "running";
+  // Either mode's chat before its first message: the empty screen and the box
+  // are drawn as one group, centred (App.css, `.chat-new`).
+  const unstartedChat = agentMode ? unstarted : plain.turn.blocks.length === 0 && plain.turn.status !== "running";
+  // A chat that has not started is where the cursor goes at once: the box is
+  // the screen's one control, as Chat mode's own box does on mount.
+  useEffect(() => {
+    if (agentMode && unstarted && !onPage) focusComposer();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const turnBusy = agent.turn.status === "running" || agent.turn.status === "awaitingApproval";
-  // The provider turns go to now: its own switch in Settings → Models.
-  const imagesEnabled = !!llm.settings?.providers.find((p) => p.id === llm.models.current?.providerId)?.supportsImages;
+  // The provider turns go to now — the open chat's own, not the global one.
+  const imagesEnabled = !!llm.settings?.providers.find((p) => p.id === models.current?.providerId)?.supportsImages;
   const worktreeRemoval = useWorktreeRemoval({ notify: toast.show, refreshRecent: workspace.refreshRecent });
   // One dialog for either chat: the one on screen is the one being rewound.
   const rewinding = useRewind(
@@ -522,68 +411,7 @@ export default function App() {
       : { preview: plain.previewRewind, rewind: plain.rewind, notify: toast.show },
   );
 
-  // Asking before the first message rather than refusing it — and then sending
-  // it: the composer has already cleared the box, so anything not sent here is
-  // typed twice.
-  // `command`, when given, is what the model gets in place of `text` — a `/`
-  // command's prompt — with the reply language said at its end.
-  const send = async (text: string, command?: string, images: ImagePart[] = []) => {
-    const sent = command === undefined ? undefined : withLanguageReminder(command, llm.settings?.replyLanguage ?? "auto");
-    // The composer has already cleared the box: a picker closed without a
-    // folder gives the message back rather than losing it.
-    if (!workspace.path && !(await workspace.pick())) return giveBack(text, images);
-    agent.send(text, sent, images);
-  };
-
-  const pickOffer = async (kind: OfferKind) => {
-    if (kind === "review") return send(REVIEW_REQUEST);
-    if (kind === "commit") return send(COMMIT_REQUEST);
-    if (kind === "pullRequest") return send(PULL_REQUEST);
-    // Not `send`: that would drop the checklist the plan came with.
-    if (kind === "implement") return implement();
-    const id = agent.chatId;
-    if (!id) return;
-    try {
-      const path = await moveChatToWorktree(id);
-      setPendingChat({ id, path });
-      // The worktree opens beside the folder: the neighbouring chat keeps its
-      // running processes, terminals and checkout.
-      if (!(await workspace.open(path))) {
-        setPendingChat(null);
-      }
-      // The lists re-read as the worktree joins the open folders.
-    } catch (e) {
-      setPendingChat(null);
-      toast.show(String(e));
-    }
-  };
-
   const openChat = history.chats.find((one) => one.id === agent.chatId);
-
-  // The conversation as a file, for reading it somewhere else. Only what is
-  // on disk can be written out — a turn saves when it comes to rest, so this
-  // exports everything up to the one still running.
-  const exportOpenChat = async () => {
-    const chat = openChat;
-    if (!chat) return toast.show("Nothing saved to export yet");
-    const path = await pickSavePath(chat.title, "md");
-    if (!path) return;
-    try {
-      await exportChat(chat.id, path);
-      toast.show(`Exported to ${path.split("/").pop()}`);
-    } catch (e) {
-      toast.show(String(e));
-    }
-  };
-
-  // The mode first, and only then the message: the backend reads the mode
-  // when the turn starts, and a turn sent a moment early would still be a
-  // plan that cannot write.
-  const implement = async () => {
-    const failed = await conversation.pick("agent");
-    if (failed) return toast.show(failed);
-    agent.send(IMPLEMENT_PLAN, undefined, [], true);
-  };
 
   // A chat row or Overview asking to see one: Terminal shows it.
   const openProcess = (id: number | null) => {
@@ -602,6 +430,8 @@ export default function App() {
     ide,
     onNotify: toast.show,
     commitDraft: { message: commitMessage, onMessage: setCommitMessage },
+    pullRequests: features.isOn("pull-requests"),
+    pr,
     processFocus,
     chatId: agent.chatId,
     onOpenAgent: openAgent,
@@ -615,8 +445,8 @@ export default function App() {
     mcp: {
       view: mcp.view,
       error: mcpEditing ? null : mcp.error,
-      onAdd: () => setMcpDialog({ entry: null }),
-      onEditServer: (name) => setMcpDialog({ entry: name }),
+      onAdd: addMcp,
+      onEditServer: editMcp,
       onRemoveServer: (name) => {
         const next = removeMcpServer(mcp.view?.text ?? "", name);
         if (next) void mcp.save(next);
@@ -624,18 +454,18 @@ export default function App() {
       onToggle: mcp.setEnabled,
       onToggleTool: mcp.setToolShown,
       onOpen: mcp.connect,
-      onEditFile: () => setMcpDialog("json"),
+      onEditFile: editMcpFile,
     },
     hooks: {
       view: hooks.view,
       error: hooksEditing ? null : hooks.error,
-      onAdd: () => setHooksDialog({ entry: null }),
-      onEditHook: (index) => setHooksDialog({ entry: index }),
+      onAdd: addHook,
+      onEditHook: editHook,
       onRemoveHook: (index) => {
         const next = removeHook(hooks.view?.text ?? "", index);
         if (next) void hooks.save(next);
       },
-      onEditFile: () => setHooksDialog("json"),
+      onEditFile: editHooksFile,
     },
     overview: {
       branch,
@@ -664,11 +494,11 @@ export default function App() {
 
   // The terminal, under the message box: the only pane that opens there.
   const bottomPane = bottomShown && (
-    <AsidePanel key="bottom" tab={bottomShown} dock="bottom" ctx={{ ...panes, active: true }} onClose={() => setBottomTab(null)} />
+    <AsidePanel key="bottom" tab={bottomShown} dock="bottom" ctx={{ ...panes, active: true }} onClose={closeBottom} />
   );
 
   const chat = (
-    <main key="chat" className="main">
+    <main key="chat" className={`main${unstartedChat && !onPage ? " chat-new" : ""}`}>
       {agentMode ? (
         <>
           <ChatPanel
@@ -680,12 +510,10 @@ export default function App() {
               ) : undefined
             }
             onOpenSettings={ide ? () => openSettings() : undefined}
-            workspace={workspace.path}
             chatId={agent.chatId}
             turn={agent.turn}
             onDecide={agent.decide}
             onAnswerQuestion={agent.answerQuestion}
-            onOpenRepo={chooseFolder}
             overviewOpen={shown("overview")}
             onToggleOverview={() => setDocks(togglePane(docks, "overview", "right"))}
             terminalOpen={bottomShown === "terminal"}
@@ -694,7 +522,6 @@ export default function App() {
             onToggleIde={toggleIde}
             onOpenPanel={openTab}
             onExport={exportOpenChat}
-            onOpenPlan={() => openTab("plan")}
             checklist={agent.checklist}
             onOpenProcess={openProcess}
             onOpenAgent={openAgent}
@@ -706,7 +533,9 @@ export default function App() {
             onBranch={agent.branch}
             onRewind={(id) => void rewinding.ask(id)}
             onFix={giveBack}
-            onOffer={conversation.value === "agent" ? (kind) => void pickOffer(kind) : undefined}
+            onOffer={conversation.value === "agent" ? (offer) => void pickOffer(offer) : undefined}
+            prTasks={conversation.value === "agent" ? prTasksOf(pr.strip) : null}
+            onPrTask={giveBack}
             steered={agent.steered}
             onWithdraw={agent.withdraw}
           />
@@ -739,9 +568,14 @@ export default function App() {
                 folderFixed={!unstarted}
               />
             }
-            end={<ProviderBalance providerId={llm.models.current?.providerId ?? null} running={agent.turn.status === "running"} />}
+            end={<ProviderBalance providerId={models.current?.providerId ?? null} running={agent.turn.status === "running"} />}
+            // Today's spend, the week's, and the run of days, under the card —
+            // once anything has been counted, and only before the chat starts.
+            below={unstarted && workspace.path ? <UsageGlance /> : null}
             index={workspace.path ? index : null}
+            placeholder={unstarted ? t("ui.composer.placeholder.agent") : undefined}
             onSend={(text, images) => send(text, undefined, images)}
+            stacked={!unstarted}
             imagesEnabled={imagesEnabled}
             onQueue={agent.queue}
             queued={agent.queued}
@@ -762,11 +596,18 @@ export default function App() {
             onUnattended={pickUnattended}
             draft={agent.draft}
             quote={quote}
-            models={llm.models}
-            onModel={(choice) => llm.pickModel(choice.providerId, choice.model)}
-            onEffort={llm.pickEffort}
+            models={models}
+            onModel={(choice) => {
+              // The pick stays in this chat, and moves the global choice too:
+              // the next new chat starts where this one ended.
+              agent.pickChatModel(choice.providerId, choice.model);
+              void llm.pickModel(choice.providerId, choice.model);
+            }}
+            onEffort={(effort) => llm.pickEffort(effort, models.current?.providerId)}
             onLoadModels={llm.loadModels}
-            context={agent.context}
+            // Nothing to measure yet: an empty chat's prompt and schemas are
+            // read in Overview, and the ring waits for the first message.
+            context={unstarted ? null : agent.context}
             usage={agent.turn.usage}
             onCompact={compactNow}
             commands={commands}
@@ -774,13 +615,13 @@ export default function App() {
               commandFiles.reload();
               serverPrompts.start();
             }}
-            pendingCommands={serverPrompts.starting ? "Loading MCP prompts…" : undefined}
+            pendingCommands={serverPrompts.starting ? t("ui.mcp.loading_prompts") : undefined}
           />
           {bottomPane && (
             <PanelResizeHandle
               axis="y"
               invert
-              ariaLabel="Resize the terminal"
+              ariaLabel={t("ui.columns.resize.terminal")}
               onResize={panels.resizeBottomBy}
               onResizeEnd={(size) => panels.endResize("bottom", size)}
             />
@@ -789,7 +630,7 @@ export default function App() {
           {agentShown && agentShown.chatId === agent.chatId && (
             <AgentSheet chatId={agent.chatId} run={agentShown.run} onClose={closeAgent} onOpenFile={workspace.path ? openFileLink : undefined} />
           )}
-          {planSheet && <PlanSheet plan={panes.plan} onClose={() => setAsideHidden(true)} />}
+          {planSheet && <PlanSheet plan={panes.plan} onClose={hideAside} />}
         </>
       ) : (
         <PlainChat
@@ -799,15 +640,20 @@ export default function App() {
           switchLayoutAfterFix={features.layoutSwitch}
           onLayoutCorrectionError={toast.show}
           focus={composerFocus}
-          models={llm.models}
+          models={models}
           imagesEnabled={imagesEnabled}
-          onModel={(choice) => llm.pickModel(choice.providerId, choice.model)}
-          onEffort={llm.pickEffort}
+          onModel={(choice) => {
+            plain.pickChatModel(choice.providerId, choice.model);
+            void llm.pickModel(choice.providerId, choice.model);
+          }}
+          onEffort={(effort) => llm.pickEffort(effort, models.current?.providerId)}
           onLoadModels={llm.loadModels}
           kube={kube}
           onSetUpKube={() => openSettings("kubernetes")}
           onCompact={async () => {
-            if (!(await plain.compact())) toast.show(plain.error ?? "Nothing worth folding away yet");
+            const folded = await plain.compact();
+            // The reason comes back from the call: the hook's error is a render behind.
+            if (folded !== true) toast.show(typeof folded === "string" ? folded : t("ui.chat.nothing_to_fold"));
           }}
           onRewind={rewinding.ask}
           pages={
@@ -842,6 +688,7 @@ export default function App() {
       wrap={wrapLines}
       compact={ide}
       edits={viewer.edits}
+      reveal={viewer.reveal}
     />
   ) : previewShown && plain.chatId !== null ? (
     <PrototypePreview
@@ -862,20 +709,17 @@ export default function App() {
     />
   ) : null;
   const topPane = (
-    <AsidePanel key="top" tab={tab} dock="right" ctx={{ ...panes, active: !topHidden }} onClose={() => setAsideHidden(true)} />
+    <AsidePanel key="top" tab={tab} dock="right" ctx={{ ...panes, active: !topHidden }} onClose={hideAside} />
   );
-  const renderPage = (one: (typeof pages)[number]) => (
+  const renderPage = (one: PageDef) => (
     <one.Component
       openPane={openTab}
       item={one === onPage ? pageItem : undefined}
-      openPage={(next, item) => {
-        setPageItem(item);
-        setPage(next);
-      }}
+      openPage={openPage}
       openChat={(id) => {
-        setPage(null);
+        leavePage();
         setMode("chat");
-        void plain.open(id).then((opened) => opened || toast.show(STAY));
+        void plain.open(id).then((opened) => opened || toast.show(t("ui.chat.stay")));
       }}
       removeChat={async (id) => {
         const removed = await plain.remove(id);
@@ -900,6 +744,11 @@ export default function App() {
       }
     >
       <Titlebar
+        // The first-run screen owns the window: the header it leaves in view —
+        // the chat's ⋮ and layout buttons, the sidebar's toggle — takes no
+        // press while it is up, or a panel opens behind a dimmed screen and is
+        // found already open when it closes.
+        held={onboarding.open}
         slot={setHeadSlot}
         leading={
           // The IDE layout has no sidebar to show.
@@ -908,13 +757,20 @@ export default function App() {
               <button
                 className="iconbtn"
                 type="button"
-                title={`${rail ? "Show the sidebar" : "Hide the sidebar"} (${shortcutText("sidebar")})`}
+                title={t(rail ? "ui.shell.sidebar.show" : "ui.shell.sidebar.hide", { keys: shortcutText("sidebar") })}
                 aria-pressed={!rail}
                 onClick={toggleSidebar}
               >
                 <PanelLeft size={15} />
               </button>
-              <button className="iconbtn" type="button" title={`New chat (${shortcutText("newChat")})`} aria-label="New chat" onClick={newChat}>
+              <button
+                className="iconbtn"
+                type="button"
+                title={t("ui.chat.new.shortcut", { keys: shortcutText("newChat") })}
+                aria-label={t("ui.chat.new")}
+                data-tour="new-chat"
+                onClick={newChat}
+              >
                 <SquarePen size={15} />
               </button>
             </>
@@ -922,24 +778,21 @@ export default function App() {
         }
       >
         {/* The open page's name, or the open chat's where the chat is on screen; the IDE layout's header names it already. */}
-        {onPage?.label ||
+        {(onPage && t(onPage.label)) ||
           (!ide && (agentMode ? chatName(history.chats, agent.chatId, agent.turn) : chatName(plain.chats, plain.chatId, plain.turn))) ||
           "Kibo Agent"}
       </Titlebar>
 
-      <div className="body">
+      <div className={`body${onboarding.open ? " onboarding-open" : ""}`}>
         <Sidebar
           mode={mode}
           onMode={(next) => {
-            setPage(null);
+            leavePage();
             setMode(next);
           }}
           pages={pages}
           page={onPage?.id ?? null}
-          onPage={(next) => {
-            setPageItem(undefined);
-            setPage(next);
-          }}
+          onPage={openPage}
           sections={
             agentMode
               ? workspace.folders.map((path) => ({
@@ -957,59 +810,14 @@ export default function App() {
           activeChat={agentMode ? agent.chatId : plain.chatId}
           chatActivity={agentMode ? agent.chatActivity : plain.chatActivity}
           onSelectChat={selectChat}
-          onArchiveChat={(id, archived) =>
-            agentMode ? history.archive(id, archived).catch((e) => toast.show(String(e))) : void plain.archive(id, archived)
-          }
-          onPinChat={(id, pinned) =>
-            agentMode ? history.pin(id, pinned).catch((e) => toast.show(String(e))) : void plain.pin(id, pinned)
-          }
-          onMoveChat={(id, group) =>
-            agentMode ? history.move(id, group).catch((e) => toast.show(String(e))) : void plain.move(id, group)
-          }
-          onCreateGroup={async (name) => {
-            try {
-              return { id: (await chatGroups.create(name)).id };
-            } catch (e) {
-              return { error: String(e) };
-            }
-          }}
-          onRenameGroup={async (id, name) => {
-            try {
-              await chatGroups.rename(id, name);
-              return {};
-            } catch (e) {
-              return { error: String(e) };
-            }
-          }}
-          onDeleteGroup={(id) =>
-            void chatGroups.remove(id).then(
-              () => (agentMode ? history.refresh() : plain.refresh()),
-              (e) => toast.show(String(e)),
-            )
-          }
-          onDeleteChat={(id) => {
-            if (!agentMode)
-              return void plain.remove(id).then(
-                (removed) => (removed ? dropDraft("chat", id) : toast.show(STAY)),
-                (e) => toast.show(String(e)),
-              );
-            // Deleting first would let a save already in flight recreate the row.
-            void agent.discard(id).then((discarded) => {
-              if (!discarded) return toast.show("Stop the running turn before deleting this chat");
-              history.remove(id).then(
-                () => dropDraft("agent", id),
-                (e) => toast.show(String(e)),
-              );
-            });
-          }}
+          {...sidebarActions}
           onOpenSettings={() => openSettings()}
-          onOnboardingAction={openTab}
           themeSide={sideOf(theme.choice)}
           onToggleTheme={theme.toggle}
         />
 
         <PanelResizeHandle
-          ariaLabel="Resize the chat list"
+          ariaLabel={t("ui.columns.resize.list")}
           onResize={panels.resizeSidebarBy}
           onResizeEnd={(size) => panels.endResize("sidebar", size)}
         />
@@ -1035,6 +843,29 @@ export default function App() {
           topShown={dockShown}
           panels={panels}
         />
+        {onboarding.open && (
+          <Onboarding
+            uiLanguage={uiLanguage.picked ?? "auto"}
+            onUiLanguage={uiLanguage.choose}
+            onSkip={onboarding.dismiss}
+            onFinish={onboarding.finish}
+            onTour={() => {
+              setTourOpen(true);
+              // The tour's first step points at the chat list: a rail would
+              // have it point at icons. A window too narrow for the list keeps
+              // the rail — that is the layout's rule, not the tour's.
+              setCollapsed(false);
+            }}
+            provider={{ busy: llm.busy, error: llm.error, onSave: llm.save, onProbe: llm.probe }}
+            features={{ list: features.features, onSet: features.set, error: features.error }}
+          />
+        )}
+        {tourOpen && (
+          <Tour
+            onDone={() => setTourOpen(false)}
+            onOpen={(id) => (id === "catalog" ? openPage("catalog") : leavePage())}
+          />
+        )}
       </div>
 
       <FolderSwitchDialog
@@ -1066,61 +897,60 @@ export default function App() {
         onClose={branchPicker.closeConflict}
       />
 
-      <Modal title="Settings" wide open={settingsOpen} onClose={() => setSettingsOpen(false)}>
-        <Settings
-          section={settingsAt}
-          kube={kube}
-          skills={{ view: skillSources.view, error: skillSources.error, onToggle: skillSources.setSourceEnabled }}
-          provider={{
-            settings: llm.settings,
-            busy: llm.busy,
-            error: llm.error,
-            onSave: llm.save,
-            onRemove: llm.remove,
-            onSelect: llm.select,
-            onKeyStore: llm.keyStore,
-            onProbe: llm.probe,
-            served: llm.served,
-          }}
-          remember={approval.remember}
-          onRemember={async (next) => {
-            const failed = await approval.pickRemember(next);
-            if (failed) toast.show(failed);
-          }}
-          debugLogging={llm.settings?.debugLogging ?? false}
-          onDebugLogging={llm.debugLogging}
-          replyLanguage={llm.settings?.replyLanguage ?? "auto"}
-          onReplyLanguage={llm.replyLanguage}
-          turnLimits={llm.settings?.turnLimits ?? DEFAULT_TURN_LIMITS}
-          onTurnLimits={llm.turnLimits}
-          theme={theme.choice}
-          onThemeMode={theme.setMode}
-          onThemePalette={theme.setPalette}
-          fontSize={fontSize.size}
-          onFontSize={fontSize.setSize}
-          wrapLines={wrapLines}
-          onWrapLines={setWrapLines}
-          alerts={alerts}
-          onAlerts={(next) => {
-            // A sound is heard as it is turned on, so the user knows what to listen for.
-            const turnedOn = (["done", "failed"] as const).find((kind) => next.sound[kind] && !alerts.sound[kind]);
-            if (turnedOn) playSound(turnedOn === "done" ? "done" : "attention").catch(() => {});
-            setAlerts(next);
-          }}
-          onOpenLog={() => {
-            setSettingsOpen(false);
-            setLogOpen(true);
-          }}
-          policy={{
-            provider: llm.settings?.providers.find((p) => p.id === llm.settings?.activeProviderId) ?? null,
-            debugLogging: llm.settings?.debugLogging ?? false,
-            mcpServers: mcp.view?.servers ?? null,
-            hooks: hooks.view?.hooks ?? null,
-          }}
-        />
-      </Modal>
+      <SettingsDialog
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        section={settingsAt}
+        kube={kube}
+        skills={{ view: skillSources.view, error: skillSources.error, onToggle: skillSources.setSourceEnabled }}
+        provider={{
+          settings: llm.settings,
+          busy: llm.busy,
+          error: llm.error,
+          onSave: llm.save,
+          onRemove: llm.remove,
+          onSelect: llm.select,
+          onKeyStore: llm.keyStore,
+          onProbe: llm.probe,
+          served: llm.served,
+        }}
+        remember={approval.remember}
+        onRemember={async (next) => {
+          const failed = await approval.pickRemember(next);
+          if (failed) toast.show(failed);
+        }}
+        debugLogging={llm.settings?.debugLogging ?? false}
+        onDebugLogging={llm.debugLogging}
+        replyLanguage={llm.settings?.replyLanguage ?? "auto"}
+        onReplyLanguage={llm.replyLanguage}
+        uiLanguage={uiLanguage.picked ?? "auto"}
+        onUiLanguage={uiLanguage.choose}
+        turnLimits={llm.settings?.turnLimits ?? DEFAULT_TURN_LIMITS}
+        onTurnLimits={llm.turnLimits}
+        theme={theme.choice}
+        onThemeMode={theme.setMode}
+        onThemePalette={theme.setPalette}
+        fontSize={fontSize.size}
+        onFontSize={fontSize.setSize}
+        wrapLines={wrapLines}
+        onWrapLines={setWrapLines}
+        alerts={alerts}
+        onAlerts={setAlerts}
+        onOpenLog={() => {
+          setSettingsOpen(false);
+          setLogOpen(true);
+        }}
+        policy={{
+          // The open chat's provider, not the global one: the question is
+          // where these messages go (docs/64-chat-model.md).
+          provider: policyProvider(llm.settings, models.current?.providerId),
+          debugLogging: llm.settings?.debugLogging ?? false,
+          mcpServers: mcp.view?.servers ?? null,
+          hooks: hooks.view?.hooks ?? null,
+        }}
+      />
 
-      <Modal title="Tool calls" wide open={logOpen} onClose={() => setLogOpen(false)}>
+      <Modal title={t("ui.log.title")} wide open={logOpen} onClose={() => setLogOpen(false)}>
         <ToolLog
           rows={toolLog.rows}
           total={toolLog.total}
@@ -1134,79 +964,9 @@ export default function App() {
         />
       </Modal>
 
-      <Modal
-        title={mcpDialog === "json" || mcpDialog === null ? "MCP servers" : mcpDialog.entry ?? "Add an MCP server"}
-        wide
-        open={mcpEditing}
-        onClose={() => setMcpDialog(null)}
-      >
-        {mcpDialog !== null && mcpDialog !== "json" ? (
-          <McpInstall
-            key={mcpDialog.entry ?? ""}
-            name={mcpDialog.entry}
-            text={mcp.view?.text}
-            path={mcp.view?.path ?? ""}
-            error={mcp.error}
-            onSave={mcp.save}
-            onClose={() => setMcpDialog(null)}
-            onEditJson={() => setMcpDialog("json")}
-          />
-        ) : (
-        <ConfigFileEditor
-          label="MCP configuration"
-          merge={mergeMcp}
-          text={mcp.view?.text}
-          error={mcp.error}
-          onSave={mcp.save}
-          onClose={() => setMcpDialog(null)}
-          note={
-            <>
-              The <code>mcpServers</code> format of Claude Desktop and Cursor: paste a server's snippet as it is.
-              Optional per server: <code>weight</code> (cost of a call in the turn's budget, 3 by default) and{" "}
-              <code>timeoutSecs</code> (120). Kept in {mcp.view?.path || "the app directory"}, readable only by you —
-              it may hold tokens.
-            </>
-          }
-        />
-        )}
-      </Modal>
+      <McpConfigDialog dialog={mcpDialog} view={mcp.view} error={mcp.error} onSave={mcp.save} onClose={closeMcp} onEditJson={editMcpFile} />
 
-      <Modal
-        title={hooksDialog === "json" || hooksDialog === null ? "Hooks" : hooksDialog.entry === null ? "Add a hook" : "Edit hook"}
-        wide={hooksDialog === "json"}
-        open={hooksEditing}
-        onClose={() => setHooksDialog(null)}
-      >
-        {hooksDialog !== null && hooksDialog !== "json" ? (
-          <HookForm
-            key={hooksDialog.entry ?? -1}
-            index={hooksDialog.entry}
-            text={hooks.view?.text}
-            error={hooks.error}
-            onSave={hooks.save}
-            onClose={() => setHooksDialog(null)}
-            onEditJson={() => setHooksDialog("json")}
-          />
-        ) : (
-        <ConfigFileEditor
-          label="Hooks configuration"
-          merge={mergeHooks}
-          text={hooks.view?.text}
-          error={hooks.error}
-          onSave={hooks.save}
-          onClose={() => setHooksDialog(null)}
-          note={
-            <>
-              Claude Code's <code>hooks</code> format: <code>PreToolUse</code>, <code>PostToolUse</code> and{" "}
-              <code>Stop</code> run here. The command gets the event as JSON on stdin; exit code 2 refuses the call,
-              or sends the agent back from Stop, with stderr as the reason. A <code>matcher</code> names this app's
-              tools — <code>runCommand</code>, <code>editFile</code> — not Claude Code's. Kept in{" "}
-              {hooks.view?.path || "the app directory"}.
-            </>
-          }
-        />
-        )}
-      </Modal>
+      <HooksConfigDialog dialog={hooksDialog} view={hooks.view} error={hooks.error} onSave={hooks.save} onClose={closeHooks} onEditJson={editHooksFile} />
 
       <Toast message={toast.message} />
     </div>

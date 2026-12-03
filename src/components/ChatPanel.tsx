@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   AppWindow,
@@ -17,6 +17,7 @@ import {
   FolderTree,
   FoldVertical,
   GitBranch,
+  GitPullRequest,
   Info,
   Globe,
   ListTodo,
@@ -42,8 +43,10 @@ import {
 import { ChatEmptyState } from "./ChatEmptyState";
 import { FindingCard, ReviewReport } from "./ReviewCard";
 import { findingOf, reviewOf } from "../lib/finding";
-import { offerOf, offersOf, type OfferKind } from "../lib/offer";
+import { offerOf, offersOf, type Offer } from "../lib/offer";
 import { OfferCards } from "./OfferCards";
+import { PrTaskCards } from "./PrTaskCards";
+import type { PrTasks } from "../lib/pullRequestView";
 import { presentedOf } from "../lib/prototype";
 import { PresentedCard, RestoredCard } from "./PresentedCard";
 import { hasOpen } from "../lib/plan";
@@ -61,7 +64,7 @@ import { highlight, splitLines, type Token } from "../lib/highlight";
 import { type AgentInfo, type AgentTokens, agentSpeed, tokensLive, tokensSpent } from "../lib/agents";
 import { compactTokens } from "../lib/usage";
 import { useAgents } from "../hooks/useAgents";
-import { useFollowBottom } from "../hooks/useFollowBottom";
+import { FollowThread } from "./FollowThread";
 import { useSteadyValue } from "../hooks/useSteadyValue";
 import { liveSpeed, type Block, type TurnState } from "../lib/chatTurnReducer";
 import type { ImagePart } from "../lib/images";
@@ -71,6 +74,7 @@ import { type ProcessInfo, processStatus } from "../lib/processes";
 import { dragOrMaximize } from "./Titlebar";
 import "./ChatPanel.css";
 import { useToolPreviews } from "../hooks/useToolPreviews";
+import { t, useT, type MessageKey } from "../lib/i18n";
 
 const TOOL_ICON: Record<string, typeof FileText> = {
   Read: FileText,
@@ -98,6 +102,8 @@ const TOOL_ICON: Record<string, typeof FileText> = {
   Explore: Telescope,
   Board: SquareKanban,
   MongoDB: Database,
+  "Pull request": GitPullRequest,
+  "Create pull request": GitPullRequest,
   Prototype: AppWindow,
 };
 
@@ -110,41 +116,70 @@ type OpenAgent = (agent: AgentFocus) => void;
  * A background process that ended, as the model was told of it: what it was
  * for first, the command and the folder under it, how it ended in the badge.
  * A quiet row, not a card — it is news, not an object. Opens the process in
- * the Terminal tab, where its output is.
+ * the Terminal tab, where its output is. A command of more than three lines is
+ * cut, the rest behind "Show more": a script started in the background would
+ * otherwise fill the transcript.
  */
 function ProcessEndedCard({ process, onOpen }: { process: ProcessInfo; onOpen?: OpenProcess }) {
   const state = process.state;
   const tone = state.state === "exited" && state.code !== 0 ? "failed" : state.state === "stopped" ? "stopped" : "ended";
+  const command = useRef<HTMLElement>(null);
+  const [cut, setCut] = useState(false);
+  const [open, setOpen] = useState(false);
+  // Measured while cut, and again as the panel's width changes: the same
+  // command takes more lines in a narrow chat than in a wide one.
+  useLayoutEffect(() => {
+    const el = command.current;
+    if (!el || open) return;
+    const measure = () => setCut(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [process.command, open]);
   return (
-    <button
-      type="button"
-      className={`process-ended ${tone}`}
-      title={onOpen ? "Show in Terminal" : undefined}
-      disabled={!onOpen}
-      onClick={() => onOpen?.(process.id)}
-    >
-      <span className="process-ended-eyebrow">
-        Background process
-        <span className="process-ended-exit">{processStatus(state)}</span>
-      </span>
-      <span className="process-ended-head">
-        {/* The title is the model's words when there are any; otherwise the line itself. */}
-        {process.description ? (
-          <span className="process-ended-name">{process.description}</span>
-        ) : (
-          <code className="process-ended-command solo">{process.command}</code>
-        )}
-        {onOpen && <ArrowUpRight className="process-ended-open" size={13} aria-hidden />}
-      </span>
-      {process.description && <code className="process-ended-command">{process.command}</code>}
-      <span className="process-ended-detail">
-        <span className="process-ended-num">#{process.id}</span>
-        <span className="process-ended-cwd">
-          <Folder size={11} aria-hidden />
-          {process.cwd === "." ? "project root" : process.cwd}
+    <div className="process-ended-wrap">
+      <button
+        type="button"
+        className={`process-ended ${tone}${open ? " open" : ""}`}
+        title={onOpen ? t("ui.chat.process.open") : undefined}
+        disabled={!onOpen}
+        onClick={() => onOpen?.(process.id)}
+      >
+        <span className="process-ended-eyebrow">
+          {t("ui.chat.process.background")}
+          <span className="process-ended-exit">{processStatus(state)}</span>
         </span>
-      </span>
-    </button>
+        <span className="process-ended-head">
+          {/* The title is the model's words when there are any; otherwise the line itself. */}
+          {process.description ? (
+            <span className="process-ended-name">{process.description}</span>
+          ) : (
+            <code ref={command} className="process-ended-command solo">
+              {process.command}
+            </code>
+          )}
+          {onOpen && <ArrowUpRight className="process-ended-open" size={13} aria-hidden />}
+        </span>
+        {process.description && (
+          <code ref={command} className="process-ended-command">
+            {process.command}
+          </code>
+        )}
+        <span className="process-ended-detail">
+          <span className="process-ended-num">#{process.id}</span>
+          <span className="process-ended-cwd">
+            <Folder size={11} aria-hidden />
+            {process.cwd === "." ? t("ui.chat.process.root") : process.cwd}
+          </span>
+        </span>
+      </button>
+      {(cut || open) && (
+        <button type="button" className="process-ended-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? t("ui.chat.show_less") : t("ui.chat.show_more")}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -156,13 +191,10 @@ function CompactionCard({ block }: { block: Extract<Block, { kind: "compaction" 
   const n = block.folded ?? 0;
   const [title, detail] =
     block.status === "running"
-      ? ["Compacting history…", "Summarizing older messages so the conversation fits the context window"]
+      ? [t("ui.chat.compact.running.title"), t("ui.chat.compact.running.detail")]
       : block.status === "done"
-        ? [
-            "History compacted",
-            `${n} message${n === 1 ? "" : "s"} folded into a summary — the model sees the summary, this transcript keeps them all`,
-          ]
-        : ["History not compacted", "No summary was made — the conversation was left as it was"];
+        ? [t("ui.chat.compact.done.title"), t("ui.chat.compact.done.detail", { count: n })]
+        : [t("ui.chat.compact.failed.title"), t("ui.chat.compact.failed.detail")];
   return (
     <div className={`compaction-card ${block.status}`} role="status">
       <span className="compaction-ico" aria-hidden>
@@ -254,7 +286,7 @@ function ToolRow({
       <button
         className="tool"
         type="button"
-        title={process !== undefined ? "Show in Terminal" : undefined}
+        title={process !== undefined ? t("ui.chat.process.open") : undefined}
         onClick={() => (process !== undefined ? onOpenProcess?.(process) : setOpen((v) => !v))}
         disabled={!detail && process === undefined}
       >
@@ -274,7 +306,7 @@ function ToolRow({
           answer stays readable here after the app has forgotten the run. */}
       {open && shown.agent && onOpenAgent && (
         <button type="button" className="tool-open-agent" data-sheet-opener onClick={() => onOpenAgent(shown.agent!)}>
-          Show run
+          {t("ui.chat.show_run")}
           <ArrowUpRight size={12} aria-hidden />
         </button>
       )}
@@ -399,7 +431,7 @@ function SubagentCard({
   const liveSpeed = running && agent ? agentSpeed(agent, nowMs) : null;
   const liveTokens = running && agent ? tokensLive(agent) : null;
   const facts = [
-    steps.length > 0 ? `${steps.length} ${steps.length === 1 ? "step" : "steps"}` : "",
+    steps.length > 0 ? t("ui.chat.steps", { count: steps.length }) : "",
     tokens ? tokensSpent(tokens) : liveTokens !== null ? `~${compactTokens(liveTokens)} tokens` : "",
     liveSpeed !== null ? `~${Math.round(liveSpeed)} tok/s` : "",
   ]
@@ -417,7 +449,7 @@ function SubagentCard({
           <span className={`subagent-title${awaiting ? " skeleton" : ""}`}>{awaiting ? "" : title}</span>
           <span className="subagent-meta">
             {awaiting && !now ? (
-              <span className="subagent-now">writing the task…</span>
+              <span className="subagent-now">{t("ui.chat.subagent.writing_task")}</span>
             ) : (
               now && <span className="subagent-now">{now}</span>
             )}
@@ -432,7 +464,7 @@ function SubagentCard({
       </button>
       {open && shown.agent && onOpenAgent && (
         <button type="button" className="tool-open-agent" data-sheet-opener onClick={() => onOpenAgent(shown.agent!)}>
-          Show run
+          {t("ui.chat.show_run")}
           <ArrowUpRight size={12} aria-hidden />
         </button>
       )}
@@ -472,49 +504,68 @@ function ApprovalCard({
   return (
     <div className="approval-card">
       <div className="approval-label">
-        Approval required · {asked.map((call) => describeTool({ ...emptyTool, ...call }).name).join(", ")}
+        <ShieldAlert size={13} aria-hidden />
+        {t("ui.chat.approval.required", {
+          tools: asked.map((call) => describeTool({ ...emptyTool, ...call }).name).join(", "),
+        })}
       </div>
-      {previewError && <div className="approval-why">Preview unavailable: {previewError}</div>}
+      {previewError && (
+        <div className="approval-why">{t("ui.chat.approval.preview_unavailable", { reason: previewError })}</div>
+      )}
       {block.calls.map((call, index) =>
         call.requiresConfirmation ? (
-          <div key={call.id}>
-            {/* A diff names its file in its own header. */}
-            {previews[index]?.kind !== "diff" && previews[index]?.kind !== "change" && (
-              <div className="approval-cmd">{describeTool({ ...emptyTool, ...call }).arg}</div>
+          <div key={call.id} className="approval-call">
+            {/* What the call is for, in the model's own words — the question the
+                reader answers, before the line that answers it. */}
+            {previews[index]?.kind === "command" && previews[index].description && (
+              <p className="approval-ask">{previews[index].description}</p>
             )}
-            {call.reason && (
-              <div className="approval-why" title="Asked even when this tool is always allowed">
-                <ShieldAlert size={13} aria-hidden />
-                <span>Always asks: {call.reason}</span>
-              </div>
+            {/* A diff or a cluster change names itself below; the line a command
+                runs is this block's own. */}
+            {previews[index]?.kind !== "diff" && previews[index]?.kind !== "change" && (
+              <pre className="approval-shell">{describeTool({ ...emptyTool, ...call }).arg}</pre>
             )}
             <Preview preview={previews[index]} />
           </div>
         ) : null,
       )}
+      {/* Why a tool is asked about although it is always allowed: at the foot,
+          where the answer is given, and not in the middle of what is read. */}
+      {asked.some((call) => call.reason) && (
+        <div className="approval-always">
+          {asked.map((call) =>
+            call.reason ? (
+              <div className="approval-why" key={call.id} title={t("ui.chat.approval.always_title")}>
+                <ShieldAlert size={13} aria-hidden />
+                <span>{t("ui.chat.approval.always", { reason: call.reason })}</span>
+              </div>
+            ) : null,
+          )}
+        </div>
+      )}
       {passive.length > 0 && (
-        <div className="approval-cmd passive">Also runs, no approval needed: {passive}</div>
+        <div className="approval-cmd passive">{t("ui.chat.approval.also_runs", { tools: passive })}</div>
       )}
       <input
         className="approval-reason"
         type="text"
-        placeholder="Why not? (optional — the agent is told)"
+        placeholder={t("ui.chat.approval.reason")}
         value={reason}
         onChange={(e) => setReason(e.target.value)}
       />
       <div className="approval-actions">
         <button className="btn btn-primary" type="button" onClick={() => answer(true)}>
-          Allow
+          {t("ui.chat.approval.allow")}
         </button>
         <button
           className="btn btn-ghost"
           type="button"
           onClick={() => answer(true, asked.map((call) => call.name))}
         >
-          Always
+          {t("ui.chat.approval.always_allow")}
         </button>
         <button className="btn btn-ghost" type="button" onClick={() => answer(false)}>
-          Deny
+          {t("ui.chat.approval.deny")}
         </button>
       </div>
     </div>
@@ -528,19 +579,18 @@ export function Preview({ preview }: { preview?: ToolPreview }) {
   if (preview.kind === "failed") {
     // Worth as much as a successful preview: an edit whose anchor no longer
     // matches is better refused before agreeing to it than after.
-    return <p className="approval-preview failed">This would not succeed: {preview.reason}</p>;
+    return <p className="approval-preview failed">{t("ui.chat.preview.failed", { reason: preview.reason })}</p>;
   }
 
   if (preview.kind === "removes") {
     return (
-      <p className="approval-preview">
-        Removes {preview.files} {preview.files === 1 ? "file" : "files"} under {preview.path}
-      </p>
+      <p className="approval-preview">{t("ui.chat.preview.removes", { count: preview.files, path: preview.path })}</p>
     );
   }
 
   if (preview.kind === "change") {
-    // Where first: the cluster is what a wrong approval costs most.
+    // Where first: the cluster, or the server and repository, is what a
+    // wrong approval costs most.
     return (
       <div className="approval-change">
         <div className={`approval-change-place${preview.production ? " production" : ""}`}>
@@ -559,12 +609,15 @@ export function Preview({ preview }: { preview?: ToolPreview }) {
   }
 
   if (preview.kind === "command") {
+    // A command in the folder's root needs no line of its own — that is where
+    // the thread already is. A subfolder is worth saying, and is marked as the
+    // place it is rather than left as loose small print.
+    if (preview.cwd === "." || preview.cwd === "") return null;
     return (
-      <>
-        {/* The model's own words for the line — the line itself stays the thing read before agreeing. */}
-        {preview.description && <p className="approval-preview approval-desc">{preview.description}</p>}
-        <p className="approval-preview">Runs in {preview.cwd}</p>
-      </>
+      <p className="approval-preview approval-where">
+        <Folder size={12} aria-hidden />
+        {t("ui.chat.preview.runs_in", { cwd: preview.cwd })}
+      </p>
     );
   }
 
@@ -583,7 +636,7 @@ function DiffPreview({ title, diff }: { title: string; diff: FileDiffStats }) {
         </span>
       </div>
       <DiffView unified={diff.unifiedDiff} />
-      {diff.truncated && <p className="approval-preview">…the rest is not shown</p>}
+      {diff.truncated && <p className="approval-preview">{t("ui.chat.preview.truncated")}</p>}
     </div>
   );
 }
@@ -648,18 +701,19 @@ export function formatTokens(n: number): string {
 }
 
 /**
- * "· 2 processes running" beside the clock: background processes outlive the
- * turn, and without this a server left running is out of sight. A click
- * opens the newest in the Terminal tab.
+ * "· 2 processes" beside the clock: background processes outlive the turn, and
+ * without this a server left running is out of sight. A click opens the newest
+ * in the Terminal tab. "Running" is the clock's own word — at the chat's
+ * minimum width the line has no room to say it twice.
  */
 function RunningProcesses({ ids, onOpen }: { ids: number[]; onOpen?: (id: number) => void }) {
   if (ids.length === 0) return null;
-  const label = `${ids.length} ${ids.length === 1 ? "process" : "processes"} running`;
+  const label = t("ui.chat.processes", { count: ids.length });
   return (
     <>
       <span className="turn-clock-sep">·</span>
       {onOpen ? (
-        <button type="button" className="turn-processes" title="Show in the Terminal tab" onClick={() => onOpen(ids[0])}>
+        <button type="button" className="turn-processes" title={t("ui.chat.process.open_tab")} onClick={() => onOpen(ids[0])}>
           {label}
         </button>
       ) : (
@@ -669,13 +723,15 @@ function RunningProcesses({ ids, onOpen }: { ids: number[]; onOpen?: (id: number
   );
 }
 
-/** "· 48 tok/s" beside the clock; nothing until there is a rate. */
+/** "· 48 tok/s" beside the clock; nothing until there is a rate. The separator
+    wears the same class: a narrow column drops the speed, and a lone "·" left
+    behind would read as a missing fact. */
 function Speed({ rate, prefix = "" }: { rate: number | null; prefix?: string }) {
   if (rate === null) return null;
   return (
     <>
-      <span className="turn-clock-sep">·</span>
-      <span className="turn-clock-time">
+      <span className="turn-clock-sep turn-clock-speed">·</span>
+      <span className="turn-clock-time turn-clock-speed">
         {prefix}
         {Math.round(rate)} tok/s
       </span>
@@ -721,7 +777,7 @@ function WorkingClock({
   return (
     <div className="turn-clock live" role="timer">
       <PawLoader />
-      <span className="turn-clock-text">Working…</span>{" "}
+      <span className="turn-clock-text">{t("ui.chat.working")}</span>{" "}
       <span className="turn-clock-time">{formatDuration(before + Math.max(0, now - since))}</span>
       {live === null ? <Speed rate={turn.speed.last} /> : <Speed rate={live} prefix="~" />}
       <Spent spent={turn.spent} />
@@ -780,8 +836,8 @@ function workedFooter(groups: Group[], index: number, turn: TurnState, extra?: R
   const worked = turnMessage(groups, index)?.workedMs;
   if (live || !worked) return null;
   return (
-    <div className="turn-clock">
-      <span>Worked for {formatDuration(worked)}</span>
+    <div className={`turn-clock${next ? "" : " tail"}`}>
+      <span>{t("ui.chat.worked_for", { duration: formatDuration(worked) })}</span>
       {extra}
     </div>
   );
@@ -824,7 +880,7 @@ const STEP_MS = 700;
 function activity(run: Run): string {
   const running = run.blocks.filter((b): b is Tool => b.kind === "tool" && b.status === "running").pop();
   const last = running ?? run.blocks[run.blocks.length - 1];
-  return last.kind === "tool" ? describeActive(last) : "Thinking";
+  return last.kind === "tool" ? describeActive(last) : t("ui.chat.thinking");
 }
 
 function ToolRun({
@@ -865,17 +921,17 @@ function ToolRun({
           </span>
         ) : (
           // A run that is only thinking has no calls to describe.
-          <span className="tool-run-text">{tools.length > 0 ? describeRun(tools) : "Thinking"}</span>
+          <span className="tool-run-text">{tools.length > 0 ? describeRun(tools) : t("ui.chat.thinking")}</span>
         )}
         {live && tools.length > 0 && (
           <span className="tool-run-count">
-            {tools.length} {tools.length === 1 ? "call" : "calls"}
+            {t("ui.chat.calls", { count: tools.length })}
           </span>
         )}
         {(stat.added > 0 || stat.removed > 0) && (
           <span className="tool-run-stat">{metaStat(`+${stat.added} -${stat.removed}`)}</span>
         )}
-        {failed > 0 && <span className="tool-run-failed">{failed} failed</span>}
+        {failed > 0 && <span className="tool-run-failed">{t("ui.chat.failed", { count: failed })}</span>}
         <ChevronRight className="chev" size={12} />
       </summary>
       <div className="tools">
@@ -909,14 +965,10 @@ type Props = {
   heading?: ReactNode;
   /** Settings from the "…" menu, where the window has no sidebar to open them from. */
   onOpenSettings?: () => void;
-  workspace: string | null;
   /** The open chat: its running subagents feed the Working panel's line. */
   chatId?: string | null;
   turn: TurnState;
   onDecide: (decisions: ToolCallDecision[], always: string[]) => void;
-  onOpenRepo: () => void;
-  /** Opens the Plan tab, where the plan is read and edited before it is implemented. */
-  onOpenPlan?: () => void;
   /** The agent's checklist, drawn above the clock while a turn runs. */
   checklist?: Task[];
   /** Opens the Terminal tab on a background process a call started. */
@@ -938,8 +990,12 @@ type Props = {
   onFix?: (text: string) => void;
   /** Previews approval calls in this chat's own checkout. */
   preview?: PreviewCalls;
-  /** Sends what an offer under the last answer offered, as the user's message. */
-  onOffer?: (kind: OfferKind) => void;
+  /** Takes what an offer under the last answer offered: a message sent, or the plan opened. */
+  onOffer?: (offer: Offer) => void;
+  /** The pull request's tasks under the last answer: conflicts to resolve, open remarks to address (BB-8). */
+  prTasks?: PrTasks | null;
+  /** Puts a pull request task's request into the message box, as `onFix` does. */
+  onPrTask?: (text: string) => void;
   /** Notes sent into the running turn that no round has read yet; one taken
       back goes to the box, with the pictures it carried. */
   steered?: SteeredNote[];
@@ -966,7 +1022,8 @@ type TranscriptProps = Pick<
   | "onRewind"
   | "onFix"
   | "onOffer"
-  | "onOpenPlan"
+  | "prTasks"
+  | "onPrTask"
   | "steered"
   | "onWithdraw"
   | "onAnswerQuestion"
@@ -1000,11 +1057,16 @@ function UnreadNote({ note, onWithdraw }: { note: SteeredNote; onWithdraw?: (id:
       <ImageThumbs images={note.images ?? []} align="end" />
       {note.text && <div className="bubble">{note.text}</div>}
       <div className="bubble-foot unread">
-        <button type="button" className="bubble-action" title="Take back to the message box" onClick={() => onWithdraw?.(note.id)}>
+        <button
+          type="button"
+          className="bubble-action"
+          title={t("ui.chat.take_back")}
+          onClick={() => onWithdraw?.(note.id)}
+        >
           <Undo2 size={12} />
-          Take back
+          {t("ui.chat.take_back.short")}
         </button>
-        Not read yet
+        {t("ui.chat.not_read")}
       </div>
     </div>
   );
@@ -1013,7 +1075,7 @@ function UnreadNote({ note, onWithdraw }: { note: SteeredNote; onWithdraw?: (id:
 export function Transcript({
   turn,
   onDecide,
-  speaker = "Agent",
+  speaker,
   preview,
   onOpenProcess,
   onOpenAgent,
@@ -1025,7 +1087,8 @@ export function Transcript({
   onRewind,
   onFix,
   onOffer,
-  onOpenPlan,
+  prTasks = null,
+  onPrTask,
   onAnswerQuestion,
   checklist = [],
   onOpenVersion,
@@ -1033,6 +1096,7 @@ export function Transcript({
   onWithdraw,
   subagents = [],
 }: TranscriptProps) {
+  useT();
   const groups = group(turn.blocks);
   // Under a finished answer only, gathered from the whole last turn — a notice
   // after the answer does not hide them — and gone once the user says more.
@@ -1048,7 +1112,7 @@ export function Transcript({
         <div className="turn" key={index}>
           {turnGroup.role !== "notice" && (
             <div className={`role${turnGroup.role === "agent" ? " agent" : ""}`}>
-              {turnGroup.role === "agent" ? speaker : "You"}
+              {turnGroup.role === "agent" ? (speaker ?? t("ui.chat.speaker.agent")) : t("ui.chat.speaker.you")}
             </div>
           )}
           {fold(turnGroup.blocks).map((block, at, items) =>
@@ -1084,10 +1148,11 @@ export function Transcript({
           )}
         </div>
       ))}
-      {onOffer && <OfferCards offers={offers} onPick={onOffer} onOpenPlan={onOpenPlan} />}
+      {onOffer && <OfferCards offers={offers} onPick={onOffer} />}
+      {prTasks && onPrTask && turn.status === "done" && <PrTaskCards tasks={prTasks} onTask={onPrTask} />}
       {steered.length > 0 && (
         <div className="turn">
-          <div className="role">You</div>
+          <div className="role">{t("ui.chat.you")}</div>
           {steered.map((note) => (
             <UnreadNote key={note.id} note={note} onWithdraw={onWithdraw} />
           ))}
@@ -1116,13 +1181,10 @@ export function ChatPanel({
   onOpenPanel,
   heading,
   onOpenSettings,
-  workspace,
   chatId = null,
   turn,
   onDecide,
-  onOpenRepo,
   checklist = [],
-  onOpenPlan,
   onOpenProcess,
   onOpenAgent,
   runningProcesses = [],
@@ -1134,6 +1196,8 @@ export function ChatPanel({
   onFix,
   preview,
   onOffer,
+  prTasks,
+  onPrTask,
   onAnswerQuestion,
   steered = [],
   onWithdraw,
@@ -1144,15 +1208,11 @@ export function ChatPanel({
   // running ones', and a turn at rest has none.
   const { agents: subagents } = useAgents(turn.status === "running", chatId);
   // The thread follows the answer as it grows, until the user scrolls up to
-  // read; scrolling back to the end picks it up again.
-  const { scrollRef, contentRef, scrollToBottom } = useFollowBottom();
-  // A new message, or another chat, is where the user is looking now —
-  // follow it even if they had scrolled away.
+  // read; scrolling back to the end picks it up again. A new message, or
+  // another chat, is where the user is looking now — follow it even if they
+  // had scrolled away.
   const lastUserId = turn.blocks.filter((block) => block.kind === "user").pop()?.id;
   const lastNoteId = steered[steered.length - 1]?.id;
-  useEffect(() => {
-    scrollToBottom();
-  }, [lastUserId, lastNoteId, scrollToBottom]);
 
   // The side panels first — they are what the menu is opened for — then what
   // can be done to the conversation itself.
@@ -1160,7 +1220,7 @@ export function ChatPanel({
     ...(onOpenPanel
       ? PANES.filter((p) => !(onToggleTerminal && p.id === "terminal")).map(({ id, label, icon: Icon }) => ({
           id,
-          label,
+          label: t(label),
           icon: <Icon size={14} />,
           shortcut: shortcutText(id),
           onSelect: () => onOpenPanel(id),
@@ -1170,7 +1230,7 @@ export function ChatPanel({
       ? [
           {
             id: "settings",
-            label: "Settings",
+            label: t("ui.settings.title"),
             icon: <Settings size={14} />,
             shortcut: shortcutText("settings"),
             divided: Boolean(onOpenPanel),
@@ -1182,7 +1242,7 @@ export function ChatPanel({
       ? [
           {
             id: "export",
-            label: "Export as Markdown…",
+            label: t("ui.chat.export"),
             icon: <Download size={14} />,
             divided: Boolean(onOpenPanel) && !onOpenSettings,
             onSelect: onExport,
@@ -1196,18 +1256,22 @@ export function ChatPanel({
       <div className="head-left">{heading}</div>
       <div className="head-right">
         {turn.retrying && (
-          <span className="head-time" title="The provider refused; waiting before trying again">
-            retrying in {turn.retrying.delaySeconds}s ({turn.retrying.attempt}/
-            {turn.retrying.maxAttempts})
+          <span className="head-time" title={t("ui.chat.retry.title")}>
+            {t("ui.chat.retry.countdown", {
+              seconds: turn.retrying.delaySeconds,
+              attempt: turn.retrying.attempt,
+              max: turn.retrying.maxAttempts,
+            })}
           </span>
         )}
-        {menu.length > 0 && <ChatMenu items={menu} />}
+        {menu.length > 0 && <ChatMenu items={menu} tour="panes" />}
         {onToggleIde && (
           <button
             type="button"
             className={`iconbtn aside-button${ideLayout ? " on" : ""}`}
-            title={`${ideLayout ? "Leave the IDE layout" : "IDE layout: files, the file and the chat"} (${shortcutText("ideLayout")})`}
+            title={`${ideLayout ? t("ui.chat.layout.leave_ide") : t("ui.chat.layout.enter_ide")} (${shortcutText("ideLayout")})`}
             aria-pressed={ideLayout}
+            data-tour="ide"
             onClick={onToggleIde}
           >
             <Code size={15} />
@@ -1217,8 +1281,9 @@ export function ChatPanel({
           <button
             type="button"
             className={`iconbtn aside-button${terminalOpen ? " on" : ""}`}
-            title={`${terminalOpen ? "Hide terminal" : "Show terminal"} (${shortcutText("terminal")})`}
+            title={`${terminalOpen ? t("ui.chat.terminal.hide") : t("ui.chat.terminal.show")} (${shortcutText("terminal")})`}
             aria-pressed={terminalOpen}
+            data-tour="terminal"
             onClick={onToggleTerminal}
           >
             <TerminalSquare size={15} />
@@ -1228,8 +1293,9 @@ export function ChatPanel({
           <button
             type="button"
             className={`iconbtn aside-button${overviewOpen ? " on" : ""}`}
-            title={`${overviewOpen ? "Hide overview" : "Show overview"} (${shortcutText("overview")})`}
+            title={`${overviewOpen ? t("ui.chat.overview.hide") : t("ui.chat.overview.show")} (${shortcutText("overview")})`}
             aria-pressed={overviewOpen}
+            data-tour="overview"
             onClick={onToggleOverview}
           >
             <Info size={15} />
@@ -1243,35 +1309,39 @@ export function ChatPanel({
     <section className="chat-panel">
       {headSlot ? createPortal(head, headSlot) : head}
 
-      <div ref={scrollRef} className={`thread chat-text${groups.length === 0 ? " thread-empty" : ""}`}>
-        {groups.length === 0 ? (
-          <ChatEmptyState workspace={workspace} onOpenRepo={onOpenRepo} />
-        ) : (
-          <div ref={contentRef}>
-            <Transcript
-              turn={turn}
-              onDecide={onDecide}
-              onOpenProcess={onOpenProcess}
-              onOpenAgent={onOpenAgent}
-              runningProcesses={runningProcesses}
-              onPasteCommand={onPasteCommand}
-              onOpenFile={onOpenFile}
-              branchable={branchable}
-              onBranch={onBranch}
-              onRewind={onRewind}
-              onAnswerQuestion={onAnswerQuestion}
-              onFix={onFix}
-              preview={preview}
-              onOffer={onOffer}
-              onOpenPlan={onOpenPlan}
-              checklist={checklist}
-              steered={steered}
-              onWithdraw={onWithdraw}
-              subagents={subagents}
-            />
-          </div>
-        )}
-      </div>
+      <FollowThread
+        className={`thread chat-text${groups.length === 0 ? " thread-empty" : ""}`}
+        empty={groups.length === 0 ? <ChatEmptyState chatId={chatId} /> : undefined}
+        open={chatId}
+        // Either is where the reader is looking now: what they sent, or the
+        // note they steered into the running turn. A note a round has read
+        // leaves the list, and that is the round's doing, not the reader's.
+        sent={lastUserId}
+        note={lastNoteId}
+      >
+        <Transcript
+          turn={turn}
+          onDecide={onDecide}
+          onOpenProcess={onOpenProcess}
+          onOpenAgent={onOpenAgent}
+          runningProcesses={runningProcesses}
+          onPasteCommand={onPasteCommand}
+          onOpenFile={onOpenFile}
+          branchable={branchable}
+          onBranch={onBranch}
+          onRewind={onRewind}
+          onAnswerQuestion={onAnswerQuestion}
+          onFix={onFix}
+          preview={preview}
+          onOffer={onOffer}
+          prTasks={prTasks}
+          onPrTask={onPrTask}
+          checklist={checklist}
+          steered={steered}
+          onWithdraw={onWithdraw}
+          subagents={subagents}
+        />
+      </FollowThread>
     </section>
   );
 }
@@ -1305,7 +1375,7 @@ function UserBubble({
       {/* A picture sent alone has no words to put in a bubble. */}
       {/* The element of a Prototype chat's page it is about. */}
       {block.element && (
-        <div className="bubble-element" title="The element on the page this message is about">
+        <div className="bubble-element" title={t("ui.chat.element.about")}>
           <MousePointerClick size={11} />
           <code>{block.element}</code>
         </div>
@@ -1319,15 +1389,11 @@ function UserBubble({
             type="button"
             className="bubble-action"
             disabled={!can}
-            title={
-              can
-                ? "A new chat with the conversation up to this message, which you can change and send again"
-                : "Folded into the summary of earlier conversation — the model no longer sees what came before it, so a branch cannot start here"
-            }
+            title={can ? t("ui.chat.branch.title") : t("ui.chat.branch.unavailable")}
             onClick={() => onBranch(block.id)}
           >
             <GitBranch size={12} />
-            Branch from here
+            {t("ui.chat.branch.action")}
           </button>
         )}
         {branchable !== null && onRewind && (
@@ -1335,15 +1401,11 @@ function UserBubble({
             type="button"
             className="bubble-action"
             disabled={!can}
-            title={
-              can
-                ? "Take this chat back to before this message, and the files the agent changed since, to change it and send again"
-                : "Folded into the summary of earlier conversation — the chat cannot be taken back to here"
-            }
+            title={can ? t("ui.chat.rewind.title") : t("ui.chat.rewind.unavailable")}
             onClick={() => onRewind(block.id)}
           >
             <RotateCcw size={12} />
-            Rewind
+            {t("ui.chat.rewind.action")}
           </button>
         )}
       </div>
@@ -1383,14 +1445,19 @@ function renderBlock(
           <div className="bubble-foot">
             {/* A picture sent alone has no words to copy. */}
             {block.text && <CopyAction text={block.text} />}
-            Sent while the agent was working
+            {t("ui.chat.sent_while_working")}
           </div>
         </div>
       );
     case "notice":
+      // A coded notice is said in the window's language with its plural form;
+      // one the backend wrote out whole — a record from before the codes — is
+      // shown as it was saved.
       return (
         <p className="notice" key={block.id}>
-          {block.text}
+          {block.code
+            ? t(block.code, { ...block.params, ...(block.count !== undefined ? { count: block.count } : {}) })
+            : block.text}
         </p>
       );
     case "restored":
@@ -1415,7 +1482,11 @@ function renderBlock(
             <span className="ico">
               <Brain size={13} />
             </span>
-            <span className="name">Thinking</span>
+            {/* A block of the model's thoughts, named as the thing it is
+                rather than as an action: one word reads the same whether the
+                round is under way or over, and leaves the first line of them
+                more room. */}
+            <span className="name">{t("ui.chat.thoughts")}</span>
             <span className="arg reasoning-preview">{block.text.split("\n", 1)[0]}</span>
             <ChevronRight className="chev" size={12} />
           </summary>
@@ -1445,11 +1516,9 @@ function renderBlock(
       );
     }
     case "approval":
-      return (
-        <div className="tools" key={block.id}>
-          <ApprovalCard block={block} onDecide={onDecide} preview={preview} />
-        </div>
-      );
+      // Its own block, not a row of the tool group: the group's rail belongs to
+      // calls, and this card is a question that answers across the thread.
+      return <ApprovalCard key={block.id} block={block} onDecide={onDecide} preview={preview} />;
     case "question":
       return (
         <div className="tools" key={block.id}>
@@ -1459,23 +1528,26 @@ function renderBlock(
   }
 }
 
-const TASK_MARK: Record<Task["status"], { icon: typeof Circle; label: string }> = {
-  completed: { icon: CircleCheck, label: "Done" },
-  inProgress: { icon: Loader2, label: "In progress" },
-  pending: { icon: CircleDashed, label: "To do" },
-  cancelled: { icon: CircleX, label: "Dropped" },
+const TASK_MARK: Record<Task["status"], { icon: typeof Circle; label: MessageKey }> = {
+  completed: { icon: CircleCheck, label: "ui.chat.task.completed" },
+  inProgress: { icon: Loader2, label: "ui.chat.task.in_progress" },
+  pending: { icon: CircleDashed, label: "ui.chat.task.pending" },
+  cancelled: { icon: CircleX, label: "ui.chat.task.cancelled" },
 };
 
 /**
  * The agent's checklist above the clock while it works — the Plan tab may be
- * closed, and this is where the eye already is. Three rows show; a longer list
- * scrolls itself so the task under way sits in the middle. Nothing once no
- * task is open: a finished or dropped list is not news.
+ * closed, and this is where the eye already is. Three rows show (two in a
+ * narrow column); a longer list scrolls itself so the task under way sits in
+ * the middle, and the count beside it says how far along the whole list is —
+ * a title cut short still reads as progress. Nothing once no task is open: a
+ * finished or dropped list is not news.
  */
 function TaskTicker({ checklist }: { checklist: Task[] }) {
   const list = useRef<HTMLUListElement>(null);
   const at = checklist.findIndex((task) => task.status === "inProgress");
   const current = at >= 0 ? at : Math.max(0, checklist.findIndex((task) => task.status === "pending"));
+  const done = checklist.filter((task) => task.status === "completed").length;
   useEffect(() => {
     const box = list.current;
     const row = box?.children[current] as HTMLElement | undefined;
@@ -1487,17 +1559,20 @@ function TaskTicker({ checklist }: { checklist: Task[] }) {
   // never shows half above or below the border.
   return (
     <div className="task-ticker">
-      <ul ref={list} className="task-ticker-list" aria-label="Checklist">
+      <ul ref={list} className="task-ticker-list" aria-label={t("ui.chat.checklist.aria")}>
         {checklist.map((task, index) => {
           const { icon: Icon, label } = TASK_MARK[task.status];
           return (
             <li key={task.id} className={`task-ticker-row ${task.status}`} aria-current={index === current || undefined}>
-              <Icon size={14} className="task-ticker-mark" aria-label={label} />
+              <Icon size={14} className="task-ticker-mark" aria-label={t(label)} />
               <span className="task-ticker-title">{task.title}</span>
             </li>
           );
         })}
       </ul>
+      <span className="task-ticker-count" title={t("ui.chat.checklist.progress", { done, total: checklist.length })}>
+        {done}/{checklist.length}
+      </span>
     </div>
   );
 }

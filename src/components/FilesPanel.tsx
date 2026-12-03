@@ -3,10 +3,11 @@ import { ChevronRight, File, Folder, FolderOpen } from "lucide-react";
 import type { FileStatus, TreeEntry } from "../lib/fileTree";
 import type { FileTarget } from "../lib/git";
 import type { Block } from "../lib/chatTurnReducer";
-import { touchedFiles, type Touch, type TouchedFile } from "../lib/touchedFiles";
+import { touchedFiles, type TouchedFile } from "../lib/touchedFiles";
 import { useFileTree } from "../hooks/useFileTree";
 import { Tabs } from "./Tabs";
 import "./FilesPanel.css";
+import { t, useT, type MessageKey } from "../lib/i18n";
 
 type Props = {
   /** On screen: the folder is read only while it is. */
@@ -22,11 +23,11 @@ type Props = {
 };
 
 /** As a file explorer marks them, with the word in the tooltip. */
-const STATUS: Record<FileStatus, { letter: string; title: string }> = {
-  modified: { letter: "M", title: "Modified" },
-  added: { letter: "A", title: "Added to the index" },
-  untracked: { letter: "U", title: "Untracked" },
-  conflicted: { letter: "!", title: "Conflicted" },
+const STATUS: Record<FileStatus, { letter: string; title: MessageKey }> = {
+  modified: { letter: "M", title: "ui.files.modified" },
+  added: { letter: "A", title: "ui.files.added" },
+  untracked: { letter: "U", title: "ui.files.untracked" },
+  conflicted: { letter: "!", title: "ui.files.conflicted" },
 };
 
 type Tree = ReturnType<typeof useFileTree> & { open: (path: string, pin: boolean) => void; shown: string | null };
@@ -56,7 +57,7 @@ function TreeLevel({ dir, depth, tree }: { dir: string; depth: number; tree: Tre
   if (!listing) {
     return (
       <div className="tree-note" style={indent}>
-        Loading…
+        {t("ui.tree.loading")}
       </div>
     );
   }
@@ -80,7 +81,7 @@ function TreeLevel({ dir, depth, tree }: { dir: string; depth: number; tree: Tre
             <File className="tree-icon" size={13} aria-hidden />
             <span className="tree-name">{entry.name}</span>
             {entry.status && (
-              <span className={`tree-status ${entry.status}`} title={STATUS[entry.status].title}>
+              <span className={`tree-status ${entry.status}`} title={t(STATUS[entry.status].title)}>
                 {STATUS[entry.status].letter}
               </span>
             )}
@@ -124,23 +125,16 @@ function FolderRow({ entry, depth, tree }: { entry: TreeEntry; depth: number; tr
             </span>
           ))}
         </span>
-        {entry.changed && <span className="tree-changed" title="Changes inside" />}
+        {entry.changed && <span className="tree-changed" title={t("ui.tree.changed")} />}
       </button>
       {open && <TreeLevel dir={last.path} depth={depth + 1} tree={tree} />}
     </div>
   );
 }
 
-const TOUCH_LABEL: Record<Touch, string> = {
-  read: "read",
-  edited: "edited",
-  written: "written",
-  deleted: "deleted",
-  moved: "moved",
-};
-
 /** The Files tab: the files the agent worked with in this chat, or the open folder as a tree. */
 export function FilesPanel({ active, blocks, workspace, openFile, onOpenFile, ide = false }: Props) {
+  useT();
   const shown = openFile?.side === "worktree" ? openFile.path : null;
   const [view, setView] = useState<"chat" | "folder">(ide ? "folder" : "chat");
   useEffect(() => {
@@ -156,19 +150,19 @@ export function FilesPanel({ active, blocks, workspace, openFile, onOpenFile, id
   return (
     <div className="panel-section">
       <Tabs
-        label="Files"
+        label={t("ui.files.title")}
         value={view}
         onChange={setView}
         tabs={[
-          { id: "chat", label: "In this chat", count: files.length },
-          { id: "folder", label: "All files", title: workspace ?? undefined, disabled: !workspace },
+          { id: "chat", label: t("ui.files.in_chat"), count: files.length },
+          { id: "folder", label: t("ui.files.all"), title: workspace ?? undefined, disabled: !workspace },
         ]}
       />
 
       <div role="tabpanel">
         {view === "chat" ? (
           files.length === 0 ? (
-            <div className="files-empty">Files the agent reads or changes in this chat show up here.</div>
+            <div className="files-empty">{t("ui.files.empty")}</div>
           ) : (
             files.map((file) => (
               <TouchedRow
@@ -213,7 +207,7 @@ function TouchedRow({ file, open, onOpen }: { file: TouchedFile; open: boolean; 
       <span className="files-touches">
         {file.touches.map((touch) => (
           <span key={touch} className={`files-touch ${touch}`}>
-            {TOUCH_LABEL[touch]}
+            {t(`ui.files.touch.${touch}` as MessageKey)}
           </span>
         ))}
       </span>

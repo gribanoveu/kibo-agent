@@ -6,6 +6,7 @@ import { CatalogPage } from "./CatalogPage";
 import { MeetingsPage } from "./MeetingsPage";
 import { MongoPage } from "./MongoPage";
 import type { AsideTab } from "../types";
+import type { MessageKey } from "../lib/i18n";
 import "./pages.css";
 
 /** What a page gets from the window. */
@@ -26,9 +27,9 @@ export type PageContext = {
 
 export type PageDef = {
   id: string;
-  label: string;
+  label: MessageKey;
   /** The row's tooltip, read on the rail where the label is hidden. */
-  title: string;
+  title: MessageKey;
   icon: typeof Store;
   /** The panes' column stays beside the page (MCP, Skills…), in either mode;
       without it the page takes everything right of the sidebar. */
@@ -48,11 +49,11 @@ export type PageDef = {
 // mounted underneath, so a draft or a running turn survives a visit. Adding one is an
 // entry here — nothing else names a page.
 export const PAGES = [
-  { id: "catalog", label: "Catalog", title: "Catalog — skills, commands, MCP servers and hooks to install", icon: Store, dock: false, Component: CatalogPage },
-  { id: "board", label: "Board", title: "Board — what the Assistant keeps for later", icon: SquareKanban, dock: false, feature: "board", Component: BoardPage },
-  { id: "meetings", label: "Meetings", title: "Meetings — a call's recording made into notes", icon: AudioLines, dock: false, feature: "meeting-notes", Component: MeetingsPage },
-  { id: "mongodb", label: "MongoDB", title: "MongoDB — your servers' databases, collections and documents", icon: Database, dock: false, feature: "mongodb", keep: true, Component: MongoPage },
-  { id: "artifacts", label: "Artifacts", title: "Artifacts — meetings and prototypes, as folders", icon: FolderOpen, dock: false, Component: ArtifactsPage },
+  { id: "catalog", label: "ui.page.catalog", title: "ui.page.catalog.title", icon: Store, dock: false, Component: CatalogPage },
+  { id: "board", label: "ui.page.board", title: "ui.page.board.title", icon: SquareKanban, dock: false, feature: "board", Component: BoardPage },
+  { id: "meetings", label: "ui.page.meetings", title: "ui.page.meetings.title", icon: AudioLines, dock: false, feature: "meeting-notes", Component: MeetingsPage },
+  { id: "mongodb", label: "ui.page.mongodb", title: "ui.page.mongodb.title", icon: Database, dock: false, feature: "mongodb", keep: true, Component: MongoPage },
+  { id: "artifacts", label: "ui.page.artifacts", title: "ui.page.artifacts.title", icon: FolderOpen, dock: false, Component: ArtifactsPage },
 ] as const satisfies readonly PageDef[];
 
 export type PageId = (typeof PAGES)[number]["id"];

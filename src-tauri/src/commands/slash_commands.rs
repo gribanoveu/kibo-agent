@@ -5,6 +5,7 @@ use std::sync::Arc;
 use crate::domain::slash_commands::CommandFile;
 use crate::infra::slash_commands_store;
 use crate::services::folder_trust;
+use crate::domain::ui_error::UiError;
 
 /// The folder's command files and the user's; only the user's while
 /// `workspace` is `None` (Chat mode), or while the folder is not trusted. The
@@ -14,7 +15,7 @@ use crate::services::folder_trust;
 pub fn slash_commands_list(
     workspace: Option<String>,
     state: tauri::State<'_, Arc<super::agent_state::AgentState>>,
-) -> Result<Vec<CommandFile>, String> {
+) -> Result<Vec<CommandFile>, UiError> {
     let workspace = state.ui_workspace(&workspace)?;
     Ok(slash_commands_store::list(folder_trust::readable(workspace.as_deref())))
 }

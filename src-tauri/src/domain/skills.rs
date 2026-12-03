@@ -25,6 +25,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::ui_text::UiText;
+
 pub const NAME_MAX_CHARS: usize = 64;
 pub const DESCRIPTION_MAX_CHARS: usize = 1024;
 
@@ -103,6 +105,52 @@ pub enum SkillError {
     PathEscape(String),
     #[error("{0}")]
     Io(String),
+}
+
+impl UiText for SkillError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::MissingFrontmatter => "skill.missing_frontmatter",
+            Self::InvalidFrontmatter(_) => "skill.invalid_frontmatter",
+            Self::InvalidName(..) => "skill.invalid_name",
+            Self::NameMismatch(..) => "skill.name_mismatch",
+            Self::InvalidDescription => "skill.invalid_description",
+            Self::NotFound(_) => "skill.not_found",
+            Self::PathEscape(_) => "skill.path_escape",
+            Self::Io(_) => "skill.io",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::InvalidFrontmatter(reason) => vec![("reason", reason.clone())],
+            Self::InvalidName(name, reason) => vec![("name", format!("{name:?}")), ("reason", reason.clone())],
+            Self::NameMismatch(name, folder) => vec![("name", format!("{name:?}")), ("folder", format!("{folder:?}"))],
+            Self::NotFound(name) => vec![("name", format!("{name:?}"))],
+            Self::PathEscape(path) => vec![("path", path.clone())],
+            Self::Io(reason) => vec![("reason", reason.clone())],
+            Self::InvalidDescription => vec![("max", DESCRIPTION_MAX_CHARS.to_string())],
+            Self::MissingFrontmatter => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl SkillError {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        vec![
+            Self::MissingFrontmatter,
+            Self::InvalidFrontmatter("name: missing".into()),
+            Self::InvalidName("Bad Name".into(), "letters, digits and dashes".into()),
+            Self::NameMismatch("shop".into(), "store".into()),
+            Self::InvalidDescription,
+            Self::NotFound("shop".into()),
+            Self::PathEscape("../x".into()),
+            Self::Io("permission denied".into()),
+        ]
+    }
 }
 
 /// The frontmatter fields this app reads. The spec's optional ones

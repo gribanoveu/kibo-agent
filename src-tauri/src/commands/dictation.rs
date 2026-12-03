@@ -10,6 +10,7 @@ use tauri::{AppHandle, Manager, Runtime, State};
 use crate::domain::dictation::{DictationEvent, DictationEventSink};
 use crate::infra::speech;
 use crate::services::dictation::Dictation;
+use crate::domain::ui_error::UiError;
 
 use super::blocking;
 
@@ -23,10 +24,10 @@ fn channel_sink(channel: Channel<DictationEvent>) -> DictationEventSink {
 /// A dictation begun, unless it is refused: everything after that, a failure
 /// too, comes down `on_event`.
 #[tauri::command]
-pub async fn dictation_start<R: Runtime>(app: AppHandle<R>, dictation: State<'_, Arc<Dictation>>, on_event: Channel<DictationEvent>) -> Result<(), String> {
+pub async fn dictation_start<R: Runtime>(app: AppHandle<R>, dictation: State<'_, Arc<Dictation>>, on_event: Channel<DictationEvent>) -> Result<(), UiError> {
     let dictation = dictation.inner().clone();
     let models = speech::models_dir(app.path().resource_dir().ok().as_deref());
-    let exe = std::env::current_exe().map_err(|e| format!("where this app is: {e}"))?;
+    let exe = std::env::current_exe().map_err(|e| UiError::internal(format!("where this app is: {e}")))?;
     blocking(move || dictation.start(exe, models, channel_sink(on_event))).await
 }
 

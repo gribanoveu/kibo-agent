@@ -9,6 +9,8 @@
 use serde::Serialize;
 use thiserror::Error;
 
+use crate::domain::ui_text::UiText;
+
 /// A branch a chat can start on. A remote one is listed only when there is no
 /// local branch of the same name; checking it out creates that local branch.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -53,6 +55,107 @@ pub enum GitBranchError {
     Locked(String),
     #[error("{0}")]
     Git(String),
+}
+
+impl UiText for GitBranchError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::NotARepository => "git_branch.not_a_repository",
+            Self::NoSuchBranch(_) => "git_branch.no_such_branch",
+            Self::CheckedOutElsewhere { .. } => "git_branch.checked_out_elsewhere",
+            Self::Busy(_) => "git_branch.busy",
+            Self::NotAWorktree => "git_branch.not_a_worktree",
+            Self::Dirty(_) => "git_branch.dirty",
+            Self::Unreachable(_) => "git_branch.unreachable",
+            Self::Locked(_) => "git_branch.locked",
+            Self::Git(_) => "git_branch.git",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::NoSuchBranch(branch) => vec![("branch", branch.clone())],
+            Self::CheckedOutElsewhere { branch, path } => vec![("branch", branch.clone()), ("path", path.clone())],
+            Self::Busy(operation) => vec![("operation", operation.clone())],
+            Self::Dirty(files) => vec![("files", files.join(", "))],
+            Self::Unreachable(count) => vec![("count", count.to_string())],
+            Self::Locked(reason) => vec![("reason", reason.clone())],
+            // Git's own words: the frame is ours, the reason is its.
+            Self::Git(reason) => vec![("reason", reason.clone())],
+            Self::NotARepository | Self::NotAWorktree => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl GitBranchError {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        vec![
+            Self::NotARepository,
+            Self::NoSuchBranch("feature/x".into()),
+            Self::CheckedOutElsewhere { branch: "feature/x".into(), path: "/x".into() },
+            Self::Busy("rebase".into()),
+            Self::NotAWorktree,
+            Self::Dirty(vec!["a.rs".into(), "b.rs".into()]),
+            Self::Unreachable(3),
+            Self::Locked("held by another worktree".into()),
+            Self::Git("fatal: bad revision".into()),
+        ]
+    }
+}
+
+/// Why a worktree is not the window's to remove — the refusals before the
+/// folder is looked at, each with a code the catalog translates
+/// (`docs/65`): a refusal a command builds itself reaches the screen in
+/// English.
+#[derive(Debug, Error)]
+pub enum WorktreeError {
+    /// Its processes, terminals and watchers run in it until it is closed (F-8).
+    #[error("this worktree is an open folder — close it to remove it")]
+    StillOpen,
+    #[error("{path} is not a folder Kibo has opened")]
+    NotOpened { path: String },
+    /// A chat in a role has its own place already (a Kubernetes namespace, a
+    /// prototype's folder); there is no branch for it to move onto.
+    #[error("only an agent chat can move to a worktree")]
+    NeedsAgent,
+    #[error("this chat is already in its own worktree")]
+    AlreadyInOne,
+    /// A worktree is a branch checked out elsewhere: a folder that is not on
+    /// one — a plain directory, a detached HEAD — has nothing to build it from.
+    #[error("the chat's folder is not on a git branch")]
+    NoBranch,
+}
+
+impl crate::domain::ui_text::UiText for WorktreeError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::StillOpen => "worktree.still_open",
+            Self::NotOpened { .. } => "worktree.not_opened",
+            Self::NeedsAgent => "worktree.needs_agent",
+            Self::AlreadyInOne => "worktree.already_in_one",
+            Self::NoBranch => "worktree.no_branch",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::StillOpen => Vec::new(),
+            Self::NotOpened { path } => vec![("path", path.clone())],
+            Self::NeedsAgent | Self::AlreadyInOne | Self::NoBranch => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl WorktreeError {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        vec![Self::StillOpen, Self::NotOpened { path: "/x".into() }, Self::NeedsAgent, Self::AlreadyInOne, Self::NoBranch]
+    }
 }
 
 /// A linked worktree as removing it would find it.

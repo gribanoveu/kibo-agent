@@ -1,3 +1,4 @@
+import { t, type PluralBase } from "../lib/i18n";
 import type { HookItem } from "../lib/agentHooks";
 import type { McpServerItem } from "../lib/mcp";
 import type { ProviderView } from "../lib/settings";
@@ -25,7 +26,7 @@ function host(baseUrl: string): string {
 }
 
 function listed(names: string[]): string {
-  return names.length <= 3 ? names.join(", ") : `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`;
+  return names.length <= 3 ? names.join(", ") : t("ui.data.more" as PluralBase, { names: names.slice(0, 3).join(", "), count: names.length - 3 });
 }
 
 export function DataPolicy({ provider, debugLogging, mcpServers, hooks }: Props) {
@@ -36,42 +37,45 @@ export function DataPolicy({ provider, debugLogging, mcpServers, hooks }: Props)
       .map((server) => (/^https?:\/\//i.test(server.command) ? `${server.name} (${host(server.command)})` : server.name)) ?? null;
   const rows: { name: string; value: string; note: string }[] = [
     {
-      name: "Model provider",
-      value: provider ? `${host(provider.baseUrl)} (${provider.id})` : "none set up",
-      note: "Gets the conversation, including what the agent read from files. Besides MCP servers at a URL, the only place the app itself sends anything.",
+      name: t("ui.policy.provider"),
+      value: provider ? `${host(provider.baseUrl)} (${provider.id})` : t("ui.policy.provider.none"),
+      note: t("ui.policy.provider.note"),
     },
     {
-      name: "MCP servers",
-      value: enabled === null ? "…" : enabled.length ? listed(enabled) : "none enabled",
-      note: "Get what the model puts in a call — one at a URL over the network, with the headers in its entry. Every call asks first.",
+      name: t("ui.policy.mcp"),
+      value: enabled === null ? "…" : enabled.length ? listed(enabled) : t("ui.policy.mcp.none"),
+      note: t("ui.policy.mcp.note"),
     },
     {
-      name: "Hooks",
-      value: hooks === null ? "…" : hooks.length ? `${hooks.length} command${hooks.length === 1 ? "" : "s"}` : "none",
-      note: "Your own commands; they get each call's input and result, file contents included.",
+      name: t("ui.policy.hooks"),
+      value:
+        hooks === null
+          ? "…"
+          : hooks.length
+            ? t("ui.policy.hooks.count" as PluralBase, { count: hooks.length })
+            : t("ui.policy.hooks.none"),
+      note: t("ui.policy.hooks.note"),
     },
     {
-      name: "Catalog",
-      value: "when its page opens",
-      note: "Asks raw.githubusercontent.com — the app's own catalog — and any catalog you add for its list, and for an entry's files when you open, install or update it. Nothing of yours goes with it; the host sees your address and what you look at and install. A token typed in to install an MCP server goes into mcp.json only.",
+      name: t("ui.policy.catalog"),
+      value: t("ui.policy.catalog.value"),
+      note: t("ui.policy.catalog.note"),
     },
     {
-      name: "Agent commands",
-      value: "can reach the network",
-      note: "A command that runs curl, ssh, git push and the like asks every time, even when commands are always allowed — but not in Auto. Code run by python or node is not seen.",
+      name: t("ui.policy.commands"),
+      value: t("ui.policy.commands.value"),
+      note: t("ui.policy.commands.note"),
     },
     {
-      name: "Request log",
-      value: debugLogging ? "on" : "off",
-      note: debugLogging
-        ? "Every request is written whole to ~/.kibo/logs, on this machine."
-        : "Nothing about requests is written to disk.",
+      name: t("ui.policy.log"),
+      value: debugLogging ? t("ui.policy.log.on") : t("ui.policy.log.off"),
+      note: debugLogging ? t("ui.policy.log.on.note") : t("ui.policy.log.off.note"),
     },
   ];
 
   return (
-    <section className="data-policy" aria-label="Where your data goes">
-      <h3 className="data-policy-title">Where your data goes</h3>
+    <section className="data-policy" aria-label={t("ui.policy.title")}>
+      <h3 className="data-policy-title">{t("ui.policy.title")}</h3>
       <dl className="data-policy-rows">
         {rows.map((row) => (
           <div className="data-policy-row" key={row.name}>
@@ -84,8 +88,7 @@ export function DataPolicy({ provider, debugLogging, mcpServers, hooks }: Props)
         ))}
       </dl>
       <p className="data-policy-note">
-        Everything else stays in ~/.kibo: chats, the index (embeddings are computed on this machine) and
-        the tool log, with file contents cut out. No telemetry.
+        {t("ui.policy.rest")}
       </p>
     </section>
   );

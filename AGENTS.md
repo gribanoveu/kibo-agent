@@ -35,7 +35,7 @@ bun add <pkg>                       # add a JS dependency
 
 Run `bun run tsc --noEmit` and `cargo check` before considering a change done. If tests exist for the touched area, run them too — don't assume green.
 
-`bun run tauri dev second` runs a second dev instance beside the first: `scripts/tauri.ts` hands the CLI `src-tauri/tauri.dev.conf.json`, which gives it the identifier `com.kibo.agent.dev` and vite port 1422, so the first instance's single-instance lock does not turn it away. The data in `~/.kibo` is shared between the two.
+`bun run tauri dev second` runs a second dev instance beside the first: `scripts/tauri.ts` hands the CLI `src-tauri/tauri.dev.conf.json`, which gives it the identifier `com.kibo.agent.dev` and vite port 1422, so the first instance's single-instance lock does not turn it away, and sets `KIBO_APP_DIR=~/.kibo-dev` so its settings, sealed keys, chats and board are its own rather than the first instance's. `KIBO_APP_DIR` names the app directory for any build — an absolute path, ignored when relative; unset, it is `~/.kibo` (`infra/app_dir.rs`).
 
 ## Architecture
 
@@ -119,6 +119,7 @@ A clock that only redraws elapsed time (`ChatPanel`) is not polling.
 
 ## Style
 
+- Design and work with a maintainer's eye: maintainability over cleverness, the hidden couplings and contracts that will break as the codebase evolves, and tests complete enough to catch that breakage.
 - Prefer immutable data and explicit, exhaustive error handling (`match` over ignoring `Err`).
 - Keep abstractions proportionate to actual need — don't add a layer, trait, or generic parameter for a hypothetical future case.
 - Match existing patterns in the file/module you're editing before introducing a new one.
@@ -131,6 +132,8 @@ A clock that only redraws elapsed time (`ChatPanel`) is not polling.
 The pattern for a dropdown is a `<button>` trigger plus a `role="listbox"` menu of `role="option"` buttons, dismissed by an outside `pointerdown` or `Escape`. It is written once, in `src/components/Dropdown.tsx` — use that component instead of a second implementation (`Composer`, `Sidebar`, `ChatMenu` and `ToolLog` all do). The same applies to anything else the platform would draw its own way: dialogs go through `src/components/Modal.tsx`, never `alert`/`confirm`.
 
 **A key the app answers to is an entry in `src/lib/shortcuts.ts`.** A window-wide one is handled through `useShortcuts({ id: handler })`; a key local to one component checks `matches(e, id)` instead of spelling out `e.key`. The shortcuts dialog and the menus' hints are drawn from that registry, so a key written anywhere else is one the user is never told about.
+
+**A text the window shows is asked of the catalog, never written in the component.** `t("ui.…")` for a label, a hint, a button, a tooltip; an error the backend names goes through its code (`UiText` in Rust, `errorText` here), not a sentence built where it was checked. `src/locales/{en,ru}.json` hold both languages, and three tests hold the pair: every key is translated, every count has its forms, and `src/__tests__/interfaceLanguage.test.ts` reads the JSX itself — a text node or a `title`/`aria-label`/`placeholder`/`text` literal that never went through `t()` fails it. A word that must stay English (a brand, a key's name, code the user pastes) is added to that test's `STAYS` list with the reason; a word added there to silence a finding is the bug. A count takes a `PluralBase` — the base key and its forms both, or «1 findings» reaches the screen (`docs/65-interface-language.md`).
 
 Colours, spacing and fonts come from the tokens in `src/styles/tokens.css` (`--bg-*`, `--text-*`, `--border`, `--accent`, `--font-ui*`). A literal hex or pixel font size in a component is a bug: it will not follow the user's theme or font-size preference.
 

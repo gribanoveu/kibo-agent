@@ -12,6 +12,8 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::ui_text::UiText;
+
 /// Past this the board is a backlog nobody reads, and the model's `list`
 /// would cost every turn that calls it. The archive does not count.
 pub const MAX_CARDS: usize = 200;
@@ -117,8 +119,12 @@ pub enum BoardChange {
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum BoardError {
-    #[error("no card with id {id} — the board has: {}", if .ids.is_empty() { "no cards".to_string() } else { .ids.join(", ") })]
+    #[error("no card with id {id} — the board has: {}", .ids.join(", "))]
     NotFound { id: String, ids: Vec<String> },
+    /// The same refusal on a board with nothing on it: "{ids}" of an empty
+    /// board is no sentence at all.
+    #[error("no card with id {id} — the board has no cards")]
+    NotFoundEmpty { id: String },
     #[error("a card needs a title")]
     EmptyTitle,
     #[error("the title is {0} characters; keep it under {MAX_TITLE_CHARS} and put the rest in the note")]
@@ -145,6 +151,73 @@ pub enum BoardError {
     Full,
     #[error("the board could not be read or saved: {0}")]
     Store(String),
+}
+
+impl UiText for BoardError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::NotFound { .. } => "board.not_found",
+            Self::NotFoundEmpty { .. } => "board.not_found_empty",
+            Self::EmptyTitle => "board.empty_title",
+            Self::TitleTooLong(_) => "board.title_too_long",
+            Self::NoteTooLong(_) => "board.note_too_long",
+            Self::BadDue(_) => "board.bad_due",
+            Self::EmptyComment => "board.empty_comment",
+            Self::CommentTooLong(_) => "board.comment_too_long",
+            Self::TooManyComments => "board.too_many_comments",
+            Self::BadTime(_) => "board.bad_time",
+            Self::TagTooLong(_) => "board.tag_too_long",
+            Self::TooManyTags => "board.too_many_tags",
+            Self::NoComment { .. } => "board.no_comment",
+            Self::Full => "board.full",
+            Self::Store(_) => "board.store",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::NotFound { id, ids } => vec![("id", id.clone()), ("ids", ids.join(", "))],
+            Self::NotFoundEmpty { id } => vec![("id", id.clone())],
+            // The quotes are the message's: a date the model wrote is shown as written.
+            Self::BadDue(due) => vec![("due", format!("{due:?}"))],
+            Self::BadTime(at) => vec![("at", format!("{at:?}"))],
+            Self::TitleTooLong(count) => vec![("count", count.to_string()), ("max", MAX_TITLE_CHARS.to_string())],
+            Self::NoteTooLong(count) => vec![("count", count.to_string()), ("max", MAX_NOTE_CHARS.to_string())],
+            Self::CommentTooLong(count) => vec![("count", count.to_string()), ("max", MAX_COMMENT_CHARS.to_string())],
+            Self::TagTooLong(count) => vec![("count", count.to_string()), ("max", MAX_TAG_CHARS.to_string())],
+            Self::TooManyComments => vec![("max", MAX_COMMENTS.to_string())],
+            Self::TooManyTags => vec![("max", MAX_TAGS.to_string())],
+            Self::Full => vec![("max", MAX_CARDS.to_string())],
+            Self::NoComment { id, comment } => vec![("id", id.clone()), ("comment", comment.to_string())],
+            Self::Store(reason) => vec![("reason", reason.clone())],
+            Self::EmptyTitle | Self::EmptyComment => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl BoardError {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        vec![
+            Self::NotFound { id: "c1".into(), ids: vec!["c2".into(), "c3".into()] },
+            Self::NotFoundEmpty { id: "c1".into() },
+            Self::EmptyTitle,
+            Self::TitleTooLong(MAX_TITLE_CHARS + 1),
+            Self::NoteTooLong(MAX_NOTE_CHARS + 1),
+            Self::BadDue("31 February".into()),
+            Self::EmptyComment,
+            Self::CommentTooLong(MAX_COMMENT_CHARS + 1),
+            Self::TooManyComments,
+            Self::BadTime("yesterday".into()),
+            Self::TagTooLong(MAX_TAG_CHARS + 1),
+            Self::TooManyTags,
+            Self::NoComment { id: "c1".into(), comment: 7 },
+            Self::Full,
+            Self::Store("disk full".into()),
+        ]
+    }
 }
 
 /// The board changed — by the model or on the page. A signal to read it again.
@@ -324,9 +397,13 @@ pub fn with_keys(mut cards: Vec<Card>) -> Vec<Card> {
 
 fn position(cards: &[Card], id: &str) -> Result<usize, BoardError> {
     let wanted = number(id);
-    cards.iter().position(|c| c.id == id || (wanted.is_some() && number(&c.id) == wanted)).ok_or_else(|| BoardError::NotFound {
-        id: id.to_string(),
-        ids: cards.iter().map(|c| c.id.clone()).collect(),
+    cards.iter().position(|c| c.id == id || (wanted.is_some() && number(&c.id) == wanted)).ok_or_else(|| {
+        let ids: Vec<String> = cards.iter().map(|c| c.id.clone()).collect();
+        if ids.is_empty() {
+            BoardError::NotFoundEmpty { id: id.to_string() }
+        } else {
+            BoardError::NotFound { id: id.to_string(), ids }
+        }
     })
 }
 
@@ -429,7 +506,7 @@ mod tests {
         let err = apply(&two, &BoardChange::Move { id: "T9".into(), column: Column::Done, index: None }).unwrap_err();
         assert_eq!(err.to_string(), "no card with id T9 — the board has: T2, T1");
         let err = apply(&[], &BoardChange::Remove { id: "T1".into() }).unwrap_err();
-        assert_eq!(err.to_string(), "no card with id T1 — the board has: no cards");
+        assert_eq!(err.to_string(), "no card with id T1 — the board has no cards");
     }
 
     #[test]

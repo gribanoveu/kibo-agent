@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { useEffect, useRef, type ComponentType, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { matches } from "../lib/shortcuts";
@@ -9,6 +10,8 @@ type PageProps = {
   bar?: ReactNode;
   /** A `PageSheet` over the page while one is open: it moves nothing aside. */
   sheet?: ReactNode;
+  /** Names the page for the first-run tour, which rings it. */
+  tour?: string;
   children: ReactNode;
 };
 
@@ -18,9 +21,9 @@ type PageProps = {
  * window's title bar (App.tsx); `title` is what a screen reader calls the page.
  * Every page is drawn with it, so a new one only fills it in.
  */
-export function Page({ title, bar, sheet, children }: PageProps) {
+export function Page({ title, bar, sheet, tour, children }: PageProps) {
   return (
-    <section className="page" aria-label={title}>
+    <section className="page" aria-label={title} data-tour={tour}>
       {bar && <header className="page-bar">{bar}</header>}
       <div className="page-body">{children}</div>
       {sheet}
@@ -86,7 +89,7 @@ export function PageSheet({ icon: Icon, title, label, onClose, children }: Panel
           <Icon size={14} />
           {title}
         </h2>
-        <button type="button" className="page-sheet-close" title="Close panel" aria-label="Close panel" onClick={onClose}>
+        <button type="button" className="page-sheet-close" title={t("ui.panel.close")} aria-label={t("ui.panel.close")} onClick={onClose}>
           <X size={14} />
         </button>
       </div>

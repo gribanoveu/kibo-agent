@@ -100,12 +100,15 @@ describe("the settings dialog", () => {
 
   /// Auto leaves /review in English, and the hint says so: that is the case
   /// the setting exists for.
-  test("the reply language has its own section, and Auto says what it does to /review", () => {
+  test("the reply language has its own section, and Auto says it is the window's own", () => {
     const { languages } = dialog();
     fireEvent.click(screen.getByText("Language"));
     const group = screen.getByRole("radiogroup", { name: "Reply language" });
     expect(within(group).getByRole("radio", { name: "Auto" }).getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByText(/\/review has nothing you wrote to go by/)).toBeDefined();
+    // Auto is the interface's own language now, and it is always said: the
+    // label's tip says so, because `auto` used to mean "say nothing".
+    fireEvent.click(group.closest(".modal-field")?.querySelector(".info-tip-btn") as HTMLElement);
+    expect(screen.getByText(/said to the model on every turn/)).toBeDefined();
     fireEvent.click(within(group).getByRole("radio", { name: "Русский" }));
     expect(languages).toEqual(["russian"]);
   });
@@ -135,7 +138,7 @@ describe("the settings dialog", () => {
       expect(titles[i - 1].compareDocumentPosition(titles[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
     expect(screen.getByText("/Users/me/.agents/skills")).toBeDefined();
-    expect(screen.getByText("3/4")).toBeDefined();
+    expect(screen.getByText("3 of 4 folders read")).toBeDefined();
 
     fireEvent.click(screen.getAllByRole("button", { pressed: false })[0]);
     fireEvent.click(screen.getAllByRole("button", { pressed: true })[0]);
@@ -166,8 +169,8 @@ describe("the settings dialog", () => {
     const { sizes } = dialog();
     fireEvent.click(screen.getByText("Appearance"));
 
-    expect(screen.getByRole("radio", { name: "large" }).getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(screen.getByRole("radio", { name: "small" }));
+    expect(screen.getByRole("radio", { name: "Large" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("radio", { name: "Small" }));
     expect(sizes).toEqual(["small"]);
   });
 
@@ -175,8 +178,8 @@ describe("the settings dialog", () => {
     const { wraps } = dialog();
     fireEvent.click(screen.getByText("Appearance"));
     const group = screen.getByRole("radiogroup", { name: "Long lines in the file viewer" });
-    expect(group.querySelector('[aria-checked="true"]')?.textContent).toBe("wrap");
-    fireEvent.click(screen.getByRole("radio", { name: "scroll sideways" }));
+    expect(group.querySelector('[aria-checked="true"]')?.textContent).toBe("Wrap");
+    fireEvent.click(screen.getByRole("radio", { name: "Scroll sideways" }));
     expect(wraps).toEqual([false]);
   });
 
@@ -185,11 +188,11 @@ describe("the settings dialog", () => {
     fireEvent.click(screen.getByText("Notifications"));
     expect(screen.getAllByRole("switch").every((s) => s.getAttribute("aria-checked") === "true")).toBe(true);
     // A card has no sound to switch: in Ask one comes with every step that writes.
-    expect(screen.queryByRole("switch", { name: "Waiting for approval: sound" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Waiting for approval: Sound" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("switch", { name: "Finished: sound" }));
-    fireEvent.click(screen.getByRole("switch", { name: "Failed: sound" }));
-    fireEvent.click(screen.getByRole("switch", { name: "Waiting for approval: notification" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Finished: Sound" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Failed: Sound" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Waiting for approval: Notification" }));
     expect(alerts).toEqual([
       { ...DEFAULT_ALERTS, sound: { done: false, failed: true } },
       { ...DEFAULT_ALERTS, sound: { done: true, failed: false } },
@@ -201,8 +204,8 @@ describe("the settings dialog", () => {
     const { logging } = dialog();
     fireEvent.click(screen.getByText("Privacy"));
 
-    expect(screen.getByRole("radio", { name: "off" }).getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(screen.getByRole("radio", { name: "on" }));
+    expect(screen.getByRole("radio", { name: "Off" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("radio", { name: "On" }));
     expect(logging).toEqual([true]);
   });
 

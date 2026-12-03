@@ -37,8 +37,11 @@
 .artifacts-crumb-sep {
   color: var(--text-faint);
 }
+/* The figures sit at the far end of the bar, whether or not a trail of crumbs
+   stands before them — the first page has none. */
 .artifacts-space {
   flex: 0 0 auto;
+  margin-left: auto;
   color: var(--text-faint);
   font-size: var(--fs-sm);
   white-space: nowrap;

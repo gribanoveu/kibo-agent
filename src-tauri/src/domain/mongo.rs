@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use thiserror::Error;
 
+use super::ui_text::UiText;
+
 /// A saved connection, as it is sealed: the URI carries the password.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Connection {
@@ -222,12 +224,16 @@ pub enum MongoError {
     BadUri(String),
     #[error("a connection needs a name")]
     NoName,
-    #[error("{what}: {error}")]
-    BadInput { what: &'static str, error: ParseError },
-    #[error("{what} must be {expected}")]
-    WrongShape { what: &'static str, expected: &'static str },
-    #[error("{field}: {error}")]
-    BadValue { field: String, error: ParseError },
+    /// The parser's own sentence, with where it stopped — the box it came
+    /// from says what was being typed.
+    #[error(transparent)]
+    BadInput(ParseError),
+    #[error(transparent)]
+    WrongShape(Shape),
+    /// A value typed for one field of a document: the field is the user's own
+    /// key path, and a card sets several at once — the message names which.
+    #[error("the value for {field} is not one mongosh reads — line {line}, column {column}")]
+    BadValue { field: String, line: usize, column: usize },
     #[error("the _id cannot change — insert a copy and delete this one instead")]
     IdChanged,
     #[error("no document has that _id any more — it was deleted or changed elsewhere")]
@@ -253,6 +259,83 @@ pub enum MongoError {
     SameName { name: String, count: usize },
     #[error("this pipeline writes with {0}, and the agent only reads — leave the stage out")]
     Writes(&'static str),
+}
+
+impl UiText for MongoError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::NoConnection(_) => "mongo.no_connection",
+            Self::BadUri(_) => "mongo.bad_uri",
+            Self::NoName => "mongo.no_name",
+            Self::BadInput(error) => error.code(),
+            Self::BadValue { .. } => "mongo.bad_value",
+            Self::WrongShape(shape) => shape.code(),
+            Self::IdChanged => "mongo.id_changed",
+            Self::Gone => "mongo.gone",
+            Self::TimedOut => "mongo.timed_out",
+            Self::FindClosed => "mongo.find_closed",
+            Self::PartlyInserted { .. } => "mongo.partly_inserted",
+            Self::Unconfirmed { .. } => "mongo.unconfirmed",
+            Self::Server(_) => "mongo.server",
+            Self::Store(_) => "mongo.store",
+            Self::NoneOpen => "mongo.none_open",
+            Self::NotOpen { .. } => "mongo.not_open",
+            Self::SameName { .. } => "mongo.same_name",
+            Self::Writes(_) => "mongo.writes",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::NoConnection(name) => vec![("name", name.clone())],
+            Self::BadUri(reason) => vec![("reason", reason.clone())],
+            // The parser's own words, with where they stopped: the frame is ours.
+            Self::BadInput(error) => error.params(),
+            Self::BadValue { field, line, column } => {
+                vec![("field", field.clone()), ("line", line.to_string()), ("column", column.to_string())]
+            }
+            Self::WrongShape(shape) => shape.params(),
+            Self::PartlyInserted { inserted, total, reason } => {
+                vec![("inserted", inserted.to_string()), ("total", total.to_string()), ("reason", reason.clone())]
+            }
+            Self::Unconfirmed { inserted, reason } => vec![("inserted", inserted.to_string()), ("reason", reason.clone())],
+            // The server's answer, and the store's: foreign text under our frame.
+            Self::Server(reason) | Self::Store(reason) => vec![("reason", reason.clone())],
+            Self::NotOpen { name, open } => vec![("name", name.clone()), ("open", open.clone())],
+            Self::SameName { name, count } => vec![("name", name.clone()), ("count", count.to_string())],
+            Self::Writes(stage) => vec![("stage", (*stage).to_string())],
+            Self::NoName | Self::IdChanged | Self::Gone | Self::TimedOut | Self::FindClosed | Self::NoneOpen => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl MongoError {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        let parse = || ParseError { line: 1, column: 2, kind: ParseKind::AfterValue };
+        vec![
+            Self::NoConnection("Local".into()),
+            Self::BadUri("a connection string starts with mongodb:// or mongodb+srv://".into()),
+            Self::NoName,
+            Self::BadInput(parse()),
+            Self::WrongShape(Shape::AndNeedsConditions),
+            Self::BadValue { field: "op.n".into(), line: 1, column: 2 },
+            Self::IdChanged,
+            Self::Gone,
+            Self::TimedOut,
+            Self::FindClosed,
+            Self::PartlyInserted { inserted: 2, total: 3, reason: "duplicate key".into() },
+            Self::Unconfirmed { inserted: 2, reason: "write concern not met".into() },
+            Self::Server("connection refused".into()),
+            Self::Store("disk full".into()),
+            Self::NoneOpen,
+            Self::NotOpen { name: "Local".into(), open: "Local, Staging".into() },
+            Self::SameName { name: "Local".into(), count: 2 },
+            Self::Writes("$out"),
+        ]
+    }
 }
 
 /// A `mongodb://` or `mongodb+srv://` URI with a host. The driver checks the
@@ -336,33 +419,328 @@ fn secret_option(key: &str) -> bool {
     ["password", "token", "secret", "authmechanismproperties"].iter().any(|word| key.contains(word))
 }
 
-/// Where a parse stopped, counted from 1 as an editor counts.
+/// What the parser found wrong, as one of a fixed set of sentences: a code
+/// per kind is what lets the window say it in its own language
+/// (`docs/65-interface-language.md`, LC-12d).
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[error("line {line}, column {column}: {message}")]
+pub enum ParseKind {
+    #[error("unexpected text after the value")]
+    AfterValue,
+    #[error("expected '{want}'")]
+    Expected { want: char },
+    #[error("nested deeper than {max} levels")]
+    TooDeep { max: usize },
+    #[error("expected a value")]
+    ExpectedValue,
+    #[error("unexpected '{found}'")]
+    Unexpected { found: char },
+    #[error("expected ',' or '{close}'")]
+    ListSeparator { close: char },
+    #[error("expected a field name")]
+    ExpectedFieldName,
+    #[error("the string is not closed")]
+    StringNotClosed,
+    #[error("an octal escape is not read — write \\u0001 for code 1")]
+    OctalEscape,
+    #[error("expected two hex digits after \\x")]
+    TwoHexDigits,
+    #[error("expected four hex digits after \\u")]
+    FourHexDigits,
+    #[error("expected hex digits and a closing brace after \\u")]
+    BracedHexDigits,
+    #[error("\\u{code:04X} is half of a pair — its other half is missing")]
+    HalfOfPair { code: u32 },
+    #[error("the character code {code:X} is past the last one, 10FFFF")]
+    PastLastChar { code: u32 },
+    #[error("the /regex/ is not closed")]
+    RegexNotClosed,
+    #[error("'{found}' is not a regex option (i, m, s, x)")]
+    RegexOption { found: char },
+    #[error("expected a number after '-'")]
+    NumberAfterMinus,
+    #[error("\"{text}\" is not a number")]
+    NotANumber { text: String },
+    #[error("\"{name}\" is not a value — a string needs quotes")]
+    NotAValue { name: String },
+    // The constructors' own refusals: what an `ObjectId(…)` or a `Date(…)`
+    // takes, said where it is read.
+    #[error("{name} takes {what} in quotes")]
+    CallWantsQuotes { name: String, what: String },
+    #[error("{name} takes a whole number")]
+    CallWantsWhole { name: String },
+    #[error("ObjectId takes 24 hex digits")]
+    ObjectIdHex,
+    #[error("{name} takes milliseconds since 1970 as a whole number")]
+    DateWantsWhole { name: String },
+    #[error("{name} takes a date, '2024-05-01T10:00:00Z'")]
+    DateWantsDate { name: String },
+    #[error("{name} takes a number that fits 32 bits")]
+    Int32 { name: String },
+    #[error("Double takes a number")]
+    DoubleWantsNumber,
+    #[error("UUID takes 32 hex digits, dashes allowed")]
+    UuidHex,
+    #[error("BinData's subtype is 0–255")]
+    BinDataSubtype,
+    #[error("BinData takes a subtype and base64 in quotes: BinData(0, 'AQI=')")]
+    BinDataArguments,
+    #[error("Timestamp takes seconds and an increment, like 1700000000 and 1")]
+    TimestampArguments,
+    #[error("{name}(…) is not something this can read — ObjectId, ISODate, NumberLong, NumberDecimal, UUID…")]
+    UnknownConstructor { name: String },
+    #[error("\"{text}\" is not a date — 2024-05-01 or 2024-05-01T10:00:00Z")]
+    NotADate { text: String },
+}
+
+impl UiText for ParseKind {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::AfterValue => "mongo.parse.after_value",
+            Self::Expected { .. } => "mongo.parse.expected",
+            Self::TooDeep { .. } => "mongo.parse.too_deep",
+            Self::ExpectedValue => "mongo.parse.expected_value",
+            Self::Unexpected { .. } => "mongo.parse.unexpected",
+            Self::ListSeparator { .. } => "mongo.parse.list_separator",
+            Self::ExpectedFieldName => "mongo.parse.field_name",
+            Self::StringNotClosed => "mongo.parse.string_not_closed",
+            Self::OctalEscape => "mongo.parse.octal_escape",
+            Self::TwoHexDigits => "mongo.parse.two_hex_digits",
+            Self::FourHexDigits => "mongo.parse.four_hex_digits",
+            Self::BracedHexDigits => "mongo.parse.braced_hex_digits",
+            Self::HalfOfPair { .. } => "mongo.parse.half_of_pair",
+            Self::PastLastChar { .. } => "mongo.parse.past_last_char",
+            Self::RegexNotClosed => "mongo.parse.regex_not_closed",
+            Self::RegexOption { .. } => "mongo.parse.regex_option",
+            Self::NumberAfterMinus => "mongo.parse.number_after_minus",
+            Self::NotANumber { .. } => "mongo.parse.not_a_number",
+            Self::NotAValue { .. } => "mongo.parse.not_a_value",
+            Self::CallWantsQuotes { .. } => "mongo.parse.call_wants_quotes",
+            Self::CallWantsWhole { .. } => "mongo.parse.call_wants_whole",
+            Self::ObjectIdHex => "mongo.parse.object_id_hex",
+            Self::DateWantsWhole { .. } => "mongo.parse.date_wants_whole",
+            Self::DateWantsDate { .. } => "mongo.parse.date_wants_date",
+            Self::Int32 { .. } => "mongo.parse.int32",
+            Self::DoubleWantsNumber => "mongo.parse.double_wants_number",
+            Self::UuidHex => "mongo.parse.uuid_hex",
+            Self::BinDataSubtype => "mongo.parse.bin_data_subtype",
+            Self::BinDataArguments => "mongo.parse.bin_data_arguments",
+            Self::TimestampArguments => "mongo.parse.timestamp_arguments",
+            Self::UnknownConstructor { .. } => "mongo.parse.unknown_constructor",
+            Self::NotADate { .. } => "mongo.parse.not_a_date",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::Expected { want } => vec![("want", want.to_string())],
+            Self::TooDeep { max } => vec![("max", max.to_string())],
+            Self::Unexpected { found } | Self::RegexOption { found } => vec![("found", found.to_string())],
+            Self::ListSeparator { close } => vec![("close", close.to_string())],
+            Self::HalfOfPair { code } => vec![("code", format!("{code:04X}"))],
+            Self::PastLastChar { code } => vec![("code", format!("{code:X}"))],
+            Self::NotANumber { text } | Self::NotADate { text } => vec![("text", text.clone())],
+            Self::NotAValue { name } => vec![("name", name.clone())],
+            Self::CallWantsQuotes { name, what } => vec![("name", name.clone()), ("what", what.clone())],
+            Self::CallWantsWhole { name } | Self::DateWantsWhole { name } | Self::DateWantsDate { name } | Self::Int32 { name } | Self::UnknownConstructor { name } => {
+                vec![("name", name.clone())]
+            }
+            Self::AfterValue
+            | Self::ExpectedValue
+            | Self::ExpectedFieldName
+            | Self::StringNotClosed
+            | Self::OctalEscape
+            | Self::TwoHexDigits
+            | Self::FourHexDigits
+            | Self::BracedHexDigits
+            | Self::RegexNotClosed
+            | Self::NumberAfterMinus
+            | Self::ObjectIdHex
+            | Self::DoubleWantsNumber
+            | Self::UuidHex
+            | Self::BinDataSubtype
+            | Self::BinDataArguments
+            | Self::TimestampArguments => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl ParseKind {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        vec![
+            Self::AfterValue,
+            Self::Expected { want: '}' },
+            Self::TooDeep { max: MAX_DEPTH },
+            Self::ExpectedValue,
+            Self::Unexpected { found: '}' },
+            Self::ListSeparator { close: ']' },
+            Self::ExpectedFieldName,
+            Self::StringNotClosed,
+            Self::OctalEscape,
+            Self::TwoHexDigits,
+            Self::FourHexDigits,
+            Self::BracedHexDigits,
+            Self::HalfOfPair { code: 0xD83D },
+            Self::PastLastChar { code: 0x110000 },
+            Self::RegexNotClosed,
+            Self::RegexOption { found: 'q' },
+            Self::NumberAfterMinus,
+            Self::NotANumber { text: "1..2".into() },
+            Self::NotAValue { name: "nul".into() },
+            Self::CallWantsQuotes { name: "ObjectId".into(), what: "24 hex digits".into() },
+            Self::CallWantsWhole { name: "NumberLong".into() },
+            Self::ObjectIdHex,
+            Self::DateWantsWhole { name: "ISODate".into() },
+            Self::DateWantsDate { name: "ISODate".into() },
+            Self::Int32 { name: "NumberInt".into() },
+            Self::DoubleWantsNumber,
+            Self::UuidHex,
+            Self::BinDataSubtype,
+            Self::BinDataArguments,
+            Self::TimestampArguments,
+            Self::UnknownConstructor { name: "Code".into() },
+            Self::NotADate { text: "yesterday".into() },
+        ]
+    }
+}
+
+/// Where a parse stopped, counted from 1 as an editor counts, and what it found.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("line {line}, column {column}: {kind}")]
 pub struct ParseError {
     pub line: usize,
     pub column: usize,
-    pub message: String,
+    pub kind: ParseKind,
+}
+
+impl UiText for ParseError {
+    /// The kind's code: one catalog sentence per kind, the position among its
+    /// parameters — `mongo.parse.expected_value` is "line {line}, column
+    /// {column}: expected a value".
+    fn code(&self) -> &'static str {
+        self.kind.code()
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        let mut params = self.kind.params();
+        params.push(("line", self.line.to_string()));
+        params.push(("column", self.column.to_string()));
+        params
+    }
+}
+
+#[cfg(test)]
+impl ParseError {
+    /// One per kind — the catalog test checks each code and its text, the
+    /// position being part of every sentence.
+    pub fn ui_samples() -> Vec<Self> {
+        ParseKind::ui_samples().into_iter().map(|kind| Self { line: 1, column: 2, kind }).collect()
+    }
+}
+
+/// What a value should have been, in the words of the place it came from:
+/// one sentence per case, so the code translates whole — a filter's own
+/// words around a shape that is the same everywhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum Shape {
+    #[error("a filter must be one document")]
+    Filter,
+    #[error("a sort must be one document")]
+    Sort,
+    #[error("a projection must be one document")]
+    Projection,
+    #[error("an index's keys must be one document")]
+    IndexKeys,
+    #[error("a document must be one object")]
+    Document,
+    #[error("documents must be one document or an array of them")]
+    Documents,
+    #[error("a pipeline must be an array of stages")]
+    Pipeline,
+    #[error("a change needs at least one field")]
+    ChangeNeedsField,
+    #[error("a field to edit is named without a dot or a leading $ — edit the whole document")]
+    FieldToEdit,
+    #[error("a field to search by is named without a dot or a leading $")]
+    FieldToSearch,
+    #[error("the filter's $and must be an array of conditions")]
+    AndNeedsConditions,
+    #[error("a replacement document needs at least one field — delete the document to remove it")]
+    ReplacementNeedsFields,
+    #[error("an index's keys are a field and its order, like name: 1")]
+    IndexKeysNeedOrder,
+    #[error("a new collection is named, in a named database")]
+    NewCollectionNeedsNames,
+}
+
+impl UiText for Shape {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::Filter => "mongo.shape.filter",
+            Self::Sort => "mongo.shape.sort",
+            Self::Projection => "mongo.shape.projection",
+            Self::IndexKeys => "mongo.shape.index_keys",
+            Self::Document => "mongo.shape.document",
+            Self::Documents => "mongo.shape.documents",
+            Self::Pipeline => "mongo.shape.pipeline",
+            Self::ChangeNeedsField => "mongo.shape.change_needs_field",
+            Self::FieldToEdit => "mongo.shape.field_to_edit",
+            Self::FieldToSearch => "mongo.shape.field_to_search",
+            Self::AndNeedsConditions => "mongo.shape.and_needs_conditions",
+            Self::ReplacementNeedsFields => "mongo.shape.replacement_needs_fields",
+            Self::IndexKeysNeedOrder => "mongo.shape.index_keys_need_order",
+            Self::NewCollectionNeedsNames => "mongo.shape.new_collection_needs_names",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        Vec::new()
+    }
+}
+
+#[cfg(test)]
+impl Shape {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        vec![
+            Self::Filter,
+            Self::Sort,
+            Self::Projection,
+            Self::IndexKeys,
+            Self::Document,
+            Self::Documents,
+            Self::Pipeline,
+            Self::ChangeNeedsField,
+            Self::FieldToEdit,
+            Self::FieldToSearch,
+            Self::AndNeedsConditions,
+            Self::ReplacementNeedsFields,
+            Self::IndexKeysNeedOrder,
+            Self::NewCollectionNeedsNames,
+        ]
+    }
 }
 
 /// A filter, a projection, a sort, an index's keys: one document. Nothing
 /// typed is the empty one.
-pub fn parse_document(text: &str, what: &'static str) -> Result<Map<String, Value>, MongoError> {
+pub fn parse_document(text: &str, shape: Shape) -> Result<Map<String, Value>, MongoError> {
     if text.trim().is_empty() {
         return Ok(Map::new());
     }
-    match parse(text).map_err(|error| MongoError::BadInput { what, error })? {
+    match parse(text).map_err(MongoError::BadInput)? {
         Value::Object(map) => Ok(map),
-        _ => Err(MongoError::WrongShape { what, expected: "a document, { … }" }),
+        _ => Err(MongoError::WrongShape(shape)),
     }
 }
 
 /// Documents to insert: one, or an array of them.
-pub fn parse_documents(text: &str, what: &'static str) -> Result<Vec<Map<String, Value>>, MongoError> {
-    const EXPECTED: &str = "a document { … } or an array of them [ { … }, … ]";
-    let documents = parse_list(text, what, EXPECTED)?;
+pub fn parse_documents(text: &str) -> Result<Vec<Map<String, Value>>, MongoError> {
+    let documents = parse_list(text, Shape::Documents)?;
     if documents.is_empty() {
-        return Err(MongoError::WrongShape { what, expected: EXPECTED });
+        return Err(MongoError::WrongShape(Shape::Documents));
     }
     Ok(documents)
 }
@@ -373,7 +751,7 @@ pub fn parse_pipeline(text: &str) -> Result<Vec<Map<String, Value>>, MongoError>
     if text.trim().is_empty() {
         return Ok(Vec::new());
     }
-    parse_list(text, "the pipeline", "an array of stages, [ { $match: … }, … ]")
+    parse_list(text, Shape::Pipeline)
 }
 
 /// The stage that writes the results into a collection, `$out` or `$merge`:
@@ -393,15 +771,15 @@ pub struct FieldChange {
 /// The update that sets every field `changes` names: `{ $set: { "a.0.b": … } }`.
 pub fn set_fields(changes: &[FieldChange]) -> Result<Map<String, Value>, MongoError> {
     if changes.is_empty() {
-        return Err(MongoError::WrongShape { what: "the change", expected: "at least one field" });
+        return Err(MongoError::WrongShape(Shape::ChangeNeedsField));
     }
     let mut set = Map::new();
     for FieldChange { path, text } in changes {
         if path.first().is_some_and(|key| key == "_id") {
             return Err(MongoError::IdChanged);
         }
-        let field = dotted(path).ok_or(MongoError::WrongShape { what: "a field", expected: "named without a dot or a leading $ to be edited alone — edit the whole document" })?;
-        let value = parse(text).map_err(|error| MongoError::BadValue { field: field.clone(), error })?;
+        let field = dotted(path).ok_or(MongoError::WrongShape(Shape::FieldToEdit))?;
+        let value = parse(text).map_err(|error| MongoError::BadValue { field: field.clone(), line: error.line, column: error.column })?;
         set.insert(field, value);
     }
     Ok(Map::from_iter([("$set".to_string(), Value::Object(set))]))
@@ -411,9 +789,9 @@ pub fn set_fields(changes: &[FieldChange]) -> Result<Map<String, Value>, MongoEr
 /// `text`, or with `exclude` not equal. The same field with another value
 /// already there stays, the two then under `$and`.
 pub fn add_condition(filter: &str, path: &[String], text: &str, exclude: bool) -> Result<String, MongoError> {
-    let mut filter = parse_document(filter, "the filter")?;
-    let field = dotted(path).ok_or(MongoError::WrongShape { what: "a field", expected: "named without a dot or a leading $ to be searched by" })?;
-    let value = parse(text).map_err(|error| MongoError::BadValue { field: field.clone(), error })?;
+    let mut filter = parse_document(filter, Shape::Filter)?;
+    let field = dotted(path).ok_or(MongoError::WrongShape(Shape::FieldToSearch))?;
+    let value = parse(text).map_err(|error| MongoError::BadValue { field: field.clone(), line: error.line, column: error.column })?;
     let condition = if exclude { Value::Object(Map::from_iter([("$ne".to_string(), value)])) } else { value };
     match filter.get(&field) {
         None => {
@@ -425,7 +803,7 @@ pub fn add_condition(filter: &str, path: &[String], text: &str, exclude: bool) -
             match filter.entry("$and").or_insert_with(|| Value::Array(Vec::new())) {
                 Value::Array(all) if all.contains(&one) => {}
                 Value::Array(all) => all.push(one),
-                _ => return Err(MongoError::WrongShape { what: "the filter's $and", expected: "an array of conditions" }),
+                _ => return Err(MongoError::WrongShape(Shape::AndNeedsConditions)),
             }
         }
     }
@@ -439,12 +817,12 @@ fn dotted(path: &[String]) -> Option<String> {
 }
 
 /// One document, or an array of nothing else.
-fn parse_list(text: &str, what: &'static str, expected: &'static str) -> Result<Vec<Map<String, Value>>, MongoError> {
-    let shape = || MongoError::WrongShape { what, expected };
-    match parse(text).map_err(|error| MongoError::BadInput { what, error })? {
+fn parse_list(text: &str, shape: Shape) -> Result<Vec<Map<String, Value>>, MongoError> {
+    let bad = || MongoError::WrongShape(shape);
+    match parse(text).map_err(MongoError::BadInput)? {
         Value::Object(map) => Ok(vec![map]),
-        Value::Array(items) => items.into_iter().map(|item| if let Value::Object(map) = item { Ok(map) } else { Err(shape()) }).collect(),
-        _ => Err(shape()),
+        Value::Array(items) => items.into_iter().map(|item| if let Value::Object(map) = item { Ok(map) } else { Err(bad()) }).collect(),
+        _ => Err(bad()),
     }
 }
 
@@ -454,7 +832,7 @@ pub fn parse(text: &str) -> Result<Value, ParseError> {
     let value = parser.value()?;
     parser.skip_space();
     if parser.at < parser.chars.len() {
-        return Err(parser.error("unexpected text after the value"));
+        return Err(parser.error(ParseKind::AfterValue));
     }
     Ok(value)
 }
@@ -471,11 +849,11 @@ struct Parser {
 }
 
 impl Parser {
-    fn error(&self, message: impl Into<String>) -> ParseError {
+    fn error(&self, kind: ParseKind) -> ParseError {
         let before = &self.chars[..self.at.min(self.chars.len())];
         let line = before.iter().filter(|&&c| c == '\n').count() + 1;
         let column = before.iter().rev().take_while(|&&c| c != '\n').count() + 1;
-        ParseError { line, column, message: message.into() }
+        ParseError { line, column, kind }
     }
 
     fn peek(&self) -> Option<char> {
@@ -494,13 +872,13 @@ impl Parser {
             self.at += 1;
             Ok(())
         } else {
-            Err(self.error(format!("expected '{wanted}'")))
+            Err(self.error(ParseKind::Expected { want: wanted }))
         }
     }
 
     fn value(&mut self) -> Result<Value, ParseError> {
         if self.depth == MAX_DEPTH {
-            return Err(self.error(format!("nested deeper than {MAX_DEPTH} levels")));
+            return Err(self.error(ParseKind::TooDeep { max: MAX_DEPTH }));
         }
         self.depth += 1;
         let value = self.one();
@@ -511,14 +889,14 @@ impl Parser {
     fn one(&mut self) -> Result<Value, ParseError> {
         self.skip_space();
         match self.peek() {
-            None => Err(self.error("expected a value")),
+            None => Err(self.error(ParseKind::ExpectedValue)),
             Some('{') => self.object(),
             Some('[') => self.array(),
             Some(quote @ ('"' | '\'')) => self.string(quote).map(Value::String),
             Some('/') => self.regex(),
             Some(c) if c == '-' || c == '.' || c.is_ascii_digit() => self.number(),
             Some(c) if c.is_alphabetic() || c == '_' || c == '$' => self.word(),
-            Some(c) => Err(self.error(format!("unexpected '{c}'"))),
+            Some(c) => Err(self.error(ParseKind::Unexpected { found: c })),
         }
     }
 
@@ -536,7 +914,7 @@ impl Parser {
             match self.peek() {
                 Some(',') => self.at += 1,
                 Some(c) if c == close => {}
-                _ => return Err(self.error(format!("expected ',' or '{close}'"))),
+                _ => return Err(self.error(ParseKind::ListSeparator { close })),
             }
         }
     }
@@ -563,7 +941,7 @@ impl Parser {
                 }
                 Ok(self.chars[start..self.at].iter().collect())
             }
-            _ => Err(self.error("expected a field name")),
+            _ => Err(self.error(ParseKind::ExpectedFieldName)),
         }
     }
 
@@ -582,14 +960,14 @@ impl Parser {
         let mut out = String::new();
         loop {
             match self.peek() {
-                None => return Err(self.error("the string is not closed")),
+                None => return Err(self.error(ParseKind::StringNotClosed)),
                 Some(c) if c == quote => {
                     self.at += 1;
                     return Ok(out);
                 }
                 Some('\\') => {
                     self.at += 1;
-                    let escaped = self.peek().ok_or_else(|| self.error("the string is not closed"))?;
+                    let escaped = self.peek().ok_or_else(|| self.error(ParseKind::StringNotClosed))?;
                     self.at += 1;
                     match escaped {
                         'n' => out.push('\n'),
@@ -599,9 +977,9 @@ impl Parser {
                         'f' => out.push('\u{c}'),
                         'v' => out.push('\u{b}'),
                         '0' if !self.peek().is_some_and(|c| c.is_ascii_digit()) => out.push('\0'),
-                        '0'..='9' => return Err(self.error("an octal escape is not read — write \\u0001 for code 1")),
+                        '0'..='9' => return Err(self.error(ParseKind::OctalEscape)),
                         'x' => {
-                            let code = self.hex(2).and_then(char::from_u32).ok_or_else(|| self.error("expected two hex digits after \\x"))?;
+                            let code = self.hex(2).and_then(char::from_u32).ok_or_else(|| self.error(ParseKind::TwoHexDigits))?;
                             out.push(code);
                         }
                         'u' => out.push(self.unicode()?),
@@ -635,7 +1013,7 @@ impl Parser {
     /// The code after `\u`: four hex digits, or any number of them in braces.
     fn code_point(&mut self) -> Result<u32, ParseError> {
         if self.peek() != Some('{') {
-            return self.hex(4).ok_or_else(|| self.error("expected four hex digits after \\u"));
+            return self.hex(4).ok_or_else(|| self.error(ParseKind::FourHexDigits));
         }
         self.at += 1;
         let start = self.at;
@@ -645,7 +1023,7 @@ impl Parser {
         let digits: String = self.chars[start..self.at].iter().collect();
         let code = u32::from_str_radix(&digits, 16).ok().filter(|_| self.peek() == Some('}'));
         self.at += 1;
-        code.ok_or_else(|| self.error("expected hex digits and } after \\u{"))
+        code.ok_or_else(|| self.error(ParseKind::BracedHexDigits))
     }
 
     /// After `\u`: a character. A surrogate pair, as JSON writes an emoji,
@@ -661,8 +1039,8 @@ impl Parser {
             }
         }
         char::from_u32(code).ok_or_else(|| match code {
-            0xD800..0xE000 => self.error(format!("\\u{code:04X} is half of a pair — its other half is missing")),
-            _ => self.error(format!("\\u{{{code:X}}} is past the last character, 10FFFF")),
+            0xD800..0xE000 => self.error(ParseKind::HalfOfPair { code }),
+            _ => self.error(ParseKind::PastLastChar { code }),
         })
     }
 
@@ -671,11 +1049,11 @@ impl Parser {
         let mut pattern = String::new();
         loop {
             match self.peek() {
-                None | Some('\n') => return Err(self.error("the /regex/ is not closed")),
+                None | Some('\n') => return Err(self.error(ParseKind::RegexNotClosed)),
                 Some('/') => break,
                 // An escape is two characters, so `\\` before the closing `/` does not escape it.
                 Some('\\') => match self.chars.get(self.at + 1) {
-                    None | Some('\n') => return Err(self.error("the /regex/ is not closed")),
+                    None | Some('\n') => return Err(self.error(ParseKind::RegexNotClosed)),
                     Some('/') => {
                         pattern.push('/');
                         self.at += 2;
@@ -695,7 +1073,7 @@ impl Parser {
         let mut options: Vec<char> = Vec::new();
         while let Some(c) = self.peek().filter(char::is_ascii_alphabetic) {
             if !"imsxlu".contains(c) {
-                return Err(self.error(format!("'{c}' is not a regex option (i, m, s, x)")));
+                return Err(self.error(ParseKind::RegexOption { found: c }));
             }
             options.push(c);
             self.at += 1;
@@ -712,7 +1090,7 @@ impl Parser {
             if self.peek().is_some_and(char::is_alphabetic) {
                 return match self.word()? {
                     Value::Object(map) if map.get("$numberDouble") == Some(&Value::from("Infinity")) => Ok(serde_json::json!({ "$numberDouble": "-Infinity" })),
-                    _ => Err(self.error("expected a number after '-'")),
+                    _ => Err(self.error(ParseKind::NumberAfterMinus)),
                 };
             }
         }
@@ -728,7 +1106,7 @@ impl Parser {
         }
         // `- 5` is `-5`, as in mongosh.
         let text: String = self.chars[start..self.at].iter().filter(|c| !c.is_whitespace()).collect();
-        let bad = || ParseError { message: format!("\"{text}\" is not a number"), ..self.error("") };
+        let bad = || self.error(ParseKind::NotANumber { text: text.clone() });
         if !float {
             if let Ok(int) = text.parse::<i64>() {
                 return Ok(Value::from(int));
@@ -758,7 +1136,7 @@ impl Parser {
         self.skip_space();
         if self.peek() != Some('(') {
             self.at = start;
-            return Err(self.error(format!("\"{name}\" is not a value — a string needs quotes")));
+            return Err(self.error(ParseKind::NotAValue { name: name.clone() }));
         }
         self.at += 1;
         let mut args = Vec::new();
@@ -766,9 +1144,9 @@ impl Parser {
             args.push(p.value()?);
             Ok(())
         })?;
-        self.call(&name, args).map_err(|Mistake(message)| {
+        self.call(&name, args).map_err(|Mistake(kind)| {
             self.at = start;
-            self.error(message)
+            self.error(kind)
         })
     }
 
@@ -784,19 +1162,19 @@ impl Parser {
     fn call(&self, name: &str, args: Vec<Value>) -> Result<Value, Mistake> {
         let one_string = |what: &str| match args.as_slice() {
             [Value::String(s)] => Ok(s.clone()),
-            _ => Err(format!("{name} takes {what} in quotes")),
+            _ => Err(ParseKind::CallWantsQuotes { name: name.to_string(), what: what.to_string() }),
         };
         // A number, or the same in quotes: `NumberLong(5)`, `NumberLong('5')`.
         let one_integer = || match args.as_slice() {
-            [Value::String(s)] => s.trim().parse::<i64>().map_err(|_| format!("{name} takes a whole number")),
-            [Value::Number(n)] => n.as_i64().ok_or_else(|| format!("{name} takes a whole number")),
-            _ => Err(format!("{name} takes a whole number")),
+            [Value::String(s)] => s.trim().parse::<i64>().map_err(|_| ParseKind::CallWantsWhole { name: name.to_string() }),
+            [Value::Number(n)] => n.as_i64().ok_or_else(|| ParseKind::CallWantsWhole { name: name.to_string() }),
+            _ => Err(ParseKind::CallWantsWhole { name: name.to_string() }),
         };
         match name {
             "ObjectId" => {
                 let hex = one_string("24 hex digits")?;
                 if hex.len() != 24 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-                    return Err("ObjectId takes 24 hex digits".into());
+                    return Err(ParseKind::ObjectIdHex.into());
                 }
                 Ok(serde_json::json!({ "$oid": hex.to_ascii_lowercase() }))
             }
@@ -805,17 +1183,17 @@ impl Parser {
                 [Value::Number(n)] => n
                     .as_i64()
                     .map(|ms| serde_json::json!({ "$date": { "$numberLong": ms.to_string() } }))
-                    .ok_or_else(|| format!("{name} takes milliseconds since 1970 as a whole number").into()),
-                _ => Err(format!("{name} takes a date, '2024-05-01T10:00:00Z'").into()),
+                    .ok_or_else(|| ParseKind::DateWantsWhole { name: name.to_string() }.into()),
+                _ => Err(ParseKind::DateWantsDate { name: name.to_string() }.into()),
             },
             "NumberLong" | "Long" => Ok(serde_json::json!({ "$numberLong": one_integer()?.to_string() })),
             "NumberInt" | "Int32" => {
-                let int = i32::try_from(one_integer()?).map_err(|_| format!("{name} takes a number that fits 32 bits"))?;
+                let int = i32::try_from(one_integer()?).map_err(|_| ParseKind::Int32 { name: name.to_string() })?;
                 Ok(serde_json::json!({ "$numberInt": int.to_string() }))
             }
             "Double" => match args.as_slice() {
                 [Value::Number(n)] => Ok(serde_json::json!({ "$numberDouble": double_text(n.as_f64().unwrap_or_default()) })),
-                _ => Err("Double takes a number".into()),
+                _ => Err(ParseKind::DoubleWantsNumber.into()),
             },
             "NumberDecimal" | "Decimal128" => {
                 let text = match args.as_slice() {
@@ -828,16 +1206,16 @@ impl Parser {
                 let uuid = one_string("a UUID")?;
                 let hex: String = uuid.chars().filter(|c| *c != '-').collect();
                 if hex.len() != 32 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-                    return Err("UUID takes 32 hex digits, dashes allowed".into());
+                    return Err(ParseKind::UuidHex.into());
                 }
                 Ok(serde_json::json!({ "$uuid": dashed(&hex.to_ascii_lowercase()) }))
             }
             "BinData" => match args.as_slice() {
                 [Value::Number(subtype), Value::String(base64)] => {
-                    let subtype = subtype.as_u64().filter(|s| *s <= 255).ok_or("BinData's subtype is 0–255")?;
+                    let subtype = subtype.as_u64().filter(|s| *s <= 255).ok_or(ParseKind::BinDataSubtype)?;
                     Ok(serde_json::json!({ "$binary": { "base64": base64, "subType": format!("{subtype:02x}") } }))
                 }
-                _ => Err("BinData takes a subtype and base64 in quotes: BinData(0, 'AQI=')".into()),
+                _ => Err(ParseKind::BinDataArguments.into()),
             },
             "Timestamp" => {
                 let (t, i) = match args.as_slice() {
@@ -847,28 +1225,22 @@ impl Parser {
                 };
                 match (t, i) {
                     (Some(t), Some(i)) => Ok(serde_json::json!({ "$timestamp": { "t": t, "i": i } })),
-                    _ => Err("Timestamp takes seconds and an increment: Timestamp({ t: 1700000000, i: 1 })".into()),
+                    _ => Err(ParseKind::TimestampArguments.into()),
                 }
             }
             "MinKey" if args.is_empty() => Ok(serde_json::json!({ "$minKey": 1 })),
             "MaxKey" if args.is_empty() => Ok(serde_json::json!({ "$maxKey": 1 })),
-            _ => Err(format!("{name}(…) is not something this can read — ObjectId, ISODate, NumberLong, NumberDecimal, UUID…").into()),
+            _ => Err(ParseKind::UnknownConstructor { name: name.to_string() }.into()),
         }
     }
 }
 
 /// What was wrong with a constructor's arguments; [Parser::word] adds where.
-struct Mistake(String);
+struct Mistake(ParseKind);
 
-impl From<String> for Mistake {
-    fn from(message: String) -> Self {
-        Self(message)
-    }
-}
-
-impl From<&str> for Mistake {
-    fn from(message: &str) -> Self {
-        Self(message.to_string())
+impl From<ParseKind> for Mistake {
+    fn from(kind: ParseKind) -> Self {
+        Self(kind)
     }
 }
 
@@ -893,7 +1265,7 @@ fn iso_millis(text: &str) -> Result<i64, Mistake> {
         .ok()
         .and_then(|day| day.and_hms_opt(0, 0, 0))
         .map(|at| at.and_utc().timestamp_millis())
-        .ok_or_else(|| format!("\"{text}\" is not a date — 2024-05-01 or 2024-05-01T10:00:00Z").into())
+        .ok_or_else(|| ParseKind::NotADate { text: text.to_string() }.into())
 }
 
 fn double_text(value: f64) -> String {
@@ -1180,14 +1552,13 @@ mod tests {
     fn a_mistake_says_where_and_what() {
         let error = parse("{\n  a: 1\n  b: 2 }").unwrap_err();
         assert_eq!((error.line, error.column), (3, 3), "{error}");
-        assert!(error.message.contains("','"), "{error}");
-        assert!(parse("{ a: Ann }").unwrap_err().message.contains("needs quotes"));
-        assert!(parse("ObjectId('abc')").unwrap_err().message.contains("24 hex"));
-        assert!(parse("ObjectId('zzzzzzzzzzzzzzzzzzzzzzzz')").unwrap_err().message.contains("24 hex"), "24 characters, none of them hex");
-        assert!(parse("NumberInt(5000000000)").unwrap_err().message.contains("32 bits"));
-        assert!(parse("ISODate('yesterday')").unwrap_err().message.contains("not a date"));
-        assert!(parse("Code('x')").unwrap_err().message.contains("not something"));
-        assert!(parse("/a/q").unwrap_err().message.contains("regex option"));
+        assert_eq!(error.kind, ParseKind::ListSeparator { close: '}' }, "{error}");
+        assert!(matches!(parse("{ a: Ann }").unwrap_err().kind, ParseKind::NotAValue { .. }));
+        assert_eq!(parse("ObjectId('abc')").unwrap_err().kind, ParseKind::ObjectIdHex);
+        assert!(matches!(parse("NumberInt(5000000000)").unwrap_err().kind, ParseKind::Int32 { .. }));
+        assert!(matches!(parse("ISODate('yesterday')").unwrap_err().kind, ParseKind::NotADate { .. }));
+        assert!(matches!(parse("Code('x')").unwrap_err().kind, ParseKind::UnknownConstructor { .. }));
+        assert!(matches!(parse("/a/q").unwrap_err().kind, ParseKind::RegexOption { found: 'q' }));
         assert!(parse("{ a: 1 } x").is_err());
         assert!(parse("'open").is_err());
         assert!(parse("").is_err());
@@ -1195,18 +1566,18 @@ mod tests {
 
     #[test]
     fn the_shapes_each_place_takes() {
-        assert!(parse_document("  ", "the filter").unwrap().is_empty());
-        assert_eq!(parse_document("{ a: 1 }", "the filter").unwrap()["a"], json!(1));
-        let wrong = parse_document("[1]", "the filter").unwrap_err().to_string();
-        assert!(wrong.starts_with("the filter must be a document"), "{wrong}");
-        let bad = parse_document("{ a: }", "the sort").unwrap_err().to_string();
-        assert!(bad.starts_with("the sort: line 1, column 6"), "{bad}");
+        assert!(parse_document("  ", Shape::Filter).unwrap().is_empty());
+        assert_eq!(parse_document("{ a: 1 }", Shape::Filter).unwrap()["a"], json!(1));
+        // The box the text was typed in says what it was; the refusal says the shape.
+        assert!(matches!(parse_document("[1]", Shape::Filter).unwrap_err(), MongoError::WrongShape(Shape::Filter)));
+        let bad = parse_document("{ a: }", Shape::Sort).unwrap_err().to_string();
+        assert_eq!(bad, "line 1, column 6: unexpected '}'", "{bad}");
 
-        assert_eq!(parse_documents("{ a: 1 }", "the document").unwrap().len(), 1);
-        assert_eq!(parse_documents("[{ a: 1 }, { a: 2 }]", "the documents").unwrap().len(), 2);
-        assert!(parse_documents("[]", "the documents").is_err());
-        assert!(parse_documents("[{ a: 1 }, 2]", "the documents").is_err());
-        assert!(parse_documents("3", "the documents").is_err());
+        assert_eq!(parse_documents("{ a: 1 }").unwrap().len(), 1);
+        assert_eq!(parse_documents("[{ a: 1 }, { a: 2 }]").unwrap().len(), 2);
+        assert!(parse_documents("[]").is_err());
+        assert!(parse_documents("[{ a: 1 }, 2]").is_err());
+        assert!(parse_documents("3").is_err());
 
         assert!(parse_pipeline("").unwrap().is_empty());
         assert_eq!(parse_pipeline("{ $match: {} }").unwrap().len(), 1);
@@ -1314,9 +1685,9 @@ mod tests {
             (r"'\x+1'", "two hex digits after \\x"),
             (r"'\u+041'", "four hex digits after \\u"),
             (r"'\u12'", "four hex digits after \\u"),
-            (r"'\u{}'", "hex digits and } after \\u{"),
-            (r"'\u{41'", "hex digits and } after \\u{"),
-            (r"'\u{110000}'", "\\u{110000} is past the last character"),
+            (r"'\u{}'", "expected hex digits and a closing brace after \\u"),
+            (r"'\u{41'", "expected hex digits and a closing brace after \\u"),
+            (r"'\u{110000}'", "the character code 110000 is past the last one"),
             (r"'\ud83d'", "\\uD83D is half of a pair"),
             (r"'\ud83d\u0041'", "\\uD83D is half of a pair"),
             (r"'\u{D83D}\u{41}'", "\\uD83D is half of a pair"),
@@ -1325,7 +1696,7 @@ mod tests {
             (r"'\01'", "an octal escape"),
         ] {
             let refused = parse(text).unwrap_err();
-            assert!(refused.message.contains(why), "{text}: {refused}");
+            assert!(refused.kind.to_string().contains(why), "{text}: {refused}");
         }
         // What is written reads back as itself.
         let odd = "\u{0}\u{b}\u{8}é😀\\'\"";
@@ -1338,10 +1709,10 @@ mod tests {
         assert!(parse(&nested("[", "]", MAX_DEPTH - 1)).is_ok());
         assert!(parse(&nested("{ a: ", " }", MAX_DEPTH - 1)).is_ok());
         let deeper = parse(&nested("[", "]", MAX_DEPTH)).unwrap_err();
-        assert_eq!((deeper.column, deeper.message.as_str()), (MAX_DEPTH + 1, "nested deeper than 200 levels"));
+        assert_eq!((deeper.column, deeper.kind), (MAX_DEPTH + 1, ParseKind::TooDeep { max: MAX_DEPTH }));
         // Through a constructor's arguments too, and a paste far past it is refused, not run out of stack.
-        assert!(parse(&nested("NumberInt(", ")", MAX_DEPTH + 1)).unwrap_err().message.starts_with("nested deeper"));
-        assert!(parse(&"[".repeat(1_000_000)).unwrap_err().message.starts_with("nested deeper"));
+        assert!(matches!(parse(&nested("NumberInt(", ")", MAX_DEPTH + 1)).unwrap_err().kind, ParseKind::TooDeep { .. }));
+        assert!(matches!(parse(&"[".repeat(1_000_000)).unwrap_err().kind, ParseKind::TooDeep { .. }));
         // Siblings are not depth.
         assert!(parse(&format!("[{}]", vec!["[1]"; 1000].join(","))).is_ok());
     }
@@ -1367,14 +1738,14 @@ mod tests {
         let one = |keys: &[&str], text: &str| FieldChange { path: keys.iter().map(|key| key.to_string()).collect(), text: text.into() };
         let set = |changes: &[FieldChange]| set_fields(changes).map(Value::Object);
         assert_eq!(set(&[one(&["op", "tags", "0"], "NumberLong(5)"), one(&["name"], "'Bea'")]).unwrap(), json!({ "$set": { "op.tags.0": { "$numberLong": "5" }, "name": "Bea" } }));
-        assert!(matches!(set(&[]), Err(MongoError::WrongShape { what: "the change", .. })));
+        assert!(matches!(set(&[]), Err(MongoError::WrongShape(Shape::ChangeNeedsField))));
         assert!(matches!(set(&[one(&["name"], "1"), one(&["_id"], "1")]), Err(MongoError::IdChanged)));
         assert!(matches!(set(&[one(&["_id", "part"], "1")]), Err(MongoError::IdChanged)));
         for keys in [&[][..], &["a.b"], &["$inc"], &["op", ""]] {
-            assert!(matches!(set(&[one(keys, "1")]), Err(MongoError::WrongShape { what: "a field", .. })), "{keys:?}");
+            assert!(matches!(set(&[one(keys, "1")]), Err(MongoError::WrongShape(Shape::FieldToEdit))), "{keys:?}");
         }
         let error = set(&[one(&["name"], "'ok'"), one(&["op", "n"], "Bea")]).unwrap_err();
-        assert!(error.to_string().starts_with("op.n: line 1, column 1"), "{error}");
+        assert_eq!(error.to_string(), "the value for op.n is not one mongosh reads — line 1, column 1", "{error}");
     }
 
     #[test]
@@ -1388,10 +1759,10 @@ mod tests {
         let and = add(&both, &["name"], "'Bea'", true).unwrap();
         assert_eq!(and, "{ name: \"Ann\", \"tags.n\": { $ne: NumberLong(5) }, $and: [ { name: { $ne: \"Bea\" } } ] }");
         assert_eq!(add(&and, &["name"], "'Bea'", true).unwrap(), and);
-        assert!(matches!(add("{ name: 1, $and: 2 }", &["name"], "3", false), Err(MongoError::WrongShape { what: "the filter's $and", .. })));
-        assert!(matches!(add("{ name", &["name"], "1", false), Err(MongoError::BadInput { what: "the filter", .. })));
-        assert!(matches!(add("", &["a.b"], "1", false), Err(MongoError::WrongShape { what: "a field", .. })));
-        assert!(add("", &["op", "n"], "Bea", false).unwrap_err().to_string().starts_with("op.n: line 1, column 1"));
+        assert!(matches!(add("{ name: 1, $and: 2 }", &["name"], "3", false), Err(MongoError::WrongShape(Shape::AndNeedsConditions))));
+        assert!(matches!(add("{ name", &["name"], "1", false), Err(MongoError::BadInput(_))));
+        assert!(matches!(add("", &["a.b"], "1", false), Err(MongoError::WrongShape(Shape::FieldToSearch))));
+        assert!(add("", &["op", "n"], "Bea", false).unwrap_err().to_string().starts_with("the value for op.n is not one"));
     }
 
     #[test]

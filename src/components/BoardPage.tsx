@@ -6,16 +6,17 @@ import { Archive, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronU
 import { Page } from "./Page";
 import { BoardCardSheet } from "./BoardCardSheet";
 import { useBoard } from "../hooks/useBoard";
+import { t, useT, type MessageKey, type PluralBase, locale } from "../lib/i18n";
 import { InfoTip } from "./InfoTip";
 import { useFeatures } from "../hooks/useFeatures";
 import { DONE_KEEP, dropChange, dueState, filterOrder, hasAnyTag, localDay, orderOf, tagsOf, type BoardChange, type Card, type Column, type OpenColumn, type Order } from "../lib/board";
 import { matches, SHORTCUTS, type ShortcutId } from "../lib/shortcuts";
 import "./BoardPage.css";
 
-const COLUMNS: { column: OpenColumn; label: string }[] = [
-  { column: "todo", label: "To do" },
-  { column: "doing", label: "Doing" },
-  { column: "done", label: "Done" },
+const COLUMNS: { column: OpenColumn; label: MessageKey }[] = [
+  { column: "todo", label: "ui.board.col.todo" },
+  { column: "doing", label: "ui.board.col.doing" },
+  { column: "done", label: "ui.board.col.done" },
 ];
 
 // Pointer and keyboard, not HTML5 drag and drop: the window's own drop handler,
@@ -33,6 +34,7 @@ const SENSORS = [
     the last five finished — the backend sends older ones to the archive, shown
     under the columns on request. */
 export function BoardPage() {
+  useT();
   const { cards, error, change } = useBoard();
   const dictate = useFeatures().isOn("voice-input");
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -56,7 +58,6 @@ export function BoardPage() {
   const order = dragged ?? shownOrder();
   // Newest first: the one just archived is the one looked for.
   const archived = cards.filter((card) => card.column === "archived" && passes(card)).reverse();
-  const open = cards.filter((card) => card.column !== "archived").length;
   // Looked up on every read: a card removed, here or by the model, closes its sheet.
   const shown = openId === null ? undefined : byId.get(openId);
   const openCard = (id: string) => !draggingRef.current && setOpenId(id);
@@ -80,7 +81,7 @@ export function BoardPage() {
 
   return (
     <Page
-      title="Board"
+      title={t("ui.board.title")}
       bar={tags.length > 0 && <TagFilter tags={tags} picked={filter} onPick={setPicked} />}
       sheet={shown && <BoardCardSheet key={shown.id} card={shown} tags={tags} dictate={dictate} error={error} onChange={change} onClose={() => setOpenId(null)} />}
     >
@@ -94,9 +95,6 @@ export function BoardPage() {
         onDragEnd={onDragEnd}
       >
       {error && !shown && <p className="board-error">{error}</p>}
-      {open === 0 && !error && (
-        <p className="board-empty">Nothing here yet. Add a card, or ask the Assistant to remind you of something, and it lands here.</p>
-      )}
       <div className="board-columns">
         {COLUMNS.map(({ column, label }, at) => {
           const here = order[column].flatMap((id) => byId.get(id) ?? []);
@@ -106,10 +104,16 @@ export function BoardPage() {
               column={column}
               label={label}
               count={here.length}
-              empty={column === "todo" && adding ? null : filter.length ? "No cards with these tags" : EMPTY[column]}
+              empty={
+                column === "todo" && adding
+                  ? null
+                  : filter.length
+                    ? t("ui.board.no_cards_with_tags")
+                    : t(EMPTY[column])
+              }
               action={
                 column === "todo" && (
-                  <button type="button" className="board-add" title="Add a card" aria-label="Add a card" disabled={adding} onClick={() => setAdding(true)}>
+                  <button type="button" className="board-add" title={t("ui.board.add_card")} aria-label={t("ui.board.add_card")} disabled={adding} onClick={() => setAdding(true)}>
                     <Plus size={14} />
                   </button>
                 )
@@ -140,10 +144,10 @@ export function BoardPage() {
         })}
       </div>
       {archived.length > 0 && (
-        <section className="board-archive" aria-label="Archive">
+        <section className="board-archive" aria-label={t("ui.board.archive")}>
           <button type="button" className="board-archive-toggle" aria-expanded={archiveOpen} onClick={() => setArchiveOpen(!archiveOpen)}>
             <Archive size={14} />
-            Archive
+            {t("ui.board.archive")}
             <span className="board-count">{archived.length}</span>
             {archiveOpen ? <ChevronUp className="board-archive-chev" size={14} /> : <ChevronDown className="board-archive-chev" size={14} />}
           </button>
@@ -165,9 +169,9 @@ export function BoardPage() {
     them; with some picked, the cards that have any of them are shown. */
 function TagFilter({ tags, picked, onPick }: { tags: string[]; picked: string[]; onPick: (picked: string[]) => void }) {
   return (
-    <div className="board-filter" role="group" aria-label="Show cards tagged">
+    <div className="board-filter" role="group" aria-label={t("ui.board.show_tagged")}>
       <button type="button" aria-pressed={picked.length === 0} onClick={() => onPick([])}>
-        All
+        {t("ui.board.all")}
       </button>
       {tags.map((tag) => (
         <button
@@ -184,15 +188,15 @@ function TagFilter({ tags, picked, onPick }: { tags: string[]; picked: string[];
 }
 
 /** What an empty column is for. */
-const EMPTY: Record<OpenColumn, string> = {
-  todo: "Add a card with + above",
-  doing: "Drag a card here when you start on it",
-  done: "Finished cards land here",
+const EMPTY: Record<OpenColumn, MessageKey> = {
+  todo: "ui.board.empty.todo",
+  doing: "ui.board.empty.doing",
+  done: "ui.board.empty.done",
 };
 
 type ColumnProps = {
   column: OpenColumn;
-  label: string;
+  label: MessageKey;
   count: number;
   /** Said while it has no cards; none while a new one is being written in it. */
   empty: string | null;
@@ -206,15 +210,15 @@ function BoardColumn({ column, label, count, empty, action, children }: ColumnPr
   // Low, so a card under the pointer wins over the column around it.
   const { ref } = useDroppable({ id: column, type: "column", accept: "card", collisionPriority: 1 });
   return (
-    <section ref={ref} className="board-column" data-column={column} aria-label={label}>
+    <section ref={ref} className="board-column" data-column={column} aria-label={t(label)}>
       <h2 className="board-column-head">
         <span className="board-column-dot" aria-hidden="true" />
-        {label}
+        {t(label)}
         <span className="board-count">{count}</span>
         {action}
         {column === "done" && (
           <span className="board-column-tip">
-            <InfoTip below text={`Done keeps the last ${DONE_KEEP} finished cards; older ones move to the Archive.`} />
+            <InfoTip below text={t("ui.board.done.keeps", { count: DONE_KEEP })} />
           </span>
         )}
       </h2>
@@ -234,8 +238,8 @@ type CardProps = {
   index: number;
   group?: OpenColumn;
   /** The columns either side, when there are. */
-  back?: { column: Column; label: string };
-  forward?: { column: Column; label: string };
+  back?: { column: Column; label: MessageKey };
+  forward?: { column: Column; label: MessageKey };
   /** Whether its sheet is the one open, and what opens it: a click on the card, or its Open button. */
   selected: boolean;
   onOpen: (id: string) => void;
@@ -245,8 +249,11 @@ type CardProps = {
 
 function BoardCard({ card, index, group, back, forward, selected, onOpen, onChange }: CardProps) {
   const { ref } = useSortable({ id: card.id, index, group, type: "card", accept: "card", disabled: !group });
-  const moveTo = (to: { column: Column; label: string }, Icon: typeof ChevronLeft) => (
-    <button type="button" title={`Move to ${to.label}`} aria-label={`Move to ${to.label}`} onClick={() => void onChange({ op: "move", id: card.id, column: to.column })}>
+  const moveTo = (to: { column: Column; label: MessageKey }, Icon: typeof ChevronLeft) => (
+    <button
+      type="button"
+      title={t("ui.board.move_to", { column: t(to.label) })}
+      aria-label={t("ui.board.move_to", { column: t(to.label) })} onClick={() => void onChange({ op: "move", id: card.id, column: to.column })}>
       <Icon size={14} />
     </button>
   );
@@ -275,7 +282,7 @@ function BoardCard({ card, index, group, back, forward, selected, onOpen, onChan
           <span className="board-card-id">{card.id}</span>
           {card.due && <Due due={card.due} open={card.column === "todo" || card.column === "doing"} />}
           {(card.comments?.length ?? 0) > 0 && (
-            <span className="board-card-comments" title={`${card.comments!.length} comments`}>
+            <span className="board-card-comments" title={t("ui.board.comments" as PluralBase, { count: card.comments!.length })}>
               <MessageSquare size={12} />
               {card.comments!.length}
             </span>
@@ -284,10 +291,10 @@ function BoardCard({ card, index, group, back, forward, selected, onOpen, onChan
         <span className="board-card-tools">
           {back && moveTo(back, ChevronLeft)}
           {forward && moveTo(forward, ChevronRight)}
-          <button type="button" title="Open" aria-label="Open" onClick={() => onOpen(card.id)}>
+          <button type="button" title={t("ui.board.open")} aria-label={t("ui.board.open")} onClick={() => onOpen(card.id)}>
             <PanelRightOpen size={14} />
           </button>
-          <button type="button" title="Remove" aria-label="Remove" onClick={() => void onChange({ op: "remove", id: card.id })}>
+          <button type="button" title={t("ui.board.remove")} aria-label={t("ui.board.remove")} onClick={() => void onChange({ op: "remove", id: card.id })}>
             <Trash2 size={14} />
           </button>
         </span>
@@ -319,7 +326,7 @@ function Note({ note }: { note: string }) {
       </div>
       {(cut || open) && (
         <button type="button" className="board-card-more" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? "Show less" : "Show more"}
+          {open ? t("ui.board.show_less") : t("ui.board.show_more")}
         </button>
       )}
     </>
@@ -330,10 +337,10 @@ function Note({ note }: { note: string }) {
 function Due({ due, open }: { due: string; open: boolean }) {
   const day = new Date(`${due}T00:00`);
   const thisYear = day.getFullYear() === new Date().getFullYear();
-  const text = day.toLocaleDateString(undefined, { day: "numeric", month: "short", year: thisYear ? undefined : "numeric" });
+  const text = day.toLocaleDateString(locale(), { day: "numeric", month: "short", year: thisYear ? undefined : "numeric" });
   const state = open ? dueState(due, localDay()) : "ahead";
   return (
-    <span className={`board-card-due ${state}`} title={state === "past" ? `Overdue — was due ${text}` : `Due ${text}`}>
+    <span className={`board-card-due ${state}`} title={state === "past" ? t("ui.board.overdue", { date: text }) : t("ui.board.due_on", { date: text })}>
       <CalendarDays size={12} />
       {text}
     </span>
@@ -361,13 +368,13 @@ function CardEditor({ tags, onSave, onClose }: EditorProps) {
     <div
       className="board-card board-editor"
       role="group"
-      aria-label="New card"
+      aria-label={t("ui.board.new_card")}
       onKeyDown={(e) => matches(e.nativeEvent, "close") && onClose()}
     >
       <input
         className="board-editor-title"
-        aria-label="Title"
-        placeholder="What to do"
+        aria-label={t("ui.board.field.title")}
+        placeholder={t("ui.board.field.title.placeholder")}
         value={title}
         autoFocus
         onChange={(e) => setTitle(e.currentTarget.value)}
@@ -375,15 +382,15 @@ function CardEditor({ tags, onSave, onClose }: EditorProps) {
       />
       <textarea
         className="board-editor-note"
-        aria-label="Note"
-        placeholder="Details, optional"
+        aria-label={t("ui.board.field.note")}
+        placeholder={t("ui.board.field.note.placeholder")}
         rows={3}
         value={note}
         onChange={(e) => setNote(e.currentTarget.value)}
         onKeyDown={(e) => matches(e.nativeEvent, "cardSave") && void save()}
       />
       {tags.length > 0 && (
-        <div className="board-card-tags" aria-label="Tags it gets">
+        <div className="board-card-tags" aria-label={t("ui.board.tags_given")}>
           {tags.map((tag) => (
             <span key={tag} className="board-card-tag">
               {tag}
@@ -393,14 +400,14 @@ function CardEditor({ tags, onSave, onClose }: EditorProps) {
       )}
       <div className="board-editor-actions">
         <label className="board-editor-due">
-          Due
+          {t("ui.board.due")}
           <input type="date" value={due} onChange={(e) => setDue(e.currentTarget.value)} />
         </label>
         <button type="button" className="btn btn-ghost" onClick={onClose}>
-          Cancel
+          {t("ui.common.cancel")}
         </button>
         <button type="button" className="btn btn-primary" disabled={!title.trim()} onClick={() => void save()}>
-          Add
+          {t("ui.board.add")}
         </button>
       </div>
     </div>

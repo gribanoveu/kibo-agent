@@ -35,6 +35,26 @@ test("closes on an outside pointerdown", () => {
   expect(screen.queryByRole("listbox")).toBeNull();
 });
 
+// The menu is drawn in the viewport, outside the element its trigger sits in,
+// but a press in it is a press on that element's control. A panel or dialog that
+// closes itself on a press outside it must not close on the option — it would
+// take the option with it before the click landed.
+test("a press in the menu is not a press outside what opened it", () => {
+  const outside: string[] = [];
+  const onDown = () => outside.push("outside");
+  document.addEventListener("pointerdown", onDown);
+  try {
+    const picked = open();
+    const option = screen.getByRole("option", { name: /fix\/npe-tax-calc/ });
+    fireEvent.pointerDown(option);
+    fireEvent.click(option);
+    expect(outside).toEqual([]);
+    expect(picked).toEqual(["fix/npe-tax-calc"]);
+  } finally {
+    document.removeEventListener("pointerdown", onDown);
+  }
+});
+
 test("closes on Escape", () => {
   open();
   fireEvent.keyDown(document, { code: "Escape", key: "Escape" });
@@ -103,8 +123,61 @@ test("a typed value is picked on Enter, and an empty box picks nothing", () => {
   expect(screen.queryByRole("listbox")).toBeNull();
 });
 
+test("typing in the box narrows the options, and says when nothing matches", () => {
+  render(
+    <Dropdown
+      label="namespace"
+      options={[{ value: "orders" }, { value: "payments" }, { value: "orders-archive" }]}
+      value="orders"
+      onPick={() => {}}
+      custom={{ placeholder: "Another namespace", onEnter: () => {} }}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /namespace/ }));
+  const names = () => screen.queryAllByRole("option").map((option) => option.querySelector(".dropdown-item-label")?.textContent);
+  expect(names()).toEqual(["orders", "payments", "orders-archive"]);
+
+  fireEvent.change(screen.getByLabelText("Another namespace"), { target: { value: "ARCH" } });
+  expect(names()).toEqual(["orders-archive"]);
+
+  fireEvent.change(screen.getByLabelText("Another namespace"), { target: { value: "zzz" } });
+  expect(names()).toEqual([]);
+  expect(screen.getByText("Nothing matches “zzz”")).toBeTruthy();
+
+  // The box emptied, the whole list is back.
+  fireEvent.change(screen.getByLabelText("Another namespace"), { target: { value: "" } });
+  expect(names()).toEqual(["orders", "payments", "orders-archive"]);
+});
+
 test("a locked one does not open", () => {
   render(<Dropdown label="role" options={OPTIONS} value="main" onPick={() => {}} locked />);
   fireEvent.click(screen.getByRole("button", { name: /role/ }));
   expect(screen.queryByRole("listbox")).toBeNull();
+});
+
+// A long list is read by what its entries belong to — a provider's models:
+// its name once over the first of them, not on every row. Filtering the list
+// says it again wherever the gap leaves a group's start.
+test("a group's name is said once, over the first of its options", () => {
+  render(
+    <Dropdown
+      label="model"
+      options={[
+        { value: "opus", group: "OpenRouter" },
+        { value: "sonnet", group: "OpenRouter" },
+        { value: "qwen", group: "local" },
+      ]}
+      value="opus"
+      onPick={() => {}}
+      custom={{ placeholder: "Another model", onEnter: () => {} }}
+    />,
+  );
+  const groups = () => [...document.querySelectorAll(".dropdown-group")].map((el) => el.textContent);
+  fireEvent.click(screen.getByRole("button", { name: /model/ }));
+  expect(groups()).toEqual(["OpenRouter", "local"]);
+
+  // Narrowed to the second group alone, its name comes with it.
+  fireEvent.change(screen.getByLabelText("Another model"), { target: { value: "qw" } });
+  expect(groups()).toEqual(["local"]);
+  expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["qwen"]);
 });

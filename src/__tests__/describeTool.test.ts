@@ -32,6 +32,24 @@ describe("what each call shows", () => {
     expect(done).toMatchObject({ name: "Prototype", arg: "Coffee shop", meta: "version 3", detail: "index.html" });
   });
 
+  test("a pull request read names its branch; one created shows its number, branches and link", () => {
+    const read = (args: string) => describeTool(tool({ name: "pullRequestStatus", arguments: args, result: { result: "pullRequest", text: "Pull request #153", summary: "#153 blocked" } }));
+    expect(read('{"branch":"release/1.2"}')).toMatchObject({ name: "Pull request", arg: "release/1.2", meta: "#153 blocked", detail: "Pull request #153" });
+    expect(read('{"branch":"  "}')).toMatchObject({ arg: "current branch" });
+    expect(read("{}")).toMatchObject({ arg: "current branch" });
+
+    const asked = describeTool(tool({ name: "pullRequestCreate", arguments: '{"title":"Fix it","draft":true}', status: "running" }));
+    expect(asked).toMatchObject({ name: "Create pull request", arg: "Fix it", meta: "draft" });
+    const made = describeTool(
+      tool({
+        name: "pullRequestCreate",
+        arguments: '{"title":"Fix it"}',
+        result: { result: "pullRequestCreated", id: 154, title: "Fix it", from: "feature/x", to: "master", url: "https://git/pr/154", draft: false },
+      }),
+    );
+    expect(made).toMatchObject({ name: "Create pull request", arg: "Fix it", meta: "#154", detail: "feature/x → master\nhttps://git/pr/154" });
+  });
+
   test("a board call names the card it is about, and an edit shows the note it wrote", () => {
     const board = (args: string) => describeTool(tool({ name: "board", arguments: args, result: { cards: [{}, {}] } }));
     expect(board('{"op":"add","title":"Renew cert"}')).toMatchObject({ name: "Board", arg: "Renew cert", meta: "2 cards" });
@@ -269,7 +287,7 @@ describe("what each call shows", () => {
           result: { matches: [{ path: "a.java", line: 1, text: "x" }], truncated, total: 347, totalFiles: 58 },
         }),
       ).meta;
-    expect(files(false)).toBe("1 files");
+    expect(files(false)).toBe("1 file");
     expect(files(true)).toBe("1 of 58 files");
     // Grouped by file, as grep prints it, with the lines around a hit.
     expect(shown.detail).toBe("a.java\n1: getIncome()\n--\n7- // why\n8- // because\n9: getIncome()\n10- }\n\nb.java\n4: getIncome()");
@@ -780,7 +798,15 @@ describe("a run of calls in one line", () => {
       tool({ name: "readFile" }),
       tool({ name: "runCommand" }),
     ];
-    expect(describeRun(run)).toBe("Read 2 files, searched a pattern, ran a command");
+    expect(describeRun(run)).toBe("Read 2 files, searched for a match, ran a command");
+  });
+
+  // Two names for one tool: `deleteFile` and `deleteDirectory` are what older
+  // chats saved, and they answer with the same verb and phrase as the new name.
+  test("an old name answers as the tool it is", () => {
+    expect(describeRun([tool({ name: "deleteFile" }), tool({ name: "delete" })])).toBe("Deleted 2 entries");
+    expect(describeRun([tool({ name: "deleteDirectory" })])).toBe("Deleted an entry");
+    expect(describeActive(tool({ name: "deleteFile", arguments: '{"path":"a.rs"}' }))).toBe("Deleting a.rs");
   });
 
   test("a tool without a phrase is counted under its own name", () => {
@@ -794,6 +820,16 @@ describe("a call under way, in words", () => {
   test("says what it is doing to what", () => {
     expect(describeActive(tool({ name: "readFile", arguments: '{"path":"a.rs"}' }))).toBe("Reading a.rs");
     expect(describeActive(tool({ name: "runCommand", arguments: '{"command":"cargo test"}' }))).toMatch(/^Running cargo test/);
+  });
+
+  test("a command described by the line's own words shows them, not the command", () => {
+    const described = tool({ name: "runCommand", arguments: '{"command":"bun test","description":"Run the frontend tests"}' });
+    expect(describeActive(described)).toBe("Run the frontend tests");
+    // Background and moved-to-background are the same call, said the same way.
+    const background = tool({ name: "runCommand", arguments: '{"command":"bun run tauri dev","description":"Start the dev server","background":true}' });
+    expect(describeActive(background)).toBe("Start the dev server");
+    // An empty description is none: the command line stays.
+    expect(describeActive(tool({ name: "runCommand", arguments: '{"command":"cargo test","description":""}' }))).toMatch(/^Running cargo test/);
   });
 });
 

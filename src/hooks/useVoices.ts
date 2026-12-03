@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { meetingVoiceDelete, meetingVoices, type VoiceInfo } from "../lib/meeting";
+import { errorText } from "../lib/i18n";
 
 /**
  * The voice memory's voices, read when the list opens and again whenever
@@ -12,7 +13,7 @@ export function useVoices(changed: unknown) {
     let live = true;
     meetingVoices().then(
       (next) => live && setVoices(next),
-      (e) => live && setError(String(e)),
+      (e) => live && setError(errorText(e)),
     );
     return () => {
       live = false;
@@ -23,7 +24,7 @@ export function useVoices(changed: unknown) {
     try {
       setVoices(await meetingVoiceDelete(id));
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     }
   };
 

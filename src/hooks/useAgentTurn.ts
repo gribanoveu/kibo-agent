@@ -4,6 +4,7 @@ import { branchAt, branchPoints } from "../lib/branch";
 import { changesFrom, rewoundNotice } from "../lib/rewind";
 import {
   alwaysAllow,
+  asTurnFailure,
   branchSummary,
   cancelChat,
   cancelSteer,
@@ -20,11 +21,13 @@ import {
   steer as steerCommand,
   type Task,
   type ToolCallDecision,
+  type TurnFailure,
 } from "../lib/chat";
 import type { ImagePart } from "../lib/images";
 import { answerMcpQuestion, type McpAnswer } from "../lib/mcp";
 import { useChatTokens, useSubagentTokens } from "./useChatTokens";
-import { generateChatTitle, loadChat, logNextPrompt, nextPromptSent, saveChat, type ChatRecord } from "../lib/savedChats";
+import { generateChatTitle, journalBlocks, loadChat, logNextPrompt, nextPromptSent, saveChat, setChatModel, type ChatModel, type ChatRecord } from "../lib/savedChats";
+import { modelIdentity, type ModelChoice } from "./useLlmSettings";
 import {
   acceptEvent,
   acceptOutcome,
@@ -39,6 +42,7 @@ import {
   type TurnState,
 } from "../lib/chatTurnReducer";
 import type { ChatActivity } from "../types";
+import { errorText } from "../lib/i18n";
 
 // Every open conversation has its own session. The active one is drawn; the
 // others keep their subscriptions, histories and queues, and save themselves.
@@ -85,6 +89,9 @@ type Session = {
    * while a folder opens. Unused once the chat is saved — its record says.
    */
   folder: string | null;
+  /** The provider and model this chat speaks with — its own pin; `null` until
+   * the first save stamps it, and for chats saved before pins existed. */
+  chatModel: ChatModel | null;
 };
 
 const fresh = (key: string = crypto.randomUUID()): Session => ({
@@ -113,6 +120,7 @@ const fresh = (key: string = crypto.randomUUID()): Session => ({
   writeTail: Promise.resolve(),
   finished: false,
   folder: null,
+  chatModel: null,
 });
 
 const restored = (record: ChatRecord): Session => ({
@@ -123,6 +131,7 @@ const restored = (record: ChatRecord): Session => ({
   todos: record.todos,
   plan: record.plan ?? null,
   branchedFrom: record.branchedFrom ?? null,
+  chatModel: record.model ?? null,
 });
 
 // Turn ids on the one global event channel, counted per chat key rather than
@@ -131,7 +140,8 @@ const restored = (record: ChatRecord): Session => ({
 const turnCounts = new Map<string, number>();
 
 export function useAgentTurn({
-  model,
+  choice = null,
+  providerModels = {},
   folder = null,
   onSaved,
   onGiveBack,
@@ -139,8 +149,11 @@ export function useAgentTurn({
 }: {
   /** The folder the window shows — where a new chat's message is typed. */
   folder?: string | null;
-  /** The model turns run on — `acceptEvent` says when a cache miss came with a switch. */
-  model?: string;
+  /** The global model choice — its pair is what the first save stamps a new
+   * chat with, and its provider answers when the chat has no pin yet. */
+  choice?: ModelChoice | null;
+  /** Each provider's own model pin (auto resolved), for the cache-miss hint. */
+  providerModels?: Record<string, string | null>;
   onSaved?: () => void;
   /** Queued text that will not be sent after all, for the composer to take back —
       and the pictures a withdrawn note carried, which go back with it. */
@@ -160,8 +173,10 @@ export function useAgentTurn({
   savedRef.current = onSaved;
   const giveBackRef = useRef(onGiveBack);
   giveBackRef.current = onGiveBack;
-  const modelRef = useRef(model);
-  modelRef.current = model;
+  const choiceRef = useRef(choice);
+  choiceRef.current = choice;
+  const providerModelsRef = useRef(providerModels);
+  providerModelsRef.current = providerModels;
   const folderRef = useRef(folder);
   folderRef.current = folder;
 
@@ -211,10 +226,28 @@ export function useAgentTurn({
       session.subscribed = await onTurnEvent(id, (event) => {
         // Stamped on arrival: the updater may run renders later, and the speed is timed from these.
         const now = Date.now();
-        setTurn(session, (state) => acceptEvent(state, event, now, modelRef.current));
+        setTurn(session, (state) => acceptEvent(state, event, now, modelIdentity(session.chatModel, choiceRef.current, providerModelsRef.current)));
+        // The transcript so far, journaled once a round: a crash keeps what
+        // the window drew, as the loop keeps what the model said. Queued
+        // with the saves, so the turn's last save folds it, never races it.
+        if (event.type === "roundCompleted") {
+          trackWrite(session, (snapshot) => {
+            const blocks = snapshot.turn.blocks.slice(snapshot.turnStart);
+            return journalBlocks(
+              snapshot.key,
+              id,
+              blocks,
+              writtenChecklist(blocks) ?? snapshot.todos,
+              writtenPlan(blocks) ?? snapshot.plan,
+              // Where the turn's slice joins the saved transcript: the
+              // blocks before it are the record's, spliced back on recovery.
+              snapshot.turnStart,
+            ).catch(() => {});
+          });
+        }
       });
     },
-    [setTurn],
+    [setTurn, trackWrite],
   );
   const stop = useCallback((session: Session) => {
     session.subscribed?.();
@@ -235,6 +268,23 @@ export function useAgentTurn({
     [setTurn, stop],
   );
 
+  /** A turn that failed: its work is kept when it hands any back — the
+      history as of the last completed round, the checklist and plan — and
+      saved as a finished turn is, so the next message is sent with it. */
+  const fail = useCallback(
+    (session: Session, failure: TurnFailure) => {
+      if (failure.recovery) {
+        session.history = failure.recovery.history;
+        session.todos = failure.recovery.todos;
+        if (failure.recovery.plan !== null) session.plan = failure.recovery.plan;
+      }
+      session.error = errorText(failure.message);
+      stop(session);
+      setTurn(session, (state) => appendNotice(endTurn(state), { code: "ui.chat.turn_failed", params: { reason: errorText(failure.message) } }));
+    },
+    [setTurn, stop],
+  );
+
   // A new chat is in the sidebar from its first message, not from the end of
   // its first turn. Only the message is written: a live call may have no result.
   // Scanning every session is what lets a chat left in the background save too.
@@ -242,6 +292,10 @@ export function useAgentTurn({
     for (const session of sessions.current.values()) {
       if (session.chatId !== null || !session.unsaved || session.turn.status !== "running") continue;
       session.chatId = session.key;
+      // The first save stamps the chat with the pair the chip showed — the
+      // backend writes the same; kept here so a global switch made elsewhere
+      // does not move this chat's chip.
+      session.chatModel ??= choiceRef.current ? { provider: choiceRef.current.providerId, model: choiceRef.current.model } : null;
       changed(session, true);
       trackWrite(
         session,
@@ -262,7 +316,7 @@ export function useAgentTurn({
             }, () => {});
           })
           .catch((e) => {
-            session.error = String(e);
+            session.error = errorText(e);
             changed(session);
           }),
       );
@@ -278,16 +332,19 @@ export function useAgentTurn({
       const written = writtenPlan(session.turn.blocks.slice(session.turnStart));
       if (written !== null) session.plan = written;
       session.chatId = session.key;
+      // Only while there is no pin: compact and rewind mark the chat unsaved
+      // too, and a saved chat keeps its own pair through every later save.
+      session.chatModel ??= choiceRef.current ? { provider: choiceRef.current.providerId, model: choiceRef.current.model } : null;
       if (session.lastTurn) {
         session.journaled = logNextPrompt(session.key, session.lastTurn.id, session.lastTurn.user).catch(() => null);
         session.lastTurn = null;
       }
       trackWrite(
         session,
-        (snapshot) => saveChat(snapshot.key, snapshot.history, snapshot.turn.blocks, snapshot.todos, snapshot.plan, snapshot.branchedFrom, snapshot.folder)
+        (snapshot) => saveChat(snapshot.key, snapshot.history, snapshot.turn.blocks, snapshot.todos, snapshot.plan, snapshot.branchedFrom, snapshot.folder, `${snapshot.key}/turn-${snapshot.turnId}`)
           .then(() => savedRef.current?.())
           .catch((e) => {
-            session.error = String(e);
+            session.error = errorText(e);
             changed(session);
           }),
       );
@@ -330,11 +387,13 @@ export function useAgentTurn({
     return `${session.key}/${prefix}-${n}`;
   }, []);
 
-  /** Folds the older part of a conversation into a summary. */
+  /** Folds the older part of a conversation into a summary. `true` when it
+      folded; the reason it failed, when the caller forced it; `null` when
+      there was nothing worth folding, or a pass is already under way. */
   const compactSession = useCallback(
-    async (session: Session, force: boolean) => {
-      if (session.turn.status === "running" || session.turn.status === "awaitingApproval") return false;
-      if (session.compacting) return false;
+    async (session: Session, force: boolean): Promise<true | string | null> => {
+      if (session.turn.status === "running" || session.turn.status === "awaitingApproval") return null;
+      if (session.compacting) return null;
       session.compacting = true;
       const id = mint(session, "compact");
       let ended = false;
@@ -349,7 +408,7 @@ export function useAgentTurn({
       try {
         const shorter = await compactHistory(session.history, force, id, session.key);
         end(shorter && { folded: shorter.folded });
-        if (!shorter) return false;
+        if (!shorter) return null;
         session.history = shorter.history;
         session.unsaved = true;
         refreshContext(session);
@@ -357,10 +416,13 @@ export function useAgentTurn({
       } catch (e) {
         end(null);
         if (force) {
-          session.error = String(e);
+          session.error = errorText(e);
           changed(session);
+          // The reason goes back to the caller: the error on the hook is a
+          // render behind by the time this promise lands.
+          return errorText(e);
         }
-        return false;
+        return null;
       } finally {
         session.compacting = false;
         spentChanged();
@@ -409,12 +471,10 @@ export function useAgentTurn({
         await listen(session, id);
         finish(session, await startChat(id, session.key, session.history, session.todos, session.plan, session.folder));
       } catch (e) {
-        session.error = String(e);
-        stop(session);
-        setTurn(session, (state) => appendNotice(endTurn(state), `The turn failed: ${e}`));
+        fail(session, asTurnFailure(e));
       }
     },
-    [setTurn, mint, listen, finish, changed, stop],
+    [setTurn, mint, listen, finish, fail, changed],
   );
 
   // A finished turn sends its queue. Text that has to come back waits while
@@ -478,7 +538,7 @@ export function useAgentTurn({
       } catch (e) {
         if (request !== openRequest.current || openLoads.current.get(id) !== request) return true;
         openLoads.current.delete(id);
-        active.current.error = String(e);
+        active.current.error = errorText(e);
         changed(active.current);
       }
       return true;
@@ -555,7 +615,7 @@ export function useAgentTurn({
           changed(session);
         }
       } catch (e) {
-        session.error = String(e);
+        session.error = errorText(e);
         changed(session);
       }
     },
@@ -575,13 +635,20 @@ export function useAgentTurn({
         const plan = writtenPlan(session.turn.blocks.slice(session.turnStart)) ?? session.plan;
         finish(session, await resumeChat(id, session.key, checkpoint, decisions, plan));
       } catch (e) {
-        // Admission can refuse a resume while another chat holds the last slot.
-        // Keep the checkpoint and its card so the user can answer it again.
-        session.error = String(e);
-        setTurn(session, () => before);
+        const failure = asTurnFailure(e);
+        if (failure.recovery) {
+          // The turn ran past the card and then failed: its work is kept and
+          // the card goes — deciding it again would run those calls twice.
+          fail(session, failure);
+        } else {
+          // Admission can refuse a resume while another chat holds the last slot.
+          // Keep the checkpoint and its card so the user can answer it again.
+          session.error = errorText(failure.message);
+          setTurn(session, () => before);
+        }
       }
     },
-    [setTurn, finish, stop],
+    [setTurn, finish, fail],
   );
 
   const cancel = useCallback(() => cancelChat(active.current.key), []);
@@ -601,7 +668,7 @@ export function useAgentTurn({
       try {
         await answerMcpQuestion(id, answer);
       } catch (e) {
-        setTurn(session, (state) => appendNotice(state, `The answer did not reach the server: ${e}`));
+        setTurn(session, (state) => appendNotice(state, { code: "ui.chat.unreached", params: { reason: errorText(e) } }));
       }
     },
     [setTurn],
@@ -637,9 +704,7 @@ export function useAgentTurn({
       session.turnStart = cut.blocks.length;
       session.turn = appendNotice(
         restoredTurn(cut.blocks),
-        whole
-          ? "Forked — a copy of the conversation; the original chat is left as it is"
-          : "Branched from here — files the agent changed later in the original chat are left as they are now",
+        { code: whole ? "ui.chat.forked" : "ui.chat.branched" },
       );
       session.draft = cut.text === null ? null : { text: cut.text, seq: (from.draft?.seq ?? 0) + 1 };
       sessions.current.set(session.key, session);
@@ -675,7 +740,7 @@ export function useAgentTurn({
           summary = await branchSummary(before.slice(cut.history.length), session.key);
           spentChanged();
         } catch (e) {
-          session.error = String(e);
+          session.error = errorText(e);
           changed(session);
           return null;
         }
@@ -686,7 +751,7 @@ export function useAgentTurn({
       try {
         if (changes.length) files = await rewindApply(changes, undefined, session.key);
       } catch (e) {
-        session.error = String(e);
+        session.error = errorText(e);
         changed(session);
         return null;
       }
@@ -715,7 +780,7 @@ export function useAgentTurn({
       trackWrite(
         session,
         (snapshot) => saveChat(snapshot.key, snapshot.history, snapshot.turn.blocks, snapshot.todos, value, snapshot.branchedFrom, snapshot.folder).catch((e) => {
-          session.error = String(e);
+          session.error = errorText(e);
           changed(session);
         }),
       );
@@ -731,7 +796,7 @@ export function useAgentTurn({
       (snapshot) => saveChat(snapshot.key, snapshot.history, snapshot.turn.blocks, snapshot.todos, snapshot.plan, snapshot.branchedFrom, snapshot.folder)
         .then(() => savedRef.current?.())
         .catch((e) => {
-          session.error = String(e);
+          session.error = errorText(e);
           changed(session);
         }),
     );
@@ -759,11 +824,31 @@ export function useAgentTurn({
     } else if (session.finished) chatActivity[session.chatId] = "finished";
   }
 
+  /** A pick made in this chat's chip: the chat speaks through it from the
+   * next turn. An unsaved chat is stamped by its first save instead. */
+  const pickChatModel = useCallback(
+    (provider: string, model: string | null) => {
+      const session = active.current;
+      if (session.chatId === null) return;
+      session.chatModel = { provider, model };
+      changed(session, true);
+      trackWrite(session, (snapshot) =>
+        setChatModel(snapshot.key, provider, model).catch((e) => {
+          session.error = errorText(e);
+          changed(session);
+        }),
+      );
+    },
+    [changed, trackWrite],
+  );
+
   return {
     turn: current.turn,
     chatId: current.chatId,
     /** The session's identity: `chatId` is null until a fresh chat is first saved. */
     sessionKey: current.key,
+    chatModel: current.chatModel,
+    pickChatModel,
     chatActivity,
     turns,
     spent,

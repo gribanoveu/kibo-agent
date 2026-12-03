@@ -27,7 +27,8 @@ import {
   plainChatSave,
   plainChatSend,
 } from "../lib/plainChat";
-import { type ChatSummary, deleteChat, generateChatTitle, loadChat, setChatArchived, setChatGroup, setChatPinned } from "../lib/savedChats";
+import { type ChatModel, type ChatSummary, deleteChat, generateChatTitle, loadChat, setChatArchived, setChatGroup, setChatModel, setChatPinned } from "../lib/savedChats";
+import { modelIdentity, type ModelChoice } from "./useLlmSettings";
 import {
   acceptEvent,
   acceptOutcome,
@@ -49,6 +50,7 @@ import { changesFrom, rewoundNotice } from "../lib/rewind";
 import type { ChatActivity } from "../types";
 import { useChatTokens } from "./useChatTokens";
 import { useStoredState } from "./useStoredState";
+import { errorText, t } from "../lib/i18n";
 
 const isId = (value: unknown): value is string | null => value === null || typeof value === "string";
 
@@ -109,6 +111,9 @@ type Session = {
   writes: Set<Promise<unknown>>;
   writeTail: Promise<unknown>;
   finished: boolean;
+  /** The provider and model this chat speaks with — its own pin; `null` until
+   * the first save stamps it, and for chats saved before pins existed. */
+  chatModel: ChatModel | null;
 };
 
 const fresh = (key: string = crypto.randomUUID(), role: ChatRoleId = "assistant", pinned: KubePin | null = null): Session => ({
@@ -130,6 +135,7 @@ const fresh = (key: string = crypto.randomUUID(), role: ChatRoleId = "assistant"
   writes: new Set(),
   writeTail: Promise.resolve(),
   finished: false,
+  chatModel: null,
 });
 
 const restored = (record: Awaited<ReturnType<typeof loadChat>>): Session => ({
@@ -139,6 +145,7 @@ const restored = (record: Awaited<ReturnType<typeof loadChat>>): Session => ({
   history: record.messages,
   // "Allow changes" belongs to the chat as it is open now, not to its saved pin.
   pinned: record.kube ? { kubeconfig: record.kube.kubeconfig, context: record.kube.context, namespace: record.kube.namespace } : null,
+  chatModel: record.model ?? null,
 });
 
 const kubeFor = (session: Session, lastKubeconfig: string | null): KubePin | null =>
@@ -157,7 +164,13 @@ const mint = (session: Session, prefix: string) => {
  * and approval card, so leaving one does not stop it or mix its events into
  * the next chat opened. The active session is the one the panels draw.
  */
-export function usePlainChat(lastKubeconfig: string | null = null, model?: string, shown = false) {
+export function usePlainChat(
+  lastKubeconfig: string | null = null,
+  choice: ModelChoice | null = null,
+  shown = false,
+  /** Each provider's own model pin (auto resolved), for the cache-miss hint. */
+  providerModels: Record<string, string | null> = {},
+) {
   const [chats, setChats] = useState<ChatSummary[]>([]);
   const [openId, setOpenId] = useStoredState<string | null>("plain-chat-open", null, isId);
   const [roles, setRoles] = useState<ChatRoleView[]>([]);
@@ -169,8 +182,10 @@ export function usePlainChat(lastKubeconfig: string | null = null, model?: strin
   }
   const [revision, redraw] = useReducer((n: number) => n + 1, 0);
   const [spentTick, spentChanged] = useReducer((n: number) => n + 1, 0);
-  const modelRef = useRef(model);
-  modelRef.current = model;
+  const choiceRef = useRef(choice);
+  choiceRef.current = choice;
+  const providerModelsRef = useRef(providerModels);
+  providerModelsRef.current = providerModels;
 
   const changed = useCallback((session: Session, force = false) => {
     if (force || session === active.current) redraw();
@@ -215,7 +230,7 @@ export function usePlainChat(lastKubeconfig: string | null = null, model?: strin
       stopListening(session);
       session.subscribed = await onTurnEvent(id, (event) => {
         const now = Date.now();
-        setTurn(session, (state) => acceptEvent(state, event, now, modelRef.current));
+        setTurn(session, (state) => acceptEvent(state, event, now, modelIdentity(session.chatModel, choiceRef.current, providerModelsRef.current)));
       });
     },
     [setTurn, stopListening],
@@ -229,7 +244,7 @@ export function usePlainChat(lastKubeconfig: string | null = null, model?: strin
 
   const refresh = useCallback(() => {
     return plainChatList().then(setChats, (e) => {
-      active.current.error = String(e);
+      active.current.error = errorText(e);
       changed(active.current);
     });
   }, [changed]);
@@ -247,9 +262,9 @@ export function usePlainChat(lastKubeconfig: string | null = null, model?: strin
   const failed = useCallback(
     (session: Session, e: unknown) => {
       session.stopRequested = false;
-      session.error = String(e);
+      session.error = errorText(e);
       stopListening(session);
-      setTurn(session, (state) => appendNotice(endTurn(state), `The turn failed: ${e}`));
+      setTurn(session, (state) => appendNotice(endTurn(state), { code: "ui.chat.turn_failed", params: { reason: errorText(e) } }));
     },
     [setTurn, stopListening],
   );
@@ -262,7 +277,7 @@ export function usePlainChat(lastKubeconfig: string | null = null, model?: strin
   const refreshContext = useCallback(
     (session: Session) => {
       const seq = ++session.contextSeq;
-      plainChatContextUsage(session.role, kubeFor(session, lastKubeconfig), session.history)
+      plainChatContextUsage(session.role, kubeFor(session, lastKubeconfig), session.history, session.chatId)
         .then((context) => {
           if (seq !== session.contextSeq) return;
           session.context = context;
@@ -292,7 +307,7 @@ export function usePlainChat(lastKubeconfig: string | null = null, model?: strin
         plainChatSave(snapshot.key, snapshot.role, kubeFor(snapshot, lastKubeconfig), snapshot.history, snapshot.turn.blocks)
           .then(() => refresh())
           .catch((e) => {
-            session.error = String(e);
+            session.error = errorText(e);
             changed(session);
           }),
       );
@@ -332,7 +347,7 @@ export function usePlainChat(lastKubeconfig: string | null = null, model?: strin
       } catch (e) {
         if (request !== openRequest.current || openLoads.current.get(id) !== request) return true;
         openLoads.current.delete(id);
-        active.current.error = String(e);
+        active.current.error = errorText(e);
         changed(active.current);
       }
       return true;
@@ -342,7 +357,7 @@ export function usePlainChat(lastKubeconfig: string | null = null, model?: strin
 
   useEffect(() => {
     plainChatRoles().then(setRoles, (e) => {
-      active.current.error = String(e);
+      active.current.error = errorText(e);
       redraw();
     });
     void refresh();
@@ -367,6 +382,21 @@ export function usePlainChat(lastKubeconfig: string | null = null, model?: strin
     changed(session);
   };
 
+  /** A pick made in this chat's chip: the chat speaks through it from the
+   * next turn. An unsaved chat is stamped by its first save instead. */
+  const pickChatModel = (provider: string, model: string | null) => {
+    const session = active.current;
+    if (session.chatId === null) return;
+    session.chatModel = { provider, model };
+    changed(session, true);
+    trackWrite(session, (snapshot) =>
+      setChatModel(snapshot.key, provider, model).catch((e) => {
+        session.error = errorText(e);
+        changed(session);
+      }),
+    );
+  };
+
   const setPin = (next: KubePin) => {
     const session = active.current;
     session.pinned = next;
@@ -374,7 +404,7 @@ export function usePlainChat(lastKubeconfig: string | null = null, model?: strin
     if (session.chatId === null || busy || session.turn.blocks.length === 0) return;
     trackWrite(session, (snapshot) =>
       plainChatSave(snapshot.key, snapshot.role, next, snapshot.history, snapshot.turn.blocks).catch((e) => {
-        session.error = String(e);
+        session.error = errorText(e);
         changed(session);
       }),
     );
@@ -395,7 +425,7 @@ export function usePlainChat(lastKubeconfig: string | null = null, model?: strin
       try {
         for (const one of attached) kept.push(await addPrototypeAsset(id, one.name, one.image));
       } catch (e) {
-        session.error = `The pictures could not be put in the chat's folder: ${e}`;
+        session.error = t("ui.chat.pictures_failed", { reason: errorText(e) });
         changed(session);
         return;
       }
@@ -408,6 +438,11 @@ export function usePlainChat(lastKubeconfig: string | null = null, model?: strin
     session.history = [...session.history, { role: "user", content: sent ?? trimmed, ...(seen.length > 0 && { images: seen }) }];
     session.unsaved = true;
     session.chatId = id;
+    // The first save stamps the chat with the pair the chip showed — the
+    // backend writes the same; kept here so a global switch made elsewhere
+    // does not move this chat's chip. Only while there is no pin: a saved
+    // chat keeps its own through every later send.
+    session.chatModel ??= choiceRef.current ? { provider: choiceRef.current.providerId, model: choiceRef.current.model } : null;
     session.pinned = pinned;
     session.error = null;
     session.stopRequested = false;
@@ -453,7 +488,7 @@ export function usePlainChat(lastKubeconfig: string | null = null, model?: strin
     } catch (e) {
       // Admission can refuse a resume while another chat holds the last slot.
       // Keep the checkpoint and its card so the user can answer it again.
-      session.error = String(e);
+      session.error = errorText(e);
       setTurn(session, () => before);
     }
   };
@@ -464,9 +499,12 @@ export function usePlainChat(lastKubeconfig: string | null = null, model?: strin
     void plainChatCancel(session.key).catch(() => {});
   };
 
-  const makeRoom = async (force: boolean) => {
+  /** Folds the older part of a conversation into a summary. `true` when it
+      folded; the reason it failed; `null` when there was nothing worth
+      folding, or a pass is already under way. */
+  const makeRoom = async (force: boolean): Promise<true | string | null> => {
     const session = active.current;
-    if (session.turn.status === "running" || session.turn.status === "awaitingApproval" || session.compacting) return false;
+    if (session.turn.status === "running" || session.turn.status === "awaitingApproval" || session.compacting) return null;
     session.compacting = true;
     changed(session);
     const id = mint(session, "compact");
@@ -482,16 +520,18 @@ export function usePlainChat(lastKubeconfig: string | null = null, model?: strin
     try {
       const shorter = await plainChatCompact(session.role, kubeFor(session, lastKubeconfig), session.history, force, id, session.chatId);
       end(shorter && { folded: shorter.folded });
-      if (!shorter) return false;
+      if (!shorter) return null;
       session.history = shorter.history;
       session.unsaved = true;
       refreshContext(session);
       return true;
     } catch (e) {
       end(null);
-      session.error = String(e);
+      session.error = errorText(e);
       changed(session);
-      return false;
+      // The reason goes back to the caller: the error on the hook is a
+      // render behind by the time this promise lands.
+      return errorText(e);
     } finally {
       session.compacting = false;
       // A background compaction has a save to schedule even when no status changed.
@@ -527,7 +567,7 @@ export function usePlainChat(lastKubeconfig: string | null = null, model?: strin
         summary = await branchSummary(before.slice(cut.history.length), session.chatId);
         spentChanged();
       } catch (e) {
-        session.error = String(e);
+        session.error = errorText(e);
         changed(session);
         return null;
       }
@@ -538,7 +578,7 @@ export function usePlainChat(lastKubeconfig: string | null = null, model?: strin
     try {
       if (changes.length) files = await rewindApply(changes, session.chatId);
     } catch (e) {
-      session.error = String(e);
+      session.error = errorText(e);
       changed(session);
       return null;
     }
@@ -551,7 +591,7 @@ export function usePlainChat(lastKubeconfig: string | null = null, model?: strin
     session.draft = { text: cut.text ?? "", seq: (session.draft?.seq ?? 0) + 1 };
     await trackWrite(session, (snapshot) =>
       plainChatSave(snapshot.key, snapshot.role, kubeFor(snapshot, lastKubeconfig), snapshot.history, next.blocks).catch((e) => {
-        session.error = String(e);
+        session.error = errorText(e);
         changed(session);
       }),
     );
@@ -569,7 +609,7 @@ export function usePlainChat(lastKubeconfig: string | null = null, model?: strin
       await trackWrite(session, (snapshot) => plainChatSave(snapshot.key, snapshot.role, kubeFor(snapshot, lastKubeconfig), snapshot.history, next.blocks));
       return true;
     } catch (e) {
-      session.error = String(e);
+      session.error = errorText(e);
       changed(session);
       return false;
     }
@@ -599,7 +639,7 @@ export function usePlainChat(lastKubeconfig: string | null = null, model?: strin
     try {
       await setChatArchived(id, archived);
     } catch (e) {
-      active.current.error = String(e);
+      active.current.error = errorText(e);
       changed(active.current);
     }
     void refresh();
@@ -609,7 +649,7 @@ export function usePlainChat(lastKubeconfig: string | null = null, model?: strin
     try {
       await setChatPinned(id, pinned);
     } catch (e) {
-      active.current.error = String(e);
+      active.current.error = errorText(e);
       changed(active.current);
     }
     void refresh();
@@ -619,7 +659,7 @@ export function usePlainChat(lastKubeconfig: string | null = null, model?: strin
     try {
       await setChatGroup(id, groupId);
     } catch (e) {
-      active.current.error = String(e);
+      active.current.error = errorText(e);
       changed(active.current);
     }
     void refresh();
@@ -650,13 +690,15 @@ export function usePlainChat(lastKubeconfig: string | null = null, model?: strin
     setRole,
     kube,
     setPin,
+    chatModel: current.chatModel,
+    pickChatModel,
     error: current.error,
     context: busy ? (current.turn.estimate ?? current.context) : current.context,
     spent,
     send,
     decide,
     stop,
-    compact: () => (busy ? Promise.resolve(false) : makeRoom(true)),
+    compact: (): Promise<true | string | null> => (busy ? Promise.resolve(null) : makeRoom(true)),
     open,
     newChat,
     restore,

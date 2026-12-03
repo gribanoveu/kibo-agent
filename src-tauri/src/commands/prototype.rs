@@ -4,22 +4,23 @@
 use tauri::{AppHandle, Builder, Manager, Runtime};
 
 use crate::infra::{app_dir, prototype_export, prototype_protocol, prototype_store};
+use crate::domain::ui_error::UiError;
 
 use super::blocking;
 
 /// Puts a Prototype chat's folder back to version `version`, as a new version
 /// (`services::prototype_versions`).
 #[tauri::command]
-pub async fn prototype_restore(chat_id: String, version: u32) -> Result<crate::domain::prototype::Restored, String> {
+pub async fn prototype_restore(chat_id: String, version: u32) -> Result<crate::domain::prototype::Restored, UiError> {
     blocking(move || crate::services::prototype_versions::restore_chat(&chat_id, version)).await
 }
 
 /// Shows a Prototype chat's working folder in Finder or Explorer.
 #[tauri::command]
-pub async fn prototype_reveal(chat_id: String) -> Result<(), String> {
-    blocking(move || -> Result<(), String> {
-        let folder = prototype_store::files_dir(&chat_id).map_err(|e| e.to_string())?;
-        tauri_plugin_opener::reveal_item_in_dir(folder).map_err(|e| e.to_string())
+pub async fn prototype_reveal(chat_id: String) -> Result<(), UiError> {
+    blocking(move || -> Result<(), UiError> {
+        let folder = prototype_store::files_dir(&chat_id).map_err(UiError::from)?;
+        tauri_plugin_opener::reveal_item_in_dir(folder).map_err(UiError::raw)
     })
     .await
 }
@@ -34,14 +35,14 @@ pub async fn prototype_export(
     version: Option<u32>,
     page: String,
     path: String,
-) -> Result<(), String> {
+) -> Result<(), UiError> {
     let roots = roots(&app);
     blocking(move || prototype_export::export(&roots, &chat_id, version, &page, std::path::Path::new(&path))).await
 }
 
 /// The pictures in a Prototype chat's `assets/`, for the Preview panel's drawer.
 #[tauri::command]
-pub async fn prototype_assets(chat_id: String) -> Result<crate::domain::prototype::Assets, String> {
+pub async fn prototype_assets(chat_id: String) -> Result<crate::domain::prototype::Assets, UiError> {
     blocking(move || crate::services::prototype_assets::list(&chat_id)).await
 }
 
@@ -51,13 +52,13 @@ pub async fn prototype_asset_add(
     chat_id: String,
     name: String,
     image: crate::domain::image::ImagePart,
-) -> Result<crate::domain::prototype::Asset, String> {
+) -> Result<crate::domain::prototype::Asset, UiError> {
     blocking(move || crate::services::prototype_assets::add(&chat_id, &name, &image)).await
 }
 
 /// Deletes the picture `name` from the chat's `assets/`.
 #[tauri::command]
-pub async fn prototype_asset_remove(chat_id: String, name: String) -> Result<(), String> {
+pub async fn prototype_asset_remove(chat_id: String, name: String) -> Result<(), UiError> {
     blocking(move || crate::services::prototype_assets::remove(&chat_id, &name)).await
 }
 

@@ -315,6 +315,9 @@
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
+  /* A step of air under the note: the buttons that end the card are not part of
+     the box it is written in. */
+  margin-top: 10px;
 }
 /* The due day, left of Cancel and Save; the platform draws its calendar. */
 .board-editor-due {

@@ -1,17 +1,20 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { SendHorizontal, Square, ShieldCheck, CornerDownRight, X } from "lucide-react";
+import { SendHorizontal, Square, ShieldCheck, MessageSquare, Bot, BookOpen, CornerDownRight, X } from "lucide-react";
 import { AttachImagesButton } from "./AttachImagesButton";
 import { ComposerSettings } from "./ComposerSettings";
+import { Dropdown } from "./Dropdown";
 import { ContextMeter } from "./ContextMeter";
 import { IndexBadge } from "./IndexBadge";
 import { SlashMenu } from "./SlashMenu";
 import { commandFor, pendingHint, suggestCommands, typingCommandName, type SlashCommand } from "../lib/slashCommands";
 import { matches, shortcutText } from "../lib/shortcuts";
 import type { ChatUsage, ContextUsage, ConversationMode } from "../lib/chat";
+import { CONVERSATION_MODES } from "../lib/chat";
 import { boxTakesPictures, type ImagePart } from "../lib/images";
 import type { IndexState } from "../lib/indexStatus";
 import type { ModelChoice } from "../hooks/useLlmSettings";
 import { useAttachments } from "../hooks/useAttachments";
+import { t, useT } from "../lib/i18n";
 import { useDictation } from "../hooks/useDictation";
 import { useArrival } from "../hooks/useArrival";
 import { useChatDraft } from "../hooks/useChatDraft";
@@ -28,6 +31,8 @@ type Props = {
   tab?: ReactNode;
   /** At the right end of the line under the box — the provider's balance. */
   end?: ReactNode;
+  /** Under that line — what a new chat offers to start with; gone once it has. */
+  below?: ReactNode;
   /** The open folder's index, said in the settings panel; `null` until anything is known about it. */
   index?: IndexState | null;
   /** Sends the box, with the pictures attached to it. While a turn is running
@@ -44,6 +49,10 @@ type Props = {
   onUnqueue?: (id: number) => void;
   onStop: () => void;
   running: boolean;
+  /** A chat under way keeps the two-row layout from the start — the text a row
+      of its own at full width, the buttons a row under it — rather than waiting
+      for the text to wrap to a second line. A new chat's box stays one row. */
+  stacked?: boolean;
   /** Both settings live above this component: the backend has to be told, and
       a component does not call commands. */
   conversation: ConversationMode;
@@ -77,6 +86,9 @@ type Props = {
   pendingCommands?: string;
   /** Each change puts the cursor in the box. */
   focus?: number;
+  /** What the empty box says instead of its own line — a start screen asks
+      differently from a conversation under way. */
+  placeholder?: string;
   /** Where this chat's unsent message is kept: the box belongs to a chat, not
       to the window, so it comes back to the one it was typed in. */
   draftKey: string;
@@ -92,6 +104,7 @@ type Props = {
 export function Composer({
   tab,
   end,
+  below,
   index = null,
   onSend,
   imagesEnabled = false,
@@ -100,6 +113,7 @@ export function Composer({
   onUnqueue,
   onStop,
   running,
+  stacked = false,
   conversation,
   onConversation,
   unattended,
@@ -117,6 +131,7 @@ export function Composer({
   onCommandsOpen,
   pendingCommands,
   focus = 0,
+  placeholder,
   draftKey,
   dictate = false,
   layoutCorrection = false,
@@ -131,7 +146,14 @@ export function Composer({
   const attachments = useAttachments(boxTakesPictures(imagesEnabled), draftKey);
   const area = useRef<HTMLTextAreaElement>(null);
   const box = useRef<HTMLElement>(null);
-  const dictation = useDictation({ on: dictate, draftKey, text, setText, area, onChange: () => requestAnimationFrame(grow) });
+  /** How long the text was when the box's height was last measured for it. */
+  const grownAt = useRef(0);
+  /** More than one line: the text takes a row of its own at the box's full
+      width, the buttons a row under it. The ref is what `grow` reads — it is
+      called from rAF callbacks and observers that outlive a render. */
+  const [tall, setTall] = useState(false);
+  const tallNow = useRef(false);
+  const dictation = useDictation({ on: dictate, draftKey, text, setText, area, onChange: () => requestAnimationFrame(() => grow()) });
   const correction = useLayoutCorrection({
     on: layoutCorrection && !dictation.active,
     text,
@@ -165,20 +187,65 @@ export function Composer({
     return () => document.removeEventListener("pointerdown", onDown);
   }, [menuOpen]);
 
-  const grow = () => {
+  const grow = (remeasure = false) => {
     const el = area.current;
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+    // The cap is the stylesheet's — a narrow column gets a taller box — not a
+    // number kept in step with it here.
+    const style = getComputedStyle(el);
+    const cap = parseFloat(style.maxHeight) || 120;
+    // Measured the usual way — collapsed to "auto", then the content's own
+    // height — the box takes the thread above it along for that layout pass:
+    // the thread grows, one read at its end is clamped there, and the scroll
+    // read that follows is re-stuck as if the user had scrolled — the answer's
+    // tail popping out of view and back with every letter typed. Text that only
+    // got longer cannot need less room, so a keystroke is measured in place;
+    // deleting, and a column that changed width, measure from the top as before.
+    if (remeasure || el.value.length < grownAt.current) el.style.height = "auto";
+    grownAt.current = el.value.length;
+    el.style.height = `${Math.min(el.scrollHeight, cap)}px`;
     // A line's height is a fraction: under the cap the rounding would draw a scrollbar.
-    el.style.overflowY = el.scrollHeight > 120 ? "auto" : "hidden";
+    el.style.overflowY = el.scrollHeight > cap ? "auto" : "hidden";
+    // More than one line: the text takes the box's whole width and the buttons
+    // a row under it (`.tall`), so a long message is read at that width rather
+    // than in a column beside the buttons. Back beside them only when it fits
+    // one line there too: at the full width it may fit while beside them it
+    // wraps, and the switch would flip with every measure.
+    const oneLine = (parseFloat(style.lineHeight) || 22) + 12; // 5px padding ×2, a fraction of slack
+    const bar = el.closest(".composer-bar");
+    if (el.scrollHeight > oneLine) {
+      tallNow.current = true;
+      setTall(true);
+    } else if (tallNow.current && bar) {
+      // What the buttons take beside the text: their own widths plus the gaps,
+      // not the difference from a full row — in a narrow column the text already
+      // has the row to itself, and that difference would be the margin alone.
+      const wrap = el.parentElement!;
+      const gap = parseFloat(getComputedStyle(bar).columnGap) || 6;
+      let beside = gap * (bar.children.length - 1);
+      for (const child of Array.from(bar.children)) {
+        if (child !== wrap) beside += (child as HTMLElement).offsetWidth;
+      }
+      // In one row the text block keeps off the box's edge only when nothing
+      // is before it (no attach button); that margin is part of what the text
+      // loses beside the buttons, so the probe must give it up too.
+      const margin = bar.firstElementChild === wrap ? parseFloat(getComputedStyle(wrap).marginLeft) || 0 : 0;
+      const width = el.style.width;
+      el.style.width = `${bar.clientWidth - beside - margin}px`;
+      const fits = el.scrollHeight <= oneLine;
+      el.style.width = width;
+      if (fits) {
+        tallNow.current = false;
+        setTall(false);
+      }
+    }
   };
 
   // Another chat's draft was put in the box during the render, so the box has
   // to be made to fit it — the textarea grew for the text it had before.
   useEffect(() => {
     setActive(0);
-    requestAnimationFrame(grow);
+    requestAnimationFrame(() => grow());
   }, [draftKey]);
 
   // The column's width moves with the layout — IDE layout narrows the chat: a
@@ -191,7 +258,8 @@ export function Composer({
     const sized = new ResizeObserver(() => {
       if (el.clientWidth === width) return;
       width = el.clientWidth;
-      grow();
+      // A wrapped line may fit now, and a freed one may not: measured anew.
+      grow(true);
     });
     sized.observe(el);
     return () => sized.disconnect();
@@ -203,7 +271,7 @@ export function Composer({
     // the box would otherwise ride along with the returned message.
     attachments.restore(draft.images ?? [], true);
     area.current?.focus();
-    requestAnimationFrame(grow);
+    requestAnimationFrame(() => grow());
   });
 
   useEffect(() => {
@@ -216,12 +284,12 @@ export function Composer({
     if (said) setText((typed) => (typed.trim() ? `${typed.trimEnd()}\n\n${said}` : said));
     attachments.restore(quote.images ?? []);
     area.current?.focus();
-    requestAnimationFrame(grow);
+    requestAnimationFrame(() => grow());
   });
 
   const clear = () => {
     take();
-    requestAnimationFrame(grow);
+    requestAnimationFrame(() => grow());
   };
 
   // A command that cannot run now stays in the box, its menu row saying why.
@@ -288,19 +356,20 @@ export function Composer({
 
   // A card of the queue: what it is and when it is read, said in words rather
   // than in a tooltip, over its text, cut to a line until clicked open.
+  useT();
   const queueRow = (item: { id: number; text: string; images?: ImagePart[] }) => {
     const open = openRow === item.id;
     return (
       <li key={item.id}>
         <div className="composer-queue-head">
           <CornerDownRight size={13} />
-          <span className="composer-queue-kind">Queued</span>
-          <span className="composer-queue-when">After this turn</span>
+          <span className="composer-queue-kind">{t("ui.composer.queued")}</span>
+          <span className="composer-queue-when">{t("ui.composer.after_this_turn")}</span>
           <button
             type="button"
             className="composer-queue-back"
-            title="Back to the message box"
-            aria-label="Back to the message box"
+            title={t("ui.composer.take_back")}
+            aria-label={t("ui.composer.take_back")}
             onClick={() => onUnqueue?.(item.id)}
           >
             <X size={13} />
@@ -324,21 +393,49 @@ export function Composer({
   const rowText = (text: string, images?: ImagePart[]) => {
     const count = images?.length ?? 0;
     if (count === 0) return text;
-    const said = count === 1 ? "a picture" : `${count} pictures`;
+    const said = t("ui.composer.pictures", { count });
     return text ? `${text} · ${said}` : `${said[0].toUpperCase()}${said.slice(1)}`;
   };
+
+  // A new chat keeps the folder and the settings outside the card, on a line
+  // of their own above it; a chat under way keeps them under the card, where
+  // the thread above has already claimed its height.
+  const strip = (
+    <div className={`composer-strip${!stacked ? " above" : ""}`}>
+      {tab}
+      <ComposerSettings
+        models={models}
+        onModel={onModel}
+        onEffort={onEffort}
+        onLoadModels={onLoadModels}
+        status={index && <IndexBadge state={index} />}
+      />
+      {/* What the turn costs, with the rest of its numbers — the model, its
+          thinking, the balance — rather than among the controls that write and
+          send: a ring at zero is a glyph that tells nothing, and an empty chat's
+          prompt and schemas are read in Overview. */}
+      {context && context.total > 0 && (
+        <span className="composer-meter">
+          <ContextMeter context={context} usage={usage} running={running} onCompact={onCompact} up />
+        </span>
+      )}
+      {end}
+    </div>
+  );
 
   return (
     <div className="composer-wrap">
       {queued.length > 0 && (
-        <ul className="composer-queue" aria-label="Queued messages">
+        <ul className="composer-queue" aria-label={t("ui.composer.queue")}>
           {queued.map((item) => queueRow(item))}
         </ul>
       )}
+      {correction.suggestion && <LayoutCorrectionHint corrected={correction.suggestion.corrected} onApply={correction.apply} />}
+      {!stacked && strip}
       <section className={`composer${attachments.dragging ? " dropping" : ""}`} ref={box}>
         {attachments.dragging && (
           <div className="composer-drop" aria-hidden="true">
-            Drop to attach
+            {t("ui.composer.drop")}
           </div>
         )}
         {menuOpen && <SlashMenu commands={offered} active={at} onPick={pick} pending={pendingCommands} />}
@@ -347,7 +444,7 @@ export function Composer({
           <ErrorNote className="composer-attach-error" message={attachments.error} onClose={attachments.clearError} />
         )}
         {dictation.error && <ErrorNote className="composer-attach-error" message={dictation.error} onClose={dictation.clearError} />}
-        <div className="composer-bar">
+        <div className={`composer-bar${tall || stacked ? " tall" : ""}`}>
           {/* The button is the hook's own answer, not a second copy of the rule:
               whatever the box refuses to paste, drop or bring back, it does not
               offer to pick either. */}
@@ -370,8 +467,8 @@ export function Composer({
               readOnly={dictation.active}
               placeholder={
                 running
-                  ? `Add something — ${shortcutText("queue")} to send it after`
-                  : "Describe your task…"
+                  ? t("ui.composer.add_something", { shortcut: shortcutText("queue") })
+                  : (placeholder ?? t("ui.composer.placeholder"))
               }
               value={text}
               onPaste={(e) => attachments.paste(Array.from(e.clipboardData.files), e)}
@@ -428,57 +525,74 @@ export function Composer({
               }}
             />
           </div>
-          {/* Shown from the first render, before anything has been said: an
-              empty conversation already costs the prompt and the schemas. */}
-          {context && (
-            <span className="composer-meter">
-              <ContextMeter context={context} usage={usage} running={running} onCompact={onCompact} up />
-            </span>
-          )}
+          {/* What the agent is for, at the row a turn starts from: an icon,
+              because the two words are in the menu under it — a bot for Agent, a
+              book for Analyst, whose work is reading the code and explaining it
+              — and the chip under the box keeps the model and its thinking. */}
+          <span className="composer-mode">
+            <Dropdown
+              right
+              // The icon says the mode to no one who does not know the glyph: the
+              // name carries it, as the approval chip's own words do.
+              title={t("ui.composer.panel.mode_current", {
+                mode: t(CONVERSATION_MODES.find((mode) => mode.value === conversation)?.label ?? "ui.mode.agent"),
+              })}
+              heading={t("ui.composer.panel.mode")}
+              label={
+                <span className="composer-chip-icon">
+                  {conversation === "analyst" ? <BookOpen size={14} /> : <Bot size={14} />}
+                </span>
+              }
+              value={conversation}
+              options={CONVERSATION_MODES.map((mode) => ({ value: mode.value, label: t(mode.label), hint: t(mode.hint) }))}
+              onPick={(picked) => onConversation(picked as ConversationMode)}
+            />
+          </span>
+          {/* Who agrees before an edit or a command, at the row a turn starts
+              from. The chip names the state and draws it: a green shield while
+              the agent runs on its own — the classifier still holding the
+              unrecoverable back — and a speech bubble while every change is put
+              to the reader. The menu holds the two sentences, each with its
+              price. */}
+          <span className={`composer-approve${unattended ? " auto" : ""}`} data-tour="approve">
+            <Dropdown
+              right
+              title={t("ui.composer.unattended.title")}
+              heading={t("ui.composer.panel.approval")}
+              label={
+                <span className="composer-chip-icon">
+                  {unattended ? <ShieldCheck size={14} /> : <MessageSquare size={14} />}
+                  {t(unattended ? "ui.composer.approval.auto" : "ui.composer.approval.ask")}
+                </span>
+              }
+              value={unattended ? "auto" : "ask"}
+              options={[
+                { value: "ask", label: t("ui.composer.unattended.ask"), hint: t("ui.composer.unattended.ask.hint") },
+                { value: "auto", label: t("ui.composer.unattended"), hint: t("ui.composer.unattended.hint") },
+              ]}
+              onPick={(picked) => onUnattended(picked === "auto")}
+            />
+          </span>
+          {/* Last, where the hand already is: the microphone stands beside the
+              button that sends, and the state chips sit to their left. */}
           {dictate && <DictateButton dictation={dictation} />}
           {/* One button, two jobs: while a turn runs the only thing worth doing
               with it is stopping — and a send button that does nothing during a
               turn is worse than no button. */}
           {running ? (
-            <button className="send stop" type="button" title="Stop" onClick={onStop}>
+            <button className="send stop" type="button" title={t("ui.composer.stop")} onClick={onStop}>
               <Square size={14} />
             </button>
           ) : (
-            <button className="send" type="button" title="Send" onClick={send}>
+            <button className="send" type="button" title={t("ui.composer.send")} onClick={send}>
               <SendHorizontal size={16} />
             </button>
           )}
         </div>
         {dictation.active && <DictationLine peaks={dictation.peaks} partial={dictation.partial} />}
       </section>
-      {correction.suggestion && <LayoutCorrectionHint corrected={correction.suggestion.corrected} onApply={correction.apply} />}
-      <div className="composer-strip">
-        {tab}
-        <ComposerSettings
-          models={models}
-          onModel={onModel}
-          onEffort={onEffort}
-          onLoadModels={onLoadModels}
-          mode={{ value: conversation, onPick: onConversation }}
-          // Two states, because two is what `ApprovalPolicy` has: ask before
-          // anything that changes the tree, or run the whole turn without
-          // asking. "Always allow this tool" is the third real one, answered on
-          // the card, about one tool, in the moment. Set in the panel; read on
-          // the line, where Auto is not to be missed.
-          note={<span>{unattended ? "auto" : "ask"}</span>}
-          status={index && <IndexBadge state={index} />}
-          toggles={[
-            {
-              label: "Approve automatically",
-              icon: <ShieldCheck size={14} />,
-              title: "Run the whole turn without asking; off, edits and commands are confirmed",
-              on: unattended,
-              onChange: onUnattended,
-            },
-          ]}
-        />
-        {end}
-      </div>
+      {stacked && strip}
+      {below}
     </div>
   );
 }

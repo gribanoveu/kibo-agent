@@ -14,6 +14,8 @@ pub mod services;
 mod prototype_probe;
 mod sync;
 #[cfg(target_os = "macos")]
+mod menu;
+#[cfg(target_os = "macos")]
 mod window_frame;
 
 /// What of the window comes back. Not the frame: that is the config's
@@ -28,29 +30,6 @@ fn window_state() -> tauri_plugin_window_state::StateFlags {
     #[cfg(target_os = "macos")]
     let flags = flags & !(StateFlags::SIZE | StateFlags::POSITION);
     flags
-}
-
-/// The menu bar's Quit, given to the window to decide. The platform's own
-/// ends the app without asking it — tao has no `applicationShouldTerminate`
-/// — and the window saves the files typed into before it goes.
-#[cfg(target_os = "macos")]
-const QUIT: &str = "quit";
-
-/// Tauri's default menu, its app menu's last item, Quit, swapped for one that
-/// closes the window instead — which, the only one, ends the app.
-#[cfg(target_os = "macos")]
-fn app_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    use tauri::menu::{Menu, MenuItem, MenuItemKind};
-    let menu = Menu::default(app)?;
-    if let Some(MenuItemKind::Submenu(first)) = menu.items()?.into_iter().next() {
-        let items = first.items()?;
-        if let Some(MenuItemKind::Predefined(quit)) = items.last() {
-            let text = quit.text()?;
-            first.remove_at(items.len() - 1)?;
-            first.append(&MenuItem::with_id(app, QUIT, text, true, Some("CmdOrCtrl+Q"))?)?;
-        }
-    }
-    Ok(menu)
 }
 
 /// Brings the main window up — making it, from the config's entry
@@ -135,9 +114,9 @@ pub fn run() {
         }
     });
     #[cfg(target_os = "macos")]
-    let builder = builder.menu(app_menu).on_menu_event(|app, event| {
+    let builder = builder.menu(menu::build).on_menu_event(|app, event| {
         use tauri::Manager;
-        if event.id() == QUIT {
+        if event.id() == menu::QUIT {
             // Viewers first: left open, they would keep the app running
             // after the main window closed.
             for (label, window) in app.webview_windows() {
@@ -203,6 +182,12 @@ pub fn run() {
                 }),
                 commands::mcp::mcp_event_sink(app.handle()),
             )));
+            // The pull request strip's server reads and its watcher. Here
+            // because what changes goes out through the app.
+            app.manage(std::sync::Arc::new(services::pull_requests::PullRequests::new(
+                std::sync::Arc::new(infra::bitbucket_client::Bitbucket),
+                commands::pull_requests::pull_request_event_sink(app.handle()),
+            )));
             // Every `explore` run, for the Agents tab; the record outlives the run.
             app.manage(std::sync::Arc::new(domain::agents::Agents::with_log(
                 commands::agents::agent_event_sink(app.handle()),
@@ -253,6 +238,7 @@ pub fn run() {
             commands::artifacts::artifact_reveal,
             commands::viewer::viewer_text_scale_get,
             commands::viewer::viewer_text_scale_set,
+            commands::viewer::viewer_ui_language_get,
             commands::workspace::workspaces_restore,
             commands::workspace::workspace_add,
             commands::workspace::workspace_close,
@@ -313,9 +299,11 @@ pub fn run() {
             commands::chat_history::chat_list,
             commands::chat_history::chat_load,
             commands::chat_history::chat_save,
+            commands::chat_history::chat_journal_blocks,
             commands::chat_history::chat_move_to_worktree,
             commands::chat_history::chat_generate_title,
             commands::chat_history::chat_set_archived,
+            commands::chat_history::chat_model_set,
             commands::chat_history::chat_set_pinned,
             commands::chat_history::chat_group_list,
             commands::chat_history::chat_group_create,
@@ -342,6 +330,8 @@ pub fn run() {
             commands::settings::llm_debug_logging_set,
             commands::settings::llm_reply_language_set,
             commands::settings::llm_turn_limits_set,
+            commands::settings::ui_language_get,
+            commands::settings::ui_language_set,
             commands::settings::kube_settings_get,
             commands::settings::kubeconfig_save,
             commands::settings::kubeconfig_remove,
@@ -420,9 +410,25 @@ pub fn run() {
             commands::features::features_set_layout_switch,
             commands::features::features_delete_data,
             commands::keyboard_layout::keyboard_layout_set,
+            commands::pull_requests::code_hosts,
+            commands::pull_requests::code_host_save,
+            commands::pull_requests::code_host_delete,
+            commands::pull_requests::code_host_detect,
+            commands::pull_requests::code_host_fetch_cert,
+            commands::pull_requests::pull_request,
+            commands::pull_requests::pull_request_create,
+            commands::pull_requests::pull_request_approve,
+            commands::pull_requests::pull_request_merge,
+            commands::pull_requests::pull_request_set_draft,
+            commands::pull_requests::pull_request_last,
+            commands::pull_requests::pull_request_git_changed,
+            commands::pull_requests::pull_request_watch,
+            commands::pull_requests::pull_request_unwatch,
             commands::mongo::mongo_connections,
             commands::mongo::mongo_connection_save,
             commands::mongo::mongo_connection_delete,
+            commands::mongo::mongo_disconnect,
+            commands::mongo::mongo_connection_string,
             commands::mongo::mongo_connection_test,
             commands::mongo::mongo_databases,
             commands::mongo::mongo_collections,

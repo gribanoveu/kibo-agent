@@ -3,6 +3,7 @@ import type { PrototypePreview as Preview } from "../hooks/usePrototypePreview";
 import { pickImages } from "../lib/dialog";
 import { assetUrl, sizeLabel, type Asset } from "../lib/prototype";
 import "./PrototypeAssets.css";
+import { errorText, t } from "../lib/i18n";
 
 type Props = {
   preview: Preview;
@@ -28,16 +29,16 @@ export function PrototypeAssets({ preview, chatId, onNotify }: Props) {
     if (failed.length > 0) onNotify(failed.join("\n"));
   };
 
-  const remove = (asset: Asset) => preview.removeAsset(asset.name).catch((e) => onNotify(String(e)));
+  const remove = (asset: Asset) => preview.removeAsset(asset.name).catch((e) => onNotify(errorText(e)));
 
   return (
     <section className="prototype-assets">
       <button type="button" className="prototype-assets-head" aria-expanded={preview.assetsOpen} onClick={preview.toggleAssets}>
         {preview.assetsOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-        <span className="prototype-assets-title">Assets</span>
+        <span className="prototype-assets-title">{t("ui.proto.assets")}</span>
         {folder && (
-          <span className="prototype-assets-meta" title="The chat's folder against the most a version keeps">
-            {assets.length} · {sizeLabel(folder.folderBytes)} of {sizeLabel(folder.limitBytes)}
+          <span className="prototype-assets-meta" title={t("ui.proto.assets.size")}>
+            {t("ui.proto.assets.count", { count: assets.length, used: sizeLabel(folder.folderBytes), limit: sizeLabel(folder.limitBytes) })}
           </span>
         )}
       </button>
@@ -56,12 +57,12 @@ export function PrototypeAssets({ preview, chatId, onNotify }: Props) {
                   <button
                     type="button"
                     className="iconbtn"
-                    title="Put its name in the message"
+                    title={t("ui.proto.assets.name")}
                     onClick={() => preview.askFix(`\`assets/${asset.name}\``)}
                   >
                     <MessageSquarePlus size={12} />
                   </button>
-                  <button type="button" className="iconbtn" title="Delete from the folder — versions keep their copy" onClick={() => void remove(asset)}>
+                  <button type="button" className="iconbtn" title={t("ui.proto.assets.delete")} onClick={() => void remove(asset)}>
                     <Trash2 size={12} />
                   </button>
                 </div>
@@ -75,9 +76,9 @@ export function PrototypeAssets({ preview, chatId, onNotify }: Props) {
             </li>
           ))}
           <li className="prototype-assets-item">
-            <button type="button" className="prototype-assets-add" title="Add pictures to the chat's folder" onClick={() => void add()}>
+            <button type="button" className="prototype-assets-add" title={t("ui.proto.assets.add")} onClick={() => void add()}>
               <Plus size={16} />
-              <span>Add</span>
+              <span>{t("ui.proto.add")}</span>
             </button>
           </li>
         </ul>

@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { type FileTarget, type FileView, fileWrite } from "../lib/git";
 import { sameText, type Edits } from "./useOpenFiles";
+import { errorText } from "../lib/i18n";
 
 /**
  * Writing the file viewer's edits: one save at a time, the files whose last
@@ -55,7 +56,7 @@ export function useFileSave(
         }
       } catch (e) {
         unsaved.current.add(path);
-        setSaveError(String(e));
+        setSaveError(errorText(e));
       } finally {
         inflight.current = null;
         setSaving(false);

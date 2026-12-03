@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { useEffect, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { jsonError, type Merged } from "../lib/configSnippets";
 import { matches } from "../lib/shortcuts";
@@ -96,7 +97,9 @@ export function ConfigFileEditor({ label, text, error, note, merge, onSave, onCl
         />
         {problem ? (
           <p className="config-file-status bad" role="status">
-            {problem.line ? `Line ${problem.line}, column ${problem.column}: ` : "Not valid JSON: "}
+            {problem.line
+              ? t("ui.config.line", { line: problem.line, column: problem.column ?? 0 })
+              : t("ui.config.not_json")}
             {problem.message}
           </p>
         ) : merged ? (
@@ -104,7 +107,7 @@ export function ConfigFileEditor({ label, text, error, note, merge, onSave, onCl
             {merged}
           </p>
         ) : (
-          merge && <p className="config-file-status hint">Paste a snippet anywhere — it is added to the file.</p>
+          merge && <p className="config-file-status hint">{t("ui.config.merge.hint")}</p>
         )}
         {error && <p className="modal-note config-file-error">{error}</p>}
       </div>
@@ -118,13 +121,13 @@ export function ConfigFileEditor({ label, text, error, note, merge, onSave, onCl
           className="btn btn-primary"
           type="button"
           disabled={!!problem}
-          title={problem ? "Fix the JSON first" : "Save (⌘S)"}
+          title={problem ? t("ui.config.fix_first") : t("ui.config.save_hint")}
           onClick={save}
         >
-          Save
+          {t("ui.mongo.save")}
         </button>
         <button className="btn btn-ghost" type="button" onClick={onClose}>
-          Cancel
+          {t("ui.common.cancel")}
         </button>
       </div>
     </div>

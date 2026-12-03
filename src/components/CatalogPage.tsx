@@ -2,33 +2,15 @@ import { useState, type ComponentType, type KeyboardEvent } from "react";
 import { DeepSeekIcon } from "./DeepSeekIcon";
 import { MongoIcon } from "./MongoIcon";
 import { Steps } from "./Steps";
-import {
-  ArrowRight,
-  AudioLines,
-  BookOpen,
-  Check,
-  Keyboard,
-  Loader2,
-  Mic,
-  Plug,
-  Plus,
-  RefreshCw,
-  Search,
-  Puzzle,
-  Sparkles,
-  SquareKanban,
-  SquareSlash,
-  Store,
-  Users,
-  Webhook,
-  X,
-  type LucideIcon,
-} from "lucide-react";
+import { ArrowRight, AudioLines, BookOpen, Check, GitPullRequest, Keyboard, Loader2, Mic, Plug, Plus, Puzzle, RefreshCw, Search, Sparkles, SquareKanban, SquareSlash, Store, Users, Webhook, X, type LucideIcon } from "lucide-react";
 import { Markdown } from "./Markdown";
 import { DiffView } from "./DiffView";
 import { Modal } from "./Modal";
+import { CodeHostServers } from "./CodeHostServers";
 import { Page, PageEmpty, PageSheet } from "./Page";
+import { PAGES, type PageDef } from "./pages";
 import { sameEntry, useCatalog, useCatalogPreview, useCatalogUpdatePreview, type EntryKey } from "../hooks/useCatalog";
+import { t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
 import { useFeatures } from "../hooks/useFeatures";
 import { Switch } from "./Switch";
 import type { FeatureView } from "../lib/features";
@@ -36,21 +18,27 @@ import type { CatalogEntry, CatalogKind, CatalogSource } from "../lib/catalog";
 import "./CatalogPage.css";
 
 // In the order the page lists them.
-const KINDS: { kind: CatalogKind; label: string; one: string; icon: LucideIcon }[] = [
-  { kind: "skill", label: "Skills", one: "Skill", icon: Sparkles },
-  { kind: "mcp", label: "MCP servers", one: "MCP server", icon: Plug },
-  { kind: "command", label: "Commands", one: "Command", icon: SquareSlash },
-  { kind: "runbook", label: "Runbooks", one: "Runbook", icon: BookOpen },
-  { kind: "hooks", label: "Hooks", one: "Hooks", icon: Webhook },
+const KINDS: { kind: CatalogKind; label: MessageKey; one: MessageKey; icon: LucideIcon }[] = [
+  { kind: "skill", label: "ui.catalog.kind.skills", one: "ui.catalog.kind.skills.one", icon: Sparkles },
+  { kind: "mcp", label: "ui.catalog.kind.mcp", one: "ui.catalog.kind.mcp.one", icon: Plug },
+  { kind: "command", label: "ui.catalog.kind.commands", one: "ui.catalog.kind.commands.one", icon: SquareSlash },
+  { kind: "runbook", label: "ui.catalog.kind.runbooks", one: "ui.catalog.kind.runbooks.one", icon: BookOpen },
+  { kind: "hooks", label: "ui.catalog.kind.hooks", one: "ui.catalog.kind.hooks.one", icon: Webhook },
 ];
 const kindOf = (kind: CatalogKind) => KINDS.find((k) => k.kind === kind) ?? KINDS[0];
 
 type Tab = CatalogKind | "all" | "features";
-const TABS: { value: Tab; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "features", label: "Features" },
+const TABS: { value: Tab; label: MessageKey }[] = [
+  { value: "all", label: "ui.catalog.tab.all" },
+  { value: "features", label: "ui.catalog.tab.features" },
   ...KINDS.map(({ kind, label }) => ({ value: kind, label })),
 ];
+
+/** The two halves of a feature's sheet: what it adds to the window, and what it gives the model. */
+const SHEET_TABS = [
+  { value: "settings", label: "ui.catalog.sheet.settings" },
+  { value: "tools", label: "ui.catalog.sheet.tools" },
+] as const;
 
 /** A feature's icon, by its id; one without its own gets the generic piece. */
 const FEATURE_ICONS: Record<string, ComponentType<{ size?: number }>> = {
@@ -62,14 +50,26 @@ const FEATURE_ICONS: Record<string, ComponentType<{ size?: number }>> = {
   mongodb: MongoIcon,
   "voice-input": Mic,
   "layout-correction": Keyboard,
+  "pull-requests": GitPullRequest,
 };
 const featureIcon = (id: string) => FEATURE_ICONS[id] ?? Puzzle;
+/**
+ * A feature's own words come from the catalog by its id — the manifest's are
+ * the backend's, in English, for its error messages and the DTO's fallback.
+ */
+const featureText = (feature: FeatureView) => ({
+  name: t(`ui.feature.${feature.id}.name` as MessageKey),
+  summary: t(`ui.feature.${feature.id}.summary` as MessageKey),
+  description: t(`ui.feature.${feature.id}.description` as MessageKey),
+});
+
 const featureMatches = (feature: FeatureView, query: string) => {
   const q = query.trim().toLowerCase();
-  return !q || [feature.id, feature.name, feature.description].some((text) => text.toLowerCase().includes(q));
+  const words = featureText(feature);
+  return !q || [feature.id, words.name, words.summary, words.description].some((text) => text.toLowerCase().includes(q));
 };
 
-/** How many cards a kind shows under All before "Show all": a row is one to four wide, so eight is two rows of four. */
+/** How many cells a kind fills under All: a row is one to four wide, so eight is two rows of four — seven cards and "Show all" in the eighth's place. */
 const PREVIEW = 8;
 
 /** `raw.githubusercontent.com/<owner>/<repo>/<branch>/` as the repository it is; any other address as it is. */
@@ -94,10 +94,10 @@ function matches({ item }: Entry, query: string): boolean {
 /** What the card's button and the panel's line say for each state. */
 const STATE_NOTE: Record<CatalogEntry["state"], string | null> = {
   available: null,
-  installed: "Installed",
-  update: "Installed — the catalog has a newer version",
-  changed: "Installed, and changed here since",
-  taken: "Something of this name is already in its place",
+  installed: "ui.catalog.state.installed",
+  update: "ui.catalog.state.update",
+  changed: "ui.catalog.state.changed",
+  taken: "ui.catalog.state.taken",
 };
 
 type Actions = {
@@ -108,14 +108,18 @@ type Actions = {
 
 /** What is in its place, as the panel names it: a server is a name in a shared file. */
 const placeOf = (item: CatalogEntry) =>
-  item.kind === "mcp" ? `the server ${item.id} in ${item.target}` : item.kind === "hooks" ? `its hooks in ${item.target}` : item.target;
+  item.kind === "mcp"
+    ? t("ui.catalog.place.mcp", { id: item.id, target: item.target ?? "" })
+    : item.kind === "hooks"
+      ? t("ui.catalog.place.hooks", { target: item.target ?? "" })
+      : item.target ?? "";
 
 /** What runs something on its own once installed: shown whole in a dialog before it is. */
 const asks = (kind: CatalogKind) => kind === "mcp" || kind === "hooks";
 
 function Card({ entry, icon: Icon, selected, onOpen, busy, onInstall }: { entry: Entry; icon: LucideIcon; selected: boolean; onOpen: () => void } & Actions) {
   const { item, source } = entry;
-  const role = item.role && `For the ${roleName(item.role)} role`;
+  const role = item.role && t("ui.catalog.role", { role: roleName(item.role) });
   const working = sameEntry(busy, keyOf(entry));
   // What the details' Update would write: the rev this source installed is not its anymore.
   const updateReady = item.installedRev !== null && item.installedRev !== item.rev;
@@ -150,8 +154,8 @@ function Card({ entry, icon: Icon, selected, onOpen, busy, onInstall }: { entry:
           type="button"
           className="catalog-card-add"
           disabled={item.target === null || busy !== null}
-          title="Install"
-          aria-label={`Install ${item.name}`}
+          title={t("ui.catalog.install")}
+          aria-label={t("ui.catalog.install.aria", { name: item.name })}
           onClick={(e) => {
             e.stopPropagation();
             onInstall(keyOf(entry));
@@ -160,7 +164,11 @@ function Card({ entry, icon: Icon, selected, onOpen, busy, onInstall }: { entry:
           {working ? <Loader2 size={14} className="catalog-spin" /> : <Plus size={14} />}
         </button>
       ) : (
-        <span className={`catalog-card-state ${item.state}`} title={STATE_NOTE[item.state] ?? undefined} aria-label={STATE_NOTE[item.state] ?? undefined}>
+        <span
+          className={`catalog-card-state ${item.state}`}
+          title={STATE_NOTE[item.state] ? t(STATE_NOTE[item.state] as MessageKey) : undefined}
+          aria-label={STATE_NOTE[item.state] ? t(STATE_NOTE[item.state] as MessageKey) : undefined}
+        >
           {item.state === "taken" ? <X size={14} /> : <Check size={14} />}
         </span>
       )}
@@ -190,7 +198,7 @@ function Details({
   const file = item.kind === "skill" ? "SKILL.md" : item.path.split("/").pop();
 
   return (
-    <PageSheet icon={kind.icon} title={kind.one} label={`${item.name} details`} onClose={onClose}>
+    <PageSheet icon={kind.icon} title={t(kind.one)} label={t("ui.catalog.details", { name: item.name })} onClose={onClose}>
       <h3 className="catalog-detail-name">{item.name}</h3>
       {item.description && <p className="catalog-detail-desc">{item.description}</p>}
 
@@ -199,55 +207,60 @@ function Details({
           <>
             {newer && (
               <button type="button" className="btn btn-primary" disabled={busy !== null} onClick={() => onUpdate(key)}>
-                Update
+                {t("ui.catalog.update")}
               </button>
             )}
             <button type="button" className="btn btn-ghost" disabled={busy !== null} onClick={() => (item.state === "changed" ? setConfirming(true) : onRemove(key))}>
               {working && <Loader2 size={13} className="catalog-spin" />}
-              Remove
+              {t("ui.catalog.remove")}
             </button>
           </>
         ) : (
           <button type="button" className="btn btn-primary" disabled={item.state !== "available" || item.target === null || busy !== null} onClick={() => onInstall(key)}>
             {working && <Loader2 size={13} className="catalog-spin" />}
-            Install
+            {t("ui.catalog.install")}
           </button>
         )}
-        {STATE_NOTE[item.state] && <span className={`catalog-detail-state ${item.state}`}>{STATE_NOTE[item.state]}</span>}
+        {STATE_NOTE[item.state] && (
+          <span className={`catalog-detail-state ${item.state}`}>{t(STATE_NOTE[item.state] as MessageKey)}</span>
+        )}
       </div>
       {error && <div className="catalog-detail-error">{error}</div>}
       {item.state === "taken" && (
         <p className="catalog-detail-note">
           {item.kind === "hooks"
-            ? `Hooks named ${item.id} from another catalog are already in ${item.target}. They are left as they are.`
-            : `${item.kind === "mcp" ? `A server named ${item.id} is already in ${item.target}` : `${item.target} is already there`} and was not installed from this catalog — yours, or another catalog's. It is left as it is.`}
+            ? t("ui.catalog.taken.hooks", { id: item.id, target: item.target ?? "" })
+            : t(item.kind === "mcp" ? "ui.catalog.taken.mcp" : "ui.catalog.taken.other", {
+                id: item.id,
+                target: item.target ?? "",
+              })}
         </p>
       )}
-      {newer && item.state === "changed" && <p className="catalog-detail-note">The catalog has a newer version too.</p>}
+      {newer && item.state === "changed" && <p className="catalog-detail-note">{t("ui.catalog.note.newer")}</p>}
       {item.replacesBuiltIn && item.state !== "taken" && (
-        <p className="catalog-detail-note">The app ships a runbook named {item.id}: this one is read instead while it is installed.</p>
+        <p className="catalog-detail-note">{t("ui.catalog.note.replaces_builtin", { id: item.id })}</p>
       )}
 
       <dl className="catalog-detail-facts">
-        <dt>Source</dt>
+        <dt>{t("ui.catalog.fact.source")}</dt>
         <dd title={source}>{sourceName(source)}</dd>
-        <dt>Version</dt>
-        <dd>{newer ? `${item.rev} — ${item.installedRev} installed` : item.rev}</dd>
+        <dt>{t("ui.catalog.fact.version")}</dt>
+        <dd>{newer ? t("ui.catalog.installed_version", { rev: item.rev, installed: item.installedRev ?? "" }) : item.rev}</dd>
         {item.role && (
           <>
-            <dt>Role</dt>
+            <dt>{t("ui.catalog.fact.role")}</dt>
             <dd>{roleName(item.role)}</dd>
           </>
         )}
         {item.target && (
           <>
-            <dt>Installs to</dt>
+            <dt>{t("ui.catalog.fact.target")}</dt>
             <dd className="mono">{item.target}</dd>
           </>
         )}
         {item.files.length > 0 && (
           <>
-            <dt>Files</dt>
+            <dt>{t("ui.catalog.fact.files")}</dt>
             <dd className="mono">
               {item.files.map((f) => (
                 <div key={f}>{f}</div>
@@ -257,11 +270,17 @@ function Details({
         )}
       </dl>
 
+      {preview?.read && preview.read.projectFiles.length > 0 && (
+        <p className="catalog-detail-note">
+          {t("ui.catalog.note.projects", { files: preview.read.projectFiles.map((file) => file.path).join(", ") })}
+        </p>
+      )}
+
       <h4 className="catalog-detail-file">{file}</h4>
       {preview?.error ? (
         <div className="catalog-detail-error">{preview.error}</div>
       ) : !preview?.read ? (
-        <div className="catalog-detail-note">Reading…</div>
+        <div className="catalog-detail-note">{t("ui.catalog.preview.reading")}</div>
       ) : file?.endsWith(".json") ? (
         <pre className="catalog-detail-text">{preview.read.text}</pre>
       ) : (
@@ -271,13 +290,13 @@ function Details({
       )}
 
       <Modal
-        title={`Remove ${item.name}?`}
+        title={t("ui.catalog.remove.confirm", { name: item.name })}
         open={confirming}
         onClose={() => setConfirming(false)}
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setConfirming(false)}>
-              Cancel
+              {t("ui.catalog.cancel")}
             </button>
             <button
               type="button"
@@ -287,21 +306,15 @@ function Details({
                 onRemove(key);
               }}
             >
-              Remove
+              {t("ui.catalog.remove")}
             </button>
           </>
         }
       >
         <p className="catalog-detail-confirm">
-          {item.kind === "hooks" ? (
-            <>
-              Some of its hooks were changed here since it was installed: those stay in <b>{item.target}</b>, the rest come out.
-            </>
-          ) : (
-            <>
-              It was changed here since it was installed: <b>{place}</b> goes with those changes, and installing it again brings back the catalog's.
-            </>
-          )}
+          {item.kind === "hooks"
+            ? t("ui.catalog.confirm.hooks", { target: item.target ?? "" })
+            : t("ui.catalog.confirm.other", { place })}
         </p>
       </Modal>
     </PageSheet>
@@ -311,6 +324,7 @@ function Details({
 /** A feature of the app's own (docs/33-features.md): a card like an entry's, turned on rather than installed. */
 function FeatureCard({ feature, selected, onOpen, onTurnOn }: { feature: FeatureView; selected: boolean; onOpen: () => void; onTurnOn: () => void }) {
   const Icon = featureIcon(feature.id);
+  const words = featureText(feature);
   const open = (e: KeyboardEvent) => {
     if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
       e.preventDefault();
@@ -323,7 +337,7 @@ function FeatureCard({ feature, selected, onOpen, onTurnOn }: { feature: Feature
       role="button"
       data-sheet-opener
       tabIndex={0}
-      aria-label={feature.name}
+      aria-label={words.name}
       aria-pressed={selected}
       onClick={onOpen}
       onKeyDown={open}
@@ -332,20 +346,20 @@ function FeatureCard({ feature, selected, onOpen, onTurnOn }: { feature: Feature
         <Icon size={16} />
       </div>
       <div className="catalog-card-body">
-        <h3>{feature.name}</h3>
-        <p title={feature.description}>{feature.description}</p>
-        <div className="catalog-card-meta">Built into the app</div>
+        <h3>{words.name}</h3>
+        <p title={words.description}>{words.summary}</p>
+        <div className="catalog-card-meta">{t("ui.catalog.builtin")}</div>
       </div>
       {feature.on ? (
-        <span className="catalog-card-state installed" title="On" aria-label="On">
+        <span className="catalog-card-state installed" title={t("ui.catalog.card.on")} aria-label={t("ui.catalog.card.on")}>
           <Check size={14} />
         </span>
       ) : (
         <button
           type="button"
           className="catalog-card-add"
-          title="Turn on"
-          aria-label={`Turn on ${feature.name}`}
+          title={t("ui.catalog.turn_on")}
+          aria-label={t("ui.catalog.turn_on.aria", { name: words.name })}
           onClick={(e) => {
             e.stopPropagation();
             onTurnOn();
@@ -377,75 +391,127 @@ function FeatureDetails({
   onClose: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const words = featureText(feature);
+  // Settings first: turning a feature on is what most openings are about.
+  const [tab, setTab] = useState<(typeof SHEET_TABS)[number]["value"]>("settings");
+  // Whether it brings a page of its own — what the Tools tab says when there are no tools.
+  const hasPage = PAGES.some((page) => (page as PageDef).feature === feature.id);
   return (
-    <PageSheet icon={featureIcon(feature.id)} title="Feature" label={`${feature.name} details`} onClose={onClose}>
-      <h3 className="catalog-detail-name">{feature.name}</h3>
-      <p className="catalog-detail-desc">{feature.description}</p>
+    <PageSheet
+      icon={featureIcon(feature.id)}
+      title={t("ui.feature.title")}
+      label={t("ui.feature.label", { name: words.name })}
+      onClose={onClose}
+    >
+      <h3 className="catalog-detail-name">{words.name}</h3>
+      <p className="catalog-detail-desc">{words.summary}</p>
 
-      <div className="catalog-detail-actions">
-        <button type="button" className={`btn ${feature.on ? "btn-ghost" : "btn-primary"}`} onClick={() => onSet(!feature.on)}>
-          {feature.on ? "Turn off" : "Turn on"}
-        </button>
-        {!feature.on && feature.hasData && (
-          <button type="button" className="btn btn-ghost" onClick={() => setConfirming(true)}>
-            Delete data
-          </button>
-        )}
-        {feature.on && <span className="catalog-detail-state installed">{feature.tools.length > 0 ? "On — from the next message" : "On"}</span>}
-      </div>
+      {/* Above the tabs: a switch on either tab can fail, and the message about it
+          must be read where it was clicked. */}
       {error && <div className="catalog-detail-error">{error}</div>}
-      {feature.tools.length > 0 && (
-        <p className="catalog-detail-note">
-          {feature.on
-            ? "Turned off, the model stops getting its tools and its page leaves the sidebar; what it kept stays until you delete it."
-            : "Turned on, the model gets the tools below from its next message, and its page appears in the sidebar."}
-        </p>
-      )}
-      {feature.tools.length > 0 && (
-        <label className="catalog-detail-switch">
-          <span>Tools for the model</span>
-          <Switch label="Tools for the model" on={feature.toolsOn} onChange={onSetTools} />
-        </label>
-      )}
-      {feature.id === "layout-correction" && feature.layoutSwitchSupported && (
-        <label className="catalog-detail-switch">
-          <span>Switch keyboard layout after Fix</span>
-          <Switch label="Switch keyboard layout after Fix" on={feature.layoutSwitchOn} onChange={onSetLayoutSwitch} />
-        </label>
-      )}
 
-      <dl className="catalog-detail-facts">
-        <dt>Source</dt>
-        <dd>Built into the app</dd>
-        {feature.places.length > 0 && (
-          <>
-            <dt>Where</dt>
-            <dd>{feature.places.join(", ")}</dd>
-          </>
-        )}
-        {feature.data && (
-          <>
-            <dt>Keeps</dt>
-            <dd className="mono">{feature.data}</dd>
-          </>
-        )}
-      </dl>
+      <div className="catalog-sheet-tabs" role="tablist" aria-label={t("ui.feature.tabs", { name: words.name })}>
+        {SHEET_TABS.map(({ value, label }) => (
+          <button key={value} type="button" role="tab" aria-selected={tab === value} className={tab === value ? "active" : ""} onClick={() => setTab(value)}>
+            {t(label)}
+          </button>
+        ))}
+      </div>
 
-      {feature.tools.map((tool) => (
-        <div key={tool.name}>
-          <h4 className="catalog-detail-file">{tool.name}</h4>
-          <div className="catalog-detail-text">{tool.description}</div>
+      {tab === "settings" && (
+        <div role="tabpanel" aria-label={t("ui.catalog.sheet.settings")}>
+          {/* The state and its control in one row, as the switches below it: a button
+              named for the opposite of the state made the reader work out which it was. */}
+          <label className="catalog-detail-switch">
+            <span>{t("ui.feature.enabled")}</span>
+            <Switch label={t("ui.feature.enabled.aria", { name: words.name })} on={feature.on} onChange={onSet} />
+          </label>
+          {feature.tools.length > 0 && (
+            <p className="catalog-detail-note">
+              {/* Only a feature with a page in PAGES can promise one: Bitbucket adds a row
+                  in Overview, not a sidebar entry. And tools the switch on the Tools tab
+                  turned off are not promised either. */}
+              {!feature.on
+                ? hasPage
+                  ? t("ui.feature.off.page")
+                  : t("ui.feature.off")
+                : feature.toolsOn
+                  ? t("ui.feature.on.next")
+                  : t("ui.feature.on.no_tools")}
+            </p>
+          )}
+          {!feature.on && feature.hasData && (
+            <div className="catalog-detail-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => setConfirming(true)}>
+                {t("ui.feature.delete_data")}
+              </button>
+            </div>
+          )}
+          {feature.id === "layout-correction" && feature.layoutSwitchSupported && (
+            <label className="catalog-detail-switch">
+              <span>{t("ui.feature.layout_switch")}</span>
+              <Switch label={t("ui.feature.layout_switch")} on={feature.layoutSwitchOn} onChange={onSetLayoutSwitch} />
+            </label>
+          )}
+          {/* Its servers where it is turned on, rather than a trip to Settings after. */}
+          {feature.id === "pull-requests" && feature.on && <CodeHostServers />}
+
+          {/* The long text and the facts about the build: read when wanted, out of the
+              way of the switch and the servers above. */}
+          <details className="catalog-detail-more">
+            <summary>{t("ui.feature.more", { name: words.name })}</summary>
+            <div className="catalog-detail-text">{words.description}</div>
+            <dl className="catalog-detail-facts">
+              <dt>{t("ui.catalog.fact.source")}</dt>
+              <dd>{t("ui.catalog.builtin")}</dd>
+              {/* What it is until the user decides — the answer to "why is this on?" */}
+              <dt>{t("ui.feature.default")}</dt>
+              <dd>{feature.defaultOn ? t("ui.feature.default.on") : t("ui.feature.default.off")}</dd>
+              {feature.data && (
+                <>
+                  <dt>{t("ui.feature.keeps")}</dt>
+                  <dd className="mono">{feature.data}</dd>
+                </>
+              )}
+            </dl>
+          </details>
         </div>
-      ))}
+      )}
+
+      {tab === "tools" && (
+        <div role="tabpanel" aria-label={t("ui.catalog.sheet.tools")}>
+          {feature.tools.length === 0 ? (
+            // Said rather than hidden: no tools is a fact about the feature, and an
+            // empty list would read as something that failed to load.
+            <p className="catalog-detail-text">
+              {hasPage ? t("ui.feature.no_tools.page") : t("ui.feature.no_tools")}
+            </p>
+          ) : (
+            <>
+              <label className="catalog-detail-switch">
+                <span>{t("ui.feature.tools_for_model")}</span>
+                <Switch label={t("ui.feature.tools_for_model")} on={feature.toolsOn} onChange={onSetTools} />
+              </label>
+              {feature.places.length > 0 && <p className="catalog-detail-note">{t("ui.feature.where", { places: feature.places.join(", ") })}</p>}
+              {feature.tools.map((tool) => (
+                <div key={tool.name}>
+                  <h4 className="catalog-detail-file">{tool.name}</h4>
+                  <div className="catalog-detail-text">{tool.description}</div>
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+      )}
 
       <Modal
-        title={`Delete ${feature.name}'s data?`}
+        title={t("ui.feature.delete_data.confirm", { name: words.name })}
         open={confirming}
         onClose={() => setConfirming(false)}
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setConfirming(false)}>
-              Cancel
+              {t("ui.catalog.cancel")}
             </button>
             <button
               type="button"
@@ -455,13 +521,13 @@ function FeatureDetails({
                 onDeleteData();
               }}
             >
-              Delete
+              {t("ui.feature.delete")}
             </button>
           </>
         }
       >
         <p className="catalog-detail-confirm">
-          <b>{feature.data}</b> is deleted, and everything in it with it. This cannot be undone.
+          {t("ui.feature.delete_data.note", { data: feature.data ?? "" })}
         </p>
       </Modal>
     </PageSheet>
@@ -486,7 +552,7 @@ function SecretFields({ names, values, onChange, target }: { names: string[]; va
           />
         </div>
       ))}
-      <p className="modal-note">Written into {target} in place of each {"${…}"}, and kept nowhere else.</p>
+      <p className="modal-note">{t("ui.catalog.secrets.note", { target: target ?? "" })}</p>
     </>
   );
 }
@@ -504,35 +570,33 @@ function UpdateDialog({ entry, onUpdate, onClose }: { entry: Entry; onUpdate: (s
 
   return (
     <Modal
-      title={`Update ${item.name}?`}
+      title={t("ui.catalog.update.title", { name: item.name })}
       open
       wide
       onClose={onClose}
       footer={
         <>
           <button type="button" className="btn btn-ghost" onClick={onClose}>
-            Cancel
+            {t("ui.catalog.cancel")}
           </button>
           <button type="button" className="btn btn-primary" disabled={!read || !filled(read.secrets, secrets)} onClick={() => onUpdate(secrets)}>
-            Update
+            {t("ui.catalog.update")}
           </button>
         </>
       }
     >
       <p className="catalog-detail-confirm">
-        From version {item.installedRev} to {item.rev}. Each file as it is now, with the lines the update takes out (−) and puts in (+):
+        {t("ui.catalog.update.from_to", { from: item.installedRev ?? "", rev: item.rev })}
       </p>
       {preview?.error ? (
         <div className="catalog-detail-error">{preview.error}</div>
       ) : !read ? (
-        <div className="catalog-detail-note">Reading…</div>
+        <div className="catalog-detail-note">{t("ui.catalog.preview.reading")}</div>
       ) : (
         <>
           {read.edited && (
             <p className="catalog-update-edited">
-              {item.kind === "hooks"
-                ? "Some of its hooks were changed here since it was installed: those stay as they are, and the catalog's new ones go in beside them."
-                : "It was changed here since it was installed. The update writes over those changes — they are the lines it removes below."}
+              {item.kind === "hooks" ? t("ui.catalog.update.edited.hooks") : t("ui.catalog.update.edited")}
             </p>
           )}
           {changed.map((change) => (
@@ -543,13 +607,22 @@ function UpdateDialog({ entry, onUpdate, onClose }: { entry: Entry; onUpdate: (s
               <DiffView unified={change.diff} />
             </div>
           ))}
-          {changed.length === 0 && <p className="catalog-detail-note">The text is the same; only the version changes.</p>}
-          {same.length > 0 && <p className="modal-note">Unchanged: {same.map((change) => change.name).join(", ")}</p>}
+          {changed.length === 0 && <p className="catalog-detail-note">{t("ui.catalog.update.same")}</p>}
+          {same.length > 0 && (
+            <p className="modal-note">
+              {t("ui.catalog.update.unchanged", { files: same.map((change) => change.name).join(", ") })}
+            </p>
+          )}
+          {read.projectFiles.length > 0 && (
+            <p className="catalog-detail-note">
+              {t("ui.catalog.update.projects", { files: read.projectFiles.map((file) => file.path).join(", ") })}
+            </p>
+          )}
           <SecretFields names={read.secrets} values={secrets} onChange={setSecrets} target={item.target} />
         </>
       )}
       {(item.kind === "mcp" || item.kind === "hooks") && (
-        <p className="modal-note">The app writes {item.target} in its own layout: spacing and key order typed there by hand are not kept.</p>
+        <p className="modal-note">{t("ui.catalog.layout.note", { target: item.target ?? "" })}</p>
       )}
     </Modal>
   );
@@ -562,7 +635,7 @@ function hookLines(text: string): { event: string; matcher: string; command: str
   try {
     const { hooks } = JSON.parse(text) as { hooks: Record<string, { matcher?: string; hooks: { command: string }[] }[]> };
     return Object.entries(hooks).flatMap(([event, groups]) =>
-      groups.flatMap((group) => group.hooks.map(({ command }) => ({ event, matcher: group.matcher || "every tool", command }))),
+      groups.flatMap((group) => group.hooks.map(({ command }) => ({ event, matcher: group.matcher || t("ui.pane.hook.every_tool"), command }))),
     );
   } catch {
     return null;
@@ -573,9 +646,9 @@ type InstallStep = "entry" | "secrets";
 
 // The install dialog's steps; the second is only there when the entry holds a
 // `${NAME}` to fill.
-const INSTALL_STEPS: { id: InstallStep; label: string }[] = [
-  { id: "entry", label: "What goes in" },
-  { id: "secrets", label: "Secrets" },
+const INSTALL_STEPS: { id: InstallStep; label: MessageKey }[] = [
+  { id: "entry", label: "ui.catalog.install.step.entry" },
+  { id: "secrets", label: "ui.catalog.install.step.secrets" },
 ];
 
 /** A server is a command the app will run, or an address it will send to;
@@ -595,31 +668,31 @@ function InstallDialog({ entry, onInstall, onClose }: { entry: Entry; onInstall:
 
   return (
     <Modal
-      title={`Install ${item.name}?`}
+      title={t("ui.catalog.install.title", { name: item.name })}
       open
       onClose={onClose}
       footer={
         step === "secrets" ? (
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setStep("entry")}>
-              Back
+              {t("ui.catalog.install.back")}
             </button>
             <button type="button" className="btn btn-primary" disabled={!ready} onClick={() => onInstall(secrets)}>
-              Install
+              {t("ui.catalog.install")}
             </button>
           </>
         ) : (
           <>
             <button type="button" className="btn btn-ghost" onClick={onClose}>
-              Cancel
+              {t("ui.catalog.cancel")}
             </button>
             {askSecrets ? (
               <button type="button" className="btn btn-primary" onClick={() => setStep("secrets")}>
-                Next
+                {t("ui.catalog.install.next")}
               </button>
             ) : (
               <button type="button" className="btn btn-primary" disabled={!ready} onClick={() => onInstall(secrets)}>
-                Install
+                {t("ui.catalog.install")}
               </button>
             )}
           </>
@@ -631,7 +704,11 @@ function InstallDialog({ entry, onInstall, onClose }: { entry: Entry; onInstall:
       <div className="text-scale">
         {askSecrets && (
           <div className="catalog-install-steps">
-            <Steps steps={INSTALL_STEPS} current={step} onGo={setStep} />
+            <Steps
+              steps={INSTALL_STEPS.map(({ id, label }) => ({ id, label: t(label) }))}
+              current={step}
+              onGo={setStep}
+            />
           </div>
         )}
         {step === "secrets" ? (
@@ -639,19 +716,19 @@ function InstallDialog({ entry, onInstall, onClose }: { entry: Entry; onInstall:
         ) : (
           <>
             {item.kind === "hooks" ? (
-              <p className="catalog-detail-confirm">
-                Adds these hooks to {item.target}. From the next Agent turn each command runs on every tool call its <b>matcher</b> names, with no card to approve it:
-              </p>
+              <p className="catalog-detail-confirm">{t("ui.catalog.install.hooks", { target: item.target ?? "" })}</p>
             ) : (
-              <p className="catalog-detail-confirm">
-                Adds the server <b>{item.id}</b> to {item.target}. It starts with the next Agent or Analyst turn, as this entry says — the command it runs or the address it
-                sends to:
+              <p className="catalog-detail-confirm">{t("ui.catalog.install.mcp", { id: item.id, target: item.target ?? "" })}</p>
+            )}
+            {item.kind === "mcp" && read && read.projectFiles.length > 0 && (
+              <p className="catalog-detail-note">
+                {t("ui.catalog.install.projects", { files: read.projectFiles.map((file) => file.path).join(", ") })}
               </p>
             )}
             {preview?.error ? (
               <div className="catalog-detail-error">{preview.error}</div>
             ) : !read ? (
-              <div className="catalog-detail-note">Reading…</div>
+              <div className="catalog-detail-note">{t("ui.catalog.preview.reading")}</div>
             ) : hooks ? (
               hooks.map(({ event, matcher, command }, i) => (
                 <div key={i} className="catalog-hook">
@@ -666,7 +743,7 @@ function InstallDialog({ entry, onInstall, onClose }: { entry: Entry; onInstall:
             )}
           </>
         )}
-        <p className="modal-note">The app writes {item.target} in its own layout: spacing and key order typed there by hand are not kept.</p>
+        <p className="modal-note">{t("ui.catalog.layout.note", { target: item.target ?? "" })}</p>
       </div>
     </Modal>
   );
@@ -679,14 +756,14 @@ function SourceLine({ source }: { source: CatalogSource }) {
     <div className="catalog-source">
       {source.error && (
         <div className="catalog-source-error">
-          {sourceName(source.url)}: {source.fetchedAt !== null ? "showing the copy kept from last time — " : ""}
+          {sourceName(source.url)}: {source.fetchedAt !== null ? t("ui.catalog.source.stale") : ""}
           {source.error}
         </div>
       )}
       {source.problems.length > 0 && (
         <details className="catalog-problems">
           <summary>
-            {source.problems.length} {source.problems.length === 1 ? "entry" : "entries"} left out
+            {t("ui.catalog.problems" as PluralBase, { count: source.problems.length })}
           </summary>
           <ul>
             {source.problems.map((problem) => (
@@ -732,14 +809,16 @@ export function CatalogPage() {
   const shown = entries.find((entry) => sameEntry(keyOf(entry), open)) ?? null;
   const asked = entries.find((entry) => sameEntry(keyOf(entry), asking)) ?? null;
   const toUpdate = entries.find((entry) => sameEntry(keyOf(entry), updating)) ?? null;
+  useT();
   const onInstall = (key: EntryKey) => (asks(key.kind) ? setAsking(key) : void install(key));
 
   return (
     <Page
-      title="Catalog"
+      title={t("ui.catalog.page")}
+      tour="catalog-page"
       bar={
         <>
-          <div className="catalog-tabs" role="tablist" aria-label="Kind">
+          <div className="catalog-tabs" role="tablist" aria-label={t("ui.catalog.kind")} data-tour="catalog-tabs">
             {TABS.map(({ value, label }) => (
               <button
                 key={value}
@@ -749,15 +828,15 @@ export function CatalogPage() {
                 className={tab === value ? "active" : undefined}
                 onClick={() => setTab(value)}
               >
-                {label}
+                {t(label)}
               </button>
             ))}
           </div>
           <label className="catalog-search">
             <Search size={14} />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search the catalog" />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("ui.catalog.search")} aria-label={t("ui.catalog.search.aria")} />
           </label>
-          <button type="button" className="catalog-refresh" onClick={() => void refresh()} disabled={loading} title="Ask the catalogs again" aria-label="Refresh">
+          <button type="button" className="catalog-refresh" onClick={() => void refresh()} disabled={loading} title={t("ui.catalog.refresh.title")} aria-label={t("ui.catalog.refresh")}>
             <RefreshCw size={15} className={loading ? "catalog-spin" : undefined} />
           </button>
         </>
@@ -794,13 +873,13 @@ export function CatalogPage() {
       {/* An action's failure, when its panel is not open to say so. */}
       {failed && !sameEntry(failed.entry, open) && <div className="catalog-source-error">{failed.error}</div>}
       {sources === null
-        ? !error && <div className="catalog-empty">Reading the catalog…</div>
+        ? !error && <div className="catalog-empty">{t("ui.catalog.reading")}</div>
         : sources.map((source) => <SourceLine key={source.url} source={source} />)}
 
       {featuresFound.length > 0 && (
-        <section className="catalog-section" aria-label="Features">
+        <section className="catalog-section" aria-label={t("ui.catalog.section.features")}>
           <div className="catalog-section-head">
-            <h2>Features</h2>
+            <h2>{t("ui.catalog.section.features")}</h2>
           </div>
           <div className="catalog-grid">
             {featuresFound.map((feature) => (
@@ -818,17 +897,12 @@ export function CatalogPage() {
       {sections.map(({ kind, label, icon, entries }) => {
         const cut = tab === "all" && entries.length > PREVIEW;
         return (
-          <section key={kind} className="catalog-section" aria-label={label}>
+          <section key={kind} className="catalog-section" aria-label={t(label)}>
             <div className="catalog-section-head">
-              <h2>{label}</h2>
-              {cut && (
-                <button type="button" className="catalog-more" onClick={() => setTab(kind)}>
-                  Show all {entries.length} <ArrowRight size={14} />
-                </button>
-              )}
+              <h2>{t(label)}</h2>
             </div>
             <div className="catalog-grid">
-              {(cut ? entries.slice(0, PREVIEW) : entries).map((entry) => (
+              {(cut ? entries.slice(0, PREVIEW - 1) : entries).map((entry) => (
                 <Card
                   key={`${entry.source}/${kind}/${entry.item.id}`}
                   entry={entry}
@@ -839,6 +913,12 @@ export function CatalogPage() {
                   onInstall={onInstall}
                 />
               ))}
+              {/* The rest of the list, as the grid's last card: the cut is visible where the cards are. */}
+              {cut && (
+                <button type="button" className="catalog-card catalog-card-all" onClick={() => setTab(kind)}>
+                  {t("ui.catalog.card.show_all", { count: entries.length })} <ArrowRight size={14} />
+                </button>
+              )}
             </div>
           </section>
         );
@@ -866,7 +946,7 @@ export function CatalogPage() {
         />
       )}
       {sources !== null && entries.length > 0 && sections.length === 0 && featuresFound.length === 0 && (
-        <PageEmpty icon={Store}>{query.trim() ? `Nothing matches “${query.trim()}”.` : "Nothing of this kind yet."}</PageEmpty>
+        <PageEmpty icon={Store}>{query.trim() ? t("ui.catalog.empty.matches", { query: query.trim() }) : t("ui.catalog.empty.kind")}</PageEmpty>
       )}
     </Page>
   );

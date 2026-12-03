@@ -1,3 +1,4 @@
+import { locale, t, type UiError } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { inTauri, requireBackend } from "./backend";
 
@@ -55,6 +56,18 @@ export async function mongoConnectionDelete(id: string): Promise<MongoConnection
   return invoke<MongoConnection[]>("mongo_connection_delete", { id });
 }
 
+/** A connection let go without deleting it: its client and open finds dropped. */
+export async function mongoDisconnect(connection: string): Promise<void> {
+  requireBackend();
+  return invoke<void>("mongo_disconnect", { connection });
+}
+
+/** The saved connection string, for the explicit copy action only — never shown. */
+export async function mongoConnectionString(connection: string): Promise<string> {
+  requireBackend();
+  return invoke<string>("mongo_connection_string", { connection });
+}
+
 /** The server's version. With no `uri`, the saved connection's. */
 export async function mongoConnectionTest(draft: ConnectionDraft): Promise<string> {
   requireBackend();
@@ -103,8 +116,8 @@ export async function mongoAggregate(target: MongoTarget, pipeline: string, writ
   return invoke<Aggregated>("mongo_aggregate", { target, pipeline, writes });
 }
 
-/** What an insert did; refused part way, why and the documents still to go, as text. */
-export type Inserted = { count: number; refused: string | null; rest: string | null };
+/** What an insert did; refused part way, why — as a code the window translates — and the documents still to go, as text. */
+export type Inserted = { count: number; refused: UiError | null; rest: string | null };
 
 /** `text` is a document or an array of them. */
 export async function mongoInsert(target: MongoTarget, text: string): Promise<Inserted> {
@@ -166,9 +179,11 @@ export async function mongoCollectionDrop(target: MongoTarget): Promise<void> {
 
 /** `21–40 of 1,234`: where a page of a find is; without a total, only the range. */
 export function pageRange(skip: number, shown: number, total: number | null): string {
-  const of = total === null ? "" : ` of ${total.toLocaleString("en-US")}`;
-  if (shown === 0) return `0${of}`;
-  return `${(skip + 1).toLocaleString("en-US")}–${(skip + shown).toLocaleString("en-US")}${of}`;
+  const n = (value: number) => value.toLocaleString(locale());
+  const from = n(skip + 1);
+  const to = n(skip + shown);
+  if (shown === 0) return total === null ? "0" : t("ui.mongo.range_zero", { total: n(total) });
+  return total === null ? `${from}–${to}` : t("ui.mongo.range", { from, to, total: n(total) });
 }
 
 /** A find as the query bar ran it. */
@@ -206,15 +221,15 @@ export const isHistory = (value: unknown): value is QueryRan[] =>
   Array.isArray(value) &&
   value.every((one) => typeof one === "object" && one !== null && ["filter", "projection", "sort"].every((key) => typeof (one as Record<string, unknown>)[key] === "string") && typeof (one as Record<string, unknown>).at === "number");
 
-const RELATIVE = new Intl.RelativeTimeFormat("en-US", { numeric: "auto" });
+const relative = () => new Intl.RelativeTimeFormat(locale(), { numeric: "auto" });
 
 /** `30 seconds ago`, `5 minutes ago`, `yesterday`: how long before `now` a query ran. */
 export function ranAgo(at: number, now: number): string {
   const seconds = Math.round((at - now) / 1000);
-  if (seconds > -60) return RELATIVE.format(Math.min(seconds, 0), "second");
-  if (seconds > -3600) return RELATIVE.format(Math.round(seconds / 60), "minute");
-  if (seconds > -86400) return RELATIVE.format(Math.round(seconds / 3600), "hour");
-  return RELATIVE.format(Math.round(seconds / 86400), "day");
+  if (seconds > -60) return relative().format(Math.min(seconds, 0), "second");
+  if (seconds > -3600) return relative().format(Math.round(seconds / 60), "minute");
+  if (seconds > -86400) return relative().format(Math.round(seconds / 3600), "hour");
+  return relative().format(Math.round(seconds / 86400), "day");
 }
 
 /** A new ObjectId's hex, as the server makes one: the time in seconds, then eight random bytes. */

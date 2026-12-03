@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { render, screen, fireEvent, act, cleanup } from "@testing-library/react";
+import { render, screen, fireEvent, act, cleanup, within } from "@testing-library/react";
 import { ProviderSettings } from "../components/ProviderSettings";
 import type { LlmSettings, ProviderConfig } from "../lib/settings";
 import { BUILTIN_PROVIDERS, KNOWN_PROVIDERS } from "../lib/builtinProviders";
@@ -60,6 +60,13 @@ describe("editing a provider", () => {
     expect(field("Name").value).toBe("local");
     expect(field("Base URL").value).toBe("http://127.0.0.1:1234/v1");
     expect(field("Model").value).toBe("qwen");
+  });
+
+  /// CM-4: "active" now means where a new chat starts — an open chat keeps its own.
+  test("the provider tabs say where new chats start", () => {
+    form();
+    expect(screen.getByText("local").closest("button")?.title).toBe("New chats start with this provider");
+    expect(screen.getByText("openai").closest("button")?.title).toBe("Start new chats with this provider");
   });
 
   /// The whole reason the key field starts empty rather than pre-filled: there
@@ -566,6 +573,12 @@ describe("the model list", () => {
     expect(saved[0]?.provider.model).toBe("my-finetune");
   });
 
+  /// CM-4: the badge says whose model this is — the next new chat's, not every chat's.
+  test("the pinned model's badge says it is for new chats", () => {
+    listed({ local: ["qwen", "llama"] });
+    expect(screen.getByText("for new chats")).toBeTruthy();
+  });
+
   /// The pinned model is what the next turn sends: gone from the list is not gone.
   test("a default the provider no longer lists stays in view", () => {
     listed({ local: ["llama"] });
@@ -693,10 +706,13 @@ describe("where the keys are kept", () => {
     return moved;
   };
 
-  test("the file is the default, and the keychain is offered", () => {
+  test("the file is the default, and the keychain is offered", async () => {
     const moved = withStore("file");
 
-    expect(screen.getByText(/sealed in ~\/\.kibo/)).toBeTruthy();
+    // The note lives in the info tip beside the key now, not under the form.
+    const key = screen.getByText("API key").closest(".modal-field") as HTMLElement;
+    fireEvent.click(within(key).getByRole("button", { name: "More info" }));
+    expect(await screen.findByText(/sealed in ~\/\.kibo/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Move to keychain" }));
     expect(moved).toEqual(["keychain"]);
   });

@@ -12,6 +12,7 @@ import { sizeLabel } from "../lib/prototype";
 import { matches } from "../lib/shortcuts";
 import type { PageContext } from "./pages";
 import "./ArtifactsPage.css";
+import { errorText, t, useT, locale } from "../lib/i18n";
 
 const FILE_ICONS: Record<FileView, typeof File> = {
   markdown: FileText,
@@ -23,7 +24,7 @@ const FILE_ICONS: Record<FileView, typeof File> = {
 };
 
 const when = (rfc3339: string) =>
-  new Date(rfc3339).toLocaleString(undefined, {
+  new Date(rfc3339).toLocaleString(locale(), {
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -39,6 +40,7 @@ const when = (rfc3339: string) =>
  * menu renames, deletes, shows in Finder, saves a file elsewhere.
  */
 export function ArtifactsPage({ openPage, openChat, removeChat, chats }: PageContext) {
+  useT();
   const artifacts = useArtifacts(chats.map((c) => c.id).join());
   const [picked, setPicked] = useState<string | null>(null);
   const [said, setSaid] = useState<{ text: string; error: boolean } | null>(null);
@@ -53,14 +55,14 @@ export function ArtifactsPage({ openPage, openChat, removeChat, chats }: PageCon
   // What an action did, or why it did not, on the line over the list.
   const act = (work: () => Promise<unknown>) => {
     setSaid(null);
-    work().catch((e) => setSaid({ text: String(e), error: true }));
+    work().catch((e) => setSaid({ text: errorText(e), error: true }));
   };
   const rename = () => {
     if (!renaming) return;
     const { collection: c, title } = renaming;
     artifacts.rename(c, title).then(
       () => setRenaming(null),
-      (e) => setRenaming({ ...renaming, error: String(e) }),
+      (e) => setRenaming({ ...renaming, error: errorText(e) }),
     );
   };
   const remove = () => {
@@ -70,7 +72,7 @@ export function ArtifactsPage({ openPage, openChat, removeChat, chats }: PageCon
     act(async () => {
       if (!(await artifacts.remove(c, removeChat)))
         setSaid({
-          text: "Stop the running turn in that chat before deleting it",
+          text: t("ui.artifacts.turn_running"),
           error: true,
         });
     });
@@ -89,7 +91,7 @@ export function ArtifactsPage({ openPage, openChat, removeChat, chats }: PageCon
       const dest = await artifacts.saveAs(file, name);
       if (dest)
         setSaid({
-          text: `Saved to ${dest.split(/[\\/]/).pop()}`,
+          text: t("ui.artifacts.saved_to", { name: dest.split(/[\\/]/).pop() ?? "" }),
           error: false,
         });
     });
@@ -99,8 +101,8 @@ export function ArtifactsPage({ openPage, openChat, removeChat, chats }: PageCon
       return [
         {
           value: "save",
-          label: "Save as…",
-          hint: "A copy where you choose",
+          label: t("ui.artifacts.save_as"),
+          hint: t("ui.artifacts.save_as.hint"),
           run: () => saveAs(row.file),
         },
       ];
@@ -109,33 +111,33 @@ export function ArtifactsPage({ openPage, openChat, removeChat, chats }: PageCon
     return [
       {
         value: "rename",
-        label: "Rename…",
+        label: t("ui.artifacts.rename"),
         hint: "",
         run: () => setRenaming({ collection: c, title: c.title, error: null }),
       },
       c.kind === "meetings"
         ? {
             value: "open",
-            label: "Open in Meetings",
-            hint: "Its notes, transcript and speakers",
+            label: t("ui.artifacts.open_meetings"),
+            hint: t("ui.artifacts.open_meetings.hint"),
             run: () => openPage("meetings", c.id),
           }
         : {
             value: "open",
-            label: "Open chat",
-            hint: "The chat that made it, with its versions",
+            label: t("ui.artifacts.open_chat"),
+            hint: t("ui.artifacts.open_chat.hint"),
             run: () => openChat(c.id),
           },
       {
         value: "reveal",
-        label: "Show in Finder",
-        hint: "The folder it is kept in",
+        label: t("ui.artifacts.reveal"),
+        hint: t("ui.artifacts.reveal.hint"),
         run: () => act(() => artifacts.reveal(c)),
       },
       {
         value: "delete",
-        label: "Delete…",
-        hint: c.kind === "prototypes" ? "With its chat" : "",
+        label: t("ui.artifacts.delete"),
+        hint: c.kind === "prototypes" ? t("ui.artifacts.delete.with_chat") : "",
         run: () => setDeleting(c),
       },
     ];
@@ -155,10 +157,12 @@ export function ArtifactsPage({ openPage, openChat, removeChat, chats }: PageCon
 
   const file = artifacts.rows.find((row): row is Extract<Row, { type: "file" }> => row.type === "file" && row.id === picked)?.file;
 
-  const crumbs: { label: string; to: Place }[] = [{ label: "Artifacts", to: { kind: null, id: null, folder: "" } }];
+  const crumbs: { label: string; to: Place }[] = [
+    { label: t("ui.artifacts.title"), to: { kind: null, id: null, folder: "" } },
+  ];
   if (place.kind)
     crumbs.push({
-      label: KIND_NAMES[place.kind],
+      label: t(KIND_NAMES[place.kind]),
       to: { kind: place.kind, id: null, folder: "" },
     });
   if (place.kind && place.id)
@@ -178,12 +182,12 @@ export function ArtifactsPage({ openPage, openChat, removeChat, chats }: PageCon
 
   return (
     <Page
-      title="Artifacts"
+      title={t("ui.artifacts.title")}
       bar={
         <>
           {/* At the top the page's title already says where you are. */}
           {crumbs.length > 1 && (
-            <nav className="artifacts-crumbs" aria-label="Where you are">
+            <nav className="artifacts-crumbs" aria-label={t("ui.artifacts.where")}>
               {crumbs.map((crumb, at) => (
                 <span key={at} className="artifacts-crumb">
                   {at > 0 && <ChevronRight size={13} className="artifacts-crumb-sep" />}
@@ -194,15 +198,15 @@ export function ArtifactsPage({ openPage, openChat, removeChat, chats }: PageCon
               ))}
             </nav>
           )}
-          <span className="artifacts-space" aria-label="Disk space">
-            {sizeLabel(artifacts.used)} used
-            {artifacts.free !== null && ` · ${sizeLabel(artifacts.free)} free on disk`}
+          <span className="artifacts-space" aria-label={t("ui.artifacts.space")}>
+            {t("ui.artifacts.used", { size: sizeLabel(artifacts.used) })}
+            {artifacts.free !== null && ` · ${t("ui.artifacts.free", { size: sizeLabel(artifacts.free) })}`}
           </span>
         </>
       }
       sheet={
         file && place.kind && place.id ? (
-          <PageSheet icon={FILE_ICONS[file.view]} title={file.path.split("/").pop() ?? file.path} label={`File ${file.path}`} onClose={() => setPicked(null)}>
+          <PageSheet icon={FILE_ICONS[file.view]} title={file.path.split("/").pop() ?? file.path} label={t("ui.artifacts.file_label", { path: file.path })} onClose={() => setPicked(null)}>
             <ArtifactViewer kind={place.kind} id={place.id} file={file} />
           </PageSheet>
         ) : undefined
@@ -213,11 +217,11 @@ export function ArtifactsPage({ openPage, openChat, removeChat, chats }: PageCon
         {artifacts.error && <p className="artifacts-error">{artifacts.error}</p>}
         {!artifacts.error && artifacts.loaded && artifacts.rows.length === 0 && (
           <PageEmpty icon={FolderOpen}>
-            {place.kind === null ? "Nothing here yet. Meetings made into notes and prototypes presented in a chat show up here." : "This folder is empty."}
+            {place.kind === null ? t("ui.artifacts.empty_root") : t("ui.artifacts.empty_folder")}
           </PageEmpty>
         )}
         {artifacts.rows.length > 0 && (
-          <div className="artifacts-list" role="listbox" aria-label="Contents">
+          <div className="artifacts-list" role="listbox" aria-label={t("ui.artifacts.contents")}>
             {artifacts.rows.map((row) => (
               <ArtifactRow
                 key={row.id}
@@ -232,16 +236,16 @@ export function ArtifactsPage({ openPage, openChat, removeChat, chats }: PageCon
         )}
       </div>
       <Modal
-        title={`Rename “${renaming?.collection.title ?? ""}”`}
+        title={t("ui.artifacts.rename_title", { name: renaming?.collection.title ?? "" })}
         open={renaming !== null}
         onClose={() => setRenaming(null)}
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setRenaming(null)}>
-              Cancel
+              {t("ui.common.cancel")}
             </button>
             <button type="button" className="btn btn-primary" disabled={!renaming?.title.trim()} onClick={rename}>
-              Rename
+              {t("ui.common.rename")}
             </button>
           </>
         }
@@ -250,7 +254,7 @@ export function ArtifactsPage({ openPage, openChat, removeChat, chats }: PageCon
           className="artifacts-rename"
           autoFocus
           value={renaming?.title ?? ""}
-          aria-label="New name"
+          aria-label={t("ui.artifacts.new_name")}
           onChange={(e) => renaming && setRenaming({ ...renaming, title: e.target.value, error: null })}
           // A form field's Enter, as in every settings form here — not a shortcut.
           onKeyDown={(e) => {
@@ -262,24 +266,24 @@ export function ArtifactsPage({ openPage, openChat, removeChat, chats }: PageCon
         {renaming?.error && <p className="artifacts-error">{renaming.error}</p>}
       </Modal>
       <Modal
-        title={`Delete “${deleting?.title ?? ""}”?`}
+        title={t("ui.artifacts.delete.title", { name: deleting?.title ?? "" })}
         open={deleting !== null}
         onClose={() => setDeleting(null)}
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setDeleting(null)}>
-              Cancel
+              {t("ui.common.cancel")}
             </button>
             <button type="button" className="btn btn-primary" onClick={remove}>
-              Delete
+              {t("ui.common.delete")}
             </button>
           </>
         }
       >
         <p className="artifacts-confirm">
           {deleting?.kind === "prototypes"
-            ? `Deletes the chat “${deleting.title}” with its prototype — every version of it. A prototype lives as long as its chat.`
-            : "Deletes the meeting with its recording, notes and documents; what the voice memory heard in it is forgotten."}
+            ? t("ui.artifacts.delete.prototype", { name: deleting.title })
+            : t("ui.artifacts.delete.meeting")}
         </p>
       </Modal>
     </Page>
@@ -292,6 +296,7 @@ function ArtifactRow({ row, picked, onPick, onOpen, actions }: { row: Row; picke
   const Icon = row.type === "file" ? FILE_ICONS[row.file.view] : Folder;
   const detail = row.type === "kind" ? `${row.count}` : row.type === "collection" ? when(row.collection.updated) : "";
   const bytes = row.type === "collection" ? row.collection.bytes : row.type === "folder" ? row.bytes : row.type === "file" ? row.file.bytes : 0;
+  const shown = row.type === "kind" ? t(row.name) : row.name;
   return (
     <div role="presentation" className={`artifacts-row${picked ? " on" : ""}`}>
       <button
@@ -304,15 +309,17 @@ function ArtifactRow({ row, picked, onPick, onOpen, actions }: { row: Row; picke
         onDoubleClick={onOpen}
       >
         <Icon size={15} className={row.type === "file" ? "artifacts-icon" : "artifacts-icon folder"} />
-        <span className="artifacts-name">{row.name}</span>
+        <span className="artifacts-name">{row.type === "kind" ? t(row.name) : row.name}</span>
         <span className="artifacts-detail">{detail}</span>
         <span className="artifacts-size">{bytes > 0 ? sizeLabel(bytes) : ""}</span>
       </button>
       <span className="artifacts-menu">
         {actions.length > 0 && (
           <Dropdown
-            label={<MoreHorizontal size={14} aria-label={`Actions for ${row.name}`} />}
-            title={`Actions for ${row.name}`}
+            label={
+              <MoreHorizontal size={14} aria-label={t("ui.artifacts.actions", { name: shown })} />
+            }
+            title={t("ui.artifacts.actions", { name: shown })}
             options={actions.map(({ value, label, hint }) => ({
               value,
               label,
@@ -350,12 +357,12 @@ export function ArtifactViewer({ kind, id, file }: { kind: ArtifactKind; id: str
       </div>
     );
   }
-  if (file.view === "html" && url) return <PrototypeFrame key={drawn.value} className="artifacts-frame" title={`Page ${name}`} src={url} />;
+  if (file.view === "html" && url) return <PrototypeFrame key={drawn.value} className="artifacts-frame" title={t("ui.artifacts.page", { name })} src={url} />;
   if (file.view === "image" && url) return <img key={drawn.value} className="artifacts-image" src={url} alt={name} />;
-  if (file.view === "audio" && url) return <audio className="artifacts-audio" controls src={url} aria-label={`Recording ${name}`} />;
+  if (file.view === "audio" && url) return <audio className="artifacts-audio" controls src={url} aria-label={t("ui.artifacts.recording", { name })} />;
   return (
     <p className="artifacts-viewer-note">
-      {name} · {sizeLabel(file.bytes)} — no preview for this kind of file.
+      {t("ui.artifacts.no_preview", { name, size: sizeLabel(file.bytes) })}
     </p>
   );
 }

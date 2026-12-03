@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri } from "./backend";
@@ -9,7 +10,11 @@ export type FeatureView = {
   id: string;
   name: string;
   description: string;
+  /** One line for the card and the top of the sheet; `description` is the long text. */
+  summary: string;
   on: boolean;
+  /** What the build says it should be until the user chooses (`enabled_by_default`). */
+  defaultOn: boolean;
   /** What the model is given, as it is told. */
   tools: { name: string; description: string }[];
   /** Whether the model gets them while the feature is on. */
@@ -38,7 +43,7 @@ export async function featuresList(): Promise<FeatureView[]> {
 }
 
 const requireBackend = () => {
-  if (!inTauri()) throw new Error("This needs the desktop app — there is no backend in a plain browser.");
+  if (!inTauri()) throw new Error(t("ui.desktop_only"));
 };
 
 /** From the next turn on. The list after it. */

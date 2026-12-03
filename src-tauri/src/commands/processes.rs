@@ -10,6 +10,7 @@ use super::blocking;
 use crate::domain::background::{ProcessChanged, ProcessEventSink, ProcessInfo, ProcessView};
 use crate::domain::command_exec::collapse_redraws;
 use crate::infra::background::Processes;
+use crate::domain::ui_error::UiError;
 
 /// A background process started, wrote, ended or was stopped.
 pub const PROCESS_EVENT: &str = "processes:changed";
@@ -54,11 +55,11 @@ pub async fn processes_list(
     workspace: Option<String>,
     state: State<'_, Arc<AgentState>>,
     processes: State<'_, Arc<Processes>>,
-) -> Result<Vec<ProcessView>, String> {
+) -> Result<Vec<ProcessView>, UiError> {
     let root = if chat_id.is_none() { state.ui_workspace(&workspace)? } else { None };
     let processes = Arc::clone(&processes);
     blocking(move || {
-        Ok::<_, String>(match (&chat_id, &root) {
+        Ok::<_, UiError>(match (&chat_id, &root) {
             (Some(chat), _) => views(&processes, Whose::Chat(chat)),
             (None, Some(root)) => views(&processes, Whose::Folder(root)),
             (None, None) => Vec::new(),
@@ -80,13 +81,13 @@ fn running(processes: &Processes, chat: &str) -> Vec<ProcessInfo> {
 
 /// The model is told at its next round that the user stopped it.
 #[tauri::command]
-pub async fn process_stop(id: u32, chat_id: String, processes: State<'_, Arc<Processes>>) -> Result<Vec<ProcessView>, String> {
+pub async fn process_stop(id: u32, chat_id: String, processes: State<'_, Arc<Processes>>) -> Result<Vec<ProcessView>, UiError> {
     let processes = Arc::clone(&processes);
     blocking(move || stop(&processes, id, &chat_id)).await
 }
 
-fn stop(processes: &Processes, id: u32, chat: &str) -> Result<Vec<ProcessView>, String> {
-    processes.stop_by_user(id).map_err(|e| e.to_string())?;
+fn stop(processes: &Processes, id: u32, chat: &str) -> Result<Vec<ProcessView>, UiError> {
+    processes.stop_by_user(id).map_err(UiError::raw)?;
     Ok(views(processes, Whose::Chat(chat)))
 }
 
@@ -169,6 +170,6 @@ mod tests {
         assert_eq!(shown.len(), 1);
         assert_eq!(shown[0].info.state, crate::domain::background::ProcessState::Stopped);
         assert_eq!(processes.take_ended().len(), 1);
-        assert!(stop(&processes, 7, "c").unwrap_err().contains("no background process #7"));
+        assert!(stop(&processes, 7, "c").unwrap_err().message.contains("no background process #7"));
     }
 }

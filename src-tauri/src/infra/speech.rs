@@ -1,4 +1,4 @@
-//! A recording into utterances: symphonia reads the sound, GigaAM v3 (through
+//! A recording into utterances: symphonia reads the sound, GigaAM v4 CTC (through
 //! sherpa-onnx) recognizes it, campplus embeds the voice, and
 //! `domain::meeting` does the rest. Runs only inside the recognition process
 //! (`meeting_sidecar`) — a native crash here must not take the window with it.
@@ -10,8 +10,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use sherpa_onnx::{
-    LinearResampler, OfflineRecognizer, OfflineRecognizerConfig, OfflineSpeechDenoiser, OfflineSpeechDenoiserConfig, SileroVadModelConfig,
-    SpeakerEmbeddingExtractor, SpeakerEmbeddingExtractorConfig, VadModelConfig, VoiceActivityDetector,
+    FastClusteringConfig, LinearResampler, OfflineRecognizer, OfflineRecognizerConfig, OfflineSpeechDenoiser, OfflineSpeechDenoiserConfig,
+    OfflineSpeakerDiarization, OfflineSpeakerDiarizationConfig, OfflineSpeakerSegmentationModelConfig,
+    OfflineSpeakerSegmentationPyannoteModelConfig, SileroVadModelConfig, SpeakerEmbeddingExtractor, SpeakerEmbeddingExtractorConfig,
+    VadModelConfig, VoiceActivityDetector,
 };
 use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::errors::Error as AudioError;
@@ -44,9 +46,21 @@ const DENOISE_LIMIT_DB: f32 = 12.0;
 const DENOISE_CHUNK_SECONDS: usize = 60;
 const DENOISE_PREROLL_SECONDS: usize = 1;
 
-/// GigaAM v3 with punctuation, the voice model, the denoiser — the files
+/// GigaAM v4 CTC with punctuation, the voice model, the denoiser — the files
 /// `scripts/fetch-meeting-models.ts` puts in `models/meeting/`.
-pub const MODEL_FILES: [&str; 6] = ["encoder.int8.onnx", "decoder.onnx", "joiner.onnx", "tokens.txt", "campplus.onnx", "dpdfnet2.onnx"];
+pub const MODEL_FILES: [&str; 4] = ["gigaam.int8.onnx", "tokens.txt", "campplus.onnx", "dpdfnet2.onnx"];
+
+/// The segmentation that says when each voice speaks, beside the models above.
+/// Without it the voices are grouped by their embeddings alone
+/// ([`meeting::spectral`]) — the app works, it just confuses short replies.
+pub const DIARIZATION_MODEL: &str = "pyannote_segmentation.onnx";
+
+/// How unlike two voices have to sound to be two people, for campplus: on
+/// 20 minutes of one real call 0.5 found 41 voices, 0.9 five — as many as the
+/// words found — and 1.1 one, so 0.9 sits on a cliff. One recording's number:
+/// past it the threshold is tuned per meeting, or the count passed instead when
+/// it is known (a call has two sides, not two people).
+const DIARIZATION_THRESHOLD: f32 = 0.9;
 
 /// The bundled models, or the source tree's in a dev build. A release has
 /// only its bundle: a path on the machine that built it is no one's here, and
@@ -64,7 +78,7 @@ pub fn has_models(dir: &Path) -> bool {
 
 /// What dictation loads of them: GigaAM, and Silero to find the phrases.
 /// A list of its own, or a build older than Silero would lose Meeting notes.
-pub const DICTATION_FILES: [&str; 5] = [MODEL_FILES[0], MODEL_FILES[1], MODEL_FILES[2], MODEL_FILES[3], "silero_vad.onnx"];
+pub const DICTATION_FILES: [&str; 3] = [MODEL_FILES[0], MODEL_FILES[1], "silero_vad.onnx"];
 /// A pause this long ends a phrase (`docs/52-voice-input.md`, decision 3).
 const PHRASE_PAUSE_SECONDS: f32 = 0.6;
 /// Past this Silero takes any short pause for the end. It does not cut speech
@@ -131,7 +145,7 @@ pub fn dictation_models(models: &Path) -> Result<(Phrases, Silero), DictationErr
     let recognizer = recognizer(models, threads()).map_err(|_| DictationError::ModelFailed("speech"))?;
     let config = VadModelConfig {
         silero_vad: SileroVadModelConfig {
-            model: path(models, DICTATION_FILES[4]),
+            model: path(models, DICTATION_FILES[2]),
             threshold: 0.5,
             min_silence_duration: PHRASE_PAUSE_SECONDS,
             min_speech_duration: SHORTEST_SPEECH_SECONDS,
@@ -171,7 +185,7 @@ pub fn recognize(audio: &Path, models: &Path, keep: &Path, sound: Sound, progres
     progress(Stage::Decode, 1, 1);
 
     let words = transcribe(&recognizer(models, threads)?, &samples, progress);
-    let extractor = SpeakerEmbeddingExtractor::create(&SpeakerEmbeddingExtractorConfig { model: path(models, MODEL_FILES[4]), num_threads: threads, ..Default::default() })
+    let extractor = SpeakerEmbeddingExtractor::create(&SpeakerEmbeddingExtractorConfig { model: path(models, MODEL_FILES[2]), num_threads: threads, ..Default::default() })
         .ok_or(MeetingError::ModelFailed("voice"))?;
     let (utterances, voices) = match tracks.as_slice() {
         [mic, call] if sound != Sound::Import => {
@@ -181,7 +195,7 @@ pub fn recognize(audio: &Path, models: &Path, keep: &Path, sound: Sound, progres
             let (before, total) = (yours.len(), yours.len() + theirs.len());
             let (_, own) = embed(&extractor, mic, yours, (0, total), progress);
             let (windows, heard) = embed(&extractor, call, theirs, (before, total), progress);
-            let labels = meeting::spectral(&heard);
+            let labels = labels_by_diarization(models, call, &windows, threads).unwrap_or_else(|| meeting::spectral(&heard));
             // Yours one voice, speaker 0; none when nothing was said here — no speaker then.
             let mut voices = meeting::centroids(&own, &vec![0; own.len()]);
             voices.resize(1, Vec::new());
@@ -192,7 +206,8 @@ pub fn recognize(audio: &Path, models: &Path, keep: &Path, sound: Sound, progres
             let windows = meeting::windows_over(&words);
             let total = windows.len();
             let (windows, embeddings) = embed(&extractor, &samples, windows, (0, total), progress);
-            let labels = meeting::spectral(&embeddings);
+            let labels = voices_told_apart(labels_by_diarization(models, &samples, &windows, threads))
+                .unwrap_or_else(|| meeting::spectral(&embeddings));
             let voices = meeting::centroids(&embeddings, &labels);
             (meeting::utterances(&words, &segments_of(windows, labels)), voices)
         }
@@ -302,7 +317,7 @@ fn mixed(tracks: &[Vec<f32>]) -> Vec<f32> {
 /// [`DENOISE_LIMIT_DB`]; the same length.
 fn denoise(models: &Path, mic: &[f32], threads: usize) -> Result<Vec<f32>, MeetingError> {
     let mut config = OfflineSpeechDenoiserConfig::default();
-    config.model.dpdfnet.model = path(models, MODEL_FILES[5]);
+    config.model.dpdfnet.model = path(models, MODEL_FILES[3]);
     config.model.dpdfnet.attenuation_limit_db = DENOISE_LIMIT_DB;
     config.model.num_threads = 1;
     let rate = SAMPLE_RATE as usize;
@@ -379,15 +394,17 @@ fn path(dir: &Path, name: &str) -> Option<String> {
     Some(dir.join(name).to_string_lossy().into_owned())
 }
 
-fn recognizer(models: &Path, threads: i32) -> Result<OfflineRecognizer, MeetingError> {
+fn recognizer_config(models: &Path, threads: i32) -> OfflineRecognizerConfig {
     let mut config = OfflineRecognizerConfig::default();
-    config.model_config.transducer.encoder = path(models, MODEL_FILES[0]);
-    config.model_config.transducer.decoder = path(models, MODEL_FILES[1]);
-    config.model_config.transducer.joiner = path(models, MODEL_FILES[2]);
-    config.model_config.tokens = path(models, MODEL_FILES[3]);
-    config.model_config.model_type = Some("nemo_transducer".into());
+    config.model_config.nemo_ctc.model = path(models, MODEL_FILES[0]);
+    config.model_config.tokens = path(models, MODEL_FILES[1]);
+    config.model_config.model_type = Some("nemo_ctc".into());
     config.model_config.num_threads = threads;
-    OfflineRecognizer::create(&config).ok_or(MeetingError::ModelFailed("speech"))
+    config
+}
+
+fn recognizer(models: &Path, threads: i32) -> Result<OfflineRecognizer, MeetingError> {
+    OfflineRecognizer::create(&recognizer_config(models, threads)).ok_or(MeetingError::ModelFailed("speech"))
 }
 
 /// Every word of the recording, in order, with where it is.
@@ -464,9 +481,124 @@ fn segments_of(windows: Vec<(f32, f32)>, labels: Vec<usize>) -> Vec<Segment> {
     windows.into_iter().zip(labels).map(|((start, end), speaker)| Segment { start, end, speaker }).collect()
 }
 
+/// The voices as pyannote's segmentation and campplus hear them, over the same
+/// windows the words were cut into: the segmentation says when each voice
+/// speaks, campplus and sherpa's clustering say which of them are one person.
+/// `None` — the segmentation model is not bundled, or it will not load — leaves
+/// [`meeting::spectral`] to cluster the windows by their embeddings alone.
+fn labels_by_diarization(models: &Path, samples: &[f32], windows: &[(f32, f32)], threads: i32) -> Option<Vec<usize>> {
+    let model = diarization_model(models)?;
+    // Under a second there is nothing to hear twice, and sherpa aborts on it.
+    if samples.len() < SAMPLE_RATE as usize {
+        return None;
+    }
+    let config = OfflineSpeakerDiarizationConfig {
+        segmentation: OfflineSpeakerSegmentationModelConfig {
+            pyannote: OfflineSpeakerSegmentationPyannoteModelConfig { model: Some(model.to_string_lossy().into_owned()), ..Default::default() },
+            num_threads: threads,
+            ..Default::default()
+        },
+        embedding: SpeakerEmbeddingExtractorConfig { model: path(models, MODEL_FILES[2]), num_threads: threads, ..Default::default() },
+        clustering: FastClusteringConfig { threshold: DIARIZATION_THRESHOLD, ..Default::default() },
+        min_duration_on: 0.3,
+        min_duration_off: 0.5,
+    };
+    let diarizer = OfflineSpeakerDiarization::create(&config)?;
+    if diarizer.sample_rate() != SAMPLE_RATE as i32 {
+        return None;
+    }
+    let result = diarizer.process(samples)?;
+    let segments: Vec<(f32, f32, usize)> = result
+        .sort_by_start_time()
+        .iter()
+        .map(|s| (s.start, s.end, usize::try_from(s.speaker).unwrap_or(0)))
+        .collect();
+    Some(meeting::labels_over(windows, &segments))
+}
+
+/// A diarization that heard one voice where a meeting cannot have one is a
+/// threshold that fell over the cliff `DIARIZATION_THRESHOLD` sits on, so the
+/// words' clustering answers instead (`None`). One person is no sign of trouble
+/// on a call: its second track is regularly one other voice.
+fn voices_told_apart(labels: Option<Vec<usize>>) -> Option<Vec<usize>> {
+    let labels = labels?;
+    labels.iter().any(|&label| label > 0).then_some(labels)
+}
+
+/// The segmentation model, when the bundle carries it: a build without it
+/// groups the voices by their embeddings, which `domain::meeting` does. Its
+/// absence is answered here, before sherpa is asked to load a file that is
+/// not there.
+fn diarization_model(models: &Path) -> Option<PathBuf> {
+    let model = models.join(DIARIZATION_MODEL);
+    model.is_file().then_some(model)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Without the segmentation model meeting notes still tell voices apart —
+    /// by the words' embeddings, as they did before it existed.
+    #[test]
+    fn without_the_segmentation_model_the_domain_clusters_the_voices() {
+        let dir = crate::testing::temp_dir("speech-no-segmentation");
+        std::fs::create_dir_all(&dir).unwrap();
+        MODEL_FILES.iter().for_each(|f| std::fs::write(dir.join(f), "").unwrap());
+        let windows = vec![(0.0, 1.0), (1.0, 2.0), (2.0, 3.0)];
+        let samples = vec![0.0; SAMPLE_RATE as usize];
+        assert_eq!(labels_by_diarization(&dir, &samples, &windows, 1), None, "the words' clustering takes it");
+    }
+
+    /// The names the fetch script puts in the bundle, pinned: a rename on one
+    /// side without the other is a build that finds no models.
+    #[test]
+    fn the_bundle_names_are_what_the_fetch_script_puts() {
+        assert_eq!(MODEL_FILES, ["gigaam.int8.onnx", "tokens.txt", "campplus.onnx", "dpdfnet2.onnx"]);
+        assert_eq!(DICTATION_FILES, ["gigaam.int8.onnx", "tokens.txt", "silero_vad.onnx"]);
+    }
+
+    /// Every file counts: a bundle missing one is not a bundle, or a release
+    /// would look for the rest on the machine that built it.
+    #[test]
+    fn a_bundle_missing_a_file_is_not_a_bundle() {
+        let dir = crate::testing::temp_dir("speech-partial");
+        std::fs::create_dir_all(&dir).unwrap();
+        MODEL_FILES[..MODEL_FILES.len() - 1].iter().for_each(|f| std::fs::write(dir.join(f), "").unwrap());
+        assert!(!has_models(&dir));
+    }
+
+    #[test]
+    fn the_recognizer_reads_gigaam_ctc_from_the_bundle() {
+        let dir = Path::new("models");
+        let config = recognizer_config(dir, 2);
+        assert_eq!(config.model_config.nemo_ctc.model, path(dir, "gigaam.int8.onnx"));
+        assert_eq!(config.model_config.tokens, path(dir, "tokens.txt"));
+        assert_eq!(config.model_config.model_type.as_deref(), Some("nemo_ctc"));
+        assert_eq!(config.model_config.num_threads, 2);
+    }
+
+    #[test]
+    fn the_segmentation_model_is_read_from_the_bundle_when_it_is_there() {
+        let dir = crate::testing::temp_dir("speech-diarization-model");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(diarization_model(&dir), None, "a bundle without it has no diarization");
+        std::fs::write(dir.join(DIARIZATION_MODEL), "").unwrap();
+        assert_eq!(diarization_model(&dir), Some(dir.join(DIARIZATION_MODEL)));
+    }
+
+    /// A meeting is not a monologue: one voice there means the threshold fell
+    /// over, and the words cluster the voices as they did before.
+    #[test]
+    fn a_recording_of_a_room_with_one_voice_is_clustered_by_the_words() {
+        assert_eq!(voices_told_apart(Some(vec![0, 0, 0])), None);
+        assert_eq!(voices_told_apart(None), None, "no diarization stays none");
+    }
+
+    #[test]
+    fn voices_the_diarization_did_hear_are_kept() {
+        assert_eq!(voices_told_apart(Some(vec![0, 1, 1, 0])), Some(vec![0, 1, 1, 0]));
+    }
 
     #[test]
     fn the_bundle_is_where_the_models_are_and_only_a_dev_build_looks_further() {

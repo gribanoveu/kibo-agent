@@ -76,12 +76,11 @@
   font-variant-numeric: tabular-nums;
 }
 .usage-tile .usage-tile-note {
-  overflow: hidden;
   font-size: var(--fs-2xs);
   font-weight: 400;
   color: var(--text-faint);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* The note is a sentence («50 дней активных из 120»), not a label: it wraps
+     to a second line rather than being cut at the tile's edge. */
 }
 
 .usage-card {
@@ -266,34 +265,4 @@
   margin-top: 4px;
   border-radius: var(--radius-xs);
   background: var(--accent);
-}
-
-/* ---------------------------------------------------- the new chat's strip */
-
-.usage-glance {
-  --cell: 14px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-}
-.usage-strip > div {
-  display: flex;
-  gap: 4px;
-}
-.usage-line {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 2px 0;
-  margin: 0;
-  font-size: var(--fs-xs);
-  color: var(--text-faint);
-}
-.usage-line span + span::before {
-  content: "·";
-  margin: 0 6px;
-}
-.usage-line span:first-child {
-  color: var(--text-dim);
 }

@@ -1,7 +1,9 @@
-import { ChevronRight, Square } from "lucide-react";
+import { Bot, ChevronRight, Square } from "lucide-react";
 import { type AgentInfo, agentStatus, briefTitle, splitStep } from "../lib/agents";
 import { toolLabel, type AgentFocus } from "../lib/describeTool";
+import { PageEmpty } from "./Page";
 import "./AgentList.css";
+import { t, useT } from "../lib/i18n";
 
 type Props = {
   agents: AgentInfo[];
@@ -14,13 +16,10 @@ type Props = {
 /** The helper agents, a line each: what it was asked, how far it got — the
     tool it is calling now, or how it ended. A click opens the run in full. */
 export function AgentList({ agents, error, onStop, onOpen }: Props) {
+  useT();
   if (!agents.length) {
-    return (
-      <div className="agent-list-empty">
-        {error ??
-          "No helper agents yet. The agent hands a research question to one with explore — it reads in a context of its own and answers back."}
-      </div>
-    );
+    if (error) return <div className="agent-list-error">{error}</div>;
+    return <PageEmpty icon={Bot}>{t("ui.agent.empty")}</PageEmpty>;
   }
   return (
     <div className="agent-list">
@@ -38,15 +37,15 @@ export function AgentList({ agents, error, onStop, onOpen }: Props) {
               <button type="button" className="agent-open" title={a.task} onClick={() => onOpen({ id: a.id, task: a.task })}>
                 <span className="agent-dot" aria-hidden />
                 <span className={`agent-title${awaiting ? " skeleton" : ""}`}>{awaiting ? "" : briefTitle(a.task)}</span>
-                <span className="agent-now">{running ? (now ? toolLabel(splitStep(now).tool) : awaiting ? "writing the task…" : "thinking") : agentStatus(a.state)}</span>
+                <span className="agent-now">{running ? (now ? toolLabel(splitStep(now).tool) : awaiting ? t("ui.agent.writing") : t("ui.agent.thinking_one")) : agentStatus(a.state)}</span>
                 <ChevronRight className="agent-chev" size={13} aria-hidden />
               </button>
               {running && (
                 <button
                   type="button"
                   className="agent-stop"
-                  title="Stop this helper — the agent carries on without its answer"
-                  aria-label="Stop"
+                  title={t("ui.agent.stop")}
+                  aria-label={t("ui.agent.stop.short")}
                   onClick={() => onStop(a.id)}
                 >
                   <Square size={9} fill="currentColor" aria-hidden />

@@ -4,7 +4,7 @@
   flex: none;
   margin: 0 14px;
   background: var(--bg-box);
-  border: 1px solid var(--border-soft);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 8px;
 }
@@ -105,9 +105,56 @@
   height: var(--control);
 }
 
+/* Who agrees before the agent acts, at the row a turn starts from: the chip
+   names the state as well as drawing it, so a reader who does not know the two
+   icons is not left guessing, and the icon is the second word of the label. */
+.composer-approve {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.composer-approve .chip {
+  height: var(--control);
+  padding: 4px 7px;
+  border-radius: var(--radius-md);
+}
+.composer-chip-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+/* What the agent is for, beside the policy: an icon only, because its two words
+   are in the menu under it and the row has no width to spare. The same narrow
+   box as the buttons it stands between, so the glyphs sit close on one line. */
+.composer-mode {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.composer-mode .chip {
+  justify-content: center;
+  width: var(--control-sm);
+  height: var(--control);
+  padding: 0;
+  border-radius: var(--radius-md);
+}
+.composer-mode .chip-chev {
+  display: none;
+}
+/* Running on its own is the usual way to work, not a warning: the shield is the
+   classifier still holding the unrecoverable back, so it reads as kept rather
+   than loose. */
+.composer-approve.auto .chip {
+  color: var(--green);
+}
+
 /* Where the message is worked on, and what it goes out with. The folder side
    and the settings give up width together; the balance keeps its own. */
 .composer-strip {
+  /* The settings panel hangs from here: this row spans the box, where the chip
+     it was opened from sits near the row's middle — a panel anchored to the
+     chip hung past the box's left edge on a narrow column. */
+  position: relative;
   flex: none;
   display: flex;
   align-items: center;
@@ -115,6 +162,12 @@
   margin: 8px 14px 12px;
   padding: 0 4px;
   min-width: 0;
+}
+/* Outside the card, above it (a new chat): a plain line of its own, aligned
+   to the card's side margins, with only a small gap down to the box. */
+.composer-strip.above {
+  margin: 0 14px 6px;
+  padding: 0 4px;
 }
 .composer-strip > .folder-tab {
   flex: 1 1 200px;
@@ -126,9 +179,16 @@
 }
 
 .composer-wrap {
-  /* The settings panel hangs from here. */
+  /* What may hang from the box as a whole stays inside it; the settings panel
+     hangs from the strip, one level down (ComposerSettings.css). */
   position: relative;
-  margin-top: 2px;
+  /* Two percent of the reading width wider than the text on each side, plus
+     the box's own 14px side margins twice: on a wide monitor the box overhangs
+     the text column evenly, centred. Narrower than the cap, the wrap is the
+     panel's full width. */
+  width: 100%;
+  max-width: calc(var(--thread-width) * 1.04 + 28px);
+  margin: 2px auto 0;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -237,4 +297,71 @@
   color: var(--text-dim);
   font-size: var(--fs-md);
   pointer-events: none;
+}
+
+/* More than one line (Composer.tsx measures): the text takes a row of its own
+   at the box's full width and the buttons a row under it — the layout the
+   narrow box always uses — so a long message is read at the width of the box,
+   not in a column beside the buttons, and may grow taller before it scrolls. */
+.composer-bar.tall {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.composer-bar.tall > .composer-input {
+  flex: 1 1 100%;
+  order: -1;
+  margin-left: 6px;
+}
+.composer-bar.tall > .send {
+  margin-left: auto;
+}
+/* The microphone and the button that sends are one group at the right end of
+   the row, not two: whichever of them comes first carries the gap. */
+.composer-bar.tall > .dictate {
+  margin-left: auto;
+}
+.composer-bar.tall > .dictate + .send {
+  margin-left: 0;
+}
+.composer-bar.tall textarea {
+  max-height: min(240px, 34vh);
+}
+
+/* A narrow column (the chat's minimum is 400): in one row the buttons take
+   half the box and the text wraps into a scrolling column. The text takes a
+   row of its own, the buttons a row under it with Send at its right end, and
+   the box may grow taller — there is width to spare nowhere else. The
+   threshold is the chrome (~180px) plus a comfortable line of text. */
+@container (max-width: 500px) {
+  .composer {
+    margin: 0 8px;
+    padding: 6px;
+  }
+  .composer-bar {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .composer-bar > .composer-input {
+    flex: 1 1 100%;
+    order: -1;
+    /* Off the box's edge, as the wide box keeps it: on a row of its own the
+       text would otherwise start left of the buttons under it. A margin, not
+       padding — the argument hint is placed against this box and moves with it. */
+    margin-left: 6px;
+  }
+  .composer-bar > .send {
+    margin-left: auto;
+  }
+  .composer-bar > .dictate {
+    margin-left: auto;
+  }
+  .composer-bar > .dictate + .send {
+    margin-left: 0;
+  }
+  .composer textarea {
+    max-height: min(240px, 34vh);
+  }
+  .composer-strip {
+    margin: 6px 8px 10px;
+  }
 }

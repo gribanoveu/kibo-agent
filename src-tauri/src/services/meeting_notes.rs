@@ -365,7 +365,7 @@ fn still_on() -> Result<(), MeetingError> {
 
 /// The notes of `meeting`, streamed to `sink` as they are written.
 fn write_summary(session: &LlmSession, meeting: &Meeting, sink: &dyn Fn(MeetingEvent), cancelled: &dyn Fn() -> bool) -> Result<String, MeetingError> {
-    let asked = Asked { part: meeting::PART_INSTRUCTIONS.to_string(), preface: meeting::PARTS_PREFACE, whole: meeting::summary_instructions(session.reply_language) };
+    let asked = Asked { part: meeting::PART_INSTRUCTIONS.to_string(), preface: meeting::PARTS_PREFACE, whole: meeting::summary_instructions(session.notes_language) };
     let text = |text: &str| sink(MeetingEvent::SummaryDelta { id: meeting.id.clone(), text: text.to_string() });
     write_over(session, meeting, &asked, sink, &text, cancelled)
 }
@@ -375,7 +375,7 @@ fn write_document(session: &LlmSession, meeting: &Meeting, topic: &str, sink: &d
     let asked = Asked {
         part: meeting::document_part_instructions(topic),
         preface: meeting::DOCUMENT_PARTS_PREFACE,
-        whole: meeting::document_instructions(topic, session.reply_language),
+        whole: meeting::document_instructions(topic, session.notes_language),
     };
     let text = |text: &str| sink(MeetingEvent::DocumentDelta { id: meeting.id.clone(), topic: topic.to_string(), text: text.to_string() });
     write_over(session, meeting, &asked, sink, &text, cancelled)
@@ -496,6 +496,7 @@ mod tests {
             debug_logging: false,
             context_limit,
             reply_language: Some("Russian"),
+            notes_language: Some("Russian"),
             limits: Default::default(),
         };
         (session, provider)
@@ -551,6 +552,28 @@ mod tests {
         let events = Arc::new(Mutex::new(Vec::new()));
         let sink_events = events.clone();
         (Arc::new(move |e| sink_events.lock().unwrap().push(e)), events)
+    }
+
+    /// The notes ask the recording's own language when the user picked none,
+    /// whatever the turn's answer is told to be — a Russian call on an English
+    /// window is the case (`LlmSession::notes_language`).
+    #[test]
+    fn notes_follow_the_meeting_when_no_language_was_picked() {
+        let (mut session, provider) = session(vec!["## Notes\n", "- Done.\n"], None);
+        session.reply_language = Some("English");
+        session.notes_language = None;
+        let (sink, _events) = recorder();
+        write_summary(&session, &meeting(), &*sink, &|| false).unwrap();
+        let asked = provider.asked.lock().unwrap();
+        assert_eq!(asked[0].messages[0], LlmMessage::system(meeting::summary_instructions(None)));
+        assert!(meeting::summary_instructions(None).contains("the language the meeting was held in"));
+        drop(asked);
+
+        // A document made from the same meeting is asked the same way.
+        let (sink, _events) = recorder();
+        write_document(&session, &meeting(), "Выпуск", &*sink, &|| false).unwrap();
+        let asked = provider.asked.lock().unwrap();
+        assert_eq!(asked.last().unwrap().messages[0], LlmMessage::system(meeting::document_instructions("Выпуск", None)));
     }
 
     #[test]

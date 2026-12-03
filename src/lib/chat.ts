@@ -1,9 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { MessageKey } from "./i18n";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri, requireBackend } from "./backend";
 import type { ImagePart } from "./images";
 import type { McpAnswer, McpQuestion } from "./mcp";
 import type { ProcessInfo } from "./processes";
+import { errorText, isUiError, rawError, type UiError } from "./i18n";
 
 // One typed wrapper per command. Components and hooks call these, never
 // `invoke` directly — the command names and payload shapes live here and
@@ -59,6 +61,16 @@ export type ChatUsage = {
   cachedTokens?: number;
 };
 
+/** Why the shared prefix was paid for again, as far as the backend's
+    request marker can say — the notice's answer to "why did the cache
+    miss". Mirrors `domain::request_marker::MissCause`. `history.from` is
+    0-based; the notice shows it 1-based. */
+export type MissCause =
+  | { kind: "system" }
+  | { kind: "tools" }
+  | { kind: "history"; from: number; of: number }
+  | { kind: "unchanged" };
+
 export type TurnResult = {
   text: string;
   reasoning?: string;
@@ -76,6 +88,27 @@ export type Outcome =
   | { status: "done"; value: TurnResult }
   | { status: "pendingApproval"; value: Checkpoint }
   | { status: "cancelled"; value: TurnResult };
+
+/** What a failed turn hands back: the history as of its last completed
+    round — every call answered, valid to send on — with its checklist and
+    plan. Mirrors `domain::turn::TurnRecovery`. */
+export type TurnRecovery = { history: LlmMessage[]; todos: Task[]; plan: string | null };
+
+/** A turn that failed with work to keep. Mirrors `domain::turn::TurnFailure`. */
+export type TurnFailure = { message: UiError; recovery?: TurnRecovery };
+
+/**
+ * Reads a `startChat`/`resumeChat` rejection: the failure itself (a refused
+ * start, a closed folder) or a failed turn with work to keep. Anything else —
+ * a string, an Error — reads as its message with nothing to keep.
+ */
+export function asTurnFailure(e: unknown): TurnFailure {
+  if (isUiError(e)) return { message: e };
+  if (typeof e === "object" && e !== null && !(e instanceof Error) && isUiError((e as TurnFailure).message)) {
+    return e as TurnFailure;
+  }
+  return { message: rawError(errorText(e)) };
+}
 
 export type OutputStream = "stdout" | "stderr";
 
@@ -100,7 +133,7 @@ export type TurnEvent = { turnId: string; seq: number; round: number; targetId?:
   | { type: "commandOutput"; payload: { id: string; stream: OutputStream; chunk: string } }
   | { type: "mcpQuestion"; payload: { id: string; call: string; server: string; question: McpQuestion } }
   | { type: "mcpQuestionClosed"; payload: { id: string; action: McpAnswer["action"] } }
-  | { type: "contextUsage"; payload: ChatUsage }
+  | { type: "contextUsage"; payload: ChatUsage & { cause?: MissCause } }
   | { type: "contextEstimate"; payload: ContextUsage }
 );
 
@@ -191,7 +224,7 @@ export type IndexEvent = { root: string } & (
   | { kind: "keywordsReady"; indexed: number; unchanged: number; removed: number; skipped: number }
   | { kind: "embeddingProgress"; done: number; total: number }
   | { kind: "syncFinished"; embedded: number; embeddingError: string | null }
-  | { kind: "failed"; error: string }
+  | { kind: "failed"; error: UiError }
 );
 
 /** The index as it stands, for a window that was not listening when the sync began. */
@@ -348,6 +381,9 @@ export type ContextUsage = {
   limit: number | null;
   /** The total at which a pass starts happening on its own. */
   compactsAt: number | null;
+  /** The total is the provider's own count for the last request plus what was
+   * added since, not an estimate from the text — the meter names its source. */
+  anchored?: boolean;
 };
 
 export async function contextUsage(chatId: string, messages: LlmMessage[]): Promise<ContextUsage> {
@@ -359,9 +395,9 @@ export async function contextUsage(chatId: string, messages: LlmMessage[]): Prom
 export type ConversationMode = "agent" | "analyst";
 
 /** The modes as the user sees them, in the composer's panel. The values are what `PickedMode` deserializes. */
-export const CONVERSATION_MODES: { value: ConversationMode; label: string; hint: string }[] = [
-  { value: "agent", label: "Agent", hint: "Reads, edits files and runs commands" },
-  { value: "analyst", label: "Analyst", hint: "Explains how the system works, from the code; edits nothing" },
+export const CONVERSATION_MODES: { value: ConversationMode; label: MessageKey; hint: MessageKey }[] = [
+  { value: "agent", label: "ui.mode.agent", hint: "ui.mode.agent.detail" },
+  { value: "analyst", label: "ui.mode.analyst", hint: "ui.mode.analyst.detail" },
 ];
 
 /**

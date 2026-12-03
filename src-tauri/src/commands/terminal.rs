@@ -13,6 +13,7 @@ use tauri::{AppHandle, Emitter, Runtime, State};
 use super::agent_state::AgentState;
 use crate::domain::terminal::{TerminalChanged, TerminalEventSink, TerminalInfo, TerminalOutputSink, TerminalSize};
 use crate::infra::terminal::Terminals;
+use crate::domain::ui_error::UiError;
 
 /// A terminal opened, its shell ended, or it was closed.
 pub const TERMINAL_EVENT: &str = "terminals:changed";
@@ -33,8 +34,8 @@ fn channel_screen(channel: Channel) -> TerminalOutputSink {
     })
 }
 
-fn size(cols: u16, rows: u16) -> Result<TerminalSize, String> {
-    TerminalSize::new(cols, rows).map_err(|e| e.to_string())
+fn size(cols: u16, rows: u16) -> Result<TerminalSize, UiError> {
+    TerminalSize::new(cols, rows).map_err(UiError::raw)
 }
 
 /// In the folder `workspace` names — canonicalized, accepted only as an open
@@ -46,12 +47,12 @@ pub fn terminal_open(
     workspace: Option<String>,
     state: State<'_, Arc<AgentState>>,
     terminals: State<'_, Arc<Terminals>>,
-) -> Result<TerminalInfo, String> {
+) -> Result<TerminalInfo, UiError> {
     let size = size(cols, rows)?;
     let root = state
         .ui_workspace(&workspace)?
-        .ok_or_else(|| "no folder is open".to_string())?;
-    let opened = terminals.open(&root, size).map_err(|e| e.to_string())?;
+        .ok_or_else(|| UiError::from(crate::domain::workspace::WorkspaceError::NoFolderOpen))?;
+    let opened = terminals.open(&root, size).map_err(UiError::raw)?;
     // Closed meanwhile: its close stopped the shells it found, and this one
     // was not among them yet. Closing takes the folder off the registry
     // before it stops anything, so checking after the spawn sees it.
@@ -71,40 +72,40 @@ pub async fn terminal_list(
     workspace: Option<String>,
     state: State<'_, Arc<AgentState>>,
     terminals: State<'_, Arc<Terminals>>,
-) -> Result<Vec<TerminalInfo>, String> {
+) -> Result<Vec<TerminalInfo>, UiError> {
     let (state, terminals) = (Arc::clone(&state), Arc::clone(&terminals));
     super::blocking(move || {
-        Ok::<_, String>(state.ui_workspace(&workspace)?.map(|root| terminals.list_in(&root)).unwrap_or_default())
+        Ok::<_, UiError>(state.ui_workspace(&workspace)?.map(|root| terminals.list_in(&root)).unwrap_or_default())
     })
     .await
 }
 
 /// What it wrote so far, then everything it writes, down `on_output`.
 #[tauri::command]
-pub fn terminal_attach(id: u32, on_output: Channel, terminals: State<'_, Arc<Terminals>>) -> Result<(), String> {
-    terminals.attach(id, on_output.id(), channel_screen(on_output)).map_err(|e| e.to_string())
+pub fn terminal_attach(id: u32, on_output: Channel, terminals: State<'_, Arc<Terminals>>) -> Result<(), UiError> {
+    terminals.attach(id, on_output.id(), channel_screen(on_output)).map_err(UiError::raw)
 }
 
 /// `channel` is the id of the one attached: only that one is let go.
 #[tauri::command]
-pub fn terminal_detach(id: u32, channel: u32, terminals: State<'_, Arc<Terminals>>) -> Result<(), String> {
-    terminals.detach(id, channel).map_err(|e| e.to_string())
+pub fn terminal_detach(id: u32, channel: u32, terminals: State<'_, Arc<Terminals>>) -> Result<(), UiError> {
+    terminals.detach(id, channel).map_err(UiError::raw)
 }
 
 /// What xterm.js says was typed or pasted.
 #[tauri::command]
-pub fn terminal_write(id: u32, data: String, terminals: State<'_, Arc<Terminals>>) -> Result<(), String> {
-    terminals.write(id, data.into_bytes()).map_err(|e| e.to_string())
+pub fn terminal_write(id: u32, data: String, terminals: State<'_, Arc<Terminals>>) -> Result<(), UiError> {
+    terminals.write(id, data.into_bytes()).map_err(UiError::raw)
 }
 
 #[tauri::command]
-pub fn terminal_resize(id: u32, cols: u16, rows: u16, terminals: State<'_, Arc<Terminals>>) -> Result<(), String> {
-    terminals.resize(id, size(cols, rows)?).map_err(|e| e.to_string())
+pub fn terminal_resize(id: u32, cols: u16, rows: u16, terminals: State<'_, Arc<Terminals>>) -> Result<(), UiError> {
+    terminals.resize(id, size(cols, rows)?).map_err(UiError::raw)
 }
 
 #[tauri::command]
-pub fn terminal_close(id: u32, terminals: State<'_, Arc<Terminals>>) -> Result<(), String> {
-    terminals.close(id).map_err(|e| e.to_string())
+pub fn terminal_close(id: u32, terminals: State<'_, Arc<Terminals>>) -> Result<(), UiError> {
+    terminals.close(id).map_err(UiError::raw)
 }
 
 #[cfg(test)]
@@ -149,6 +150,6 @@ mod tests {
 
     #[test]
     fn a_zero_size_is_refused_before_a_shell_starts() {
-        assert_eq!(size(0, 24).unwrap_err(), "a terminal cannot be 0×24");
+        assert_eq!(size(0, 24).unwrap_err().message, "a terminal cannot be 0×24");
     }
 }

@@ -1,16 +1,17 @@
 import { useEffect, useRef } from "react";
 import { Compartment, EditorState, Transaction, type Extension } from "@codemirror/state";
-import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, type KeyBinding } from "@codemirror/view";
+import { Decoration, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, type KeyBinding } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { HighlightStyle, LanguageDescription, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { closeSearchPanel, findNext, findPrevious, openSearchPanel, search } from "@codemirror/search";
 import { markdown } from "@codemirror/lang-markdown";
 import { unifiedMergeView } from "@codemirror/merge";
-import { tags as t } from "@lezer/highlight";
+import { tags } from "@lezer/highlight";
+import { t } from "../lib/i18n";
 import { asciidoc } from "codemirror-asciidoc";
 import { languageOf } from "../lib/highlight";
-import { sameText } from "../hooks/useOpenFiles";
+import { REVEAL_MS, sameText } from "../hooks/useOpenFiles";
 import { matches } from "../lib/shortcuts";
 import "./FileEditor.css";
 
@@ -41,6 +42,8 @@ type Props = {
    * that puts it back — an edit like any other, saved as one.
    */
   original?: string | null;
+  /** Lines to scroll to and light for a moment; a new `seq` asks again. */
+  reveal?: { line: number; endLine: number; seq: number } | null;
 };
 
 /** How long typing pauses before the edit is passed up: every keystroke would redraw the window. */
@@ -85,19 +88,19 @@ const theme = EditorView.theme({
 });
 
 const colours = HighlightStyle.define([
-  { tag: t.heading, color: "var(--text)", fontWeight: "600" },
-  { tag: t.strong, fontWeight: "600" },
-  { tag: t.emphasis, fontStyle: "italic" },
-  { tag: [t.link, t.url], color: "var(--accent)" },
-  { tag: t.comment, color: "var(--text-faint)", fontStyle: "italic" },
-  { tag: [t.keyword, t.meta, t.processingInstruction], color: "var(--purple)" },
-  { tag: [t.string, t.monospace, t.literal], color: "var(--green)" },
-  { tag: t.quote, color: "var(--text-dim)", fontStyle: "italic" },
-  { tag: [t.list, t.special(t.variableName), t.modifier, t.tagName], color: "var(--amber)" },
-  { tag: [t.typeName, t.className, t.namespace], color: "var(--amber)" },
-  { tag: [t.function(t.variableName), t.function(t.propertyName), t.labelName, t.attributeName], color: "var(--accent)" },
-  { tag: [t.number, t.bool, t.null, t.atom, t.escape], color: "var(--red)" },
-  { tag: t.invalid, color: "var(--red)" },
+  { tag: tags.heading, color: "var(--text)", fontWeight: "600" },
+  { tag: tags.strong, fontWeight: "600" },
+  { tag: tags.emphasis, fontStyle: "italic" },
+  { tag: [tags.link, tags.url], color: "var(--accent)" },
+  { tag: tags.comment, color: "var(--text-faint)", fontStyle: "italic" },
+  { tag: [tags.keyword, tags.meta, tags.processingInstruction], color: "var(--purple)" },
+  { tag: [tags.string, tags.monospace, tags.literal], color: "var(--green)" },
+  { tag: tags.quote, color: "var(--text-dim)", fontStyle: "italic" },
+  { tag: [tags.list, tags.special(tags.variableName), tags.modifier, tags.tagName], color: "var(--amber)" },
+  { tag: [tags.typeName, tags.className, tags.namespace], color: "var(--amber)" },
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.labelName, tags.attributeName], color: "var(--accent)" },
+  { tag: [tags.number, tags.bool, tags.null, tags.atom, tags.escape], color: "var(--red)" },
+  { tag: tags.invalid, color: "var(--red)" },
 ]);
 
 // Search's keys by the registry rather than its own keymap, so the shortcuts
@@ -124,16 +127,26 @@ const undoOnly = (type: "accept" | "reject", action: (e: MouseEvent) => void): H
   if (type === "accept") return document.createElement("span");
   const button = document.createElement("button");
   button.type = "button";
-  button.textContent = "Undo";
-  button.title = "Put this change back as git has it";
+  button.textContent = t("ui.fileeditor.undo");
+  button.title = t("ui.fileeditor.restore");
   button.onmousedown = action;
   return button;
 };
 const changesFrom = (original: string | null | undefined) =>
   original == null ? [] : unifiedMergeView({ original, mergeControls: undoOnly, syntaxHighlightDeletions: true });
 
+// The lines a link pointed at, lit until REVEAL_MS clears them. Only the
+// cursor moves there, not a selection: the next key typed would replace it.
+const lit = new Compartment();
+const lineMark = Decoration.line({ class: "cm-revealed" });
+function litLines(state: EditorState, from: number, to: number): Extension {
+  const marks = [];
+  for (let n = from; n <= Math.min(to, state.doc.lines); n++) marks.push(lineMark.range(state.doc.line(n).from));
+  return EditorView.decorations.of(Decoration.set(marks));
+}
+
 /** A file of the open folder, editable: CodeMirror, with the language of the documents it is for. */
-export function FileEditor({ path, text, wrap, onChange, onSave, original }: Props) {
+export function FileEditor({ path, text, wrap, onChange, onSave, original, reveal }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   // Set while an edit waits for typing to pause.
@@ -180,6 +193,7 @@ export function FileEditor({ path, text, wrap, onChange, onSave, original }: Pro
           theme,
           wrapping.of(lines(wrap)),
           changes.of(changesFrom(original)),
+          lit.of([]),
           EditorView.updateListener.of((update) => {
             // Only what the user typed; a text put in from outside is not an edit.
             if (!update.docChanged || update.transactions.every((tr) => tr.annotation(Transaction.remote))) return;
@@ -208,6 +222,21 @@ export function FileEditor({ path, text, wrap, onChange, onSave, original }: Pro
   useEffect(() => {
     view.current?.dispatch({ effects: wrapping.reconfigure(lines(wrap)) });
   }, [wrap]);
+
+  // After the editor is made, so a file opened at a line goes there at once.
+  useEffect(() => {
+    const editor = view.current;
+    if (!editor || !reveal) return;
+    const { doc } = editor.state;
+    const from = Math.min(reveal.line, doc.lines);
+    const at = doc.line(from).from;
+    editor.dispatch({
+      selection: { anchor: at },
+      effects: [EditorView.scrollIntoView(at, { y: "center" }), lit.reconfigure(litLines(editor.state, from, reveal.endLine))],
+    });
+    const off = window.setTimeout(() => view.current === editor && editor.dispatch({ effects: lit.reconfigure([]) }), REVEAL_MS);
+    return () => window.clearTimeout(off);
+  }, [reveal?.seq]);
 
   // A commit, a stage or a checkout moves what git has; the changes follow.
   useEffect(() => {

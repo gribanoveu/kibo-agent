@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri } from "./backend";
@@ -165,7 +166,7 @@ export async function onMeetingEvent(handler: (event: MeetingEvent) => void): Pr
 }
 
 const requireBackend = () => {
-  if (!inTauri()) throw new Error("This needs the desktop app — there is no backend in a plain browser.");
+  if (!inTauri()) throw new Error(t("ui.desktop_only"));
 };
 
 /** Newest first. */
@@ -318,15 +319,15 @@ export const DEFAULT_MIC = "";
 
 /** The trigger's words for the microphone chosen; one not plugged in now says so, once the list is read. */
 export function micLabel(microphone: string | null, microphones: Microphone[] | null): string {
-  if (microphone === null) return "System default microphone";
-  if (microphones === null) return "Chosen microphone";
-  return microphones.find((m) => m.id === microphone)?.name ?? "Chosen microphone, not plugged in";
+  if (microphone === null) return t("ui.meet.mic.default");
+  if (microphones === null) return t("ui.meet.mic.chosen");
+  return microphones.find((m) => m.id === microphone)?.name ?? t("ui.meet.mic.unplugged");
 }
 
 /** A microphone menu's rows: the default, those plugged in, and the one chosen if it is not. */
 export function micOptions(microphone: string | null, microphones: Microphone[] | null): { value: string; label: string }[] {
   return [
-    { value: DEFAULT_MIC, label: "System default" },
+    { value: DEFAULT_MIC, label: t("ui.dictate.system_default") },
     ...(microphones ?? []).map((m) => ({ value: m.id, label: m.name })),
     ...(microphone !== null && !microphones?.some((m) => m.id === microphone) ? [{ value: microphone, label: micLabel(microphone, microphones) }] : []),
   ];

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, MoreVertical } from "lucide-react";
 import "./ChatMenu.css";
+import { t, useT } from "../lib/i18n";
 import { matches } from "../lib/shortcuts";
 
 /**
@@ -38,7 +39,17 @@ export type ChatMenuItem = {
  * at the trigger, it flips above when the window's lower edge is nearer,
  * and scrolling or resizing closes it — the trigger it names has moved.
  */
-export function ChatMenu({ items }: { items: ChatMenuItem[] }) {
+/** `icon` replaces the trigger's "⋮" — a row that reads left to right takes "⋯". */
+export function ChatMenu({
+  items,
+  icon,
+  tour,
+}: {
+  items: ChatMenuItem[];
+  icon?: ReactNode;
+  /** Names the trigger for the first-run tour, which rings it and lists the panels behind it. */
+  tour?: string;
+}) {
   const [open, setOpen] = useState(false);
   // The levels drilled into: the last is what the menu shows. Picking from a
   // submenu acts and closes, like picking from the top level.
@@ -107,6 +118,7 @@ export function ChatMenu({ items }: { items: ChatMenuItem[] }) {
     };
   }, [open, close]);
 
+  useT();
   const shown = trail.length > 0 ? trail[trail.length - 1] : items;
 
   return (
@@ -114,9 +126,10 @@ export function ChatMenu({ items }: { items: ChatMenuItem[] }) {
       <button
         type="button"
         className={`iconbtn chat-menu-button${open ? " on" : ""}`}
-        title="More"
+        title={t("ui.chat.more")}
         aria-haspopup="menu"
         aria-expanded={open}
+        data-tour={tour}
         onClick={() => {
           if (open) {
             close();
@@ -127,7 +140,7 @@ export function ChatMenu({ items }: { items: ChatMenuItem[] }) {
           setOpen(true);
         }}
       >
-        <MoreVertical size={15} />
+        {icon ?? <MoreVertical size={15} />}
       </button>
       {open &&
         pos &&
@@ -139,7 +152,7 @@ export function ChatMenu({ items }: { items: ChatMenuItem[] }) {
                   <ChevronLeft size={14} />
                 </span>
                 <span className="chat-menu-text">
-                  <span>Back</span>
+                  <span>{t("ui.chat.back")}</span>
                 </span>
               </button>
             )}

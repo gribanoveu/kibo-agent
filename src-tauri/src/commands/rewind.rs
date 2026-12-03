@@ -12,25 +12,26 @@ use crate::domain::rewind::{FileChange, FileRewind};
 use crate::domain::tools::ToolScope;
 use crate::infra::prototype_store;
 use crate::services::rewind;
+use crate::domain::ui_error::UiError;
 
 use super::blocking;
 use super::agent_state::AgentState;
 
 /// The folder a rewind works in: the Prototype chat's when `chat_id` names
 /// one, else the agent's open folder — asked only then, as a chat has none.
-fn root(chat_id: Option<&str>, workspace: impl FnOnce() -> Result<PathBuf, String>) -> Result<PathBuf, String> {
+fn root(chat_id: Option<&str>, workspace: impl FnOnce() -> Result<PathBuf, UiError>) -> Result<PathBuf, UiError> {
     match chat_id {
-        Some(id) => prototype_store::files_dir(id).map_err(|e| e.to_string()),
+        Some(id) => prototype_store::files_dir(id).map_err(UiError::from),
         None => workspace(),
     }
 }
 
-fn scope(state: &AgentState, chat_id: Option<&str>, agent_chat_id: Option<&str>) -> Result<ToolScope, String> {
+fn scope(state: &AgentState, chat_id: Option<&str>, agent_chat_id: Option<&str>) -> Result<ToolScope, UiError> {
     let workspace = || match agent_chat_id {
         Some(id) => state.chat_workspace(id).map(|(root, _)| root),
         None => state.workspace(),
     };
-    ToolScope::new(&root(chat_id, workspace)?).map_err(|e| e.to_string())
+    ToolScope::new(&root(chat_id, workspace)?).map_err(UiError::raw)
 }
 
 /// What a rewind would do, file by file. Touches nothing.
@@ -40,9 +41,9 @@ pub async fn rewind_preview(
     chat_id: Option<String>,
     agent_chat_id: Option<String>,
     state: State<'_, Arc<AgentState>>,
-) -> Result<Vec<FileRewind>, String> {
+) -> Result<Vec<FileRewind>, UiError> {
     let scope = scope(&state, chat_id.as_deref(), agent_chat_id.as_deref())?;
-    blocking(move || Ok::<_, String>(rewind::preview(&scope, &changes))).await
+    blocking(move || Ok::<_, UiError>(rewind::preview(&scope, &changes))).await
 }
 
 /// Does it, and says how each file went.
@@ -52,7 +53,7 @@ pub async fn rewind_apply(
     chat_id: Option<String>,
     agent_chat_id: Option<String>,
     state: State<'_, Arc<AgentState>>,
-) -> Result<Vec<FileRewind>, String> {
+) -> Result<Vec<FileRewind>, UiError> {
     let scope = scope(&state, chat_id.as_deref(), agent_chat_id.as_deref())?;
     blocking(move || apply(chat_id.as_deref(), &scope, &changes)).await
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Block } from "../lib/chatTurnReducer";
 import { prepareImageFile } from "../lib/images";
+import { errorText } from "../lib/i18n";
 import {
   addPrototypeAsset,
   edits,
@@ -138,7 +139,7 @@ export function usePrototypePreview(chatId: string | null, blocks: Block[] | nul
         try {
           await addPrototypeAsset(chatId, name, await prepareImageFile(path));
         } catch (e) {
-          failed.push(`${name}: ${e}`);
+          failed.push(`${name}: ${errorText(e)}`);
         }
       }
       await reloadAssets();
