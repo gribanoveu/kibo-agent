@@ -98,25 +98,20 @@ impl<'a> State<'a> {
         // not to a call that already fits one branch). The first fitting
         // branch decides, and its repairs are the ones kept.
         if let Some(branches) = branches(schema) {
-            // The most informative branch is what the model is told: the one
-            // whose problems sit deepest (a bare `null` branch says nothing
-            // useful next to `filters.status: expected one of …`), and among
-            // equally deep ones, the one with the fewest problems.
-            let mut best: Option<(usize, usize, Vec<Problem>)> = None;
-            for branch in branches {
-                let mut trial = value.clone();
-                let (problems, repairs) = (self.problems.len(), self.repairs.len());
-                self.walk(branch, &mut trial, path, depth + 1, repairing);
-                let branch_problems = self.problems.split_off(problems);
-                let branch_repairs = self.repairs.split_off(repairs);
-                if branch_problems.is_empty() {
+            // A branch that takes the value as the model sent it wins over
+            // any repair — `anyOf: [integer, string]` takes `"007"` as a
+            // string whatever else in the call needed mending. Only when no
+            // branch fits as sent are repairs tried.
+            let mut best: Option<((usize, usize), usize, Vec<Problem>)> = None;
+            if let Some((trial, _)) = self.try_branches(&branches, value, path, depth, false, &mut best) {
+                *value = trial;
+                return;
+            }
+            if repairing {
+                if let Some((trial, repairs)) = self.try_branches(&branches, value, path, depth, true, &mut best) {
                     *value = trial;
-                    self.repairs.extend(branch_repairs);
+                    self.repairs.extend(repairs);
                     return;
-                }
-                let deepest = deepest_of(&branch_problems);
-                if best.as_ref().is_none_or(|(deep, count, _)| deepest > *deep || (deepest == *deep && branch_problems.len() < *count)) {
-                    best = Some((deepest, branch_problems.len(), branch_problems));
                 }
             }
             match best {
@@ -207,6 +202,36 @@ impl<'a> State<'a> {
         self.problems.push(Problem { path: shown(path).to_string(), message: message.into() });
     }
 
+    /// Tries each branch in order and returns the first that fits, with the
+    /// value it fits and the repairs it needed. A branch that does not fit
+    /// leaves its problems in `best` when they say more than what is there —
+    /// the message the model reads comes from the most informative branch.
+    fn try_branches(
+        &mut self,
+        branches: &[&'a Value],
+        value: &mut Value,
+        path: &str,
+        depth: usize,
+        repairing: bool,
+        best: &mut Option<((usize, usize), usize, Vec<Problem>)>,
+    ) -> Option<(Value, Vec<String>)> {
+        for branch in branches {
+            let mut trial = value.clone();
+            let (problems, repairs) = (self.problems.len(), self.repairs.len());
+            self.walk(branch, &mut trial, path, depth + 1, repairing);
+            let branch_problems = self.problems.split_off(problems);
+            let branch_repairs = self.repairs.split_off(repairs);
+            if branch_problems.is_empty() {
+                return Some((trial, branch_repairs));
+            }
+            let says = informative(&branch_problems);
+            if best.as_ref().is_none_or(|(more, count, _)| says > *more || (says == *more && branch_problems.len() < *count)) {
+                *best = Some((says, branch_problems.len(), branch_problems));
+            }
+        }
+        None
+    }
+
     /// The unambiguous spellings, repaired in place: a number sent as a
     /// string where the schema names one non-null type, `"true"` for a
     /// boolean, JSON text for an object or an array. Anything less certain —
@@ -270,10 +295,14 @@ fn branches(schema: &Map<String, Value>) -> Option<Vec<&Value>> {
     Some(list.iter().collect())
 }
 
-/// How deep the deepest problem's path is — a rough measure of how much a
-/// branch had to say about the value.
-fn deepest_of(problems: &[Problem]) -> usize {
-    problems.iter().map(|p| p.path.chars().count()).max().unwrap_or(0)
+/// How much a branch had to say about the value: whether any problem names
+/// a field rather than the whole value, then how deeply the deepest one
+/// sits. A bare `{"type": "null"}` names nothing and never wins over a
+/// branch that reached `filters.status`.
+fn informative(problems: &[Problem]) -> (usize, usize) {
+    let named = problems.iter().any(|p| p.path != "arguments") as usize;
+    let nesting = problems.iter().map(|p| p.path.matches(['.', '[']).count()).max().unwrap_or(0);
+    (named, nesting)
 }
 
 /// The one type the schema names, counting "nullable" that zod and pydantic
@@ -686,5 +715,52 @@ mod tests {
         let schema = json!({ "type": "object", "properties": { "filter": { "type": "object" } } });
         let checked = check(&schema, json!({ "filter": "{\"age\": 3}" })).unwrap();
         assert!(checked.repairs[0].contains("\\\"age\\\""), "{:?}", checked.repairs);
+    }
+
+    /// A field name shorter than `arguments` must not hand the bare branch the
+    /// win: what decides is whether the branch named a field at all, not how
+    /// long the path is.
+    #[test]
+    fn a_bare_branch_does_not_win_by_a_short_field_name() {
+        let schema = json!({
+            "anyOf": [
+                { "type": "array" },
+                { "type": "object", "properties": { "path": { "type": "string" } }, "required": ["path", "line"] }
+            ]
+        });
+        let found = problems(&schema, json!({ "path": 5 }));
+        assert!(found.iter().any(|p| p.path == "path"), "{found:?}");
+        assert!(found.iter().any(|p| p.path == "line"), "{found:?}");
+        assert!(found.iter().all(|p| p.path != "arguments"), "{found:?}");
+    }
+
+    /// When both branches name a field, the one that reached deeper says
+    /// more about what the schema wants.
+    #[test]
+    fn the_deeper_branch_wins_among_equally_named_ones() {
+        let schema = json!({
+            "anyOf": [
+                { "type": "object", "properties": { "a": { "type": "integer" } } },
+                { "type": "object", "properties": { "b": { "type": "object", "properties": { "c": { "type": "string" } } } } }
+            ]
+        });
+        let found = problems(&schema, json!({ "a": "x", "b": { "c": 5 } }));
+        assert_eq!(found[0].path, "b.c", "{found:?}");
+    }
+
+    /// A repair needed elsewhere in the call does not license a branch to
+    /// rewrite a value another branch accepted as sent — wherever it sits and
+    /// whatever order the branches come in.
+    #[test]
+    fn a_repair_elsewhere_does_not_reopen_the_branches() {
+        for branches in [
+            json!([{ "type": "integer" }, { "type": "string" }]),
+            json!([{ "type": "string" }, { "type": "integer" }]),
+        ] {
+            let schema = json!({ "type": "object", "properties": { "code": { "anyOf": branches }, "n": { "type": "integer" } } });
+            let checked = check(&schema, json!({ "code": "007", "n": "5" })).unwrap();
+            assert_eq!(checked.value["code"], json!("007"), "{checked:?}");
+            assert_eq!(checked.value["n"], json!(5));
+        }
     }
 }
