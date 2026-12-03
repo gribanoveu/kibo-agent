@@ -16,10 +16,10 @@
 //! violations with paths that name the field (`filters.status: expected one
 //! of open, closed`), which the caller puts beside the tool's schema.
 
-use std::collections::BTreeSet;
-
 use serde_json::{Map, Value};
 use thiserror::Error;
+
+use crate::domain::flexible_args::{FALSY, NULLISH, TRUTHY};
 
 /// How far a chain of `$ref`s and nested objects may go. A cyclic `$ref` —
 /// pydantic and FastMCP produce those for recursive models — is skipped
@@ -28,7 +28,7 @@ const MAX_DEPTH: usize = 32;
 
 /// A value that passed: as the model sent it, or repaired where the schema
 /// left no doubt.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug)]
 pub struct Checked {
     pub value: Value,
     /// One line per repair, in the order they were made. Empty when the call
@@ -36,13 +36,13 @@ pub struct Checked {
     pub repairs: Vec<String>,
 }
 
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(Debug, Error)]
 pub enum SchemaError {
     #[error("{}", render(&.0))]
     Invalid(Vec<Problem>),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Problem {
     /// Where in the arguments: `filters.status`, `ids[2]`; `arguments` at the
     /// root.
@@ -102,11 +102,11 @@ impl<'a> State<'a> {
             // any repair — `anyOf: [integer, string]` takes `"007"` as a
             // string whatever else in the call needed mending. Only when no
             // branch fits as sent are repairs tried.
-            let mut best: Option<((usize, usize), usize, Vec<Problem>)> = None;
-            let fitted = if let Some((trial, _)) = self.try_branches(&branches, value, path, depth, false, &mut best) {
+            let mut best: Option<((usize, usize), Vec<Problem>)> = None;
+            let fitted = if let Some((trial, _)) = self.try_branches(branches, value, path, depth, false, &mut best) {
                 Some(trial)
             } else if repairing {
-                self.try_branches(&branches, value, path, depth, true, &mut best).map(|(trial, repairs)| {
+                self.try_branches(branches, value, path, depth, true, &mut best).map(|(trial, repairs)| {
                     self.repairs.extend(repairs);
                     trial
                 })
@@ -117,7 +117,7 @@ impl<'a> State<'a> {
                 Some(trial) => *value = trial,
                 None => {
                     match best {
-                        Some((_, _, problems)) => self.problems.extend(problems),
+                        Some((_, problems)) => self.problems.extend(problems),
                         None => self.problem(path, "does not match any of the allowed forms"),
                     }
                     return;
@@ -173,20 +173,19 @@ impl<'a> State<'a> {
             let can_close = !schema.contains_key("patternProperties")
                 && !schema.contains_key("allOf")
                 && !schema.contains_key("unevaluatedProperties");
+            let known = |key: &str| properties.is_some_and(|p| p.contains_key(key));
             if can_close {
                 match schema.get("additionalProperties") {
                     Some(Value::Bool(false)) => {
-                        let known: BTreeSet<&str> = properties.into_iter().flat_map(|p| p.keys()).map(String::as_str).collect();
                         for key in map.keys() {
-                            if !known.contains(key.as_str()) {
+                            if !known(key) {
                                 self.problem(&child(path, key), "unexpected field");
                             }
                         }
                     }
                     Some(extra @ Value::Object(_)) => {
-                        let known: BTreeSet<&str> = properties.into_iter().flat_map(|p| p.keys()).map(String::as_str).collect();
                         for (key, inner) in map.iter_mut() {
-                            if !known.contains(key.as_str()) {
+                            if !known(key) {
                                 self.walk(extra, inner, &child(path, key), depth + 1, repairing);
                             }
                         }
@@ -214,12 +213,12 @@ impl<'a> State<'a> {
     /// the message the model reads comes from the most informative branch.
     fn try_branches(
         &mut self,
-        branches: &[&'a Value],
+        branches: &'a [Value],
         value: &mut Value,
         path: &str,
         depth: usize,
         repairing: bool,
-        best: &mut Option<((usize, usize), usize, Vec<Problem>)>,
+        best: &mut Option<((usize, usize), Vec<Problem>)>,
     ) -> Option<(Value, Vec<String>)> {
         for branch in branches {
             let mut trial = value.clone();
@@ -231,8 +230,8 @@ impl<'a> State<'a> {
                 return Some((trial, branch_repairs));
             }
             let says = informative(&branch_problems);
-            if best.as_ref().is_none_or(|(more, count, _)| says > *more || (says == *more && branch_problems.len() < *count)) {
-                *best = Some((says, branch_problems.len(), branch_problems));
+            if best.as_ref().is_none_or(|(more, problems)| says > *more || (says == *more && branch_problems.len() < problems.len())) {
+                *best = Some((says, branch_problems));
             }
         }
         None
@@ -250,7 +249,7 @@ impl<'a> State<'a> {
         // stands in front of it (cw-2). Only where the schema allows null.
         if value.is_string() && allows_null(schema) {
             let text = value.as_str().unwrap_or_default().to_string();
-            if is_nullish(&text) {
+            if NULLISH.iter().any(|s| s.eq_ignore_ascii_case(text.trim())) {
                 self.repairs.push(format!("{}: {} → null (sent as a string)", shown(path), quote(&text)));
                 *value = Value::Null;
                 return;
@@ -291,11 +290,16 @@ impl<'a> State<'a> {
                 Ok(f) if f.is_finite() => Value::from(f),
                 _ => return,
             },
-            "boolean" => match trimmed.to_ascii_lowercase().as_str() {
-                "true" | "yes" | "y" | "1" => Value::Bool(true),
-                "false" | "no" | "n" | "0" => Value::Bool(false),
-                _ => return,
-            },
+            "boolean" => {
+                let lower = trimmed.to_ascii_lowercase();
+                if TRUTHY.contains(&lower.as_str()) {
+                    Value::Bool(true)
+                } else if FALSY.contains(&lower.as_str()) {
+                    Value::Bool(false)
+                } else {
+                    return;
+                }
+            }
             "object" => match serde_json::from_str::<Value>(trimmed) {
                 Ok(parsed @ Value::Object(_)) => parsed,
                 _ => return,
@@ -327,9 +331,8 @@ fn follow<'a>(mut schema: &'a Value, root: &'a Value) -> Option<&'a Value> {
     None
 }
 
-fn branches(schema: &Map<String, Value>) -> Option<Vec<&Value>> {
-    let list = schema.get("anyOf").or_else(|| schema.get("oneOf"))?.as_array()?;
-    Some(list.iter().collect())
+fn branches(schema: &Map<String, Value>) -> Option<&[Value]> {
+    schema.get("anyOf").or_else(|| schema.get("oneOf"))?.as_array().map(Vec::as_slice)
 }
 
 /// How much a branch had to say about the value: whether any problem names
@@ -406,13 +409,6 @@ fn one_word(one: &str) -> &'static str {
     }
 }
 
-/// Spellings of "no value" flexible_args reads as `None`.
-const NULLISH: [&str; 4] = ["", "null", "none", "undefined"];
-
-fn is_nullish(text: &str) -> bool {
-    NULLISH.iter().any(|s| s.eq_ignore_ascii_case(text.trim()))
-}
-
 /// Whether the schema's own type lets null through — the type array zod and
 /// pydantic write for a nullable field.
 fn allows_null(schema: &Map<String, Value>) -> bool {
@@ -465,12 +461,10 @@ fn short(value: &Value) -> String {
     let rendered = value.to_string();
     if rendered.chars().count() <= 60 {
         rendered
+    } else if value.is_object() || value.is_array() {
+        format!("{} ({} characters)", kind_of(value), rendered.chars().count())
     } else {
-        let kind = kind_of(value);
-        match kind {
-            "an object" | "an array" => format!("{kind} ({} characters)", rendered.chars().count()),
-            _ => rendered.chars().take(60).collect::<String>() + "…",
-        }
+        rendered.chars().take(60).collect::<String>() + "…"
     }
 }
 
