@@ -198,39 +198,52 @@ fn without_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pa
 /// for the user.
 fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass: &mut Pass, result: &ChatStreamResult) -> Next {
     let round_truncated = result.truncated;
-    // The assistant's own turn goes back into the history before its
-    // results do, so the next request shows the provider its own prior
-    // request. `None` content for a tool-only turn is what the wire
-    // actually says.
-    state.history.push(LlmMessage {
-        role: LlmRole::Assistant,
-        content: (!result.text.is_empty()).then(|| result.text.clone()),
-        tool_call_id: None,
-        tool_calls: sanitize_tool_call_arguments(&result.tool_calls),
-        native_content: result.native_content.clone(),
-        images: Vec::new(),
-    });
     state.budget_used += round_cost(&result.tool_calls, turn.mcp);
 
-    // Containment before approval: a write outside the workspace has
-    // to fail as a tool error now, not show the user a card for an
-    // operation that cannot happen. Severed arguments fail here too,
-    // which is the case the truncation note exists for.
+    // Each call is checked before anything is told to anyone: containment
+    // first — a path out of the folder is refused before anyone is asked
+    // to approve it — then the tool's own schema, which may refuse the call
+    // or repair a spelling. A repair goes into the call itself, so the
+    // history, the log, the dedupe and the clearing of stale results all
+    // agree on what ran.
+    let mut checked: Vec<LlmToolCall> = Vec::new();
     let mut runnable: Vec<LlmToolCall> = Vec::new();
+    let mut refusals: Vec<(LlmToolCall, crate::domain::tools::ToolError)> = Vec::new();
     for call in &result.tool_calls {
-        // Containment first — a path out of the folder is refused before
-        // anyone is asked to approve it — then the tool's own schema, which
-        // may refuse the call or repair a spelling and say so.
-        let checked = preflight(turn, &state.reads, call).and_then(|()| checked_call(turn, call));
-        match checked {
+        match preflight(turn, &state.reads, call).and_then(|()| checked_call(turn, call)) {
             Ok((call, note)) => {
                 if let Some(note) = note {
                     state.repairs.insert(call.id.clone(), note);
                 }
+                checked.push(call.clone());
                 runnable.push(call);
             }
-            Err(e) => refuse(turn, &events, round, state, pass, call, &e, round_truncated),
+            Err(e) => {
+                checked.push(call.clone());
+                refusals.push((call.clone(), e));
+            }
         }
+    }
+
+    // The assistant's own turn goes back into the history before its
+    // results do, so the next request shows the provider its own prior
+    // request. `None` content for a tool-only turn is what the wire
+    // actually says. Its calls are the checked ones — what ran — and the
+    // echo stays sanitized for the wire.
+    state.history.push(LlmMessage {
+        role: LlmRole::Assistant,
+        content: (!result.text.is_empty()).then(|| result.text.clone()),
+        tool_call_id: None,
+        tool_calls: sanitize_tool_call_arguments(&checked),
+        native_content: result.native_content.clone(),
+        images: Vec::new(),
+    });
+
+    // Refused before running — a path out of the folder, a write without a
+    // read, arguments that do not fit — which is exactly what an audit
+    // trail is read for.
+    for (call, e) in &refusals {
+        refuse(turn, &events, round, state, pass, call, e, round_truncated);
     }
     if runnable.is_empty() {
         // Every call in the round was refused before running. Let the

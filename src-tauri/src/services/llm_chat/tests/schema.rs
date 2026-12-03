@@ -100,6 +100,17 @@ fn a_repaired_call_runs_and_says_so() {
     let logged = h.logged.lock().unwrap();
     let entry = logged.iter().find(|e| e.tool == "readFile").expect("a log entry");
     assert_eq!(entry.args["args"]["startLine"], serde_json::json!(2), "{:?}", entry.args);
+    drop(logged);
+
+    // The history agrees with what ran: the dedupe and the clearing of stale
+    // results key on these arguments too.
+    let assistant = done
+        .history
+        .iter()
+        .find(|m| m.tool_calls.iter().any(|c| c.id == "c1"))
+        .expect("the assistant's own round");
+    let sent: serde_json::Value = serde_json::from_str(&assistant.tool_calls[0].arguments).expect("json");
+    assert_eq!(sent["startLine"], serde_json::json!(2), "{sent}");
 }
 
 /// A field the schema does not name is a mistake the model reads, not one
@@ -118,14 +129,17 @@ fn an_extra_key_in_a_built_in_call_is_an_error() {
     assert!(said.contains("recursive"), "{said}");
 }
 
-/// The schema is no stricter than the parser: a `todo` call without `op`, and
-/// one whose task is an object, are read from the fields they carry — a check
-/// that refused them would undo what the parser was made lenient for.
+/// The schema is no stricter than the parser: a `todo` call without `op`, one
+/// whose tasks are objects (extra keys and all), and one with a lone string —
+/// the parser reads them all from the fields they carry, and a check that
+/// refused them would undo what the parser was made lenient for.
 #[test]
 fn a_todo_call_the_parser_reads_is_not_refused_by_the_check() {
     let steps = vec![
         asks(vec![wants("t1", "todo", r#"{"tasks":[{"content":"Fix the parser"}]}"#)]),
         asks(vec![wants("t2", "todo", r#"{"status":"completed","note":"done"}"#)]),
+        asks(vec![wants("t3", "todo", r#"{"op":"write","tasks":"Fix the parser"}"#)]),
+        asks(vec![wants("t4", "todo", r#"{"tasks":[{"title":"Fix the parser","status":"pending"}]}"#)]),
         text("done"),
     ];
     let h = harness("schema-todo-lenient", steps);
@@ -137,11 +151,40 @@ fn a_todo_call_the_parser_reads_is_not_refused_by_the_check() {
         let result = done.history.iter().find(|m| m.tool_call_id.as_deref() == Some(id)).expect("a result");
         result.content.as_deref().unwrap_or_default().to_string()
     };
-    // The object became a title, not its JSON text.
-    assert!(answer("t1").contains("Fix the parser"), "{}", answer("t1"));
-    assert!(!answer("t1").contains("content"), "the title is its JSON text: {}", answer("t1"));
-    assert!(!answer("t1").contains("InvalidArguments"), "{}", answer("t1"));
-    assert!(!answer("t2").contains("InvalidArguments"), "{}", answer("t2"));
+    for id in ["t1", "t2", "t3", "t4"] {
+        assert!(answer(id).contains("Fix the parser") || id == "t2", "{id}: {}", answer(id));
+    }
+    // A task object is its title, never its JSON text.
+    assert!(!answer("t1").contains("content"), "{}", answer("t1"));
+    assert!(!answer("t4").contains("status"), "{}", answer("t4"));
+    // Every one of them ran: the check refused none.
+    let logged = h.logged.lock().unwrap();
+    let calls: Vec<_> = logged.iter().filter(|e| e.tool == "todo").collect();
+    assert_eq!(calls.len(), 4, "{logged:?}");
+    for entry in calls {
+        assert_eq!(entry.status, CallStatus::Ok, "{:?}", entry.error);
+    }
+}
+
+/// A value the parser takes through an alias is not refused for it: `offer`
+/// reads `"implement"` as `plan`, and the schema names it.
+#[test]
+fn an_alias_the_parser_takes_is_not_refused() {
+    let steps = vec![
+        asks(vec![wants("o1", "offer", r#"{"kind":"implement","reason":"the plan is ready"}"#)]),
+        text("done"),
+    ];
+    let mut h = harness("schema-offer-alias", steps);
+    // `implement` is `plan`, and a plan offer needs a plan behind it.
+    h.plan = Some("CW-3: callTool".into());
+
+    let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
+
+    let ChatStreamOutcome::Done(done) = outcome else { panic!("{outcome:?}") };
+    assert!(done.history.iter().any(|m| m.tool_call_id.as_deref() == Some("o1")));
+    let logged = h.logged.lock().unwrap();
+    let entry = logged.iter().find(|e| e.tool == "offer").expect("a log entry");
+    assert_eq!(entry.status, CallStatus::Ok, "{:?}", entry.error);
 }
 
 /// A repair made before the card is still owed to the model after it: the

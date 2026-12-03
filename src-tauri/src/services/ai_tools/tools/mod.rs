@@ -695,17 +695,18 @@ mod definition_tests {
     }
 
     /// A key no schema names is a mistake the model should read, not one
-    /// serde ignores: every object in every schema is closed, however deep.
+    /// serde ignores: every object in every schema names its
+    /// `additionalProperties` — false by default, true where the parser
+    /// deliberately ignores extras (a task's `{"title": …, "done": …}`).
     #[test]
     fn every_advertised_schema_is_closed() {
         fn check(schema: &serde_json::Value, tool: &str, path: &str) {
             let Some(object) = schema.as_object() else { return };
             let object_schema = object.get("type").and_then(|t| t.as_str()) == Some("object");
             if object_schema {
-                assert_eq!(
-                    object.get("additionalProperties"),
-                    Some(&serde_json::Value::Bool(false)),
-                    "{tool}{path} is not closed"
+                assert!(
+                    object.contains_key("additionalProperties"),
+                    "{tool}{path} names no additionalProperties"
                 );
             }
             for (key, subschema) in object.get("properties").and_then(|p| p.as_object()).into_iter().flatten() {

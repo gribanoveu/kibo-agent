@@ -141,32 +141,40 @@ pub(super) fn definition() -> LlmToolDefinition {
                     "description": "\"write\" to append tasks, \"update\" to change one. A call without it — or with a task title here — is read from the fields it carries."
                 },
                 "tasks": {
-                    "type": [
-                        "array",
-                        "null"
-                    ],
-                    "items": {
-                        "anyOf": [
-                            {
-                                "type": "string"
-                            },
-                            {
-                                "type": "object",
-                                "properties": {
-                                    "title": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "array",
+                            "items": {
+                                "anyOf": [
+                                    {
                                         "type": "string"
                                     },
-                                    "content": {
-                                        "type": "string"
-                                    },
-                                    "task": {
-                                        "type": "string"
+                                    {
+                                        "type": "object",
+                                        "properties": {
+                                            "title": {
+                                                "type": "string"
+                                            },
+                                            "content": {
+                                                "type": "string"
+                                            },
+                                            "task": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "additionalProperties": true
                                     }
-                                }
+                                ]
                             }
-                        ]
-                    },
-                    "description": "Only for op \"write\": task titles to append, each a short imperative phrase. A title may come as a string or as an object with it under `title`, `content` or `task`."
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "Only for op \"write\": task titles to append, each a short imperative phrase. One title may come as a string; several as a list, each a string or an object with the title under `title`, `content` or `task`."
                 },
                 "id": {
                     "type": [

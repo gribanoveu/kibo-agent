@@ -128,7 +128,7 @@ Do not also ask about it in your answer: the button is the question. Calling a k
         parameters: serde_json::json!({
             "type": "object",
             "properties": {
-                "kind": { "type": "string", "enum": ["review", "commit", "worktree", "pullRequest", "syncBase", "cleanup", "plan", "message"] },
+                "kind": { "type": "string", "enum": ["review", "commit", "worktree", "pullRequest", "syncBase", "cleanup", "plan", "implement", "message"], "description": "The button kind; \"implement\" is the older name for \"plan\"." },
                 "reason": { "type": "string", "description": "Why, in a few words the user reads on the button: what the change touched." },
                 "text": { "type": "string", "description": "For kind message only: the exact message sent when pressed, at most 300 characters." }
             },
