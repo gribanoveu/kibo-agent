@@ -10,14 +10,14 @@
 //!
 //! Decisions behind this cover names, approval, failure, weight and the log.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use thiserror::Error;
 
-use crate::domain::llm::{LlmMessage, LlmToolDefinition};
+use crate::domain::llm::LlmToolDefinition;
 
 /// Loop weight of one call when the server does not say: as much as a
 /// `grep`. Nothing is known about what a foreign tool costs, and the
@@ -894,15 +894,16 @@ impl McpTools {
         self.get(wire_name).map_or(DEFAULT_WEIGHT, |entry| entry.weight)
     }
 
-    /// The schemas the model is shown: every direct tool, and the deferred
-    /// ones `toolSearch` has found (`loaded`, see [`loaded_tools`]). The
-    /// description says which server a tool belongs to: the model otherwise
-    /// has no way to tell `search` on one from `search` on another, or either
-    /// from a built-in tool.
-    pub fn definitions(&self, loaded: &HashSet<String>) -> Vec<LlmToolDefinition> {
+    /// The schemas the model is shown: every direct tool. A deferred one is
+    /// never declared — `toolSearch` finds it and its schema comes with the
+    /// result (`docs/69-tool-call-wrapper.md`). The description says which
+    /// server a tool belongs to: the model otherwise has no way to tell
+    /// `search` on one from `search` on another, or either from a built-in
+    /// tool.
+    pub fn definitions(&self) -> Vec<LlmToolDefinition> {
         self.entries
             .iter()
-            .filter(|entry| !entry.deferred || loaded.contains(&entry.wire_name))
+            .filter(|entry| !entry.deferred)
             .map(|entry| LlmToolDefinition {
                 name: entry.wire_name.clone(),
                 description: format!("[MCP server \"{}\"] {}", entry.server, entry.tool.description),
@@ -956,35 +957,6 @@ pub fn match_score(query: &str, names: &[&str], about: &str) -> usize {
     let about = about.to_lowercase();
     let exact = names.iter().any(|n| query == n.to_lowercase());
     usize::from(exact) * 1000 + words.iter().map(|w| 3 * usize::from(name.contains(w)) + usize::from(about.contains(w))).sum::<usize>()
-}
-
-/// The tools `toolSearch` has found so far in this conversation: every
-/// `mcp__…` name in its results, and every name in backticks — how a result
-/// lists the app's own (`model_text::found_tools`). Read from the history
-/// rather than kept beside it, so a rewound or branched chat has exactly what
-/// its own history found, and a history whose search was folded into a
-/// summary searches again. Only a waiting tool's name changes anything: what
-/// declares the tools declares no name it does not have.
-pub fn loaded_tools(history: &[LlmMessage]) -> HashSet<String> {
-    let searches: HashSet<&str> = history
-        .iter()
-        .flat_map(|message| &message.tool_calls)
-        .filter(|call| call.name == TOOL_SEARCH)
-        .map(|call| call.id.as_str())
-        .collect();
-    history
-        .iter()
-        .filter(|message| message.tool_call_id.as_deref().is_some_and(|id| searches.contains(id)))
-        .filter_map(|message| message.content.as_deref())
-        .flat_map(|text| {
-            let mcp = text
-                .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
-                .filter(|word| word.starts_with(crate::domain::tools::MCP_PREFIX));
-            // Between the odd and even backticks.
-            let quoted = text.split('`').skip(1).step_by(2);
-            mcp.chain(quoted).map(str::to_string).collect::<Vec<_>>()
-        })
-        .collect()
 }
 
 fn tool_wire_name(server_key: &str, tool: &str) -> String {
@@ -1219,7 +1191,7 @@ mod tests {
     #[test]
     fn tools_are_named_for_their_server_and_described_as_its() {
         let tools = McpTools::new(vec![server("GitHub", 5, &["search_issues", "get.file"]), server("db", 3, &["search_issues"])]);
-        let definitions = tools.definitions(&HashSet::new());
+        let definitions = tools.definitions();
         let names: Vec<&str> = definitions.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(names, ["mcp__github__search_issues", "mcp__github__get_file", "mcp__db__search_issues"]);
         assert_eq!(definitions[0].description, "[MCP server \"GitHub\"] does search_issues");
@@ -1248,7 +1220,7 @@ mod tests {
     #[test]
     fn a_name_already_taken_is_not_offered_twice() {
         let tools = McpTools::new(vec![server("s", 3, &["a.b", "a_b"])]);
-        assert_eq!(tools.definitions(&HashSet::new()).len(), 1);
+        assert_eq!(tools.definitions().len(), 1);
         assert_eq!(tools.get("mcp__s__a_b").unwrap().tool.name, "a.b");
     }
 
@@ -1257,7 +1229,7 @@ mod tests {
     fn a_long_name_is_cut_to_the_limit_and_stays_distinct() {
         let long = "x".repeat(80);
         let tools = McpTools::new(vec![server("s", 3, &[&format!("{long}_one"), &format!("{long}_two")])]);
-        let names: Vec<String> = tools.definitions(&HashSet::new()).into_iter().map(|d| d.name).collect();
+        let names: Vec<String> = tools.definitions().into_iter().map(|d| d.name).collect();
         assert!(names.iter().all(|n| n.len() == MAX_TOOL_NAME_CHARS && n.starts_with("mcp__s__xxx")), "{names:?}");
         assert_ne!(names[0], names[1]);
         assert_eq!(tool_wire_name("s", &format!("{long}_one")), names[0], "stable");
@@ -1354,18 +1326,15 @@ mod tests {
     }
 
     #[test]
-    fn hidden_tools_are_gone_and_deferred_ones_wait_for_the_search() {
+    fn hidden_tools_are_gone_and_deferred_ones_are_never_declared() {
         let tools = McpTools::new(vec![
             exposed("gh", &["search", "get_file", "delete_repo"], Some(Exposure::Deferred), &[("search", Exposure::Direct), ("delete_*", Exposure::Hidden)]),
             exposed("db", &["query"], None, &[]),
         ]);
-        let declared = |loaded: &[&str]| -> Vec<String> {
-            tools.definitions(&loaded.iter().map(|s| s.to_string()).collect()).into_iter().map(|d| d.name).collect()
-        };
-        assert_eq!(declared(&[]), ["mcp__gh__search", "mcp__db__query"]);
-        assert_eq!(declared(&["mcp__gh__get_file", "mcp__gh__delete_repo"]), ["mcp__gh__search", "mcp__gh__get_file", "mcp__db__query"]);
+        let declared = || -> Vec<String> { tools.definitions().into_iter().map(|d| d.name).collect() };
+        assert_eq!(declared(), ["mcp__gh__search", "mcp__db__query"]);
         assert!(tools.get("mcp__gh__delete_repo").is_none(), "called from memory, it is unknown");
-        assert!(tools.get("mcp__gh__get_file").is_some(), "a deferred tool can be called");
+        assert!(tools.get("mcp__gh__get_file").is_some(), "found by a search, it can be called");
         assert!(tools.has_deferred());
         assert_eq!(tools.notes(), [ServerNote { server: "gh".into(), instructions: None, deferred: 1 }]);
         assert!(!McpTools::new(vec![server("db", 3, &["q"])]).has_deferred());
@@ -1408,28 +1377,6 @@ mod tests {
         let first = |query: &str| tools.search(query, 5)[0].tool.name.clone();
         assert_eq!(first("issue"), "issue_get", "the name's word, over the description's");
         assert_eq!(first("get_file"), "get_file", "the whole name, over one with the same words");
-    }
-
-    #[test]
-    fn what_was_loaded_is_read_from_the_searches_in_the_history() {
-        use crate::domain::llm::{LlmRole, LlmToolCall};
-        let calls = |calls: &[(&str, &str)]| LlmMessage {
-            role: LlmRole::Assistant,
-            content: None,
-            tool_call_id: None,
-            tool_calls: calls.iter().map(|(id, name)| LlmToolCall { id: id.to_string(), name: name.to_string(), arguments: String::new() }).collect(),
-            native_content: None,
-            images: Vec::new(),
-        };
-        let history = [
-            calls(&[("s1", TOOL_SEARCH), ("r1", "readFile")]),
-            LlmMessage::tool_result("s1", "Found:\n- `mcp__gh__get_file` (gh): reads\n- mcp__gh__list-issues: lists\n- `gitBlame` (built-in): who changed a line"),
-            LlmMessage::tool_result("r1", "mcp__gh__from_a_file `move`"),
-            LlmMessage::user("call mcp__gh__typed_by_user"),
-        ];
-        let loaded = loaded_tools(&history);
-        assert_eq!(loaded, ["mcp__gh__get_file", "mcp__gh__list-issues", "gitBlame"].map(String::from).into());
-        assert!(loaded_tools(&history[1..]).is_empty(), "a result without its call is not a search's");
     }
 
     #[test]

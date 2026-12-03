@@ -198,7 +198,6 @@ fn without_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pa
 /// for the user.
 fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass: &mut Pass, result: &ChatStreamResult) -> Next {
     let round_truncated = result.truncated;
-    state.budget_used += round_cost(&result.tool_calls, turn.mcp);
 
     // Each call is checked before anything is told to anyone: containment
     // first — a path out of the folder is refused before anyone is asked
@@ -208,22 +207,40 @@ fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass:
     // agree on what ran.
     let mut checked: Vec<LlmToolCall> = Vec::new();
     let mut runnable: Vec<LlmToolCall> = Vec::new();
+    let mut targets: Vec<LlmToolCall> = Vec::new();
     let mut refusals: Vec<(LlmToolCall, crate::domain::tools::ToolError)> = Vec::new();
     for call in &result.tool_calls {
-        match preflight(turn, &state.reads, call).and_then(|()| checked_call(turn, call)) {
-            Ok((call, note)) => {
-                if let Some(note) = note {
-                    state.repairs.insert(call.id.clone(), note);
-                }
-                checked.push(call.clone());
-                runnable.push(call);
-            }
+        // A `callTool` is unfolded first: the gates, the schema, the card, the
+        // log and the cost below see the inner call, while the history keeps
+        // the wrapper the model wrote (decision 4).
+        let inner = match crate::domain::call_tool::unfold(call) {
+            Ok(inner) => inner,
             Err(e) => {
                 checked.push(call.clone());
                 refusals.push((call.clone(), e));
+                continue;
+            }
+        };
+        let target = inner.clone().unwrap_or_else(|| call.clone());
+        match preflight(turn, &state.reads, &target).and_then(|()| checked_call(turn, &target)) {
+            Ok((ran, note)) => {
+                if let Some(note) = note {
+                    state.repairs.insert(ran.id.clone(), note);
+                }
+                checked.push(match &inner {
+                    Some(_) => crate::domain::call_tool::rewrap(call, &ran),
+                    None => ran.clone(),
+                });
+                targets.push(ran.clone());
+                runnable.push(ran);
+            }
+            Err(e) => {
+                checked.push(call.clone());
+                refusals.push((target, e));
             }
         }
     }
+    state.budget_used += round_cost(&targets, turn.mcp);
 
     // The assistant's own turn goes back into the history before its
     // results do, so the next request shows the provider its own prior
@@ -429,7 +446,7 @@ pub(super) fn ask_the_model(
     loop {
         let request = ChatRequest {
             messages: request_messages(turn, history),
-            tools: offered(turn, history),
+            tools: offered(turn),
             model: turn.session.model.clone(),
         };
         // The marker, taken before the request goes out: what it carries,
@@ -523,7 +540,7 @@ pub(super) fn fold(
 /// reports one.
 pub fn estimate_request(turn: &Turn, history: &[LlmMessage]) -> usize {
     compaction::estimate_tokens(&request_messages(turn, history))
-        + compaction::estimate_tool_schema_tokens(&offered(turn, history))
+        + compaction::estimate_tool_schema_tokens(&offered(turn))
 }
 
 /// The request's messages: what the model is told, then the conversation.
@@ -582,7 +599,7 @@ pub(super) fn request_usage(turn: &Turn, history: &[LlmMessage]) -> crate::domai
             // compares against exactly what is about to be sent.
             let messages = request_messages(turn, history);
             let split = messages.len() - history.len();
-            let current = request_marker::fingerprint(&messages[..split], &offered(turn, history), history);
+            let current = request_marker::fingerprint(&messages[..split], &offered(turn), history);
             (frame, current)
         }
         Place::Chat { role, kube, runbooks, web, .. } => {

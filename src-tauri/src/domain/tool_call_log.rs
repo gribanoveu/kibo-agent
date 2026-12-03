@@ -441,7 +441,7 @@ mod tests {
             ToolName::ToolSearch => (
                 None,
                 ToolResult::ToolsFound {
-                    tools: vec![crate::domain::tools::FoundTool { name: "mcp__gh__get_file".into(), server: "gh".into(), description: "Reads".into() }],
+                    tools: vec![crate::domain::tools::FoundTool { name: "mcp__gh__get_file".into(), server: "gh".into(), description: "Reads".into(), parameters: serde_json::json!({"type": "object"}) }],
                 },
             ),
             ToolName::Mcp => (

@@ -56,6 +56,7 @@ pub mod terminal;
 pub mod web_fetch;
 pub mod web_search;
 pub mod tool_search;
+pub mod call_tool;
 
 /// The fresh-read check and its write are one operation between the app's own
 /// sessions. One process-wide lock avoids a canonical-path lock registry for a

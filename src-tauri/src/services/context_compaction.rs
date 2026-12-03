@@ -56,7 +56,7 @@ pub fn request_parts(ctx: &prompt::TurnContext, mcp: &McpTools, web: bool, featu
     // counted. `toolSearch` is the servers' while any has tools waiting, and
     // the app's own otherwise.
     let servers_search = mcp.has_deferred();
-    let tools = tool_definitions_for(ctx.mode, mcp, &[], web, features);
+    let tools = tool_definitions_for(ctx.mode, mcp, web, features);
     let (mcp_tools, built_in): (Vec<_>, Vec<_>) = tools.clone().into_iter().partition(|definition| match ToolName::from_wire_name(&definition.name) {
         Some(ToolName::Mcp) => true,
         Some(ToolName::ToolSearch) => servers_search,

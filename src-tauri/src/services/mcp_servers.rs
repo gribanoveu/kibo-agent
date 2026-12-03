@@ -889,7 +889,7 @@ mod tests {
         let mut config = config(&[("a", "ok"), ("b", "ok"), ("c", "")]);
         config.mcp_servers.get_mut("b").unwrap().disabled = true;
         let tools = servers.for_turn(&config, &cwd(), NO);
-        assert_eq!(tools.definitions(&Default::default()).len(), 2, "a's two tools, and nothing from b or c");
+        assert_eq!(tools.definitions().len(), 2, "a's two tools, and nothing from b or c");
         assert_eq!(starts.load(Ordering::SeqCst), 1, "only a");
 
         config.mcp_servers.get_mut("a").unwrap().args = vec!["--new".into()];
@@ -921,7 +921,7 @@ mod tests {
         let mut config = config(&[("a", "ok")]);
         let turn = {
             let (servers, config) = (Arc::clone(&servers), config.clone());
-            std::thread::spawn(move || servers.for_turn(&config, &cwd(), NO).definitions(&Default::default()).len())
+            std::thread::spawn(move || servers.for_turn(&config, &cwd(), NO).definitions().len())
         };
         while servers.state("a", &config.mcp_servers["a"], &cwd()) != McpServerState::Starting {
             std::thread::sleep(std::time::Duration::from_millis(5));

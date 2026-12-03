@@ -227,10 +227,15 @@ impl ContextUsage {
 
     pub fn new(frame: RequestFrame, history: &[LlmMessage], limit: Option<u32>) -> Self {
         let limit = limit.filter(|limit| *limit > 0);
-        let calls: HashMap<&str, &str> = history
+        // Through the wrapper: a found tool's result is charged where the
+        // inner tool belongs (`docs/69-tool-call-wrapper.md`, decision 4).
+        let calls: HashMap<String, String> = history
             .iter()
             .flat_map(|m| &m.tool_calls)
-            .map(|call| (call.id.as_str(), call.name.as_str()))
+            .map(|call| {
+                let call = crate::domain::call_tool::resolved(call);
+                (call.id, call.name)
+            })
             .collect();
         let (mut skills, mut mcp, mut conversation) = (frame.skills, frame.mcp, 0);
         for message in history {
@@ -425,7 +430,7 @@ pub fn with_file_lists(summary: &str, folded: &[LlmMessage]) -> String {
             deleted.extend(paths_in(earlier, DELETED_FILES));
             read.extend(paths_in(earlier, READ_FILES));
         }
-        for call in message.tool_calls.iter().filter(|c| ran.contains(c.id.as_str())) {
+        for call in message.tool_calls.iter().filter(|c| ran.contains(c.id.as_str())).map(crate::domain::call_tool::resolved) {
             // The first JSON value, as the tool's own parsing takes it: a
             // complete object with noise after it still ran.
             let args = serde_json::Deserializer::from_str(&call.arguments)
@@ -595,7 +600,7 @@ pub fn render_for_summary(messages: &[LlmMessage], budget_tokens: usize) -> Stri
                 if !text.is_empty() {
                     parts.push(format!("Assistant: {text}"));
                 }
-                for call in &message.tool_calls {
+                for call in message.tool_calls.iter().map(crate::domain::call_tool::resolved) {
                     // The arguments, not only the name: the summary is asked
                     // for the files that were touched, and `writeFile` alone
                     // names none of them.
@@ -620,7 +625,7 @@ fn rendered_cap(messages: &[LlmMessage], budget: usize) -> usize {
     let mut lengths: Vec<usize> = messages
         .iter()
         .filter(|m| m.role != LlmRole::System)
-        .flat_map(|m| m.content.as_deref().map(str::len).into_iter().chain(m.tool_calls.iter().map(|c| c.arguments.len())))
+        .flat_map(|m| m.content.as_deref().map(str::len).into_iter().chain(m.tool_calls.iter().map(|c| crate::domain::call_tool::resolved(c).arguments.len())))
         .collect();
     if lengths.iter().sum::<usize>() <= budget {
         return usize::MAX;

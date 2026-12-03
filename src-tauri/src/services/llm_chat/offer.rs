@@ -7,29 +7,29 @@ use super::*;
 /// cannot, and both are needed — a model that used `writeFile` earlier in a
 /// conversation calls it again from memory when the mode narrows.
 ///
-/// `history` is the conversation so far: the deferred MCP tools a `toolSearch`
-/// in it found are declared with the rest. `toolSearch` itself only while
-/// some tool waits for it — offered with nothing to find, it costs every
-/// request its schema for nothing.
+/// `toolSearch` is offered only while some tool waits — offered with nothing
+/// to find, it costs every request its schema for nothing. What a search
+/// finds is never declared: `callTool` calls it
+/// (`docs/69-tool-call-wrapper.md`, decision 2). `callTool` is not a
+/// `ToolName`: it is unfolded into the inner call before any gate or dispatch
+/// sees it (decision 4), so it is appended here and nowhere else.
 /// `web`: whether the agent's web search is on — off, `webSearch` and
 /// `webFetch` are left out, as in a chat.
 /// `features`: the ones the user has on — a tool of one that is off is left out.
 /// The app's own tools wait for `toolSearch` as a deferred server's do: one
-/// not `loads_up_front` is declared once a search in `history` found it.
+/// not `loads_up_front` is reachable only through a search.
 pub(crate) fn tool_definitions_for(
     mode: ConversationMode,
     mcp: &McpTools,
-    history: &[LlmMessage],
     web: bool,
     features: &Features,
 ) -> Vec<LlmToolDefinition> {
-    let loaded = crate::domain::mcp::loaded_tools(history);
     let waiting = waiting_tools(mode, web, features);
     let searched = mcp.has_deferred() || !waiting.is_empty();
-    tool_definitions()
+    let mut definitions: Vec<LlmToolDefinition> = tool_definitions()
         .into_iter()
-        .filter(|definition| loaded.contains(&definition.name) || !waiting.iter().any(|w| w.name == definition.name))
-        .chain(mcp.definitions(&loaded))
+        .filter(|definition| !waiting.iter().any(|w| w.name == definition.name))
+        .chain(mcp.definitions())
         .filter(|definition| {
             ToolName::from_wire_name(&definition.name).is_some_and(|tool| {
                 offered_here(mode, web, features, tool) && (tool != ToolName::ToolSearch || searched)
@@ -39,7 +39,11 @@ pub(crate) fn tool_definitions_for(
             Some(ToolName::ToolSearch) => crate::services::ai_tools::tools::tool_search::definition_for(&waiting, mcp.has_deferred()),
             _ => definition,
         })
-        .collect()
+        .collect();
+    if searched && offered_here(mode, web, features, ToolName::ToolSearch) {
+        definitions.push(crate::services::ai_tools::tools::call_tool::definition());
+    }
+    definitions
 }
 
 /// Whether `mode` offers `tool` with the web and the features as they are.
@@ -63,9 +67,9 @@ pub(crate) fn waiting_tools(mode: ConversationMode, web: bool, features: &Featur
 }
 
 /// What the turn advertises: the mode's tools in a folder, the role's in a chat.
-pub(super) fn offered(turn: &Turn, history: &[LlmMessage]) -> Vec<LlmToolDefinition> {
+pub(super) fn offered(turn: &Turn) -> Vec<LlmToolDefinition> {
     match turn.place {
-        Place::Folder { mode, web, .. } => tool_definitions_for(mode, turn.mcp, history, web.is_some(), &turn.features),
+        Place::Folder { mode, web, .. } => tool_definitions_for(mode, turn.mcp, web.is_some(), &turn.features),
         Place::Chat { role, web, .. } => tool_definitions_for_role(role, web.is_some(), &turn.features),
     }
 }

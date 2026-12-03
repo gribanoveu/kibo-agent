@@ -125,7 +125,6 @@ pub fn load(task_dir: &Path, work: &Path) -> Option<(McpTools, Arc<Stub>)> {
 mod tests {
     use super::*;
     use crate::testing::temp_dir;
-    use std::collections::HashSet;
 
     const SPEC: &str = r##"{
         "server": "tracker",
@@ -180,10 +179,8 @@ mod tests {
     fn the_servers_tools_wait_for_tool_search() {
         let (_task, _work, mcp, _stub) = fixture();
         assert!(mcp.has_deferred());
-        assert!(mcp.definitions(&HashSet::new()).is_empty(), "nothing declared before a search");
-        let loaded: HashSet<String> = ["mcp__tracker__close_task".to_string()].into_iter().collect();
-        let names: Vec<String> = mcp.definitions(&loaded).into_iter().map(|d| d.name).collect();
-        assert_eq!(names, ["mcp__tracker__close_task"]);
+        assert!(mcp.definitions().is_empty(), "nothing declared before a search");
+        assert!(mcp.get("mcp__tracker__close_task").is_some(), "found by a search, it can be called");
     }
 
     #[test]

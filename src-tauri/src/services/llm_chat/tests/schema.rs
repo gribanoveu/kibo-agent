@@ -187,6 +187,86 @@ fn an_alias_the_parser_takes_is_not_refused() {
     assert_eq!(entry.status, CallStatus::Ok, "{:?}", entry.error);
 }
 
+/// A `callTool` runs the tool it names; the history keeps the wrapper, so
+/// no request ever names a tool it did not declare.
+#[test]
+fn a_wrapper_runs_the_tool_it_names_and_the_history_keeps_it() {
+    let steps = vec![
+        asks(vec![wants("c1", "callTool", r#"{"name":"readFile","arguments":{"path":"a.txt"}}"#)]),
+        text("done"),
+    ];
+    let h = harness("wrapper-runs", steps);
+    std::fs::write(h.root.join("a.txt"), "hello").expect("a file to read");
+
+    let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
+
+    let ChatStreamOutcome::Done(done) = outcome else { panic!("{outcome:?}") };
+    let result = done.history.iter().find(|m| m.tool_call_id.as_deref() == Some("c1")).expect("a result");
+    assert!(result.content.as_deref().unwrap_or_default().contains("hello"), "{:?}", result.content);
+
+    // The history says what the model wrote: the wrapper, not the inner name.
+    let assistant = done.history.iter().find(|m| m.tool_calls.iter().any(|c| c.id == "c1")).expect("the assistant's round");
+    assert_eq!(assistant.tool_calls[0].name, "callTool");
+    // The log says what ran.
+    let logged = h.logged.lock().unwrap();
+    assert!(logged.iter().any(|e| e.tool == "readFile"), "{:?}", logged.iter().map(|e| &e.tool).collect::<Vec<_>>());
+}
+
+/// The wrapper is no way around the gates: the inner tool passes the same
+/// checks as a direct call, and a refusal names it.
+#[test]
+fn a_wrapper_cannot_reach_a_tool_the_mode_does_not_offer() {
+    let steps = vec![
+        asks(vec![wants("c1", "callTool", r#"{"name":"writeFile","arguments":{"path":"a.txt","content":"x"}}"#)]),
+        text("done"),
+    ];
+    let mut h = harness("wrapper-gate", steps);
+    h.mode = ConversationMode::Review;
+
+    let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
+
+    let ChatStreamOutcome::Done(done) = outcome else { panic!("{outcome:?}") };
+    let result = done.history.iter().find(|m| m.tool_call_id.as_deref() == Some("c1")).expect("a result");
+    let said = result.content.as_deref().unwrap_or_default();
+    assert!(said.contains("writeFile") && said.contains("not available"), "{said}");
+    assert!(!h.root.join("a.txt").exists());
+}
+
+#[test]
+fn a_wrapper_around_a_wrapper_is_refused() {
+    let steps = vec![
+        asks(vec![wants("c1", "callTool", r#"{"name":"callTool","arguments":{"name":"readFile"}}"#)]),
+        text("done"),
+    ];
+    let h = harness("wrapper-wrapper", steps);
+
+    let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
+
+    let ChatStreamOutcome::Done(done) = outcome else { panic!("{outcome:?}") };
+    let result = done.history.iter().find(|m| m.tool_call_id.as_deref() == Some("c1")).expect("a result");
+    let said = result.content.as_deref().unwrap_or_default();
+    assert!(said.contains("inside callTool"), "{said}");
+}
+
+/// \"Always allow\" is the inner tool's, as the card's name is.
+#[test]
+fn always_allow_is_the_inner_tools_name() {
+    let steps = vec![
+        asks(vec![wants("r1", "readFile", r#"{"path":"a.txt"}"#)]),
+        asks(vec![wants("d1", "callTool", r#"{"name":"delete","arguments":{"path":"a.txt"}}"#)]),
+        text("done"),
+    ];
+    let mut h = harness("wrapper-allow", steps);
+    std::fs::write(h.root.join("a.txt"), "bye").expect("a file");
+    h.approval = asking();
+    h.approval.allow_always("delete").unwrap();
+
+    let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
+
+    assert!(matches!(outcome, ChatStreamOutcome::Done(_)), "a card for a wrapped call: {outcome:?}");
+    assert!(!h.root.join("a.txt").exists(), "the allowed delete did not run");
+}
+
 /// A repair made before the card is still owed to the model after it: the
 /// checkpoint carries the note beside the repaired call.
 #[test]

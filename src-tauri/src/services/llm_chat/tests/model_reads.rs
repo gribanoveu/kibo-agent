@@ -203,8 +203,8 @@ fn every_request_carries_the_tool_schemas() {
     // is connected. Those waiting for `toolSearch` are found with it.
     let waiting = waiting_tools(ConversationMode::Agent, false, &Features::default()).len();
     assert_eq!(waiting, 3, "move, gitBlame, readTerminal");
-    // And `toolSearch`, which is there for them.
-    assert_eq!(offered.len(), ToolName::ALL.len() - 10 - ChatRole::Kubernetes.tools().len() - waiting + 1);
+    // And `toolSearch` and `callTool`, which are there for them.
+    assert_eq!(offered.len(), ToolName::ALL.len() - 10 - ChatRole::Kubernetes.tools().len() - waiting + 2);
 }
 
 /// A write in the loop says what it did to the file, for a rewind; a

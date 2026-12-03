@@ -276,12 +276,17 @@ impl Run {
 
 /// What the turn's last `writePlan` said.
 fn written_plan(history: &[LlmMessage]) -> Option<String> {
-    history.iter().rev().flat_map(|message| message.tool_calls.iter().rev()).find_map(|call| {
-        (call.name == crate::domain::tools::ToolName::WritePlan.wire_name())
-            .then(|| serde_json::from_str::<crate::domain::tools::WritePlanArgs>(&call.arguments).ok())
-            .flatten()
-            .map(|args| args.content)
-    })
+    history
+        .iter()
+        .rev()
+        .flat_map(|message| message.tool_calls.iter().rev())
+        .map(crate::domain::call_tool::resolved)
+        .find_map(|call| {
+            (call.name == crate::domain::tools::ToolName::WritePlan.wire_name())
+                .then(|| serde_json::from_str::<crate::domain::tools::WritePlanArgs>(&call.arguments).ok())
+                .flatten()
+                .map(|args| args.content)
+        })
 }
 
 /// A plan rewritten in a turn is the plan the check reads.
