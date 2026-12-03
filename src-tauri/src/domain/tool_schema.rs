@@ -61,9 +61,18 @@ fn render(problems: &[Problem]) -> String {
 /// keyword, a chain deeper than [`MAX_DEPTH`] — each is skipped, and the call
 /// goes on as it did before the check existed.
 pub fn check(schema: &Value, value: Value) -> Result<Checked, SchemaError> {
+    // A value that fits as the model sent it is never changed: repairs are
+    // for what cannot pass otherwise. A branch may accept the string `"007"`
+    // that a repair into an integer branch would turn into `7`.
     let mut state = State { root: schema, problems: Vec::new(), repairs: Vec::new() };
+    let mut as_sent = value.clone();
+    state.walk(schema, &mut as_sent, "", 0, false);
+    if state.problems.is_empty() {
+        return Ok(Checked { value, repairs: Vec::new() });
+    }
+    state.problems.clear();
     let mut value = value;
-    state.walk(schema, &mut value, "", 0);
+    state.walk(schema, &mut value, "", 0, true);
     if !state.problems.is_empty() {
         return Err(SchemaError::Invalid(state.problems));
     }
@@ -77,7 +86,7 @@ struct State<'a> {
 }
 
 impl<'a> State<'a> {
-    fn walk(&mut self, schema: &'a Value, value: &mut Value, path: &str, depth: usize) {
+    fn walk(&mut self, schema: &'a Value, value: &mut Value, path: &str, depth: usize, repairing: bool) {
         if depth > MAX_DEPTH {
             return;
         }
@@ -90,13 +99,14 @@ impl<'a> State<'a> {
         // branch decides, and its repairs are the ones kept.
         if let Some(branches) = branches(schema) {
             // The most informative branch is what the model is told: the one
-            // with the fewest problems (a bare `null` branch says nothing
-            // useful next to `filters.status: expected one of …`).
-            let mut best: Option<(usize, Vec<Problem>)> = None;
+            // whose problems sit deepest (a bare `null` branch says nothing
+            // useful next to `filters.status: expected one of …`), and among
+            // equally deep ones, the one with the fewest problems.
+            let mut best: Option<(usize, usize, Vec<Problem>)> = None;
             for branch in branches {
                 let mut trial = value.clone();
                 let (problems, repairs) = (self.problems.len(), self.repairs.len());
-                self.walk(branch, &mut trial, path, depth + 1);
+                self.walk(branch, &mut trial, path, depth + 1, repairing);
                 let branch_problems = self.problems.split_off(problems);
                 let branch_repairs = self.repairs.split_off(repairs);
                 if branch_problems.is_empty() {
@@ -104,18 +114,21 @@ impl<'a> State<'a> {
                     self.repairs.extend(branch_repairs);
                     return;
                 }
-                if best.as_ref().is_none_or(|(n, _)| branch_problems.len() < *n) {
-                    best = Some((branch_problems.len(), branch_problems));
+                let deepest = deepest_of(&branch_problems);
+                if best.as_ref().is_none_or(|(deep, count, _)| deepest > *deep || (deepest == *deep && branch_problems.len() < *count)) {
+                    best = Some((deepest, branch_problems.len(), branch_problems));
                 }
             }
             match best {
-                Some((_, problems)) => self.problems.extend(problems),
+                Some((_, _, problems)) => self.problems.extend(problems),
                 None => self.problem(path, "does not match any of the allowed forms"),
             }
             return;
         }
 
-        self.repair(schema, value, path);
+        if repairing {
+            self.repair(schema, value, path);
+        }
 
         if let Some(wanted) = schema.get("const") {
             if wanted != value {
@@ -148,34 +161,43 @@ impl<'a> State<'a> {
             if let Some(properties) = properties {
                 for (key, property) in properties {
                     if let Some(inner) = map.get_mut(key) {
-                        self.walk(property, inner, &child(path, key), depth + 1);
+                        self.walk(property, inner, &child(path, key), depth + 1, repairing);
                     }
                 }
             }
-            match schema.get("additionalProperties") {
-                Some(Value::Bool(false)) => {
-                    let known: BTreeSet<&str> = properties.into_iter().flat_map(|p| p.keys()).map(String::as_str).collect();
-                    for key in map.keys() {
-                        if !known.contains(key.as_str()) {
-                            self.problem(&child(path, key), "unexpected field");
+            // `patternProperties`, `allOf` and `unevaluatedProperties` add
+            // fields this check does not read; a closed schema with one of
+            // them would refuse what the server accepts, so the closure is
+            // not applied there.
+            let can_close = !schema.contains_key("patternProperties")
+                && !schema.contains_key("allOf")
+                && !schema.contains_key("unevaluatedProperties");
+            if can_close {
+                match schema.get("additionalProperties") {
+                    Some(Value::Bool(false)) => {
+                        let known: BTreeSet<&str> = properties.into_iter().flat_map(|p| p.keys()).map(String::as_str).collect();
+                        for key in map.keys() {
+                            if !known.contains(key.as_str()) {
+                                self.problem(&child(path, key), "unexpected field");
+                            }
                         }
                     }
-                }
-                Some(extra @ Value::Object(_)) => {
-                    let known: BTreeSet<&str> = properties.into_iter().flat_map(|p| p.keys()).map(String::as_str).collect();
-                    for (key, inner) in map.iter_mut() {
-                        if !known.contains(key.as_str()) {
-                            self.walk(extra, inner, &child(path, key), depth + 1);
+                    Some(extra @ Value::Object(_)) => {
+                        let known: BTreeSet<&str> = properties.into_iter().flat_map(|p| p.keys()).map(String::as_str).collect();
+                        for (key, inner) in map.iter_mut() {
+                            if !known.contains(key.as_str()) {
+                                self.walk(extra, inner, &child(path, key), depth + 1, repairing);
+                            }
                         }
                     }
+                    _ => {}
                 }
-                _ => {}
             }
         }
         if let Value::Array(items) = value {
             if let Some(item_schema @ Value::Object(_)) = schema.get("items") {
                 for (i, item) in items.iter_mut().enumerate() {
-                    self.walk(item_schema, item, &format!("{path}[{i}]"), depth + 1);
+                    self.walk(item_schema, item, &format!("{}[{i}]", shown(path)), depth + 1, repairing);
                 }
             }
         }
@@ -246,6 +268,12 @@ fn follow<'a>(mut schema: &'a Value, root: &'a Value) -> Option<&'a Value> {
 fn branches(schema: &Map<String, Value>) -> Option<Vec<&Value>> {
     let list = schema.get("anyOf").or_else(|| schema.get("oneOf"))?.as_array()?;
     Some(list.iter().collect())
+}
+
+/// How deep the deepest problem's path is — a rough measure of how much a
+/// branch had to say about the value.
+fn deepest_of(problems: &[Problem]) -> usize {
+    problems.iter().map(|p| p.path.chars().count()).max().unwrap_or(0)
 }
 
 /// The one type the schema names, counting "nullable" that zod and pydantic
@@ -356,11 +384,14 @@ fn short(value: &Value) -> String {
 
 fn quote(text: &str) -> String {
     let cut: String = text.chars().take(40).collect();
-    if cut.chars().count() < text.chars().count() {
-        format!("\"{cut}…\"")
+    let shown = if cut.chars().count() < text.chars().count() {
+        format!("{cut}…")
     } else {
-        format!("\"{cut}\"")
-    }
+        cut
+    };
+    // Escaped, not merely wrapped: a JSON string in the text would otherwise
+    // end the quotation early.
+    serde_json::to_string(&shown).unwrap_or_else(|_| format!("\"{shown}\""))
 }
 
 fn child(path: &str, key: &str) -> String {
@@ -590,5 +621,70 @@ mod tests {
         let found = problems(&schema, json!([1, 2]));
         assert_eq!(found[0].path, "arguments");
         assert!(found[0].message.contains("an object"), "{}", found[0].message);
+    }
+
+    /// A value that fits some branch as sent is never changed: a repair into
+    /// an integer branch would turn `"007"` into `7` and `"1e5"` into
+    /// `100000` — values the model never wrote.
+    #[test]
+    fn a_value_that_fits_a_branch_as_sent_is_not_repaired() {
+        let schema = json!({ "anyOf": [{ "type": "integer" }, { "type": "string" }] });
+        for sent in ["007", "1e5"] {
+            let checked = check(&schema, json!(sent)).unwrap();
+            assert_eq!(checked.value, json!(sent));
+            assert!(checked.repairs.is_empty(), "{sent}: {:?}", checked.repairs);
+        }
+        // With no branch fitting as sent, a repair is the way through.
+        let only_repair = json!({ "anyOf": [{ "type": "integer" }, { "type": "object" }] });
+        let checked = check(&only_repair, json!("5")).unwrap();
+        assert_eq!(checked.value, json!(5));
+        assert_eq!(checked.repairs.len(), 1);
+    }
+
+    /// A branch that only checks the top-level type says less than one that
+    /// reached a field, however many problems each reports.
+    #[test]
+    fn the_branch_that_says_more_wins_over_a_bare_null() {
+        let found = problems(&fixture(FASTMCP), json!({ "query": "q", "filters": { "status": "bogus", "nope": 1 } }));
+        assert!(found.iter().any(|p| p.path == "filters.status"), "{found:?}");
+        assert!(found.iter().any(|p| p.path == "filters.nope"), "{found:?}");
+        assert!(found.iter().all(|p| p.path != "filters"), "{found:?}");
+    }
+
+    /// `patternProperties` and `allOf` add fields this check does not read: a
+    /// closed schema with one of them must not refuse what the server accepts.
+    #[test]
+    fn additional_properties_false_is_skipped_where_more_fields_can_come() {
+        let pattern = json!({
+            "type": "object",
+            "properties": { "a": { "type": "integer" } },
+            "patternProperties": { "^x-": { "type": "string" } },
+            "additionalProperties": false
+        });
+        assert!(check(&pattern, json!({ "a": 1, "x-trace": "abc" })).is_ok());
+
+        let composed = json!({
+            "type": "object",
+            "properties": { "a": { "type": "integer" } },
+            "allOf": [{ "properties": { "b": { "type": "integer" } } }],
+            "additionalProperties": false
+        });
+        assert!(check(&composed, json!({ "a": 1, "b": 2 })).is_ok());
+    }
+
+    #[test]
+    fn a_root_array_element_names_the_arguments() {
+        let schema = json!({ "type": "array", "items": { "type": "string" } });
+        let found = problems(&schema, json!([1]));
+        assert_eq!(found[0].path, "arguments[0]");
+    }
+
+    /// The note is read by the model, so a quoted string inside the repaired
+    /// text must not end the quotation early.
+    #[test]
+    fn the_note_escapes_quotes_in_the_original_text() {
+        let schema = json!({ "type": "object", "properties": { "filter": { "type": "object" } } });
+        let checked = check(&schema, json!({ "filter": "{\"age\": 3}" })).unwrap();
+        assert!(checked.repairs[0].contains("\\\"age\\\""), "{:?}", checked.repairs);
     }
 }
