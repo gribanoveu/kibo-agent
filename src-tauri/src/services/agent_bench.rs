@@ -229,8 +229,41 @@ struct Run {
     /// checklist shows as the round where the cached share drops; a blank
     /// reply shows why it was blank.
     per_round: Vec<serde_json::Value>,
+    /// Each request's fingerprint comparison: what changed and why the
+    /// provider's cache missed (`domain::request_marker`) — the second
+    /// measurement source beside the cached share.
+    markers: Vec<serde_json::Value>,
     seconds: f64,
     workspace: PathBuf,
+}
+
+/// A chat's request markers in memory: the previous fingerprint and the
+/// rows, so a bench run can say why a cache missed. No disk — the run's
+/// line in the jsonl is where they go.
+#[derive(Default)]
+struct BenchMarkers {
+    previous: std::sync::Mutex<Option<crate::domain::request_marker::RequestFingerprint>>,
+    records: std::sync::Mutex<Vec<crate::domain::request_marker::RequestRecord>>,
+}
+
+impl crate::domain::request_marker::RequestMarkers for BenchMarkers {
+    fn previous(&self) -> Option<crate::domain::request_marker::RequestFingerprint> {
+        self.previous.lock().unwrap().clone()
+    }
+
+    fn record(&self, record: crate::domain::request_marker::RequestRecord) {
+        *self.previous.lock().unwrap() = Some(record.fingerprint.clone());
+        self.records.lock().unwrap().push(record);
+    }
+
+    fn last_anchor(&self) -> Option<crate::domain::request_marker::Anchor> {
+        self.records
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find_map(crate::domain::request_marker::Anchor::of)
+    }
 }
 
 impl Run {
@@ -266,6 +299,7 @@ impl Run {
             "tokensCached": self.tokens_cached,
             "tokensOut": self.tokens_out,
             "perRound": self.per_round,
+            "markers": self.markers,
             "seconds": self.seconds,
             "check": self.check_output,
             "answer": self.answer,
@@ -332,6 +366,8 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
     let hooks = Hooks::default();
     let agents = Arc::new(crate::domain::agents::Agents::default());
     let no_parallel = Vec::new;
+    // Why each request missed, as the app's own marker would say it.
+    let markers = BenchMarkers::default();
 
     let turn = Turn {
         events: &events,
@@ -365,7 +401,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         deepseek: None,
         features: Default::default(),
         fork: false,
-        markers: None,
+        markers: Some(&markers),
         journal: None,
     };
     let outcome = llm_chat::stream(&turn, vec![LlmMessage::user(task.prompt.clone())], Vec::new());
@@ -441,6 +477,20 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
             serde_json::Value::Object(entry)
         })
         .collect();
+    let markers: Vec<serde_json::Value> = markers
+        .records
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            json!({
+                "round": r.round,
+                "in": r.usage.as_ref().map(|u| u.prompt_tokens),
+                "cached": r.usage.as_ref().map(|u| u.cached_tokens),
+                "cause": r.cause.as_ref().map(|c| format!("{c:?}")),
+            })
+        })
+        .collect();
     let loop_reminded = events.iter().any(|e| matches!(e.event, ChatEventPayload::LoopReminded { .. }));
     let calls = std::mem::take(&mut *calls.lock().unwrap());
     let mut seen = HashSet::new();
@@ -461,6 +511,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         tokens_cached,
         tokens_out,
         per_round,
+        markers,
         seconds,
         workspace: work,
     }
