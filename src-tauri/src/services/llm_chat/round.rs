@@ -561,7 +561,9 @@ pub(super) fn request_messages(turn: &Turn, history: &[LlmMessage]) -> Vec<LlmMe
         }
     };
     let today = today();
-    let mut messages = prompt::system_messages(&turn_context(turn, scope, mode, &today));
+    let notes = offer::notes(turn, history);
+    let ctx = prompt::TurnContext { mcp_servers: &notes, ..turn_context(turn, scope, mode, &today) };
+    let mut messages = prompt::system_messages(&ctx);
     messages.extend_from_slice(history);
     messages
 }
@@ -594,7 +596,9 @@ pub(super) fn request_usage(turn: &Turn, history: &[LlmMessage]) -> crate::domai
     let (frame, current) = match turn.place {
         Place::Folder { scope, mode, web, .. } => {
             let today = today();
-            let frame = context_compaction::request_frame(&turn_context(turn, scope, mode, &today), turn.mcp, web.is_some(), &turn.features);
+            let notes = offer::notes(turn, history);
+            let ctx = prompt::TurnContext { mcp_servers: &notes, ..turn_context(turn, scope, mode, &today) };
+            let frame = context_compaction::request_parts(&ctx, turn.mcp, web.is_some(), &turn.features, history, turn.session.context_limit).0;
             // The same fingerprint the round's marker takes, so the anchor
             // compares against exactly what is about to be sent.
             let messages = request_messages(turn, history);

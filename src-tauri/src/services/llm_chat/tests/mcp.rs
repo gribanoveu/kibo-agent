@@ -137,6 +137,11 @@ fn a_deferred_tool_is_found_and_never_declared() {
     };
     assert_eq!(names(0), ["callTool", "mcp__tracker__find", "toolSearch"]);
     assert_eq!(names(1), names(0), "a search declares nothing");
+    // The search's description names the app's own waiting tools, not the
+    // server's: those are the SERVERS clause's business (CW-5 review).
+    let search = requests[0].tools.iter().find(|t| t.name == "toolSearch").expect("offered");
+    assert!(!search.description.contains("[MCP server"), "{}", search.description);
+    assert!(search.description.contains("`gitBlame`"), "{}", search.description);
     let ran = requests[2].messages.iter().find(|m| m.tool_call_id.as_deref() == Some("m1")).unwrap();
     assert!(ran.content.as_deref().unwrap().contains("list got"), "{:?}", ran.content);
     let said = requests[0].messages.iter().filter_map(|m| m.content.as_deref()).find(|c| c.contains("## MCP servers")).expect("said");
@@ -169,6 +174,22 @@ fn a_deferred_server_is_declared_up_front_while_it_fits() {
     assert!(tools.contains(&"mcp__tracker__find".to_string()), "{tools:?}");
     assert!(!tools.contains(&"toolSearch".to_string()), "nothing waits: {tools:?}");
     assert!(!tools.contains(&"mcp__tracker__purge".to_string()), "hidden stays hidden: {tools:?}");
+}
+
+/// A deferred server declared up front is named as declared: the prompt must
+/// not send the model looking for tools it can already see
+/// (`docs/69-tool-call-wrapper.md`, CW-5 review).
+#[test]
+fn a_deferred_server_declared_up_front_is_not_named_as_found() {
+    let mut h = with_deferred(harness("mcp-up-front-prompt", vec![text("hi")]));
+    h.session.context_limit = Some(200_000);
+
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+
+    let said: String = h.provider.requests()[0].messages.iter().filter_map(|m| m.content.clone()).collect::<Vec<_>>().join("\n");
+    assert!(said.contains("## MCP servers") && said.contains("### tracker"), "{said}");
+    assert!(!said.contains("found with toolSearch"), "{said}");
+    assert!(!said.contains("not declared to you"), "{said}");
 }
 
 #[test]

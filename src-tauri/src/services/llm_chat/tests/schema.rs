@@ -311,6 +311,52 @@ fn a_found_tool_survives_a_compaction() {
     assert_eq!(calls.load(Ordering::SeqCst), 1, "the found tool did not run");
 }
 
+/// Shown an earlier summary, the summarizer echoes our header; the sections
+/// are added before the file lists, so the echo's cut does not take them
+/// (`docs/69-tool-call-wrapper.md`, CW-6 review).
+#[test]
+fn an_echoed_header_does_not_take_the_files_out_of_a_compaction() {
+    let found = "Found. Call one with `callTool`: …\n\n### `mcp__tracker__find` (tracker)\nFinds things.\narguments schema: {\"type\":\"object\"}";
+    let search = LlmMessage {
+        role: LlmRole::Assistant,
+        content: None,
+        tool_call_id: None,
+        tool_calls: vec![LlmToolCall { id: "s1".into(), name: "toolSearch".into(), arguments: r#"{"query":"find"}"#.into() }],
+        native_content: None,
+        images: Vec::new(),
+    };
+    let write = LlmMessage {
+        role: LlmRole::Assistant,
+        content: None,
+        tool_call_id: None,
+        tool_calls: vec![LlmToolCall { id: "w1".into(), name: "writeFile".into(), arguments: r#"{"path":"src/a.rs","content":"x"}"#.into() }],
+        native_content: None,
+        images: Vec::new(),
+    };
+    let mut history = long_conversation();
+    history.insert(2, crate::domain::compaction::summary_message(&crate::domain::compaction::with_discovered_tools("earlier", &[])) .into());
+    history.insert(4, search);
+    history.insert(5, LlmMessage::tool_result("s1", found));
+    history.insert(6, write);
+    history.insert(7, LlmMessage::tool_result("w1", "written"));
+
+    let (mut h, _calls) = typed_server("wrapper-echo", vec![text("done")]);
+    h.session.context_limit = Some(45_000);
+
+    let outcome = h.run(|turn| stream(turn, history, vec![])).expect("turn");
+
+    let ChatStreamOutcome::Done(done) = outcome else { panic!("{outcome:?}") };
+    let summary = done
+        .history
+        .iter()
+        .find(|m| m.content.as_deref().is_some_and(|c| c.starts_with(crate::domain::compaction::SUMMARY_PREFIX)))
+        .and_then(|m| m.content.clone())
+        .expect("a summary");
+    assert!(summary.contains("<modified-files>"), "the files went with the echo: {summary}");
+    assert!(summary.contains("src/a.rs"), "{summary}");
+    assert!(summary.contains("mcp__tracker__find"), "{summary}");
+}
+
 /// A repair made before the card is still owed to the model after it: the
 /// checkpoint carries the note beside the repaired call.
 #[test]

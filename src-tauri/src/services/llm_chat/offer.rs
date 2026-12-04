@@ -27,19 +27,10 @@ pub(crate) fn tool_definitions_for(
     context_limit: Option<u32>,
 ) -> Vec<LlmToolDefinition> {
     let waiting = waiting_tools(mode, web, features);
-    let searching = history.iter().any(|message| {
-        message.tool_calls.iter().any(|call| call.name == crate::domain::mcp::TOOL_SEARCH || call.name == crate::domain::call_tool::CALL_TOOL)
-            // A compacted conversation keeps its discoveries in the summary
-            // (decision 10): that section is the search's mark as well, and
-            // the mode must not flip back under the folded history.
-            || message.content.as_deref().is_some_and(|text| text.contains(compaction::DISCOVERED_TOOLS))
-    });
-    let mut deferred: Vec<LlmToolDefinition> = waiting;
-    deferred.extend(mcp.deferred_definitions());
-    let up_front = !searching && compaction::declares_up_front(&deferred, context_limit);
+    let up_front = up_front(mode, mcp, web, features, history, context_limit);
     let mut definitions: Vec<LlmToolDefinition> = tool_definitions()
         .into_iter()
-        .filter(|definition| up_front || !deferred.iter().any(|w| w.name == definition.name))
+        .filter(|definition| up_front || !waiting.iter().any(|w| w.name == definition.name))
         .chain(if up_front { mcp.definitions_with_deferred() } else { mcp.definitions() })
         .filter(|definition| {
             ToolName::from_wire_name(&definition.name).is_some_and(|tool| {
@@ -47,7 +38,10 @@ pub(crate) fn tool_definitions_for(
             })
         })
         .map(|definition| match ToolName::from_wire_name(&definition.name) {
-            Some(ToolName::ToolSearch) => crate::services::ai_tools::tools::tool_search::definition_for(&deferred, mcp.has_deferred()),
+            // The search names the app's own waiting tools only: a server's
+            // are the `SERVERS_CLAUSE`'s business, and its tools are never
+            // "this app's own" (`docs/69-tool-call-wrapper.md`, CW-5 review).
+            Some(ToolName::ToolSearch) => crate::services::ai_tools::tools::tool_search::definition_for(&waiting, mcp.has_deferred()),
             _ => definition,
         })
         .collect();
@@ -55,6 +49,44 @@ pub(crate) fn tool_definitions_for(
         definitions.push(crate::services::ai_tools::tools::call_tool::definition());
     }
     definitions
+}
+
+/// Whether this conversation declares its waiting set up front — the app's
+/// own waiting tools and every deferred server's (`docs/69-tool-call-wrapper.md`,
+/// decision 9): nothing found yet, and the schemas together fit the window's
+/// share. All or nothing, and fixed once the conversation has searched.
+pub(crate) fn up_front(
+    mode: ConversationMode,
+    mcp: &McpTools,
+    web: bool,
+    features: &Features,
+    history: &[LlmMessage],
+    context_limit: Option<u32>,
+) -> bool {
+    let searching = history.iter().any(|message| {
+        message.tool_calls.iter().any(|call| call.name == crate::domain::mcp::TOOL_SEARCH || call.name == crate::domain::call_tool::CALL_TOOL)
+            // A compacted conversation keeps its discoveries in the summary
+            // (decision 10): that section is the search's mark as well, and
+            // the mode must not flip back under the folded history.
+            || message.content.as_deref().is_some_and(|text| text.contains(compaction::DISCOVERED_TOOLS))
+    });
+    let mut waiting = waiting_tools(mode, web, features);
+    waiting.extend(mcp.deferred_definitions());
+    !searching && compaction::declares_up_front(&waiting, context_limit)
+}
+
+/// The servers the prompt names: when the waiting set is declared up front,
+/// none of a server's tools is left for `toolSearch` to find, and the prompt
+/// must not say otherwise (`docs/69-tool-call-wrapper.md`, CW-5 review).
+pub(super) fn notes(turn: &Turn, history: &[LlmMessage]) -> Vec<crate::domain::mcp::ServerNote> {
+    let up_front = match turn.place {
+        Place::Folder { mode, web, .. } => up_front(mode, turn.mcp, web.is_some(), &turn.features, history, turn.session.context_limit),
+        Place::Chat { .. } => false,
+    };
+    if !up_front {
+        return turn.mcp.notes().to_vec();
+    }
+    turn.mcp.notes().iter().map(|note| crate::domain::mcp::ServerNote { deferred: 0, ..note.clone() }).collect()
 }
 
 /// Whether `mode` offers `tool` with the web and the features as they are.

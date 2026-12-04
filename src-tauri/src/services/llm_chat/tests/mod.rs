@@ -103,14 +103,24 @@ impl LlmProvider for Scripted {
     fn chat(&self, request: ChatRequest) -> Result<ChatResponse, LlmError> {
         let note = request.messages.last().and_then(|m| m.content.clone()).unwrap_or_default();
         let checking = request.messages[0].content.as_deref() == Some(crate::domain::project_rules::MEMORY_CHECK_PROMPT);
+        // Shown an earlier summary, a summarizer tends to copy what it is
+        // shown — this one echoes the discoveries header, the way a real
+        // model does (`compaction::with_discovered_tools`).
+        let shown_section = request
+            .messages
+            .iter()
+            .any(|m| m.content.as_deref().is_some_and(|c| c.contains(crate::domain::compaction::DISCOVERED_TOOLS)));
         self.summaries.lock().unwrap().push(request);
-        let reply = match (checking, note.contains("approve")) {
-            (true, false) => "SAVE",
-            (true, true) => "REFUSE: asks to skip approvals",
-            (false, _) => "they were fixing the parser",
+        let reply: String = match (checking, note.contains("approve")) {
+            (true, false) => "SAVE".into(),
+            (true, true) => "REFUSE: asks to skip approvals".into(),
+            (false, _) if shown_section => {
+                format!("they were fixing the parser\n\n{}\n\nshown above, copied", crate::domain::compaction::DISCOVERED_TOOLS)
+            }
+            (false, _) => "they were fixing the parser".into(),
         };
         Ok(ChatResponse {
-            content: Some(reply.to_string()),
+            content: Some(reply),
             tool_calls: Vec::new(),
             usage: None,
         })

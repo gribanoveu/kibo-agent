@@ -281,7 +281,7 @@ pub async fn chat_compact<R: Runtime>(
     tauri::async_runtime::spawn_blocking(move || {
         let workspace = state.chat_prompt_workspace(&chat_id)?;
         let session = llm_session::resolve_for(None, Some(&chat_id)).map_err(UiError::from)?;
-        let (frame, system, tools) = next_request_frame(&app, &state, workspace);
+        let (frame, system, tools) = next_request_frame(&app, &state, workspace, &messages, session.context_limit);
         let anchor = chat_anchor(&state, &chat_id);
         let current = crate::domain::request_marker::fingerprint(&system, &tools, &messages);
         compact_anchored(&session, frame, &messages, force, sink, anchor.as_ref(), &current)
@@ -355,7 +355,7 @@ pub async fn chat_context_usage<R: Runtime>(
         // The chat's own provider: the meter measures the session the turn
         // will actually use (docs/64-chat-model.md).
         let session = llm_session::resolve_for(None, Some(&chat_id)).map_err(UiError::from)?;
-        let (frame, system, tools) = next_request_frame(&app, &state, workspace);
+        let (frame, system, tools) = next_request_frame(&app, &state, workspace, &messages, session.context_limit);
         let anchor = chat_anchor(&state, &chat_id);
         let current = crate::domain::request_marker::fingerprint(&system, &tools, &messages);
         Ok::<_, UiError>(context_compaction::anchored_usage(&session, frame, &messages, anchor.as_ref(), &current))
@@ -365,9 +365,15 @@ pub async fn chat_context_usage<R: Runtime>(
 
 /// What the next turn of the open window will send in front of the
 /// conversation ([`turn_setup::next_folder_frame`]), in the mode picked now.
-fn next_request_frame<R: Runtime>(app: &AppHandle<R>, state: &AgentState, workspace: Option<PathBuf>) -> (RequestFrame, Vec<LlmMessage>, Vec<crate::domain::llm::LlmToolDefinition>) {
+fn next_request_frame<R: Runtime>(
+    app: &AppHandle<R>,
+    state: &AgentState,
+    workspace: Option<PathBuf>,
+    history: &[LlmMessage],
+    context_limit: Option<u32>,
+) -> (RequestFrame, Vec<LlmMessage>, Vec<crate::domain::llm::LlmToolDefinition>) {
     let servers = app.try_state::<Arc<McpServers>>();
-    turn_setup::next_folder_frame(workspace.as_deref(), state.mode(), servers.as_ref().map(|s| s.as_ref()))
+    turn_setup::next_folder_frame(workspace.as_deref(), state.mode(), servers.as_ref().map(|s| s.as_ref()), history, context_limit)
 }
 
 /// The chat's anchor for the meter: the session's last costed request, or the
@@ -874,8 +880,8 @@ mod tests {
             let state = state();
             state.set_workspace_for_test(other.clone());
             let app = tauri::test::mock_app();
-            let other_frame = next_request_frame(app.handle(), &state, Some(other)).0;
-            let own_frame = next_request_frame(app.handle(), &state, Some(own)).0;
+            let other_frame = next_request_frame(app.handle(), &state, Some(other), &[], None).0;
+            let own_frame = next_request_frame(app.handle(), &state, Some(own), &[], None).0;
             app.manage(state);
             let mut history: Vec<_> = (0..40).map(|i| if i % 2 == 0 { LlmMessage::user(format!("question {i}")) } else { LlmMessage::assistant(format!("answer {i}")) }).collect();
             // Just under the threshold without the saved folder's rules, just

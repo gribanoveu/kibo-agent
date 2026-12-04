@@ -499,6 +499,14 @@ pub fn with_file_lists(summary: &str, folded: &[LlmMessage]) -> String {
     out
 }
 
+/// The summary as the compacted history takes it: the discoveries section and
+/// the file lists, in the one order where a header the summarizer copied
+/// cannot take the lists off with it — the section first, the lists after
+/// (`docs/69-tool-call-wrapper.md`, decisions 10 and CW-6 review).
+pub fn summarized(summary: &str, folded: &[LlmMessage]) -> String {
+    with_file_lists(&with_discovered_tools(summary, folded), folded)
+}
+
 /// Where the summary says what `toolSearch` found: the search's result is
 /// folded like the rest of the history, and the schemas went with it
 /// (`docs/69-tool-call-wrapper.md`, decision 10). Call the found tool by its
@@ -542,15 +550,26 @@ fn block_name(block: &str) -> Option<&str> {
 /// Deduplicated by name, newest schema first; an earlier section is
 /// replaced, not repeated.
 pub fn with_discovered_tools(summary: &str, folded: &[LlmMessage]) -> String {
+    // Only a `toolSearch`'s own answers, matched by the call that asked: any
+    // other result may quote this format — a file read that documents it —
+    // and a block scraped from there would stay in the summary for good.
+    let searches: std::collections::HashSet<String> = folded
+        .iter()
+        .flat_map(|m| &m.tool_calls)
+        .map(crate::domain::call_tool::resolved)
+        .filter(|call| call.name == crate::domain::mcp::TOOL_SEARCH)
+        .map(|call| call.id)
+        .collect();
     let mut found: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
     for message in folded {
+        let is_search_result = message.tool_call_id.as_deref().is_some_and(|id| searches.contains(id));
         let text = match message.role {
-            LlmRole::Tool => message.content.as_deref().unwrap_or_default(),
+            LlmRole::Tool if is_search_result => message.content.as_deref().unwrap_or_default(),
             LlmRole::User => message.content.as_deref().and_then(|c| c.strip_prefix(SUMMARY_PREFIX)).unwrap_or_default(),
             _ => continue,
         };
-        // A summary carries its section after our header; a tool result
-        // carries the search's blocks itself. Both are parsed the same way.
+        // A summary carries its section after our header; a search's result
+        // carries the blocks itself. Both are parsed the same way.
         let text = match text.find(DISCOVERED_TOOLS) {
             Some(at) => &text[at + DISCOVERED_TOOLS.len()..],
             None if message.role == LlmRole::Tool => text,
@@ -1402,6 +1421,17 @@ mod tests {
 
         assert_eq!(with_file_lists("S.", &history), "S.\n\n<modified-files>\na.rs\n</modified-files>");
     }
+    fn search_call(id: &str) -> LlmMessage {
+        LlmMessage {
+            role: LlmRole::Assistant,
+            content: None,
+            tool_call_id: None,
+            tool_calls: vec![crate::domain::llm::LlmToolCall { id: id.into(), name: "toolSearch".into(), arguments: "{}".into() }],
+            native_content: None,
+            images: Vec::new(),
+        }
+    }
+
     fn found(name: &str, schema: &str) -> String {
         format!("Found. Call one with `callTool`: …\n\n### `{name}` (tracker)\nFinds things.\narguments schema: {schema}")
     }
@@ -1411,6 +1441,7 @@ mod tests {
     #[test]
     fn the_schemas_of_found_tools_ride_into_the_summary() {
         let folded = vec![
+            search_call("s1"),
             LlmMessage::tool_result("s1", found("mcp__gh__get", r#"{"type":"object"}"#)),
             LlmMessage::assistant("they were fixing the parser"),
         ];
@@ -1427,18 +1458,96 @@ mod tests {
     /// decision 10).
     #[test]
     fn a_second_compaction_keeps_the_discoveries() {
-        let earlier = with_discovered_tools("first summary", &[LlmMessage::tool_result("s1", found("mcp__gh__get", r#"{"old":true}"#))]);
+        let earlier = with_discovered_tools("first summary", &[search_call("s1"), LlmMessage::tool_result("s1", found("mcp__gh__get", r#"{"old":true}"#))]);
         // The earlier summary as a compaction leaves it: prefixed, so the
         // section is read back out of it.
         let folded = vec![
             summary_message(&earlier),
+            search_call("s2"),
             LlmMessage::tool_result("s2", found("mcp__gh__get", r#"{"new":true}"#)),
+            search_call("s3"),
             LlmMessage::tool_result("s3", found("mcp__gh__list", r#"{"type":"object"}"#)),
         ];
         let summary = with_discovered_tools("second summary", &folded);
         assert_eq!(summary.matches(DISCOVERED_TOOLS).count(), 1, "{summary}");
         assert!(summary.contains("{\"new\":true}") && !summary.contains("{\"old\":true}"), "{summary}");
         assert!(summary.contains("mcp__gh__get") && summary.contains("mcp__gh__list"), "{summary}");
+    }
+
+    /// The composition order is what keeps a copied header from taking the
+    /// file lists with it (`docs/69-tool-call-wrapper.md`, CW-6 review).
+    #[test]
+    fn the_lists_survive_a_copied_header() {
+        let echoed = format!("they fixed it\n\n{DISCOVERED_TOOLS}\n\n### `mcp__gh__old` (tracker)\nd\narguments schema: {{\"old\":true}}");
+        let folded = vec![
+            search_call("s1"),
+            LlmMessage::tool_result("s1", found("mcp__gh__new", r#"{"new":true}"#)),
+            LlmMessage {
+                role: LlmRole::Assistant,
+                content: None,
+                tool_call_id: None,
+                tool_calls: vec![crate::domain::llm::LlmToolCall { id: "w1".into(), name: "writeFile".into(), arguments: r#"{"path":"src/a.rs","content":"x"}"#.into() }],
+                native_content: None,
+                images: Vec::new(),
+            },
+            LlmMessage::tool_result("w1", "written"),
+        ];
+        let out = summarized(&echoed, &folded);
+        assert!(out.contains(MODIFIED_FILES) && out.contains("src/a.rs"), "the lists went with the echo: {out}");
+        assert!(out.contains("### `mcp__gh__new`"), "{out}");
+        assert_eq!(out.matches(DISCOVERED_TOOLS).count(), 1, "{out}");
+    }
+
+    /// A summary that echoed our header — the summarizer is shown the old
+    /// summary — must not take the file lists with it: the section is added
+    /// before them (`docs/69-tool-call-wrapper.md`, CW-6 review).
+    #[test]
+    fn an_echoed_header_does_not_take_the_files_with_it() {
+        let echoed = format!("they fixed it\n\n{DISCOVERED_TOOLS}\n\n### `mcp__gh__old` (tracker)\nd\narguments schema: {{\"old\":true}}");
+        let search = LlmMessage {
+            role: LlmRole::Assistant,
+            content: None,
+            tool_call_id: None,
+            tool_calls: vec![crate::domain::llm::LlmToolCall { id: "s1".into(), name: "toolSearch".into(), arguments: r#"{"query":"get"}"#.into() }],
+            native_content: None,
+            images: Vec::new(),
+        };
+        let folded = vec![
+            summary_message(&echoed),
+            search,
+            LlmMessage::tool_result("s1", found("mcp__gh__new", r#"{"new":true}"#)),
+            LlmMessage {
+                role: LlmRole::Assistant,
+                content: None,
+                tool_call_id: None,
+                tool_calls: vec![crate::domain::llm::LlmToolCall { id: "w1".into(), name: "writeFile".into(), arguments: r#"{"path":"src/a.rs","content":"x"}"#.into() }],
+                native_content: None,
+                images: Vec::new(),
+            },
+            LlmMessage::tool_result("w1", "written"),
+        ];
+        let summary = with_file_lists(&with_discovered_tools("they fixed it", &folded), &folded);
+        // An earlier section is carried (it is ours, copied by the model);
+        // the new schema joins it, the lists survive the cut.
+        assert_eq!(summary.matches(DISCOVERED_TOOLS).count(), 1, "{summary}");
+        assert!(summary.contains("### `mcp__gh__new`"), "{summary}");
+        assert!(summary.contains(MODIFIED_FILES) && summary.contains("src/a.rs"), "the files went with it: {summary}");
+    }
+
+    /// Only a search's own answer contributes: a file that documents the
+    /// format, read in the folded part, must not become a tool (`CW-6` review).
+    #[test]
+    fn only_a_searchs_result_contributes_discoveries() {
+        let read = LlmMessage {
+            role: LlmRole::Assistant,
+            content: None,
+            tool_call_id: None,
+            tool_calls: vec![crate::domain::llm::LlmToolCall { id: "r1".into(), name: "readFile".into(), arguments: r#"{"path":"docs/format.md"}"#.into() }],
+            native_content: None,
+            images: Vec::new(),
+        };
+        let folded = vec![read, LlmMessage::tool_result("r1", found("mcp__gh__fake", r#"{"type":"object"}"#))];
+        assert_eq!(with_discovered_tools("plain", &folded), "plain");
     }
 
     /// The share is exactly ten percent: at it the waiting set is declared,
