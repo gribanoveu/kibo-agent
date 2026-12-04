@@ -399,6 +399,44 @@ fn a_cleared_read_is_gone_from_the_history_and_from_the_turn() {
     }
 }
 
+/// The same turn the other way round: the old results are small, the three
+/// the model works with are big. The request is over the trigger and there is
+/// plenty that could go, but none of it pays for its miss — so nothing goes,
+/// and the write of the file read in round 1 needs no second read.
+#[test]
+fn old_results_too_small_for_their_miss_are_not_cleared() {
+    let read = |id: &str, path: &str| wants(id, "readFile", &format!(r#"{{"path":"{path}"}}"#));
+    let h = harness(
+        "chat-clearing-small",
+        vec![
+            asks(vec![read("r1", "a.txt")]),
+            asks(vec![read("r2", "b.txt")]),
+            asks(vec![read("r3", "c.txt")]),
+            asks(vec![read("r4", "d.txt")]),
+            asks(vec![read("r5", "e.txt")]),
+            asks(vec![read("r6", "f.txt")]),
+            asks(vec![wants("w", "writeFile", r#"{"path":"a.txt","content":"new"}"#)]),
+            text("done"),
+        ],
+    );
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        std::fs::write(h.root.join(name), name.repeat(6_000 / name.len())).unwrap();
+    }
+    for name in ["d.txt", "e.txt", "f.txt"] {
+        std::fs::write(h.root.join(name), name.repeat(96_000 / name.len())).unwrap();
+    }
+
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
+    let requests = h.provider.requests();
+    let over = crate::domain::compaction::estimate_tokens(&requests[6].messages);
+    assert!(over >= result_clearing::FALLBACK_TRIGGER_TOKENS, "the request is over the trigger: {over}");
+    for (n, request) in requests.iter().enumerate() {
+        let stubs = tool_contents(request).iter().filter(|c| c.starts_with(result_clearing::STUB_PREFIX)).count();
+        assert_eq!(stubs, 0, "request {n} has a stub");
+    }
+    assert_eq!(std::fs::read_to_string(h.root.join("a.txt")).unwrap(), "new", "written without a second read");
+}
+
 /// Only results the model can re-derive from the transcript are worth
 /// suppressing. A write confirmation is one line and has to be seen every
 /// time, and an error is worth repeating as often as it happens.

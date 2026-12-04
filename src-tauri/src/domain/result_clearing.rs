@@ -20,9 +20,9 @@
 //!   follow, not at once. A fixed trigger of 60k cleared a 260k window a
 //!   quarter full, and a model documenting a repository read the same files
 //!   three and four times over, each copy cleared before it was done.
-//! * **In bulk.** When it does happen, everything eligible goes at once, and
-//!   only if that frees at least as much as the miss costs — one miss per
-//!   batch, not one per result per round.
+//! * **In bulk.** When it does happen, the fewest results that free at least
+//!   as much as the miss costs go at once, taken from the newest end — one
+//!   miss per batch, not one per result per round.
 //! * **Deterministically.** A stub is a function of the call alone, so the
 //!   new prefix is cached from the next round on like any other.
 //!
@@ -46,9 +46,9 @@ use super::llm::{LlmMessage, LlmRole};
 
 /// How full the window the request must be before anything is cleared.
 /// A percentage for the reason compaction's is: the comparison is exact.
-// ponytail: clears everything eligible once over it; clearing oldest-first
-// down to a target would keep more of what the model may still need, if the
-// bench shows re-reads after a clearing.
+// ponytail: clears the fewest results that pay for their miss, from the newest
+// end; a batch sized by window pressure would free more, if the bench shows
+// the turn hitting the fold with old results still in place.
 pub const TRIGGER_PERCENT: u64 = 85;
 
 /// The trigger, in estimated request tokens, for a model whose window is not
@@ -128,16 +128,28 @@ pub fn plan(
             Some((Cleared { index, tool: call.name.clone(), arguments: call.arguments.clone(), stub }, tokens))
         })
         .collect();
-    let freed: usize = candidates.iter().map(|(c, tokens)| tokens - estimate_text_tokens(&c.stub)).sum();
-    // What the miss costs: everything from the earliest stub on is read again
-    // at full price, and what the batch frees is no longer in it. Worth it
-    // only when it frees at least as much as it devalues.
-    let earliest = candidates.first().map_or(0, |(cleared, _)| cleared.index);
-    let devalued = estimate_tokens(&history[earliest..]).saturating_sub(freed);
-    if freed < devalued {
-        return Vec::new();
+    // From the newest candidate to the oldest: the cache breaks at the
+    // earliest stub, so the cheapest batch that pays for its miss is the
+    // shortest run from the tail. What the miss costs is the history from
+    // the earliest stub of the batch on, as the next request will carry it;
+    // it grows here by the stretch between two candidates, and what the
+    // batch frees by each result it takes.
+    let mut batch: Vec<Cleared> = Vec::new();
+    let mut freed = 0;
+    let mut region = 0;
+    let mut boundary = history.len();
+    for (cleared, tokens) in candidates.iter().rev() {
+        region += estimate_tokens(&history[cleared.index..boundary]);
+        boundary = cleared.index;
+        freed += tokens - estimate_text_tokens(&cleared.stub);
+        batch.push(cleared.clone());
+        let devalued = region.saturating_sub(freed);
+        if freed >= devalued {
+            batch.reverse();
+            return batch;
+        }
     }
-    candidates.into_iter().map(|(cleared, _)| cleared).collect()
+    Vec::new()
 }
 
 /// Where the protected tail begins: the assistant message that opened the
@@ -226,19 +238,21 @@ mod tests {
         assert!(!plan(&history, FALLBACK_TRIGGER_TOKENS, None, &|_| false).is_empty(), "the instructions count too");
     }
 
-    /// Over the trigger, every old result goes in one batch; the latest
-    /// rounds' stay.
+    /// Over the trigger, the fewest old results that pay for their miss go in
+    /// one batch. The oldest of them would pay as well, and stays: the cache
+    /// breaks at the earliest stub, so the later it sits the less it costs.
     #[test]
-    fn over_the_trigger_old_results_go_together_and_recent_ones_stay() {
+    fn over_the_trigger_the_fewest_old_results_that_pay_for_their_miss_go() {
         let history = turn(8, 10_000);
         let cleared = plan_of(&history, None);
         let indices: Vec<usize> = cleared.iter().map(|c| c.index).collect();
-        // Rounds 0..5 are old; 5, 6 and 7 are the last three.
-        assert_eq!(indices, vec![2, 4, 6, 8, 10]);
+        // Rounds 0..5 are old; 5, 6 and 7 are the last three. Round 0 is
+        // left: rounds 1..5 alone already free more than the miss they cost.
+        assert_eq!(indices, vec![4, 6, 8, 10]);
         assert_eq!(cleared[0].tool, "readFile");
-        assert_eq!(cleared[0].arguments, r#"{"path":"f0.txt"}"#);
+        assert_eq!(cleared[0].arguments, r#"{"path":"f1.txt"}"#);
         assert!(cleared[0].stub.starts_with(STUB_PREFIX));
-        assert!(cleared[0].stub.contains(r#"readFile {"path":"f0.txt"}"#), "{}", cleared[0].stub);
+        assert!(cleared[0].stub.contains(r#"readFile {"path":"f1.txt"}"#), "{}", cleared[0].stub);
     }
 
     /// Over the trigger, but too little to free: wait for a batch worth the
@@ -368,36 +382,54 @@ mod tests {
         }
     }
 
-    /// The same ten reads with nothing much after them: they free more than
-    /// the miss costs and go — however long the conversation before them,
-    /// since the miss starts at the earliest stub and not at the top.
+    /// The same ten reads with a short tail after them: the newest one alone
+    /// frees more than the miss from its stub on costs, and goes — however
+    /// long the conversation before it, since the miss starts at that stub
+    /// and not at the top.
     #[test]
-    fn old_results_that_are_the_bulk_of_the_request_go() {
+    fn the_newest_old_result_alone_pays_for_its_miss() {
         for before in [0, 45] {
-            let history = chat(before, 10, 3, 0);
+            let mut history = vec![LlmMessage::user("go")];
+            for n in 0..before + 10 {
+                push_round(&mut history, n, if n < before { MIN_RESULT_TOKENS - 100 } else { 2_900 });
+            }
+            for n in before + 10..before + 13 {
+                push_round(&mut history, n, 10);
+            }
             let cleared = plan_of(&history, window_of(&history, TRIGGER_PERCENT));
-            assert_eq!(cleared.len(), 10, "{before} rounds before the batch");
-            assert_eq!(cleared[0].index, 2 + 2 * before, "from the first read of the batch");
+            assert_eq!(cleared.len(), 1, "{before} rounds before the batch");
+            assert_eq!(cleared[0].index, 2 + 2 * (before + 9), "the newest read of the batch");
         }
     }
 
-    /// A batch split by a long stretch of small reads: the miss starts at the
-    /// earliest stub, so the stretch is devalued too, and the whole batch waits.
+    /// Two big reads with a stretch of small ones between them and a heavy
+    /// tail: the newest alone does not pay, and together they do not either —
+    /// the miss starts at the earliest stub of the batch, so the stretch is
+    /// devalued too.
     #[test]
     fn the_miss_starts_at_the_earliest_stub() {
-        let mut history = chat(0, 10, 0, 0);
-        let mut n = 10;
-        while estimate_tokens(&history) < 100_000 {
+        let mut history = vec![LlmMessage::user("go")];
+        push_round(&mut history, 0, 10_000);
+        for n in 1..4 {
             push_round(&mut history, n, MIN_RESULT_TOKENS - 100);
-            n += 1;
         }
-        for _ in 0..10 {
-            push_round(&mut history, n, 2_900);
-            n += 1;
+        push_round(&mut history, 4, 10_000);
+        for n in 5..8 {
+            push_round(&mut history, n, 6_000);
         }
-        for _ in 0..3 {
-            push_round(&mut history, n, MIN_RESULT_TOKENS - 100);
-            n += 1;
+        assert_eq!(plan_of(&history, window_of(&history, TRIGGER_PERCENT)), vec![]);
+    }
+
+    /// A result that already begins like a stub is left alone however big it
+    /// is: clearing it again would say nothing new and cost a miss.
+    #[test]
+    fn an_already_cleared_result_is_never_cleared_again() {
+        let mut history = vec![LlmMessage::user("go")];
+        push_round(&mut history, 0, 10_000);
+        history.push(call("c1", "readFile", r#"{"path":"f.txt"}"#));
+        history.push(LlmMessage::tool_result("c1", format!("{STUB_PREFIX} {}", tokens(30_000))));
+        for n in 2..5 {
+            push_round(&mut history, n, 10);
         }
         assert_eq!(plan_of(&history, window_of(&history, TRIGGER_PERCENT)), vec![]);
     }
