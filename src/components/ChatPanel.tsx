@@ -664,7 +664,7 @@ const emptyTool = {
  * The flat block stream, grouped the way the prototype draws it: a user bubble
  * opens a turn, and everything until the next one belongs to the agent.
  */
-type Group = { role: "user" | "agent" | "notice"; blocks: Block[] };
+type Group = { role: "user" | "agent" | "notice"; blocks: Block[]; start: number };
 
 function group(blocks: Block[]): Group[] {
   const groups: Group[] = [];
@@ -680,7 +680,7 @@ function group(blocks: Block[]): Group[] {
           : "agent";
     const last = groups[groups.length - 1];
     if (!last || last.role !== role || block.kind === "user" || role === "notice") {
-      groups.push({ role, blocks: [block] });
+      groups.push({ role, blocks: [block], start: groups.reduce((n, g) => n + g.blocks.length, 0) });
     } else {
       last.blocks.push(block);
     }
@@ -1136,10 +1136,16 @@ export function Transcript({
     setAnchoredTo(chatId ?? null);
     setDrawn(WINDOW_BLOCKS);
   }
-  const from = Math.max(0, turn.blocks.length - drawn);
   // The whole thread is grouped anyway: the clock and the "Worked for" line
   // read the turn's own start, which may sit above the window.
   const groups = group(turn.blocks);
+  // The cut falls between groups, never inside one: a run folded in a group
+  // would count only the calls the window kept ("Edited 299 files" for 400),
+  // and its key — its first block — would move as the window moves, rebuilding
+  // an open run shut on every block of a streaming turn.
+  const want = Math.max(0, turn.blocks.length - drawn);
+  const cut = groups.find((group_) => group_.start + group_.blocks.length > want);
+  const from = cut?.start ?? 0;
   const visible = from > 0 ? group(turn.blocks.slice(from)) : groups;
   // Where the window begins among the groups: `workedFooter` reads both
   // neighbours of a group, and only the full list knows the one above.

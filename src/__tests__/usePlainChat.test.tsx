@@ -106,6 +106,18 @@ describe("a turn in a role", () => {
     },
   };
 
+  /// The transcript's rows are memoised by their props: a handler rebuilt on
+  /// every render walks all 300 visible blocks per frame.
+  test("decide keeps the identity the rows are compared by", async () => {
+    results.plain_chat_send = card;
+    const { result } = renderHook(() => usePlainChat());
+    const first = result.current.decide;
+    await act(async () => {
+      await result.current.send("delete it");
+    });
+    expect(result.current.decide).toBe(first);
+  });
+
   /// The stream sends a delta per token and the window draws once a frame
   /// (`docs/69-chat-thread-performance.md`, TP-3) — in Chat mode as in the agent's.
   test("a burst of deltas is drawn once, with all of it", async () => {

@@ -518,7 +518,9 @@ export function usePlainChat(
     }
   };
 
-  const decide = async (decisions: ToolCallDecision[], always: string[] = []) => {
+  // Steady across renders: the transcript's rows and bubbles are memoised by
+  // their props, and this one is handed to every row of Chat mode.
+  const decide = useCallback(async (decisions: ToolCallDecision[], always: string[] = []) => {
     const session = active.current;
     const before = session.turn;
     const checkpoint = before.checkpoint;
@@ -537,7 +539,7 @@ export function usePlainChat(
       session.error = errorText(e);
       setTurn(session, () => before);
     }
-  };
+  }, [finish, lastKubeconfig, setTurn]);
 
   const stop = () => {
     const session = active.current;

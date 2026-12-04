@@ -200,6 +200,22 @@ describe("a long thread's window", () => {
     expect(screen.getByText("Show earlier messages")).toBeTruthy();
   });
 
+  /// The cut falls between groups, never inside one: a run is folded from the
+  /// blocks it is given, so half a run would count half its calls — and its key
+  /// would move with the window, rebuilding an open run shut.
+  test("never cuts a run in half", () => {
+    const calls: Block[] = [{ kind: "user", id: "user:0", text: "fix them all" }];
+    for (let i = 0; i < 400; i++) {
+      calls.push({ kind: "tool", id: `tool:${i + 1}`, round: 1, name: "readFile", arguments: JSON.stringify({ path: `src/${i}.ts` }), status: "done", output: "" });
+    }
+    const { container } = panel(state(calls));
+    const runs = container.querySelectorAll(".tool-run");
+    expect(runs).toHaveLength(1);
+    expect(runs[0].querySelector("summary")?.textContent).toMatch(/400/);
+    // The question is what the window hides: the run is one group, drawn whole.
+    expect(screen.queryByText("fix them all")).toBeNull();
+  });
+
   /// A turn longer than the window still says how long it worked: the window
   /// is what is drawn, not what is known.
   test("a turn longer than the window keeps its worked time", () => {

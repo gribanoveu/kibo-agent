@@ -674,7 +674,7 @@ export default function App() {
             // The reason comes back from the call: the hook's error is a render behind.
             if (folded !== true) toast.show(typeof folded === "string" ? folded : t("ui.chat.nothing_to_fold"));
           }}
-          onRewind={rewinding.ask}
+          onRewind={rewindTo}
           pages={
             plain.role === "prototype"
               ? {
