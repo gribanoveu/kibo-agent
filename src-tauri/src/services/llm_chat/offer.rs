@@ -67,8 +67,15 @@ pub(crate) fn up_front(
         message.tool_calls.iter().any(|call| call.name == crate::domain::mcp::TOOL_SEARCH || call.name == crate::domain::call_tool::CALL_TOOL)
             // A compacted conversation keeps its discoveries in the summary
             // (decision 10): that section is the search's mark as well, and
-            // the mode must not flip back under the folded history.
-            || message.content.as_deref().is_some_and(|text| text.contains(compaction::DISCOVERED_TOOLS))
+            // the mode must not flip back under the folded history. Only a
+            // summary's own text counts — a result that quotes the header
+            // (a file read, a grep hit) is not a search.
+            || (message.role == LlmRole::User
+                && message
+                    .content
+                    .as_deref()
+                    .and_then(|text| text.strip_prefix(compaction::SUMMARY_PREFIX))
+                    .is_some_and(|text| text.contains(compaction::DISCOVERED_TOOLS)))
     });
     let mut waiting = waiting_tools(mode, web, features);
     waiting.extend(mcp.deferred_definitions());

@@ -245,6 +245,33 @@ fn a_small_waiting_set_is_declared_from_the_first_request() {
     assert!(!tools.contains(&"callTool".to_string()), "{tools:?}");
 }
 
+/// A result that merely quotes the discoveries header — a file read, a grep
+/// hit — is not a search: the mode stays up front (`CW-5` review).
+#[test]
+fn a_quoted_header_in_a_tool_result_is_not_search_mode() {
+    let quoted = format!("line 240: pub const DISCOVERED_TOOLS: &str = \"{}\";", crate::domain::compaction::DISCOVERED_TOOLS);
+    let history = vec![
+        LlmMessage::user("look at compaction"),
+        LlmMessage {
+            role: LlmRole::Assistant,
+            content: None,
+            tool_call_id: None,
+            tool_calls: vec![LlmToolCall { id: "r1".into(), name: "readFile".into(), arguments: r#"{"path":"src/compaction.rs"}"#.into() }],
+            native_content: None,
+            images: Vec::new(),
+        },
+        LlmMessage::tool_result("r1", quoted),
+    ];
+    let mut h = harness("ratchet-quote", vec![text("hi")]);
+    h.session.context_limit = Some(200_000);
+
+    h.run(|turn| stream(turn, history, vec![])).expect("finishes");
+
+    let tools = tool_names(&h.provider.requests()[0]);
+    assert!(tools.contains(&"gitBlame".to_string()), "the mode flipped: {tools:?}");
+    assert!(!tools.contains(&"toolSearch".to_string()), "{tools:?}");
+}
+
 /// The mode is fixed for the conversation: once a search is in the history,
 /// a wider window does not declare the waiting set any more.
 #[test]

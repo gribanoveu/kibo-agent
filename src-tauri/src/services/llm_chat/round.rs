@@ -216,12 +216,19 @@ fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass:
         let inner = match crate::domain::call_tool::unfold(call) {
             Ok(inner) => inner,
             Err(e) => {
+                // A wrapper that cannot be read is still a call the model
+                // spent a round on.
+                targets.push(call.clone());
                 checked.push(call.clone());
                 refusals.push((call.clone(), e));
                 continue;
             }
         };
         let target = inner.clone().unwrap_or_else(|| call.clone());
+        // Every call of the round costs it, refused ones included: a model
+        // that keeps sending refused calls must not spin for free
+        // (`round_cost`).
+        targets.push(target.clone());
         match preflight(turn, &state.reads, &target).and_then(|()| checked_call(turn, &target)) {
             Ok((ran, note)) => {
                 if let Some(note) = note {
@@ -231,7 +238,6 @@ fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass:
                     Some(_) => crate::domain::call_tool::rewrap(call, &ran),
                     None => ran.clone(),
                 });
-                targets.push(ran.clone());
                 runnable.push(ran);
             }
             Err(e) => {
@@ -309,7 +315,12 @@ fn refuse(
     report_call(events, round, call);
     let args = parse_tool_call(call).map_or(serde_json::Value::Null, |p| tool_call_log::redact_args(&p));
     log_call(turn, round, call, args, CallStatus::Error, Some(tool_call_log::redact_error(e)), None, Instant::now());
-    let message = format!("{TOOL_ERROR_PREFIX}{e}");
+    let mut message = format!("{TOOL_ERROR_PREFIX}{e}");
+    // A name no tool has is what a `callTool` with a wrong name looks like;
+    // the way to it is the search (`docs/69-tool-call-wrapper.md`, decision 5).
+    if matches!(e, crate::domain::tools::ToolError::UnknownTool(_)) && offers_search(turn, &state.history) {
+        message.push_str(" — find it with `toolSearch` first, and call it through `callTool`.");
+    }
     pass.settled.push(Settled {
         tool: call.name.clone(),
         arguments: call.arguments.clone(),
@@ -318,6 +329,18 @@ fn refuse(
     });
     report_result(events, round, &call.id, None, Some(&message), Vec::new());
     state.history.push(tool_message(&call.id, truncated_round_note(round_truncated, true, message)));
+}
+
+/// Whether this turn offers `toolSearch` — the advice an unknown name
+/// deserves only where there is a search to make.
+fn offers_search(turn: &Turn, history: &[LlmMessage]) -> bool {
+    match turn.place {
+        Place::Folder { mode, web, .. } => {
+            offer::offered_here(mode, web.is_some(), &turn.features, ToolName::ToolSearch)
+                && !crate::services::llm_chat::up_front(mode, turn.mcp, web.is_some(), &turn.features, history, turn.session.context_limit)
+        }
+        Place::Chat { .. } => false,
+    }
 }
 
 /// The schema a call is checked against: the server's for an MCP tool, the

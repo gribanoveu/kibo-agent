@@ -357,6 +357,51 @@ fn an_echoed_header_does_not_take_the_files_out_of_a_compaction() {
     assert!(summary.contains("mcp__tracker__find"), "{summary}");
 }
 
+/// A refused call is a call: it costs the round its weight, or a model that
+/// keeps sending refusals spins for free (`round_cost`).
+#[test]
+fn a_refused_call_costs_the_loop_its_budget() {
+    let steps = vec![
+        asks(vec![wants("c1", "callTool", r#"{"name":"noSuchTool","arguments":{}}"#)]),
+        asks(vec![wants("c2", "callTool", r#"{"name":"anotherGhost","arguments":{}}"#)]),
+        text("done"),
+    ];
+    let (mut h, _calls) = typed_server("wrapper-budget", steps);
+    // A narrow window keeps `callTool` offered.
+    h.session.context_limit = Some(1_000);
+    h.session.limits.budget = 2;
+
+    let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
+
+    let ChatStreamOutcome::Done(done) = outcome else { panic!("{outcome:?}") };
+    assert!(done.limit_reached.is_some(), "the budget never ran out: {done:?}");
+    assert_eq!(h.provider.requests().len(), 2, "a third round was asked for");
+}
+
+/// An unknown name under `callTool` says how to find the right one
+/// (`docs/69-tool-call-wrapper.md`, decision 5).
+#[test]
+fn an_unknown_name_says_to_search_first() {
+    let steps = vec![
+        asks(vec![wants("c1", "callTool", r#"{"name":"noSuchTool","arguments":{}}"#)]),
+        text("done"),
+    ];
+    let (mut h, _calls) = typed_server("wrapper-advice", steps);
+    h.session.context_limit = Some(1_000);
+
+    let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
+
+    let ChatStreamOutcome::Done(done) = outcome else { panic!("{outcome:?}") };
+    let said = done
+        .history
+        .iter()
+        .find(|m| m.tool_call_id.as_deref() == Some("c1"))
+        .and_then(|m| m.content.clone())
+        .expect("a refusal");
+    assert!(said.contains("unknown tool: noSuchTool"), "{said}");
+    assert!(said.contains("`toolSearch` first"), "{said}");
+}
+
 /// A repair made before the card is still owed to the model after it: the
 /// checkpoint carries the note beside the repaired call.
 #[test]

@@ -271,7 +271,11 @@ impl<'a> State<'a> {
         // call the app accepts today must not become an error once the check
         // stands in front of it (cw-2). Where the schema allows null, or the
         // property is one the schema does not require.
-        if value.is_string() && (allows_null(schema) || optional) {
+        // A value the schema takes as it is never becomes "not set": a text
+        // field's `""` is a value, and only a field that cannot hold text —
+        // or one the schema lets be null — reads a nullish spelling as unset
+        // (`docs/69-tool-call-wrapper.md`, CW-2 review).
+        if value.is_string() && (allows_null(schema) || (optional && single_type(schema) != Some("string"))) {
             let text = value.as_str().unwrap_or_default().to_string();
             if NULLISH.iter().any(|s| s.eq_ignore_ascii_case(text.trim())) {
                 self.repairs.push(format!("{}: {} → null (sent as a string)", shown(path), quote(&text)));
@@ -970,5 +974,34 @@ mod tests {
         let started = std::time::Instant::now();
         let _ = check(&schema, json!({ "x": "bad" }));
         assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    }
+
+    /// A value the schema takes as sent is never rewritten because another
+    /// argument of the same call needed a repair (CW-2 review): an empty
+    /// string is a value for a text field, and an MCP tool would get `null`
+    /// it never asked for.
+    #[test]
+    fn an_empty_string_that_fits_a_text_field_stays() {
+        let schema = json!({
+            "type": "object",
+            "properties": {
+                "path": { "type": "string" },
+                "label": { "type": "string" },
+                "startLine": { "type": "integer" }
+            },
+            "required": ["path"]
+        });
+        let checked = check(&schema, json!({ "path": "a.txt", "label": "", "startLine": "2" })).expect("checked");
+        assert_eq!(checked.value["label"], json!(""), "a valid value was nulled");
+        assert_eq!(checked.value["startLine"], json!(2), "the repair that was owed");
+        assert!(!checked.repairs.iter().any(|r| r.contains("label")), "{:?}", checked.repairs);
+        // A field that cannot hold text still reads a nullish spelling as unset.
+        let numbers = json!({
+            "type": "object",
+            "properties": { "count": { "type": "integer" }, "n": { "type": "integer" } },
+            "required": ["n"]
+        });
+        let checked = check(&numbers, json!({ "count": "", "n": "5" })).expect("checked");
+        assert_eq!(checked.value["count"], serde_json::Value::Null);
     }
 }
