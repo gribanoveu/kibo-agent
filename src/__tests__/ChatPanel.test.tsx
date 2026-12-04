@@ -16,6 +16,14 @@ const state = (blocks: Block[], over: Partial<TurnState> = {}): TurnState => ({
   ...over,
 });
 
+/** A run builds its rows when it is opened, as a click on its line does in the
+ *  window; the tests below that read a row open it first. */
+const openRuns = () => {
+  for (const run of document.querySelectorAll("details.tool-run")) {
+    fireEvent.click(run.querySelector("summary") as HTMLElement);
+  }
+};
+
 const panel = (turn: TurnState, onDecide = () => {}) =>
   render(
     <ChatPanel
@@ -119,6 +127,7 @@ describe("a tool row", () => {
 
   test("shows what it did without being expanded", () => {
     panel(state([read]));
+    openRuns();
 
     expect(screen.getByText("Read")).toBeDefined();
     expect(screen.getByText("TaxService.java")).toBeDefined();
@@ -128,9 +137,38 @@ describe("a tool row", () => {
 
   test("and the body only when asked", () => {
     panel(state([read]));
+    openRuns();
 
     fireEvent.click(screen.getByText("Read"));
     expect(screen.getByText(/income = null/)).toBeDefined();
+  });
+});
+
+describe("a folded run's rows", () => {
+  const call = (id: string): Block => ({
+    kind: "tool",
+    id,
+    round: 1,
+    name: "readFile",
+    arguments: JSON.stringify({ path: "a.rs" }),
+    status: "done",
+    output: "",
+  });
+
+  /// Two thousand calls in a collapsed run are a line, not two thousand rows
+  /// (`docs/69-chat-thread-performance.md`, TP-2) — and once opened, they stay,
+  /// so opening it again does not build them anew.
+  test("are built when the run is opened, and stay built after it closes", () => {
+    const { container } = panel(
+      state([call("c1"), call("c2"), call("c3"), { kind: "message", id: "m1", round: 1, text: "done" } as Block]),
+    );
+    expect(container.querySelectorAll(".tool-item")).toHaveLength(0);
+
+    openRuns();
+    expect(container.querySelectorAll(".tool-item")).toHaveLength(3);
+
+    openRuns();
+    expect(container.querySelectorAll(".tool-item")).toHaveLength(3);
   });
 });
 
@@ -166,6 +204,7 @@ describe("a run of calls", () => {
         { kind: "message", id: "m1", round: 1, text: "let me look" },
       ] as Block[]),
     );
+    openRuns();
     const runs = [...container.querySelectorAll(".tool-run > summary")].map((s) => s.textContent);
     expect(runs).toEqual(["Thinking"]);
     // The whole thought is inside the fold, not beside it.
@@ -927,6 +966,7 @@ describe("a finished call's diff", () => {
         } as Block,
       ]),
     );
+    openRuns();
     fireEvent.click(container.querySelector(".tool-item button.tool")!);
 
     expect(container.querySelector(".tool-detail")).toBeNull();
@@ -955,6 +995,7 @@ describe("a background process started from the chat", () => {
         onOpenProcess={(id) => opened.push(id)}
       />,
     );
+    openRuns();
     const row = screen.getByTitle("Show in Terminal") as HTMLButtonElement;
     expect(row.disabled).toBe(false);
     fireEvent.click(row);
@@ -963,6 +1004,7 @@ describe("a background process started from the chat", () => {
 
   test("with nowhere to open it, the row stays as it was", () => {
     panel(state([started]));
+    openRuns();
     expect(screen.queryByTitle("Show in Terminal")).toBeNull();
   });
 });
@@ -1345,6 +1387,7 @@ describe("a call with no body of its own", () => {
         } as Block,
       ]),
     );
+    openRuns();
     const row = container.querySelector(".tool-item button.tool") as HTMLButtonElement;
     expect(row.disabled).toBe(false);
     fireEvent.click(row);
@@ -1368,6 +1411,7 @@ describe("a command's own words for itself", () => {
         } as Block,
       ]),
     );
+    openRuns();
     expect(container.querySelector(".tool .arg")?.textContent).toBe("Rewrites imports in place");
     expect(container.querySelector(".tool .arg")?.className).toContain("as-note");
     // Collapsed, the command itself is not shown — only the intent.

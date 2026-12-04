@@ -924,9 +924,19 @@ function ToolRun({
   );
   // Held for a moment each, so quick calls do not flicker past unread.
   const step = useSteadyValue(live ? activity(run) : null, STEP_MS);
+  // The rows of the run are built when it is opened, and kept once they are: a
+  // collapsed run of two thousand calls is a line, not two thousand rows
+  // (`docs/69-chat-thread-performance.md`, TP-2). The summary still counts the
+  // blocks — `tools` is the run's blocks, never the rows.
+  const [shown, setShown] = useState(false);
 
   return (
-    <details className={`tool-run${live ? " live" : ""}`}>
+    <details
+      className={`tool-run${live ? " live" : ""}`}
+      onToggle={(event) => {
+        if (event.currentTarget.open) setShown(true);
+      }}
+    >
       <summary>
         {live && step ? (
           <span key={step} className="tool-run-text tool-run-step">
@@ -947,15 +957,17 @@ function ToolRun({
         {failed > 0 && <span className="tool-run-failed">{t("ui.chat.failed", { count: failed })}</span>}
         <ChevronRight className="chev" size={12} />
       </summary>
-      <div className="tools">
-        {run.blocks.map((block) =>
-          block.kind === "tool" ? (
-            <ToolRow key={block.id} block={block} onOpenProcess={onOpenProcess} onOpenAgent={onOpenAgent} />
-          ) : (
-            <Row key={block.id} block={block} streaming={false} live={false} onDecide={nothing} onOpenProcess={onOpenProcess} onOpenAgent={onOpenAgent} />
-          ),
-        )}
-      </div>
+      {shown && (
+        <div className="tools">
+          {run.blocks.map((block) =>
+            block.kind === "tool" ? (
+              <ToolRow key={block.id} block={block} onOpenProcess={onOpenProcess} onOpenAgent={onOpenAgent} />
+            ) : (
+              <Row key={block.id} block={block} streaming={false} live={false} onDecide={nothing} onOpenProcess={onOpenProcess} onOpenAgent={onOpenAgent} />
+            ),
+          )}
+        </div>
+      )}
     </details>
   );
 }
