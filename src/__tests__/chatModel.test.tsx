@@ -40,6 +40,12 @@ afterEach(() => {
   localStorage.clear();
 });
 
+/** Draws what the hook has queued: one frame, as the window would. */
+const drawn = () =>
+  act(async () => {
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+  });
+
 const called = (command: string) => calls.filter((call) => call.command === command);
 
 const provider = (id: string, model: string | null, extra: Record<string, unknown> = {}) => ({
@@ -210,9 +216,11 @@ describe("a pick in the chat's chip", () => {
       });
     };
     emit({ type: "contextUsage", seq: 1, round: 1, payload: { promptTokens: 30_000, completionTokens: 10, cachedTokens: 15_000 } });
+    await drawn();
     // The global choice moves in a neighbouring chat; this chat's pin stands.
     rerender({ choice: { providerId: "b", model: "mb", label: "b/mb" } });
     emit({ type: "contextUsage", seq: 2, round: 2, payload: { promptTokens: 30_000, completionTokens: 10, cachedTokens: 0 } });
+    await drawn();
 
     const notice = result.current.turn.blocks.find((b) => b.kind === "notice");
     expect(notice?.text).toContain("Cache miss");
@@ -239,8 +247,10 @@ describe("a pick in the chat's chip", () => {
       });
     };
     emit({ type: "contextUsage", seq: 1, round: 1, payload: { promptTokens: 30_000, completionTokens: 10, cachedTokens: 15_000 } });
+    await drawn();
     rerender({ choice: { providerId: "b", model: "mb", label: "b/mb" } });
     emit({ type: "contextUsage", seq: 2, round: 2, payload: { promptTokens: 30_000, completionTokens: 10, cachedTokens: 0 } });
+    await drawn();
 
     const notice = result.current.turn.blocks.find((b) => b.kind === "notice");
     expect(notice?.text).toContain("Cache miss");
@@ -270,6 +280,7 @@ describe("a pick in the chat's chip", () => {
       });
     };
     emit({ type: "contextUsage", seq: 1, round: 1, payload: { promptTokens: 30_000, completionTokens: 10, cachedTokens: 15_000 } }, turnId);
+    await drawn();
     // The turn ends: the done-save stamps the auto pin the chat now carries.
     await act(async () => {
       finishTurn({ status: "done", value: { text: "ok", todos: [], history: [{ role: "user", content: "hi" }, { role: "assistant", content: "ok" }] } });
@@ -283,6 +294,7 @@ describe("a pick in the chat's chip", () => {
     await waitFor(() => expect(called("chat_start").length).toBe(2));
     const second = called("chat_start")[1].args.turnId as string;
     emit({ type: "contextUsage", seq: 1, round: 1, payload: { promptTokens: 30_000, completionTokens: 10, cachedTokens: 0 } }, second);
+    await drawn();
 
     const notice = result.current.turn.blocks.find((b) => b.kind === "notice");
     expect(notice?.text).toContain("Cache miss");
@@ -310,8 +322,10 @@ describe("a pick in the chat's chip", () => {
       });
     };
     emit({ type: "contextUsage", seq: 1, round: 1, payload: { promptTokens: 30_000, completionTokens: 10, cachedTokens: 15_000 } });
+    await drawn();
     rerender({ providerModels: { a: "llama" } });
     emit({ type: "contextUsage", seq: 2, round: 2, payload: { promptTokens: 30_000, completionTokens: 10, cachedTokens: 0 } });
+    await drawn();
 
     const notice = result.current.turn.blocks.find((b) => b.kind === "notice");
     expect(notice?.text).toContain("after the model switch");
