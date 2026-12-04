@@ -27,8 +27,12 @@ pub(crate) fn tool_definitions_for(
     context_limit: Option<u32>,
 ) -> Vec<LlmToolDefinition> {
     let waiting = waiting_tools(mode, web, features);
-    let searching = history.iter().flat_map(|message| &message.tool_calls).any(|call| {
-        call.name == crate::domain::mcp::TOOL_SEARCH || call.name == crate::domain::call_tool::CALL_TOOL
+    let searching = history.iter().any(|message| {
+        message.tool_calls.iter().any(|call| call.name == crate::domain::mcp::TOOL_SEARCH || call.name == crate::domain::call_tool::CALL_TOOL)
+            // A compacted conversation keeps its discoveries in the summary
+            // (decision 10): that section is the search's mark as well, and
+            // the mode must not flip back under the folded history.
+            || message.content.as_deref().is_some_and(|text| text.contains(compaction::DISCOVERED_TOOLS))
     });
     let mut deferred: Vec<LlmToolDefinition> = waiting;
     deferred.extend(mcp.deferred_definitions());

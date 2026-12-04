@@ -185,7 +185,10 @@ pub fn compact(
     let Some(summary) = summarize(session, SUMMARY_INSTRUCTIONS, folded)? else {
         return Ok(None);
     };
-    let summary = compaction::with_file_lists(&summary, folded);
+    // A search's schemas go with the summary too: the result that carried
+    // them is folded away, and the model must not lose what it can call
+    // (`docs/69-tool-call-wrapper.md`, decision 10).
+    let summary = compaction::with_discovered_tools(&compaction::with_file_lists(&summary, folded), folded);
     Ok(Some(Compacted {
         history: compaction::apply(history, plan, &summary),
         folded: plan.summarize,

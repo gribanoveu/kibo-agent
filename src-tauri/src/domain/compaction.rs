@@ -499,6 +499,86 @@ pub fn with_file_lists(summary: &str, folded: &[LlmMessage]) -> String {
     out
 }
 
+/// Where the summary says what `toolSearch` found: the search's result is
+/// folded like the rest of the history, and the schemas went with it
+/// (`docs/69-tool-call-wrapper.md`, decision 10). Call the found tool by its
+/// name through `callTool`, with the schema shown here.
+pub const DISCOVERED_TOOLS: &str = "[Tools found by toolSearch — call them with callTool; the schema comes with each]";
+
+/// One block per found tool, as `model_text::found_tools` rendered it:
+/// `### `name` (server)`, then the description, then `arguments schema:`.
+fn found_blocks(text: &str) -> Vec<String> {
+    if !text.contains("arguments schema:") {
+        return Vec::new();
+    }
+    let mut blocks = Vec::new();
+    let mut current: Option<String> = None;
+    for line in text.lines() {
+        if line.starts_with("### `") {
+            if let Some(done) = current.take() {
+                blocks.push(done);
+            }
+            current = Some(line.to_string());
+        } else if let Some(block) = current.as_mut() {
+            block.push('\n');
+            block.push_str(line);
+        }
+    }
+    if let Some(done) = current {
+        blocks.push(done);
+    }
+    blocks
+}
+
+fn block_name(block: &str) -> Option<&str> {
+    let open = block.find('`')?;
+    let close = block[open + 1..].find('`')?;
+    Some(&block[open + 1..open + 1 + close])
+}
+
+/// `summary` with the tools its folded history found, and the ones an
+/// earlier summary already kept: cumulative, as the file lists are — a
+/// summary is summarized again, and a discovery must not fall out of it.
+/// Deduplicated by name, newest schema first; an earlier section is
+/// replaced, not repeated.
+pub fn with_discovered_tools(summary: &str, folded: &[LlmMessage]) -> String {
+    let mut found: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+    for message in folded {
+        let text = match message.role {
+            LlmRole::Tool => message.content.as_deref().unwrap_or_default(),
+            LlmRole::User => message.content.as_deref().and_then(|c| c.strip_prefix(SUMMARY_PREFIX)).unwrap_or_default(),
+            _ => continue,
+        };
+        // A summary carries its section after our header; a tool result
+        // carries the search's blocks itself. Both are parsed the same way.
+        let text = match text.find(DISCOVERED_TOOLS) {
+            Some(at) => &text[at + DISCOVERED_TOOLS.len()..],
+            None if message.role == LlmRole::Tool => text,
+            None => continue,
+        };
+        for block in found_blocks(text) {
+            if let Some(name) = block_name(&block) {
+                found.insert(name.to_string(), block.clone());
+            }
+        }
+    }
+    let mut out = summary.to_string();
+    if let Some(at) = out.find(DISCOVERED_TOOLS) {
+        out.truncate(at);
+        out.truncate(out.trim_end().len());
+    }
+    if found.is_empty() {
+        return out;
+    }
+    out.push_str("\n\n");
+    out.push_str(DISCOVERED_TOOLS);
+    for block in found.values() {
+        out.push_str("\n\n");
+        out.push_str(block);
+    }
+    out
+}
+
 fn did_nothing(result: &str) -> bool {
     [TOOL_ERROR_PREFIX, TOOL_DENIED_PREFIX, TOOL_NOT_RUN_PREFIX]
         .iter()
@@ -1322,6 +1402,45 @@ mod tests {
 
         assert_eq!(with_file_lists("S.", &history), "S.\n\n<modified-files>\na.rs\n</modified-files>");
     }
+    fn found(name: &str, schema: &str) -> String {
+        format!("Found. Call one with `callTool`: …\n\n### `{name}` (tracker)\nFinds things.\narguments schema: {schema}")
+    }
+
+    /// The search's schemas ride into the summary: the result that carried
+    /// them is folded away (`docs/69-tool-call-wrapper.md`, decision 10).
+    #[test]
+    fn the_schemas_of_found_tools_ride_into_the_summary() {
+        let folded = vec![
+            LlmMessage::tool_result("s1", found("mcp__gh__get", r#"{"type":"object"}"#)),
+            LlmMessage::assistant("they were fixing the parser"),
+        ];
+        let summary = with_discovered_tools("they were fixing the parser", &folded);
+        assert!(summary.contains(DISCOVERED_TOOLS), "{summary}");
+        assert!(summary.contains("### `mcp__gh__get` (tracker)"), "{summary}");
+        assert!(summary.contains("arguments schema: {\"type\":\"object\"}"), "{summary}");
+        // Nothing found, nothing added.
+        assert_eq!(with_discovered_tools("plain", &[LlmMessage::assistant("x")]), "plain");
+    }
+
+    /// A summary is summarized again: the earlier section is carried forward,
+    /// not repeated, and a newer schema wins (`docs/69-tool-call-wrapper.md`,
+    /// decision 10).
+    #[test]
+    fn a_second_compaction_keeps_the_discoveries() {
+        let earlier = with_discovered_tools("first summary", &[LlmMessage::tool_result("s1", found("mcp__gh__get", r#"{"old":true}"#))]);
+        // The earlier summary as a compaction leaves it: prefixed, so the
+        // section is read back out of it.
+        let folded = vec![
+            summary_message(&earlier),
+            LlmMessage::tool_result("s2", found("mcp__gh__get", r#"{"new":true}"#)),
+            LlmMessage::tool_result("s3", found("mcp__gh__list", r#"{"type":"object"}"#)),
+        ];
+        let summary = with_discovered_tools("second summary", &folded);
+        assert_eq!(summary.matches(DISCOVERED_TOOLS).count(), 1, "{summary}");
+        assert!(summary.contains("{\"new\":true}") && !summary.contains("{\"old\":true}"), "{summary}");
+        assert!(summary.contains("mcp__gh__get") && summary.contains("mcp__gh__list"), "{summary}");
+    }
+
     /// The share is exactly ten percent: at it the waiting set is declared,
     /// one token over it is not (`docs/69-tool-call-wrapper.md`, decision 9).
     #[test]

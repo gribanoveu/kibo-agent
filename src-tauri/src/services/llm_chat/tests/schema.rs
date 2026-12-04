@@ -267,6 +267,50 @@ fn always_allow_is_the_inner_tools_name() {
     assert!(!h.root.join("a.txt").exists(), "the allowed delete did not run");
 }
 
+/// A search's result is folded like the rest of the history; its schemas ride
+/// into the summary, so the found tool stays callable after a compaction, and
+/// the mode does not flip back to declaring it (`docs/69-tool-call-wrapper.md`,
+/// decision 10).
+#[test]
+fn a_found_tool_survives_a_compaction() {
+    let found = "Found. Call one with `callTool`: …\n\n### `mcp__tracker__find` (tracker)\nFinds things.\narguments schema: {\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}},\"required\":[\"id\"]}";
+    let mut history = long_conversation();
+    history.insert(
+        4,
+        LlmMessage {
+            role: LlmRole::Assistant,
+            content: None,
+            tool_call_id: None,
+            tool_calls: vec![LlmToolCall { id: "s1".into(), name: "toolSearch".into(), arguments: r#"{"query":"find"}"#.into() }],
+            native_content: None,
+            images: Vec::new(),
+        },
+    );
+    history.insert(5, LlmMessage::tool_result("s1", found));
+
+    let steps = vec![
+        asks(vec![wants("c1", "callTool", r#"{"name":"mcp__tracker__find","arguments":{"id":7}}"#)]),
+        text("done"),
+    ];
+    let (mut h, calls) = typed_server("wrapper-compaction", steps);
+    // A window the conversation no longer fits: the loop folds it before the
+    // first round, and the search goes with it.
+    h.session.context_limit = Some(45_000);
+
+    let outcome = h.run(|turn| stream(turn, history, vec![])).expect("turn");
+
+    assert!(matches!(outcome, ChatStreamOutcome::Done(_)), "{outcome:?}");
+    let requests = h.provider.requests();
+    let kept = requests
+        .iter()
+        .flat_map(|r| &r.messages)
+        .filter_map(|m| m.content.as_deref())
+        .any(|c| c.contains(crate::domain::compaction::DISCOVERED_TOOLS) && c.contains("mcp__tracker__find") && c.contains("arguments schema"));
+    assert!(kept, "the summary lost the schema");
+    assert!(tool_names(&requests[0]).contains(&"callTool".to_string()), "the mode flipped back: {:?}", tool_names(&requests[0]));
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "the found tool did not run");
+}
+
 /// A repair made before the card is still owed to the model after it: the
 /// checkpoint carries the note beside the repaired call.
 #[test]
