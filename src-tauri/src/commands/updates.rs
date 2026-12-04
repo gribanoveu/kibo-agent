@@ -1,0 +1,66 @@
+//! The update strip's commands and its one event (`docs/71-auto-update.md`,
+//! AU-2). Each is a call into `services::app_update`, which holds the rules;
+//! the restart after an install is the only thing decided here.
+
+use std::sync::Arc;
+
+use tauri::{AppHandle, Emitter, State};
+
+use crate::domain::ui_error::UiError;
+use crate::domain::updates::{UpdateEventSink, UpdateState};
+use crate::services::app_update::AppUpdate;
+
+use super::blocking;
+
+/// The update's state, whole — the strip redraws rather than patching.
+pub const UPDATE_EVENT: &str = "updates:changed";
+
+pub fn update_event_sink(app: &AppHandle) -> UpdateEventSink {
+    let app = app.clone();
+    Arc::new(move |state| {
+        let _ = app.emit(UPDATE_EVENT, state);
+    })
+}
+
+/// What the strip reads when it starts listening: the state, not a delta.
+#[tauri::command]
+pub fn app_update_status(updates: State<'_, Arc<AppUpdate>>) -> UpdateState {
+    updates.state()
+}
+
+/// Asks the endpoint — a start and "Check now" alike; `force` skips the
+/// interval. The check's own failure is the state's, so this answers the state
+/// either way; only a dead thread is an `Err`.
+#[tauri::command]
+pub async fn app_update_check(updates: State<'_, Arc<AppUpdate>>, force: bool) -> Result<UpdateState, UiError> {
+    let updates = Arc::clone(updates.inner());
+    blocking(move || Ok::<UpdateState, UiError>(updates.check(force))).await
+}
+
+/// Downloads the release the strip offers. Nothing is fetched without this.
+#[tauri::command]
+pub async fn app_update_download(updates: State<'_, Arc<AppUpdate>>) -> Result<UpdateState, UiError> {
+    let updates = Arc::clone(updates.inner());
+    blocking(move || Ok::<UpdateState, UiError>(updates.download())).await
+}
+
+/// Installs what the download left and comes back up in it. On Windows the
+/// installer ends this process itself; the restart below is the macOS way.
+#[tauri::command]
+pub async fn app_update_install(app: AppHandle, updates: State<'_, Arc<AppUpdate>>) -> Result<(), UiError> {
+    let updates = Arc::clone(updates.inner());
+    blocking(move || updates.install().map_err(|e| UiError::of(&e))).await?;
+    app.restart()
+}
+
+/// The channel's name, as the window spells it: the architecture test holds
+/// the two together.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_event_is_named_for_what_changed() {
+        assert_eq!(UPDATE_EVENT, "updates:changed");
+    }
+}

@@ -42,8 +42,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl AppUpdate {
-    pub fn new(source: Arc<dyn UpdateSource>, changed: UpdateEventSink) -> Self {
-        Self::with_rules(source, changed, true, CHECK_EVERY)
+    pub fn new(source: Arc<dyn UpdateSource>, changed: UpdateEventSink, enabled: bool) -> Self {
+        Self::with_rules(source, changed, enabled, CHECK_EVERY)
     }
 
     fn with_rules(source: Arc<dyn UpdateSource>, changed: UpdateEventSink, enabled: bool, interval: Duration) -> Self {
