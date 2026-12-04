@@ -7,7 +7,7 @@ import "./UpdateStrip.css";
 type Props = {
   /** What `shownUpdate` left: never idle, checking or a failed check. */
   state: UpdateState;
-  /** A turn, a process or a terminal is at work: the restart stops it. */
+  /** A turn or a background process is at work: the restart stops it. */
   running?: boolean;
   onDownload: () => void;
   onInstall: () => void;

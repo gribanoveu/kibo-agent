@@ -857,6 +857,7 @@ export default function App() {
           update={{
             latest: updates.latest,
             state: updates.state,
+            running: agent.turn.status === "running" || processIds.length > 0,
             checking: updates.raw.state === "checking",
             onCheck: () => void updates.check(),
             onDownload: () => void updates.download(),

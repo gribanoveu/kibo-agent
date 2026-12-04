@@ -40,7 +40,7 @@ import { Modal } from "./Modal";
 import { useShortcuts } from "../hooks/useShortcuts";
 import { isBoolean, useStoredState } from "../hooks/useStoredState";
 import { comboKeys, matches, SHORTCUTS, type ShortcutId } from "../lib/shortcuts";
-import { t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
+import { errorText, t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
 import type { ChatGroup, ChatSummary } from "../lib/savedChats";
 import type { AvailableUpdate, UpdateState } from "../lib/updates";
 import { progressFraction, sizeLabel } from "../lib/updateView";
@@ -106,7 +106,8 @@ const isStringArray = (value: unknown): value is string[] => Array.isArray(value
  */
 function aboutUpdateAction(update: UpdateAbout) {
   const state = update.state;
-  if (state?.state === "downloading") {
+  if (state === null || state.state === "installing" || state.state === "idle" || state.state === "checking") return null;
+  if (state.state === "downloading") {
     const received = sizeLabel(state.received) ?? sizeLabel(0) ?? "";
     const total = sizeLabel(state.total);
     const fraction = progressFraction(state.received, state.total);
@@ -117,18 +118,30 @@ function aboutUpdateAction(update: UpdateAbout) {
       </p>
     );
   }
-  if (state?.state === "ready") {
+  if (state.state === "ready") {
     return (
-      <button type="button" className="btn btn-primary sidebar-about-action" onClick={update.onInstall}>
-        {t("ui.updates.install")}
-      </button>
+      <>
+        {update.running && <p className="sidebar-about-note">{t("ui.updates.busy_turn")}</p>}
+        <button type="button" className="btn btn-primary sidebar-about-action" onClick={update.onInstall}>
+          {t("ui.updates.install")}
+        </button>
+      </>
+    );
+  }
+  if (state.state === "failed") {
+    return (
+      <>
+        <p className="sidebar-about-note">{errorText(state.error)}</p>
+        <button type="button" className="btn btn-primary sidebar-about-action" onClick={update.onDownload}>
+          {t("ui.updates.retry")}
+        </button>
+      </>
     );
   }
   const size = update.latest ? sizeLabel(update.latest.size) : null;
-  const label = size === null ? t("ui.updates.download") : t("ui.updates.download.size", { size });
   return (
     <button type="button" className="btn btn-primary sidebar-about-action" onClick={update.onDownload}>
-      {state?.state === "failed" ? `${t("ui.updates.retry")} · ${label}` : label}
+      {size === null ? t("ui.updates.download") : t("ui.updates.download.size", { size })}
     </button>
   );
 }
@@ -180,6 +193,8 @@ export type UpdateAbout = {
   latest: AvailableUpdate | null;
   /** What the update is doing — the strip's state, so About offers the same next step. */
   state: UpdateState | null;
+  /** A turn or a process is at work: the restart stops it. */
+  running?: boolean;
   /** A check is in the air. */
   checking: boolean;
   onCheck: () => void;

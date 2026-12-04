@@ -84,7 +84,10 @@ impl AppUpdate {
             if !*lock(&service.auto) {
                 continue;
             }
-            service.check(false);
+            // Outright, not within the interval: this wake is the interval, and
+            // measuring it against a mark the window set a moment after the
+            // tick started would skip every first wake.
+            service.check(true);
         });
     }
 
@@ -512,6 +515,23 @@ mod tests {
         dev.watch();
         std::thread::sleep(Duration::from_millis(70));
         assert_eq!(dev_script.asking(), 0);
+    }
+
+    /// The tick's wake is the interval itself, so it asks outright: measured
+    /// against a mark the window set a moment after the tick started, the first
+    /// wake would be "not yet" and six hours would become twelve.
+    #[test]
+    fn the_first_wake_is_not_swallowed_by_the_starts_own_check() {
+        let (service, script, _) = service_with(Some(update()), true, Duration::from_millis(100));
+        let service = Arc::new(service);
+        service.watch();
+        // The window's start, a moment after the tick began.
+        std::thread::sleep(Duration::from_millis(60));
+        service.check(false);
+        let before = script.asking();
+        // Past the first wake, well short of the second.
+        std::thread::sleep(Duration::from_millis(90));
+        assert!(script.asking() > before, "the first wake asked nobody: {before} before, {} after", script.asking());
     }
 
     /// Progress is said at most every tenth of a second: a chunk is a few
