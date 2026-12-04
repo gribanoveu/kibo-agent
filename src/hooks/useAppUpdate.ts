@@ -60,18 +60,23 @@ export function useAppUpdate() {
 
   // "Check now" is the user asking outright: it also takes back a close, or a
   // release hidden from the strip could never be downloaded from the app again.
+  // What these refuse is the state the strip says — an event carries it — and
+  // the buttons call them without awaiting, so a refusal must not reach the
+  // window as an unhandled rejection.
   const check = useCallback(async () => {
     setDismissed(null);
-    reading.setValue(await appUpdateCheck(true));
+    const answered = await appUpdateCheck(true).catch(() => null);
+    if (answered) reading.setValue(answered);
   }, []);
 
   const download = useCallback(async () => {
-    reading.setValue(await appUpdateDownload());
+    const answered = await appUpdateDownload().catch(() => null);
+    if (answered) reading.setValue(answered);
   }, []);
 
   // The call does not return: the app comes back in the new version.
   const install = useCallback(async () => {
-    await appUpdateInstall();
+    await appUpdateInstall().catch(() => {});
   }, []);
 
   const dismiss = useCallback(() => {

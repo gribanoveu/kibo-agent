@@ -270,12 +270,6 @@ jobs:
             cat "$RUNNER_TEMP/changes.md" >> "$RUNNER_TEMP/notes.md"
           fi
 
-      - name: Download build artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-
       # What the app asks GitHub for on every start (`docs/71-auto-update.md`):
       # the tag's version, one platform block per artifact with its signature and
       # size, the announcement from `.github/releases/<tag>.md` and the release
@@ -283,9 +277,18 @@ jobs:
       # why it has to be an asset of the release itself. The rules are
       # `scripts/update-manifest.ts`, with its own test — and it is a bun script
       # over the token's files, so this job needs a checkout of the tag and bun,
-      # which the build jobs have of their own and it does not.
+      # which the build jobs have of their own and it does not. Before the
+      # artifacts, not after: checkout cleans away what git does not track, and
+      # `dist` is exactly that — the release would find no installer to publish.
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
       - name: Update manifest
         if: startsWith(github.ref, 'refs/tags/v')
         run: bun scripts/update-manifest.ts

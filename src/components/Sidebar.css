@@ -790,6 +790,16 @@
 .user-menu-item:hover .ico {
   color: var(--text-dim);
 }
+/* A release the strip is not showing here — Chat mode, a page: the dot says
+   About is where to go (`docs/71-auto-update.md`, decision 6). */
+.user-menu-dot {
+  flex: none;
+  margin-left: auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--amber);
+}
 
 
 .sidebar-about-version {

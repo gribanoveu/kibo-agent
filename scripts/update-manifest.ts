@@ -43,7 +43,16 @@ export function updateManifest({ tag, repo, declared, artifacts, notes, now = ne
   const platforms: Record<string, { url: string; signature: string; size: number }> = {};
   const mac = named(/\.app\.tar\.gz$/);
   if (mac) platforms["darwin-aarch64"] = block(mac);
-  const win = named(/\.exe$/) ?? named(/\.msi$/);
+  // Windows publishes both installers, and the plugin looks for
+  // `{os}-{arch}-{installer}` — the one the app was installed with — before the
+  // plain key. An app installed by MSI updated by the NSIS installer would get
+  // a second install beside the first; the plain key stays for a build whose
+  // bundle type the plugin cannot tell.
+  const nsis = named(/\.exe$/);
+  const msi = named(/\.msi$/);
+  if (nsis) platforms["windows-x86_64-nsis"] = block(nsis);
+  if (msi) platforms["windows-x86_64-msi"] = block(msi);
+  const win = nsis ?? msi;
   if (win) platforms["windows-x86_64"] = block(win);
   if (Object.keys(platforms).length === 0) throw QUIET;
 

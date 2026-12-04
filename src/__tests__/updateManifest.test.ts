@@ -35,6 +35,27 @@ test("the installer is the .exe; the .msi only stands in when there is none", ()
   expect(manifest([mac, msi]).platforms["windows-x86_64"]?.url).toEndWith(".msi");
 });
 
+/// The plugin asks for `{os}-{arch}-{installer}` before the plain key: an app
+/// installed by MSI must be updated by MSI, or a second install lands beside
+/// the first.
+test("each Windows installer gets the block the plugin asks for by name", () => {
+  const msi: Artifact = { name: "Kibo Agent_0.17.0_x64_en-US.msi", size: 1000, signature: "msi-sig" };
+  const { platforms } = manifest([mac, win, msi]);
+  expect(platforms["windows-x86_64-nsis"]).toEqual({
+    url: "https://github.com/gribanoveu/kibo-agent/releases/download/v0.17.0/Kibo%20Agent_0.17.0_x64-setup.exe",
+    signature: "win-sig",
+    size: 95_000_000,
+  });
+  expect(platforms["windows-x86_64-msi"]).toEqual({
+    url: "https://github.com/gribanoveu/kibo-agent/releases/download/v0.17.0/Kibo%20Agent_0.17.0_x64_en-US.msi",
+    signature: "msi-sig",
+    size: 1000,
+  });
+  // Only one installer built: it is still found by its own name.
+  expect(manifest([mac, msi]).platforms["windows-x86_64-msi"]?.signature).toBe("msi-sig");
+  expect(manifest([mac, msi]).platforms["windows-x86_64-nsis"]).toBeUndefined();
+});
+
 test("a tag that disagrees with the config stops the release", () => {
   expect(() => manifest([mac], "0.16.0")).toThrow("the tag says 0.17.0 and tauri.conf.json 0.16.0");
 });

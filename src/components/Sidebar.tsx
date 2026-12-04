@@ -197,6 +197,8 @@ export type UpdateAbout = {
   running?: boolean;
   /** A check is in the air. */
   checking: boolean;
+  /** A release the user has not closed: the dot on About's menu item. */
+  dot?: boolean;
   onCheck: () => void;
   onDownload: () => void;
   onInstall: () => void;
@@ -725,6 +727,7 @@ export function Sidebar({
                   <Info size={14} />
                 </span>
                 {t("ui.shell.about")}
+                {update?.dot && <span className="user-menu-dot" aria-hidden="true" />}
               </button>
             </div>
           )}

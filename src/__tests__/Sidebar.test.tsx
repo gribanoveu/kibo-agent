@@ -514,6 +514,22 @@ describe("about", () => {
     fireEvent.click(screen.getByRole("button", { name: "Download page" }));
     expect(opened).toEqual(["https://example.test/releases/v0.17.0"]);
   });
+
+  /// The strip lives under the Agent chat's head only: in Chat mode and on a
+  /// page the dot on About's item is what says a release is waiting.
+  test("About's menu item wears a dot for a release the user has not closed", () => {
+    const idle: UpdateAbout = { latest: null, state: null, checking: false, onCheck: () => {}, onDownload: () => {}, onInstall: () => {} };
+    const dot = () => screen.getByRole("menuitem", { name: /About Kibo Agent/ }).querySelector(".user-menu-dot");
+
+    const quiet = sidebar({}, "dark", {}, chats, [], idle);
+    fireEvent.click(screen.getByRole("button", { name: /Kibo Agent/ }));
+    expect(dot()).toBeNull();
+    quiet.unmount();
+
+    sidebar({}, "dark", {}, chats, [], { ...idle, dot: true });
+    fireEvent.click(screen.getByRole("button", { name: /Kibo Agent/ }));
+    expect(dot()).toBeTruthy();
+  });
 });
 
 describe("pages", () => {

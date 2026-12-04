@@ -859,6 +859,8 @@ export default function App() {
             // What About offers is what it knows, not what the strip shows: a
             // release closed with «×» must still be downloadable here.
             state: updates.raw,
+            // What the strip shows: nothing for a release closed with «×».
+            dot: updates.state !== null,
             running: agent.turn.status === "running" || processIds.length > 0,
             checking: updates.raw.state === "checking",
             onCheck: () => void updates.check(),

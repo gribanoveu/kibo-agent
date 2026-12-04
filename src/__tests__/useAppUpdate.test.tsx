@@ -21,6 +21,8 @@ const available = { state: "available", update: offered } as const;
 
 /** What the mocked backend answers, and what it was asked. */
 const asked: { check: boolean[]; auto: boolean[]; download: number; install: number } = { check: [], auto: [], download: 0, install: 0 };
+/** The call the backend refuses, for the test below. */
+const broken: { call: "check" | "download" | "install" | null } = { call: null };
 
 mock.module("../lib/updates", () => ({
   ...realUpdates,
@@ -30,14 +32,17 @@ mock.module("../lib/updates", () => ({
   },
   appUpdateCheck: async (force: boolean) => {
     asked.check.push(force);
+    if (broken.call === "check") throw new Error("no route to host");
     return available;
   },
   appUpdateDownload: async () => {
     asked.download += 1;
+    if (broken.call === "download") throw new Error("the update did not download");
     return available;
   },
   appUpdateInstall: async () => {
     asked.install += 1;
+    if (broken.call === "install") throw new Error("the update did not install");
   },
   onUpdateChanged: async () => () => {},
 }));
@@ -53,6 +58,7 @@ beforeEach(() => {
   asked.auto.length = 0;
   asked.download = 0;
   asked.install = 0;
+  broken.call = null;
   localStorage.clear();
 });
 
@@ -104,5 +110,22 @@ test("the strip's buttons go to the backend and not around it", async () => {
   });
   expect(asked.download).toBe(1);
   expect(asked.install).toBe(1);
+});
+
+/// The buttons call these without awaiting, and a refused install or check is
+/// the strip's news — an event carries it — not a broken window.
+test("a refused check, download or install settles instead of rejecting", async () => {
+  const { result } = renderHook(() => useAppUpdate());
+  await waitFor(() => expect(result.current.state).toEqual(available));
+
+  for (const call of ["check", "download", "install"] as const) {
+    broken.call = call;
+    await act(async () => {
+      await result.current[call]();
+    });
+  }
+  expect(asked.check).toEqual([false, true]);
+  // The refusal said nothing new, so what was on screen stays.
+  expect(result.current.state).toEqual(available);
 });
 
