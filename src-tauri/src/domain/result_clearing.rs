@@ -12,11 +12,12 @@
 //!
 //! * **Rarely.** Nothing happens until the request fills [`TRIGGER_PERCENT`]
 //!   of the model's window — the same estimate the context meter shows and
-//!   compaction reads. Compaction folds a conversation at 80% before a turn
-//!   starts; inside a turn nothing folds, and clearing is what keeps a long
-//!   one inside the window. Below it a miss costs more than the
-//!   tokens cleared would save: on DeepSeek a cached input token is ~25×
-//!   cheaper than a missed one, so clearing pays back through the rounds that
+//!   compaction reads. It is the first step of the round's ladder, cheapest
+//!   first: old results at 85%, a summary at 90% when clearing was not
+//!   enough, and a harder one, keeping only the tail, should the provider
+//!   still refuse. Below the trigger a miss costs more than the tokens
+//!   cleared would save: on DeepSeek a cached input token is ~25× cheaper
+//!   than a missed one, so clearing pays back through the rounds that
 //!   follow, not at once. A fixed trigger of 60k cleared a 260k window a
 //!   quarter full, and a model documenting a repository read the same files
 //!   three and four times over, each copy cleared before it was done.

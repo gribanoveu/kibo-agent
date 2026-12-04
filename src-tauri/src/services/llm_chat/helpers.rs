@@ -240,8 +240,9 @@ pub(super) fn run_explore(
 /// requests past it, and the clearing would cut into the conversation it was
 /// started for — and into the cached start that made it cheap.
 /// ponytail: half the trigger is a guess; a fork that reads more than the
-/// rest still clears into its start. A floor under `result_clearing::plan`
-/// is the way past.
+/// rest still clears into its start. `plan` now takes the shortest run from
+/// the tail that pays for its miss, so it reaches back less often; what would
+/// settle this is the bench (`docs/71-result-clearing.md`).
 pub(super) fn fork_can_start(turn: &Turn, start: &[LlmMessage], reply: &[LlmMessage]) -> Result<(), crate::domain::tools::ToolError> {
     use crate::domain::tools::ToolError;
     let ran = |id: &str| reply.iter().any(|m| m.tool_call_id.as_deref() == Some(id));
