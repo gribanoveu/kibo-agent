@@ -144,7 +144,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         // The update's endpoint and installer: the strip's button downloads
         // through it, and nothing else reaches it.
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(commands::updates::plugin())
         // One resident piece of state, shared by every command that has to
         // reach a turn while it runs. `Arc` because a turn runs on a blocking
         // thread that outlives the command call that started it.
@@ -207,13 +207,8 @@ pub fn run() {
             // The update the strip offers and the plugin behind it. Off in a
             // dev build: its product name is the release's, and it has no
             // version of its own to be newer than.
-            let updater: infra::updater::UpdaterFactory = {
-                use tauri_plugin_updater::UpdaterExt;
-                let app = app.handle().clone();
-                std::sync::Arc::new(move || app.updater())
-            };
             app.manage(std::sync::Arc::new(services::app_update::AppUpdate::new(
-                std::sync::Arc::new(infra::updater::Plugin::new(updater)),
+                std::sync::Arc::new(infra::updater::Plugin::new(commands::updates::updater_factory(app.handle()))),
                 commands::updates::update_event_sink(app.handle()),
                 !tauri::is_dev(),
             )));

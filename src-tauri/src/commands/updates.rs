@@ -15,6 +15,21 @@ use super::blocking;
 /// The update's state, whole — the strip redraws rather than patching.
 pub const UPDATE_EVENT: &str = "updates:changed";
 
+/// The updater plugin itself, for the builder in `lib.rs`: the fence over
+/// network code (`data_policy`) names the plugin here and in `infra::updater`
+/// only, which keeps it out of the composition root.
+pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry, tauri_plugin_updater::Config> {
+    tauri_plugin_updater::Builder::new().build()
+}
+
+/// What `infra::updater::Plugin` reaches the plugin through: `infra/` may not
+/// name the app handle (`architecture.rs`), so the root hands this over.
+pub fn updater_factory(app: &AppHandle) -> crate::infra::updater::UpdaterFactory {
+    use tauri_plugin_updater::UpdaterExt;
+    let app = app.clone();
+    Arc::new(move || app.updater())
+}
+
 pub fn update_event_sink(app: &AppHandle) -> UpdateEventSink {
     let app = app.clone();
     Arc::new(move |state| {

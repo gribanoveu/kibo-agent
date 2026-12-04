@@ -1,0 +1,56 @@
+// The release step that writes `latest.json` (`docs/71-auto-update.md`, AU-4):
+// what the app reads to decide there is a newer version, and where its artifact
+// and signature are. A manifest the plugin cannot parse, or one naming a version
+// the tag does not, is a release nobody is offered.
+import { expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { artifactsIn, updateManifest, type Artifact } from "../../scripts/update-manifest";
+
+const mac: Artifact = { name: "Kibo Agent.app.tar.gz", size: 368628668, signature: "mac-sig" };
+const win: Artifact = { name: "Kibo Agent_0.17.0_x64-setup.exe", size: 95_000_000, signature: "win-sig" };
+
+const manifest = (artifacts: Artifact[], declared = "0.17.0", tag = "v0.17.0") =>
+  updateManifest({ tag, repo: "gribanoveu/kibo-agent", declared, artifacts, notes: "- Something new", now: new Date("2026-12-04T10:00:00Z") });
+
+test("each platform gets its artifact's URL, signature and size", () => {
+  const written = manifest([mac, win]);
+  expect(written.version).toBe("0.17.0");
+  expect(written.notes).toBe("- Something new");
+  expect(written.link).toBe("https://github.com/gribanoveu/kibo-agent/releases/tag/v0.17.0");
+  expect(written.pub_date).toBe("2026-12-04T10:00:00Z");
+  expect(written.platforms["darwin-aarch64"]).toEqual({
+    // The name has a space: GitHub serves it only as %20, which the plugin takes.
+    url: "https://github.com/gribanoveu/kibo-agent/releases/download/v0.17.0/Kibo%20Agent.app.tar.gz",
+    signature: "mac-sig",
+    size: 368628668,
+  });
+  expect(written.platforms["windows-x86_64"]?.signature).toBe("win-sig");
+});
+
+test("the installer is the .exe; the .msi only stands in when there is none", () => {
+  const msi: Artifact = { name: "Kibo Agent_0.17.0_x64_en-US.msi", size: 1000, signature: "msi-sig" };
+  expect(manifest([mac, win, msi]).platforms["windows-x86_64"]?.signature).toBe("win-sig");
+  expect(manifest([mac, msi]).platforms["windows-x86_64"]?.url).toEndWith(".msi");
+});
+
+test("a tag that disagrees with the config stops the release", () => {
+  expect(() => manifest([mac], "0.16.0")).toThrow("the tag says 0.17.0 and tauri.conf.json 0.16.0");
+});
+
+test("no signed artifact is no manifest — the build did not sign", () => {
+  expect(() => manifest([])).toThrow("did not sign");
+  // An artifact without its .sig is not signed either.
+  const dir = mkdtempSync(join(tmpdir(), "manifest-"));
+  writeFileSync(join(dir, "Kibo Agent.app.tar.gz"), "bytes");
+  expect(artifactsIn(dir)).toEqual([]);
+});
+
+test("the sig beside an artifact is its signature, trimmed", () => {
+  const dir = mkdtempSync(join(tmpdir(), "manifest-"));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "Kibo Agent.app.tar.gz"), "12345");
+  writeFileSync(join(dir, "Kibo Agent.app.tar.gz.sig"), "tap-key\n\n");
+  expect(artifactsIn(dir)).toEqual([{ name: "Kibo Agent.app.tar.gz", size: 5, signature: "tap-key" }]);
+});
