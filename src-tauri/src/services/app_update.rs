@@ -80,15 +80,19 @@ impl AppUpdate {
         let service = Arc::clone(self);
         std::thread::spawn(move || loop {
             std::thread::sleep(service.interval);
-            // `check` refuses a dev build itself; this is the preference's gate.
-            if !*lock(&service.auto) {
-                continue;
-            }
-            // Outright, not within the interval: this wake is the interval, and
-            // measuring it against a mark the window set a moment after the
-            // tick started would skip every first wake.
-            service.check(true);
+            service.tick();
         });
+    }
+
+    /// One wake of the clock: asks outright rather than within the interval,
+    /// since the wake *is* the interval — measured against a mark the window set
+    /// a moment after the loop started, it would skip its own first wake.
+    fn tick(&self) {
+        // `check` refuses a dev build itself; this is the preference's gate.
+        if !*lock(&self.auto) {
+            return;
+        }
+        self.check(true);
     }
 
     /// Asks the endpoint, unless the app asked less than the interval ago —
@@ -494,45 +498,28 @@ mod tests {
         assert_eq!(service.check(true), UpdateState::Ready { update: update() });
     }
 
-    /// A window left open asks again on its own clock — and a build told not
-    /// to, or a dev build, never does.
+    /// A wake asks — outright, so a check the window ran a moment ago does not
+    /// swallow it — and asks nobody when the preference is off. Called straight
+    /// rather than by sleeping: a runner under load answers late, and a test of
+    /// the clock would be a test of the machine.
     #[test]
-    fn the_tick_asks_only_when_the_app_may() {
-        let (service, script, _) = service_with(Some(update()), true, Duration::from_millis(20));
-        let service = Arc::new(service);
-        service.watch();
-        std::thread::sleep(Duration::from_millis(70));
-        assert!(script.asking() >= 2, "the tick asked {} times", script.asking());
-
-        let (quiet, quiet_script, _) = service_with(Some(update()), true, Duration::from_millis(20));
-        quiet.set_auto(false);
-        let quiet = Arc::new(quiet);
-        quiet.watch();
-        std::thread::sleep(Duration::from_millis(70));
-        assert_eq!(quiet_script.asking(), 0);
-
-        let (dev, dev_script, _) = service_with(Some(update()), false, Duration::from_millis(20));
-        let dev = Arc::new(dev);
-        dev.watch();
-        std::thread::sleep(Duration::from_millis(70));
-        assert_eq!(dev_script.asking(), 0);
-    }
-
-    /// The tick's wake is the interval itself, so it asks outright: measured
-    /// against a mark the window set a moment after the tick started, the first
-    /// wake would be "not yet" and six hours would become twelve.
-    #[test]
-    fn the_first_wake_is_not_swallowed_by_the_starts_own_check() {
-        let (service, script, _) = service_with(Some(update()), true, Duration::from_millis(100));
-        let service = Arc::new(service);
-        service.watch();
-        // The window's start, a moment after the tick began.
-        std::thread::sleep(Duration::from_millis(60));
+    fn a_wake_asks_only_when_the_app_may() {
+        let (service, script, _) = service_with(Some(update()), true, Duration::from_secs(60));
+        // The window's start, a moment before the wake.
         service.check(false);
         let before = script.asking();
-        // Past the first wake, well short of the second.
-        std::thread::sleep(Duration::from_millis(90));
-        assert!(script.asking() > before, "the first wake asked nobody: {before} before, {} after", script.asking());
+        service.tick();
+        assert!(script.asking() > before, "the wake asked nobody");
+
+        let (quiet, quiet_script, _) = service_with(Some(update()), true, Duration::from_secs(60));
+        quiet.set_auto(false);
+        quiet.tick();
+        assert_eq!(quiet_script.asking(), 0);
+
+        // A dev build has no release to be newer than, and answers nobody.
+        let (dev, dev_script, _) = service_with(Some(update()), false, Duration::from_secs(60));
+        dev.tick();
+        assert_eq!(dev_script.asking(), 0);
     }
 
     /// Progress is said at most every tenth of a second: a chunk is a few
