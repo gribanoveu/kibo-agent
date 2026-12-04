@@ -856,7 +856,9 @@ export default function App() {
           aboutSignal={aboutSignal}
           update={{
             latest: updates.latest,
-            state: updates.state,
+            // What About offers is what it knows, not what the strip shows: a
+            // release closed with «×» must still be downloadable here.
+            state: updates.raw,
             running: agent.turn.status === "running" || processIds.length > 0,
             checking: updates.raw.state === "checking",
             onCheck: () => void updates.check(),

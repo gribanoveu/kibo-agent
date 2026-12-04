@@ -280,13 +280,12 @@ jobs:
       # the tag's version, one platform block per artifact with its signature and
       # size, the announcement from `.github/releases/<tag>.md` and the release
       # page. Its address is the release's `latest/download/latest.json`, which is
-      # why it has to be an asset of the release itself.
-      # What the app asks GitHub for on every start (`docs/71-auto-update.md`):
-      # the tag's version, one platform block per artifact with its signature and
-      # size, the announcement from `.github/releases/<tag>.md` and the release
-      # page. Its address is the release's `latest/download/latest.json`, which is
       # why it has to be an asset of the release itself. The rules are
-      # `scripts/update-manifest.ts`, with its own test.
+      # `scripts/update-manifest.ts`, with its own test — and it is a bun script
+      # over the token's files, so this job needs a checkout of the tag and bun,
+      # which the build jobs have of their own and it does not.
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
       - name: Update manifest
         if: startsWith(github.ref, 'refs/tags/v')
         run: bun scripts/update-manifest.ts
@@ -303,6 +302,9 @@ jobs:
             dist/**/*.msi
             dist/**/*.exe
             dist/**/*.dmg
+            # The macOS update itself: `latest.json` sends the app here, and an
+            # asset the release does not hold is a 404 under the Download button.
+            dist/**/*.app.tar.gz
             dist/latest.json
 
       # One pre-release, replaced by every push to main: deleted with its tag

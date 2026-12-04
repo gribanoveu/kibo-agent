@@ -602,7 +602,12 @@ export function Sidebar({
         open={aboutOpen}
         onClose={() => setAboutOpen(false)}
         footer={
-          <button type="button" className="btn btn-primary" title={RELEASES} onClick={() => void openExternal(RELEASES)}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            title={update?.latest?.link ?? RELEASES}
+            onClick={() => void openExternal(update?.latest?.link ?? RELEASES)}
+          >
             {t("ui.shell.about.download")}
           </button>
         }
