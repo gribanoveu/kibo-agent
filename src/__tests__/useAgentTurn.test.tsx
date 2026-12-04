@@ -1193,7 +1193,7 @@ describe("what the next message is sent with", () => {
 describe("a burst of deltas", () => {
   /// The stream sends a delta per token and the window draws once a frame: a
   /// burst is one redraw, with every word of it, in the order it came
-  /// (`docs/69-chat-thread-performance.md`, TP-3).
+  /// (`docs/70-chat-thread-performance.md`, TP-3).
   test("is drawn once, with all of it", async () => {
     let renders = 0;
     let end: (status: string) => void = () => {};

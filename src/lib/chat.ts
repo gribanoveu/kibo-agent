@@ -38,6 +38,8 @@ export type PendingToolCall = {
   requiresConfirmation: boolean;
   /** Why it asks although its tool is always allowed — `rewrites a remote (git push --force)`. */
   reason?: string | null;
+  /** The note the model is owed for a repaired argument; the checkpoint carries it back. */
+  note?: string | null;
 };
 
 /** The whole state of a paused turn. Sent back untouched — see `chat_resume`. */

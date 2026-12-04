@@ -931,7 +931,7 @@ function ToolRun({
   const step = useSteadyValue(live ? activity(run) : null, STEP_MS);
   // The rows of the run are built when it is opened, and kept once they are: a
   // collapsed run of two thousand calls is a line, not two thousand rows
-  // (`docs/69-chat-thread-performance.md`, TP-2). The summary still counts the
+  // (`docs/70-chat-thread-performance.md`, TP-2). The summary still counts the
   // blocks — `tools` is the run's blocks, never the rows.
   const [shown, setShown] = useState(false);
 
@@ -1131,7 +1131,7 @@ export function Transcript({
   useT();
   // Where the drawn part of the thread starts. The rest of a long chat waits
   // behind one button: 4184 blocks took 790 ms to mount, and nobody reads four
-  // thousand of them before scrolling (docs/69-chat-thread-performance.md, TP-5).
+  // thousand of them before scrolling (docs/70-chat-thread-performance.md, TP-5).
   const [asked, setAsked] = useState(() => Math.max(0, turn.blocks.length - WINDOW_BLOCKS));
   // A chat opened is a new thread: its window starts at the end again. Keyed by
   // the chat and not by a block's id — block ids are positions (`user:0` is the

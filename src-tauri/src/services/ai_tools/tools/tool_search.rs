@@ -1,7 +1,9 @@
 //! `toolSearch` — the way to the tools that are not declared in every
 //! request: an MCP server's (`Exposure::Deferred`), and the app's own that do
-//! not `loads_up_front`. What it finds is declared from the next round on;
-//! `domain::mcp::loaded_tools` reads that back off the history.
+//! not `loads_up_front`. What it finds is never declared: the schema comes
+//! back with the result and the tool is called through `callTool`
+//! (`docs/69-tool-call-wrapper.md`), so the `tools` array of a request never
+//! changes.
 
 use crate::domain::llm::LlmToolDefinition;
 use crate::domain::mcp::match_score;
@@ -32,6 +34,9 @@ pub fn tool_search(args: &ToolSearchArgs, deps: &ToolDeps) -> Result<ToolResult,
             name: definition.name.clone(),
             server: BUILT_IN.to_string(),
             description: shorten(&definition.description, DESCRIPTION_CHARS),
+            // The schema the call will be checked and run against: it never
+            // reaches the model as a declaration, so it comes with the result.
+            parameters: definition.parameters.clone(),
         };
         (match_score(&args.query, &[&definition.name], &definition.description), found)
     });
@@ -40,6 +45,7 @@ pub fn tool_search(args: &ToolSearchArgs, deps: &ToolDeps) -> Result<ToolResult,
             name: entry.wire_name.clone(),
             server: entry.server.clone(),
             description: shorten(&entry.tool.description, DESCRIPTION_CHARS),
+            parameters: entry.tool.input_schema.clone(),
         };
         (score, found)
     });
@@ -79,9 +85,9 @@ pub(super) fn definition() -> LlmToolDefinition {
         name: "toolSearch".to_string(),
         description: format!(
             "Find tools that are not declared to you yet{SERVERS_CLAUSE}. Searches the tools' names and descriptions by \
-words: name the action and the thing it acts on (\"create issue\", \"move file\"), or give a tool's exact name. The tools \
-found are declared to you from your next step on, for the rest of the conversation — call them then as ordinary tools. \
-Returns at most {MAX_LIMIT}."
+words: name the action and the thing it acts on (\"create issue\", \"move file\"), or give a tool's exact name. Each \
+found tool comes with its arguments schema: call it through `callTool` with that name and a matching `arguments` \
+object. Returns at most {MAX_LIMIT}."
         ),
         parameters: serde_json::json!({
             "type": "object",

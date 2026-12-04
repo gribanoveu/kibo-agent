@@ -119,7 +119,7 @@ describe("a turn in a role", () => {
   });
 
   /// The stream sends a delta per token and the window draws once a frame
-  /// (`docs/69-chat-thread-performance.md`, TP-3) — in Chat mode as in the agent's.
+  /// (`docs/70-chat-thread-performance.md`, TP-3) — in Chat mode as in the agent's.
   test("a burst of deltas is drawn once, with all of it", async () => {
     let renders = 0;
     results.plain_chat_send = new Promise(() => {});

@@ -215,6 +215,7 @@ Search and read until you can answer, and stop there. You cannot change anything
 /// `today` is a formatted date rather than a clock: the domain layer has no
 /// business reading one, and a fixed string is what makes the assembled text
 /// testable.
+#[derive(Clone, Copy)]
 pub struct TurnContext<'a> {
     pub mode: ConversationMode,
     pub workspace: &'a Path,

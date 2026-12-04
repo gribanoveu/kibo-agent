@@ -160,7 +160,7 @@ describe("a long thread's window", () => {
   const shown = (container: HTMLElement) => container.querySelectorAll(".msg, .user-msg").length;
 
   /// 4184 blocks took 790 ms to mount; the tail is where the eye already is
-  /// (`docs/69-chat-thread-performance.md`, TP-5).
+  /// (`docs/70-chat-thread-performance.md`, TP-5).
   test("draws only the last 300 blocks, with a line over them to the rest", () => {
     const { container } = panel(state(thread(200)));
     expect(shown(container)).toBe(300);
@@ -260,7 +260,7 @@ describe("a folded run's rows", () => {
   });
 
   /// Two thousand calls in a collapsed run are a line, not two thousand rows
-  /// (`docs/69-chat-thread-performance.md`, TP-2) — and once opened, they stay,
+  /// (`docs/70-chat-thread-performance.md`, TP-2) — and once opened, they stay,
   /// so opening it again does not build them anew.
   test("are built when the run is opened, and stay built after it closes", () => {
     const { container } = panel(

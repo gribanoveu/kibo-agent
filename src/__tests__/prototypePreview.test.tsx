@@ -505,7 +505,7 @@ describe("the user's pictures", () => {
 });
 
 /// A row of a Prototype chat is memoised by its props: a `show` rebuilt on every
-/// render would walk all of them on each delta (`docs/69-chat-thread-performance.md`, TP-1).
+/// render would walk all of them on each delta (`docs/70-chat-thread-performance.md`, TP-1).
 test("show keeps the identity the rows are compared by", () => {
   const blocks = [presented("p1", 1)];
   const { result, rerender } = renderHook(({ shown }) => usePrototypePreview("c1", blocks, shown), { initialProps: { shown: false } });

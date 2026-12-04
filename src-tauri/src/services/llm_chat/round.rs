@@ -264,49 +264,75 @@ fn without_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pa
 /// for the user.
 fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass: &mut Pass, result: &ChatStreamResult) -> Next {
     let round_truncated = result.truncated;
+
+    // Each call is checked before anything is told to anyone: containment
+    // first — a path out of the folder is refused before anyone is asked
+    // to approve it — then the tool's own schema, which may refuse the call
+    // or repair a spelling. A repair goes into the call itself, so the
+    // history, the log, the dedupe and the clearing of stale results all
+    // agree on what ran.
+    let mut checked: Vec<LlmToolCall> = Vec::new();
+    let mut runnable: Vec<LlmToolCall> = Vec::new();
+    let mut targets: Vec<LlmToolCall> = Vec::new();
+    let mut refusals: Vec<(LlmToolCall, crate::domain::tools::ToolError)> = Vec::new();
+    for call in &result.tool_calls {
+        // A `callTool` is unfolded first: the gates, the schema, the card, the
+        // log and the cost below see the inner call, while the history keeps
+        // the wrapper the model wrote (decision 4).
+        let inner = match crate::domain::call_tool::unfold(call) {
+            Ok(inner) => inner,
+            Err(e) => {
+                // A wrapper that cannot be read is still a call the model
+                // spent a round on.
+                targets.push(call.clone());
+                checked.push(call.clone());
+                refusals.push((call.clone(), e));
+                continue;
+            }
+        };
+        let target = inner.clone().unwrap_or_else(|| call.clone());
+        // Every call of the round costs it, refused ones included: a model
+        // that keeps sending refused calls must not spin for free
+        // (`round_cost`).
+        targets.push(target.clone());
+        match preflight(turn, &state.reads, &target).and_then(|()| checked_call(turn, &target)) {
+            Ok((ran, note)) => {
+                if let Some(note) = note {
+                    state.repairs.insert(ran.id.clone(), note);
+                }
+                checked.push(match &inner {
+                    Some(_) => crate::domain::call_tool::rewrap(call, &ran),
+                    None => ran.clone(),
+                });
+                runnable.push(ran);
+            }
+            Err(e) => {
+                checked.push(call.clone());
+                refusals.push((target, e));
+            }
+        }
+    }
+    state.budget_used += round_cost(&targets, turn.mcp);
+
     // The assistant's own turn goes back into the history before its
     // results do, so the next request shows the provider its own prior
     // request. `None` content for a tool-only turn is what the wire
-    // actually says.
+    // actually says. Its calls are the checked ones — what ran — and the
+    // echo stays sanitized for the wire.
     state.history.push(LlmMessage {
         role: LlmRole::Assistant,
         content: (!result.text.is_empty()).then(|| result.text.clone()),
         tool_call_id: None,
-        tool_calls: sanitize_tool_call_arguments(&result.tool_calls),
+        tool_calls: sanitize_tool_call_arguments(&checked),
         native_content: result.native_content.clone(),
         images: Vec::new(),
     });
-    state.budget_used += round_cost(&result.tool_calls, turn.mcp);
 
-    // Containment before approval: a write outside the workspace has
-    // to fail as a tool error now, not show the user a card for an
-    // operation that cannot happen. Severed arguments fail here too,
-    // which is the case the truncation note exists for.
-    let mut runnable: Vec<LlmToolCall> = Vec::new();
-    for call in &result.tool_calls {
-        match preflight(turn, &state.reads, call) {
-            Ok(()) => runnable.push(call.clone()),
-            Err(e) => {
-                report_call(&events, round, call);
-                // Refused before running — a path out of the folder,
-                // a write without a read — which is exactly what an
-                // audit trail is read for.
-                let args = parse_tool_call(call).map_or(serde_json::Value::Null, |p| tool_call_log::redact_args(&p));
-                log_call(turn, round, call, args, CallStatus::Error, Some(tool_call_log::redact_error(&e)), None, Instant::now());
-                let message = format!("{TOOL_ERROR_PREFIX}{e}");
-                pass.settled.push(Settled {
-                    tool: call.name.clone(),
-                    arguments: call.arguments.clone(),
-                    content: message.clone(),
-                    error: Some(loop_guard::error_kind(&e)),
-                });
-                report_result(&events, round, &call.id, None, Some(&message), Vec::new());
-                state.history.push(tool_message(
-                    &call.id,
-                    truncated_round_note(round_truncated, true, message),
-                ));
-            }
-        }
+    // Refused before running — a path out of the folder, a write without a
+    // read, arguments that do not fit — which is exactly what an audit
+    // trail is read for.
+    for (call, e) in &refusals {
+        refuse(turn, &events, round, state, pass, call, e, round_truncated);
     }
     if runnable.is_empty() {
         // Every call in the round was refused before running. Let the
@@ -324,6 +350,7 @@ fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass:
                 id: call.id.clone(),
                 name: call.name.clone(),
                 arguments: call.arguments.clone(),
+                note: state.repairs.get(&call.id).cloned(),
             }
         })
         .collect();
@@ -334,6 +361,88 @@ fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass:
         return Next::Paused(pending);
     }
     Next::Run(runnable, round_truncated)
+}
+
+/// Answers a call refused before it ran — a path out of the folder, a write
+/// without a read, arguments that do not fit the tool's schema — as a tool
+/// error: the event, the log, the settled set and the history all see it,
+/// because an audit trail is read for exactly this.
+#[allow(clippy::too_many_arguments)]
+fn refuse(
+    turn: &Turn,
+    events: &Events,
+    round: u32,
+    state: &mut State,
+    pass: &mut Pass,
+    call: &LlmToolCall,
+    e: &crate::domain::tools::ToolError,
+    round_truncated: bool,
+) {
+    report_call(events, round, call);
+    let args = parse_tool_call(call).map_or(serde_json::Value::Null, |p| tool_call_log::redact_args(&p));
+    log_call(turn, round, call, args, CallStatus::Error, Some(tool_call_log::redact_error(e)), None, Instant::now());
+    let mut message = format!("{TOOL_ERROR_PREFIX}{e}");
+    // A name no tool has is what a `callTool` with a wrong name looks like;
+    // the way to it is the search (`docs/69-tool-call-wrapper.md`, decision 5).
+    if matches!(e, crate::domain::tools::ToolError::UnknownTool(_)) && offers_search(turn, &state.history) {
+        message.push_str(" — find it with `toolSearch` first, and call it through `callTool`.");
+    }
+    pass.settled.push(Settled {
+        tool: call.name.clone(),
+        arguments: call.arguments.clone(),
+        content: message.clone(),
+        error: Some(loop_guard::error_kind(e)),
+    });
+    report_result(events, round, &call.id, None, Some(&message), Vec::new());
+    state.history.push(tool_message(&call.id, truncated_round_note(round_truncated, true, message)));
+}
+
+/// Whether this turn offers `toolSearch` — the advice an unknown name
+/// deserves only where there is a search to make.
+fn offers_search(turn: &Turn, history: &[LlmMessage]) -> bool {
+    match turn.place {
+        Place::Folder { mode, web, .. } => {
+            offer::offered_here(mode, web.is_some(), &turn.features, ToolName::ToolSearch)
+                && !crate::services::llm_chat::up_front(mode, turn.mcp, web.is_some(), &turn.features, history, turn.session.context_limit)
+        }
+        Place::Chat { .. } => false,
+    }
+}
+
+/// The schema a call is checked against: the server's for an MCP tool, the
+/// built-in's definition otherwise. `None` — a name no schema covers — lets
+/// the call go as sent, as it did before the check existed.
+fn schema_of(turn: &Turn, name: &str) -> Option<serde_json::Value> {
+    if name.starts_with(crate::domain::tools::MCP_PREFIX) {
+        return turn.mcp.get(name).map(|entry| entry.tool.input_schema.clone());
+    }
+    let tool = ToolName::from_wire_name(name)?;
+    crate::services::ai_tools::tools::definition_of(tool).map(|definition| definition.parameters)
+}
+
+/// The call as it will run, and the note the model is owed when the check
+/// repaired its arguments. Arguments that are not JSON are left to the
+/// preflight, whose wording a severed call already has.
+fn checked_call(turn: &Turn, call: &LlmToolCall) -> Result<(LlmToolCall, Option<String>), crate::domain::tools::ToolError> {
+    let Some(schema) = schema_of(turn, &call.name) else { return Ok((call.clone(), None)) };
+    let Ok(arguments) = serde_json::from_str::<serde_json::Value>(&call.arguments) else {
+        return Ok((call.clone(), None));
+    };
+    match crate::domain::tool_schema::check(&schema, arguments) {
+        Ok(checked) if checked.repairs.is_empty() => Ok((call.clone(), None)),
+        Ok(checked) => {
+            let mut repaired = call.clone();
+            repaired.arguments = checked.value.to_string();
+            // The model sent one spelling and the schema took another; it
+            // reads why at the head of the result.
+            let note = format!("[The arguments were repaired against the tool's schema: {}]\n", checked.repairs.join("; "));
+            Ok((repaired, Some(note)))
+        }
+        Err(invalid) => Err(crate::domain::tools::ToolError::InvalidArguments {
+            tool: call.name.clone(),
+            reason: format!("{invalid}\n\nIts schema:\n{schema}"),
+        }),
+    }
 }
 
 /// Replaces old tool results with stubs once the history has grown — the
@@ -541,7 +650,9 @@ pub(super) fn request_messages(turn: &Turn, history: &[LlmMessage]) -> Vec<LlmMe
         }
     };
     let today = today();
-    let mut messages = prompt::system_messages(&turn_context(turn, scope, mode, &today));
+    let notes = offer::notes(turn, history);
+    let ctx = prompt::TurnContext { mcp_servers: &notes, ..turn_context(turn, scope, mode, &today) };
+    let mut messages = prompt::system_messages(&ctx);
     messages.extend_from_slice(history);
     messages
 }
@@ -574,7 +685,9 @@ pub(super) fn request_usage(turn: &Turn, history: &[LlmMessage]) -> crate::domai
     let (frame, current) = match turn.place {
         Place::Folder { scope, mode, web, .. } => {
             let today = today();
-            let frame = context_compaction::request_frame(&turn_context(turn, scope, mode, &today), turn.mcp, web.is_some(), &turn.features);
+            let notes = offer::notes(turn, history);
+            let ctx = prompt::TurnContext { mcp_servers: &notes, ..turn_context(turn, scope, mode, &today) };
+            let frame = context_compaction::request_parts(&ctx, turn.mcp, web.is_some(), &turn.features, history, turn.session.context_limit).0;
             // The same fingerprint the round's marker takes, so the anchor
             // compares against exactly what is about to be sent.
             let messages = request_messages(turn, history);

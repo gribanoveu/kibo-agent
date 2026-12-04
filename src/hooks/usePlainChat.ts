@@ -109,7 +109,7 @@ type Session = {
   turnId: string;
   subscribed: (() => void) | null;
   /** What the stream said and the window has not drawn yet: applied once a
-   *  frame, in the order it came (`docs/69-chat-thread-performance.md`, TP-3). */
+   *  frame, in the order it came (`docs/70-chat-thread-performance.md`, TP-3). */
   pending: { event: TurnEvent; now: number; model?: string }[];
   frame: number | null;
   timer: ReturnType<typeof setTimeout> | null;
