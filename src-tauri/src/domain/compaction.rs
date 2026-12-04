@@ -429,11 +429,7 @@ const READ_FILES: &str = "read-files";
 /// deleted and its destination modified. What a command or an MCP tool did to
 /// files is not known, and not listed.
 pub fn with_file_lists(summary: &str, folded: &[LlmMessage]) -> String {
-    let ran: HashSet<&str> = folded
-        .iter()
-        .filter(|m| m.role == LlmRole::Tool && !m.content.as_deref().is_some_and(did_nothing))
-        .filter_map(|m| m.tool_call_id.as_deref())
-        .collect();
+    let ran = calls_that_ran(folded);
 
     let mut modified = BTreeSet::new();
     let mut deleted = BTreeSet::new();
@@ -597,7 +593,14 @@ pub fn with_discovered_tools(summary: &str, folded: &[LlmMessage]) -> String {
                 .and_then(|text| text.strip_prefix(SUMMARY_PREFIX))
                 .is_some_and(|text| text.contains(DISCOVERED_TOOLS))
     });
-    let searched = !searches.is_empty() || calls.iter().any(|call| call.name == crate::domain::call_tool::CALL_TOOL);
+    let searched = {
+        // A call that did not run is no mark: refused at a gate or denied by
+        // the user, it sits in the history as the model wrote it and found
+        // nothing (`calls_that_ran`).
+        let ran = calls_that_ran(folded);
+        searches.iter().any(|id| ran.contains(id))
+            || calls.iter().any(|call| call.name == crate::domain::call_tool::CALL_TOOL && ran.contains(&call.id))
+    };
     if found.is_empty() && !searched && !earlier_marked {
         return out;
     }
@@ -617,6 +620,18 @@ fn did_nothing(result: &str) -> bool {
     [TOOL_ERROR_PREFIX, TOOL_DENIED_PREFIX, TOOL_NOT_RUN_PREFIX]
         .iter()
         .any(|prefix| result.starts_with(prefix))
+}
+
+/// The ids of the calls whose result says they ran. A call refused at a gate,
+/// denied by the user or stopped before it started is in the history as the
+/// model wrote it, with an error for a result, and did nothing — the file
+/// lists above and the mode's ratchet read this.
+pub(crate) fn calls_that_ran(history: &[LlmMessage]) -> HashSet<String> {
+    history
+        .iter()
+        .filter(|message| message.role == LlmRole::Tool && !message.content.as_deref().is_some_and(did_nothing))
+        .filter_map(|message| message.tool_call_id.clone())
+        .collect()
 }
 
 /// The paths of the `<tag>` block in `text`.
@@ -1539,6 +1554,28 @@ mod tests {
         assert!(with_discovered_tools("plain", &[summary_message(&earlier)]).contains(DISCOVERED_TOOLS));
         // Nothing searched, nothing added.
         assert_eq!(with_discovered_tools("plain", &[LlmMessage::assistant("x")]), "plain");
+    }
+
+    /// A mark is a call that ran: a wrapper refused at a gate or denied at
+    /// the card is in the history as the model wrote it, and it found nothing
+    /// (`docs/69-tool-call-wrapper.md`, decision 9).
+    #[test]
+    fn a_wrapper_that_did_not_run_is_no_mark() {
+        let refused = vec![
+            LlmMessage {
+                role: LlmRole::Assistant,
+                content: None,
+                tool_call_id: None,
+                tool_calls: vec![crate::domain::llm::LlmToolCall { id: "c1".into(), name: "callTool".into(), arguments: r#"{"name":"mcp__gh__get","arguments":{}}"#.into() }],
+                native_content: None,
+                images: Vec::new(),
+            },
+            LlmMessage::tool_result("c1", "Error: unknown tool: mcp__gh__get"),
+        ];
+        assert_eq!(with_discovered_tools("plain", &refused), "plain", "a call that never ran marks nothing");
+        // The same call with a result that ran does mark it.
+        let ran = vec![refused[0].clone(), LlmMessage::tool_result("c1", "done")];
+        assert!(with_discovered_tools("plain", &ran).contains(DISCOVERED_TOOLS));
     }
 
     /// The composition order is what keeps a copied header from taking the

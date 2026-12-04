@@ -272,10 +272,11 @@ impl<'a> State<'a> {
         // stands in front of it (cw-2). Where the schema allows null, or the
         // property is one the schema does not require.
         // A value the schema takes as it is never becomes "not set": a text
-        // field's `""` is a value, and only a field that cannot hold text —
-        // or one the schema lets be null — reads a nullish spelling as unset
+        // field's `""` is a value even where the schema also allows null,
+        // and a server reads `null` there as "leave it", not as `""`. Only
+        // a field that cannot hold text reads a nullish spelling as unset
         // (`docs/69-tool-call-wrapper.md`, CW-2 review).
-        if value.is_string() && (allows_null(schema) || (optional && single_type(schema) != Some("string"))) {
+        if value.is_string() && single_type(schema) != Some("string") && (allows_null(schema) || optional) {
             let text = value.as_str().unwrap_or_default().to_string();
             if NULLISH.iter().any(|s| s.eq_ignore_ascii_case(text.trim())) {
                 self.repairs.push(format!("{}: {} → null (sent as a string)", shown(path), quote(&text)));
@@ -1002,6 +1003,30 @@ mod tests {
             "required": ["n"]
         });
         let checked = check(&numbers, json!({ "count": "", "n": "5" })).expect("checked");
+        assert_eq!(checked.value["count"], serde_json::Value::Null);
+        // Nor is a nullable text field: `""` and `"none"` are values it
+        // holds, and a server reads the `null` it would get instead as
+        // "leave it", not as "clear it".
+        let nullable = json!({
+            "type": "object",
+            "properties": {
+                "notes": { "type": ["string", "null"] },
+                "memo": { "type": ["string", "null"] },
+                "n": { "type": "integer" }
+            },
+            "required": ["n"]
+        });
+        let checked = check(&nullable, json!({ "notes": "", "memo": "none", "n": "5" })).expect("checked");
+        assert_eq!(checked.value["notes"], json!(""), "a valid value was nulled");
+        assert_eq!(checked.value["memo"], json!("none"), "a valid value was nulled");
+        assert_eq!(checked.value["n"], json!(5));
+        // A nullable field that cannot hold text still takes them as unset.
+        let nullable_number = json!({
+            "type": "object",
+            "properties": { "count": { "type": ["integer", "null"] }, "n": { "type": "integer" } },
+            "required": ["n"]
+        });
+        let checked = check(&nullable_number, json!({ "count": "", "n": "5" })).expect("checked");
         assert_eq!(checked.value["count"], serde_json::Value::Null);
     }
 }

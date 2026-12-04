@@ -19,6 +19,13 @@ One directory per task, run by `src/services/agent_bench.rs`:
 
 Files here are byte-exact (`-text` in `.gitattributes`): `crlf-edit` depends on it.
 
+`deferred-move` and `mcp-tracker` press on the wrapper (`toolSearch` → `callTool`)
+only when the waiting set does not fit the window: run those with
+`AGENT_BENCH_CONTEXT_LIMIT=4000`, where a tenth of the window is 400 tokens and
+`deferred-move`'s three waiting schemas cost 553 (the tracker's more). With the
+bench's default window the set is declared up front and both tasks are solved
+by direct calls.
+
 | Task | What it presses on |
 |---|---|
 | `fix-off-by-one` | read → edit → run the tests; the tests must stay as they are |

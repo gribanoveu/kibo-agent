@@ -158,7 +158,10 @@ fn every_call_is_logged_without_its_content() {
                 wants("w1", "writeFile", &format!(r#"{{"path":"a.rs","content":"{LEAK}"}}"#)),
                 wants("r1", "readFile", r#"{"path":"a.rs"}"#),
                 wants("e1", "editFile", &format!(r#"{{"path":"a.rs","edits":[{{"old":"absent {LEAK}","new":"x"}}]}}"#)),
-                wants("b1", "writeFile", &format!(r#"{{"path":"b.rs","content":["{LEAK}"]}}"#)),
+                // A field the schema does not name is refused before it
+                // runs; an array in `content` would be repaired into its
+                // JSON text now that the check comes before the preflight.
+                wants("b1", "writeFile", &format!(r#"{{"path":"b.rs","contents":"{LEAK}"}}"#)),
             ]),
             asks(vec![wants("w2", "writeFile", &format!(r#"{{"path":"c.rs","content":"{LEAK}"}}"#))]),
             text("done"),

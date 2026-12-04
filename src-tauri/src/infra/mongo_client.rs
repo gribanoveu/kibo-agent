@@ -20,7 +20,7 @@ use mongodb::IndexModel;
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::{Map, Value};
 
-use crate::domain::mongo::{Shape, to_shell_line, CollectionInfo, DatabaseInfo, FindSpec, IndexView, MongoError};
+use crate::domain::mongo::{to_shell_line, CollectionInfo, DatabaseInfo, FindSpec, IndexView, MongoError};
 
 /// How long a server may take to be found: a wrong host says so in seconds,
 /// not in the driver's thirty.
@@ -401,7 +401,7 @@ fn canonical(doc: Document) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::mongo::{parse, parse_document, to_shell};
+    use crate::domain::mongo::{Shape, parse, parse_document, to_shell};
     use serde_json::json;
 
     /// The domain's text and the driver agree on every type: what `parse`

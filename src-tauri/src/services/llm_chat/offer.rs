@@ -63,8 +63,19 @@ pub(crate) fn up_front(
     history: &[LlmMessage],
     context_limit: Option<u32>,
 ) -> bool {
+    // Calls that ran, not the ones the model merely wrote: `with_calls` puts
+    // the answer into the history before the gates, so a `callTool` of a name
+    // no tool has — refused, denied at the card, or stopped — sits there with
+    // an error for a result. Counting it would flip a conversation that
+    // declared its waiting set up front into search mode, hiding the tools it
+    // just declared and rewriting the prompt cache for no gain (decisions 8
+    // and 9).
+    let ran = compaction::calls_that_ran(history);
     let searching = history.iter().any(|message| {
-        message.tool_calls.iter().any(|call| call.name == crate::domain::mcp::TOOL_SEARCH || call.name == crate::domain::call_tool::CALL_TOOL)
+        message.tool_calls.iter().any(|call| {
+            (call.name == crate::domain::mcp::TOOL_SEARCH || call.name == crate::domain::call_tool::CALL_TOOL)
+                && ran.contains(call.id.as_str())
+        })
             // A compacted conversation keeps its discoveries in the summary
             // (decision 10): that section is the search's mark as well, and
             // the mode must not flip back under the folded history. Only a

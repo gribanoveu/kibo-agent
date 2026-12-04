@@ -29,6 +29,12 @@
 //!   deterministic: compare versions on three or more.
 //! - `AGENT_BENCH_TASKS` — comma-separated substrings of task names to run.
 //! - `AGENT_BENCH_TIMEOUT_SECS` — a run is stopped after this, default 600.
+//! - `AGENT_BENCH_CONTEXT_LIMIT` — the window the turn assumes, default
+//!   `DEFAULT_CONTEXT_LIMIT`. The waiting tools are declared up front while
+//!   their schemas fit a tenth of it (decision 9), so a task about `toolSearch`
+//!   and `callTool` needs a small one: at 4000 their share is 400 tokens, below
+//!   the 553 `deferred-move` waits with and more below `mcp-tracker`'s; with the
+//!   default the set is declared and the wrapper is never asked for.
 //!
 //! Tasks live in `bench/agent-tasks/` (see its README). Every run gets a fresh
 //! copy of the task's `repo/`, committed to a new Git repository as the user's
@@ -109,12 +115,17 @@ pub(super) fn session() -> LlmSession {
         ..ProviderConfig::default()
     };
     let key = SecretString::from(required("AGENT_BENCH_API_KEY"));
+    // The window the waiting-set threshold is measured against (decision 9):
+    // with the default one the set is declared up front and no bench task ever
+    // asks for the wrapper.
+    let context_limit = var("AGENT_BENCH_CONTEXT_LIMIT")
+        .map_or(DEFAULT_CONTEXT_LIMIT, |n| n.parse().expect("AGENT_BENCH_CONTEXT_LIMIT is a number"));
     LlmSession {
         provider: Arc::from(provider_for(&config, Some(key)).expect("a provider from the AGENT_BENCH_* settings")),
         provider_id: config.id,
         model,
         debug_logging: false,
-        context_limit: Some(DEFAULT_CONTEXT_LIMIT),
+        context_limit: Some(context_limit),
         reply_language: None,
         notes_language: None,
         limits: Default::default(),

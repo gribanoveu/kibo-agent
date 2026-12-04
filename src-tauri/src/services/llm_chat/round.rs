@@ -199,12 +199,14 @@ fn without_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pa
 fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass: &mut Pass, result: &ChatStreamResult) -> Next {
     let round_truncated = result.truncated;
 
-    // Each call is checked before anything is told to anyone: containment
-    // first — a path out of the folder is refused before anyone is asked
-    // to approve it — then the tool's own schema, which may refuse the call
-    // or repair a spelling. A repair goes into the call itself, so the
-    // history, the log, the dedupe and the clearing of stale results all
-    // agree on what ran.
+    // Each call is checked before anything is told to anyone: the tool's own
+    // schema first, which may refuse the call or repair a spelling, then the
+    // preflight — containment and the mode, before anyone is asked to
+    // approve. The order matters: the preflight parses the arguments with
+    // serde, so a structural repair (an array sent as JSON text) only
+    // reaches its tool when the check came first (decision 7). A repair goes
+    // into the call itself, so the history, the log, the dedupe and the
+    // clearing of stale results all agree on what ran.
     let mut checked: Vec<LlmToolCall> = Vec::new();
     let mut runnable: Vec<LlmToolCall> = Vec::new();
     let mut targets: Vec<LlmToolCall> = Vec::new();
@@ -229,7 +231,7 @@ fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass:
         // that keeps sending refused calls must not spin for free
         // (`round_cost`).
         targets.push(target.clone());
-        match preflight(turn, &state.reads, &target).and_then(|()| checked_call(turn, &target)) {
+        match checked_call(turn, &target).and_then(|(ran, note)| preflight(turn, &state.reads, &ran).map(|()| (ran, note))) {
             Ok((ran, note)) => {
                 if let Some(note) = note {
                     state.repairs.insert(ran.id.clone(), note);

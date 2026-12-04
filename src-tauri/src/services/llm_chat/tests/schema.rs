@@ -113,6 +113,32 @@ fn a_repaired_call_runs_and_says_so() {
     assert_eq!(sent["startLine"], serde_json::json!(2), "{sent}");
 }
 
+/// A repair of the shape, not only of a spelling: an array of objects sent
+/// as JSON text is put back before the preflight parses the arguments, which
+/// takes the tool's spelling strictly — otherwise the repair is owed and
+/// never lands (decision 7).
+#[test]
+fn a_structural_repair_reaches_a_built_in_tool() {
+    let steps = vec![
+        asks(vec![wants(
+            "e1",
+            "editFile",
+            r#"{"path":"a.txt","edits":"[{\"old\":\"one\",\"new\":\"ONE\"}]"}"#,
+        )]),
+        text("done"),
+    ];
+    let h = harness("schema-structural-repair", steps);
+    std::fs::write(h.root.join("a.txt"), "one\ntwo\n").expect("a file to edit");
+
+    let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
+
+    let ChatStreamOutcome::Done(done) = outcome else { panic!("{outcome:?}") };
+    let result = done.history.iter().find(|m| m.tool_call_id.as_deref() == Some("e1")).expect("a result");
+    let said = result.content.as_deref().unwrap_or_default();
+    assert!(said.starts_with("[The arguments were repaired"), "{said}");
+    assert_eq!(std::fs::read_to_string(h.root.join("a.txt")).expect("the edited file"), "ONE\ntwo\n");
+}
+
 /// A field the schema does not name is a mistake the model reads, not one
 /// serde ignores — every built-in's schema is closed.
 #[test]
