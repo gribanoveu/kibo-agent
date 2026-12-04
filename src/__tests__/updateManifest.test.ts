@@ -76,6 +76,29 @@ test("no signed artifact is no manifest — the build did not sign", () => {
   expect(artifactsIn(dir)).toEqual([]);
 });
 
+test("an artifact is found under the bundle's own folders, as the job downloads them", () => {
+  // `upload-artifact` keeps the path from the common parent of its patterns, so
+  // the release job's `dist` is `macos/…`, `nsis/…`, `msi/…` — not flat.
+  const dir = mkdtempSync(join(tmpdir(), "manifest-"));
+  for (const [relative, size] of [
+    ["macos/Kibo Agent.app.tar.gz", 12345],
+    ["nsis/Kibo Agent_0.17.0_x64-setup.exe", 999],
+    ["msi/Kibo Agent_0.17.0_x64_en-US.msi", 777],
+    ["dmg/Kibo Agent_0.17.0_aarch64.dmg", 555],
+  ] as const) {
+    mkdirSync(join(dir, relative.split("/")[0]!), { recursive: true });
+    writeFileSync(join(dir, relative), "x".repeat(Number(size.toString().length)) + "x");
+    writeFileSync(join(dir, `${relative}.sig`), `sig-${relative.split("/")[0]}`);
+  }
+  const found = artifactsIn(dir);
+  expect(found.map((artifact) => artifact.name).sort()).toEqual(
+    ["Kibo Agent.app.tar.gz", "Kibo Agent_0.17.0_x64-setup.exe", "Kibo Agent_0.17.0_x64_en-US.msi"].sort(),
+  );
+  expect(found.find((artifact) => artifact.name.endsWith(".app.tar.gz"))?.signature).toBe("sig-macos");
+  // The .dmg is no updater artifact: the app is installed from it, not updated by it.
+  expect(found.some((artifact) => artifact.name.endsWith(".dmg"))).toBe(false);
+});
+
 test("the sig beside an artifact is its signature, trimmed", () => {
   const dir = mkdtempSync(join(tmpdir(), "manifest-"));
   mkdirSync(dir, { recursive: true });

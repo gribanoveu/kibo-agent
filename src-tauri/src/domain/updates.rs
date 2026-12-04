@@ -149,6 +149,44 @@ impl UpdateError {
 mod tests {
     use super::*;
 
+    /// What crosses the IPC is what `src/lib/updates.ts` reads: the tag `state`
+    /// with camelCase variants, and `notesRu` beside `notes`. Nothing else holds
+    /// this pair — the window's tests mock the module, and a lost `rename_all`
+    /// would hide the strip and the Russian announcement with every test green.
+    #[test]
+    fn the_window_reads_the_names_the_domain_writes() {
+        let offered = serde_json::to_value(update()).unwrap();
+        assert_eq!(offered["version"], "0.17.0");
+        assert_eq!(offered["notesRu"], "- Что нового");
+        assert_eq!(offered["size"], 1024);
+        assert_eq!(offered["link"], "https://example.test/releases/v0.17.0");
+
+        let available = serde_json::to_value(UpdateState::Available { update: update() }).unwrap();
+        assert_eq!(available["state"], "available");
+        assert_eq!(available["update"]["notesRu"], "- Что нового");
+
+        let downloading =
+            serde_json::to_value(UpdateState::Downloading { update: update(), received: 5, total: Some(10) }).unwrap();
+        assert_eq!(downloading["state"], "downloading");
+        assert_eq!(downloading["received"], 5);
+        assert_eq!(downloading["total"], 10);
+
+        assert_eq!(serde_json::to_value(UpdateState::Ready { update: update() }).unwrap()["state"], "ready");
+        for state in [UpdateState::Idle, UpdateState::Checking, UpdateState::Installing] {
+            let written = serde_json::to_value(&state).unwrap();
+            assert!(written.get("state").and_then(|value| value.as_str()).is_some(), "{state:?} → {written}");
+        }
+
+        let failed = serde_json::to_value(UpdateState::Failed {
+            update: Some(update()),
+            error: UiError::of(&UpdateError::NothingDownloaded),
+        })
+        .unwrap();
+        assert_eq!(failed["state"], "failed");
+        assert_eq!(failed["error"]["code"], "updates.nothing_downloaded");
+        assert_eq!(failed["update"]["version"], "0.17.0");
+    }
+
     fn update() -> AvailableUpdate {
         AvailableUpdate {
             version: "0.17.0".to_string(),

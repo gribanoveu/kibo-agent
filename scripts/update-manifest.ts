@@ -75,12 +75,25 @@ export function updateManifest({ tag, repo, declared, artifacts, notes, notesRu 
   };
 }
 
-/** Every signed artifact under `dir`, the `.sig` read beside its file. */
+/**
+ * Every signed artifact under `dir`, the `.sig` read beside its file.
+ *
+ * Under, not only in: `upload-artifact` keeps a file's path from the common
+ * parent of the patterns a job uploaded, so `download-artifact` lays the
+ * bundle out as `macos/…`, `nsis/…`, `msi/…`, `dmg/…`. A flat read finds
+ * nothing there, and the manifest step then fails a tag for having no
+ * artifact to name.
+ */
 export function artifactsIn(dir: string): Artifact[] {
   if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((name) => /\.(app\.tar\.gz|exe|msi)$/.test(name) && existsSync(join(dir, `${name}.sig`)))
-    .map((name) => ({ name, size: statSync(join(dir, name)).size, signature: readFileSync(join(dir, `${name}.sig`), "utf8").trim() }));
+  return readdirSync(dir, { recursive: true })
+    .map(String)
+    .filter((relative) => /\.(app\.tar\.gz|exe|msi)$/.test(relative) && existsSync(join(dir, `${relative}.sig`)))
+    .map((relative) => ({
+      name: relative.split(/[\\/]/).pop() ?? relative,
+      size: statSync(join(dir, relative)).size,
+      signature: readFileSync(join(dir, `${relative}.sig`), "utf8").trim(),
+    }));
 }
 
 if (import.meta.main) {
