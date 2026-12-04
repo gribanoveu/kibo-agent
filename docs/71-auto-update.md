@@ -172,7 +172,7 @@ Developer ID и нотаризация — как и DMG сегодня. В work
 
 ## Слои
 
-- `domain/updates.rs` — состояние (`UpdateState`), `AvailableUpdate { version, notes, size }`,
+- `domain/updates.rs` — состояние (`UpdateState`), `AvailableUpdate { version, notes, size, link }`,
   `UpdateError` (`thiserror`, коды для `UiText`), трейты `UpdateSource` (check/download) и
   `Installer` — ради тестового двойника, без второго «настоящего» смысла.
 - `services/app_update.rs` — сценарий и правила: когда проверять (не чаще 6 часов, не в dev),
@@ -219,18 +219,25 @@ Developer ID и нотаризация — как и DMG сегодня. В work
 
 **AU-3. Фронт: обёртки, хук, About.** `src/lib/updates.ts`, `src/hooks/useAppUpdate.ts`,
 строка в About («Download (N MB)» → прогресс → «Restart and update» → ошибка и «Try
-again»), уведомление через `notifyInBackground` когда окно не в фокусе и найдена версия,
-преф «проверять автоматически» в Settings. Тесты: строка About рисует каждое состояние;
+again»), под ней — «What's new»: первые строки `notes` из манифеста обычным текстом с
+переносами, дальше ссылка на страницу релиза через `openExternal`; уведомление через
+`notifyInBackground` когда окно не в фокусе и найдена версия, преф «проверять
+автоматически» в Settings. Тесты: строка About рисует каждое состояние; анонс есть —
+виден, пустой `notes` — строки нет; Markdown в `notes` не рендерится (выводится как есть);
 скачивание начинается только нажатием; без размера в манифесте кнопка без числа; преф
 выключен — проверки нет; уведомление не уходит при фокусе; тексты проходят тест на `t()`
 и полноту каталогов.
 
 **AU-4. CI и `latest.json`.** `createUpdaterArtifacts` в `--config` обеих платформ, выгрузка
 `*.tar.gz`, `*.sig` и `.exe`/`.msi` с подписями, шаг генерации `latest.json` в job `release`
-( `version` из `tauri.conf.json`, `notes` из тела тега, `pub_date`, `platforms.darwin-aarch64`
-и `windows-x86_64` с содержимым `.sig` и `size` файла), публикация его ассетом релиза (и nightly тоже —
-иначе nightly-артефакты копятся без манифеста). Тест — прогон workflow на теге: манифест
-скачивается по `latest`-адресу и у обеих платформ `url` открывается.
+( `version` из `tauri.conf.json`, `pub_date`, `platforms.darwin-aarch64` и `windows-x86_64`
+с содержимым `.sig` и `size` файла), публикация его ассетом релиза (и nightly тоже —
+иначе nightly-артефакты копятся без манифеста). `notes` — анонс из release body того же
+тега (в нём уже тело тега и дописанный раздел CHANGELOG), обрезанный до ~1000 символов
+по границе строки: манифест тянется на каждой проверке, весь CHANGELOG в нём не нужен;
+`link` на страницу релиза — лишним полем рядом с `size`. Тест — прогон workflow на теге:
+манифест скачивается по `latest`-адресу, у обеих платформ `url` открывается, `notes` и
+`link` непустые.
 
 **AU-5. Документы и проверка живьём.** `docs/README.md`, `CHANGELOG.md` (одна строка под
 `## Unreleased`), `08-data-policy.md`, `09-product.md`. Живая проверка: установленная
