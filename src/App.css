@@ -79,6 +79,10 @@
 .main {
   /* What it opens over the chat (AgentSheet) is placed against it. */
   position: relative;
+  /* A stacking context of its own, so the start screen's light (a layer at
+     z-index -1, StartBackdrop.css) stays above this column's background and
+     under everything drawn in it. */
+  isolation: isolate;
   /* "Narrow" is this column, not the window: the panels beside it give way
      first. The dock, the Working line and the checklist answer its width
      (`@container` in Composer.css, PlainChat.css, ChatPanel.css). Its width
@@ -104,6 +108,9 @@
 .main.chat-new > .plain-panel {
   flex: 0 0 auto;
   margin-top: auto;
+  /* The start screen's dot field is the column's background, so the panel on it
+     is an outline and a head, not a second surface over the dots. */
+  background: transparent;
 }
 /* A column too short for the whole screen — the IDE layout's, or a window at
    its smallest — scrolls rather than cutting the greeting's top away. */

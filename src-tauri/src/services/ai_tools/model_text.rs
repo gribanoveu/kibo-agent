@@ -173,16 +173,23 @@ fn board(cards: &[crate::domain::board::Card]) -> String {
     out
 }
 
-/// The full names, so the next round's declarations and the model's calls
-/// agree — and so `domain::mcp::loaded_tools` can read them back.
+/// The full names and the schemas: a found tool is never declared, so both
+/// arrive here and the call goes through `callTool`
+/// (`docs/69-tool-call-wrapper.md`, decision 3).
 fn found_tools(tools: &[crate::domain::tools::FoundTool]) -> String {
     if tools.is_empty() {
         return "No tool matched. Search with other words — the action and the thing it acts on — or a server's name."
             .to_string();
     }
-    let mut out = String::from("Declared to you from your next step on; call them as ordinary tools:");
+    // The schemas come with the result, not with the declaration: call the
+    // tool through `callTool`, arguments in the shape shown here.
+    let mut out = String::from(
+        "Found. Call one with `callTool`: {\"name\": \"<the name below>\", \"arguments\": {…the schema's shape…}}. The schema comes with it and stays here for the rest of the conversation:",
+    );
     for tool in tools {
-        out.push_str(&format!("\n- `{}` ({}): {}", tool.name, tool.server, tool.description));
+        out.push_str(&format!("\n\n### `{}` ({})\n{}\n", tool.name, tool.server, tool.description));
+        let schema = serde_json::to_string(&tool.parameters).unwrap_or_else(|_| "{}".to_string());
+        out.push_str(&format!("arguments schema: {schema}"));
     }
     out
 }

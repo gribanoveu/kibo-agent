@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "properties": {
+    "libraryName": {
+      "type": "string",
+      "description": "Library name to search for"
+    },
+    "query": {
+      "type": "string",
+      "description": "The question the docs should answer"
+    }
+  },
+  "required": ["libraryName", "query"]
+}

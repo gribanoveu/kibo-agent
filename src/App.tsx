@@ -7,6 +7,7 @@ import { Composer } from "./components/Composer";
 import { UsageGlance } from "./components/UsageGlance";
 import { ProviderBalance } from "./components/ProviderBalance";
 import { PlainChat } from "./components/PlainChat";
+import { StartBackdrop } from "./components/StartBackdrop";
 import { FolderTab } from "./components/FolderTab";
 import { AsidePanel } from "./components/AsidePanel";
 import { PrototypePreview } from "./components/PrototypePreview";
@@ -392,8 +393,9 @@ export default function App() {
       : undefined;
   const unstarted = agent.turn.blocks.length === 0 && agent.turn.status !== "running";
   // Either mode's chat before its first message: the empty screen and the box
-  // are drawn as one group, centred (App.css, `.chat-new`).
-  const unstartedChat = agentMode ? unstarted : plain.turn.blocks.length === 0 && plain.turn.status !== "running";
+  // are drawn as one group, centred (App.css, `.chat-new`), over a backdrop
+  // that answers the pointer.
+  const startScreen = agentMode ? unstarted : plain.turn.blocks.length === 0 && plain.turn.status !== "running";
   // A chat that has not started is where the cursor goes at once: the box is
   // the screen's one control, as Chat mode's own box does on mount.
   useEffect(() => {
@@ -498,7 +500,8 @@ export default function App() {
   );
 
   const chat = (
-    <main key="chat" className={`main${unstartedChat && !onPage ? " chat-new" : ""}`}>
+    <main key="chat" className={`main${startScreen && !onPage ? " chat-new" : ""}`}>
+      {startScreen && !onPage && <StartBackdrop />}
       {agentMode ? (
         <>
           <ChatPanel

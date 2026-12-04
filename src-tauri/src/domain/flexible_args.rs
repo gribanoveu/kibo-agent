@@ -33,10 +33,10 @@ use serde_json::Value;
 /// Spellings of "no value" a model uses interchangeably with `null`. An empty
 /// string in particular is how one says "I am not setting this optional
 /// parameter" while emitting every scalar as a string.
-const NULLISH: [&str; 4] = ["", "null", "none", "undefined"];
+pub(crate) const NULLISH: [&str; 4] = ["", "null", "none", "undefined"];
 
-const TRUTHY: [&str; 4] = ["true", "yes", "1", "y"];
-const FALSY: [&str; 4] = ["false", "no", "0", "n"];
+pub(crate) const TRUTHY: [&str; 4] = ["true", "yes", "1", "y"];
+pub(crate) const FALSY: [&str; 4] = ["false", "no", "0", "n"];
 
 /// `Option<u32>` that also accepts a quoted number. Pair with
 /// `#[serde(default)]` — `deserialize_with` runs only when the field is

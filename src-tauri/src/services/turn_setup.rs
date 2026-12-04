@@ -256,7 +256,13 @@ pub fn run_in_folder(
 /// it, off the event loop): a measured prompt that differs from the sent one
 /// would break the anchor's system hash between turns (docs/60). Without a
 /// folder, the prompt a turn there would have.
-pub fn next_folder_frame(workspace: Option<&Path>, mode: ConversationMode, servers: Option<&McpServers>) -> (crate::domain::compaction::RequestFrame, Vec<crate::domain::llm::LlmMessage>, Vec<crate::domain::llm::LlmToolDefinition>) {
+pub fn next_folder_frame(
+    workspace: Option<&Path>,
+    mode: ConversationMode,
+    servers: Option<&McpServers>,
+    history: &[crate::domain::llm::LlmMessage],
+    context_limit: Option<u32>,
+) -> (crate::domain::compaction::RequestFrame, Vec<crate::domain::llm::LlmMessage>, Vec<crate::domain::llm::LlmToolDefinition>) {
     let skills = skills::enabled_catalog(workspace).unwrap_or_default();
     let rules = workspace.map(project_rules::load).unwrap_or_default();
     let mcp = match (workspace, servers_for(servers, mode)) {
@@ -287,6 +293,8 @@ pub fn next_folder_frame(workspace: Option<&Path>, mode: ConversationMode, serve
         &mcp,
         web_search::is_on(WebSearchPlace::Agent),
         &features,
+        history,
+        context_limit,
     )
 }
 

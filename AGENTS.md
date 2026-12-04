@@ -78,6 +78,7 @@ The AI-agent tool surface lives in `domain/tools/` (tool identity and loop cost 
 | where it is offered: a mode's set in `domain/conversation_mode.rs`, a role's list in `domain/chat_role.rs` | a deliberate choice; not offered until listed. Analyst and a helper get nothing mutating (test), but for MCP in Analyst: a foreign tool is mutating only because nothing is known about it, an analyst's tracker and wiki live there, and a call goes through the approval gate as in Agent; a Chat role's changes reach only its own place — the Kubernetes role's pinned namespace, the Prototype role's folder — and its tests name them |
 | `ACCOUNTED` in `src/lib/rewind.ts` | test `every_tools_rewind_flag_matches_the_window` against `rewind_sees` |
 | its label and summary in `src/lib/describeTool.ts`, its icon in `ChatPanel.tsx` | nobody — without them the call shows its raw name and the default icon |
+| `callTool` — the wrapper of `docs/69-tool-call-wrapper.md`: not a `ToolName` | declared in `llm_chat::offer::tool_definitions_for` beside `toolSearch`, unfolded in `domain::call_tool` before any gate, schema, card or log sees it; the wrapper tests in `services/llm_chat/tests/schema.rs` and `domain::call_tool`'s own |
 
 A sixth kind of place, or a list here that neither the compiler nor a test holds, is the contract breaking. A tool the user turns on from the Catalog belongs to a feature: a row in `domain/features.rs`, and `feature: "<id>"` on its page in `components/pages.tsx` (`docs/33-features.md`); the filters and the Catalog read the manifest.
 

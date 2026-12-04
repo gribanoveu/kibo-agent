@@ -124,23 +124,33 @@ fn the_agent_is_offered_the_board_only_while_the_feature_is_on() {
     assert!(offered(Features::all()));
 }
 
-/// The pull request's read and create wait for `toolSearch` too, and only
-/// while their feature is on: off, the model is not told they exist.
+/// The pull request's read and create are offered only while their feature
+/// is on: off, the model is not told they exist. On, they are declared up
+/// front while the schemas fit the window and named by the search when they
+/// do not (decision 9) — together, the feature owns both alike.
 #[test]
 fn the_agent_is_offered_the_pull_request_only_while_the_feature_is_on() {
-    let offered = |features: Features| {
+    let offered = |features: Features, window: u32| {
         let mut h = harness("loop-pr", vec![text("hi")]);
         h.features = features;
+        h.session.context_limit = Some(window);
         h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
         let tools = &h.provider.requests()[0].tools;
-        let named = |tool: &str| tools.iter().any(|t| t.name == "toolSearch" && t.description.contains(&format!("`{tool}`")));
-        assert!(tools.iter().all(|t| t.name != "pullRequestStatus" && t.name != "pullRequestCreate"), "not in every request");
+        let named = |tool: &str| {
+            tools.iter().any(|t| t.name == tool)
+                || tools.iter().any(|t| t.name == "toolSearch" && t.description.contains(&format!("`{tool}`")))
+        };
         // Both or neither: the feature owns the read and the create alike.
         assert_eq!(named("pullRequestStatus"), named("pullRequestCreate"));
+        // And never two ways at once.
+        let declared = tools.iter().any(|t| t.name == "pullRequestStatus");
+        let searched = tools.iter().any(|t| t.name == "toolSearch" && t.description.contains("`pullRequestStatus`"));
+        assert!(!(declared && searched), "one way or the other");
         named("pullRequestStatus")
     };
-    assert!(!offered(Features::default()));
-    assert!(offered(Features::all()));
+    assert!(!offered(Features::default(), 200_000));
+    assert!(offered(Features::all(), 200_000));
+    assert!(offered(Features::all(), 1_000));
 }
 
 /// Found with `toolSearch` and called, the read goes through the turn's own
@@ -174,24 +184,34 @@ fn the_pull_request_read_goes_through_the_turn_s_reader() {
     assert!(answered.contains("no server is configured for git.corp.example"), "{answered}");
 }
 
-/// MongoDB's read waits for `toolSearch` in a folder — once the user turns it on.
+/// MongoDB's read is offered in a folder only while the user has the feature
+/// on — declared up front while the schemas fit the window, behind the search
+/// when they do not (`docs/69-tool-call-wrapper.md`, decision 9).
 #[test]
 fn the_agent_is_offered_mongo_only_while_the_feature_is_on() {
-    let offered = |features: Features| {
+    let offered = |features: Features, window: u32| {
         let mut h = harness("loop-mongo", vec![text("hi")]);
         h.features = features;
+        h.session.context_limit = Some(window);
         h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
         let tools = &h.provider.requests()[0].tools;
-        assert!(tools.iter().all(|t| t.name != "mongo"), "not in every request");
-        tools.iter().any(|t| t.name == "toolSearch" && t.description.contains("`mongo`"))
+        let declared = tools.iter().any(|t| t.name == "mongo");
+        let behind_search = tools.iter().any(|t| t.name == "toolSearch" && t.description.contains("`mongo`"));
+        assert!(!(declared && behind_search), "one way or the other");
+        (declared, behind_search)
     };
-    assert!(!offered(Features::default()));
-    assert!(offered(Features::all()));
+    // A wide window: the waiting set is declared up front, mongo with it.
+    assert_eq!(offered(Features::default(), 200_000), (false, false));
+    assert_eq!(offered(Features::all(), 200_000), (true, false));
+    // A narrow one: nothing waits in the request, and the search names mongo.
+    assert_eq!(offered(Features::all(), 1_000), (false, true));
 }
 
 #[test]
 fn every_request_carries_the_tool_schemas() {
-    let h = harness("loop-tools", vec![text("hi")]);
+    let mut h = harness("loop-tools", vec![text("hi")]);
+    // A narrow window keeps the waiting tools behind the search.
+    h.session.context_limit = Some(1_000);
 
     h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
 
@@ -203,8 +223,93 @@ fn every_request_carries_the_tool_schemas() {
     // is connected. Those waiting for `toolSearch` are found with it.
     let waiting = waiting_tools(ConversationMode::Agent, false, &Features::default()).len();
     assert_eq!(waiting, 3, "move, gitBlame, readTerminal");
-    // And `toolSearch`, which is there for them.
-    assert_eq!(offered.len(), ToolName::ALL.len() - 10 - ChatRole::Kubernetes.tools().len() - waiting + 1);
+    // And `toolSearch` and `callTool`, which are there for them.
+    assert_eq!(offered.len(), ToolName::ALL.len() - 10 - ChatRole::Kubernetes.tools().len() - waiting + 2);
+}
+
+/// A waiting set that fits the window's share is declared from the first
+/// request, and there is no search to offer (`docs/69-tool-call-wrapper.md`,
+/// decision 9).
+#[test]
+fn a_small_waiting_set_is_declared_from_the_first_request() {
+    let mut h = harness("threshold-up-front", vec![text("hi")]);
+    h.session.context_limit = Some(200_000);
+
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+
+    let tools = tool_names(&h.provider.requests()[0]);
+    for waiting in ["move", "gitBlame", "readTerminal"] {
+        assert!(tools.contains(&waiting.to_string()), "{waiting} waits anyway: {tools:?}");
+    }
+    assert!(!tools.contains(&"toolSearch".to_string()), "{tools:?}");
+    assert!(!tools.contains(&"callTool".to_string()), "{tools:?}");
+}
+
+/// A summary that marks the search keeps the mode even with no tool listed:
+/// the mark is the mode's, not the blocks' (decision 9).
+#[test]
+fn a_summary_that_marks_the_search_keeps_the_search_mode() {
+    let summary = format!(
+        "they were fixing the parser\n\n{}\n\nNo tool is listed here — the search found none, or the tools were called by name.",
+        crate::domain::compaction::DISCOVERED_TOOLS
+    );
+    let history = vec![LlmMessage::user("go"), crate::domain::compaction::summary_message(&summary)];
+    let mut h = harness("ratchet-mark", vec![text("hi")]);
+    h.session.context_limit = Some(200_000);
+
+    h.run(|turn| stream(turn, history, vec![])).expect("finishes");
+
+    let tools = tool_names(&h.provider.requests()[0]);
+    assert!(tools.contains(&"toolSearch".to_string()), "the mark was lost: {tools:?}");
+    assert!(!tools.contains(&"gitBlame".to_string()), "{tools:?}");
+}
+
+/// A result that merely quotes the discoveries header — a file read, a grep
+/// hit — is not a search: the mode stays up front (`CW-5` review).
+#[test]
+fn a_quoted_header_in_a_tool_result_is_not_search_mode() {
+    let quoted = format!("line 240: pub const DISCOVERED_TOOLS: &str = \"{}\";", crate::domain::compaction::DISCOVERED_TOOLS);
+    let history = vec![
+        LlmMessage::user("look at compaction"),
+        LlmMessage {
+            role: LlmRole::Assistant,
+            content: None,
+            tool_call_id: None,
+            tool_calls: vec![LlmToolCall { id: "r1".into(), name: "readFile".into(), arguments: r#"{"path":"src/compaction.rs"}"#.into() }],
+            native_content: None,
+            images: Vec::new(),
+        },
+        LlmMessage::tool_result("r1", quoted),
+    ];
+    let mut h = harness("ratchet-quote", vec![text("hi")]);
+    h.session.context_limit = Some(200_000);
+
+    h.run(|turn| stream(turn, history, vec![])).expect("finishes");
+
+    let tools = tool_names(&h.provider.requests()[0]);
+    assert!(tools.contains(&"gitBlame".to_string()), "the mode flipped: {tools:?}");
+    assert!(!tools.contains(&"toolSearch".to_string()), "{tools:?}");
+}
+
+/// The mode is fixed for the conversation: once a search is in the history,
+/// a wider window does not declare the waiting set any more.
+#[test]
+fn a_conversation_that_has_searched_stays_in_search_mode() {
+    let mut first = harness(
+        "threshold-ratchet",
+        vec![asks(vec![wants("s1", "toolSearch", r#"{"query":"blame"}"#)]), text("done")],
+    );
+    first.session.context_limit = Some(1_000);
+    let outcome = first.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+    let ChatStreamOutcome::Done(done) = outcome else { panic!("{outcome:?}") };
+
+    let mut next = harness("threshold-ratchet-next", vec![text("again")]);
+    next.session.context_limit = Some(200_000);
+    next.run(|turn| stream(turn, done.history, vec![])).expect("finishes");
+
+    let tools = tool_names(&next.provider.requests()[0]);
+    assert!(tools.contains(&"toolSearch".to_string()), "the mode flipped back: {tools:?}");
+    assert!(!tools.contains(&"gitBlame".to_string()), "{tools:?}");
 }
 
 /// A write in the loop says what it did to the file, for a rewind; a

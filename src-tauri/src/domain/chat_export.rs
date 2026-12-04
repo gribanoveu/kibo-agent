@@ -52,6 +52,9 @@ fn section(message: &LlmMessage) -> String {
         _ => {}
     }
     for call in &message.tool_calls {
+        // The call the model made, opened up when it is a wrapper: a
+        // transcript shows the tool that ran (`docs/69-tool-call-wrapper.md`).
+        let call = crate::domain::call_tool::resolved(call);
         out.push_str(&format!("\n**Tool call** `{}` · `{}`\n", call.name, call.id));
         // Arguments as the model produced them — not reformatted, because
         // malformed JSON is itself something worth seeing.

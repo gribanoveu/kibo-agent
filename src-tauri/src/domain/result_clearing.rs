@@ -72,7 +72,13 @@ pub const STUB_PREFIX: &str = "[Result cleared to save context:";
 
 /// Tools whose results are never cleared: a skill's result is instructions
 /// the model is meant to keep following.
-const NEVER_CLEARED: &[&str] = &["skill"];
+const NEVER_CLEARED: &[&str] = &[
+    "skill",
+    // Carries the schemas of what it found (`docs/69-tool-call-wrapper.md`,
+    // decision 3): cleared, the model would have to remember arguments it
+    // never saw declared.
+    "toolSearch",
+];
 
 /// One result to replace, and what with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,6 +121,10 @@ pub fn plan(
             }
             let id = message.tool_call_id.as_deref()?;
             let call = history[..index].iter().rev().flat_map(|m| &m.tool_calls).find(|c| c.id == id)?;
+            // A `callTool` keeps its result under the inner tool's name, which
+            // is what the stub and the never-clear rule mean
+            // (`docs/69-tool-call-wrapper.md`, decision 4).
+            let call = crate::domain::call_tool::resolved(call);
             if NEVER_CLEARED.contains(&call.name.as_str()) || kept(&call.name) {
                 return None;
             }
@@ -276,6 +286,36 @@ mod tests {
         let kept = |name: &str| name.starts_with("mcp__kb__");
         let cleared: Vec<String> = plan(&history, estimate_tokens(&history), None, &kept).into_iter().map(|c| c.tool).collect();
         assert_eq!(cleared, vec!["runCommand"]);
+    }
+
+    /// A `callTool`'s result is the inner tool's: the stub and the
+    /// never-clear rule use the name the wrapper names
+    /// (`docs/69-tool-call-wrapper.md`, decision 4).
+    #[test]
+    fn a_wrapped_call_is_cleared_under_the_inner_name() {
+        let mut history = turn(0, 0);
+        history.push(call("w", "callTool", r#"{"name":"readFile","arguments":{"path":"old.txt"}}"#));
+        history.push(LlmMessage::tool_result("w", tokens(70_000)));
+        history.extend(turn(3, 10).into_iter().skip(1));
+
+        let cleared = plan_of(&history, None);
+        assert_eq!(cleared.iter().map(|c| c.tool.as_str()).collect::<Vec<_>>(), ["readFile"]);
+        assert!(cleared[0].stub.contains("readFile"), "{:?}", cleared[0].stub);
+    }
+
+    /// A search's result carries the schemas of what it found: cleared, the
+    /// model would have to remember arguments it never saw declared.
+    #[test]
+    fn a_search_result_is_never_cleared() {
+        let mut history = turn(0, 0);
+        history.push(call("s", "toolSearch", r#"{"query":"create issue"}"#));
+        history.push(LlmMessage::tool_result("s", tokens(70_000)));
+        history.push(call("big", "runCommand", "{}"));
+        history.push(LlmMessage::tool_result("big", tokens(70_000)));
+        history.extend(turn(3, 10).into_iter().skip(1));
+
+        let cleared: Vec<String> = plan_of(&history, None).into_iter().map(|c| c.tool).collect();
+        assert_eq!(cleared, ["runCommand"]);
     }
 
     /// A stub says the same thing every time for the same call — the prefix

@@ -76,7 +76,7 @@ use notes::*;
 use offer::*;
 use round::*;
 pub use round::estimate_request;
-pub(crate) use offer::{tool_definitions_for, tool_definitions_for_role, waiting_tools};
+pub(crate) use offer::{tool_definitions_for, tool_definitions_for_role, up_front, waiting_tools};
 
 /// Everything one turn needs that is not the conversation itself.
 ///
@@ -407,6 +407,10 @@ struct State {
     /// What `writePlan` last wrote in this turn; `None` until it does, and
     /// the window's plan ([`Turn::plan`]) is the current one until then.
     written_plan: Option<String>,
+    /// The repair notes a checked call is owed, by call id — read into its
+    /// result. A paused round keeps them: the checkpoint carries the note
+    /// beside its call (`PendingToolCall::note`), and `resume` restores it.
+    repairs: HashMap<String, String>,
 }
 
 /// A fresh turn: run from the first round until the model stops asking for
@@ -427,6 +431,7 @@ pub fn stream(
         todos,
         reads: ReadFiles::default(),
         written_plan: None,
+        repairs: HashMap::new(),
     };
     // The journal's base: the history this turn was sent with, whole. The
     // saved record may lag it (an existing chat's new message is not saved
@@ -483,6 +488,13 @@ pub fn resume(
         // The window follows `writePlan` while the turn runs, so a plan
         // written before the pause is the prompt's from here on.
         written_plan: None,
+        // A repair made before the pause is still owed to the model: the
+        // checkpoint carried its note beside the repaired call.
+        repairs: checkpoint
+            .calls
+            .iter()
+            .filter_map(|call| call.note.clone().map(|note| (call.id.clone(), note)))
+            .collect(),
     };
     run(turn, state, checkpoint.event_seq, Some((calls, decisions)))
 }
