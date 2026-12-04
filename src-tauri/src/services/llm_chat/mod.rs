@@ -408,8 +408,8 @@ struct State {
     /// the window's plan ([`Turn::plan`]) is the current one until then.
     written_plan: Option<String>,
     /// The repair notes a checked call is owed, by call id — read into its
-    /// result. A paused round loses them: the checkpoint carries the calls,
-    /// not the notes.
+    /// result. A paused round keeps them: the checkpoint carries the note
+    /// beside its call (`PendingToolCall::note`), and `resume` restores it.
     repairs: HashMap<String, String>,
 }
 

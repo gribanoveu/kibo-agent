@@ -245,6 +245,25 @@ fn a_small_waiting_set_is_declared_from_the_first_request() {
     assert!(!tools.contains(&"callTool".to_string()), "{tools:?}");
 }
 
+/// A summary that marks the search keeps the mode even with no tool listed:
+/// the mark is the mode's, not the blocks' (decision 9).
+#[test]
+fn a_summary_that_marks_the_search_keeps_the_search_mode() {
+    let summary = format!(
+        "they were fixing the parser\n\n{}\n\nNo tool is listed here — the search found none, or the tools were called by name.",
+        crate::domain::compaction::DISCOVERED_TOOLS
+    );
+    let history = vec![LlmMessage::user("go"), crate::domain::compaction::summary_message(&summary)];
+    let mut h = harness("ratchet-mark", vec![text("hi")]);
+    h.session.context_limit = Some(200_000);
+
+    h.run(|turn| stream(turn, history, vec![])).expect("finishes");
+
+    let tools = tool_names(&h.provider.requests()[0]);
+    assert!(tools.contains(&"toolSearch".to_string()), "the mark was lost: {tools:?}");
+    assert!(!tools.contains(&"gitBlame".to_string()), "{tools:?}");
+}
+
 /// A result that merely quotes the discoveries header — a file read, a grep
 /// hit — is not a search: the mode stays up front (`CW-5` review).
 #[test]

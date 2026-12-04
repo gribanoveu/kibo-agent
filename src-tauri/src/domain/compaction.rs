@@ -553,12 +553,11 @@ pub fn with_discovered_tools(summary: &str, folded: &[LlmMessage]) -> String {
     // Only a `toolSearch`'s own answers, matched by the call that asked: any
     // other result may quote this format — a file read that documents it —
     // and a block scraped from there would stay in the summary for good.
-    let searches: std::collections::HashSet<String> = folded
+    let calls: Vec<crate::domain::llm::LlmToolCall> = folded.iter().flat_map(|m| &m.tool_calls).cloned().collect();
+    let searches: std::collections::HashSet<String> = calls
         .iter()
-        .flat_map(|m| &m.tool_calls)
-        .map(crate::domain::call_tool::resolved)
-        .filter(|call| call.name == crate::domain::mcp::TOOL_SEARCH)
-        .map(|call| call.id)
+        .filter(|call| crate::domain::call_tool::resolved(call).name == crate::domain::mcp::TOOL_SEARCH)
+        .map(|call| call.id.clone())
         .collect();
     let mut found: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
     for message in folded {
@@ -586,11 +585,27 @@ pub fn with_discovered_tools(summary: &str, folded: &[LlmMessage]) -> String {
         out.truncate(at);
         out.truncate(out.trim_end().len());
     }
-    if found.is_empty() {
+    // The section marks the conversation's mode as well as its tools: a fold
+    // that searched — or called a tool by name — keeps the mark even when
+    // nothing was found, or the mode would flip back after a compaction and
+    // change `tools` mid-conversation (`docs/69-tool-call-wrapper.md`, decision 9).
+    let earlier_marked = folded.iter().any(|message| {
+        message.role == LlmRole::User
+            && message
+                .content
+                .as_deref()
+                .and_then(|text| text.strip_prefix(SUMMARY_PREFIX))
+                .is_some_and(|text| text.contains(DISCOVERED_TOOLS))
+    });
+    let searched = !searches.is_empty() || calls.iter().any(|call| call.name == crate::domain::call_tool::CALL_TOOL);
+    if found.is_empty() && !searched && !earlier_marked {
         return out;
     }
     out.push_str("\n\n");
     out.push_str(DISCOVERED_TOOLS);
+    if found.is_empty() {
+        out.push_str("\n\nNo tool is listed here — the search found none, or the tools were called by name.");
+    }
     for block in found.values() {
         out.push_str("\n\n");
         out.push_str(block);
@@ -1472,6 +1487,58 @@ mod tests {
         assert_eq!(summary.matches(DISCOVERED_TOOLS).count(), 1, "{summary}");
         assert!(summary.contains("{\"new\":true}") && !summary.contains("{\"old\":true}"), "{summary}");
         assert!(summary.contains("mcp__gh__get") && summary.contains("mcp__gh__list"), "{summary}");
+    }
+
+    /// `toolSearch` called through `callTool` is a search too: its result is
+    /// where the schemas are (`docs/69-tool-call-wrapper.md`, decision 4).
+    #[test]
+    fn a_search_called_through_the_wrapper_still_contributes() {
+        let wrapper = LlmMessage {
+            role: LlmRole::Assistant,
+            content: None,
+            tool_call_id: None,
+            tool_calls: vec![crate::domain::llm::LlmToolCall {
+                id: "s1".into(),
+                name: "callTool".into(),
+                arguments: r#"{"name":"toolSearch","arguments":{"query":"get"}}"#.into(),
+            }],
+            native_content: None,
+            images: Vec::new(),
+        };
+        let folded = vec![wrapper, LlmMessage::tool_result("s1", found("mcp__gh__get", r#"{"type":"object"}"#))];
+        let summary = with_discovered_tools("plain", &folded);
+        assert!(summary.contains("### `mcp__gh__get`"), "{summary}");
+    }
+
+    /// The section is the conversation's mode mark, not only its tools: a
+    /// fold that searched (or called a tool by name) keeps it with nothing
+    /// found, or the mode flips back after a compaction
+    /// (`docs/69-tool-call-wrapper.md`, decision 9).
+    #[test]
+    fn a_search_that_found_nothing_still_marks_the_mode() {
+        // A search with no hits.
+        let miss = vec![search_call("s1"), LlmMessage::tool_result("s1", "No tool matched. Search with other words.")];
+        let summary = with_discovered_tools("plain", &miss);
+        assert!(summary.contains(DISCOVERED_TOOLS), "{summary}");
+        assert!(summary.contains("No tool is listed here"), "{summary}");
+        // A tool called by name, never found.
+        let called = vec![
+            LlmMessage {
+                role: LlmRole::Assistant,
+                content: None,
+                tool_call_id: None,
+                tool_calls: vec![crate::domain::llm::LlmToolCall { id: "c1".into(), name: "callTool".into(), arguments: r#"{"name":"mcp__gh__get","arguments":{}}"#.into() }],
+                native_content: None,
+                images: Vec::new(),
+            },
+            LlmMessage::tool_result("c1", "done"),
+        ];
+        assert!(with_discovered_tools("plain", &called).contains(DISCOVERED_TOOLS));
+        // And a mark an earlier summary already carried is carried on.
+        let earlier = with_discovered_tools("plain", &miss);
+        assert!(with_discovered_tools("plain", &[summary_message(&earlier)]).contains(DISCOVERED_TOOLS));
+        // Nothing searched, nothing added.
+        assert_eq!(with_discovered_tools("plain", &[LlmMessage::assistant("x")]), "plain");
     }
 
     /// The composition order is what keeps a copied header from taking the
