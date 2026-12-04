@@ -151,8 +151,8 @@ describe("a long thread's window", () => {
   const thread = (n: number, from = 0): Block[] => {
     const out: Block[] = [];
     for (let i = from; i < from + n; i++) {
-      out.push({ kind: "user", id: `user:${(i - from) * 2}`, text: `question ${i}` });
-      out.push({ kind: "message", id: `message:${(i - from) * 2 + 1}`, round: 1, text: `answer ${i}` });
+      out.push({ kind: "user", id: `user:${i * 2}`, text: `question ${i}` });
+      out.push({ kind: "message", id: `message:${i * 2 + 1}`, round: 1, text: `answer ${i}` });
     }
     return out;
   };
@@ -198,6 +198,23 @@ describe("a long thread's window", () => {
     rerender(<ChatPanel chatId="b" turn={state(thread(200, 200))} onDecide={() => {}} />);
     expect(shown(container)).toBe(300);
     expect(screen.getByText("Show earlier messages")).toBeTruthy();
+  });
+
+  /// The thread grows under a reader who scrolled up: what is drawn stays
+  /// drawn, and nothing vanishes from above them (SB-1f).
+  test("does not slide forward while the turn streams", () => {
+    const blocks = thread(200);
+    const { container, rerender } = render(<ChatPanel chatId="a" turn={state(blocks, { status: "running" })} onDecide={() => {}} />);
+    expect(shown(container)).toBe(300);
+    expect(screen.getByText("answer 190")).toBeTruthy();
+
+    // Ten more blocks of the same turn: the window keeps its place, and only
+    // the end grows.
+    const grown = [...blocks, ...thread(5, 200)];
+    rerender(<ChatPanel chatId="a" turn={state(grown, { status: "running" })} onDecide={() => {}} />);
+    expect(shown(container)).toBe(310);
+    expect(screen.getByText("question 50")).toBeTruthy();
+    expect(screen.getByText("answer 203")).toBeTruthy();
   });
 
   /// The cut falls between groups, never inside one: a run is folded from the

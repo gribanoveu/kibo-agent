@@ -668,6 +668,10 @@ type Group = { role: "user" | "agent" | "notice"; blocks: Block[]; start: number
 
 function group(blocks: Block[]): Group[] {
   const groups: Group[] = [];
+  // Where the next group would begin. Counted rather than summed from the
+  // groups so far: the thread is regrouped twice per frame, and a sum there is
+  // a square of the chat's length in the path this work exists to keep cheap.
+  let at = 0;
   for (const block of blocks) {
     // A notice is nobody's turn — it is the app saying what it did — so it
     // stands alone rather than appearing under "Agent" as something said. A
@@ -680,10 +684,11 @@ function group(blocks: Block[]): Group[] {
           : "agent";
     const last = groups[groups.length - 1];
     if (!last || last.role !== role || block.kind === "user" || role === "notice") {
-      groups.push({ role, blocks: [block], start: groups.reduce((n, g) => n + g.blocks.length, 0) });
+      groups.push({ role, blocks: [block], start: at });
     } else {
       last.blocks.push(block);
     }
+    at += 1;
   }
   return groups;
 }
@@ -1124,17 +1129,17 @@ export function Transcript({
   subagents = [],
 }: TranscriptProps) {
   useT();
-  // What the thread draws at once. The rest of a long chat waits behind one
-  // button: 4184 blocks took 790 ms to mount, and nobody reads four thousand
-  // of them before scrolling (docs/69-chat-thread-performance.md, TP-5).
-  const [drawn, setDrawn] = useState(WINDOW_BLOCKS);
+  // Where the drawn part of the thread starts. The rest of a long chat waits
+  // behind one button: 4184 blocks took 790 ms to mount, and nobody reads four
+  // thousand of them before scrolling (docs/69-chat-thread-performance.md, TP-5).
+  const [asked, setAsked] = useState(() => Math.max(0, turn.blocks.length - WINDOW_BLOCKS));
   // A chat opened is a new thread: its window starts at the end again. Keyed by
   // the chat and not by a block's id — block ids are positions (`user:0` is the
   // first message of almost any chat), so they say nothing about who it is.
   const [anchoredTo, setAnchoredTo] = useState(chatId ?? null);
   if (anchoredTo !== (chatId ?? null)) {
     setAnchoredTo(chatId ?? null);
-    setDrawn(WINDOW_BLOCKS);
+    setAsked(Math.max(0, turn.blocks.length - WINDOW_BLOCKS));
   }
   // The whole thread is grouped anyway: the clock and the "Worked for" line
   // read the turn's own start, which may sit above the window.
@@ -1143,8 +1148,15 @@ export function Transcript({
   // would count only the calls the window kept ("Edited 299 files" for 400),
   // and its key — its first block — would move as the window moves, rebuilding
   // an open run shut on every block of a streaming turn.
-  const want = Math.max(0, turn.blocks.length - drawn);
-  const cut = groups.find((group_) => group_.start + group_.blocks.length > want);
+  //
+  // `asked` moves only when the chat opens and when "earlier" is asked for. A
+  // cut counted back from the end would slide forward with every block of a
+  // streaming turn, unmounting the groups above whoever scrolled up to read —
+  // a thread must not pull its reader to the end (`docs/65-stick-to-bottom.md`,
+  // SB-1f). The cost of holding it still: what an open chat draws only grows.
+  // ponytail: an open chat's window grows for as long as it stays open; re-anchor
+  // to the tail once the thread is idle and at its end, when that growth is felt.
+  const cut = groups.find((group_) => group_.start + group_.blocks.length > asked);
   const from = cut?.start ?? 0;
   const visible = from > 0 ? group(turn.blocks.slice(from)) : groups;
   // Where the window begins among the groups: `workedFooter` reads both
@@ -1166,7 +1178,7 @@ export function Transcript({
   return (
     <>
       {from > 0 && (
-        <button type="button" className="chat-show-earlier" onClick={() => setDrawn((was) => was + WINDOW_BLOCKS)}>
+        <button type="button" className="chat-show-earlier" onClick={() => setAsked(Math.max(0, from - WINDOW_BLOCKS))}>
           {t("ui.chat.show_earlier")}
         </button>
       )}
