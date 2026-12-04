@@ -11,6 +11,7 @@ import {
   type Outcome,
   type PendingToolCall,
   type ToolCallDecision,
+  type TurnEvent,
 } from "../lib/chat";
 import type { Attached } from "./useAttachments";
 import {
@@ -107,6 +108,11 @@ type Session = {
   stopRequested: boolean;
   turnId: string;
   subscribed: (() => void) | null;
+  /** What the stream said and the window has not drawn yet: applied once a
+   *  frame, in the order it came (`docs/69-chat-thread-performance.md`, TP-3). */
+  pending: { event: TurnEvent; now: number; model?: string }[];
+  frame: number | null;
+  timer: ReturnType<typeof setTimeout> | null;
   draft: { text: string; seq: number } | null;
   writes: Set<Promise<unknown>>;
   writeTail: Promise<unknown>;
@@ -131,6 +137,9 @@ const fresh = (key: string = crypto.randomUUID(), role: ChatRoleId = "assistant"
   stopRequested: false,
   turnId: "",
   subscribed: null,
+  pending: [],
+  frame: null,
+  timer: null,
   draft: null,
   writes: new Set(),
   writeTail: Promise.resolve(),
@@ -153,6 +162,9 @@ const kubeFor = (session: Session, lastKubeconfig: string | null): KubePin | nul
 
 // Turn ids share one event channel across hook instances and windows.
 const turnCounts = new Map<string, number>();
+// How long a queued event waits for a frame before a timer draws it: a window
+// that draws none — hidden, minimised — must not hold the answer's last word.
+const FRAME_FALLBACK_MS = 250;
 const mint = (session: Session, prefix: string) => {
   const count = (turnCounts.get(session.key) ?? 0) + 1;
   turnCounts.set(session.key, count);
@@ -221,19 +233,50 @@ export function usePlainChat(
     return queued;
   }, []);
 
-  const stopListening = useCallback((session: Session) => {
-    session.subscribed?.();
-    session.subscribed = null;
-  }, []);
+  /** Applies what arrived since the last frame: one redraw for a burst of
+      deltas, in the order they came. */
+  const flush = useCallback(
+    (session: Session) => {
+      if (session.frame !== null) cancelAnimationFrame(session.frame);
+      if (session.timer !== null) clearTimeout(session.timer);
+      session.frame = null;
+      session.timer = null;
+      const batch = session.pending;
+      if (batch.length === 0) return;
+      session.pending = [];
+      setTurn(session, (state) => batch.reduce((next, one) => acceptEvent(next, one.event, one.now, one.model), state));
+    },
+    [setTurn],
+  );
+
+  const stopListening = useCallback(
+    (session: Session) => {
+      // A delta still queued is the answer's last word, not noise.
+      flush(session);
+      session.subscribed?.();
+      session.subscribed = null;
+    },
+    [flush],
+  );
   const listen = useCallback(
     async (session: Session, id: string) => {
       stopListening(session);
       session.subscribed = await onTurnEvent(id, (event) => {
-        const now = Date.now();
-        setTurn(session, (state) => acceptEvent(state, event, now, modelIdentity(session.chatModel, choiceRef.current, providerModelsRef.current)));
+        // Stamped on arrival: the updater may run renders later, and the speed is timed from these.
+        session.pending.push({
+          event,
+          now: Date.now(),
+          // As in the agent's: the model the request went out under, read when
+          // the event came, not when the frame draws it.
+          model: modelIdentity(session.chatModel, choiceRef.current, providerModelsRef.current),
+        });
+        if (session.frame !== null) return;
+        session.frame = requestAnimationFrame(() => flush(session));
+        // A window that draws no frames — hidden, minimised — still needs its last delta.
+        session.timer = setTimeout(() => flush(session), FRAME_FALLBACK_MS);
       });
     },
-    [setTurn, stopListening],
+    [flush, stopListening],
   );
   useEffect(
     () => () => {
@@ -252,12 +295,15 @@ export function usePlainChat(
   const finish = useCallback(
     (session: Session, outcome: Outcome) => {
       session.stopRequested = false;
+      // What the stream said before the outcome said more: a call of the same
+      // burst belongs above the approval card that asks about it, not under it.
+      flush(session);
       setTurn(session, (state) => acceptOutcome(state, outcome));
       if (outcome.status === "pendingApproval") return;
       session.history = outcome.value.history;
       stopListening(session);
     },
-    [setTurn, stopListening],
+    [flush, setTurn, stopListening],
   );
   const failed = useCallback(
     (session: Session, e: unknown) => {

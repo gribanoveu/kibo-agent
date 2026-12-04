@@ -39,6 +39,13 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
+/** Draws what the stream left queued: one frame, as the window would
+ *  (`hooks/useAgentTurn.ts` applies a burst of deltas once a frame). */
+const drawn = () =>
+  act(async () => {
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+  });
+
 const { useAgentTurn } = await import("../hooks/useAgentTurn");
 
 /** A turn that answers `text`: its history is what was sent, then the answer. */
@@ -1183,6 +1190,69 @@ describe("what the next message is sent with", () => {
   });
 });
 
+describe("a burst of deltas", () => {
+  /// The stream sends a delta per token and the window draws once a frame: a
+  /// burst is one redraw, with every word of it, in the order it came
+  /// (`docs/69-chat-thread-performance.md`, TP-3).
+  test("is drawn once, with all of it", async () => {
+    let renders = 0;
+    let end: (status: string) => void = () => {};
+    results.chat_start = (args: Record<string, unknown>) =>
+      new Promise((resolve) => {
+        end = (status) => resolve({ ...done("")(args), status });
+      });
+    const { result } = renderHook(() => {
+      renders += 1;
+      return useAgentTurn();
+    });
+    act(() => void result.current.send("go"));
+    await waitFor(() => expect(result.current.turn.status).toBe("running"));
+    const turnId = calls.find((call) => call.command === "chat_start")?.args.turnId as string;
+
+    const before = renders;
+    act(() => {
+      for (const [seq, delta] of ["one ", "two ", "three"].entries()) {
+        emit({ turnId, seq: seq + 1, round: 1, type: "delta", payload: { delta } });
+      }
+    });
+    // Nothing is drawn before the frame.
+    expect(result.current.turn.blocks.filter((block) => block.kind === "message")).toEqual([]);
+    await drawn();
+    const said = result.current.turn.blocks.filter((block) => block.kind === "message");
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatchObject({ text: "one two three" });
+    expect(renders - before).toBe(1);
+
+    await act(async () => end("done"));
+  });
+
+  /// A window that draws no frames — hidden, minimised — still gets the answer.
+  test("is drawn by the timer when no frame comes", async () => {
+    const frame = window.requestAnimationFrame;
+    window.requestAnimationFrame = () => 0;
+    try {
+      let end: (status: string) => void = () => {};
+      results.chat_start = (args: Record<string, unknown>) =>
+        new Promise((resolve) => {
+          end = (status) => resolve({ ...done("")(args), status });
+        });
+      const { result } = renderHook(() => useAgentTurn());
+      act(() => void result.current.send("go"));
+      await waitFor(() => expect(result.current.turn.status).toBe("running"));
+      const turnId = calls.find((call) => call.command === "chat_start")?.args.turnId as string;
+
+      act(() => emit({ turnId, seq: 1, round: 1, type: "delta", payload: { delta: "still drawn" } }));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      });
+      expect(result.current.turn.blocks.filter((block) => block.kind === "message")[0]).toMatchObject({ text: "still drawn" });
+      await act(async () => end("done"));
+    } finally {
+      window.requestAnimationFrame = frame;
+    }
+  });
+});
+
 describe("the queue", () => {
   /** A turn held open until `end` is called with how it ended. */
   function heldTurn() {
@@ -1234,6 +1304,7 @@ describe("the queue", () => {
 
     const said = (hook: typeof first) => hook.result.current.turn.blocks.filter((block) => block.kind === "message").map((block) => block.text);
     act(() => emit({ turnId: b.turnId, seq: 1, round: 1, type: "delta", payload: { delta: "the other's answer" } }));
+    await drawn();
     expect(said(second)).toEqual(["the other's answer"]);
     expect(said(first)).toEqual([]);
 
@@ -1407,6 +1478,7 @@ describe("the queue", () => {
     expect(result.current.steered).toEqual([{ id: "note-1", text: "use the helper" }]);
 
     read();
+    await drawn();
     expect(result.current.steered).toEqual([]);
     expect(result.current.turn.blocks.some((block) => block.kind === "steer")).toBe(true);
   });
