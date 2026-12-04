@@ -101,6 +101,17 @@ export function UpdateNotice({ state, running = false, onDownload, onInstall, on
         />
       );
     }
+    case "installing": {
+      // No action and no close: the window is on its way out, and a press now
+      // would reach only a process about to restart.
+      return (
+        <NoticeBar
+          tone="offer"
+          icon={<RotateCw size={14} className="notice-bar-spin" aria-hidden />}
+          text={t("ui.updates.installing")}
+        />
+      );
+    }
     default:
       return null;
   }

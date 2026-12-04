@@ -82,3 +82,12 @@ test("a state this notice does not cover draws nothing", () => {
   );
   expect(screen.queryByRole("status")).toBeNull();
 });
+
+test("an install says so, with no press left to make", () => {
+  const { done, container } = notice({ state: "installing" });
+  expect(screen.getByText("Installing the update…")).toBeTruthy();
+  // The window is on its way out: nothing to download, to close or to read.
+  expect(screen.queryAllByRole("button")).toEqual([]);
+  expect(container.querySelector(".notice-bar-spin")).toBeTruthy();
+  expect(done).toEqual([]);
+});

@@ -86,6 +86,18 @@
   color: var(--text);
 }
 
+/* The one mark that moves: an install turning the update over, so the bar says
+   it is at work while the window waits to be replaced. */
+.notice-bar-spin {
+  animation: notice-bar-spin 900ms linear infinite;
+}
+
+@keyframes notice-bar-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .notice-bar-progress {
   flex: 0 0 110px;
   height: 4px;

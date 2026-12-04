@@ -34,10 +34,12 @@ test("a check that failed says nothing; a download that failed says why", () => 
   expect(shownUpdate(failed(true), "0.17.0")).toBeNull();
 });
 
-test("nothing is said while the app looks, and nothing once the install began", () => {
+test("nothing is said while the app looks; an install says so until the window closes", () => {
   expect(shownUpdate({ state: "idle" }, null)).toBeNull();
   expect(shownUpdate({ state: "checking" }, null)).toBeNull();
-  expect(shownUpdate({ state: "installing" }, null)).toBeNull();
+  // A bar that vanished on the press read as the app dying, and on macOS the
+  // window is the last thing on screen while the bundle is replaced.
+  expect(shownUpdate({ state: "installing" }, null)).toEqual({ state: "installing" });
 });
 
 test("a download under way and a download done are shown even for a closed release", () => {

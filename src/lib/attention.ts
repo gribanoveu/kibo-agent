@@ -67,6 +67,16 @@ export async function notifyInBackground(title: string, body: string) {
   // The page's own focus, which follows the window's: no IPC, and no
   // dependency on the window API for one boolean.
   if (!inTauri() || document.hasFocus()) return;
+  await notify(title, body);
+}
+
+/**
+ * A system notification whether or not the window is in front — for news the
+ * window itself is about to stop carrying: an update being installed, which
+ * ends in a restart.
+ */
+export async function notify(title: string, body: string) {
+  if (!inTauri()) return;
   let granted = await isPermissionGranted();
   if (!granted) granted = (await requestPermission()) === "granted";
   if (granted) sendNotification({ title, body });
