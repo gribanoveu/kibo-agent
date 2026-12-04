@@ -2,6 +2,72 @@
 
 use super::*;
 
+/// How long text may wait for more of itself before it is sent: a provider
+/// hands over a delta per token, and both ends of the wire pay for each one.
+const COALESCE_MS: u128 = 50;
+/// ...and how much of it is worth sending at once whatever the clock says.
+const COALESCE_BYTES: usize = 512;
+
+/// The text the provider sent and the window has not been told yet.
+///
+/// One buffer for both kinds, not one each: text and thoughts stream one after
+/// the other, and a buffer per kind would let a later thought overtake an
+/// earlier answer. A kind that changes, a call that follows, the end of the
+/// round and the clock all send what is held — `seq` is assigned where it is
+/// sent, so the frontend sees the same continuous numbering it always has.
+#[derive(Default)]
+struct Pending {
+    kind: Option<Piece>,
+    text: String,
+    since: Option<Instant>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Piece {
+    Text,
+    Reasoning,
+}
+
+impl Pending {
+    /// Holds a piece of text; returns what to send now, once the kind changes,
+    /// the buffer is full, or it has waited long enough.
+    // ponytail: the wait is read when the next delta arrives, so a provider that
+    // goes quiet holds its text until it speaks again — the round's end and a
+    // call flush it. A timer on the sink if a streamed pause ever shows.
+    fn push(&mut self, kind: Piece, delta: &str) -> Option<(Piece, String)> {
+        self.push_at(kind, delta, Instant::now())
+    }
+
+    /// `push` with the clock given: the wait is a rule of its own, and a test
+    /// of it cannot spend the seconds it takes.
+    fn push_at(&mut self, kind: Piece, delta: &str, now: Instant) -> Option<(Piece, String)> {
+        let ready = self
+            .kind
+            .is_some_and(|held| held != kind || self.text.len() + delta.len() >= COALESCE_BYTES || self.waited(now, COALESCE_MS));
+        let out = ready.then(|| (self.kind.unwrap_or(kind), std::mem::take(&mut self.text)));
+        // The wait is counted from the last send, not from the burst's start:
+        // a stream that keeps arriving would otherwise go out one delta at a
+        // time for the rest of the answer, which is what this is for.
+        if out.is_some() || self.kind != Some(kind) {
+            self.since = Some(now);
+        }
+        self.kind = Some(kind);
+        self.text.push_str(delta);
+        out
+    }
+
+    /// Everything held, for a call that follows, a retry, or the round's end.
+    fn flush(&mut self) -> Option<(Piece, String)> {
+        let kind = self.kind.take()?;
+        self.since = None;
+        Some((kind, std::mem::take(&mut self.text)))
+    }
+
+    fn waited(&self, now: Instant, ms: u128) -> bool {
+        self.since.is_some_and(|since| now.saturating_duration_since(since).as_millis() >= ms)
+    }
+}
+
 /// How many times one turn answers an empty reply with a nudge rather than
 /// ending. One: a model that says nothing twice running is not going to be
 /// talked round by a third note, and each costs a round.
@@ -548,20 +614,32 @@ pub(super) fn stream_one_round(
         // window. Only what is new goes, and a call nothing was added to is
         // not repeated.
         let reported: RefCell<HashMap<String, (usize, bool)>> = RefCell::default();
+        // Text waits here for the rest of its burst; `send` is how what it let
+        // go of reaches the window, and only ever from the thread that reads
+        // the stream.
+        let pending = RefCell::new(Pending::default());
+        let send = |piece: (Piece, String)| match piece {
+            (Piece::Text, text) => events.emit(round, Some(format!("round:{round}:text")), ChatEventPayload::Delta { delta: text }),
+            (Piece::Reasoning, text) => events.emit(round, Some(format!("round:{round}:reasoning")), ChatEventPayload::Reasoning { delta: text }),
+        };
         let on_event = |event: StreamEvent| {
             produced_output.set(true);
             match event {
-                StreamEvent::Text(delta) => events.emit(
-                    round,
-                    Some(format!("round:{round}:text")),
-                    ChatEventPayload::Delta { delta: delta.to_string() },
-                ),
-                StreamEvent::Reasoning(delta) => events.emit(
-                    round,
-                    Some(format!("round:{round}:reasoning")),
-                    ChatEventPayload::Reasoning { delta: delta.to_string() },
-                ),
+                StreamEvent::Text(delta) => {
+                    if let Some(piece) = pending.borrow_mut().push(Piece::Text, &delta) {
+                        send(piece);
+                    }
+                }
+                StreamEvent::Reasoning(delta) => {
+                    if let Some(piece) = pending.borrow_mut().push(Piece::Reasoning, &delta) {
+                        send(piece);
+                    }
+                }
                 StreamEvent::ToolCall { id, name, arguments } => {
+                    // What was said before a call is said before it.
+                    if let Some(piece) = pending.borrow_mut().flush() {
+                        send(piece);
+                    }
                     let mut reported = reported.borrow_mut();
                     let before = reported.get(id).copied();
                     let (sent, named) = before.unwrap_or((0, false));
@@ -586,6 +664,11 @@ pub(super) fn stream_one_round(
         };
 
         let result = turn.session.provider.chat_stream(request.clone(), &on_event, turn.cancelled);
+        // The end of the round sends the last of the text, as a retry and an
+        // error do: a delta held back is an answer with its last words missing.
+        if let Some(piece) = pending.borrow_mut().flush() {
+            send(piece);
+        }
         llm_debug_log::log_response(turn.session.debug_logging, &turn.session.provider_id, round, &result);
 
         let error = match result {
@@ -626,4 +709,67 @@ pub(super) fn wait(turn: &Turn, delay: Duration) -> bool {
         left -= step;
     }
     !(turn.cancelled)()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A provider hands over a delta per token; the window is told once.
+    #[test]
+    fn a_burst_of_deltas_goes_out_as_one() {
+        let mut pending = Pending::default();
+        assert_eq!(pending.push(Piece::Text, "one "), None);
+        assert_eq!(pending.push(Piece::Text, "two"), None);
+        assert_eq!(pending.flush(), Some((Piece::Text, "one two".to_string())));
+        // Nothing left to say twice.
+        assert_eq!(pending.flush(), None);
+    }
+
+    /// A thought that follows an answer waits for it: the buffer holds the
+    /// order, and `seq` is assigned in the order pieces are sent.
+    #[test]
+    fn a_kind_that_changes_sends_what_was_held_first() {
+        let mut pending = Pending::default();
+        assert_eq!(pending.push(Piece::Text, "answer"), None);
+        assert_eq!(pending.push(Piece::Reasoning, "thought"), Some((Piece::Text, "answer".to_string())));
+        assert_eq!(pending.push(Piece::Reasoning, " more"), None);
+        assert_eq!(pending.flush(), Some((Piece::Reasoning, "thought more".to_string())));
+    }
+
+    /// The clock starts again with the last send: a stream that keeps arriving
+    /// must not fall back to one event per delta after the first half-second.
+    #[test]
+    fn the_clock_starts_again_after_a_send() {
+        let mut pending = Pending::default();
+        let start = Instant::now();
+        assert_eq!(pending.push_at(Piece::Text, "held ", start), None);
+        // Sixty milliseconds on, the wait is over: what was held goes out, and
+        // the clock goes with it.
+        let sent_at = start + Duration::from_millis(60);
+        assert_eq!(pending.push_at(Piece::Text, "sent", sent_at), Some((Piece::Text, "held ".to_string())));
+        // Twenty milliseconds after that send a delta arrives: it waits — the
+        // wait is counted from the send, not from the burst's start, where
+        // eighty milliseconds have now passed.
+        assert_eq!(pending.push_at(Piece::Text, "a", sent_at + Duration::from_millis(20)), None);
+        // Fifty more and it goes, with what it gathered.
+        // What was held goes out; the delta that ended the wait stays for the
+        // next send, as the buffer always does.
+        assert_eq!(
+            pending.push_at(Piece::Text, "b", sent_at + Duration::from_millis(70)),
+            Some((Piece::Text, "senta".to_string()))
+        );
+    }
+
+    /// A long burst goes out without waiting for the clock.
+    #[test]
+    fn a_full_buffer_goes_out_at_once() {
+        let mut pending = Pending::default();
+        let half = "x".repeat(COALESCE_BYTES / 2);
+        assert_eq!(pending.push(Piece::Text, &half), None);
+        // What was held goes out; the delta that filled it stays for the next.
+        let sent = pending.push(Piece::Text, &half);
+        assert_eq!(sent, Some((Piece::Text, half.clone())));
+        assert_eq!(pending.flush(), Some((Piece::Text, half)));
+    }
 }
