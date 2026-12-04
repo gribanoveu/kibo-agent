@@ -25,6 +25,9 @@ pub struct AvailableUpdate {
     /// The announcement — the release body, short by `docs/71-auto-update.md`
     /// decision 11. `None` for a manifest that carries none.
     pub notes: Option<String>,
+    /// The same announcement in Russian, when the release wrote one: the
+    /// window shows it in a Russian interface and falls back to `notes`.
+    pub notes_ru: Option<String>,
     /// The artifact's size, when the manifest says — the button names it
     /// before the user agrees to the download.
     pub size: Option<u64>,
@@ -149,7 +152,8 @@ mod tests {
     fn update() -> AvailableUpdate {
         AvailableUpdate {
             version: "0.17.0".to_string(),
-            notes: Some("- Что-то новое".to_string()),
+            notes: Some("- What's new".to_string()),
+            notes_ru: Some("- Что нового".to_string()),
             size: Some(1024),
             link: Some("https://example.test/releases/v0.17.0".to_string()),
         }

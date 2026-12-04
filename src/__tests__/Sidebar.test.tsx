@@ -492,7 +492,13 @@ describe("about", () => {
 
   test("About offers the release it knows, and goes to that release's page", async () => {
     opened.length = 0;
-    const offered = { version: "0.17.0", notes: "- Something new", size: 368628668, link: "https://example.test/releases/v0.17.0" };
+    const offered = {
+      version: "0.17.0",
+      notes: "- Something new",
+      notesRu: "- Что нового",
+      size: 368628668,
+      link: "https://example.test/releases/v0.17.0",
+    };
     const downloaded: string[] = [];
     sidebar({}, "dark", {}, chats, [], {
       latest: offered,

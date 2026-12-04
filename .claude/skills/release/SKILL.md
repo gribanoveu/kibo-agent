@@ -46,10 +46,11 @@ description: Выпуск версии Kibo Agent на последнем main �
    чужих `0.11.0`: правка адресная, не `sed` по файлу.
 5. **`src-tauri/tauri.conf.json`** — `"version"` (строка 4); отсюда Tauri берёт версию сборки,
    поэтому он и `Cargo.toml` должны совпадать.
-6. **`.github/releases/<тег>.md`** — новый файл: анонс из сообщения тега (шаг 4) теми же
-   3–6 буллетами, без заголовка и без `## Changelog`. Из него job `release` кладёт `notes` в
-   `latest.json` — то, что приложение показывает в полосе и в About под «Что нового».
-   Сборка тега берёт файл из тега, поэтому он идёт в релизный коммит, а не после.
+6. **`.github/releases/<тег>.md` и `<тег>.ru.md`** — новые файлы: анонс из сообщения тега
+   (шаг 4) теми же 3–6 буллетами, без заголовка и без `## Changelog`, по-английски и
+   по-русски. Из английского job `release` кладёт `notes` в `latest.json`, из русского —
+   `notesRu`; About показывает анонс на языке окна, а без русского файла — английский.
+   Сборка тега берёт файлы из тега, поэтому они идут в релизный коммит, а не после.
 
 **Проверка версий — до коммита.** В репозитории уже есть тест на это, писать заново
 нечего: `the_version_in_the_window_is_the_one_the_build_sends` в `src-tauri/src/architecture.rs`.
@@ -76,7 +77,7 @@ cd src-tauri && cargo metadata --no-deps --format-version 1 >/dev/null && echo l
 Сообщение — как у прошлых: `release: <версия>`, затем пустая строка и трейлер.
 
 ```bash
-git add CHANGELOG.md package.json src-tauri/Cargo.lock src-tauri/Cargo.toml src-tauri/tauri.conf.json .github/releases/v0.12.0.md
+git add CHANGELOG.md package.json src-tauri/Cargo.lock src-tauri/Cargo.toml src-tauri/tauri.conf.json .github/releases/v0.12.0.md .github/releases/v0.12.0.ru.md
 git commit -m "release: 0.12.0" -m "Co-authored-by: Kibo <334272053+kibo-coder@users.noreply.github.com>"
 git show --stat HEAD   # пять файлов версии (+6 −4) и файл анонса
 ```
@@ -154,7 +155,7 @@ gh release view v0.12.0                          # когда сборка ко�
 `CHANGELOG.md`, `## What's Changed` со списком PR и ссылкой `Full Changelog`; к релизу
 приложены `.msi`, `.exe`, `.dmg`, `.app.tar.gz`; `prerelease` — только при дефисе в теге.
 Ещё три вещи — от автообновления (`docs/71-auto-update.md`): в ассетах есть `latest.json`, в
-нём `version` совпадает с тегом, `notes` — из `.github/releases/<тег>.md`, а у
+нём `version` совпадает с тегом, `notes` — из `.github/releases/<тег>.md`, `notesRu` — из `<тег>.ru.md` (нет файла — нет и поля), а у
 `darwin-aarch64` и `windows-x86_64` есть `url`, `signature` и `size`; рядом с артефактами
 лежат `*.sig`. Нет `latest.json` — job `release` упал на шаге `Update manifest` (обычно
 потому, что сборка не подписалась: нет секрета `TAURI_SIGNING_PRIVATE_KEY`, и тег собран

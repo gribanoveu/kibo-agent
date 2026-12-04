@@ -54,6 +54,7 @@ fn described(version: &str, body: Option<&str>, download: &str, raw: &serde_json
     AvailableUpdate {
         version: version.to_string(),
         notes: body.map(str::to_string),
+        notes_ru: raw.get("notesRu").and_then(serde_json::Value::as_str).filter(|text| !text.is_empty()).map(str::to_string),
         size: platform.and_then(|platform| platform.get("size")).and_then(serde_json::Value::as_u64),
         link: raw.get("link").and_then(serde_json::Value::as_str).map(str::to_string),
     }
@@ -120,6 +121,7 @@ mod tests {
         serde_json::json!({
             "version": "0.17.0",
             "notes": "- Something new",
+            "notesRu": "- Что-то новое",
             "link": "https://github.com/gribanoveu/kibo-agent/releases/tag/v0.17.0",
             "platforms": {
                 "darwin-aarch64": { "url": "https://example.test/app.tar.gz", "signature": "sig", "size": 368628668 },
@@ -137,6 +139,7 @@ mod tests {
         assert_eq!(described.size, Some(368628668));
         assert_eq!(described.link.as_deref(), Some("https://github.com/gribanoveu/kibo-agent/releases/tag/v0.17.0"));
         assert_eq!(described.notes.as_deref(), Some("- Something new"));
+        assert_eq!(described.notes_ru.as_deref(), Some("- Что-то новое"));
     }
 
     /// A platform with no size, or a URL the manifest does not hold, is a
@@ -152,13 +155,27 @@ mod tests {
         assert!(other.link.is_some());
     }
 
+    /// A release that wrote one announcement only carries no Russian one:
+    /// the window falls back to the English text rather than to nothing.
+    #[test]
+    fn a_release_with_one_announcement_has_no_russian() {
+        let mut raw = manifest();
+        raw.as_object_mut().unwrap().remove("notesRu");
+        let one = described("0.17.0", Some("- Something new"), "https://example.test/app.tar.gz", &raw);
+        assert_eq!(one.notes.as_deref(), Some("- Something new"));
+        assert_eq!(one.notes_ru, None);
+        // An empty one is no announcement either.
+        raw["notesRu"] = serde_json::json!("");
+        assert_eq!(described("0.17.0", None, "https://example.test/app.tar.gz", &raw).notes_ru, None);
+    }
+
     /// Download and install act only on what the check found: without it — a
     /// service whose state outlived its check — they refuse rather than fetch
     /// or replace something nobody offered.
     #[test]
     fn nothing_is_downloaded_or_installed_without_a_found_release() {
         let plugin = Plugin::new(Arc::new(|| Err(tauri_plugin_updater::Error::EmptyEndpoints)));
-        let update = AvailableUpdate { version: "0.17.0".to_string(), notes: None, size: None, link: None };
+        let update = AvailableUpdate { version: "0.17.0".to_string(), notes: None, notes_ru: None, size: None, link: None };
         let mut progress = |_: u64, _: Option<u64>| {};
         match plugin.download(&update, &mut progress) {
             Err(UpdateError::Download(reason)) => assert!(reason.contains("no checked release"), "{reason}"),

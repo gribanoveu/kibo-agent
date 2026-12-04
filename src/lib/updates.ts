@@ -8,6 +8,8 @@ export type AvailableUpdate = {
   version: string;
   /** The announcement; null when the manifest carries none. */
   notes: string | null;
+  /** The same announcement in Russian, when the release wrote one. */
+  notesRu: string | null;
   /** The artifact's size, when the manifest says — named before the download. */
   size: number | null;
   /** The release page, when the manifest links one. */

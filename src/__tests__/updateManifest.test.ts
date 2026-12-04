@@ -11,8 +11,16 @@ import { artifactsIn, updateManifest, type Artifact } from "../../scripts/update
 const mac: Artifact = { name: "Kibo Agent.app.tar.gz", size: 368628668, signature: "mac-sig" };
 const win: Artifact = { name: "Kibo Agent_0.17.0_x64-setup.exe", size: 95_000_000, signature: "win-sig" };
 
-const manifest = (artifacts: Artifact[], declared = "0.17.0", tag = "v0.17.0") =>
-  updateManifest({ tag, repo: "gribanoveu/kibo-agent", declared, artifacts, notes: "- Something new", now: new Date("2026-12-04T10:00:00Z") });
+const manifest = (artifacts: Artifact[], declared = "0.17.0", tag = "v0.17.0", notesRu: string | null = null) =>
+  updateManifest({
+    tag,
+    repo: "gribanoveu/kibo-agent",
+    declared,
+    artifacts,
+    notes: "- Something new",
+    notesRu,
+    now: new Date("2026-12-04T10:00:00Z"),
+  });
 
 test("each platform gets its artifact's URL, signature and size", () => {
   const written = manifest([mac, win]);
@@ -74,4 +82,13 @@ test("the sig beside an artifact is its signature, trimmed", () => {
   writeFileSync(join(dir, "Kibo Agent.app.tar.gz"), "12345");
   writeFileSync(join(dir, "Kibo Agent.app.tar.gz.sig"), "tap-key\n\n");
   expect(artifactsIn(dir)).toEqual([{ name: "Kibo Agent.app.tar.gz", size: 5, signature: "tap-key" }]);
+});
+
+test("a release that wrote a Russian announcement carries both", () => {
+  const written = manifest([mac], "0.17.0", "v0.17.0", "- Что нового");
+  expect(written.notes).toBe("- Something new");
+  expect(written.notesRu).toBe("- Что нового");
+  // One announcement only: the field is absent, not empty.
+  expect(manifest([mac])).not.toHaveProperty("notesRu");
+  expect(manifest([mac], "0.17.0", "v0.17.0", "")).not.toHaveProperty("notesRu");
 });

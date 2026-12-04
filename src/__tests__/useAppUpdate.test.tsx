@@ -14,6 +14,7 @@ document.hasFocus = () => true;
 const offered = {
   version: "0.17.0",
   notes: "- Something new",
+  notesRu: "- Что нового",
   size: 368628668,
   link: "https://example.test/releases/v0.17.0",
 };

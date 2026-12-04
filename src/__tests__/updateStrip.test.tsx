@@ -9,6 +9,7 @@ import type { AvailableUpdate, UpdateState } from "../lib/updates";
 const update = (size: number | null = 368628668): AvailableUpdate => ({
   version: "0.17.0",
   notes: "- Something new",
+  notesRu: "- Что нового",
   size,
   link: "https://example.test/releases/v0.17.0",
 });

@@ -278,7 +278,8 @@ mod tests {
     fn update() -> AvailableUpdate {
         AvailableUpdate {
             version: "0.17.0".to_string(),
-            notes: Some("- Что-то новое".to_string()),
+            notes: Some("- What's new".to_string()),
+            notes_ru: Some("- Что нового".to_string()),
             size: Some(4),
             link: None,
         }

@@ -2,12 +2,13 @@
 // closed release hides, and the numbers the bar draws (`docs/71-auto-update.md`,
 // decisions 5 and 6).
 import { test, expect } from "bun:test";
-import { latestUpdate, notificationFor, progressFraction, shownUpdate, sizeLabel, stateVersion } from "../lib/updateView";
+import { announcementFor, latestUpdate, notificationFor, progressFraction, shownUpdate, sizeLabel, stateVersion } from "../lib/updateView";
 import type { AvailableUpdate, UpdateState } from "../lib/updates";
 
-const update = (version = "0.17.0"): AvailableUpdate => ({
+const update = (version = "0.17.0", notesRu: string | null = "- Что нового"): AvailableUpdate => ({
   version,
   notes: "- Something new",
+  notesRu,
   size: 368628668,
   link: "https://example.test/releases/v0.17.0",
 });
@@ -87,4 +88,12 @@ test("a notification is due once per release, and never for a closed one", () =>
   expect(notificationFor(offered, "0.17.0", null)).toBeNull();
   expect(notificationFor({ state: "ready", update: update() }, null, null)).toBeNull();
   expect(notificationFor({ state: "checking" }, null, null)).toBeNull();
+});
+
+test("the announcement is read in the window's language, and the English one when only it exists", () => {
+  expect(announcementFor(update(), "ru")).toBe("- Что нового");
+  expect(announcementFor(update(), "en")).toBe("- Something new");
+  // A release that wrote one announcement is read as it is, in either window.
+  expect(announcementFor(update("0.17.0", null), "ru")).toBe("- Something new");
+  expect(update("0.17.0", null).notesRu).toBeNull();
 });

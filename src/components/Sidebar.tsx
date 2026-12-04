@@ -40,10 +40,10 @@ import { Modal } from "./Modal";
 import { useShortcuts } from "../hooks/useShortcuts";
 import { isBoolean, useStoredState } from "../hooks/useStoredState";
 import { comboKeys, matches, SHORTCUTS, type ShortcutId } from "../lib/shortcuts";
-import { errorText, t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
+import { errorText, language, t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
 import type { ChatGroup, ChatSummary } from "../lib/savedChats";
 import type { AvailableUpdate, UpdateState } from "../lib/updates";
-import { progressFraction, sizeLabel } from "../lib/updateView";
+import { announcementFor, progressFraction, sizeLabel } from "../lib/updateView";
 import { APP_MODES, type AppMode, type ChatActivity } from "../types";
 import type { Scheme } from "../hooks/useTheme";
 import "./Sidebar.css";
@@ -251,6 +251,9 @@ export function Sidebar({
   useEffect(() => {
     if (aboutOpen && version === null) void appVersion().then(setVersion, () => setVersion("unknown"));
   }, [aboutOpen, version]);
+  // In the window's language: the release carries both, and one that wrote only
+  // the English one is read as it is.
+  const announcement = update?.latest ? announcementFor(update.latest, language()) : null;
   // The strip's "What's new": About is where the announcement is read.
   useEffect(() => {
     if (aboutSignal > 0) setAboutOpen(true);
@@ -620,7 +623,7 @@ export function Sidebar({
           {update?.latest && (
             <>
               <p className="sidebar-about-version">{t("ui.updates.available", { version: update.latest.version })}</p>
-              {update.latest.notes && <p className="sidebar-about-notes">{update.latest.notes}</p>}
+              {announcement && <p className="sidebar-about-notes">{announcement}</p>}
               {aboutUpdateAction(update)}
             </>
           )}

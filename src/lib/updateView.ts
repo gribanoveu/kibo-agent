@@ -1,3 +1,4 @@
+import type { Language } from "./i18n";
 import type { AvailableUpdate, UpdateState } from "./updates";
 
 /**
@@ -32,6 +33,15 @@ export function notificationFor(state: UpdateState, dismissed: string | null, no
   const shown = shownUpdate(state, dismissed);
   if (shown?.state !== "available") return null;
   return shown.update.version === notified ? null : shown.update.version;
+}
+
+/**
+ * The announcement in the window's own language: the release's Russian text
+ * when it wrote one, and the English otherwise — a release that carried one
+ * announcement is read as it is rather than not at all.
+ */
+export function announcementFor(update: AvailableUpdate, language: Language): string | null {
+  return (language === "ru" ? update.notesRu : null) ?? update.notes;
 }
 
 /** The version a state is about, when it is about one. */

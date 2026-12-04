@@ -26,13 +26,16 @@ export type ManifestInput = {
   artifacts: Artifact[];
   /** The announcement, `.github/releases/<tag>.md`; empty when there is none. */
   notes: string;
+  /** The same announcement in Russian, `.github/releases/<tag>.ru.md`: the
+      window shows it when its language is Russian. */
+  notesRu?: string | null;
   now?: Date;
 };
 
 const QUIET = new Error("no updater artifact: the build did not sign (or the tag was built without createUpdaterArtifacts)");
 
 /** The manifest GitHub serves, or the reason the release cannot be one. */
-export function updateManifest({ tag, repo, declared, artifacts, notes, now = new Date() }: ManifestInput) {
+export function updateManifest({ tag, repo, declared, artifacts, notes, notesRu = null, now = new Date() }: ManifestInput) {
   const version = tag.replace(/^v/, "");
   if (version !== declared) {
     throw new Error(`the tag says ${version} and tauri.conf.json ${declared}`);
@@ -63,6 +66,9 @@ export function updateManifest({ tag, repo, declared, artifacts, notes, now = ne
   return {
     version,
     notes,
+    // Absent rather than empty: a release that never wrote one must not look
+    // like one that wrote nothing.
+    ...(notesRu ? { notesRu } : {}),
     link: `https://github.com/${repo}/releases/tag/${tag}`,
     pub_date: now.toISOString().replace(/\.\d{3}Z$/, "Z"),
     platforms,
@@ -81,13 +87,14 @@ if (import.meta.main) {
   const tag = process.env.GITHUB_REF_NAME ?? "";
   const repo = process.env.GITHUB_REPOSITORY ?? "";
   const declared = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8")).version as string;
-  const notesFile = `.github/releases/${tag}.md`;
+  const read = (file: string) => (existsSync(file) ? readFileSync(file, "utf8").trim() : "");
   const manifest = updateManifest({
     tag,
     repo,
     declared,
     artifacts: artifactsIn("dist"),
-    notes: existsSync(notesFile) ? readFileSync(notesFile, "utf8").trim() : "",
+    notes: read(`.github/releases/${tag}.md`),
+    notesRu: read(`.github/releases/${tag}.ru.md`),
   });
   writeFileSync(join("dist", "latest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   console.log(JSON.stringify(manifest, null, 2));
