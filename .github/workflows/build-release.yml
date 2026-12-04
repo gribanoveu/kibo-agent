@@ -64,15 +64,20 @@ jobs:
 
       # Main's build is the next patch with the run number after it: newer than
       # the last release, and numeric after the dash because MSI takes no other.
+      # A tag also signs its installers: that is what an update is verified
+      # against, and main's nightly is never an update.
       - name: Build Tauri app
         shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           if [ "$GITHUB_REF" = refs/heads/main ]; then
             v=$(bun -p "require('./src-tauri/tauri.conf.json').version")
             v="${v%.*}.$(( ${v##*.} + 1 ))-$GITHUB_RUN_NUMBER"
             bun run tauri build --config "{\"version\":\"$v\"}"
           else
-            bun run tauri build
+            bun run tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'
           fi
 
       - name: Upload MSI/NSIS installers
@@ -82,6 +87,8 @@ jobs:
           path: |
             cargo-build/release/bundle/msi/*.msi
             cargo-build/release/bundle/nsis/*.exe
+            cargo-build/release/bundle/msi/*.msi.sig
+            cargo-build/release/bundle/nsis/*.exe.sig
           if-no-files-found: error
 
   build-macos:
@@ -214,16 +221,21 @@ jobs:
             v="${v%.*}.$(( ${v##*.} + 1 ))-$GITHUB_RUN_NUMBER"
             bun run tauri build --config "{\"version\":\"$v\"}"
           else
-            bun run tauri build
+            bun run tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'
           fi
         env:
           CI: true
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
       - name: Upload DMG installer
         uses: actions/upload-artifact@v4
         with:
           name: macos-installer
-          path: cargo-build/release/bundle/dmg/*.dmg
+          path: |
+            cargo-build/release/bundle/dmg/*.dmg
+            cargo-build/release/bundle/macos/*.app.tar.gz
+            cargo-build/release/bundle/macos/*.app.tar.gz.sig
           if-no-files-found: error
 
   release:
@@ -264,6 +276,64 @@ jobs:
           path: dist
           merge-multiple: true
 
+      # What the app asks GitHub for on every start (`docs/71-auto-update.md`):
+      # the tag's version, one platform block per artifact with its signature and
+      # size, the announcement from `.github/releases/<tag>.md` and the release
+      # page. Its address is the release's `latest/download/latest.json`, which is
+      # why it has to be an asset of the release itself.
+      - name: Update manifest
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          python3 - <<'PY'
+          import datetime, glob, json, os, pathlib, urllib.parse
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          # The tag is what was released; the config must agree, or the app is
+          # told about a version it did not get (the release skill bumps both).
+          version = tag.removeprefix("v")
+          declared = json.loads(pathlib.Path("src-tauri/tauri.conf.json").read_text())["version"]
+          if declared != version:
+              raise SystemExit(f"the tag says {version} and tauri.conf.json {declared}")
+          base = f"https://github.com/{repo}/releases/download/{tag}"
+
+          def asset(path):
+              return f"{base}/{urllib.parse.quote(path.name)}"
+
+          def first(pattern):
+              found = sorted(glob.glob(f"dist/**/{pattern}", recursive=True))
+              return pathlib.Path(found[0]) if found else None
+
+          platforms = {}
+          mac = first("*.app.tar.gz")
+          if mac is not None:
+              platforms["darwin-aarch64"] = {
+                  "url": asset(mac),
+                  "signature": pathlib.Path(str(mac) + ".sig").read_text().strip(),
+                  "size": mac.stat().st_size,
+              }
+          win = first("*.exe") or first("*.msi")
+          if win is not None:
+              platforms["windows-x86_64"] = {
+                  "url": asset(win),
+                  "signature": pathlib.Path(str(win) + ".sig").read_text().strip(),
+                  "size": win.stat().st_size,
+              }
+          if not platforms:
+              raise SystemExit("no updater artifact in dist: the build did not sign")
+
+          notes_file = pathlib.Path(f".github/releases/{tag}.md")
+          manifest = {
+              "version": version,
+              "notes": notes_file.read_text().strip() if notes_file.exists() else "",
+              "link": f"https://github.com/{repo}/releases/tag/{tag}",
+              "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "platforms": platforms,
+          }
+          pathlib.Path("dist/latest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+          print(json.dumps(manifest, indent=2, ensure_ascii=False))
+          PY
+
       - name: Publish GitHub release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
@@ -276,6 +346,7 @@ jobs:
             dist/**/*.msi
             dist/**/*.exe
             dist/**/*.dmg
+            dist/latest.json
 
       # One pre-release, replaced by every push to main: deleted with its tag
       # and created again on this commit.
