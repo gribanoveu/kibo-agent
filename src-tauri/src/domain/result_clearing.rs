@@ -21,8 +21,8 @@
 //!   quarter full, and a model documenting a repository read the same files
 //!   three and four times over, each copy cleared before it was done.
 //! * **In bulk.** When it does happen, everything eligible goes at once, and
-//!   only if that is at least [`CLEAR_AT_LEAST_TOKENS`] — one miss per batch,
-//!   not one per result per round.
+//!   only if that frees at least as much as the miss costs — one miss per
+//!   batch, not one per result per round.
 //! * **Deterministically.** A stub is a function of the call alone, so the
 //!   new prefix is cached from the next round on like any other.
 //!
@@ -41,7 +41,7 @@
 //! The rules only; applying them, and what else has to forget the cleared
 //! results, is `services::llm_chat`'s.
 
-use super::compaction::estimate_text_tokens;
+use super::compaction::{estimate_text_tokens, estimate_tokens};
 use super::llm::{LlmMessage, LlmRole};
 
 /// How full the window the request must be before anything is cleared.
@@ -54,10 +54,6 @@ pub const TRIGGER_PERCENT: u64 = 85;
 /// The trigger, in estimated request tokens, for a model whose window is not
 /// configured — where there is no fraction to take.
 pub const FALLBACK_TRIGGER_TOKENS: usize = 60_000;
-
-/// The least one clearing must free, or it waits: a batch this size is worth
-/// the one cache miss it causes.
-pub const CLEAR_AT_LEAST_TOKENS: usize = 20_000;
 
 /// Results from this many of the latest tool-calling rounds are never
 /// cleared: that is what the model is working with right now.
@@ -133,7 +129,12 @@ pub fn plan(
         })
         .collect();
     let freed: usize = candidates.iter().map(|(c, tokens)| tokens - estimate_text_tokens(&c.stub)).sum();
-    if freed < CLEAR_AT_LEAST_TOKENS {
+    // What the miss costs: everything from the earliest stub on is read again
+    // at full price, and what the batch frees is no longer in it. Worth it
+    // only when it frees at least as much as it devalues.
+    let earliest = candidates.first().map_or(0, |(cleared, _)| cleared.index);
+    let devalued = estimate_tokens(&history[earliest..]).saturating_sub(freed);
+    if freed < devalued {
         return Vec::new();
     }
     candidates.into_iter().map(|(cleared, _)| cleared).collect()
@@ -324,5 +325,104 @@ mod tests {
     fn a_stub_is_a_function_of_the_call() {
         let history = turn(8, 10_000);
         assert_eq!(plan_of(&history, None), plan_of(&history, None));
+    }
+
+    /// One more round: a call and its result of `size` tokens.
+    fn push_round(history: &mut Vec<LlmMessage>, n: usize, size: usize) {
+        let id = format!("c{n}");
+        history.push(call(&id, "readFile", r#"{"path":"f.txt"}"#));
+        history.push(LlmMessage::tool_result(&id, tokens(size)));
+    }
+
+    /// A conversation of small reads — under [`MIN_RESULT_TOKENS`], so not
+    /// eligible — with `big` reads of 2.9k in it after `before` rounds, then
+    /// `after` rounds, grown until the request is `request` tokens.
+    fn chat(before: usize, big: usize, after: usize, request: usize) -> Vec<LlmMessage> {
+        let mut history = vec![LlmMessage::user("go")];
+        let mut n = 0;
+        for _ in 0..before + big + after {
+            let size = if (before..before + big).contains(&n) { 2_900 } else { MIN_RESULT_TOKENS - 100 };
+            push_round(&mut history, n, size);
+            n += 1;
+        }
+        while estimate_tokens(&history) < request {
+            push_round(&mut history, n, MIN_RESULT_TOKENS - 100);
+            n += 1;
+        }
+        history
+    }
+
+    /// A window the request fills to `percent`.
+    fn window_of(history: &[LlmMessage], percent: u64) -> Option<u32> {
+        Some((estimate_tokens(history) as u64 * 100 / percent) as u32)
+    }
+
+    /// The two clearings a real chat paid for (`docs/71`): ten reads freeing
+    /// ~29k in a request of ~300k, the earliest stub near the top. What they
+    /// free is a tenth of what the miss costs, so they wait.
+    #[test]
+    fn a_batch_that_frees_a_tenth_of_the_request_waits() {
+        for before in [1, 45] {
+            let history = chat(before, 10, 0, 300_000);
+            assert_eq!(plan_of(&history, Some(350_000)), vec![], "{before} rounds before the batch");
+        }
+    }
+
+    /// The same ten reads with nothing much after them: they free more than
+    /// the miss costs and go — however long the conversation before them,
+    /// since the miss starts at the earliest stub and not at the top.
+    #[test]
+    fn old_results_that_are_the_bulk_of_the_request_go() {
+        for before in [0, 45] {
+            let history = chat(before, 10, 3, 0);
+            let cleared = plan_of(&history, window_of(&history, TRIGGER_PERCENT));
+            assert_eq!(cleared.len(), 10, "{before} rounds before the batch");
+            assert_eq!(cleared[0].index, 2 + 2 * before, "from the first read of the batch");
+        }
+    }
+
+    /// A batch split by a long stretch of small reads: the miss starts at the
+    /// earliest stub, so the stretch is devalued too, and the whole batch waits.
+    #[test]
+    fn the_miss_starts_at_the_earliest_stub() {
+        let mut history = chat(0, 10, 0, 0);
+        let mut n = 10;
+        while estimate_tokens(&history) < 100_000 {
+            push_round(&mut history, n, MIN_RESULT_TOKENS - 100);
+            n += 1;
+        }
+        for _ in 0..10 {
+            push_round(&mut history, n, 2_900);
+            n += 1;
+        }
+        for _ in 0..3 {
+            push_round(&mut history, n, MIN_RESULT_TOKENS - 100);
+            n += 1;
+        }
+        assert_eq!(plan_of(&history, window_of(&history, TRIGGER_PERCENT)), vec![]);
+    }
+
+    /// The rule's edge: a batch that frees exactly what its miss costs goes,
+    /// and one token more of tail makes it wait.
+    #[test]
+    fn a_batch_frees_exactly_what_it_devalues() {
+        let history = |tail: usize| {
+            let mut history = vec![LlmMessage::user("go")];
+            push_round(&mut history, 0, 30_000);
+            push_round(&mut history, 1, 30_000);
+            push_round(&mut history, 2, tail);
+            push_round(&mut history, 3, 1);
+            push_round(&mut history, 4, 1);
+            history
+        };
+        let stub_tokens = estimate_text_tokens(&stub("readFile", r#"{"path":"f.txt"}"#, 30_000));
+        let freed = 2 * (30_000 - stub_tokens);
+        // The tail's first result adds a token per token, so what follows the
+        // earliest stub is `base + tail`.
+        let base = estimate_tokens(&history(0)[2..]);
+        let tail = 2 * freed - base;
+        assert!(tail > 0, "tail of {tail}");
+        assert!(!plan_of(&history(tail), None).is_empty(), "freed == devalued");
+        assert_eq!(plan_of(&history(tail + 1), None), vec![], "one token more devalued");
     }
 }
