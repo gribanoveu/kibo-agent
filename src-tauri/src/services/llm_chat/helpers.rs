@@ -245,13 +245,14 @@ pub(super) fn run_explore(
 pub(super) fn fork_can_start(turn: &Turn, start: &[LlmMessage], reply: &[LlmMessage]) -> Result<(), crate::domain::tools::ToolError> {
     use crate::domain::tools::ToolError;
     let ran = |id: &str| reply.iter().any(|m| m.tool_call_id.as_deref() == Some(id));
-    let changed: Vec<&str> = reply
+    let changed: Vec<String> = reply
         .first()
         .map(|asked| asked.tool_calls.as_slice())
         .unwrap_or_default()
         .iter()
+        .map(crate::domain::call_tool::resolved)
         .filter(|call| ran(&call.id) && ToolName::from_wire_name(&call.name).is_some_and(ToolName::is_mutating))
-        .map(|call| call.name.as_str())
+        .map(|call| call.name)
         .collect();
     if !changed.is_empty() {
         return Err(ToolError::Explore(format!(

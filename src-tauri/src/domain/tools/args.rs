@@ -4,13 +4,16 @@
 use super::*;
 
 /// One MCP tool `toolSearch` found: the name it is called by now, its
-/// server, and what the server says it does.
+/// server, what the server says it does, and the schema its arguments take —
+/// carried here because the tool is never declared (`docs/69-tool-call-wrapper.md`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FoundTool {
     pub name: String,
     pub server: String,
     pub description: String,
+    #[serde(default)]
+    pub parameters: serde_json::Value,
 }
 
 /// `toolSearch`. `limit` is the tool's default when absent.

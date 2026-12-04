@@ -7,39 +7,104 @@ use super::*;
 /// cannot, and both are needed — a model that used `writeFile` earlier in a
 /// conversation calls it again from memory when the mode narrows.
 ///
-/// `history` is the conversation so far: the deferred MCP tools a `toolSearch`
-/// in it found are declared with the rest. `toolSearch` itself only while
-/// some tool waits for it — offered with nothing to find, it costs every
-/// request its schema for nothing.
+/// `tools`, `toolSearch` and `callTool` follow `docs/69-tool-call-wrapper.md`:
+/// a tool that does not `loads_up_front` and a deferred server's tool are
+/// declared up front while their schemas together fit
+/// [`compaction::UP_FRONT_SHARE_PERCENT`] of the window — the search round
+/// costs more than they save — and otherwise neither is declared: `toolSearch`
+/// finds them, the schema comes back in its result, and `callTool` calls them
+/// (decisions 2 and 9). `history` is the conversation: one that has searched
+/// stays in search mode, so the set never flips back under a cached prefix.
 /// `web`: whether the agent's web search is on — off, `webSearch` and
 /// `webFetch` are left out, as in a chat.
 /// `features`: the ones the user has on — a tool of one that is off is left out.
-/// The app's own tools wait for `toolSearch` as a deferred server's do: one
-/// not `loads_up_front` is declared once a search in `history` found it.
 pub(crate) fn tool_definitions_for(
     mode: ConversationMode,
     mcp: &McpTools,
-    history: &[LlmMessage],
     web: bool,
     features: &Features,
+    history: &[LlmMessage],
+    context_limit: Option<u32>,
 ) -> Vec<LlmToolDefinition> {
-    let loaded = crate::domain::mcp::loaded_tools(history);
     let waiting = waiting_tools(mode, web, features);
-    let searched = mcp.has_deferred() || !waiting.is_empty();
-    tool_definitions()
+    let up_front = up_front(mode, mcp, web, features, history, context_limit);
+    let mut definitions: Vec<LlmToolDefinition> = tool_definitions()
         .into_iter()
-        .filter(|definition| loaded.contains(&definition.name) || !waiting.iter().any(|w| w.name == definition.name))
-        .chain(mcp.definitions(&loaded))
+        .filter(|definition| up_front || !waiting.iter().any(|w| w.name == definition.name))
+        .chain(if up_front { mcp.definitions_with_deferred() } else { mcp.definitions() })
         .filter(|definition| {
             ToolName::from_wire_name(&definition.name).is_some_and(|tool| {
-                offered_here(mode, web, features, tool) && (tool != ToolName::ToolSearch || searched)
+                offered_here(mode, web, features, tool) && (tool != ToolName::ToolSearch || !up_front)
             })
         })
         .map(|definition| match ToolName::from_wire_name(&definition.name) {
+            // The search names the app's own waiting tools only: a server's
+            // are the `SERVERS_CLAUSE`'s business, and its tools are never
+            // "this app's own" (`docs/69-tool-call-wrapper.md`, CW-5 review).
             Some(ToolName::ToolSearch) => crate::services::ai_tools::tools::tool_search::definition_for(&waiting, mcp.has_deferred()),
             _ => definition,
         })
-        .collect()
+        .collect();
+    if !up_front && offered_here(mode, web, features, ToolName::ToolSearch) {
+        definitions.push(crate::services::ai_tools::tools::call_tool::definition());
+    }
+    definitions
+}
+
+/// Whether this conversation declares its waiting set up front — the app's
+/// own waiting tools and every deferred server's (`docs/69-tool-call-wrapper.md`,
+/// decision 9): nothing found yet, and the schemas together fit the window's
+/// share. All or nothing, and fixed once the conversation has searched.
+pub(crate) fn up_front(
+    mode: ConversationMode,
+    mcp: &McpTools,
+    web: bool,
+    features: &Features,
+    history: &[LlmMessage],
+    context_limit: Option<u32>,
+) -> bool {
+    // Calls that ran, not the ones the model merely wrote: `with_calls` puts
+    // the answer into the history before the gates, so a `callTool` of a name
+    // no tool has — refused, denied at the card, or stopped — sits there with
+    // an error for a result. Counting it would flip a conversation that
+    // declared its waiting set up front into search mode, hiding the tools it
+    // just declared and rewriting the prompt cache for no gain (decisions 8
+    // and 9).
+    let ran = compaction::calls_that_ran(history);
+    let searching = history.iter().any(|message| {
+        message.tool_calls.iter().any(|call| {
+            (call.name == crate::domain::mcp::TOOL_SEARCH || call.name == crate::domain::call_tool::CALL_TOOL)
+                && ran.contains(call.id.as_str())
+        })
+            // A compacted conversation keeps its discoveries in the summary
+            // (decision 10): that section is the search's mark as well, and
+            // the mode must not flip back under the folded history. Only a
+            // summary's own text counts — a result that quotes the header
+            // (a file read, a grep hit) is not a search.
+            || (message.role == LlmRole::User
+                && message
+                    .content
+                    .as_deref()
+                    .and_then(|text| text.strip_prefix(compaction::SUMMARY_PREFIX))
+                    .is_some_and(|text| text.contains(compaction::DISCOVERED_TOOLS)))
+    });
+    let mut waiting = waiting_tools(mode, web, features);
+    waiting.extend(mcp.deferred_definitions());
+    !searching && compaction::declares_up_front(&waiting, context_limit)
+}
+
+/// The servers the prompt names: when the waiting set is declared up front,
+/// none of a server's tools is left for `toolSearch` to find, and the prompt
+/// must not say otherwise (`docs/69-tool-call-wrapper.md`, CW-5 review).
+pub(super) fn notes(turn: &Turn, history: &[LlmMessage]) -> Vec<crate::domain::mcp::ServerNote> {
+    let up_front = match turn.place {
+        Place::Folder { mode, web, .. } => up_front(mode, turn.mcp, web.is_some(), &turn.features, history, turn.session.context_limit),
+        Place::Chat { .. } => false,
+    };
+    if !up_front {
+        return turn.mcp.notes().to_vec();
+    }
+    turn.mcp.notes().iter().map(|note| crate::domain::mcp::ServerNote { deferred: 0, ..note.clone() }).collect()
 }
 
 /// Whether `mode` offers `tool` with the web and the features as they are.
@@ -65,7 +130,7 @@ pub(crate) fn waiting_tools(mode: ConversationMode, web: bool, features: &Featur
 /// What the turn advertises: the mode's tools in a folder, the role's in a chat.
 pub(super) fn offered(turn: &Turn, history: &[LlmMessage]) -> Vec<LlmToolDefinition> {
     match turn.place {
-        Place::Folder { mode, web, .. } => tool_definitions_for(mode, turn.mcp, history, web.is_some(), &turn.features),
+        Place::Folder { mode, web, .. } => tool_definitions_for(mode, turn.mcp, web.is_some(), &turn.features, history, turn.session.context_limit),
         Place::Chat { role, web, .. } => tool_definitions_for_role(role, web.is_some(), &turn.features),
     }
 }

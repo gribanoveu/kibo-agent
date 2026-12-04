@@ -75,11 +75,11 @@ fn each_request_leaves_a_marker_and_the_usage_event_names_the_cause() {
     assert_eq!(causes, vec![None, Some(MissCause::Unchanged)]);
 }
 
-/// The measured case: `toolSearch` brings a tool into the set, the set goes
-/// at the front of the request, and the next request's miss is the tool
-/// set's — not a mystery.
+/// A search declares nothing, so the tool set is the same in every request
+/// of the conversation — and the marker never names the tools as a cause
+/// (`docs/69-tool-call-wrapper.md`, decision 8).
 #[test]
-fn a_found_tool_changes_the_tool_set_and_the_marker_says_so() {
+fn a_conversation_keeps_its_tools_so_the_marker_never_names_them() {
     let mut h = harness(
         "loop-markers-tools",
         vec![
@@ -91,6 +91,8 @@ fn a_found_tool_changes_the_tool_set_and_the_marker_says_so() {
             Step::Reply(ChatStreamResult { text: "done".into(), usage: Some(usage(1200, 0, 5)), ..Default::default() }),
         ],
     );
+    // A narrow window: the waiting set stays behind the search.
+    h.session.context_limit = Some(1_000);
     let markers = with_markers(&mut h);
 
     let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![]));
@@ -98,8 +100,8 @@ fn a_found_tool_changes_the_tool_set_and_the_marker_says_so() {
 
     let rows = markers.0.lock().unwrap();
     assert_eq!(rows.len(), 2);
-    assert_ne!(rows[0].fingerprint.tools, rows[1].fingerprint.tools, "the found tool joined the set");
-    assert_eq!(rows[1].cause, Some(MissCause::Tools));
+    assert_eq!(rows[0].fingerprint.tools, rows[1].fingerprint.tools, "a search declares nothing");
+    assert_ne!(rows[1].cause, Some(MissCause::Tools), "the tools did not change");
 }
 
 /// A refusal that folds the history: two requests of one round, two rows —

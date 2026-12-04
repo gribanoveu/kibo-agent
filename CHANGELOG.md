@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- 2026-12-03 Tools found by `toolSearch` are called through an always-declared `callTool { name, arguments }`, so the tools array stops changing mid-conversation and a provider's prompt cache keeps its prefix — the search returns each found tool's schema with its result, and nothing it finds is ever declared. A call's arguments are checked against the tool's schema before it runs — the server's for an MCP tool, the definition's for a built-in — and a refusal names the field and carries the schema, while an unambiguous spelling (`"5"`, `"true"`, JSON text for an object) is repaired and said at the head of the result; a call the schema cannot place reaches neither the server, nor the card, nor the log
+- 2026-12-04 A long chat no longer stalls while the agent answers, and opens at once: a streamed delta redraws only the block it changed, a folded run of calls builds its rows when it is opened, the round sends its text in bursts rather than a token at a time, and the thread draws its last 300 blocks with «Показать более ранние сообщения» over them — the largest chat's answer now moves at 15–35 ms a delta instead of 0.35–0.6 s, and opens in half a second instead of 1.2 s
+
+
 ## v0.16.0 — 2026-12-02
 
 - 2026-12-02 The agent says it is thinking in the same person as everything else it does: «Размышляю» beside «Ищу» / «Читаю» / «Правлю» — the chat's live line, and a helper's own row and sheet, where it read «Размышляет» — and a helper still waiting for its task says «пишу задание…» where it said «пишет». A block of the model's thoughts is named as a thing rather than as an action: «Мысли», one word whether the round is under way or over, which leaves the first line of them more room than «Размышлял» did

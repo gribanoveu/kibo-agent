@@ -39,24 +39,49 @@ pub struct Compacted {
 /// list in it — and the tool schemas, MCP servers' included. One large server
 /// can outweigh everything else here, and a window that looks 60% free can be
 /// nearly full.
+/// A fresh conversation's frame: no history to say it has searched, and the
+/// default window. A chat's own frame goes through [`request_parts`] with the
+/// conversation and the session's window, so its tools are the ones the turn
+/// will send (`docs/60`).
 pub fn request_frame(ctx: &prompt::TurnContext, mcp: &McpTools, web: bool, features: &Features) -> RequestFrame {
-    request_parts(ctx, mcp, web, features).0
+    request_parts(ctx, mcp, web, features, &[], None).0
 }
 
 /// The frame and the very parts it was measured from — the system messages and
 /// the tool definitions in wire order — so a caller can fingerprint the next
 /// request and tell whether the last one's anchor still holds (docs/60).
-pub fn request_parts(ctx: &prompt::TurnContext, mcp: &McpTools, web: bool, features: &Features) -> (RequestFrame, Vec<LlmMessage>, Vec<LlmToolDefinition>) {
+pub fn request_parts(
+    ctx: &prompt::TurnContext,
+    mcp: &McpTools,
+    web: bool,
+    features: &Features,
+    history: &[LlmMessage],
+    context_limit: Option<u32>,
+) -> (RequestFrame, Vec<LlmMessage>, Vec<LlmToolDefinition>) {
+    // The prompt and the tools are the turn's own: a waiting set declared up
+    // front is named as declared, not as left for a search the turn does not
+    // offer — and the tools are the ones the request will carry, or the
+    // meter's anchor stops holding (`docs/69-tool-call-wrapper.md`, decision 9).
+    let up_front = crate::services::llm_chat::up_front(ctx.mode, mcp, web, features, history, context_limit);
+    let notes: Vec<crate::domain::mcp::ServerNote> = if up_front {
+        ctx.mcp_servers.iter().map(|note| crate::domain::mcp::ServerNote { deferred: 0, ..note.clone() }).collect()
+    } else {
+        ctx.mcp_servers.to_vec()
+    };
+    let ctx = prompt::TurnContext { mcp_servers: &notes, ..*ctx };
     let skills = prompt::skills_block(ctx.skills).map_or(0, |list| compaction::estimate_tokens(&[LlmMessage::system(list)]));
-    let system_messages = prompt::system_messages(ctx);
+    let system_messages = prompt::system_messages(&ctx);
     let system = compaction::estimate_tokens(&system_messages);
     // A server's instructions are in the prompt and are the server's cost.
     let said = prompt::mcp_block(ctx.mcp_servers).map_or(0, |text| compaction::estimate_tokens(&[LlmMessage::system(text)]));
-    // Before the conversation: a deferred tool its `toolSearch` found is not
-    // counted. `toolSearch` is the servers' while any has tools waiting, and
-    // the app's own otherwise.
+    // Which side `toolSearch` costs on: the servers' while any has tools
+    // waiting, the app's own otherwise. A deferred tool is in the count only
+    // when the waiting set is declared up front (`up_front` above).
     let servers_search = mcp.has_deferred();
-    let tools = tool_definitions_for(ctx.mode, mcp, &[], web, features);
+    // The frame reads the conversation the request will carry: the same
+    // history and window decide both — or the meter's anchor stops holding
+    // (`docs/60-context-usage.md`).
+    let tools = tool_definitions_for(ctx.mode, mcp, web, features, history, context_limit);
     let (mcp_tools, built_in): (Vec<_>, Vec<_>) = tools.clone().into_iter().partition(|definition| match ToolName::from_wire_name(&definition.name) {
         Some(ToolName::Mcp) => true,
         Some(ToolName::ToolSearch) => servers_search,
@@ -184,7 +209,11 @@ pub fn compact(
     let Some(summary) = summarize(session, SUMMARY_INSTRUCTIONS, folded)? else {
         return Ok(None);
     };
-    let summary = compaction::with_file_lists(&summary, folded);
+    // A search's schemas go with the summary too: the result that carried
+    // them is folded away, and the model must not lose what it can call
+    // (`docs/69-tool-call-wrapper.md`, decision 10). The order inside is
+    // `compaction::summarized`'s.
+    let summary = compaction::summarized(&summary, folded);
     Ok(Some(Compacted {
         history: compaction::apply(history, plan, &summary),
         folded: plan.summarize,
@@ -297,6 +326,81 @@ mod tests {
         }])
     }
 
+    /// The frame of a conversation is the conversation's: one that has
+    /// searched names the search in its tools, whatever the window, so the
+    /// meter's anchor holds (`docs/69-tool-call-wrapper.md`, CW-5 review).
+    #[test]
+    fn the_frame_of_a_searched_conversation_names_the_search() {
+        let search = LlmMessage {
+            role: crate::domain::llm::LlmRole::Assistant,
+            content: None,
+            tool_call_id: None,
+            tool_calls: vec!(crate::domain::llm::LlmToolCall { id: "s1".into(), name: "toolSearch".into(), arguments: "{}".into() }),
+            native_content: None,
+            images: Vec::new(),
+        };
+        // The search answered: a call whose result is in the history is the
+        // one that counts (a refused or never-run one is no search).
+        let searched = vec![search.clone(), LlmMessage::tool_result("s1", "Found `gitBlame` — call it with `callTool`.")];
+        let frame = |history: &[LlmMessage], limit: Option<u32>| {
+            let ctx = crate::domain::prompt::TurnContext {
+                mode: ConversationMode::Agent,
+                workspace: Path::new("/tmp/p"),
+                shell: "/bin/sh",
+                today: "26 September 2026",
+                skills: &[],
+                rules: &[],
+                worktree_of: None,
+                worktree_base: None,
+                parallel: None,
+                language: None,
+                mcp_servers: &[],
+            };
+            let (frame, system, tools) = request_parts(&ctx, &McpTools::default(), false, &Features::default(), history, limit);
+            let names: Vec<String> = tools.into_iter().map(|t| t.name).collect();
+            let said: String = system.iter().filter_map(|m| m.content.clone()).collect::<Vec<_>>().join("\n");
+            (frame, names, said)
+        };
+        // A fresh conversation with a wide window: the waiting set declared.
+        let (fresh, names, _said) = frame(&[], Some(200_000));
+        assert!(names.contains(&"gitBlame".to_string()) && !names.contains(&"toolSearch".to_string()), "{names:?}");
+        assert!(fresh.tools > 0);
+        // The same window, searched: the search is named instead.
+        let (_frame, names, _said) = frame(&searched, Some(200_000));
+        assert!(names.contains(&"toolSearch".to_string()) && !names.contains(&"gitBlame".to_string()), "{names:?}");
+
+        // And the prompt follows the same decision: a conversation that has
+        // searched keeps its server's deferred paragraph, however wide the
+        // window — the frame's notes are the turn's.
+        let deferred = McpTools::new(vec![crate::domain::mcp::ConnectedServer {
+            name: "tracker".into(),
+            config: crate::domain::mcp::McpServerConfig { exposure: Some(crate::domain::mcp::Exposure::Deferred), ..Default::default() },
+            client: Arc::new(Idle),
+            tools: vec![crate::domain::mcp::McpTool { name: "find".into(), description: "Finds issues.".into(), ..Default::default() }],
+            instructions: None,
+        }]);
+        let with_notes = |history: &[LlmMessage]| {
+            let notes = deferred.notes().to_vec();
+            let ctx = crate::domain::prompt::TurnContext {
+                mode: ConversationMode::Agent,
+                workspace: Path::new("/tmp/p"),
+                shell: "/bin/sh",
+                today: "26 September 2026",
+                skills: &[],
+                rules: &[],
+                worktree_of: None,
+                worktree_base: None,
+                parallel: None,
+                language: None,
+                mcp_servers: &notes,
+            };
+            let (_, system, _) = request_parts(&ctx, &deferred, false, &Features::default(), history, Some(200_000));
+            system.iter().filter_map(|m| m.content.clone()).collect::<Vec<_>>().join("\n")
+        };
+        assert!(with_notes(&searched).contains("found with toolSearch"), "the search is still the mode");
+        assert!(!with_notes(&[]).contains("found with toolSearch"), "declared up front, said so");
+    }
+
     /// Each part of the frame is on its own row, and each is what the turn
     /// sends: the rules in the instructions, the skills list, a server's
     /// schemas under MCP — and in a review only the tools it offers, no
@@ -346,10 +450,12 @@ mod tests {
             tools: vec![McpTool { name: "find".into(), description: "Finds issues. ".repeat(200), ..Default::default() }],
             instructions: None,
         }]);
-        let waiting = frame_with(ConversationMode::Agent, &[], &[], &deferred);
-        assert!(waiting.mcp > 0 && waiting.mcp < with_server.mcp, "the search and the list, not the schema: {waiting:?}");
-        // Without a server's tools waiting the search is the app's own; with them, theirs.
-        assert!(waiting.tools < base.tools, "the search is the servers' cost: {waiting:?} {base:?}");
+        // A fresh frame is a fresh conversation: the waiting set is declared
+        // up front while it fits the window (decision 9), so a deferred
+        // tool's schema counts on the MCP row like a direct one's, and
+        // toolSearch — which the request would not offer — is not charged.
+        let up_front = frame_with(ConversationMode::Agent, &[], &[], &deferred);
+        assert!(up_front.mcp > 600, "the schema is counted where it is sent: {up_front:?}");
 
         assert!(frame_with(ConversationMode::Analyst, &[], &[], &server()).mcp > 0, "Analyst offers a server's tools");
         let review = frame_with(ConversationMode::Review, &[], &[], &server());
@@ -772,7 +878,7 @@ mod tests {
     #[test]
     fn the_measured_system_part_is_the_one_a_turn_sends() {
         let root = crate::testing::temp_dir("measured-prompt");
-        let (_, system, _) = crate::services::turn_setup::next_folder_frame(Some(&root), ConversationMode::Agent, None);
+        let (_, system, _) = crate::services::turn_setup::next_folder_frame(Some(&root), ConversationMode::Agent, None, &[], None);
         let shell = crate::infra::shells::for_commands();
         let described = crate::domain::command_exec::describe_shell(&shell.program, crate::infra::process_runner::probe_shell(&shell).as_ref());
         let skills = crate::services::skills::enabled_catalog(Some(&root)).unwrap_or_default();

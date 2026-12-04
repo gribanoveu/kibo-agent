@@ -19,8 +19,15 @@ mock.module("@tauri-apps/api/core", () => ({
   },
 }));
 
+// Every listener, so a test can say what the backend streamed.
+type Listener = (event: { payload: unknown }) => void;
+const listeners = new Set<Listener>();
+const emit = (payload: unknown) => [...listeners].forEach((listener) => listener({ payload }));
 mock.module("@tauri-apps/api/event", () => ({
-  listen: () => Promise.resolve(() => {}),
+  listen: (_name: string, listener: Listener) => {
+    listeners.add(listener);
+    return Promise.resolve(() => listeners.delete(listener));
+  },
 }));
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
@@ -37,6 +44,12 @@ afterEach(() => {
 });
 
 const called = (command: string) => calls.filter((call) => call.command === command);
+
+/** Draws what the stream left queued: one frame, as the window would. */
+const drawn = () =>
+  act(async () => {
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+  });
 
 describe("a chat saved before the agent's blocks", () => {
   test("its bubbles become the blocks the reducer would have made", () => {
@@ -92,6 +105,60 @@ describe("a turn in a role", () => {
       reads: {},
     },
   };
+
+  /// The transcript's rows are memoised by their props: a handler rebuilt on
+  /// every render walks all 300 visible blocks per frame.
+  test("decide keeps the identity the rows are compared by", async () => {
+    results.plain_chat_send = card;
+    const { result } = renderHook(() => usePlainChat());
+    const first = result.current.decide;
+    await act(async () => {
+      await result.current.send("delete it");
+    });
+    expect(result.current.decide).toBe(first);
+  });
+
+  /// The stream sends a delta per token and the window draws once a frame
+  /// (`docs/70-chat-thread-performance.md`, TP-3) — in Chat mode as in the agent's.
+  test("a burst of deltas is drawn once, with all of it", async () => {
+    let renders = 0;
+    results.plain_chat_send = new Promise(() => {});
+    const { result } = renderHook(() => {
+      renders += 1;
+      return usePlainChat();
+    });
+    act(() => void result.current.send("go"));
+    await waitFor(() => expect(result.current.turn.status).toBe("running"));
+    const turnId = called("plain_chat_send")[0].args.turnId as string;
+
+    const before = renders;
+    act(() => {
+      for (const [seq, delta] of ["one ", "two ", "three"].entries()) {
+        emit({ turnId, seq: seq + 1, round: 1, type: "delta", payload: { delta } });
+      }
+    });
+    expect(result.current.turn.blocks.filter((block) => block.kind === "message")).toEqual([]);
+    await drawn();
+    const said = result.current.turn.blocks.filter((block) => block.kind === "message");
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatchObject({ text: "one two three" });
+    expect(renders - before).toBe(1);
+  });
+
+  /// What the stream said before the outcome said more stays above what the
+  /// outcome added: a call belongs over the card that asks about it.
+  test("what the stream said lands above the card that answers it", async () => {
+    let finish: (value: unknown) => void = () => {};
+    results.plain_chat_send = () => new Promise((resolve) => (finish = resolve));
+    const { result } = renderHook(() => usePlainChat());
+    act(() => void result.current.send("delete it"));
+    await waitFor(() => expect(result.current.turn.status).toBe("running"));
+    const turnId = called("plain_chat_send")[0].args.turnId as string;
+
+    act(() => emit({ turnId, seq: 1, round: 1, type: "toolCall", payload: { id: "c1", name: "deleteFile", arguments: "{}" } }));
+    await act(async () => finish(card));
+    expect(result.current.turn.blocks.map((block) => block.kind)).toEqual(["user", "tool", "approval"]);
+  });
 
   test("pauses on the card, and the answer resumes it with the checkpoint", async () => {
     results.plain_chat_send = card;

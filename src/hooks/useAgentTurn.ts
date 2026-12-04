@@ -21,6 +21,7 @@ import {
   steer as steerCommand,
   type Task,
   type ToolCallDecision,
+  type TurnEvent,
   type TurnFailure,
 } from "../lib/chat";
 import type { ImagePart } from "../lib/images";
@@ -78,6 +79,16 @@ type Session = {
   lastTurn: { id: string; user: string } | null;
   journaled: Promise<string | null> | null;
   subscribed: (() => void) | null;
+  /**
+   * Events that arrived but are not applied yet: a stream sends a delta per
+   * token, and each one drawn on its own is a frame spent on a word. They are
+   * applied once a frame, in the order they came — `acceptEvent` keeps its own
+   * buffer for the gaps, which batching does not touch.
+   */
+  pending: { event: TurnEvent; now: number; id: string; model?: string }[];
+  /** The frame asked for, and the timer that stands in for one in a window that draws none. */
+  frame: number | null;
+  timer: ReturnType<typeof setTimeout> | null;
   /** Serialized saves and title writes that must settle before this chat can be deleted. */
   writes: Set<Promise<unknown>>;
   writeTail: Promise<unknown>;
@@ -116,6 +127,9 @@ const fresh = (key: string = crypto.randomUUID()): Session => ({
   lastTurn: null,
   journaled: null,
   subscribed: null,
+  pending: [],
+  frame: null,
+  timer: null,
   writes: new Set(),
   writeTail: Promise.resolve(),
   finished: false,
@@ -138,6 +152,9 @@ const restored = (record: ChatRecord): Session => ({
 // per hook instance. Grows by an entry per chat touched in a window's run —
 // small, and a window's life is bounded.
 const turnCounts = new Map<string, number>();
+// How long a queued event waits for a frame before a timer draws it: a window
+// that draws none — hidden, minimised — must not hold the answer's last word.
+const FRAME_FALLBACK_MS = 250;
 
 export function useAgentTurn({
   choice = null,
@@ -213,11 +230,51 @@ export function useAgentTurn({
     [changed],
   );
 
+  /** Applies what arrived since the last frame: one redraw for a burst of
+      deltas, in the order they came. */
+  const flush = useCallback(
+    (session: Session) => {
+      if (session.frame !== null) cancelAnimationFrame(session.frame);
+      if (session.timer !== null) clearTimeout(session.timer);
+      session.frame = null;
+      session.timer = null;
+      const batch = session.pending;
+      if (batch.length === 0) return;
+      session.pending = [];
+      setTurn(session, (state) => batch.reduce((next, one) => acceptEvent(next, one.event, one.now, one.model), state));
+      // The transcript so far, journaled once a round: a crash keeps what
+      // the window drew, as the loop keeps what the model said. Queued
+      // with the saves, so the turn's last save folds it, never races it.
+      if (batch.some((one) => one.event.type === "roundCompleted")) {
+        const { id } = batch[0];
+        trackWrite(session, (snapshot) => {
+          const blocks = snapshot.turn.blocks.slice(snapshot.turnStart);
+          return journalBlocks(
+            snapshot.key,
+            id,
+            blocks,
+            writtenChecklist(blocks) ?? snapshot.todos,
+            writtenPlan(blocks) ?? snapshot.plan,
+            // Where the turn's slice joins the saved transcript: the
+            // blocks before it are the record's, spliced back on recovery.
+            snapshot.turnStart,
+          ).catch(() => {});
+        });
+      }
+    },
+    [setTurn, trackWrite],
+  );
+
   useEffect(
     () => () => {
-      for (const session of sessions.current.values()) session.subscribed?.();
+      for (const session of sessions.current.values()) {
+        // A delta still queued is drawn before the window goes: the frame it
+        // was waiting for will not come.
+        flush(session);
+        session.subscribed?.();
+      }
     },
-    [],
+    [flush],
   );
 
   const listen = useCallback(
@@ -225,37 +282,38 @@ export function useAgentTurn({
       session.subscribed?.();
       session.subscribed = await onTurnEvent(id, (event) => {
         // Stamped on arrival: the updater may run renders later, and the speed is timed from these.
-        const now = Date.now();
-        setTurn(session, (state) => acceptEvent(state, event, now, modelIdentity(session.chatModel, choiceRef.current, providerModelsRef.current)));
-        // The transcript so far, journaled once a round: a crash keeps what
-        // the window drew, as the loop keeps what the model said. Queued
-        // with the saves, so the turn's last save folds it, never races it.
-        if (event.type === "roundCompleted") {
-          trackWrite(session, (snapshot) => {
-            const blocks = snapshot.turn.blocks.slice(snapshot.turnStart);
-            return journalBlocks(
-              snapshot.key,
-              id,
-              blocks,
-              writtenChecklist(blocks) ?? snapshot.todos,
-              writtenPlan(blocks) ?? snapshot.plan,
-              // Where the turn's slice joins the saved transcript: the
-              // blocks before it are the record's, spliced back on recovery.
-              snapshot.turnStart,
-            ).catch(() => {});
-          });
-        }
+        session.pending.push({
+          event,
+          now: Date.now(),
+          id,
+          // Which model the request was sent under, as it stood on arrival: a
+          // pin that moves before the frame must not relabel this answer.
+          model: modelIdentity(session.chatModel, choiceRef.current, providerModelsRef.current),
+        });
+        if (session.frame !== null) return;
+        session.frame = requestAnimationFrame(() => flush(session));
+        // A window that draws no frames — hidden, minimised — still needs its last delta.
+        session.timer = setTimeout(() => flush(session), FRAME_FALLBACK_MS);
       });
     },
-    [setTurn, trackWrite],
+    [flush],
   );
-  const stop = useCallback((session: Session) => {
-    session.subscribed?.();
-    session.subscribed = null;
-  }, []);
+  const stop = useCallback(
+    (session: Session) => {
+      // A delta still queued is the answer's last word, not noise.
+      flush(session);
+      session.subscribed?.();
+      session.subscribed = null;
+    },
+    [flush],
+  );
 
   const finish = useCallback(
     (session: Session, outcome: Awaited<ReturnType<typeof startChat>>) => {
+      // What the stream said before the outcome said more: the text of the
+      // last round is the outcome's, but a notice or a call of the same burst
+      // would otherwise land after the turn had ended.
+      flush(session);
       setTurn(session, (state) => acceptOutcome(state, outcome));
       if (outcome.status !== "pendingApproval") {
         session.todos = outcome.value.todos;
@@ -265,7 +323,7 @@ export function useAgentTurn({
         stop(session);
       }
     },
-    [setTurn, stop],
+    [flush, setTurn, stop],
   );
 
   /** A turn that failed: its work is kept when it hands any back — the

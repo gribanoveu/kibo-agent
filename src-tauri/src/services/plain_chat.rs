@@ -400,7 +400,10 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(deltas, ["he", "llo"]);
+        // One event for the burst: the round coalesces text before it is sent
+        // (`services/llm_chat/round.rs`), so a chat's deltas are pieces of the
+        // answer, not tokens.
+        assert_eq!(deltas, ["hello"]);
     }
 
     /// Everything the role is told before the conversation, as one text.

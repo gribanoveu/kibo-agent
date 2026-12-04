@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   AppWindow,
@@ -257,7 +257,7 @@ function ShellCommand({ command }: { command: string }) {
   );
 }
 
-function ToolRow({
+const ToolRow = memo(function ToolRow({
   block,
   onOpenProcess,
   onOpenAgent,
@@ -266,6 +266,10 @@ function ToolRow({
   onOpenProcess?: OpenProcess;
   onOpenAgent?: OpenAgent;
 }) {
+  // The subscription, not a read: a memoised row is skipped when the language
+  // changes, so it has to hear the change itself (`docs/65-interface-language.md`,
+  // decision 5).
+  useT();
   const [open, setOpen] = useState(false);
   const shown = describeTool(block);
   // The row reads the model's intent when it said one; the command itself
@@ -328,7 +332,7 @@ function ToolRow({
         ))}
     </div>
   );
-}
+});
 
 const previewInOpenWorkspace: PreviewCalls = (calls) => previewCalls("", calls);
 
@@ -660,10 +664,14 @@ const emptyTool = {
  * The flat block stream, grouped the way the prototype draws it: a user bubble
  * opens a turn, and everything until the next one belongs to the agent.
  */
-type Group = { role: "user" | "agent" | "notice"; blocks: Block[] };
+type Group = { role: "user" | "agent" | "notice"; blocks: Block[]; start: number };
 
 function group(blocks: Block[]): Group[] {
   const groups: Group[] = [];
+  // Where the next group would begin. Counted rather than summed from the
+  // groups so far: the thread is regrouped twice per frame, and a sum there is
+  // a square of the chat's length in the path this work exists to keep cheap.
+  let at = 0;
   for (const block of blocks) {
     // A notice is nobody's turn — it is the app saying what it did — so it
     // stands alone rather than appearing under "Agent" as something said. A
@@ -676,10 +684,11 @@ function group(blocks: Block[]): Group[] {
           : "agent";
     const last = groups[groups.length - 1];
     if (!last || last.role !== role || block.kind === "user" || role === "notice") {
-      groups.push({ role, blocks: [block] });
+      groups.push({ role, blocks: [block], start: at });
     } else {
       last.blocks.push(block);
     }
+    at += 1;
   }
   return groups;
 }
@@ -776,7 +785,7 @@ function WorkingClock({
   const live = liveSpeed(turn, now);
   return (
     <div className="turn-clock live" role="timer">
-      <PawLoader />
+      <GridLoader />
       <span className="turn-clock-text">{t("ui.chat.working")}</span>{" "}
       <span className="turn-clock-time">{formatDuration(before + Math.max(0, now - since))}</span>
       {live === null ? <Speed rate={turn.speed.last} /> : <Speed rate={live} prefix="~" />}
@@ -786,34 +795,43 @@ function WorkingClock({
   );
 }
 
-/** A paw stepping in place while the agent works; still under reduced motion. */
-function PawLoader() {
-  const box = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    let anim: { destroy(): void } | undefined;
-    let gone = false;
-    // Loaded on first use: the player is only needed while a turn runs, and
-    // it touches <canvas> on import, which the test DOM does not have.
-    Promise.all([import("lottie-web/build/player/lottie_light"), import("../assets/paw-loader.json")])
-      .then(([{ default: lottie }, { default: animationData }]) => {
-        if (gone || !box.current) return;
-        anim = lottie.loadAnimation({
-          container: box.current,
-          renderer: "svg",
-          loop: true,
-          autoplay: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-          animationData,
-          // The paw fills only the middle of its 1080×1080 canvas.
-          rendererSettings: { viewBoxSize: "220 307 640 640" },
-        });
-      })
-      .catch(() => {}); // no paw is fine: the words still say it is working
-    return () => {
-      gone = true;
-      anim?.destroy();
-    };
-  }, []);
-  return <span ref={box} className="turn-clock-paw" aria-hidden="true" />;
+/** The dots of the working line's loader: a three-by-three grid, and the beat
+ *  each one takes — a wave that crosses it on the diagonal, with the dots it
+ *  lights taken from the accent. */
+const LOADER_DOTS = [
+  { cx: 12, cy: 12, lit: false, beat: 1 },
+  { cx: 25, cy: 12, lit: true, beat: 2 },
+  { cx: 38, cy: 12, lit: false, beat: 3 },
+  { cx: 12, cy: 25, lit: true, beat: 2 },
+  { cx: 25, cy: 25, lit: false, beat: 3 },
+  { cx: 38, cy: 25, lit: true, beat: 4 },
+  { cx: 12, cy: 38, lit: false, beat: 3 },
+  { cx: 25, cy: 38, lit: true, beat: 4 },
+  { cx: 38, cy: 38, lit: false, beat: 1 },
+];
+
+/**
+ * A grid of nine dots beating in place while the agent works: each one swells
+ * and lights a beat after the one before it, so the wave reads as life rather
+ * than as a spinner. Nine circles and one keyframe — no player, and nothing
+ * loaded on first use. Under `prefers-reduced-motion` the dots hold their size.
+ */
+function GridLoader() {
+  return (
+    <span className="turn-clock-grid" aria-hidden="true">
+      <svg viewBox="0 0 50 50" focusable="false">
+        {LOADER_DOTS.map((dot) => (
+          <circle
+            key={`${dot.cx},${dot.cy}`}
+            cx={dot.cx}
+            cy={dot.cy}
+            r={4}
+            className={`beat-${dot.beat}${dot.lit ? " lit" : ""}`}
+          />
+        ))}
+      </svg>
+    </span>
+  );
 }
 
 /** The message that started the turn a group belongs to. */
@@ -911,9 +929,19 @@ function ToolRun({
   );
   // Held for a moment each, so quick calls do not flicker past unread.
   const step = useSteadyValue(live ? activity(run) : null, STEP_MS);
+  // The rows of the run are built when it is opened, and kept once they are: a
+  // collapsed run of two thousand calls is a line, not two thousand rows
+  // (`docs/70-chat-thread-performance.md`, TP-2). The summary still counts the
+  // blocks — `tools` is the run's blocks, never the rows.
+  const [shown, setShown] = useState(false);
 
   return (
-    <details className={`tool-run${live ? " live" : ""}`}>
+    <details
+      className={`tool-run${live ? " live" : ""}`}
+      onToggle={(event) => {
+        if (event.currentTarget.open) setShown(true);
+      }}
+    >
       <summary>
         {live && step ? (
           <span key={step} className="tool-run-text tool-run-step">
@@ -934,15 +962,17 @@ function ToolRun({
         {failed > 0 && <span className="tool-run-failed">{t("ui.chat.failed", { count: failed })}</span>}
         <ChevronRight className="chev" size={12} />
       </summary>
-      <div className="tools">
-        {run.blocks.map((block) =>
-          block.kind === "tool" ? (
-            <ToolRow key={block.id} block={block} onOpenProcess={onOpenProcess} onOpenAgent={onOpenAgent} />
-          ) : (
-            renderBlock(block, () => {}, false)
-          ),
-        )}
-      </div>
+      {shown && (
+        <div className="tools">
+          {run.blocks.map((block) =>
+            block.kind === "tool" ? (
+              <ToolRow key={block.id} block={block} onOpenProcess={onOpenProcess} onOpenAgent={onOpenAgent} />
+            ) : (
+              <Row key={block.id} block={block} streaming={false} live={false} onDecide={nothing} onOpenProcess={onOpenProcess} onOpenAgent={onOpenAgent} />
+            ),
+          )}
+        </div>
+      )}
     </details>
   );
 }
@@ -1011,6 +1041,7 @@ type SteeredNote = { id: string; text: string; images?: ImagePart[] };
 type TranscriptProps = Pick<
   Props,
   | "turn"
+  | "chatId"
   | "onDecide"
   | "onOpenProcess"
   | "onOpenAgent"
@@ -1074,6 +1105,7 @@ function UnreadNote({ note, onWithdraw }: { note: SteeredNote; onWithdraw?: (id:
 
 export function Transcript({
   turn,
+  chatId,
   onDecide,
   speaker,
   preview,
@@ -1097,19 +1129,64 @@ export function Transcript({
   subagents = [],
 }: TranscriptProps) {
   useT();
+  // Where the drawn part of the thread starts. The rest of a long chat waits
+  // behind one button: 4184 blocks took 790 ms to mount, and nobody reads four
+  // thousand of them before scrolling (docs/70-chat-thread-performance.md, TP-5).
+  const [asked, setAsked] = useState(() => Math.max(0, turn.blocks.length - WINDOW_BLOCKS));
+  // A chat opened is a new thread: its window starts at the end again. Keyed by
+  // the chat and not by a block's id — block ids are positions (`user:0` is the
+  // first message of almost any chat), so they say nothing about who it is.
+  const [anchoredTo, setAnchoredTo] = useState(chatId ?? null);
+  if (anchoredTo !== (chatId ?? null)) {
+    setAnchoredTo(chatId ?? null);
+    setAsked(Math.max(0, turn.blocks.length - WINDOW_BLOCKS));
+  }
+  // The whole thread is grouped anyway: the clock and the "Worked for" line
+  // read the turn's own start, which may sit above the window.
   const groups = group(turn.blocks);
+  // The cut falls between groups, never inside one: a run folded in a group
+  // would count only the calls the window kept ("Edited 299 files" for 400),
+  // and its key — its first block — would move as the window moves, rebuilding
+  // an open run shut on every block of a streaming turn.
+  //
+  // `asked` moves only when the chat opens and when "earlier" is asked for. A
+  // cut counted back from the end would slide forward with every block of a
+  // streaming turn, unmounting the groups above whoever scrolled up to read —
+  // a thread must not pull its reader to the end (`docs/65-stick-to-bottom.md`,
+  // SB-1f). The cost of holding it still: what an open chat draws only grows.
+  // ponytail: an open chat's window grows for as long as it stays open; re-anchor
+  // to the tail once the thread is idle and at its end, when that growth is felt.
+  const cut = groups.find((group_) => group_.start + group_.blocks.length > asked);
+  const from = cut?.start ?? 0;
+  const visible = from > 0 ? group(turn.blocks.slice(from)) : groups;
+  // Where the window begins among the groups: `workedFooter` reads both
+  // neighbours of a group, and only the full list knows the one above.
+  const shift = groups.length - visible.length;
   // Under a finished answer only, gathered from the whole last turn — a notice
   // after the answer does not hide them — and gone once the user says more.
   const lastAsked = turn.blocks.map((block) => block.kind).lastIndexOf("user");
   const offers = onOffer && turn.status === "done" ? offersOf(turn.blocks.slice(lastAsked + 1)) : [];
   // The one answer still arriving: the last block of a running turn.
   const streamingId = turn.status === "running" ? turn.blocks[turn.blocks.length - 1]?.id : undefined;
-  // Each helper card's own run, matched once for the whole transcript.
-  const helper = useMemo(() => helperAgents(turn.blocks, subagents), [turn.blocks, subagents]);
+  // Each helper card's own run, matched once for the whole transcript — and
+  // one empty map for a transcript with no helper runs at all, so a block that
+  // did not change does not re-render because a fresh map appeared.
+  const helper = useMemo(
+    () => (subagents.length === 0 ? noHelpers : helperAgents(turn.blocks, subagents)),
+    [turn.blocks, subagents],
+  );
   return (
     <>
-      {groups.map((turnGroup, index) => (
-        <div className="turn" key={index}>
+      {from > 0 && (
+        <button type="button" className="chat-show-earlier" onClick={() => setAsked(Math.max(0, from - WINDOW_BLOCKS))}>
+          {t("ui.chat.show_earlier")}
+        </button>
+      )}
+      {/* Keyed by the group's first block, not by its place: the window moves,
+          and an index would make React rebuild every group on each step — the
+          cost the window is here to remove. */}
+      {visible.map((turnGroup, index) => (
+        <div className="turn" key={turnGroup.blocks[0].id}>
           {turnGroup.role !== "notice" && (
             <div className={`role${turnGroup.role === "agent" ? " agent" : ""}`}>
               {turnGroup.role === "agent" ? (speaker ?? t("ui.chat.speaker.agent")) : t("ui.chat.speaker.you")}
@@ -1122,24 +1199,36 @@ export function Transcript({
                 run={block}
                 // Only the work at the very end is under way; a run the
                 // agent has already written past is finished.
-                live={turn.status === "running" && index === groups.length - 1 && at === items.length - 1}
+                live={turn.status === "running" && index === visible.length - 1 && at === items.length - 1}
                 onOpenProcess={onOpenProcess}
                 onOpenAgent={onOpenAgent}
               />
             ) : block.kind === "user" ? (
               <UserBubble key={block.id} block={block} branchable={branchable} onBranch={onBranch} onRewind={onRewind} />
             ) : (
-              renderBlock(block, onDecide, block.id === streamingId, onOpenProcess, onPasteCommand, onOpenFile, onFix, onOpenAgent, preview, {
-                live: turn.status === "running",
-                onAnswer: onAnswerQuestion,
-              }, onOpenVersion, helper.get(block.id))
+              <Row
+                key={block.id}
+                block={block}
+                streaming={block.id === streamingId}
+                live={turn.status === "running"}
+                onDecide={onDecide}
+                onOpenProcess={onOpenProcess}
+                onPasteCommand={onPasteCommand}
+                onOpenFile={onOpenFile}
+                onFix={onFix}
+                onOpenAgent={onOpenAgent}
+                preview={preview}
+                onAnswer={onAnswerQuestion}
+                onOpenVersion={onOpenVersion}
+                agent={helper.get(block.id)}
+              />
             ),
           )}
           {workedFooter(
             groups,
-            index,
+            index + shift,
             turn,
-            index === groups.length - 1 && (
+            index === visible.length - 1 && (
               <>
                 <Speed rate={averageSpeed(turn)} prefix="avg " />
                 <RunningProcesses ids={runningProcesses} onOpen={onOpenProcess} />
@@ -1321,6 +1410,7 @@ export function ChatPanel({
       >
         <Transcript
           turn={turn}
+          chatId={chatId}
           onDecide={onDecide}
           onOpenProcess={onOpenProcess}
           onOpenAgent={onOpenAgent}
@@ -1354,7 +1444,7 @@ export function ChatPanel({
  * summary — the model no longer has what came before it. That button stays,
  * disabled, so its absence is not a mystery.
  */
-function UserBubble({
+const UserBubble = memo(function UserBubble({
   block,
   branchable,
   onBranch,
@@ -1365,6 +1455,8 @@ function UserBubble({
   onBranch?: (bubbleId: string) => void;
   onRewind?: (bubbleId: string) => void;
 }) {
+  // As a row of the transcript: memoised, so the language is its own to hear.
+  useT();
   const offered = branchable !== null && onBranch !== undefined;
   const can = branchable?.has(block.id) ?? false;
   // The action sits under the message, shown on hover in room kept for it,
@@ -1411,7 +1503,7 @@ function UserBubble({
       </div>
     </div>
   );
-}
+});
 
 function renderBlock(
   block: Block,
@@ -1527,6 +1619,64 @@ function renderBlock(
       );
   }
 }
+
+/** How many blocks of a thread are drawn before it asks: the largest chat's
+ *  4184 took 790 ms to mount, and the tail is where the eye already is. */
+const WINDOW_BLOCKS = 300;
+
+/** The one decision a call inside a run has: none — an approval is the thread's. */
+const nothing = () => {};
+
+/** The helper runs a transcript has none of: one map for all of them, so a block
+ *  that did not change keeps the props it had, and with them its render. */
+const noHelpers: Map<string, AgentInfo> = new Map();
+
+/**
+ * A block of the thread, rendered once. The turn is a new object on every
+ * delta, but a block that did not change is the same object — `replace` in the
+ * reducer maps and keeps the rest — so `memo` stops at the one that changed and
+ * the thousands above it are never walked. Props are the callbacks, which
+ * `App.tsx` keeps steady for the same reason.
+ */
+const Row = memo(function Row({
+  block,
+  streaming,
+  live,
+  onDecide,
+  onOpenProcess,
+  onPasteCommand,
+  onOpenFile,
+  onFix,
+  onOpenAgent,
+  preview,
+  onAnswer,
+  onOpenVersion,
+  agent,
+}: {
+  block: Block;
+  /** The answer still arriving: the last block of a running turn. */
+  streaming: boolean;
+  /** The turn is under way — an MCP question is answered only then. */
+  live: boolean;
+  onDecide: (decisions: ToolCallDecision[], always: string[]) => void;
+  onOpenProcess?: OpenProcess;
+  onPasteCommand?: (command: string) => void;
+  onOpenFile?: (link: string) => void;
+  onFix?: (text: string) => void;
+  onOpenAgent?: OpenAgent;
+  preview?: PreviewCalls;
+  onAnswer?: (id: string, answer: McpAnswer) => void;
+  onOpenVersion?: (version: number) => void;
+  agent?: AgentInfo;
+}) {
+  // As `ToolRow`: a memoised row hears the language's change itself.
+  useT();
+  return (
+    <>
+      {renderBlock(block, onDecide, streaming, onOpenProcess, onPasteCommand, onOpenFile, onFix, onOpenAgent, preview, { live, onAnswer }, onOpenVersion, agent)}
+    </>
+  );
+});
 
 const TASK_MARK: Record<Task["status"], { icon: typeof Circle; label: MessageKey }> = {
   completed: { icon: CircleCheck, label: "ui.chat.task.completed" },

@@ -63,6 +63,23 @@ pub fn share_of_window(context_limit: Option<u32>, percent: u64) -> usize {
     (u64::from(limit) * percent / 100) as usize
 }
 
+/// The share of the window deferred schemas may take and still be declared up
+/// front, in percent — Claude Code's `ENABLE_TOOL_SEARCH=auto:10`, and the
+/// plan's decision 9: with the wrapper the cache is safe anyway, so a scheme
+/// that costs a search round every conversation is worth only while those
+/// schemas are a real slice of the request.
+pub const UP_FRONT_SHARE_PERCENT: u64 = 10;
+
+/// Whether the tools a conversation would otherwise leave behind a
+/// `toolSearch` are declared up front instead: their schemas together fit
+/// the window's share. All or nothing — a partial set would leave an
+/// arbitrary subset behind the search, and any search still costs a round.
+/// `history` decides the rest: a conversation that has searched stays in
+/// search mode (decision 9), so this is asked only where nothing found yet.
+pub fn declares_up_front(waiting: &[LlmToolDefinition], context_limit: Option<u32>) -> bool {
+    estimate_tool_schema_tokens(waiting) <= share_of_window(context_limit, UP_FRONT_SHARE_PERCENT)
+}
+
 /// What the summary message says it is. The model is told plainly that it is
 /// reading a summary rather than a transcript — a summary presented as the
 /// real conversation invites it to quote things nobody said.
@@ -227,10 +244,15 @@ impl ContextUsage {
 
     pub fn new(frame: RequestFrame, history: &[LlmMessage], limit: Option<u32>) -> Self {
         let limit = limit.filter(|limit| *limit > 0);
-        let calls: HashMap<&str, &str> = history
+        // Through the wrapper: a found tool's result is charged where the
+        // inner tool belongs (`docs/69-tool-call-wrapper.md`, decision 4).
+        let calls: HashMap<String, String> = history
             .iter()
             .flat_map(|m| &m.tool_calls)
-            .map(|call| (call.id.as_str(), call.name.as_str()))
+            .map(|call| {
+                let call = crate::domain::call_tool::resolved(call);
+                (call.id, call.name)
+            })
             .collect();
         let (mut skills, mut mcp, mut conversation) = (frame.skills, frame.mcp, 0);
         for message in history {
@@ -407,11 +429,7 @@ const READ_FILES: &str = "read-files";
 /// deleted and its destination modified. What a command or an MCP tool did to
 /// files is not known, and not listed.
 pub fn with_file_lists(summary: &str, folded: &[LlmMessage]) -> String {
-    let ran: HashSet<&str> = folded
-        .iter()
-        .filter(|m| m.role == LlmRole::Tool && !m.content.as_deref().is_some_and(did_nothing))
-        .filter_map(|m| m.tool_call_id.as_deref())
-        .collect();
+    let ran = calls_that_ran(folded);
 
     let mut modified = BTreeSet::new();
     let mut deleted = BTreeSet::new();
@@ -425,7 +443,7 @@ pub fn with_file_lists(summary: &str, folded: &[LlmMessage]) -> String {
             deleted.extend(paths_in(earlier, DELETED_FILES));
             read.extend(paths_in(earlier, READ_FILES));
         }
-        for call in message.tool_calls.iter().filter(|c| ran.contains(c.id.as_str())) {
+        for call in message.tool_calls.iter().filter(|c| ran.contains(c.id.as_str())).map(crate::domain::call_tool::resolved) {
             // The first JSON value, as the tool's own parsing takes it: a
             // complete object with noise after it still ran.
             let args = serde_json::Deserializer::from_str(&call.arguments)
@@ -477,10 +495,143 @@ pub fn with_file_lists(summary: &str, folded: &[LlmMessage]) -> String {
     out
 }
 
+/// The summary as the compacted history takes it: the discoveries section and
+/// the file lists, in the one order where a header the summarizer copied
+/// cannot take the lists off with it — the section first, the lists after
+/// (`docs/69-tool-call-wrapper.md`, decisions 10 and CW-6 review).
+pub fn summarized(summary: &str, folded: &[LlmMessage]) -> String {
+    with_file_lists(&with_discovered_tools(summary, folded), folded)
+}
+
+/// Where the summary says what `toolSearch` found: the search's result is
+/// folded like the rest of the history, and the schemas went with it
+/// (`docs/69-tool-call-wrapper.md`, decision 10). Call the found tool by its
+/// name through `callTool`, with the schema shown here.
+pub const DISCOVERED_TOOLS: &str = "[Tools found by toolSearch — call them with callTool; the schema comes with each]";
+
+/// One block per found tool, as `model_text::found_tools` rendered it:
+/// `### `name` (server)`, then the description, then `arguments schema:`.
+fn found_blocks(text: &str) -> Vec<String> {
+    if !text.contains("arguments schema:") {
+        return Vec::new();
+    }
+    let mut blocks = Vec::new();
+    let mut current: Option<String> = None;
+    for line in text.lines() {
+        if line.starts_with("### `") {
+            if let Some(done) = current.take() {
+                blocks.push(done);
+            }
+            current = Some(line.to_string());
+        } else if let Some(block) = current.as_mut() {
+            block.push('\n');
+            block.push_str(line);
+        }
+    }
+    if let Some(done) = current {
+        blocks.push(done);
+    }
+    blocks
+}
+
+fn block_name(block: &str) -> Option<&str> {
+    let open = block.find('`')?;
+    let close = block[open + 1..].find('`')?;
+    Some(&block[open + 1..open + 1 + close])
+}
+
+/// `summary` with the tools its folded history found, and the ones an
+/// earlier summary already kept: cumulative, as the file lists are — a
+/// summary is summarized again, and a discovery must not fall out of it.
+/// Deduplicated by name, newest schema first; an earlier section is
+/// replaced, not repeated.
+pub fn with_discovered_tools(summary: &str, folded: &[LlmMessage]) -> String {
+    // Only a `toolSearch`'s own answers, matched by the call that asked: any
+    // other result may quote this format — a file read that documents it —
+    // and a block scraped from there would stay in the summary for good.
+    let calls: Vec<crate::domain::llm::LlmToolCall> = folded.iter().flat_map(|m| &m.tool_calls).cloned().collect();
+    let searches: std::collections::HashSet<String> = calls
+        .iter()
+        .filter(|call| crate::domain::call_tool::resolved(call).name == crate::domain::mcp::TOOL_SEARCH)
+        .map(|call| call.id.clone())
+        .collect();
+    let mut found: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+    for message in folded {
+        let is_search_result = message.tool_call_id.as_deref().is_some_and(|id| searches.contains(id));
+        let text = match message.role {
+            LlmRole::Tool if is_search_result => message.content.as_deref().unwrap_or_default(),
+            LlmRole::User => message.content.as_deref().and_then(|c| c.strip_prefix(SUMMARY_PREFIX)).unwrap_or_default(),
+            _ => continue,
+        };
+        // A summary carries its section after our header; a search's result
+        // carries the blocks itself. Both are parsed the same way.
+        let text = match text.find(DISCOVERED_TOOLS) {
+            Some(at) => &text[at + DISCOVERED_TOOLS.len()..],
+            None if message.role == LlmRole::Tool => text,
+            None => continue,
+        };
+        for block in found_blocks(text) {
+            if let Some(name) = block_name(&block) {
+                found.insert(name.to_string(), block.clone());
+            }
+        }
+    }
+    let mut out = summary.to_string();
+    if let Some(at) = out.find(DISCOVERED_TOOLS) {
+        out.truncate(at);
+        out.truncate(out.trim_end().len());
+    }
+    // The section marks the conversation's mode as well as its tools: a fold
+    // that searched — or called a tool by name — keeps the mark even when
+    // nothing was found, or the mode would flip back after a compaction and
+    // change `tools` mid-conversation (`docs/69-tool-call-wrapper.md`, decision 9).
+    let earlier_marked = folded.iter().any(|message| {
+        message.role == LlmRole::User
+            && message
+                .content
+                .as_deref()
+                .and_then(|text| text.strip_prefix(SUMMARY_PREFIX))
+                .is_some_and(|text| text.contains(DISCOVERED_TOOLS))
+    });
+    let searched = {
+        // A call that did not run is no mark: refused at a gate or denied by
+        // the user, it sits in the history as the model wrote it and found
+        // nothing (`calls_that_ran`).
+        let ran = calls_that_ran(folded);
+        searches.iter().any(|id| ran.contains(id))
+            || calls.iter().any(|call| call.name == crate::domain::call_tool::CALL_TOOL && ran.contains(&call.id))
+    };
+    if found.is_empty() && !searched && !earlier_marked {
+        return out;
+    }
+    out.push_str("\n\n");
+    out.push_str(DISCOVERED_TOOLS);
+    if found.is_empty() {
+        out.push_str("\n\nNo tool is listed here — the search found none, or the tools were called by name.");
+    }
+    for block in found.values() {
+        out.push_str("\n\n");
+        out.push_str(block);
+    }
+    out
+}
+
 fn did_nothing(result: &str) -> bool {
     [TOOL_ERROR_PREFIX, TOOL_DENIED_PREFIX, TOOL_NOT_RUN_PREFIX]
         .iter()
         .any(|prefix| result.starts_with(prefix))
+}
+
+/// The ids of the calls whose result says they ran. A call refused at a gate,
+/// denied by the user or stopped before it started is in the history as the
+/// model wrote it, with an error for a result, and did nothing — the file
+/// lists above and the mode's ratchet read this.
+pub(crate) fn calls_that_ran(history: &[LlmMessage]) -> HashSet<String> {
+    history
+        .iter()
+        .filter(|message| message.role == LlmRole::Tool && !message.content.as_deref().is_some_and(did_nothing))
+        .filter_map(|message| message.tool_call_id.clone())
+        .collect()
 }
 
 /// The paths of the `<tag>` block in `text`.
@@ -595,7 +746,7 @@ pub fn render_for_summary(messages: &[LlmMessage], budget_tokens: usize) -> Stri
                 if !text.is_empty() {
                     parts.push(format!("Assistant: {text}"));
                 }
-                for call in &message.tool_calls {
+                for call in message.tool_calls.iter().map(crate::domain::call_tool::resolved) {
                     // The arguments, not only the name: the summary is asked
                     // for the files that were touched, and `writeFile` alone
                     // names none of them.
@@ -620,7 +771,7 @@ fn rendered_cap(messages: &[LlmMessage], budget: usize) -> usize {
     let mut lengths: Vec<usize> = messages
         .iter()
         .filter(|m| m.role != LlmRole::System)
-        .flat_map(|m| m.content.as_deref().map(str::len).into_iter().chain(m.tool_calls.iter().map(|c| c.arguments.len())))
+        .flat_map(|m| m.content.as_deref().map(str::len).into_iter().chain(m.tool_calls.iter().map(|c| crate::domain::call_tool::resolved(c).arguments.len())))
         .collect();
     if lengths.iter().sum::<usize>() <= budget {
         return usize::MAX;
@@ -1299,5 +1450,225 @@ mod tests {
         let history = folded(&[ran("1", "writeFile", "{\"path\":\"a.rs\",\"content\":\"\"}}", "ok")]);
 
         assert_eq!(with_file_lists("S.", &history), "S.\n\n<modified-files>\na.rs\n</modified-files>");
+    }
+    fn search_call(id: &str) -> LlmMessage {
+        LlmMessage {
+            role: LlmRole::Assistant,
+            content: None,
+            tool_call_id: None,
+            tool_calls: vec![crate::domain::llm::LlmToolCall { id: id.into(), name: "toolSearch".into(), arguments: "{}".into() }],
+            native_content: None,
+            images: Vec::new(),
+        }
+    }
+
+    fn found(name: &str, schema: &str) -> String {
+        format!("Found. Call one with `callTool`: …\n\n### `{name}` (tracker)\nFinds things.\narguments schema: {schema}")
+    }
+
+    /// The search's schemas ride into the summary: the result that carried
+    /// them is folded away (`docs/69-tool-call-wrapper.md`, decision 10).
+    #[test]
+    fn the_schemas_of_found_tools_ride_into_the_summary() {
+        let folded = vec![
+            search_call("s1"),
+            LlmMessage::tool_result("s1", found("mcp__gh__get", r#"{"type":"object"}"#)),
+            LlmMessage::assistant("they were fixing the parser"),
+        ];
+        let summary = with_discovered_tools("they were fixing the parser", &folded);
+        assert!(summary.contains(DISCOVERED_TOOLS), "{summary}");
+        assert!(summary.contains("### `mcp__gh__get` (tracker)"), "{summary}");
+        assert!(summary.contains("arguments schema: {\"type\":\"object\"}"), "{summary}");
+        // Nothing found, nothing added.
+        assert_eq!(with_discovered_tools("plain", &[LlmMessage::assistant("x")]), "plain");
+    }
+
+    /// A summary is summarized again: the earlier section is carried forward,
+    /// not repeated, and a newer schema wins (`docs/69-tool-call-wrapper.md`,
+    /// decision 10).
+    #[test]
+    fn a_second_compaction_keeps_the_discoveries() {
+        let earlier = with_discovered_tools("first summary", &[search_call("s1"), LlmMessage::tool_result("s1", found("mcp__gh__get", r#"{"old":true}"#))]);
+        // The earlier summary as a compaction leaves it: prefixed, so the
+        // section is read back out of it.
+        let folded = vec![
+            summary_message(&earlier),
+            search_call("s2"),
+            LlmMessage::tool_result("s2", found("mcp__gh__get", r#"{"new":true}"#)),
+            search_call("s3"),
+            LlmMessage::tool_result("s3", found("mcp__gh__list", r#"{"type":"object"}"#)),
+        ];
+        let summary = with_discovered_tools("second summary", &folded);
+        assert_eq!(summary.matches(DISCOVERED_TOOLS).count(), 1, "{summary}");
+        assert!(summary.contains("{\"new\":true}") && !summary.contains("{\"old\":true}"), "{summary}");
+        assert!(summary.contains("mcp__gh__get") && summary.contains("mcp__gh__list"), "{summary}");
+    }
+
+    /// `toolSearch` called through `callTool` is a search too: its result is
+    /// where the schemas are (`docs/69-tool-call-wrapper.md`, decision 4).
+    #[test]
+    fn a_search_called_through_the_wrapper_still_contributes() {
+        let wrapper = LlmMessage {
+            role: LlmRole::Assistant,
+            content: None,
+            tool_call_id: None,
+            tool_calls: vec![crate::domain::llm::LlmToolCall {
+                id: "s1".into(),
+                name: "callTool".into(),
+                arguments: r#"{"name":"toolSearch","arguments":{"query":"get"}}"#.into(),
+            }],
+            native_content: None,
+            images: Vec::new(),
+        };
+        let folded = vec![wrapper, LlmMessage::tool_result("s1", found("mcp__gh__get", r#"{"type":"object"}"#))];
+        let summary = with_discovered_tools("plain", &folded);
+        assert!(summary.contains("### `mcp__gh__get`"), "{summary}");
+    }
+
+    /// The section is the conversation's mode mark, not only its tools: a
+    /// fold that searched (or called a tool by name) keeps it with nothing
+    /// found, or the mode flips back after a compaction
+    /// (`docs/69-tool-call-wrapper.md`, decision 9).
+    #[test]
+    fn a_search_that_found_nothing_still_marks_the_mode() {
+        // A search with no hits.
+        let miss = vec![search_call("s1"), LlmMessage::tool_result("s1", "No tool matched. Search with other words.")];
+        let summary = with_discovered_tools("plain", &miss);
+        assert!(summary.contains(DISCOVERED_TOOLS), "{summary}");
+        assert!(summary.contains("No tool is listed here"), "{summary}");
+        // A tool called by name, never found.
+        let called = vec![
+            LlmMessage {
+                role: LlmRole::Assistant,
+                content: None,
+                tool_call_id: None,
+                tool_calls: vec![crate::domain::llm::LlmToolCall { id: "c1".into(), name: "callTool".into(), arguments: r#"{"name":"mcp__gh__get","arguments":{}}"#.into() }],
+                native_content: None,
+                images: Vec::new(),
+            },
+            LlmMessage::tool_result("c1", "done"),
+        ];
+        assert!(with_discovered_tools("plain", &called).contains(DISCOVERED_TOOLS));
+        // And a mark an earlier summary already carried is carried on.
+        let earlier = with_discovered_tools("plain", &miss);
+        assert!(with_discovered_tools("plain", &[summary_message(&earlier)]).contains(DISCOVERED_TOOLS));
+        // Nothing searched, nothing added.
+        assert_eq!(with_discovered_tools("plain", &[LlmMessage::assistant("x")]), "plain");
+    }
+
+    /// A mark is a call that ran: a wrapper refused at a gate or denied at
+    /// the card is in the history as the model wrote it, and it found nothing
+    /// (`docs/69-tool-call-wrapper.md`, decision 9).
+    #[test]
+    fn a_wrapper_that_did_not_run_is_no_mark() {
+        let refused = vec![
+            LlmMessage {
+                role: LlmRole::Assistant,
+                content: None,
+                tool_call_id: None,
+                tool_calls: vec![crate::domain::llm::LlmToolCall { id: "c1".into(), name: "callTool".into(), arguments: r#"{"name":"mcp__gh__get","arguments":{}}"#.into() }],
+                native_content: None,
+                images: Vec::new(),
+            },
+            LlmMessage::tool_result("c1", "Error: unknown tool: mcp__gh__get"),
+        ];
+        assert_eq!(with_discovered_tools("plain", &refused), "plain", "a call that never ran marks nothing");
+        // The same call with a result that ran does mark it.
+        let ran = vec![refused[0].clone(), LlmMessage::tool_result("c1", "done")];
+        assert!(with_discovered_tools("plain", &ran).contains(DISCOVERED_TOOLS));
+    }
+
+    /// The composition order is what keeps a copied header from taking the
+    /// file lists with it (`docs/69-tool-call-wrapper.md`, CW-6 review).
+    #[test]
+    fn the_lists_survive_a_copied_header() {
+        let echoed = format!("they fixed it\n\n{DISCOVERED_TOOLS}\n\n### `mcp__gh__old` (tracker)\nd\narguments schema: {{\"old\":true}}");
+        let folded = vec![
+            search_call("s1"),
+            LlmMessage::tool_result("s1", found("mcp__gh__new", r#"{"new":true}"#)),
+            LlmMessage {
+                role: LlmRole::Assistant,
+                content: None,
+                tool_call_id: None,
+                tool_calls: vec![crate::domain::llm::LlmToolCall { id: "w1".into(), name: "writeFile".into(), arguments: r#"{"path":"src/a.rs","content":"x"}"#.into() }],
+                native_content: None,
+                images: Vec::new(),
+            },
+            LlmMessage::tool_result("w1", "written"),
+        ];
+        let out = summarized(&echoed, &folded);
+        assert!(out.contains(MODIFIED_FILES) && out.contains("src/a.rs"), "the lists went with the echo: {out}");
+        assert!(out.contains("### `mcp__gh__new`"), "{out}");
+        assert_eq!(out.matches(DISCOVERED_TOOLS).count(), 1, "{out}");
+    }
+
+    /// A summary that echoed our header — the summarizer is shown the old
+    /// summary — must not take the file lists with it: the section is added
+    /// before them (`docs/69-tool-call-wrapper.md`, CW-6 review).
+    #[test]
+    fn an_echoed_header_does_not_take_the_files_with_it() {
+        let echoed = format!("they fixed it\n\n{DISCOVERED_TOOLS}\n\n### `mcp__gh__old` (tracker)\nd\narguments schema: {{\"old\":true}}");
+        let search = LlmMessage {
+            role: LlmRole::Assistant,
+            content: None,
+            tool_call_id: None,
+            tool_calls: vec![crate::domain::llm::LlmToolCall { id: "s1".into(), name: "toolSearch".into(), arguments: r#"{"query":"get"}"#.into() }],
+            native_content: None,
+            images: Vec::new(),
+        };
+        let folded = vec![
+            summary_message(&echoed),
+            search,
+            LlmMessage::tool_result("s1", found("mcp__gh__new", r#"{"new":true}"#)),
+            LlmMessage {
+                role: LlmRole::Assistant,
+                content: None,
+                tool_call_id: None,
+                tool_calls: vec![crate::domain::llm::LlmToolCall { id: "w1".into(), name: "writeFile".into(), arguments: r#"{"path":"src/a.rs","content":"x"}"#.into() }],
+                native_content: None,
+                images: Vec::new(),
+            },
+            LlmMessage::tool_result("w1", "written"),
+        ];
+        let summary = with_file_lists(&with_discovered_tools("they fixed it", &folded), &folded);
+        // An earlier section is carried (it is ours, copied by the model);
+        // the new schema joins it, the lists survive the cut.
+        assert_eq!(summary.matches(DISCOVERED_TOOLS).count(), 1, "{summary}");
+        assert!(summary.contains("### `mcp__gh__new`"), "{summary}");
+        assert!(summary.contains(MODIFIED_FILES) && summary.contains("src/a.rs"), "the files went with it: {summary}");
+    }
+
+    /// Only a search's own answer contributes: a file that documents the
+    /// format, read in the folded part, must not become a tool (`CW-6` review).
+    #[test]
+    fn only_a_searchs_result_contributes_discoveries() {
+        let read = LlmMessage {
+            role: LlmRole::Assistant,
+            content: None,
+            tool_call_id: None,
+            tool_calls: vec![crate::domain::llm::LlmToolCall { id: "r1".into(), name: "readFile".into(), arguments: r#"{"path":"docs/format.md"}"#.into() }],
+            native_content: None,
+            images: Vec::new(),
+        };
+        let folded = vec![read, LlmMessage::tool_result("r1", found("mcp__gh__fake", r#"{"type":"object"}"#))];
+        assert_eq!(with_discovered_tools("plain", &folded), "plain");
+    }
+
+    /// The share is exactly ten percent: at it the waiting set is declared,
+    /// one token over it is not (`docs/69-tool-call-wrapper.md`, decision 9).
+    #[test]
+    fn the_threshold_is_the_share_and_not_a_token_more() {
+        let tools = vec![LlmToolDefinition {
+            name: "waiting".into(),
+            description: "A tool that waits. ".repeat(60),
+            parameters: serde_json::json!({ "type": "object", "properties": { "path": { "type": "string" } } }),
+        }];
+        let tokens = estimate_tool_schema_tokens(&tools);
+        assert!(tokens > 0);
+        let window = (tokens as u64 * 100 / UP_FRONT_SHARE_PERCENT) as u32;
+        assert!(declares_up_front(&tools, Some(window)), "exactly at the share");
+        assert!(!declares_up_front(&tools, Some(window - 10)), "one share below");
+        assert!(!declares_up_front(&tools, Some(1)), "no window at all");
+        assert!(declares_up_front(&[], Some(1)), "nothing waiting costs nothing");
     }
 }

@@ -56,6 +56,7 @@ pub mod terminal;
 pub mod web_fetch;
 pub mod web_search;
 pub mod tool_search;
+pub mod call_tool;
 
 /// The fresh-read check and its write are one operation between the app's own
 /// sessions. One process-wide lock avoids a canonical-path lock registry for a
@@ -133,7 +134,49 @@ const DEFINITIONS: &[ToolDefinitionRow] = &[
 /// on this list (`llm_chat::tool_definitions_for`, `tool_definitions_for_role`),
 /// not a second list.
 pub fn tool_definitions() -> Vec<LlmToolDefinition> {
-    DEFINITIONS.iter().map(|(_, build)| build()).collect()
+    DEFINITIONS.iter().map(|(_, build)| closed(build())).collect()
+}
+
+/// One tool's definition, built on demand — for the check of a call, which
+/// needs only the one being made.
+pub fn definition_of(tool: ToolName) -> Option<LlmToolDefinition> {
+    DEFINITIONS.iter().find(|(name, _)| *name == tool).map(|(_, build)| closed(build()))
+}
+
+/// Every schema is closed — at every level of object, not only the root: a
+/// typo inside `editFile.edits[]` is the same silence as one at the top. One
+/// place, so a new tool cannot forget it; a definition that names
+/// `additionalProperties` itself keeps its own.
+fn closed(mut definition: LlmToolDefinition) -> LlmToolDefinition {
+    close(&mut definition.parameters);
+    definition
+}
+
+fn close(schema: &mut serde_json::Value) {
+    let Some(object) = schema.as_object_mut() else { return };
+    let object_schema = object.get("type").and_then(|t| t.as_str()) == Some("object") || object.contains_key("properties");
+    if object_schema {
+        object.entry("additionalProperties").or_insert(serde_json::Value::Bool(false));
+    }
+    for key in ["properties", "$defs", "definitions", "patternProperties"] {
+        if let Some(map) = object.get_mut(key).and_then(|v| v.as_object_mut()) {
+            for subschema in map.values_mut() {
+                close(subschema);
+            }
+        }
+    }
+    for key in ["items", "not"] {
+        if let Some(subschema) = object.get_mut(key) {
+            close(subschema);
+        }
+    }
+    for key in ["anyOf", "oneOf", "allOf", "prefixItems"] {
+        if let Some(list) = object.get_mut(key).and_then(|v| v.as_array_mut()) {
+            for subschema in list {
+                close(subschema);
+            }
+        }
+    }
 }
 
 pub fn execute_tool(
@@ -650,6 +693,41 @@ mod definition_tests {
             );
         }
         assert_eq!(advertised.len(), built_in().count());
+    }
+
+    /// A key no schema names is a mistake the model should read, not one
+    /// serde ignores: every object in every schema names its
+    /// `additionalProperties` — false by default, true where the parser
+    /// deliberately ignores extras (a task's `{"title": …, "done": …}`).
+    #[test]
+    fn every_advertised_schema_is_closed() {
+        fn check(schema: &serde_json::Value, tool: &str, path: &str) {
+            let Some(object) = schema.as_object() else { return };
+            let object_schema = object.get("type").and_then(|t| t.as_str()) == Some("object");
+            if object_schema {
+                assert!(
+                    object.contains_key("additionalProperties"),
+                    "{tool}{path} names no additionalProperties"
+                );
+            }
+            for (key, subschema) in object.get("properties").and_then(|p| p.as_object()).into_iter().flatten() {
+                check(subschema, tool, &format!("{path}.{key}"));
+            }
+            for (key, subschema) in object.get("$defs").and_then(|p| p.as_object()).into_iter().flatten() {
+                check(subschema, tool, &format!("{path}.${key}"));
+            }
+            if let Some(items) = object.get("items") {
+                check(items, tool, &format!("{path}[]"));
+            }
+            for key in ["anyOf", "oneOf", "allOf"] {
+                for subschema in object.get(key).and_then(|v| v.as_array()).into_iter().flatten() {
+                    check(subschema, tool, &format!("{path}.{key}"));
+                }
+            }
+        }
+        for definition in tool_definitions() {
+            check(&definition.parameters, &definition.name, "");
+        }
     }
 
     /// The name in the schema is the name the model will send, and the

@@ -204,6 +204,12 @@ pub(super) fn run_calls(
             Err(message) if denied => format!("{message}\n{AFTER_DENIAL}"),
             Err(message) => message.clone(),
         };
+        // A repaired call says so at the head of its result: the model sent
+        // one spelling and the schema took another.
+        let content = match state.repairs.remove(&call.id) {
+            Some(note) => format!("{note}{content}"),
+            None => content,
+        };
         // What came back, before any note is added to it. A denial is the
         // user's answer, not the model going round.
         if !denied {

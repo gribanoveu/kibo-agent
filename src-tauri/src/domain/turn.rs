@@ -131,6 +131,10 @@ pub struct PendingToolCall {
     /// remote (git push --force)`. Absent for an ordinary card.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// The note the model is owed for a repaired argument, carried through
+    /// the card so a resumed round still says what was changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// One answer to one pending call.
@@ -518,6 +522,7 @@ mod tests {
             arguments: "{}".into(),
             requires_confirmation,
             reason: None,
+            note: None,
         }
     }
 

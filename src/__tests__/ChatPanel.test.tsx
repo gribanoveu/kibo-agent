@@ -16,6 +16,14 @@ const state = (blocks: Block[], over: Partial<TurnState> = {}): TurnState => ({
   ...over,
 });
 
+/** A run builds its rows when it is opened, as a click on its line does in the
+ *  window; the tests below that read a row open it first. */
+const openRuns = () => {
+  for (const run of document.querySelectorAll("details.tool-run")) {
+    fireEvent.click(run.querySelector("summary") as HTMLElement);
+  }
+};
+
 const panel = (turn: TurnState, onDecide = () => {}) =>
   render(
     <ChatPanel
@@ -119,6 +127,7 @@ describe("a tool row", () => {
 
   test("shows what it did without being expanded", () => {
     panel(state([read]));
+    openRuns();
 
     expect(screen.getByText("Read")).toBeDefined();
     expect(screen.getByText("TaxService.java")).toBeDefined();
@@ -128,9 +137,142 @@ describe("a tool row", () => {
 
   test("and the body only when asked", () => {
     panel(state([read]));
+    openRuns();
 
     fireEvent.click(screen.getByText("Read"));
     expect(screen.getByText(/income = null/)).toBeDefined();
+  });
+});
+
+describe("a long thread's window", () => {
+  /** `n` questions and answers, later ones last — with the positional ids the
+   *  reducer gives blocks, which is why a chat is told apart by its id and not
+   *  by its first block's. */
+  const thread = (n: number, from = 0): Block[] => {
+    const out: Block[] = [];
+    for (let i = from; i < from + n; i++) {
+      out.push({ kind: "user", id: `user:${i * 2}`, text: `question ${i}` });
+      out.push({ kind: "message", id: `message:${i * 2 + 1}`, round: 1, text: `answer ${i}` });
+    }
+    return out;
+  };
+  /** The blocks drawn: an answer is a `.msg`, a question a `.user-msg`. */
+  const shown = (container: HTMLElement) => container.querySelectorAll(".msg, .user-msg").length;
+
+  /// 4184 blocks took 790 ms to mount; the tail is where the eye already is
+  /// (`docs/70-chat-thread-performance.md`, TP-5).
+  test("draws only the last 300 blocks, with a line over them to the rest", () => {
+    const { container } = panel(state(thread(200)));
+    expect(shown(container)).toBe(300);
+    expect(screen.getByText("Show earlier messages")).toBeTruthy();
+    // The newest answer is on screen, the oldest question is not.
+    expect(screen.getByText("answer 199")).toBeTruthy();
+    expect(screen.queryByText("question 0")).toBeNull();
+  });
+
+  /// The window moves; what is on screen stays where it is. An index for a
+  /// key rebuilds every group on each step — the cost the window removes.
+  test("keeps what is already drawn when earlier messages arrive", () => {
+    const { container } = panel(state(thread(200)));
+    const kept = screen.getByText("answer 199");
+    fireEvent.click(screen.getByText("Show earlier messages"));
+    expect(screen.getByText("answer 199")).toBe(kept);
+    expect(shown(container)).toBe(400);
+  });
+
+  test("shows another 300 at a time, and the button goes when nothing is left", () => {
+    const { container } = panel(state(thread(200)));
+    fireEvent.click(screen.getByText("Show earlier messages"));
+    expect(shown(container)).toBe(400);
+    expect(screen.getByText("question 0")).toBeTruthy();
+    expect(container.querySelector(".chat-show-earlier")).toBeNull();
+  });
+
+  test("another chat opens at the end again", () => {
+    // Both chats start at `user:0`, as every saved one does: the window is
+    // reset by the chat, not by the block ids it happens to share.
+    const { container, rerender } = render(<ChatPanel chatId="a" turn={state(thread(200))} onDecide={() => {}} />);
+    fireEvent.click(screen.getByText("Show earlier messages"));
+    expect(shown(container)).toBe(400);
+
+    rerender(<ChatPanel chatId="b" turn={state(thread(200, 200))} onDecide={() => {}} />);
+    expect(shown(container)).toBe(300);
+    expect(screen.getByText("Show earlier messages")).toBeTruthy();
+  });
+
+  /// The thread grows under a reader who scrolled up: what is drawn stays
+  /// drawn, and nothing vanishes from above them (SB-1f).
+  test("does not slide forward while the turn streams", () => {
+    const blocks = thread(200);
+    const { container, rerender } = render(<ChatPanel chatId="a" turn={state(blocks, { status: "running" })} onDecide={() => {}} />);
+    expect(shown(container)).toBe(300);
+    expect(screen.getByText("answer 190")).toBeTruthy();
+
+    // Ten more blocks of the same turn: the window keeps its place, and only
+    // the end grows.
+    const grown = [...blocks, ...thread(5, 200)];
+    rerender(<ChatPanel chatId="a" turn={state(grown, { status: "running" })} onDecide={() => {}} />);
+    expect(shown(container)).toBe(310);
+    expect(screen.getByText("question 50")).toBeTruthy();
+    expect(screen.getByText("answer 203")).toBeTruthy();
+  });
+
+  /// The cut falls between groups, never inside one: a run is folded from the
+  /// blocks it is given, so half a run would count half its calls — and its key
+  /// would move with the window, rebuilding an open run shut.
+  test("never cuts a run in half", () => {
+    const calls: Block[] = [{ kind: "user", id: "user:0", text: "fix them all" }];
+    for (let i = 0; i < 400; i++) {
+      calls.push({ kind: "tool", id: `tool:${i + 1}`, round: 1, name: "readFile", arguments: JSON.stringify({ path: `src/${i}.ts` }), status: "done", output: "" });
+    }
+    const { container } = panel(state(calls));
+    const runs = container.querySelectorAll(".tool-run");
+    expect(runs).toHaveLength(1);
+    expect(runs[0].querySelector("summary")?.textContent).toMatch(/400/);
+    // The question is what the window hides: the run is one group, drawn whole.
+    expect(screen.queryByText("fix them all")).toBeNull();
+  });
+
+  /// A turn longer than the window still says how long it worked: the window
+  /// is what is drawn, not what is known.
+  test("a turn longer than the window keeps its worked time", () => {
+    const blocks = thread(200);
+    // The turn that finished is the last one: its question is at block 398,
+    // above the window's cut at 100, and its time is what the line says.
+    const asked = blocks[blocks.length - 2];
+    if (asked.kind !== "user") throw new Error("a turn ends with its answer");
+    blocks[blocks.length - 2] = { ...asked, workedMs: 83_000 };
+    const { container } = render(<ChatPanel chatId="a" turn={state(blocks, { status: "done" })} onDecide={() => {}} />);
+    expect(container.querySelector(".chat-show-earlier")).toBeTruthy();
+    expect(screen.getByText(/Worked for 1m 23s/)).toBeTruthy();
+  });
+});
+
+describe("a folded run's rows", () => {
+  const call = (id: string): Block => ({
+    kind: "tool",
+    id,
+    round: 1,
+    name: "readFile",
+    arguments: JSON.stringify({ path: "a.rs" }),
+    status: "done",
+    output: "",
+  });
+
+  /// Two thousand calls in a collapsed run are a line, not two thousand rows
+  /// (`docs/70-chat-thread-performance.md`, TP-2) — and once opened, they stay,
+  /// so opening it again does not build them anew.
+  test("are built when the run is opened, and stay built after it closes", () => {
+    const { container } = panel(
+      state([call("c1"), call("c2"), call("c3"), { kind: "message", id: "m1", round: 1, text: "done" } as Block]),
+    );
+    expect(container.querySelectorAll(".tool-item")).toHaveLength(0);
+
+    openRuns();
+    expect(container.querySelectorAll(".tool-item")).toHaveLength(3);
+
+    openRuns();
+    expect(container.querySelectorAll(".tool-item")).toHaveLength(3);
   });
 });
 
@@ -166,6 +308,7 @@ describe("a run of calls", () => {
         { kind: "message", id: "m1", round: 1, text: "let me look" },
       ] as Block[]),
     );
+    openRuns();
     const runs = [...container.querySelectorAll(".tool-run > summary")].map((s) => s.textContent);
     expect(runs).toEqual(["Thinking"]);
     // The whole thought is inside the fold, not beside it.
@@ -225,6 +368,33 @@ describe("the transcript in the window's language", () => {
       expect(screen.getByRole("button", { name: "Всегда разрешать" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "Отклонить" })).toBeTruthy();
       expect((screen.getByPlaceholderText(/Почему нет/) as HTMLInputElement).value).toBe("");
+    } finally {
+      applyLanguage("auto", "en-US");
+    }
+  });
+
+  /// A row is memoised: a re-render of the transcript skips it, so the
+  /// language has to reach it another way — the row subscribes itself
+  /// (`docs/65-interface-language.md`, decision 5).
+  test("a row already on screen follows the language it is switched to", () => {
+    render(
+      <Transcript
+        turn={state([
+          { kind: "user", id: "u1", text: "hi" },
+          { kind: "notice", id: "n1", text: "", code: "ui.chat.recovered", count: 2 },
+        ])}
+        onDecide={() => {}}
+        branchable={new Set(["u1"])}
+        onBranch={() => {}}
+      />,
+    );
+    expect(screen.getByText(/The turn was interrupted/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Branch from here" })).toBeTruthy();
+
+    act(() => applyLanguage("russian"));
+    try {
+      expect(screen.getByText(/Ход прерван/)).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Ответвить отсюда" })).toBeTruthy();
     } finally {
       applyLanguage("auto", "en-US");
     }
@@ -900,6 +1070,7 @@ describe("a finished call's diff", () => {
         } as Block,
       ]),
     );
+    openRuns();
     fireEvent.click(container.querySelector(".tool-item button.tool")!);
 
     expect(container.querySelector(".tool-detail")).toBeNull();
@@ -928,6 +1099,7 @@ describe("a background process started from the chat", () => {
         onOpenProcess={(id) => opened.push(id)}
       />,
     );
+    openRuns();
     const row = screen.getByTitle("Show in Terminal") as HTMLButtonElement;
     expect(row.disabled).toBe(false);
     fireEvent.click(row);
@@ -936,6 +1108,7 @@ describe("a background process started from the chat", () => {
 
   test("with nowhere to open it, the row stays as it was", () => {
     panel(state([started]));
+    openRuns();
     expect(screen.queryByTitle("Show in Terminal")).toBeNull();
   });
 });
@@ -1318,6 +1491,7 @@ describe("a call with no body of its own", () => {
         } as Block,
       ]),
     );
+    openRuns();
     const row = container.querySelector(".tool-item button.tool") as HTMLButtonElement;
     expect(row.disabled).toBe(false);
     fireEvent.click(row);
@@ -1341,6 +1515,7 @@ describe("a command's own words for itself", () => {
         } as Block,
       ]),
     );
+    openRuns();
     expect(container.querySelector(".tool .arg")?.textContent).toBe("Rewrites imports in place");
     expect(container.querySelector(".tool .arg")?.className).toContain("as-note");
     // Collapsed, the command itself is not shown — only the intent.

@@ -115,40 +115,113 @@ pub(super) fn with_deferred(h: Harness) -> Harness {
 }
 
 /// A deferred tool is not in the request until `toolSearch` has found
-/// it, and is from the next round on — in this turn and the next.
+/// A deferred tool is found with its schema and never declared: the tool set
+/// stays as it was, and the found name is called by it
+/// (`docs/69-tool-call-wrapper.md`, decisions 2 and 3).
 #[test]
-fn a_deferred_tool_is_declared_once_the_search_has_found_it() {
+fn a_deferred_tool_is_found_and_never_declared() {
     let script = vec![
         asks(vec![wants("s1", "toolSearch", r#"{"query":"list"}"#)]),
         asks(vec![wants("m1", "mcp__tracker__list", "{}")]),
         text("done"),
     ];
-    let h = with_deferred(harness("mcp-deferred", script));
+    let mut h = with_deferred(harness("mcp-deferred", script));
+    // A narrow window: the tracker's tool waits for the search.
+    h.session.context_limit = Some(1_000);
     let history = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
     let requests = h.provider.requests();
-    let names = |i: usize| requests[i].tools.iter().map(|t| t.name.clone()).filter(|n| n.contains("tracker") || n == "toolSearch").collect::<Vec<_>>();
-    assert_eq!(names(0), ["toolSearch", "mcp__tracker__find"]);
-    assert_eq!(names(1), ["toolSearch", "mcp__tracker__find", "mcp__tracker__list"]);
+    let names = |i: usize| {
+        let mut names: Vec<String> = requests[i].tools.iter().map(|t| t.name.clone()).filter(|n| n.contains("tracker") || n == "toolSearch" || n == "callTool").collect();
+        names.sort();
+        names
+    };
+    assert_eq!(names(0), ["callTool", "mcp__tracker__find", "toolSearch"]);
+    assert_eq!(names(1), names(0), "a search declares nothing");
+    // The search's description names the app's own waiting tools, not the
+    // server's: those are the SERVERS clause's business (CW-5 review).
+    let search = requests[0].tools.iter().find(|t| t.name == "toolSearch").expect("offered");
+    assert!(!search.description.contains("[MCP server"), "{}", search.description);
+    assert!(search.description.contains("`gitBlame`"), "{}", search.description);
     let ran = requests[2].messages.iter().find(|m| m.tool_call_id.as_deref() == Some("m1")).unwrap();
     assert!(ran.content.as_deref().unwrap().contains("list got"), "{:?}", ran.content);
     let said = requests[0].messages.iter().filter_map(|m| m.content.as_deref()).find(|c| c.contains("## MCP servers")).expect("said");
     assert!(said.contains("### tracker — 1 tool found with toolSearch"), "{said}");
+    // The schema of what was found came with the result.
+    let found = requests[1].messages.iter().filter_map(|m| m.content.as_deref()).find(|c| c.contains("mcp__tracker__list")).expect("the result");
+    assert!(found.contains("arguments schema"), "{found}");
 
     let ChatStreamOutcome::Done(done) = history else { panic!("paused") };
-    let next = with_deferred(harness("mcp-deferred-next", vec![text("again")]));
+    let mut next = with_deferred(harness("mcp-deferred-next", vec![text("again")]));
+    next.session.context_limit = Some(1_000);
     next.run(|turn| stream(turn, done.history.clone(), vec![])).expect("finishes");
-    assert!(next.provider.requests()[0].tools.iter().any(|t| t.name == "mcp__tracker__list"), "the next turn keeps it");
+    let carried: Vec<String> = next.provider.requests()[0].tools.iter().map(|t| t.name.clone()).collect();
+    assert!(!carried.contains(&"mcp__tracker__list".to_string()), "the next turn keeps it out: {carried:?}");
+    assert!(carried.contains(&"callTool".to_string()), "{carried:?}");
 }
 
-/// A hidden tool is not offered, not found, and refused when called
-/// from memory; without deferred tools there is no search.
+/// A wrapper call that never ran is no search: `with_calls` writes the
+/// model's answer into the history before the gates, so counting a refused
+/// `callTool` would hide a set declared up front and rewrite the cache for
+/// nothing (`docs/69-tool-call-wrapper.md`, decisions 8 and 9).
+#[test]
+fn a_refused_wrapper_is_not_a_search() {
+    let script = vec![
+        asks(vec![wants("c1", "callTool", r#"{"name":"noSuchTool","arguments":{}}"#)]),
+        text("done"),
+    ];
+    let mut h = harness("up-front-refused-wrapper", script);
+    h.session.context_limit = Some(200_000);
+
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+
+    let requests = h.provider.requests();
+    assert!(requests[0].tools.iter().all(|t| t.name != "toolSearch"), "nothing waited: {:?}", tool_names(&requests[0]));
+    assert_eq!(tool_names(&requests[0]), tool_names(&requests[1]), "the tools changed for a call that never ran");
+    let refused = requests[1].messages.iter().find(|m| m.tool_call_id.as_deref() == Some("c1")).expect("the refusal");
+    assert!(refused.content.as_deref().unwrap_or_default().starts_with(crate::domain::tools::TOOL_ERROR_PREFIX), "{:?}", refused.content);
+}
+
+/// A deferred server's tools are declared up front while they fit the
+/// window's share (`docs/69-tool-call-wrapper.md`, decision 9) — and a hidden
+/// one stays hidden.
+#[test]
+fn a_deferred_server_is_declared_up_front_while_it_fits() {
+    let mut h = with_deferred(harness("mcp-up-front", vec![text("hi")]));
+    h.session.context_limit = Some(200_000);
+
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+
+    let tools = tool_names(&h.provider.requests()[0]);
+    assert!(tools.contains(&"mcp__tracker__list".to_string()), "{tools:?}");
+    assert!(tools.contains(&"mcp__tracker__find".to_string()), "{tools:?}");
+    assert!(!tools.contains(&"toolSearch".to_string()), "nothing waits: {tools:?}");
+    assert!(!tools.contains(&"mcp__tracker__purge".to_string()), "hidden stays hidden: {tools:?}");
+}
+
+/// A deferred server declared up front is named as declared: the prompt must
+/// not send the model looking for tools it can already see
+/// (`docs/69-tool-call-wrapper.md`, CW-5 review).
+#[test]
+fn a_deferred_server_declared_up_front_is_not_named_as_found() {
+    let mut h = with_deferred(harness("mcp-up-front-prompt", vec![text("hi")]));
+    h.session.context_limit = Some(200_000);
+
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+
+    let said: String = h.provider.requests()[0].messages.iter().filter_map(|m| m.content.clone()).collect::<Vec<_>>().join("\n");
+    assert!(said.contains("## MCP servers") && said.contains("### tracker"), "{said}");
+    assert!(!said.contains("found with toolSearch"), "{said}");
+    assert!(!said.contains("not declared to you"), "{said}");
+}
+
 #[test]
 fn a_hidden_tool_is_nowhere_and_the_search_only_comes_with_something_to_find() {
     let script = vec![
         asks(vec![wants("s1", "toolSearch", r#"{"query":"purge"}"#), wants("m1", "mcp__tracker__purge", "{}")]),
         text("done"),
     ];
-    let h = with_deferred(harness("mcp-hidden", script));
+    let mut h = with_deferred(harness("mcp-hidden", script));
+    h.session.context_limit = Some(1_000);
     h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
     let requests = h.provider.requests();
     assert!(requests[0].tools.iter().all(|t| t.name != "mcp__tracker__purge"));
@@ -157,7 +230,8 @@ fn a_hidden_tool_is_nowhere_and_the_search_only_comes_with_something_to_find() {
     assert!(result("m1").contains("mcp__tracker__purge") && !result("m1").contains("purge got"), "{}", result("m1"));
 
     // A server with nothing waiting: the search is the app's own tools', and says nothing of servers.
-    let plain = with_server(harness("mcp-no-search", vec![text("hi")]), 3);
+    let mut plain = with_server(harness("mcp-no-search", vec![text("hi")]), 3);
+    plain.session.context_limit = Some(1_000);
     plain.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
     let search = plain.provider.requests()[0].tools.iter().find(|t| t.name == "toolSearch").cloned().expect("offered");
     assert!(!search.description.contains("MCP") && search.description.contains("`gitBlame`"), "{}", search.description);
@@ -165,20 +239,27 @@ fn a_hidden_tool_is_nowhere_and_the_search_only_comes_with_something_to_find() {
 
 /// The app's rarer tools wait for `toolSearch` in Agent mode and Analyst,
 /// and one it found is declared from the next step on; where there is no
-/// search — a review — they are declared as ever.
+/// A waiting tool is reachable only through a search: the tools do not
+/// change when one is found, in Agent or in Analyst, and a mode without a
+/// search has neither `toolSearch` nor `callTool`.
 #[test]
-fn a_waiting_tool_is_declared_once_the_search_found_it() {
+fn a_search_never_changes_the_tools() {
     for mode in [ConversationMode::Agent, ConversationMode::Analyst] {
         let mut h = harness(
             "builtin-search",
             vec![asks(vec![wants("s1", "toolSearch", r#"{"query":"blame"}"#)]), text("done")],
         );
         h.mode = mode;
+        h.session.context_limit = Some(1_000);
         h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
         let requests = h.provider.requests();
         assert!(!tool_names(&requests[0]).contains(&"gitBlame".to_string()), "{mode:?}");
-        assert!(tool_names(&requests[1]).contains(&"gitBlame".to_string()), "{mode:?}: {:?}", tool_names(&requests[1]));
-        assert!(!tool_names(&requests[1]).contains(&"move".to_string()), "only what was found");
+        assert!(!tool_names(&requests[1]).contains(&"gitBlame".to_string()), "{mode:?}: {:?}", tool_names(&requests[1]));
+        assert_eq!(tool_names(&requests[0]), tool_names(&requests[1]), "{mode:?}");
+        assert!(tool_names(&requests[1]).contains(&"callTool".to_string()), "{mode:?}");
+        // Its schema came in the result instead.
+        let found = requests[1].messages.iter().filter_map(|m| m.content.as_deref()).find(|c| c.contains("gitBlame")).expect("the result");
+        assert!(found.contains("arguments schema"), "{found}");
     }
 
     let mut review = harness("builtin-review", vec![text("hi")]);
@@ -186,11 +267,9 @@ fn a_waiting_tool_is_declared_once_the_search_found_it() {
     review.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
     let tools = tool_names(&review.provider.requests()[0]);
     assert!(tools.contains(&"gitBlame".to_string()) && !tools.contains(&"toolSearch".to_string()), "{tools:?}");
+    assert!(!tools.contains(&"callTool".to_string()), "no search, no wrapper: {tools:?}");
 }
 
-/// The agent searches only when Settings gave it a search: off, neither
-/// web tool is offered; on, both are — in Analyst too, since they only
-/// read — and a call reaches the search.
 #[test]
 fn the_web_tools_are_offered_to_the_agent_only_when_its_search_is_on() {
     let off = harness("web-off", vec![text("hi")]);
@@ -220,6 +299,7 @@ fn a_servers_tools_are_offered_where_the_mode_has_them() {
     for mode in [ConversationMode::Agent, ConversationMode::Analyst] {
         let mut h = with_server(harness("mcp-offered", vec![text("hi")]), 3);
         h.mode = mode;
+        h.session.context_limit = Some(1_000);
         h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
         let offered = &h.provider.requests()[0].tools;
         let tracker = offered.iter().find(|t| t.name == "mcp__tracker__find").expect("offered");

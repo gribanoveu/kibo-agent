@@ -12,7 +12,10 @@ import {
   FolderInput,
   GitBranch,
   Info,
+  Inbox,
   Keyboard,
+  Layers,
+  LayoutList,
   Loader2,
   MessageCircleQuestion,
   MessageSquare,
@@ -50,10 +53,10 @@ const RELEASES = "https://github.com/gribanoveu/kibo-agent/releases";
 
 /** The list's one filter, as Claude Code's sidebar has it: archived chats are
     out of sight until asked for, not in a section of their own. */
-const FILTERS: { value: Filter; label: MessageKey }[] = [
-  { value: "active", label: "ui.shell.filter.active" },
-  { value: "archived", label: "ui.shell.filter.archived" },
-  { value: "all", label: "ui.shell.filter.all" },
+const FILTERS: { value: Filter; label: MessageKey; icon: React.ReactNode }[] = [
+  { value: "active", label: "ui.shell.filter.active", icon: <Inbox size={14} /> },
+  { value: "archived", label: "ui.shell.filter.archived", icon: <Archive size={14} /> },
+  { value: "all", label: "ui.shell.filter.all", icon: <LayoutList size={14} /> },
 ];
 
 /** The registry's entries under their group headings, in its order. */
@@ -179,6 +182,9 @@ export function Sidebar({
   }, [aboutOpen, version]);
   const wanted = query.trim().toLowerCase();
   const anything = groups.length > 0 || sections.some((section) => section.chats.length > 0);
+  // The filter is the list's heading: its glyph says which one is in force,
+  // and the tooltip names it — the menu's own words stay in the menu.
+  const shownFilter = FILTERS.find((f) => f.value === filter) ?? FILTERS[2];
   const userWrap = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -335,19 +341,34 @@ export function Sidebar({
             );
           })}
         </div>
-        <label className="sidebar-search">
-          <Search size={14} />
-          <input
-            type="text"
-            placeholder={t("ui.shell.search_chats")}
-            aria-label={t("ui.shell.search_chats")}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (matches(e, "close")) setQuery("");
-            }}
-          />
-        </label>
+        {/* The search field: the list narrowed as it is typed, and the filter
+            that narrows it too — the two stand together, at the field's ends. */}
+        <div className="sidebar-search">
+          <label className="sidebar-search-field">
+            <Search size={14} />
+            <input
+              type="text"
+              placeholder={t("ui.shell.search_chats")}
+              aria-label={t("ui.shell.search_chats")}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (matches(e, "close")) setQuery("");
+              }}
+            />
+          </label>
+          {anything && (
+            <Dropdown
+              label={shownFilter.icon}
+              title={t(shownFilter.label)}
+              options={FILTERS.map((f) => ({ value: f.value, label: t(f.label) }))}
+              value={filter}
+              onPick={(value) => setFilter(value as Filter)}
+              below
+              right
+            />
+          )}
+        </div>
         {pages.length > 0 && <div className="sidebar-pages-head">{t("ui.shell.workspace")}</div>}
         <div className="mode-switch sidebar-pages" role="tablist" aria-label={t("ui.shell.pages")}>
           {pages.map(({ id, label, title, icon: Icon }) => (
@@ -370,20 +391,6 @@ export function Sidebar({
       </div>
 
       <div className="group">
-        {anything && (
-          <div className="group-head">
-            <span>{t("ui.shell.chats")}</span>
-            <Dropdown
-              label={t(FILTERS.find((f) => f.value === filter)?.label ?? "ui.shell.filter.all")}
-              title={t("ui.shell.filter.label")}
-              options={FILTERS.map((f) => ({ value: f.value, label: t(f.label) }))}
-              value={filter}
-              onPick={(value) => setFilter(value as Filter)}
-              below
-              right
-            />
-          </div>
-        )}
         {/* Chat folders on screen are the state; "No chats yet." above them contradicts it. */}
         {sections.length === 0 && groups.length === 0 && <div className="empty">{t("ui.shell.no_chats")}</div>}
         {/* An open folder with nothing matching draws no section; with none matching anywhere, the list says so. */}
@@ -696,7 +703,7 @@ function ChatFolders({ mode, groups, sections, wanted, row, onRenameGroup, onDel
   const foldered = sections.flatMap((section) =>
     rowsOf(section, groups, "active", wanted).foldered.map((chat) => ({ chat, section })),
   );
-  return groups.map((group) => {
+  const drawn = groups.map((group) => {
     const rows = foldered.filter(({ chat }) => chat.group === group.id);
     // Searching, a folder with nothing matching is noise — the rest
     // disappear whole the same way; "Empty" is for a folder at rest.
@@ -707,8 +714,8 @@ function ChatFolders({ mode, groups, sections, wanted, row, onRenameGroup, onDel
         {/* The name is cut to one line; the whole of it on hover. */}
         <div className="chat-day chat-folder-head" title={group.name}>
           <button type="button" className="chat-folder-toggle" aria-expanded={!shut} onClick={() => toggleFolder(group.id)}>
+            <Layers size={14} className="chat-folder-icon" aria-hidden />
             <span className="chat-folder-name">{group.name}</span>
-            <span className="chat-folder-count">{rows.length}</span>
             <ChevronRight size={12} className={shut ? "chat-folder-chev" : "chat-folder-chev chat-folder-open"} aria-hidden />
           </button>
           <ChatMenu
@@ -723,6 +730,10 @@ function ChatFolders({ mode, groups, sections, wanted, row, onRenameGroup, onDel
       </section>
     );
   });
+  // Nothing drawn — a search that matches no folder — is nothing at all: a rule
+  // over the places below would stand for sets that are not on screen.
+  if (drawn.every((one) => one === null)) return null;
+  return <div className="chat-folders">{drawn}</div>;
 }
 
 /** One section's rows under its head: pinned first, then the rest — its chat
