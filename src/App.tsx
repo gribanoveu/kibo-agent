@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Sidebar } from "./components/Sidebar";
 import { ChatPanel } from "./components/ChatPanel";
-import { UpdateStrip } from "./components/UpdateStrip";
+import { UpdateNotice } from "./components/UpdateNotice";
 import { AgentSheet } from "./components/AgentSheet";
 import { PlanSheet } from "./components/PlanSheet";
 import { Composer } from "./components/Composer";
@@ -523,26 +523,29 @@ export default function App() {
   });
   const rewindTo = useCallback((id: string) => void askRewind.current(id), []);
 
+  // The update, at the top of the column and above whatever the column holds:
+  // the chat panel is bottom-anchored before its first message (`App.css`), so
+  // a strip inside it would float in the middle of the window.
+  const updateStrip = updates.state ? (
+    <UpdateNotice
+      state={updates.state}
+      running={agent.turn.status === "running" || processIds.length > 0}
+      onDownload={() => void updates.download()}
+      onInstall={() => void updates.install()}
+      onDismiss={updates.dismiss}
+      onDetails={() => setAboutSignal((seen) => seen + 1)}
+    />
+  ) : null;
+
   const chat = (
     <main key="chat" className={`main${startScreen && !onPage ? " chat-new" : ""}`}>
+      {updateStrip}
       {startScreen && !onPage && <StartBackdrop />}
       {agentMode ? (
         <>
           <ChatPanel
             // A page has the title bar to itself: the head stays in the hidden chat.
             headSlot={onPage ? null : headSlot}
-            update={
-              updates.state ? (
-                <UpdateStrip
-                  state={updates.state}
-                  running={agent.turn.status === "running" || processIds.length > 0}
-                  onDownload={() => void updates.download()}
-                  onInstall={() => void updates.install()}
-                  onDismiss={updates.dismiss}
-                  onWhatsNew={() => setAboutSignal((seen) => seen + 1)}
-                />
-              ) : null
-            }
             heading={
               ide ? (
                 <ChatSwitcher title={openChat?.title ?? null} chats={history.chats} activeChat={agent.chatId} onSelect={selectChat} onNew={newChat} />

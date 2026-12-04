@@ -513,12 +513,35 @@ describe("about", () => {
     fireEvent.click(screen.getByRole("button", { name: /Kibo Agent/ }));
     fireEvent.click(screen.getByRole("menuitem", { name: /About Kibo Agent/ }));
 
-    expect(await screen.findByText("Kibo Agent 0.17.0 is out")).toBeTruthy();
-    expect(screen.getByText("- Something new")).toBeTruthy();
+    expect(await screen.findByText("Kibo Agent 0.17.0 is available")).toBeTruthy();
+    // The announcement is a list: the dash in the text is the list's own marker now.
+    expect(screen.getByText("Something new")).toBeTruthy();
+
+    // One accent, in the footer: the step itself. Asking again is the icon by the
+    // version, and the release's page is the title.
+    const dialog = screen.getByRole("dialog", { name: "About Kibo Agent" });
+    expect(dialog.querySelectorAll(".btn-primary")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: /Download \(369 MB\)/ }));
     expect(downloaded).toEqual(["download"]);
-    fireEvent.click(screen.getByRole("button", { name: "Download page" }));
+    fireEvent.click(screen.getByRole("button", { name: /Kibo Agent 0\.17\.0 is available/ }));
     expect(opened).toEqual(["https://example.test/releases/v0.17.0"]);
+  });
+
+  test("asking again is an icon beside the version, still while a check runs", () => {
+    const idle: UpdateAbout = { latest: null, state: null, checking: false, onCheck: () => {}, onDownload: () => {}, onInstall: () => {} };
+    let asked = 0;
+    const quiet = sidebar({}, "dark", {}, chats, [], { ...idle, onCheck: () => asked++ });
+    fireEvent.click(screen.getByRole("button", { name: /Kibo Agent/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /About Kibo Agent/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+    expect(asked).toBe(1);
+    quiet.unmount();
+
+    sidebar({}, "dark", {}, chats, [], { ...idle, checking: true });
+    fireEvent.click(screen.getByRole("button", { name: /Kibo Agent/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /About Kibo Agent/ }));
+    // A check in the air: the glyph says so and takes no second press.
+    expect((screen.getByRole("button", { name: "Checking…" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   /// The strip lives under the Agent chat's head only: in Chat mode and on a
