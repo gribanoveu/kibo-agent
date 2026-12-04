@@ -67,3 +67,4 @@ pub mod ui_text;
 pub mod ui_error;
 pub mod viewer;
 pub mod workspace;
+pub mod updates;

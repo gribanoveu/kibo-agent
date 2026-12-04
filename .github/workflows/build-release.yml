@@ -64,15 +64,20 @@ jobs:
 
       # Main's build is the next patch with the run number after it: newer than
       # the last release, and numeric after the dash because MSI takes no other.
+      # A tag also signs its installers: that is what an update is verified
+      # against, and main's nightly is never an update.
       - name: Build Tauri app
         shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           if [ "$GITHUB_REF" = refs/heads/main ]; then
             v=$(bun -p "require('./src-tauri/tauri.conf.json').version")
             v="${v%.*}.$(( ${v##*.} + 1 ))-$GITHUB_RUN_NUMBER"
             bun run tauri build --config "{\"version\":\"$v\"}"
           else
-            bun run tauri build
+            bun run tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'
           fi
 
       - name: Upload MSI/NSIS installers
@@ -82,6 +87,8 @@ jobs:
           path: |
             cargo-build/release/bundle/msi/*.msi
             cargo-build/release/bundle/nsis/*.exe
+            cargo-build/release/bundle/msi/*.msi.sig
+            cargo-build/release/bundle/nsis/*.exe.sig
           if-no-files-found: error
 
   build-macos:
@@ -214,16 +221,21 @@ jobs:
             v="${v%.*}.$(( ${v##*.} + 1 ))-$GITHUB_RUN_NUMBER"
             bun run tauri build --config "{\"version\":\"$v\"}"
           else
-            bun run tauri build
+            bun run tauri build --config '{"bundle":{"createUpdaterArtifacts":true}}'
           fi
         env:
           CI: true
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
       - name: Upload DMG installer
         uses: actions/upload-artifact@v4
         with:
           name: macos-installer
-          path: cargo-build/release/bundle/dmg/*.dmg
+          path: |
+            cargo-build/release/bundle/dmg/*.dmg
+            cargo-build/release/bundle/macos/*.app.tar.gz
+            cargo-build/release/bundle/macos/*.app.tar.gz.sig
           if-no-files-found: error
 
   release:
@@ -246,9 +258,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq '.object.sha')
-          gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" --jq '.message' \
-            | tail -n +3 > "$RUNNER_TEMP/notes.md"
+          # One source for the announcement, and the same one `latest.json` takes
+          # its `notes` from (`docs/71-auto-update.md`, decision 11): the release's
+          # file. The tag's own body is what a tag without one still falls back to.
+          if gh api "repos/$GITHUB_REPOSITORY/contents/.github/releases/$GITHUB_REF_NAME.md?ref=$GITHUB_REF_NAME" \
+            -H "Accept: application/vnd.github.raw" > "$RUNNER_TEMP/announcement.md" 2>/dev/null \
+            && [ -s "$RUNNER_TEMP/announcement.md" ]; then
+            { printf "## What's new\n\n"; cat "$RUNNER_TEMP/announcement.md"; } > "$RUNNER_TEMP/notes.md"
+          else
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$GITHUB_REF_NAME" --jq '.object.sha')
+            gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" --jq '.message' \
+              | tail -n +3 > "$RUNNER_TEMP/notes.md"
+          fi
           gh api "repos/$GITHUB_REPOSITORY/contents/CHANGELOG.md?ref=$GITHUB_REF_NAME" \
             -H "Accept: application/vnd.github.raw" \
             | awk -v tag="## $GITHUB_REF_NAME " 'index($0, tag) == 1 {f = 1; next} /^## / {f = 0} f && NF' \
@@ -258,11 +279,28 @@ jobs:
             cat "$RUNNER_TEMP/changes.md" >> "$RUNNER_TEMP/notes.md"
           fi
 
+      # What the app asks GitHub for on every start (`docs/71-auto-update.md`):
+      # the tag's version, one platform block per artifact with its signature and
+      # size, the announcement from `.github/releases/<tag>.md` and the release
+      # page. Its address is the release's `latest/download/latest.json`, which is
+      # why it has to be an asset of the release itself. The rules are
+      # `scripts/update-manifest.ts`, with its own test — and it is a bun script
+      # over the token's files, so this job needs a checkout of the tag and bun,
+      # which the build jobs have of their own and it does not. Before the
+      # artifacts, not after: checkout cleans away what git does not track, and
+      # `dist` is exactly that — the release would find no installer to publish.
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+
       - name: Download build artifacts
         uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+
+      - name: Update manifest
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: bun scripts/update-manifest.ts
 
       - name: Publish GitHub release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -276,6 +314,10 @@ jobs:
             dist/**/*.msi
             dist/**/*.exe
             dist/**/*.dmg
+            # The macOS update itself: `latest.json` sends the app here, and an
+            # asset the release does not hold is a 404 under the Download button.
+            dist/**/*.app.tar.gz
+            dist/latest.json
 
       # One pre-release, replaced by every push to main: deleted with its tag
       # and created again on this commit.

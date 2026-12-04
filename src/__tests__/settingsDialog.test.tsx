@@ -44,6 +44,7 @@ const setup = (alerts: AlertPrefs, open = true) => {
       onWrapLines={() => {}}
       alerts={alerts}
       onAlerts={(next) => picked.push(next)}
+      updates={{ auto: true, onAuto: () => {} }}
       onOpenLog={() => logOpened++}
       policy={{ provider: null, debugLogging: false, mcpServers: [], hooks: [] }}
     />,
