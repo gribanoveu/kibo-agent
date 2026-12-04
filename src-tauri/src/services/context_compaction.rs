@@ -74,11 +74,13 @@ pub fn request_parts(
     let system = compaction::estimate_tokens(&system_messages);
     // A server's instructions are in the prompt and are the server's cost.
     let said = prompt::mcp_block(ctx.mcp_servers).map_or(0, |text| compaction::estimate_tokens(&[LlmMessage::system(text)]));
-    // Before the conversation: a deferred tool its `toolSearch` found is not
-    // counted. `toolSearch` is the servers' while any has tools waiting, and
-    // the app's own otherwise.
+    // Which side `toolSearch` costs on: the servers' while any has tools
+    // waiting, the app's own otherwise. A deferred tool is in the count only
+    // when the waiting set is declared up front (`up_front` above).
     let servers_search = mcp.has_deferred();
-    // A frame has no conversation: the threshold is read as a fresh one.
+    // The frame reads the conversation the request will carry: the same
+    // history and window decide both — or the meter's anchor stops holding
+    // (`docs/60-context-usage.md`).
     let tools = tool_definitions_for(ctx.mode, mcp, web, features, history, context_limit);
     let (mcp_tools, built_in): (Vec<_>, Vec<_>) = tools.clone().into_iter().partition(|definition| match ToolName::from_wire_name(&definition.name) {
         Some(ToolName::Mcp) => true,
@@ -337,6 +339,9 @@ mod tests {
             native_content: None,
             images: Vec::new(),
         };
+        // The search answered: a call whose result is in the history is the
+        // one that counts (a refused or never-run one is no search).
+        let searched = vec![search.clone(), LlmMessage::tool_result("s1", "Found `gitBlame` — call it with `callTool`.")];
         let frame = |history: &[LlmMessage], limit: Option<u32>| {
             let ctx = crate::domain::prompt::TurnContext {
                 mode: ConversationMode::Agent,
@@ -361,7 +366,7 @@ mod tests {
         assert!(names.contains(&"gitBlame".to_string()) && !names.contains(&"toolSearch".to_string()), "{names:?}");
         assert!(fresh.tools > 0);
         // The same window, searched: the search is named instead.
-        let (_searched, names, _said) = frame(&[search.clone()], Some(200_000));
+        let (_frame, names, _said) = frame(&searched, Some(200_000));
         assert!(names.contains(&"toolSearch".to_string()) && !names.contains(&"gitBlame".to_string()), "{names:?}");
 
         // And the prompt follows the same decision: a conversation that has
@@ -392,7 +397,7 @@ mod tests {
             let (_, system, _) = request_parts(&ctx, &deferred, false, &Features::default(), history, Some(200_000));
             system.iter().filter_map(|m| m.content.clone()).collect::<Vec<_>>().join("\n")
         };
-        assert!(with_notes(&[search.clone()]).contains("found with toolSearch"), "the search is still the mode");
+        assert!(with_notes(&searched).contains("found with toolSearch"), "the search is still the mode");
         assert!(!with_notes(&[]).contains("found with toolSearch"), "declared up front, said so");
     }
 

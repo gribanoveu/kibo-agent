@@ -159,6 +159,28 @@ fn a_deferred_tool_is_found_and_never_declared() {
     assert!(carried.contains(&"callTool".to_string()), "{carried:?}");
 }
 
+/// A wrapper call that never ran is no search: `with_calls` writes the
+/// model's answer into the history before the gates, so counting a refused
+/// `callTool` would hide a set declared up front and rewrite the cache for
+/// nothing (`docs/69-tool-call-wrapper.md`, decisions 8 and 9).
+#[test]
+fn a_refused_wrapper_is_not_a_search() {
+    let script = vec![
+        asks(vec![wants("c1", "callTool", r#"{"name":"noSuchTool","arguments":{}}"#)]),
+        text("done"),
+    ];
+    let mut h = harness("up-front-refused-wrapper", script);
+    h.session.context_limit = Some(200_000);
+
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+
+    let requests = h.provider.requests();
+    assert!(requests[0].tools.iter().all(|t| t.name != "toolSearch"), "nothing waited: {:?}", tool_names(&requests[0]));
+    assert_eq!(tool_names(&requests[0]), tool_names(&requests[1]), "the tools changed for a call that never ran");
+    let refused = requests[1].messages.iter().find(|m| m.tool_call_id.as_deref() == Some("c1")).expect("the refusal");
+    assert!(refused.content.as_deref().unwrap_or_default().starts_with(crate::domain::tools::TOOL_ERROR_PREFIX), "{:?}", refused.content);
+}
+
 /// A deferred server's tools are declared up front while they fit the
 /// window's share (`docs/69-tool-call-wrapper.md`, decision 9) — and a hidden
 /// one stays hidden.
