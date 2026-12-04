@@ -1,0 +1,112 @@
+/* The update, as one line under the chat's head (`docs/71-auto-update.md`,
+   decision 6). Amber while something is on offer, the panel's own colours
+   once it failed, so an error reads as an error and not as a release note. */
+
+.update-strip {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 14px;
+  background: var(--amber);
+  color: var(--accent-contrast);
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+.update-strip.failed {
+  background: var(--bg-panel-soft);
+  color: var(--text);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.update-strip-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.update-strip-action {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.update-strip-action:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.update-strip-link {
+  flex: 0 0 auto;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  opacity: 0.85;
+  cursor: pointer;
+}
+
+.update-strip-close {
+  display: inline-flex;
+  flex: 0 0 auto;
+  padding: 2px;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+.update-strip-close:hover,
+.update-strip-link:hover {
+  opacity: 1;
+}
+
+.update-strip-bar {
+  flex: 0 0 110px;
+  height: 6px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.update-strip-bar-fill {
+  display: block;
+  height: 100%;
+  background: currentColor;
+  transition: width 120ms linear;
+}
+
+/* No total in the answer: a bar that says "some", not one that lies about how much. */
+.update-strip-bar.unknown .update-strip-bar-fill {
+  width: 35%;
+  animation: update-strip-slide 1.2s ease-in-out infinite;
+}
+
+@keyframes update-strip-slide {
+  0% {
+    margin-left: 0;
+  }
+  50% {
+    margin-left: 65%;
+  }
+  100% {
+    margin-left: 0;
+  }
+}

@@ -217,6 +217,9 @@ pub fn run() {
                 commands::updates::update_event_sink(app.handle()),
                 !tauri::is_dev(),
             )));
+            // Its six-hour clock, for a window left open all day.
+            let updates = app.state::<std::sync::Arc<services::app_update::AppUpdate>>().inner().clone();
+            updates.watch();
             let resources = app.path().resource_dir().ok();
             let model = infra::local_embeddings::LocalEmbeddings::new(
                 infra::local_embeddings::bundled_model_dir(resources.as_deref()),
@@ -256,6 +259,7 @@ pub fn run() {
             commands::viewer::viewer_text_scale_set,
             commands::viewer::viewer_ui_language_get,
             commands::updates::app_update_status,
+            commands::updates::app_update_auto,
             commands::updates::app_update_check,
             commands::updates::app_update_download,
             commands::updates::app_update_install,

@@ -132,6 +132,8 @@ type Props = {
   /** Which moments call the user back, by sound and by system notification. */
   alerts: AlertPrefs;
   onAlerts: (next: AlertPrefs) => void;
+  /** Whether this build asks GitHub for a newer release by itself (`docs/71-auto-update.md`). */
+  updates: { auto: boolean; onAuto: (on: boolean) => void };
   onOpenLog: () => void;
   policy: ComponentProps<typeof DataPolicy>;
 };
@@ -169,6 +171,7 @@ export function Settings({
   onWrapLines,
   alerts,
   onAlerts,
+  updates,
   onOpenLog,
   policy,
 }: Props) {
@@ -397,6 +400,11 @@ export function Settings({
               </tbody>
             </table>
             <p className="modal-note settings-list-note">{t("ui.settings.notifications.note")}</p>
+            <div className="modal-field">
+              <label>{t("ui.settings.updates.check")}</label>
+              <Switch label={t("ui.settings.updates.check")} on={updates.auto} onChange={updates.onAuto} />
+            </div>
+            <p className="modal-note settings-list-note">{t("ui.settings.updates.note")}</p>
           </>
         )}
 

@@ -42,6 +42,8 @@ import { isBoolean, useStoredState } from "../hooks/useStoredState";
 import { comboKeys, matches, SHORTCUTS, type ShortcutId } from "../lib/shortcuts";
 import { t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
 import type { ChatGroup, ChatSummary } from "../lib/savedChats";
+import type { AvailableUpdate, UpdateState } from "../lib/updates";
+import { progressFraction, sizeLabel } from "../lib/updateView";
 import { APP_MODES, type AppMode, type ChatActivity } from "../types";
 import type { Scheme } from "../hooks/useTheme";
 import "./Sidebar.css";
@@ -97,6 +99,40 @@ const shownBy = (chat: ChatSummary, filter: Filter, wanted: string) =>
 /** `useStoredState`'s screen for the collapsed-folder list. */
 const isStringArray = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string");
 
+/**
+ * The same next step the strip offers, so About is a place the update can be
+ * taken from in every mode and on every page — a background process or a
+ * terminal is what keeps the strip to the chat (`docs/71-auto-update.md`).
+ */
+function aboutUpdateAction(update: UpdateAbout) {
+  const state = update.state;
+  if (state?.state === "downloading") {
+    const received = sizeLabel(state.received) ?? sizeLabel(0) ?? "";
+    const total = sizeLabel(state.total);
+    const fraction = progressFraction(state.received, state.total);
+    return (
+      <p className="sidebar-about-progress">
+        <span>{total === null ? t("ui.updates.progress.unknown", { received }) : t("ui.updates.progress", { received, total })}</span>
+        {fraction !== null && <span className="sidebar-about-progress-bar" style={{ width: `${Math.round(fraction * 100)}%` }} />}
+      </p>
+    );
+  }
+  if (state?.state === "ready") {
+    return (
+      <button type="button" className="btn btn-primary sidebar-about-action" onClick={update.onInstall}>
+        {t("ui.updates.install")}
+      </button>
+    );
+  }
+  const size = update.latest ? sizeLabel(update.latest.size) : null;
+  const label = size === null ? t("ui.updates.download") : t("ui.updates.download.size", { size });
+  return (
+    <button type="button" className="btn btn-primary sidebar-about-action" onClick={update.onDownload}>
+      {state?.state === "failed" ? `${t("ui.updates.retry")} · ${label}` : label}
+    </button>
+  );
+}
+
 type Props = {
   mode: AppMode;
   onMode: (mode: AppMode) => void;
@@ -133,6 +169,22 @@ type Props = {
   /** The side the window shows now, and a switch to the other one. */
   themeSide: Scheme;
   onToggleTheme: () => void;
+  /** A new value opens About — the strip's "What's new" asks for it. */
+  aboutSignal?: number;
+  /** The release the window knows of: About says what it is and offers a check. */
+  update?: UpdateAbout;
+};
+
+/** What About shows of an update (`docs/71-auto-update.md`: its announcement and Check now). */
+export type UpdateAbout = {
+  latest: AvailableUpdate | null;
+  /** What the update is doing — the strip's state, so About offers the same next step. */
+  state: UpdateState | null;
+  /** A check is in the air. */
+  checking: boolean;
+  onCheck: () => void;
+  onDownload: () => void;
+  onInstall: () => void;
 };
 
 export function Sidebar({
@@ -160,6 +212,8 @@ export function Sidebar({
   onOpenSettings,
   themeSide,
   onToggleTheme,
+  aboutSignal = 0,
+  update,
 }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [filter, setFilter] = useState<Filter>("active");
@@ -180,6 +234,10 @@ export function Sidebar({
   useEffect(() => {
     if (aboutOpen && version === null) void appVersion().then(setVersion, () => setVersion("unknown"));
   }, [aboutOpen, version]);
+  // The strip's "What's new": About is where the announcement is read.
+  useEffect(() => {
+    if (aboutSignal > 0) setAboutOpen(true);
+  }, [aboutSignal]);
   const wanted = query.trim().toLowerCase();
   const anything = groups.length > 0 || sections.some((section) => section.chats.length > 0);
   // The filter is the list's heading: its glyph says which one is in force,
@@ -536,6 +594,18 @@ export function Sidebar({
       >
         <p className="sidebar-about-version">{t("ui.shell.about.version", { version: version ?? "…" })}</p>
         <p className="sidebar-about-note">{t("ui.shell.about.note")}</p>
+        <div className="sidebar-about-update">
+          {update?.latest && (
+            <>
+              <p className="sidebar-about-version">{t("ui.updates.available", { version: update.latest.version })}</p>
+              {update.latest.notes && <p className="sidebar-about-notes">{update.latest.notes}</p>}
+              {aboutUpdateAction(update)}
+            </>
+          )}
+          <button type="button" className="btn btn-ghost sidebar-about-check" disabled={update?.checking} onClick={update?.onCheck}>
+            {update?.checking ? t("ui.updates.checking") : t("ui.updates.check_now")}
+          </button>
+        </div>
       </Modal>
       <Modal title={t("ui.shell.shortcuts")} wide open={shortcutsOpen} onClose={() => setShortcutsOpen(false)}>
         <div className="sidebar-shortcut-groups">

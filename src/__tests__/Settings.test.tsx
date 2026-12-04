@@ -23,6 +23,7 @@ const dialog = (debugLogging = false, skills: SkillsView["skills"] = []) => {
   const palettes: string[] = [];
   const wraps: boolean[] = [];
   const alerts: AlertPrefs[] = [];
+  const updatesAuto: boolean[] = [];
   const sources: [string, boolean][] = [];
   let logOpened = 0;
   render(
@@ -55,11 +56,12 @@ const dialog = (debugLogging = false, skills: SkillsView["skills"] = []) => {
       onWrapLines={(wrap) => wraps.push(wrap)}
       alerts={DEFAULT_ALERTS}
       onAlerts={(next) => alerts.push(next)}
+      updates={{ auto: true, onAuto: (on) => updatesAuto.push(on) }}
       onOpenLog={() => logOpened++}
       policy={{ provider: null, debugLogging, mcpServers: [], hooks: [] }}
     />,
   );
-  return { limits, logging, languages, sizes, wraps, alerts, sources, modes, palettes, logOpened: () => logOpened };
+  return { limits, logging, languages, sizes, wraps, alerts, sources, modes, palettes, updatesAuto, logOpened: () => logOpened };
 };
 
 describe("the settings dialog", () => {

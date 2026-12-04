@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Sidebar } from "./components/Sidebar";
 import { ChatPanel } from "./components/ChatPanel";
+import { UpdateStrip } from "./components/UpdateStrip";
 import { AgentSheet } from "./components/AgentSheet";
 import { PlanSheet } from "./components/PlanSheet";
 import { Composer } from "./components/Composer";
@@ -47,6 +48,7 @@ import { useOnboarding } from "./hooks/useOnboarding";
 import { Onboarding } from "./components/Onboarding";
 import { Tour } from "./components/Tour";
 import { useIndexStatus } from "./hooks/useIndexStatus";
+import { useAppUpdate } from "./hooks/useAppUpdate";
 import { useMcp } from "./hooks/useMcp";
 import { useHooks } from "./hooks/useHooks";
 import { useSkills } from "./hooks/useSkills";
@@ -277,6 +279,9 @@ export default function App() {
   );
   // Sounds and notifications when the agent finishes or asks, each switched in Settings.
   const [alerts, setAlerts] = useStoredState("turn-alerts", DEFAULT_ALERTS, isAlertPrefs);
+  // The update the strip offers, and the release About knows of (`docs/71-auto-update.md`).
+  const updates = useAppUpdate();
+  const [aboutSignal, setAboutSignal] = useState(0);
   // Every chat's, the ones left working in another chat or folder too.
   const everyChat = Object.values(history.byFolder).flat();
   useTurnAlerts({
@@ -526,6 +531,18 @@ export default function App() {
           <ChatPanel
             // A page has the title bar to itself: the head stays in the hidden chat.
             headSlot={onPage ? null : headSlot}
+            update={
+              updates.state ? (
+                <UpdateStrip
+                  state={updates.state}
+                  running={agent.turn.status === "running" || processIds.length > 0}
+                  onDownload={() => void updates.download()}
+                  onInstall={() => void updates.install()}
+                  onDismiss={updates.dismiss}
+                  onWhatsNew={() => setAboutSignal((seen) => seen + 1)}
+                />
+              ) : null
+            }
             heading={
               ide ? (
                 <ChatSwitcher title={openChat?.title ?? null} chats={history.chats} activeChat={agent.chatId} onSelect={selectChat} onNew={newChat} />
@@ -836,6 +853,15 @@ export default function App() {
           onOpenSettings={() => openSettings()}
           themeSide={sideOf(theme.choice)}
           onToggleTheme={theme.toggle}
+          aboutSignal={aboutSignal}
+          update={{
+            latest: updates.latest,
+            state: updates.state,
+            checking: updates.raw.state === "checking",
+            onCheck: () => void updates.check(),
+            onDownload: () => void updates.download(),
+            onInstall: () => void updates.install(),
+          }}
         />
 
         <PanelResizeHandle
@@ -958,6 +984,7 @@ export default function App() {
         onWrapLines={setWrapLines}
         alerts={alerts}
         onAlerts={setAlerts}
+        updates={{ auto: updates.auto, onAuto: updates.setAuto }}
         onOpenLog={() => {
           setSettingsOpen(false);
           setLogOpen(true);

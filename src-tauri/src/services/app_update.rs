@@ -29,6 +29,9 @@ pub struct AppUpdate {
     /// A dev build has no release to be newer than, and its product name is
     /// the release's: the endpoint is never asked from it.
     enabled: bool,
+    /// Whether the app asks by itself — the window's preference, kept here
+    /// because the asking is here.
+    auto: Mutex<bool>,
     interval: Duration,
 }
 
@@ -54,12 +57,35 @@ impl AppUpdate {
             downloaded: Mutex::new(None),
             last_check: Mutex::new(None),
             enabled,
+            auto: Mutex::new(true),
             interval,
         }
     }
 
     pub fn state(&self) -> UpdateState {
         lock(&self.state).clone()
+    }
+
+    /// The window's "check automatically" preference: off, the tick below asks
+    /// nobody, and neither does a start (the window itself checks first).
+    pub fn set_auto(&self, on: bool) {
+        *lock(&self.auto) = on;
+    }
+
+    /// Asks the endpoint again every interval, for a window left open all day:
+    /// the tick lives here because the frontend does not poll the backend
+    /// (`architecture.test.ts`), and this is the app's own clock, as the pull
+    /// request watcher's is.
+    pub fn watch(self: &Arc<Self>) {
+        let service = Arc::clone(self);
+        std::thread::spawn(move || loop {
+            std::thread::sleep(service.interval);
+            // `check` refuses a dev build itself; this is the preference's gate.
+            if !*lock(&service.auto) {
+                continue;
+            }
+            service.check(false);
+        });
     }
 
     /// Asks the endpoint, unless the app asked less than the interval ago —
@@ -462,6 +488,30 @@ mod tests {
         service.check(true);
         service.download();
         assert_eq!(service.check(true), UpdateState::Ready { update: update() });
+    }
+
+    /// A window left open asks again on its own clock — and a build told not
+    /// to, or a dev build, never does.
+    #[test]
+    fn the_tick_asks_only_when_the_app_may() {
+        let (service, script, _) = service_with(Some(update()), true, Duration::from_millis(20));
+        let service = Arc::new(service);
+        service.watch();
+        std::thread::sleep(Duration::from_millis(70));
+        assert!(script.asking() >= 2, "the tick asked {} times", script.asking());
+
+        let (quiet, quiet_script, _) = service_with(Some(update()), true, Duration::from_millis(20));
+        quiet.set_auto(false);
+        let quiet = Arc::new(quiet);
+        quiet.watch();
+        std::thread::sleep(Duration::from_millis(70));
+        assert_eq!(quiet_script.asking(), 0);
+
+        let (dev, dev_script, _) = service_with(Some(update()), false, Duration::from_millis(20));
+        let dev = Arc::new(dev);
+        dev.watch();
+        std::thread::sleep(Duration::from_millis(70));
+        assert_eq!(dev_script.asking(), 0);
     }
 
     /// Progress is said at most every tenth of a second: a chunk is a few

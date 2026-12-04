@@ -51,6 +51,15 @@ export async function appUpdateCheck(force: boolean): Promise<UpdateState> {
   return invoke<UpdateState>("app_update_check", { force });
 }
 
+/**
+ * Whether the app asks by itself — the service's six-hour clock, which is where
+ * the asking lives: the window does not poll the backend.
+ */
+export async function appUpdateAuto(on: boolean): Promise<void> {
+  if (!inTauri()) return;
+  return invoke<void>("app_update_auto", { on });
+}
+
 /** Downloads the offered release — only ever on the strip's button. The state after it. */
 export async function appUpdateDownload(): Promise<UpdateState> {
   requireBackend();

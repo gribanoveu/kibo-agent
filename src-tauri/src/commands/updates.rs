@@ -37,6 +37,14 @@ pub async fn app_update_check(updates: State<'_, Arc<AppUpdate>>, force: bool) -
     blocking(move || Ok::<UpdateState, UiError>(updates.check(force))).await
 }
 
+/// The window's "check automatically" preference: the service's own tick is
+/// what it switches (`services::app_update::AppUpdate::set_auto`), since the
+/// frontend does not poll the backend.
+#[tauri::command]
+pub fn app_update_auto(updates: State<'_, Arc<AppUpdate>>, on: bool) {
+    updates.set_auto(on);
+}
+
 /// Downloads the release the strip offers. Nothing is fetched without this.
 #[tauri::command]
 pub async fn app_update_download(updates: State<'_, Arc<AppUpdate>>) -> Result<UpdateState, UiError> {
