@@ -144,6 +144,77 @@ describe("a tool row", () => {
   });
 });
 
+describe("a long thread's window", () => {
+  /** `n` questions and answers, later ones last — with the positional ids the
+   *  reducer gives blocks, which is why a chat is told apart by its id and not
+   *  by its first block's. */
+  const thread = (n: number, from = 0): Block[] => {
+    const out: Block[] = [];
+    for (let i = from; i < from + n; i++) {
+      out.push({ kind: "user", id: `user:${(i - from) * 2}`, text: `question ${i}` });
+      out.push({ kind: "message", id: `message:${(i - from) * 2 + 1}`, round: 1, text: `answer ${i}` });
+    }
+    return out;
+  };
+  /** The blocks drawn: an answer is a `.msg`, a question a `.user-msg`. */
+  const shown = (container: HTMLElement) => container.querySelectorAll(".msg, .user-msg").length;
+
+  /// 4184 blocks took 790 ms to mount; the tail is where the eye already is
+  /// (`docs/69-chat-thread-performance.md`, TP-5).
+  test("draws only the last 300 blocks, with a line over them to the rest", () => {
+    const { container } = panel(state(thread(200)));
+    expect(shown(container)).toBe(300);
+    expect(screen.getByText("Show earlier messages")).toBeTruthy();
+    // The newest answer is on screen, the oldest question is not.
+    expect(screen.getByText("answer 199")).toBeTruthy();
+    expect(screen.queryByText("question 0")).toBeNull();
+  });
+
+  /// The window moves; what is on screen stays where it is. An index for a
+  /// key rebuilds every group on each step — the cost the window removes.
+  test("keeps what is already drawn when earlier messages arrive", () => {
+    const { container } = panel(state(thread(200)));
+    const kept = screen.getByText("answer 199");
+    fireEvent.click(screen.getByText("Show earlier messages"));
+    expect(screen.getByText("answer 199")).toBe(kept);
+    expect(shown(container)).toBe(400);
+  });
+
+  test("shows another 300 at a time, and the button goes when nothing is left", () => {
+    const { container } = panel(state(thread(200)));
+    fireEvent.click(screen.getByText("Show earlier messages"));
+    expect(shown(container)).toBe(400);
+    expect(screen.getByText("question 0")).toBeTruthy();
+    expect(container.querySelector(".chat-show-earlier")).toBeNull();
+  });
+
+  test("another chat opens at the end again", () => {
+    // Both chats start at `user:0`, as every saved one does: the window is
+    // reset by the chat, not by the block ids it happens to share.
+    const { container, rerender } = render(<ChatPanel chatId="a" turn={state(thread(200))} onDecide={() => {}} />);
+    fireEvent.click(screen.getByText("Show earlier messages"));
+    expect(shown(container)).toBe(400);
+
+    rerender(<ChatPanel chatId="b" turn={state(thread(200, 200))} onDecide={() => {}} />);
+    expect(shown(container)).toBe(300);
+    expect(screen.getByText("Show earlier messages")).toBeTruthy();
+  });
+
+  /// A turn longer than the window still says how long it worked: the window
+  /// is what is drawn, not what is known.
+  test("a turn longer than the window keeps its worked time", () => {
+    const blocks = thread(200);
+    // The turn that finished is the last one: its question is at block 398,
+    // above the window's cut at 100, and its time is what the line says.
+    const asked = blocks[blocks.length - 2];
+    if (asked.kind !== "user") throw new Error("a turn ends with its answer");
+    blocks[blocks.length - 2] = { ...asked, workedMs: 83_000 };
+    const { container } = render(<ChatPanel chatId="a" turn={state(blocks, { status: "done" })} onDecide={() => {}} />);
+    expect(container.querySelector(".chat-show-earlier")).toBeTruthy();
+    expect(screen.getByText(/Worked for 1m 23s/)).toBeTruthy();
+  });
+});
+
 describe("a folded run's rows", () => {
   const call = (id: string): Block => ({
     kind: "tool",

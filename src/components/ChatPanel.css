@@ -1152,3 +1152,24 @@ button.turn-processes:hover {
     max-height: calc(2 * var(--task-row));
   }
 }
+
+/* The rest of a long thread, behind one line: the tail is what the window
+   draws, and the line says nothing of how much is behind it — «blocks» is the
+   code's word, not the chat's (`docs/69-chat-thread-performance.md`, TP-5). */
+.chat-show-earlier {
+  display: block;
+  width: 100%;
+  margin: 0 0 10px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-faint);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.chat-show-earlier:hover {
+  background: var(--bg-hover);
+  color: var(--text-dim);
+}

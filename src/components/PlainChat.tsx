@@ -351,6 +351,7 @@ export function PlainChat({
         >
           <Transcript
             turn={chat.turn}
+            chatId={chat.chatId}
             onDecide={chat.decide}
             speaker={speaker}
             preview={chat.preview}

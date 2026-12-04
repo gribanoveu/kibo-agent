@@ -1036,6 +1036,7 @@ type SteeredNote = { id: string; text: string; images?: ImagePart[] };
 type TranscriptProps = Pick<
   Props,
   | "turn"
+  | "chatId"
   | "onDecide"
   | "onOpenProcess"
   | "onOpenAgent"
@@ -1099,6 +1100,7 @@ function UnreadNote({ note, onWithdraw }: { note: SteeredNote; onWithdraw?: (id:
 
 export function Transcript({
   turn,
+  chatId,
   onDecide,
   speaker,
   preview,
@@ -1122,7 +1124,26 @@ export function Transcript({
   subagents = [],
 }: TranscriptProps) {
   useT();
+  // What the thread draws at once. The rest of a long chat waits behind one
+  // button: 4184 blocks took 790 ms to mount, and nobody reads four thousand
+  // of them before scrolling (docs/69-chat-thread-performance.md, TP-5).
+  const [drawn, setDrawn] = useState(WINDOW_BLOCKS);
+  // A chat opened is a new thread: its window starts at the end again. Keyed by
+  // the chat and not by a block's id — block ids are positions (`user:0` is the
+  // first message of almost any chat), so they say nothing about who it is.
+  const [anchoredTo, setAnchoredTo] = useState(chatId ?? null);
+  if (anchoredTo !== (chatId ?? null)) {
+    setAnchoredTo(chatId ?? null);
+    setDrawn(WINDOW_BLOCKS);
+  }
+  const from = Math.max(0, turn.blocks.length - drawn);
+  // The whole thread is grouped anyway: the clock and the "Worked for" line
+  // read the turn's own start, which may sit above the window.
   const groups = group(turn.blocks);
+  const visible = from > 0 ? group(turn.blocks.slice(from)) : groups;
+  // Where the window begins among the groups: `workedFooter` reads both
+  // neighbours of a group, and only the full list knows the one above.
+  const shift = groups.length - visible.length;
   // Under a finished answer only, gathered from the whole last turn — a notice
   // after the answer does not hide them — and gone once the user says more.
   const lastAsked = turn.blocks.map((block) => block.kind).lastIndexOf("user");
@@ -1138,8 +1159,16 @@ export function Transcript({
   );
   return (
     <>
-      {groups.map((turnGroup, index) => (
-        <div className="turn" key={index}>
+      {from > 0 && (
+        <button type="button" className="chat-show-earlier" onClick={() => setDrawn((was) => was + WINDOW_BLOCKS)}>
+          {t("ui.chat.show_earlier")}
+        </button>
+      )}
+      {/* Keyed by the group's first block, not by its place: the window moves,
+          and an index would make React rebuild every group on each step — the
+          cost the window is here to remove. */}
+      {visible.map((turnGroup, index) => (
+        <div className="turn" key={turnGroup.blocks[0].id}>
           {turnGroup.role !== "notice" && (
             <div className={`role${turnGroup.role === "agent" ? " agent" : ""}`}>
               {turnGroup.role === "agent" ? (speaker ?? t("ui.chat.speaker.agent")) : t("ui.chat.speaker.you")}
@@ -1152,7 +1181,7 @@ export function Transcript({
                 run={block}
                 // Only the work at the very end is under way; a run the
                 // agent has already written past is finished.
-                live={turn.status === "running" && index === groups.length - 1 && at === items.length - 1}
+                live={turn.status === "running" && index === visible.length - 1 && at === items.length - 1}
                 onOpenProcess={onOpenProcess}
                 onOpenAgent={onOpenAgent}
               />
@@ -1179,9 +1208,9 @@ export function Transcript({
           )}
           {workedFooter(
             groups,
-            index,
+            index + shift,
             turn,
-            index === groups.length - 1 && (
+            index === visible.length - 1 && (
               <>
                 <Speed rate={averageSpeed(turn)} prefix="avg " />
                 <RunningProcesses ids={runningProcesses} onOpen={onOpenProcess} />
@@ -1363,6 +1392,7 @@ export function ChatPanel({
       >
         <Transcript
           turn={turn}
+          chatId={chatId}
           onDecide={onDecide}
           onOpenProcess={onOpenProcess}
           onOpenAgent={onOpenAgent}
@@ -1571,6 +1601,10 @@ function renderBlock(
       );
   }
 }
+
+/** How many blocks of a thread are drawn before it asks: the largest chat's
+ *  4184 took 790 ms to mount, and the tail is where the eye already is. */
+const WINDOW_BLOCKS = 300;
 
 /** The one decision a call inside a run has: none — an approval is the thread's. */
 const nothing = () => {};
