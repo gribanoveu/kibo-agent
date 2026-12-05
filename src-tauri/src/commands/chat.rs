@@ -27,7 +27,7 @@ use crate::domain::llm::{LlmMessage, LlmToolCall};
 use crate::domain::tools::{CodeSearchFn, Task, ToolPreview, ToolScope};
 use crate::domain::next_prompt::{self};
 use crate::domain::turn::{
-    ChatEventPayload, ChatEventSink, ChatStreamOutcome, ChatTurnEvent, PendingApproval, PendingToolCall, SteeringNote,
+    ChatEventPayload, ChatEventSink, ChatStreamOutcome, ChatTurnEvent, PausedTurn, PendingApproval, PendingToolCall, SteeringNote,
     ToolCallDecision, TurnFailure, TurnRecovery,
 };
 use crate::services::ai_tools::preview;
@@ -201,12 +201,16 @@ pub async fn chat_resume<R: Runtime>(
     let state = state.inner().clone();
     let (workspace, worktree_base) = state.chat_workspace(&chat_id)?;
     let session = state.session(&chat_id);
+    // The question is answered: the wait ends when the turn runs, and a refused
+    // admission gives the whole card back — the checkpoint with the journal id
+    // its resume writes on.
+    let paused = PausedTurn { turn_id: turn_id.clone(), checkpoint: checkpoint.clone() };
     let running = state.begin_resume(&chat_id, parallel_limit(), &workspace)?;
     if let Err(closed) = state.still_open(&workspace) {
         // `begin_resume` took the card's pause: given back while the turn
         // still counts as running, so no fresh start slips in between and
         // orphans the card.
-        session.paused.store(true, std::sync::atomic::Ordering::SeqCst);
+        session.set_paused(Some(paused));
         drop(running);
         return Err(ChatTurnError::Message(closed));
     }
@@ -434,7 +438,7 @@ pub fn chat_answer_mcp_question(id: String, answer: McpAnswer, questions: State<
 pub fn chat_cancel(chat_id: String, state: State<'_, Arc<AgentState>>) {
     let session = state.session(&chat_id);
     session.cancel.store(true, Ordering::SeqCst);
-    session.paused.store(false, Ordering::SeqCst);
+    session.set_paused(None);
 }
 
 /// Queues something the user typed while the turn was running. The id comes
@@ -618,7 +622,13 @@ where
             }
             other => ChatTurnError::Message(other.into()),
         })?;
-        session.paused.store(matches!(&outcome, ChatStreamOutcome::PendingApproval(_)), Ordering::SeqCst);
+        // The card's checkpoint is the window's to draw — and kept here too, so
+        // a window that goes away finds the question again (`chat_load`), with
+        // the journal id the resume must go on writing.
+        session.set_paused(match &outcome {
+            ChatStreamOutcome::PendingApproval(checkpoint) => Some(PausedTurn { turn_id: turn_id.clone(), checkpoint: checkpoint.clone() }),
+            _ => None,
+        });
         session.end_turn(turn_id, &outcome);
         Ok(outcome)
     })
@@ -786,6 +796,23 @@ mod tests {
         Arc::new(AgentState::default())
     }
 
+    /// A card waiting for its answer: the checkpoint a pause leaves in the
+    /// chat's handle, with the turn its resume goes on writing.
+    fn paused() -> PausedTurn {
+        PausedTurn {
+            turn_id: "c1/turn-1".into(),
+            checkpoint: PendingApproval {
+                history: vec![LlmMessage::user("go")],
+                round: 1,
+                budget_used: 0,
+                event_seq: 0,
+                calls: Vec::new(),
+                todos: Vec::new(),
+                reads: Default::default(),
+            },
+        }
+    }
+
     #[test]
     fn a_background_chat_saves_under_its_own_checkout() {
         crate::testing::with_app_dir("cmd-chat-save-own-root", || {
@@ -907,10 +934,10 @@ mod tests {
         let app = tauri::test::mock_app();
         app.manage(Arc::clone(&state));
 
-        state.session("c1").paused.store(true, Ordering::SeqCst);
+        state.session("c1").set_paused(Some(paused()));
         chat_cancel("c1".into(), app.state());
         assert!(state.session("c1").cancel.load(Ordering::SeqCst));
-        assert!(!state.session("c1").paused.load(Ordering::SeqCst), "stop releases a chat whose card was lost");
+        assert!(!state.session("c1").is_paused(), "stop releases a chat whose card was lost");
         assert!(!state.session("c2").cancel.load(Ordering::SeqCst), "the other chat's turn runs on");
 
         let id = chat_steer("use the helper".into(), None, None, "c2".into(), app.state());

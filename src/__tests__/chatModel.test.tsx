@@ -117,7 +117,7 @@ describe("the chip's current choice", () => {
 
 describe("a pick in the chat's chip", () => {
   test("an opened chat exposes its pin, and a pick is written to it", async () => {
-    results.chat_load = { id: "c1", messages: [], blocks: [], role: "assistant", model: { provider: "a", model: "ma" } };
+    results.chat_load = { record: { id: "c1", messages: [], blocks: [], role: "assistant", model: { provider: "a", model: "ma" } } };
     const { result } = renderHook(() => usePlainChat());
     await act(async () => {
       await result.current.open("c1");
@@ -145,7 +145,7 @@ describe("a pick in the chat's chip", () => {
   });
 
   test("the agent's chat carries its pin the same way", async () => {
-    results.chat_load = { id: "c1", messages: [], blocks: [], todos: [], model: { provider: "a", model: null } };
+    results.chat_load = { record: { id: "c1", messages: [], blocks: [], todos: [], model: { provider: "a", model: null } } };
     const { result } = renderHook(() => useAgentTurn());
     await act(async () => {
       await result.current.open("c1");
@@ -169,7 +169,7 @@ describe("a pick in the chat's chip", () => {
   });
 
   test("a saved chat keeps its pin through a later send, whatever the global choice", async () => {
-    results.chat_load = { id: "c1", messages: [], blocks: [], role: "assistant", model: { provider: "a", model: "ma" } };
+    results.chat_load = { record: { id: "c1", messages: [], blocks: [], role: "assistant", model: { provider: "a", model: "ma" } } };
     results.plain_chat_send = { status: "done", value: { text: "ok", history: [], todos: [] } };
     const choice = { providerId: "b", model: "mb", label: "b/mb" };
     const { result } = renderHook(() => usePlainChat(null, choice));
@@ -183,7 +183,7 @@ describe("a pick in the chat's chip", () => {
   });
 
   test("a saved agent chat keeps its pin through a later turn", async () => {
-    results.chat_load = { id: "c1", messages: [], blocks: [], todos: [], model: { provider: "a", model: "ma" } };
+    results.chat_load = { record: { id: "c1", messages: [], blocks: [], todos: [], model: { provider: "a", model: "ma" } } };
     results.chat_start = { status: "done", value: { text: "ok", todos: [], history: [{ role: "user", content: "again" }, { role: "assistant", content: "ok" }] } };
     const choice = { providerId: "b", model: "mb", label: "b/mb" };
     const { result } = renderHook(() => useAgentTurn({ choice }));
@@ -197,7 +197,7 @@ describe("a pick in the chat's chip", () => {
   });
 
   test("the cache-miss hint compares the chat's model, not the global choice", async () => {
-    results.chat_load = { id: "c1", messages: [], blocks: [], todos: [], model: { provider: "a", model: "ma" } };
+    results.chat_load = { record: { id: "c1", messages: [], blocks: [], todos: [], model: { provider: "a", model: "ma" } } };
     results.chat_start = new Promise(() => {});
     const { result, rerender } = renderHook(({ choice }) => useAgentTurn({ choice }), {
       initialProps: { choice: { providerId: "a", model: "ma", label: "a/ma" } },
@@ -228,7 +228,7 @@ describe("a pick in the chat's chip", () => {
   });
 
   test("the Chat mode cache-miss hint compares the chat's model too", async () => {
-    results.chat_load = { id: "c1", messages: [], blocks: [], role: "assistant", model: { provider: "a", model: "ma" } };
+    results.chat_load = { record: { id: "c1", messages: [], blocks: [], role: "assistant", model: { provider: "a", model: "ma" } } };
     results.plain_chat_send = new Promise(() => {});
     const { result, rerender } = renderHook(({ choice }) => usePlainChat(null, choice), {
       initialProps: { choice: { providerId: "a", model: "ma", label: "a/ma" } },
@@ -258,7 +258,7 @@ describe("a pick in the chat's chip", () => {
   });
 
   test("an old auto chat does not cry 'model switch' when its first stamp lands", async () => {
-    results.chat_load = { id: "c1", messages: [], blocks: [], todos: [] };
+    results.chat_load = { record: { id: "c1", messages: [], blocks: [], todos: [] } };
     let finishTurn: (value: unknown) => void = () => {};
     results.chat_start = new Promise((resolve) => {
       finishTurn = resolve;
@@ -302,7 +302,7 @@ describe("a pick in the chat's chip", () => {
   });
 
   test("an auto chat names the switch when its provider's pin moves in a neighbouring chat", async () => {
-    results.chat_load = { id: "c1", messages: [], blocks: [], todos: [], model: { provider: "a", model: null } };
+    results.chat_load = { record: { id: "c1", messages: [], blocks: [], todos: [], model: { provider: "a", model: null } } };
     results.chat_start = new Promise(() => {});
     const { result, rerender } = renderHook(
       ({ providerModels }) => useAgentTurn({ choice: { providerId: "b", model: "mb", label: "b/mb" }, providerModels }),

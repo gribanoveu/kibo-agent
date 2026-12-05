@@ -11,7 +11,9 @@ use tauri::State;
 use crate::domain::chat_record::{ChatGroup, ChatModel, ChatRecord, ChatSummary, GroupList};
 use crate::domain::llm::LlmMessage;
 use crate::domain::tools::Task;
+use crate::domain::turn::PendingApproval;
 use crate::infra::chat_store;
+use crate::services::chat_recovery::{self, Mode};
 use crate::services::{chat_title, llm_session};
 use crate::domain::ui_error::UiError;
 
@@ -34,19 +36,60 @@ pub async fn chat_list(
 }
 
 /// One conversation, restored. A turn that died with the app left its
-/// journal: with no turn of this chat running, the journal is replayed
-/// over the record and saved back at once (`services::chat_recovery`).
+/// journal: with no turn of this chat running, the journal is replayed over
+/// the record and saved back at once (`services::chat_recovery`). A turn that
+/// waits for its card is replayed the same way but keeps its journal, and the
+/// card comes back with it — a window that went away does not leave the chat
+/// refusing every start with the question gone.
 #[tauri::command]
-pub async fn chat_load(id: String, state: State<'_, Arc<AgentState>>) -> Result<ChatRecord, UiError> {
+pub async fn chat_load(id: String, state: State<'_, Arc<AgentState>>) -> Result<LoadedChat, UiError> {
     let state = Arc::clone(&state);
     blocking(move || {
         // Read here, beside the replay, not before the queue: a turn that
         // starts while this load waits must not be taken for a crash.
         let session = state.session(&id);
-        let busy = session.is_running() || session.paused.load(std::sync::atomic::Ordering::SeqCst);
-        crate::services::chat_recovery::load(&id, busy)
+        let mode = if session.is_running() {
+            Mode::Running
+        } else if session.is_paused() {
+            Mode::Paused
+        } else {
+            Mode::Crashed
+        };
+        let loaded = chat_recovery::load(&id, mode)?;
+        let paused = session.paused_turn().map(|paused| PausedCard {
+            turn_id: paused.turn_id,
+            // A turn whose transcript the window never journaled has no slice
+            // of its own: the record is the turns before it.
+            from: loaded.turn_start.unwrap_or_else(|| loaded.record.blocks.as_array().map_or(0, Vec::len)),
+            checkpoint: paused.checkpoint,
+        });
+        Ok::<_, UiError>(LoadedChat { record: loaded.record, paused })
     })
     .await
+}
+
+/// A chat as the window opens it: its record, and — when a turn of this
+/// process waits for its card — what it takes to draw the question again.
+#[derive(serde::Serialize)]
+pub struct LoadedChat {
+    pub record: ChatRecord,
+    /// `None` for a chat with no question open — and for Chat mode's, whose
+    /// pauses live in `PlainChatState`, which this load does not read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paused: Option<PausedCard>,
+}
+
+/// A waiting turn as a fresh window finds it: the checkpoint to draw the card
+/// again, the journal id the resume must go on writing — a fresh id would
+/// start its journal from nothing and journal the history twice — and how
+/// many blocks of the record came before the turn, where its own slice joins
+/// the transcript.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PausedCard {
+    pub turn_id: String,
+    pub from: usize,
+    pub checkpoint: PendingApproval,
 }
 
 /// The turn's transcript so far, written by the window at each round's
@@ -96,7 +139,7 @@ pub async fn chat_save(
     blocking(move || {
         // Read here, beside the write, not before the queue: the next turn
         // may start while this save waits, and its journal must survive.
-        let mid_turn = session.is_running() || session.paused.load(std::sync::atomic::Ordering::SeqCst);
+        let mid_turn = session.is_running() || session.is_paused();
         let first = !chat_store::exists(&id).map_err(UiError::from)?;
         let branch = crate::infra::git_head::current_branch(&workspace);
         let saved = if mid_turn {
@@ -288,8 +331,26 @@ fn cleanup_worktree(id: &str, state: &AgentState) -> Result<(), UiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::turn::PausedTurn;
     use crate::testing::temp_dir;
     use std::path::{Path, PathBuf};
+
+    /// A card waiting for its answer: the checkpoint a pause leaves in the
+    /// chat's handle, with the turn its resume goes on writing.
+    fn paused() -> PausedTurn {
+        PausedTurn {
+            turn_id: "c1/turn-1".into(),
+            checkpoint: PendingApproval {
+                history: vec![LlmMessage::user("go")],
+                round: 1,
+                budget_used: 0,
+                event_seq: 0,
+                calls: Vec::new(),
+                todos: Vec::new(),
+                reads: Default::default(),
+            },
+        }
+    }
 
     fn save_agent(id: &str, workspace: &Path) {
         let shown = crate::infra::paths::canonicalize_plain(workspace).unwrap();
@@ -404,7 +465,8 @@ mod tests {
             let _running = state.begin_running("c1", 3, &root).unwrap();
 
             let record = tauri::async_runtime::block_on(chat_load("c1".into(), app.state())).unwrap();
-            assert_eq!(record.messages, vec![LlmMessage::user("go")]);
+            assert_eq!(record.record.messages, vec![LlmMessage::user("go")]);
+            assert!(record.paused.is_none(), "a running turn has no card to hand back");
             assert_eq!(chat_store::journal_entries("c1").unwrap().len(), 1, "the journal stays");
         });
     }
@@ -424,7 +486,7 @@ mod tests {
             state.set_workspace_for_test(root.clone());
             chat_store::save("c1", &root.display().to_string(), &[LlmMessage::user("go")], &serde_json::json!([]), &[], None, None, None).unwrap();
             chat_store::journal_append("c1", "c1/turn-1", "snapshot", &serde_json::to_value(vec![LlmMessage::user("go")]).unwrap(), 1).unwrap();
-            state.session("c1").paused.store(true, std::sync::atomic::Ordering::SeqCst);
+            state.session("c1").set_paused(Some(paused()));
 
             tauri::async_runtime::block_on(chat_save(
                 app.state(),
@@ -442,7 +504,7 @@ mod tests {
             assert_eq!(chat_store::load("c1").unwrap().plan.as_deref(), Some("# Edited at the card"));
 
             // The turn ends: the next save folds it.
-            state.session("c1").paused.store(false, std::sync::atomic::Ordering::SeqCst);
+            state.session("c1").set_paused(None);
             tauri::async_runtime::block_on(chat_save(
                 app.state(),
                 "c1".into(),
@@ -539,6 +601,125 @@ mod tests {
             chat_store::set_model("c1", &ChatModel { provider: "b".into(), model: None }).unwrap();
             save();
             assert_eq!(chat_store::model("c1").unwrap(), Some(ChatModel { provider: "b".into(), model: None }), "a pick stands");
+        });
+    }
+
+    /// The bug this keeps fixed: a window that went away during a card left the
+    /// chat refused at every start ("waiting for approval") with no question
+    /// left to answer, and nothing short of quitting the app helped. The pause
+    /// is kept in the process now, and the next window opens the chat with the
+    /// card again — over the paused turn's own transcript — and answers it.
+    #[test]
+    fn a_window_that_went_away_finds_its_card_again() {
+        use tauri::Manager;
+        crate::testing::with_app_dir("cmd-pause-reopened", || {
+            let call = serde_json::json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"w1","function":{"name":"writeFile","arguments":"{\"path\":\"new.txt\",\"content\":\"x\\n\"}"}}]}}]});
+            let usage = serde_json::json!({"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}});
+            crate::testing::spending_provider_on(crate::infra::llm_providers::stub_server(format!("data: {call}\n\ndata: {usage}\n\ndata: [DONE]\n\n")));
+            let root = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-pause-reopened-root")).unwrap();
+            chat_store::save("c1", &root.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([{ "kind": "user", "id": "user:0", "text": "hi" }]), &[], None, None, None).unwrap();
+            let state = Arc::new(AgentState::default());
+            state.register_open(root.clone());
+            state.set_workspace_for_test(root.clone());
+            let app = tauri::test::mock_app();
+            app.manage(Arc::clone(&state));
+
+            let paused = tauri::async_runtime::block_on(super::super::chat::chat_start(
+                app.handle().clone(),
+                app.state(),
+                "c1/turn-1".into(),
+                "c1".into(),
+                vec![LlmMessage::user("hi")],
+                Vec::new(),
+                None,
+                None,
+            ));
+            let Ok(crate::domain::turn::ChatStreamOutcome::PendingApproval(_)) = paused else {
+                panic!("expected a pause: {paused:?}")
+            };
+            // The window journals its half of the turn before the card shows.
+            tauri::async_runtime::block_on(chat_journal_blocks(
+                "c1".into(),
+                "c1/turn-1".into(),
+                serde_json::json!([
+                    { "kind": "user", "id": "user:0", "text": "hi" },
+                    { "kind": "message", "id": "message:1:1", "round": 1, "text": "writing" }
+                ]),
+                Vec::new(),
+                None,
+                1,
+            ))
+            .unwrap();
+
+            // That window is gone; a new one opens the chat.
+            let loaded = tauri::async_runtime::block_on(chat_load("c1".into(), app.state())).unwrap();
+            let card = loaded.paused.expect("the question is handed back");
+            assert_eq!(card.turn_id, "c1/turn-1", "the resume goes on writing that turn");
+            assert_eq!(card.from, 1, "its own slice begins after the saved turn");
+            assert_eq!(card.checkpoint.calls[0].id, "w1");
+            let blocks = loaded.record.blocks.as_array().unwrap();
+            assert_eq!(blocks[1]["text"], "hi", "the paused turn is drawn again");
+            assert_eq!(blocks[2]["text"], "writing");
+            assert_eq!(chat_store::journal_entries("c1").unwrap().len(), 2, "and its journal waits for the resume");
+
+            // Answering the card runs the call it asked about.
+            let resumed = tauri::async_runtime::block_on(super::super::chat::chat_resume(
+                app.handle().clone(),
+                app.state(),
+                card.turn_id.clone(),
+                "c1".into(),
+                card.checkpoint,
+                vec![crate::domain::turn::ToolCallDecision { id: "w1".into(), approved: true, reason: None }],
+                None,
+            ));
+            assert!(resumed.is_ok(), "{resumed:?}");
+            assert_eq!(std::fs::read_to_string(root.join("new.txt")).unwrap(), "x\n");
+            // Counted from where the pause left it: base and the resumed
+            // round, no second base of the whole history, and nothing under a
+            // turn of the new window's own.
+            assert_eq!(chat_store::journal_message_count("c1", "c1/turn-1").unwrap(), 3);
+            assert_eq!(chat_store::journal_message_count("c1", "c1/turn-0").unwrap(), 0);
+        });
+    }
+
+    /// A pause whose transcript the window never journaled — it went away
+    /// before writing it — still comes back as a card, over the record's own
+    /// turns, and the resumed turn's slice begins after them.
+    #[test]
+    fn a_pause_without_a_journalled_transcript_starts_after_the_saved_blocks() {
+        use tauri::Manager;
+        crate::testing::with_app_dir("cmd-pause-no-blocks", || {
+            let call = serde_json::json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"w1","function":{"name":"writeFile","arguments":"{\"path\":\"new.txt\",\"content\":\"x\"}"}}]}}]});
+            let usage = serde_json::json!({"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}});
+            crate::testing::spending_provider_on(crate::infra::llm_providers::stub_server(format!("data: {call}\n\ndata: {usage}\n\ndata: [DONE]\n\n")));
+            let root = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-pause-no-blocks-root")).unwrap();
+            let blocks = serde_json::json!([
+                { "kind": "user", "id": "user:0", "text": "first" },
+                { "kind": "message", "id": "message:1:1", "round": 1, "text": "answered" }
+            ]);
+            chat_store::save("c2", &root.display().to_string(), &[LlmMessage::user("first"), LlmMessage::assistant("answered"), LlmMessage::user("go")], &blocks, &[], None, None, None).unwrap();
+            let state = Arc::new(AgentState::default());
+            state.register_open(root.clone());
+            state.set_workspace_for_test(root.clone());
+            let app = tauri::test::mock_app();
+            app.manage(Arc::clone(&state));
+
+            let paused = tauri::async_runtime::block_on(super::super::chat::chat_start(
+                app.handle().clone(),
+                app.state(),
+                "c2/turn-1".into(),
+                "c2".into(),
+                vec![LlmMessage::user("first"), LlmMessage::assistant("answered"), LlmMessage::user("go")],
+                Vec::new(),
+                None,
+                None,
+            ));
+            assert!(matches!(paused, Ok(crate::domain::turn::ChatStreamOutcome::PendingApproval(_))), "{paused:?}");
+
+            let loaded = tauri::async_runtime::block_on(chat_load("c2".into(), app.state())).unwrap();
+            let card = loaded.paused.expect("the question is handed back");
+            assert_eq!(card.from, 2, "the resumed turn's slice begins after the two saved blocks");
+            assert_eq!(loaded.record.blocks.as_array().unwrap().len(), 2, "and the transcript is the record's own");
         });
     }
 

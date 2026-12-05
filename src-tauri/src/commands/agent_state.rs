@@ -4,7 +4,7 @@
 use crate::domain::turn::TurnBusy;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
 
 
@@ -12,7 +12,7 @@ use crate::domain::conversation_mode::{ConversationMode, PickedMode};
 use crate::domain::workspace::WorkspaceError;
 use crate::domain::tools::ApprovalPolicy;
 use crate::domain::next_prompt::{FinishedTurn, TurnFeatures};
-use crate::domain::turn::{ChatEventPayload, ChatStreamOutcome};
+use crate::domain::turn::{ChatEventPayload, ChatStreamOutcome, PausedTurn};
 use crate::services::llm_chat::SteeringQueue;
 use crate::domain::ui_error::UiError;
 
@@ -39,8 +39,12 @@ pub(crate) struct SessionHandle {
     /// disagree because one lock holds both. Only turns in the same checkout
     /// share files and a git index.
     pub(super) running_root: Mutex<Option<PathBuf>>,
-    /// A paused turn still owns the chat's history until its card is resumed.
-    pub(super) paused: AtomicBool,
+    /// The turn waiting for its card — the checkpoint, and the journal id its
+    /// resume writes on — until it is answered or stopped. Kept here and not
+    /// only in the window: the window can be replaced (closed and opened
+    /// again, reloaded, restarted after its webview died), and the question
+    /// has to be findable by the next one (`chat_load`).
+    pub(super) paused: Mutex<Option<PausedTurn>>,
     /// The folder an unsaved chat's first turn started in (F-8.7): until its
     /// record names it, the chat belongs there, not to whichever folder the
     /// window has made active since — its first save, its "always allow",
@@ -78,6 +82,22 @@ impl Drop for RunningTurn {
 impl SessionHandle {
     pub(super) fn is_running(&self) -> bool {
         self.running_root.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).is_some()
+    }
+
+    pub(super) fn is_paused(&self) -> bool {
+        self.paused.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).is_some()
+    }
+
+    /// The waiting turn whole: its checkpoint and the journal id its resume
+    /// goes on writing.
+    pub(super) fn paused_turn(&self) -> Option<PausedTurn> {
+        self.paused.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    /// Sets or clears the wait — a pause that ends, a resume, a fresh start, a
+    /// stop: the four ways a card goes.
+    pub(super) fn set_paused(&self, turn: Option<PausedTurn>) {
+        *self.paused.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = turn;
     }
 
     // The next-prompt journal's side of a turn. A poisoned lock costs the
@@ -192,7 +212,7 @@ impl AgentState {
         if handle.is_running() {
             return Err(TurnBusy::Running.into());
         }
-        if !resume && handle.paused.load(Ordering::SeqCst) {
+        if !resume && handle.is_paused() {
             return Err(TurnBusy::Waiting.into());
         }
         let running = sessions.values().filter(|s| s.is_running()).count() as u32;
@@ -200,7 +220,7 @@ impl AgentState {
             return Err(TurnBusy::LimitReached { running }.into());
         }
         *handle.running_root.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(workspace.to_path_buf());
-        handle.paused.store(false, Ordering::SeqCst);
+        handle.set_paused(None);
         Ok(RunningTurn(handle))
     }
 
@@ -441,6 +461,7 @@ impl AgentState {
 mod tests {
     use super::*;
     use crate::domain::turn::SteeringNote;
+    use std::sync::atomic::Ordering;
     
     use crate::testing::temp_dir;
     use std::path::Path;
