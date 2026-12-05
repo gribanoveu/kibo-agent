@@ -405,7 +405,11 @@ fn offers_search(turn: &Turn, history: &[LlmMessage]) -> bool {
     match turn.place {
         Place::Folder { mode, web, .. } => {
             offer::offered_here(mode, web.is_some(), &turn.features, ToolName::ToolSearch)
-                && !crate::services::llm_chat::up_front(mode, turn.mcp, web.is_some(), &turn.features, history, turn.session.context_limit)
+                // The same question the request answers: a big server has
+                // `toolSearch` offered even beside a declared set
+                // (`docs/72-tool-count-cap.md`).
+                && (!crate::services::llm_chat::up_front(mode, turn.mcp, web.is_some(), &turn.features, history, turn.session.context_limit)
+                    || turn.mcp.has_search_only())
         }
         Place::Chat { .. } => false,
     }

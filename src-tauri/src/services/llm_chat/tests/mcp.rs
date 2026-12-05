@@ -198,6 +198,215 @@ fn a_deferred_server_is_declared_up_front_while_it_fits() {
     assert!(!tools.contains(&"mcp__tracker__purge".to_string()), "hidden stays hidden: {tools:?}");
 }
 
+/// `count` servers of ten tools each — the per-server ceiling exactly, so
+/// that the count of the whole request is what decides.
+fn ten_tool_servers(prefix: &str, exposure: crate::domain::mcp::Exposure, count: usize) -> Vec<crate::domain::mcp::ConnectedServer> {
+    use crate::domain::mcp::{ConnectedServer, McpServerConfig, McpTool};
+    (0..count)
+        .map(|s| ConnectedServer {
+            name: format!("{prefix}{s}"),
+            config: McpServerConfig { exposure: Some(exposure), ..Default::default() },
+            client: Arc::new(Echo),
+            tools: (0..10)
+                .map(|i| McpTool {
+                    name: format!("t{i}"),
+                    description: "Does a thing.".into(),
+                    input_schema: serde_json::json!({"type": "object"}),
+                    ..Default::default()
+                })
+                .collect(),
+            instructions: None,
+        })
+        .collect()
+}
+
+/// The count ceiling (`docs/72-tool-count-cap.md`): a waiting set whose
+/// schemas fit the window is still left behind the search when declaring it
+/// would put more than `MAX_DECLARED_TOOLS` in the request — and a set that
+/// fits is declared whole.
+#[test]
+fn a_waiting_set_that_would_fill_the_request_past_the_cap_waits_for_the_search() {
+    use crate::domain::compaction::MAX_DECLARED_TOOLS;
+    // A tenth of 200k is far more than these small schemas cost: only the count decides here.
+    let declared = |label: &str, servers: usize| {
+        let mut h = harness(label, vec![text("hi")]);
+        h.mcp = McpTools::new(ten_tool_servers("w", crate::domain::mcp::Exposure::Deferred, servers));
+        h.session.context_limit = Some(200_000);
+        h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+        tool_names(&h.provider.requests()[0])
+    };
+    let of_first_need = declared("mcp-cap-none", 0).len();
+    let fits = (MAX_DECLARED_TOOLS - of_first_need) / 10;
+
+    let at_the_cap = declared("mcp-cap-at", fits);
+    assert!(at_the_cap.contains(&"mcp__w0__t0".to_string()), "{}", at_the_cap.len());
+    assert!(!at_the_cap.contains(&"toolSearch".to_string()), "nothing waits at the cap");
+
+    let over = declared("mcp-cap-over", fits + 1);
+    assert!(over.iter().all(|name| !name.starts_with("mcp__w")), "{over:?}");
+    assert!(over.contains(&"toolSearch".to_string()) && over.contains(&"callTool".to_string()), "{over:?}");
+}
+
+/// The servers' direct tools are counted with the waiting set — the model
+/// sees one list, and what the request carries anyway has to leave room
+/// (`docs/72-tool-count-cap.md`, decision 2). The direct servers are as many
+/// as the servers' own budget allows, so the waiting set is what the ceiling
+/// is put against.
+#[test]
+fn the_direct_servers_tools_are_counted_with_the_waiting_set() {
+    use crate::domain::compaction::MAX_DECLARED_TOOLS;
+    use crate::domain::mcp::DECLARED_RESERVE;
+    let declared = |label: &str, direct_servers: usize, waiting_servers: usize| {
+        let mut h = harness(label, vec![text("hi")]);
+        let mut servers = ten_tool_servers("d", crate::domain::mcp::Exposure::Direct, direct_servers);
+        servers.extend(ten_tool_servers("w", crate::domain::mcp::Exposure::Deferred, waiting_servers));
+        h.mcp = McpTools::new(servers);
+        h.session.context_limit = Some(200_000);
+        h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+        tool_names(&h.provider.requests()[0])
+    };
+    let of_first_need = declared("mcp-direct-none", 0, 0).len();
+    let direct_servers = (MAX_DECLARED_TOOLS - DECLARED_RESERVE) / 10;
+    let direct = direct_servers * 10;
+    // One server more than the room left counts alone: without the direct ones it fits.
+    let waiting_servers = (MAX_DECLARED_TOOLS - of_first_need - direct) / 10 + 1;
+
+    let over = declared("mcp-direct-over", direct_servers, waiting_servers);
+    assert!(over.contains(&"mcp__d0__t0".to_string()), "the direct servers stay: {}", over.len());
+    assert!(over.iter().all(|name| !name.starts_with("mcp__w")), "{over:?}");
+    assert!(over.contains(&"toolSearch".to_string()) && over.contains(&"callTool".to_string()), "{over:?}");
+}
+
+/// The reserve set aside for the app's own tools covers the widest set that
+/// exists — every mode, web on, every feature on — and the two wrappers a
+/// conversation in search mode carries besides (`docs/72-tool-count-cap.md`).
+#[test]
+fn the_reserve_covers_the_widest_set_of_the_apps_own_tools() {
+    use crate::domain::conversation_mode::ConversationMode;
+    use crate::domain::features::Features;
+    use crate::domain::mcp::DECLARED_RESERVE;
+    let modes = ConversationMode::ALL.to_vec();
+    let widest = modes
+        .into_iter()
+        .flat_map(|mode| [false, true].map(move |web| (mode, web)))
+        .map(|(mode, web)| tool_definitions_for(mode, &McpTools::default(), web, &Features::all(), &[], Some(200_000)).len())
+        .max()
+        .expect("a mode");
+    assert!(widest + 2 <= DECLARED_RESERVE, "{widest} tools of first need and two wrappers against a reserve of {DECLARED_RESERVE}");
+}
+
+/// An unknown name in a turn that declares its waiting set still says where
+/// the search is: a big server beside a declared set offers `toolSearch`, so
+/// the advice holds (`docs/72-tool-count-cap.md`).
+#[test]
+fn an_unknown_name_is_told_about_the_search_beside_a_declared_set() {
+    let script = vec![asks(vec![wants("u1", "noSuchTool", "{}")]), text("done")];
+    let mut h = harness("mcp-big-search-advice", script);
+    h.mcp = McpTools::new(vec![crate::domain::mcp::ConnectedServer {
+        name: "big".into(),
+        config: crate::domain::mcp::McpServerConfig { exposure: Some(crate::domain::mcp::Exposure::Direct), ..Default::default() },
+        client: Arc::new(Echo),
+        tools: (0..11)
+            .map(|i| crate::domain::mcp::McpTool { name: format!("t{i}"), description: "Does a thing.".into(), ..Default::default() })
+            .collect(),
+        instructions: None,
+    }]);
+    h.session.context_limit = Some(200_000);
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+
+    let said = h.provider.requests()[1]
+        .messages
+        .iter()
+        .find(|message| message.tool_call_id.as_deref() == Some("u1"))
+        .and_then(|message| message.content.clone())
+        .expect("the result");
+    assert!(said.contains("find it with `toolSearch` first"), "{said}");
+}
+
+/// A big server does not push the rest of the waiting set out of the
+/// declaration: its schemas are not part of what the share and the count
+/// are asked about — they are the search's either way
+/// (`docs/72-tool-count-cap.md`).
+#[test]
+fn a_big_server_does_not_send_the_others_to_the_search() {
+    use crate::domain::mcp::{ConnectedServer, Exposure, McpServerConfig, McpTool};
+    let tool = |name: String, schema: serde_json::Value| McpTool {
+        name,
+        description: "Does a thing.".into(),
+        input_schema: schema,
+        ..Default::default()
+    };
+    let plain = || serde_json::json!({"type": "object"});
+    // Schemas the window's share cannot hold, once the big server is counted with them.
+    let wide = || {
+        serde_json::json!({
+            "type": "object",
+            "properties": { "x": { "type": "string", "description": "x".repeat(3000) } }
+        })
+    };
+    let server = |name: &str, exposure: Exposure, tools: Vec<McpTool>| ConnectedServer {
+        name: name.into(),
+        config: McpServerConfig { exposure: Some(exposure), ..Default::default() },
+        client: Arc::new(Echo),
+        tools,
+        instructions: None,
+    };
+    let mut h = harness("mcp-big-server-share", vec![text("hi")]);
+    h.mcp = McpTools::new(vec![
+        server("small", Exposure::Deferred, (0..3).map(|i| tool(format!("s{i}"), plain())).collect()),
+        server("big", Exposure::Direct, (0..11).map(|i| tool(format!("b{i}"), wide())).collect()),
+    ]);
+    // A share the tools of first need and the small server fit, and the big one's schemas do not.
+    h.session.context_limit = Some(30_000);
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+
+    let names = tool_names(&h.provider.requests()[0]);
+    assert!(names.contains(&"mcp__small__s0".to_string()), "the small one is still declared: {names:?}");
+    assert!(names.iter().all(|name| !name.starts_with("mcp__big__")), "{names:?}");
+    assert!(names.contains(&"toolSearch".to_string()) && names.contains(&"callTool".to_string()), "{names:?}");
+}
+
+/// A server past the per-server ceiling waits for the search even in a
+/// conversation that declares the rest of its waiting set up front
+/// (`docs/72-tool-count-cap.md`): the model sees the small server's tools and
+/// finds the big one's, and the prompt says where they went.
+#[test]
+fn a_big_server_waits_for_the_search_while_a_small_one_is_declared() {
+    use crate::domain::mcp::{ConnectedServer, Exposure, McpServerConfig, McpTool};
+    let tools = |prefix: &str, count: usize| -> Vec<McpTool> {
+        (0..count)
+            .map(|i| McpTool {
+                name: format!("{prefix}{i}"),
+                description: "Does a thing.".into(),
+                input_schema: serde_json::json!({"type": "object"}),
+                ..Default::default()
+            })
+            .collect()
+    };
+    let server = |name: &str, exposure: Exposure, tools: Vec<McpTool>| ConnectedServer {
+        name: name.into(),
+        config: McpServerConfig { exposure: Some(exposure), ..Default::default() },
+        client: Arc::new(Echo),
+        tools,
+        instructions: None,
+    };
+    let mut h = harness("mcp-big-server", vec![text("hi")]);
+    h.mcp = McpTools::new(vec![
+        server("small", Exposure::Deferred, tools("s", 3)),
+        server("big", Exposure::Direct, tools("b", 11)),
+    ]);
+    h.session.context_limit = Some(200_000);
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+
+    let names = tool_names(&h.provider.requests()[0]);
+    assert!(names.contains(&"mcp__small__s0".to_string()), "the small one is declared: {names:?}");
+    assert!(names.iter().all(|name| !name.starts_with("mcp__big__")), "{names:?}");
+    assert!(names.contains(&"toolSearch".to_string()) && names.contains(&"callTool".to_string()), "{names:?}");
+
+    let said: String = h.provider.requests()[0].messages.iter().filter_map(|m| m.content.clone()).collect::<Vec<_>>().join("\n");
+    assert!(said.contains("11 tools found with toolSearch"), "the prompt names the way to them: {said}");
+}
+
 /// A deferred server declared up front is named as declared: the prompt must
 /// not send the model looking for tools it can already see
 /// (`docs/69-tool-call-wrapper.md`, CW-5 review).
