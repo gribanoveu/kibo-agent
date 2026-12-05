@@ -802,11 +802,57 @@
 }
 
 
+/* The version and the icon that asks GitHub again share one line: About's only
+   other accent is the footer's step, so asking is a glyph (`docs/71-auto-update.md`). */
+.sidebar-about-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
 .sidebar-about-version {
-  margin: 0 0 8px;
+  margin: 0;
   font-size: var(--fs-md);
   font-weight: 500;
   color: var(--text);
+}
+
+.sidebar-about-check {
+  /* Against the row's right edge, opposite the version it asks about. */
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+
+.sidebar-about-check:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.sidebar-about-check:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+/* A check in the air turns the glyph, so the press answers at once. */
+.sidebar-about-check.checking svg {
+  animation: sidebar-about-spin 900ms linear infinite;
+}
+
+@keyframes sidebar-about-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 .sidebar-about-note {
   margin: 0;
@@ -814,43 +860,64 @@
   color: var(--text-dim);
 }
 
-/* The update, in About: what was released, then Check now (`docs/71-auto-update.md`). */
+/* The update, in About: what was released, its announcement as a list, and one
+   row of actions (`docs/71-auto-update.md`). */
 .sidebar-about-update {
   margin-top: 14px;
   padding-top: 12px;
   border-top: 1px solid var(--border-soft);
 }
 
-.sidebar-about-notes {
+.sidebar-about-update-title {
   margin: 0 0 10px;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* The released version, as the way to its page: no frame, the heading's own type. */
+.sidebar-about-title-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sidebar-about-title-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.sidebar-about-notes {
+  display: grid;
+  gap: 5px;
+  margin: 0 0 14px;
+  padding-left: 18px;
   font-size: var(--fs-md);
   line-height: 1.5;
-  color: var(--text);
-  white-space: pre-line;
+  color: var(--text-dim);
 }
 
-.sidebar-about-check {
-  font-size: var(--fs-md);
-}
-
-.sidebar-about-action {
-  margin-bottom: 10px;
+.sidebar-about-notes li::marker {
+  color: var(--text-faint);
 }
 
 .sidebar-about-progress {
-  position: relative;
   display: flex;
+  flex: 1 1 120px;
   flex-direction: column;
-  gap: 6px;
-  margin: 0 0 10px;
-  overflow: hidden;
-  font-size: var(--fs-md);
+  gap: 5px;
+  min-width: 0;
+  font-size: var(--fs-sm);
   color: var(--text-dim);
 }
 
 .sidebar-about-progress-bar {
   display: block;
   height: 3px;
-  background: var(--accent);
   border-radius: 2px;
+  background: var(--accent);
 }

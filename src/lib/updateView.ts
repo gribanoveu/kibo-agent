@@ -11,8 +11,11 @@ export function shownUpdate(state: UpdateState, dismissed: string | null): Updat
   switch (state.state) {
     case "idle":
     case "checking":
-    case "installing":
       return null;
+    // The window is still on screen while the bundle is replaced, and a press
+    // that emptied the bar read as the app dying: it says so until it closes.
+    case "installing":
+      return state;
     case "available":
       return state.update.version === dismissed ? null : state;
     case "downloading":

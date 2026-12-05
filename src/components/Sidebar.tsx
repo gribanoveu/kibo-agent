@@ -25,6 +25,7 @@ import {
   Pin,
   PinOff,
   Plus,
+  RefreshCw,
   Search,
   X,
   Settings,
@@ -100,50 +101,59 @@ const shownBy = (chat: ChatSummary, filter: Filter, wanted: string) =>
 const isStringArray = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string");
 
 /**
- * The same next step the strip offers, so About is a place the update can be
- * taken from in every mode and on every page — a background process or a
- * terminal is what keeps the strip to the chat (`docs/71-auto-update.md`).
+ * What About says of the update under its title — the progress of a download,
+ * the reason a step failed, or a running turn the restart would stop. The
+ * buttons are not here: they are the modal's footer and the icon beside its
+ * version (`docs/71-auto-update.md`), so About never holds two accents.
  */
-function aboutUpdateAction(update: UpdateAbout) {
+function aboutUpdateSaid(update: UpdateAbout) {
   const state = update.state;
-  if (state === null || state.state === "installing" || state.state === "idle" || state.state === "checking") return null;
-  if (state.state === "downloading") {
-    const received = sizeLabel(state.received) ?? sizeLabel(0) ?? "";
+  if (state?.state === "downloading") {
+    const received = sizeLabel(state.received) ?? "";
     const total = sizeLabel(state.total);
     const fraction = progressFraction(state.received, state.total);
     return (
-      <p className="sidebar-about-progress">
+      <span className="sidebar-about-progress">
         <span>{total === null ? t("ui.updates.progress.unknown", { received }) : t("ui.updates.progress", { received, total })}</span>
-        {fraction !== null && <span className="sidebar-about-progress-bar" style={{ width: `${Math.round(fraction * 100)}%` }} />}
-      </p>
+        {fraction === null ? null : <span className="sidebar-about-progress-bar" style={{ width: `${Math.round(fraction * 100)}%` }} />}
+      </span>
     );
   }
-  if (state.state === "ready") {
-    return (
-      <>
-        {update.running && <p className="sidebar-about-note">{t("ui.updates.busy_turn")}</p>}
-        <button type="button" className="btn btn-primary sidebar-about-action" onClick={update.onInstall}>
-          {t("ui.updates.install")}
-        </button>
-      </>
-    );
-  }
-  if (state.state === "failed") {
-    return (
-      <>
-        <p className="sidebar-about-note">{errorText(state.error)}</p>
-        <button type="button" className="btn btn-primary sidebar-about-action" onClick={update.onDownload}>
-          {t("ui.updates.retry")}
-        </button>
-      </>
-    );
-  }
-  const size = update.latest ? sizeLabel(update.latest.size) : null;
-  return (
-    <button type="button" className="btn btn-primary sidebar-about-action" onClick={update.onDownload}>
+  if (state?.state === "failed") return <p className="sidebar-about-note">{errorText(state.error)}</p>;
+  if (state?.state === "ready" && update.running) return <p className="sidebar-about-note">{t("ui.updates.busy_turn")}</p>;
+  return null;
+}
+
+/**
+ * The one step that moves the update forward, as the footer's accent: the
+ * download, its retry, or the restart. `null` while there is nothing to press
+ * — no release known, a download under way, or the install already begun.
+ */
+function aboutUpdateButton(update: UpdateAbout | undefined) {
+  const size = update?.latest ? sizeLabel(update.latest.size) : null;
+  const download = (
+    <button type="button" className="btn btn-primary" onClick={update?.onDownload}>
       {size === null ? t("ui.updates.download") : t("ui.updates.download.size", { size })}
     </button>
   );
+  switch (update?.state?.state) {
+    case "ready":
+      return (
+        <button type="button" className="btn btn-primary" onClick={update.onInstall}>
+          {t("ui.updates.install")}
+        </button>
+      );
+    case "failed":
+      return (
+        <button type="button" className="btn btn-primary" onClick={update.onDownload}>
+          {t("ui.updates.retry")}
+        </button>
+      );
+    case "available":
+      return download;
+    default:
+      return null;
+  }
 }
 
 type Props = {
@@ -607,30 +617,72 @@ export function Sidebar({
         open={aboutOpen}
         onClose={() => setAboutOpen(false)}
         footer={
-          <button
-            type="button"
-            className="btn btn-primary"
-            title={update?.latest?.link ?? RELEASES}
-            onClick={() => void openExternal(update?.latest?.link ?? RELEASES)}
-          >
-            {t("ui.shell.about.download")}
-          </button>
+          <>
+            <button type="button" className="btn btn-ghost" onClick={() => setAboutOpen(false)}>
+              {t("ui.common.close")}
+            </button>
+            {aboutUpdateButton(update) ?? (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                title={update?.latest?.link ?? RELEASES}
+                onClick={() => void openExternal(update?.latest?.link ?? RELEASES)}
+              >
+                {t("ui.shell.about.download")}
+              </button>
+            )}
+          </>
         }
       >
-        <p className="sidebar-about-version">{t("ui.shell.about.version", { version: version ?? "…" })}</p>
-        <p className="sidebar-about-note">{t("ui.shell.about.note")}</p>
-        <div className="sidebar-about-update">
-          {update?.latest && (
-            <>
-              <p className="sidebar-about-version">{t("ui.updates.available", { version: update.latest.version })}</p>
-              {announcement && <p className="sidebar-about-notes">{announcement}</p>}
-              {aboutUpdateAction(update)}
-            </>
-          )}
-          <button type="button" className="btn btn-ghost sidebar-about-check" disabled={update?.checking} onClick={update?.onCheck}>
-            {update?.checking ? t("ui.updates.checking") : t("ui.updates.check_now")}
+        {/* The version and the check share a line: asking again is an icon, not a second accent. */}
+        <div className="sidebar-about-head">
+          <p className="sidebar-about-version">{t("ui.shell.about.version", { version: version ?? "…" })}</p>
+          <button
+            type="button"
+            className={`sidebar-about-check${update?.checking ? " checking" : ""}`}
+            disabled={update?.checking}
+            title={update?.checking ? t("ui.updates.checking") : t("ui.updates.check_now")}
+            aria-label={update?.checking ? t("ui.updates.checking") : t("ui.updates.check_now")}
+            onClick={update?.onCheck}
+          >
+            <RefreshCw size={13} aria-hidden />
           </button>
         </div>
+        {update?.latest ? (
+          <section className="sidebar-about-update">
+            <h3 className="sidebar-about-update-title">
+              {/* The release's own page, where the announcement also lives: the
+                  footer's accent is the step itself, so the page is a link. */}
+              {update.latest.link ? (
+                <button
+                  type="button"
+                  className="sidebar-about-title-link"
+                  title={update.latest.link}
+                  onClick={() => void openExternal(update.latest?.link ?? RELEASES)}
+                >
+                  {t("ui.updates.available", { version: update.latest.version })}
+                </button>
+              ) : (
+                t("ui.updates.available", { version: update.latest.version })
+              )}
+            </h3>
+            {announcement && (
+              <ul className="sidebar-about-notes">
+                {/* The announcement is written as bullets with a dash; the list draws its own. */}
+                {announcement
+                  .split("\n")
+                  .map((line) => line.replace(/^\s*[-•]\s*/, "").trim())
+                  .filter((line) => line.length > 0)
+                  .map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+              </ul>
+            )}
+            {aboutUpdateSaid(update)}
+          </section>
+        ) : (
+          <p className="sidebar-about-note">{t("ui.shell.about.note")}</p>
+        )}
       </Modal>
       <Modal title={t("ui.shell.shortcuts")} wide open={shortcutsOpen} onClose={() => setShortcutsOpen(false)}>
         <div className="sidebar-shortcut-groups">

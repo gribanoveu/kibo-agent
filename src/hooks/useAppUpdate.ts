@@ -9,7 +9,7 @@ import {
   type UpdateState,
 } from "../lib/updates";
 import { latestUpdate, notificationFor, shownUpdate, stateVersion } from "../lib/updateView";
-import { notifyInBackground } from "../lib/attention";
+import { notify, notifyInBackground } from "../lib/attention";
 import { t } from "../lib/i18n";
 import { inTauri } from "../lib/backend";
 import { useLiveRead } from "./useLiveRead";
@@ -74,8 +74,14 @@ export function useAppUpdate() {
     if (answered) reading.setValue(answered);
   }, []);
 
-  // The call does not return: the app comes back in the new version.
+  // The call does not return: the app comes back in the new version. The word
+  // goes before it — the notification outlives the window, and while the bundle
+  // is replaced it is the only thing saying so (`docs/71-auto-update.md`).
   const install = useCallback(async () => {
+    const version = stateVersion(reading.value);
+    if (version) {
+      void notify(t("ui.updates.notify.install.title", { version }), t("ui.updates.notify.install.body")).catch(() => {});
+    }
     await appUpdateInstall().catch(() => {});
   }, []);
 
