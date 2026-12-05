@@ -16,6 +16,17 @@ export function queuePaste(id: number, text: string) {
   screens.forEach((flush) => flush());
 }
 
+/** Where the quiet wait is timed: the window's clock, or a test's own. */
+export type Clock = {
+  set: (fn: () => void, ms: number) => number;
+  clear: (handle: number) => void;
+};
+
+const WINDOW_CLOCK: Clock = {
+  set: (fn, ms) => setTimeout(fn, ms) as unknown as number,
+  clear: (handle) => clearTimeout(handle),
+};
+
 /**
  * Pastes what is queued for terminal `id` into its screen `term`, as a user's
  * paste — never run: in bracketed paste mode a newline in it is text, not
@@ -29,16 +40,20 @@ export function queuePaste(id: number, text: string) {
  * Cmd+V would give it.
  * ponytail: a shell that starts silently for longer than `quietMs` and has no
  * bracketed paste gets the text early; a prompt-pattern check if that shows up.
+ *
+ * The wait is timed through `clock`: the window's own, or a test's, which turns
+ * "the output restarted the wait" into an event the test raises rather than a
+ * race between two timers on a machine under load.
  */
-export function pasteAtPrompt(term: Terminal, id: number, quietMs = 1000): () => void {
-  let quiet: ReturnType<typeof setTimeout> | undefined;
+export function pasteAtPrompt(term: Terminal, id: number, quietMs = 1000, clock: Clock = WINDOW_CLOCK): () => void {
+  let quiet: number | undefined;
 
   const flush = (force = false) => {
     const text = queued.get(id);
     if (text === undefined) return;
-    clearTimeout(quiet);
+    if (quiet !== undefined) clock.clear(quiet);
     if (!force && !term.modes.bracketedPasteMode) {
-      quiet = setTimeout(() => flush(true), quietMs);
+      quiet = clock.set(() => flush(true), quietMs);
       return;
     }
     queued.delete(id);
@@ -50,7 +65,7 @@ export function pasteAtPrompt(term: Terminal, id: number, quietMs = 1000): () =>
   flush();
 
   return () => {
-    clearTimeout(quiet);
+    if (quiet !== undefined) clock.clear(quiet);
     parsed.dispose();
     screens.delete(flush);
   };
