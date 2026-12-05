@@ -338,10 +338,10 @@ fn only_a_reply_with_something_in_it_ends_the_turn() {
     assert_eq!(h.provider.requests().len(), 1);
 }
 
-/// A long turn: four big reads, then the first one is cleared. From then
-/// on the turn behaves as if the model had never seen it — the stub is
-/// what the model reads, a wholesale write needs a fresh read, and that
-/// read comes back in full rather than as "already above".
+/// A long turn: three big reads and three small ones, then the big ones are
+/// cleared. From then on the turn behaves as if the model had never seen
+/// them — the stub is what the model reads, a wholesale write needs a fresh
+/// read, and that read comes back in full rather than as "already above".
 #[test]
 fn a_cleared_read_is_gone_from_the_history_and_from_the_turn() {
     // The first read as one path, then as one of `paths`: either is forgotten.
@@ -354,32 +354,87 @@ fn a_cleared_read_is_gone_from_the_history_and_from_the_turn() {
                 asks(vec![read("r2", "b.txt")]),
                 asks(vec![read("r3", "c.txt")]),
                 asks(vec![read("r4", "d.txt")]),
+                asks(vec![read("r5", "e.txt")]),
+                asks(vec![read("r6", "f.txt")]),
                 asks(vec![wants("w", "writeFile", r#"{"path":"a.txt","content":"new"}"#)]),
-                asks(vec![read("r5", "a.txt")]),
+                asks(vec![read("r7", "a.txt")]),
                 text("done"),
             ],
         );
-        for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
-            std::fs::write(h.root.join(name), name.repeat(90_000 / name.len())).unwrap();
+        // One read sends at most 100 000 bytes, so a batch worth its miss is
+        // several of them: the three big ones are what the next rounds
+        // devalue, the three small ones are the tail the model works with.
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            std::fs::write(h.root.join(name), name.repeat(96_000 / name.len())).unwrap();
+        }
+        for name in ["d.txt", "e.txt", "f.txt"] {
+            std::fs::write(h.root.join(name), name.repeat(6_000 / name.len())).unwrap();
         }
 
         h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
         let requests = h.provider.requests();
 
-        // Round 5 is the first to start over the trigger: a.txt's result is
-        // the one old enough to go.
-        let fifth = tool_contents(&requests[4]);
-        assert!(fifth[0].starts_with(result_clearing::STUB_PREFIX), "{}", &fifth[0][..80]);
-        assert!(fifth[1..].iter().all(|c| c.starts_with("All 1 lines")), "the last three rounds stay");
-        assert!(!tool_contents(&requests[3])[0].starts_with(result_clearing::STUB_PREFIX), "not before the trigger");
-
+        // Round 6 is the first with a batch worth its miss: the two oldest
+        // reads go, and the last three rounds stay.
         let sixth = tool_contents(&requests[5]);
-        assert!(sixth.last().unwrap().contains("only read part of a.txt"), "{}", sixth.last().unwrap());
-        assert_eq!(std::fs::read_to_string(h.root.join("a.txt")).unwrap().len(), 90_000, "not written");
+        assert!(sixth[0].starts_with(result_clearing::STUB_PREFIX), "{}", &sixth[0][..80]);
+        assert!(sixth[1].starts_with(result_clearing::STUB_PREFIX), "{}", &sixth[1][..80]);
+        assert!(sixth[2..].iter().all(|c| c.starts_with("All 1 lines")), "the last three rounds stay");
+        let seen = |i: usize| -> Vec<String> {
+            tool_contents(&requests[i]).iter().map(|c| format!("{}… ({} bytes)", c.chars().take(24).collect::<String>(), c.len())).collect()
+        };
+        // One old read alone is not worth its miss: round 5 clears nothing.
+        assert!(
+            tool_contents(&requests[4]).iter().all(|c| !c.starts_with(result_clearing::STUB_PREFIX)),
+            "one old read alone is not worth its miss: {:?}",
+            seen(4)
+        );
 
-        let seventh = tool_contents(&requests[6]);
-        assert!(seventh.last().unwrap().starts_with("All 1 lines"), "read again in full");
+        let eighth = tool_contents(&requests[7]);
+        assert!(eighth.last().unwrap().contains("only read part of a.txt"), "{}", eighth.last().unwrap());
+        assert_eq!(std::fs::read_to_string(h.root.join("a.txt")).unwrap().len(), 96_000, "not written");
+
+        let ninth = tool_contents(&requests[8]);
+        assert!(ninth.last().unwrap().starts_with("All 1 lines"), "read again in full");
     }
+}
+
+/// The same turn the other way round: the old results are small, the three
+/// the model works with are big. The request is over the trigger and there is
+/// plenty that could go, but none of it pays for its miss — so nothing goes,
+/// and the write of the file read in round 1 needs no second read.
+#[test]
+fn old_results_too_small_for_their_miss_are_not_cleared() {
+    let read = |id: &str, path: &str| wants(id, "readFile", &format!(r#"{{"path":"{path}"}}"#));
+    let h = harness(
+        "chat-clearing-small",
+        vec![
+            asks(vec![read("r1", "a.txt")]),
+            asks(vec![read("r2", "b.txt")]),
+            asks(vec![read("r3", "c.txt")]),
+            asks(vec![read("r4", "d.txt")]),
+            asks(vec![read("r5", "e.txt")]),
+            asks(vec![read("r6", "f.txt")]),
+            asks(vec![wants("w", "writeFile", r#"{"path":"a.txt","content":"new"}"#)]),
+            text("done"),
+        ],
+    );
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        std::fs::write(h.root.join(name), name.repeat(6_000 / name.len())).unwrap();
+    }
+    for name in ["d.txt", "e.txt", "f.txt"] {
+        std::fs::write(h.root.join(name), name.repeat(96_000 / name.len())).unwrap();
+    }
+
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
+    let requests = h.provider.requests();
+    let over = crate::domain::compaction::estimate_tokens(&requests[6].messages);
+    assert!(over >= result_clearing::FALLBACK_TRIGGER_TOKENS, "the request is over the trigger: {over}");
+    for (n, request) in requests.iter().enumerate() {
+        let stubs = tool_contents(request).iter().filter(|c| c.starts_with(result_clearing::STUB_PREFIX)).count();
+        assert_eq!(stubs, 0, "request {n} has a stub");
+    }
+    assert_eq!(std::fs::read_to_string(h.root.join("a.txt")).unwrap(), "new", "written without a second read");
 }
 
 /// Only results the model can re-derive from the transcript are worth
