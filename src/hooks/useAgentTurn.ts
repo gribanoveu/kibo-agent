@@ -27,7 +27,7 @@ import {
 import type { ImagePart } from "../lib/images";
 import { answerMcpQuestion, type McpAnswer } from "../lib/mcp";
 import { useChatTokens, useSubagentTokens } from "./useChatTokens";
-import { generateChatTitle, journalBlocks, loadChat, logNextPrompt, nextPromptSent, saveChat, setChatModel, type ChatModel, type ChatRecord } from "../lib/savedChats";
+import { generateChatTitle, journalBlocks, loadChat, logNextPrompt, nextPromptSent, saveChat, setChatModel, type ChatModel, type ChatRecord, type PausedCard } from "../lib/savedChats";
 import { modelIdentity, type ModelChoice } from "./useLlmSettings";
 import {
   acceptEvent,
@@ -103,6 +103,12 @@ type Session = {
   /** The provider and model this chat speaks with — its own pin; `null` until
    * the first save stamps it, and for chats saved before pins existed. */
   chatModel: ChatModel | null;
+  /**
+   * The turn of a card the backend handed to this window after the one that
+   * asked went away. Its resume goes on writing that turn's journal, and its
+   * save folds that turn: a fresh id would journal the history twice.
+   */
+  pausedTurnId: string | null;
 };
 
 const fresh = (key: string = crypto.randomUUID()): Session => ({
@@ -135,18 +141,32 @@ const fresh = (key: string = crypto.randomUUID()): Session => ({
   finished: false,
   folder: null,
   chatModel: null,
+  pausedTurnId: null,
 });
 
-const restored = (record: ChatRecord): Session => ({
-  ...fresh(record.id),
-  chatId: record.id,
-  turn: restoredTurn(record.blocks),
-  history: record.messages,
-  todos: record.todos,
-  plan: record.plan ?? null,
-  branchedFrom: record.branchedFrom ?? null,
-  chatModel: record.model ?? null,
-});
+const restored = (record: ChatRecord, paused?: PausedCard | null): Session => {
+  const session: Session = {
+    ...fresh(record.id),
+    chatId: record.id,
+    turn: restoredTurn(record.blocks),
+    history: record.messages,
+    todos: record.todos,
+    plan: record.plan ?? null,
+    branchedFrom: record.branchedFrom ?? null,
+    chatModel: record.model ?? null,
+  };
+  if (paused) {
+    // The window that asked is gone and the backend kept the question: the
+    // card is drawn again over the transcript of the turn it belongs to, and
+    // the answer goes on writing that turn. Its work is not in the record
+    // yet, so the save that ends it must come.
+    session.turnStart = paused.from;
+    session.pausedTurnId = paused.turnId;
+    session.unsaved = true;
+    session.turn = acceptOutcome(session.turn, { status: "pendingApproval", value: paused.checkpoint });
+  }
+  return session;
+};
 
 // Turn ids on the one global event channel, counted per chat key rather than
 // per hook instance. Grows by an entry per chat touched in a window's run —
@@ -390,6 +410,10 @@ export function useAgentTurn({
       const written = writtenPlan(session.turn.blocks.slice(session.turnStart));
       if (written !== null) session.plan = written;
       session.chatId = session.key;
+      // The turn this save ends — a card taken from a window that went away
+      // keeps its own, so its journal and only its folds.
+      const turnId = session.pausedTurnId ?? `${session.key}/turn-${session.turnId}`;
+      session.pausedTurnId = null;
       // Only while there is no pin: compact and rewind mark the chat unsaved
       // too, and a saved chat keeps its own pair through every later save.
       session.chatModel ??= choiceRef.current ? { provider: choiceRef.current.providerId, model: choiceRef.current.model } : null;
@@ -399,7 +423,7 @@ export function useAgentTurn({
       }
       trackWrite(
         session,
-        (snapshot) => saveChat(snapshot.key, snapshot.history, snapshot.turn.blocks, snapshot.todos, snapshot.plan, snapshot.branchedFrom, snapshot.folder, `${snapshot.key}/turn-${snapshot.turnId}`)
+        (snapshot) => saveChat(snapshot.key, snapshot.history, snapshot.turn.blocks, snapshot.todos, snapshot.plan, snapshot.branchedFrom, snapshot.folder, turnId)
           .then(() => savedRef.current?.())
           .catch((e) => {
             session.error = errorText(e);
@@ -586,11 +610,11 @@ export function useAgentTurn({
       openLoads.current.set(id, request);
       active.current.journaled = null;
       try {
-        const record = await loadChat(id);
+        const { record, paused } = await loadChat(id);
         if (request !== openRequest.current || openLoads.current.get(id) !== request) return true;
         openLoads.current.delete(id);
         // Two clicks may have loaded the same chat together; keep only one.
-        const session = sessions.current.get(id) ?? restored(record);
+        const session = sessions.current.get(id) ?? restored(record, paused);
         sessions.current.set(id, session);
         activate(session);
       } catch (e) {
@@ -687,8 +711,13 @@ export function useAgentTurn({
       const checkpoint = before.checkpoint;
       if (!checkpoint) return;
       setTurn(session, clearApproval);
-      const id = `${session.key}/turn-${session.turnId}`;
+      // A card the backend handed this window keeps its turn: the resume goes
+      // on writing the journal the paused one began. Its events come under
+      // that turn, and the window that listened to it went away with the card
+      // — this one subscribes before asking, as a new turn does.
+      const id = session.pausedTurnId ?? `${session.key}/turn-${session.turnId}`;
       try {
+        await listen(session, id);
         for (const tool of always) await alwaysAllow(tool, session.key);
         const plan = writtenPlan(session.turn.blocks.slice(session.turnStart)) ?? session.plan;
         finish(session, await resumeChat(id, session.key, checkpoint, decisions, plan));
@@ -706,7 +735,7 @@ export function useAgentTurn({
         }
       }
     },
-    [setTurn, finish, fail],
+    [setTurn, listen, finish, fail],
   );
 
   const cancel = useCallback(() => cancelChat(active.current.key), []);

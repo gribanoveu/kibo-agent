@@ -53,7 +53,7 @@ fn the_journal_keeps_the_base_and_each_completed_round() {
     assert_eq!(entries.len(), 2, "the final answer is the save's, not the journal's");
     // Replayed, the journal is the history as of the last completed round —
     // exactly what the turn hands back minus its closing answer.
-    let recovered = crate::domain::turn_journal::recover(&[], &serde_json::Value::Null, &[], None, &entries).unwrap();
+    let recovered = crate::domain::turn_journal::recover(&[], &serde_json::Value::Null, &[], None, &entries, crate::domain::turn_journal::Replay::Crashed).unwrap();
     assert_eq!(recovered.messages, done.history[..done.history.len() - 1]);
 }
 
@@ -75,7 +75,7 @@ fn a_fold_puts_a_whole_snapshot_in_the_journal() {
     let entries = journal.entries.lock().unwrap();
     assert!(matches!(&entries[0], JournalEntry::Snapshot(_)));
     assert!(matches!(&entries[1], JournalEntry::Snapshot(_)), "the fold is a snapshot, not a tail");
-    let recovered = crate::domain::turn_journal::recover(&[], &serde_json::Value::Null, &[], None, &entries).unwrap();
+    let recovered = crate::domain::turn_journal::recover(&[], &serde_json::Value::Null, &[], None, &entries, crate::domain::turn_journal::Replay::Crashed).unwrap();
     assert_eq!(recovered.messages, done.history[..done.history.len() - 1]);
     assert!(recovered.messages.len() < long_conversation().len(), "the fold shortened it");
 }
@@ -113,7 +113,7 @@ fn a_resume_appends_the_paused_round_whole() {
     let JournalEntry::Append(added) = &entries[1] else { panic!("expected an append") };
     assert!(added.iter().any(|m| m.role == LlmRole::Assistant && !m.tool_calls.is_empty()), "the round's request");
     assert!(added.iter().any(|m| m.tool_call_id.as_deref() == Some("w1")), "and its result");
-    let recovered = crate::domain::turn_journal::recover(&[], &serde_json::Value::Null, &[], None, &entries).unwrap();
+    let recovered = crate::domain::turn_journal::recover(&[], &serde_json::Value::Null, &[], None, &entries, crate::domain::turn_journal::Replay::Crashed).unwrap();
     assert_eq!(recovered.messages, done.history[..done.history.len() - 1]);
 }
 
@@ -138,7 +138,7 @@ fn a_stop_mid_round_journals_no_dangling_call() {
 
     let entries = journal.entries.lock().unwrap();
     assert_eq!(entries.len(), 1, "only the base: the stopped round is not journaled");
-    let recovered = crate::domain::turn_journal::recover(&[], &serde_json::Value::Null, &[], None, &entries).unwrap();
+    let recovered = crate::domain::turn_journal::recover(&[], &serde_json::Value::Null, &[], None, &entries, crate::domain::turn_journal::Replay::Crashed).unwrap();
     assert_eq!(recovered.messages, vec![LlmMessage::user("go")]);
 }
 
@@ -179,7 +179,7 @@ fn cleared_results_are_snapshotted_not_appended() {
     assert_eq!(entries.len(), 2);
     assert!(matches!(&entries[0], JournalEntry::Snapshot(_)));
     assert!(matches!(&entries[1], JournalEntry::Snapshot(_)), "clearing rewrites in place: a snapshot, not a tail");
-    let recovered = crate::domain::turn_journal::recover(&[], &serde_json::Value::Null, &[], None, &entries).unwrap();
+    let recovered = crate::domain::turn_journal::recover(&[], &serde_json::Value::Null, &[], None, &entries, crate::domain::turn_journal::Replay::Crashed).unwrap();
     assert_eq!(recovered.messages, done.history[..done.history.len() - 1]);
     assert!(
         recovered.messages.iter().any(|m| m.content.as_deref().is_some_and(|c| c.starts_with("[Result cleared to save context:"))),
@@ -205,6 +205,6 @@ fn a_failed_turns_journal_replays_to_its_recovered_history() {
     let TurnError::Failed { history, .. } = err else { panic!("expected Failed: {err}") };
 
     let entries = journal.entries.lock().unwrap();
-    let recovered = crate::domain::turn_journal::recover(&[], &serde_json::Value::Null, &[], None, &entries).unwrap();
+    let recovered = crate::domain::turn_journal::recover(&[], &serde_json::Value::Null, &[], None, &entries, crate::domain::turn_journal::Replay::Crashed).unwrap();
     assert_eq!(recovered.messages, history);
 }

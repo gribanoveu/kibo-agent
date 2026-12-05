@@ -276,9 +276,12 @@ function hookNotice({ event, message, blocked }: { event: string; message: strin
   }
 }
 
-/** A conversation reopened from disk: its transcript, and nothing in flight. */
+/** A conversation reopened from disk: its transcript, and nothing in flight.
+    A card left in the record is not in flight either — the question was the
+    old window's, and it is drawn again only with a checkpoint to answer it
+    (`PausedCard`). */
 export function restoredTurn(blocks: Block[]): TurnState {
-  return { ...emptyTurn(), blocks, status: "done" };
+  return { ...emptyTurn(), blocks: blocks.filter((block) => block.kind !== "approval"), status: "done" };
 }
 
 /**
@@ -335,6 +338,12 @@ export function acceptOutcome(state: TurnState, outcome: Outcome, now = Date.now
       ...state,
       status: "awaitingApproval",
       checkpoint,
+      // The stream is where the pause left it. In the window that saw the turn
+      // run this is already true — and in one that only now draws the card it
+      // is the checkpoint's count that says so, or the resume's first event
+      // (numbered on from there) waits in `buffered` for a predecessor that
+      // will never come.
+      lastSeq: Math.max(state.lastSeq, checkpoint.eventSeq),
       blocks: [
         ...state.blocks,
         {
