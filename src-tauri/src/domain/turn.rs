@@ -182,6 +182,23 @@ impl PendingApproval {
     }
 }
 
+/// A turn waiting for its card, kept while the process runs.
+///
+/// The checkpoint used to live only in the window, and the window is
+/// replaceable: closed and opened again from the Dock, reloaded, restarted
+/// after its webview died. A new window then found a chat that refused every
+/// start ("waiting for approval") with the question gone — nothing left to
+/// answer, and no way back short of quitting the app. Kept here, `chat_load`
+/// hands the card back and the chat goes on.
+#[derive(Debug, Clone)]
+pub struct PausedTurn {
+    /// The turn's journal id, as the window minted it. A resume keeps writing
+    /// that turn: a fresh id would start its journal from nothing, and the
+    /// history before the pause would be journaled a second time.
+    pub turn_id: String,
+    pub checkpoint: PendingApproval,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DecisionError {
     #[error("no decision for tool call {0}, which needs one")]

@@ -28,7 +28,7 @@ import {
   plainChatSave,
   plainChatSend,
 } from "../lib/plainChat";
-import { type ChatModel, type ChatSummary, deleteChat, generateChatTitle, loadChat, setChatArchived, setChatGroup, setChatModel, setChatPinned } from "../lib/savedChats";
+import { type ChatModel, type ChatRecord, type ChatSummary, deleteChat, generateChatTitle, loadChat, setChatArchived, setChatGroup, setChatModel, setChatPinned } from "../lib/savedChats";
 import { modelIdentity, type ModelChoice } from "./useLlmSettings";
 import {
   acceptEvent,
@@ -147,7 +147,7 @@ const fresh = (key: string = crypto.randomUUID(), role: ChatRoleId = "assistant"
   chatModel: null,
 });
 
-const restored = (record: Awaited<ReturnType<typeof loadChat>>): Session => ({
+const restored = (record: ChatRecord): Session => ({
   ...fresh(record.id, record.role ?? "assistant"),
   chatId: record.id,
   turn: restoredTurn(chatBlocks(record.blocks, record.messages)),
@@ -384,7 +384,7 @@ export function usePlainChat(
       }
       openLoads.current.set(id, request);
       try {
-        const record = await loadChat(id);
+        const { record } = await loadChat(id);
         if (request !== openRequest.current || openLoads.current.get(id) !== request) return true;
         openLoads.current.delete(id);
         const session = sessions.current.get(id) ?? restored(record);

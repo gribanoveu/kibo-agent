@@ -195,7 +195,7 @@ describe("a turn in a role", () => {
 
   test("while it waits, another chat can open and its card stays with it", async () => {
     results.plain_chat_send = card;
-    results.chat_load = { id: "other", messages: [], blocks: [], role: "assistant", kube: null };
+    results.chat_load = { record: { id: "other", messages: [], blocks: [], role: "assistant", kube: null } };
     const { result } = renderHook(() => usePlainChat());
     await act(async () => {
       await result.current.send("delete it");
@@ -266,7 +266,7 @@ describe("a turn in a role", () => {
   });
 
   test("two hook instances never mint the same turn id for one saved chat", async () => {
-    results.chat_load = { id: "shared", messages: [], blocks: [], role: "assistant", kube: null };
+    results.chat_load = { record: { id: "shared", messages: [], blocks: [], role: "assistant", kube: null } };
     results.plain_chat_send = () => new Promise(() => {});
     const first = renderHook(() => usePlainChat());
     const second = renderHook(() => usePlainChat());
@@ -540,7 +540,7 @@ describe("the cluster a chat works with", () => {
 
   test("an opened chat works where it was pinned, whatever was picked last", async () => {
     const pin = { kubeconfig: "stg", context: "kind", namespace: "orders" };
-    results.chat_load = { id: "c", messages: [], blocks: [], role: "kubernetes", kube: pin };
+    results.chat_load = { record: { id: "c", messages: [], blocks: [], role: "kubernetes", kube: pin } };
     const { result } = renderHook(() => usePlainChat("prod"));
     await act(async () => {
       await result.current.open("c");
@@ -553,7 +553,7 @@ describe("the cluster a chat works with", () => {
   /// with it on opens reading only, and so does a new chat started from it.
   test("a chat saved with Changes on opens read-only", async () => {
     const pin = { kubeconfig: "stg", context: "kind", namespace: "orders" };
-    results.chat_load = { id: "c", messages: [], blocks: [], role: "kubernetes", kube: { ...pin, writes: true } };
+    results.chat_load = { record: { id: "c", messages: [], blocks: [], role: "kubernetes", kube: { ...pin, writes: true } } };
     const { result } = renderHook(() => usePlainChat("prod"));
     await act(async () => {
       await result.current.open("c");
@@ -711,7 +711,7 @@ describe("rewinding a chat", () => {
   const change = { path: "index.html", before: { kind: "absent" }, after: { kind: "stored", hash: "h1" } };
 
   const opened = async (role: "prototype" | "assistant", shown = false) => {
-    results.chat_load = {
+    results.chat_load = { record: {
       id: "saved",
       role,
       kube: null,
@@ -724,7 +724,7 @@ describe("rewinding a chat", () => {
         { kind: "tool", id: "c1", round: 1, name: "writeFile", arguments: "{}", status: "done", output: "", changes: [change] },
         { kind: "message", id: "m1", round: 1, text: "made it" },
       ],
-    };
+    } };
     const { result } = renderHook(() => usePlainChat(null, undefined, shown));
     await act(async () => {
       await result.current.open("saved");

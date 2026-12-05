@@ -62,6 +62,18 @@ impl JournalEntry {
     }
 }
 
+/// How a journal is read back: a turn that died with the app, or one that
+/// waits for its card.
+///
+/// A pause is not over — its window draws the transcript under the card, so
+/// the calls are not marked interrupted and no notice is added; the question
+/// itself is the card's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Replay {
+    Crashed,
+    Paused,
+}
+
 /// What a crashed turn leaves behind: the history to send on, the
 /// transcript to show, and the lists as the turn reached them.
 #[derive(Debug, Clone, PartialEq)]
@@ -70,6 +82,10 @@ pub struct Recovered {
     pub blocks: Value,
     pub todos: Vec<Task>,
     pub plan: Option<String>,
+    /// How many blocks of the record came before the turn: where its own
+    /// slice joins the transcript. A pause replays the same way to be drawn
+    /// again, and the resumed turn's journal counts from here.
+    pub turn_start: usize,
 }
 
 /// Said in the transcript of a recovered turn. The count is the completed
@@ -94,16 +110,21 @@ pub fn recover(
     todos: &[Task],
     plan: Option<&str>,
     entries: &[JournalEntry],
+    replay: Replay,
 ) -> Option<Recovered> {
     if entries.is_empty() {
         return None;
     }
     let mut history = messages.to_vec();
     let base_blocks = blocks_array(blocks);
+    let base_len = base_blocks.len();
     let mut shown = blocks.clone();
     let mut tasks = todos.to_vec();
     let mut written = plan.map(str::to_string);
     let mut rounds = 0usize;
+    // The turn's own slice begins where its last journaled row says; with no
+    // such row the record is only the turns before it.
+    let mut turn_start = None;
     for entry in entries {
         match entry {
             JournalEntry::Append(added) => {
@@ -120,29 +141,32 @@ pub fn recover(
                 shown = Value::Array(items);
                 tasks = todos.clone();
                 written = plan.clone();
+                turn_start = Some(*from);
             }
         }
     }
     if let Some(items) = shown.as_array_mut() {
-        for block in items.iter_mut() {
-            let running_tool = block.get("kind").and_then(Value::as_str) == Some("tool")
-                && block.get("status").and_then(Value::as_str) == Some("running");
-            if running_tool {
-                block["status"] = Value::String("failed".into());
-                block["error"] = Value::String("Interrupted — the app closed before this call finished.".into());
+        if replay == Replay::Crashed {
+            for block in items.iter_mut() {
+                let running_tool = block.get("kind").and_then(Value::as_str) == Some("tool")
+                    && block.get("status").and_then(Value::as_str) == Some("running");
+                if running_tool {
+                    block["status"] = Value::String("failed".into());
+                    block["error"] = Value::String("Interrupted — the app closed before this call finished.".into());
+                }
             }
+            // The window says it in its own language: the code and the count, the
+            // English text kept for a record no renderer translates (`text`).
+            items.push(serde_json::json!({
+                "kind": "notice",
+                "id": format!("notice:{}", items.len()),
+                "text": format!("{INTERRUPTED} — {rounds} rounds kept"),
+                "code": "ui.chat.recovered",
+                "count": rounds,
+            }));
         }
-        // The window says it in its own language: the code and the count, the
-        // English text kept for a record no renderer translates (`text`).
-        items.push(serde_json::json!({
-            "kind": "notice",
-            "id": format!("notice:{}", items.len()),
-            "text": format!("{INTERRUPTED} — {rounds} rounds kept"),
-            "code": "ui.chat.recovered",
-            "count": rounds,
-        }));
     }
-    Some(Recovered { messages: history, blocks: shown, todos: tasks, plan: written })
+    Some(Recovered { messages: history, blocks: shown, todos: tasks, plan: written, turn_start: turn_start.unwrap_or(base_len) })
 }
 
 #[cfg(test)]
@@ -194,7 +218,7 @@ mod tests {
             JournalEntry::Blocks { blocks: blocks_json(), todos: vec![], plan: Some("# Plan".into()), from: 0 },
             JournalEntry::Append(vec![LlmMessage::assistant("done")]),
         ];
-        let recovered = recover(&[], &Value::Null, &[], None, &entries).expect("something was journaled");
+        let recovered = recover(&[], &Value::Null, &[], None, &entries, Replay::Crashed).expect("something was journaled");
         let mut whole = base();
         whole.extend(answered);
         whole.push(LlmMessage::assistant("done"));
@@ -224,7 +248,7 @@ mod tests {
             JournalEntry::Snapshot(folded.clone()),
             JournalEntry::Append(vec![LlmMessage::assistant("done")]),
         ];
-        let recovered = recover(&base(), &Value::Null, &[], None, &entries).unwrap();
+        let recovered = recover(&base(), &Value::Null, &[], None, &entries, Replay::Crashed).unwrap();
         let mut whole = folded;
         whole.push(LlmMessage::assistant("done"));
         assert_eq!(recovered.messages, whole);
@@ -233,7 +257,7 @@ mod tests {
     /// Nothing journaled: the record stands, and no notice is invented.
     #[test]
     fn an_empty_journal_recovers_nothing() {
-        assert_eq!(recover(&base(), &blocks_json(), &[], None, &[]), None);
+        assert_eq!(recover(&base(), &blocks_json(), &[], None, &[], Replay::Crashed), None);
     }
 
     /// The transcript and lists come from the last blocks row; without
@@ -245,11 +269,11 @@ mod tests {
             JournalEntry::Append(round_trip()),
             JournalEntry::Blocks { blocks: blocks_json(), todos: vec![task.clone()], plan: None, from: 0 },
         ];
-        let recovered = recover(&base(), &Value::Null, &[], Some("# Old"), &entries).unwrap();
+        let recovered = recover(&base(), &Value::Null, &[], Some("# Old"), &entries, Replay::Crashed).unwrap();
         assert_eq!(recovered.todos, vec![task]);
         assert_eq!(recovered.plan, None, "the turn wrote no plan: the row's null stands");
 
-        let no_blocks = recover(&base(), &blocks_json(), &[], Some("# Old"), &[JournalEntry::Append(round_trip())]).unwrap();
+        let no_blocks = recover(&base(), &blocks_json(), &[], Some("# Old"), &[JournalEntry::Append(round_trip())], Replay::Crashed).unwrap();
         assert_eq!(no_blocks.plan.as_deref(), Some("# Old"));
         // The saved record's blocks stand — with the same interruption
         // marking: the call they show running never finished.
@@ -277,14 +301,40 @@ mod tests {
             JournalEntry::Append(round_trip()),
             JournalEntry::Blocks { blocks: turn, todos: vec![], plan: None, from: 2 },
         ];
-        let recovered = recover(&base(), &saved, &[], None, &entries).unwrap();
+        let recovered = recover(&base(), &saved, &[], None, &entries, Replay::Crashed).unwrap();
         let items = recovered.blocks.as_array().unwrap();
+        assert_eq!(recovered.turn_start, 2, "where the turn's own slice begins");
         assert_eq!(items.len(), 5, "two saved blocks, two of the turn, one notice");
         assert_eq!(items[0]["text"], "first");
         assert_eq!(items[1]["text"], "answered");
         assert_eq!(items[2]["text"], "second");
         assert_eq!(items[3]["status"], "failed");
         assert_eq!(items[4]["kind"], "notice");
+    }
+
+    /// The first turn of a chat paused: the record already holds its message,
+    /// and the turn's slice begins at zero — the row's count, not the record's.
+    #[test]
+    fn the_turn_begins_where_its_row_says_not_where_the_record_ends() {
+        let saved = serde_json::json!([{ "kind": "user", "id": "user:0", "text": "go" }]);
+        let entries = vec![JournalEntry::Blocks { blocks: blocks_json(), todos: vec![], plan: None, from: 0 }];
+        let recovered = recover(&base(), &saved, &[], None, &entries, Replay::Paused).unwrap();
+
+        assert_eq!(recovered.turn_start, 0, "the saved bubble is this turn's own");
+    }
+
+    /// A pause replays for the window to draw, not as a death: nothing is
+    /// marked interrupted and no notice is added — the card is the question.
+    #[test]
+    fn a_pause_replays_without_an_interruption() {
+        let entries = vec![
+            JournalEntry::Snapshot(base()),
+            JournalEntry::Blocks { blocks: blocks_json(), todos: vec![], plan: None, from: 0 },
+        ];
+        let recovered = recover(&base(), &Value::Null, &[], None, &entries, Replay::Paused).unwrap();
+        let items = recovered.blocks.as_array().unwrap();
+        assert_eq!(items[1]["status"], "running", "the turn has not died: its blocks are as they were");
+        assert!(items.iter().all(|block| block["kind"] != "notice"));
     }
 
     /// A row's kind decides how its body reads; a body that does not fit

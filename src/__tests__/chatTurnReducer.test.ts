@@ -239,6 +239,23 @@ describe("pausing", () => {
     expect(state.status).toBe("awaitingApproval");
     expect(kinds(state)).toEqual(["approval"]);
     expect(state.checkpoint).toEqual(checkpoint);
+    expect(state.lastSeq).toBe(checkpoint.eventSeq, "the stream is where the pause left it");
+  });
+
+  /// A card drawn again in a fresh window: the resume numbers its events on
+  /// from the pause, so the first of them follows the checkpoint's count —
+  /// there is no gap to wait on, and none of them is held back as early.
+  test("the resume's first event follows the checkpoint", () => {
+    const resumed = acceptEvent(acceptOutcome(emptyTurn(), { status: "pendingApproval", value: checkpoint }), {
+      turnId: "t",
+      seq: checkpoint.eventSeq + 1,
+      round: 3,
+      type: "delta",
+      payload: { delta: "written" },
+    });
+
+    expect(resumed.buffered).toEqual([]);
+    expect(text(resumed, "message")).toEqual(["written"]);
   });
 
   test("a turn stopped at its limits ends with a notice saying its work is kept; a finished one adds none", () => {
@@ -279,6 +296,21 @@ describe("pausing", () => {
     state = acceptEvent(state, { turnId: "t", seq: 1, round: 1, type: "contextEstimate", payload: estimate });
     expect(state.estimate).toEqual(estimate);
     expect(appendUserMessage(state, "more", 2_000).estimate).toBeNull();
+  });
+
+  /// A card left in a saved transcript cannot be answered — its checkpoint
+  /// died with the window that asked. Opening such a chat draws the
+  /// conversation without it; a card the backend still holds is added fresh
+  /// (`useAgentTurn`).
+  test("a restored transcript drops a card no checkpoint can answer", () => {
+    const state = restoredTurn([
+      { kind: "user", id: "user:0", text: "go" },
+      { kind: "approval", id: "approval:2", round: 2, calls: checkpoint.calls },
+    ]);
+
+    expect(kinds(state)).toEqual(["user"]);
+    expect(state.checkpoint).toBeNull();
+    expect(state.status).toBe("done");
   });
 
   test("answering it clears the card", () => {

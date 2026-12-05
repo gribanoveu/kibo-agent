@@ -70,14 +70,29 @@ pub fn share_of_window(context_limit: Option<u32>, percent: u64) -> usize {
 /// schemas are a real slice of the request.
 pub const UP_FRONT_SHARE_PERCENT: u64 = 10;
 
+/// How many tools one request may declare, counted together — the tools of
+/// first need, the servers' direct ones, and the waiting set when it is
+/// declared up front (`docs/72-tool-count-cap.md`).
+///
+/// The share above answers what the schemas cost; this answers what the model
+/// has to choose among, and the window says nothing about it: picking a tool
+/// wrong among sixty is as likely on a 128k window as on a 260k one. At a
+/// tenth of the default window the share alone lets through some eighty
+/// schemas of built-in size, so a large server arrived whole. Codex defers an
+/// MCP server's tools past the same hundred.
+pub const MAX_DECLARED_TOOLS: usize = 100;
+
 /// Whether the tools a conversation would otherwise leave behind a
-/// `toolSearch` are declared up front instead: their schemas together fit
-/// the window's share. All or nothing — a partial set would leave an
-/// arbitrary subset behind the search, and any search still costs a round.
+/// `toolSearch` are declared up front instead: with `declared_otherwise` — what
+/// the request carries anyway — they stay within [`MAX_DECLARED_TOOLS`] and
+/// their schemas together fit the window's share. All or nothing — a partial
+/// set would leave an arbitrary subset behind the search, and any search still
+/// costs a round.
 /// `history` decides the rest: a conversation that has searched stays in
 /// search mode (decision 9), so this is asked only where nothing found yet.
-pub fn declares_up_front(waiting: &[LlmToolDefinition], context_limit: Option<u32>) -> bool {
-    estimate_tool_schema_tokens(waiting) <= share_of_window(context_limit, UP_FRONT_SHARE_PERCENT)
+pub fn declares_up_front(waiting: &[LlmToolDefinition], declared_otherwise: usize, context_limit: Option<u32>) -> bool {
+    declared_otherwise + waiting.len() <= MAX_DECLARED_TOOLS
+        && estimate_tool_schema_tokens(waiting) <= share_of_window(context_limit, UP_FRONT_SHARE_PERCENT)
 }
 
 /// What the summary message says it is. The model is told plainly that it is
@@ -1666,9 +1681,32 @@ mod tests {
         let tokens = estimate_tool_schema_tokens(&tools);
         assert!(tokens > 0);
         let window = (tokens as u64 * 100 / UP_FRONT_SHARE_PERCENT) as u32;
-        assert!(declares_up_front(&tools, Some(window)), "exactly at the share");
-        assert!(!declares_up_front(&tools, Some(window - 10)), "one share below");
-        assert!(!declares_up_front(&tools, Some(1)), "no window at all");
-        assert!(declares_up_front(&[], Some(1)), "nothing waiting costs nothing");
+        assert!(declares_up_front(&tools, 0, Some(window)), "exactly at the share");
+        assert!(!declares_up_front(&tools, 0, Some(window - 10)), "one share below");
+        assert!(!declares_up_front(&tools, 0, Some(1)), "no window at all");
+        assert!(declares_up_front(&[], 0, Some(1)), "nothing waiting costs nothing");
+    }
+
+    /// The count is a ceiling of its own (`docs/72-tool-count-cap.md`): a set
+    /// the window has room for is left behind the search once the request
+    /// would carry more than [`MAX_DECLARED_TOOLS`] — and what is declared
+    /// anyway is counted with it, since the model sees one list.
+    #[test]
+    fn the_count_is_a_ceiling_and_what_is_declared_anyway_counts_with_it() {
+        let waiting = |count: usize| -> Vec<LlmToolDefinition> {
+            (0..count)
+                .map(|i| LlmToolDefinition {
+                    name: format!("t{i}"),
+                    description: "Does a thing.".into(),
+                    parameters: serde_json::json!({ "type": "object" }),
+                })
+                .collect()
+        };
+        // A window the schemas fit with room to spare: only the count can refuse them.
+        let roomy = Some(2_600_000);
+        assert!(declares_up_front(&waiting(MAX_DECLARED_TOOLS), 0, roomy), "exactly at the count");
+        assert!(!declares_up_front(&waiting(MAX_DECLARED_TOOLS + 1), 0, roomy), "one tool over");
+        assert!(declares_up_front(&waiting(MAX_DECLARED_TOOLS - 31), 31, roomy), "the tools of first need fill it");
+        assert!(!declares_up_front(&waiting(MAX_DECLARED_TOOLS - 30), 31, roomy), "one over with them");
     }
 }
