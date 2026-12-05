@@ -40,6 +40,15 @@
     },
     "macOSPrivateApi": true
   },
+  "plugins": {
+    "updater": {
+      "endpoints": ["https://github.com/gribanoveu/kibo-agent/releases/latest/download/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEM1NEQ4NkUyREJCMThCNTcKUldSWGk3SGI0b1pOeGE1NXFKUDdReUh3T21ib1VibDJrQ1NDWnZLRHlDZ1F6L205V1JvT0kra0MK",
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",

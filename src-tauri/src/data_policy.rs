@@ -30,11 +30,17 @@ const NETWORK_ALLOWED: &[&str] = &[
     "src/infra/catalog_http.rs",
     "src/infra/mongo_client.rs",
     "src/infra/bitbucket_client.rs",
+    // The updater plugin, and nothing else in the app: it asks GitHub for the
+    // manifest and the release itself (`docs/71-auto-update.md`). The plugin's
+    // registration and its factory stand in `commands::updates`, so the fence
+    // sees them there rather than in the root.
+    "src/infra/updater.rs",
+    "src/commands/updates.rs",
 ];
 
 /// What opening a connection looks like in Rust here.
 const RUST_NETWORK: &[&str] =
-    &["ureq::", "std::net::", "TcpStream", "UdpSocket", "reqwest::", "hyper::", "use kube::", " kube::", "(kube::", "k8s_openapi::", "use rmcp::", " rmcp::", "use mongodb::", " mongodb::", "(mongodb::"];
+    &["ureq::", "std::net::", "TcpStream", "UdpSocket", "reqwest::", "hyper::", "use kube::", " kube::", "(kube::", "k8s_openapi::", "use rmcp::", " rmcp::", "use mongodb::", " mongodb::", "(mongodb::", "tauri_plugin_updater::"];
 
 /// And in the window. The CSP in `tauri.conf.json` refuses these at runtime
 /// too; this catches them before anyone has to wonder why a request failed.

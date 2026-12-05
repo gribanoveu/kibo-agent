@@ -142,6 +142,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         // "Done" and "waiting for you" when the window is in the background.
         .plugin(tauri_plugin_notification::init())
+        // The update's endpoint and installer: the strip's button downloads
+        // through it, and nothing else reaches it.
+        .plugin(commands::updates::plugin())
         // One resident piece of state, shared by every command that has to
         // reach a turn while it runs. `Arc` because a turn runs on a blocking
         // thread that outlives the command call that started it.
@@ -201,6 +204,17 @@ pub fn run() {
             app.manage(std::sync::Arc::new(infra::terminal::Terminals::new(
                 commands::terminal::terminal_event_sink(app.handle()),
             )));
+            // The update the strip offers and the plugin behind it. Off in a
+            // dev build: its product name is the release's, and it has no
+            // version of its own to be newer than.
+            app.manage(std::sync::Arc::new(services::app_update::AppUpdate::new(
+                std::sync::Arc::new(infra::updater::Plugin::new(commands::updates::updater_factory(app.handle()))),
+                commands::updates::update_event_sink(app.handle()),
+                !tauri::is_dev(),
+            )));
+            // Its six-hour clock, for a window left open all day.
+            let updates = app.state::<std::sync::Arc<services::app_update::AppUpdate>>().inner().clone();
+            updates.watch();
             let resources = app.path().resource_dir().ok();
             let model = infra::local_embeddings::LocalEmbeddings::new(
                 infra::local_embeddings::bundled_model_dir(resources.as_deref()),
@@ -239,6 +253,11 @@ pub fn run() {
             commands::viewer::viewer_text_scale_get,
             commands::viewer::viewer_text_scale_set,
             commands::viewer::viewer_ui_language_get,
+            commands::updates::app_update_status,
+            commands::updates::app_update_auto,
+            commands::updates::app_update_check,
+            commands::updates::app_update_download,
+            commands::updates::app_update_install,
             commands::workspace::workspaces_restore,
             commands::workspace::workspace_add,
             commands::workspace::workspace_close,

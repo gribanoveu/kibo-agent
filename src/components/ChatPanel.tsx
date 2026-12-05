@@ -1034,6 +1034,8 @@ type Props = {
   onAnswerQuestion?: (id: string, answer: McpAnswer) => void;
   /** The window's title bar, where the header is drawn when there is one. */
   headSlot?: HTMLElement | null;
+  /** A line of the window's own under the head — the update's, when there is one. */
+  update?: ReactNode;
 };
 
 type SteeredNote = { id: string; text: string; images?: ImagePart[] };
@@ -1291,6 +1293,7 @@ export function ChatPanel({
   steered = [],
   onWithdraw,
   headSlot = null,
+  update = null,
 }: Props) {
   const groups = group(turn.blocks);
   // The subagents' live meter, read only while a turn runs: the line is the
@@ -1397,6 +1400,7 @@ export function ChatPanel({
   return (
     <section className="chat-panel">
       {headSlot ? createPortal(head, headSlot) : head}
+      {update}
 
       <FollowThread
         className={`thread chat-text${groups.length === 0 ? " thread-empty" : ""}`}

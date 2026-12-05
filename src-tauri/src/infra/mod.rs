@@ -69,3 +69,4 @@ pub mod code_host_store;
 pub mod bitbucket_client;
 pub mod mongo_client;
 pub mod keyboard_layout;
+pub mod updater;

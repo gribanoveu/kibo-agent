@@ -4,7 +4,7 @@ const opened: string[] = [];
 mock.module("@tauri-apps/plugin-opener", () => ({ openUrl: async (url: string) => void opened.push(url) }));
 mock.module("@tauri-apps/api/app", () => ({ getVersion: async () => "9.9.9-1" }));
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
-import { Sidebar } from "../components/Sidebar";
+import { Sidebar, type UpdateAbout } from "../components/Sidebar";
 import { PAGES, pagesShown } from "../components/pages";
 import type { ChatGroup, ChatSummary } from "../lib/savedChats";
 import { IS_MAC } from "../lib/shortcuts";
@@ -33,6 +33,7 @@ const sidebar = (
   chatActivity: Record<string, ChatActivity> = {},
   rows: ChatSummary[] = chats,
   groups: ChatGroup[] = [],
+  update?: UpdateAbout,
 ) =>
   render(
     <Sidebar
@@ -56,6 +57,7 @@ const sidebar = (
       onOpenSettings={() => {}}
       themeSide={themeSide}
       onToggleTheme={on.toggleTheme ?? (() => {})}
+      update={update}
     />,
   );
 
@@ -486,6 +488,53 @@ describe("about", () => {
     expect(await screen.findByText("Version 9.9.9-1")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Download page" }));
     expect(opened).toEqual(["https://github.com/gribanoveu/kibo-agent/releases"]);
+  });
+
+  test("About offers the release it knows, and goes to that release's page", async () => {
+    opened.length = 0;
+    const offered = {
+      version: "0.17.0",
+      notes: "- Something new",
+      notesRu: "- Что нового",
+      size: 368628668,
+      link: "https://example.test/releases/v0.17.0",
+    };
+    const downloaded: string[] = [];
+    sidebar({}, "dark", {}, chats, [], {
+      latest: offered,
+      // What About is given is what it knows, not what the strip shows: this
+      // release was closed with «×» and must still be downloadable here.
+      state: { state: "available", update: offered },
+      checking: false,
+      onCheck: () => {},
+      onDownload: () => downloaded.push("download"),
+      onInstall: () => {},
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Kibo Agent/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /About Kibo Agent/ }));
+
+    expect(await screen.findByText("Kibo Agent 0.17.0 is out")).toBeTruthy();
+    expect(screen.getByText("- Something new")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Download \(369 MB\)/ }));
+    expect(downloaded).toEqual(["download"]);
+    fireEvent.click(screen.getByRole("button", { name: "Download page" }));
+    expect(opened).toEqual(["https://example.test/releases/v0.17.0"]);
+  });
+
+  /// The strip lives under the Agent chat's head only: in Chat mode and on a
+  /// page the dot on About's item is what says a release is waiting.
+  test("About's menu item wears a dot for a release the user has not closed", () => {
+    const idle: UpdateAbout = { latest: null, state: null, checking: false, onCheck: () => {}, onDownload: () => {}, onInstall: () => {} };
+    const dot = () => screen.getByRole("menuitem", { name: /About Kibo Agent/ }).querySelector(".user-menu-dot");
+
+    const quiet = sidebar({}, "dark", {}, chats, [], idle);
+    fireEvent.click(screen.getByRole("button", { name: /Kibo Agent/ }));
+    expect(dot()).toBeNull();
+    quiet.unmount();
+
+    sidebar({}, "dark", {}, chats, [], { ...idle, dot: true });
+    fireEvent.click(screen.getByRole("button", { name: /Kibo Agent/ }));
+    expect(dot()).toBeTruthy();
   });
 });
 

@@ -790,6 +790,16 @@
 .user-menu-item:hover .ico {
   color: var(--text-dim);
 }
+/* A release the strip is not showing here — Chat mode, a page: the dot says
+   About is where to go (`docs/71-auto-update.md`, decision 6). */
+.user-menu-dot {
+  flex: none;
+  margin-left: auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--amber);
+}
 
 
 .sidebar-about-version {
@@ -802,4 +812,45 @@
   margin: 0;
   font-size: var(--fs-md);
   color: var(--text-dim);
+}
+
+/* The update, in About: what was released, then Check now (`docs/71-auto-update.md`). */
+.sidebar-about-update {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.sidebar-about-notes {
+  margin: 0 0 10px;
+  font-size: var(--fs-md);
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre-line;
+}
+
+.sidebar-about-check {
+  font-size: var(--fs-md);
+}
+
+.sidebar-about-action {
+  margin-bottom: 10px;
+}
+
+.sidebar-about-progress {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 10px;
+  overflow: hidden;
+  font-size: var(--fs-md);
+  color: var(--text-dim);
+}
+
+.sidebar-about-progress-bar {
+  display: block;
+  height: 3px;
+  background: var(--accent);
+  border-radius: 2px;
 }
