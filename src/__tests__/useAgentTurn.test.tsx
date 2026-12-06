@@ -355,7 +355,7 @@ describe("the session's tokens", () => {
   });
 
   test("a resume gets the plan written before its approval card, not the previous turn's", async () => {
-    results.chat_load = { id: "kept", title: "t", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [], plan: "# Old" };
+    results.chat_load = { record: { id: "kept", title: "t", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [], plan: "# Old" } };
     results.chat_start = (args: Record<string, unknown>) => {
       emit({ turnId: args.turnId, seq: 1, round: 1, type: "toolCall", payload: { id: "p1", name: "writePlan", arguments: JSON.stringify({ content: "# Current" }) } });
       emit({ turnId: args.turnId, seq: 2, round: 1, type: "toolResult", payload: { id: "p1", result: { result: "planWritten", lines: 1 } } });
@@ -417,7 +417,7 @@ describe("the session's tokens", () => {
   /// Two reads in flight, the first landing last: the total drawn is the
   /// second's, not the smaller one that was already out of date.
   test("a read that lands after a newer one is dropped", async () => {
-    results.chat_load = { id: "kept", title: "t", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] };
+    results.chat_load = { record: { id: "kept", title: "t", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] } };
     results.chat_compact = null;
     const pending: ((rows: unknown) => void)[] = [];
     results.daily_metrics = (args: Record<string, unknown>) =>
@@ -543,19 +543,144 @@ describe("saving", () => {
     expect(saved()[1].args.id).toBe(first as string);
   });
 
+  /// A card whose window went away: the backend keeps the question, and the
+  /// chat opens with it again — over the paused turn's own transcript — instead
+  /// of refusing every message with "waiting for approval".
+  test("a card the backend kept is drawn again, over its own turn", async () => {
+    const checkpoint = {
+      history: [
+        { role: "user", content: "write it" },
+        { role: "assistant", content: null, toolCalls: [{ id: "w1", name: "writeFile", arguments: "{}" }] },
+      ],
+      round: 1,
+      budgetUsed: 2,
+      eventSeq: 5,
+      calls: [{ id: "w1", name: "writeFile", arguments: "{}", requiresConfirmation: true }],
+      todos: [],
+      reads: {},
+    };
+    results.chat_load = {
+      record: {
+        schemaVersion: 1,
+        id: "kept",
+        workspace: "/repo",
+        title: "earlier",
+        createdAt: 1,
+        updatedAt: 2,
+        messages: [{ role: "user", content: "write it" }],
+        blocks: [
+          { kind: "user", id: "user:0", text: "earlier" },
+          { kind: "user", id: "user:1", text: "write it" },
+        ],
+        todos: [],
+      },
+      paused: { turnId: "kept/turn-3", from: 1, checkpoint },
+    };
+    // A resume is answered with its history, not the request it was sent — and
+    // with the events of the round it goes on to run, numbered on from the
+    // checkpoint the card came with.
+    results.chat_resume = (args: Record<string, unknown>) => {
+      const turnId = args.turnId as string;
+      emit({ turnId, seq: 6, round: 2, type: "toolCall", payload: { id: "w1", name: "writeFile", arguments: "{}" } });
+      emit({ turnId, seq: 7, round: 2, type: "toolResult", payload: { id: "w1", result: { result: "written" } } });
+      return { status: "done", value: { text: "written", truncated: false, todos: [], history: [] } };
+    };
+    const { result } = renderHook(() => useAgentTurn());
+
+    await act(async () => {
+      await result.current.open("kept");
+    });
+
+    expect(result.current.turn.status).toBe("awaitingApproval");
+    expect(result.current.turn.blocks.map((block) => block.kind)).toEqual(["user", "user", "approval"]);
+
+    await act(async () => {
+      await result.current.decide([{ id: "w1", approved: true }]);
+    });
+    await drawn();
+
+    // The answer streams into this window: it subscribed to the paused turn
+    // before asking, and the round's events follow the checkpoint's count.
+    expect(result.current.turn.blocks.find((block) => block.kind === "tool")).toMatchObject({ status: "done" });
+
+    const resumed = calls.find((call) => call.command === "chat_resume")?.args;
+    expect(resumed?.turnId).toBe("kept/turn-3");
+    expect(resumed?.checkpoint).toEqual(checkpoint);
+    // The save that ends it folds that turn — a fresh id would journal the
+    // history before the pause twice.
+    await waitFor(() => expect(saved()).toHaveLength(1));
+    expect(saved()[0].args.turnId).toBe("kept/turn-3");
+    expect((saved()[0].args.blocks as Block[]).some((block) => block.kind === "tool")).toBe(true);
+  });
+
+  /// The record may hold a card from an older turn, which the window drops:
+  /// `from` counts the blocks the window draws, so the paused turn's slice
+  /// begins right after the record's turns — and the journal follows it.
+  test("a card in the saved transcript does not move the turn's slice", async () => {
+    const checkpoint = {
+      history: [{ role: "user", content: "write it" }],
+      round: 1,
+      budgetUsed: 0,
+      eventSeq: 4,
+      calls: [{ id: "w1", name: "writeFile", arguments: "{}", requiresConfirmation: true }],
+      todos: [],
+      reads: {},
+    };
+    results.chat_load = {
+      record: {
+        schemaVersion: 1,
+        id: "kept",
+        workspace: "/repo",
+        title: "earlier",
+        createdAt: 1,
+        updatedAt: 2,
+        messages: [{ role: "user", content: "write it" }],
+        blocks: [
+          { kind: "user", id: "user:0", text: "earlier" },
+          { kind: "approval", id: "approval:1", round: 1, calls: [] },
+          { kind: "user", id: "user:1", text: "write it" },
+        ],
+        todos: [],
+      },
+      paused: { turnId: "kept/turn-3", from: 1, checkpoint },
+    };
+    results.chat_resume = (args: Record<string, unknown>) => {
+      const turnId = args.turnId as string;
+      emit({ turnId, seq: 5, round: 2, type: "roundCompleted", payload: { text: "written" } });
+      return { status: "done", value: { text: "written", truncated: false, todos: [], history: [] } };
+    };
+    const { result } = renderHook(() => useAgentTurn());
+
+    await act(async () => {
+      await result.current.open("kept");
+    });
+    expect(result.current.turn.blocks.map((block) => block.kind)).toEqual(["user", "user", "approval"], "the old card is not drawn");
+
+    await act(async () => {
+      await result.current.decide([{ id: "w1", approved: true }]);
+    });
+    await waitFor(() => expect(calls.some((call) => call.command === "chat_journal_blocks")).toBe(true));
+    const journaled = calls.find((call) => call.command === "chat_journal_blocks")!;
+    expect(journaled.args.from).toBe(1, "the one block drawn before the turn, not two");
+    expect((journaled.args.blocks as Block[]).map((block) => block.kind)).toEqual(["user", "message"]);
+    expect((journaled.args.blocks as Block[])[0]).toMatchObject({ kind: "user", text: "write it" });
+  });
+
   /// Reading is not a change. Saving here would also reorder the sidebar,
   /// which lists by when a chat was last written to.
   test("opening a chat does not write it straight back", async () => {
     results.chat_load = {
-      schemaVersion: 1,
-      id: "kept",
-      workspace: "/repo",
-      title: "earlier",
-      createdAt: 1,
-      updatedAt: 2,
-      messages: [{ role: "user", content: "earlier" }],
-      blocks: [{ kind: "user", id: "user:0", text: "earlier" }],
-      todos: [],
+      record: {
+        schemaVersion: 1,
+        id: "kept",
+        workspace: "/repo",
+        title: "earlier",
+        createdAt: 1,
+        updatedAt: 2,
+        messages: [{ role: "user", content: "earlier" }],
+        blocks: [{ kind: "user", id: "user:0", text: "earlier" }],
+        todos: [],
+      },
     };
     const { result } = renderHook(() => useAgentTurn());
 
@@ -572,18 +697,20 @@ describe("saving", () => {
   /// the model answers the next question having forgotten the last one.
   test("a reopened chat continues its own history", async () => {
     results.chat_load = {
-      schemaVersion: 1,
-      id: "kept",
-      workspace: "/repo",
-      title: "earlier",
-      createdAt: 1,
-      updatedAt: 2,
-      messages: [
-        { role: "user", content: "earlier" },
-        { role: "assistant", content: "answered" },
-      ],
-      blocks: [],
-      todos: [],
+      record: {
+        schemaVersion: 1,
+        id: "kept",
+        workspace: "/repo",
+        title: "earlier",
+        createdAt: 1,
+        updatedAt: 2,
+        messages: [
+          { role: "user", content: "earlier" },
+          { role: "assistant", content: "answered" },
+        ],
+        blocks: [],
+        todos: [],
+      },
     };
     results.chat_start = done("still here");
     const { result } = renderHook(() => useAgentTurn());
@@ -768,7 +895,7 @@ describe("branching", () => {
 
   /// The plan the original wrote in its last turn is copied with the fork.
   test("a fork of a chat whose last turn wrote a plan keeps it", async () => {
-    results.chat_load = branchRecord;
+    results.chat_load = { record: branchRecord };
     const { result } = renderHook(() => useAgentTurn());
     await act(async () => {
       await result.current.open("b");
@@ -861,16 +988,18 @@ describe("branching", () => {
 
   test("a chat opened again remembers it is a branch", async () => {
     results.chat_load = {
-      schemaVersion: 1,
-      id: "b",
-      workspace: "/repo",
-      title: "first",
-      createdAt: 1,
-      updatedAt: 2,
-      messages: [],
-      blocks: [],
-      todos: [],
-      branchedFrom: "a",
+      record: {
+        schemaVersion: 1,
+        id: "b",
+        workspace: "/repo",
+        title: "first",
+        createdAt: 1,
+        updatedAt: 2,
+        messages: [],
+        blocks: [],
+        todos: [],
+        branchedFrom: "a",
+      },
     };
     results.chat_start = done("ok");
     const { result } = renderHook(() => useAgentTurn());
@@ -909,7 +1038,7 @@ describe("branching", () => {
   /// The plan a branch starts with is the one written before its point, not
   /// one the original chat wrote later.
   test("the branch keeps the plan written before its point, and only that", async () => {
-    results.chat_load = branchRecord;
+    results.chat_load = { record: branchRecord };
     const { result } = renderHook(() => useAgentTurn());
     await act(async () => {
       await result.current.open("b");
@@ -928,7 +1057,7 @@ describe("branching", () => {
   /// A branch's own plan edit is a save of the branch, and must not forget
   /// what it is a branch of.
   test("editing the plan of a branch keeps it a branch", async () => {
-    results.chat_load = branchRecord;
+    results.chat_load = { record: branchRecord };
     const { result } = renderHook(() => useAgentTurn());
     await act(async () => {
       await result.current.open("b");
@@ -940,7 +1069,7 @@ describe("branching", () => {
   });
 
   test("a new chat after a branch is not a branch", async () => {
-    results.chat_load = branchRecord;
+    results.chat_load = { record: branchRecord };
     results.chat_start = done("ok");
     const { result } = renderHook(() => useAgentTurn());
     await act(async () => {
@@ -1025,7 +1154,7 @@ describe("the turn journal", () => {
       { kind: "user", id: "user:0", text: "first" },
       { kind: "message", id: "message:1:1", round: 1, text: "answered" },
     ];
-    results.chat_load = { id: "kept", title: "t", createdAt: 1, updatedAt: 2, messages: [], blocks: savedBlocks, todos: [], plan: null };
+    results.chat_load = { record: { id: "kept", title: "t", createdAt: 1, updatedAt: 2, messages: [], blocks: savedBlocks, todos: [], plan: null } };
     let end: () => void = () => {};
     results.chat_start = (args: Record<string, unknown>) => new Promise((resolve) => (end = () => resolve(done("ok")(args))));
     const { result } = renderHook(() => useAgentTurn());
@@ -1108,7 +1237,7 @@ describe("a turn that fails after doing work", () => {
   /// The turn wrote no plan: the window's own plan stands, not erased by
   /// the recovery's `null`.
   test("a recovery without a plan keeps the window's plan", async () => {
-    results.chat_load = { id: "kept", title: "t", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [], plan: "# Kept" };
+    results.chat_load = { record: { id: "kept", title: "t", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [], plan: "# Kept" } };
     results.chat_start = () => Promise.reject({ message: rawError("peer closed connection"), recovery: { ...recovery, plan: null } });
     const { result } = renderHook(() => useAgentTurn());
     await act(async () => result.current.open("kept"));
@@ -1317,7 +1446,7 @@ describe("the queue", () => {
   /// The count is the chat's, not the instance's: two sessions that open the
   /// same saved chat still mint different ids on the one channel.
   test("two sessions of one saved chat mint different turn ids", async () => {
-    results.chat_load = { id: "shared-chat", title: "t", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] };
+    results.chat_load = { record: { id: "shared-chat", title: "t", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] } };
     results.chat_start = done("ok");
     const first = renderHook(() => useAgentTurn());
     const second = renderHook(() => useAgentTurn());
@@ -1622,7 +1751,7 @@ describe("the queue", () => {
 
 describe("parallel sessions", () => {
   test("two chats run, receive events and save their full transcripts independently", async () => {
-    results.chat_load = { id: "b", title: "B", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] };
+    results.chat_load = { record: { id: "b", title: "B", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] } };
     const argsByChat = new Map<string, Record<string, unknown>>();
     const ends = new Map<string, (status: string) => void>();
     results.chat_start = (args: Record<string, unknown>) => {
@@ -1768,12 +1897,12 @@ describe("parallel sessions", () => {
     });
     await waitFor(() => expect(pending.size).toBe(2));
     await act(async () => {
-      pending.get("b")?.(record("b"));
+      pending.get("b")?.({ record: record("b") });
       await openingB;
     });
     expect(result.current.chatId).toBe("b");
     await act(async () => {
-      pending.get("a")?.(record("a"));
+      pending.get("a")?.({ record: record("a") });
       await openingA;
     });
     expect(result.current.chatId).toBe("b");
@@ -1785,7 +1914,7 @@ describe("parallel sessions", () => {
     await waitFor(() => expect(pending.has("c")).toBe(true));
     act(() => result.current.reset());
     await act(async () => {
-      pending.get("c")?.(record("c"));
+      pending.get("c")?.({ record: record("c") });
       await openingC;
     });
     expect(result.current.chatId).toBeNull();
@@ -1798,7 +1927,7 @@ describe("parallel sessions", () => {
     await waitFor(() => expect(pending.has("d")).toBe(true));
     expect(await result.current.discard("d")).toBe(true);
     await act(async () => {
-      pending.get("d")?.(record("d"));
+      pending.get("d")?.({ record: record("d") });
       await openingD;
     });
     expect(result.current.chatId).toBeNull();
@@ -1815,7 +1944,7 @@ describe("parallel sessions", () => {
     results.chat_steer = () => `note-${++notes}`;
     results.chat_cancel_steer = (args: Record<string, unknown>) =>
       new Promise((resolve) => cancelled.set(args.id as string, resolve));
-    results.chat_load = { id: "b", title: "B", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] };
+    results.chat_load = { record: { id: "b", title: "B", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] } };
     const given: { text: string; images?: unknown[] }[] = [];
     const { result } = renderHook(() => useAgentTurn({ onGiveBack: (text, images) => given.push({ text, images }) }));
     act(() => void result.current.send("task A"));
@@ -1858,7 +1987,7 @@ describe("parallel sessions", () => {
 
   test("compaction ending in the background is not a finished turn", async () => {
     let finish: (value: unknown) => void = () => {};
-    results.chat_load = { id: "a", title: "A", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] };
+    results.chat_load = { record: { id: "a", title: "A", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] } };
     results.chat_compact = (args: Record<string, unknown>) => {
       emit({ turnId: args.turnId, seq: 1, round: 0, type: "historyCompacting" });
       return new Promise((resolve) => (finish = resolve));
@@ -1879,7 +2008,7 @@ describe("parallel sessions", () => {
   });
 
   test("stop all reaches both the background and the active turn", async () => {
-    results.chat_load = { id: "b", title: "B", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] };
+    results.chat_load = { record: { id: "b", title: "B", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] } };
     const ends = new Map<string, (status: string) => void>();
     results.chat_start = (args: Record<string, unknown>) =>
       new Promise((resolve) => ends.set(args.chatId as string, (status) => resolve({ ...done("done")(args), status })));
@@ -1919,7 +2048,7 @@ describe("parallel sessions", () => {
     await waitFor(() => expect(saved()).toHaveLength(2));
     expect(saved()[1].args.workspace).toBe("/a");
 
-    results.chat_load = { id: "old", title: "Old", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] };
+    results.chat_load = { record: { id: "old", title: "Old", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] } };
     results.chat_start = done("ok");
     await act(async () => result.current.open("old"));
     await act(async () => result.current.send("more"));
@@ -2128,7 +2257,7 @@ describe("rewinding", () => {
   };
 
   async function opened() {
-    results.chat_load = record;
+    results.chat_load = { record: record };
     const hook = renderHook(() => useAgentTurn());
     await act(async () => {
       await hook.result.current.open("kept");
@@ -2182,7 +2311,7 @@ describe("rewinding", () => {
   test("a summary reads the session's total again", async () => {
     results.chat_branch_summary = { role: "user", content: "[Summary of a conversation branch]\n\ntried" };
     results.rewind_apply = [];
-    results.chat_load = record;
+    results.chat_load = { record: record };
     const reads = () => calls.filter((call) => call.command === "daily_metrics").length;
     const { result } = renderHook(() => useAgentTurn({ spentShown: true }));
     await act(async () => {

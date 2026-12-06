@@ -10,10 +10,14 @@ use super::*;
 /// `tools`, `toolSearch` and `callTool` follow `docs/69-tool-call-wrapper.md`:
 /// a tool that does not `loads_up_front` and a deferred server's tool are
 /// declared up front while their schemas together fit
-/// [`compaction::UP_FRONT_SHARE_PERCENT`] of the window — the search round
-/// costs more than they save — and otherwise neither is declared: `toolSearch`
+/// [`compaction::UP_FRONT_SHARE_PERCENT`] of the window and the whole list
+/// stays within [`compaction::MAX_DECLARED_TOOLS`] — the search round costs
+/// more than they save — and otherwise neither is declared: `toolSearch`
 /// finds them, the schema comes back in its result, and `callTool` calls them
-/// (decisions 2 and 9). `history` is the conversation: one that has searched
+/// (decisions 2 and 9). A server of more than
+/// [`crate::domain::mcp::MAX_TOOLS_PER_SERVER`] tools waits for the search
+/// either way, beside a set the rest of which may be declared (`docs/72-tool-count-cap.md`).
+/// `history` is the conversation: one that has searched
 /// stays in search mode, so the set never flips back under a cached prefix.
 /// `web`: whether the agent's web search is on — off, `webSearch` and
 /// `webFetch` are left out, as in a chat.
@@ -28,24 +32,33 @@ pub(crate) fn tool_definitions_for(
 ) -> Vec<LlmToolDefinition> {
     let waiting = waiting_tools(mode, web, features);
     let up_front = up_front(mode, mcp, web, features, history, context_limit);
+    // A big server's tools wait however the rest of the waiting set is
+    // treated (`docs/72-tool-count-cap.md`): a conversation may declare what
+    // fits up front and still need the search for that one.
+    let searches = !up_front || mcp.has_search_only();
     let mut definitions: Vec<LlmToolDefinition> = tool_definitions()
         .into_iter()
         .filter(|definition| up_front || !waiting.iter().any(|w| w.name == definition.name))
         .chain(if up_front { mcp.definitions_with_deferred() } else { mcp.definitions() })
         .filter(|definition| {
             ToolName::from_wire_name(&definition.name).is_some_and(|tool| {
-                offered_here(mode, web, features, tool) && (tool != ToolName::ToolSearch || !up_front)
+                offered_here(mode, web, features, tool) && (tool != ToolName::ToolSearch || searches)
             })
         })
         .map(|definition| match ToolName::from_wire_name(&definition.name) {
             // The search names the app's own waiting tools only: a server's
             // are the `SERVERS_CLAUSE`'s business, and its tools are never
             // "this app's own" (`docs/69-tool-call-wrapper.md`, CW-5 review).
-            Some(ToolName::ToolSearch) => crate::services::ai_tools::tools::tool_search::definition_for(&waiting, mcp.has_deferred()),
+            // Declared up front, the app's own wait for nothing and are not
+            // named.
+            Some(ToolName::ToolSearch) => {
+                let named = if up_front { &[][..] } else { &waiting[..] };
+                crate::services::ai_tools::tools::tool_search::definition_for(named, mcp.has_deferred())
+            }
             _ => definition,
         })
         .collect();
-    if !up_front && offered_here(mode, web, features, ToolName::ToolSearch) {
+    if searches && offered_here(mode, web, features, ToolName::ToolSearch) {
         definitions.push(crate::services::ai_tools::tools::call_tool::definition());
     }
     definitions
@@ -90,11 +103,38 @@ pub(crate) fn up_front(
     });
     let mut waiting = waiting_tools(mode, web, features);
     waiting.extend(mcp.deferred_definitions());
-    !searching && compaction::declares_up_front(&waiting, context_limit)
+    !searching
+        && compaction::declares_up_front(
+            &waiting,
+            declared_otherwise(mode, mcp, web, features),
+            context_limit,
+        )
+}
+
+/// What the request carries when the waiting set stays behind the search: the
+/// tools of first need, the servers' direct ones, and the two wrappers a big
+/// server brings along even beside a declared set. The count ceiling adds the
+/// waiting set to it (`docs/72-tool-count-cap.md`).
+fn declared_otherwise(mode: ConversationMode, mcp: &McpTools, web: bool, features: &Features) -> usize {
+    let of_first_need = tool_definitions()
+        .iter()
+        .filter(|definition| {
+            ToolName::from_wire_name(&definition.name).is_some_and(|tool| {
+                tool != ToolName::ToolSearch && tool.loads_up_front() && offered_here(mode, web, features, tool)
+            })
+        })
+        .count();
+    // Without a big server `toolSearch` and `callTool` are declared only in the
+    // other mode — the one the ceiling just refused — and counting them here
+    // would refuse a set that fits. Beside one they are in the request either
+    // way, and the ceiling has to see them.
+    let wrappers = usize::from(mcp.has_search_only() && offered_here(mode, web, features, ToolName::ToolSearch)) * 2;
+    of_first_need + mcp.direct_count() + wrappers
 }
 
 /// The servers the prompt names: when the waiting set is declared up front,
-/// none of a server's tools is left for `toolSearch` to find, and the prompt
+/// none of a server's tools is left for `toolSearch` to find — except a big
+/// server's, which wait anyway (`docs/72-tool-count-cap.md`) — and the prompt
 /// must not say otherwise (`docs/69-tool-call-wrapper.md`, CW-5 review).
 pub(super) fn notes(turn: &Turn, history: &[LlmMessage]) -> Vec<crate::domain::mcp::ServerNote> {
     let up_front = match turn.place {
@@ -104,7 +144,7 @@ pub(super) fn notes(turn: &Turn, history: &[LlmMessage]) -> Vec<crate::domain::m
     if !up_front {
         return turn.mcp.notes().to_vec();
     }
-    turn.mcp.notes().iter().map(|note| crate::domain::mcp::ServerNote { deferred: 0, ..note.clone() }).collect()
+    turn.mcp.notes().iter().map(|note| crate::domain::mcp::ServerNote { deferred: note.search_only, ..note.clone() }).collect()
 }
 
 /// Whether `mode` offers `tool` with the web and the features as they are.

@@ -6,31 +6,66 @@
 //! ours to decide. What the turn did is kept — the history to send on and
 //! the transcript to show — and the record is saved at once, the journal
 //! folded into it and deleted in the same transaction.
+//!
+//! A turn waiting for its card replays the same way, but its journal stays:
+//! the resume counts its tail from it, and folding it here would journal the
+//! history twice. Its window draws the card again from the checkpoint the
+//! process kept (`domain::turn::PausedTurn`).
 
 use crate::domain::chat_record::{ChatError, ChatRecord};
 use crate::domain::turn_journal;
 use crate::infra::{chat_store, settings_store};
 
+/// How the loading window finds the chat's turn, and so what its journal is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// A turn of this process is running: the journal is that turn's own, and
+    /// what the chat opens as is its last save.
+    Running,
+    /// A turn waits for its card. Its journal is replayed so the paused turn
+    /// is drawn again — the history to continue, the transcript, where its
+    /// blocks begin — but neither folded nor saved: the resume writes on in
+    /// that journal, and folding it here would journal the history twice.
+    Paused,
+    /// No turn at all: a crash's leavings, replayed and folded into the
+    /// record at once.
+    Crashed,
+}
+
+/// A chat as it should open, and where the turn's own blocks begin in it
+/// when a journal was replayed — counted in the blocks the window draws, a
+/// card a saved record holds aside (`domain::turn_journal::is_card`). `None`
+/// for a running turn, whose journal is not this load's to read.
+pub struct Loaded {
+    pub record: ChatRecord,
+    pub turn_start: Option<usize>,
+}
+
 /// The chat as it should open: its saved record, or — when a journal is
 /// there and no turn of this chat is running — the record with the journal
-/// replayed over it, saved back at once. `busy` is the window's own answer
-/// (a running or paused turn); a live turn's journal is its own, not a
-/// crash's leavings.
-pub fn load(id: &str, busy: bool) -> Result<ChatRecord, ChatError> {
+/// replayed over it, saved back at once unless the turn only waits for its
+/// card. `mode` is the window's own answer about its turn; a live turn's
+/// journal is its own, not a crash's leavings.
+pub fn load(id: &str, mode: Mode) -> Result<Loaded, ChatError> {
     let mut record = chat_store::load(id)?;
-    if !busy {
+    let mut turn_start = None;
+    if mode != Mode::Running {
         let entries = chat_store::journal_entries(id)?;
-        if let Some(recovered) = turn_journal::recover(&record.messages, &record.blocks, &record.todos, record.plan.as_deref(), &entries) {
-            chat_store::save(
-                id,
-                &record.workspace,
-                &recovered.messages,
-                &recovered.blocks,
-                &recovered.todos,
-                recovered.plan.as_deref(),
-                record.branched_from.as_deref(),
-                record.git_branch.as_deref(),
-            )?;
+        let replay = if mode == Mode::Paused { turn_journal::Replay::Paused } else { turn_journal::Replay::Crashed };
+        if let Some(recovered) = turn_journal::recover(&record.messages, &record.blocks, &record.todos, record.plan.as_deref(), &entries, replay) {
+            if mode == Mode::Crashed {
+                chat_store::save(
+                    id,
+                    &record.workspace,
+                    &recovered.messages,
+                    &recovered.blocks,
+                    &recovered.todos,
+                    recovered.plan.as_deref(),
+                    record.branched_from.as_deref(),
+                    record.git_branch.as_deref(),
+                )?;
+            }
+            turn_start = Some(recovered.turn_start);
             record = ChatRecord {
                 messages: recovered.messages,
                 blocks: recovered.blocks,
@@ -47,7 +82,7 @@ pub fn load(id: &str, busy: bool) -> Result<ChatRecord, ChatError> {
     if let Ok(settings) = settings_store::load() {
         record.model = crate::services::chat_model::pin(id, &settings.llm)?;
     }
-    Ok(record)
+    Ok(Loaded { record, turn_start })
 }
 
 #[cfg(test)]
@@ -99,7 +134,7 @@ mod tests {
                 "todos": [], "plan": "# Plan"
             }), 0).unwrap();
 
-            let record = load("c1", false).unwrap();
+            let record = load("c1", Mode::Crashed).unwrap().record;
             assert_eq!(record.messages.len(), 3);
             assert_eq!(record.plan.as_deref(), Some("# Plan"));
             let blocks = record.blocks.as_array().unwrap();
@@ -108,7 +143,7 @@ mod tests {
             assert_eq!(blocks.last().unwrap()["code"], "ui.chat.recovered");
             // Saved at once, journal gone: the next load is the record itself.
             assert!(chat_store::journal_entries("c1").unwrap().is_empty());
-            let again = load("c1", false).unwrap();
+            let again = load("c1", Mode::Crashed).unwrap().record;
             assert_eq!(again.messages, record.messages);
             assert_eq!(again.blocks, record.blocks);
         });
@@ -132,7 +167,7 @@ mod tests {
                 "todos": [], "plan": null, "from": 2
             }), 0).unwrap();
 
-            let record = load("c1", false).unwrap();
+            let record = load("c1", Mode::Crashed).unwrap().record;
             let blocks = record.blocks.as_array().unwrap();
             assert_eq!(blocks.len(), 4, "two saved, one of the turn, one notice");
             assert_eq!(blocks[0]["text"], "first");
@@ -151,7 +186,7 @@ mod tests {
             saved("c1");
             chat_store::journal_append("c1", "c1/turn-1", "append", &json!([LlmMessage::assistant("working")]), 1).unwrap();
 
-            let record = load("c1", true).unwrap();
+            let record = load("c1", Mode::Running).unwrap().record;
             assert_eq!(record.messages, vec![LlmMessage::user("go")]);
             assert_eq!(chat_store::journal_entries("c1").unwrap().len(), 1, "the journal stays");
         });
@@ -169,7 +204,7 @@ mod tests {
             chat_store::set_model("c1", &pin).unwrap();
             chat_store::journal_append("c1", "c1/turn-1", "append", &json!([LlmMessage::assistant("working")]), 1).unwrap();
 
-            let record = load("c1", false).unwrap();
+            let record = load("c1", Mode::Crashed).unwrap().record;
 
             assert_eq!(record.messages.len(), 2, "the journal was replayed");
             assert_eq!(record.model, Some(pin.clone()));
@@ -186,11 +221,45 @@ mod tests {
             configured("local", "qwen");
             chat_store::set_model("c1", &crate::domain::chat_record::ChatModel { provider: "gone".into(), model: Some("m".into()) }).unwrap();
 
-            let record = load("c1", false).unwrap();
+            let record = load("c1", Mode::Crashed).unwrap().record;
 
             let expected = crate::domain::chat_record::ChatModel { provider: "local".into(), model: Some("qwen".into()) };
             assert_eq!(record.model, Some(expected.clone()));
             assert_eq!(chat_store::model("c1").unwrap(), Some(expected), "written, not computed each open");
+        });
+    }
+
+    /// A turn waiting for its card: the journal is replayed so the paused turn
+    /// is drawn again — the history to continue, the transcript, where its own
+    /// slice begins — and left alone. The resume writes on in it; folding it
+    /// here would journal the history twice. And a pause is not a crash: no
+    /// call is marked interrupted, and no notice is added under the card.
+    #[test]
+    fn a_paused_turns_journal_is_replayed_but_kept() {
+        with_app_dir("recovery-paused", || {
+            let saved_blocks = json!([{ "kind": "user", "id": "user:0", "text": "go" }]);
+            chat_store::save("c1", "/repo", &[LlmMessage::user("go")], &saved_blocks, &[], None, None, None).unwrap();
+            chat_store::journal_append("c1", "c1/turn-1", "snapshot", &json!([LlmMessage::user("go"), LlmMessage::user("and now?")]), 2).unwrap();
+            chat_store::journal_append("c1", "c1/turn-1", "blocks", &json!({
+                "blocks": [
+                    { "kind": "user", "id": "user:1", "text": "and now?" },
+                    { "kind": "message", "id": "message:1:1", "round": 1, "text": "writing" }
+                ],
+                "todos": [], "plan": null, "from": 1
+            }), 0).unwrap();
+
+            let loaded = load("c1", Mode::Paused).unwrap();
+
+            assert_eq!(loaded.record.messages.len(), 2, "the paused turn is in the history to continue");
+            let blocks = loaded.record.blocks.as_array().unwrap();
+            assert_eq!(blocks.len(), 3, "the saved turn, then the paused one");
+            assert_eq!(blocks[1]["text"], "and now?");
+            assert_eq!(blocks[2]["kind"], "message", "no interruption notice under the card");
+            assert_eq!(loaded.turn_start, Some(1), "where the turn's own slice begins");
+            // Neither folded nor saved: the resume writes on in this journal,
+            // and the record on disk is still the previous turn's.
+            assert_eq!(chat_store::load("c1").unwrap().messages, vec![LlmMessage::user("go")]);
+            assert_eq!(chat_store::journal_entries("c1").unwrap().len(), 2);
         });
     }
 
@@ -199,7 +268,7 @@ mod tests {
     fn a_chat_without_a_journal_opens_as_saved() {
         with_app_dir("recovery-none", || {
             saved("c1");
-            let record = load("c1", false).unwrap();
+            let record = load("c1", Mode::Crashed).unwrap().record;
             assert_eq!(record.messages, vec![LlmMessage::user("go")]);
         });
     }

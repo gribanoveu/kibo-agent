@@ -598,7 +598,7 @@ mod tests {
     fn mcp_instructions_are_a_message_of_their_own_marked_as_the_servers() {
         let workspace = PathBuf::from("/tmp/p");
         let bare = system_messages(&ctx(&workspace));
-        let said = [ServerNote { server: "github".into(), instructions: Some("Search before you open.".into()), deferred: 0 }];
+        let said = [ServerNote { server: "github".into(), instructions: Some("Search before you open.".into()), deferred: 0, search_only: 0 }];
         let rules = [RuleFile { name: "AGENTS.md".into(), content: "Use bun.".into(), truncated: false }];
         let messages = system_messages(&TurnContext { mcp_servers: &said, rules: &rules, ..ctx(&workspace) });
 
@@ -617,8 +617,8 @@ mod tests {
     #[test]
     fn a_server_with_deferred_tools_is_listed_with_the_way_to_them() {
         let servers = [
-            ServerNote { server: "github".into(), instructions: None, deferred: 42 },
-            ServerNote { server: "db".into(), instructions: Some("Read only.".into()), deferred: 1 },
+            ServerNote { server: "github".into(), instructions: None, deferred: 42, search_only: 0 },
+            ServerNote { server: "db".into(), instructions: Some("Read only.".into()), deferred: 1, search_only: 0 },
         ];
         let block = mcp_block(&servers).unwrap();
         assert!(block.contains("### github — 42 tools found with toolSearch\n"), "{block}");

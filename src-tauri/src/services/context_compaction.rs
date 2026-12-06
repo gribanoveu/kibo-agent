@@ -64,7 +64,9 @@ pub fn request_parts(
     // meter's anchor stops holding (`docs/69-tool-call-wrapper.md`, decision 9).
     let up_front = crate::services::llm_chat::up_front(ctx.mode, mcp, web, features, history, context_limit);
     let notes: Vec<crate::domain::mcp::ServerNote> = if up_front {
-        ctx.mcp_servers.iter().map(|note| crate::domain::mcp::ServerNote { deferred: 0, ..note.clone() }).collect()
+        // What a big server keeps for the search is still found there
+        // (`docs/72-tool-count-cap.md`), and the meter must say so.
+        ctx.mcp_servers.iter().map(|note| crate::domain::mcp::ServerNote { deferred: note.search_only, ..note.clone() }).collect()
     } else {
         ctx.mcp_servers.to_vec()
     };

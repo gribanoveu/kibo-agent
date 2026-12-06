@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { inTauri, requireBackend } from "./backend";
-import type { LlmMessage, Task } from "./chat";
+import type { Checkpoint, LlmMessage, Task } from "./chat";
 import type { Block } from "./chatTurnReducer";
 import type { KubePin } from "./kube";
 import type { ChatRoleId } from "./plainChat";
@@ -82,10 +82,27 @@ export async function listChats(workspace: string | null): Promise<ChatSummary[]
   return invoke<ChatSummary[]>("chat_list", { workspace });
 }
 
-export async function loadChat(id: string): Promise<ChatRecord> {
+export async function loadChat(id: string): Promise<LoadedChat> {
   requireBackend();
-  return invoke<ChatRecord>("chat_load", { id });
+  return invoke<LoadedChat>("chat_load", { id });
 }
+
+/** One saved conversation, as the window opens it. */
+export type LoadedChat = {
+  record: ChatRecord;
+  /** A turn of this process waiting for its card: the question the window
+      that asked it no longer holds. Absent for a chat with no card open. */
+  paused?: PausedCard | null;
+};
+
+/** A waiting turn as a fresh window finds it: the checkpoint to draw the card
+    again, the turn's journal id its resume goes on writing, and where its own
+    blocks begin in the record — where a resumed turn's slice joins. */
+export type PausedCard = {
+  turnId: string;
+  from: number;
+  checkpoint: Checkpoint;
+};
 
 /**
  * The turn's transcript so far — its blocks, checklist and plan — journaled
