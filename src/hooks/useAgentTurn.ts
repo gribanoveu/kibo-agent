@@ -160,6 +160,9 @@ const restored = (record: ChatRecord, paused?: PausedCard | null): Session => {
     // card is drawn again over the transcript of the turn it belongs to, and
     // the answer goes on writing that turn. Its work is not in the record
     // yet, so the save that ends it must come.
+    //
+    // `from` counts the blocks the window draws — the record's, a card among
+    // them aside — so the slice begins at it as it is.
     session.turnStart = paused.from;
     session.pausedTurnId = paused.turnId;
     session.unsaved = true;

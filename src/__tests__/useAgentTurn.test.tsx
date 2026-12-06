@@ -613,6 +613,59 @@ describe("saving", () => {
     expect((saved()[0].args.blocks as Block[]).some((block) => block.kind === "tool")).toBe(true);
   });
 
+  /// The record may hold a card from an older turn, which the window drops:
+  /// `from` counts the blocks the window draws, so the paused turn's slice
+  /// begins right after the record's turns — and the journal follows it.
+  test("a card in the saved transcript does not move the turn's slice", async () => {
+    const checkpoint = {
+      history: [{ role: "user", content: "write it" }],
+      round: 1,
+      budgetUsed: 0,
+      eventSeq: 4,
+      calls: [{ id: "w1", name: "writeFile", arguments: "{}", requiresConfirmation: true }],
+      todos: [],
+      reads: {},
+    };
+    results.chat_load = {
+      record: {
+        schemaVersion: 1,
+        id: "kept",
+        workspace: "/repo",
+        title: "earlier",
+        createdAt: 1,
+        updatedAt: 2,
+        messages: [{ role: "user", content: "write it" }],
+        blocks: [
+          { kind: "user", id: "user:0", text: "earlier" },
+          { kind: "approval", id: "approval:1", round: 1, calls: [] },
+          { kind: "user", id: "user:1", text: "write it" },
+        ],
+        todos: [],
+      },
+      paused: { turnId: "kept/turn-3", from: 1, checkpoint },
+    };
+    results.chat_resume = (args: Record<string, unknown>) => {
+      const turnId = args.turnId as string;
+      emit({ turnId, seq: 5, round: 2, type: "roundCompleted", payload: { text: "written" } });
+      return { status: "done", value: { text: "written", truncated: false, todos: [], history: [] } };
+    };
+    const { result } = renderHook(() => useAgentTurn());
+
+    await act(async () => {
+      await result.current.open("kept");
+    });
+    expect(result.current.turn.blocks.map((block) => block.kind)).toEqual(["user", "user", "approval"], "the old card is not drawn");
+
+    await act(async () => {
+      await result.current.decide([{ id: "w1", approved: true }]);
+    });
+    await waitFor(() => expect(calls.some((call) => call.command === "chat_journal_blocks")).toBe(true));
+    const journaled = calls.find((call) => call.command === "chat_journal_blocks")!;
+    expect(journaled.args.from).toBe(1, "the one block drawn before the turn, not two");
+    expect((journaled.args.blocks as Block[]).map((block) => block.kind)).toEqual(["user", "message"]);
+    expect((journaled.args.blocks as Block[])[0]).toMatchObject({ kind: "user", text: "write it" });
+  });
+
   /// Reading is not a change. Saving here would also reorder the sidebar,
   /// which lists by when a chat was last written to.
   test("opening a chat does not write it straight back", async () => {

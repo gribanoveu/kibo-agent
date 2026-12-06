@@ -33,8 +33,9 @@ pub enum Mode {
 }
 
 /// A chat as it should open, and where the turn's own blocks begin in it
-/// when a journal was replayed. `None` for a running turn, whose journal is
-/// not this load's to read.
+/// when a journal was replayed — counted in the blocks the window draws, a
+/// card a saved record holds aside (`domain::turn_journal::is_card`). `None`
+/// for a running turn, whose journal is not this load's to read.
 pub struct Loaded {
     pub record: ChatRecord,
     pub turn_start: Option<usize>,

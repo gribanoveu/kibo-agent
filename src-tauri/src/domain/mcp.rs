@@ -892,11 +892,11 @@ impl McpTools {
             let key = server_key(&server.name);
             let offered = server.config.offered_count(&server.tools);
             let big = offered > MAX_TOOLS_PER_SERVER;
-            let wanted = if big {
-                0
-            } else {
-                server.tools.iter().filter(|tool| server.config.exposure_on(&tool.name, offered) == Exposure::Direct).count()
-            };
+            // What this server would declare, however big it is: the tools its
+            // entry names are the only kind a big server declares, and they
+            // spend the budget like any other — one server cannot put its
+            // whole list in the request by naming it (`docs/72-tool-count-cap.md`).
+            let wanted = server.tools.iter().filter(|tool| server.config.exposure_on(&tool.name, offered) == Exposure::Direct).count();
             let over = declared + wanted > budget;
             let mut deferred = 0;
             let mut search_only = 0;
@@ -910,7 +910,11 @@ impl McpTools {
                     continue;
                 }
                 let (waits, waits_however) = match exposure {
-                    Exposure::Deferred => (true, big),
+                    // A server the request has no room for is the search's whole,
+                    // its deferred tools included: half a server's names in the
+                    // list and half behind the search is the cut by tools the
+                    // plan refuses (`docs/72-tool-count-cap.md`, decision 5).
+                    Exposure::Deferred => (true, big || over),
                     // A server with no room left in the request: declared nowhere,
                     // found by the search like a big one.
                     Exposure::Direct if over => (true, true),
@@ -950,10 +954,18 @@ impl McpTools {
         self.entries.iter().find(|entry| entry.wire_name == wire_name)
     }
 
-    /// How the model reaches one of a server's tools in the turn that would
-    /// run now — read off the entries `definitions` and `scored` use, so the
-    /// tab says what the request will do. `Hidden` where no entry has the
-    /// name: it is offered no way at all.
+    /// How the model reaches one of a server's tools — declared as it is,
+    /// found by the search, or offered no way at all — read off the entries
+    /// `definitions` and `scored` use, so the tab follows the rule the request
+    /// is built by rather than computing a second one
+    /// (`docs/72-tool-count-cap.md`).
+    ///
+    /// `Deferred` covers both a tool no conversation declares and one this one
+    /// declares up front while the window has room for the waiting set:
+    /// whether that set is declared is the turn's to know — its window and its
+    /// history — and not the tab's. `Hidden` where no entry has the name: the
+    /// user hid it, or another tool of the same server sanitized to its name
+    /// and took it; either way, no request carries it.
     pub fn exposure(&self, server: &str, tool: &str) -> Exposure {
         match self.get(&tool_wire_name(&server_key(server), tool)) {
             Some(entry) if entry.deferred => Exposure::Deferred,
@@ -1536,6 +1548,53 @@ mod tests {
         assert!(tools.get(&last).is_some(), "but a call reaches it");
         assert!(tools.search("t0", 50).iter().any(|entry| entry.wire_name == last), "and the search finds it");
         assert!(tools.definitions().iter().all(|d| d.name.starts_with("mcp__s")), "every declared one is a server's");
+    }
+
+    /// A big server's tools that its entry names `Direct` are declared — and
+    /// they spend the servers' budget like any other's, so one server cannot
+    /// fill the request by naming its list (`docs/72-tool-count-cap.md`,
+    /// decision 5).
+    #[test]
+    fn the_named_tools_of_a_big_server_are_counted_against_the_budget() {
+        let budget = crate::domain::compaction::MAX_DECLARED_TOOLS - DECLARED_RESERVE;
+        let ten: Vec<String> = (0..MAX_TOOLS_PER_SERVER).map(|i| format!("t{i}")).collect();
+        let ten: Vec<&str> = ten.iter().map(String::as_str).collect();
+        let mut servers: Vec<ConnectedServer> = (0..budget / MAX_TOOLS_PER_SERVER)
+            .map(|s| exposed(&format!("a{s}"), &ten, Some(Exposure::Direct), &[]))
+            .collect();
+        // Fifty names the entry keeps, on a server that is the search's otherwise.
+        let wide: Vec<String> = (0..50).map(|i| format!("w{i}")).collect();
+        let wide: Vec<&str> = wide.iter().map(String::as_str).collect();
+        let named: Vec<(&str, Exposure)> = wide.iter().map(|name| (*name, Exposure::Direct)).collect();
+        servers.push(exposed("zz", &wide, Some(Exposure::Deferred), &named));
+
+        let tools = McpTools::new(servers);
+        assert_eq!(tools.definitions().len(), budget, "the names buy no room past the budget");
+        assert!(tools.definitions_with_deferred().iter().all(|d| !d.name.starts_with("mcp__zz__")), "declared nowhere");
+        assert!(tools.get(&format!("mcp__zz__{}", wide[0])).is_some(), "a call still reaches it");
+        assert_eq!(tools.notes().iter().find(|note| note.server == "zz").unwrap().search_only, 50, "and the prompt says where");
+    }
+
+    /// A server the budget has no room for is the search's whole: its named
+    /// `Direct` tools and its deferred ones alike, so the model is never handed
+    /// half of one server's list (`docs/72-tool-count-cap.md`, decision 5).
+    #[test]
+    fn a_server_the_budget_cut_is_the_searchs_whole() {
+        let budget = crate::domain::compaction::MAX_DECLARED_TOOLS - DECLARED_RESERVE;
+        let ten: Vec<String> = (0..MAX_TOOLS_PER_SERVER).map(|i| format!("t{i}")).collect();
+        let ten: Vec<&str> = ten.iter().map(String::as_str).collect();
+        let mut servers: Vec<ConnectedServer> = (0..budget / MAX_TOOLS_PER_SERVER)
+            .map(|s| exposed(&format!("a{s}"), &ten, Some(Exposure::Direct), &[]))
+            .collect();
+        // Five the entry names and five it leaves deferred: a server that would
+        // arrive half declared, half found, without the cut reaching both.
+        let named: Vec<(&str, Exposure)> = ten[..5].iter().map(|name| (*name, Exposure::Direct)).collect();
+        servers.push(exposed("zz", &ten, Some(Exposure::Deferred), &named));
+
+        let tools = McpTools::new(servers);
+        assert_eq!(tools.definitions().len(), budget, "no room left for its named five");
+        assert!(tools.definitions_with_deferred().iter().all(|d| !d.name.starts_with("mcp__zz__")), "nor for the rest of it");
+        assert_eq!(tools.notes().iter().find(|note| note.server == "zz").unwrap().search_only, MAX_TOOLS_PER_SERVER, "all ten are the search's");
     }
 
     /// A hidden tool does not take a name a visible one sanitizes to.

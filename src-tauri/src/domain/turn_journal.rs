@@ -82,9 +82,13 @@ pub struct Recovered {
     pub blocks: Value,
     pub todos: Vec<Task>,
     pub plan: Option<String>,
-    /// How many blocks of the record came before the turn: where its own
-    /// slice joins the transcript. A pause replays the same way to be drawn
-    /// again, and the resumed turn's journal counts from here.
+    /// How many blocks the transcript had before the turn — where its own
+    /// slice joins what the window draws. A pause replays the same way to be
+    /// drawn again, and the resumed turn's journal counts from here.
+    ///
+    /// The count is of the blocks the window shows, and a card is not one of
+    /// them ([`is_card`]): a saved record may still hold one, and the window
+    /// drops it when it opens the chat.
     pub turn_start: usize,
 }
 
@@ -96,10 +100,22 @@ fn blocks_array(value: &Value) -> Vec<Value> {
     value.as_array().cloned().unwrap_or_default()
 }
 
+/// A card in a saved transcript: the question of a window that is gone, which
+/// the window drops when it opens the chat (`restoredTurn`). Nothing can answer
+/// it, so the replay does not draw it either — and this is what `from` counts.
+pub fn is_card(block: &Value) -> bool {
+    block.get("kind").and_then(Value::as_str) == Some("approval")
+}
+
 /// Replays the journal over the saved record, in the order it was written:
 /// an append extends the history, a snapshot replaces it, a blocks row
 /// replaces the transcript and the lists. `None` when nothing was
 /// journaled — the record stands as it is.
+///
+/// The transcript is the record's blocks without its cards ([`is_card`]): a
+/// card is the old window's question and the window draws none of it, so a
+/// journal's `from` — which the window counts in the blocks it draws — joins
+/// the turn's slice at that block of the record and not one earlier.
 ///
 /// Calls left running are marked interrupted, in the transcript only: a
 /// note in the history would break the prefix the provider may still have
@@ -116,9 +132,11 @@ pub fn recover(
         return None;
     }
     let mut history = messages.to_vec();
-    let base_blocks = blocks_array(blocks);
+    // What the window draws of the record, and the list a journal's `from`
+    // counts in: a card is dropped, here as it is there.
+    let base_blocks: Vec<Value> = blocks_array(blocks).into_iter().filter(|block| !is_card(block)).collect();
     let base_len = base_blocks.len();
-    let mut shown = blocks.clone();
+    let mut shown = if blocks.is_array() { Value::Array(base_blocks.clone()) } else { blocks.clone() };
     let mut tasks = todos.to_vec();
     let mut written = plan.map(str::to_string);
     let mut rounds = 0usize;
@@ -310,6 +328,42 @@ mod tests {
         assert_eq!(items[2]["text"], "second");
         assert_eq!(items[3]["status"], "failed");
         assert_eq!(items[4]["kind"], "notice");
+    }
+
+    /// A saved record may hold a card — a save made while one was up writes the
+    /// window's blocks — and the window draws no card when it opens the chat.
+    /// A journal's `from` counts the blocks it does draw, so the replay drops
+    /// the card and keeps every block of the turns before the current one: the
+    /// record's list and the window's are not the same length
+    /// (`docs/57-turn-journal.md`).
+    #[test]
+    fn a_card_in_the_record_is_not_drawn_and_does_not_shift_the_slice() {
+        let saved = serde_json::json!([
+            { "kind": "user", "id": "user:0", "text": "first" },
+            { "kind": "approval", "id": "approval:1", "round": 1, "calls": [] },
+            { "kind": "message", "id": "message:1:1", "round": 1, "text": "answered" }
+        ]);
+        let turn = serde_json::json!([
+            { "kind": "user", "id": "user:1", "text": "go" },
+            { "kind": "message", "id": "message:2:1", "round": 1, "text": "working" }
+        ]);
+        let entries = vec![JournalEntry::Blocks { blocks: turn, todos: vec![], plan: None, from: 2 }];
+        let recovered = recover(&base(), &saved, &[], None, &entries, Replay::Paused).unwrap();
+
+        let items = recovered.blocks.as_array().unwrap();
+        assert_eq!(recovered.turn_start, 2, "the count is of the blocks drawn");
+        assert!(items.iter().all(|block| !is_card(block)), "the card is not drawn");
+        assert_eq!(items.len(), 4, "nothing of the record is lost to it");
+        assert_eq!(items[0]["text"], "first");
+        assert_eq!(items[1]["text"], "answered");
+        assert_eq!(items[2]["text"], "go");
+
+        // With no slice journaled, the record is what the window draws — the
+        // card aside — and the turn joins after all of it.
+        let appended = vec![JournalEntry::Append(round_trip())];
+        let recovered = recover(&base(), &saved, &[], None, &appended, Replay::Paused).unwrap();
+        assert_eq!(recovered.turn_start, 2, "the two blocks the window draws");
+        assert_eq!(recovered.blocks.as_array().unwrap().len(), 2, "the card is not one of them");
     }
 
     /// The first turn of a chat paused: the record already holds its message,

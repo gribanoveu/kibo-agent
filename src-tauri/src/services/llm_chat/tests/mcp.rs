@@ -277,6 +277,65 @@ fn the_direct_servers_tools_are_counted_with_the_waiting_set() {
     assert!(over.contains(&"toolSearch".to_string()) && over.contains(&"callTool".to_string()), "{over:?}");
 }
 
+/// A big server brings `toolSearch` and `callTool` into a request that declares
+/// its waiting set beside it, and the ceiling counts that pair: the largest set
+/// still declared fills the ceiling exactly, not two past it
+/// (`docs/72-tool-count-cap.md`, decision 2).
+#[test]
+fn the_wrappers_beside_a_big_server_are_counted_with_the_waiting_set() {
+    use crate::domain::compaction::MAX_DECLARED_TOOLS;
+    use crate::domain::mcp::{ConnectedServer, Exposure, McpServerConfig, McpTool};
+    let server = |name: String, count: usize, exposure: Exposure| ConnectedServer {
+        name,
+        config: McpServerConfig { exposure: Some(exposure), ..Default::default() },
+        client: Arc::new(Echo),
+        tools: (0..count)
+            .map(|i| McpTool {
+                name: format!("t{i}"),
+                description: "Does a thing.".into(),
+                input_schema: serde_json::json!({"type": "object"}),
+                ..Default::default()
+            })
+            .collect(),
+        instructions: None,
+    };
+    let declared = |waiting: usize| -> Vec<String> {
+        let mut h = harness(&format!("mcp-mixed-{waiting}"), vec![text("hi")]);
+        // Past the per-server ceiling: the search's, and the search comes with
+        // it whatever the rest of the set does.
+        let mut servers = vec![server("big".into(), 11, Exposure::Direct)];
+        let (mut left, mut at) = (waiting, 0);
+        while left > 0 {
+            servers.push(server(format!("w{at}"), left.min(10), Exposure::Deferred));
+            left -= left.min(10);
+            at += 1;
+        }
+        h.mcp = McpTools::new(servers);
+        // A window the schemas fit with room to spare: only the count decides.
+        h.session.context_limit = Some(2_600_000);
+        h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+        tool_names(&h.provider.requests()[0])
+    };
+    let waits = |waiting: usize| declared(waiting).iter().any(|name| name.starts_with("mcp__w"));
+
+    // The boundary found by asking: the largest waiting set still declared.
+    let (mut fits, mut over) = (1usize, MAX_DECLARED_TOOLS + 20);
+    assert!(waits(fits) && !waits(over), "a boundary lies between");
+    while over - fits > 1 {
+        let mid = (fits + over) / 2;
+        if waits(mid) {
+            fits = mid;
+        } else {
+            over = mid;
+        }
+    }
+
+    let at = declared(fits);
+    assert_eq!(at.len(), MAX_DECLARED_TOOLS, "the pair is counted: the set fills the ceiling, not two past it");
+    assert!(at.contains(&"toolSearch".to_string()) && at.contains(&"callTool".to_string()), "{at:?}");
+    assert!(!waits(over), "one tool more and the whole waiting set waits");
+}
+
 /// The reserve set aside for the app's own tools covers the widest set that
 /// exists — every mode, web on, every feature on — and the two wrappers a
 /// conversation in search mode carries besides (`docs/72-tool-count-cap.md`).

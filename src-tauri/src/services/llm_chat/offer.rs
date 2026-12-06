@@ -112,20 +112,24 @@ pub(crate) fn up_front(
 }
 
 /// What the request carries when the waiting set stays behind the search: the
-/// tools of first need and the servers' direct ones. The count ceiling adds
-/// the waiting set to it (`docs/72-tool-count-cap.md`). `toolSearch` and
-/// `callTool` are left out: they are declared only in that other mode, and a
-/// request that carries them is the one the ceiling just refused.
+/// tools of first need, the servers' direct ones, and the two wrappers a big
+/// server brings along even beside a declared set. The count ceiling adds the
+/// waiting set to it (`docs/72-tool-count-cap.md`).
 fn declared_otherwise(mode: ConversationMode, mcp: &McpTools, web: bool, features: &Features) -> usize {
-    tool_definitions()
+    let of_first_need = tool_definitions()
         .iter()
         .filter(|definition| {
             ToolName::from_wire_name(&definition.name).is_some_and(|tool| {
                 tool != ToolName::ToolSearch && tool.loads_up_front() && offered_here(mode, web, features, tool)
             })
         })
-        .count()
-        + mcp.direct_count()
+        .count();
+    // Without a big server `toolSearch` and `callTool` are declared only in the
+    // other mode — the one the ceiling just refused — and counting them here
+    // would refuse a set that fits. Beside one they are in the request either
+    // way, and the ceiling has to see them.
+    let wrappers = usize::from(mcp.has_search_only() && offered_here(mode, web, features, ToolName::ToolSearch)) * 2;
+    of_first_need + mcp.direct_count() + wrappers
 }
 
 /// The servers the prompt names: when the waiting set is declared up front,
