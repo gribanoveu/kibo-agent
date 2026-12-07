@@ -176,10 +176,11 @@
 }
 /* The two buttons at the ends of the box: the one that sends is filled and
    stays by the last line, the one that attaches is a bare glyph by the first —
-   where the text begins, not where it ends up. Only its hover is round. */
+   where the text begins, not where it ends up. Its hover keeps the rounded
+   square the chips beside it wear: the box is taller than it is wide, so a
+   round one drew an egg rather than a circle. */
 .main.chat-new .attach-images {
   align-self: flex-start;
-  border-radius: 50%;
 }
 
 /* A narrow column (the chat's minimum is 400). The card keeps the ordinary
