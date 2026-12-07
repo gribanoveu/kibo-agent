@@ -190,6 +190,36 @@ export function useMongoForest(connections: MongoConnection[], servers: Record<s
     if (found) patch(id, (t) => ({ ...t, collections: { ...t.collections, [database]: found } }));
   }, [call]);
 
+  /**
+   * The collections of every database in a connection that has none kept yet.
+   * A search names a collection in a database nobody opened, and only this
+   * read would know it; one round trip at a time, and what is kept stays kept.
+   *
+   * `readingAll` is what keeps a caller's effect from starting a second pass:
+   * every patch of the tree re-runs it, and a pass still in flight would start
+   * the same read again — a loop of reads until the state stopped changing.
+   */
+  const readingAll = useRef<Set<string>>(new Set());
+  const readAllCollections = useCallback(async (id: string) => {
+    if (readingAll.current.has(id)) return;
+    const from = reading(id);
+    const t: ConnectionTree | undefined = treesRef.current[id];
+    // A tree that refused the last read is not asked again by a keystroke:
+    // its `error` says why until something reads deliberately.
+    if (!t?.expanded || !t.connected || t.error) return;
+    const missing = t.databases.filter((db) => t.collections[db.name] === undefined);
+    if (missing.length === 0) return;
+    readingAll.current.add(id);
+    try {
+      for (const db of missing) {
+        if (treesRef.current[id]?.collections[db.name] !== undefined) continue;
+        await loadCollections(id, db.name, from);
+      }
+    } finally {
+      readingAll.current.delete(id);
+    }
+  }, [loadCollections, reading]);
+
   const refresh = useCallback(async (id: string) => {
     // One reading for the whole refresh: its databases and every collection
     // after them belong to the generation it started in.
@@ -223,6 +253,7 @@ export function useMongoForest(connections: MongoConnection[], servers: Record<s
       if (opening && !t.collections[database]) void loadCollections(id, database, reading(id));
     },
     refresh: (id: string) => refresh(id),
+    readAllCollections,
     /** Opens the database it went into. */
     createCollection: async (id: string, database: string, collection: string) => {
       const done = await call(id, () => mongoCollectionCreate({ connection: id, database, collection }).then(() => true), reading(id));

@@ -1,7 +1,7 @@
 import { errorText, t, type PluralBase } from "../lib/i18n";
 import { InfoTip } from "./InfoTip";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, CopyPlus, Database, Eye, History, Lightbulb, Loader2, Minus, MoreHorizontal, Pencil, Play, Plus, RefreshCw, Table, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, CopyPlus, Database, Eye, History, Lightbulb, Loader2, Minus, MoreHorizontal, Pencil, Play, Plus, RefreshCw, Search, Table, Trash2, X } from "lucide-react";
 import { Dropdown } from "./Dropdown";
 import { ErrorNote } from "./ErrorNote";
 import { Modal } from "./Modal";
@@ -37,6 +37,9 @@ const LIMITS = [10, 20, 50, 100];
 
 /** Documents past this many fields are folded until asked for. */
 const FOLDED_FIELDS = 14;
+
+/** A connection whose tree has not been read yet. */
+const asleepTree = (): ConnectionTree => ({ expanded: false, connected: false, busy: false, error: null, databases: [], collections: {}, open: [] });
 
 /**
  * MongoDB, in the spirit of Compass but only what is used every day
@@ -74,6 +77,8 @@ export function MongoPage(_: PageContext) {
   const [form, setForm] = useState<Form | null>(null);
   const [creating, setCreating] = useState<{ connection: string; database: string; collection: string } | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
+  // What the tree is narrowed to: a database or a collection by its name.
+  const [query, setQuery] = useState("");
 
   // What became of the last connection copy, under its row for a moment: the
   // string goes to the clipboard, so nothing on screen would say it arrived —
@@ -146,6 +151,47 @@ export function MongoPage(_: PageContext) {
     if (c.what === "collection" && (await forest.dropCollection(c.target))) closeTab(c.target, connKey(c.target.connection));
   };
 
+  // A database's collections are read only when something asks for them, so a
+  // search reads them all — the ones in databases nobody opened included, or a
+  // name nobody opened would be found nowhere. `readAllCollections` skips what
+  // is already kept, so a keystroke costs a round trip at most. The pass runs
+  // again as the tree changes: the first goes out once the databases arrive.
+  const q = query.trim().toLowerCase();
+  const searching = q !== "";
+  useEffect(() => {
+    if (!searching) return;
+    for (const c of store.connections) void forest.readAllCollections(c.id);
+  }, [searching, store.connections, forest.trees, forest.readAllCollections]);
+
+  const hitQuery = (text: string) => text.toLowerCase().includes(q);
+  // The tree as the search draws it: a database for its own name or a collection
+  // in it, a connection that matches itself or holds a match — and a connection
+  // still folded, which nothing was read from, so it can be opened to search it.
+  const blocks = store.connections
+    .map((c) => {
+      const tree = forest.trees[c.id] ?? asleepTree();
+      // A connection or a database found by its own name is drawn whole: what
+      // was asked for is the thing, not one collection inside it.
+      const named = hitQuery(c.name);
+      const databases = tree.databases
+        .map((db) => {
+          const all = tree.collections[db.name] ?? [];
+          const whole = named || hitQuery(db.name);
+          return { db, whole, collections: whole ? all : all.filter((coll) => hitQuery(coll.name)) };
+        })
+        .filter((d) => d.whole || d.collections.length > 0);
+      return { c, tree, databases };
+    })
+    .filter((b) => !searching || !b.tree.expanded || b.databases.length > 0);
+
+  // What the search is doing, or why nothing is on screen: its reads take a
+  // moment, and a folded connection was never searched at all. A folded
+  // connection still stands in the tree, so it is `found` — not the number of
+  // blocks — that says whether anything matched.
+  const found = blocks.some((b) => b.databases.length > 0);
+  const reading = searching && store.connections.some((c) => forest.trees[c.id]?.expanded && forest.trees[c.id]?.busy);
+  const folded = store.connections.some((c) => !(forest.trees[c.id]?.expanded ?? false));
+
   return (
     <Page
       title="MongoDB"
@@ -175,19 +221,49 @@ export function MongoPage(_: PageContext) {
         </PageEmpty>
       ) : (
         <div className="mongo-layout">
-          <nav className="mongo-tree" aria-label={t("ui.mongo.connections")}>
-            {/* Every saved connection a row, as Compass's sidebar: asleep until
-                expanded, and the place its disconnect / copy / edit / delete live. */}
-            {store.connections.map((c) => {
-              const tree: ConnectionTree = forest.trees[c.id] ?? { expanded: false, connected: false, busy: false, error: null, databases: [], collections: {}, open: [] };
-              return (
+          <div className="mongo-side">
+            {/* The search stands over the list, not in it: the rows that head
+                the list are pinned to its top, and a box of their own inside
+                would be a third header sliding under them. */}
+            <div className="mongo-search">
+              <Search size={13} className="mongo-search-icon" />
+              <input
+                value={query}
+                spellCheck={false}
+                placeholder={t("ui.mongo.search")}
+                aria-label={t("ui.mongo.search")}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (!matches(e, "close") || query === "") return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setQuery("");
+                }}
+              />
+              {query !== "" && (
+                <button type="button" className="mongo-search-clear" title={t("ui.mongo.search.clear")} aria-label={t("ui.mongo.search.clear")} onClick={() => setQuery("")}>
+                  <X size={12} />
+                </button>
+              )}
+            </div>
+            <nav className="mongo-tree" aria-label={t("ui.mongo.connections")}>
+              {/* Every saved connection a row, as Compass's sidebar: asleep until
+                  expanded, and the place its disconnect / copy / edit / delete
+                  live. A search leaves only what it names. */}
+              {blocks.map(({ c, tree, databases }) => (
                 <div key={c.id} className="mongo-conn-block" role="group" aria-label={c.name}>
                   <div className="mongo-conn">
                     <button type="button" className="mongo-conn-toggle" aria-expanded={tree.expanded} title={c.address} onClick={() => forest.expand(c.id)}>
                       {tree.expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                      <Database size={13} className="mongo-tree-icon" />
                       <span className="mongo-conn-name">{c.name}</span>
                     </button>
+                    {/* Reading the list again belongs to the connection it reads:
+                        on its own line, beside the name. */}
+                    {tree.expanded && (
+                      <button type="button" className="mongo-icon-button" title={t("ui.mongo.read_again")} aria-label={t("ui.mongo.read_again.aria")} disabled={tree.busy || !tree.connected} onClick={() => void forest.refresh(c.id)}>
+                        <RefreshCw size={13} />
+                      </button>
+                    )}
                     <Dropdown
                       label={<MoreHorizontal size={14} aria-label={t("ui.mongo.connection_actions")} />}
                       title={t("ui.mongo.connection_actions")}
@@ -212,31 +288,38 @@ export function MongoPage(_: PageContext) {
                   )}
                   {tree.expanded && (
                     <>
-                      <div className="mongo-tree-head">
-                        <span>{t("ui.mongo.databases")}</span>
-                        <button type="button" className="mongo-icon-button" title={t("ui.mongo.new_collection")} aria-label={t("ui.mongo.new_collection")} disabled={!tree.connected} onClick={() => setCreating({ connection: c.id, database: shown?.id === c.id ? (selected?.database ?? "") : "", collection: "" })}>
-                          <Plus size={14} />
-                        </button>
-                        <button type="button" className="mongo-icon-button" title={t("ui.mongo.read_again")} aria-label={t("ui.mongo.read_again.aria")} disabled={tree.busy || !tree.connected} onClick={() => void forest.refresh(c.id)}>
-                          <RefreshCw size={13} />
-                        </button>
-                      </div>
                       {tree.error && <p className="mongo-error">{tree.error}</p>}
                       {!tree.error && tree.busy && tree.databases.length === 0 && <p className="mongo-quiet">{t("ui.mongo.connecting")}</p>}
                       <ul className="mongo-tree-list">
-                        {tree.databases.map((db) => {
-                          const open = tree.open.includes(db.name);
+                        {databases.map(({ db, collections }) => {
+                          // What was found inside a database is drawn open: it is
+                          // the match that put the database on screen.
+                          const open = searching || tree.open.includes(db.name);
                           return (
                             <li key={db.name}>
-                              <button type="button" className="mongo-tree-db" aria-expanded={open} onClick={() => forest.toggle(c.id, db.name)}>
-                                {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                                <Database size={13} className="mongo-tree-icon" />
-                                <span className="mongo-tree-name">{db.name}</span>
-                                <span className="mongo-quiet">{sizeLabel(db.sizeOnDisk)}</span>
-                              </button>
+                              <div className="mongo-tree-row">
+                                <button type="button" className="mongo-tree-db" aria-expanded={open} onClick={() => !searching && forest.toggle(c.id, db.name)}>
+                                  {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                                  <Database size={13} className="mongo-tree-icon" />
+                                  <span className="mongo-tree-name">{db.name}</span>
+                                  <span className="mongo-quiet">{sizeLabel(db.sizeOnDisk)}</span>
+                                </button>
+                                {/* A collection is made in the database whose row it
+                                    stands on: the dialog opens naming this one, not
+                                    whichever database a tab happens to be open on. */}
+                                <button
+                                  type="button"
+                                  className="mongo-icon-button mongo-tree-add"
+                                  title={t("ui.mongo.new_collection")}
+                                  aria-label={t("ui.mongo.new_collection_in", { database: db.name })}
+                                  onClick={() => setCreating({ connection: c.id, database: db.name, collection: "" })}
+                                >
+                                  <Plus size={13} />
+                                </button>
+                              </div>
                               {open && (
                                 <ul className="mongo-tree-list" aria-label={t("ui.mongo.collections_of", { database: db.name })}>
-                                  {(tree.collections[db.name] ?? []).map((coll) => {
+                                  {collections.map((coll) => {
                                     const on = shown?.id === c.id && selected?.database === db.name && selected.collection === coll.name;
                                     return (
                                       <li key={coll.name}>
@@ -253,7 +336,11 @@ export function MongoPage(_: PageContext) {
                                       </li>
                                     );
                                   })}
-                                  {tree.collections[db.name]?.length === 0 && <li className="mongo-quiet mongo-tree-empty">{t("ui.mongo.no_collections")}</li>}
+                                  {
+                                    /* A search that emptied a database drew it for
+                                       another reason (its own name) — not for being empty. */
+                                  }
+                                  {!searching && tree.collections[db.name]?.length === 0 && <li className="mongo-quiet mongo-tree-empty">{t("ui.mongo.no_collections")}</li>}
                                 </ul>
                               )}
                             </li>
@@ -263,9 +350,15 @@ export function MongoPage(_: PageContext) {
                     </>
                   )}
                 </div>
-              );
-            })}
-          </nav>
+              ))}
+              {searching && !found && (
+                <>
+                  <p className="mongo-quiet mongo-tree-empty">{t(reading ? "ui.mongo.search.reading" : "ui.mongo.search.none")}</p>
+                  {!reading && folded && <p className="mongo-quiet mongo-tree-empty">{t("ui.mongo.search.folded")}</p>}
+                </>
+              )}
+            </nav>
+          </div>
 
           <section className="mongo-main" aria-label={selected ? keyOf(selected) : t("ui.mongo.collection")}>
             {tabs.length > 0 && (

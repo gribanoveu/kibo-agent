@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { MongoConnection } from "../lib/mongo";
 
 // The MongoDB page: a connection added with its connection string — which the
@@ -150,7 +150,7 @@ const openOrders = async () => {
   page();
   await settle();
   await expandConnection();
-  fireEvent.click(screen.getByRole("button", { name: /shop/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^shop/ }));
   await settle();
   fireEvent.click(screen.getByRole("button", { name: "orders" }));
   await settle();
@@ -529,7 +529,7 @@ describe("a collection", () => {
     page();
     await settle();
     await expandConnection();
-    fireEvent.click(screen.getByRole("button", { name: /shop/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^shop/ }));
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "orders" }));
     expect(screen.getByRole("status").textContent).toContain("Loading documents");
@@ -741,7 +741,7 @@ describe("a collection", () => {
     expect(sent("mongo_databases")).toHaveLength(2);
 
     // A new name alone is the same server: nothing is read again.
-    fireEvent.click(screen.getByRole("button", { name: /shop/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^shop/ }));
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "orders" }));
     await settle();
@@ -924,7 +924,7 @@ describe("a collection", () => {
     expect(screen.getByRole("tab", { name: "orders" }).getAttribute("aria-selected")).toBe("true");
     // Opening its collection is what moves the tabs to it.
     const other = within(screen.getByRole("group", { name: "Other" }));
-    fireEvent.click(other.getByRole("button", { name: /shop/ }));
+    fireEvent.click(other.getByRole("button", { name: /^shop/ }));
     await settle();
     fireEvent.click(other.getByRole("button", { name: "orders" }));
     await settle();
@@ -1047,7 +1047,8 @@ describe("a collection", () => {
     await openOrders();
     const databasesRead = sent("mongo_databases").length;
     const make = (database: string, collection: string) => {
-      fireEvent.click(screen.getByRole("button", { name: "New collection" }));
+      // Opened from a database's own row; the dialog's database is then typed over.
+      fireEvent.click(screen.getByRole("button", { name: "New collection in shop" }));
       fireEvent.change(dialog().getByLabelText(/Database/), { target: { value: database } });
       fireEvent.change(dialog().getByLabelText("Collection"), { target: { value: collection } });
     };
@@ -1082,6 +1083,19 @@ describe("a collection", () => {
     await settle();
     expect(dialog().getByText("Collection archive.items already exists")).toBeTruthy();
     expect(screen.getAllByRole("tab", { name: "items" })).toHaveLength(1);
+  });
+
+  test("a new collection opened from a database's row names that database, not the first one listed", async () => {
+    databases = [
+      { name: "shop", sizeOnDisk: 2_621_440 },
+      { name: "archive", sizeOnDisk: 1024 },
+    ];
+    page();
+    await settle();
+    await expandConnection();
+    fireEvent.click(within(screen.getByRole("group", { name: "Local" })).getByRole("button", { name: "New collection in archive" }));
+    expect(dialog().getByLabelText(/Database/).value).toBe("archive");
+    fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
   });
 
   test("an index is dropped only after asking, the one asked about, and the list read again", async () => {
@@ -1132,7 +1146,7 @@ describe("a collection", () => {
     const confirm = dialog().getByRole("button", { name: "Drop" });
     await expandConnection("Other");
     const other = within(screen.getByRole("group", { name: "Other" }));
-    fireEvent.click(other.getByRole("button", { name: /shop/ }));
+    fireEvent.click(other.getByRole("button", { name: /^shop/ }));
     await settle();
     fireEvent.click(other.getByRole("button", { name: "orders" }));
     await settle();
@@ -1151,11 +1165,11 @@ describe("the connection row", () => {
     page();
     await settle();
     expect(sent("mongo_databases")).toEqual([]);
-    expect(screen.queryByRole("button", { name: /shop/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^shop/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Read the databases again" })).toBeNull();
     await expandConnection();
     expect(sent("mongo_databases")).toEqual([{ connection: "c1" }]);
-    expect(screen.getByRole("button", { name: /shop/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^shop/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Read the databases again" }).hasAttribute("disabled")).toBe(false);
     // Folded and opened again: already joined, no second handshake.
     await expandConnection();
@@ -1171,7 +1185,7 @@ describe("the connection row", () => {
     await settle();
     expect(sent("mongo_disconnect")).toEqual([{ connection: "c1" }]);
     expect(screen.queryByRole("tab", { name: "orders" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /shop/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^shop/ })).toBeNull();
     await expandConnection();
     expect(sent("mongo_databases")).toHaveLength(2);
   });
@@ -1217,13 +1231,13 @@ describe("the connection row", () => {
     holds["mongo_databases"]!();
     await settle();
     expect(sent("mongo_disconnect")).toEqual([{ connection: "c1" }]);
-    expect(screen.queryByRole("button", { name: /shop/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^shop/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Read the databases again" })).toBeNull();
     expect(sent("mongo_databases")).toHaveLength(1);
     // The next expand joins again: the late answer left nothing "connected".
     await expandConnection();
     expect(sent("mongo_databases")).toHaveLength(2);
-    expect(screen.getByRole("button", { name: /shop/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^shop/ })).toBeTruthy();
   });
 
   test("folding and opening again while the first read is in flight asks once", async () => {
@@ -1236,7 +1250,7 @@ describe("the connection row", () => {
     expect(sent("mongo_databases")).toHaveLength(1);
     holds["mongo_databases"]!();
     await settle();
-    expect(screen.getByRole("button", { name: /shop/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^shop/ })).toBeTruthy();
   });
 
   test("a disconnect in the middle of a refresh stops the rest of it, and the next expand reads afresh", async () => {
@@ -1248,9 +1262,9 @@ describe("the connection row", () => {
     await settle();
     await expandConnection();
     const tree = () => within(screen.getByRole("group", { name: "Local" }));
-    fireEvent.click(tree().getByRole("button", { name: /shop/ }));
+    fireEvent.click(tree().getByRole("button", { name: /^shop/ }));
     await settle();
-    fireEvent.click(tree().getByRole("button", { name: /archive/ }));
+    fireEvent.click(tree().getByRole("button", { name: /^archive/ }));
     await settle();
     expect(sent("mongo_collections")).toHaveLength(2);
 
@@ -1269,7 +1283,7 @@ describe("the connection row", () => {
     // Nothing read after the disconnect is kept: expanding again reads the list afresh.
     await expandConnection();
     expect(sent("mongo_databases")).toHaveLength(3);
-    fireEvent.click(tree().getByRole("button", { name: /archive/ }));
+    fireEvent.click(tree().getByRole("button", { name: /^archive/ }));
     await settle();
     expect(sent("mongo_collections")).toHaveLength(4);
     expect(tree().getByRole("button", { name: "orders" })).toBeTruthy();
@@ -1281,18 +1295,19 @@ describe("the connection row", () => {
     await expandConnection("Other");
     const local = within(screen.getByRole("group", { name: "Local" }));
     const other = within(screen.getByRole("group", { name: "Other" }));
-    expect(local.getByRole("button", { name: /shop/ })).toBeTruthy();
-    expect(other.getByRole("button", { name: /shop/ })).toBeTruthy();
-    // A new collection on Other is not pre-filled from Local's open tab.
-    fireEvent.click(other.getByRole("button", { name: "New collection" }));
-    expect(dialog().getByLabelText(/Database/).value).toBe("");
+    expect(local.getByRole("button", { name: /^shop/ })).toBeTruthy();
+    expect(other.getByRole("button", { name: /^shop/ })).toBeTruthy();
+    // A new collection is named by the row it is opened from: Other's own
+    // shop, not the database Local has open in a tab.
+    fireEvent.click(other.getByRole("button", { name: "New collection in shop" }));
+    expect(dialog().getByLabelText(/Database/).value).toBe("shop");
     fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
     fireEvent.click(other.getByRole("button", { name: "Connection actions" }));
     fireEvent.click(screen.getByRole("option", { name: "Disconnect" }));
     await settle();
     expect(sent("mongo_disconnect")).toEqual([{ connection: "c2" }]);
-    expect(other.queryByRole("button", { name: /shop/ })).toBeNull();
-    expect(local.getByRole("button", { name: /shop/ })).toBeTruthy();
+    expect(other.queryByRole("button", { name: /^shop/ })).toBeNull();
+    expect(local.getByRole("button", { name: /^shop/ })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "orders" }).getAttribute("aria-selected")).toBe("true");
   });
 
@@ -1307,6 +1322,92 @@ describe("the connection row", () => {
     await settle();
     expect(screen.getByText("the sealed store cannot be read")).toBeTruthy();
     expect(copied).toEqual([]);
+  });
+});
+
+describe("the search", () => {
+  const find = (text: string) => fireEvent.change(screen.getByLabelText("Find a database or collection"), { target: { value: text } });
+
+  test("a collection is found in a database nobody opened, and only it is drawn", async () => {
+    page();
+    await settle();
+    await expandConnection();
+    // A database's collections are read only when something asks for them.
+    expect(sent("mongo_collections")).toEqual([]);
+
+    find("big");
+    // The read goes out because of the query, and the row is drawn once it lands.
+    await waitFor(() => expect(screen.getByRole("button", { name: /big_orders/ })).toBeTruthy());
+    expect(sent("mongo_collections")).toEqual([{ connection: "c1", database: "shop" }]);
+    // Drawn open by being found; the rest of its database is not drawn.
+    expect(screen.queryByRole("button", { name: "orders" })).toBeNull();
+  });
+
+  test("a database found by its name is drawn with everything it holds", async () => {
+    page();
+    await settle();
+    await expandConnection();
+    find("sho");
+    await waitFor(() => expect(screen.getByRole("button", { name: "orders" })).toBeTruthy());
+    expect(screen.getByRole("button", { name: /^shop/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /big_orders/ })).toBeTruthy();
+  });
+
+  test("clearing the search puts the tree back as it was, and reads nothing again", async () => {
+    page();
+    await settle();
+    await expandConnection();
+    find("order");
+    await waitFor(() => expect(screen.getByRole("button", { name: "orders" })).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear the search" }));
+    await settle();
+    // Its database was never opened: the row is a closed database again.
+    expect(screen.queryByRole("button", { name: "orders" })).toBeNull();
+    expect(sent("mongo_collections")).toHaveLength(1);
+  });
+
+  test("nothing matching says so", async () => {
+    page();
+    await settle();
+    await expandConnection();
+    find("zzz");
+    await waitFor(() => expect(screen.getByText("Nothing found")).toBeTruthy());
+  });
+
+  test("a connection folded during a search stands in the tree, and says it was not searched", async () => {
+    connections = [...connections, { id: "c2", name: "Other", address: "mongodb://other" }];
+    page();
+    await settle();
+    await expandConnection();
+    find("zzz");
+    await waitFor(() => expect(screen.getByText(/were not searched/)).toBeTruthy());
+    // The row it names is there to open: nothing was read from it.
+    expect(within(screen.getByRole("group", { name: "Other" })).getByRole("button", { name: "Other" })).toBeTruthy();
+    expect(sent("mongo_databases")).toHaveLength(1);
+  });
+
+  test("a connection found by its name is drawn whole", async () => {
+    page();
+    await settle();
+    await expandConnection();
+    find("local");
+    await waitFor(() => expect(screen.getByRole("button", { name: "orders" })).toBeTruthy());
+    expect(screen.getByRole("button", { name: /^shop/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /big_orders/ })).toBeTruthy();
+  });
+
+  test("a database's row does not fold while a search is on: folding would hide the find", async () => {
+    page();
+    await settle();
+    await expandConnection();
+    find("order");
+    await waitFor(() => expect(screen.getByRole("button", { name: "orders" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: /^shop/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear the search" }));
+    await settle();
+    // Its database was never opened: the click changed nothing behind the search.
+    expect(screen.queryByRole("button", { name: "orders" })).toBeNull();
   });
 });
 
