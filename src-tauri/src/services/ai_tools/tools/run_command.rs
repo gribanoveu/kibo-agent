@@ -84,7 +84,7 @@ pub(super) fn definition() -> LlmToolDefinition {
                 },
                 "description": {
                     "type": ["string", "null"],
-                    "description": "What the command does, in a few words — shown to the user approving it and beside it in the transcript. Explain what is not obvious from the line itself: a script's effect, why these flags, what depends on it. Omit for a self-evident line like `cargo test`."
+                    "description": "What the command does, in a few words — shown to the user approving it and beside it in the transcript. Say it in the first person, as the thing you are doing right now — \"Building the release bundle\", \"Running the tests\", not \"build the release bundle\" or \"run the tests\" — in the language you answer in, with no full stop. Explain what is not obvious from the line itself: a script's effect, why these flags, what depends on it. Omit for a self-evident line like `cargo test`."
                 },
                 "cwd": {
                     "type": ["string", "null"],
@@ -234,9 +234,9 @@ mod tests {
 
         let mut explained = ask("python scripts/fix.py --apply", None);
         let ToolCall::RunCommand(request) = &mut explained else { unreachable!() };
-        request.description = Some("regenerates the fixtures the tests compare against".to_string());
+        request.description = Some("regenerating the fixtures the tests compare against".to_string());
         let json = serde_json::to_value(&explained).unwrap();
-        assert_eq!(json["args"]["description"], "regenerates the fixtures the tests compare against");
+        assert_eq!(json["args"]["description"], "regenerating the fixtures the tests compare against");
         // The approval gate and the risk class read the command line, never this.
         assert!(explained.is_risky());
     }

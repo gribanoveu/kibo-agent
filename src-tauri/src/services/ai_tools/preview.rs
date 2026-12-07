@@ -253,14 +253,14 @@ mod tests {
         let shown = preview(
             &root,
             "runCommand",
-            r#"{"command":"python scripts/fix.py --apply","description":"regenerates the fixtures"}"#,
+            r#"{"command":"python scripts/fix.py --apply","description":"regenerating the fixtures"}"#,
         );
 
         assert_eq!(
             shown,
             ToolPreview::Command {
                 command: "python scripts/fix.py --apply".to_string(),
-                description: Some("regenerates the fixtures".to_string()),
+                description: Some("regenerating the fixtures".to_string()),
                 cwd: ".".to_string()
             }
         );
