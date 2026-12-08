@@ -169,6 +169,15 @@ gh release view v0.12.0 --json assets --jq '.assets[].name' | grep -E 'latest.js
 gh release download v0.12.0 -p latest.json -O - | head -20
 ```
 
+И адрес, которым манифест зовёт артефакт, должен отвечать: GitHub переименовывает ассет при
+загрузке (пробел — в точку), поэтому `%20` в `url` — это 404 у всех на прошлой версии (так вышел
+v0.17.0). Второй аргумент `-r 0-0` — чтобы не тянуть 300 МиБ.
+
+```bash
+url=$(gh release download v0.12.0 -p latest.json -O - | jq -r '.platforms["darwin-aarch64"].url')
+curl -sSL -r 0-0 -o /dev/null -w '%{http_code}\n' "$url"   # 200 или 206; 404 — манифест врёт
+```
+
 ## Что обычно идёт не так
 
 - **`nightly` вместо версии** — `git describe` в этом клоне бесполезен (локальный тег

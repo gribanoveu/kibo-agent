@@ -34,6 +34,17 @@ export type ManifestInput = {
 
 const QUIET = new Error("no updater artifact: the build did not sign (or the tag was built without createUpdaterArtifacts)");
 
+/**
+ * The name GitHub keeps for an uploaded release asset: every character outside
+ * `[A-Za-z0-9._-]` becomes `.`, spaces included — the bundle's
+ * `Kibo Agent.app.tar.gz` is served as `Kibo.Agent.app.tar.gz`. The manifest
+ * names the file the download will ask for, so it has to spell it that way:
+ * v0.17.0 named the built name, and the Download button answered 404.
+ */
+export function releaseName(name: string): string {
+  return name.replace(/[^A-Za-z0-9._-]/g, ".");
+}
+
 /** The manifest GitHub serves, or the reason the release cannot be one. */
 export function updateManifest({ tag, repo, declared, artifacts, notes, notesRu = null, now = new Date() }: ManifestInput) {
   const version = tag.replace(/^v/, "");
@@ -60,7 +71,7 @@ export function updateManifest({ tag, repo, declared, artifacts, notes, notesRu 
   if (Object.keys(platforms).length === 0) throw QUIET;
 
   function block(artifact: Artifact) {
-    return { url: `${base}/${encodeURIComponent(artifact.name)}`, signature: artifact.signature, size: artifact.size };
+    return { url: `${base}/${encodeURIComponent(releaseName(artifact.name))}`, signature: artifact.signature, size: artifact.size };
   }
 
   return {

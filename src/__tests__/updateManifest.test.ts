@@ -6,7 +6,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { artifactsIn, updateManifest, type Artifact } from "../../scripts/update-manifest";
+import { artifactsIn, releaseName, updateManifest, type Artifact } from "../../scripts/update-manifest";
 
 const mac: Artifact = { name: "Kibo Agent.app.tar.gz", size: 368628668, signature: "mac-sig" };
 const win: Artifact = { name: "Kibo Agent_0.17.0_x64-setup.exe", size: 95_000_000, signature: "win-sig" };
@@ -29,12 +29,22 @@ test("each platform gets its artifact's URL, signature and size", () => {
   expect(written.link).toBe("https://github.com/gribanoveu/kibo-agent/releases/tag/v0.17.0");
   expect(written.pub_date).toBe("2026-12-04T10:00:00Z");
   expect(written.platforms["darwin-aarch64"]).toEqual({
-    // The name has a space: GitHub serves it only as %20, which the plugin takes.
-    url: "https://github.com/gribanoveu/kibo-agent/releases/download/v0.17.0/Kibo%20Agent.app.tar.gz",
+    // The built name has a space, and GitHub keeps no space in an asset's name:
+    // it serves this file as `Kibo.Agent.app.tar.gz`, which is what must be asked
+    // for. As `%20` it is a 404 — that was v0.17.0's Download button.
+    url: "https://github.com/gribanoveu/kibo-agent/releases/download/v0.17.0/Kibo.Agent.app.tar.gz",
     signature: "mac-sig",
     size: 368628668,
   });
   expect(written.platforms["windows-x86_64"]?.signature).toBe("win-sig");
+});
+
+test("an asset's URL spells the name GitHub keeps for it", () => {
+  // Every character outside `[A-Za-z0-9._-]` becomes `.` when GitHub takes the
+  // upload; a name it would keep anyway is left alone.
+  expect(releaseName("Kibo Agent.app.tar.gz")).toBe("Kibo.Agent.app.tar.gz");
+  expect(releaseName("(v2) Kibo Agent.dmg")).toBe(".v2..Kibo.Agent.dmg");
+  expect(releaseName("Kibo.Agent_0.17.0_x64_en-US.msi")).toBe("Kibo.Agent_0.17.0_x64_en-US.msi");
 });
 
 test("the installer is the .exe; the .msi only stands in when there is none", () => {
@@ -50,12 +60,12 @@ test("each Windows installer gets the block the plugin asks for by name", () => 
   const msi: Artifact = { name: "Kibo Agent_0.17.0_x64_en-US.msi", size: 1000, signature: "msi-sig" };
   const { platforms } = manifest([mac, win, msi]);
   expect(platforms["windows-x86_64-nsis"]).toEqual({
-    url: "https://github.com/gribanoveu/kibo-agent/releases/download/v0.17.0/Kibo%20Agent_0.17.0_x64-setup.exe",
+    url: "https://github.com/gribanoveu/kibo-agent/releases/download/v0.17.0/Kibo.Agent_0.17.0_x64-setup.exe",
     signature: "win-sig",
     size: 95_000_000,
   });
   expect(platforms["windows-x86_64-msi"]).toEqual({
-    url: "https://github.com/gribanoveu/kibo-agent/releases/download/v0.17.0/Kibo%20Agent_0.17.0_x64_en-US.msi",
+    url: "https://github.com/gribanoveu/kibo-agent/releases/download/v0.17.0/Kibo.Agent_0.17.0_x64_en-US.msi",
     signature: "msi-sig",
     size: 1000,
   });
