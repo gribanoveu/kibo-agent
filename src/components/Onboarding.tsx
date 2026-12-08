@@ -8,7 +8,7 @@ import { BUILTIN_PROVIDERS, KNOWN_PROVIDERS, type BuiltinProvider } from "../lib
 import { filterBy } from "../lib/providerForm";
 import { ONBOARDING_STEPS, extrasFor, isDeepSeek } from "../lib/onboarding";
 import { matches } from "../lib/shortcuts";
-import type { FeatureView } from "../lib/features";
+import { featureText, type FeatureView } from "../lib/features";
 import type { ProviderConfig, ProviderKind, UiLanguage } from "../lib/settings";
 import "./Onboarding.css";
 import { errorText, t, useT, type MessageKey } from "../lib/i18n";
@@ -243,22 +243,26 @@ function ExtrasStep({
         <p className="onboarding-lead">{t("ui.onboarding.extras.lead")}</p>
 
         <div className="onboarding-extras">
-          {extras.map((one) => (
-            <button
-              key={one.id}
-              type="button"
-              aria-pressed={one.on}
-              className={`onboarding-extra${one.on ? " on" : ""}`}
-              onClick={() => void features.onSet(one.id, !one.on)}
-            >
-              <span className="onboarding-extra-text">
-                <span className="onboarding-extra-name">{one.name}</span>
-                <span className="onboarding-extra-summary">{one.summary}</span>
-              </span>
-              {/* Always there, so the text does not move when it appears. */}
-              <Check size={13} aria-hidden className={`onboarding-extra-check${one.on ? " on" : ""}`} />
-            </button>
-          ))}
+          {extras.map((one) => {
+            // Named by the catalog, as the Catalog names it: the manifest's words are English.
+            const words = featureText(one);
+            return (
+              <button
+                key={one.id}
+                type="button"
+                aria-pressed={one.on}
+                className={`onboarding-extra${one.on ? " on" : ""}`}
+                onClick={() => void features.onSet(one.id, !one.on)}
+              >
+                <span className="onboarding-extra-text">
+                  <span className="onboarding-extra-name">{words.name}</span>
+                  <span className="onboarding-extra-summary">{words.summary}</span>
+                </span>
+                {/* Always there, so the text does not move when it appears. */}
+                <Check size={13} aria-hidden className={`onboarding-extra-check${one.on ? " on" : ""}`} />
+              </button>
+            );
+          })}
         </div>
         {features.error && <p className="onboarding-error">{features.error}</p>}
       </div>

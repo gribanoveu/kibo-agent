@@ -13,7 +13,7 @@ import { sameEntry, useCatalog, useCatalogPreview, useCatalogUpdatePreview, type
 import { t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
 import { useFeatures } from "../hooks/useFeatures";
 import { Switch } from "./Switch";
-import type { FeatureView } from "../lib/features";
+import { featureText, type FeatureView } from "../lib/features";
 import type { CatalogEntry, CatalogKind, CatalogSource } from "../lib/catalog";
 import "./CatalogPage.css";
 
@@ -53,16 +53,6 @@ const FEATURE_ICONS: Record<string, ComponentType<{ size?: number }>> = {
   "pull-requests": GitPullRequest,
 };
 const featureIcon = (id: string) => FEATURE_ICONS[id] ?? Puzzle;
-/**
- * A feature's own words come from the catalog by its id — the manifest's are
- * the backend's, in English, for its error messages and the DTO's fallback.
- */
-const featureText = (feature: FeatureView) => ({
-  name: t(`ui.feature.${feature.id}.name` as MessageKey),
-  summary: t(`ui.feature.${feature.id}.summary` as MessageKey),
-  description: t(`ui.feature.${feature.id}.description` as MessageKey),
-});
-
 const featureMatches = (feature: FeatureView, query: string) => {
   const q = query.trim().toLowerCase();
   const words = featureText(feature);

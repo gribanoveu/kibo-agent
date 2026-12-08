@@ -228,8 +228,8 @@ describe("the catalogs", () => {
     expect(missing).toEqual([]);
   });
 
-  /// A feature's name, summary and description reach the Catalog through the
-  /// catalog by its id (`CatalogPage`'s `featureText`); a feature without them
+  /// A feature's name, summary and description reach the window through the
+  /// catalog by its id (`featureText` in `lib/features`); a feature without them
   /// shows its key.
   test("every feature in the manifest has its words in both catalogs", () => {
     const manifest = require("fs").readFileSync(`${import.meta.dir}/../../src-tauri/src/domain/features.rs`, "utf8") as string;
@@ -242,6 +242,27 @@ describe("the catalogs", () => {
       }),
     );
     expect(missing).toEqual([]);
+  });
+
+  /// A Russian line that is the English one is a line of the window in English,
+  /// and the test above only asked that the key be there — «One more thing» and
+  /// a feature's English name reached the first screen that way. A value that is
+  /// only its params, or a single word, has nothing to translate; prose with a
+  /// space is either translated or named here with the reason it is not.
+  test("no prose of the Russian catalog is still the English one", () => {
+    const stays: Record<string, string> = {
+      "ui.onboarding.tour.title": "the last step's title, written that way on purpose in both",
+      "ui.pr.kind.open": "git's own name for a pull request, in the branch's log",
+      "ui.prov.effort.hint": "the effort levels as the providers name them",
+      "ui.prov.top_p": "the sampling parameter's own name",
+      "ui.shell.account": "the product's name",
+      "ui.tool.pullRequestStatus": "the tool's name, as the model calls it",
+    };
+    const same = Object.keys(source)
+      .filter((key) => source[key] === translated[key])
+      .filter((key) => /[A-Za-zА-Яа-я]/.test(source[key]) && source[key].includes(" ") && !source[key].includes("{"))
+      .filter((key) => stays[key] === undefined);
+    expect(same).toEqual([]);
   });
 
   test("every text of the Settings screen is translated", () => {

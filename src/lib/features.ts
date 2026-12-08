@@ -1,4 +1,4 @@
-import { t } from "./i18n";
+import { t, type MessageKey } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri } from "./backend";
@@ -29,6 +29,16 @@ export type FeatureView = {
   data: string | null;
   hasData: boolean;
 };
+
+/**
+ * A feature's own words come from the catalog by its id — the manifest's are
+ * the backend's, in English, for its error messages and the DTO's fallback.
+ */
+export const featureText = (feature: FeatureView) => ({
+  name: t(`ui.feature.${feature.id}.name` as MessageKey),
+  summary: t(`ui.feature.${feature.id}.summary` as MessageKey),
+  description: t(`ui.feature.${feature.id}.description` as MessageKey),
+});
 
 export const FEATURES_EVENT = "features:changed";
 

@@ -652,22 +652,24 @@ describe("choosing a provider and connecting it", () => {
 describe("the extras", () => {
   test("offers the parts the app leaves off, and only those", async () => {
     await atExtrasStep();
-    expect(screen.getByText("Meeting notes in one line")).toBeTruthy();
-    expect(screen.getByText("MongoDB in one line")).toBeTruthy();
-    expect(screen.getByText("Voice input in one line")).toBeTruthy();
+    expect(screen.getByText("A Meetings page: a call's recording becomes notes, the speech recognized here.")).toBeTruthy();
+    expect(screen.getByText("A MongoDB page: your connections, their documents, queries and indexes.")).toBeTruthy();
+    expect(screen.getByText("Dictate into the message box in Russian; the speech is recognized here.")).toBeTruthy();
+    // The manifest's own words are the backend's, English, and the window shows the catalog's instead.
+    expect(screen.queryByText("Meeting notes in one line")).toBeNull();
     // Board is on by default: the app's normal surface, not an extra to ask about.
-    expect(screen.queryByText("Board in one line")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Board/ })).toBeNull();
     // Voice prints of other people are consented to in the Catalog, not here.
-    expect(screen.queryByText("Voice memory in one line")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Voice memory/ })).toBeNull();
     // The connection page is kept for the way back, not drawn over this one.
     expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
   });
 
   test("a provider that is not DeepSeek is not offered DeepSeek's two", async () => {
     await atExtrasStep();
-    expect(screen.queryByText("Provider balance in one line")).toBeNull();
-    expect(screen.queryByText("DeepSeek search in one line")).toBeNull();
-    expect(screen.getByText("Voice input in one line")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Provider balance/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /DeepSeek search/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Voice input/ })).toBeTruthy();
   });
 
   test("a DeepSeek provider is offered the two that are its own", async () => {
@@ -678,8 +680,8 @@ describe("the extras", () => {
     fireEvent.click(button("Connect"));
     await waitFor(() => expect(screen.getByText("Additional features")).toBeTruthy());
 
-    expect(screen.getByText("Provider balance in one line")).toBeTruthy();
-    expect(screen.getByText("DeepSeek search in one line")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Provider balance/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /DeepSeek search/ })).toBeTruthy();
   });
 
   test("a card turns one on, and says which", async () => {
@@ -715,7 +717,7 @@ describe("the extras", () => {
     await atExtrasStep();
     fireEvent.click(button("Next"));
     fireEvent.click(button("Back"));
-    expect(screen.getByText("Voice input in one line")).toBeTruthy();
+    expect(screen.getByText("Dictate into the message box in Russian; the speech is recognized here.")).toBeTruthy();
   });
 
   test("Back from the last step keeps the form as it was saved", async () => {
@@ -749,6 +751,25 @@ describe("in Russian", () => {
     expect(screen.getByText("Подключите модель")).toBeTruthy();
     expect(button("Назад")).toBeTruthy();
     expect(screen.queryByText("Connect a model")).toBeNull();
+  });
+
+  test("the features offered are named by the catalog, in the screen's language", async () => {
+    applyLanguage("russian");
+    open();
+    fireEvent.click(button("Начать"));
+    fireEvent.click(card(/OpenAI/));
+    fireEvent.click(button("Продолжить"));
+    await waitFor(() => expect(button("Подключить")).toBeTruthy());
+    fireEvent.click(button("Подключить"));
+    await waitFor(() => expect(screen.getByText("Дополнительные возможности")).toBeTruthy());
+
+    // A feature's name and line are the catalog's, not the manifest's English ones.
+    expect(screen.getByText("Заметки встреч")).toBeTruthy();
+    expect(screen.getByText("Страница встреч: запись звонка превращается в заметки, речь распознаётся здесь.")).toBeTruthy();
+    expect(screen.queryByText("Meeting notes")).toBeNull();
+
+    fireEvent.click(button("Далее"));
+    expect(button("Ознакомиться")).toBeTruthy();
   });
 
   test("a count of models takes the form the number asks for", async () => {
