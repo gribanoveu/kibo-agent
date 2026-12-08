@@ -18,12 +18,6 @@ export type TourStep = {
    * appear; every other step is on screen already.
    */
   opens?: string;
-  /**
-   * A control the step points into a panel of, pressed the way the user would:
-   * the settings panel is the app's own state, and a second copy of it here
-   * would be one more thing to keep in step.
-   */
-  presses?: string;
 };
 
 /**
@@ -73,7 +67,6 @@ export const TOUR_STEPS: TourStep[] = [
     target: '[data-tour="approve"]',
     titleKey: "ui.tour.model.title",
     bodyKey: "ui.tour.model.body",
-    presses: '[data-tour="model"]',
   },
   {
     id: "catalog",
