@@ -44,7 +44,7 @@ import { comboKeys, matches, SHORTCUTS, type ShortcutId } from "../lib/shortcuts
 import { errorText, language, t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
 import type { ChatGroup, ChatSummary } from "../lib/savedChats";
 import type { AvailableUpdate, UpdateState } from "../lib/updates";
-import { announcementFor, progressFraction, sizeLabel } from "../lib/updateView";
+import { announcementFor, announcementLines, progressFraction, sizeLabel } from "../lib/updateView";
 import { APP_MODES, type AppMode, type ChatActivity } from "../types";
 import type { Scheme } from "../hooks/useTheme";
 import "./Sidebar.css";
@@ -668,14 +668,15 @@ export function Sidebar({
             </h3>
             {announcement && (
               <ul className="sidebar-about-notes">
-                {/* The announcement is written as bullets with a dash; the list draws its own. */}
-                {announcement
-                  .split("\n")
-                  .map((line) => line.replace(/^\s*[-•]\s*/, "").trim())
-                  .filter((line) => line.length > 0)
-                  .map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
+                {/* The announcement is written as bullets with a dash, and its
+                    opener in bold: the list draws the first, the markup nothing. */}
+                {announcementLines(announcement).map((line) => (
+                  <li key={line.map((piece) => piece.text).join("")}>
+                    {line.map((piece, index) =>
+                      piece.strong ? <strong key={index}>{piece.text}</strong> : piece.text,
+                    )}
+                  </li>
+                ))}
               </ul>
             )}
             {aboutUpdateSaid(update)}

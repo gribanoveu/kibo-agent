@@ -34,6 +34,14 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The plugin's failure as the window shows it. The plugin writes its messages
+/// as markdown for its own dialog — a network one is wrapped in backticks
+/// (`Error::Network` is "`{0}`") — and the notice bar draws plain text, so the
+/// backticks are dropped rather than shown around the words.
+fn said(error: tauri_plugin_updater::Error) -> String {
+    error.to_string().replace('`', "")
+}
+
 /// What the manifest says about a release beyond what the plugin needs: the
 /// size the button names before the download, the release page behind
 /// "What's new".
@@ -68,8 +76,8 @@ impl Plugin {
 
 impl UpdateSource for Plugin {
     fn check(&self) -> Result<Option<AvailableUpdate>, UpdateError> {
-        let updater = (self.make)().map_err(|e| UpdateError::Check(e.to_string()))?;
-        let found = tauri::async_runtime::block_on(updater.check()).map_err(|e| UpdateError::Check(e.to_string()))?;
+        let updater = (self.make)().map_err(|e| UpdateError::Check(said(e)))?;
+        let found = tauri::async_runtime::block_on(updater.check()).map_err(|e| UpdateError::Check(said(e)))?;
         match found {
             Some(update) => {
                 let available = describe(&update);
@@ -91,7 +99,7 @@ impl UpdateSource for Plugin {
             |chunk, total| progress(chunk as u64, total),
             || {},
         ))
-        .map_err(|e| UpdateError::Download(e.to_string()));
+        .map_err(|e| UpdateError::Download(said(e)));
         // Borrowed by the download, so it survives it: the install needs it.
         *lock(&self.found) = Some(found);
         bytes
@@ -103,7 +111,7 @@ impl UpdateSource for Plugin {
             .ok_or_else(|| UpdateError::Install("there is no checked release to install".to_string()))?;
         // macOS swaps the bundle in place; Windows runs the installer and the
         // app exits from under this call.
-        let installed = found.install(bytes).map_err(|e| UpdateError::Install(e.to_string()));
+        let installed = found.install(bytes).map_err(|e| UpdateError::Install(said(e)));
         // A failure keeps the release, as a failed download does: the service's
         // state still names it, and "Try again" must have something to ask.
         if installed.is_err() {
@@ -167,6 +175,23 @@ mod tests {
         // An empty one is no announcement either.
         raw["notesRu"] = serde_json::json!("");
         assert_eq!(described("0.17.0", None, "https://example.test/app.tar.gz", &raw).notes_ru, None);
+    }
+
+    /// A plugin message reaches the window as plain text: its markdown is its
+    /// own dialog's, and the notice bar would show the backticks as words
+    /// (`Download request failed with status: 404 Not Found` is how v0.17.0's
+    /// missing asset read).
+    #[test]
+    fn a_plugins_message_is_plain_text() {
+        assert_eq!(
+            said(tauri_plugin_updater::Error::Network("Download request failed with status: 404 Not Found".to_string())),
+            "Download request failed with status: 404 Not Found"
+        );
+        // Emphasis of its own goes the same way: the words, not the markup.
+        assert_eq!(
+            said(tauri_plugin_updater::Error::TargetNotFound("darwin-x86_64".to_string())),
+            "the platform darwin-x86_64 was not found in the response platforms object"
+        );
     }
 
     /// Download and install act only on what the check found: without it — a

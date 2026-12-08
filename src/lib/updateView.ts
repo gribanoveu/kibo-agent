@@ -47,6 +47,29 @@ export function announcementFor(update: AvailableUpdate, language: Language): st
   return (language === "ru" ? update.notesRu : null) ?? update.notes;
 }
 
+/** One piece of a bullet: its words, and whether the release emphasised them. */
+export type AnnouncementPiece = { text: string; strong: boolean };
+
+/**
+ * The announcement as the About panel draws it: one entry per bullet, each in
+ * pieces. A release writes its line as `- **Updates inside the app** — Kibo
+ * tells you itself…`, so the dash is the list's own marker and the asterisks
+ * around the opener are emphasis, not words to show.
+ */
+export function announcementLines(text: string): AnnouncementPiece[][] {
+  return text
+    .split("\n")
+    .map((line) => line.replace(/^\s*[-•]\s*/, "").trim())
+    .filter((line) => line.length > 0)
+    // `**` alternates: the odd pieces are the ones the release marked.
+    .map((line) =>
+      line
+        .split("**")
+        .map((part, index) => ({ text: part, strong: index % 2 === 1 }))
+        .filter((piece) => piece.text.length > 0),
+    );
+}
+
 /** The version a state is about, when it is about one. */
 export function stateVersion(state: UpdateState): string | null {
   switch (state.state) {

@@ -494,7 +494,7 @@ describe("about", () => {
     opened.length = 0;
     const offered = {
       version: "0.17.0",
-      notes: "- Something new",
+      notes: "- **Something new** — and more",
       notesRu: "- Что нового",
       size: 368628668,
       link: "https://example.test/releases/v0.17.0",
@@ -514,8 +514,11 @@ describe("about", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: /About Kibo Agent/ }));
 
     expect(await screen.findByText("Kibo Agent 0.17.0 is available")).toBeTruthy();
-    // The announcement is a list: the dash in the text is the list's own marker now.
-    expect(screen.getByText("Something new")).toBeTruthy();
+    // The announcement is a list, and the release's `**opener**` is the bold it
+    // asked for — the dashes and the asterisks are markdown, not the words shown.
+    const notes = screen.getByRole("dialog", { name: "About Kibo Agent" }).querySelector(".sidebar-about-notes");
+    expect(notes?.textContent).toBe("Something new — and more");
+    expect(notes?.querySelector("strong")?.textContent).toBe("Something new");
 
     // One accent, in the footer: the step itself. Asking again is the icon by the
     // version, and the release's page is the title.

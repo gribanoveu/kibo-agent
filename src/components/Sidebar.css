@@ -905,6 +905,12 @@
   color: var(--text-faint);
 }
 
+/* The release's opener, in bold: brighter than the line that explains it. */
+.sidebar-about-notes strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
 .sidebar-about-progress {
   display: flex;
   flex: 1 1 120px;

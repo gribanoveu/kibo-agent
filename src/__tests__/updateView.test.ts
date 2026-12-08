@@ -2,7 +2,7 @@
 // closed release hides, and the numbers the bar draws (`docs/71-auto-update.md`,
 // decisions 5 and 6).
 import { test, expect } from "bun:test";
-import { announcementFor, latestUpdate, notificationFor, progressFraction, shownUpdate, sizeLabel, stateVersion } from "../lib/updateView";
+import { announcementFor, announcementLines, latestUpdate, notificationFor, progressFraction, shownUpdate, sizeLabel, stateVersion } from "../lib/updateView";
 import type { AvailableUpdate, UpdateState } from "../lib/updates";
 
 const update = (version = "0.17.0", notesRu: string | null = "- Что нового"): AvailableUpdate => ({
@@ -98,4 +98,25 @@ test("the announcement is read in the window's language, and the English one whe
   // A release that wrote one announcement is read as it is, in either window.
   expect(announcementFor(update("0.17.0", null), "ru")).toBe("- Something new");
   expect(update("0.17.0", null).notesRu).toBeNull();
+});
+
+test("an announcement's bullets and its bold opener are its list, not its words", () => {
+  const lines = announcementLines(
+    "- **Обновления — в самом приложении** — Kibo сам сообщает\n\n- Модель — снова быстрая\n- **a** and **b**",
+  );
+  // A dash is the list's own marker now, and the blank line is no bullet.
+  expect(lines).toEqual([
+    [
+      { text: "Обновления — в самом приложении", strong: true },
+      { text: " — Kibo сам сообщает", strong: false },
+    ],
+    [{ text: "Модель — снова быстрая", strong: false }],
+    [
+      { text: "a", strong: true },
+      { text: " and ", strong: false },
+      { text: "b", strong: true },
+    ],
+  ]);
+  // An announcement with no markdown is a list of plain lines, as before.
+  expect(announcementLines("- Something new")).toEqual([[{ text: "Something new", strong: false }]]);
 });
