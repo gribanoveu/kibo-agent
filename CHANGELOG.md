@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v0.17.0 — 2026-12-08
+
+- 2026-12-08 The first run's last step names a feature in the window's language: its name and its line are read from the catalog by the feature's id, as the Catalog reads them, where the manifest's English — written for the backend's errors — stood on a Russian screen. A Russian line that is still the English one is now a test of its own: «One more thing», MongoDB, «Top P» and the rest of the words that are names of things are the exceptions it holds, each with the reason it is one
+- 2026-12-08 The tour's step about the model rings the approval control beside the microphone and opens nothing else: it used to press the box's settings button, so the model panel stood open over the window the step was explaining. The panel's button keeps no mark for the tour, and the step it served is gone with it
+
 - 2026-12-07 `runCommand`'s `description` reads in the first person — «Собираю бандл релиза», «Прогоняю тесты», "Building the release bundle" — so the model's own words under a command, on an approval card and as a background process's name say what it is doing, as «Запускаю» above them does, rather than an infinitive or an imperative; the schema asks for it in the language the agent answers in, with no full stop
 
 - 2026-12-05 The model is shown a bounded tool list: at most 100 tools in one request, and at most 10 from one MCP server — anything over that it reaches through `toolSearch`, whose found tool it then calls through `callTool`. A server of a hundred tools used to arrive whole, because the ten-percent share of the window the app declared deferred schemas by was some eighty schemas wide; now such a server is always found by search, while the small servers beside it and the tools of first need stay declared as before, and the server's tab says how each of its tools will be reached. A tool the entry names itself, and a hidden server, keep their word
