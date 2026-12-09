@@ -61,7 +61,7 @@ pub fn http_send(args: &HttpSendArgs, deps: &ToolDeps) -> Result<ToolResult, Too
     let sent = stands.send(&stand.id, &agent_send(args)?)?;
     let (status, headers, elapsed_ms) = match sent.reply.outcome {
         Outcome::Response { status, headers, elapsed_ms, .. } => (status, headers, elapsed_ms),
-        Outcome::Failed { error } => return Err(HttpError::Unanswered(error).into()),
+        Outcome::Failed { error } => return Err(HttpError::Unanswered(error.message).into()),
     };
     let exchange = sent.exchange.as_deref().map(|id| format!(" · exchange {id}")).unwrap_or_default();
     let first = format!("{} {} → {status} · {elapsed_ms} ms · {} bytes{exchange}", sent.method, sent.url, sent.reply.size);

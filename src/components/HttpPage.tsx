@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { Decoration, keymap, MatchDecorator, tooltips, ViewPlugin, type DecorationSet, type EditorView, type ViewUpdate } from "@codemirror/view";
 import { Prec, type Extension } from "@codemirror/state";
+import { errorText } from "../lib/i18n";
 import { acceptCompletion, autocompletion, closeCompletion, moveCompletionSelection, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import {
   Bot,
@@ -778,7 +779,7 @@ function Exchange({ entry, canOpen, onOpen }: { entry: HttpHistoryEntry } & Open
           <CodeEditor text={asHttpText(`HTTP/1.1 ${response.status}`, pairs(response.headers), body)} language="http" numbered={false} label="Response" />
         </div>
       ) : (
-        <p className="http-error">{outcome.kind === "failed" && outcome.error}</p>
+        <p className="http-error">{outcome.kind === "failed" && errorText(outcome.error)}</p>
       )}
     </div>
   );
@@ -2024,7 +2025,7 @@ function ResponseView({ sent, scripts, onShowScripts }: { sent: Sent | undefined
       </div>
       <div className="http-response-body">
         {sent?.notSent && <p className="http-error">{sent.notSent}</p>}
-        {view?.outcome.kind === "failed" && <p className="http-error">{view.outcome.error}</p>}
+        {view?.outcome.kind === "failed" && <p className="http-error">{errorText(view.outcome.error)}</p>}
         {!view && !sent?.busy && !sent?.notSent && <p className="http-quiet http-empty">Send the request to see the response here.</p>}
         {report && report.off.length > 0 && (
           <p className="http-note">

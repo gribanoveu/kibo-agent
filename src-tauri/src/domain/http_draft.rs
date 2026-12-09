@@ -309,7 +309,7 @@ mod tests {
         );
         assert_eq!(masked_places(&request, &outcome, Some("token=••• and •••")).last().unwrap(), "the body, 2 times");
         let plain = Outgoing { url: "https://a/x".into(), headers: vec![], body: None, ..request };
-        assert!(masked_places(&plain, &Outcome::Failed { error: String::new() }, Some("{}")).is_empty());
+        assert!(masked_places(&plain, &Outcome::Failed { error: "".into() }, Some("{}")).is_empty());
     }
 
     #[test]

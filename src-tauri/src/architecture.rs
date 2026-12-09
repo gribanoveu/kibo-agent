@@ -379,6 +379,7 @@ fn every_ui_text_variant_has_a_sample() {
         ("domain/dictation.rs", "pub enum DictationError", "DictationError", crate::domain::dictation::DictationError::ui_samples().len()),
         ("domain/code_host.rs", "pub enum CodeHostError", "CodeHostError", crate::domain::code_host::CodeHostError::ui_samples().len()),
         ("domain/http_client.rs", "pub enum HttpError", "HttpError", crate::domain::http_client::HttpError::ui_samples().len()),
+        ("domain/http_client.rs", "pub enum StandFailure", "StandFailure", crate::domain::http_client::StandFailure::ui_samples().len()),
         ("domain/updates.rs", "pub enum UpdateError", "UpdateError", crate::domain::updates::UpdateError::ui_samples().len()),
         ("infra/daily_metrics.rs", "pub enum DailyMetricsError", "DailyMetricsError", crate::infra::daily_metrics::DailyMetricsError::ui_samples().len()),
         ("infra/tool_call_log.rs", "pub enum ToolCallLogError", "ToolCallLogError", crate::infra::tool_call_log::ToolCallLogError::ui_samples().len()),

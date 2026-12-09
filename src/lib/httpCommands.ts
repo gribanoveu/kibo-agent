@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri, requireBackend } from "./backend";
 import type { Environment, EnvVariable } from "./httpClient";
+import type { UiError } from "./i18n";
 
 // The HTTP page's commands (docs/45-http-client.md). Mirrors `services::http_client`.
 
@@ -25,7 +26,7 @@ export type HttpOutcome =
       redirects?: string[];
       elapsedMs: number;
     }
-  | { kind: "failed"; error: string };
+  | { kind: "failed"; error: UiError };
 
 /** `pm.test` and `tests[…]`, as the Tests tab shows them. */
 export interface HttpTestResult {

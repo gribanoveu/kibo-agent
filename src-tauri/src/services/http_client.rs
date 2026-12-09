@@ -231,7 +231,7 @@ fn ask_token(request: &Outgoing, refresh_before: Option<&str>, cert: Option<&str
     match http_client::send(request, cert, &NoCookies) {
         (Outcome::Response { status: 200..=299, .. }, body) => Token::from_reply(&body, now(), refresh_before),
         (Outcome::Response { status, .. }, body) => Err(refusal(status, &body)),
-        (Outcome::Failed { error }, _) => Err(HttpError::OAuth2(format!("the token endpoint: {error}"))),
+        (Outcome::Failed { error }, _) => Err(HttpError::OAuth2(format!("the token endpoint: {}", error.message))),
     }
 }
 
@@ -401,7 +401,7 @@ fn sub_request(request: &Value, scope: &Scope, mask: &Scope, environment: Option
     remember(at, environment.map(|e| e.name.clone()), None, written, None, &prepared, &outcome, &body, mask);
     match outcome {
         Outcome::Response { status, headers, elapsed_ms, .. } => Ok(response_for(status, &headers, &body, elapsed_ms)),
-        Outcome::Failed { error } => Err(HttpError::Script(error)),
+        Outcome::Failed { error } => Err(HttpError::Script(error.message)),
     }
 }
 
@@ -1768,7 +1768,7 @@ mod tests {
 
             let bad = json!({"method": "GET", "url": "http://[{{token}}/x"});
             let failed = send(&collection, "order", Some(bad), Some(&env)).unwrap();
-            assert!(matches!(&failed.outcome, Outcome::Failed { error } if error.contains("http://[•••/x")), "{failed:?}");
+            assert!(matches!(&failed.outcome, Outcome::Failed { error } if error.message.contains("http://[•••/x")), "{failed:?}");
 
             let shown = [
                 serde_json::to_string(&view).unwrap(),
@@ -3167,7 +3167,7 @@ mod tests {
                 assert!(!body_of(&sent).contains(live::TOKEN), "the echo is masked: {}", body_of(&sent));
                 match sent.reply.outcome {
                     Outcome::Response { status, .. } => status,
-                    Outcome::Failed { error } => panic!("{error}"),
+                    Outcome::Failed { error } => panic!("{}", error.message),
                 }
             };
             assert_eq!(status("/orders/42", None, false), 200);

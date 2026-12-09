@@ -10,7 +10,8 @@ use url::Url;
 
 use super::http_agent::build_agent;
 use crate::domain::http_auth::{digest_answer, is_digest};
-use crate::domain::http_client::{CookieJar, Outcome, Outgoing};
+use crate::domain::ui_error::UiError;
+use crate::domain::http_client::{CookieJar, Outcome, Outgoing, StandFailure};
 
 /// The page waits this long for the whole of a response, redirects and body included.
 pub const TIMEOUT: Duration = Duration::from_secs(30);
@@ -36,7 +37,7 @@ fn send_within(request: &Outgoing, trusted_cert: Option<&str>, jar: &dyn CookieJ
 }
 
 fn settled(exchanged: Result<(Outcome, Vec<u8>), Failed>) -> (Outcome, Vec<u8>) {
-    exchanged.unwrap_or_else(|Failed(error)| (Outcome::Failed { error }, Vec::new()))
+    exchanged.unwrap_or_else(|Failed(failure)| (Outcome::Failed { error: UiError::of(&failure) }, Vec::new()))
 }
 
 /// For what is not the user's session: a token request takes and leaves no cookies.
@@ -50,12 +51,12 @@ impl CookieJar for NoCookies {
     fn take(&self, _url: &str, _set_cookies: &[String]) {}
 }
 
-/// Why nothing came back, in the words `Outcome::Failed` shows.
-struct Failed(String);
+/// Why nothing came back, as `Outcome::Failed` carries it.
+struct Failed(StandFailure);
 
-impl From<String> for Failed {
-    fn from(why: String) -> Failed {
-        Failed(why)
+impl From<StandFailure> for Failed {
+    fn from(failure: StandFailure) -> Failed {
+        Failed(failure)
     }
 }
 
@@ -116,8 +117,8 @@ fn redirect_of(response: &Response<Body>, from: &str) -> Result<Option<String>, 
         return Ok(None);
     }
     let Some(location) = response.headers().get("location").and_then(|v| v.to_str().ok()) else { return Ok(None) };
-    let base = Url::parse(from).map_err(|e| Failed(e.to_string()))?;
-    let next = base.join(location).map_err(|e| Failed(format!("the redirect to {location} is not an address: {e}")))?;
+    let base = Url::parse(from).map_err(|e| StandFailure::Host { reason: e.to_string() })?;
+    let next = base.join(location).map_err(|e| StandFailure::BadRedirect { url: location.to_string(), reason: e.to_string() })?;
     Ok(Some(next.into()))
 }
 
@@ -141,8 +142,8 @@ fn digest_for(request: &Outgoing, hop: &Hop, first: &str, response: &Response<Bo
 
 fn exchange(request: &Outgoing, trusted_cert: Option<&str>, jar: &dyn CookieJar, timeout: Duration, follow: bool) -> Result<(Outcome, Vec<u8>), Failed> {
     let started = Instant::now();
-    let agent = build_agent(trusted_cert).map_err(|e| e.to_string())?;
-    let method = Method::from_bytes(request.method.as_bytes()).map_err(|_| format!("{} is not an HTTP method", request.method))?;
+    let agent = build_agent(trusted_cert).map_err(|e| StandFailure::Tls { reason: e.to_string() })?;
+    let method = Method::from_bytes(request.method.as_bytes()).map_err(|_| StandFailure::BadMethod { method: request.method.clone() })?;
     let first = address(&request.url)?;
     let mut hop = Hop { method, url: first.clone(), headers: request.headers.clone(), body: request.body.as_deref() };
     let mut redirects = Vec::new();
@@ -172,7 +173,7 @@ fn exchange(request: &Outgoing, trusted_cert: Option<&str>, jar: &dyn CookieJar,
             break response;
         }
         if redirects.len() as u32 == MAX_REDIRECTS {
-            return Err(Failed(format!("more than {MAX_REDIRECTS} redirects")));
+            return Err(StandFailure::TooManyRedirects { limit: MAX_REDIRECTS }.into());
         }
         redirects.push(hop.url.clone());
         hop.follow(status, next);
@@ -198,11 +199,11 @@ fn exchange(request: &Outgoing, trusted_cert: Option<&str>, jar: &dyn CookieJar,
 /// and `http://` when it names no scheme, as Postman takes `localhost:3000/x`.
 fn address(url: &str) -> Result<String, Failed> {
     let url = crate::domain::http_client::with_scheme(url);
-    Url::parse(&url).map(String::from).map_err(|e| Failed(format!("{url} is not an address: {e}")))
+    Url::parse(&url).map(String::from).map_err(|e| StandFailure::NotAnAddress { address: url.to_string(), reason: e.to_string() }.into())
 }
 
 fn run(agent: &ureq::Agent, request: Result<Request<impl AsSendBody>, ureq::http::Error>, left: Duration, timeout: Duration) -> Result<Response<Body>, Failed> {
-    let request = request.map_err(|e| format!("the request does not go out as written: {e}"))?;
+    let request = request.map_err(|e| Failed::from(StandFailure::Request { reason: e.to_string() }))?;
     let request = agent
         .configure_request(request)
         .max_redirects(0)
@@ -211,26 +212,27 @@ fn run(agent: &ureq::Agent, request: Result<Request<impl AsSendBody>, ureq::http
         // `PROPFIND`, `PURGE`: Postman sends whatever method is typed.
         .allow_non_standard_methods(true)
         .build();
-    agent.run(request).map_err(|e| Failed(described(e, timeout)))
+    agent.run(request).map_err(|e| Failed::from(described(e, timeout)))
 }
 
-fn described(e: ureq::Error, timeout: Duration) -> String {
+fn described(e: ureq::Error, timeout: Duration) -> StandFailure {
     match e {
-        ureq::Error::Timeout(_) => no_response(timeout).0,
-        e => e.to_string(),
+        ureq::Error::Timeout(_) => no_response(timeout),
+        // DNS, a refused connection, a handshake: the OS's or rustls's own words.
+        e => StandFailure::Host { reason: e.to_string() },
     }
 }
 
-fn no_response(timeout: Duration) -> Failed {
-    Failed(format!("no response in {} s", timeout.as_secs_f32()))
+fn no_response(timeout: Duration) -> StandFailure {
+    StandFailure::NoResponse { seconds: timeout.as_secs_f32().to_string() }
 }
 
-fn too_large(length: Option<u64>) -> String {
+fn too_large(length: Option<u64>) -> StandFailure {
     // Rounded up: a byte over 10 MB reads 10.1, not the limit itself.
     let mb = |n: u64| (n.saturating_mul(10).div_ceil(1 << 20)) as f64 / 10.0;
     match length {
-        Some(n) => format!("the response is {:.1} MB, more than the {} MB the page takes", mb(n), BODY_LIMIT >> 20),
-        None => format!("the response is more than the {} MB the page takes", BODY_LIMIT >> 20),
+        Some(n) => StandFailure::TooLarge { size: format!("{:.1}", mb(n)) },
+        None => StandFailure::TooLargeUnknown,
     }
 }
 
@@ -422,7 +424,7 @@ pub(crate) mod tests {
         let loops: Vec<_> = (0..=MAX_REDIRECTS).map(|_| reply(&redirect("302 Found", "/again"))).collect();
         let (port, seen) = serve(loops);
         let (outcome, _) = send(&outgoing("GET", format!("http://127.0.0.1:{port}/"), None), None);
-        assert_eq!(outcome, Outcome::Failed { error: "more than 10 redirects".into() });
+        assert_eq!(outcome, Outcome::Failed { error: UiError::of(&StandFailure::TooManyRedirects { limit: MAX_REDIRECTS }) });
         assert_eq!(seen.iter().count(), MAX_REDIRECTS as usize + 1, "the request and ten hops");
 
         let (port, _seen) = serve(vec![reply("HTTP/1.1 302 Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")]);
@@ -444,7 +446,7 @@ pub(crate) mod tests {
         };
         let (port, _seen) = serve(vec![slow(redirect("302 Found", "/2")), slow(redirect("302 Found", "/3")), slow(OK.to_string())]);
         let (outcome, _) = send_within(&outgoing("GET", format!("http://127.0.0.1:{port}/"), None), None, &NoCookies, Duration::from_millis(600));
-        assert_eq!(outcome, Outcome::Failed { error: "no response in 0.6 s".into() });
+        assert_eq!(outcome, Outcome::Failed { error: UiError::of(&StandFailure::NoResponse { seconds: "0.6".into() }) });
     }
 
     const CHALLENGE: &str = "HTTP/1.1 401 Unauthorized\r\nwww-authenticate: Basic realm=\"x\"\r\nwww-authenticate: Digest realm=\"probe\", nonce=\"n1\", qop=\"auth\"\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
@@ -621,7 +623,7 @@ pub(crate) mod tests {
         });
         let started = Instant::now();
         let (outcome, body) = send_within(&outgoing("GET", format!("http://127.0.0.1:{port}/"), None), None, &NoCookies, Duration::from_millis(300));
-        assert_eq!(outcome, Outcome::Failed { error: "no response in 0.3 s".into() });
+        assert_eq!(outcome, Outcome::Failed { error: UiError::of(&StandFailure::NoResponse { seconds: "0.3".into() }) });
         assert!(body.is_empty());
         assert!(started.elapsed() < Duration::from_secs(2));
     }
@@ -635,9 +637,9 @@ pub(crate) mod tests {
             r
         })]);
         let (outcome, _) = send(&outgoing("GET", format!("http://127.0.0.1:{port}/"), None), None);
-        assert_eq!(outcome, Outcome::Failed { error: "the response is 10.1 MB, more than the 10 MB the page takes".into() });
-        assert_eq!(too_large(Some(52 << 20)), "the response is 52.0 MB, more than the 10 MB the page takes");
-        assert_eq!(too_large(None), "the response is more than the 10 MB the page takes");
+        assert_eq!(outcome, Outcome::Failed { error: UiError::of(&StandFailure::TooLarge { size: "10.1".into() }) });
+        assert_eq!(too_large(Some(52 << 20)), StandFailure::TooLarge { size: "52.0".into() });
+        assert_eq!(too_large(None), StandFailure::TooLargeUnknown);
     }
 
     #[test]
@@ -668,11 +670,11 @@ pub(crate) mod tests {
     #[test]
     fn what_cannot_go_out_says_why() {
         let (outcome, _) = send(&Outgoing { method: "GE T".into(), url: "http://127.0.0.1:9/".into(), headers: vec![], body: None, digest: None }, None);
-        assert_eq!(outcome, Outcome::Failed { error: "GE T is not an HTTP method".into() });
+        assert_eq!(outcome, Outcome::Failed { error: UiError::of(&StandFailure::BadMethod { method: "GE T".into() }) });
         let (outcome, _) = send(&Outgoing { method: "GET".into(), url: "http://[::1".into(), headers: vec![], body: None, digest: None }, None);
-        assert!(matches!(&outcome, Outcome::Failed { error } if error.contains("is not an address")), "{outcome:?}");
+        assert!(matches!(&outcome, Outcome::Failed { error } if error.message.contains("is not an address")), "{outcome:?}");
         let (outcome, _) = send(&Outgoing { method: "GET".into(), url: "http://127.0.0.1:9/".into(), headers: vec![("X\nY".into(), "1".into())], body: None, digest: None }, None);
-        assert!(matches!(&outcome, Outcome::Failed { error } if error.starts_with("the request does not go out as written")), "{outcome:?}");
+        assert!(matches!(&outcome, Outcome::Failed { error } if error.message.starts_with("the request does not go out as written")), "{outcome:?}");
     }
 
     #[test]

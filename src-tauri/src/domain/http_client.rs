@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 use thiserror::Error;
 use url::Url;
 
+use super::ui_error::UiError;
 use super::ui_text::UiText;
 
 /// What stands in a secret's place wherever it is shown.
@@ -273,6 +274,95 @@ impl HttpError {
             Self::ExchangeNoResponse { exchange: "e1".into() },
             Self::ExchangePreRequest { exchange: "e1".into() },
         ]
+    }
+}
+
+/// Why the stand itself did not answer: a timeout, a body too big, an address it
+/// could not read — the app's words, coded and translated like any other failure
+/// (`docs/73-http-page-interface-language.md`, HT-2). What the host, the OS or
+/// rustls said rides along as `reason` and is shown as it came.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum StandFailure {
+    #[error("no response in {seconds} s")]
+    NoResponse { seconds: String },
+    #[error("the response is {size} MB, more than the 10 MB the page takes")]
+    TooLarge { size: String },
+    #[error("the response is more than the 10 MB the page takes")]
+    TooLargeUnknown,
+    #[error("more than {limit} redirects")]
+    TooManyRedirects { limit: u32 },
+    #[error("{address} is not an address: {reason}")]
+    NotAnAddress { address: String, reason: String },
+    #[error("the redirect to {url} is not an address: {reason}")]
+    BadRedirect { url: String, reason: String },
+    #[error("{method} is not an HTTP method")]
+    BadMethod { method: String },
+    #[error("tls configuration error: {reason}")]
+    Tls { reason: String },
+    #[error("the request does not go out as written: {reason}")]
+    Request { reason: String },
+    #[error("{reason}")]
+    Host { reason: String },
+}
+
+impl UiText for StandFailure {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::NoResponse { .. } => "http.stand.no_response",
+            Self::TooLarge { .. } => "http.stand.too_large",
+            Self::TooLargeUnknown => "http.stand.too_large_unknown",
+            Self::TooManyRedirects { .. } => "http.stand.redirects",
+            Self::NotAnAddress { .. } => "http.stand.not_an_address",
+            Self::BadRedirect { .. } => "http.stand.bad_redirect",
+            Self::BadMethod { .. } => "http.stand.method",
+            Self::Tls { .. } => "http.stand.tls",
+            Self::Request { .. } => "http.stand.request",
+            Self::Host { .. } => "http.stand.host",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::NoResponse { seconds } => vec![("seconds", seconds.clone())],
+            Self::TooLarge { size } => vec![("size", size.clone())],
+            Self::TooLargeUnknown => Vec::new(),
+            Self::TooManyRedirects { limit } => vec![("limit", limit.to_string())],
+            Self::NotAnAddress { address, reason } => vec![("address", address.clone()), ("reason", reason.clone())],
+            Self::BadRedirect { url, reason } => vec![("url", url.clone()), ("reason", reason.clone())],
+            Self::BadMethod { method } => vec![("method", method.clone())],
+            Self::Tls { reason } | Self::Request { reason } | Self::Host { reason } => vec![("reason", reason.clone())],
+        }
+    }
+}
+
+#[cfg(test)]
+impl StandFailure {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        vec![
+            Self::NoResponse { seconds: "30".into() },
+            Self::TooLarge { size: "10.1".into() },
+            Self::TooLargeUnknown,
+            Self::TooManyRedirects { limit: 10 },
+            Self::NotAnAddress { address: "localhost:3000".into(), reason: "relative URL without a base".into() },
+            Self::BadRedirect { url: "/x".into(), reason: "relative URL without a base".into() },
+            Self::BadMethod { method: "GRAB".into() },
+            Self::Tls { reason: "no certificate".into() },
+            Self::Request { reason: "header value".into() },
+            Self::Host { reason: "connection refused".into() },
+        ]
+    }
+}
+
+/// The stand's failure as the window and the disk may have it: an address it
+/// names is the sender's, written from the request with its secrets filled in.
+fn hide_failure(error: UiError, scope: &Scope) -> UiError {
+    let UiError { code, params, message } = error;
+    UiError {
+        code,
+        params: params.into_iter().map(|(name, value)| (name, scope.hide(&value))).collect(),
+        message: scope.hide(&message),
     }
 }
 
@@ -1112,7 +1202,7 @@ pub enum Outcome {
         redirects: Vec<String>,
         elapsed_ms: u64,
     },
-    Failed { error: String },
+    Failed { error: UiError },
 }
 
 impl Outcome {
@@ -1123,7 +1213,7 @@ impl Outcome {
             Outcome::Response { status, headers, url, redirects, elapsed_ms } => {
                 Outcome::Response { status, headers, url: scope.hide(&url), redirects: redirects.iter().map(|r| scope.hide(r)).collect(), elapsed_ms }
             }
-            Outcome::Failed { error } => Outcome::Failed { error: scope.hide(&error) },
+            Outcome::Failed { error } => Outcome::Failed { error: hide_failure(error, scope) },
         }
     }
 }
@@ -1207,7 +1297,7 @@ impl HistoryEntry {
         let headers = |h: &[(String, String)]| h.iter().map(|(k, v)| k.len() + v.len()).sum::<usize>();
         let outcome = match &self.outcome {
             Outcome::Response { headers: h, url, redirects, .. } => headers(h) + url.len() + redirects.iter().map(String::len).sum::<usize>(),
-            Outcome::Failed { error } => error.len(),
+            Outcome::Failed { error } => error.message.len() + error.params.values().map(String::len).sum::<usize>(),
         };
         self.template_url.len() + self.request.url.len() + headers(&self.request.headers) + self.request.body.as_ref().map_or(0, String::len) + outcome + self.response_body.as_ref().map_or(0, String::len)
     }
@@ -1581,7 +1671,8 @@ mod tests {
 
     #[test]
     fn a_response_saved_before_scripts_reads_and_a_report_does_not_say_changed_twice() {
-        let old: SavedResponse = serde_json::from_str(r#"{"at": 1, "environment": null, "outcome": {"kind": "failed", "error": "x"}}"#).unwrap();
+        let old: SavedResponse =
+            serde_json::from_str(r#"{"at": 1, "environment": null, "outcome": {"kind": "failed", "error": {"code": "http.stand.host", "params": {"reason": "x"}, "message": "x"}}}"#).unwrap();
         assert!(old.scripts.is_empty());
         assert!(!serde_json::to_string(&old).unwrap().contains("scripts"), "nothing to say, nothing written");
         let line = crate::domain::http_scripts::ConsoleLine { level: "log".into(), text: "hi".into() };
@@ -1593,7 +1684,7 @@ mod tests {
 
     #[test]
     fn a_body_that_is_not_text_reaches_the_window_as_its_size() {
-        let saved = |body: Vec<u8>| SavedResponse { at: 1, environment: None, outcome: Outcome::Failed { error: String::new() }, body, scripts: Default::default() };
+        let saved = |body: Vec<u8>| SavedResponse { at: 1, environment: None, outcome: Outcome::Failed { error: UiError::raw("") }, body, scripts: Default::default() };
         let view = ResponseView::from(saved(vec![0x89, b'P', b'N', b'G', 0xff]));
         assert_eq!((view.body, view.size), (None, 5));
         let view = ResponseView::from(saved("é".into()));

@@ -10,16 +10,16 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::ui_text::UiText;
 
 /// `{ code, params, message }` — the whole of it crosses the IPC boundary as
 /// a rejected value, and the frontend's `errorText` renders `code` with
 /// `params`, falling back to `message` when the catalog does not know it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UiError {
-    pub code: &'static str,
+    pub code: String,
     pub params: BTreeMap<String, String>,
     /// The English text the code stood for when the failure happened — the
     /// log's, not the screen's: the window translates the code afresh.
@@ -32,7 +32,7 @@ impl UiError {
     /// then kept — an error whose type does not clone.
     pub fn of<E: UiText + fmt::Display + ?Sized>(error: &E) -> Self {
         Self {
-            code: error.code(),
+            code: error.code().to_string(),
             params: error.params().into_iter().map(|(name, value)| (name.to_string(), value)).collect(),
             message: error.to_string(),
         }
@@ -43,7 +43,7 @@ impl UiError {
     pub fn raw(message: impl fmt::Display) -> Self {
         let message = message.to_string();
         Self {
-            code: "raw",
+            code: "raw".to_string(),
             params: BTreeMap::from([("detail".to_string(), message.clone())]),
             message,
         }
@@ -54,7 +54,7 @@ impl UiError {
     pub fn internal(message: impl fmt::Display) -> Self {
         let message = message.to_string();
         Self {
-            code: "internal",
+            code: "internal".to_string(),
             params: BTreeMap::from([("detail".to_string(), message.clone())]),
             message,
         }
@@ -167,7 +167,7 @@ mod tests {
         let catalog: BTreeMap<String, String> =
             serde_json::from_str(include_str!("../../../src/locales/en.json")).unwrap();
         for error in [UiError::raw("x"), UiError::internal("y")] {
-            let text = catalog.get(error.code).unwrap_or_else(|| panic!("{} is not in en.json", error.code));
+            let text = catalog.get(&error.code).unwrap_or_else(|| panic!("{} is not in en.json", error.code));
             for name in error.params.keys() {
                 assert!(text.contains(&format!("{{{name}}}")), "{code}: {text}", code = error.code);
             }
