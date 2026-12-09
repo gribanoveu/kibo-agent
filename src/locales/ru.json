@@ -133,7 +133,7 @@
   "http.script": "{reason}",
   "http.sends_nowhere": "запрос {request} лежит в \"{collection}\", которая никуда не отправляет с \"{environment}\": её запросы там не открыты агенту",
   "http.store": "{reason}",
-  "http.too_large": "переменные подставляются в больше чем 10 МБ",
+  "http.too_large": "переменные после подстановки занимают больше 10 МБ",
   "http.unanswered": "запрос не удался: {reason}",
   "http.unknown_in": "{names} нет в \"{environment}\", где есть: {known}",
   "http.unknown_variables": "не найдено в коллекции, окружении или globals: {names}",

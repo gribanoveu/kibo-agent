@@ -107,7 +107,7 @@ export function useHttpClient(historyShown = false) {
         list.map((c) =>
           c.error === null
             ? httpScripts(c.id).catch((e) => {
-                setProblem(`The scripts were not read: ${e}`);
+                setProblem(`The scripts were not read: ${errorText(e)}`);
                 return [];
               })
             : [],
@@ -115,7 +115,7 @@ export function useHttpClient(historyShown = false) {
       );
       setScripts(Object.fromEntries(list.map((c, i) => [c.id, states[i]])));
     } catch (e) {
-      setProblem(`The collections did not load: ${e}`);
+      setProblem(`The collections did not load: ${errorText(e)}`);
     }
   }, [reloadEnvironments]);
 
@@ -125,7 +125,7 @@ export function useHttpClient(historyShown = false) {
       const states = await httpScripts(collection);
       setScripts((all) => ({ ...all, [collection]: states }));
     } catch (e) {
-      setProblem(`The scripts were not read: ${e}`);
+      setProblem(`The scripts were not read: ${errorText(e)}`);
     }
   }, []);
 
@@ -138,7 +138,7 @@ export function useHttpClient(historyShown = false) {
     try {
       setDrafts(await httpDrafts());
     } catch (e) {
-      setProblem(`The drafts were not read: ${e}`);
+      setProblem(`The drafts were not read: ${errorText(e)}`);
     }
   }, []);
 
@@ -151,7 +151,7 @@ export function useHttpClient(historyShown = false) {
       const fresh = new Map(list.map(collectionFrom).map((c) => [c.id, c.variables]));
       setCollections((all) => all.map((c) => ({ ...c, variables: fresh.get(c.id) ?? c.variables })));
     } catch (e) {
-      setProblem(`The variables did not load: ${e}`);
+      setProblem(`The variables did not load: ${errorText(e)}`);
     }
   }, [reloadEnvironments]);
 
@@ -171,7 +171,7 @@ export function useHttpClient(historyShown = false) {
   // adding goes after the add, and two saves of one request land in their order.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const write = useCallback((what: string, run: () => Promise<unknown>) => {
-    const next = queue.current.then(run).catch((e) => setProblem(`${what}: ${e}`));
+    const next = queue.current.then(run).catch((e) => setProblem(`${what}: ${errorText(e)}`));
     queue.current = next;
     return next;
   }, []);
@@ -218,7 +218,7 @@ export function useHttpClient(historyShown = false) {
     lastHttpResponse(found.collection.id, active).then(
       // A send that answered meanwhile is newer.
       (view) => setSaved((s) => (active in s ? s : { ...s, [active]: view })),
-      (e) => setNotSent((n) => ({ ...n, [active]: `The saved response did not open: ${e}` })),
+      (e) => setNotSent((n) => ({ ...n, [active]: `The saved response did not open: ${errorText(e)}` })),
     );
   }, [active, collections, saved]);
 
@@ -431,7 +431,7 @@ export function useHttpClient(historyShown = false) {
     try {
       setHistory((await listHttpHistory()).reverse());
     } catch (e) {
-      setProblem(`The history did not open: ${e}`);
+      setProblem(`The history did not open: ${errorText(e)}`);
     }
   }, []);
   const historyRead = history !== null;

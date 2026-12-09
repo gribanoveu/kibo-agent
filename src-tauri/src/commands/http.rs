@@ -219,6 +219,15 @@ mod tests {
         assert_eq!(HTTP_EVENT, "http:changed");
     }
 
+    /// A refusal crosses as its own code and parameters, never as `raw`: the
+    /// code is what the window translates (`docs/73-http-page-interface-language.md`, HT-1).
+    #[test]
+    fn a_refusal_crosses_as_its_own_code() {
+        let refused = http_parse_curl("wget https://example.test".into()).unwrap_err();
+        assert_eq!(refused.code, "http.bad_curl");
+        assert_eq!(refused.params.get("reason").map(String::as_str), Some("it does not start with curl"));
+    }
+
     #[test]
     fn a_send_reaches_the_window_as_the_event() {
         let app = tauri::test::mock_app();
