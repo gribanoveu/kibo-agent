@@ -241,6 +241,19 @@ describe("the HTTP page", () => {
     expect(called("http_cookies_clear").length).toBe(1);
   });
 
+  /// The stand's own failure is drawn from the catalog, not from the English
+  /// message the backend happened to send (`docs/73-http-page-interface-language.md`, HT-2).
+  test("a stand's own failure is drawn from the catalog", async () => {
+    answer = {
+      ...reported({}),
+      outcome: { kind: "failed", error: { code: "http.stand.no_response", params: { seconds: "30" }, message: "RAW" } },
+    };
+    await shown("r2");
+    fireEvent.click(sendButton());
+    expect((await screen.findByText("no response in 30 s")) !== null).toBe(true);
+    expect(screen.queryByText("RAW") === null).toBe(true);
+  });
+
   test("oauth2 is set up on the Auth tab and goes with the send", async () => {
     await shown("r1");
     fireEvent.click(screen.getByRole("tab", { name: "Auth" }));

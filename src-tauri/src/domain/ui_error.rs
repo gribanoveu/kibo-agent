@@ -4,8 +4,14 @@
 //!
 //! The catalog (`src/locales/en.json`, `ru.json`) holds the text per code, and
 //! the frontend translates it there; `message` is what this build's catalog
-//! said, so a log line and an untranslated code still read. Pure: no serde
-//! beyond `Serialize`, no framework — `commands/` is where it crosses the wire.
+//! said, so a log line and an untranslated code still read. No framework:
+//! `commands/` is where it crosses the wire.
+//!
+//! It is also a stored shape: a stand's failure lives in the sealed history
+//! and in the file of each request's last response (`docs/73`, HT-2), so
+//! renaming a field or a code breaks reading what is already saved. A code's
+//! *text* may change as the wording does — the window translates the code
+//! afresh, and `message` is only the log's record of what it said.
 
 use std::collections::BTreeMap;
 use std::fmt;
