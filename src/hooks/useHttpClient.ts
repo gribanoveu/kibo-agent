@@ -64,7 +64,7 @@ const isId = (v: unknown): v is string | null => v === null || typeof v === "str
 const SAVE_AFTER_MS = 400;
 
 /**
- * The HTTP page's state over the backend's stores (docs/45-http-client.md):
+ * The API page's state over the backend's stores (docs/45-http-client.md):
  * collections, environments, the requests open in tabs, what each got back,
  * the history. The open tabs outlive a restart here; a request's last answer
  * and the history are on the backend, read when its tab or the sheet opens.

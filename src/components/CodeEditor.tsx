@@ -134,7 +134,7 @@ type Props = {
   /** Line numbers in the gutter. */
   numbered?: boolean;
   label?: string;
-  /** What the caller draws over the text — the HTTP page's `{{variables}}`. Kept the same object while it means the same. */
+  /** What the caller draws over the text — the API page's `{{variables}}`. Kept the same object while it means the same. */
   extensions?: Extension;
 };
 

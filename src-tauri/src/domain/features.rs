@@ -128,9 +128,9 @@ impl Feature {
             },
             Feature::HttpClient => Manifest {
                 id: "http-client",
-                name: "HTTP client",
+                name: "API client",
                 summary: "Requests to an API in Postman collections, with environments, responses and history.",
-                description: "An HTTP page for trying an API: requests in collections kept in the Postman format, \
+                description: "An API client: requests in collections kept in the Postman format, \
                     imported from and exported to Postman, environments with sealed secrets, the response beside the \
                     request and kept with it, every send in History. A collection's scripts run once you turn each on, having read it. \
                     An environment you open to the agent it sends your saved requests into, its secrets kept from the model, \

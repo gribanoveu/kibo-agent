@@ -101,7 +101,7 @@ import {
 import "./HttpPage.css";
 
 /**
- * The HTTP page (docs/45-http-client.md): collections on the left, the open
+ * The API page (docs/45-http-client.md): collections on the left, the open
  * requests on the right — what is written on top, what came back under it —
  * the environment and every send's history in the bar.
  */
@@ -243,7 +243,7 @@ export function HttpPage() {
 
   return (
     <Page
-      title="HTTP"
+      title="API"
       bar={
         <>
           <Dropdown

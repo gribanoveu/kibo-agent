@@ -5,7 +5,7 @@ import { closeCompletion, currentCompletions } from "@codemirror/autocomplete";
 import type { HttpHistoryEntry, HttpResponseView, HttpScriptDraft, HttpScriptState } from "../lib/httpCommands";
 import type { Environment } from "../lib/httpClient";
 
-// The HTTP page on its stores: a collection, its requests and an environment
+// The API page on its stores: a collection, its requests and an environment
 // with a secret the page has only ever seen masked.
 
 const FILE = {
@@ -238,7 +238,7 @@ beforeEach(() => {
   answer = reported({});
 });
 
-describe("the HTTP page", () => {
+describe("the API page", () => {
   test("the jar lists what each domain set, and a cookie or all of them go", async () => {
     jar = [
       { domain: "a.test", path: "/", name: "sid", expiresAt: null },

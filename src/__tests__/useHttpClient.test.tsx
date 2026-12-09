@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { HttpResponseView, HttpScriptState } from "../lib/httpCommands";
 
-// The HTTP page's state over the backend (docs/45-http-client.md): what is open
+// The API page's state over the backend (docs/45-http-client.md): what is open
 // outlives a restart, a tab reads its saved response, the latest send wins, and
 // an edit is written as the request object alone once typing stops.
 
@@ -125,7 +125,7 @@ async function page() {
   return hook;
 }
 
-describe("the HTTP page's state", () => {
+describe("the API page's state", () => {
   test("after a restart the same tabs are open, and the tab reads its saved response", async () => {
     responses.r1 = view(201, "made");
     const first = await page();

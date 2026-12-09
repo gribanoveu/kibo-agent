@@ -1,4 +1,4 @@
-// The HTTP page's shapes and the pure rules over them (docs/45-http-client.md).
+// The API page's shapes and the pure rules over them (docs/45-http-client.md).
 // Collections are Postman Collection v2.1 files kept by the backend; the page
 // reads the subset it edits out of them, and writes an edit back over the
 // request it came from, so what it does not edit stays as it was (decision 2).

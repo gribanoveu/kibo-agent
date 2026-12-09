@@ -4,7 +4,7 @@ import { inTauri, requireBackend } from "./backend";
 import type { Environment, EnvVariable } from "./httpClient";
 import type { UiError } from "./i18n";
 
-// The HTTP page's commands (docs/45-http-client.md). Mirrors `services::http_client`.
+// The API page's commands (docs/45-http-client.md). Mirrors `services::http_client`.
 
 export const HTTP_EVENT = "http:changed";
 

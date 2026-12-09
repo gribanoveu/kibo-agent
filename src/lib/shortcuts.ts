@@ -87,7 +87,7 @@ export const SHORTCUTS = {
   mongoSuggestPrev: { label: "ui.shortcut.mongoSuggestPrev", group: "ui.shortcut.group.mongodb", combos: [{ code: "ArrowUp" }] },
   mongoSuggestPick: { label: "ui.shortcut.mongoSuggestPick", group: "ui.shortcut.group.mongodb", combos: [{ code: "Tab" }, { code: "Enter" }, { code: "NumpadEnter" }] },
   mongoPairErase: { label: "ui.shortcut.mongoPairErase", group: "ui.shortcut.group.mongodb", combos: [{ code: "Backspace" }] },
-  // The HTTP page's: the Send, and the list a `{{` opens.
+  // The API page's: the Send, and the list a `{{` opens.
   httpSend: { label: "ui.shortcut.httpSend", group: "ui.shortcut.group.http", combos: [{ code: "Enter", mod: true }, { code: "NumpadEnter", mod: true }] },
   httpVarNext: { label: "ui.shortcut.httpVarNext", group: "ui.shortcut.group.http", combos: [{ code: "ArrowDown" }] },
   httpVarPrev: { label: "ui.shortcut.httpVarPrev", group: "ui.shortcut.group.http", combos: [{ code: "ArrowUp" }] },
