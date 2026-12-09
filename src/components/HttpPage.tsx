@@ -2088,7 +2088,7 @@ function ResponseView({ sent, scripts, onShowScripts }: { sent: Sent | undefined
   );
 }
 
-/** A variable in the form; `kept` when a sealed value is behind it. */
+/** A variable in the form; `kept` while a secret's value is sealed behind its empty field. */
 type Row = EnvVariable & { kept?: boolean; shown?: boolean; revealed?: string };
 type Draft = Omit<Environment, "variables"> & { variables: Row[] };
 
@@ -2335,8 +2335,30 @@ function EnvironmentForm({
     save(next);
   };
   const flip = (i: number, patch: Partial<Row>) => change({ ...draft, variables: draft.variables.map((v, j) => (j === i ? { ...v, ...patch } : v)) });
+  // The draft as it is now, for a flip that waits on the backend: a value read does not land in
+  // a field typed into meanwhile, nor carry the rest of the form back.
+  const now = useRef(draft);
+  now.current = draft;
   const latest = useRef(save);
   latest.current = save;
+  /**
+   * The lock, on and off. On, a row with nothing in its field is sealed — what it holds is behind
+   * the mask. Off, the row is a plain one: a sealed value is read back first, so the field shows
+   * what the lock hid and what is saved is the value itself — a mask left in an unmarked row would
+   * be kept by nothing, and the backend would refuse it.
+   */
+  const lock = (i: number, v: Row) => {
+    if (!v.secret) return flip(i, { secret: true, shown: false });
+    if (v.value !== "") return flip(i, { secret: false, shown: false, kept: false });
+    const key = v.key;
+    onReveal(key).then(
+      (value) => {
+        const d = now.current;
+        change({ ...d, variables: d.variables.map((r) => (r.secret && r.value === "" && key === r.key ? { ...r, secret: false, shown: false, kept: false, value, revealed: value } : r)) });
+      },
+      (e) => setSaid({ error: true, text: t("ui.http.secret_not_read", { reason: errorText(e) }) }),
+    );
+  };
   useEffect(() => () => latest.current(), []);
   return (
     <div className="http-form http-env" onBlur={() => save()}>
@@ -2394,7 +2416,7 @@ function EnvironmentForm({
                   title={v.secret ? t("ui.http.secret_why") : t("ui.http.make_secret")}
                   aria-label={v.secret ? t("ui.http.is_secret", { name: v.key }) : t("ui.http.make_named_secret", { name: v.key })}
                   aria-pressed={v.secret}
-                  onClick={() => flip(i, { secret: !v.secret, shown: false })}
+                  onClick={() => lock(i, v)}
                 >
                   {v.secret ? <Lock size={13} /> : <LockOpen size={13} />}
                 </button>

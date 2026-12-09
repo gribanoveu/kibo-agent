@@ -28,6 +28,12 @@ const STAGE: Environment = {
   ],
 };
 
+/** The environment as the backend keeps it: a secret's value itself, which only the eye is given. */
+const STORED: Environment = { ...STAGE, variables: [STAGE.variables[0], { ...STAGE.variables[1], value: "hunter2" }] };
+
+/** As the page gets it: a secret's value never — the mask instead. */
+const forWindow = (e: Environment): Environment => ({ ...e, variables: e.variables.map((v) => (v.secret ? { ...v, value: "•••" } : v)) });
+
 const ENTRY: HttpHistoryEntry = {
   id: "h1",
   at: 1,
@@ -100,7 +106,7 @@ mock.module("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: Record<string, unknown>) => {
     calls.push({ command, args });
     if (command === "http_collection_list") return Promise.resolve([{ id: "c", file: structuredClone(FILE), error: null }]);
-    if (command === "http_environment_list") return Promise.resolve({ environments: [structuredClone(stage)], globals: [] });
+    if (command === "http_environment_list") return Promise.resolve({ environments: [forWindow(stage)], globals: [] });
     if (command === "http_history_list") return Promise.resolve([ENTRY]);
     if (command === "http_scripts") return Promise.resolve(structuredClone(states));
     if (command === "http_script_save" && scriptSaves) return new Promise((done) => scriptSaves!.push(() => done(null)));
@@ -145,7 +151,10 @@ mock.module("@tauri-apps/api/core", () => ({
       if (args!.requestId === "r3") return Promise.reject("a graphql body is kept from Postman and not sent yet");
       return holdSends ? new Promise<HttpResponseView>(() => {}) : Promise.resolve(answer);
     }
-    if (command === "http_environment_secret") return Promise.resolve("hunter2");
+    if (command === "http_environment_secret") {
+      const found = stage.variables.find((v) => v.secret && v.key === args!.key);
+      return found ? Promise.resolve(found.value) : Promise.reject(new Error(`${args!.key} is not a saved secret`));
+    }
     if (command === "http_certs") return Promise.resolve(certs.map((c) => ({ name: c.name, certificates: c.pem.split("-----BEGIN CERTIFICATE-----").length - 1 })));
     if (command === "http_cert_add") {
       // As the backend: what is no certificate is refused — a DER one's base64 starts `MII` — and a name taken is numbered.
@@ -161,8 +170,17 @@ mock.module("@tauri-apps/api/core", () => ({
       return Promise.resolve(null);
     }
     if (command === "http_environment_save") {
+      // As the backend: a stored secret sent back empty or masked keeps its value, even when the
+      // edit unmarks it; a mask with nothing stored under its name is refused, not saved as empty.
       const env = args!.environment as Environment;
-      stage = { ...env, variables: env.variables.map((v) => (v.secret ? { ...v, value: "•••" } : v)) };
+      const variables: Environment["variables"] = [];
+      for (const v of env.variables) {
+        const old = stage.variables.find((s) => s.secret && s.key === v.key);
+        if (old && (v.value === "" || v.value === "•••")) variables.push({ ...v, value: old.value });
+        else if (v.value === "•••") return Promise.reject(new Error(`${v.key} came back masked with no saved value to keep — type its value again`));
+        else variables.push(v);
+      }
+      stage = { ...env, variables };
       return Promise.resolve(null);
     }
     return Promise.resolve(null);
@@ -209,7 +227,7 @@ async function shown(tab?: string) {
 beforeEach(() => {
   localStorage.clear();
   calls = [];
-  stage = structuredClone(STAGE);
+  stage = structuredClone(STORED);
   holdSends = false;
   states = [];
   scriptSaves = null;
@@ -1027,19 +1045,52 @@ describe("the HTTP page", () => {
     await waitFor(() => expect(called("http_environment_save").length).toBe(1));
     await new Promise((r) => setTimeout(r, 20));
     expect([value().value, value().type]).toEqual(["hunter2", "text"]);
-    // The lock off and on again does not show it without the eye; each is saved at once,
-    // and the value it had goes as the mask, never as itself.
+    // The lock off shows the value again — the row is no longer sealed, so what is saved is the
+    // value itself — and on again seals it, the field emptied with the mask behind it.
     fireEvent.click(screen.getByLabelText("token is a secret"));
+    await waitFor(() => expect(value().value).toBe("hunter2"));
+    expect(value().type).toBe("text");
     fireEvent.click(screen.getByLabelText("Make token a secret"));
+    await waitFor(() => expect(value().value).toBe(""));
     expect(value().type).toBe("password");
     const sentToken = () => called("http_environment_save").slice(1).map((c) => (c!.environment as Environment).variables[1].value);
-    await waitFor(() => expect(sentToken()).toEqual(["•••", "•••"]));
+    expect(sentToken()).toEqual(["hunter2", "hunter2"]);
     // A value typed over it goes as itself, and the field is sealed again.
     fireEvent.change(value(), { target: { value: "new-one" } });
     fireEvent.focusOut(value());
     await waitFor(() => expect(value().value).toBe(""));
-    expect(sentToken()).toEqual(["•••", "•••", "new-one"]);
+    expect(sentToken()).toEqual(["hunter2", "hunter2", "new-one"]);
     expect(value().type).toBe("password");
+  });
+
+  test("a value locked and unlocked again is back in the field, and the form still saves", async () => {
+    localStorage.setItem("http.environment", JSON.stringify("stage"));
+    await shown();
+    fireEvent.click(screen.getByLabelText("Edit the environment"));
+    const value = () => (screen.getAllByLabelText("Value") as HTMLInputElement[])[0];
+    fireEvent.change(value(), { target: { value: "s3cr3t" } });
+    fireEvent.focusOut(value());
+    await waitFor(() => expect(called("http_environment_save").length).toBe(1));
+    // Locked, the field is emptied: the value is behind the mask now.
+    fireEvent.click(screen.getByLabelText("Make baseUrl a secret"));
+    await waitFor(() => expect(value().value).toBe(""));
+    expect(value().type).toBe("password");
+    expect(value().placeholder).toContain("••• saved");
+    // Unlocked, it is a plain row again: the value comes back into the field, rather than hidden
+    // behind a mask nothing keeps any more.
+    fireEvent.click(screen.getByLabelText("baseUrl is a secret"));
+    await waitFor(() => expect(value().value).toBe("s3cr3t"));
+    expect(called("http_environment_secret")).toEqual([{ id: "stage", key: "baseUrl" }]);
+    expect([value().type, value().placeholder]).toEqual(["text", ""]);
+    expect(stage.variables[0]).toEqual({ key: "baseUrl", value: "s3cr3t", secret: false, enabled: true });
+    // Another change saves too: the row left unmarked carries no mask, so nothing is refused.
+    fireEvent.click(screen.getByLabelText("Use token"));
+    await waitFor(() => expect(stage.variables[1].enabled).toBe(false));
+    expect(screen.queryByText(/masked with no saved value/) === null).toBe(true);
+    // And the edit after it still saves.
+    fireEvent.change(value(), { target: { value: "s3cr3t2" } });
+    fireEvent.focusOut(value());
+    await waitFor(() => expect(stage.variables[0].value).toBe("s3cr3t2"));
   });
 
   test("a secret read while a row above is removed lands in its own row, not the one that moved up", async () => {
