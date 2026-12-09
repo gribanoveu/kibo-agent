@@ -546,15 +546,28 @@
   /* Every panel's header, separator included: side by side, their lines
      meet as one. */
   --head-height: 48px;
-  --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "IBM Plex Sans", sans-serif;
-  /* The chat keeps the face it was drawn in. */
-  --font-chat: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  /* The width the conversation is read at on a wide monitor: the thread's
+     column and the message box under it keep to it, centred in the panel. */
+  --thread-width: 750px;
+  /* One family for both languages of the interface (`docs/65`): Rubik is
+     bundled with the Latin, Cyrillic, Hebrew and Arabic subsets it carries,
+     where the system's own face drew the two scripts of the interface
+     differently. Plex stays behind it, so a build that somehow misses Rubik
+     still has Cyrillic. */
+  --font-ui: "Rubik Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "IBM Plex Sans", sans-serif;
+  /* The chat reads in the same face as the chrome: a reply and its labels side
+     by side in two families was two voices for one window. */
+  --font-chat: "Rubik Variable", "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --font-scale: 1;
 
   /* The shadow under what floats over the panels: a menu, a popover. */
   --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.45);
+  /* What a layer over the window dims it with — a dialog's backdrop, a tour. */
+  --overlay: rgba(0, 0, 0, 0.55);
+  /* A tooltip's: a sentence beside a label, lifted only enough to read as over it. */
+  --shadow-tip: 0 4px 12px rgba(0, 0, 0, 0.16);
   /* The platform's own window controls — macOS traffic lights, Windows'
      red close — which no theme recolours. */
   --wc-close: #ff5f57;
@@ -625,9 +638,12 @@
     var(--glass-ground);
 }
 /* What lies on the page and painted the page's colour again to look the same
-   — the chat under its thread, the terminal under its last row — would be a
-   second layer of it, a band lighter or darker than what is round it. */
-[data-glass] :is(.chat-panel, .terminal-view .xterm .xterm-viewport) {
+   — the chat under its thread, either mode's, the terminal under its last row —
+   would be a second layer of it, a band lighter or darker than what is round it.
+   Both modes' panels are the same tint over the same column: with the empty
+   chat's group centred, the panel is only as tall as what it holds, and the
+   layer's edge shows as a band across the window. */
+[data-glass] :is(.chat-panel, .plain-panel, .terminal-view .xterm .xterm-viewport) {
   background: transparent;
 }
 /* What floats: it blurs what it covers. */
@@ -666,14 +682,14 @@
    blurring what passes beneath. A plain blur, no saturation: on macOS WebKit's
    backdrop takes in the system's glass too, and a saturated copy of it read as
    a band of its own. */
-[data-glass] :is(.group-head, .chat-day, .provider-foot) {
+[data-glass] :is(.chat-day, .provider-foot) {
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
 }
 /* Under the system's glass WebKit draws any backdrop as a flat band, whatever
    is behind the window, so the sidebar's headings drop it there — and with it
    staying put, or the rows would scroll through their words. */
-[data-glass] .native-frame :is(.group-head, .chat-day) {
+[data-glass] .native-frame :is(.chat-day) {
   position: relative;
   top: auto;
   -webkit-backdrop-filter: none;
@@ -743,6 +759,14 @@
   --font-scale: var(--chat-font-scale, 1.1);
 }
 
+/* The conversation's reading column, in the agent's thread and a chat's alike:
+   on a wide monitor it keeps a reading width and stays centred, instead of
+   stretching across the whole panel. */
+.thread-content {
+  max-width: var(--thread-width);
+  margin: 0 auto;
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -796,9 +820,18 @@ textarea,
   user-select: none;
 }
 
+/* The dark end of a colour-mix: a hairline ring just darker than the theme,
+   without a literal hex in a component's own stylesheet. */
+:root {
+  --shade: #000;
+}
+
+/* One narrow scrollbar for the whole app. The thumb stays visible: WebKit
+   does not reliably repaint a scrollbar thumb restyled on :hover, so a
+   hide-until-hover thumb can read as no scrollbar at all. */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track,
 ::-webkit-scrollbar-corner {
@@ -889,6 +922,31 @@ textarea,
 }
 .del {
   color: var(--red);
+}
+/* A placeholder bar where content is still being written — a helper's task
+   before the model has produced it. Sweeps like the live step does. */
+.skeleton {
+  display: block;
+  width: 70%;
+  max-width: 320px;
+  height: 0.85em;
+  border-radius: var(--radius-xs);
+  background: linear-gradient(90deg, var(--bg-panel-soft) 0%, var(--border-soft) 50%, var(--bg-panel-soft) 100%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.6s linear infinite;
+}
+@keyframes skeleton-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -150% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
 }
 .mono {
   font-family: var(--font-mono);

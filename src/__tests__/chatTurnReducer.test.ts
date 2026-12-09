@@ -13,7 +13,7 @@ import {
   type Block,
   type TurnState,
 } from "../lib/chatTurnReducer";
-import type { Checkpoint, TurnEvent } from "../lib/chat";
+import type { Checkpoint, MissCause, TurnEvent } from "../lib/chat";
 
 // The reducer is where a stream that crossed a process boundary becomes a
 // transcript. Everything that can go wrong with such a stream — a repeat, an
@@ -239,6 +239,23 @@ describe("pausing", () => {
     expect(state.status).toBe("awaitingApproval");
     expect(kinds(state)).toEqual(["approval"]);
     expect(state.checkpoint).toEqual(checkpoint);
+    expect(state.lastSeq).toBe(checkpoint.eventSeq, "the stream is where the pause left it");
+  });
+
+  /// A card drawn again in a fresh window: the resume numbers its events on
+  /// from the pause, so the first of them follows the checkpoint's count —
+  /// there is no gap to wait on, and none of them is held back as early.
+  test("the resume's first event follows the checkpoint", () => {
+    const resumed = acceptEvent(acceptOutcome(emptyTurn(), { status: "pendingApproval", value: checkpoint }), {
+      turnId: "t",
+      seq: checkpoint.eventSeq + 1,
+      round: 3,
+      type: "delta",
+      payload: { delta: "written" },
+    });
+
+    expect(resumed.buffered).toEqual([]);
+    expect(text(resumed, "message")).toEqual(["written"]);
   });
 
   test("a turn stopped at its limits ends with a notice saying its work is kept; a finished one adds none", () => {
@@ -279,6 +296,21 @@ describe("pausing", () => {
     state = acceptEvent(state, { turnId: "t", seq: 1, round: 1, type: "contextEstimate", payload: estimate });
     expect(state.estimate).toEqual(estimate);
     expect(appendUserMessage(state, "more", 2_000).estimate).toBeNull();
+  });
+
+  /// A card left in a saved transcript cannot be answered — its checkpoint
+  /// died with the window that asked. Opening such a chat draws the
+  /// conversation without it; a card the backend still holds is added fresh
+  /// (`useAgentTurn`).
+  test("a restored transcript drops a card no checkpoint can answer", () => {
+    const state = restoredTurn([
+      { kind: "user", id: "user:0", text: "go" },
+      { kind: "approval", id: "approval:2", round: 2, calls: checkpoint.calls },
+    ]);
+
+    expect(kinds(state)).toEqual(["user"]);
+    expect(state.checkpoint).toBeNull();
+    expect(state.status).toBe("done");
   });
 
   test("answering it clears the card", () => {
@@ -622,11 +654,11 @@ describe("cache misses", () => {
   // One request as a turn of its own: sent at `sentAt`, answered at `endedAt`.
   const request = (
     state: TurnState,
-    { prompt, cached, sentAt, endedAt = sentAt + 1_000, model = "a/one" }: { prompt: number; cached: number; sentAt: number; endedAt?: number; model?: string },
+    { prompt, cached, sentAt, endedAt = sentAt + 1_000, model = "a/one", cause }: { prompt: number; cached: number; sentAt: number; endedAt?: number; model?: string; cause?: MissCause },
   ) => {
     state = appendUserMessage(state, "go", sentAt);
     state = acceptEvent(state, { turnId: "t", seq: 1, round: 1, type: "roundStarted" }, sentAt, model);
-    const payload = { promptTokens: prompt, completionTokens: 10, totalTokens: prompt + 10, cachedTokens: cached };
+    const payload = { promptTokens: prompt, completionTokens: 10, totalTokens: prompt + 10, cachedTokens: cached, ...(cause ? { cause } : {}) };
     return acceptEvent(state, { turnId: "t", seq: 2, round: 1, type: "contextUsage", payload }, endedAt, model);
   };
   const notices = (state: TurnState) => text(state, "notice");
@@ -688,5 +720,53 @@ describe("cache misses", () => {
   test("a pass that gave up keeps the history, and the comparison", () => {
     const failed = compactionEnded(warm(), null);
     expect(notices(request(failed, { prompt: 95_000, cached: 0, sentAt: MIN }))).toHaveLength(1);
+  });
+
+  /// TJ-3: the backend's request marker names what changed — the notice
+  /// says it instead of the empty "Cache miss —".
+  test("the marker's cause is named: the tool set, the system part, a message", () => {
+    const miss = (cause: MissCause) => notices(request(warm(), { prompt: 95_000, cached: 6_000, sentAt: MIN, cause }));
+    expect(miss({ kind: "tools" })).toEqual([
+      "Cache miss after the tool set changed — ~84k tokens of the prompt were sent again at full price",
+    ]);
+    expect(miss({ kind: "system" })).toEqual([
+      "Cache miss after the system prompt changed — ~84k tokens of the prompt were sent again at full price",
+    ]);
+    expect(miss({ kind: "history", from: 4, of: 12 })).toEqual([
+      "Cache miss after history changed at message 5 of 12 — ~84k tokens of the prompt were sent again at full price",
+    ]);
+  });
+
+  test("nothing changed on our side is said as the provider losing the cache", () => {
+    expect(notices(request(warm(), { prompt: 95_000, cached: 6_000, sentAt: MIN, cause: { kind: "unchanged" } }))).toEqual([
+      "Cache miss (nothing changed on our side — the provider dropped the cache) — ~84k tokens of the prompt were sent again at full price",
+    ]);
+  });
+
+  test("what the window saw itself still comes first: a model switch, a pause", () => {
+    expect(notices(request(warm(), { prompt: 95_000, cached: 0, sentAt: 9 * MIN, model: "b/two", cause: { kind: "tools" } }))).toEqual([
+      "Cache miss after the model switch — ~90k tokens of the prompt were sent again at full price",
+    ]);
+    expect(notices(request(warm(), { prompt: 95_000, cached: 6_000, sentAt: 7 * MIN, cause: { kind: "tools" } }))).toEqual([
+      "Cache miss after 7 min idle — ~84k tokens of the prompt were sent again at full price",
+    ]);
+  });
+
+  /// The cause is part of the notice's code, not a fragment translated when
+  /// the event arrived: the panel draws the code again in the language the
+  /// window has then, and the whole line must follow — cause included.
+  test("the whole line follows the language, cause included", async () => {
+    const { applyLanguage, t } = await import("../lib/i18n");
+    const state = request(warm(), { prompt: 95_000, cached: 6_000, sentAt: MIN, cause: { kind: "history", from: 4, of: 12 } });
+    const notice = state.blocks.find((b) => b.kind === "notice") as Extract<Block, { kind: "notice" }>;
+    applyLanguage("russian");
+    try {
+      // What the panel draws: the code with its parameters, in the language now.
+      expect(notice.code && t(notice.code, notice.params)).toBe(
+        "Промах кэша после изменения истории на сообщении 5 из 12 — ~84k токенов промпта отправлены заново по полной цене",
+      );
+    } finally {
+      applyLanguage("auto", "en-US");
+    }
   });
 });

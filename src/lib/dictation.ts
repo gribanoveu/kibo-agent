@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { inTauri } from "./backend";
 import type { Access } from "./meeting";
@@ -15,7 +16,7 @@ export type DictationEvent =
 
 /** Resolves once it is begun; a refusal rejects, and everything after comes to `onEvent`. */
 export async function dictationStart(onEvent: (event: DictationEvent) => void): Promise<void> {
-  if (!inTauri()) throw new Error("This needs the desktop app — there is no backend in a plain browser.");
+  if (!inTauri()) throw new Error(t("ui.desktop_only"));
   const channel = new Channel<DictationEvent>();
   channel.onmessage = onEvent;
   await invoke("dictation_start", { onEvent: channel });
@@ -96,11 +97,11 @@ export function insertPhrase(text: string, at: number, phrase: string): { text: 
 export type MicButton = { look: "mic" | "refused" | "working" | "stop"; title: string; press: "start" | "settings" | "cancel" | "stop" | null };
 
 export function micButton(access: Access | undefined, phase: DictationPhase): MicButton {
-  if (phase === "preparing") return { look: "working", title: "Opening the microphone — click to cancel", press: "cancel" };
-  if (phase === "listening") return { look: "stop", title: "Stop — what you said stays", press: "stop" };
-  if (phase === "finishing") return { look: "working", title: "Recognizing the end of it", press: null };
-  if (access === "denied") return { look: "refused", title: "The app may not use the microphone — click to open the system's settings", press: "settings" };
-  return { look: "mic", title: `Dictate — or hold ${shortcutText("dictate")}`, press: "start" };
+  if (phase === "preparing") return { look: "working", title: t("ui.dictate.preparing"), press: "cancel" };
+  if (phase === "listening") return { look: "stop", title: t("ui.dictate.listening"), press: "stop" };
+  if (phase === "finishing") return { look: "working", title: t("ui.dictate.finishing"), press: null };
+  if (access === "denied") return { look: "refused", title: t("ui.dictate.denied"), press: "settings" };
+  return { look: "mic", title: t("ui.dictate.start", { key: shortcutText("dictate") ?? "" }), press: "start" };
 }
 
 /**

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { onFeaturesChanged } from "../lib/features";
 import { providerBalance, type ProviderBalance } from "../lib/providerBalance";
+import { errorText } from "../lib/i18n";
 
 /**
  * What is left on `providerId`'s account: read when the provider changes, when
@@ -39,7 +40,7 @@ export function useProviderBalance(providerId: string | null, running: boolean) 
       (e) => {
         if (!live) return;
         setBalance(null);
-        setError(String(e));
+        setError(errorText(e));
       },
     );
     return () => {

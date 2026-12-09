@@ -63,6 +63,16 @@
 .sidebar-search svg {
   flex: none;
 }
+/* The field's own content: the magnifier and the input answer a click
+   anywhere on them, as a field did when the whole of it was a label. */
+.sidebar-search-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  cursor: text;
+}
 .sidebar-search input {
   flex: 1;
   min-width: 0;
@@ -100,6 +110,19 @@
   align-items: center;
   padding: 0;
   background: none;
+}
+/* The folded rail keeps the tray as a vertical switch: the same raised segment
+   on the same tray as the open one, turned upright. Without the tray the raised
+   segment read as a lone floating chip on the sidebar, not as one of a choice. */
+.window.collapsed .mode-switch:not(.sidebar-pages) {
+  gap: 2px;
+  padding: 3px;
+  background: var(--bg-panel-soft);
+  border-radius: var(--radius-md);
+}
+/* At icon size the chosen mode says itself in the accent, not in a half tint. */
+.window.collapsed .mode-switch:not(.sidebar-pages) .mode-opt.active svg {
+  color: var(--accent);
 }
 .mode-opt {
   display: flex;
@@ -292,40 +315,17 @@
   }
 }
 
-/* "Chats" and the filter over the list. */
-.group-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: var(--control-sm);
-  padding: 0 0 0 8px;
-  font-size: var(--fs-2xs);
-  font-weight: 500;
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
-  color: var(--text-box-hint);
-  /* Stays over the rows as they scroll under it, in the sidebar's own tone. */
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: var(--bg-box);
+/* The filter at the field's right end: it narrows the same list the typing
+   does, and takes the field's height rather than its own padding. */
+.sidebar-search .chip {
+  padding: 2px 4px;
+  margin-right: -4px;
 }
-
-/* Three short filters: no wider than they need, inside the sidebar. */
-.group-head .dropdown-menu {
-  min-width: 140px;
-}
-/* The filter's word is a control, not a heading. */
-.group-head .chip {
-  font-weight: normal;
-  letter-spacing: normal;
-  text-transform: none;
-}
-/* Stays under the list's heading while its day scrolls, until the next day
-   pushes it out; `top` is that heading's height. */
+/* Stays under the list's top while its day scrolls, until the next day pushes
+   it out: the list is the scroller, so the day sticks to its very top. */
 .chat-day {
   position: sticky;
-  top: var(--control-sm);
+  top: 0;
   z-index: 1;
   margin-top: 6px;
   padding: 4px 8px;
@@ -335,6 +335,24 @@
   letter-spacing: var(--tracking-label);
   text-transform: uppercase;
   font-weight: 500;
+}
+
+/* The rest of a folder's long list, behind "Show all". */
+.chat-show-all {
+  width: 100%;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-faint);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.chat-show-all:hover {
+  background: var(--bg-hover);
+  color: var(--text);
 }
 
 /* A row is the chat and its ⋮, which shows on hover or while its menu is open. */
@@ -377,15 +395,43 @@
   color: var(--text-faint);
 }
 
-/* A folder's heading on the day's sticky line: the collapse toggle with the
-   name and count, and its own menu — always shown, a folder is not a hover.
-   The toggle keeps the day's padding, so a folder's name sits on the same
-   left edge as Today and Pinned above it. */
+/* The sets stand above the places, and a hairline with a breath either side is
+   where one kind of thing ends and the other begins. The line belongs to the
+   sets: a search that leaves none draws neither. */
+.chat-folders {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+/* The sets of chats the user works in are what the screen is for, and they say
+   so by what is in them: their chats are read at full strength, where the
+   places below stay the list's secondary colour. No surface and no card — a set
+   is a stretch of the list, not a box laid over it, and the space between two
+   of them is the whole of the separation. */
+.chat-folder {
+  margin: 2px 0 8px;
+}
+/* The head is a row of the block, not a day sticking over the list. */
+.chat-folder .chat-day {
+  position: static;
+  margin-top: 0;
+  background: none;
+}
+/* A chat inside a set is the day's work, not a place's archive. */
+.chat-folder .chat {
+  color: var(--text);
+}
+
+/* A chat folder is an item of the list, not a label over it: a row in the
+   list's own type — normal case, a glyph of its own, the count at its end in
+   the secondary colour — while the caps stay for the group labels (Chats,
+   Projects) and the days. In Apple's sidebars and in Linear's the header is
+   the whole of the separation. */
 .chat-folder-head {
   display: flex;
   align-items: center;
   gap: 2px;
-  padding-right: 4px;
+  padding: 4px 4px 4px 0;
 }
 /* The same ⋮ the chat rows wear: same size, same right edge, the dots land
    on the same line down the column. */
@@ -396,41 +442,50 @@
 .chat-folder-toggle {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 9px;
   flex: 1;
   min-width: 0;
-  padding: 0;
+  height: var(--control);
+  padding: 0 8px;
   border: 0;
+  border-radius: var(--radius-md);
   background: none;
-  color: inherit;
+  /* The item's own type, not the day's caps: a folder holds chats. */
+  color: var(--text);
   font: inherit;
-  text-transform: inherit;
-  letter-spacing: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: normal;
+  /* A button centres its text by default; a row of the list starts at its edge,
+     as a chat's does. */
+  text-align: left;
   cursor: pointer;
 }
 .chat-folder-toggle:hover {
-  color: var(--text);
+  background: var(--bg-hover);
 }
 .chat-folder-toggle svg {
   flex: none;
   color: var(--text-faint);
 }
-/* The collapse chevron stands at the row's end, past the count. */
+/* The collapse chevron stands at the row's end, past the name. */
 .chat-folder-toggle .chat-folder-chev {
-  margin-left: auto;
   transition: transform 0.15s ease;
 }
 .chat-folder-toggle .chat-folder-chev.chat-folder-open {
   transform: rotate(90deg);
 }
 .chat-folder-name {
+  flex: 1;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.chat-folder-count {
+/* The stack that says a set, where a place's head below has none. */
+.chat-folder-icon {
+  flex: none;
   color: var(--text-faint);
-  font-weight: 400;
 }
 .chat-folder-empty {
   padding: 4px 12px 6px;
@@ -454,6 +509,12 @@
 .chat-workspace-new:hover {
   background: var(--bg-hover);
   color: var(--text);
+}
+
+/* The open folders under the sets: the rule above them is where the day's work
+   ends and the places begin, and their chats stay the list's secondary colour. */
+.chat-folders + .chat-section {
+  margin-top: 8px;
 }
 
 /* An open folder's section (F-8.6): its name, a new chat in it, its ⋮. */
@@ -613,7 +674,6 @@
   margin-top: auto;
   padding: 4px 10px;
   position: relative;
-  border-top: 1px solid var(--border-soft);
 }
 .window.collapsed .sidebar-bottom {
   display: flex;
@@ -730,16 +790,140 @@
 .user-menu-item:hover .ico {
   color: var(--text-dim);
 }
+/* A release the strip is not showing here — Chat mode, a page: the dot says
+   About is where to go (`docs/71-auto-update.md`, decision 6). */
+.user-menu-dot {
+  flex: none;
+  margin-left: auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--amber);
+}
 
+
+/* The version and the icon that asks GitHub again share one line: About's only
+   other accent is the footer's step, so asking is a glyph (`docs/71-auto-update.md`). */
+.sidebar-about-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
 
 .sidebar-about-version {
-  margin: 0 0 8px;
+  margin: 0;
   font-size: var(--fs-md);
   font-weight: 500;
   color: var(--text);
+}
+
+.sidebar-about-check {
+  /* Against the row's right edge, opposite the version it asks about. */
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+
+.sidebar-about-check:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.sidebar-about-check:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+/* A check in the air turns the glyph, so the press answers at once. */
+.sidebar-about-check.checking svg {
+  animation: sidebar-about-spin 900ms linear infinite;
+}
+
+@keyframes sidebar-about-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 .sidebar-about-note {
   margin: 0;
   font-size: var(--fs-md);
   color: var(--text-dim);
+}
+
+/* The update, in About: what was released, its announcement as a list, and one
+   row of actions (`docs/71-auto-update.md`). */
+.sidebar-about-update {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.sidebar-about-update-title {
+  margin: 0 0 10px;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* The released version, as the way to its page: no frame, the heading's own type. */
+.sidebar-about-title-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sidebar-about-title-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.sidebar-about-notes {
+  display: grid;
+  gap: 5px;
+  margin: 0 0 14px;
+  padding-left: 18px;
+  font-size: var(--fs-md);
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+.sidebar-about-notes li::marker {
+  color: var(--text-faint);
+}
+
+/* The release's opener, in bold: brighter than the line that explains it. */
+.sidebar-about-notes strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.sidebar-about-progress {
+  display: flex;
+  flex: 1 1 120px;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+}
+
+.sidebar-about-progress-bar {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
 }

@@ -1,8 +1,10 @@
 //! The MongoDB page's connections, sealed under the app master key as the
 //! providers' API keys are (`llm_credentials_store`): one blob, the list in
 //! it. A URI carries its password, so the whole list is sealed — names too,
-//! which cost nothing to keep with it. Nothing here crosses the IPC boundary
-//! but [`ConnectionView`], which has no URI.
+//! which cost nothing to keep with it. What crosses the IPC boundary is
+//! [`ConnectionView`], which has no URI — plus, since
+//! `docs/68-mongo-lazy-connect.md`, the saved string itself for the page's
+//! explicit «copy connection string» alone.
 
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -74,7 +76,10 @@ pub fn list() -> Result<Vec<ConnectionView>, MongoError> {
     Ok(load()?.0.iter().map(ConnectionView::from).collect())
 }
 
-/// A connection's URI, for the driver. Never crosses the IPC boundary.
+/// A connection's URI, for the driver — and, since `docs/68-mongo-lazy-connect.md`,
+/// for the page's explicit «copy connection string» alone: the one call that lets
+/// it cross the IPC boundary, straight into the clipboard. Everywhere else the
+/// window sees the mask.
 pub fn uri(id: &str) -> Result<SecretString, MongoError> {
     load()?
         .0

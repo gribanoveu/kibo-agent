@@ -2,6 +2,72 @@
 
 use super::*;
 
+/// How long text may wait for more of itself before it is sent: a provider
+/// hands over a delta per token, and both ends of the wire pay for each one.
+const COALESCE_MS: u128 = 50;
+/// ...and how much of it is worth sending at once whatever the clock says.
+const COALESCE_BYTES: usize = 512;
+
+/// The text the provider sent and the window has not been told yet.
+///
+/// One buffer for both kinds, not one each: text and thoughts stream one after
+/// the other, and a buffer per kind would let a later thought overtake an
+/// earlier answer. A kind that changes, a call that follows, the end of the
+/// round and the clock all send what is held — `seq` is assigned where it is
+/// sent, so the frontend sees the same continuous numbering it always has.
+#[derive(Default)]
+struct Pending {
+    kind: Option<Piece>,
+    text: String,
+    since: Option<Instant>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Piece {
+    Text,
+    Reasoning,
+}
+
+impl Pending {
+    /// Holds a piece of text; returns what to send now, once the kind changes,
+    /// the buffer is full, or it has waited long enough.
+    // ponytail: the wait is read when the next delta arrives, so a provider that
+    // goes quiet holds its text until it speaks again — the round's end and a
+    // call flush it. A timer on the sink if a streamed pause ever shows.
+    fn push(&mut self, kind: Piece, delta: &str) -> Option<(Piece, String)> {
+        self.push_at(kind, delta, Instant::now())
+    }
+
+    /// `push` with the clock given: the wait is a rule of its own, and a test
+    /// of it cannot spend the seconds it takes.
+    fn push_at(&mut self, kind: Piece, delta: &str, now: Instant) -> Option<(Piece, String)> {
+        let ready = self
+            .kind
+            .is_some_and(|held| held != kind || self.text.len() + delta.len() >= COALESCE_BYTES || self.waited(now, COALESCE_MS));
+        let out = ready.then(|| (self.kind.unwrap_or(kind), std::mem::take(&mut self.text)));
+        // The wait is counted from the last send, not from the burst's start:
+        // a stream that keeps arriving would otherwise go out one delta at a
+        // time for the rest of the answer, which is what this is for.
+        if out.is_some() || self.kind != Some(kind) {
+            self.since = Some(now);
+        }
+        self.kind = Some(kind);
+        self.text.push_str(delta);
+        out
+    }
+
+    /// Everything held, for a call that follows, a retry, or the round's end.
+    fn flush(&mut self) -> Option<(Piece, String)> {
+        let kind = self.kind.take()?;
+        self.since = None;
+        Some((kind, std::mem::take(&mut self.text)))
+    }
+
+    fn waited(&self, now: Instant, ms: u128) -> bool {
+        self.since.is_some_and(|since| now.saturating_duration_since(since).as_millis() >= ms)
+    }
+}
+
 /// How many times one turn answers an empty reply with a nudge rather than
 /// ending. One: a model that says nothing twice running is not going to be
 /// talked round by a third note, and each costs a round.
@@ -25,7 +91,7 @@ pub(super) const EMPTY_TRUNCATED_NOTE: &str = "[Your last reply was cut off by t
 pub(super) fn ask_round(turn: &Turn, events: &Events, round: u32, state: &mut State, pass: &mut Pass) -> Result<Next, TurnError> {
     prepare_round(turn, events, round, state, pass);
 
-    let result = match ask_the_model(
+    let (result, cause) = match ask_the_model(
         turn,
         &events,
         round,
@@ -33,11 +99,11 @@ pub(super) fn ask_round(turn: &Turn, events: &Events, round: u32, state: &mut St
         Folding { todos: &state.todos, plan: state.written_plan.as_deref().or(turn.plan), tail_percent: RETRY_KEEP_TAIL_PERCENT },
         &mut pass.seen_results,
     )? {
-        Some(result) => result,
+        Some(pair) => pair,
         // Cancelled during a retry wait.
         None => return Ok(Next::Cancelled(ChatStreamResult::default())),
     };
-    report_reply(events, round, pass, &result);
+    report_reply(events, round, pass, &result, cause);
 
     // Checkpoint two. Before the pause check and before any call runs,
     // so a stop that landed as the round finished pre-empts the write
@@ -111,13 +177,13 @@ fn prepare_round(turn: &Turn, events: &Events, round: u32, state: &mut State, pa
 /// the deltas that streamed it, and said before the round's exits: a round
 /// that is about to be cancelled, or to pause on a confirmation, has still
 /// reported what it said.
-fn report_reply(events: &Events, round: u32, pass: &mut Pass, result: &ChatStreamResult) {
+fn report_reply(events: &Events, round: u32, pass: &mut Pass, result: &ChatStreamResult, cause: Option<MissCause>) {
     if let Some(usage) = result.usage {
         pass.spent += u64::from(usage.prompt_tokens) + u64::from(usage.completion_tokens);
         events.emit(
             round,
             Some(format!("round:{round}")),
-            ChatEventPayload::ContextUsage(usage),
+            ChatEventPayload::ContextUsage { usage, cause },
         );
     }
     events.emit(
@@ -198,49 +264,77 @@ fn without_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pa
 /// for the user.
 fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass: &mut Pass, result: &ChatStreamResult) -> Next {
     let round_truncated = result.truncated;
+
+    // Each call is checked before anything is told to anyone: the tool's own
+    // schema first, which may refuse the call or repair a spelling, then the
+    // preflight — containment and the mode, before anyone is asked to
+    // approve. The order matters: the preflight parses the arguments with
+    // serde, so a structural repair (an array sent as JSON text) only
+    // reaches its tool when the check came first (decision 7). A repair goes
+    // into the call itself, so the history, the log, the dedupe and the
+    // clearing of stale results all agree on what ran.
+    let mut checked: Vec<LlmToolCall> = Vec::new();
+    let mut runnable: Vec<LlmToolCall> = Vec::new();
+    let mut targets: Vec<LlmToolCall> = Vec::new();
+    let mut refusals: Vec<(LlmToolCall, crate::domain::tools::ToolError)> = Vec::new();
+    for call in &result.tool_calls {
+        // A `callTool` is unfolded first: the gates, the schema, the card, the
+        // log and the cost below see the inner call, while the history keeps
+        // the wrapper the model wrote (decision 4).
+        let inner = match crate::domain::call_tool::unfold(call) {
+            Ok(inner) => inner,
+            Err(e) => {
+                // A wrapper that cannot be read is still a call the model
+                // spent a round on.
+                targets.push(call.clone());
+                checked.push(call.clone());
+                refusals.push((call.clone(), e));
+                continue;
+            }
+        };
+        let target = inner.clone().unwrap_or_else(|| call.clone());
+        // Every call of the round costs it, refused ones included: a model
+        // that keeps sending refused calls must not spin for free
+        // (`round_cost`).
+        targets.push(target.clone());
+        match checked_call(turn, &target).and_then(|(ran, note)| preflight(turn, &state.reads, &ran).map(|()| (ran, note))) {
+            Ok((ran, note)) => {
+                if let Some(note) = note {
+                    state.repairs.insert(ran.id.clone(), note);
+                }
+                checked.push(match &inner {
+                    Some(_) => crate::domain::call_tool::rewrap(call, &ran),
+                    None => ran.clone(),
+                });
+                runnable.push(ran);
+            }
+            Err(e) => {
+                checked.push(call.clone());
+                refusals.push((target, e));
+            }
+        }
+    }
+    state.budget_used += round_cost(&targets, turn.mcp);
+
     // The assistant's own turn goes back into the history before its
     // results do, so the next request shows the provider its own prior
     // request. `None` content for a tool-only turn is what the wire
-    // actually says.
+    // actually says. Its calls are the checked ones — what ran — and the
+    // echo stays sanitized for the wire.
     state.history.push(LlmMessage {
         role: LlmRole::Assistant,
         content: (!result.text.is_empty()).then(|| result.text.clone()),
         tool_call_id: None,
-        tool_calls: sanitize_tool_call_arguments(&result.tool_calls),
+        tool_calls: sanitize_tool_call_arguments(&checked),
         native_content: result.native_content.clone(),
         images: Vec::new(),
     });
-    state.budget_used += round_cost(&result.tool_calls, turn.mcp);
 
-    // Containment before approval: a write outside the workspace has
-    // to fail as a tool error now, not show the user a card for an
-    // operation that cannot happen. Severed arguments fail here too,
-    // which is the case the truncation note exists for.
-    let mut runnable: Vec<LlmToolCall> = Vec::new();
-    for call in &result.tool_calls {
-        match preflight(turn, &state.reads, call) {
-            Ok(()) => runnable.push(call.clone()),
-            Err(e) => {
-                report_call(&events, round, call);
-                // Refused before running — a path out of the folder,
-                // a write without a read — which is exactly what an
-                // audit trail is read for.
-                let args = parse_tool_call(call).map_or(serde_json::Value::Null, |p| tool_call_log::redact_args(&p));
-                log_call(turn, round, call, args, CallStatus::Error, Some(tool_call_log::redact_error(&e)), None, Instant::now());
-                let message = format!("{TOOL_ERROR_PREFIX}{e}");
-                pass.settled.push(Settled {
-                    tool: call.name.clone(),
-                    arguments: call.arguments.clone(),
-                    content: message.clone(),
-                    error: Some(loop_guard::error_kind(&e)),
-                });
-                report_result(&events, round, &call.id, None, Some(&message), Vec::new());
-                state.history.push(tool_message(
-                    &call.id,
-                    truncated_round_note(round_truncated, true, message),
-                ));
-            }
-        }
+    // Refused before running — a path out of the folder, a write without a
+    // read, arguments that do not fit — which is exactly what an audit
+    // trail is read for.
+    for (call, e) in &refusals {
+        refuse(turn, &events, round, state, pass, call, e, round_truncated);
     }
     if runnable.is_empty() {
         // Every call in the round was refused before running. Let the
@@ -258,6 +352,7 @@ fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass:
                 id: call.id.clone(),
                 name: call.name.clone(),
                 arguments: call.arguments.clone(),
+                note: state.repairs.get(&call.id).cloned(),
             }
         })
         .collect();
@@ -270,6 +365,92 @@ fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass:
     Next::Run(runnable, round_truncated)
 }
 
+/// Answers a call refused before it ran — a path out of the folder, a write
+/// without a read, arguments that do not fit the tool's schema — as a tool
+/// error: the event, the log, the settled set and the history all see it,
+/// because an audit trail is read for exactly this.
+#[allow(clippy::too_many_arguments)]
+fn refuse(
+    turn: &Turn,
+    events: &Events,
+    round: u32,
+    state: &mut State,
+    pass: &mut Pass,
+    call: &LlmToolCall,
+    e: &crate::domain::tools::ToolError,
+    round_truncated: bool,
+) {
+    report_call(events, round, call);
+    let args = parse_tool_call(call).map_or(serde_json::Value::Null, |p| tool_call_log::redact_args(&p));
+    log_call(turn, round, call, args, CallStatus::Error, Some(tool_call_log::redact_error(e)), None, Instant::now());
+    let mut message = format!("{TOOL_ERROR_PREFIX}{e}");
+    // A name no tool has is what a `callTool` with a wrong name looks like;
+    // the way to it is the search (`docs/69-tool-call-wrapper.md`, decision 5).
+    if matches!(e, crate::domain::tools::ToolError::UnknownTool(_)) && offers_search(turn, &state.history) {
+        message.push_str(" — find it with `toolSearch` first, and call it through `callTool`.");
+    }
+    pass.settled.push(Settled {
+        tool: call.name.clone(),
+        arguments: call.arguments.clone(),
+        content: message.clone(),
+        error: Some(loop_guard::error_kind(e)),
+    });
+    report_result(events, round, &call.id, None, Some(&message), Vec::new());
+    state.history.push(tool_message(&call.id, truncated_round_note(round_truncated, true, message)));
+}
+
+/// Whether this turn offers `toolSearch` — the advice an unknown name
+/// deserves only where there is a search to make.
+fn offers_search(turn: &Turn, history: &[LlmMessage]) -> bool {
+    match turn.place {
+        Place::Folder { mode, web, .. } => {
+            offer::offered_here(mode, web.is_some(), &turn.features, ToolName::ToolSearch)
+                // The same question the request answers: a big server has
+                // `toolSearch` offered even beside a declared set
+                // (`docs/72-tool-count-cap.md`).
+                && (!crate::services::llm_chat::up_front(mode, turn.mcp, web.is_some(), &turn.features, history, turn.session.context_limit)
+                    || turn.mcp.has_search_only())
+        }
+        Place::Chat { .. } => false,
+    }
+}
+
+/// The schema a call is checked against: the server's for an MCP tool, the
+/// built-in's definition otherwise. `None` — a name no schema covers — lets
+/// the call go as sent, as it did before the check existed.
+fn schema_of(turn: &Turn, name: &str) -> Option<serde_json::Value> {
+    if name.starts_with(crate::domain::tools::MCP_PREFIX) {
+        return turn.mcp.get(name).map(|entry| entry.tool.input_schema.clone());
+    }
+    let tool = ToolName::from_wire_name(name)?;
+    crate::services::ai_tools::tools::definition_of(tool).map(|definition| definition.parameters)
+}
+
+/// The call as it will run, and the note the model is owed when the check
+/// repaired its arguments. Arguments that are not JSON are left to the
+/// preflight, whose wording a severed call already has.
+fn checked_call(turn: &Turn, call: &LlmToolCall) -> Result<(LlmToolCall, Option<String>), crate::domain::tools::ToolError> {
+    let Some(schema) = schema_of(turn, &call.name) else { return Ok((call.clone(), None)) };
+    let Ok(arguments) = serde_json::from_str::<serde_json::Value>(&call.arguments) else {
+        return Ok((call.clone(), None));
+    };
+    match crate::domain::tool_schema::check(&schema, arguments) {
+        Ok(checked) if checked.repairs.is_empty() => Ok((call.clone(), None)),
+        Ok(checked) => {
+            let mut repaired = call.clone();
+            repaired.arguments = checked.value.to_string();
+            // The model sent one spelling and the schema took another; it
+            // reads why at the head of the result.
+            let note = format!("[The arguments were repaired against the tool's schema: {}]\n", checked.repairs.join("; "));
+            Ok((repaired, Some(note)))
+        }
+        Err(invalid) => Err(crate::domain::tools::ToolError::InvalidArguments {
+            tool: call.name.clone(),
+            reason: format!("{invalid}\n\nIts schema:\n{schema}"),
+        }),
+    }
+}
+
 /// Replaces old tool results with stubs once the history has grown — the
 /// rules, and why they suit a prompt cache, are `domain::result_clearing`'s —
 /// and makes the turn forget them as well. A repeat of a cleared call must
@@ -279,7 +460,11 @@ pub(super) fn clear_stale_results(turn: &Turn, state: &mut State, seen_results: 
     let scope = turn.place.scope();
     let usage = request_usage(turn, &state.history);
     let kept = |name: &str| turn.mcp.keeps_results(name);
-    for cleared in result_clearing::plan(&state.history, usage.total, usage.limit, &kept) {
+    let plan = result_clearing::plan(&state.history, usage.total, usage.limit, &kept);
+    if plan.is_empty() {
+        return;
+    }
+    for cleared in plan {
         state.history[cleared.index].content = Some(cleared.stub);
         seen_results.remove(&format!("{}|{}", cleared.tool, cleared.arguments));
         if ToolName::from_wire_name(&cleared.tool) != Some(ToolName::ReadFile) {
@@ -293,6 +478,11 @@ pub(super) fn clear_stale_results(turn: &Turn, state: &mut State, seen_results: 
                 state.reads.forget_whole(&relative);
             }
         }
+    }
+    // Results were replaced in place: the journal's tail alone would replay
+    // the old ones, so it takes the whole history.
+    if let Some(journal) = turn.journal {
+        journal.snapshot(&state.history);
     }
 }
 
@@ -346,7 +536,7 @@ pub(super) fn ask_the_model(
     history: &mut Vec<LlmMessage>,
     folding: Folding,
     seen_results: &mut HashMap<String, u64>,
-) -> Result<Option<ChatStreamResult>, TurnError> {
+) -> Result<Option<(ChatStreamResult, Option<MissCause>)>, TurnError> {
     let mut compacted = false;
     loop {
         let request = ChatRequest {
@@ -354,8 +544,34 @@ pub(super) fn ask_the_model(
             tools: offered(turn, history),
             model: turn.session.model.clone(),
         };
-        let error = match stream_one_round(turn, events, round, request) {
-            Ok(result) => return Ok(result),
+        // The marker, taken before the request goes out: what it carries,
+        // and what changed since the chat's previous request. The system
+        // part is what `request_messages` puts ahead of the conversation.
+        let marker = turn.markers.map(|markers| {
+            let split = request.messages.len() - history.len();
+            let fingerprint = request_marker::fingerprint(&request.messages[..split], &request.tools, history);
+            let cause = markers.previous().map(|previous| request_marker::compare(&previous, &fingerprint));
+            (markers, fingerprint, cause)
+        });
+        let outcome = stream_one_round(turn, events, round, request);
+        // The row is written when the attempt ends, with what it cost — a
+        // failed request is a request too, and its refusal is worth a line.
+        let cause = match marker {
+            Some((markers, fingerprint, cause)) => {
+                markers.record(RequestRecord {
+                    round,
+                    provider_id: turn.session.provider_id.clone(),
+                    model: turn.session.model.clone(),
+                    usage: outcome.as_ref().ok().and_then(|opt| opt.as_ref()).and_then(|r| r.usage),
+                    fingerprint,
+                    cause,
+                });
+                cause
+            }
+            None => None,
+        };
+        let error = match outcome {
+            Ok(result) => return Ok(result.map(|r| (r, cause))),
             Err(TurnError::Provider(error)) if !compacted && too_long(&error) => error,
             Err(other) => return Err(other),
         };
@@ -406,6 +622,10 @@ pub(super) fn fold(
     restore_standing(history, turn);
     restore_plan(history, folding.plan);
     restore_checklist(history, folding.todos);
+    // The history was rewritten, not grown: the journal takes it whole.
+    if let Some(journal) = turn.journal {
+        journal.snapshot(history);
+    }
     events.emit(round, Some(format!("round:{round}")), ChatEventPayload::HistoryCompacted { folded: shorter.folded });
     Ok(true)
 }
@@ -436,7 +656,9 @@ pub(super) fn request_messages(turn: &Turn, history: &[LlmMessage]) -> Vec<LlmMe
         }
     };
     let today = today();
-    let mut messages = prompt::system_messages(&turn_context(turn, scope, mode, &today));
+    let notes = offer::notes(turn, history);
+    let ctx = prompt::TurnContext { mcp_servers: &notes, ..turn_context(turn, scope, mode, &today) };
+    let mut messages = prompt::system_messages(&ctx);
     messages.extend_from_slice(history);
     messages
 }
@@ -455,6 +677,7 @@ pub(super) fn turn_context<'a>(turn: &'a Turn, scope: &'a ToolScope, mode: Conve
         skills: turn.skills,
         rules,
         worktree_of: turn.worktree_of,
+        worktree_base: turn.place.worktree_base(),
         parallel: turn.frozen.and_then(|frozen| frozen.parallel.as_deref()),
         language: turn.session.reply_language,
         mcp_servers: turn.mcp.notes(),
@@ -465,16 +688,25 @@ pub(super) fn turn_context<'a>(turn: &'a Turn, scope: &'a ToolScope, mode: Conve
 /// to the meter between turns — the same arithmetic, over the turn's own
 /// history.
 pub(super) fn request_usage(turn: &Turn, history: &[LlmMessage]) -> crate::domain::compaction::ContextUsage {
-    let frame = match turn.place {
+    let (frame, current) = match turn.place {
         Place::Folder { scope, mode, web, .. } => {
             let today = today();
-            context_compaction::request_frame(&turn_context(turn, scope, mode, &today), turn.mcp, web.is_some(), &turn.features)
+            let notes = offer::notes(turn, history);
+            let ctx = prompt::TurnContext { mcp_servers: &notes, ..turn_context(turn, scope, mode, &today) };
+            let frame = context_compaction::request_parts(&ctx, turn.mcp, web.is_some(), &turn.features, history, turn.session.context_limit).0;
+            // The same fingerprint the round's marker takes, so the anchor
+            // compares against exactly what is about to be sent.
+            let messages = request_messages(turn, history);
+            let split = messages.len() - history.len();
+            let current = request_marker::fingerprint(&messages[..split], &offered(turn, history), history);
+            (frame, current)
         }
         Place::Chat { role, kube, runbooks, web, .. } => {
-            context_compaction::chat_request_frame(role, kube, runbooks, turn.session.reply_language, web.is_some(), &turn.features)
+            (context_compaction::chat_request_frame(role, kube, runbooks, turn.session.reply_language, web.is_some(), &turn.features), request_marker::RequestFingerprint::empty())
         }
     };
-    context_compaction::usage(turn.session, frame, history)
+    let anchor = turn.markers.and_then(|markers| markers.last_anchor());
+    context_compaction::anchored_usage(turn.session, frame, history, anchor.as_ref(), &current)
 }
 
 pub(super) fn too_long(error: &LlmError) -> bool {
@@ -501,20 +733,32 @@ pub(super) fn stream_one_round(
         // window. Only what is new goes, and a call nothing was added to is
         // not repeated.
         let reported: RefCell<HashMap<String, (usize, bool)>> = RefCell::default();
+        // Text waits here for the rest of its burst; `send` is how what it let
+        // go of reaches the window, and only ever from the thread that reads
+        // the stream.
+        let pending = RefCell::new(Pending::default());
+        let send = |piece: (Piece, String)| match piece {
+            (Piece::Text, text) => events.emit(round, Some(format!("round:{round}:text")), ChatEventPayload::Delta { delta: text }),
+            (Piece::Reasoning, text) => events.emit(round, Some(format!("round:{round}:reasoning")), ChatEventPayload::Reasoning { delta: text }),
+        };
         let on_event = |event: StreamEvent| {
             produced_output.set(true);
             match event {
-                StreamEvent::Text(delta) => events.emit(
-                    round,
-                    Some(format!("round:{round}:text")),
-                    ChatEventPayload::Delta { delta: delta.to_string() },
-                ),
-                StreamEvent::Reasoning(delta) => events.emit(
-                    round,
-                    Some(format!("round:{round}:reasoning")),
-                    ChatEventPayload::Reasoning { delta: delta.to_string() },
-                ),
+                StreamEvent::Text(delta) => {
+                    if let Some(piece) = pending.borrow_mut().push(Piece::Text, &delta) {
+                        send(piece);
+                    }
+                }
+                StreamEvent::Reasoning(delta) => {
+                    if let Some(piece) = pending.borrow_mut().push(Piece::Reasoning, &delta) {
+                        send(piece);
+                    }
+                }
                 StreamEvent::ToolCall { id, name, arguments } => {
+                    // What was said before a call is said before it.
+                    if let Some(piece) = pending.borrow_mut().flush() {
+                        send(piece);
+                    }
                     let mut reported = reported.borrow_mut();
                     let before = reported.get(id).copied();
                     let (sent, named) = before.unwrap_or((0, false));
@@ -539,6 +783,11 @@ pub(super) fn stream_one_round(
         };
 
         let result = turn.session.provider.chat_stream(request.clone(), &on_event, turn.cancelled);
+        // The end of the round sends the last of the text, as a retry and an
+        // error do: a delta held back is an answer with its last words missing.
+        if let Some(piece) = pending.borrow_mut().flush() {
+            send(piece);
+        }
         llm_debug_log::log_response(turn.session.debug_logging, &turn.session.provider_id, round, &result);
 
         let error = match result {
@@ -579,4 +828,67 @@ pub(super) fn wait(turn: &Turn, delay: Duration) -> bool {
         left -= step;
     }
     !(turn.cancelled)()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A provider hands over a delta per token; the window is told once.
+    #[test]
+    fn a_burst_of_deltas_goes_out_as_one() {
+        let mut pending = Pending::default();
+        assert_eq!(pending.push(Piece::Text, "one "), None);
+        assert_eq!(pending.push(Piece::Text, "two"), None);
+        assert_eq!(pending.flush(), Some((Piece::Text, "one two".to_string())));
+        // Nothing left to say twice.
+        assert_eq!(pending.flush(), None);
+    }
+
+    /// A thought that follows an answer waits for it: the buffer holds the
+    /// order, and `seq` is assigned in the order pieces are sent.
+    #[test]
+    fn a_kind_that_changes_sends_what_was_held_first() {
+        let mut pending = Pending::default();
+        assert_eq!(pending.push(Piece::Text, "answer"), None);
+        assert_eq!(pending.push(Piece::Reasoning, "thought"), Some((Piece::Text, "answer".to_string())));
+        assert_eq!(pending.push(Piece::Reasoning, " more"), None);
+        assert_eq!(pending.flush(), Some((Piece::Reasoning, "thought more".to_string())));
+    }
+
+    /// The clock starts again with the last send: a stream that keeps arriving
+    /// must not fall back to one event per delta after the first half-second.
+    #[test]
+    fn the_clock_starts_again_after_a_send() {
+        let mut pending = Pending::default();
+        let start = Instant::now();
+        assert_eq!(pending.push_at(Piece::Text, "held ", start), None);
+        // Sixty milliseconds on, the wait is over: what was held goes out, and
+        // the clock goes with it.
+        let sent_at = start + Duration::from_millis(60);
+        assert_eq!(pending.push_at(Piece::Text, "sent", sent_at), Some((Piece::Text, "held ".to_string())));
+        // Twenty milliseconds after that send a delta arrives: it waits — the
+        // wait is counted from the send, not from the burst's start, where
+        // eighty milliseconds have now passed.
+        assert_eq!(pending.push_at(Piece::Text, "a", sent_at + Duration::from_millis(20)), None);
+        // Fifty more and it goes, with what it gathered.
+        // What was held goes out; the delta that ended the wait stays for the
+        // next send, as the buffer always does.
+        assert_eq!(
+            pending.push_at(Piece::Text, "b", sent_at + Duration::from_millis(70)),
+            Some((Piece::Text, "senta".to_string()))
+        );
+    }
+
+    /// A long burst goes out without waiting for the clock.
+    #[test]
+    fn a_full_buffer_goes_out_at_once() {
+        let mut pending = Pending::default();
+        let half = "x".repeat(COALESCE_BYTES / 2);
+        assert_eq!(pending.push(Piece::Text, &half), None);
+        // What was held goes out; the delta that filled it stays for the next.
+        let sent = pending.push(Piece::Text, &half);
+        assert_eq!(sent, Some((Piece::Text, half.clone())));
+        assert_eq!(pending.flush(), Some((Piece::Text, half)));
+    }
 }

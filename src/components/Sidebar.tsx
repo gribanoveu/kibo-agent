@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { appVersion, openExternal } from "../lib/window";
 import {
   AppWindow,
+  ArrowDown,
+  ArrowUp,
   Archive,
   ArchiveRestore,
   ChevronRight,
@@ -11,7 +13,10 @@ import {
   GitBranch,
   Globe,
   Info,
+  Inbox,
   Keyboard,
+  Layers,
+  LayoutList,
   Loader2,
   MessageCircleQuestion,
   MessageSquare,
@@ -21,6 +26,7 @@ import {
   Pin,
   PinOff,
   Plus,
+  RefreshCw,
   Search,
   X,
   Settings,
@@ -31,14 +37,16 @@ import {
 import { ChangingText } from "./ChangingText";
 import { ChatMenu } from "./ChatMenu";
 import { Dropdown } from "./Dropdown";
-import { GettingStarted } from "./GettingStarted";
 import { type PAGES, type PageId } from "./pages";
 import { Modal } from "./Modal";
 import { useShortcuts } from "../hooks/useShortcuts";
 import { isBoolean, useStoredState } from "../hooks/useStoredState";
 import { comboKeys, matches, SHORTCUTS, type ShortcutId } from "../lib/shortcuts";
+import { errorText, language, t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
 import type { ChatGroup, ChatSummary } from "../lib/savedChats";
-import { APP_MODES, type AppMode, type AsideTab, type ChatActivity } from "../types";
+import type { AvailableUpdate, UpdateState } from "../lib/updates";
+import { announcementFor, announcementLines, progressFraction, sizeLabel } from "../lib/updateView";
+import { APP_MODES, type AppMode, type ChatActivity } from "../types";
 import type { Scheme } from "../hooks/useTheme";
 import "./Sidebar.css";
 
@@ -49,10 +57,10 @@ const RELEASES = "https://github.com/gribanoveu/kibo-agent/releases";
 
 /** The list's one filter, as Claude Code's sidebar has it: archived chats are
     out of sight until asked for, not in a section of their own. */
-const FILTERS: { value: Filter; label: string }[] = [
-  { value: "active", label: "Active" },
-  { value: "archived", label: "Archived" },
-  { value: "all", label: "All" },
+const FILTERS: { value: Filter; label: MessageKey; icon: React.ReactNode }[] = [
+  { value: "active", label: "ui.shell.filter.active", icon: <Inbox size={14} /> },
+  { value: "archived", label: "ui.shell.filter.archived", icon: <Archive size={14} /> },
+  { value: "all", label: "ui.shell.filter.all", icon: <LayoutList size={14} /> },
 ];
 
 /** The registry's entries under their group headings, in its order. */
@@ -63,15 +71,16 @@ const SHORTCUT_GROUPS = Object.entries(SHORTCUTS).reduce<Record<string, Listed[]
 }, {});
 
 // Keyed by mode, so a mode added to APP_MODES does not build until it has a row here.
-const MODES: Record<AppMode, { label: string; title: string; icon: React.ReactNode }> = {
-  agent: { label: "Agent", title: "Agent — works in the open folder with tools", icon: <CodeXml size={14} /> },
-  chat: { label: "Chat", title: "Chat — talks with the model, no files or tools", icon: <MessagesSquare size={14} /> },
+const MODES: Record<AppMode, { label: MessageKey; title: MessageKey; icon: React.ReactNode }> = {
+  agent: { label: "ui.mode.agent", title: "ui.mode.agent.detail", icon: <CodeXml size={14} /> },
+  chat: { label: "ui.mode.chat", title: "ui.mode.chat.detail", icon: <MessagesSquare size={14} /> },
 };
 
-const EMPTY: Record<Filter, string> = {
-  active: "Every chat here is archived.",
-  archived: "No archived chats.",
-  all: "No chats yet.",
+/** What an empty list says, by the filter it is empty under: a key, read where it is drawn. */
+const EMPTY: Record<Filter, MessageKey> = {
+  active: "ui.shell.all_archived",
+  archived: "ui.shell.no_archived",
+  all: "ui.shell.no_chats",
 };
 
 /** One section of the list: an open folder's chats, or Chat mode's (`path` null). */
@@ -91,6 +100,62 @@ const shownBy = (chat: ChatSummary, filter: Filter, wanted: string) =>
 
 /** `useStoredState`'s screen for the collapsed-folder list. */
 const isStringArray = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string");
+
+/**
+ * What About says of the update under its title — the progress of a download,
+ * the reason a step failed, or a running turn the restart would stop. The
+ * buttons are not here: they are the modal's footer and the icon beside its
+ * version (`docs/71-auto-update.md`), so About never holds two accents.
+ */
+function aboutUpdateSaid(update: UpdateAbout) {
+  const state = update.state;
+  if (state?.state === "downloading") {
+    const received = sizeLabel(state.received) ?? "";
+    const total = sizeLabel(state.total);
+    const fraction = progressFraction(state.received, state.total);
+    return (
+      <span className="sidebar-about-progress">
+        <span>{total === null ? t("ui.updates.progress.unknown", { received }) : t("ui.updates.progress", { received, total })}</span>
+        {fraction === null ? null : <span className="sidebar-about-progress-bar" style={{ width: `${Math.round(fraction * 100)}%` }} />}
+      </span>
+    );
+  }
+  if (state?.state === "failed") return <p className="sidebar-about-note">{errorText(state.error)}</p>;
+  if (state?.state === "ready" && update.running) return <p className="sidebar-about-note">{t("ui.updates.busy_turn")}</p>;
+  return null;
+}
+
+/**
+ * The one step that moves the update forward, as the footer's accent: the
+ * download, its retry, or the restart. `null` while there is nothing to press
+ * — no release known, a download under way, or the install already begun.
+ */
+function aboutUpdateButton(update: UpdateAbout | undefined) {
+  const size = update?.latest ? sizeLabel(update.latest.size) : null;
+  const download = (
+    <button type="button" className="btn btn-primary" onClick={update?.onDownload}>
+      {size === null ? t("ui.updates.download") : t("ui.updates.download.size", { size })}
+    </button>
+  );
+  switch (update?.state?.state) {
+    case "ready":
+      return (
+        <button type="button" className="btn btn-primary" onClick={update.onInstall}>
+          {t("ui.updates.install")}
+        </button>
+      );
+    case "failed":
+      return (
+        <button type="button" className="btn btn-primary" onClick={update.onDownload}>
+          {t("ui.updates.retry")}
+        </button>
+      );
+    case "available":
+      return download;
+    default:
+      return null;
+  }
+}
 
 type Props = {
   mode: AppMode;
@@ -121,12 +186,33 @@ type Props = {
   /** Agent mode's section heads: a new chat in that folder, and closing it. */
   onNewChatIn?: (folder: string) => void;
   onCloseFolder?: (folder: string) => void;
+  /** Moves a folder's section one place up (-1) or down (+1) (FO-1). */
+  onMoveFolder?: (folder: string, dir: -1 | 1) => void;
   onDeleteChat: (id: string) => void;
   onOpenSettings: () => void;
-  onOnboardingAction: (tab: AsideTab) => void;
   /** The side the window shows now, and a switch to the other one. */
   themeSide: Scheme;
   onToggleTheme: () => void;
+  /** A new value opens About — the strip's "What's new" asks for it. */
+  aboutSignal?: number;
+  /** The release the window knows of: About says what it is and offers a check. */
+  update?: UpdateAbout;
+};
+
+/** What About shows of an update (`docs/71-auto-update.md`: its announcement and Check now). */
+export type UpdateAbout = {
+  latest: AvailableUpdate | null;
+  /** What the update is doing — the strip's state, so About offers the same next step. */
+  state: UpdateState | null;
+  /** A turn or a process is at work: the restart stops it. */
+  running?: boolean;
+  /** A check is in the air. */
+  checking: boolean;
+  /** A release the user has not closed: the dot on About's menu item. */
+  dot?: boolean;
+  onCheck: () => void;
+  onDownload: () => void;
+  onInstall: () => void;
 };
 
 export function Sidebar({
@@ -149,11 +235,13 @@ export function Sidebar({
   onDeleteGroup,
   onNewChatIn,
   onCloseFolder,
+  onMoveFolder,
   onDeleteChat,
   onOpenSettings,
-  onOnboardingAction,
   themeSide,
   onToggleTheme,
+  aboutSignal = 0,
+  update,
 }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [filter, setFilter] = useState<Filter>("active");
@@ -166,6 +254,7 @@ export function Sidebar({
   );
   const [nameError, setNameError] = useState<string | null>(null);
   const [deletingGroup, setDeletingGroup] = useState<ChatGroup | null>(null);
+  useT();
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   useShortcuts({
     // In an editor that can be written in, ⌘/ comments the lines out instead.
@@ -176,8 +265,18 @@ export function Sidebar({
   useEffect(() => {
     if (aboutOpen && version === null) void appVersion().then(setVersion, () => setVersion("unknown"));
   }, [aboutOpen, version]);
+  // In the window's language: the release carries both, and one that wrote only
+  // the English one is read as it is.
+  const announcement = update?.latest ? announcementFor(update.latest, language()) : null;
+  // The strip's "What's new": About is where the announcement is read.
+  useEffect(() => {
+    if (aboutSignal > 0) setAboutOpen(true);
+  }, [aboutSignal]);
   const wanted = query.trim().toLowerCase();
   const anything = groups.length > 0 || sections.some((section) => section.chats.length > 0);
+  // The filter is the list's heading: its glyph says which one is in force,
+  // and the tooltip names it — the menu's own words stay in the menu.
+  const shownFilter = FILTERS.find((f) => f.value === filter) ?? FILTERS[2];
   const userWrap = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -200,14 +299,14 @@ export function Sidebar({
         type="button"
         className={`chat${page === null && chat.id === activeChat ? " active" : ""}`}
         onClick={() => onSelectChat(chat.id, scope)}
-        title={chat.archived ? "Archived" : chat.branchedFrom ? "A branch of an earlier chat" : undefined}
+        title={chat.archived ? t("ui.shell.archived_chat") : chat.branchedFrom ? t("ui.shell.branch_of") : undefined}
       >
         {chatActivity[chat.id] === "running" ? (
-          <Loader2 className="chat-activity chat-activity-running" size={14} aria-label="Turn running" />
+          <Loader2 className="chat-activity chat-activity-running" size={14} aria-label={t("ui.shell.turn_running")} />
         ) : chatActivity[chat.id] === "awaitingApproval" ? (
-          <MessageCircleQuestion className="chat-activity chat-activity-awaiting" size={14} aria-label="Approval needed" />
+          <MessageCircleQuestion className="chat-activity chat-activity-awaiting" size={14} aria-label={t("ui.shell.approval_needed")} />
         ) : chatActivity[chat.id] === "finished" ? (
-          <CircleCheck className="chat-activity" size={14} aria-label="Finished in background" />
+          <CircleCheck className="chat-activity" size={14} aria-label={t("ui.shell.finished_background")} />
         ) : chat.archived ? (
           <Archive size={14} />
         ) : chat.branchedFrom ? (
@@ -224,23 +323,23 @@ export function Sidebar({
           <MessageSquare size={14} />
         )}
         <ChangingText text={chat.title} />
-        {chat.pinned && <Pin size={12} className="chat-pin" aria-label="Pinned" />}
+        {chat.pinned && <Pin size={12} className="chat-pin" aria-label={t("ui.shell.pinned_icon")} />}
       </button>
       <ChatMenu
         items={[
           {
             id: "move",
-            label: "To folder",
+            label: t("ui.shell.to_folder"),
             icon: <FolderInput size={14} />,
             onSelect: () => {},
             // The folders are the menu's second level — picking one is the
             // move, and a folder is never made without the chat going in.
             submenu: [
-              { id: "no-folder", label: "No folder", onSelect: () => onMoveChat(chat.id, null) },
+              { id: "no-folder", label: t("ui.shell.no_folder"), onSelect: () => onMoveChat(chat.id, null) },
               ...groups.map((group) => ({ id: group.id, label: group.name, onSelect: () => onMoveChat(chat.id, group.id) })),
               {
                 id: "new-folder",
-                label: "New folder…",
+                label: t("ui.shell.new_folder_ellipsis"),
                 divided: true,
                 onSelect: () => {
                   setNaming({ group: null, name: "", chat });
@@ -256,13 +355,13 @@ export function Sidebar({
                 chat.pinned
                   ? {
                       id: "unpin",
-                      label: "Unpin",
+                      label: t("ui.shell.unpin"),
                       icon: <PinOff size={14} />,
                       onSelect: () => onPinChat(chat.id, false),
                     }
                   : {
                       id: "pin",
-                      label: "Pin",
+                      label: t("ui.shell.pin"),
                       icon: <Pin size={14} />,
                       onSelect: () => onPinChat(chat.id, true),
                     },
@@ -271,19 +370,19 @@ export function Sidebar({
           chat.archived
             ? {
                 id: "unarchive",
-                label: "Unarchive",
+                label: t("ui.shell.unarchive"),
                 icon: <ArchiveRestore size={14} />,
                 onSelect: () => onArchiveChat(chat.id, false),
               }
             : {
                 id: "archive",
-                label: "Archive",
+                label: t("ui.shell.archive"),
                 icon: <Archive size={14} />,
                 onSelect: () => onArchiveChat(chat.id, true),
               },
           {
             id: "delete",
-            label: "Delete",
+            label: t("ui.shell.delete_chat"),
             icon: <Trash2 size={14} />,
             divided: true,
             onSelect: () => setDeleting(chat),
@@ -317,7 +416,7 @@ export function Sidebar({
   return (
     <nav className="sidebar">
       <div className="sidebar-top">
-        <div className="mode-switch" role="tablist" aria-label="Mode">
+        <div className="mode-switch" role="tablist" aria-label={t("ui.shell.mode")} data-tour="mode">
           {APP_MODES.map((value) => {
             const active = mode === value;
             return (
@@ -327,30 +426,45 @@ export function Sidebar({
                 role="tab"
                 aria-selected={active}
                 className={`mode-opt${active ? " active" : ""}`}
-                title={MODES[value].title}
+                title={t(MODES[value].title)}
                 onClick={() => onMode(value)}
               >
                 <span className="mode-tile">{MODES[value].icon}</span>
-                <span className="mode-label">{MODES[value].label}</span>
+                <span className="mode-label">{t(MODES[value].label)}</span>
               </button>
             );
           })}
         </div>
-        <label className="sidebar-search">
-          <Search size={14} />
-          <input
-            type="text"
-            placeholder="Search chats"
-            aria-label="Search chats"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (matches(e, "close")) setQuery("");
-            }}
-          />
-        </label>
-        {pages.length > 0 && <div className="sidebar-pages-head">Workspace</div>}
-        <div className="mode-switch sidebar-pages" role="tablist" aria-label="Pages">
+        {/* The search field: the list narrowed as it is typed, and the filter
+            that narrows it too — the two stand together, at the field's ends. */}
+        <div className="sidebar-search">
+          <label className="sidebar-search-field">
+            <Search size={14} />
+            <input
+              type="text"
+              placeholder={t("ui.shell.search_chats")}
+              aria-label={t("ui.shell.search_chats")}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (matches(e, "close")) setQuery("");
+              }}
+            />
+          </label>
+          {anything && (
+            <Dropdown
+              label={shownFilter.icon}
+              title={t(shownFilter.label)}
+              options={FILTERS.map((f) => ({ value: f.value, label: t(f.label) }))}
+              value={filter}
+              onPick={(value) => setFilter(value as Filter)}
+              below
+              right
+            />
+          )}
+        </div>
+        {pages.length > 0 && <div className="sidebar-pages-head">{t("ui.shell.workspace")}</div>}
+        <div className="mode-switch sidebar-pages" role="tablist" aria-label={t("ui.shell.pages")}>
           {pages.map(({ id, label, title, icon: Icon }) => (
             <button
               key={id}
@@ -358,37 +472,25 @@ export function Sidebar({
               role="tab"
               aria-selected={page === id}
               className={`mode-opt${page === id ? " active" : ""}`}
-              title={title}
+              title={t(title)}
+              // The tour rings this row before it opens what is behind it.
+              data-tour={id === "catalog" ? "catalog-tab" : undefined}
               onClick={() => onPage(id)}
             >
               <Icon size={15} />
-              <span className="mode-label">{label}</span>
+              <span className="mode-label">{t(label)}</span>
             </button>
           ))}
         </div>
       </div>
 
       <div className="group">
-        {anything && (
-          <div className="group-head">
-            <span>Chats</span>
-            <Dropdown
-              label={FILTERS.find((f) => f.value === filter)?.label}
-              title="Which chats to list"
-              options={FILTERS}
-              value={filter}
-              onPick={(value) => setFilter(value as Filter)}
-              below
-              right
-            />
-          </div>
-        )}
         {/* Chat folders on screen are the state; "No chats yet." above them contradicts it. */}
-        {sections.length === 0 && groups.length === 0 && <div className="empty">No chats yet.</div>}
+        {sections.length === 0 && groups.length === 0 && <div className="empty">{t("ui.shell.no_chats")}</div>}
         {/* An open folder with nothing matching draws no section; with none matching anywhere, the list says so. */}
         {wanted &&
           sections.every((section) => section.path !== null) &&
-          !sections.some((section) => section.chats.some((chat) => shownBy(chat, filter, wanted))) && <div className="empty">No chats match.</div>}
+          !sections.some((section) => section.chats.some((chat) => shownBy(chat, filter, wanted))) && <div className="empty">{t("ui.shell.no_chats_match")}</div>}
         {/* The chat folders the user made, every folder's, above the folders'
             sections — kept on top as pinned chats are within theirs. */}
         {filter === "active" && (
@@ -408,7 +510,7 @@ export function Sidebar({
             onDeleteGroup={setDeletingGroup}
           />
         )}
-        {sections.map((section) => (
+        {sections.map((section, i) => (
           <SectionList
             key={section.path ?? ""}
             section={section}
@@ -419,18 +521,20 @@ export function Sidebar({
             row={(chat) => chatRow(chat, section)}
             onNewChat={section.path !== null && onNewChatIn ? () => onNewChatIn(section.path as string) : undefined}
             onClose={section.path !== null && onCloseFolder ? () => onCloseFolder(section.path as string) : undefined}
+            onMoveUp={section.path !== null && onMoveFolder && i > 0 ? () => onMoveFolder(section.path as string, -1) : undefined}
+            onMoveDown={section.path !== null && onMoveFolder && i < sections.length - 1 ? () => onMoveFolder(section.path as string, 1) : undefined}
           />
         ))}
       </div>
 
       <Modal
-        title="Delete this chat?"
+        title={t("ui.shell.delete.title")}
         open={deleting !== null}
         onClose={() => setDeleting(null)}
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setDeleting(null)}>
-              Cancel
+              {t("ui.common.cancel")}
             </button>
             <button
               type="button"
@@ -440,25 +544,24 @@ export function Sidebar({
                 setDeleting(null);
               }}
             >
-              Delete
+              {t("ui.shell.delete_chat")}
             </button>
           </>
         }
       >
         <p className="sidebar-delete-text">
-          <b>{deleting?.title}</b> and its whole transcript will be gone for good. Archive it instead to keep it out of
-          the list.
+          <b>{deleting?.title}</b> {t("ui.shell.delete.confirm")}
         </p>
       </Modal>
 
       <Modal
-        title={naming?.group ? `Rename “${naming.group.name}”` : "New folder"}
+        title={naming?.group ? t("ui.shell.rename_group", { name: naming.group.name }) : t("ui.shell.new_folder")}
         open={naming !== null}
         onClose={() => setNaming(null)}
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setNaming(null)}>
-              Cancel
+              {t("ui.common.cancel")}
             </button>
             <button
               type="button"
@@ -466,13 +569,13 @@ export function Sidebar({
               disabled={!naming?.name.trim()}
               onClick={() => void saveName()}
             >
-              {naming?.group ? "Save" : "Create"}
+              {naming?.group ? t("ui.shell.save") : t("ui.shell.create")}
             </button>
           </>
         }
       >
         <label className="sidebar-field">
-          <span>Name</span>
+          <span>{t("ui.shell.name")}</span>
           <input
             type="text"
             value={naming?.name ?? ""}
@@ -491,13 +594,13 @@ export function Sidebar({
       </Modal>
 
       <Modal
-        title={`Delete folder “${deletingGroup?.name ?? ""}”?`}
+        title={t("ui.shell.delete_folder.title", { name: deletingGroup?.name ?? "" })}
         open={deletingGroup !== null}
         onClose={() => setDeletingGroup(null)}
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setDeletingGroup(null)}>
-              Cancel
+              {t("ui.common.cancel")}
             </button>
             <button
               type="button"
@@ -507,40 +610,96 @@ export function Sidebar({
                 setDeletingGroup(null);
               }}
             >
-              Delete
+              {t("ui.common.delete")}
             </button>
           </>
         }
       >
-        <p className="sidebar-delete-text">
-          Its chats stay in the list, filed under no folder.
-        </p>
+        <p className="sidebar-delete-text">{t("ui.shell.delete_folder.text")}</p>
       </Modal>
 
       <Modal
-        title="About Kibo Agent"
+        title={t("ui.shell.about")}
         open={aboutOpen}
         onClose={() => setAboutOpen(false)}
         footer={
-          <button type="button" className="btn btn-primary" title={RELEASES} onClick={() => void openExternal(RELEASES)}>
-            Download page
-          </button>
+          <>
+            <button type="button" className="btn btn-ghost" onClick={() => setAboutOpen(false)}>
+              {t("ui.common.close")}
+            </button>
+            {aboutUpdateButton(update) ?? (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                title={update?.latest?.link ?? RELEASES}
+                onClick={() => void openExternal(update?.latest?.link ?? RELEASES)}
+              >
+                {t("ui.shell.about.download")}
+              </button>
+            )}
+          </>
         }
       >
-        <p className="sidebar-about-version">Version {version ?? "…"}</p>
-        <p className="sidebar-about-note">
-          New versions are on GitHub: releases, and a nightly build of main marked as a pre-release.
-        </p>
+        {/* The version and the check share a line: asking again is an icon, not a second accent. */}
+        <div className="sidebar-about-head">
+          <p className="sidebar-about-version">{t("ui.shell.about.version", { version: version ?? "…" })}</p>
+          <button
+            type="button"
+            className={`sidebar-about-check${update?.checking ? " checking" : ""}`}
+            disabled={update?.checking}
+            title={update?.checking ? t("ui.updates.checking") : t("ui.updates.check_now")}
+            aria-label={update?.checking ? t("ui.updates.checking") : t("ui.updates.check_now")}
+            onClick={update?.onCheck}
+          >
+            <RefreshCw size={13} aria-hidden />
+          </button>
+        </div>
+        {update?.latest ? (
+          <section className="sidebar-about-update">
+            <h3 className="sidebar-about-update-title">
+              {/* The release's own page, where the announcement also lives: the
+                  footer's accent is the step itself, so the page is a link. */}
+              {update.latest.link ? (
+                <button
+                  type="button"
+                  className="sidebar-about-title-link"
+                  title={update.latest.link}
+                  onClick={() => void openExternal(update.latest?.link ?? RELEASES)}
+                >
+                  {t("ui.updates.available", { version: update.latest.version })}
+                </button>
+              ) : (
+                t("ui.updates.available", { version: update.latest.version })
+              )}
+            </h3>
+            {announcement && (
+              <ul className="sidebar-about-notes">
+                {/* The announcement is written as bullets with a dash, and its
+                    opener in bold: the list draws the first, the markup nothing. */}
+                {announcementLines(announcement).map((line) => (
+                  <li key={line.map((piece) => piece.text).join("")}>
+                    {line.map((piece, index) =>
+                      piece.strong ? <strong key={index}>{piece.text}</strong> : piece.text,
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {aboutUpdateSaid(update)}
+          </section>
+        ) : (
+          <p className="sidebar-about-note">{t("ui.shell.about.note")}</p>
+        )}
       </Modal>
-      <Modal title="Keyboard shortcuts" wide open={shortcutsOpen} onClose={() => setShortcutsOpen(false)}>
+      <Modal title={t("ui.shell.shortcuts")} wide open={shortcutsOpen} onClose={() => setShortcutsOpen(false)}>
         <div className="sidebar-shortcut-groups">
           {Object.entries(SHORTCUT_GROUPS).map(([group, entries]) => (
             <section key={group} className="sidebar-shortcuts">
-              <h3>{group}</h3>
+              <h3>{t(group as MessageKey)}</h3>
               <dl>
                 {entries.map(({ id, label, combos }) => (
                   <div key={id}>
-                    <dt>{label}</dt>
+                    <dt>{t(label)}</dt>
                     <dd>
                       {combos.map((combo) => (
                         <span key={combo.code} className="combo">
@@ -559,7 +718,6 @@ export function Sidebar({
       </Modal>
 
       <div className="sidebar-bottom">
-        <GettingStarted onAction={onOnboardingAction} onOpenSettings={onOpenSettings} />
         <div className="user-wrap" ref={userWrap}>
           <button
             type="button"
@@ -568,10 +726,12 @@ export function Sidebar({
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((v) => !v)}
           >
+            {/* The app's own initial: the row opens the app's menu, and there is no
+                account behind it. */}
             <span className="user-avatar" aria-hidden="true">
-              A
+              K
             </span>
-            <span className="meta">Account</span>
+            <span className="meta">{t("ui.shell.account")}</span>
             <ChevronRight className="chev" size={12} />
           </button>
           {menuOpen && (
@@ -586,7 +746,7 @@ export function Sidebar({
                 }}
               >
                 <span className="ico">{themeSide === "light" ? <Moon size={14} /> : <Sun size={14} />}</span>
-                {themeSide === "light" ? "Dark theme" : "Light theme"}
+                {themeSide === "light" ? t("ui.shell.theme.dark") : t("ui.shell.theme.light")}
               </button>
               <button
                 className="user-menu-item"
@@ -600,7 +760,7 @@ export function Sidebar({
                 <span className="ico">
                   <Settings size={14} />
                 </span>
-                Settings
+                {t("ui.settings.title")}
               </button>
               <button
                 className="user-menu-item"
@@ -614,7 +774,7 @@ export function Sidebar({
                 <span className="ico">
                   <Keyboard size={14} />
                 </span>
-                Keyboard shortcuts
+                {t("ui.shell.shortcuts")}
               </button>
               <button
                 className="user-menu-item"
@@ -628,7 +788,8 @@ export function Sidebar({
                 <span className="ico">
                   <Info size={14} />
                 </span>
-                About Kibo Agent
+                {t("ui.shell.about")}
+                {update?.dot && <span className="user-menu-dot" aria-hidden="true" />}
               </button>
             </div>
           )}
@@ -650,6 +811,9 @@ type SectionProps = {
   /** Set for an open folder's section — the head that names it. */
   onNewChat?: () => void;
   onClose?: () => void;
+  /** Moving the section among its neighbours (FO-1); unset at an edge. */
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
 };
 
 /** A section's rows the filter and search leave, split three ways: pinned,
@@ -694,7 +858,7 @@ function ChatFolders({ mode, groups, sections, wanted, row, onRenameGroup, onDel
   const foldered = sections.flatMap((section) =>
     rowsOf(section, groups, "active", wanted).foldered.map((chat) => ({ chat, section })),
   );
-  return groups.map((group) => {
+  const drawn = groups.map((group) => {
     const rows = foldered.filter(({ chat }) => chat.group === group.id);
     // Searching, a folder with nothing matching is noise — the rest
     // disappear whole the same way; "Empty" is for a folder at rest.
@@ -705,33 +869,41 @@ function ChatFolders({ mode, groups, sections, wanted, row, onRenameGroup, onDel
         {/* The name is cut to one line; the whole of it on hover. */}
         <div className="chat-day chat-folder-head" title={group.name}>
           <button type="button" className="chat-folder-toggle" aria-expanded={!shut} onClick={() => toggleFolder(group.id)}>
+            <Layers size={14} className="chat-folder-icon" aria-hidden />
             <span className="chat-folder-name">{group.name}</span>
-            <span className="chat-folder-count">{rows.length}</span>
             <ChevronRight size={12} className={shut ? "chat-folder-chev" : "chat-folder-chev chat-folder-open"} aria-hidden />
           </button>
           <ChatMenu
             items={[
-              { id: "rename", label: "Rename…", icon: <Pencil size={14} />, onSelect: () => onRenameGroup(group) },
-              { id: "delete", label: "Delete…", icon: <Trash2 size={14} />, divided: true, onSelect: () => onDeleteGroup(group) },
+              { id: "rename", label: t("ui.shell.rename_ellipsis"), icon: <Pencil size={14} />, onSelect: () => onRenameGroup(group) },
+              { id: "delete", label: t("ui.shell.delete_ellipsis"), icon: <Trash2 size={14} />, divided: true, onSelect: () => onDeleteGroup(group) },
             ]}
           />
         </div>
         {!shut &&
-          (rows.length > 0 ? rows.map(({ chat, section }) => row(chat, section)) : !wanted && <div className="chat-folder-empty">Empty</div>)}
+          (rows.length > 0 ? rows.map(({ chat, section }) => row(chat, section)) : !wanted && <div className="chat-folder-empty">{t("ui.shell.folder_empty")}</div>)}
       </section>
     );
   });
+  // Nothing drawn — a search that matches no folder — is nothing at all: a rule
+  // over the places below would stand for sets that are not on screen.
+  if (drawn.every((one) => one === null)) return null;
+  return <div className="chat-folders">{drawn}</div>;
 }
 
 /** One section's rows under its head: pinned first, then the rest — its chat
  * folders stand above every section (`ChatFolders`). */
-function SectionList({ section, groups, filter, wanted, active, row, onNewChat, onClose }: SectionProps) {
+function SectionList({ section, groups, filter, wanted, active, row, onNewChat, onClose, onMoveUp, onMoveDown }: SectionProps) {
   const { path, chats, worktreeOf } = section;
   // An open folder's whole section folds under its head, remembered per
   // folder; a search shows what matches in it all the same.
   const [folded, setFolded] = useStoredState(`kibo-folder-folded-${path ?? ""}`, false, isBoolean);
+  const [showAll, setShowAll] = useState(false);
   const open = path === null || !folded || !!wanted;
   const { listed, pinned: pinnedRows, rest: restRows } = rowsOf(section, groups, filter, wanted);
+  // A folder's long list shows its first four chats; the rest wait behind a
+  // button. A search shows every match — hiding one it found is noise.
+  const shownRest = path !== null && !wanted && !showAll ? restRows.slice(0, 4) : restRows;
   // Searching, a folder with nothing matching says nothing — its head stays
   // out of the way the rest does.
   if (path !== null && wanted && listed.length === 0) return null;
@@ -741,25 +913,33 @@ function SectionList({ section, groups, filter, wanted, active, row, onNewChat, 
       {path !== null && (
         <div
           className={`chat-workspace-head${active ? " active" : ""}`}
-          title={worktreeOf ? `A worktree of ${worktreeOf}\nThis folder: ${path}` : path}
+          title={worktreeOf ? t("ui.shell.worktree.title", { main: worktreeOf, path }) : path}
         >
           <button type="button" className="chat-workspace-toggle" aria-expanded={open} onClick={() => setFolded(!folded)}>
             <ChevronRight size={12} className={open ? "chat-workspace-chev chat-workspace-open" : "chat-workspace-chev"} aria-hidden />
             <span className="chat-workspace-name">
               {folderName(path)}
-              {worktreeOf && <span className="chat-workspace-of"> · worktree of {folderName(worktreeOf)}</span>}
+              {worktreeOf && <span className="chat-workspace-of">{t("ui.shell.worktree_of", { main: folderName(worktreeOf) })}</span>}
             </span>
           </button>
           {onNewChat && (
-            <button type="button" className="chat-workspace-new" title={`New chat in ${folderName(path)}`} aria-label={`New chat in ${folderName(path)}`} onClick={onNewChat}>
+            <button type="button" className="chat-workspace-new" title={t("ui.shell.new_chat_in", { folder: folderName(path) })}
+              aria-label={t("ui.shell.new_chat_in", { folder: folderName(path) })} onClick={onNewChat}>
               <Plus size={14} />
             </button>
           )}
           {onClose && (
             <ChatMenu
               items={[
-                ...(onNewChat ? [{ id: "new", label: "New chat", icon: <Plus size={14} />, onSelect: onNewChat }] : []),
-                { id: "close", label: "Close folder", icon: <X size={14} />, divided: !!onNewChat, onSelect: onClose },
+                ...(onNewChat ? [{ id: "new", label: t("ui.shell.new_chat"), icon: <Plus size={14} />, onSelect: onNewChat }] : []),
+                // Shown while either neighbour exists; the edge one is disabled.
+                ...(onMoveUp || onMoveDown
+                  ? [
+                      { id: "up", label: t("ui.shell.move_up"), icon: <ArrowUp size={14} />, disabled: !onMoveUp, hint: onMoveUp ? undefined : t("ui.shell.already_first"), onSelect: () => onMoveUp?.() },
+                      { id: "down", label: t("ui.shell.move_down"), icon: <ArrowDown size={14} />, disabled: !onMoveDown, hint: onMoveDown ? undefined : t("ui.shell.already_last"), onSelect: () => onMoveDown?.() },
+                    ]
+                  : []),
+                { id: "close", label: t("ui.shell.close_folder"), icon: <X size={14} />, divided: true, onSelect: onClose },
               ]}
             />
           )}
@@ -770,17 +950,26 @@ function SectionList({ section, groups, filter, wanted, active, row, onNewChat, 
           {/* With chat folders alive above, their Empty lines are the state —
               a "No chats yet." under them contradicts what is on screen. */}
           {listed.length === 0 && !(chats.length === 0 && groups.length > 0) && (
-            <div className="empty">{chats.length === 0 ? "No chats yet." : wanted ? "No chats match." : EMPTY[filter]}</div>
+            <div className="empty">{chats.length === 0 ? t("ui.shell.no_chats") : wanted ? t("ui.shell.no_chats_match") : t(EMPTY[filter])}</div>
           )}
           {pinnedRows.length > 0 && (
             <section>
-              <div className="chat-day">Pinned</div>
+              <div className="chat-day">{t("ui.shell.pinned")}</div>
               {pinnedRows.map(row)}
             </section>
           )}
           {/* The rest under no heading, in the order the store gives — the
               last touched first. */}
-          {restRows.length > 0 && <section className="chat-rest">{restRows.map(row)}</section>}
+          {restRows.length > 0 && (
+            <section className="chat-rest">
+              {shownRest.map(row)}
+              {shownRest.length < restRows.length && (
+                <button type="button" className="chat-show-all" onClick={() => setShowAll(true)}>
+                  {t("ui.shell.show_all" as PluralBase, { count: restRows.length })}
+                </button>
+              )}
+            </section>
+          )}
         </>
       )}
     </div>

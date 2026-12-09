@@ -52,7 +52,8 @@ pub(super) fn restore_plan(history: &mut Vec<LlmMessage>, plan: Option<&str>) {
 /// user's edit overrules the call it was made to.
 pub(super) fn latest_plan_is(history: &[LlmMessage], plan: &str) -> bool {
     for message in history.iter().rev() {
-        let written = message.tool_calls.iter().rev().filter(|c| c.name == ToolName::WritePlan.wire_name()).find_map(|call| {
+        // Through the wrapper: a plan written by a found tool is still a plan.
+        let written = message.tool_calls.iter().rev().map(crate::domain::call_tool::resolved).filter(|c| c.name == ToolName::WritePlan.wire_name()).find_map(|call| {
             serde_json::from_str::<crate::domain::tools::WritePlanArgs>(&call.arguments).ok()
         });
         if let Some(written) = written {
@@ -84,9 +85,9 @@ pub(super) fn standing_note(name: &str, now: Option<&str>) -> String {
 /// ([`Frozen`]) until a note has followed it — and otherwise leaves it alone.
 /// The latest note, not any: a file put back as it was is a change too.
 pub(super) fn restore_standing(history: &mut Vec<LlmMessage>, turn: &Turn) {
-    let (Some(frozen), Some(_mode)) = (turn.frozen, turn.place.mode()) else { return };
+    let (Some(frozen), Some(mode)) = (turn.frozen, turn.place.mode()) else { return };
     let parallel = match turn.place {
-        Place::Folder { parallel, .. } => prompt::parallel_block(&parallel()),
+        Place::Folder { parallel, .. } => prompt::parallel_block(&parallel(), mode),
         Place::Chat { .. } => None,
     };
     let parts = [

@@ -6,6 +6,7 @@ import {
   terminalOpen,
   type TerminalInfo,
 } from "../lib/terminal";
+import { errorText } from "../lib/i18n";
 
 /**
  * The shells of the folder `workspace`, read while the Terminal tab is open: when it opens,
@@ -30,7 +31,7 @@ export function useTerminals(visible: boolean, workspace: string | null) {
           setTerminals(list);
           setLoaded(true);
         },
-        (e) => live && setError(String(e)),
+        (e) => live && setError(errorText(e)),
       );
     load();
     let unlisten: (() => void) | undefined;
@@ -54,7 +55,7 @@ export function useTerminals(visible: boolean, workspace: string | null) {
       setError(null);
       return terminal;
     } catch (e) {
-      if (shown.current === workspace) setError(String(e));
+      if (shown.current === workspace) setError(errorText(e));
       return null;
     }
   }, [workspace]);
@@ -65,7 +66,7 @@ export function useTerminals(visible: boolean, workspace: string | null) {
       setTerminals((list) => list.filter((t) => t.id !== id));
       setError(null);
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     }
   }, []);
 

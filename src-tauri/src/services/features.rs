@@ -20,7 +20,12 @@ pub struct FeatureView {
     pub id: String,
     pub name: String,
     pub description: String,
+    /// One line for the card and the top of the sheet; `description` is the long text.
+    pub summary: String,
     pub on: bool,
+    /// What the build says it should be until the user chooses — the manifest's
+    /// `enabled_by_default`, shown in the sheet so a feature that came on is not a mystery.
+    pub default_on: bool,
     /// What the model is given, as it is told.
     pub tools: Vec<FeatureTool>,
     /// Whether the model gets them while the feature is on.
@@ -85,6 +90,10 @@ pub fn delete_data(id: &str) -> Result<(), String> {
     if feature == Feature::VoiceMemory {
         return voices_store::delete().map_err(|e| e.to_string());
     }
+    // A database is more than its one file, and a board kept before it may lie beside it.
+    if feature == Feature::Board {
+        return app_dir::dir().map_or(Ok(()), |dir| crate::infra::board_store::delete(&dir).map_err(|e| e.to_string()));
+    }
     let Some(path) = data_path(feature, app_dir::dir().ok().as_deref()) else {
         return Ok(());
     };
@@ -117,14 +126,20 @@ fn views(settings: &AppSettings, app_dir: Option<&Path>) -> Vec<FeatureView> {
                 id: manifest.id.to_string(),
                 name: manifest.name.to_string(),
                 description: manifest.description.to_string(),
+                summary: manifest.summary.to_string(),
                 on: on.is_on(feature),
+                default_on: manifest.enabled_by_default,
                 tools,
                 tools_on: settings.feature_tools.is_enabled(manifest.id),
                 layout_switch_on: settings.layout_correction_switch,
                 layout_switch_supported: crate::infra::keyboard_layout::SUPPORTED,
                 places: places(manifest.tools),
                 data: manifest.data.map(|file| format!("~/.kibo/{file}")),
-                has_data: data_path(feature, app_dir).is_some_and(|path| path.exists()),
+                has_data: match (feature, app_dir) {
+                    // A board.json not yet taken in is data too: the database comes with the first read.
+                    (Feature::Board, Some(dir)) => crate::infra::board_store::has_data(dir),
+                    _ => data_path(feature, app_dir).is_some_and(|path| path.exists()),
+                },
             }
         })
         .collect()
@@ -151,13 +166,18 @@ mod tests {
     #[test]
     fn the_board_card_says_what_it_adds_and_where() {
         let dir = temp_dir("features-views");
-        let off = views(&AppSettings::default(), Some(&dir));
-        let board = &off[0];
-        assert_eq!((board.id.as_str(), board.on, board.has_data), ("board", false, false));
+        // No choice stored: a feature is what its manifest says it is.
+        let plain = views(&AppSettings::default(), Some(&dir));
+        let board = &plain[0];
+        assert_eq!((board.id.as_str(), board.on, board.has_data), ("board", true, false));
+        // The default is the manifest's, and what a feature with no choice stored is.
+        assert_eq!(board.default_on, Feature::Board.manifest().enabled_by_default);
+        assert!(Feature::ALL.iter().zip(plain.iter()).all(|(feature, view)| view.default_on == feature.manifest().enabled_by_default));
         assert_eq!(board.tools.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["board"]);
+        assert!(board.summary.len() < board.description.len(), "the card reads a line, not the whole text");
         assert!(board.tools[0].description.contains("remind"), "{}", board.tools[0].description);
         assert_eq!(board.places, ["Assistant chat", "Agent", "Analyst"]);
-        assert_eq!(board.data.as_deref(), Some("~/.kibo/board.json"));
+        assert_eq!(board.data.as_deref(), Some("~/.kibo/board.db"));
 
         std::fs::write(dir.join("board.json"), "[]").unwrap();
         let mut settings = AppSettings::default();
@@ -211,17 +231,22 @@ mod tests {
     fn a_choice_is_saved_and_its_data_deleted_only_while_off() {
         crate::testing::with_app_dir("features-set", || {
             let dir = app_dir::dir().unwrap();
+            // On until chosen since 2026-11-24, so the data is deleted only after turning it off.
+            set("board", false).unwrap();
             assert!(!enabled().is_on(Feature::Board));
             set("board", true).unwrap();
             assert!(enabled().is_on(Feature::Board));
 
-            std::fs::write(dir.join("board.json"), "[]").unwrap();
+            let files = ["board.db", "board.db-wal", "board.db-shm", "board.json", "board.json.imported"];
+            for file in files {
+                std::fs::write(dir.join(file), "").unwrap();
+            }
             assert!(delete_data("board").unwrap_err().contains("turn Board off"));
-            assert!(dir.join("board.json").exists());
+            assert!(dir.join("board.db").exists());
 
             set("board", false).unwrap();
             delete_data("board").unwrap();
-            assert!(!dir.join("board.json").exists());
+            assert!(files.iter().all(|file| !dir.join(file).exists()), "the database with its journal, and the board kept before it");
             // Nothing there is nothing to delete, not a failure.
             delete_data("board").unwrap();
             assert!(set("nope", true).is_err());

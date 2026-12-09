@@ -29,6 +29,12 @@
 //!   deterministic: compare versions on three or more.
 //! - `AGENT_BENCH_TASKS` — comma-separated substrings of task names to run.
 //! - `AGENT_BENCH_TIMEOUT_SECS` — a run is stopped after this, default 600.
+//! - `AGENT_BENCH_CONTEXT_LIMIT` — the window the turn assumes, default
+//!   `DEFAULT_CONTEXT_LIMIT`. The waiting tools are declared up front while
+//!   their schemas fit a tenth of it (decision 9), so a task about `toolSearch`
+//!   and `callTool` needs a small one: at 4000 their share is 400 tokens, below
+//!   the 553 `deferred-move` waits with and more below `mcp-tracker`'s; with the
+//!   default the set is declared and the wrapper is never asked for.
 //!
 //! Tasks live in `bench/agent-tasks/` (see its README). Every run gets a fresh
 //! copy of the task's `repo/`, committed to a new Git repository as the user's
@@ -39,8 +45,13 @@
 //! model before the turn (so `git lfs pull` first), and synced again before
 //! every search, as the app's watcher would after an edit.
 //!
-//! Not wired in yet: skills, MCP, hooks, background processes and terminals.
-//! A task that needs one of them needs it wired here first.
+//! Not wired in yet: skills, hooks, background processes and terminals.
+//! MCP is wired as an in-process stub: a task's `mcp.json` beside `repo/`
+//! describes one deferred server — its tools' schemas, what each call answers
+//! and the files it writes; every call is recorded to the file `MCP_CALLS`
+//! names for `check.sh`, so a check judges the calls as well as the folder.
+
+mod mcp_stub;
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -57,7 +68,6 @@ use crate::domain::embeddings::EmbeddingProvider;
 use crate::domain::conversation_mode::ConversationMode;
 use crate::domain::hooks::Hooks;
 use crate::domain::llm::LlmMessage;
-use crate::domain::mcp::McpTools;
 use crate::domain::result_clearing::STUB_PREFIX;
 use crate::domain::settings::{DEFAULT_CONTEXT_LIMIT, ProviderConfig, ProviderKind};
 use crate::domain::tool_call_log::{CallStatus, ToolCallLogEntry};
@@ -105,13 +115,19 @@ pub(super) fn session() -> LlmSession {
         ..ProviderConfig::default()
     };
     let key = SecretString::from(required("AGENT_BENCH_API_KEY"));
+    // The window the waiting-set threshold is measured against (decision 9):
+    // with the default one the set is declared up front and no bench task ever
+    // asks for the wrapper.
+    let context_limit = var("AGENT_BENCH_CONTEXT_LIMIT")
+        .map_or(DEFAULT_CONTEXT_LIMIT, |n| n.parse().expect("AGENT_BENCH_CONTEXT_LIMIT is a number"));
     LlmSession {
         provider: Arc::from(provider_for(&config, Some(key)).expect("a provider from the AGENT_BENCH_* settings")),
         provider_id: config.id,
         model,
         debug_logging: false,
-        context_limit: Some(DEFAULT_CONTEXT_LIMIT),
+        context_limit: Some(context_limit),
         reply_language: None,
+        notes_language: None,
         limits: Default::default(),
     }
 }
@@ -224,8 +240,41 @@ struct Run {
     /// checklist shows as the round where the cached share drops; a blank
     /// reply shows why it was blank.
     per_round: Vec<serde_json::Value>,
+    /// Each request's fingerprint comparison: what changed and why the
+    /// provider's cache missed (`domain::request_marker`) — the second
+    /// measurement source beside the cached share.
+    markers: Vec<serde_json::Value>,
     seconds: f64,
     workspace: PathBuf,
+}
+
+/// A chat's request markers in memory: the previous fingerprint and the
+/// rows, so a bench run can say why a cache missed. No disk — the run's
+/// line in the jsonl is where they go.
+#[derive(Default)]
+struct BenchMarkers {
+    previous: std::sync::Mutex<Option<crate::domain::request_marker::RequestFingerprint>>,
+    records: std::sync::Mutex<Vec<crate::domain::request_marker::RequestRecord>>,
+}
+
+impl crate::domain::request_marker::RequestMarkers for BenchMarkers {
+    fn previous(&self) -> Option<crate::domain::request_marker::RequestFingerprint> {
+        self.previous.lock().unwrap().clone()
+    }
+
+    fn record(&self, record: crate::domain::request_marker::RequestRecord) {
+        *self.previous.lock().unwrap() = Some(record.fingerprint.clone());
+        self.records.lock().unwrap().push(record);
+    }
+
+    fn last_anchor(&self) -> Option<crate::domain::request_marker::Anchor> {
+        self.records
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find_map(crate::domain::request_marker::Anchor::of)
+    }
 }
 
 impl Run {
@@ -261,6 +310,7 @@ impl Run {
             "tokensCached": self.tokens_cached,
             "tokensOut": self.tokens_out,
             "perRound": self.per_round,
+            "markers": self.markers,
             "seconds": self.seconds,
             "check": self.check_output,
             "answer": self.answer,
@@ -271,12 +321,17 @@ impl Run {
 
 /// What the turn's last `writePlan` said.
 fn written_plan(history: &[LlmMessage]) -> Option<String> {
-    history.iter().rev().flat_map(|message| message.tool_calls.iter().rev()).find_map(|call| {
-        (call.name == crate::domain::tools::ToolName::WritePlan.wire_name())
-            .then(|| serde_json::from_str::<crate::domain::tools::WritePlanArgs>(&call.arguments).ok())
-            .flatten()
-            .map(|args| args.content)
-    })
+    history
+        .iter()
+        .rev()
+        .flat_map(|message| message.tool_calls.iter().rev())
+        .map(crate::domain::call_tool::resolved)
+        .find_map(|call| {
+            (call.name == crate::domain::tools::ToolName::WritePlan.wire_name())
+                .then(|| serde_json::from_str::<crate::domain::tools::WritePlanArgs>(&call.arguments).ok())
+                .flatten()
+                .map(|args| args.content)
+        })
 }
 
 /// A plan rewritten in a turn is the plan the check reads.
@@ -317,10 +372,13 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
     let shell = Shell::default();
     let shell_described = describe_shell(&shell.program, probe_shell(&shell).as_ref());
     let approval = ApprovalPolicy { skip_all: true, ..ApprovalPolicy::default() };
-    let mcp = McpTools::default();
+    let stub = mcp_stub::load(&task.dir, &work);
+    let mcp = stub.as_ref().map(|(tools, _)| tools.clone()).unwrap_or_default();
     let hooks = Hooks::default();
     let agents = Arc::new(crate::domain::agents::Agents::default());
     let no_parallel = Vec::new;
+    // Why each request missed, as the app's own marker would say it.
+    let markers = BenchMarkers::default();
 
     let turn = Turn {
         events: &events,
@@ -351,9 +409,12 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         board: None,
         mongo: None,
         http: None,
+        pull_requests: None,
         deepseek: None,
         features: Default::default(),
         fork: false,
+        markers: Some(&markers),
+        journal: None,
     };
     let outcome = llm_chat::stream(&turn, vec![LlmMessage::user(task.prompt.clone())], Vec::new());
     let seconds = started.elapsed().as_secs_f64();
@@ -365,6 +426,12 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         _ => None,
     };
     std::fs::write(&plan_file, plan.unwrap_or_default()).unwrap();
+
+    // What the stub server was asked, beside the copy as the plan is: the
+    // hidden check reads it through MCP_CALLS. No stub — an empty list.
+    let mcp_calls_file = work.with_extension("mcp-calls.json");
+    let mcp_calls = stub.as_ref().map(|(_, s)| s.calls_json()).unwrap_or_else(|| "[]".to_string());
+    std::fs::write(&mcp_calls_file, mcp_calls).unwrap();
 
     // Stubs left in the history: how many results the turn cleared.
     let stubs = |history: &[LlmMessage]| {
@@ -385,6 +452,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         .env("ORIG", task.dir.join("repo"))
         .env("TASK", &task.dir)
         .env("PLAN", &plan_file)
+        .env("MCP_CALLS", &mcp_calls_file)
         .output()
         .unwrap();
     let check_output = format!("{}{}", String::from_utf8_lossy(&check.stdout), String::from_utf8_lossy(&check.stderr));
@@ -396,7 +464,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
     for e in events.iter() {
         let entry = by_round.entry(e.round).or_default();
         match &e.event {
-            ChatEventPayload::ContextUsage(u) => {
+            ChatEventPayload::ContextUsage { usage: u, .. } => {
                 entry.insert("in".into(), json!(u.prompt_tokens));
                 entry.insert("cached".into(), json!(u.cached_tokens));
                 entry.insert("out".into(), json!(u.completion_tokens));
@@ -421,6 +489,20 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
             serde_json::Value::Object(entry)
         })
         .collect();
+    let markers: Vec<serde_json::Value> = markers
+        .records
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            json!({
+                "round": r.round,
+                "in": r.usage.as_ref().map(|u| u.prompt_tokens),
+                "cached": r.usage.as_ref().map(|u| u.cached_tokens),
+                "cause": r.cause.as_ref().map(|c| format!("{c:?}")),
+            })
+        })
+        .collect();
     let loop_reminded = events.iter().any(|e| matches!(e.event, ChatEventPayload::LoopReminded { .. }));
     let calls = std::mem::take(&mut *calls.lock().unwrap());
     let mut seen = HashSet::new();
@@ -441,6 +523,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         tokens_cached,
         tokens_out,
         per_round,
+        markers,
         seconds,
         workspace: work,
     }
@@ -454,7 +537,7 @@ fn tokens_spent(events: &[ChatTurnEvent], helpers: &[crate::domain::agents::Agen
         (i + run.tokens.prompt, c + run.tokens.cached, o + run.tokens.completion)
     });
     events.iter().fold(helped, |(i, c, o), e| match &e.event {
-        ChatEventPayload::ContextUsage(u) => {
+        ChatEventPayload::ContextUsage { usage: u, .. } => {
             (i + u64::from(u.prompt_tokens), c + u64::from(u.cached_tokens), o + u64::from(u.completion_tokens))
         }
         _ => (i, c, o),
@@ -470,12 +553,12 @@ fn a_run_costs_its_own_requests_and_its_helpers() {
         seq: 0,
         round: 1,
         target_id: None,
-        event: ChatEventPayload::ContextUsage(ChatUsage {
+        event: ChatEventPayload::ContextUsage { usage: ChatUsage {
             prompt_tokens: prompt,
             completion_tokens: completion,
             total_tokens: prompt + completion,
             cached_tokens: cached,
-        }),
+        }, cause: None },
     };
     let helper = AgentInfo {
         id: 1,
@@ -485,6 +568,7 @@ fn a_run_costs_its_own_requests_and_its_helpers() {
         tokens: AgentTokens { prompt: 5000, cached: 4000, completion: 300 },
         answer: None,
         progress: Default::default(),
+        call: None,
     };
     let events = [usage(1000, 800, 50), usage(1200, 1000, 70)];
     assert_eq!(tokens_spent(&events, &[]), (2200, 1800, 120));

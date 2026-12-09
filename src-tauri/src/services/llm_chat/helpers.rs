@@ -45,6 +45,7 @@ pub(super) fn run_helper(
     review: Option<Arc<crate::domain::review::ReviewDesk>>,
     approval: &ApprovalPolicy,
     progress: &CommandSink,
+    call: &str,
 ) -> Result<(Arc<crate::domain::agents::Agents>, u32, Result<ChatStreamOutcome, TurnError>), crate::domain::tools::ToolError> {
     // Offered only in a folder; the chat's preflight refuses it first.
     let Some(scope) = turn.place.scope() else {
@@ -55,6 +56,8 @@ pub(super) fn run_helper(
     // same way either way.
     let agents = turn.agents.clone().unwrap_or_default();
     let id = agents.start(brief);
+    // The calling card finds its own run by this, while it is still running.
+    agents.link_call(id, call);
     let events: ChatEventSink = {
         let agents = Arc::clone(&agents);
         let progress = progress.clone();
@@ -77,7 +80,7 @@ pub(super) fn run_helper(
                         chunk: format!("{text}\n"),
                     });
                 }
-                ChatEventPayload::ContextUsage(usage) => {
+                ChatEventPayload::ContextUsage { usage, .. } => {
                     agents.spent(id, &usage, now());
                     // The subagents' share of the chat's session total, counted
                     // where the round reports it — the same spend `Counted` keeps
@@ -160,9 +163,13 @@ pub(super) fn run_helper(
         mongo: turn.mongo.clone(),
         // Neither is let call it: `httpSend` is no read of the folder's, and it will write (HC-8).
         http: None,
+        // A read, like the databases: a fork asks what the calling turn may.
+        pull_requests: turn.pull_requests.clone(),
         deepseek: None,
         features,
         fork: fork.is_some(),
+        markers: None,
+        journal: None,
     };
     let outcome = stream(&helper, messages, Vec::new());
     Ok((agents, id, outcome))
@@ -183,6 +190,7 @@ pub(super) fn run_explore(
     args: &crate::domain::tools::ExploreArgs,
     history: &[LlmMessage],
     progress: &CommandSink,
+    call: &str,
 ) -> Result<ToolResult, crate::domain::tools::ToolError> {
     use crate::domain::agents::AgentState;
     use crate::domain::tools::ToolError;
@@ -192,7 +200,7 @@ pub(super) fn run_explore(
     if let Some(start) = fork {
         fork_can_start(turn, start, &history[before_reply..])?;
     }
-    let (agents, id, outcome) = run_helper(turn, task, fork, ConversationMode::Explore, None, &ApprovalPolicy::default(), progress)?;
+    let (agents, id, outcome) = run_helper(turn, task, fork, ConversationMode::Explore, None, &ApprovalPolicy::default(), progress, call)?;
     let failed = |reason: String| (AgentState::Failed { reason: reason.clone() }, Err(reason));
     let (state, answer) = match outcome {
         Ok(ChatStreamOutcome::Done(ChatDone { limit_reached: Some(rounds), .. })) => failed(format!(
@@ -234,18 +242,20 @@ pub(super) fn run_explore(
 /// requests past it, and the clearing would cut into the conversation it was
 /// started for — and into the cached start that made it cheap.
 /// ponytail: half the trigger is a guess; a fork that reads more than the
-/// rest still clears into its start. A floor under `result_clearing::plan`
-/// is the way past.
+/// rest still clears into its start. `plan` now takes the shortest run from
+/// the tail that pays for its miss, so it reaches back less often; what would
+/// settle this is the bench (`docs/71-result-clearing.md`).
 pub(super) fn fork_can_start(turn: &Turn, start: &[LlmMessage], reply: &[LlmMessage]) -> Result<(), crate::domain::tools::ToolError> {
     use crate::domain::tools::ToolError;
     let ran = |id: &str| reply.iter().any(|m| m.tool_call_id.as_deref() == Some(id));
-    let changed: Vec<&str> = reply
+    let changed: Vec<String> = reply
         .first()
         .map(|asked| asked.tool_calls.as_slice())
         .unwrap_or_default()
         .iter()
+        .map(crate::domain::call_tool::resolved)
         .filter(|call| ran(&call.id) && ToolName::from_wire_name(&call.name).is_some_and(ToolName::is_mutating))
-        .map(|call| call.name.as_str())
+        .map(|call| call.name)
         .collect();
     if !changed.is_empty() {
         return Err(ToolError::Explore(format!(
@@ -291,6 +301,7 @@ pub(super) fn run_review(
     desk: Arc<crate::domain::review::ReviewDesk>,
     range: crate::domain::review::ReviewRange,
     progress: &CommandSink,
+    call: &str,
 ) -> Result<ToolResult, crate::domain::tools::ToolError> {
     use crate::domain::agents::AgentState;
     enum Close {
@@ -299,7 +310,7 @@ pub(super) fn run_review(
         Stopped,
         Failed(String),
     }
-    let (agents, id, outcome) = run_helper(turn, brief, None, ConversationMode::Review, Some(Arc::clone(&desk)), turn.approval, progress)?;
+    let (agents, id, outcome) = run_helper(turn, brief, None, ConversationMode::Review, Some(Arc::clone(&desk)), turn.approval, progress, call)?;
     let (state, answer, close) = match outcome {
         Ok(ChatStreamOutcome::Done(done)) if done.limit_reached.is_some() => (AgentState::Done, Some(done.result.text), Close::Rounds),
         Ok(ChatStreamOutcome::Done(done)) => (AgentState::Done, Some(done.result.text), Close::Clean),
@@ -349,6 +360,7 @@ pub(super) fn run_review_tool(
     turn: &Turn,
     args: &crate::domain::tools::ReviewArgs,
     progress: &CommandSink,
+    call: &str,
 ) -> Result<ToolResult, crate::domain::tools::ToolError> {
     // The turn's folder, never the app's global one: a chat working in a
     // worktree reviews the worktree.
@@ -380,7 +392,7 @@ pub(super) fn run_review_tool(
     };
     let brief = crate::domain::review::review_message(&kept, &range, crate::services::llm_session::reply_language(), args.focus.as_deref());
     let desk = Arc::new(crate::domain::review::ReviewDesk::new(kept));
-    run_review(turn, &brief, desk, range, progress)
+    run_review(turn, &brief, desk, range, progress, call)
 }
 
 /// One line of a helper's progress: the tool, and what it was pointed at.

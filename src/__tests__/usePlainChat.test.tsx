@@ -21,8 +21,15 @@ mock.module("@tauri-apps/api/core", () => ({
   },
 }));
 
+// Every listener, so a test can say what the backend streamed.
+type Listener = (event: { payload: unknown }) => void;
+const listeners = new Set<Listener>();
+const emit = (payload: unknown) => [...listeners].forEach((listener) => listener({ payload }));
 mock.module("@tauri-apps/api/event", () => ({
-  listen: () => Promise.resolve(() => {}),
+  listen: (_name: string, listener: Listener) => {
+    listeners.add(listener);
+    return Promise.resolve(() => listeners.delete(listener));
+  },
 }));
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
@@ -39,6 +46,12 @@ afterEach(() => {
 });
 
 const called = (command: string) => calls.filter((call) => call.command === command);
+
+/** Draws what the stream left queued: one frame, as the window would. */
+const drawn = () =>
+  act(async () => {
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+  });
 
 describe("a chat saved before the agent's blocks", () => {
   test("its bubbles become the blocks the reducer would have made", () => {
@@ -95,6 +108,60 @@ describe("a turn in a role", () => {
     },
   };
 
+  /// The transcript's rows are memoised by their props: a handler rebuilt on
+  /// every render walks all 300 visible blocks per frame.
+  test("decide keeps the identity the rows are compared by", async () => {
+    results.plain_chat_send = card;
+    const { result } = renderHook(() => usePlainChat());
+    const first = result.current.decide;
+    await act(async () => {
+      await result.current.send("delete it");
+    });
+    expect(result.current.decide).toBe(first);
+  });
+
+  /// The stream sends a delta per token and the window draws once a frame
+  /// (`docs/70-chat-thread-performance.md`, TP-3) — in Chat mode as in the agent's.
+  test("a burst of deltas is drawn once, with all of it", async () => {
+    let renders = 0;
+    results.plain_chat_send = new Promise(() => {});
+    const { result } = renderHook(() => {
+      renders += 1;
+      return usePlainChat();
+    });
+    act(() => void result.current.send("go"));
+    await waitFor(() => expect(result.current.turn.status).toBe("running"));
+    const turnId = called("plain_chat_send")[0].args.turnId as string;
+
+    const before = renders;
+    act(() => {
+      for (const [seq, delta] of ["one ", "two ", "three"].entries()) {
+        emit({ turnId, seq: seq + 1, round: 1, type: "delta", payload: { delta } });
+      }
+    });
+    expect(result.current.turn.blocks.filter((block) => block.kind === "message")).toEqual([]);
+    await drawn();
+    const said = result.current.turn.blocks.filter((block) => block.kind === "message");
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatchObject({ text: "one two three" });
+    expect(renders - before).toBe(1);
+  });
+
+  /// What the stream said before the outcome said more stays above what the
+  /// outcome added: a call belongs over the card that asks about it.
+  test("what the stream said lands above the card that answers it", async () => {
+    let finish: (value: unknown) => void = () => {};
+    results.plain_chat_send = () => new Promise((resolve) => (finish = resolve));
+    const { result } = renderHook(() => usePlainChat());
+    act(() => void result.current.send("delete it"));
+    await waitFor(() => expect(result.current.turn.status).toBe("running"));
+    const turnId = called("plain_chat_send")[0].args.turnId as string;
+
+    act(() => emit({ turnId, seq: 1, round: 1, type: "toolCall", payload: { id: "c1", name: "deleteFile", arguments: "{}" } }));
+    await act(async () => finish(card));
+    expect(result.current.turn.blocks.map((block) => block.kind)).toEqual(["user", "tool", "approval"]);
+  });
+
   test("pauses on the card, and the answer resumes it with the checkpoint", async () => {
     results.plain_chat_send = card;
     results.plain_chat_resume = {
@@ -130,7 +197,7 @@ describe("a turn in a role", () => {
 
   test("while it waits, another chat can open and its card stays with it", async () => {
     results.plain_chat_send = card;
-    results.chat_load = { id: "other", messages: [], blocks: [], role: "assistant", kube: null };
+    results.chat_load = { record: { id: "other", messages: [], blocks: [], role: "assistant", kube: null } };
     const { result } = renderHook(() => usePlainChat());
     await act(async () => {
       await result.current.send("delete it");
@@ -201,7 +268,7 @@ describe("a turn in a role", () => {
   });
 
   test("two hook instances never mint the same turn id for one saved chat", async () => {
-    results.chat_load = { id: "shared", messages: [], blocks: [], role: "assistant", kube: null };
+    results.chat_load = { record: { id: "shared", messages: [], blocks: [], role: "assistant", kube: null } };
     results.plain_chat_send = () => new Promise(() => {});
     const first = renderHook(() => usePlainChat());
     const second = renderHook(() => usePlainChat());
@@ -320,14 +387,58 @@ describe("room in the window", () => {
     await act(async () => {
       await result.current.send("hi");
     });
-    let folded = true;
+    let folded: true | string | null = true;
     await act(async () => {
       folded = await result.current.compact();
     });
-    expect(folded).toBe(false);
+    expect(folded).toBeNull();
     expect(called("plain_chat_compact").map((c) => c.args.force)).toEqual([true]);
     // Its summary is the chat's spending, as the turn's is.
     expect(called("plain_chat_compact")[0].args.chatId).toBe(called("plain_chat_send")[0].args.chatId);
+  });
+
+  test("a fold that failed comes back with its reason", async () => {
+    results.plain_chat_send = done;
+    results.plain_chat_compact = () => new Error("provider said no");
+    const { result } = renderHook(() => usePlainChat());
+    await act(async () => {
+      await result.current.send("hi");
+    });
+    let folded: true | string | null = true;
+    await act(async () => {
+      folded = await result.current.compact();
+    });
+    expect(folded).toContain("provider said no");
+    expect(result.current.error).toContain("provider said no");
+  });
+
+  test("a fold is not asked for under a running turn", async () => {
+    results.plain_chat_send = () => new Promise(() => {});
+    const { result } = renderHook(() => usePlainChat());
+    act(() => void result.current.send("hi"));
+    await waitFor(() => expect(result.current.turn.status).toBe("running"));
+    let folded: true | string | null = true;
+    await act(async () => {
+      folded = await result.current.compact();
+    });
+    expect(folded).toBeNull();
+    expect(called("plain_chat_compact")).toEqual([]);
+  });
+
+  /// The button may be pressed the moment a turn starts: the handler still
+  /// holds the previous render's compact, whose busy flag is behind.
+  test("a fold asked through a stale render is refused by the session itself", async () => {
+    results.plain_chat_send = () => new Promise(() => {});
+    const { result } = renderHook(() => usePlainChat());
+    const compactBefore = result.current.compact;
+    act(() => void result.current.send("hi"));
+    await waitFor(() => expect(result.current.turn.status).toBe("running"));
+    let folded: true | string | null = true;
+    await act(async () => {
+      folded = await compactBefore();
+    });
+    expect(folded).toBeNull();
+    expect(called("plain_chat_compact")).toEqual([]);
   });
 
   test("a compaction finished in the background is saved without reopening the chat", async () => {
@@ -409,7 +520,7 @@ describe("a chat's role", () => {
       { id: "kubernetes", name: "Kubernetes", description: "", feature: null },
       { id: "api", name: "API", description: "", feature: "http-client" },
     ];
-    const { result, rerender } = renderHook(({ on }) => usePlainChat(null, undefined, false, (id) => on.includes(id)), {
+    const { result, rerender } = renderHook(({ on }) => usePlainChat(null, null, false, {}, (id) => on.includes(id)), {
       initialProps: { on: ["http-client"] },
     });
     await waitFor(() => expect(result.current.roles).toHaveLength(3));
@@ -456,7 +567,7 @@ describe("the cluster a chat works with", () => {
 
   test("an opened chat works where it was pinned, whatever was picked last", async () => {
     const pin = { kubeconfig: "stg", context: "kind", namespace: "orders" };
-    results.chat_load = { id: "c", messages: [], blocks: [], role: "kubernetes", kube: pin };
+    results.chat_load = { record: { id: "c", messages: [], blocks: [], role: "kubernetes", kube: pin } };
     const { result } = renderHook(() => usePlainChat("prod"));
     await act(async () => {
       await result.current.open("c");
@@ -469,7 +580,7 @@ describe("the cluster a chat works with", () => {
   /// with it on opens reading only, and so does a new chat started from it.
   test("a chat saved with Changes on opens read-only", async () => {
     const pin = { kubeconfig: "stg", context: "kind", namespace: "orders" };
-    results.chat_load = { id: "c", messages: [], blocks: [], role: "kubernetes", kube: { ...pin, writes: true } };
+    results.chat_load = { record: { id: "c", messages: [], blocks: [], role: "kubernetes", kube: { ...pin, writes: true } } };
     const { result } = renderHook(() => usePlainChat("prod"));
     await act(async () => {
       await result.current.open("c");
@@ -627,7 +738,7 @@ describe("rewinding a chat", () => {
   const change = { path: "index.html", before: { kind: "absent" }, after: { kind: "stored", hash: "h1" } };
 
   const opened = async (role: "prototype" | "assistant", shown = false) => {
-    results.chat_load = {
+    results.chat_load = { record: {
       id: "saved",
       role,
       kube: null,
@@ -640,7 +751,7 @@ describe("rewinding a chat", () => {
         { kind: "tool", id: "c1", round: 1, name: "writeFile", arguments: "{}", status: "done", output: "", changes: [change] },
         { kind: "message", id: "m1", round: 1, text: "made it" },
       ],
-    };
+    } };
     const { result } = renderHook(() => usePlainChat(null, undefined, shown));
     await act(async () => {
       await result.current.open("saved");

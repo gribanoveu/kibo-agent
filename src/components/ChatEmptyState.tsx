@@ -1,50 +1,25 @@
-import { FolderGit2 } from "lucide-react";
+import { useMemo } from "react";
 import { KiboBrand } from "./KiboBrand";
-import { UsageStrip } from "./UsageHeatmap";
+import { greetingsAt, pickSuggestions } from "../lib/chatSuggestions";
+import { t, useT } from "../lib/i18n";
 import "./ChatEmptyState.css";
 
 type Props = {
-  /** The open folder's display path, or `null` when nothing is open. */
-  workspace: string | null;
-  onOpenRepo: () => void;
+  /** The open chat: the greeting is picked once per chat, not per render. */
+  chatId?: string | null;
 };
 
-/** Fills the thread while there is nothing to show: no workspace, or no messages. */
-export function ChatEmptyState({ workspace, onOpenRepo }: Props) {
-  const name = workspace?.split("/").filter(Boolean).pop() ?? "";
-
+/** Fills the thread while there is nothing to show: the wordmark and the
+    hour's greeting, as a start screen's is — a new chat is a place, not a list
+    that is empty. The folder, open or not, is the composer's business. */
+export function ChatEmptyState({ chatId = null }: Props) {
+  useT();
+  // A greeting per empty chat, not per render: it must not change while the user types.
+  const greeting = useMemo(() => pickSuggestions(greetingsAt(new Date().getHours()), 1)[0], [chatId]);
   return (
     <div className="chat-empty">
       <KiboBrand />
-      <h2 className="chat-empty-title">
-        {workspace ? "Start the conversation" : "Nothing is open"}
-      </h2>
-      <p className="chat-empty-text">
-        {workspace
-          ? `Describe a task and the agent works through ${name}, showing every tool call as it goes.`
-          : "Open a folder to give the agent a workspace. It reads and writes inside that folder; a command it runs is not confined to it, which is what the approval prompts are for."}
-      </p>
-      {/* No "New chat" here: this already is one. */}
-      {!workspace && (
-        <div className="chat-empty-actions">
-          <button className="btn btn-primary" type="button" onClick={onOpenRepo}>
-            <FolderGit2 size={13} />
-            Open folder…
-          </button>
-        </div>
-      )}
-      {workspace && (
-        <div className="chat-empty-usage">
-          <UsageStrip />
-        </div>
-      )}
-      <p className="chat-empty-hint">
-        <kbd>Enter</kbd> to send
-        <span className="sep">·</span>
-        <kbd>Shift</kbd>
-        <span className="plus">+</span>
-        <kbd>Enter</kbd> for a new line
-      </p>
+      <h2>{t(greeting)}</h2>
     </div>
   );
 }

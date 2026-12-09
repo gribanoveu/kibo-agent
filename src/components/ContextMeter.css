@@ -43,10 +43,10 @@
   stroke: var(--red);
 }
 
+/* Placed by the component (ContextMeter.tsx): fixed in the body, measured
+   from the ring and kept inside the window, so no column clips it. */
 .ctx-pop {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
+  position: fixed;
   z-index: 30;
   width: 280px;
   padding: 12px 14px 14px;
@@ -56,10 +56,6 @@
   box-shadow: var(--shadow-popover);
   font-size: var(--fs-sm);
   color: var(--text-dim);
-}
-.ctx-pop.up {
-  top: auto;
-  bottom: calc(100% + 6px);
 }
 .ctx-head {
   display: flex;
@@ -117,6 +113,11 @@
   display: flex;
   align-items: center;
   gap: 7px;
+}
+/* The row's own gap already spaces the ⓘ; the global inline margin would
+   double it. */
+.ctx-rows dt .info-tip {
+  margin-left: 0;
 }
 .ctx-link {
   padding: 0;

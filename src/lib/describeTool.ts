@@ -1,4 +1,5 @@
 import type { Block } from "./chatTurnReducer";
+import { t, type MessageKey, type PluralBase } from "./i18n";
 import { type AgentTokens, briefTitle, tokensSpent } from "./agents";
 import { type ProcessState, processStatus } from "./processes";
 
@@ -36,66 +37,68 @@ export type ToolDisplay = {
  * numbers start again when the app does, and an old chat's #3 is not today's. */
 export type AgentFocus = { id: number; task: string };
 
-export const LABELS: Record<string, string> = {
-  readFile: "Read",
-  grep: "Grep",
-  listFiles: "List",
-  writeFile: "Write",
-  editFile: "Edit",
-  createDirectory: "Mkdir",
-  delete: "Delete",
+export const LABELS: Record<string, MessageKey> = {
+  readFile: "ui.tool.readFile",
+  grep: "ui.tool.grep",
+  listFiles: "ui.tool.listFiles",
+  writeFile: "ui.tool.writeFile",
+  editFile: "ui.tool.editFile",
+  createDirectory: "ui.tool.createDirectory",
+  delete: "ui.tool.delete",
   // Names older chats saved, drawn as they were.
-  deleteFile: "Delete",
-  deleteDirectory: "Delete",
-  move: "Move",
-  todo: "Todo",
-  gitStatus: "Status",
-  gitDiff: "Diff",
-  gitBlame: "Blame",
-  gitLog: "Log",
-  runCommand: "Bash",
-  semanticSearch: "Search",
-  skill: "Skill",
-  writePlan: "Plan",
-  readOutput: "Output",
-  stopProcess: "Stop",
-  readTerminal: "Screen",
-  runInTerminal: "Terminal",
-  reportFinding: "Finding",
-  offer: "Offer",
-  review: "Review",
-  explore: "Explore",
-  remember: "Memory",
-  kubeList: "Kube list",
-  kubeGet: "Kube get",
-  kubeEvents: "Events",
-  kubeLogs: "Logs",
-  kubeTop: "Top",
-  kubeFieldHistory: "Field history",
-  kubeDiagnose: "Diagnose",
-  kubeWaitRollout: "Wait for rollout",
-  kubeProbe: "Probe",
-  kubeRunbook: "Runbook",
-  kubeScale: "Scale",
-  kubeUndo: "Undo",
-  kubeSuspend: "Suspend",
-  kubeRolloutRestart: "Restart",
-  kubeRolloutUndo: "Roll back",
-  kubeApply: "Apply",
-  kubeDelete: "Delete object",
-  webSearch: "Web",
-  webFetch: "Page",
-  deepseekSearch: "DeepSeek web",
-  deepseekFetch: "DeepSeek page",
-  board: "Board",
-  mongo: "MongoDB",
-  httpEnvironment: "HTTP environment",
-  httpSend: "HTTP",
-  httpReadRequest: "HTTP request",
-  httpSaveRequest: "Save HTTP case",
-  httpDraftScript: "HTTP script draft",
-  present: "Prototype",
-  toolSearch: "Find tools",
+  deleteFile: "ui.tool.deleteFile",
+  deleteDirectory: "ui.tool.deleteDirectory",
+  move: "ui.tool.move",
+  todo: "ui.tool.todo",
+  gitStatus: "ui.tool.gitStatus",
+  gitDiff: "ui.tool.gitDiff",
+  gitBlame: "ui.tool.gitBlame",
+  gitLog: "ui.tool.gitLog",
+  runCommand: "ui.tool.runCommand",
+  semanticSearch: "ui.tool.semanticSearch",
+  skill: "ui.tool.skill",
+  writePlan: "ui.tool.writePlan",
+  readOutput: "ui.tool.readOutput",
+  stopProcess: "ui.tool.stopProcess",
+  readTerminal: "ui.tool.readTerminal",
+  runInTerminal: "ui.tool.runInTerminal",
+  reportFinding: "ui.tool.reportFinding",
+  offer: "ui.tool.offer",
+  review: "ui.tool.review",
+  explore: "ui.tool.explore",
+  remember: "ui.tool.remember",
+  kubeList: "ui.tool.kubeList",
+  kubeGet: "ui.tool.kubeGet",
+  kubeEvents: "ui.tool.kubeEvents",
+  kubeLogs: "ui.tool.kubeLogs",
+  kubeTop: "ui.tool.kubeTop",
+  kubeFieldHistory: "ui.tool.kubeFieldHistory",
+  kubeDiagnose: "ui.tool.kubeDiagnose",
+  kubeWaitRollout: "ui.tool.kubeWaitRollout",
+  kubeProbe: "ui.tool.kubeProbe",
+  kubeRunbook: "ui.tool.kubeRunbook",
+  kubeScale: "ui.tool.kubeScale",
+  kubeUndo: "ui.tool.kubeUndo",
+  kubeSuspend: "ui.tool.kubeSuspend",
+  kubeRolloutRestart: "ui.tool.kubeRolloutRestart",
+  kubeRolloutUndo: "ui.tool.kubeRolloutUndo",
+  kubeApply: "ui.tool.kubeApply",
+  kubeDelete: "ui.tool.kubeDelete",
+  webSearch: "ui.tool.webSearch",
+  webFetch: "ui.tool.webFetch",
+  deepseekSearch: "ui.tool.deepseekSearch",
+  deepseekFetch: "ui.tool.deepseekFetch",
+  board: "ui.tool.board",
+  mongo: "ui.tool.mongo",
+  httpEnvironment: "ui.tool.httpEnvironment",
+  httpSend: "ui.tool.httpSend",
+  httpReadRequest: "ui.tool.httpReadRequest",
+  httpSaveRequest: "ui.tool.httpSaveRequest",
+  httpDraftScript: "ui.tool.httpDraftScript",
+  pullRequestStatus: "ui.tool.pullRequestStatus",
+  pullRequestCreate: "ui.tool.pullRequestCreate",
+  present: "ui.tool.present",
+  toolSearch: "ui.tool.toolSearch",
 };
 
 /** `mcp__<server>__<tool>` as `server · tool`; `null` for any other name. */
@@ -110,7 +113,8 @@ export function mcpParts(wireName: string): { server: string; tool: string } | n
 export const toolLabel = (wireName: string) => {
   const mcp = mcpParts(wireName);
   if (mcp) return `${mcp.server} · ${mcp.tool}`;
-  return LABELS[wireName] ?? wireName;
+  const key = LABELS[wireName];
+  return key ? t(key) : wireName;
 };
 
 type Json = Record<string, unknown>;
@@ -151,7 +155,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
   const name = toolLabel(block.name);
 
   if (block.error) {
-    return { name, arg: primaryArgument(block.name, args), meta: "failed", detail: block.error };
+    return { name, arg: primaryArgument(block.name, args), meta: t("ui.tool.failed"), detail: block.error };
   }
 
   // A connected server's tool. Its arguments are shown whole: nothing here
@@ -173,7 +177,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
         : revision !== undefined
           ? `→ revision ${revision}`
           : typeof args.suspend === "boolean"
-            ? `→ ${args.suspend ? "suspended" : "active"}`
+            ? `→ ${args.suspend ? t("ui.tool.suspended") : t("ui.tool.active_state")}`
             : str(args.target)
               ? `→ ${str(args.target)}`
               : null;
@@ -208,7 +212,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
         return {
           name,
           arg: paths.join(", "),
-          meta: `${count} ${count === 1 ? "file" : "files"}`,
+          meta: t("ui.tool.files", { count, mark: "" }),
           detail: files.map((f) => `==> ${str(f.path)}${f.error ? `: ${str(f.error)}` : ""} <==\n${str(f.content) ?? ""}`).join("\n"),
         };
       }
@@ -217,7 +221,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
         return {
           name,
           arg: str(args.path) ?? "",
-          meta: `outline · ${entries.length} entries · ${num(result.totalLines) ?? 0} lines`,
+          meta: t("ui.tool.outline", { entries: entries.length, lines: num(result.totalLines) ?? 0 }),
           detail: entries.map((e) => `${num(e.startLine)}-${num(e.endLine)}  ${str(e.name)}`).join("\n"),
         };
       }
@@ -226,7 +230,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       return {
         name,
         arg: str(args.path) ?? "",
-        meta: from && to ? `lines ${from}-${to}` : undefined,
+        meta: from && to ? t("ui.tool.lines", { from, to }) : undefined,
         detail: str(result.content) ?? "",
       };
     }
@@ -241,10 +245,12 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
         // saved before it did.
         meta: matches.length
           ? args.filesOnly
-            ? `${matches.length}${result.truncated ? ` of ${num(result.totalFiles)}` : ""} files`
+            ? result.truncated
+              ? t("ui.tool.of_files", { count: matches.length, total: num(result.totalFiles) ?? 0 })
+              : t("ui.tool.files", { count: matches.length, mark: "" })
             : result.truncated && num(result.total)
-            ? `${matches.length} of ${num(result.total)}${result.totalIsFloor ? "+" : ""} matches · ${num(result.totalFiles)} files`
-            : `${matches.length}${result.truncated ? "+" : ""} matches · ${files.size} files`
+              ? `${t("ui.tool.of_matches", { count: matches.length, total: `${num(result.total) ?? 0}${result.totalIsFloor ? "+" : ""}` })} · ${t("ui.tool.files", { count: num(result.totalFiles) ?? files.size, mark: "" })}`
+              : `${t("ui.tool.matches", { count: matches.length, mark: result.truncated ? "+" : "" })} · ${t("ui.tool.files", { count: files.size, mark: "" })}`
           : undefined,
         detail: grepDetail(matches),
       };
@@ -265,7 +271,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       return {
         name,
         arg: str(args.query) ?? "",
-        meta: block.result === undefined ? undefined : `${matches.length} matches`,
+        meta: block.result === undefined ? undefined : t("ui.tool.matches", { count: matches.length, mark: "" }),
         detail: [...also.map((q) => `also: ${q}`), ...(also.length ? [""] : []), ...lines, ...(hint ? ["", hint] : [])].join("\n"),
       };
     }
@@ -277,7 +283,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       return {
         name,
         arg: str(args.query) ?? "",
-        meta: block.result === undefined ? undefined : `${hits.length} ${hits.length === 1 ? "page" : "pages"}`,
+        meta: block.result === undefined ? undefined : t("ui.tool.pages", { count: hits.length }),
         detail: hits.map((h, i) => `[${i + 1}] ${str(h.title) ?? ""}\n${str(h.url) ?? ""}\n${str(h.content) ?? ""}`).join("\n\n"),
       };
     }
@@ -290,7 +296,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       return {
         name,
         arg: str(args.url) ?? "",
-        meta: block.result === undefined ? undefined : cut ? "part of the page" : undefined,
+        meta: block.result === undefined ? undefined : cut ? t("ui.tool.part_of_page") : undefined,
         detail: page.url === undefined ? "" : `${str(page.title) ?? ""}\n${str(page.url) ?? ""}\n\n${str(page.content) ?? ""}`,
       };
     }
@@ -308,8 +314,8 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
               ? `${str(args.id) ?? ""} → ${str(args.column) ?? ""}`
               : op === "edit"
                 ? `${str(args.id) ?? ""} ${str(args.title) ?? ""}`.trim()
-                : "list",
-        meta: cards === undefined ? undefined : `${cards} ${cards === 1 ? "card" : "cards"}`,
+                : t("ui.tool.list"),
+        meta: cards === undefined ? undefined : t("ui.tool.cards", { count: cards }),
         detail: [str(args.note), str(args.due) && `due ${str(args.due)}`].filter(Boolean).join("\n"),
       };
     }
@@ -377,13 +383,38 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       };
     }
 
+    // Which branch, and what the server said of it: `feature/x · #153 blocked`.
+    case "pullRequestStatus":
+      return {
+        name,
+        arg: str(args.branch)?.trim() || t("ui.tool.current_branch"),
+        meta: str(result.summary),
+        detail: str(result.text) ?? "",
+      };
+
+    // The title asked for; once made, its number and where it went.
+    case "pullRequestCreate": {
+      const id = num(result.id);
+      return {
+        name,
+        arg: str(result.title) ?? str(args.title) ?? "",
+        meta:
+          id === undefined
+            ? args.draft === true
+              ? t("ui.tool.draft")
+              : undefined
+            : `#${id}${result.draft === true ? ` · ${t("ui.tool.draft")}` : ""}`,
+        detail: [str(result.from) && str(result.to) && `${str(result.from)} → ${str(result.to)}`, str(result.url)].filter(Boolean).join("\n"),
+      };
+    }
+
     // A page put in front of the user: its name, and the version kept.
     case "present": {
       const version = num(result.version);
       return {
         name,
         arg: str(result.title) ?? str(args.title) ?? "",
-        meta: version === undefined ? undefined : `version ${version}`,
+        meta: version === undefined ? undefined : t("ui.tool.version", { version }),
         detail: str(result.path) ?? str(args.path) ?? "",
       };
     }
@@ -394,7 +425,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       return {
         name,
         arg: str(args.query) ?? "",
-        meta: block.result === undefined ? undefined : `${tools.length} ${tools.length === 1 ? "tool" : "tools"}`,
+        meta: block.result === undefined ? undefined : t("ui.tool.tools", { count: tools.length }),
         detail: tools.map((t) => `${toolLabel(str(t.name) ?? "")} — ${str(t.description) ?? ""}`).join("\n"),
       };
     }
@@ -404,7 +435,10 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       return {
         name,
         arg: str(args.path) ?? ".",
-        meta: entries.length ? `${entries.length}${result.truncated ? "+" : ""} entries` : undefined,
+        meta:
+          entries.length
+            ? t("ui.tool.entries", { count: entries.length, mark: result.truncated ? "+" : "" })
+            : undefined,
         detail: entries.map((e) => str(e.path) ?? "").join("\n"),
       };
     }
@@ -434,7 +468,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
         return {
           name,
           arg: str(args.path) ?? str(result.path) ?? "",
-          meta: `${files.length}${result.truncated ? "+" : ""} ${files.length === 1 ? "file" : "files"} +${added} -${removed}`,
+          meta: `${t("ui.tool.files", { count: files.length, mark: result.truncated ? "+" : "" })} +${added} -${removed}`,
           detail: files
             .map((f) => [str(f.path) ?? "", str(asObject(f.diff).unifiedDiff) ?? ""] as const)
             .filter(([, unified]) => unified)
@@ -448,7 +482,12 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       return {
         name,
         arg: str(args.path) ?? str(result.path) ?? "",
-        meta: result.isBinary === true ? "binary" : added === undefined ? str(result.label) : `+${added} -${num(diff.linesRemoved) ?? 0}`,
+        meta:
+          result.isBinary === true
+            ? t("ui.tool.binary")
+            : added === undefined
+              ? str(result.label)
+              : `+${added} -${num(diff.linesRemoved) ?? 0}`,
         detail: str(diff.unifiedDiff) ?? "",
         diff: true,
       };
@@ -462,9 +501,9 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
 
     case "gitStatus": {
       const groups: [string, unknown][] = [
-        ["Conflicted", result.conflicted],
-        ["Staged", result.staged],
-        ["Not staged", result.unstaged],
+        [t("ui.tool.git.conflicted"), result.conflicted],
+        [t("ui.tool.git.staged"), result.staged],
+        [t("ui.tool.git.unstaged"), result.unstaged],
       ];
       const lists = groups.map(([title, files]) => [title, Array.isArray(files) ? (files as Json[]) : []] as const);
       const changed = lists.reduce((n, [, files]) => n + files.length, 0);
@@ -477,7 +516,8 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
         meta:
           block.result === undefined
             ? undefined
-            : (changed ? `${changed}${result.truncated ? "+" : ""} changed` : "clean") + apart,
+            : (changed ? t("ui.tool.changed", { count: changed, mark: result.truncated ? "+" : "" }) : t("ui.tool.clean")) +
+              apart,
         detail: lists
           .filter(([, files]) => files.length)
           .map(([title, files]) => [`${title}:`, ...files.map((f) => `  ${str(f.status)} ${str(f.path)}`)].join("\n"))
@@ -490,7 +530,10 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       return {
         name,
         arg: [str(args.path), str(args.query) && `"${str(args.query)}"`].filter(Boolean).join(" "),
-        meta: block.result === undefined ? undefined : `${commits.length}${result.truncated ? "+" : ""} commits`,
+        meta:
+          block.result === undefined
+            ? undefined
+            : t("ui.tool.commits", { count: commits.length, mark: result.truncated ? "+" : "" }),
         detail: commits
           .map((c) => `${str(c.commit)}  ${str(c.date)}  ${str(c.author)}  ${str(c.summary)}`)
           .join("\n"),
@@ -502,7 +545,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       return {
         name,
         arg: str(args.path) ?? "",
-        meta: hunks.length ? `${hunks.length}${result.truncated ? "+" : ""} hunks` : undefined,
+        meta: hunks.length ? t("ui.tool.hunks", { count: hunks.length, mark: result.truncated ? "+" : "" }) : undefined,
         detail: hunks
           .map((h) => {
             const start = num(h.startLine) ?? 0;
@@ -558,7 +601,16 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
         // Two different facts, and a reader needs to tell them apart: a killed
         // command has no exit code at all, and calling that "exit 0" would read
         // as success.
-        meta: [result.stopped ? "stopped" : result.timedOut ? "timed out" : code === undefined ? undefined : `exit ${code}`, took(num(result.durationMs))]
+        meta: [
+          result.stopped
+            ? t("ui.tool.stopped")
+            : result.timedOut
+              ? t("ui.tool.timed_out")
+              : code === undefined
+                ? undefined
+                : t("ui.tool.exit", { code }),
+          took(num(result.durationMs)),
+        ]
           .filter(Boolean)
           .join(" · ") || undefined,
         note,
@@ -621,7 +673,11 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
         name,
         arg: primaryArgument(block.name, args),
         meta:
-          [steps ? `${steps} ${steps === 1 ? "step" : "steps"}` : "", spent, agent === undefined ? "" : `agent #${agent}`]
+          [
+            steps ? t("ui.tool.steps", { count: steps }) : "",
+            spent,
+            agent === undefined ? "" : t("ui.tool.agent", { id: agent }),
+          ]
             .filter(Boolean)
             .join(" · ") || undefined,
         detail: str(result.text) ?? block.output,
@@ -646,7 +702,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
 
     // The note is the whole call; a refused one says why in the error.
     case "remember":
-      return { name, arg: str(args.fact) ?? "", meta: result.already ? "already saved" : undefined, detail: "" };
+      return { name, arg: str(args.fact) ?? "", meta: result.already ? t("ui.tool.already_saved") : undefined, detail: "" };
 
     // A review's finding: the one refused is what shows here, a kept one
     // stands on its own card (`lib/finding.ts`).
@@ -664,7 +720,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       return {
         name,
         arg: [str(args.name) ?? "", path].filter(Boolean).join("/"),
-        meta: files.length ? `${files.length} ${files.length === 1 ? "file" : "files"}` : undefined,
+        meta: files.length ? t("ui.count.files" as PluralBase, { count: files.length }) : undefined,
         detail: [(str(result.instructions) ?? str(result.content) ?? "").trimEnd(), files.map((f) => `· ${f}`).join("\n")]
           .filter(Boolean)
           .join("\n\n"),
@@ -674,10 +730,13 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
     case "todo": {
       const tasks = Array.isArray(result.tasks) ? (result.tasks as Json[]) : [];
       const done = tasks.filter((t) => str(t.status) === "completed").length;
+      // The operation is the app's word, not the model's: `write` and `update`
+      // are what the wire carries, and the row reads in the window's language.
+      const op = str(args.op);
       return {
         name,
-        arg: str(args.op) ?? "",
-        meta: tasks.length ? `${done}/${tasks.length} done` : undefined,
+        arg: op === "write" ? t("ui.tool.todo.op.write") : op === "update" ? t("ui.tool.todo.op.update") : (op ?? ""),
+        meta: tasks.length ? t("ui.tool.done_of", { done, total: tasks.length }) : undefined,
         detail: tasks.map((t) => `${statusMark(str(t.status))} ${str(t.title) ?? ""}`).join("\n"),
       };
     }
@@ -756,83 +815,128 @@ function statusMark(status: string | undefined) {
 
 // What a call is doing while it runs, for the folded line: "Reading a.rs",
 // "Running cargo test". A label without a verb here keeps its own name.
-const ACTIVE_VERBS: Record<string, string> = {
-  Read: "Reading",
-  Grep: "Searching",
-  Search: "Searching the code for",
-  Web: "Searching the web for",
-  Page: "Reading",
-  "DeepSeek web": "Searching the web with DeepSeek for",
-  "DeepSeek page": "Reading with DeepSeek",
-  "Find tools": "Finding tools for",
-  List: "Listing",
-  Write: "Writing",
-  Edit: "Editing",
-  Delete: "Deleting",
-  Mkdir: "Creating",
-  Move: "Moving",
-  Bash: "Running",
-  Todo: "Updating the checklist",
-  Plan: "Writing the plan",
-  Finding: "Reporting",
-  Status: "Checking git status",
-  Diff: "Reading the diff",
-  Blame: "Reading the blame of",
-  Output: "Reading the output of",
-  Stop: "Stopping",
-  Explore: "Exploring",
-  Memory: "Saving to memory",
+const ACTIVE_VERBS: Record<string, MessageKey> = {
+  readFile: "ui.tool.act.readFile",
+  grep: "ui.tool.act.grep",
+  semanticSearch: "ui.tool.act.semanticSearch",
+  webSearch: "ui.tool.act.webSearch",
+  webFetch: "ui.tool.act.webFetch",
+  deepseekSearch: "ui.tool.act.deepseekSearch",
+  deepseekFetch: "ui.tool.act.deepseekFetch",
+  toolSearch: "ui.tool.act.toolSearch",
+  listFiles: "ui.tool.act.listFiles",
+  writeFile: "ui.tool.act.writeFile",
+  editFile: "ui.tool.act.editFile",
+  delete: "ui.tool.act.delete",
+  deleteFile: "ui.tool.act.delete",
+  deleteDirectory: "ui.tool.act.delete",
+  createDirectory: "ui.tool.act.createDirectory",
+  move: "ui.tool.act.move",
+  runCommand: "ui.tool.act.runCommand",
+  todo: "ui.tool.act.todo",
+  writePlan: "ui.tool.act.writePlan",
+  reportFinding: "ui.tool.act.reportFinding",
+  gitStatus: "ui.tool.act.gitStatus",
+  gitDiff: "ui.tool.act.gitDiff",
+  gitBlame: "ui.tool.act.gitBlame",
+  readOutput: "ui.tool.act.readOutput",
+  stopProcess: "ui.tool.act.stopProcess",
+  explore: "ui.tool.act.explore",
+  remember: "ui.tool.act.remember",
+};
+
+/** A verb for the tool, or its own name when this build has none. */
+const activeVerb = (wireName: string) => {
+  const key = ACTIVE_VERBS[wireName];
+  return key ? t(key) : toolLabel(wireName);
 };
 
 export function describeActive(block: Extract<Block, { kind: "tool" }>): string {
-  const { name, arg } = describeTool(block);
-  return [ACTIVE_VERBS[name] ?? name, arg].filter(Boolean).join(" ");
+  const { arg, note } = describeTool(block);
+  // A command's own description, when the model gave one, says what it is
+  // doing better than the line itself; without it, the line as before.
+  if (block.name === "runCommand" && note) return note;
+  return [activeVerb(block.name), arg].filter(Boolean).join(" ");
 }
 
 /** A helper's step as the folded line says a call: `readFile src/a.rs` → `Reading src/a.rs`. */
 export function describeHelperStep(line: string): string {
   const gap = line.indexOf(" ");
-  const label = toolLabel(gap < 0 ? line : line.slice(0, gap));
-  return [ACTIVE_VERBS[label] ?? label, gap < 0 ? "" : line.slice(gap + 1)].filter(Boolean).join(" ");
+  const wireName = gap < 0 ? line : line.slice(0, gap);
+  return [activeVerb(wireName), gap < 0 ? "" : line.slice(gap + 1)].filter(Boolean).join(" ");
 }
 
 // A run of calls folded into one line, the way a person would say it: "Read 3
 // files, searched 2 patterns, ran a command". Each verb takes the count; a
 // label without a phrase here is counted under its own name.
-const RUN_PHRASES: Record<string, (n: number) => string> = {
-  Read: (n) => `read ${n === 1 ? "a file" : `${n} files`}`,
-  Grep: (n) => `searched ${n === 1 ? "a pattern" : `${n} patterns`}`,
-  Search: (n) => `searched the code${n > 1 ? ` ${n} times` : ""}`,
-  Web: (n) => `searched the web${n > 1 ? ` ${n} times` : ""}`,
-  Page: (n) => `read ${n === 1 ? "a page" : `${n} pages`}`,
-  "DeepSeek web": (n) => `searched the web with DeepSeek${n > 1 ? ` ${n} times` : ""}`,
-  "DeepSeek page": (n) => `read ${n === 1 ? "a page" : `${n} pages`} with DeepSeek`,
-  List: (n) => `listed ${n === 1 ? "a folder" : `${n} folders`}`,
-  Write: (n) => `wrote ${n === 1 ? "a file" : `${n} files`}`,
-  Edit: (n) => `edited ${n === 1 ? "a file" : `${n} files`}`,
-  Delete: (n) => `deleted ${n === 1 ? "an item" : `${n} items`}`,
-  Mkdir: (n) => `created ${n === 1 ? "a folder" : `${n} folders`}`,
-  Move: (n) => `moved ${n === 1 ? "an item" : `${n} items`}`,
-  Bash: (n) => `ran ${n === 1 ? "a command" : `${n} commands`}`,
-  Todo: () => "updated the checklist",
-  Plan: () => "wrote the plan",
-  Finding: (n) => `reported ${n === 1 ? "a finding" : `${n} findings`}`,
-  Explore: (n) => `explored ${n === 1 ? "a question" : `${n} questions`}`,
-  "Kube list": (n) => `listed ${n === 1 ? "a kind" : `${n} kinds`}`,
-  "Kube get": (n) => `read ${n === 1 ? "an object" : `${n} objects`}`,
-  Events: () => "read events",
-  Logs: (n) => `read ${n === 1 ? "a log" : `${n} logs`}`,
-  Scale: (n) => `scaled ${n === 1 ? "a workload" : `${n} workloads`}`,
-  Diagnose: (n) => `diagnosed ${n === 1 ? "a workload" : `${n} workloads`}`,
+const RUN_PHRASES: Record<string, PluralBase> = {
+  readFile: "ui.tool.ran.readFile",
+  grep: "ui.tool.ran.grep",
+  semanticSearch: "ui.tool.ran.semanticSearch",
+  webSearch: "ui.tool.ran.webSearch",
+  webFetch: "ui.tool.ran.webFetch",
+  deepseekSearch: "ui.tool.ran.deepseekSearch",
+  deepseekFetch: "ui.tool.ran.deepseekFetch",
+  listFiles: "ui.tool.ran.listFiles",
+  writeFile: "ui.tool.ran.writeFile",
+  editFile: "ui.tool.ran.editFile",
+  delete: "ui.tool.ran.delete",
+  deleteFile: "ui.tool.ran.delete",
+  deleteDirectory: "ui.tool.ran.delete",
+  createDirectory: "ui.tool.ran.createDirectory",
+  move: "ui.tool.ran.move",
+  runCommand: "ui.tool.ran.runCommand",
+  todo: "ui.tool.ran.todo",
+  writePlan: "ui.tool.ran.writePlan",
+  reportFinding: "ui.tool.ran.reportFinding",
+  explore: "ui.tool.ran.explore",
+  kubeList: "ui.tool.ran.kubeList",
+  kubeGet: "ui.tool.ran.kubeGet",
+  kubeEvents: "ui.tool.ran.kubeEvents",
+  kubeLogs: "ui.tool.ran.kubeLogs",
+  kubeScale: "ui.tool.ran.kubeScale",
+  kubeDiagnose: "ui.tool.ran.kubeDiagnose",
 };
+
+/** A run's phrase for the tool: `read 2 files`, in the window's language. */
+const runPhrase = (wireName: string, n: number) => {
+  const key = RUN_PHRASES[wireName];
+  return key ? t(key, { count: n }) : `${toolLabel(wireName)}${n === 1 ? "" : ` ×${n}`}`;
+};
+
+/** The calls that change the tree, as `touchedFiles` counts them: a read-only
+ * diff (`gitDiff`) is not a change, and summing it would double the lines of
+ * an edit the agent then checked. */
+const CHANGES = new Set(["editFile", "writeFile", "deleteFile", "delete"]);
+
+/** A call's diff arithmetic from its result, not from the row's wording: the
+ * added and removed lines, or `null` when the call carries no diff. Summing
+ * this keeps the group's stat honest however the row's meta is phrased. */
+export function diffStatOf(block: Extract<Block, { kind: "tool" }>): { added: number; removed: number } | null {
+  if (!CHANGES.has(block.name)) return null;
+  const result = asObject(block.result);
+  const diff = asObject(result.diff);
+  const added = num(diff.linesAdded);
+  if (added !== undefined) return { added, removed: num(diff.linesRemoved) ?? 0 };
+  if (Array.isArray(result.files)) {
+    const files = result.files as Json[];
+    return {
+      added: files.reduce((n, f) => n + (num(asObject(f.diff).linesAdded) ?? 0), 0),
+      removed: files.reduce((n, f) => n + (num(asObject(f.diff).linesRemoved) ?? 0), 0),
+    };
+  }
+  return null;
+}
 
 export function describeRun(tools: Extract<Block, { kind: "tool" }>[]): string {
   const counts = new Map<string, number>();
   for (const tool of tools) {
-    const name = toolLabel(tool.name);
-    counts.set(name, (counts.get(name) ?? 0) + 1);
+    // Counted by the phrase, not the name: `delete` and the older `deleteFile`
+    // are one line, and a tool without a phrase keeps its own name.
+    const key = RUN_PHRASES[tool.name] ?? tool.name;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  const parts = [...counts].map(([name, n]) => RUN_PHRASES[name]?.(n) ?? (n === 1 ? name : `${name} ×${n}`));
+  const parts = [...counts].map(([key, n]) => (key.startsWith("ui.tool.ran.") ? t(key as PluralBase, { count: n }) : runPhrase(key, n)));
   const text = parts.join(", ");
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

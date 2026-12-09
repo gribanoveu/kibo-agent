@@ -82,6 +82,69 @@ pub enum ChatError {
     EmptyName,
     #[error("could not name the chat: {0}")]
     Naming(#[from] LlmError),
+    /// A move or delete asked of a chat whose turn is still running.
+    #[error("this chat's turn is running — wait for it to finish before moving or deleting it")]
+    TurnRunning,
+}
+
+impl crate::domain::ui_text::UiText for ChatError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::AppDir(_) => "chat.app_dir",
+            Self::Store(_) => "chat.store",
+            Self::Write(_) => "chat.write",
+            Self::Parse(_) => "chat.parse",
+            Self::UnsupportedVersion(_) => "chat.unsupported_version",
+            Self::BadId(_) => "chat.bad_id",
+            Self::NotFound(_) => "chat.not_found",
+            Self::AlreadyExists(_) => "chat.already_exists",
+            Self::EmptyName => "chat.empty_name",
+            Self::Naming(_) => "chat.naming",
+            Self::TurnRunning => "chat.turn_running",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::AppDir(detail) | Self::Store(detail) | Self::Write(detail) => {
+                vec![("reason", detail.clone())]
+            }
+            Self::Parse(e) => crate::domain::ui_text::reason(e),
+            Self::UnsupportedVersion(format) => vec![("format", format.to_string())],
+            Self::BadId(id) | Self::NotFound(id) => vec![("id", id.clone())],
+            Self::AlreadyExists(name) => vec![("name", name.clone())],
+            Self::Naming(e) => crate::domain::ui_text::reason(e),
+            Self::EmptyName | Self::TurnRunning => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl ChatError {
+    pub fn ui_samples() -> Vec<Self> {
+        vec![
+            Self::AppDir("no home".into()),
+            Self::Store("locked".into()),
+            Self::Write("disk full".into()),
+            Self::Parse(serde_json::from_str::<u8>("x").unwrap_err()),
+            Self::UnsupportedVersion(99),
+            Self::BadId("../x".into()),
+            Self::NotFound("c1".into()),
+            Self::AlreadyExists("group".into()),
+            Self::EmptyName,
+            Self::Naming(LlmError::Message("no model".into())),
+            Self::TurnRunning,
+        ]
+    }
+}
+
+/// The provider and model a chat speaks with — its own, so a pick in
+/// another chat never moves it. `model: None` means "auto": the provider's
+/// own pin decides, as it does for a new chat.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ChatModel {
+    pub provider: String,
+    pub model: Option<String>,
 }
 
 /// One conversation, whole.
@@ -136,6 +199,13 @@ pub struct ChatRecord {
     /// and in those begun before their folder's first commit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub head_at_start: Option<String>,
+    /// The provider and model this chat speaks with. Kept beside the record
+    /// in the store's columns, never in the body: `load` fills it from them,
+    /// `upsert` clears it before writing one, and a body that carries the key
+    /// anyway is not read. `None` for a chat not pinned yet — one saved
+    /// before the columns existed — and the global choice speaks for it.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub model: Option<ChatModel>,
 }
 
 /// A row in the sidebar. Deliberately not the whole record: listing a folder
@@ -336,6 +406,7 @@ mod tests {
             worktree_base: None,
             git_branch: None,
             head_at_start: None,
+            model: None,
         }
     }
 
@@ -376,6 +447,21 @@ mod tests {
         value.as_object_mut().unwrap().remove("plan");
         let loaded: ChatRecord = serde_json::from_value(value).unwrap();
         assert_eq!(loaded.plan, None);
+    }
+
+    /// The pin travels to the window on the record, but the body is not
+    /// where it is read from: a body carrying the key — a foreign writer,
+    /// a hand edit — opens unpinned, and the store's column decides.
+    #[test]
+    fn a_pin_in_the_body_is_not_read() {
+        let mut value = serde_json::to_value(record()).unwrap();
+        value["model"] = serde_json::json!({ "provider": "p", "model": "m" });
+        assert_eq!(parse(&value.to_string()).unwrap().model, None);
+
+        let mut pinned = record();
+        pinned.model = Some(ChatModel { provider: "p".to_string(), model: None });
+        let value = serde_json::to_value(&pinned).unwrap();
+        assert_eq!(value["model"]["provider"], "p", "the window is told");
     }
 
     /// Every chat saved before branching existed is a chat that was not

@@ -1,3 +1,4 @@
+import { t, useT, type MessageKey } from "../lib/i18n";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { useFileSave } from "../hooks/useFileSave";
@@ -8,7 +9,7 @@ import type { FileSide, FileTarget } from "../lib/git";
 import { DiffView } from "./DiffView";
 import { Markdown } from "./Markdown";
 import { AsciiDocPreview, PlantumlPreview } from "./AsciiDocPreview";
-import { sameFile, stepThrough, type Edits } from "../hooks/useOpenFiles";
+import { sameFile, stepThrough, type Edits, type Reveal } from "../hooks/useOpenFiles";
 import { useShortcuts } from "../hooks/useShortcuts";
 import { useStaging } from "../hooks/useStaging";
 import { matches } from "../lib/shortcuts";
@@ -19,7 +20,7 @@ import "./FileViewer.css";
 // the first time a file is opened there.
 const FileEditor = lazy(() => import("./FileEditor").then((m) => ({ default: m.FileEditor })));
 
-const SIDE: Record<FileSide, string | null> = { unstaged: "Unstaged", staged: "Staged", worktree: null };
+const SIDE: Record<FileSide, MessageKey | null> = { unstaged: "ui.fileviewer.unstaged", staged: "ui.fileviewer.staged", worktree: null };
 const SIDE_LETTER: Record<FileSide, string | null> = { unstaged: "U", staged: "S", worktree: null };
 
 type Mode = "diff" | "file" | "preview";
@@ -55,7 +56,7 @@ function FileTabs({
     shown.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [active]);
   return (
-    <div className="file-tabs" role="tablist" aria-label="Open files">
+    <div className="file-tabs" role="tablist" aria-label={t("ui.fileviewer.open_files")}>
       {files.map((file) => {
         const on = sameFile(file, active);
         const passing = !!preview && sameFile(file, preview);
@@ -66,16 +67,16 @@ function FileTabs({
             key={`${file.side}:${file.path}`}
             ref={on ? shown : undefined}
             className={`file-tab${on ? " active" : ""}${passing ? " preview" : ""}`}
-            title={passing ? `${file.path} — double-click to keep` : file.path}
+            title={passing ? t("ui.fileviewer.keep", { path: file.path }) : file.path}
             onDoubleClick={() => onPin(file)}
             onAuxClick={(e) => e.button === 1 && onClose(file)}
           >
             <button type="button" role="tab" aria-selected={on} className="file-tab-name" onClick={() => onActivate(file)}>
               {fileName(file.path)}
               {twin && SIDE_LETTER[file.side] && <span className="file-tab-side">{SIDE_LETTER[file.side]}</span>}
-              {unsaved(file) && <span className="file-tab-unsaved" title="Not saved" aria-label="Not saved" />}
+              {unsaved(file) && <span className="file-tab-unsaved" title={t("ui.fileviewer.unsaved")} aria-label={t("ui.fileviewer.unsaved")} />}
             </button>
-            <button type="button" className="file-tab-close" title="Close" onClick={() => onClose(file)}>
+            <button type="button" className="file-tab-close" title={t("ui.fileviewer.close")} onClick={() => onClose(file)}>
               <X size={12} />
             </button>
           </div>
@@ -126,6 +127,7 @@ export function FileViewer({
   wrap,
   compact = false,
   edits,
+  reveal,
 }: {
   files: FileTarget[];
   active: FileTarget;
@@ -148,7 +150,10 @@ export function FileViewer({
   compact?: boolean;
   /** The edits not saved yet, by file. A tab with one is saved before it closes. */
   edits?: Edits;
+  /** Lines a link asked for; the file is shown whole, scrolled to them. */
+  reveal?: Reveal | null;
 }) {
+  useT();
   const { view, error, reload } = useFileView(target, workspace);
   // The changed files, in the order the Changes panel lists them, to step
   // through without going back to it.
@@ -166,6 +171,11 @@ export function FileViewer({
   // layout, to be read — as it renders when it is Markdown, AsciiDoc or a
   // diagram, whole otherwise.
   const [mode, setMode] = useState<Mode>(compact ? "preview" : "diff");
+  // A line is in the whole file, not always in the diff, and never in a preview.
+  const place = reveal && reveal.path === target.path ? reveal : null;
+  useEffect(() => {
+    if (place) setMode("file");
+  }, [place?.seq]);
   const text = view && !view.unviewable ? view : null;
   const changed = !!text && text.old !== text.new;
   const language = languageOf(target.path);
@@ -256,30 +266,30 @@ export function FileViewer({
   const del = rows.filter((row) => row.kind === "del").length;
   const controls = (
     <>
-      {SIDE[target.side] && <span className="file-viewer-side">{SIDE[target.side]}</span>}
+      {SIDE[target.side] && <span className="file-viewer-side">{t(SIDE[target.side] as MessageKey)}</span>}
       <span className="file-viewer-stat">
         {add > 0 && <span className="add">+{add}</span>}
         {del > 0 && <span className="del">-{del}</span>}
       </span>
       <Tabs
-        label="Show"
+        label={t("ui.fileviewer.show")}
         value={shown}
         onChange={setMode}
         tabs={[
-          { id: "diff", label: "Diff", disabled: !changed, title: changed ? undefined : "No changes" },
-          { id: "file", label: "File" },
-          ...(renders ? [{ id: "preview" as const, label: "Preview" }] : []),
+          { id: "diff", label: t("ui.fileviewer.diff"), disabled: !changed, title: changed ? undefined : t("ui.fileviewer.no_changes") },
+          { id: "file", label: t("ui.fileviewer.file") },
+          ...(renders ? [{ id: "preview" as const, label: t("ui.fileviewer.preview") }] : []),
         ]}
       />
       {changes.length > 0 && (
         <span className="file-viewer-step">
-          <button type="button" className="iconbtn" title="Previous changed file (Alt+↑)" onClick={() => step(-1)}>
+          <button type="button" className="iconbtn" title={t("ui.fileviewer.prev_file")} onClick={() => step(-1)}>
             <ChevronUp size={14} />
           </button>
           <span className="file-viewer-step-count">
             {at < 0 ? "–" : at + 1} / {changes.length}
           </span>
-          <button type="button" className="iconbtn" title="Next changed file (Alt+↓)" onClick={() => step(1)}>
+          <button type="button" className="iconbtn" title={t("ui.fileviewer.next_file")} onClick={() => step(1)}>
             <ChevronDown size={14} />
           </button>
         </span>
@@ -290,7 +300,7 @@ export function FileViewer({
   return (
     <section
       className="file-viewer"
-      aria-label="File viewer"
+      aria-label={t("ui.fileviewer.aria")}
       onKeyDown={(e) => {
         if (e.defaultPrevented) return;
         if (matches(e, "close") && !compact) onCloseAll();
@@ -313,7 +323,7 @@ export function FileViewer({
         {compact ? (
           controls
         ) : (
-          <button type="button" className="iconbtn" title="Close all" onClick={onCloseAll}>
+          <button type="button" className="iconbtn" title={t("ui.fileviewer.close_all")} onClick={onCloseAll}>
             <X size={14} />
           </button>
         )}
@@ -328,13 +338,13 @@ export function FileViewer({
       )}
       {(stale || saveError) && (
         <div className="file-viewer-banner" role="alert">
-          {leaving && <span className="file-viewer-banner-text">Close the window again to leave this unsaved.</span>}
+          {leaving && <span className="file-viewer-banner-text">{t("ui.fileviewer.leave_again")}</span>}
           {saveError ? (
-            <span className="file-viewer-banner-text">Not saved: {saveError}</span>
+            <span className="file-viewer-banner-text">{t("ui.fileviewer.not_saved", { reason: saveError })}</span>
           ) : (
             <>
               <span className="file-viewer-banner-text">
-                {onDisk === null ? "Deleted on disk" : "Changed on disk"} since you began editing.
+                {onDisk === null ? t("ui.fileviewer.deleted_on_disk") : t("ui.fileviewer.changed_on_disk")}
               </span>
               <button
                 type="button"
@@ -344,7 +354,7 @@ export function FileViewer({
                   edits?.drop(target.path);
                 }}
               >
-                {onDisk === null ? "Discard mine" : "Load from disk"}
+                {onDisk === null ? t("ui.fileviewer.discard_mine") : t("ui.fileviewer.load_from_disk")}
               </button>
               {/* Kept, it is saved over the disk's version at once, as any edit is. */}
               <button
@@ -356,7 +366,7 @@ export function FileViewer({
                   if (draft) persist(target, draft.text, onDisk, false);
                 }}
               >
-                Keep mine
+                {t("ui.fileviewer.keep_mine")}
               </button>
             </>
           )}
@@ -371,6 +381,7 @@ export function FileViewer({
               text={draft?.text ?? onDisk ?? ""}
               original={view?.unviewable ? null : view?.old}
               wrap={wrap}
+              reveal={place}
               onChange={(text, base) => {
                 setLeaving(false);
                 edits!.edit(target.path, base, text);
@@ -381,14 +392,14 @@ export function FileViewer({
         ) : error ? (
           <div className="file-viewer-note">{error}</div>
         ) : !view ? null : view.unviewable === "binary" ? (
-          <div className="file-viewer-note">A binary file — not shown.</div>
+          <div className="file-viewer-note">{t("ui.fileviewer.binary")}</div>
         ) : view.unviewable === "tooLarge" ? (
-          <div className="file-viewer-note">Too large to show here.</div>
+          <div className="file-viewer-note">{t("ui.fileviewer.too_large")}</div>
         ) : view.old === null && view.new === null ? (
-          <div className="file-viewer-note">Not on disk.</div>
+          <div className="file-viewer-note">{t("ui.fileviewer.not_on_disk")}</div>
         ) : shown === "preview" ? (
           view.new === null ? (
-            <div className="file-viewer-note">Deleted — nothing to preview.</div>
+            <div className="file-viewer-note">{t("ui.fileviewer.deleted_preview")}</div>
           ) : (
             <div className="file-viewer-preview text-scale">
               {diagram ? (
@@ -401,9 +412,9 @@ export function FileViewer({
             </div>
           )
         ) : rows.length === 0 ? (
-          <div className="file-viewer-note">Empty file.</div>
+          <div className="file-viewer-note">{t("ui.fileviewer.empty")}</div>
         ) : (
-          <DiffView rows={rows} virtual wrap={wrap} />
+          <DiffView rows={rows} virtual wrap={wrap} reveal={shown === "file" ? place : null} />
         )}
       </div>
     </section>

@@ -4,7 +4,7 @@
 //! gave — and from there to whichever engines it is set up to ask — and a
 //! plain `GET` to each page's own host.
 
-use std::net::{IpAddr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, ToSocketAddrs};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -287,7 +287,10 @@ fn unescape(markdown: &str) -> String {
 /// localhost.
 // ponytail: checked at resolution, not at connection — a host that resolves
 // differently a second time (DNS rebinding) gets past it; pin the address in
-// ureq's resolver if that ever matters.
+// ureq's resolver if that ever matters. A network-specific NAT64 prefix
+// (RFC 6052, a length of its own choosing) is the same shape and is not
+// knowable from here: `is_public` reads the well-known and the local-use
+// prefixes, and a host that runs a prefix of its own is the way past this.
 fn public(url: &Url) -> Result<(), WebSearchError> {
     let refuse = |why: &str| Err(WebSearchError::NotAllowed(format!("{url} {why}")));
     if !matches!(url.scheme(), "http" | "https") {
@@ -323,17 +326,33 @@ fn is_public(ip: IpAddr) -> bool {
                 // Carrier-grade NAT: Tailscale's addresses among them.
                 || (first == 100 && (second & 0xc0) == 64))
         }
-        IpAddr::V6(a) => match a.to_ipv4_mapped() {
-            Some(v4) => is_public(IpAddr::V4(v4)),
-            None => {
-                let first = a.segments()[0];
-                !(a.is_loopback()
-                    || a.is_unspecified()
-                    || a.is_multicast()
-                    || (first & 0xfe00) == 0xfc00
-                    || (first & 0xffc0) == 0xfe80)
+        IpAddr::V6(a) => {
+            // Mapped (`::ffff:x`) and the deprecated compatible (`::x`) both
+            // carry an IPv4; `::1` and `::` land on `0.0.0.x`, refused there.
+            if let Some(v4) = a.to_ipv4() {
+                return is_public(IpAddr::V4(v4));
             }
-        },
+            let seg = a.segments();
+            if seg[0] == 0x0064 && seg[1] == 0xff9b {
+                // The local-use prefix (RFC 8215) translates only to the
+                // IPv4s this machine's own network reaches, so it is never
+                // the web — whatever it carries.
+                if seg[2] == 0x0001 {
+                    return false;
+                }
+                // The well-known prefix reaches the IPv4 it carries (RFC 6052).
+                if seg[2..6].iter().all(|&s| s == 0) {
+                    let v4 = Ipv4Addr::new((seg[6] >> 8) as u8, seg[6] as u8, (seg[7] >> 8) as u8, seg[7] as u8);
+                    return is_public(IpAddr::V4(v4));
+                }
+            }
+            let first = seg[0];
+            !(a.is_loopback()
+                || a.is_unspecified()
+                || a.is_multicast()
+                || (first & 0xfe00) == 0xfc00
+                || (first & 0xffc0) == 0xfe80)
+        }
     }
 }
 
@@ -584,17 +603,24 @@ mod tests {
         for ip in [
             "127.0.0.1", "10.0.0.5", "172.16.3.4", "192.168.194.138", "169.254.169.254", "0.0.0.0", "100.100.1.1",
             "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1",
+            // The deprecated compatible form and NAT64 carry an IPv4 too.
+            "::127.0.0.1", "::10.0.0.5", "::7f00:1", "64:ff9b::7f00:1", "64:ff9b::a00:5", "64:ff9b::a9fe:a9fe",
+            // The local-use NAT64 prefix reaches this network's IPv4s.
+            "64:ff9b:1::7f00:1", "64:ff9b:1::a00:5", "64:ff9b:1::1",
         ] {
             assert!(!is_public(ip.parse().unwrap()), "{ip}");
         }
-        for ip in ["93.184.216.34", "1.1.1.1", "100.128.0.1", "2606:4700::1111"] {
+        for ip in ["93.184.216.34", "1.1.1.1", "100.128.0.1", "2606:4700::1111", "::ffff:1.1.1.1", "64:ff9b::808:808"] {
             assert!(is_public(ip.parse().unwrap()), "{ip}");
         }
     }
 
     #[test]
     fn a_private_or_non_web_address_is_refused_before_it_is_asked() {
-        for url in ["http://localhost:1420/", "http://127.0.0.1/", "http://[::1]/", "file:///etc/passwd", "ftp://example.com/"] {
+        for url in [
+            "http://localhost:1420/", "http://127.0.0.1/", "http://[::1]/", "http://[::127.0.0.1]/", "http://[64:ff9b::7f00:1]/",
+            "file:///etc/passwd", "ftp://example.com/",
+        ] {
             assert!(matches!(public(&Url::parse(url).unwrap()), Err(WebSearchError::NotAllowed(_))), "{url}");
         }
     }

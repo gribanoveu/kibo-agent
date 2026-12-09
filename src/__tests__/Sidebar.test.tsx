@@ -4,7 +4,7 @@ const opened: string[] = [];
 mock.module("@tauri-apps/plugin-opener", () => ({ openUrl: async (url: string) => void opened.push(url) }));
 mock.module("@tauri-apps/api/app", () => ({ getVersion: async () => "9.9.9-1" }));
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
-import { Sidebar } from "../components/Sidebar";
+import { Sidebar, type UpdateAbout } from "../components/Sidebar";
 import { PAGES, pagesShown } from "../components/pages";
 import type { ChatGroup, ChatSummary } from "../lib/savedChats";
 import { IS_MAC } from "../lib/shortcuts";
@@ -33,6 +33,7 @@ const sidebar = (
   chatActivity: Record<string, ChatActivity> = {},
   rows: ChatSummary[] = chats,
   groups: ChatGroup[] = [],
+  update?: UpdateAbout,
 ) =>
   render(
     <Sidebar
@@ -54,9 +55,9 @@ const sidebar = (
       onDeleteGroup={(id) => on.deleteGroup?.(id)}
       onDeleteChat={on.remove ?? (() => {})}
       onOpenSettings={() => {}}
-      onOnboardingAction={() => {}}
       themeSide={themeSide}
       onToggleTheme={on.toggleTheme ?? (() => {})}
+      update={update}
     />,
   );
 
@@ -64,7 +65,9 @@ const sidebar = (
 const rest = () => document.querySelector(".chat-rest")?.textContent ?? "";
 
 const pickFilter = (label: string) => {
-  fireEvent.click(screen.getByTitle("Which chats to list"));
+  // The trigger is a glyph, so it is found by where it stands — the search
+  // field's right end — not by a word; its tooltip names the filter in force.
+  fireEvent.click(document.querySelector(".sidebar-search .chip") as HTMLElement);
   fireEvent.click(screen.getByRole("option", { name: label }));
 };
 
@@ -81,6 +84,32 @@ describe("the chat list", () => {
     pickFilter("All");
     expect(screen.getByText("kept in view")).toBeTruthy();
     expect(screen.getByText("filed away")).toBeTruthy();
+  });
+
+  /// The trigger is a glyph, not a word: its tooltip is what names the filter
+  /// in force, so the state is readable without opening the menu at all.
+  test("the filter's trigger names the filter in force", () => {
+    sidebar();
+    const title = () => (document.querySelector(".sidebar-search .chip") as HTMLElement).getAttribute("title");
+    expect(title()).toBe("Active");
+    pickFilter("Archived");
+    expect(title()).toBe("Archived");
+  });
+
+  /// Each filter says what its own emptiness means: an archive with nothing in it
+  /// is not the same news as a working list whose every chat was put away.
+  test("says why the list is empty, by the filter it is empty under", () => {
+    const now = Date.now();
+    sidebar({}, "dark", {}, [{ id: "kept", title: "kept in view", updatedAt: now, archived: false }]);
+    pickFilter("Archived");
+    expect(screen.getByText("No archived chats.")).toBeTruthy();
+  });
+
+  test("says every chat here is archived when the working list holds none", () => {
+    const now = Date.now();
+    sidebar({}, "dark", {}, [{ id: "old", title: "filed away", updatedAt: now, archived: true }]);
+    pickFilter("Active");
+    expect(screen.getByText("Every chat here is archived.")).toBeTruthy();
   });
 
   /// The rest is one list in the order the store gives, under no day heading.
@@ -109,6 +138,20 @@ describe("the chat list", () => {
 
     fireEvent.keyDown(box, { code: "Escape", key: "Escape" });
     expect(screen.getByText("kept in view")).toBeTruthy();
+  });
+
+  /// A streamed reply scrolls the chat log, not the sidebar: only a scroll
+  /// of what holds the trigger closes its menu.
+  test("a row's menu survives an unrelated scroll, and its own list's scroll closes it", () => {
+    sidebar();
+    fireEvent.click(screen.getByTitle("More"));
+    expect(screen.getByRole("menu")).toBeTruthy();
+
+    fireEvent.scroll(screen.getByRole("textbox", { name: "Search chats" }));
+    expect(screen.getByRole("menu")).toBeTruthy();
+
+    fireEvent.scroll(document.querySelector(".group") as Element);
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
   test("archives from a row's menu, and an archived row offers to bring it back", () => {
@@ -404,7 +447,7 @@ describe("the account menu", () => {
   test("switches to the other theme, named by where it goes", () => {
     let toggled = 0;
     sidebar({ toggleTheme: () => toggled++ }, "dark");
-    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    fireEvent.click(screen.getByRole("button", { name: "Kibo Agent" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Light theme" }));
     expect(toggled).toBe(1);
     expect(screen.queryByRole("menu")).toBeNull();
@@ -412,13 +455,13 @@ describe("the account menu", () => {
 
   test("on the light side it offers the dark one", () => {
     sidebar({}, "light");
-    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    fireEvent.click(screen.getByRole("button", { name: "Kibo Agent" }));
     expect(screen.getByRole("menuitem", { name: "Dark theme" })).toBeTruthy();
   });
 
   test("opens the keyboard shortcuts, and Escape closes them", () => {
     sidebar();
-    fireEvent.click(screen.getByRole("button", { name: "Account" }));
+    fireEvent.click(screen.getByRole("button", { name: "Kibo Agent" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Keyboard shortcuts" }));
     expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeTruthy();
     expect(screen.getByText("Show or hide the sidebar")).toBeTruthy();
@@ -440,11 +483,84 @@ describe("the account menu", () => {
 describe("about", () => {
   test("shows the running version and where to download a new one", async () => {
     sidebar();
-    fireEvent.click(screen.getByRole("button", { name: /Account/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Kibo Agent/ }));
     fireEvent.click(screen.getByRole("menuitem", { name: /About Kibo Agent/ }));
     expect(await screen.findByText("Version 9.9.9-1")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Download page" }));
     expect(opened).toEqual(["https://github.com/gribanoveu/kibo-agent/releases"]);
+  });
+
+  test("About offers the release it knows, and goes to that release's page", async () => {
+    opened.length = 0;
+    const offered = {
+      version: "0.17.0",
+      notes: "- **Something new** — and more",
+      notesRu: "- Что нового",
+      size: 368628668,
+      link: "https://example.test/releases/v0.17.0",
+    };
+    const downloaded: string[] = [];
+    sidebar({}, "dark", {}, chats, [], {
+      latest: offered,
+      // What About is given is what it knows, not what the strip shows: this
+      // release was closed with «×» and must still be downloadable here.
+      state: { state: "available", update: offered },
+      checking: false,
+      onCheck: () => {},
+      onDownload: () => downloaded.push("download"),
+      onInstall: () => {},
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Kibo Agent/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /About Kibo Agent/ }));
+
+    expect(await screen.findByText("Kibo Agent 0.17.0 is available")).toBeTruthy();
+    // The announcement is a list, and the release's `**opener**` is the bold it
+    // asked for — the dashes and the asterisks are markdown, not the words shown.
+    const notes = screen.getByRole("dialog", { name: "About Kibo Agent" }).querySelector(".sidebar-about-notes");
+    expect(notes?.textContent).toBe("Something new — and more");
+    expect(notes?.querySelector("strong")?.textContent).toBe("Something new");
+
+    // One accent, in the footer: the step itself. Asking again is the icon by the
+    // version, and the release's page is the title.
+    const dialog = screen.getByRole("dialog", { name: "About Kibo Agent" });
+    expect(dialog.querySelectorAll(".btn-primary")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: /Download \(369 MB\)/ }));
+    expect(downloaded).toEqual(["download"]);
+    fireEvent.click(screen.getByRole("button", { name: /Kibo Agent 0\.17\.0 is available/ }));
+    expect(opened).toEqual(["https://example.test/releases/v0.17.0"]);
+  });
+
+  test("asking again is an icon beside the version, still while a check runs", () => {
+    const idle: UpdateAbout = { latest: null, state: null, checking: false, onCheck: () => {}, onDownload: () => {}, onInstall: () => {} };
+    let asked = 0;
+    const quiet = sidebar({}, "dark", {}, chats, [], { ...idle, onCheck: () => asked++ });
+    fireEvent.click(screen.getByRole("button", { name: /Kibo Agent/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /About Kibo Agent/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+    expect(asked).toBe(1);
+    quiet.unmount();
+
+    sidebar({}, "dark", {}, chats, [], { ...idle, checking: true });
+    fireEvent.click(screen.getByRole("button", { name: /Kibo Agent/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /About Kibo Agent/ }));
+    // A check in the air: the glyph says so and takes no second press.
+    expect((screen.getByRole("button", { name: "Checking…" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  /// The strip lives under the Agent chat's head only: in Chat mode and on a
+  /// page the dot on About's item is what says a release is waiting.
+  test("About's menu item wears a dot for a release the user has not closed", () => {
+    const idle: UpdateAbout = { latest: null, state: null, checking: false, onCheck: () => {}, onDownload: () => {}, onInstall: () => {} };
+    const dot = () => screen.getByRole("menuitem", { name: /About Kibo Agent/ }).querySelector(".user-menu-dot");
+
+    const quiet = sidebar({}, "dark", {}, chats, [], idle);
+    fireEvent.click(screen.getByRole("button", { name: /Kibo Agent/ }));
+    expect(dot()).toBeNull();
+    quiet.unmount();
+
+    sidebar({}, "dark", {}, chats, [], { ...idle, dot: true });
+    fireEvent.click(screen.getByRole("button", { name: /Kibo Agent/ }));
+    expect(dot()).toBeTruthy();
   });
 });
 
@@ -469,7 +585,6 @@ describe("pages", () => {
         onDeleteGroup={() => {}}
         onDeleteChat={() => {}}
         onOpenSettings={() => {}}
-        onOnboardingAction={() => {}}
         themeSide="dark"
         onToggleTheme={() => {}}
       />,
@@ -502,7 +617,11 @@ describe("pages", () => {
   test("an open page keeps the search and the list, with no chat marked open", () => {
     views("catalog");
     expect(screen.getByRole("textbox", { name: "Search chats" })).toBeTruthy();
-    expect(screen.getByText("Chats")).toBeTruthy();
+    // The filter shares the search field, at its right end, and the list is
+    // drawn under them.
+    expect(document.querySelector(".sidebar-search .chip")).toBeTruthy();
+    expect(screen.getByText("kept in view")).toBeTruthy();
+    expect(screen.queryByText("Chats")).toBeNull();
     expect(document.querySelector(".chat.active")).toBeNull();
   });
 });
@@ -538,7 +657,6 @@ describe("open folders", () => {
         onCloseFolder={on.close}
         onDeleteChat={() => {}}
         onOpenSettings={() => {}}
-        onOnboardingAction={() => {}}
         themeSide="dark"
         onToggleTheme={() => {}}
       />,
@@ -568,6 +686,103 @@ describe("open folders", () => {
     }
   });
 
+  /// A folder's long list shows four chats; "Show all" gives the rest, and a
+  /// search sees through the cap.
+  test("a folder shows its first four chats, the rest behind Show all", () => {
+    const many = Array.from({ length: 8 }, (_, i) => ({ id: `c${i}`, title: `chat ${i}`, updatedAt: 8 - i, archived: false }));
+    render(
+      <Sidebar
+        mode="agent"
+        onMode={() => {}}
+        pages={[]}
+        page={null}
+        onPage={() => {}}
+        sections={[{ path: "/work/api", chats: many }]}
+        groups={[]}
+        activeFolder="/work/api"
+        activeChat={null}
+        onSelectChat={() => {}}
+        onArchiveChat={() => {}}
+        onPinChat={() => {}}
+        onMoveChat={() => {}}
+        onCreateGroup={async () => ({})}
+        onRenameGroup={async () => ({})}
+        onDeleteGroup={() => {}}
+        onDeleteChat={() => {}}
+        onOpenSettings={() => {}}
+        themeSide="dark"
+        onToggleTheme={() => {}}
+      />,
+    );
+    expect(screen.getByText("chat 3")).toBeTruthy();
+    expect(screen.queryByText("chat 4")).toBeNull();
+
+    // A search finds a chat past the cap without expanding anything.
+    const box = screen.getByRole("textbox", { name: "Search chats" });
+    fireEvent.change(box, { target: { value: "chat 7" } });
+    expect(screen.getByText("chat 7")).toBeTruthy();
+    fireEvent.change(box, { target: { value: "" } });
+    expect(screen.queryByText("chat 7")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show all 8 chats" }));
+    expect(screen.getByText("chat 4")).toBeTruthy();
+    expect(screen.getByText("chat 7")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Show all 8 chats" })).toBeNull();
+  });
+
+  /// FO-1: a section's menu moves it among its neighbours; the edge one is
+  /// disabled, and the move is the view's (a callback, not a backend call).
+  test("a section's menu moves it up or down, the edge one disabled", () => {
+    const moves: [string, -1 | 1][] = [];
+    render(
+      <Sidebar
+        mode="agent"
+        onMode={() => {}}
+        pages={[]}
+        page={null}
+        onPage={() => {}}
+        sections={[
+          { path: "/a", chats: [] },
+          { path: "/b", chats: [] },
+          { path: "/c", chats: [] },
+        ]}
+        groups={[]}
+        activeFolder="/a"
+        activeChat={null}
+        onSelectChat={() => {}}
+        onArchiveChat={() => {}}
+        onPinChat={() => {}}
+        onMoveChat={() => {}}
+        onCreateGroup={async () => ({})}
+        onRenameGroup={async () => ({})}
+        onDeleteGroup={() => {}}
+        onCloseFolder={() => {}}
+        onMoveFolder={(folder, dir) => moves.push([folder, dir])}
+        onDeleteChat={() => {}}
+        onOpenSettings={() => {}}
+        themeSide="dark"
+        onToggleTheme={() => {}}
+      />,
+    );
+    const openMenu = (name: string) =>
+      fireEvent.click(within(screen.getByText(name).closest(".chat-workspace-head") as HTMLElement).getByTitle("More"));
+    const shut = () => fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
+
+    openMenu("b");
+    fireEvent.click(screen.getByRole("menuitem", { name: /Move up/ }));
+    expect(moves).toEqual([["/b", -1]]);
+    openMenu("b");
+    fireEvent.click(screen.getByRole("menuitem", { name: /Move down/ }));
+    expect(moves).toEqual([["/b", -1], ["/b", 1]]);
+
+    openMenu("a");
+    expect(screen.getByRole("menuitem", { name: /Move up/ }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("menuitem", { name: /Move down/ }).hasAttribute("disabled")).toBe(false);
+    shut();
+    openMenu("c");
+    expect(screen.getByRole("menuitem", { name: /Move down/ }).hasAttribute("disabled")).toBe(true);
+  });
+
   /// A linked worktree is a folder of its own, and its head says whose it is.
   test("a worktree's section says whose worktree it is", () => {
     render(
@@ -593,7 +808,6 @@ describe("open folders", () => {
         onDeleteGroup={() => {}}
         onDeleteChat={() => {}}
         onOpenSettings={() => {}}
-        onOnboardingAction={() => {}}
         themeSide="dark"
         onToggleTheme={() => {}}
       />,
@@ -632,7 +846,6 @@ describe("open folders", () => {
     expect(ops.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(ops).getByText("api chat")).toBeTruthy();
     expect(within(ops).getByText("web shipped")).toBeTruthy();
-    expect(ops.querySelector(".chat-folder-count")?.textContent).toBe("2");
     expect(within(section("api")).queryByText("api chat")).toBeNull();
     expect(within(section("api")).getByText("api loose")).toBeTruthy();
 
@@ -662,7 +875,6 @@ describe("open folders", () => {
         onDeleteGroup={() => {}}
         onDeleteChat={() => {}}
         onOpenSettings={() => {}}
-        onOnboardingAction={() => {}}
         themeSide="dark"
         onToggleTheme={() => {}}
       />,

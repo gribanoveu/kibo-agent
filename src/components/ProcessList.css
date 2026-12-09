@@ -3,7 +3,6 @@
   flex-direction: column;
   gap: 8px;
 }
-.process-list-empty,
 .process-list-error {
   color: var(--text-faint);
   font-size: var(--fs-sm);
@@ -138,7 +137,4 @@
 .process-tail.empty {
   color: var(--text-faint);
   font-family: var(--font-ui);
-}
-.process-tail::-webkit-scrollbar {
-  width: 6px;
 }

@@ -183,8 +183,10 @@ fn exchange(request: &Outgoing, trusted_cert: Option<&str>, jar: &dyn CookieJar,
     let headers = response.headers().iter().map(|(k, v)| (k.to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned())).collect();
     let url = hop.url;
     let length = response.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
-    // ureq's limit refuses the read after its last byte — the one that would find the end — so 10 MB whole needs one more.
-    let body = response.body_mut().with_config().limit(BODY_LIMIT + 1).read_to_vec().map_err(|e| match e {
+    // ureq 3.5 allows a body of exactly the limit and refuses the byte after it
+    // (`body::limit`), so the limit is the page's 10 MB itself. 3.4 refused the
+    // read that would have found the end, and this was `BODY_LIMIT + 1`.
+    let body = response.body_mut().with_config().limit(BODY_LIMIT).read_to_vec().map_err(|e| match e {
         ureq::Error::BodyExceedsLimit(_) => too_large(length),
         e => described(e, timeout),
     })?;

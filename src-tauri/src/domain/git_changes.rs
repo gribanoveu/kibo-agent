@@ -4,6 +4,8 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::domain::ui_text::UiText;
+
 /// One changed file. `path` is relative to the repository, which is also what
 /// staging it takes back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -120,3 +122,48 @@ pub enum GitChangesError {
     #[error("git: {0}")]
     Git(String),
 }
+
+impl UiText for GitChangesError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::NotARepository => "git_changes.not_a_repository",
+            Self::InvalidPath(_) => "git_changes.invalid_path",
+            Self::EmptyMessage => "git_changes.empty_message",
+            Self::UnknownRef(_) => "git_changes.unknown_ref",
+            Self::NothingStaged => "git_changes.nothing_staged",
+            Self::MissingIdentity => "git_changes.missing_identity",
+            Self::Read(_) => "git_changes.read",
+            Self::Git(_) => "git_changes.git",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::InvalidPath(path) => vec![("path", path.clone())],
+            Self::UnknownRef(reference) => vec![("reference", reference.clone())],
+            Self::Read(path) => vec![("path", path.clone())],
+            // Git's own words under our frame.
+            Self::Git(reason) => vec![("reason", reason.clone())],
+            Self::NotARepository | Self::EmptyMessage | Self::NothingStaged | Self::MissingIdentity => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl GitChangesError {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        vec![
+            Self::NotARepository,
+            Self::InvalidPath("a/../b".into()),
+            Self::EmptyMessage,
+            Self::UnknownRef("nope".into()),
+            Self::NothingStaged,
+            Self::MissingIdentity,
+            Self::Read("/x/a.rs".into()),
+            Self::Git("fatal: bad revision".into()),
+        ]
+    }
+}
+

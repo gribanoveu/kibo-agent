@@ -16,7 +16,7 @@
 //! the other's.
 
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use tauri::{AppHandle, Manager, Runtime, State};
@@ -27,8 +27,8 @@ use crate::domain::llm::{LlmMessage, LlmToolCall};
 use crate::domain::tools::{CodeSearchFn, Task, ToolPreview, ToolScope};
 use crate::domain::next_prompt::{self};
 use crate::domain::turn::{
-    ChatEventPayload, ChatEventSink, ChatStreamOutcome, ChatTurnEvent, PendingApproval, PendingToolCall, SteeringNote,
-    ToolCallDecision,
+    ChatEventPayload, ChatEventSink, ChatStreamOutcome, ChatTurnEvent, PausedTurn, PendingApproval, PendingToolCall, SteeringNote,
+    ToolCallDecision, TurnFailure, TurnRecovery,
 };
 use crate::services::ai_tools::preview;
 use crate::services::llm_chat::{self, Turn, TurnError};
@@ -38,12 +38,115 @@ use crate::services::mcp_servers::McpServers;
 use crate::domain::mcp::McpAnswer;
 use crate::infra::background::Processes;
 use crate::services::llm_session;
-use crate::services::turn_setup::{self, FolderHandles, FolderTurn};
+use crate::services::turn_setup::{self, FolderHandles, FolderTurn, TurnSetupError};
 use crate::services::workspace_index::WorkspaceIndex;
+use crate::domain::ui_error::UiError;
 
 use super::chat_events::chat_event_sink;
 
 use super::agent_state::{AgentState, SessionHandle, RunningTurn};
+
+/// What a start or a resume refuses with: a failure (admission, a closed
+/// folder), or a turn that failed with work to keep. Untagged, so the window
+/// tells the two apart by `recovery` (`src/lib/chat.ts`).
+#[derive(Debug, serde::Serialize)]
+#[serde(untagged)]
+pub enum ChatTurnError {
+    Message(UiError),
+    Failed(TurnFailure),
+}
+
+/// A refusal on its way out of a command with no turn behind it.
+impl From<UiError> for ChatTurnError {
+    fn from(error: UiError) -> Self {
+        Self::Message(error)
+    }
+}
+
+impl ChatTurnError {
+    /// The message a window shows, whichever kind this is.
+    pub fn message(&self) -> &str {
+        match self {
+            Self::Message(message) => &message.message,
+            Self::Failed(failure) => &failure.message.message,
+        }
+    }
+}
+
+/// The chat's request markers: the previous fingerprint lives in the
+/// session, across turns; the row goes to the call log's database, hashes
+/// and numbers only. The adapter is the one place that knows the chat and
+/// the turn — the loop knows neither.
+struct ChatMarkers {
+    session: Arc<SessionHandle>,
+    chat_id: String,
+    turn_id: String,
+}
+
+impl crate::domain::request_marker::RequestMarkers for ChatMarkers {
+    fn previous(&self) -> Option<crate::domain::request_marker::RequestFingerprint> {
+        self.session.last_request.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+    }
+
+    fn record(&self, record: crate::domain::request_marker::RequestRecord) {
+        *self.session.last_request.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(record.fingerprint.clone());
+        if let Some(anchor) = crate::domain::request_marker::Anchor::of(&record) {
+            *self.session.last_anchor.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(anchor);
+        }
+        crate::infra::tool_call_log::append_request(&self.chat_id, &self.turn_id, &record);
+    }
+
+    fn last_anchor(&self) -> Option<crate::domain::request_marker::Anchor> {
+        self.session.last_anchor.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+    }
+}
+
+/// The turn's journal on disk: the history's tail after each completed
+/// round, the whole of it after a rewrite. Best-effort — a row that cannot
+/// be written costs crash protection, never the turn. `len` is the count
+/// of messages already journaled, read back on a resume so the tail is
+/// counted from where the pause left it.
+struct ChatJournal {
+    chat_id: String,
+    turn_id: String,
+    len: AtomicUsize,
+}
+
+impl ChatJournal {
+    /// The count is read from the store: a resume picks the tail up from
+    /// where the pause left it, not from zero. A store that cannot be read
+    /// gives no journal at all for this turn — counting from zero would
+    /// journal the whole history as a tail and duplicate it on recovery.
+    fn new(chat_id: String, turn_id: String) -> Option<Self> {
+        let count = crate::infra::chat_store::journal_message_count(&chat_id, &turn_id).ok()?;
+        Some(Self { chat_id, turn_id, len: AtomicUsize::new(count) })
+    }
+}
+
+impl crate::domain::turn_journal::TurnJournal for ChatJournal {
+    fn len(&self) -> usize {
+        self.len.load(Ordering::SeqCst)
+    }
+
+    fn append(&self, messages: &[LlmMessage]) {
+        if messages.is_empty() {
+            return;
+        }
+        // A row that cannot be serialized is not written and not counted:
+        // a null body the replay would skip must not move the tail past it.
+        let Ok(body) = serde_json::to_value(messages) else { return };
+        if crate::infra::chat_store::journal_append(&self.chat_id, &self.turn_id, "append", &body, messages.len()).is_ok() {
+            self.len.fetch_add(messages.len(), Ordering::SeqCst);
+        }
+    }
+
+    fn snapshot(&self, history: &[LlmMessage]) {
+        let Ok(body) = serde_json::to_value(history) else { return };
+        if crate::infra::chat_store::journal_append(&self.chat_id, &self.turn_id, "snapshot", &body, history.len()).is_ok() {
+            self.len.store(history.len(), Ordering::SeqCst);
+        }
+    }
+}
 
 /// Starts a fresh turn and resolves when it ends, pauses, or is stopped.
 ///
@@ -59,7 +162,7 @@ pub async fn chat_start<R: Runtime>(
     todos: Vec<Task>,
     plan: Option<String>,
     workspace: Option<String>,
-) -> Result<ChatStreamOutcome, String> {
+) -> Result<ChatStreamOutcome, ChatTurnError> {
     let state = state.inner().clone();
     let (workspace, worktree_base) = state.chat_workspace_in(&chat_id, workspace.as_deref())?;
     let session = state.session(&chat_id);
@@ -73,7 +176,10 @@ pub async fn chat_start<R: Runtime>(
     // before it starts.
     session.cancel.store(false, Ordering::SeqCst);
     session.begin_turn(state.mode());
-    crate::infra::daily_metrics::record(&[(crate::domain::metrics::Metric::Prompts, "", 1)]);
+    // The prompt is counted even if the turn's setup then fails. The counter
+    // opens SQLite and waits on its lock, so it runs off the loop, detached:
+    // best-effort, and nothing downstream reads it.
+    tauri::async_runtime::spawn_blocking(|| crate::infra::daily_metrics::record(&[(crate::domain::metrics::Metric::Prompts, "", 1)]));
     run_off_the_event_loop(app, state, session, running, turn_id, chat_id, workspace, worktree_base, plan, move |turn| {
         llm_chat::stream(turn, messages, todos)
     })
@@ -91,18 +197,22 @@ pub async fn chat_resume<R: Runtime>(
     checkpoint: PendingApproval,
     decisions: Vec<ToolCallDecision>,
     plan: Option<String>,
-) -> Result<ChatStreamOutcome, String> {
+) -> Result<ChatStreamOutcome, ChatTurnError> {
     let state = state.inner().clone();
     let (workspace, worktree_base) = state.chat_workspace(&chat_id)?;
     let session = state.session(&chat_id);
+    // The question is answered: the wait ends when the turn runs, and a refused
+    // admission gives the whole card back — the checkpoint with the journal id
+    // its resume writes on.
+    let paused = PausedTurn { turn_id: turn_id.clone(), checkpoint: checkpoint.clone() };
     let running = state.begin_resume(&chat_id, parallel_limit(), &workspace)?;
     if let Err(closed) = state.still_open(&workspace) {
         // `begin_resume` took the card's pause: given back while the turn
         // still counts as running, so no fresh start slips in between and
         // orphans the card.
-        session.paused.store(true, std::sync::atomic::Ordering::SeqCst);
+        session.set_paused(Some(paused));
         drop(running);
-        return Err(closed);
+        return Err(ChatTurnError::Message(closed));
     }
     run_off_the_event_loop(app, state, session, running, turn_id, chat_id, workspace, worktree_base, plan, move |turn| {
         llm_chat::resume(turn, checkpoint, decisions)
@@ -119,8 +229,8 @@ pub async fn chat_preview(
     chat_id: String,
     calls: Vec<PendingToolCall>,
     state: State<'_, Arc<AgentState>>,
-) -> Result<Vec<ToolPreview>, String> {
-    let (workspace, _) = state.chat_workspace(&chat_id)?;
+) -> Result<Vec<ToolPreview>, UiError> {
+    let (workspace, worktree_base) = state.chat_workspace(&chat_id)?;
     let calls: Vec<LlmToolCall> = calls
         .into_iter()
         .map(|call| LlmToolCall {
@@ -131,8 +241,8 @@ pub async fn chat_preview(
         .collect();
     // Reads the files the calls would change, and diffs them.
     super::blocking(move || {
-        let scope = ToolScope::new(&workspace).map_err(|e| e.to_string())?;
-        Ok::<_, String>(preview::preview_round(&scope, &calls))
+        let scope = ToolScope::new(&workspace).map_err(UiError::raw)?;
+        Ok::<_, UiError>(preview::preview_round(&scope, &calls, worktree_base.as_deref()))
     })
     .await
 }
@@ -165,18 +275,23 @@ pub async fn chat_compact<R: Runtime>(
     chat_id: String,
     app: AppHandle<R>,
     state: State<'_, Arc<AgentState>>,
-) -> Result<Option<CompactedHistory>, String> {
-    let workspace = state.chat_prompt_workspace(&chat_id)?;
-    let frame = next_request_frame(&app, &state, workspace);
+) -> Result<Option<CompactedHistory>, UiError> {
+    let state = Arc::clone(&state);
     let sink = chat_event_sink(&app, turn_id);
     // A summary is an ordinary request to the provider, and a request on the
-    // IPC loop freezes every other command for its duration.
+    // IPC loop freezes every other command for its duration. The measurement
+    // waits too — it reads the chat record, probes the shell and reads the
+    // marker row — so it all happens off the loop, as `chat_context_usage`.
     tauri::async_runtime::spawn_blocking(move || {
-        let session = llm_session::resolve_for(None, Some(&chat_id)).map_err(|e| e.to_string())?;
-        compact(&session, frame, &messages, force, sink)
+        let workspace = state.chat_prompt_workspace(&chat_id)?;
+        let session = llm_session::resolve_for(None, Some(&chat_id)).map_err(UiError::from)?;
+        let (frame, system, tools) = next_request_frame(&app, &state, workspace, &messages, session.context_limit);
+        let anchor = chat_anchor(&state, &chat_id);
+        let current = crate::domain::request_marker::fingerprint(&system, &tools, &messages);
+        compact_anchored(&session, frame, &messages, force, sink, anchor.as_ref(), &current)
     })
     .await
-    .map_err(|e| format!("the compaction thread failed: {e}"))?
+    .map_err(|e| UiError::internal(format!("the compaction thread failed: {e}")))?
 }
 
 /// Folds the older history when the next request is worth it — or at once,
@@ -188,25 +303,39 @@ pub(super) fn compact(
     messages: &[LlmMessage],
     force: bool,
     sink: ChatEventSink,
-) -> Result<Option<CompactedHistory>, String> {
+) -> Result<Option<CompactedHistory>, UiError> {
+    compact_anchored(session, frame, messages, force, sink, None, &crate::domain::request_marker::RequestFingerprint::empty())
+}
+
+/// The same pass with the provider's anchor: the threshold decides on the
+/// anchored total, so a fold fires at the real share of the window (docs/60).
+pub(super) fn compact_anchored(
+    session: &llm_session::LlmSession,
+    frame: RequestFrame,
+    messages: &[LlmMessage],
+    force: bool,
+    sink: ChatEventSink,
+    anchor: Option<&crate::domain::request_marker::Anchor>,
+    current: &crate::domain::request_marker::RequestFingerprint,
+) -> Result<Option<CompactedHistory>, UiError> {
     let started = || sink(ChatTurnEvent { seq: 1, round: 0, target_id: None, event: ChatEventPayload::HistoryCompacting });
-    context_compaction::compact_if_needed(session, frame, messages, force, &started)
+    context_compaction::anchored_compact_if_needed(session, frame, messages, force, &started, anchor, current)
         .map(|compacted| compacted.map(|c| CompactedHistory { history: c.history, folded: c.folded }))
-        .map_err(|e| e.to_string())
+        .map_err(UiError::from)
 }
 
 /// The message that stands for the part of a chat being rewound away from —
 /// `messages`, from the rewound message on — for the window to add after the
 /// conversation it keeps. `None` when the summary came back empty.
 #[tauri::command]
-pub async fn chat_branch_summary(messages: Vec<LlmMessage>, chat_id: String) -> Result<Option<LlmMessage>, String> {
+pub async fn chat_branch_summary(messages: Vec<LlmMessage>, chat_id: String) -> Result<Option<LlmMessage>, UiError> {
     // A request to the provider: off the IPC loop, as a compaction's.
     tauri::async_runtime::spawn_blocking(move || {
-        let session = llm_session::resolve_for(None, Some(&chat_id)).map_err(|e| e.to_string())?;
-        context_compaction::summarize_branch(&session, &messages).map_err(|e| e.to_string())
+        let session = llm_session::resolve_for(None, Some(&chat_id)).map_err(UiError::from)?;
+        context_compaction::summarize_branch(&session, &messages).map_err(UiError::from)
     })
     .await
-    .map_err(|e| format!("the summary thread failed: {e}"))?
+    .map_err(|e| UiError::internal(format!("the summary thread failed: {e}")))?
 }
 
 /// What the next request will cost, for the window's meter.
@@ -218,26 +347,49 @@ pub async fn chat_branch_summary(messages: Vec<LlmMessage>, chat_id: String) -> 
 /// list and saves the first as the pin; the frame reads the rules, skills and
 /// the repository.
 #[tauri::command]
-pub async fn chat_context_usage(
+pub async fn chat_context_usage<R: Runtime>(
     messages: Vec<LlmMessage>,
     chat_id: String,
-    app: AppHandle,
+    app: AppHandle<R>,
     state: State<'_, Arc<AgentState>>,
-) -> Result<ContextUsage, String> {
-    let workspace = state.chat_prompt_workspace(&chat_id)?;
+) -> Result<ContextUsage, UiError> {
     let state = Arc::clone(&state);
     super::blocking(move || {
-        let session = llm_session::resolve(None).map_err(|e| e.to_string())?;
-        Ok::<_, String>(context_compaction::usage(&session, next_request_frame(&app, &state, workspace), &messages))
+        let workspace = state.chat_prompt_workspace(&chat_id)?;
+        // The chat's own provider: the meter measures the session the turn
+        // will actually use (docs/64-chat-model.md).
+        let session = llm_session::resolve_for(None, Some(&chat_id)).map_err(UiError::from)?;
+        let (frame, system, tools) = next_request_frame(&app, &state, workspace, &messages, session.context_limit);
+        let anchor = chat_anchor(&state, &chat_id);
+        let current = crate::domain::request_marker::fingerprint(&system, &tools, &messages);
+        Ok::<_, UiError>(context_compaction::anchored_usage(&session, frame, &messages, anchor.as_ref(), &current))
     })
     .await
 }
 
 /// What the next turn of the open window will send in front of the
 /// conversation ([`turn_setup::next_folder_frame`]), in the mode picked now.
-fn next_request_frame<R: Runtime>(app: &AppHandle<R>, state: &AgentState, workspace: Option<PathBuf>) -> RequestFrame {
+fn next_request_frame<R: Runtime>(
+    app: &AppHandle<R>,
+    state: &AgentState,
+    workspace: Option<PathBuf>,
+    history: &[LlmMessage],
+    context_limit: Option<u32>,
+) -> (RequestFrame, Vec<LlmMessage>, Vec<crate::domain::llm::LlmToolDefinition>) {
     let servers = app.try_state::<Arc<McpServers>>();
-    turn_setup::next_folder_frame(workspace.as_deref(), state.mode(), servers.as_ref().map(|s| s.as_ref()))
+    turn_setup::next_folder_frame(workspace.as_deref(), state.mode(), servers.as_ref().map(|s| s.as_ref()), history, context_limit)
+}
+
+/// The chat's anchor for the meter: the session's last costed request, or the
+/// marker row after a reopen or a restart (docs/60).
+fn chat_anchor(state: &AgentState, chat_id: &str) -> Option<crate::domain::request_marker::Anchor> {
+    state
+        .session(chat_id)
+        .last_anchor
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+        .or_else(|| crate::infra::tool_call_log::last_anchor(chat_id))
 }
 
 /// Journals the turn `turn_id` for the next-prompt model: its input, built
@@ -250,7 +402,7 @@ pub async fn next_prompt_log(
     turn_id: String,
     user: String,
     state: State<'_, Arc<AgentState>>,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, UiError> {
     let Some(finished) = state.session(&chat_id).take_finished(&turn_id) else {
         return Ok(None);
     };
@@ -260,7 +412,7 @@ pub async fn next_prompt_log(
 
 /// What the user sent after the journaled turn `id`.
 #[tauri::command]
-pub async fn next_prompt_sent(id: String, text: String) -> Result<(), String> {
+pub async fn next_prompt_sent(id: String, text: String) -> Result<(), UiError> {
     super::blocking(move || crate::infra::next_prompt_log::record_sent(&id, &next_prompt::clean(&text, &home()))).await
 }
 
@@ -271,11 +423,11 @@ fn home() -> String {
 /// The window's answer to an MCP server's question, by the id the question
 /// came with. A question no longer open — its call stopped — is said to be.
 #[tauri::command]
-pub fn chat_answer_mcp_question(id: String, answer: McpAnswer, questions: State<'_, Arc<McpQuestions>>) -> Result<(), String> {
+pub fn chat_answer_mcp_question(id: String, answer: McpAnswer, questions: State<'_, Arc<McpQuestions>>) -> Result<(), UiError> {
     if questions.answer(&id, answer) {
         Ok(())
     } else {
-        Err("the question is no longer open: its call has ended".into())
+        Err(crate::domain::turn::DecisionError::Closed.into())
     }
 }
 
@@ -286,7 +438,7 @@ pub fn chat_answer_mcp_question(id: String, answer: McpAnswer, questions: State<
 pub fn chat_cancel(chat_id: String, state: State<'_, Arc<AgentState>>) {
     let session = state.session(&chat_id);
     session.cancel.store(true, Ordering::SeqCst);
-    session.paused.store(false, Ordering::SeqCst);
+    session.set_paused(None);
 }
 
 /// Queues something the user typed while the turn was running. The id comes
@@ -396,7 +548,7 @@ async fn run_off_the_event_loop<R, F>(
     worktree_base: Option<String>,
     plan: Option<String>,
     run: F,
-) -> Result<ChatStreamOutcome, String>
+) -> Result<ChatStreamOutcome, ChatTurnError>
 where
     R: Runtime,
     F: FnOnce(&Turn) -> Result<ChatStreamOutcome, TurnError> + Send + 'static,
@@ -424,10 +576,23 @@ where
             .map(|board| Arc::clone(&board) as Arc<dyn crate::domain::board::TaskBoard>),
         mongo: mongo_servers_of(&app),
         http: Some(http_stands_of(&app, &chat_id)),
+        pull_requests: app
+            .try_state::<Arc<crate::services::pull_requests::PullRequests>>()
+            .map(|prs| Arc::clone(&prs) as Arc<dyn crate::domain::code_host::AgentPullRequests>),
+        markers: Some(Arc::new(ChatMarkers {
+            session: Arc::clone(&session),
+            chat_id: chat_id.clone(),
+            turn_id: turn_id.clone(),
+        })),
+        // Built on the turn's thread below: its count is read from the store.
+        journal: None,
     };
 
     tauri::async_runtime::spawn_blocking(move || {
-        let handles = FolderHandles { search: searcher_of(&app, &workspace), ..handles };
+        // Built here, off the event loop: its count is read from the store.
+        let journal: Option<Arc<dyn crate::domain::turn_journal::TurnJournal>> =
+            ChatJournal::new(chat_id.clone(), turn_id.clone()).map(|j| Arc::new(j) as Arc<dyn crate::domain::turn_journal::TurnJournal>);
+        let handles = FolderHandles { search: searcher_of(&app, &workspace), journal, ..handles };
         let emit = chat_event_sink(&app, turn_id.clone());
         let observed = Arc::clone(&session);
         let events: ChatEventSink = Arc::new(move |event: ChatTurnEvent| {
@@ -440,6 +605,7 @@ where
         let parallel = || state.parallel_chats(&chat_id, &workspace);
         let folder = FolderTurn {
             chat_id: &chat_id,
+            turn_id: &turn_id,
             workspace: &workspace,
             mode,
             approval,
@@ -451,13 +617,29 @@ where
             parallel: &parallel,
             worktree_base: worktree_base.as_deref(),
         };
-        let outcome = turn_setup::run_in_folder(folder, handles, run).map_err(|e| e.to_string())?;
-        session.paused.store(matches!(&outcome, ChatStreamOutcome::PendingApproval(_)), Ordering::SeqCst);
+        let outcome = turn_setup::run_in_folder(folder, handles, run).map_err(|e| match e {
+            // The one failure that keeps the turn's work: the window saves
+            // this history, checklist and plan as it saves a finished turn.
+            TurnSetupError::Turn(TurnError::Failed { error, history, todos, plan }) => {
+                ChatTurnError::Failed(TurnFailure {
+                    message: error.into(),
+                    recovery: Some(TurnRecovery { history, todos, plan }),
+                })
+            }
+            other => ChatTurnError::Message(other.into()),
+        })?;
+        // The card's checkpoint is the window's to draw — and kept here too, so
+        // a window that goes away finds the question again (`chat_load`), with
+        // the journal id the resume must go on writing.
+        session.set_paused(match &outcome {
+            ChatStreamOutcome::PendingApproval(checkpoint) => Some(PausedTurn { turn_id: turn_id.clone(), checkpoint: checkpoint.clone() }),
+            _ => None,
+        });
         session.end_turn(turn_id, &outcome);
         Ok(outcome)
     })
     .await
-    .map_err(|e| format!("the turn thread failed: {e}"))?
+    .map_err(|e| ChatTurnError::Message(UiError::internal(format!("the turn thread failed: {e}"))))?
 }
 
 #[cfg(test)]
@@ -489,7 +671,7 @@ mod tests {
                 None,
                 None,
             ));
-            assert!(matches!(&started, Err(e) if e.contains("not an open folder")), "{started:?}");
+            assert!(matches!(&started, Err(e) if e.message().contains("not an open folder")), "{started:?}");
             let checkpoint = PendingApproval {
                 history: vec![LlmMessage::user("hi")],
                 round: 1,
@@ -508,7 +690,7 @@ mod tests {
                 Vec::new(),
                 None,
             ));
-            assert!(matches!(&resumed, Err(e) if e.contains("not an open folder")), "{resumed:?}");
+            assert!(matches!(&resumed, Err(e) if e.message().contains("not an open folder")), "{resumed:?}");
             assert!(state.root_is_idle(&closed), "the refused turn left its mark");
         });
     }
@@ -548,6 +730,46 @@ mod tests {
     use crate::testing::temp_dir;
     
 
+    /// CM-2: the meter measures the chat's own provider — its context window,
+    /// not the active provider's.
+    #[test]
+    fn the_meter_measures_the_chats_own_provider() {
+        crate::testing::with_app_dir("cmd-chat-meter-pin", || {
+            use crate::domain::settings::{AppSettings, LlmSettings, ProviderConfig};
+            let provider = |id: &str, limit: u32| ProviderConfig {
+                id: id.into(),
+                base_url: format!("https://{id}.example/v1"),
+                model: Some("m".into()),
+                context_limit: Some(limit),
+                ..Default::default()
+            };
+            crate::infra::settings_store::save(&AppSettings {
+                llm: LlmSettings {
+                    active_provider_id: Some("b".into()),
+                    providers: vec![provider("a", 111_111), provider("b", 222_222)],
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .unwrap();
+            crate::infra::llm_credentials_store::save_api_key("a", "sk-a").unwrap();
+            let root = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-chat-meter-pin-root")).unwrap();
+            crate::infra::chat_store::save("c1", &root.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
+            crate::infra::chat_store::set_model("c1", &crate::domain::chat_record::ChatModel { provider: "a".into(), model: Some("m".into()) }).unwrap();
+            let state = state();
+            state.register_open(root);
+            let app = tauri::test::mock_app();
+            app.manage(state);
+
+            let usage = tauri::async_runtime::block_on(chat_context_usage(
+                vec![LlmMessage::user("hi")], "c1".into(), app.handle().clone(), app.state(),
+            ))
+            .unwrap();
+
+            assert_eq!(usage.limit, Some(111_111), "the chat's provider's window, not the active one's");
+        });
+    }
+
     /// So is a compaction's summary, "Compact now" or before a message.
     #[test]
     fn a_compaction_counts_under_its_chat() {
@@ -580,6 +802,23 @@ mod tests {
         Arc::new(AgentState::default())
     }
 
+    /// A card waiting for its answer: the checkpoint a pause leaves in the
+    /// chat's handle, with the turn its resume goes on writing.
+    fn paused() -> PausedTurn {
+        PausedTurn {
+            turn_id: "c1/turn-1".into(),
+            checkpoint: PendingApproval {
+                history: vec![LlmMessage::user("go")],
+                round: 1,
+                budget_used: 0,
+                event_seq: 0,
+                calls: Vec::new(),
+                todos: Vec::new(),
+                reads: Default::default(),
+            },
+        }
+    }
+
     #[test]
     fn a_background_chat_saves_under_its_own_checkout() {
         crate::testing::with_app_dir("cmd-chat-save-own-root", || {
@@ -597,6 +836,7 @@ mod tests {
                 vec![LlmMessage::user("hi"), LlmMessage::assistant("done")],
                 serde_json::json!([]),
                 Vec::new(),
+                None,
                 None,
                 None,
                 None,
@@ -628,6 +868,7 @@ mod tests {
                 arguments: r#"{"path":"a.txt","content":"after\n"}"#.into(),
                 requires_confirmation: true,
                 reason: None,
+                note: None,
             };
             let shown = tauri::async_runtime::block_on(chat_preview("c1".into(), vec![call], app.state())).unwrap();
             let ToolPreview::Diff { diff, .. } = &shown[0] else { panic!("a write has a diff: {shown:?}") };
@@ -640,7 +881,7 @@ mod tests {
                 round: 1,
                 budget_used: 0,
                 event_seq: 0,
-                calls: vec![PendingToolCall { id: "w1".into(), name: "readFile".into(), arguments: r#"{"path":"a.txt"}"#.into(), requires_confirmation: true, reason: None }],
+                calls: vec![PendingToolCall { id: "w1".into(), name: "readFile".into(), arguments: r#"{"path":"a.txt"}"#.into(), requires_confirmation: true, reason: None, note: None }],
                 todos: Vec::new(),
                 reads: Default::default(),
             };
@@ -672,8 +913,8 @@ mod tests {
             let state = state();
             state.set_workspace_for_test(other.clone());
             let app = tauri::test::mock_app();
-            let other_frame = next_request_frame(app.handle(), &state, Some(other));
-            let own_frame = next_request_frame(app.handle(), &state, Some(own));
+            let other_frame = next_request_frame(app.handle(), &state, Some(other), &[], None).0;
+            let own_frame = next_request_frame(app.handle(), &state, Some(own), &[], None).0;
             app.manage(state);
             let mut history: Vec<_> = (0..40).map(|i| if i % 2 == 0 { LlmMessage::user(format!("question {i}")) } else { LlmMessage::assistant(format!("answer {i}")) }).collect();
             // Just under the threshold without the saved folder's rules, just
@@ -699,10 +940,10 @@ mod tests {
         let app = tauri::test::mock_app();
         app.manage(Arc::clone(&state));
 
-        state.session("c1").paused.store(true, Ordering::SeqCst);
+        state.session("c1").set_paused(Some(paused()));
         chat_cancel("c1".into(), app.state());
         assert!(state.session("c1").cancel.load(Ordering::SeqCst));
-        assert!(!state.session("c1").paused.load(Ordering::SeqCst), "stop releases a chat whose card was lost");
+        assert!(!state.session("c1").is_paused(), "stop releases a chat whose card was lost");
         assert!(!state.session("c2").cancel.load(Ordering::SeqCst), "the other chat's turn runs on");
 
         let id = chat_steer("use the helper".into(), None, None, "c2".into(), app.state());
@@ -805,6 +1046,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             ))
             .unwrap();
             assert_eq!(crate::infra::chat_store::load("c1").unwrap().workspace, a.display().to_string(), "filed under A");
@@ -836,6 +1078,7 @@ mod tests {
                 None,
                 None,
                 typed_in.clone(),
+                None,
             ))
             .unwrap();
             assert_eq!(crate::infra::chat_store::load("n1").unwrap().workspace, a.display().to_string(), "saved under A");
@@ -859,7 +1102,7 @@ mod tests {
 
             assert!(state.unregister_if_idle(&a));
             let refused = start("n3", typed_in).expect_err("A is closed");
-            assert!(refused.contains("not an open folder"), "{refused}");
+            assert!(refused.message().contains("not an open folder"), "{refused:?}");
         });
     }
 
@@ -942,7 +1185,7 @@ mod tests {
                 round: 1,
                 budget_used: 0,
                 event_seq: 0,
-                calls: vec![PendingToolCall { id: "w1".into(), name: "readFile".into(), arguments: "{\"path\":\"a.txt\"}".into(), requires_confirmation: true, reason: None }],
+                calls: vec![PendingToolCall { id: "w1".into(), name: "readFile".into(), arguments: "{\"path\":\"a.txt\"}".into(), requires_confirmation: true, reason: None, note: None }],
                 todos: Vec::new(),
                 reads: Default::default(),
             };
@@ -960,6 +1203,149 @@ mod tests {
                 None,
             ));
             assert!(matches!(outcome, Ok(ChatStreamOutcome::Cancelled(_))), "{outcome:?}");
+        });
+    }
+
+    /// TJ-4: the journal adapter counts from the store — a resume appends
+    /// the tail from where the pause left it — and its writes land as rows.
+    #[test]
+    fn the_journal_adapter_counts_from_the_store_and_writes_rows() {
+        use crate::domain::turn_journal::TurnJournal;
+        crate::testing::with_app_dir("cmd-journal-adapter", || {
+            let msg = |text: &str| serde_json::to_value(vec![LlmMessage::user(text)]).unwrap();
+            crate::infra::chat_store::journal_append("c1", "t1", "snapshot", &msg("go"), 1).unwrap();
+            crate::infra::chat_store::journal_append("c1", "t1", "append", &msg("a"), 1).unwrap();
+            crate::infra::chat_store::journal_append("c1", "t1", "append", &msg("b"), 1).unwrap();
+
+            let journal = ChatJournal::new("c1".into(), "t1".into()).expect("the store reads");
+            assert_eq!(journal.len(), 3, "the pause left three messages journaled");
+            journal.append(&[LlmMessage::user("next")]);
+            assert_eq!(journal.len(), 4);
+            assert_eq!(crate::infra::chat_store::journal_message_count("c1", "t1").unwrap(), 4);
+            journal.snapshot(&[LlmMessage::user("folded")]);
+            assert_eq!(journal.len(), 1);
+            assert_eq!(crate::infra::chat_store::journal_message_count("c1", "t1").unwrap(), 1);
+        });
+    }
+
+    /// TJ-3: the adapter keeps the fingerprint across turns — the next
+    /// turn's first request compares with the last turn's last — and the
+    /// row lands on disk under the chat and turn that wrote it.
+    #[test]
+    fn the_chat_markers_remember_across_turns_and_write_the_row() {
+        use crate::domain::request_marker::{RequestFingerprint, RequestRecord, RequestMarkers};
+        crate::testing::with_app_dir("cmd-markers", || {
+            let session = Arc::new(SessionHandle::default());
+            let fp = |system: &str| RequestFingerprint { system: system.into(), tools: "t".into(), messages: vec![] };
+            let record = |system: &str| RequestRecord { round: 1, provider_id: "p".into(), model: "m".into(), usage: None, fingerprint: fp(system), cause: None };
+            let first = ChatMarkers { session: Arc::clone(&session), chat_id: "c1".into(), turn_id: "c1/turn-1".into() };
+            assert!(first.previous().is_none());
+            first.record(record("s1"));
+            // A new turn of the same chat compares with the previous turn's last.
+            let second = ChatMarkers { session: Arc::clone(&session), chat_id: "c1".into(), turn_id: "c1/turn-2".into() };
+            assert_eq!(second.previous(), Some(fp("s1")));
+            second.record(record("s2"));
+            assert_eq!(second.previous(), Some(fp("s2")));
+            // Another chat's session remembers nothing of this one.
+            let other = ChatMarkers { session: Arc::new(SessionHandle::default()), chat_id: "c2".into(), turn_id: "c2/turn-1".into() };
+            assert!(other.previous().is_none());
+            // CU-2: the anchor is the last request that reported its cost, and
+            // it too survives the turn boundary; a request with no usage keeps it.
+            assert!(second.last_anchor().is_none());
+            let costed = RequestRecord {
+                usage: Some(crate::domain::llm::ChatUsage { prompt_tokens: 500, completion_tokens: 2, total_tokens: 502, cached_tokens: 0 }),
+                ..record("s3")
+            };
+            second.record(costed);
+            let third = ChatMarkers { session: Arc::clone(&session), chat_id: "c1".into(), turn_id: "c1/turn-3".into() };
+            assert_eq!(third.last_anchor().map(|a| a.prompt_tokens), Some(500));
+            third.record(record("s4"));
+            assert_eq!(third.last_anchor().map(|a| a.prompt_tokens), Some(500), "a request with no usage keeps the anchor");
+            assert!(other.last_anchor().is_none());
+
+            let conn = rusqlite::Connection::open(crate::infra::app_dir::ensure().unwrap().join("tool_calls.db")).unwrap();
+            let rows: Vec<(String, String)> = conn
+                .prepare("SELECT chat_id, turn_id FROM requests ORDER BY id")
+                .unwrap()
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            assert_eq!(rows, vec![("c1".to_string(), "c1/turn-1".to_string()), ("c1".to_string(), "c1/turn-2".to_string()), ("c1".to_string(), "c1/turn-2".to_string()), ("c1".to_string(), "c1/turn-3".to_string())]);
+        });
+    }
+
+    /// CU-3: the meter's anchor is the session's last costed request, and the
+    /// marker row when the session has none — a reopen or a restart.
+    #[test]
+    fn the_meter_anchor_falls_back_to_the_marker_row() {
+        use crate::domain::llm::ChatUsage;
+        use crate::domain::request_marker::{RequestFingerprint, RequestRecord, RequestMarkers};
+        crate::testing::with_app_dir("cmd-anchor-fallback", || {
+            let state = state();
+            assert!(chat_anchor(&state, "c1").is_none());
+            let record = RequestRecord {
+                round: 1,
+                provider_id: "p".into(),
+                model: "m".into(),
+                usage: Some(ChatUsage { prompt_tokens: 500, completion_tokens: 0, total_tokens: 500, cached_tokens: 0 }),
+                fingerprint: RequestFingerprint { system: "s".into(), tools: "t".into(), messages: vec![] },
+                cause: None,
+            };
+            crate::infra::tool_call_log::append_request("c1", "t1", &record);
+            assert_eq!(chat_anchor(&state, "c1").map(|a| a.prompt_tokens), Some(500));
+            let markers = ChatMarkers { session: state.session("c1"), chat_id: "c1".into(), turn_id: "c1/turn-2".into() };
+            markers.record(RequestRecord { usage: Some(ChatUsage { prompt_tokens: 700, ..record.usage.unwrap() }), ..record.clone() });
+            assert_eq!(chat_anchor(&state, "c1").map(|a| a.prompt_tokens), Some(700), "the session's anchor wins over the row");
+        });
+    }
+
+    /// TJ-2: a failed turn's work crosses the wire as an object — the
+    /// message and the history to save — not as a bare string, which the
+    /// window would show and drop.
+    #[test]
+    fn a_failed_turns_work_crosses_the_wire() {
+        crate::testing::with_app_dir("cmd-turn-failed-wire", || {
+            crate::testing::spending_provider("unused", 10, 2);
+            let state = state();
+            let folder = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-turn-failed-wire")).unwrap();
+            state.register_open(folder.clone());
+            state.set_workspace_for_test(folder.clone());
+            let app = tauri::test::mock_app();
+            app.manage(Arc::clone(&state));
+            let running = state.begin_running("c1", 3, &folder).expect("the turn runs");
+
+            let outcome = tauri::async_runtime::block_on(run_off_the_event_loop(
+                app.handle().clone(),
+                Arc::clone(&state),
+                state.session("c1"),
+                running,
+                "t1".into(),
+                "c1".into(),
+                folder.clone(),
+                None,
+                None,
+                move |_| {
+                    Err(TurnError::Failed {
+                        error: crate::domain::llm::LlmError::Provider("peer closed connection".into()),
+                        history: vec![LlmMessage::user("go")],
+                        todos: Vec::new(),
+                        plan: Some("the plan".into()),
+                    })
+                },
+            ));
+
+            let Err(err) = outcome else { panic!("expected a failure: {outcome:?}") };
+            assert!(err.message().contains("peer closed connection"), "{err:?}");
+            let wire = serde_json::to_value(&err).expect("serializes");
+            assert_eq!(wire["recovery"]["history"][0]["content"], "go");
+            assert_eq!(wire["recovery"]["plan"], "the plan");
+            // A refusal with nothing to keep is the failure itself: a code and
+            // its parameters, which the window translates.
+            let plain = ChatTurnError::Message(UiError::raw("already running"));
+            let plain = serde_json::to_value(&plain).unwrap();
+            assert_eq!(plain["code"], "raw");
+            assert_eq!(plain["params"]["detail"], "already running");
         });
     }
 
@@ -1039,7 +1425,7 @@ mod tests {
             assert!(matches!(outcome, Ok(ChatStreamOutcome::PendingApproval(_))), "{outcome:?}");
 
             let refused = state.begin_running("c1", 3, &root).expect_err("a fresh start cannot orphan the card");
-            assert!(refused.contains("waiting for approval"), "{refused}");
+            assert!(refused.message.contains("waiting for approval"), "{refused}");
             // A resume refused because the folder was closed leaves the card
             // waiting, not resumable by nothing.
             state.register_open(root.clone());
@@ -1062,9 +1448,9 @@ mod tests {
                 None,
             ))
             .expect_err("a closed folder resumes nothing");
-            assert!(refused.contains("not an open folder"), "{refused}");
+            assert!(refused.message().contains("not an open folder"), "{refused:?}");
             let still = state.begin_running("c1", 3, &root).expect_err("the card still waits");
-            assert!(still.contains("waiting for approval"), "{still}");
+            assert!(still.message.contains("waiting for approval"), "{still}");
             drop(state.begin_resume("c1", 3, &root).expect("the card resumes its own turn"));
             state.begin_running("c1", 3, &root).expect("after the resume ends, a fresh turn may start");
         });
@@ -1181,7 +1567,7 @@ mod tests {
         chat: &str,
         turn: &str,
         said: &str,
-    ) -> Result<ChatStreamOutcome, String> {
+    ) -> Result<ChatStreamOutcome, UiError> {
         tauri::async_runtime::block_on(chat_start(
             app.clone(),
             app.state(),
@@ -1192,6 +1578,7 @@ mod tests {
             None,
             None,
         ))
+        .map_err(|e| UiError::raw(e.message()))
     }
 
     /// A start — or a resume — that is expected to refuse, waited on with a
@@ -1200,14 +1587,14 @@ mod tests {
     /// in time. The side thread is detached: only a mutant ever strands it.
     fn expect_refusal<F>(run: F) -> String
     where
-        F: FnOnce() -> Result<ChatStreamOutcome, String> + Send + 'static,
+        F: FnOnce() -> Result<ChatStreamOutcome, UiError> + Send + 'static,
     {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let _ = tx.send(run());
         });
         match rx.recv_timeout(std::time::Duration::from_secs(10)) {
-            Ok(Err(refusal)) => refusal,
+            Ok(Err(refusal)) => refusal.message,
             Ok(Ok(outcome)) => panic!("expected a refusal, the turn ran: {outcome:?}"),
             Err(_) => panic!("no refusal within 10 s — the start is running, not refusing"),
         }
@@ -1243,7 +1630,7 @@ mod tests {
                     round: 1,
                     budget_used: 0,
                     event_seq: 0,
-                    calls: vec![PendingToolCall { id: "w1".into(), name: "readFile".into(), arguments: "{}".into(), requires_confirmation: true, reason: None }],
+                    calls: vec![PendingToolCall { id: "w1".into(), name: "readFile".into(), arguments: "{}".into(), requires_confirmation: true, reason: None, note: None }],
                     todos: Vec::new(),
                     reads: Default::default(),
                 };
@@ -1267,6 +1654,7 @@ mod tests {
                         None,
                         move |turn| llm_chat::resume(turn, checkpoint, vec![ToolCallDecision { id: "w1".into(), approved: true, reason: None }]),
                     ))
+                    .map_err(|e| UiError::raw(e.message()))
                 });
                 assert!(resumed.contains("already running"), "{resumed}");
 
@@ -1325,6 +1713,7 @@ mod tests {
                 vec![LlmMessage::user("hi")],
                 serde_json::json!([]),
                 Vec::new(),
+                None,
                 None,
                 None,
                 None,

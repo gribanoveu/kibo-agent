@@ -1,3 +1,5 @@
+import { t, useT, type PluralBase } from "../lib/i18n";
+import type { ReactNode } from "react";
 import { ChevronRight, GitBranch, Plug, Telescope, TerminalSquare } from "lucide-react";
 import { ContextDetails } from "./ContextMeter";
 import { type AgentInfo, briefTitle } from "../lib/agents";
@@ -33,22 +35,24 @@ export type OverviewProps = {
   onOpenProcesses: () => void;
   onOpenAgent: (agent: AgentFocus) => void;
   onOpenPanel: (tab: AsideTab) => void;
+  /** The branch's pull request, under the branch: the pane reads it, this only places it. */
+  pullRequest?: ReactNode;
 };
 
 function serverStatus(server: McpServerItem): { label: string; tone: "ok" | "off" | "warn" } {
-  if (server.error) return { label: "won't start", tone: "warn" };
+  if (server.error) return { label: t("ui.overview.mcp_wont_start"), tone: "warn" };
   const state: McpServerState = server.state;
   switch (state.state) {
     case "running":
-      return { label: `${state.tools.length} ${state.tools.length === 1 ? "tool" : "tools"}`, tone: "ok" };
+      return { label: t("ui.overview.tool" as PluralBase, { count: state.tools.length }), tone: "ok" };
     case "starting":
-      return { label: "starting", tone: "off" };
+      return { label: t("ui.overview.mcp_starting"), tone: "off" };
     case "notStarted":
-      return { label: "not started", tone: "off" };
+      return { label: t("ui.overview.mcp_not_started"), tone: "off" };
     case "exited":
-      return { label: "exited", tone: "warn" };
+      return { label: t("ui.overview.mcp_exited"), tone: "warn" };
     case "failed":
-      return { label: "failed", tone: "warn" };
+      return { label: t("ui.overview.mcp_failed"), tone: "warn" };
   }
 }
 
@@ -72,7 +76,9 @@ export function OverviewPanel({
   onOpenProcesses,
   onOpenAgent,
   onOpenPanel,
+  pullRequest,
 }: OverviewProps) {
+  useT();
   const on = servers.filter((server) => server.enabled);
   const busyProcesses = processes.filter((process) => process.state.state === "running");
   const busyAgents = agents.filter((agent) => agent.state.state === "running");
@@ -87,7 +93,7 @@ export function OverviewPanel({
 
       <section className="overview-card">
         <button type="button" className="overview-head overview-link" onClick={() => onOpenPanel("mcp")}>
-          Connectors
+          {t("ui.overview.connectors")}
           <span className="overview-count">{on.length}</span>
           <ChevronRight size={13} className="overview-chev" />
         </button>
@@ -105,13 +111,13 @@ export function OverviewPanel({
             })}
           </ul>
         ) : (
-          <p className="overview-empty">No MCP servers are on.</p>
+          <p className="overview-empty">{t("ui.overview.no_servers")}</p>
         )}
       </section>
 
       <section className="overview-card">
         <button type="button" className="overview-head overview-link" onClick={onOpenProcesses}>
-          Background
+          {t("ui.overview.background")}
           <span className="overview-count">{busyProcesses.length + busyAgents.length}</span>
           <ChevronRight size={13} className="overview-chev" />
         </button>
@@ -122,7 +128,7 @@ export function OverviewPanel({
                 <button type="button" className="overview-row" title={process.command} onClick={() => onOpenProcess(process.id)}>
                   <TerminalSquare size={14} />
                   <span className="overview-name overview-mono">{process.command}</span>
-                  <span className="overview-status ok">running</span>
+                  <span className="overview-status ok">{t("ui.process.running")}</span>
                 </button>
               </li>
             ))}
@@ -131,40 +137,41 @@ export function OverviewPanel({
                 <button type="button" className="overview-row" title={agent.task} data-sheet-opener onClick={() => onOpenAgent({ id: agent.id, task: agent.task })}>
                   <Telescope size={14} />
                   <span className="overview-name">{briefTitle(agent.task)}</span>
-                  <span className="overview-status ok">running</span>
+                  <span className="overview-status ok">{t("ui.process.running")}</span>
                 </button>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="overview-empty">Nothing is running.</p>
+          <p className="overview-empty">{t("ui.overview.nothing_running")}</p>
         )}
-        {ended > 0 && <p className="overview-empty overview-ended">{ended} ended</p>}
+        {ended > 0 && <p className="overview-empty overview-ended">{t("ui.overview.ended", { count: ended })}</p>}
       </section>
 
       <section className="overview-card">
-        <h3 className="overview-head">Changes</h3>
+        <h3 className="overview-head">{t("ui.overview.changes")}</h3>
         {!changes ? (
-          <p className="overview-empty">Not a git repository.</p>
+          <p className="overview-empty">{t("ui.overview.not_repo")}</p>
         ) : (
           <button
             type="button"
             className="overview-row"
-            title={`${changes.files} ${changes.files === 1 ? "file" : "files"} changed since the last commit`}
+            title={t("ui.overview.files_changed" as PluralBase, { count: changes.files })}
             onClick={() => onOpenPanel("changes")}
           >
             <GitBranch size={14} />
-            <span className="overview-name">{branch ?? "detached HEAD"}</span>
+            <span className="overview-name">{branch ?? t("ui.overview.detached")}</span>
             {changes.files ? (
               <span className="overview-lines">
                 <span className="add">+{changes.add}</span>
                 <span className="del">−{changes.del}</span>
               </span>
             ) : (
-              <span className="overview-status">no changes</span>
+              <span className="overview-status">{t("ui.overview.no_changes")}</span>
             )}
           </button>
         )}
+        {changes && pullRequest}
       </section>
     </div>
   );

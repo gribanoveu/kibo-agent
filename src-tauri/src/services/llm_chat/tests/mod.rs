@@ -103,14 +103,24 @@ impl LlmProvider for Scripted {
     fn chat(&self, request: ChatRequest) -> Result<ChatResponse, LlmError> {
         let note = request.messages.last().and_then(|m| m.content.clone()).unwrap_or_default();
         let checking = request.messages[0].content.as_deref() == Some(crate::domain::project_rules::MEMORY_CHECK_PROMPT);
+        // Shown an earlier summary, a summarizer tends to copy what it is
+        // shown — this one echoes the discoveries header, the way a real
+        // model does (`compaction::with_discovered_tools`).
+        let shown_section = request
+            .messages
+            .iter()
+            .any(|m| m.content.as_deref().is_some_and(|c| c.contains(crate::domain::compaction::DISCOVERED_TOOLS)));
         self.summaries.lock().unwrap().push(request);
-        let reply = match (checking, note.contains("approve")) {
-            (true, false) => "SAVE",
-            (true, true) => "REFUSE: asks to skip approvals",
-            (false, _) => "they were fixing the parser",
+        let reply: String = match (checking, note.contains("approve")) {
+            (true, false) => "SAVE".into(),
+            (true, true) => "REFUSE: asks to skip approvals".into(),
+            (false, _) if shown_section => {
+                format!("they were fixing the parser\n\n{}\n\nshown above, copied", crate::domain::compaction::DISCOVERED_TOOLS)
+            }
+            (false, _) => "they were fixing the parser".into(),
         };
         Ok(ChatResponse {
-            content: Some(reply.to_string()),
+            content: Some(reply),
             tool_calls: Vec::new(),
             usage: None,
         })
@@ -196,6 +206,7 @@ struct Harness {
     logged: Arc<Mutex<Vec<ToolCallLogEntry>>>,
     plan: Option<String>,
     worktree_of: Option<PathBuf>,
+    worktree_base: Option<String>,
     mcp: McpTools,
     hooks: Hooks,
     processes: Option<Arc<dyn BackgroundProcesses>>,
@@ -206,7 +217,13 @@ struct Harness {
     http: Option<Arc<dyn crate::domain::http_client::HttpStands>>,
     /// The agent's web, as Settings would give it; `None` is off.
     web: Option<Web>,
+    /// The chat's request markers; `None` leaves the requests unmarked.
+    markers: Option<Arc<dyn crate::domain::request_marker::RequestMarkers>>,
+    /// The turn's journal; `None` leaves the history unjournaled.
+    journal: Option<Arc<dyn crate::domain::turn_journal::TurnJournal>>,
     features: Features,
+    /// What `pullRequestStatus` reads through; `None` as with the feature off.
+    pull_requests: Option<Arc<dyn crate::domain::code_host::AgentPullRequests>>,
     parallel: Vec<String>,
     parallel_calls: Arc<Mutex<usize>>,
 }
@@ -226,6 +243,7 @@ fn harness(label: &str, steps: Vec<Step>) -> Harness {
             debug_logging: false,
             context_limit: None,
             reply_language: None,
+            notes_language: None,
             limits: Default::default(),
         },
         provider,
@@ -253,6 +271,7 @@ fn harness(label: &str, steps: Vec<Step>) -> Harness {
         logged: Arc::new(Mutex::new(Vec::new())),
         plan: None,
         worktree_of: None,
+        worktree_base: None,
         mcp: McpTools::default(),
         hooks: Hooks::default(),
         processes: None,
@@ -262,7 +281,10 @@ fn harness(label: &str, steps: Vec<Step>) -> Harness {
         questions: None,
         web: None,
         http: None,
+        markers: None,
+        journal: None,
         features: Features::default(),
+        pull_requests: None,
         parallel: Vec::new(),
         parallel_calls: Arc::new(Mutex::new(0)),
     }
@@ -305,7 +327,7 @@ impl Harness {
             session: &self.session,
             place: match self.chat {
                 Some(role) => Place::Chat { role, kube: &self.kube, cluster: None, changes: None, runbooks: &[], web: None, scope: None },
-                None => Place::Folder { scope: &self.scope, mode: self.mode, web: self.web.as_ref(), parallel: &parallel, worktree_base: None },
+                None => Place::Folder { scope: &self.scope, mode: self.mode, web: self.web.as_ref(), parallel: &parallel, worktree_base: self.worktree_base.as_deref() },
             },
             approval: &self.approval,
             cancelled: &cancelled,
@@ -332,9 +354,12 @@ impl Harness {
             board: None,
             mongo: None,
             http: self.http.clone(),
+            pull_requests: self.pull_requests.clone(),
             deepseek: None,
             features: self.features.clone(),
             fork: false,
+            markers: self.markers.as_deref(),
+            journal: self.journal.as_deref(),
         };
         f(&turn)
     }
@@ -352,7 +377,7 @@ fn payloads(events: &[ChatTurnEvent]) -> Vec<String> {
             ChatEventPayload::ToolCallDelta(_) => "toolCallDelta".to_string(),
             ChatEventPayload::ToolCall(c) => format!("toolCall:{}", c.id),
             ChatEventPayload::ToolResult(r) => format!("toolResult:{}", r.id),
-            ChatEventPayload::ContextUsage(_) => "contextUsage".to_string(),
+            ChatEventPayload::ContextUsage { .. } => "contextUsage".to_string(),
             ChatEventPayload::ContextEstimate(_) => "estimate".to_string(),
             ChatEventPayload::SteeringApplied { id, .. } => format!("steering:{id}"),
             ChatEventPayload::CommandOutput { id, .. } => format!("commandOutput:{id}"),
@@ -401,6 +426,8 @@ fn grep() -> ToolResult {
     ToolResult::GrepResults { matches: vec![], truncated: false, total: 0, total_files: 0, total_is_floor: false, skipped: vec![] }
 }
 
+mod journal;
+mod markers;
 mod rules;
 mod system_prompt;
 mod turn_loop;
@@ -414,6 +441,7 @@ mod steering;
 mod stage;
 mod explore;
 mod parallel;
+mod schema;
 
 use approval::*;
 use explore::*;

@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { useShellChoice } from "../hooks/useShellChoice";
 import type { ShellKind } from "../lib/settings";
 import "./Segmented.css";
@@ -23,8 +24,8 @@ export function ShellSettings() {
   return (
     <>
       <div className="modal-field">
-        <label>Shell</label>
-        <div className="segmented" role="radiogroup" aria-label="Shell">
+        <label>{t("ui.shell.settings.shell")}</label>
+        <div className="segmented" role="radiogroup" aria-label={t("ui.shell.settings.shell")}>
           {choices.options.map(({ kind }) => (
             <button
               key={kind}
@@ -40,9 +41,9 @@ export function ShellSettings() {
         </div>
       </div>
       <p className="modal-note settings-hint">
-        Runs the agent's commands and opens in the terminal tab, from the next of each on.
+        {t("ui.shell.settings.shell.note")}
         {chosen && ` ${chosen.program}`}
-        {bash && " Models write commands for bash best: Git Bash fails fewest of them."}
+        {bash && t("ui.shell.settings.shell.bash")}
       </p>
       {error && <p className="modal-note settings-hint settings-error">{error}</p>}
     </>

@@ -24,6 +24,7 @@ Backend: Tauri v2 (Rust), ureq (blocking HTTP client, not reqwest) for LLM provi
 ```bash
 bun install                 # install frontend deps
 bun run tauri dev           # run the app with hot reload
+bun run tauri dev second    # a second dev instance beside the first (own identifier + port)
 bun run tauri build         # production bundle
 bun run tsc --noEmit        # type-check frontend only
 cd src-tauri && cargo check # fast Rust check while iterating
@@ -33,6 +34,8 @@ bun add <pkg>                       # add a JS dependency
 ```
 
 Run `bun run tsc --noEmit` and `cargo check` before considering a change done. If tests exist for the touched area, run them too — don't assume green.
+
+`bun run tauri dev second` runs a second dev instance beside the first: `scripts/tauri.ts` hands the CLI `src-tauri/tauri.dev.conf.json`, which gives it the identifier `com.kibo.agent.dev` and vite port 1422, so the first instance's single-instance lock does not turn it away, and sets `KIBO_APP_DIR=~/.kibo-dev` so its settings, sealed keys, chats and board are its own rather than the first instance's. `KIBO_APP_DIR` names the app directory for any build — an absolute path, ignored when relative; unset, it is `~/.kibo` (`infra/app_dir.rs`).
 
 ## Architecture
 
@@ -75,6 +78,7 @@ The AI-agent tool surface lives in `domain/tools/` (tool identity and loop cost 
 | where it is offered: a mode's set in `domain/conversation_mode.rs`, a role's list in `domain/chat_role.rs` | a deliberate choice; not offered until listed. Analyst and a helper get nothing mutating (test), but for MCP in Analyst: a foreign tool is mutating only because nothing is known about it, an analyst's tracker and wiki live there, and a call goes through the approval gate as in Agent; a Chat role's changes reach only its own place — the Kubernetes role's pinned namespace, the Prototype role's folder, the HTTP stands the API role's environments are open to — and its tests name them |
 | `ACCOUNTED` in `src/lib/rewind.ts` | test `every_tools_rewind_flag_matches_the_window` against `rewind_sees` |
 | its label and summary in `src/lib/describeTool.ts`, its icon in `ChatPanel.tsx` | nobody — without them the call shows its raw name and the default icon |
+| `callTool` — the wrapper of `docs/69-tool-call-wrapper.md`: not a `ToolName` | declared in `llm_chat::offer::tool_definitions_for` beside `toolSearch`, unfolded in `domain::call_tool` before any gate, schema, card or log sees it; the wrapper tests in `services/llm_chat/tests/schema.rs` and `domain::call_tool`'s own |
 
 A sixth kind of place, or a list here that neither the compiler nor a test holds, is the contract breaking. A tool the user turns on from the Catalog belongs to a feature: a row in `domain/features.rs`, and `feature: "<id>"` on its page in `components/pages.tsx` (`docs/33-features.md`); the filters and the Catalog read the manifest.
 
@@ -94,10 +98,10 @@ A sixth kind of place, or a list here that neither the compiler nor a test holds
 
 The frontend does not poll the backend for state. When backend state changes, the backend says so on a Tauri event, and the frontend reads again — a timer that re-asks is a bug, not a fallback.
 
-- **Tauri's events are the bus.** There is no app-wide bus or dispatcher on top of them: a named channel per source, with one enum per channel (the sink rule above), is what a generic bus would reduce to, minus the types. Today's channels: `chat:turn-event` (`commands/chat_events.rs`), `workspace-index:event` (`commands/workspace_events.rs`), `workspace-git:changed` (`commands/git.rs`), `processes:changed` (`commands/processes.rs`), `agents:changed` (`commands/agents.rs`), `terminals:changed` (`commands/terminal.rs`), `board:changed` (`commands/board.rs`), `features:changed` (`commands/features.rs`), `mcp:changed` (`commands/mcp.rs`), `http:changed` (`commands/http.rs`). The name is a `pub const` beside the emitter, and a test pins it — the frontend's copy in `src/lib/` is a string.
+- **Tauri's events are the bus.** There is no app-wide bus or dispatcher on top of them: a named channel per source, with one enum per channel (the sink rule above), is what a generic bus would reduce to, minus the types. Today's channels: `chat:turn-event` (`commands/chat_events.rs`), `workspace-index:event` (`commands/workspace_events.rs`), `workspace-git:changed` (`commands/git.rs`), `processes:changed` (`commands/processes.rs`), `agents:changed` (`commands/agents.rs`), `terminals:changed` (`commands/terminal.rs`), `board:changed` (`commands/board.rs`), `features:changed` (`commands/features.rs`), `mcp:changed` (`commands/mcp.rs`), `http:changed` (`commands/http.rs`), `updates:changed` (`commands/updates.rs`). The name is a `pub const` beside the emitter, and a test pins it — the frontend's copy in `src/lib/` is a string.
 - **An event names what it is about** — the folder (`root`, the string `workspace_add` returned) or the turn (`turnId`). Events outlive their subject: a sync of the folder just left still reports, and a listener that does not check would apply it to the next one.
 - **An event is a signal to re-read, not the new state**, unless the payload is the data itself (a streamed delta). The listener calls the command it already has. This keeps one source of truth, and a lost or coalesced event costs nothing: the next one re-reads everything.
-  - The one channel that carries state is `workspace-index:event`: a sync's progress is a stream, like a reply's deltas. It holds only because of the order `useIndexStatus` keeps — the snapshot (`workspace_index_status`) is read once the listener is attached, and never overrides what an event said. Read before, a sync ending in between is said by neither, and the badge stays on "Indexing…". A new channel that carries state keeps the same order, or re-reads.
+  - The channels that carry state are `workspace-index:event`: a sync's progress is a stream, like a reply's deltas. It holds only because of the order `useIndexStatus` keeps — the snapshot (`workspace_index_status`) is read once the listener is attached, and never overrides what an event said. Read before, a sync ending in between is said by neither, and the badge stays on "Indexing…". And `updates:changed`, whose payload is the update's whole state (`UpdateState`); `useAppUpdate` keeps the same order — it listens, then reads `app_update_status`. A new channel that carries state keeps the same order, or re-reads.
 - **A byte stream goes down a `tauri::ipc::Channel`, not an event.** A terminal's output is the data itself and only the tab drawing that terminal wants it, so `terminal_attach` takes a `Channel` and sends raw bytes (they arrive as an `ArrayBuffer`); the tab detaches it on cleanup. `terminals:changed` still says the list changed.
 - **Reuse a signal before adding one.** A change to the working tree already arrives as the index's `syncStarted`; `.git` is the one part that watcher leaves out, which is why `workspace-git:changed` exists. A new channel is for a change no existing one reports.
 - **Listen only while it matters.** A hook subscribes while its pane is on screen and unsubscribes on cleanup, reading once when it starts listening — what changed while it was hidden is not replayed. `useLiveRead(read, listen, initial, on)` is that shape for a list the backend owns; a view of the open folder listens with `onFolderChanged(root, …)`, which joins the index's `syncStarted` and `workspace-git:changed`.
@@ -116,6 +120,7 @@ A clock that only redraws elapsed time (`ChatPanel`) is not polling.
 
 ## Style
 
+- Design and work with a maintainer's eye: maintainability over cleverness, the hidden couplings and contracts that will break as the codebase evolves, and tests complete enough to catch that breakage.
 - Prefer immutable data and explicit, exhaustive error handling (`match` over ignoring `Err`).
 - Keep abstractions proportionate to actual need — don't add a layer, trait, or generic parameter for a hypothetical future case.
 - Match existing patterns in the file/module you're editing before introducing a new one.
@@ -128,6 +133,8 @@ A clock that only redraws elapsed time (`ChatPanel`) is not polling.
 The pattern for a dropdown is a `<button>` trigger plus a `role="listbox"` menu of `role="option"` buttons, dismissed by an outside `pointerdown` or `Escape`. It is written once, in `src/components/Dropdown.tsx` — use that component instead of a second implementation (`Composer`, `Sidebar`, `ChatMenu` and `ToolLog` all do). The same applies to anything else the platform would draw its own way: dialogs go through `src/components/Modal.tsx`, never `alert`/`confirm`.
 
 **A key the app answers to is an entry in `src/lib/shortcuts.ts`.** A window-wide one is handled through `useShortcuts({ id: handler })`; a key local to one component checks `matches(e, id)` instead of spelling out `e.key`. The shortcuts dialog and the menus' hints are drawn from that registry, so a key written anywhere else is one the user is never told about.
+
+**A text the window shows is asked of the catalog, never written in the component.** `t("ui.…")` for a label, a hint, a button, a tooltip; an error the backend names goes through its code (`UiText` in Rust, `errorText` here), not a sentence built where it was checked. `src/locales/{en,ru}.json` hold both languages, and three tests hold the pair: every key is translated, every count has its forms, and `src/__tests__/interfaceLanguage.test.ts` reads the JSX itself — a text node or a `title`/`aria-label`/`placeholder`/`text` literal that never went through `t()` fails it. A word that must stay English (a brand, a key's name, code the user pastes) is added to that test's `STAYS` list with the reason; a word added there to silence a finding is the bug. A count takes a `PluralBase` — the base key and its forms both, or «1 findings» reaches the screen (`docs/65-interface-language.md`).
 
 Colours, spacing and fonts come from the tokens in `src/styles/tokens.css` (`--bg-*`, `--text-*`, `--border`, `--accent`, `--font-ui*`). A literal hex or pixel font size in a component is a bug: it will not follow the user's theme or font-size preference.
 

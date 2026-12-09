@@ -204,15 +204,55 @@ fn commands() -> Vec<Command> {
 }
 
 /// What a command reaches that can take long enough to freeze the window:
-/// SQLite, git, the keychain, the provider, the user's files.
+/// SQLite, git, the keychain, the provider, the user's files. A service is
+/// seen by its type's name only when called as `Service::method(&state, …)`,
+/// as `PullRequests::` is: `state.method(…)` would slip past.
 const SLOW: &[&str] = &[
-    "chat_store::", "tool_call_log::", "daily_metrics::", "next_prompt_log::", "llm_session::resolve", "list_models",
+    "chat_store::", "chat_model::", "tool_call_log::", "daily_metrics::", "next_prompt_log::", "llm_session::resolve", "list_models",
     "llm_credentials_store::", "has_saved_key", "master_key::", "git_head::", "git2::", "rewind::", "preview::",
-    "meeting_store::", "rename_speaker", "meeting_notes::", "artifacts::", "free_space", "mongo::", "http_client::", "http_collections::", "http_env_store::", "microphone::",
+    "meeting_store::", "rename_speaker", "meeting_notes::", "artifacts::", "free_space", "mongo::", "http_client::", "http_collections::", "http_env_store::", "microphone::", "code_host_store::", "PullRequests::",
+    // The update's check and download are a network wait of the updater's own:
+    // the service's calls by name, since its methods are reached through an `Arc`.
+    "updates.check(", "updates.download(", "updates.install(",
+    // The board is SQLite: its calls by name, the module being behind `State<Arc<Board>>`.
+    "board.cards()", "board.change(",
 ];
 
 /// Sync commands that reach one of [`SLOW`] today. Only shrinks.
 const SLOW_SYNC_KNOWN: &[&str] = &[];
+
+/// The measurement path's helpers, which wait without naming a [`SLOW`] module
+/// at the call site: they probe the shell, read the marker row, gather rules
+/// and skills (docs/60, CU-3). An async command reaches them inside its
+/// blocking closure, like the IO itself.
+const SLOW_HELPERS: &[&str] = &["next_request_frame(", "next_folder_frame(", "chat_anchor(", "request_parts(", "probe_shell(", "chat_prompt_workspace("];
+
+/// Async commands with a slow line in the async body, before the blocking
+/// closure: the wait runs on an async worker, not off the loop. Only shrinks.
+const SLOW_ASYNC_BODY_KNOWN: &[&str] = &[];
+
+/// An async command's IO waits inside its blocking closure (AGENTS.md, IPC
+/// conventions): the async body only captures arguments and builds the sink.
+/// Line-based, as the rule above: a slow call before the `blocking(` opener is
+/// in the async body; the helpers hide their IO one call down, so they are
+/// listed beside the modules.
+#[test]
+fn an_async_commands_io_waits_inside_its_blocking_closure() {
+    let mut slow_body: Vec<String> = Vec::new();
+    for command in commands().into_iter().filter(|command| !command.sync) {
+        let opener = command.body.iter().position(|line| line.contains("blocking(")).unwrap_or(command.body.len());
+        // Skip the signature: a command's own name can contain a slow word
+        // (`artifact_free_space`, `meeting_rename_speaker`) without calling it.
+        let waits_in_body = command.body[1..opener].iter().any(|line| SLOW.iter().chain(SLOW_HELPERS).any(|s| line.contains(s)));
+        if waits_in_body {
+            slow_body.push(command.name);
+        }
+    }
+    let new: Vec<&String> = slow_body.iter().filter(|name| !SLOW_ASYNC_BODY_KNOWN.contains(&name.as_str())).collect();
+    assert!(new.is_empty(), "async commands waiting on IO in the async body — move it into the blocking closure: {new:?}");
+    let fixed: Vec<&&str> = SLOW_ASYNC_BODY_KNOWN.iter().filter(|name| !slow_body.iter().any(|s| s == *name)).collect();
+    assert!(fixed.is_empty(), "moved into the closure or no longer slow — delete from SLOW_ASYNC_BODY_KNOWN: {fixed:?}");
+}
 
 /// A synchronous command runs on the main thread (AGENTS.md, IPC conventions).
 #[test]
@@ -268,6 +308,100 @@ fn every_event_name_matches_the_window() {
     assert!(names.len() >= 8, "read {} event names: the constants moved?", names.len());
     let missing: Vec<&String> = names.iter().filter(|name| !window.contains(&format!("\"{name}\""))).collect();
     assert!(missing.is_empty(), "events the window does not listen for by this name: {missing:?}");
+}
+
+/// The Russian bundle localization carries exactly the two access phrases
+/// the base Info.plist asks with, non-empty, and the config places it where
+/// macOS reads it — `Resources/ru.lproj`, not `Resources/infoplist/…` — while
+/// the models and prototype libs keep the places the app resolves them at
+/// (`docs/65-interface-language.md`, LC-4).
+#[test]
+fn the_russian_access_phrases_are_bundled_where_macos_reads_them() {
+    let plist = fs::read_to_string(crate_dir().join("Info.plist")).unwrap();
+    let strings = fs::read_to_string(crate_dir().join("infoplist/ru.lproj/InfoPlist.strings")).unwrap();
+    for key in ["NSMicrophoneUsageDescription", "NSAudioCaptureUsageDescription"] {
+        assert!(plist.contains(&format!("<key>{key}</key>")), "the base Info.plist lost {key}");
+        let line = strings.lines().find(|line| line.starts_with(&format!("\"{key}\""))).unwrap_or_else(|| panic!("ru.lproj lacks {key}"));
+        let value = line.split_once("\" = \"").unwrap_or_else(|| panic!("{key} is not a strings entry")).1;
+        assert!(value.trim_end_matches("\";").len() > 1, "{key} is empty");
+    }
+    let conf: serde_json::Value = serde_json::from_str(&fs::read_to_string(crate_dir().join("tauri.conf.json")).unwrap()).unwrap();
+    let resources = conf["bundle"]["resources"].as_object().expect("resources is a map: source → target");
+    let places = [
+        ("infoplist/ru.lproj/InfoPlist.strings", "ru.lproj/InfoPlist.strings"),
+        ("models/potion-multilingual-128M-int8-ru-en", "models/potion-multilingual-128M-int8-ru-en"),
+        ("models/meeting/", "models/meeting/"),
+        ("prototype-libs/", "prototype-libs/"),
+    ];
+    for (source, target) in places {
+        assert_eq!(resources.get(source).and_then(|v| v.as_str()), Some(target), "{source} is not placed at {target}");
+    }
+    assert_eq!(resources.len(), places.len(), "a resource the test does not know of");
+}
+
+/// Every variant of an error with `UiText` has a sample in its `ui_samples`,
+/// so the catalog test (`domain::ui_text`) checks every code: the count of
+/// `#[error]` attributes in the type's block is the count of variants, and a
+/// new variant without a sample fails here. Completeness of the codes is held
+/// by the exhaustive `match` in `UiText::code`, their correctness by the
+/// catalog test rendering each code's text back to the error's own `Display`.
+#[test]
+fn every_ui_text_variant_has_a_sample() {
+    let cases: &[(&str, &str, &str, usize)] = &[
+        ("domain/settings.rs", "pub enum AppDirError", "AppDirError", crate::domain::settings::AppDirError::ui_samples().len()),
+        ("domain/settings.rs", "pub enum CredentialsError", "CredentialsError", crate::domain::settings::CredentialsError::ui_samples().len()),
+        ("domain/settings.rs", "pub enum SettingsError", "SettingsError", crate::domain::settings::SettingsError::ui_samples().len()),
+        ("domain/settings.rs", "pub struct RecentFoldersError", "RecentFoldersError", crate::domain::settings::RecentFoldersError::ui_samples().len()),
+        ("domain/workspace.rs", "pub enum WorkspaceError", "WorkspaceError", crate::domain::workspace::WorkspaceError::ui_samples().len()),
+        ("domain/llm.rs", "pub enum LlmError", "LlmError", crate::domain::llm::LlmError::ui_samples().len()),
+        ("domain/mcp.rs", "pub enum McpConfigError", "McpConfigError", crate::domain::mcp::McpConfigError::ui_samples().len()),
+        ("domain/mcp.rs", "pub enum McpError", "McpError", crate::domain::mcp::McpError::ui_samples().len()),
+        ("infra/index_store.rs", "pub enum IndexStoreError", "IndexStoreError", crate::infra::index_store::IndexStoreError::ui_samples().len()),
+        ("services/repo_index.rs", "pub enum RepoSyncError", "RepoSyncError", crate::services::repo_index::RepoSyncError::ui_samples().len()),
+        ("services/workspace_index.rs", "pub enum WorkspaceIndexError", "WorkspaceIndexError", crate::services::workspace_index::WorkspaceIndexError::ui_samples().len()),
+        ("domain/turn.rs", "pub enum DecisionError", "DecisionError", crate::domain::turn::DecisionError::ui_samples().len()),
+        ("services/llm_chat/mod.rs", "pub enum TurnError", "TurnError", crate::services::llm_chat::TurnError::ui_samples().len()),
+        ("services/turn_setup.rs", "pub enum TurnSetupError", "TurnSetupError", crate::services::turn_setup::TurnSetupError::ui_samples().len()),
+        ("domain/chat_record.rs", "pub enum ChatError", "ChatError", crate::domain::chat_record::ChatError::ui_samples().len()),
+        ("domain/git_branches.rs", "pub enum WorktreeError", "WorktreeError", crate::domain::git_branches::WorktreeError::ui_samples().len()),
+        ("domain/turn.rs", "pub enum TurnBusy", "TurnBusy", crate::domain::turn::TurnBusy::ui_samples().len()),
+        ("domain/viewer.rs", "pub enum ViewerError", "ViewerError", crate::domain::viewer::ViewerError::ui_samples().len()),
+        ("domain/git_branches.rs", "pub enum GitBranchError", "GitBranchError", crate::domain::git_branches::GitBranchError::ui_samples().len()),
+        ("domain/git_changes.rs", "pub enum GitChangesError", "GitChangesError", crate::domain::git_changes::GitChangesError::ui_samples().len()),
+        ("domain/board.rs", "pub enum BoardError", "BoardError", crate::domain::board::BoardError::ui_samples().len()),
+        ("domain/catalog.rs", "pub enum CatalogError", "CatalogError", crate::domain::catalog::CatalogError::ui_samples().len()),
+        ("domain/mongo.rs", "pub enum MongoError", "MongoError", crate::domain::mongo::MongoError::ui_samples().len()),
+        ("domain/mongo.rs", "pub enum ParseKind", "ParseKind", crate::domain::mongo::ParseKind::ui_samples().len()),
+        ("domain/mongo.rs", "pub enum Shape", "Shape", crate::domain::mongo::Shape::ui_samples().len()),
+        ("domain/prototype.rs", "pub enum PrototypeError", "PrototypeError", crate::domain::prototype::PrototypeError::ui_samples().len()),
+        ("domain/meeting.rs", "pub enum MeetingError", "MeetingError", crate::domain::meeting::MeetingError::ui_samples().len()),
+        ("domain/artifacts.rs", "pub enum ArtifactError", "ArtifactError", crate::domain::artifacts::ArtifactError::ui_samples().len()),
+        ("domain/dictation.rs", "pub enum DictationError", "DictationError", crate::domain::dictation::DictationError::ui_samples().len()),
+        ("domain/code_host.rs", "pub enum CodeHostError", "CodeHostError", crate::domain::code_host::CodeHostError::ui_samples().len()),
+        ("domain/updates.rs", "pub enum UpdateError", "UpdateError", crate::domain::updates::UpdateError::ui_samples().len()),
+        ("infra/daily_metrics.rs", "pub enum DailyMetricsError", "DailyMetricsError", crate::infra::daily_metrics::DailyMetricsError::ui_samples().len()),
+        ("infra/tool_call_log.rs", "pub enum ToolCallLogError", "ToolCallLogError", crate::infra::tool_call_log::ToolCallLogError::ui_samples().len()),
+        ("domain/kube.rs", "pub enum KubeError", "KubeError", crate::domain::kube::KubeError::ui_samples().len()),
+        ("domain/web_search.rs", "pub enum WebSearchError", "WebSearchError", crate::domain::web_search::WebSearchError::ui_samples().len()),
+        ("domain/skills.rs", "pub enum SkillError", "SkillError", crate::domain::skills::SkillError::ui_samples().len()),
+        ("domain/file_tree.rs", "pub enum FileTreeError", "FileTreeError", crate::domain::file_tree::FileTreeError::ui_samples().len()),
+        ("domain/hooks.rs", "pub enum HooksConfigError", "HooksConfigError", crate::domain::hooks::HooksConfigError::ui_samples().len()),
+    ];
+    let mut failures = Vec::new();
+    for (file, decl, name, samples) in cases {
+        let text = fs::read_to_string(crate_dir().join("src").join(file)).unwrap();
+        let at = text.find(decl).unwrap_or_else(|| panic!("{decl} not found in {file}"));
+        // A tuple struct's `#[error]` sits above its one-line declaration.
+        let above = text[..at].lines().rev().take_while(|line| line.trim_start().starts_with("#[")).filter(|line| line.contains("#[error")).count();
+        let rest = &text[at..];
+        let first = rest.lines().next().unwrap();
+        let block = if first.ends_with(';') { first } else { rest.split("\n}").next().unwrap() };
+        let variants = block.matches("#[error").count() + above;
+        if variants != *samples {
+            failures.push(format!("{name}: {variants} variants, {samples} samples"));
+        }
+    }
+    assert!(failures.is_empty(), "ui_samples is out of step with the enums:\n{}", failures.join("\n"));
 }
 
 /// Which window may call which command, as the built app resolves it from

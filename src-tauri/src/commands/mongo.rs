@@ -10,135 +10,153 @@ use tauri::State;
 use crate::domain::mongo::{add_condition, CollectionInfo, ConnectionDraft, ConnectionView, DatabaseInfo, FieldChange, IndexView};
 use crate::infra::mongo_client::MongoClients;
 use crate::services::mongo::{self, Aggregated, FindPage, FindRequest, Inserted, Target};
+use crate::domain::ui_error::UiError;
 
 use super::blocking;
 
 type Clients<'a> = State<'a, Arc<MongoClients>>;
 
 #[tauri::command]
-pub async fn mongo_connections() -> Result<Vec<ConnectionView>, String> {
+pub async fn mongo_connections() -> Result<Vec<ConnectionView>, UiError> {
     blocking(mongo::connections).await
 }
 
 #[tauri::command]
-pub async fn mongo_connection_save(draft: ConnectionDraft, clients: Clients<'_>) -> Result<Vec<ConnectionView>, String> {
+pub async fn mongo_connection_save(draft: ConnectionDraft, clients: Clients<'_>) -> Result<Vec<ConnectionView>, UiError> {
     let clients = clients.inner().clone();
     blocking(move || mongo::save_connection(&clients, draft)).await
 }
 
 #[tauri::command]
-pub async fn mongo_connection_delete(id: String, clients: Clients<'_>) -> Result<Vec<ConnectionView>, String> {
+pub async fn mongo_connection_delete(id: String, clients: Clients<'_>) -> Result<Vec<ConnectionView>, UiError> {
     let clients = clients.inner().clone();
     blocking(move || mongo::delete_connection(&clients, &id)).await
 }
 
+/// A connection let go without deleting it: its client and open finds dropped.
+#[tauri::command]
+pub async fn mongo_disconnect(connection: String, clients: Clients<'_>) -> Result<(), UiError> {
+    let clients = clients.inner().clone();
+    blocking(move || {
+        mongo::disconnect(&clients, &connection);
+        Ok::<_, UiError>(())
+    })
+    .await
+}
+
+/// The saved connection string, for the page's explicit copy into the clipboard.
+#[tauri::command]
+pub async fn mongo_connection_string(connection: String) -> Result<String, UiError> {
+    blocking(move || mongo::connection_string(&connection)).await
+}
+
 /// The server's version.
 #[tauri::command]
-pub async fn mongo_connection_test(draft: ConnectionDraft, clients: Clients<'_>) -> Result<String, String> {
+pub async fn mongo_connection_test(draft: ConnectionDraft, clients: Clients<'_>) -> Result<String, UiError> {
     let clients = clients.inner().clone();
     blocking(move || mongo::test_connection(&clients, draft)).await
 }
 
 #[tauri::command]
-pub async fn mongo_databases(connection: String, clients: Clients<'_>) -> Result<Vec<DatabaseInfo>, String> {
+pub async fn mongo_databases(connection: String, clients: Clients<'_>) -> Result<Vec<DatabaseInfo>, UiError> {
     let clients = clients.inner().clone();
     blocking(move || mongo::databases(&clients, &connection)).await
 }
 
 #[tauri::command]
-pub async fn mongo_collections(connection: String, database: String, clients: Clients<'_>) -> Result<Vec<CollectionInfo>, String> {
+pub async fn mongo_collections(connection: String, database: String, clients: Clients<'_>) -> Result<Vec<CollectionInfo>, UiError> {
     let clients = clients.inner().clone();
     blocking(move || mongo::collections(&clients, &connection, &database)).await
 }
 
 #[tauri::command]
-pub async fn mongo_find(target: Target, request: FindRequest, clients: Clients<'_>) -> Result<FindPage, String> {
+pub async fn mongo_find(target: Target, request: FindRequest, clients: Clients<'_>) -> Result<FindPage, UiError> {
     let clients = clients.inner().clone();
     blocking(move || mongo::find(&clients, &target, &request)).await
 }
 
 #[tauri::command]
-pub async fn mongo_find_more(next: u64, clients: Clients<'_>) -> Result<FindPage, String> {
+pub async fn mongo_find_more(next: u64, clients: Clients<'_>) -> Result<FindPage, UiError> {
     let clients = clients.inner().clone();
     blocking(move || mongo::find_more(&clients, next)).await
 }
 
 /// A find the page no longer reads: its cursor closed on the server.
 #[tauri::command]
-pub async fn mongo_find_close(next: u64, clients: Clients<'_>) -> Result<(), String> {
+pub async fn mongo_find_close(next: u64, clients: Clients<'_>) -> Result<(), UiError> {
     let clients = clients.inner().clone();
-    blocking(move || Ok::<_, std::convert::Infallible>(clients.find_close(next))).await
+    blocking(move || Ok::<_, UiError>(clients.find_close(next))).await
 }
 
 #[tauri::command]
-pub async fn mongo_count(target: Target, filter: String, clients: Clients<'_>) -> Result<u64, String> {
+pub async fn mongo_count(target: Target, filter: String, clients: Clients<'_>) -> Result<u64, UiError> {
     let clients = clients.inner().clone();
     blocking(move || mongo::count(&clients, &target, &filter)).await
 }
 
 #[tauri::command]
-pub async fn mongo_aggregate(target: Target, pipeline: String, writes: bool, clients: Clients<'_>) -> Result<Aggregated, String> {
+pub async fn mongo_aggregate(target: Target, pipeline: String, writes: bool, clients: Clients<'_>) -> Result<Aggregated, UiError> {
     let clients = clients.inner().clone();
     blocking(move || mongo::aggregate(&clients, &target, &pipeline, writes)).await
 }
 
 #[tauri::command]
-pub async fn mongo_insert(target: Target, text: String, clients: Clients<'_>) -> Result<Inserted, String> {
+pub async fn mongo_insert(target: Target, text: String, clients: Clients<'_>) -> Result<Inserted, UiError> {
     let clients = clients.inner().clone();
     blocking(move || mongo::insert(&clients, &target, &text)).await
 }
 
 #[tauri::command]
-pub async fn mongo_replace(target: Target, id: String, text: String, clients: Clients<'_>) -> Result<(), String> {
+pub async fn mongo_replace(target: Target, id: String, text: String, clients: Clients<'_>) -> Result<(), UiError> {
     let clients = clients.inner().clone();
     blocking(move || mongo::replace(&clients, &target, &id, &text)).await
 }
 
 #[tauri::command]
-pub async fn mongo_set_fields(target: Target, id: String, changes: Vec<FieldChange>, clients: Clients<'_>) -> Result<(), String> {
+pub async fn mongo_set_fields(target: Target, id: String, changes: Vec<FieldChange>, clients: Clients<'_>) -> Result<(), UiError> {
     let clients = clients.inner().clone();
     blocking(move || mongo::set_fields(&clients, &target, &id, &changes)).await
 }
 
 /// The filter with one more condition, from a field on a card: no server, only the text.
 #[tauri::command]
-pub fn mongo_filter_add(filter: String, path: Vec<String>, text: String, exclude: bool) -> Result<String, String> {
-    add_condition(&filter, &path, &text, exclude).map_err(|e| e.to_string())
+pub fn mongo_filter_add(filter: String, path: Vec<String>, text: String, exclude: bool) -> Result<String, UiError> {
+    add_condition(&filter, &path, &text, exclude).map_err(UiError::from)
 }
 
 #[tauri::command]
-pub async fn mongo_delete(target: Target, id: String, clients: Clients<'_>) -> Result<(), String> {
+pub async fn mongo_delete(target: Target, id: String, clients: Clients<'_>) -> Result<(), UiError> {
     let clients = clients.inner().clone();
     blocking(move || mongo::delete(&clients, &target, &id)).await
 }
 
 #[tauri::command]
-pub async fn mongo_indexes(target: Target, clients: Clients<'_>) -> Result<Vec<IndexView>, String> {
+pub async fn mongo_indexes(target: Target, clients: Clients<'_>) -> Result<Vec<IndexView>, UiError> {
     let clients = clients.inner().clone();
     blocking(move || mongo::indexes(&clients, &target)).await
 }
 
 /// The new index's name.
 #[tauri::command]
-pub async fn mongo_index_create(target: Target, keys: String, unique: bool, name: Option<String>, clients: Clients<'_>) -> Result<String, String> {
+pub async fn mongo_index_create(target: Target, keys: String, unique: bool, name: Option<String>, clients: Clients<'_>) -> Result<String, UiError> {
     let clients = clients.inner().clone();
     blocking(move || mongo::create_index(&clients, &target, &keys, unique, name)).await
 }
 
 #[tauri::command]
-pub async fn mongo_index_drop(target: Target, name: String, clients: Clients<'_>) -> Result<(), String> {
+pub async fn mongo_index_drop(target: Target, name: String, clients: Clients<'_>) -> Result<(), UiError> {
     let clients = clients.inner().clone();
     blocking(move || mongo::drop_index(&clients, &target, &name)).await
 }
 
 #[tauri::command]
-pub async fn mongo_collection_create(target: Target, clients: Clients<'_>) -> Result<(), String> {
+pub async fn mongo_collection_create(target: Target, clients: Clients<'_>) -> Result<(), UiError> {
     let clients = clients.inner().clone();
     blocking(move || mongo::create_collection(&clients, &target)).await
 }
 
 #[tauri::command]
-pub async fn mongo_collection_drop(target: Target, clients: Clients<'_>) -> Result<(), String> {
+pub async fn mongo_collection_drop(target: Target, clients: Clients<'_>) -> Result<(), UiError> {
     let clients = clients.inner().clone();
     blocking(move || mongo::drop_collection(&clients, &target)).await
 }

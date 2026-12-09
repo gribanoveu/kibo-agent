@@ -39,6 +39,13 @@ const RULES: Rule[] = [
     known: [
       // Enter or Space on an element with role="button" is its activation, not a shortcut — stays.
       "components/CatalogPage.tsx",
+      // The arrows of role="slider" are the widget's own keys, as a screen reader
+      // expects them: a shortcut for the same arrows would take them from the
+      // role chips (roleNext/rolePrev) that share the window.
+      "components/ThinkingSlider.tsx",
+      // PageUp/ArrowUp/Home scroll the box natively; the hook only notices them
+      // to let go of the end — the app answers to no shortcut here.
+      "hooks/useFollowBottom.ts",
     ],
     why: "a key the app answers to is an entry in src/lib/shortcuts.ts, checked with matches(e, id)",
   },

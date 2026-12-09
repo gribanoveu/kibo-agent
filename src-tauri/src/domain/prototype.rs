@@ -5,6 +5,8 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::ui_text::UiText;
+
 use super::chat_record::ChatError;
 use super::settings::AppDirError;
 
@@ -45,6 +47,65 @@ pub enum PrototypeError {
     /// What the window sent as a picture is not the PNG or JPEG it says it is.
     #[error("that is not a PNG or JPEG picture")]
     NotAPicture,
+}
+
+impl UiText for PrototypeError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::NotAChatId(_) => "prototype.not_a_chat_id",
+            Self::AppDir(_) => "prototype.app_dir",
+            Self::NoAppDir(e) => e.code(),
+            Self::Io { .. } => "prototype.io",
+            Self::Chat(e) => e.code(),
+            Self::NotAChatFolder(_) => "prototype.not_a_chat_folder",
+            Self::TooBig { .. } => "prototype.too_big",
+            Self::NoVersion(_) => "prototype.no_version",
+            Self::NoPage(_) => "prototype.no_page",
+            Self::Busy => "prototype.busy",
+            Self::NotAnAsset(_) => "prototype.not_an_asset",
+            Self::NotAPicture => "prototype.not_a_picture",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::NotAChatId(id) => vec![("id", format!("{id:?}"))],
+            Self::AppDir(reason) => vec![("reason", reason.clone())],
+            Self::NoAppDir(e) => e.params(),
+            Self::Io { path, source } => vec![("path", path.clone()), ("reason", source.to_string())],
+            Self::Chat(e) => e.params(),
+            Self::NotAChatFolder(path) => vec![("path", path.clone())],
+            Self::TooBig { limit } => vec![("limit", (limit / (1024 * 1024)).to_string())],
+            Self::NoVersion(version) => vec![("version", version.to_string())],
+            Self::NoPage(page) => vec![("page", page.clone())],
+            Self::NotAnAsset(name) => vec![("name", format!("{name:?}"))],
+            Self::Busy | Self::NotAPicture => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl PrototypeError {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        use crate::domain::chat_record::ChatError;
+        use crate::domain::settings::AppDirError;
+        vec![
+            Self::NotAChatId("../x".into()),
+            Self::AppDir("permission denied".into()),
+            Self::NoAppDir(AppDirError::NoHome),
+            Self::Io { path: "/x/a.html".into(), source: std::io::Error::from(std::io::ErrorKind::NotFound) },
+            Self::Chat(ChatError::NotFound("c1".into())),
+            Self::NotAChatFolder("/x".into()),
+            Self::TooBig { limit: 64 * 1024 * 1024 },
+            Self::NoVersion(3),
+            Self::NoPage("index.html".into()),
+            Self::Busy,
+            Self::NotAnAsset("a.png".into()),
+            Self::NotAPicture,
+        ]
+    }
 }
 
 /// What restoring a version did (P-6): the version put back, the new one the

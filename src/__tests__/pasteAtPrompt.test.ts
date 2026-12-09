@@ -1,22 +1,49 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Terminal } from "@xterm/xterm";
-import { pasteAtPrompt, queuePaste } from "../lib/pasteAtPrompt";
+import { pasteAtPrompt, queuePaste, type Clock } from "../lib/pasteAtPrompt";
 
 // Real xterm.js screens: `sent` is what one hands its shell, and `shell`
-// plays what the shell writes back to it.
+// plays what the shell writes back to it. The quiet wait runs on a clock the
+// test owns — no sleeping: a test that waits out a timer answers differently
+// on a machine under load, and CI's Windows runner answered differently.
 
 type Screen = { term: Terminal; sent: () => string; shell: (text: string) => Promise<void>; stop: () => void };
 const made: Screen[] = [];
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A clock whose waits end when the test says so, and a count of them. */
+function fakeClock() {
+  const armed = new Map<number, () => void>();
+  let next = 1;
+  const clock: Clock = {
+    set: (fn) => {
+      armed.set(next, fn);
+      return next++;
+    },
+    clear: (handle) => {
+      armed.delete(handle);
+    },
+  };
+  return {
+    clock,
+    /** Waits still armed — one per screen waiting out its quiet. */
+    armed: () => armed.size,
+    /** Every armed wait runs now, as the real clock would. */
+    tick: () => {
+      const due = [...armed.values()];
+      armed.clear();
+      for (const fn of due) fn();
+    },
+  };
+}
 
 /** A screen of terminal `id`; it pastes what is queued for that id. */
-function screen(id: number, quietMs = 1000): Screen {
+function screen(id: number, quietMs = 1000, clock?: Clock): Screen {
   const term = new Terminal();
   // `paste` goes through the terminal's textarea, which opening makes.
   term.open(document.body.appendChild(document.createElement("div")));
   let sent = "";
   term.onData((data) => (sent += data));
-  const stop = pasteAtPrompt(term, id, quietMs);
+  const stop = pasteAtPrompt(term, id, quietMs, clock);
   const made1 = {
     term,
     sent: () => sent,
@@ -97,32 +124,42 @@ describe("pasteAtPrompt", () => {
 
   test("a shell with no bracketed paste gets it once its output goes quiet", async () => {
     const id = nextId++;
-    // Wide margins: a Windows timer runs up to 16 ms late, and more on a busy runner.
-    const s = screen(id, 300);
+    const { clock, armed, tick } = fakeClock();
+    const s = screen(id, 40, clock);
     queuePaste(id, "dir");
-    await wait(200);
-    await s.shell("C:\\> ");
-    // The output restarted the wait: 400 ms since the queue, 200 since the output.
-    await wait(200);
+    expect(armed()).toBe(1);
     expect(s.sent()).toBe("");
-    await wait(300);
+
+    await s.shell("C:\\> ");
+    // The output restarted the wait rather than letting the first one run: one
+    // wait is armed — the new one — and the paste is not out yet.
+    expect(armed()).toBe(1);
+    expect(s.sent()).toBe("");
+
+    tick();
+    expect(armed()).toBe(0);
     expect(s.sent()).toBe("dir");
   });
 
-  test("queued before a screen of a shell that says nothing, it goes in after the quiet", async () => {
+  test("queued before a screen of a shell that says nothing, it goes in after the quiet", () => {
     const id = nextId++;
+    const { clock, tick } = fakeClock();
     queuePaste(id, "dir");
-    const s = screen(id, 30);
-    await wait(200);
+    const s = screen(id, 30, clock);
+    expect(s.sent()).toBe("");
+    tick();
     expect(s.sent()).toBe("dir");
   });
 
   test("a screen gone while waiting out the quiet does not paste when it ends", async () => {
     const id = nextId++;
-    const gone = screen(id, 30);
+    const { clock, armed, tick } = fakeClock();
+    const gone = screen(id, 30, clock);
     queuePaste(id, "dir");
     gone.stop();
-    await wait(50);
+    // Its wait went with it: nothing is armed, and the clock has nothing to do.
+    expect(armed()).toBe(0);
+    tick();
     expect(gone.sent()).toBe("");
     const next = screen(id);
     await next.shell("\x1b[?2004h% ");

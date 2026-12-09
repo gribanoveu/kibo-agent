@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { type FileTarget, type FileView, fileView, onFolderChanged } from "../lib/git";
+import { errorText } from "../lib/i18n";
 
 /**
  * The two versions of the file the viewer shows, read when it opens and again
@@ -28,7 +29,7 @@ export function useFileView(target: FileTarget | null, workspace: string | null)
         (e) => {
           if (!live) return null;
           setView(null);
-          setError(String(e));
+          setError(errorText(e));
           return null;
         },
       );

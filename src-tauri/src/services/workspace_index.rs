@@ -40,6 +40,32 @@ pub enum WorkspaceIndexError {
     Watch(#[from] notify::Error),
 }
 
+impl crate::domain::ui_text::UiText for WorkspaceIndexError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::Store(_) => "index.open",
+            Self::Watch(_) => "index.watch",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::Store(e) => crate::domain::ui_text::reason(e),
+            Self::Watch(e) => crate::domain::ui_text::reason(e),
+        }
+    }
+}
+
+#[cfg(test)]
+impl WorkspaceIndexError {
+    pub fn ui_samples() -> Vec<Self> {
+        vec![
+            Self::Store(IndexStoreError::LockPoisoned),
+            Self::Watch(notify::Error::generic("watch failed")),
+        ]
+    }
+}
+
 pub struct WorkspaceIndex {
     index_dir: PathBuf,
     provider: Arc<dyn EmbeddingProvider>,
@@ -188,7 +214,7 @@ impl WorkspaceIndex {
     /// a thread of its own — if it is not open and still in use once the store
     /// is read. Opening a folder that is open changes nothing.
     fn open(&self, root: &Path, sink: &IndexEventSink) -> Result<(), WorkspaceIndexError> {
-        self.try_open(root, sink).inspect_err(|error| sink(IndexEvent::Failed { error: error.to_string() }))
+        self.try_open(root, sink).inspect_err(|error| sink(IndexEvent::Failed { error: crate::domain::ui_error::UiError::of(error) }))
     }
 
     fn try_open(&self, root: &Path, sink: &IndexEventSink) -> Result<(), WorkspaceIndexError> {
@@ -608,7 +634,7 @@ mod tests {
         let background = temp_dir("ws-unwatched-other").join("gone");
         assert!(index.searcher(&background, quiet()).is_some(), "a searcher of an unwatchable folder still searches");
         let said = std::iter::from_fn(|| events.recv_timeout(Duration::from_secs(5)).ok())
-            .any(|event| matches!(&event, IndexEvent::Failed { error } if error.contains("cannot be watched")));
+            .any(|event| matches!(&event, IndexEvent::Failed { error } if error.message.contains("cannot be watched")));
         assert!(said, "the window was not told");
     }
 

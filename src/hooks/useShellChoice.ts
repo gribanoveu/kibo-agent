@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { setShell, shellChoices, type ShellChoices, type ShellKind } from "../lib/settings";
+import { errorText } from "../lib/i18n";
 
 /** Settings → Agent → Shell: what is installed and which one runs, read when the pane opens. */
 export function useShellChoice() {
@@ -7,7 +8,7 @@ export function useShellChoice() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    shellChoices().then(setChoices, (e) => setError(String(e)));
+    shellChoices().then(setChoices, (e) => setError(errorText(e)));
   }, []);
 
   const choose = async (kind: ShellKind) => {
@@ -16,7 +17,7 @@ export function useShellChoice() {
       setChoices((current) => (current ? { ...current, chosen: kind } : current));
       setError(null);
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     }
   };
 

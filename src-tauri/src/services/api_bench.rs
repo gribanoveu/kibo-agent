@@ -372,7 +372,7 @@ fn run_task(session: &LlmSession, task: &Task, limit: Duration) -> Run {
     let events = events_seen.lock().unwrap();
     let rounds = events.iter().filter(|e| matches!(e.event, ChatEventPayload::RoundCompleted { .. })).count();
     let (tokens_in, tokens_cached, tokens_out) = events.iter().fold((0u64, 0u64, 0u64), |(i, c, o), e| match &e.event {
-        ChatEventPayload::ContextUsage(u) => (i + u64::from(u.prompt_tokens), c + u64::from(u.cached_tokens), o + u64::from(u.completion_tokens)),
+        ChatEventPayload::ContextUsage { usage: u, .. } => (i + u64::from(u.prompt_tokens), c + u64::from(u.cached_tokens), o + u64::from(u.completion_tokens)),
         _ => (i, c, o),
     });
     Run { task: task.name.clone(), passed, ended, check_output, answer, rounds, calls, tokens_in, tokens_cached, tokens_out, seconds }

@@ -1,4 +1,5 @@
-import type { ChatUsage, Checkpoint, ContextUsage, FileChange, Outcome, PendingToolCall, TurnEvent } from "./chat";
+import { t, type MessageKey, type PluralBase } from "./i18n";
+import type { ChatUsage, Checkpoint, ContextUsage, FileChange, MissCause, Outcome, PendingToolCall, TurnEvent } from "./chat";
 import type { ImagePart } from "./images";
 import type { McpAnswer, McpQuestion } from "./mcp";
 import type { ProcessInfo } from "./processes";
@@ -36,7 +37,8 @@ export type Block =
   | { kind: "reasoning"; id: string; round: number; text: string }
   | { kind: "steer"; id: string; text: string; images?: ImagePart[] }
   /** Something the app did to the conversation, said out loud. */
-  | { kind: "notice"; id: string; text: string }
+  /** `code` and `count` for a notice the window translates; `text` for one the backend wrote out whole, as a recovered turn's. */
+  | { kind: "notice"; id: string; text: string; code?: MessageKey | PluralBase; count?: number; params?: Record<string, string | number> }
   /** A pass folding older history into a summary: under way, done, or given up on. */
   | { kind: "compaction"; id: string; status: "running" | "done" | "failed"; folded?: number }
   /** A background process ended — what the model was told at its round, drawn as a card. */
@@ -231,11 +233,22 @@ export function appendUserMessage(
   };
 }
 
+/**
+ * What a notice says: a code with its parameters — drawn again whenever the
+ * window redraws, in the language it has then — or a text written out whole,
+ * for the few whose words are put together from parts (`rewoundNotice`).
+ */
+export type Notice = string | { code: MessageKey | PluralBase; params?: Record<string, string | number>; count?: number };
+
 /** Says what the app did, in the place where it happened. */
-export function appendNotice(state: TurnState, text: string): TurnState {
+export function appendNotice(state: TurnState, notice: Notice): TurnState {
+  const said =
+    typeof notice === "string"
+      ? { text: notice }
+      : { text: t(notice.code, { ...notice.params, ...(notice.count !== undefined ? { count: notice.count } : {}) }), ...notice };
   return {
     ...state,
-    blocks: [...state.blocks, { kind: "notice", id: `notice:${state.blocks.length}`, text }],
+    blocks: [...state.blocks, { kind: "notice", id: `notice:${state.blocks.length}`, ...said }],
   };
 }
 
@@ -248,23 +261,27 @@ export function appendRestored(state: TurnState, restored: { from: number; versi
 }
 
 /** What a hook did, in the words of what it changed. */
-function hookNotice({ event, message, blocked }: { event: string; message: string; blocked: boolean }): string {
-  if (!blocked) return `${event} hook: ${message}`;
+function hookNotice({ event, message, blocked }: { event: string; message: string; blocked: boolean }): Notice {
+  const params = { event, message };
+  if (!blocked) return { code: "ui.hooks.ran", params };
   switch (event) {
     case "PreToolUse":
-      return `A hook refused the call: ${message}`;
+      return { code: "ui.hooks.refused", params };
     case "PostToolUse":
-      return `A hook, after the call: ${message}`;
+      return { code: "ui.hooks.after", params };
     case "Stop":
-      return `A Stop hook sent the agent back: ${message}`;
+      return { code: "ui.hooks.stop", params };
     default:
-      return `${event} hook: ${message}`;
+      return { code: "ui.hooks.other", params };
   }
 }
 
-/** A conversation reopened from disk: its transcript, and nothing in flight. */
+/** A conversation reopened from disk: its transcript, and nothing in flight.
+    A card left in the record is not in flight either — the question was the
+    old window's, and it is drawn again only with a checkpoint to answer it
+    (`PausedCard`). */
 export function restoredTurn(blocks: Block[]): TurnState {
-  return { ...emptyTurn(), blocks, status: "done" };
+  return { ...emptyTurn(), blocks: blocks.filter((block) => block.kind !== "approval"), status: "done" };
 }
 
 /**
@@ -321,6 +338,12 @@ export function acceptOutcome(state: TurnState, outcome: Outcome, now = Date.now
       ...state,
       status: "awaitingApproval",
       checkpoint,
+      // The stream is where the pause left it. In the window that saw the turn
+      // run this is already true — and in one that only now draws the card it
+      // is the checkpoint's count that says so, or the resume's first event
+      // (numbered on from there) waits in `buffered` for a predecessor that
+      // will never come.
+      lastSeq: Math.max(state.lastSeq, checkpoint.eventSeq),
       blocks: [
         ...state.blocks,
         {
@@ -339,12 +362,7 @@ export function acceptOutcome(state: TurnState, outcome: Outcome, now = Date.now
     retrying: null,
   };
   const rounds = outcome.value.limitReached;
-  return rounds
-    ? appendNotice(
-        ended,
-        `The turn stopped at its limit after ${rounds} rounds. Its work is kept — say "continue" to go on from here, or raise the limits in Settings → Agent.`,
-      )
-    : ended;
+  return rounds ? appendNotice(ended, { code: "ui.chat.stopped_at_limit", count: rounds }) : ended;
 }
 
 /** Removes the pause once it has been answered, so the card does not linger. */
@@ -435,12 +453,10 @@ function applyEvent(state: TurnState, event: TurnEvent, now: number, model?: str
     case "loopReminded":
       // The model was told it is going round in circles; the reader sees why
       // the next round changes course, or why it should have.
-      return appendNotice(
-        state,
-        event.payload.failing
-          ? `${event.payload.tool} kept failing the same way — the agent was told to find the cause or change route`
-          : `${event.payload.tool} kept returning the same result — the agent was told to stop repeating it`,
-      );
+      return appendNotice(state, {
+        code: event.payload.failing ? "ui.chat.loop_failing" : "ui.chat.loop_repeating",
+        params: { tool: event.payload.tool },
+      });
 
     case "processesEnded":
       // What the model was just told, said to the reader too.
@@ -510,7 +526,7 @@ function applyEvent(state: TurnState, event: TurnEvent, now: number, model?: str
 
     case "contextUsage": {
       const { promptTokens, cachedTokens = 0 } = event.payload;
-      const miss = cacheMiss(state.cache, event.payload, model);
+      const miss = cacheMiss(state.cache, event.payload, model, event.payload.cause);
       const next = {
         ...state,
         usage: event.payload,
@@ -542,19 +558,34 @@ const MISS_WORTH_SAYING = 20_000;
  * named only when it was seen: a model switch, or a pause past the cache's
  * life. A provider that never reported its cache is not judged by a zero.
  */
-function cacheMiss(cache: TurnState["cache"], usage: ChatUsage, model?: string): string | null {
+function cacheMiss(cache: TurnState["cache"], usage: ChatUsage, model?: string, cause?: MissCause): Notice | null {
   const cached = usage.cachedTokens ?? 0;
   if (!cache.last || !(cache.reported || cached > 0)) return null;
   const missed = Math.min(cache.last.promptTokens, usage.promptTokens) - cached;
   if (missed < MISS_WORTH_SAYING) return null;
   const idle = (cache.sentAt ?? cache.last.endedAt) - cache.last.endedAt;
-  const why =
-    model !== cache.last.model
-      ? " after the model switch"
-      : idle >= CACHE_TTL_MS
-        ? ` after ${Math.round(idle / 60_000)} min idle`
-        : "";
-  return `Cache miss${why} — ~${Math.round(missed / 1000)}k tokens of the prompt were sent again at full price`;
+  // What the window saw itself comes first — a model switch, a long pause;
+  // the backend's marker names the rest, down to "nothing changed on our
+  // side", which is the provider losing the cache. The cause is part of the
+  // code, not a fragment built here: a notice is drawn again in the language
+  // the window has then, and a translated fragment would freeze in the old one.
+  const tokens = Math.round(missed / 1000);
+  const said = (code: MessageKey, params: Record<string, number> = {}): Notice => ({ code, params: { tokens, ...params } });
+  if (model !== cache.last.model) return said("ui.turn.cache_miss_model");
+  if (idle >= CACHE_TTL_MS) return said("ui.turn.cache_miss_idle", { minutes: Math.round(idle / 60_000) });
+  if (cause) {
+    switch (cause.kind) {
+      case "system":
+        return said("ui.turn.cache_miss_system");
+      case "tools":
+        return said("ui.turn.cache_miss_tools");
+      case "history":
+        return said("ui.turn.cache_miss_history", { from: cause.from + 1, of: cause.of });
+      case "unchanged":
+        return said("ui.turn.cache_miss_unchanged");
+    }
+  }
+  return said("ui.turn.cache_miss");
 }
 
 function appendText(

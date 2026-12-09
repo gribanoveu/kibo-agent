@@ -1,4 +1,7 @@
 .plain-panel {
+  /* The back-to-bottom button floats against the panel's bottom edge — the
+     thread's, the thread being the last child. */
+  position: relative;
   flex: 1;
   min-height: 0;
   background: var(--bg-panel);
@@ -23,8 +26,13 @@
   flex-direction: column;
   justify-content: center;
   /* The agent's empty chat's rhythm: the title and the text sit where its do. */
-  gap: 10px;
+  gap: 14px;
   text-align: center;
+}
+/* The mark is the start screen's, the same size as the agent's: a greeting
+   under it, not a logo in a list. */
+.plain-welcome .kibo-brand {
+  height: calc(var(--fs-lg) * 2.6);
 }
 /* As in the agent's empty chat: the logo, then the greeting. */
 .plain-welcome h2 {
@@ -32,37 +40,6 @@
   font-weight: 600;
   letter-spacing: -0.01em;
 }
-.plain-welcome p {
-  font-size: var(--fs-sm);
-  line-height: 1.6;
-  color: var(--text-faint);
-}
-/* One per row, whatever their length: the block's height is what keeps the
-   empty chat's parts in place. */
-.plain-suggest {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 7px;
-  /* Makes the block as tall as the agent's, so the empty chat sits where it does. */
-  margin-top: 7px;
-}
-.plain-suggest button {
-  padding: 7px 11px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border-soft);
-  background: var(--bg-panel-soft);
-  color: var(--text-dim);
-  font-family: inherit;
-  font-size: var(--fs-sm);
-  cursor: pointer;
-}
-.plain-suggest button:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-  border-color: var(--border);
-}
-
 .plain-error {
   font-size: var(--fs-sm);
   color: var(--red);
@@ -73,14 +50,22 @@
 /* The box and the strip under it — the agent's, measured the same, so the
    thread above is as tall in either mode. */
 .plain-composer-wrap {
-  /* The settings panel hangs from here. */
   position: relative;
-  margin-top: 2px;
+  /* As the agent's box (Composer.css): two percent of the reading width wider
+     than the text on each side, plus the box's own 14px side margins twice,
+     centred. Narrower than the cap, the wrap is the panel's full width. */
+  width: 100%;
+  max-width: calc(var(--thread-width) * 1.04 + 28px);
+  margin: 2px auto 0;
   flex: none;
   display: flex;
   flex-direction: column;
 }
 .plain-tab {
+  /* The settings panel hangs from here, as the agent's (ComposerSettings.css):
+     this row spans the card, where the chip it was opened from sits near the
+     row's middle. */
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -106,15 +91,69 @@
 .plain-tab .chip.open {
   color: var(--text);
 }
-.plain-tab .plain-chip-label {
+/* Who the model is, under the card: small chips, each its own press — the row
+   a ChatGPT box has under it. In a narrow window the row gives up width and
+   scrolls, rather than pushing the card wider or growing it a second row. */
+.plain-roles {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: none;
   min-width: 0;
-  white-space: nowrap;
+  margin: 8px 14px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
-/* The label is a flex row, and only a block ellipsises: the name is its own box. */
-.plain-tab .plain-chip-label > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.plain-roles::-webkit-scrollbar {
+  display: none;
+}
+/* A chat under way: its one chip sits on the strip beside the model, where
+   the role's menu was — the row under the card is the empty chat's pick. */
+.plain-tab .plain-roles {
+  margin: 0;
+  justify-content: flex-start;
+  overflow: visible;
+}
+.plain-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: calc(var(--control) / 2);
+  background: none;
+  color: var(--text-faint);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.plain-role svg {
+  flex: none;
+}
+.plain-role:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.plain-role.on {
+  background: var(--bg-active);
+  border-color: var(--border);
+  color: var(--text);
+}
+/* A chat under way keeps its role: the chip says which, and is not a press —
+   no highlight either, it is a fact on the strip, not a choice. */
+.plain-role[aria-disabled="true"] {
+  cursor: default;
+}
+.plain-role.on[aria-disabled="true"] {
+  background: none;
+  border-color: transparent;
+  color: var(--text-faint);
+}
+.plain-role[aria-disabled="true"]:hover {
+  background: none;
+  color: var(--text-faint);
 }
 
 .plain-preview-toggle {
@@ -140,13 +179,18 @@
 .plain-tab > .provider-balance {
   flex: none;
 }
+/* Outside the card, above it (a new chat), as the agent's strip (Composer.css). */
+.plain-tab.above {
+  margin: 0 14px 6px;
+  padding: 0 4px;
+}
 
 /* Laid out as the agent's box: one line that grows, the buttons on its last row. */
 .plain-composer {
   flex: none;
   margin: 0 14px;
   background: var(--bg-box);
-  border: 1px solid var(--border-soft);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 8px;
 }
@@ -185,16 +229,29 @@
   align-items: flex-end;
   gap: 6px;
 }
+/* The text at the box's full width, the buttons a row under it with Send at the
+   right end — as the agent's box on a start screen (Composer.css `.tall`). The
+   start screen wears it always, as the agent's does; a turn under way wears it
+   when the text no longer fits beside the buttons. */
+.plain-composer-bar.tall,
+.plain-composer-bar.start {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.plain-composer-bar.tall > textarea,
+.plain-composer-bar.start > textarea {
+  flex: 1 1 100%;
+  order: -1;
+}
+.plain-composer-bar.tall > .plain-send,
+.plain-composer-bar.start > .plain-send {
+  margin-left: auto;
+}
+.plain-composer-bar.tall textarea,
+.plain-composer-bar.start textarea {
+  max-height: min(240px, 34vh);
+}
 .plain-composer-bar > :not(textarea) {
-  flex: none;
-}
-.plain-chip-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-/* The name gives up width in a narrow window; its icon does not. */
-.plain-chip-label svg {
   flex: none;
 }
 /* As tall as the buttons beside it. */
@@ -289,4 +346,65 @@
   color: var(--text-dim);
   font-size: var(--fs-md);
   pointer-events: none;
+}
+
+/* More than one line (PlainChat.tsx measures): the text takes a row of its own
+   at the box's full width and the buttons a row under it, as the agent's box
+   does (Composer.css). */
+.plain-composer-bar.tall {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.plain-composer-bar.tall > textarea,
+.plain-composer-bar.start > textarea {
+  flex: 1 1 100%;
+  order: -1;
+  max-height: min(240px, 34vh);
+  margin-left: 6px;
+}
+.plain-composer-bar.tall > .plain-send,
+.plain-composer-bar.start > .plain-send {
+  margin-left: auto;
+}
+/* The microphone and the button that sends are one group at the right end of
+   the row, not two (Composer.css): whichever of them comes first takes the gap. */
+.plain-composer-bar.tall > .dictate,
+.plain-composer-bar.start > .dictate {
+  margin-left: auto;
+}
+.plain-composer-bar.tall > .dictate + .plain-send,
+.plain-composer-bar.start > .dictate + .plain-send {
+  margin-left: 0;
+}
+
+/* The agent's box, and for the same reason (Composer.css): a narrow column
+   gives the text a row of its own and the buttons a row under it. */
+@container (max-width: 500px) {
+  .plain-composer {
+    margin: 0 8px;
+    padding: 6px;
+  }
+  .plain-composer-bar {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .plain-composer-bar > textarea {
+    flex: 1 1 100%;
+    order: -1;
+    max-height: min(240px, 34vh);
+    /* Off the box's edge, as the wide box keeps it (Composer.css). */
+    margin-left: 6px;
+  }
+  .plain-composer-bar > .plain-send {
+    margin-left: auto;
+  }
+  .plain-composer-bar > .dictate {
+    margin-left: auto;
+  }
+  .plain-composer-bar > .dictate + .plain-send {
+    margin-left: 0;
+  }
+  .plain-tab {
+    margin: 6px 8px 10px;
+  }
 }

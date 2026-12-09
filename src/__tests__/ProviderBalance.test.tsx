@@ -106,6 +106,6 @@ describe("ProviderBalance", () => {
     answer = new Error("401 Unauthorized");
     render(<ProviderBalance providerId="deepseek" running={false} />);
     await settle();
-    expect(screen.getByTitle("Balance: Error: 401 Unauthorized").textContent).toBe("—");
+    expect(screen.getByTitle("Balance: 401 Unauthorized").textContent).toBe("—");
   });
 });

@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { Modal } from "./Modal";
 import type { SwitchBlock } from "../hooks/useFolderSwitch";
 import "./FolderSwitchDialog.css";
@@ -21,13 +22,19 @@ export function FolderSwitchDialog({ blocked, onStopAgent, onClose }: Props) {
 
   return (
     <Modal
-      title={waiting ? "The agent is waiting for you" : agent ? "The agent is still working" : "Stop what runs here?"}
+      title={
+        waiting
+          ? t("ui.switch.waiting.title")
+          : agent
+            ? t("ui.switch.working.title")
+            : t("ui.switch.stop.title")
+      }
       open={blocked !== null}
       onClose={onClose}
       footer={
         <>
           <button type="button" className="btn btn-ghost" onClick={onClose}>
-            Cancel
+            {t("ui.common.cancel")}
           </button>
           {!waiting && (
             <button
@@ -39,7 +46,7 @@ export function FolderSwitchDialog({ blocked, onStopAgent, onClose }: Props) {
                 onClose();
               }}
             >
-              {agent ? "Stop the agent" : "Stop them and close"}
+              {agent ? t("ui.switch.stop_agent") : t("ui.switch.stop_all")}
             </button>
           )}
         </>
@@ -47,24 +54,24 @@ export function FolderSwitchDialog({ blocked, onStopAgent, onClose }: Props) {
     >
       {waiting ? (
         <p className="switch-text">
-          A turn in <b>{name}</b> is waiting for your answer on a card. Answer the card, then close the folder.
+          {t("ui.switch.waiting.text", { name })}
         </p>
       ) : blocked?.kind === "agent" ? (
         <p className="switch-text">
-          It is working in <b>{name}</b>. Stop it first, then close the folder.
+          {t("ui.switch.working.text", { name })}
         </p>
       ) : (
         blocked && (
           <>
             <p className="switch-text">
-              Closing <b>{closing}</b> stops what runs in it:
+              {t("ui.switch.closing", { name: closing })}
             </p>
             <ul className="switch-processes">
               {blocked.processes.map((p) => (
                 <li key={`p${p.id}`}>{p.command}</li>
               ))}
-              {blocked.terminals.map((t) => (
-                <li key={`t${t.id}`}>terminal: {t.shell}</li>
+              {blocked.terminals.map((term) => (
+                <li key={`term${term.id}`}>{t("ui.switch.terminal", { shell: term.shell })}</li>
               ))}
             </ul>
           </>

@@ -8,6 +8,7 @@ import {
   setKubeconfigProduction,
   type KubeSettings,
 } from "../lib/kube";
+import { errorText } from "../lib/i18n";
 
 /** The kubeconfig files of Settings → Kubernetes, and the one the chat's panel picked. */
 export function useKubeconfigs() {
@@ -18,7 +19,7 @@ export function useKubeconfigs() {
     try {
       setSettings(await kubeSettings());
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     }
   }, []);
 
@@ -34,7 +35,7 @@ export function useKubeconfigs() {
         await reload();
         return true;
       } catch (e) {
-        setError(String(e));
+        setError(errorText(e));
         return false;
       }
     },

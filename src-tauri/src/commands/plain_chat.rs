@@ -3,6 +3,7 @@
 //! saves it. A saved one opens, archives and goes with `chat_load`,
 //! `chat_set_archived` and `chat_delete`, as the agent's do.
 
+use crate::domain::turn::TurnBusy;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -25,6 +26,7 @@ use crate::infra::chat_store;
 use crate::domain::compaction::{ContextUsage, RequestFrame};
 use crate::services::turn_setup::{self, ChatTurnInput};
 use crate::services::{context_compaction, kubeconfigs, llm_session, plain_chat};
+use crate::domain::ui_error::UiError;
 
 use super::chat::CompactedHistory;
 use super::chat_events::chat_event_sink;
@@ -67,19 +69,19 @@ impl PlainChatState {
         Arc::clone(sessions.entry(chat_id.to_string()).or_default())
     }
 
-    fn begin(&self, chat_id: &str, limit: u32, resume: bool) -> Result<RunningPlainTurn, String> {
+    fn begin(&self, chat_id: &str, limit: u32, resume: bool) -> Result<RunningPlainTurn, UiError> {
         let limit = limit.max(1);
         let mut sessions = self.sessions.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let session = Arc::clone(sessions.entry(chat_id.to_string()).or_default());
         if session.running.load(Ordering::SeqCst) {
-            return Err("this chat's turn is already running".to_string());
+            return Err(TurnBusy::Running.into());
         }
         if !resume && session.paused.load(Ordering::SeqCst) {
-            return Err("this chat's turn is waiting for approval — resume or stop it first".to_string());
+            return Err(TurnBusy::Waiting.into());
         }
         let running = sessions.values().filter(|session| session.running.load(Ordering::SeqCst)).count() as u32;
         if running >= limit {
-            return Err(format!("{running} chat turns are already running — wait for one to finish, or raise the parallel-turns limit in Settings"));
+            return Err(TurnBusy::LimitReached { running }.into());
         }
         session.running.store(true, Ordering::SeqCst);
         session.paused.store(false, Ordering::SeqCst);
@@ -118,12 +120,14 @@ pub async fn plain_chat_send<R: Runtime>(
     role: ChatRole,
     kube: Option<KubePin>,
     messages: Vec<LlmMessage>,
-) -> Result<ChatStreamOutcome, String> {
+) -> Result<ChatStreamOutcome, UiError> {
     let state = state.inner().clone();
     let running = state.begin(&chat_id, super::chat::parallel_limit(), false)?;
     let session = state.session(&chat_id);
     session.cancel.store(false, Ordering::SeqCst);
-    crate::infra::daily_metrics::record(&[(crate::domain::metrics::Metric::Prompts, "", 1)]);
+    // Counted even if the turn's setup then fails; off the loop, detached —
+    // the counter opens SQLite and waits on its lock (see chat_start).
+    tauri::async_runtime::spawn_blocking(|| crate::infra::daily_metrics::record(&[(crate::domain::metrics::Metric::Prompts, "", 1)]));
     run_turn(app, state, session, running, turn_id, chat_id, role, kube, move |chat| plain_chat::start(chat, messages)).await
 }
 
@@ -140,7 +144,7 @@ pub async fn plain_chat_resume<R: Runtime>(
     kube: Option<KubePin>,
     checkpoint: PendingApproval,
     decisions: Vec<ToolCallDecision>,
-) -> Result<ChatStreamOutcome, String> {
+) -> Result<ChatStreamOutcome, UiError> {
     let state = state.inner().clone();
     let running = state.begin(&chat_id, super::chat::parallel_limit(), true)?;
     let session = state.session(&chat_id);
@@ -150,8 +154,8 @@ pub async fn plain_chat_resume<R: Runtime>(
 /// "Always allow this tool", from a chat's approval card — for Chat mode's
 /// turns only, and as long as the app runs, as the agent's is.
 #[tauri::command]
-pub fn plain_chat_always_allow(tool: String, state: State<'_, Arc<PlainChatState>>) -> Result<(), String> {
-    state.approval.lock().map_err(|_| "approval lock poisoned".to_string())?.allow_always(&tool)
+pub fn plain_chat_always_allow(tool: String, state: State<'_, Arc<PlainChatState>>) -> Result<(), UiError> {
+    state.approval.lock().map_err(|_| UiError::internal("approval lock poisoned"))?.allow_always(&tool).map_err(UiError::from)
 }
 
 /// Off the event loop: a turn is synchronous — provider calls and tool calls —
@@ -166,28 +170,28 @@ async fn run_turn<R, F>(
     role: ChatRole,
     kube: Option<KubePin>,
     run: F,
-) -> Result<ChatStreamOutcome, String>
+) -> Result<ChatStreamOutcome, UiError>
 where
     R: Runtime,
     F: FnOnce(&plain_chat::ChatTurn) -> Result<ChatStreamOutcome, TurnError> + Send + 'static,
 {
-    let events = chat_event_sink(&app, turn_id);
+    let events = chat_event_sink(&app, turn_id.clone());
     let clusters = app.state::<Arc<Clusters>>().inner().clone();
     let board: Arc<dyn crate::domain::board::TaskBoard> = app.state::<Arc<crate::infra::board_store::Board>>().inner().clone();
     let embeddings = app.state::<Arc<crate::services::workspace_index::WorkspaceIndex>>().embeddings();
     let mongo = super::chat::mongo_servers_of(&app);
     let http = Some(super::chat::http_stands_of(&app, &chat_id));
-    let approval = state.approval.lock().map_err(|_| "approval lock poisoned".to_string())?.clone();
+    let approval = state.approval.lock().map_err(|_| UiError::internal("approval lock poisoned"))?.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _running = running;
         let cancelled = || session.cancel.load(Ordering::SeqCst);
-        let chat = ChatTurnInput { chat_id, role, kube, clusters, board, mongo, http, embeddings, approval, events: &events, cancelled: &cancelled };
-        let outcome = turn_setup::run_in_chat(chat, run).map_err(|e| e.to_string())?;
+        let chat = ChatTurnInput { chat_id, turn_id, role, kube, clusters, board, mongo, http, embeddings, approval, events: &events, cancelled: &cancelled };
+        let outcome = turn_setup::run_in_chat(chat, run).map_err(UiError::from)?;
         session.paused.store(matches!(&outcome, ChatStreamOutcome::PendingApproval(_)), Ordering::SeqCst);
         Ok(outcome)
     })
     .await
-    .map_err(|e| format!("the chat thread failed: {e}"))?
+    .map_err(|e| UiError::internal(format!("the chat thread failed: {e}")))?
 }
 
 /// What the next request of a chat in `role` will cost, for its meter — the
@@ -199,14 +203,17 @@ pub async fn plain_chat_context_usage<R: Runtime>(
     role: ChatRole,
     kube: Option<KubePin>,
     messages: Vec<LlmMessage>,
-) -> Result<ContextUsage, String> {
+    chat_id: Option<String>,
+) -> Result<ContextUsage, UiError> {
     let clusters = app.state::<Arc<Clusters>>().inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let (session, frame) = chat_frame(&clusters, role, kube.as_ref(), None)?;
+        // The chat's own provider, when it is saved yet: the meter measures
+        // the session the turn will use (docs/64-chat-model.md).
+        let (session, frame) = chat_frame(&clusters, role, kube.as_ref(), chat_id.as_deref())?;
         Ok(context_compaction::usage(&session, frame, &messages))
     })
     .await
-    .map_err(|e| format!("the context thread failed: {e}"))?
+    .map_err(|e| UiError::internal(format!("the context thread failed: {e}")))?
 }
 
 /// The agent's `chat_compact` for a chat in `role`: sent before each message,
@@ -220,7 +227,7 @@ pub async fn plain_chat_compact<R: Runtime>(
     force: bool,
     turn_id: String,
     chat_id: Option<String>,
-) -> Result<Option<CompactedHistory>, String> {
+) -> Result<Option<CompactedHistory>, UiError> {
     let clusters = app.state::<Arc<Clusters>>().inner().clone();
     let sink = chat_event_sink(&app, turn_id);
     tauri::async_runtime::spawn_blocking(move || {
@@ -228,14 +235,14 @@ pub async fn plain_chat_compact<R: Runtime>(
         super::chat::compact(&session, frame, &messages, force, sink)
     })
     .await
-    .map_err(|e| format!("the compaction thread failed: {e}"))?
+    .map_err(|e| UiError::internal(format!("the compaction thread failed: {e}")))?
 }
 
 /// The provider, and what a chat's request sends in front of the conversation.
 /// What the session spends is counted under `chat`, when there is one yet.
-fn chat_frame(clusters: &Clusters, role: ChatRole, kube: Option<&KubePin>, chat: Option<&str>) -> Result<(LlmSession, RequestFrame), String> {
-    let session = llm_session::resolve_for(None, chat).map_err(|e| e.to_string())?;
-    let kube = kubeconfigs::setup(kube, clusters).map_err(|e| e.to_string())?;
+fn chat_frame(clusters: &Clusters, role: ChatRole, kube: Option<&KubePin>, chat: Option<&str>) -> Result<(LlmSession, RequestFrame), UiError> {
+    let session = llm_session::resolve_for(None, chat).map_err(UiError::from)?;
+    let kube = kubeconfigs::setup(kube, clusters).map_err(UiError::from)?;
     let frame = context_compaction::chat_request_frame(role, &kube, &runbooks::merged(runbooks_store::own()),
         session.reply_language,
         crate::services::web_search::is_on(crate::domain::settings::WebSearchPlace::Chat),
@@ -252,10 +259,10 @@ pub async fn plain_chat_preview<R: Runtime>(
     app: AppHandle<R>,
     kube: Option<KubePin>,
     calls: Vec<PendingToolCall>,
-) -> Result<Vec<ToolPreview>, String> {
+) -> Result<Vec<ToolPreview>, UiError> {
     let clusters = app.state::<Arc<Clusters>>().inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let setup = kubeconfigs::setup(kube.as_ref(), &clusters).map_err(|e| e.to_string())?;
+        let setup = kubeconfigs::setup(kube.as_ref(), &clusters).map_err(UiError::from)?;
         let api = match &setup {
             KubeSetup::Pinned(target) => {
                 Some(ClusterApi::new(clusters.clone(), std::path::Path::new(&target.config.path), &target.context))
@@ -267,12 +274,12 @@ pub async fn plain_chat_preview<R: Runtime>(
         Ok(plain_chat::preview(&setup, api.as_ref().map(|api| api as &dyn KubeApi), &calls))
     })
     .await
-    .map_err(|e| format!("the preview thread failed: {e}"))?
+    .map_err(|e| UiError::internal(format!("the preview thread failed: {e}")))?
 }
 
 /// Chat mode's conversations, newest first — whatever folder is open.
 #[tauri::command]
-pub async fn plain_chat_list() -> Result<Vec<ChatSummary>, String> {
+pub async fn plain_chat_list() -> Result<Vec<ChatSummary>, UiError> {
     super::blocking(|| chat_store::list(NO_FOLDER)).await
 }
 
@@ -286,8 +293,16 @@ pub async fn plain_chat_save(
     kube: Option<KubePin>,
     messages: Vec<LlmMessage>,
     blocks: serde_json::Value,
-) -> Result<ChatSummary, String> {
-    super::blocking(move || chat_store::save_plain(&id, role, kube, &messages, &blocks)).await
+) -> Result<ChatSummary, UiError> {
+    super::blocking(move || -> Result<ChatSummary, crate::domain::chat_record::ChatError> {
+        let saved = chat_store::save_plain(&id, role, kube, &messages, &blocks)?;
+        // The chat speaks through the provider it was begun on, as the
+        // agent's does: the first save stamps it, later ones are a no-op.
+        // Best effort — the chat is saved either way.
+        let _ = crate::services::chat_model::stamp_if_absent(&id);
+        Ok(saved)
+    })
+    .await
 }
 
 /// Returns at once; this chat's reply stops at its next chunk.
@@ -308,14 +323,14 @@ mod tests {
         let one = state.begin("c1", 2, false).expect("the first chat runs");
         let _two = state.begin("c2", 2, false).expect("a second chat runs beside it");
         let refused = state.begin("c3", 2, false).expect_err("the limit binds across chats");
-        assert!(refused.contains("limit"), "{refused}");
+        assert!(refused.message.contains("limit"), "{refused}");
 
         state.session("c1").cancel.store(true, Ordering::SeqCst);
         assert!(!state.session("c2").cancel.load(Ordering::SeqCst), "one chat's stop is not another's");
         drop(one);
         state.session("c1").paused.store(true, Ordering::SeqCst);
         let paused = state.begin("c1", 2, false).expect_err("a fresh start cannot orphan the card");
-        assert!(paused.contains("waiting for approval"), "{paused}");
+        assert!(paused.message.contains("waiting for approval"), "{paused}");
         state.begin("c1", 2, true).expect("the card resumes its own chat");
 
         let state = Arc::new(state);
@@ -347,6 +362,60 @@ mod tests {
             ));
             assert!(compacted.expect("compacted").is_some());
             assert_eq!(crate::testing::chat_tokens("p8"), 46);
+        });
+    }
+
+    /// CM-2: the Chat mode meter measures the chat's own provider once it is
+    /// saved — its context window, not the active provider's.
+    #[test]
+    fn a_plain_chats_meter_measures_its_own_provider() {
+        crate::testing::with_app_dir("plain-meter-pin", || {
+            use crate::domain::settings::{AppSettings, LlmSettings, ProviderConfig};
+            let provider = |id: &str, limit: u32| ProviderConfig {
+                id: id.into(),
+                base_url: format!("https://{id}.example/v1"),
+                model: Some("m".into()),
+                context_limit: Some(limit),
+                ..Default::default()
+            };
+            crate::infra::settings_store::save(&AppSettings {
+                llm: LlmSettings {
+                    active_provider_id: Some("b".into()),
+                    providers: vec![provider("a", 111_111), provider("b", 222_222)],
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .unwrap();
+            crate::infra::llm_credentials_store::save_api_key("a", "sk-a").unwrap();
+            chat_store::save_plain("p1", ChatRole::Assistant, None, &[LlmMessage::user("hi")], &serde_json::json!([])).unwrap();
+            chat_store::set_model("p1", &crate::domain::chat_record::ChatModel { provider: "a".into(), model: Some("m".into()) }).unwrap();
+            let app = tauri::test::mock_app();
+            app.manage(Arc::new(Clusters::default()));
+
+            let usage = tauri::async_runtime::block_on(plain_chat_context_usage(
+                app.handle().clone(), ChatRole::Assistant, None, vec![LlmMessage::user("hi")], Some("p1".into()),
+            ))
+            .unwrap();
+
+            assert_eq!(usage.limit, Some(111_111), "the chat's provider's window, not the active one's");
+        });
+    }
+
+    /// CM-2: a Chat mode conversation is pinned by its first save, as the
+    /// agent's is — the active provider and its model.
+    #[test]
+    fn a_plain_chats_first_save_pins_the_active_provider() {
+        crate::testing::with_app_dir("plain-model-stamp", || {
+            crate::testing::spending_provider("hi", 1, 1);
+            tauri::async_runtime::block_on(plain_chat_save(
+                "p1".into(), ChatRole::Assistant, None, vec![LlmMessage::user("hi")], serde_json::json!([]),
+            ))
+            .unwrap();
+            assert_eq!(
+                chat_store::model("p1").unwrap(),
+                Some(crate::domain::chat_record::ChatModel { provider: "local".into(), model: Some("qwen".into()) })
+            );
         });
     }
 

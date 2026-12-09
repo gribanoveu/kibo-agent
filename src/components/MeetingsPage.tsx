@@ -38,13 +38,14 @@ import {
   type VoiceInfo,
 } from "../lib/meeting";
 import type { PageContext } from "./pages";
+import { t, useT, type MessageKey, type PluralBase, locale } from "../lib/i18n";
 import "./MeetingsPage.css";
 
-const STAGES: Record<Stage, string> = {
-  decode: "Reading the recording",
-  speech: "Recognizing speech",
-  speakers: "Telling the voices apart",
-  notes: "Writing the notes",
+const STAGES: Record<Stage, MessageKey> = {
+  decode: "ui.meet.stage.decode",
+  speech: "ui.meet.stage.speech",
+  speakers: "ui.meet.stage.speakers",
+  notes: "ui.meet.stage.notes",
 };
 /** In the order they run: the progress card's segments. */
 const STEPS: Stage[] = ["decode", "speech", "speakers", "notes"];
@@ -65,21 +66,22 @@ export function day(created: string, now = new Date()): string {
   const date = new Date(created);
   const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const ago = Math.round((midnight(now) - midnight(date)) / 86_400_000);
-  if (ago === 0) return "Today";
-  if (ago === 1) return "Yesterday";
+  if (ago === 0) return t("ui.meet.today");
+  if (ago === 1) return t("ui.meet.yesterday");
   const year = date.getFullYear() === now.getFullYear() ? undefined : "numeric";
-  return date.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "long", year });
+  return date.toLocaleDateString(locale(), { weekday: "short", day: "numeric", month: "long", year });
 }
 
-const time = (created: string) => new Date(created).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+const time = (created: string) => new Date(created).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
 
 const when = (created: string) =>
-  new Date(created).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  new Date(created).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /** A call's recording in, its notes out: the summary first, the transcript
     with speakers and times under it. Recognition runs on this computer; the
     notes are written by the model chosen in Settings. */
 export function MeetingsPage({ item }: PageContext) {
+  useT();
   const meetings = useMeetings(item);
   const { job, meeting, openId } = meetings;
   // A meeting, or a recording not yet transcribed — the only copy of its call.
@@ -95,7 +97,7 @@ export function MeetingsPage({ item }: PageContext) {
         {openId && (
           <button type="button" className="btn btn-ghost" onClick={() => meetings.open(null)}>
             <ChevronLeft size={14} />
-            All meetings
+            {t("ui.meet.all")}
           </button>
         )}
         {!openId && (
@@ -103,11 +105,11 @@ export function MeetingsPage({ item }: PageContext) {
             type="button"
             className="btn btn-primary meetings-record"
             disabled={meetings.recording !== null || meetings.switching || !access.ready}
-            title={access.ready ? "Record a call: your microphone and what the computer plays" : "Allow the microphone and system audio first"}
+            title={access.ready ? t("ui.meet.record.hint") : t("ui.meet.record.hint.blocked")}
             onClick={() => void meetings.record()}
           >
             <Mic size={14} />
-            Record
+            {t("ui.meet.record")}
           </button>
         )}
         {!openId && (
@@ -125,14 +127,14 @@ export function MeetingsPage({ item }: PageContext) {
         {!openId && (
           <button type="button" className="btn btn-ghost" disabled={job !== null} onClick={() => void meetings.importRecording()}>
             <Plus size={14} />
-            Import recording
+            {t("ui.meet.import")}
           </button>
         )}
         {meeting && <PlayerBar player={player} seconds={meeting.seconds} />}
         {remembering && (
           <button type="button" className="btn btn-ghost meetings-voices-toggle" data-sheet-opener aria-pressed={voicesOpen} onClick={() => setVoicesOpen(!voicesOpen)}>
             <Users size={14} />
-            Voices
+            {t("ui.meet.voices.toggle")}
           </button>
         )}
       </div>
@@ -143,7 +145,7 @@ export function MeetingsPage({ item }: PageContext) {
   const panel = remembering && voicesOpen && <VoicesPanel changed={meeting ?? meetings.list} onClose={() => setVoicesOpen(false)} />;
 
   return (
-    <Page title="Meetings" bar={bar} sheet={panel}>
+    <Page title={t("ui.meet.title")} bar={bar} sheet={panel}>
       {openId && <audio {...player.audio} />}
       {!openId && access.access && <AccessNotes access={access.access} onAllow={(source) => void access.allow(source)} />}
       {access.error && <ErrorNote className="meetings-error" message={access.error} onClose={access.clearError} />}
@@ -166,7 +168,7 @@ export function MeetingsPage({ item }: PageContext) {
           onOpen={meetings.open}
           onDelete={(m) => setDeleting({ id: m.id, title: meetingTitle(m), recording: false })}
           onTranscribe={meetings.transcribe}
-          onDeleteRecording={(r) => setDeleting({ id: r.id, title: recordedTitle, recording: true })}
+          onDeleteRecording={(r) => setDeleting({ id: r.id, title: "", recording: true })}
           job={job}
         />
       ) : (
@@ -186,13 +188,15 @@ export function MeetingsPage({ item }: PageContext) {
         )
       )}
       <Modal
-        title={`Delete ${deleting?.title ?? ""}?`}
+        title={t("ui.meet.delete.title", {
+          name: deleting?.recording ? recordedTitle() : (deleting?.title ?? ""),
+        })}
         open={deleting !== null}
         onClose={() => setDeleting(null)}
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setDeleting(null)}>
-              Cancel
+              {t("ui.common.cancel")}
             </button>
             <button
               type="button"
@@ -203,15 +207,15 @@ export function MeetingsPage({ item }: PageContext) {
                 setDeleting(null);
               }}
             >
-              Delete
+              {t("ui.meet.delete")}
             </button>
           </>
         }
       >
         <p className="meetings-confirm">
           {deleting?.recording
-            ? "The recording goes, and with it the only copy of this call."
-            : "Its transcript, notes and the app's copy of the recording go. The file it was imported from stays where it is."}
+            ? t("ui.meet.delete.recording")
+            : t("ui.meet.delete.other")}
         </p>
       </Modal>
     </Page>
@@ -219,16 +223,16 @@ export function MeetingsPage({ item }: PageContext) {
 }
 
 const SOURCES: Source[] = ["microphone", "call"];
-const SOURCE_TEXT: Record<Source, { name: string; title: string; why: string }> = {
+const SOURCE_TEXT: Record<Source, { name: MessageKey; title: MessageKey; why: MessageKey }> = {
   microphone: {
-    name: "Microphone",
-    title: "Allow the microphone — your side of the call",
-    why: "macOS asks once. Your voice is recorded only between Record and Stop.",
+    name: "ui.meet.source.mic",
+    title: "ui.meet.source.mic.title",
+    why: "ui.meet.source.mic.why",
   },
   call: {
-    name: "System audio",
-    title: "Allow system audio — the call's side",
-    why: "What the computer plays, so the others on the call are recorded too.",
+    name: "ui.meet.source.call",
+    title: "ui.meet.source.call.title",
+    why: "ui.meet.source.call.why",
   },
 };
 
@@ -241,25 +245,25 @@ function AccessNotes({ access, onAllow }: { access: RecordingAccess; onAllow: (s
 
 /** Where a refused side is turned on. Windows refuses only the microphone, and asks a
     desktop app nothing: its notes are always that one, refused. */
-const SETTINGS = windowsFrame
-  ? { name: "Settings", how: "Turned off in Settings → Privacy & security → Microphone — turn on access for desktop apps there." }
-  : { name: "System Settings", how: "Turned off in System Settings — switch Kibo Agent on there." };
+const SETTINGS: { name: MessageKey; how: MessageKey } = windowsFrame
+  ? { name: "ui.meet.settings.windows", how: "ui.meet.settings.windows.how" }
+  : { name: "ui.meet.settings.mac", how: "ui.meet.settings.mac.how" };
 
 /** One side not allowed, and the way to allow it: the system's prompt, or its settings
     for one refused — no prompt asks that again. */
 function AccessNote({ source, denied, onAllow }: { source: Source; denied: boolean; onAllow: () => void }) {
   const text = SOURCE_TEXT[source];
   return (
-    <div className="meetings-access" role="note" aria-label={`${text.name} permission`}>
+    <div className="meetings-access" role="note" aria-label={t("ui.meet.access.of", { name: t(text.name) })}>
       <span className="meetings-access-icon" aria-hidden>
         {source === "microphone" ? <Mic size={16} /> : <Volume2 size={16} />}
       </span>
       <div className="meetings-access-body">
-        <p className="meetings-access-title">{text.title}</p>
-        <p className="meetings-access-state">{denied ? SETTINGS.how : text.why}</p>
+        <p className="meetings-access-title">{t(text.title)}</p>
+        <p className="meetings-access-state">{t(denied ? SETTINGS.how : text.why)}</p>
       </div>
       <button type="button" className="btn btn-ghost" onClick={onAllow}>
-        {denied ? `Open ${SETTINGS.name}` : "Allow"}
+        {denied ? t("ui.meet.open_settings", { name: t(SETTINGS.name) }) : t("ui.meet.allow")}
       </button>
     </div>
   );
@@ -307,8 +311,8 @@ function RecordingOptions({
       <button
         type="button"
         className="btn btn-ghost meetings-settings-toggle"
-        aria-label="Recording settings"
-        title="Recording settings"
+        aria-label={t("ui.meet.rec.settings")}
+        title={t("ui.meet.rec.settings")}
         aria-expanded={open}
         onClick={() => {
           if (!open) onOpen();
@@ -318,25 +322,25 @@ function RecordingOptions({
         <Settings2 size={14} />
       </button>
       {open && (
-        <div className="meetings-options" role="dialog" aria-label="Recording settings">
-          <div className="meetings-mic" title="Your side of the call, from the next recording on; while the one chosen is unplugged or will not open, the system's default records instead">
+        <div className="meetings-options" role="dialog" aria-label={t("ui.meet.rec.settings")}>
+          <div className="meetings-mic" title={t("ui.meet.mic.side.hint")}>
             <Mic size={14} />
             <Dropdown
               below
               label={micLabel(microphone, microphones)}
-              heading="Record from"
+              heading={t("ui.meet.rec.from")}
               value={microphone ?? DEFAULT_MIC}
               onPick={(id) => onMicrophone(id === DEFAULT_MIC ? null : id)}
               options={micOptions(microphone, microphones)}
             />
           </div>
-          <label className="meetings-auto" title="A recording is made into a meeting as soon as you press Stop">
-            <Switch label="Transcribe when a recording stops" on={autoProcess} onChange={onAutoProcess} />
-            Transcribe when a recording stops
+          <label className="meetings-auto" title={t("ui.meet.rec.auto.hint")}>
+            <Switch label={t("ui.meet.rec.auto")} on={autoProcess} onChange={onAutoProcess} />
+            {t("ui.meet.rec.auto")}
           </label>
-          <label className="meetings-auto" title="Background noise on your microphone is reduced before the call is transcribed; the recording itself stays as it was">
-            <Switch label="Reduce noise on my side before transcribing" on={denoise} onChange={onDenoise} />
-            Reduce noise on my side before transcribing
+          <label className="meetings-auto" title={t("ui.meet.rec.denoise.hint")}>
+            <Switch label={t("ui.meet.rec.denoise")} on={denoise} onChange={onDenoise} />
+            {t("ui.meet.rec.denoise")}
           </label>
         </div>
       )}
@@ -345,7 +349,7 @@ function RecordingOptions({
 }
 
 /** What a recording not yet transcribed is called in the list. */
-const recordedTitle = "Recorded call";
+const recordedTitle = () => t("ui.meet.recorded");
 
 /** The call being recorded: how long, how loud each side is, your microphone's Mute, and Stop. */
 function RecorderCard({
@@ -360,33 +364,35 @@ function RecorderCard({
   onStop: () => void;
 }) {
   return (
-    <div className="meetings-recorder" role="status" aria-label="Recording">
+    <div className="meetings-recorder" role="status" aria-label={t("ui.meet.player.label")}>
       <span className="meetings-recorder-dot" aria-hidden />
       <div className="meetings-recorder-body">
         <div className="meetings-job-head">
-          <span className="meetings-job-title">Recording</span>
+          <span className="meetings-job-title">{t("ui.meet.recording")}</span>
           <span className="meetings-recorder-time">{clock(recording.seconds)}</span>
         </div>
-        <Meter label="You" level={recording.mic} muted={recording.muted} />
-        <Meter label="Call" level={recording.call} />
+        <div className="meetings-meters">
+          <Meter label={t("ui.meet.meter.you")} level={recording.mic} muted={recording.muted} />
+          <Meter label={t("ui.meet.meter.call")} level={recording.call} />
+        </div>
         {/* Windows' loopback asks no leave: a call silent there is a quiet one. */}
         {!windowsFrame && callSilent(recording) && (
-          <p className="meetings-recorder-hint">No sound from the call — check the System Audio Recording permission in System Settings → Privacy & Security.</p>
+          <p className="meetings-recorder-hint">{t("ui.meet.call.silent")}</p>
         )}
       </div>
       <button
         type="button"
         className="btn btn-ghost meetings-mute"
         aria-pressed={recording.muted}
-        title={recording.muted ? "Your microphone is recorded as silence — click to be heard again" : "Record silence for your side for now — noise around you stays out"}
+        title={recording.muted ? t("ui.meet.mute.hint") : t("ui.meet.unmute.hint")}
         onClick={() => onMute(!recording.muted)}
       >
         {recording.muted ? <MicOff size={12} /> : <Mic size={12} />}
-        {recording.muted ? "Unmute" : "Mute"}
+        {recording.muted ? t("ui.meet.unmute") : t("ui.meet.mute")}
       </button>
       <button type="button" className="btn btn-ghost" disabled={stopping} onClick={onStop}>
         <Square size={12} />
-        Stop
+        {t("ui.meet.stop_recording")}
       </button>
     </div>
   );
@@ -396,8 +402,10 @@ function RecorderCard({
 function Meter({ label, level, muted = false }: { label: string; level: number; muted?: boolean }) {
   return (
     <div className="meetings-meter">
-      <span className="meetings-meter-label">{label}</span>
-      {muted && <span className="meetings-meter-muted">Muted</span>}
+      <span className="meetings-meter-label">
+        {label}
+        {muted && <span className="meetings-meter-muted">{t("ui.meet.meter.muted")}</span>}
+      </span>
       <span className="meetings-meter-track" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={1} aria-valuenow={level}>
         {/* A square root: speech peaks low, and a meter that barely moves says nothing. */}
         <span className="meetings-meter-fill" style={{ width: `${Math.round(100 * Math.sqrt(Math.min(1, level)))}%` }} />
@@ -408,17 +416,17 @@ function Meter({ label, level, muted = false }: { label: string; level: number; 
 
 /** The open meeting's recording: play or pause, where it is, and a scale to move along. */
 function PlayerBar({ player, seconds }: { player: Player; seconds: number }) {
-  if (player.missing) return <span className="meetings-player-missing">No recording kept for this meeting</span>;
+  if (player.missing) return <span className="meetings-player-missing">{t("ui.meet.player.missing")}</span>;
   const length = player.duration || seconds;
   return (
-    <div className="meetings-player" aria-label="Recording">
-      <button type="button" className="meetings-player-play" aria-label={player.playing ? "Pause" : "Play"} onClick={player.toggle}>
+    <div className="meetings-player" aria-label={t("ui.meet.player.label")}>
+      <button type="button" className="meetings-player-play" aria-label={player.playing ? t("ui.meet.player.pause") : t("ui.meet.player.play")} onClick={player.toggle}>
         {player.playing ? <Pause size={14} /> : <Play size={14} />}
       </button>
       <span className="meetings-player-time">{clock(player.time)}</span>
       <input
         type="range"
-        aria-label="Position"
+        aria-label={t("ui.meet.player.position")}
         min={0}
         max={length}
         step={0.1}
@@ -434,7 +442,7 @@ function PlayerBar({ player, seconds }: { player: Player; seconds: number }) {
 /** What the job is about: the meeting's title once it is listed, else the recording's file. */
 const titleOf = (job: Job, list: MeetingInfo[]) => {
   const listed = list.find((m) => m.id === job.id);
-  return listed ? meetingTitle(listed) : (job.name ?? "Recording");
+  return listed ? meetingTitle(listed) : (job.name ?? t("ui.meet.recording_name"));
 };
 
 /** How far one stage is, 0 to 1, or `null` when it cannot say. */
@@ -453,8 +461,19 @@ function JobCard({ job, title, onStop }: { job: Job; title: string; onStop: () =
   // Every voice embedded, the clustering runs and says nothing until done.
   const grouping = stage === "speakers" && total > 0 && done >= total;
   const part = grouping ? null : share(job);
-  const label = grouping ? "Grouping the voices" : job.topic ? `Writing up “${job.topic}”` : stage ? STAGES[stage] : "Starting";
-  const detail = part === null ? "" : stage === "notes" ? ` part ${done + 1} of ${total}` : ` ${Math.round(100 * part)}%`;
+  const label = grouping
+    ? t("ui.meet.job.grouping")
+    : job.topic
+      ? t("ui.meet.job.writing", { topic: job.topic })
+      : stage
+        ? t(STAGES[stage])
+        : t("ui.meet.job.starting");
+  const detail =
+    part === null
+      ? ""
+      : stage === "notes"
+        ? t("ui.meet.job.part", { done: done + 1, total })
+        : t("ui.meet.job.percent", { percent: Math.round(100 * part) });
   return (
     <div className="meetings-job" role="status">
       <span className="meetings-job-icon" aria-hidden>
@@ -465,7 +484,7 @@ function JobCard({ job, title, onStop }: { job: Job; title: string; onStop: () =
           <span className="meetings-job-title">{title}</span>
           {at >= 0 && (
             <span className="meetings-job-step">
-              Step {at + 1} of {STEPS.length}
+              {t("ui.meet.job.step", { at: at + 1, of: STEPS.length })}
             </span>
           )}
         </div>
@@ -474,7 +493,7 @@ function JobCard({ job, title, onStop }: { job: Job; title: string; onStop: () =
         </div>
         <div className="meetings-job-track">
           {STEPS.map((step, i) => (
-            <span key={step} className="meetings-job-segment" title={STAGES[step]}>
+            <span key={step} className="meetings-job-segment" title={t(STAGES[step])}>
               <span
                 className={`meetings-job-fill${i === at && part === null ? " busy" : ""}`}
                 style={{ width: `${i < at ? 100 : i === at ? 100 * (part ?? 1) : 0}%` }}
@@ -485,7 +504,7 @@ function JobCard({ job, title, onStop }: { job: Job; title: string; onStop: () =
       </div>
       <button type="button" className="btn btn-ghost" onClick={onStop}>
         <Square size={12} />
-        Stop
+        {t("ui.meet.job.stop")}
       </button>
     </div>
   );
@@ -497,18 +516,18 @@ function MeetingState({ summarized, writing }: { summarized: boolean; writing: b
     return (
       <span className="meetings-state writing">
         <LoaderCircle size={11} />
-        Writing notes
+        {t("ui.meet.state.writing_notes")}
       </span>
     );
   return summarized ? (
     <span className="meetings-state done">
       <Sparkles size={11} />
-      Notes
+      {t("ui.meet.state.notes")}
     </span>
   ) : (
     <span className="meetings-state">
       <FileText size={11} />
-      Transcript only
+      {t("ui.meet.state.transcript_only")}
     </span>
   );
 }
@@ -538,7 +557,7 @@ function MeetingList({
   if (list.length === 0 && recordings.length === 0) {
     return (
       <PageEmpty icon={AudioLines}>
-        No meetings yet. Record a call, or import its recording — sound or video — and its notes are written here: what was decided, who does what.
+        {t("ui.meet.none")}
       </PageEmpty>
     );
   }
@@ -594,11 +613,11 @@ function MeetingRow({ m, job, busy, onOpen, onDelete }: { m: MeetingInfo; job: J
           <span className="meetings-row-name">{meetingTitle(m)}</span>
           <span className="meetings-row-meta">
             <span>{time(m.created)}</span>
-            <span title="Duration">
+            <span title={t("ui.meet.duration")}>
               <Clock size={11} />
               {clock(m.seconds)}
             </span>
-            <span title="Speakers">
+            <span title={t("ui.meet.speakers")}>
               <Users size={11} />
               {m.speakers}
             </span>
@@ -606,7 +625,10 @@ function MeetingRow({ m, job, busy, onOpen, onDelete }: { m: MeetingInfo; job: J
         </span>
         <MeetingState summarized={m.summarized} writing={job?.id === m.id && job.stage === "notes"} />
       </button>
-      <button type="button" className="meetings-row-delete" title="Delete" aria-label={`Delete ${meetingTitle(m)}`} disabled={busy} onClick={() => onDelete(m)}>
+      <button type="button" className="meetings-row-delete" title={t("ui.meet.delete")} aria-label={t("ui.meet.delete.meeting", { name: meetingTitle(m) })}
+        disabled={busy}
+        onClick={() => onDelete(m)}
+      >
         <Trash2 size={14} />
       </button>
     </li>
@@ -634,10 +656,10 @@ function RecordingRow({
           <Mic size={16} />
         </span>
         <span className="meetings-row-body">
-          <span className="meetings-row-name">{recordedTitle}</span>
+          <span className="meetings-row-name">{recordedTitle()}</span>
           <span className="meetings-row-meta">
             <span>{time(r.created)}</span>
-            <span title="Duration">
+            <span title={t("ui.meet.duration")}>
               <Clock size={11} />
               {clock(r.seconds)}
             </span>
@@ -646,27 +668,30 @@ function RecordingRow({
         {transcribing ? (
           <span className="meetings-state writing">
             <LoaderCircle size={11} />
-            Transcribing
+            {t("ui.meet.state.transcribing")}
           </span>
         ) : queued ? (
           <span className="meetings-state">
             <Hourglass size={11} />
-            Waiting
+            {t("ui.meet.state.waiting")}
           </span>
         ) : (
           <>
             <span className="meetings-state">
               <FileText size={11} />
-              Not transcribed
+              {t("ui.meet.state.not_transcribed")}
             </span>
             <button type="button" className="btn btn-ghost" onClick={() => onTranscribe(r.id)}>
               <Sparkles size={12} />
-              Transcribe
+              {t("ui.meet.transcribe")}
             </button>
           </>
         )}
       </div>
-      <button type="button" className="meetings-row-delete" title="Delete" aria-label={`Delete ${recordedTitle} of ${time(r.created)}`} disabled={queued || transcribing} onClick={() => onDelete(r)}>
+      <button type="button" className="meetings-row-delete" title={t("ui.meet.delete")} aria-label={t("ui.meet.delete.recorded", { name: recordedTitle(), time: time(r.created) })}
+        disabled={queued || transcribing}
+        onClick={() => onDelete(r)}
+      >
         <Trash2 size={14} />
       </button>
     </li>
@@ -715,26 +740,26 @@ function MeetingView({
       <header className="meeting-head">
         <h2>{meetingTitle(meeting)}</h2>
         <div className="meeting-facts">
-          <span title="Recognized">
+          <span title={t("ui.meet.recognized")}>
             <Calendar size={13} />
             {when(meeting.created)}
           </span>
-          <span title="Duration">
+          <span title={t("ui.meet.duration")}>
             <Clock size={13} />
             {clock(meeting.seconds)}
           </span>
-          <span title="Speakers">
+          <span title={t("ui.meet.speakers")}>
             <Users size={13} />
-            {speakers} {speakers === 1 ? "speaker" : "speakers"}
+            {t("ui.meet.speakers" as PluralBase, { count: speakers })}
           </span>
           {bytes > 0 && (
-            <span title="Size of the recording">
+            <span title={t("ui.meet.recording_size")}>
               <HardDrive size={13} />
               {sizeLabel(bytes)}
             </span>
           )}
           {meeting.title && (
-            <span title="Imported from">
+            <span title={t("ui.meet.imported_from")}>
               <FileAudio size={13} />
               {meeting.name}
             </span>
@@ -744,19 +769,19 @@ function MeetingView({
 
       <div className="meeting-cap" aria-hidden />
       <MeetingCard
-        title="Notes"
+        title={t("ui.meet.notes")}
         icon={<Sparkles size={14} className="meeting-card-icon" />}
         actions={
           <>
             {notes && !writing && (
               <button type="button" className="btn btn-ghost" onClick={() => copy(notes)}>
                 <Copy size={12} />
-                {copied ? "Copied" : "Copy"}
+                {copied ? t("ui.meet.copied") : t("ui.meet.copy")}
               </button>
             )}
             <button type="button" className="btn btn-ghost" disabled={busy} onClick={onSummarize}>
               <RefreshCw size={12} />
-              {meeting.summary ? "Write again" : "Write notes"}
+              {meeting.summary ? t("ui.meet.write_again") : t("ui.meet.write_notes")}
             </button>
           </>
         }
@@ -765,17 +790,17 @@ function MeetingView({
           {notes ? (
             <Markdown text={notes} streaming={writing} />
           ) : (
-            <p className="meetings-empty">{writing ? "Writing…" : "No notes yet — the model may have failed or been stopped."}</p>
+            <p className="meetings-empty">{writing ? t("ui.meet.writing") : t("ui.meet.no_notes")}</p>
           )}
         </div>
         {suggested.length > 0 && !writing && (
-          <div className="meeting-topics" aria-label="Worth a document">
+          <div className="meeting-topics" aria-label={t("ui.meet.worth_document")}>
             <span className="meeting-topics-label">
               <FilePlus size={13} />
-              Write up
+              {t("ui.meet.write_up")}
             </span>
             {suggested.map((topic) => (
-              <button key={topic} type="button" className="meeting-topic" disabled={busy} title="Write a document on everything the meeting said about this" onClick={() => onWriteDocument(topic)}>
+              <button key={topic} type="button" className="meeting-topic" disabled={busy} title={t("ui.meet.write_up.hint")} onClick={() => onWriteDocument(topic)}>
                 {topic}
               </button>
             ))}
@@ -794,7 +819,7 @@ function MeetingView({
         />
       ))}
 
-      <MeetingCard title="Transcript" icon={<MessageSquareText size={14} className="meeting-card-icon" />}>
+      <MeetingCard title={t("ui.meet.transcript")} icon={<MessageSquareText size={14} className="meeting-card-icon" />}>
         <Speakers meeting={meeting} onRename={onRename} />
         <div className="meeting-transcript text-scale">
           {turns(meeting).map((turn, i, all) => {
@@ -805,8 +830,8 @@ function MeetingView({
                 <button
                   type="button"
                   className={`meeting-avatar ${tone(turn.speaker)}`}
-                  aria-label={`Play from ${clock(turn.start)}`}
-                  title={`Play from ${clock(turn.start)}`}
+                  aria-label={t("ui.meet.play_from", { time: clock(turn.start) })}
+                  title={t("ui.meet.play_from", { time: clock(turn.start) })}
                   disabled={player.missing}
                   onClick={() => (now && player.playing ? player.toggle() : player.playFrom(turn.start))}
                 >
@@ -859,20 +884,20 @@ function DocumentCard({
           {text && !writing && (
             <button type="button" className="btn btn-ghost" onClick={() => copy(text)}>
               <Copy size={12} />
-              {copied ? "Copied" : "Copy"}
+              {copied ? t("ui.meet.copied") : t("ui.meet.copy")}
             </button>
           )}
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={onWrite}>
             <RefreshCw size={12} />
-            Write again
+            {t("ui.meet.write_again")}
           </button>
-          <button type="button" className="btn btn-ghost" aria-label={`Delete ${document.topic}`} title="Delete" disabled={busy} onClick={onDelete}>
+          <button type="button" className="btn btn-ghost" aria-label={t("ui.meet.delete.meeting", { name: document.topic })} title={t("ui.meet.delete")} disabled={busy} onClick={onDelete}>
             <Trash2 size={12} />
           </button>
         </>
       }
     >
-      <div className="meeting-notes text-scale">{text ? <Markdown text={text} streaming={writing} /> : <p className="meetings-empty">Writing…</p>}</div>
+      <div className="meeting-notes text-scale">{text ? <Markdown text={text} streaming={writing} /> : <p className="meetings-empty">{t("ui.meet.writing")}</p>}</div>
     </MeetingCard>
   );
 }
@@ -884,7 +909,7 @@ function MeetingCard({ title, icon, actions, children }: { title: string; icon: 
     <section className="meeting-card" aria-label={title}>
       <div className="meeting-card-head">
         <h3>
-          <button type="button" className="meeting-card-fold" aria-expanded={open} title={open ? "Fold" : "Unfold"} onClick={() => setOpen(!open)}>
+          <button type="button" className="meeting-card-fold" aria-expanded={open} title={open ? t("ui.meet.fold") : t("ui.meet.unfold")} onClick={() => setOpen(!open)}>
             <ChevronRight size={13} className="meeting-card-chev" />
             {icon}
             {title}
@@ -916,7 +941,7 @@ const initial = (meeting: Meeting, speaker: number) => meeting.names?.[speaker]?
 function Speakers({ meeting, onRename }: { meeting: Meeting; onRename: (speaker: number, name: string) => void }) {
   const [editing, setEditing] = useState<number | null>(null);
   return (
-    <div className="meeting-speakers" aria-label="Speakers" title="Click a name to rename the speaker">
+    <div className="meeting-speakers" aria-label={t("ui.meet.speakers")} title={t("ui.meet.rename_speaker.hint")}>
       {Array.from({ length: speakerCount(meeting) }, (_, speaker) =>
         editing === speaker ? (
           <NameEditor
@@ -934,7 +959,7 @@ function Speakers({ meeting, onRename }: { meeting: Meeting; onRename: (speaker:
             key={speaker}
             type="button"
             className={`meeting-speaker-chip ${tone(speaker)}${meeting.guessed?.includes(speaker) ? " guessed" : ""}`}
-            title={meeting.guessed?.includes(speaker) ? "Recognized by voice — click to keep or correct" : "Rename"}
+            title={meeting.guessed?.includes(speaker) ? t("ui.meet.rename.guessed") : t("ui.meet.rename")}
             onClick={() => setEditing(speaker)}
           >
             {speakerName(meeting, speaker)}
@@ -965,8 +990,8 @@ function NameEditor({ speaker, name, onSave, onClose }: { speaker: number; name:
     <span className="meeting-speaker-edit">
       <input
         className="meeting-speaker-input"
-        aria-label={`Name of speaker ${speaker + 1}`}
-        placeholder={`Speaker ${speaker + 1}`}
+        aria-label={t("ui.meet.speaker.name", { number: speaker + 1 })}
+        placeholder={t("ui.meet.speaker.placeholder", { number: speaker + 1 })}
         value={value}
         maxLength={60}
         autoFocus
@@ -978,11 +1003,11 @@ function NameEditor({ speaker, name, onSave, onClose }: { speaker: number; name:
         onBlur={() => end(value.trim() !== name.trim())}
       />
       {value && (
-        <button type="button" className="meeting-speaker-tool" aria-label="Clear" title="Clear" onMouseDown={keepFocus} onClick={() => setValue("")}>
+        <button type="button" className="meeting-speaker-tool" aria-label={t("ui.meet.clear")} title={t("ui.meet.clear")} onMouseDown={keepFocus} onClick={() => setValue("")}>
           <X size={12} />
         </button>
       )}
-      <button type="button" className="meeting-speaker-tool accept" aria-label="Save name" title="Save" onMouseDown={keepFocus} onClick={() => end(true)}>
+      <button type="button" className="meeting-speaker-tool accept" aria-label={t("ui.meet.save_name")} title={t("ui.meet.save")} onMouseDown={keepFocus} onClick={() => end(true)}>
         <Check size={12} />
       </button>
     </span>
@@ -995,11 +1020,11 @@ function VoicesPanel({ changed, onClose }: { changed: unknown; onClose: () => vo
   const { voices, error, clearError, remove } = useVoices(changed);
   const [forgetting, setForgetting] = useState<VoiceInfo | null>(null);
   return (
-    <PageSheet icon={Users} title="Voices" label="Voices" onClose={onClose}>
+    <PageSheet icon={Users} title={t("ui.meet.voices")} label={t("ui.meet.voices")} onClose={onClose}>
       {error && <ErrorNote className="meetings-error" message={error} onClose={clearError} />}
       {voices.length === 0 ? (
         <p className="meetings-empty">
-          No voices yet. Name a speaker who said 20 seconds and 20 words or more in a meeting, in phrases rather than single words, and the next one knows them by voice.
+          {t("ui.meet.voices.none")}
         </p>
       ) : (
         <ul className="meetings-voices">
@@ -1007,9 +1032,9 @@ function VoicesPanel({ changed, onClose }: { changed: unknown; onClose: () => vo
             <li key={v.id} className="meetings-voice">
               <span className="meetings-row-name">{v.name}</span>
               <span className="meetings-row-meta">
-                {v.meetings} {v.meetings === 1 ? "meeting" : "meetings"}
+                {t("ui.meet.meetings" as PluralBase, { count: v.meetings })}
               </span>
-              <button type="button" className="meetings-row-delete" title="Forget" aria-label={`Forget ${v.name}`} onClick={() => setForgetting(v)}>
+              <button type="button" className="meetings-row-delete" title={t("ui.meet.forget")} aria-label={t("ui.meet.forget.name", { name: v.name })} onClick={() => setForgetting(v)}>
                 <Trash2 size={14} />
               </button>
             </li>
@@ -1017,13 +1042,13 @@ function VoicesPanel({ changed, onClose }: { changed: unknown; onClose: () => vo
         </ul>
       )}
       <Modal
-        title={`Forget ${forgetting?.name ?? ""}'s voice?`}
+        title={t("ui.meet.forget.title", { name: forgetting?.name ?? "" })}
         open={forgetting !== null}
         onClose={() => setForgetting(null)}
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setForgetting(null)}>
-              Cancel
+              {t("ui.common.cancel")}
             </button>
             <button
               type="button"
@@ -1033,12 +1058,12 @@ function VoicesPanel({ changed, onClose }: { changed: unknown; onClose: () => vo
                 setForgetting(null);
               }}
             >
-              Forget
+              {t("ui.meet.forget")}
             </button>
           </>
         }
       >
-        <p className="meetings-confirm text-scale">Every sample of it goes. The name stays where you gave it, as text.</p>
+        <p className="meetings-confirm text-scale">{t("ui.meet.forget.confirm")}</p>
       </Modal>
     </PageSheet>
   );

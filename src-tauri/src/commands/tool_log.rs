@@ -2,26 +2,27 @@
 
 use crate::domain::tool_call_log::{ToolCallLogFilter, ToolCallLogPage};
 use crate::infra::{settings_store, tool_call_log};
+use crate::domain::ui_error::UiError;
 
 use super::blocking;
 
 #[tauri::command]
-pub async fn tool_log_query(filter: ToolCallLogFilter) -> Result<ToolCallLogPage, String> {
+pub async fn tool_log_query(filter: ToolCallLogFilter) -> Result<ToolCallLogPage, UiError> {
     blocking(move || tool_call_log::query(&filter)).await
 }
 
 #[tauri::command]
-pub async fn tool_log_clear() -> Result<usize, String> {
+pub async fn tool_log_clear() -> Result<usize, UiError> {
     blocking(tool_call_log::clear).await
 }
 
 #[tauri::command]
-pub fn tool_log_enabled_get() -> Result<bool, String> {
-    Ok(settings_store::load().map_err(|e| e.to_string())?.tool_log.enabled)
+pub fn tool_log_enabled_get() -> Result<bool, UiError> {
+    Ok(settings_store::load().map_err(UiError::from)?.tool_log.enabled)
 }
 
 /// Refuses on settings it cannot read, rather than saving defaults over them.
 #[tauri::command]
-pub fn tool_log_enabled_set(enabled: bool) -> Result<(), String> {
-    settings_store::update(|s| s.tool_log.enabled = enabled).map_err(|e| e.to_string())
+pub fn tool_log_enabled_set(enabled: bool) -> Result<(), UiError> {
+    settings_store::update(|s| s.tool_log.enabled = enabled).map_err(UiError::from)
 }

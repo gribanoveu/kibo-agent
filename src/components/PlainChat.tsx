@@ -1,15 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppWindow, Globe, MessagesSquare, MousePointerClick, SendHorizontal, ShipWheel, Square, X, type LucideIcon } from "lucide-react";
 import { AttachImagesButton } from "./AttachImagesButton";
 import { ComposerSettings } from "./ComposerSettings";
-import { Dropdown } from "./Dropdown";
 import { KubePanel } from "./KubePanel";
 import { ContextMeter } from "./ContextMeter";
 import { ProviderBalance } from "./ProviderBalance";
 import { Transcript } from "./ChatPanel";
 import { KiboBrand } from "./KiboBrand";
 import { matches } from "../lib/shortcuts";
-import { greetingsAt, pickSuggestions, ROLE_SUGGESTIONS } from "../lib/chatSuggestions";
+import { greetingsAt, pickSuggestions } from "../lib/chatSuggestions";
 import type { ChatRoleId } from "../lib/plainChat";
 import { boxTakesPictures } from "../lib/images";
 import type { Pointed } from "../lib/prototype";
@@ -21,16 +20,18 @@ import { ErrorNote } from "./ErrorNote";
 import { DictationLine } from "./VoiceWave";
 import type { PlainChatState } from "../hooks/usePlainChat";
 import type { ModelChoice } from "../hooks/useLlmSettings";
-import { useFollowBottom } from "../hooks/useFollowBottom";
+import { FollowThread } from "./FollowThread";
 import { useArrival } from "../hooks/useArrival";
 import { chatDraftKey, useChatDraft } from "../hooks/useChatDraft";
 import { useDictation } from "../hooks/useDictation";
 import { useLayoutCorrection } from "../hooks/useLayoutCorrection";
 import type { KubeconfigsState } from "../hooks/useKubeconfigs";
 import "./PlainChat.css";
+import { t, useT } from "../lib/i18n";
+import { roleDescription, roleName } from "../lib/chatRoleText";
 
 
-/** Each role's sign, on its chip above the message box and in the role's menu. */
+/** Each role's sign, on its chip under the message box. */
 const ROLE_ICONS: Record<ChatRoleId, LucideIcon> = {
   assistant: MessagesSquare,
   kubernetes: ShipWheel,
@@ -38,21 +39,11 @@ const ROLE_ICONS: Record<ChatRoleId, LucideIcon> = {
   api: Globe,
 };
 
-/** What the empty chat says the role can do — longer than its menu hint, and plain about the limits. */
-const ROLE_WELCOME: Record<ChatRoleId, string> = {
-  assistant: "The model answers in text here: it does not read your files, run commands or change anything.",
-  kubernetes:
-    "The model reads the cluster picked below: pods, events, logs. With Allow changes on it can change it too, asking you first.",
-  prototype:
-    "The model builds a page — a site, a small app, a slide deck — as files in this chat's own folder. It reaches nothing else on your machine.",
-  api: "The model tests an API against its spec, sending into the HTTP environments you opened to the agent — writes as each one's mode allows. It never sees their secrets.",
-};
-
 type Props = {
   chat: PlainChatState;
   /** Each change puts the cursor in the box. */
   focus: number;
-  /** The same models as the agent's box: the provider is the app's, not the mode's. */
+  /** The same models as the agent's box: each chat speaks with its own provider, not the mode's. */
   models: { choices: ModelChoice[]; current: ModelChoice | null; effort?: string | null };
   /** Whether that model is set to see pictures — the composer's own rule. */
   imagesEnabled?: boolean;
@@ -127,6 +118,8 @@ export function PlainChat({
   // `key` is what keeps one chat's attached pictures off the next one's.
   const attachments = useAttachments(boxTakesPictures(imagesEnabled, chat.role), draftKey);
   const input = useRef<HTMLTextAreaElement>(null);
+  /** The role chips, so an arrow can put the focus on the one it picked. */
+  const rolesRef = useRef<HTMLDivElement>(null);
   // The box measures itself on every change of the text, so there is nothing to tell it.
   const dictation = useDictation({ on: dictate, draftKey, text: draft, setText: setDraft, area: input, onChange: () => {} });
   const correction = useLayoutCorrection({
@@ -141,10 +134,7 @@ export function PlainChat({
   /** A send waiting for a picture to be read: a second Enter is the same message, not a copy of it. */
   const waiting = useRef(false);
   const running = chat.turn.status === "running";
-  const RoleIcon = ROLE_ICONS[chat.role];
   const empty = chat.turn.blocks.length === 0;
-  // Two of the role's set, picked again each time an empty chat opens or the role changes.
-  const suggestions = useMemo(() => pickSuggestions(ROLE_SUGGESTIONS[chat.role], 2), [chat.chatId, chat.role, empty]);
   // A greeting per empty chat, not per render: it must not change while the user types.
   const greeting = useMemo(() => pickSuggestions(greetingsAt(new Date().getHours()), 1)[0], [chat.chatId, empty]);
 
@@ -161,11 +151,7 @@ export function PlainChat({
   });
   // Kept at the newest line while it is written, until the user scrolls up to
   // read; a message they send, or another chat, follows the end again.
-  const { scrollRef, contentRef, scrollToBottom } = useFollowBottom();
   const sent = chat.turn.blocks.filter((b) => b.kind === "user").length;
-  useEffect(() => {
-    scrollToBottom();
-  }, [chat.chatId, sent, scrollToBottom]);
 
   const send = async () => {
     if (chat.busy || waiting.current || dictation.active) return;
@@ -193,15 +179,65 @@ export function PlainChat({
   useEffect(() => {
     if (pointed) input.current?.focus();
   }, [pointed]);
-  const roleName = chat.roles.find((r) => r.id === chat.role)?.name ?? "Assistant";
+  useT();
+  const role = chat.roles.find((r) => r.id === chat.role);
+  const speaker = role ? roleName(role.id, role.name) : t("ui.plain.assistant");
   // The box fits what is in it, wherever it came from.
-  const fit = useCallback(() => {
+  const grownAt = useRef(0);
+  /** More than one line: the text takes a row of its own at the box's full
+      width, the buttons a row under it — as the agent's box does. */
+  const [tall, setTall] = useState(false);
+  const tallNow = useRef(false);
+  const fit = useCallback((remeasure = false) => {
     const el = input.current;
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+    // The cap is the stylesheet's — a narrow column gets a taller box — not a
+    // number kept in step with it here.
+    const style = getComputedStyle(el);
+    const cap = parseFloat(style.maxHeight) || 160;
+    // Collapsed to "auto" to be measured, the box takes the thread above it
+    // along: the thread grows, one read at its end is clamped there, and the
+    // scroll read that follows is re-stuck as if the user had scrolled — the
+    // answer's tail popping out and back with every letter typed. Text that
+    // only got longer cannot need less room, so a keystroke is measured in
+    // place; deleting, and a column that changed width, measure as before.
+    if (remeasure || el.value.length < grownAt.current) el.style.height = "auto";
+    grownAt.current = el.value.length;
+    el.style.height = `${Math.min(el.scrollHeight, cap)}px`;
     // A line's height is a fraction: under the cap the rounding would draw a scrollbar.
-    el.style.overflowY = el.scrollHeight > 160 ? "auto" : "hidden";
+    el.style.overflowY = el.scrollHeight > cap ? "auto" : "hidden";
+    // More than one line: the text takes the box's whole width and the buttons
+    // a row under it (`.tall`). Back beside them only when it fits one line
+    // there too, or the switch would flip with every measure (Composer.tsx).
+    const oneLine = (parseFloat(style.lineHeight) || 22) + 12; // 5px padding ×2, a fraction of slack
+    const bar = el.closest(".plain-composer-bar");
+    if (el.scrollHeight > oneLine) {
+      tallNow.current = true;
+      setTall(true);
+    } else if (tallNow.current && bar) {
+      // What the buttons take beside the text: their own widths plus the gaps,
+      // not the difference from a full row (Composer.tsx).
+      const gap = parseFloat(getComputedStyle(bar).columnGap) || 6;
+      let beside = gap * (bar.children.length - 1);
+      for (const child of Array.from(bar.children)) {
+        if (child !== el) beside += (child as HTMLElement).offsetWidth;
+      }
+      // In one row the textarea keeps off the box's edge only when nothing is
+      // before it (no attach button); that margin is part of what the text
+      // loses beside the buttons (Composer.tsx).
+      const margin = bar.firstElementChild === el ? parseFloat(getComputedStyle(el).marginLeft) || 0 : 0;
+      // The textarea is a flex item here: a definite flex-basis is what sets
+      // its laid width — an inline `width` would be ignored and the probe
+      // would always measure the full row.
+      const flex = el.style.flex;
+      el.style.flex = `0 0 ${bar.clientWidth - beside - margin}px`;
+      const fits = el.scrollHeight <= oneLine;
+      el.style.flex = flex;
+      if (fits) {
+        tallNow.current = false;
+        setTall(false);
+      }
+    }
   }, []);
 
   useEffect(() => {
@@ -218,59 +254,130 @@ export function PlainChat({
     const sized = new ResizeObserver(() => {
       if (el.clientWidth === width) return;
       width = el.clientWidth;
-      fit();
+      // A wrapped line may fit now, and a freed one may not: fitted anew.
+      fit(true);
     });
     sized.observe(el);
     return () => sized.disconnect();
   }, [fit]);
 
+  // Who the model is: small chips, each its own press, as the tools under a
+  // ChatGPT box are. One role per chat — what was said was said to it — so
+  // once it has started only its own is left, marked and not a press: on the
+  // strip beside the model, where the role's menu was; the row under the card
+  // is the empty chat's pick.
+  // The API role waits for its feature: off, and the row does not list it.
+  const offered = chat.roles.filter((r) => !r.feature || featureOn(r.feature));
+  const rolesRow = offered.length > 0 && (
+    <div className="plain-roles" role="radiogroup" aria-label={t("ui.plain.role")} ref={rolesRef}>
+      {(empty ? offered : offered.filter((r) => r.id === chat.role)).map((r, at) => {
+        const Icon = ROLE_ICONS[r.id];
+        const on = r.id === chat.role;
+        return (
+          <button
+            key={r.id}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            aria-disabled={!empty}
+            // One stop for the group, as a radio group is: the arrows
+            // move the choice, and the focus follows it.
+            tabIndex={on ? 0 : -1}
+            className={`plain-role${on ? " on" : ""}`}
+            title={empty ? roleDescription(r.id, r.description) : t("ui.plain.role_title")}
+            onClick={() => {
+              if (empty) chat.setRole(r.id);
+            }}
+            onKeyDown={(e) => {
+              if (!empty) return;
+              const step = matches(e, "roleNext") ? 1 : matches(e, "rolePrev") ? -1 : 0;
+              if (!step) return;
+              e.preventDefault();
+              const next = (at + step + offered.length) % offered.length;
+              chat.setRole(offered[next].id);
+              rolesRef.current?.querySelectorAll<HTMLButtonElement>(".plain-role")[next]?.focus();
+            }}
+          >
+            <Icon size={12} />
+            <span>{roleName(r.id, r.name)}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  // A new chat keeps the settings outside the card, on a line of their own
+  // above it; a chat under way keeps them under the card (Composer.tsx).
+  const tabStrip = (
+    <div className={`plain-tab${empty ? " above" : ""}`}>
+      {!empty && rolesRow}
+      {chat.role === "kubernetes" && (
+        <KubePanel pin={chat.kube} onPin={chat.setPin} kube={kube} onSetUpKube={onSetUpKube} />
+      )}
+      {pages?.available && (
+        <button
+          type="button"
+          className={`plain-preview-toggle${pages.open ? " on" : ""}`}
+          title={pages.open ? t("ui.plain.preview.hide") : t("ui.plain.preview.show")}
+          onClick={pages.onToggle}
+        >
+          <AppWindow size={13} />
+          <span>{t("ui.plain.preview")}</span>
+        </button>
+      )}
+      <ComposerSettings models={models} onModel={onModel} onEffort={onEffort} onLoadModels={onLoadModels} />
+      {/* What the chat costs, with the rest of its numbers — the model, the
+          balance — rather than among the controls that write and send: the
+          agent's box keeps its ring here too. It waits for the first message:
+          an empty chat's prompt and schemas are read in Overview. */}
+      {!empty && chat.context && (
+        <span className="plain-meter">
+          <ContextMeter context={chat.context} usage={chat.turn.usage} running={chat.busy} onCompact={onCompact} up spent={chat.spent} />
+        </span>
+      )}
+      <ProviderBalance providerId={models.current?.providerId ?? null} running={chat.busy} />
+    </div>
+  );
+
   return (
     <>
       <section className="plain-panel">
-
-        <div ref={scrollRef} className="plain-thread chat-text">
-          {empty ? (
-            <div className="plain-welcome">
-              <KiboBrand />
-              <h2>{greeting}</h2>
-              <p>{ROLE_WELCOME[chat.role]}</p>
-              <div className="plain-suggest">
-                {suggestions.map((text) => (
-                  <button
-                    key={text}
-                    type="button"
-                    onClick={() => {
-                      setDraft(text);
-                      input.current?.focus();
-                    }}
-                  >
-                    {text}
-                  </button>
-                ))}
+        <FollowThread
+          className="plain-thread chat-text"
+          empty={
+            empty ? (
+              <div className="plain-welcome">
+                <KiboBrand />
+                <h2>{t(greeting)}</h2>
               </div>
-            </div>
-          ) : (
-            <div ref={contentRef}>
-              <Transcript
-                turn={chat.turn}
-                onDecide={chat.decide}
-                speaker={roleName}
-                preview={chat.preview}
-                branchable={chat.branchable}
-                onRewind={onRewind}
-                onOpenVersion={pages?.onOpenVersion}
-              />
-              {chat.error && <div className="plain-error">{chat.error}</div>}
-            </div>
-          )}
-        </div>
+            ) : undefined
+          }
+          open={chat.chatId}
+          sent={String(sent)}
+        >
+          <Transcript
+            turn={chat.turn}
+            chatId={chat.chatId}
+            onDecide={chat.decide}
+            speaker={speaker}
+            preview={chat.preview}
+            branchable={chat.branchable}
+            onRewind={onRewind}
+            onOpenVersion={pages?.onOpenVersion}
+          />
+          {chat.error && <div className="plain-error">{chat.error}</div>}
+        </FollowThread>
       </section>
 
       <div className="plain-composer-wrap">
+        {correction.suggestion && (
+          <LayoutCorrectionHint corrected={correction.suggestion.corrected} onApply={correction.apply} />
+        )}
+        {empty && tabStrip}
         <section className={`plain-composer${attachments.dragging ? " dropping" : ""}`}>
           {attachments.dragging && (
             <div className="plain-drop" aria-hidden="true">
-              Drop to attach
+              {t("ui.composer.drop")}
             </div>
           )}
           <ImageThumbs images={attachments.images} preparing={attachments.preparing} onRemove={attachments.remove} />
@@ -278,7 +385,7 @@ export function PlainChat({
             <div className="plain-pointed" title={pointed.text || pointed.selector}>
               <MousePointerClick size={12} />
               <code className="plain-pointed-selector">{pointed.selector}</code>
-              <button type="button" className="plain-pointed-drop" title="Don't send the element" onClick={pages?.onUnpoint}>
+              <button type="button" className="plain-pointed-drop" title={t("ui.plain.element.drop")} onClick={pages?.onUnpoint}>
                 <X size={12} />
               </button>
             </div>
@@ -287,7 +394,7 @@ export function PlainChat({
             <ErrorNote className="plain-attach-error" message={attachments.error} onClose={attachments.clearError} />
           )}
           {dictation.error && <ErrorNote className="plain-attach-error" message={dictation.error} onClose={dictation.clearError} />}
-          <div className="plain-composer-bar">
+          <div className={`plain-composer-bar${tall || !empty ? " tall" : ""}${empty ? " start" : ""}`}>
             {/* The same rule as in the agent's box: the hook decides, and
                 there is no button when it refuses. */}
             {attachments.enabled && <AttachImagesButton onPick={attachments.pick} />}
@@ -296,7 +403,7 @@ export function PlainChat({
               className="chat-text"
               rows={1}
               readOnly={dictation.active}
-              placeholder="Message the model…"
+              placeholder={t("ui.plain.placeholder")}
               value={draft}
               onPaste={(e) => attachments.paste(Array.from(e.clipboardData.files), e)}
               onChange={(e) => setDraft(e.target.value)}
@@ -316,21 +423,18 @@ export function PlainChat({
                 }
               }}
             />
-            {chat.context && (
-              <span className="plain-meter">
-                <ContextMeter context={chat.context} usage={chat.turn.usage} running={chat.busy} onCompact={onCompact} up spent={chat.spent} />
-              </span>
-            )}
+            {/* Last, where the hand already is: the microphone stands beside
+                the button that sends, as in the agent's box. */}
             {dictate && <DictateButton dictation={dictation} />}
             {running ? (
-              <button type="button" className="plain-send stop" title="Stop" onClick={chat.stop}>
+              <button type="button" className="plain-send stop" title={t("ui.composer.stop")} onClick={chat.stop}>
                 <Square size={14} />
               </button>
             ) : (
               <button
                 type="button"
                 className="plain-send"
-                title="Send"
+                title={t("ui.composer.send")}
                 disabled={chat.busy || dictation.active || (!draft.trim() && attachments.images.length === 0 && attachments.preparing === 0)}
                 onClick={send}
               >
@@ -340,44 +444,8 @@ export function PlainChat({
           </div>
           {dictation.active && <DictationLine peaks={dictation.peaks} partial={dictation.partial} />}
         </section>
-        {correction.suggestion && (
-          <LayoutCorrectionHint corrected={correction.suggestion.corrected} onApply={correction.apply} />
-        )}
-        {/* Under the box, where the agent's says which folder: here, who the
-            model is. The chat's own settings go on this strip as they come. */}
-        <div className="plain-tab">
-          {/* One role per chat: what was said was said to it. */}
-          <Dropdown
-            title={empty ? "Who the model is in this chat" : "The chat's role — start a new chat for another"}
-            locked={!empty}
-            heading="Role"
-            label={
-              <span className="plain-chip-label">
-                <RoleIcon size={13} />
-                <span>{roleName}</span>
-              </span>
-            }
-            value={chat.role}
-            options={chat.roles.filter((r) => !r.feature || featureOn(r.feature)).map((r) => ({ value: r.id, label: r.name, hint: r.description }))}
-            onPick={(value) => chat.setRole(value as ChatRoleId)}
-          />
-          {chat.role === "kubernetes" && (
-            <KubePanel pin={chat.kube} onPin={chat.setPin} kube={kube} onSetUpKube={onSetUpKube} />
-          )}
-          {pages?.available && (
-            <button
-              type="button"
-              className={`plain-preview-toggle${pages.open ? " on" : ""}`}
-              title={pages.open ? "Hide the preview" : "Show the preview"}
-              onClick={pages.onToggle}
-            >
-              <AppWindow size={13} />
-              <span>Preview</span>
-            </button>
-          )}
-          <ComposerSettings models={models} onModel={onModel} onEffort={onEffort} onLoadModels={onLoadModels} />
-          <ProviderBalance providerId={models.current?.providerId ?? null} running={chat.busy} />
-        </div>
+        {!empty && tabStrip}
+        {empty && rolesRow}
       </div>
     </>
   );

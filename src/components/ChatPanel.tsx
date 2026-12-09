@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   AppWindow,
@@ -18,6 +18,7 @@ import {
   FolderTree,
   FoldVertical,
   GitBranch,
+  GitPullRequest,
   Info,
   Globe,
   ListTodo,
@@ -44,8 +45,10 @@ import {
 import { ChatEmptyState } from "./ChatEmptyState";
 import { FindingCard, ReviewReport } from "./ReviewCard";
 import { findingOf, reviewOf } from "../lib/finding";
-import { offerOf, offersOf, type OfferKind } from "../lib/offer";
+import { offerOf, offersOf, type Offer } from "../lib/offer";
 import { OfferCards } from "./OfferCards";
+import { PrTaskCards } from "./PrTaskCards";
+import type { PrTasks } from "../lib/pullRequestView";
 import { presentedOf } from "../lib/prototype";
 import { PresentedCard, RestoredCard } from "./PresentedCard";
 import { hasOpen } from "../lib/plan";
@@ -58,10 +61,12 @@ import { CopyAction } from "./CopyAction";
 import { ImageThumbs } from "./ImageThumbs";
 import { McpQuestionCard } from "./McpQuestionCard";
 import { Markdown } from "./Markdown";
-import { describeActive, describeHelperStep, describeRun, describeTool, type AgentFocus } from "../lib/describeTool";
-import { type AgentInfo, type AgentTokens, subagentMeter, tokensSpent } from "../lib/agents";
+import { describeActive, describeHelperStep, describeRun, describeTool, diffStatOf, type AgentFocus } from "../lib/describeTool";
+import { highlight, splitLines, type Token } from "../lib/highlight";
+import { type AgentInfo, type AgentTokens, agentSpeed, tokensLive, tokensSpent } from "../lib/agents";
+import { compactTokens } from "../lib/usage";
 import { useAgents } from "../hooks/useAgents";
-import { useFollowBottom } from "../hooks/useFollowBottom";
+import { FollowThread } from "./FollowThread";
 import { useSteadyValue } from "../hooks/useSteadyValue";
 import { liveSpeed, type Block, type TurnState } from "../lib/chatTurnReducer";
 import type { ImagePart } from "../lib/images";
@@ -71,6 +76,7 @@ import { type ProcessInfo, processStatus } from "../lib/processes";
 import { dragOrMaximize } from "./Titlebar";
 import "./ChatPanel.css";
 import { useToolPreviews } from "../hooks/useToolPreviews";
+import { t, useT, type MessageKey } from "../lib/i18n";
 
 const TOOL_ICON: Record<string, typeof FileText> = {
   Read: FileText,
@@ -103,6 +109,8 @@ const TOOL_ICON: Record<string, typeof FileText> = {
   "HTTP environment": Globe,
   "Save HTTP case": BookmarkPlus,
   "HTTP script draft": FileCode,
+  "Pull request": GitPullRequest,
+  "Create pull request": GitPullRequest,
   Prototype: AppWindow,
 };
 
@@ -115,41 +123,70 @@ type OpenAgent = (agent: AgentFocus) => void;
  * A background process that ended, as the model was told of it: what it was
  * for first, the command and the folder under it, how it ended in the badge.
  * A quiet row, not a card — it is news, not an object. Opens the process in
- * the Terminal tab, where its output is.
+ * the Terminal tab, where its output is. A command of more than three lines is
+ * cut, the rest behind "Show more": a script started in the background would
+ * otherwise fill the transcript.
  */
 function ProcessEndedCard({ process, onOpen }: { process: ProcessInfo; onOpen?: OpenProcess }) {
   const state = process.state;
   const tone = state.state === "exited" && state.code !== 0 ? "failed" : state.state === "stopped" ? "stopped" : "ended";
+  const command = useRef<HTMLElement>(null);
+  const [cut, setCut] = useState(false);
+  const [open, setOpen] = useState(false);
+  // Measured while cut, and again as the panel's width changes: the same
+  // command takes more lines in a narrow chat than in a wide one.
+  useLayoutEffect(() => {
+    const el = command.current;
+    if (!el || open) return;
+    const measure = () => setCut(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [process.command, open]);
   return (
-    <button
-      type="button"
-      className={`process-ended ${tone}`}
-      title={onOpen ? "Show in Terminal" : undefined}
-      disabled={!onOpen}
-      onClick={() => onOpen?.(process.id)}
-    >
-      <span className="process-ended-eyebrow">
-        Background process
-        <span className="process-ended-exit">{processStatus(state)}</span>
-      </span>
-      <span className="process-ended-head">
-        {/* The title is the model's words when there are any; otherwise the line itself. */}
-        {process.description ? (
-          <span className="process-ended-name">{process.description}</span>
-        ) : (
-          <code className="process-ended-command solo">{process.command}</code>
-        )}
-        {onOpen && <ArrowUpRight className="process-ended-open" size={13} aria-hidden />}
-      </span>
-      {process.description && <code className="process-ended-command">{process.command}</code>}
-      <span className="process-ended-detail">
-        <span className="process-ended-num">#{process.id}</span>
-        <span className="process-ended-cwd">
-          <Folder size={11} aria-hidden />
-          {process.cwd === "." ? "project root" : process.cwd}
+    <div className="process-ended-wrap">
+      <button
+        type="button"
+        className={`process-ended ${tone}${open ? " open" : ""}`}
+        title={onOpen ? t("ui.chat.process.open") : undefined}
+        disabled={!onOpen}
+        onClick={() => onOpen?.(process.id)}
+      >
+        <span className="process-ended-eyebrow">
+          {t("ui.chat.process.background")}
+          <span className="process-ended-exit">{processStatus(state)}</span>
         </span>
-      </span>
-    </button>
+        <span className="process-ended-head">
+          {/* The title is the model's words when there are any; otherwise the line itself. */}
+          {process.description ? (
+            <span className="process-ended-name">{process.description}</span>
+          ) : (
+            <code ref={command} className="process-ended-command solo">
+              {process.command}
+            </code>
+          )}
+          {onOpen && <ArrowUpRight className="process-ended-open" size={13} aria-hidden />}
+        </span>
+        {process.description && (
+          <code ref={command} className="process-ended-command">
+            {process.command}
+          </code>
+        )}
+        <span className="process-ended-detail">
+          <span className="process-ended-num">#{process.id}</span>
+          <span className="process-ended-cwd">
+            <Folder size={11} aria-hidden />
+            {process.cwd === "." ? t("ui.chat.process.root") : process.cwd}
+          </span>
+        </span>
+      </button>
+      {(cut || open) && (
+        <button type="button" className="process-ended-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? t("ui.chat.show_less") : t("ui.chat.show_more")}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -161,13 +198,10 @@ function CompactionCard({ block }: { block: Extract<Block, { kind: "compaction" 
   const n = block.folded ?? 0;
   const [title, detail] =
     block.status === "running"
-      ? ["Compacting history…", "Summarizing older messages so the conversation fits the context window"]
+      ? [t("ui.chat.compact.running.title"), t("ui.chat.compact.running.detail")]
       : block.status === "done"
-        ? [
-            "History compacted",
-            `${n} message${n === 1 ? "" : "s"} folded into a summary — the model sees the summary, this transcript keeps them all`,
-          ]
-        : ["History not compacted", "No summary was made — the conversation was left as it was"];
+        ? [t("ui.chat.compact.done.title"), t("ui.chat.compact.done.detail", { count: n })]
+        : [t("ui.chat.compact.failed.title"), t("ui.chat.compact.failed.detail")];
   return (
     <div className={`compaction-card ${block.status}`} role="status">
       <span className="compaction-ico" aria-hidden>
@@ -181,7 +215,56 @@ function CompactionCard({ block }: { block: Extract<Block, { kind: "compaction" 
   );
 }
 
-function ToolRow({
+/** A diff stat read as colour: added green, removed muted, and a zero
+ * removed left unsaid — the row carries the fact, not the arithmetic. */
+function metaStat(meta: string) {
+  const stat = /^\+(\d+) -(\d+)$/.exec(meta);
+  if (!stat) return meta;
+  const removed = Number(stat[2]);
+  return (
+    <>
+      <span className="add">+{stat[1]}</span>
+      {removed > 0 && <span className="del"> -{removed}</span>}
+    </>
+  );
+}
+
+/** The command a call ran, in its own panel with a shell prompt, highlighted
+ * and wrapped — revealed when the row is opened, as Claude Code Desktop does. */
+function ShellCommand({ command }: { command: string }) {
+  const [tokens, setTokens] = useState<Token[][] | null>(null);
+  useEffect(() => {
+    let live = true;
+    setTokens(null);
+    void highlight(command, "bash").then((result) => live && setTokens(result));
+    return () => {
+      live = false;
+    };
+  }, [command]);
+  return (
+    <div className="tool-cmd">
+      <span className="tool-cmd-prompt" aria-hidden>
+        $
+      </span>
+      <code className="tool-cmd-text">
+        {splitLines(command).map((line, i) => (
+          <span key={i}>
+            {tokens?.[i]?.length
+              ? tokens[i].map((token, j) => (
+                  <span key={j} style={token.htmlStyle}>
+                    {token.content}
+                  </span>
+                ))
+              : line || " "}
+            {"\n"}
+          </span>
+        ))}
+      </code>
+    </div>
+  );
+}
+
+const ToolRow = memo(function ToolRow({
   block,
   onOpenProcess,
   onOpenAgent,
@@ -190,8 +273,15 @@ function ToolRow({
   onOpenProcess?: OpenProcess;
   onOpenAgent?: OpenAgent;
 }) {
+  // The subscription, not a read: a memoised row is skipped when the language
+  // changes, so it has to hear the change itself (`docs/65-interface-language.md`,
+  // decision 5).
+  useT();
   const [open, setOpen] = useState(false);
   const shown = describeTool(block);
+  // The row reads the model's intent when it said one; the command itself
+  // is revealed in a panel when the row is opened, as Claude Code Desktop does.
+  const preview = shown.note ?? shown.arg;
   // A cluster call wears its role's sign, whatever its label.
   const Icon = block.name.startsWith("kube") ? ShipWheel : (TOOL_ICON[shown.name] ?? Terminal);
   // A background start has nothing to unfold here: its output is the
@@ -207,7 +297,7 @@ function ToolRow({
       <button
         className="tool"
         type="button"
-        title={process !== undefined ? "Show in Terminal" : undefined}
+        title={process !== undefined ? t("ui.chat.process.open") : undefined}
         onClick={() => (process !== undefined ? onOpenProcess?.(process) : setOpen((v) => !v))}
         disabled={!detail && process === undefined}
       >
@@ -215,25 +305,30 @@ function ToolRow({
           <Icon size={13} />
         </span>
         <span className="name">{shown.name}</span>
-        <span className="arg">{shown.arg}</span>
-        {shown.meta && <span className="meta">{shown.meta}</span>}
+        <span className={`arg${shown.note ? " as-note" : ""}`}>{preview}</span>
+        {shown.meta && <span className="meta">{metaStat(shown.meta)}</span>}
         {process !== undefined ? (
           <ArrowUpRight className="chev" size={12} />
         ) : (
           detail && <ChevronRight className="chev" size={12} />
         )}
       </button>
-      {/* The model's words for the command, under the line they explain. */}
-      {shown.note && <div className="tool-note">{shown.note}</div>}
       {/* Unfolded rather than instead of it, as a process row does: the
           answer stays readable here after the app has forgotten the run. */}
       {open && shown.agent && onOpenAgent && (
         <button type="button" className="tool-open-agent" data-sheet-opener onClick={() => onOpenAgent(shown.agent!)}>
-          Show run
+          {t("ui.chat.show_run")}
           <ArrowUpRight size={12} aria-hidden />
         </button>
       )}
+      {open && block.name === "runCommand" && (
+        <>
+          <ShellCommand command={shown.arg} />
+          {shown.detail && <pre className="tool-output">{shown.detail}</pre>}
+        </>
+      )}
       {open &&
+        block.name !== "runCommand" &&
         detail &&
         (diff ? (
           <div className="tool-detail-diff">
@@ -244,7 +339,7 @@ function ToolRow({
         ))}
     </div>
   );
-}
+});
 
 const previewInOpenWorkspace: PreviewCalls = (calls) => previewCalls("", calls);
 
@@ -255,25 +350,101 @@ const previewInOpenWorkspace: PreviewCalls = (calls) => previewCalls("", calls);
  * unfolds the steps so far, a settled one its answer, with its run in the
  * Agents tab a link away.
  */
+/** The line every review brief opens with (`domain::review::review_message`);
+ * a running review's helper is found by it, in call order. */
+const REVIEW_TASK_PREFIX = "Review the change in this repository.";
+
+/** Which helper run each helper card is. An explore by its whole brief — the
+ * row's title is only the brief's question, which a context line can precede,
+ * so a prefix of the title would miss it. A running review by the shared
+ * opening line in call order, since two reviews share it and order tells them
+ * apart. A settled one by the id its result names.
+ */
+function helperAgents(blocks: Block[], agents: AgentInfo[]): Map<string, AgentInfo> {
+  const matched = new Map<string, AgentInfo>();
+  const used = new Set<number>();
+  const running = agents.filter((a) => a.state.state === "running").sort((a, b) => a.id - b.id);
+  const helpers = blocks.filter(
+    (b): b is Extract<Block, { kind: "tool" }> => b.kind === "tool" && (b.name === "explore" || b.name === "review"),
+  );
+  // The backend names the call a run started for: exact, while it runs.
+  for (const block of helpers) {
+    const agent = agents.find((a) => a.call === block.id);
+    if (agent) {
+      used.add(agent.id);
+      matched.set(block.id, agent);
+    }
+  }
+  const taskOf = (block: Extract<Block, { kind: "tool" }>): string | undefined => {
+    try {
+      const args = JSON.parse(block.arguments) as { task?: unknown };
+      return typeof args.task === "string" ? args.task : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  for (const block of helpers) {
+    if (block.status !== "running" || block.name !== "explore" || matched.has(block.id)) continue;
+    const task = taskOf(block);
+    const agent = running.find((a) => !used.has(a.id) && a.task === task);
+    if (agent) {
+      used.add(agent.id);
+      matched.set(block.id, agent);
+    }
+  }
+  const reviews = running.filter((a) => !used.has(a.id) && a.task.startsWith(REVIEW_TASK_PREFIX));
+  let at = 0;
+  for (const block of helpers) {
+    if (block.status !== "running" || block.name !== "review" || matched.has(block.id)) continue;
+    const agent = reviews[at++];
+    if (agent) {
+      used.add(agent.id);
+      matched.set(block.id, agent);
+    }
+  }
+  for (const block of helpers) {
+    if (matched.has(block.id)) continue;
+    const id = block.result && typeof block.result === "object" ? (block.result as { agent?: number }).agent : undefined;
+    const agent = id === undefined ? undefined : agents.find((a) => a.id === id);
+    if (agent) matched.set(block.id, agent);
+  }
+  return matched;
+}
+
 function SubagentCard({
   block,
   onOpenAgent,
+  agent,
 }: {
   block: Extract<Block, { kind: "tool" }>;
   onOpenAgent?: OpenAgent;
+  agent?: AgentInfo;
 }) {
   const [open, setOpen] = useState(false);
   const shown = describeTool(block);
   const running = block.status === "running";
+  const title = block.name === "review" ? shown.name : shown.arg;
+  // The card appears as soon as the call does, before the model has written
+  // the task: a shimmering bar stands where the title will land.
+  const awaiting = running && !title.trim();
   // A helper's steps are its output, one line each; the last one is what it
   // is doing now. Held a moment each, so quick steps do not flicker past.
   const steps = block.output.split("\n").filter(Boolean);
   const now = useSteadyValue(running && steps.length > 0 ? describeHelperStep(steps[steps.length - 1]) : null, STEP_MS);
   const tokens =
     !block.error && block.result && typeof block.result === "object" ? (block.result as { tokens?: AgentTokens }).tokens : undefined;
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!running) return;
+    const tick = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, [running]);
+  const liveSpeed = running && agent ? agentSpeed(agent, nowMs) : null;
+  const liveTokens = running && agent ? tokensLive(agent) : null;
   const facts = [
-    steps.length > 0 ? `${steps.length} ${steps.length === 1 ? "step" : "steps"}` : "",
-    tokens ? tokensSpent(tokens) : "",
+    steps.length > 0 ? t("ui.chat.steps", { count: steps.length }) : "",
+    tokens ? tokensSpent(tokens) : liveTokens !== null ? `~${compactTokens(liveTokens)} tokens` : "",
+    liveSpeed !== null ? `~${Math.round(liveSpeed)} tok/s` : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -286,9 +457,13 @@ function SubagentCard({
           <Bot size={14} />
         </span>
         <span className="subagent-body">
-          <span className="subagent-title">{block.name === "review" ? shown.name : shown.arg}</span>
+          <span className={`subagent-title${awaiting ? " skeleton" : ""}`}>{awaiting ? "" : title}</span>
           <span className="subagent-meta">
-            {now && <span className="subagent-now">{now}</span>}
+            {awaiting && !now ? (
+              <span className="subagent-now">{t("ui.chat.subagent.writing_task")}</span>
+            ) : (
+              now && <span className="subagent-now">{now}</span>
+            )}
             {facts && <span className="subagent-facts">{facts}</span>}
           </span>
         </span>
@@ -300,7 +475,7 @@ function SubagentCard({
       </button>
       {open && shown.agent && onOpenAgent && (
         <button type="button" className="tool-open-agent" data-sheet-opener onClick={() => onOpenAgent(shown.agent!)}>
-          Show run
+          {t("ui.chat.show_run")}
           <ArrowUpRight size={12} aria-hidden />
         </button>
       )}
@@ -340,49 +515,68 @@ function ApprovalCard({
   return (
     <div className="approval-card">
       <div className="approval-label">
-        Approval required · {asked.map((call) => describeTool({ ...emptyTool, ...call }).name).join(", ")}
+        <ShieldAlert size={13} aria-hidden />
+        {t("ui.chat.approval.required", {
+          tools: asked.map((call) => describeTool({ ...emptyTool, ...call }).name).join(", "),
+        })}
       </div>
-      {previewError && <div className="approval-why">Preview unavailable: {previewError}</div>}
+      {previewError && (
+        <div className="approval-why">{t("ui.chat.approval.preview_unavailable", { reason: previewError })}</div>
+      )}
       {block.calls.map((call, index) =>
         call.requiresConfirmation ? (
-          <div key={call.id}>
-            {/* A diff names its file in its own header. */}
-            {previews[index]?.kind !== "diff" && previews[index]?.kind !== "change" && (
-              <div className="approval-cmd">{describeTool({ ...emptyTool, ...call }).arg}</div>
+          <div key={call.id} className="approval-call">
+            {/* What the call is for, in the model's own words — the question the
+                reader answers, before the line that answers it. */}
+            {previews[index]?.kind === "command" && previews[index].description && (
+              <p className="approval-ask">{previews[index].description}</p>
             )}
-            {call.reason && (
-              <div className="approval-why" title="Asked even when this tool is always allowed">
-                <ShieldAlert size={13} aria-hidden />
-                <span>Always asks: {call.reason}</span>
-              </div>
+            {/* A diff or a cluster change names itself below; the line a command
+                runs is this block's own. */}
+            {previews[index]?.kind !== "diff" && previews[index]?.kind !== "change" && (
+              <pre className="approval-shell">{describeTool({ ...emptyTool, ...call }).arg}</pre>
             )}
             <Preview preview={previews[index]} />
           </div>
         ) : null,
       )}
+      {/* Why a tool is asked about although it is always allowed: at the foot,
+          where the answer is given, and not in the middle of what is read. */}
+      {asked.some((call) => call.reason) && (
+        <div className="approval-always">
+          {asked.map((call) =>
+            call.reason ? (
+              <div className="approval-why" key={call.id} title={t("ui.chat.approval.always_title")}>
+                <ShieldAlert size={13} aria-hidden />
+                <span>{t("ui.chat.approval.always", { reason: call.reason })}</span>
+              </div>
+            ) : null,
+          )}
+        </div>
+      )}
       {passive.length > 0 && (
-        <div className="approval-cmd passive">Also runs, no approval needed: {passive}</div>
+        <div className="approval-cmd passive">{t("ui.chat.approval.also_runs", { tools: passive })}</div>
       )}
       <input
         className="approval-reason"
         type="text"
-        placeholder="Why not? (optional — the agent is told)"
+        placeholder={t("ui.chat.approval.reason")}
         value={reason}
         onChange={(e) => setReason(e.target.value)}
       />
       <div className="approval-actions">
         <button className="btn btn-primary" type="button" onClick={() => answer(true)}>
-          Allow
+          {t("ui.chat.approval.allow")}
         </button>
         <button
           className="btn btn-ghost"
           type="button"
           onClick={() => answer(true, asked.map((call) => call.name))}
         >
-          Always
+          {t("ui.chat.approval.always_allow")}
         </button>
         <button className="btn btn-ghost" type="button" onClick={() => answer(false)}>
-          Deny
+          {t("ui.chat.approval.deny")}
         </button>
       </div>
     </div>
@@ -396,19 +590,18 @@ export function Preview({ preview }: { preview?: ToolPreview }) {
   if (preview.kind === "failed") {
     // Worth as much as a successful preview: an edit whose anchor no longer
     // matches is better refused before agreeing to it than after.
-    return <p className="approval-preview failed">This would not succeed: {preview.reason}</p>;
+    return <p className="approval-preview failed">{t("ui.chat.preview.failed", { reason: preview.reason })}</p>;
   }
 
   if (preview.kind === "removes") {
     return (
-      <p className="approval-preview">
-        Removes {preview.files} {preview.files === 1 ? "file" : "files"} under {preview.path}
-      </p>
+      <p className="approval-preview">{t("ui.chat.preview.removes", { count: preview.files, path: preview.path })}</p>
     );
   }
 
   if (preview.kind === "change") {
-    // Where first: the cluster is what a wrong approval costs most.
+    // Where first: the cluster, or the server and repository, is what a
+    // wrong approval costs most.
     return (
       <div className="approval-change">
         <div className={`approval-change-place${preview.production ? " production" : ""}`}>
@@ -427,12 +620,15 @@ export function Preview({ preview }: { preview?: ToolPreview }) {
   }
 
   if (preview.kind === "command") {
+    // A command in the folder's root needs no line of its own — that is where
+    // the thread already is. A subfolder is worth saying, and is marked as the
+    // place it is rather than left as loose small print.
+    if (preview.cwd === "." || preview.cwd === "") return null;
     return (
-      <>
-        {/* The model's own words for the line — the line itself stays the thing read before agreeing. */}
-        {preview.description && <p className="approval-preview approval-desc">{preview.description}</p>}
-        <p className="approval-preview">Runs in {preview.cwd}</p>
-      </>
+      <p className="approval-preview approval-where">
+        <Folder size={12} aria-hidden />
+        {t("ui.chat.preview.runs_in", { cwd: preview.cwd })}
+      </p>
     );
   }
 
@@ -451,7 +647,7 @@ function DiffPreview({ title, diff }: { title: string; diff: FileDiffStats }) {
         </span>
       </div>
       <DiffView unified={diff.unifiedDiff} />
-      {diff.truncated && <p className="approval-preview">…the rest is not shown</p>}
+      {diff.truncated && <p className="approval-preview">{t("ui.chat.preview.truncated")}</p>}
     </div>
   );
 }
@@ -475,10 +671,14 @@ const emptyTool = {
  * The flat block stream, grouped the way the prototype draws it: a user bubble
  * opens a turn, and everything until the next one belongs to the agent.
  */
-type Group = { role: "user" | "agent" | "notice"; blocks: Block[] };
+type Group = { role: "user" | "agent" | "notice"; blocks: Block[]; start: number };
 
 function group(blocks: Block[]): Group[] {
   const groups: Group[] = [];
+  // Where the next group would begin. Counted rather than summed from the
+  // groups so far: the thread is regrouped twice per frame, and a sum there is
+  // a square of the chat's length in the path this work exists to keep cheap.
+  let at = 0;
   for (const block of blocks) {
     // A notice is nobody's turn — it is the app saying what it did — so it
     // stands alone rather than appearing under "Agent" as something said. A
@@ -491,10 +691,11 @@ function group(blocks: Block[]): Group[] {
           : "agent";
     const last = groups[groups.length - 1];
     if (!last || last.role !== role || block.kind === "user" || role === "notice") {
-      groups.push({ role, blocks: [block] });
+      groups.push({ role, blocks: [block], start: at });
     } else {
       last.blocks.push(block);
     }
+    at += 1;
   }
   return groups;
 }
@@ -516,18 +717,19 @@ export function formatTokens(n: number): string {
 }
 
 /**
- * "· 2 processes running" beside the clock: background processes outlive the
- * turn, and without this a server left running is out of sight. A click
- * opens the newest in the Terminal tab.
+ * "· 2 processes" beside the clock: background processes outlive the turn, and
+ * without this a server left running is out of sight. A click opens the newest
+ * in the Terminal tab. "Running" is the clock's own word — at the chat's
+ * minimum width the line has no room to say it twice.
  */
 function RunningProcesses({ ids, onOpen }: { ids: number[]; onOpen?: (id: number) => void }) {
   if (ids.length === 0) return null;
-  const label = `${ids.length} ${ids.length === 1 ? "process" : "processes"} running`;
+  const label = t("ui.chat.processes", { count: ids.length });
   return (
     <>
       <span className="turn-clock-sep">·</span>
       {onOpen ? (
-        <button type="button" className="turn-processes" title="Show in the Terminal tab" onClick={() => onOpen(ids[0])}>
+        <button type="button" className="turn-processes" title={t("ui.chat.process.open_tab")} onClick={() => onOpen(ids[0])}>
           {label}
         </button>
       ) : (
@@ -537,13 +739,15 @@ function RunningProcesses({ ids, onOpen }: { ids: number[]; onOpen?: (id: number
   );
 }
 
-/** "· 48 tok/s" beside the clock; nothing until there is a rate. */
+/** "· 48 tok/s" beside the clock; nothing until there is a rate. The separator
+    wears the same class: a narrow column drops the speed, and a lone "·" left
+    behind would read as a missing fact. */
 function Speed({ rate, prefix = "" }: { rate: number | null; prefix?: string }) {
   if (rate === null) return null;
   return (
     <>
-      <span className="turn-clock-sep">·</span>
-      <span className="turn-clock-time">
+      <span className="turn-clock-sep turn-clock-speed">·</span>
+      <span className="turn-clock-time turn-clock-speed">
         {prefix}
         {Math.round(rate)} tok/s
       </span>
@@ -562,28 +766,6 @@ function Spent({ spent }: { spent: number }) {
   );
 }
 
-/**
- * "· subagent ~42 tok/s · 3.1k tokens": what the chat's running subagents
- * spend, estimated while they stream — their own, not the chat's context.
- * Several run at once; the line is theirs together.
- */
-function SubagentLine({ agents, now }: { agents: AgentInfo[]; now: number }) {
-  const meter = subagentMeter(agents, now);
-  if (!meter) return null;
-  return (
-    <>
-      <span className="turn-clock-sep">·</span>
-      <span className="turn-clock-time">{meter.count === 1 ? "subagent" : `${meter.count} subagents`}</span>
-      <Speed rate={meter.speed} prefix="~" />
-      <span className="turn-clock-sep">·</span>
-      <span className="turn-clock-time">
-        {meter.streaming ? "~" : ""}
-        {formatTokens(meter.tokens)} tokens
-      </span>
-    </>
-  );
-}
-
 /** The session's average output speed, or `null` before anything was timed. */
 const averageSpeed = ({ speed }: TurnState) => (speed.ms > 0 ? (speed.tokens * 1000) / speed.ms : null);
 
@@ -595,13 +777,11 @@ function WorkingClock({
   since,
   before,
   turn,
-  subagents = [],
   children,
 }: {
   since: number;
   before: number;
   turn: TurnState;
-  subagents?: AgentInfo[];
   children?: ReactNode;
 }) {
   const [now, setNow] = useState(() => Date.now());
@@ -612,45 +792,53 @@ function WorkingClock({
   const live = liveSpeed(turn, now);
   return (
     <div className="turn-clock live" role="timer">
-      <PawLoader />
-      <span className="turn-clock-text">Working…</span>{" "}
+      <GridLoader />
+      <span className="turn-clock-text">{t("ui.chat.working")}</span>{" "}
       <span className="turn-clock-time">{formatDuration(before + Math.max(0, now - since))}</span>
       {live === null ? <Speed rate={turn.speed.last} /> : <Speed rate={live} prefix="~" />}
       <Spent spent={turn.spent} />
-      <SubagentLine agents={subagents} now={now} />
       {children}
     </div>
   );
 }
 
-/** A paw stepping in place while the agent works; still under reduced motion. */
-function PawLoader() {
-  const box = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    let anim: { destroy(): void } | undefined;
-    let gone = false;
-    // Loaded on first use: the player is only needed while a turn runs, and
-    // it touches <canvas> on import, which the test DOM does not have.
-    Promise.all([import("lottie-web/build/player/lottie_light"), import("../assets/paw-loader.json")])
-      .then(([{ default: lottie }, { default: animationData }]) => {
-        if (gone || !box.current) return;
-        anim = lottie.loadAnimation({
-          container: box.current,
-          renderer: "svg",
-          loop: true,
-          autoplay: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-          animationData,
-          // The paw fills only the middle of its 1080×1080 canvas.
-          rendererSettings: { viewBoxSize: "220 307 640 640" },
-        });
-      })
-      .catch(() => {}); // no paw is fine: the words still say it is working
-    return () => {
-      gone = true;
-      anim?.destroy();
-    };
-  }, []);
-  return <span ref={box} className="turn-clock-paw" aria-hidden="true" />;
+/** The dots of the working line's loader: a three-by-three grid, and the beat
+ *  each one takes — a wave that crosses it on the diagonal, with the dots it
+ *  lights taken from the accent. */
+const LOADER_DOTS = [
+  { cx: 12, cy: 12, lit: false, beat: 1 },
+  { cx: 25, cy: 12, lit: true, beat: 2 },
+  { cx: 38, cy: 12, lit: false, beat: 3 },
+  { cx: 12, cy: 25, lit: true, beat: 2 },
+  { cx: 25, cy: 25, lit: false, beat: 3 },
+  { cx: 38, cy: 25, lit: true, beat: 4 },
+  { cx: 12, cy: 38, lit: false, beat: 3 },
+  { cx: 25, cy: 38, lit: true, beat: 4 },
+  { cx: 38, cy: 38, lit: false, beat: 1 },
+];
+
+/**
+ * A grid of nine dots beating in place while the agent works: each one swells
+ * and lights a beat after the one before it, so the wave reads as life rather
+ * than as a spinner. Nine circles and one keyframe — no player, and nothing
+ * loaded on first use. Under `prefers-reduced-motion` the dots hold their size.
+ */
+function GridLoader() {
+  return (
+    <span className="turn-clock-grid" aria-hidden="true">
+      <svg viewBox="0 0 50 50" focusable="false">
+        {LOADER_DOTS.map((dot) => (
+          <circle
+            key={`${dot.cx},${dot.cy}`}
+            cx={dot.cx}
+            cy={dot.cy}
+            r={4}
+            className={`beat-${dot.beat}${dot.lit ? " lit" : ""}`}
+          />
+        ))}
+      </svg>
+    </span>
+  );
 }
 
 /** The message that started the turn a group belongs to. */
@@ -673,8 +861,8 @@ function workedFooter(groups: Group[], index: number, turn: TurnState, extra?: R
   const worked = turnMessage(groups, index)?.workedMs;
   if (live || !worked) return null;
   return (
-    <div className="turn-clock">
-      <span>Worked for {formatDuration(worked)}</span>
+    <div className={`turn-clock${next ? "" : " tail"}`}>
+      <span>{t("ui.chat.worked_for", { duration: formatDuration(worked) })}</span>
       {extra}
     </div>
   );
@@ -717,7 +905,7 @@ const STEP_MS = 700;
 function activity(run: Run): string {
   const running = run.blocks.filter((b): b is Tool => b.kind === "tool" && b.status === "running").pop();
   const last = running ?? run.blocks[run.blocks.length - 1];
-  return last.kind === "tool" ? describeActive(last) : "Thinking";
+  return last.kind === "tool" ? describeActive(last) : t("ui.chat.thinking");
 }
 
 function ToolRun({
@@ -733,11 +921,34 @@ function ToolRun({
 }) {
   const tools = run.blocks.filter((b): b is Tool => b.kind === "tool");
   const failed = tools.filter((t) => t.status === "failed").length;
+  // The run's diff arithmetic, summed beside the summary that folds it —
+  // the "+20 -6" Claude Code shows against the group, not per row only.
+  const stat = tools.reduce(
+    (acc, tool) => {
+      const s = diffStatOf(tool);
+      if (s) {
+        acc.added += s.added;
+        acc.removed += s.removed;
+      }
+      return acc;
+    },
+    { added: 0, removed: 0 },
+  );
   // Held for a moment each, so quick calls do not flicker past unread.
   const step = useSteadyValue(live ? activity(run) : null, STEP_MS);
+  // The rows of the run are built when it is opened, and kept once they are: a
+  // collapsed run of two thousand calls is a line, not two thousand rows
+  // (`docs/70-chat-thread-performance.md`, TP-2). The summary still counts the
+  // blocks — `tools` is the run's blocks, never the rows.
+  const [shown, setShown] = useState(false);
 
   return (
-    <details className={`tool-run${live ? " live" : ""}`}>
+    <details
+      className={`tool-run${live ? " live" : ""}`}
+      onToggle={(event) => {
+        if (event.currentTarget.open) setShown(true);
+      }}
+    >
       <summary>
         {live && step ? (
           <span key={step} className="tool-run-text tool-run-step">
@@ -745,25 +956,30 @@ function ToolRun({
           </span>
         ) : (
           // A run that is only thinking has no calls to describe.
-          <span className="tool-run-text">{tools.length > 0 ? describeRun(tools) : "Thinking"}</span>
+          <span className="tool-run-text">{tools.length > 0 ? describeRun(tools) : t("ui.chat.thinking")}</span>
         )}
         {live && tools.length > 0 && (
           <span className="tool-run-count">
-            {tools.length} {tools.length === 1 ? "call" : "calls"}
+            {t("ui.chat.calls", { count: tools.length })}
           </span>
         )}
-        {failed > 0 && <span className="tool-run-failed">{failed} failed</span>}
+        {(stat.added > 0 || stat.removed > 0) && (
+          <span className="tool-run-stat">{metaStat(`+${stat.added} -${stat.removed}`)}</span>
+        )}
+        {failed > 0 && <span className="tool-run-failed">{t("ui.chat.failed", { count: failed })}</span>}
         <ChevronRight className="chev" size={12} />
       </summary>
-      <div className="tools">
-        {run.blocks.map((block) =>
-          block.kind === "tool" ? (
-            <ToolRow key={block.id} block={block} onOpenProcess={onOpenProcess} onOpenAgent={onOpenAgent} />
-          ) : (
-            renderBlock(block, () => {}, false)
-          ),
-        )}
-      </div>
+      {shown && (
+        <div className="tools">
+          {run.blocks.map((block) =>
+            block.kind === "tool" ? (
+              <ToolRow key={block.id} block={block} onOpenProcess={onOpenProcess} onOpenAgent={onOpenAgent} />
+            ) : (
+              <Row key={block.id} block={block} streaming={false} live={false} onDecide={nothing} onOpenProcess={onOpenProcess} onOpenAgent={onOpenAgent} />
+            ),
+          )}
+        </div>
+      )}
     </details>
   );
 }
@@ -786,14 +1002,10 @@ type Props = {
   heading?: ReactNode;
   /** Settings from the "…" menu, where the window has no sidebar to open them from. */
   onOpenSettings?: () => void;
-  workspace: string | null;
   /** The open chat: its running subagents feed the Working panel's line. */
   chatId?: string | null;
   turn: TurnState;
   onDecide: (decisions: ToolCallDecision[], always: string[]) => void;
-  onOpenRepo: () => void;
-  /** Opens the Plan tab, where the plan is read and edited before it is implemented. */
-  onOpenPlan?: () => void;
   /** The agent's checklist, drawn above the clock while a turn runs. */
   checklist?: Task[];
   /** Opens the Terminal tab on a background process a call started. */
@@ -815,8 +1027,12 @@ type Props = {
   onFix?: (text: string) => void;
   /** Previews approval calls in this chat's own checkout. */
   preview?: PreviewCalls;
-  /** Sends what an offer under the last answer offered, as the user's message. */
-  onOffer?: (kind: OfferKind) => void;
+  /** Takes what an offer under the last answer offered: a message sent, or the plan opened. */
+  onOffer?: (offer: Offer) => void;
+  /** The pull request's tasks under the last answer: conflicts to resolve, open remarks to address (BB-8). */
+  prTasks?: PrTasks | null;
+  /** Puts a pull request task's request into the message box, as `onFix` does. */
+  onPrTask?: (text: string) => void;
   /** Notes sent into the running turn that no round has read yet; one taken
       back goes to the box, with the pictures it carried. */
   steered?: SteeredNote[];
@@ -832,6 +1048,7 @@ type SteeredNote = { id: string; text: string; images?: ImagePart[] };
 type TranscriptProps = Pick<
   Props,
   | "turn"
+  | "chatId"
   | "onDecide"
   | "onOpenProcess"
   | "onOpenAgent"
@@ -843,7 +1060,8 @@ type TranscriptProps = Pick<
   | "onRewind"
   | "onFix"
   | "onOffer"
-  | "onOpenPlan"
+  | "prTasks"
+  | "onPrTask"
   | "steered"
   | "onWithdraw"
   | "onAnswerQuestion"
@@ -877,11 +1095,16 @@ function UnreadNote({ note, onWithdraw }: { note: SteeredNote; onWithdraw?: (id:
       <ImageThumbs images={note.images ?? []} align="end" />
       {note.text && <div className="bubble">{note.text}</div>}
       <div className="bubble-foot unread">
-        <button type="button" className="bubble-action" title="Take back to the message box" onClick={() => onWithdraw?.(note.id)}>
+        <button
+          type="button"
+          className="bubble-action"
+          title={t("ui.chat.take_back")}
+          onClick={() => onWithdraw?.(note.id)}
+        >
           <Undo2 size={12} />
-          Take back
+          {t("ui.chat.take_back.short")}
         </button>
-        Not read yet
+        {t("ui.chat.not_read")}
       </div>
     </div>
   );
@@ -889,8 +1112,9 @@ function UnreadNote({ note, onWithdraw }: { note: SteeredNote; onWithdraw?: (id:
 
 export function Transcript({
   turn,
+  chatId,
   onDecide,
-  speaker = "Agent",
+  speaker,
   preview,
   onOpenProcess,
   onOpenAgent,
@@ -902,7 +1126,8 @@ export function Transcript({
   onRewind,
   onFix,
   onOffer,
-  onOpenPlan,
+  prTasks = null,
+  onPrTask,
   onAnswerQuestion,
   checklist = [],
   onOpenVersion,
@@ -910,20 +1135,68 @@ export function Transcript({
   onWithdraw,
   subagents = [],
 }: TranscriptProps) {
+  useT();
+  // Where the drawn part of the thread starts. The rest of a long chat waits
+  // behind one button: 4184 blocks took 790 ms to mount, and nobody reads four
+  // thousand of them before scrolling (docs/70-chat-thread-performance.md, TP-5).
+  const [asked, setAsked] = useState(() => Math.max(0, turn.blocks.length - WINDOW_BLOCKS));
+  // A chat opened is a new thread: its window starts at the end again. Keyed by
+  // the chat and not by a block's id — block ids are positions (`user:0` is the
+  // first message of almost any chat), so they say nothing about who it is.
+  const [anchoredTo, setAnchoredTo] = useState(chatId ?? null);
+  if (anchoredTo !== (chatId ?? null)) {
+    setAnchoredTo(chatId ?? null);
+    setAsked(Math.max(0, turn.blocks.length - WINDOW_BLOCKS));
+  }
+  // The whole thread is grouped anyway: the clock and the "Worked for" line
+  // read the turn's own start, which may sit above the window.
   const groups = group(turn.blocks);
+  // The cut falls between groups, never inside one: a run folded in a group
+  // would count only the calls the window kept ("Edited 299 files" for 400),
+  // and its key — its first block — would move as the window moves, rebuilding
+  // an open run shut on every block of a streaming turn.
+  //
+  // `asked` moves only when the chat opens and when "earlier" is asked for. A
+  // cut counted back from the end would slide forward with every block of a
+  // streaming turn, unmounting the groups above whoever scrolled up to read —
+  // a thread must not pull its reader to the end (`docs/65-stick-to-bottom.md`,
+  // SB-1f). The cost of holding it still: what an open chat draws only grows.
+  // ponytail: an open chat's window grows for as long as it stays open; re-anchor
+  // to the tail once the thread is idle and at its end, when that growth is felt.
+  const cut = groups.find((group_) => group_.start + group_.blocks.length > asked);
+  const from = cut?.start ?? 0;
+  const visible = from > 0 ? group(turn.blocks.slice(from)) : groups;
+  // Where the window begins among the groups: `workedFooter` reads both
+  // neighbours of a group, and only the full list knows the one above.
+  const shift = groups.length - visible.length;
   // Under a finished answer only, gathered from the whole last turn — a notice
   // after the answer does not hide them — and gone once the user says more.
   const lastAsked = turn.blocks.map((block) => block.kind).lastIndexOf("user");
   const offers = onOffer && turn.status === "done" ? offersOf(turn.blocks.slice(lastAsked + 1)) : [];
   // The one answer still arriving: the last block of a running turn.
   const streamingId = turn.status === "running" ? turn.blocks[turn.blocks.length - 1]?.id : undefined;
+  // Each helper card's own run, matched once for the whole transcript — and
+  // one empty map for a transcript with no helper runs at all, so a block that
+  // did not change does not re-render because a fresh map appeared.
+  const helper = useMemo(
+    () => (subagents.length === 0 ? noHelpers : helperAgents(turn.blocks, subagents)),
+    [turn.blocks, subagents],
+  );
   return (
     <>
-      {groups.map((turnGroup, index) => (
-        <div className="turn" key={index}>
+      {from > 0 && (
+        <button type="button" className="chat-show-earlier" onClick={() => setAsked(Math.max(0, from - WINDOW_BLOCKS))}>
+          {t("ui.chat.show_earlier")}
+        </button>
+      )}
+      {/* Keyed by the group's first block, not by its place: the window moves,
+          and an index would make React rebuild every group on each step — the
+          cost the window is here to remove. */}
+      {visible.map((turnGroup, index) => (
+        <div className="turn" key={turnGroup.blocks[0].id}>
           {turnGroup.role !== "notice" && (
             <div className={`role${turnGroup.role === "agent" ? " agent" : ""}`}>
-              {turnGroup.role === "agent" ? speaker : "You"}
+              {turnGroup.role === "agent" ? (speaker ?? t("ui.chat.speaker.agent")) : t("ui.chat.speaker.you")}
             </div>
           )}
           {fold(turnGroup.blocks).map((block, at, items) =>
@@ -933,24 +1206,36 @@ export function Transcript({
                 run={block}
                 // Only the work at the very end is under way; a run the
                 // agent has already written past is finished.
-                live={turn.status === "running" && index === groups.length - 1 && at === items.length - 1}
+                live={turn.status === "running" && index === visible.length - 1 && at === items.length - 1}
                 onOpenProcess={onOpenProcess}
                 onOpenAgent={onOpenAgent}
               />
             ) : block.kind === "user" ? (
               <UserBubble key={block.id} block={block} branchable={branchable} onBranch={onBranch} onRewind={onRewind} />
             ) : (
-              renderBlock(block, onDecide, block.id === streamingId, onOpenProcess, onPasteCommand, onOpenFile, onFix, onOpenAgent, preview, {
-                live: turn.status === "running",
-                onAnswer: onAnswerQuestion,
-              }, onOpenVersion)
+              <Row
+                key={block.id}
+                block={block}
+                streaming={block.id === streamingId}
+                live={turn.status === "running"}
+                onDecide={onDecide}
+                onOpenProcess={onOpenProcess}
+                onPasteCommand={onPasteCommand}
+                onOpenFile={onOpenFile}
+                onFix={onFix}
+                onOpenAgent={onOpenAgent}
+                preview={preview}
+                onAnswer={onAnswerQuestion}
+                onOpenVersion={onOpenVersion}
+                agent={helper.get(block.id)}
+              />
             ),
           )}
           {workedFooter(
             groups,
-            index,
+            index + shift,
             turn,
-            index === groups.length - 1 && (
+            index === visible.length - 1 && (
               <>
                 <Speed rate={averageSpeed(turn)} prefix="avg " />
                 <RunningProcesses ids={runningProcesses} onOpen={onOpenProcess} />
@@ -959,10 +1244,11 @@ export function Transcript({
           )}
         </div>
       ))}
-      {onOffer && <OfferCards offers={offers} onPick={onOffer} onOpenPlan={onOpenPlan} />}
+      {onOffer && <OfferCards offers={offers} onPick={onOffer} />}
+      {prTasks && onPrTask && turn.status === "done" && <PrTaskCards tasks={prTasks} onTask={onPrTask} />}
       {steered.length > 0 && (
         <div className="turn">
-          <div className="role">You</div>
+          <div className="role">{t("ui.chat.you")}</div>
           {steered.map((note) => (
             <UnreadNote key={note.id} note={note} onWithdraw={onWithdraw} />
           ))}
@@ -971,7 +1257,7 @@ export function Transcript({
       {turn.status === "running" && turn.runningSince !== null && (
         <>
           <TaskTicker checklist={checklist} />
-          <WorkingClock since={turn.runningSince} before={turnMessage(groups, groups.length - 1)?.workedMs ?? 0} turn={turn} subagents={subagents}>
+          <WorkingClock since={turn.runningSince} before={turnMessage(groups, groups.length - 1)?.workedMs ?? 0} turn={turn}>
             <RunningProcesses ids={runningProcesses} onOpen={onOpenProcess} />
           </WorkingClock>
         </>
@@ -991,13 +1277,10 @@ export function ChatPanel({
   onOpenPanel,
   heading,
   onOpenSettings,
-  workspace,
   chatId = null,
   turn,
   onDecide,
-  onOpenRepo,
   checklist = [],
-  onOpenPlan,
   onOpenProcess,
   onOpenAgent,
   runningProcesses = [],
@@ -1009,6 +1292,8 @@ export function ChatPanel({
   onFix,
   preview,
   onOffer,
+  prTasks,
+  onPrTask,
   onAnswerQuestion,
   steered = [],
   onWithdraw,
@@ -1019,15 +1304,11 @@ export function ChatPanel({
   // running ones', and a turn at rest has none.
   const { agents: subagents } = useAgents(turn.status === "running", chatId);
   // The thread follows the answer as it grows, until the user scrolls up to
-  // read; scrolling back to the end picks it up again.
-  const { scrollRef, contentRef, scrollToBottom } = useFollowBottom();
-  // A new message, or another chat, is where the user is looking now —
-  // follow it even if they had scrolled away.
+  // read; scrolling back to the end picks it up again. A new message, or
+  // another chat, is where the user is looking now — follow it even if they
+  // had scrolled away.
   const lastUserId = turn.blocks.filter((block) => block.kind === "user").pop()?.id;
   const lastNoteId = steered[steered.length - 1]?.id;
-  useEffect(() => {
-    scrollToBottom();
-  }, [lastUserId, lastNoteId, scrollToBottom]);
 
   // The side panels first — they are what the menu is opened for — then what
   // can be done to the conversation itself.
@@ -1035,7 +1316,7 @@ export function ChatPanel({
     ...(onOpenPanel
       ? PANES.filter((p) => !(onToggleTerminal && p.id === "terminal")).map(({ id, label, icon: Icon }) => ({
           id,
-          label,
+          label: t(label),
           icon: <Icon size={14} />,
           shortcut: shortcutText(id),
           onSelect: () => onOpenPanel(id),
@@ -1045,7 +1326,7 @@ export function ChatPanel({
       ? [
           {
             id: "settings",
-            label: "Settings",
+            label: t("ui.settings.title"),
             icon: <Settings size={14} />,
             shortcut: shortcutText("settings"),
             divided: Boolean(onOpenPanel),
@@ -1057,7 +1338,7 @@ export function ChatPanel({
       ? [
           {
             id: "export",
-            label: "Export as Markdown…",
+            label: t("ui.chat.export"),
             icon: <Download size={14} />,
             divided: Boolean(onOpenPanel) && !onOpenSettings,
             onSelect: onExport,
@@ -1071,18 +1352,22 @@ export function ChatPanel({
       <div className="head-left">{heading}</div>
       <div className="head-right">
         {turn.retrying && (
-          <span className="head-time" title="The provider refused; waiting before trying again">
-            retrying in {turn.retrying.delaySeconds}s ({turn.retrying.attempt}/
-            {turn.retrying.maxAttempts})
+          <span className="head-time" title={t("ui.chat.retry.title")}>
+            {t("ui.chat.retry.countdown", {
+              seconds: turn.retrying.delaySeconds,
+              attempt: turn.retrying.attempt,
+              max: turn.retrying.maxAttempts,
+            })}
           </span>
         )}
-        {menu.length > 0 && <ChatMenu items={menu} />}
+        {menu.length > 0 && <ChatMenu items={menu} tour="panes" />}
         {onToggleIde && (
           <button
             type="button"
             className={`iconbtn aside-button${ideLayout ? " on" : ""}`}
-            title={`${ideLayout ? "Leave the IDE layout" : "IDE layout: files, the file and the chat"} (${shortcutText("ideLayout")})`}
+            title={`${ideLayout ? t("ui.chat.layout.leave_ide") : t("ui.chat.layout.enter_ide")} (${shortcutText("ideLayout")})`}
             aria-pressed={ideLayout}
+            data-tour="ide"
             onClick={onToggleIde}
           >
             <Code size={15} />
@@ -1092,8 +1377,9 @@ export function ChatPanel({
           <button
             type="button"
             className={`iconbtn aside-button${terminalOpen ? " on" : ""}`}
-            title={`${terminalOpen ? "Hide terminal" : "Show terminal"} (${shortcutText("terminal")})`}
+            title={`${terminalOpen ? t("ui.chat.terminal.hide") : t("ui.chat.terminal.show")} (${shortcutText("terminal")})`}
             aria-pressed={terminalOpen}
+            data-tour="terminal"
             onClick={onToggleTerminal}
           >
             <TerminalSquare size={15} />
@@ -1103,8 +1389,9 @@ export function ChatPanel({
           <button
             type="button"
             className={`iconbtn aside-button${overviewOpen ? " on" : ""}`}
-            title={`${overviewOpen ? "Hide overview" : "Show overview"} (${shortcutText("overview")})`}
+            title={`${overviewOpen ? t("ui.chat.overview.hide") : t("ui.chat.overview.show")} (${shortcutText("overview")})`}
             aria-pressed={overviewOpen}
+            data-tour="overview"
             onClick={onToggleOverview}
           >
             <Info size={15} />
@@ -1118,35 +1405,40 @@ export function ChatPanel({
     <section className="chat-panel">
       {headSlot ? createPortal(head, headSlot) : head}
 
-      <div ref={scrollRef} className={`thread chat-text${groups.length === 0 ? " thread-empty" : ""}`}>
-        {groups.length === 0 ? (
-          <ChatEmptyState workspace={workspace} onOpenRepo={onOpenRepo} />
-        ) : (
-          <div ref={contentRef}>
-            <Transcript
-              turn={turn}
-              onDecide={onDecide}
-              onOpenProcess={onOpenProcess}
-              onOpenAgent={onOpenAgent}
-              runningProcesses={runningProcesses}
-              onPasteCommand={onPasteCommand}
-              onOpenFile={onOpenFile}
-              branchable={branchable}
-              onBranch={onBranch}
-              onRewind={onRewind}
-              onAnswerQuestion={onAnswerQuestion}
-              onFix={onFix}
-              preview={preview}
-              onOffer={onOffer}
-              onOpenPlan={onOpenPlan}
-              checklist={checklist}
-              steered={steered}
-              onWithdraw={onWithdraw}
-              subagents={subagents}
-            />
-          </div>
-        )}
-      </div>
+      <FollowThread
+        className={`thread chat-text${groups.length === 0 ? " thread-empty" : ""}`}
+        empty={groups.length === 0 ? <ChatEmptyState chatId={chatId} /> : undefined}
+        open={chatId}
+        // Either is where the reader is looking now: what they sent, or the
+        // note they steered into the running turn. A note a round has read
+        // leaves the list, and that is the round's doing, not the reader's.
+        sent={lastUserId}
+        note={lastNoteId}
+      >
+        <Transcript
+          turn={turn}
+          chatId={chatId}
+          onDecide={onDecide}
+          onOpenProcess={onOpenProcess}
+          onOpenAgent={onOpenAgent}
+          runningProcesses={runningProcesses}
+          onPasteCommand={onPasteCommand}
+          onOpenFile={onOpenFile}
+          branchable={branchable}
+          onBranch={onBranch}
+          onRewind={onRewind}
+          onAnswerQuestion={onAnswerQuestion}
+          onFix={onFix}
+          preview={preview}
+          onOffer={onOffer}
+          prTasks={prTasks}
+          onPrTask={onPrTask}
+          checklist={checklist}
+          steered={steered}
+          onWithdraw={onWithdraw}
+          subagents={subagents}
+        />
+      </FollowThread>
     </section>
   );
 }
@@ -1159,7 +1451,7 @@ export function ChatPanel({
  * summary — the model no longer has what came before it. That button stays,
  * disabled, so its absence is not a mystery.
  */
-function UserBubble({
+const UserBubble = memo(function UserBubble({
   block,
   branchable,
   onBranch,
@@ -1170,6 +1462,8 @@ function UserBubble({
   onBranch?: (bubbleId: string) => void;
   onRewind?: (bubbleId: string) => void;
 }) {
+  // As a row of the transcript: memoised, so the language is its own to hear.
+  useT();
   const offered = branchable !== null && onBranch !== undefined;
   const can = branchable?.has(block.id) ?? false;
   // The action sits under the message, shown on hover in room kept for it,
@@ -1180,7 +1474,7 @@ function UserBubble({
       {/* A picture sent alone has no words to put in a bubble. */}
       {/* The element of a Prototype chat's page it is about. */}
       {block.element && (
-        <div className="bubble-element" title="The element on the page this message is about">
+        <div className="bubble-element" title={t("ui.chat.element.about")}>
           <MousePointerClick size={11} />
           <code>{block.element}</code>
         </div>
@@ -1194,15 +1488,11 @@ function UserBubble({
             type="button"
             className="bubble-action"
             disabled={!can}
-            title={
-              can
-                ? "A new chat with the conversation up to this message, which you can change and send again"
-                : "Folded into the summary of earlier conversation — the model no longer sees what came before it, so a branch cannot start here"
-            }
+            title={can ? t("ui.chat.branch.title") : t("ui.chat.branch.unavailable")}
             onClick={() => onBranch(block.id)}
           >
             <GitBranch size={12} />
-            Branch from here
+            {t("ui.chat.branch.action")}
           </button>
         )}
         {branchable !== null && onRewind && (
@@ -1210,21 +1500,17 @@ function UserBubble({
             type="button"
             className="bubble-action"
             disabled={!can}
-            title={
-              can
-                ? "Take this chat back to before this message, and the files the agent changed since, to change it and send again"
-                : "Folded into the summary of earlier conversation — the chat cannot be taken back to here"
-            }
+            title={can ? t("ui.chat.rewind.title") : t("ui.chat.rewind.unavailable")}
             onClick={() => onRewind(block.id)}
           >
             <RotateCcw size={12} />
-            Rewind
+            {t("ui.chat.rewind.action")}
           </button>
         )}
       </div>
     </div>
   );
-}
+});
 
 function renderBlock(
   block: Block,
@@ -1238,6 +1524,7 @@ function renderBlock(
   preview?: PreviewCalls,
   questions?: { live: boolean; onAnswer?: (id: string, answer: McpAnswer) => void },
   onOpenVersion?: (version: number) => void,
+  agent?: AgentInfo,
 ) {
   switch (block.kind) {
     case "user":
@@ -1257,14 +1544,19 @@ function renderBlock(
           <div className="bubble-foot">
             {/* A picture sent alone has no words to copy. */}
             {block.text && <CopyAction text={block.text} />}
-            Sent while the agent was working
+            {t("ui.chat.sent_while_working")}
           </div>
         </div>
       );
     case "notice":
+      // A coded notice is said in the window's language with its plural form;
+      // one the backend wrote out whole — a record from before the codes — is
+      // shown as it was saved.
       return (
         <p className="notice" key={block.id}>
-          {block.text}
+          {block.code
+            ? t(block.code, { ...block.params, ...(block.count !== undefined ? { count: block.count } : {}) })
+            : block.text}
         </p>
       );
     case "restored":
@@ -1289,7 +1581,11 @@ function renderBlock(
             <span className="ico">
               <Brain size={13} />
             </span>
-            <span className="name">Thinking</span>
+            {/* A block of the model's thoughts, named as the thing it is
+                rather than as an action: one word reads the same whether the
+                round is under way or over, and leaves the first line of them
+                more room. */}
+            <span className="name">{t("ui.chat.thoughts")}</span>
             <span className="arg reasoning-preview">{block.text.split("\n", 1)[0]}</span>
             <ChevronRight className="chev" size={12} />
           </summary>
@@ -1310,7 +1606,7 @@ function renderBlock(
       // row in the calls — a review here is the running or the failed one, a
       // settled one stood as its report above.
       if (block.name === "review" || block.name === "explore") {
-        return <SubagentCard key={block.id} block={block} onOpenAgent={onOpenAgent} />;
+        return <SubagentCard key={block.id} block={block} onOpenAgent={onOpenAgent} agent={agent} />;
       }
       return (
         <div className="tools" key={block.id}>
@@ -1319,11 +1615,9 @@ function renderBlock(
       );
     }
     case "approval":
-      return (
-        <div className="tools" key={block.id}>
-          <ApprovalCard block={block} onDecide={onDecide} preview={preview} />
-        </div>
-      );
+      // Its own block, not a row of the tool group: the group's rail belongs to
+      // calls, and this card is a question that answers across the thread.
+      return <ApprovalCard key={block.id} block={block} onDecide={onDecide} preview={preview} />;
     case "question":
       return (
         <div className="tools" key={block.id}>
@@ -1333,23 +1627,84 @@ function renderBlock(
   }
 }
 
-const TASK_MARK: Record<Task["status"], { icon: typeof Circle; label: string }> = {
-  completed: { icon: CircleCheck, label: "Done" },
-  inProgress: { icon: Loader2, label: "In progress" },
-  pending: { icon: CircleDashed, label: "To do" },
-  cancelled: { icon: CircleX, label: "Dropped" },
+/** How many blocks of a thread are drawn before it asks: the largest chat's
+ *  4184 took 790 ms to mount, and the tail is where the eye already is. */
+const WINDOW_BLOCKS = 300;
+
+/** The one decision a call inside a run has: none — an approval is the thread's. */
+const nothing = () => {};
+
+/** The helper runs a transcript has none of: one map for all of them, so a block
+ *  that did not change keeps the props it had, and with them its render. */
+const noHelpers: Map<string, AgentInfo> = new Map();
+
+/**
+ * A block of the thread, rendered once. The turn is a new object on every
+ * delta, but a block that did not change is the same object — `replace` in the
+ * reducer maps and keeps the rest — so `memo` stops at the one that changed and
+ * the thousands above it are never walked. Props are the callbacks, which
+ * `App.tsx` keeps steady for the same reason.
+ */
+const Row = memo(function Row({
+  block,
+  streaming,
+  live,
+  onDecide,
+  onOpenProcess,
+  onPasteCommand,
+  onOpenFile,
+  onFix,
+  onOpenAgent,
+  preview,
+  onAnswer,
+  onOpenVersion,
+  agent,
+}: {
+  block: Block;
+  /** The answer still arriving: the last block of a running turn. */
+  streaming: boolean;
+  /** The turn is under way — an MCP question is answered only then. */
+  live: boolean;
+  onDecide: (decisions: ToolCallDecision[], always: string[]) => void;
+  onOpenProcess?: OpenProcess;
+  onPasteCommand?: (command: string) => void;
+  onOpenFile?: (link: string) => void;
+  onFix?: (text: string) => void;
+  onOpenAgent?: OpenAgent;
+  preview?: PreviewCalls;
+  onAnswer?: (id: string, answer: McpAnswer) => void;
+  onOpenVersion?: (version: number) => void;
+  agent?: AgentInfo;
+}) {
+  // As `ToolRow`: a memoised row hears the language's change itself.
+  useT();
+  return (
+    <>
+      {renderBlock(block, onDecide, streaming, onOpenProcess, onPasteCommand, onOpenFile, onFix, onOpenAgent, preview, { live, onAnswer }, onOpenVersion, agent)}
+    </>
+  );
+});
+
+const TASK_MARK: Record<Task["status"], { icon: typeof Circle; label: MessageKey }> = {
+  completed: { icon: CircleCheck, label: "ui.chat.task.completed" },
+  inProgress: { icon: Loader2, label: "ui.chat.task.in_progress" },
+  pending: { icon: CircleDashed, label: "ui.chat.task.pending" },
+  cancelled: { icon: CircleX, label: "ui.chat.task.cancelled" },
 };
 
 /**
  * The agent's checklist above the clock while it works — the Plan tab may be
- * closed, and this is where the eye already is. Three rows show; a longer list
- * scrolls itself so the task under way sits in the middle. Nothing once no
- * task is open: a finished or dropped list is not news.
+ * closed, and this is where the eye already is. Three rows show (two in a
+ * narrow column); a longer list scrolls itself so the task under way sits in
+ * the middle, and the count beside it says how far along the whole list is —
+ * a title cut short still reads as progress. Nothing once no task is open: a
+ * finished or dropped list is not news.
  */
 function TaskTicker({ checklist }: { checklist: Task[] }) {
   const list = useRef<HTMLUListElement>(null);
   const at = checklist.findIndex((task) => task.status === "inProgress");
   const current = at >= 0 ? at : Math.max(0, checklist.findIndex((task) => task.status === "pending"));
+  const done = checklist.filter((task) => task.status === "completed").length;
   useEffect(() => {
     const box = list.current;
     const row = box?.children[current] as HTMLElement | undefined;
@@ -1361,17 +1716,20 @@ function TaskTicker({ checklist }: { checklist: Task[] }) {
   // never shows half above or below the border.
   return (
     <div className="task-ticker">
-      <ul ref={list} className="task-ticker-list" aria-label="Checklist">
+      <ul ref={list} className="task-ticker-list" aria-label={t("ui.chat.checklist.aria")}>
         {checklist.map((task, index) => {
           const { icon: Icon, label } = TASK_MARK[task.status];
           return (
             <li key={task.id} className={`task-ticker-row ${task.status}`} aria-current={index === current || undefined}>
-              <Icon size={14} className="task-ticker-mark" aria-label={label} />
+              <Icon size={14} className="task-ticker-mark" aria-label={t(label)} />
               <span className="task-ticker-title">{task.title}</span>
             </li>
           );
         })}
       </ul>
+      <span className="task-ticker-count" title={t("ui.chat.checklist.progress", { done, total: checklist.length })}>
+        {done}/{checklist.length}
+      </span>
     </div>
   );
 }

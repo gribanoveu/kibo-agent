@@ -293,13 +293,14 @@ impl McpServers {
     /// replaced, so it is reported as not started.
     pub fn state(&self, name: &str, entry: &McpServerConfig, cwd: &Path) -> McpServerState {
         let pools = lock(&self.pools);
-        let Some(slot) = pools.get(cwd).and_then(|pool| pool.slots.get(name)).filter(|slot| slot.config.launch() == entry.launch()) else {
+        let Some(pool) = pools.get(cwd) else { return McpServerState::NotStarted };
+        let Some(slot) = pool.slots.get(name).filter(|slot| slot.config.launch() == entry.launch()) else {
             return McpServerState::NotStarted;
         };
         match &slot.state {
             SlotState::Starting => McpServerState::Starting,
             SlotState::Running { server, tools, .. } if server.is_alive() => McpServerState::Running {
-                tools: tools.iter().map(|tool| McpToolInfo::new(tool, entry.exposure_of(&tool.name))).collect(),
+                tools: tool_infos(name, tools, &connected(pool)),
                 instructions: server.instructions(),
             },
             SlotState::Running { server, .. } => McpServerState::Exited {
@@ -359,6 +360,14 @@ impl McpServers {
         let stopped = std::mem::take(&mut *lock(&self.pools));
         drop(stopped);
     }
+}
+
+/// What the tab lists for a running server: each of its tools as the turn
+/// will reach it — off the turn's own entries, so the tab cannot promise a
+/// declaration the request does not carry, and a server left out of the
+/// request's budget says so as well (`docs/72-tool-count-cap.md`).
+fn tool_infos(name: &str, tools: &[McpTool], declared: &McpTools) -> Vec<McpToolInfo> {
+    tools.iter().map(|tool| McpToolInfo::new(tool, declared.exposure(name, &tool.name))).collect()
 }
 
 fn connected(pool: &Pool) -> McpTools {
@@ -889,7 +898,7 @@ mod tests {
         let mut config = config(&[("a", "ok"), ("b", "ok"), ("c", "")]);
         config.mcp_servers.get_mut("b").unwrap().disabled = true;
         let tools = servers.for_turn(&config, &cwd(), NO);
-        assert_eq!(tools.definitions(&Default::default()).len(), 2, "a's two tools, and nothing from b or c");
+        assert_eq!(tools.definitions().len(), 2, "a's two tools, and nothing from b or c");
         assert_eq!(starts.load(Ordering::SeqCst), 1, "only a");
 
         config.mcp_servers.get_mut("a").unwrap().args = vec!["--new".into()];
@@ -921,7 +930,7 @@ mod tests {
         let mut config = config(&[("a", "ok")]);
         let turn = {
             let (servers, config) = (Arc::clone(&servers), config.clone());
-            std::thread::spawn(move || servers.for_turn(&config, &cwd(), NO).definitions(&Default::default()).len())
+            std::thread::spawn(move || servers.for_turn(&config, &cwd(), NO).definitions().len())
         };
         while servers.state("a", &config.mcp_servers["a"], &cwd()) != McpServerState::Starting {
             std::thread::sleep(std::time::Duration::from_millis(5));
@@ -1033,6 +1042,34 @@ mod tests {
         servers.prune(&config(&[]));
         assert!(servers.running(&cwd()).get("mcp__a__echo").is_none());
         assert!(servers.running(Path::new("/elsewhere")).get("mcp__a__echo").is_none());
+    }
+
+    /// The tab says how each tool will be reached, off the entries the turn's
+    /// request is built from: a server past the per-server ceiling, or one the
+    /// request has no room for, says so (`docs/72-tool-count-cap.md`), and a
+    /// tool the entry names keeps its word.
+    #[test]
+    fn a_big_servers_tools_are_listed_as_found_by_search() {
+        use crate::domain::mcp::{ConnectedServer, Exposure, McpTools};
+        let tools: Vec<McpTool> = (0..11).map(|i| McpTool { name: format!("t{i}"), description: "Does a thing.".into(), ..Default::default() }).collect();
+        let direct = McpServerConfig { exposure: Some(Exposure::Direct), ..Default::default() };
+        let declared = |config: McpServerConfig| {
+            McpTools::new(vec![ConnectedServer {
+                name: "big".into(),
+                config,
+                client: Process::started(1),
+                tools: tools.clone(),
+                instructions: None,
+            }])
+        };
+
+        let listed = tool_infos("big", &tools, &declared(direct.clone()));
+        assert!(listed.iter().all(|tool| tool.exposure == Exposure::Deferred), "{listed:?}");
+
+        let named = McpServerConfig { tool_exposure: [("t3".to_string(), Exposure::Direct)].into(), ..direct };
+        let named_listed = tool_infos("big", &tools, &declared(named));
+        assert_eq!(named_listed.iter().filter(|tool| tool.exposure == Exposure::Direct).count(), 1, "the one the entry names");
+        assert!(named_listed.iter().any(|tool| tool.name == "t3" && tool.exposure == Exposure::Direct));
     }
 
     /// The done-when of M-4: a server that changed its list offers the new

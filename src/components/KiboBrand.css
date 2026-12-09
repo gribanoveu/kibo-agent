@@ -7,6 +7,10 @@
   height: calc(var(--fs-lg) * 3);
   width: auto;
   margin-bottom: 12px;
+  /* Lifted by a fifth of its own height, on the start screens and in the first
+     run's welcome: the mark sits where the eye lands first, and the greeting
+     under it keeps its own place. */
+  transform: translateY(-20%);
 }
 .kibo-brand-ink {
   fill: var(--text);

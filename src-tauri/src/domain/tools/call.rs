@@ -65,6 +65,8 @@ pub enum ToolCall {
     HttpReadRequest(HttpReadRequestArgs),
     HttpSaveRequest(HttpSaveRequestArgs),
     HttpDraftScript(HttpDraftScriptArgs),
+    PullRequestStatus(PullRequestStatusArgs),
+    PullRequestCreate(PullRequestCreateArgs),
     Present(PresentArgs),
     ToolSearch(ToolSearchArgs),
     Mcp(McpCallArgs),
@@ -125,6 +127,8 @@ impl ToolCall {
             ToolCall::HttpReadRequest(_) => ToolName::HttpReadRequest,
             ToolCall::HttpSaveRequest(_) => ToolName::HttpSaveRequest,
             ToolCall::HttpDraftScript(_) => ToolName::HttpDraftScript,
+            ToolCall::PullRequestStatus(_) => ToolName::PullRequestStatus,
+            ToolCall::PullRequestCreate(_) => ToolName::PullRequestCreate,
             ToolCall::Present(_) => ToolName::Present,
             ToolCall::ToolSearch(_) => ToolName::ToolSearch,
             ToolCall::Mcp(_) => ToolName::Mcp,
@@ -415,6 +419,11 @@ pub enum ToolResult {
     HttpSaveRequest { text: String, summary: String },
     /// `httpDraftScript`: what the draft did with nothing sent, and its tests for the row.
     HttpDraftScript { text: String, summary: String },
+    /// `pullRequestStatus`: the pull request as the model reads it, and a few
+    /// words for the row in the transcript.
+    PullRequest { text: String, summary: String },
+    /// `pullRequestCreate`: the pull request the server opened.
+    PullRequestCreated { id: u64, title: String, from: String, to: String, url: String, draft: bool },
     /// `present`: the page shown, and the version its folder was kept as.
     Presented { path: String, title: String, version: u32 },
 }

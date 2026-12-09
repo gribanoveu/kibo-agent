@@ -26,6 +26,7 @@ pub enum Feature {
     HttpClient,
     VoiceInput,
     LayoutCorrection,
+    PullRequests,
 }
 
 /// Why a choice on the Catalog was not saved.
@@ -42,6 +43,9 @@ pub struct Manifest {
     /// `[a-z0-9-]`: its key in `settings.json` and in the window.
     pub id: &'static str,
     pub name: &'static str,
+    /// One line for the card and the top of its sheet: what it is, in a breath.
+    /// The long text is `description`, read behind "More".
+    pub summary: &'static str,
     pub description: &'static str,
     pub enabled_by_default: bool,
     pub tools: &'static [ToolName],
@@ -50,22 +54,24 @@ pub struct Manifest {
 }
 
 impl Feature {
-    pub const ALL: &'static [Feature] = &[Feature::Board, Feature::ProviderBalance, Feature::DeepseekSearch, Feature::MeetingNotes, Feature::VoiceMemory, Feature::Mongodb, Feature::HttpClient, Feature::VoiceInput, Feature::LayoutCorrection];
+    pub const ALL: &'static [Feature] = &[Feature::Board, Feature::ProviderBalance, Feature::DeepseekSearch, Feature::MeetingNotes, Feature::VoiceMemory, Feature::Mongodb, Feature::HttpClient, Feature::VoiceInput, Feature::LayoutCorrection, Feature::PullRequests];
 
     pub fn manifest(self) -> Manifest {
         match self {
             Feature::Board => Manifest {
                 id: "board",
                 name: "Board",
+                summary: "Cards for later, written by the model when you ask it to remind you.",
                 description: "Cards for later: ask the model to remind you of something and it lands on the Board page, \
                     in To do, Doing and Done.",
-                enabled_by_default: false,
+                enabled_by_default: true,
                 tools: &[ToolName::Board],
-                data: Some("board.json"),
+                data: Some("board.db"),
             },
             Feature::ProviderBalance => Manifest {
                 id: "provider-balance",
                 name: "Provider balance",
+                summary: "What is left on the DeepSeek account, beside the model under the message box.",
                 description: "What is left on the account, beside the model under the message box — for DeepSeek, \
                     known by its address api.deepseek.com. Read again after each answer.",
                 enabled_by_default: false,
@@ -75,6 +81,7 @@ impl Feature {
             Feature::DeepseekSearch => Manifest {
                 id: "deepseek-search",
                 name: "DeepSeek search",
+                summary: "DeepSeek's own web search and page reader, as two tools for the model.",
                 description: "Two tools for the model, deepseekSearch and deepseekFetch: DeepSeek's own web search and page reader, \
                     paid from the DeepSeek account set up in Settings → Models. Apart from the web search chosen in Settings.",
                 enabled_by_default: false,
@@ -84,6 +91,7 @@ impl Feature {
             Feature::MeetingNotes => Manifest {
                 id: "meeting-notes",
                 name: "Meeting notes",
+                summary: "A Meetings page: a call's recording becomes notes, the speech recognized here.",
                 description: "A Meetings page: add a call's recording and get its notes — summary, decisions, action items — \
                     written by the model from a transcript with speakers and times. The speech is recognized on this computer; \
                     only the transcript goes to the model chosen in Settings. Each meeting keeps its own copy of the sound \
@@ -95,6 +103,7 @@ impl Feature {
             Feature::VoiceMemory => Manifest {
                 id: "voice-memory",
                 name: "Voice memory",
+                summary: "A speaker you name once is named by voice in the next meeting.",
                 description: "With Meeting notes: a speaker you name on the Meetings page is named by voice in the next meeting. \
                     It keeps a voice print of each speaker who said 20 seconds and 20 words or more in phrases in a meeting — \
                     biometric data about the people on your calls, so have their consent. Kept on this computer only; \
@@ -106,9 +115,11 @@ impl Feature {
             Feature::Mongodb => Manifest {
                 id: "mongodb",
                 name: "MongoDB",
+                summary: "A MongoDB page: your connections, their documents, queries and indexes.",
                 description: "A MongoDB page in the spirit of Compass: your connections, their databases and collections; \
                     documents found with a filter, a sort and a projection, edited, added and deleted; aggregations; indexes. \
-                    Connection strings are sealed on this computer as the API keys are, and the window never sees a password. \
+                    Connection strings are sealed on this computer as the API keys are; the window sees only a masked \
+                    address, and the full string reaches it only for the explicit copy-connection-string action. \
                     The agent reads the connections you open to it — finds a collection by its name, looks at its fields, \
                     finds, counts and aggregates — and writes nothing.",
                 enabled_by_default: false,
@@ -118,6 +129,7 @@ impl Feature {
             Feature::HttpClient => Manifest {
                 id: "http-client",
                 name: "HTTP client",
+                summary: "Requests to an API in Postman collections, with environments, responses and history.",
                 description: "An HTTP page for trying an API: requests in collections kept in the Postman format, \
                     imported from and exported to Postman, environments with sealed secrets, the response beside the \
                     request and kept with it, every send in History. A collection's scripts run once you turn each on, having read it. \
@@ -130,6 +142,7 @@ impl Feature {
             Feature::VoiceInput => Manifest {
                 id: "voice-input",
                 name: "Voice input",
+                summary: "Dictate into the message box in Russian; the speech is recognized here.",
                 description: "Dictate into the message box: the microphone button beside Send, or hold the right Option or Alt key. \
                     Russian only. The speech is recognized on this computer and no sound is kept; the text goes nowhere until you send it.",
                 enabled_by_default: false,
@@ -139,11 +152,27 @@ impl Feature {
             Feature::LayoutCorrection => Manifest {
                 id: "layout-correction",
                 name: "Keyboard layout correction",
+                summary: "The message boxes notice text typed in the wrong layout and offer the fix.",
                 description: "The message boxes notice Russian or English typed in the other keyboard layout, including the wrong words in mixed prose, and offer the likely text. \
                     Nothing changes until you click Fix or press Cmd/Ctrl+F; ordinary Undo restores what you typed. On macOS and Windows, an optional switch also selects the corrected text's dominant installed layout.",
-                enabled_by_default: false,
+                enabled_by_default: true,
                 tools: &[],
                 data: None,
+            },
+            Feature::PullRequests => Manifest {
+                id: "pull-requests",
+                name: "Bitbucket",
+                summary: "The pull request of your branch in Overview, from your Bitbucket Data Center.",
+                description: "Pull requests of the branch you are on, in Overview under it, from your Bitbucket Data Center — \
+                    its reviewers and their decisions, the builds of its last commit, and whether it can be merged and why not. \
+                    Create (as a draft too), Mark ready, Approve, Merge and Open from there. You add the server and its HTTP access token here, once it is on, or from the folder; the token is sealed \
+                    on this computer as the API keys are, and goes to that server only. Read every 30 seconds while Overview is \
+                    on screen, every 10 while a build runs. The agent reads the same — the pull request, its reviewers, builds \
+                    and why it cannot merge — and opens a pull request from the branch once you approve it on its card; \
+                    merging and approving stay yours.",
+                enabled_by_default: true,
+                tools: &[ToolName::PullRequestStatus, ToolName::PullRequestCreate],
+                data: Some("code_hosts.enc"),
             },
         }
     }
@@ -223,7 +252,7 @@ mod tests {
     #[test]
     fn the_ids_are_the_ones_the_window_knows() {
         let ids: Vec<&str> = Feature::ALL.iter().map(|f| f.manifest().id).collect();
-        assert_eq!(ids, ["board", "provider-balance", "deepseek-search", "meeting-notes", "voice-memory", "mongodb", "http-client", "voice-input", "layout-correction"]);
+        assert_eq!(ids, ["board", "provider-balance", "deepseek-search", "meeting-notes", "voice-memory", "mongodb", "http-client", "voice-input", "layout-correction", "pull-requests"]);
     }
 
     #[test]
@@ -234,20 +263,36 @@ mod tests {
         }
     }
 
+    /// The card and the top of the sheet read one line; the long text is behind "More".
+    #[test]
+    fn the_summary_is_one_line_and_the_description_is_the_long_text() {
+        for &feature in Feature::ALL {
+            let m = feature.manifest();
+            assert!(!m.summary.is_empty(), "{}", m.id);
+            assert!(!m.summary.contains('\n'), "{}", m.id);
+            assert!(m.summary.len() <= 120, "{}: {} characters", m.id, m.summary.len());
+            assert!(m.summary.len() < m.description.len(), "{}", m.id);
+        }
+    }
+
     #[test]
     fn a_feature_not_chosen_is_its_default_and_a_choice_wins_either_way() {
         let chosen = |pairs: &[(&str, bool)]| pairs.iter().map(|(k, v)| (k.to_string(), *v)).collect::<BTreeMap<_, _>>();
-        assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::Board), "the board is off until chosen");
+        // On until the user says otherwise, decided 2026-11-24.
+        assert!(Features::from_settings(&chosen(&[])).is_on(Feature::Board), "the board is on until chosen");
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::ProviderBalance), "a live call per answer, off until chosen");
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::DeepseekSearch), "paid per call, off until chosen");
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::MeetingNotes), "experimental, off until chosen");
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::VoiceMemory), "voice prints, off until chosen");
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::Mongodb), "a network client, off until chosen");
-        assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::LayoutCorrection), "an opt-in writing aid");
+        assert!(Features::from_settings(&chosen(&[])).is_on(Feature::LayoutCorrection), "written into the box, on until chosen");
+        assert!(Features::from_settings(&chosen(&[])).is_on(Feature::PullRequests), "a token sent to a server, on until chosen");
         assert!(Features::from_settings(&chosen(&[("board", true)])).is_on(Feature::Board));
         assert!(!Features::from_settings(&chosen(&[("board", false)])).is_on(Feature::Board));
-        // An id from another build changes nothing here.
-        assert_eq!(Features::from_settings(&chosen(&[("timer", true)])), Features::default());
+        // A choice to turn it off wins over a default that is on.
+        assert!(!Features::from_settings(&chosen(&[("pull-requests", false)])).is_on(Feature::PullRequests));
+        // An id from another build changes nothing here: no more than no choice at all.
+        assert_eq!(Features::from_settings(&chosen(&[("timer", true)])), Features::from_settings(&chosen(&[])));
     }
 
     #[test]

@@ -4,6 +4,8 @@
 use serde::Serialize;
 use thiserror::Error;
 
+use super::ui_text::UiText;
+
 /// How git sees a file: in the working tree or the index, whichever says
 /// more. A deleted file is not on disk to list; the Changes tab has it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -49,4 +51,29 @@ pub enum FileTreeError {
     InvalidPath(String),
     #[error("could not list {0}: {1}")]
     Io(String, String),
+}
+
+impl UiText for FileTreeError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::InvalidPath(_) => "file_tree.invalid_path",
+            Self::Io(..) => "file_tree.io",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::InvalidPath(path) => vec![("path", path.clone())],
+            Self::Io(path, reason) => vec![("path", path.clone()), ("reason", reason.clone())],
+        }
+    }
+}
+
+#[cfg(test)]
+impl FileTreeError {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        vec![Self::InvalidPath("../x".into()), Self::Io("src".into(), "permission denied".into())]
+    }
 }

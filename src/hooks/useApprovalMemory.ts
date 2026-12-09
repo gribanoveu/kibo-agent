@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { getRememberScope, type RememberScope, restoreUnattended, setRememberScope, setUnattended } from "../lib/chat";
+import { errorText } from "../lib/i18n";
 
 /**
  * The composer's Ask/Auto, remembered per chat or per folder (Settings says
@@ -46,7 +47,7 @@ export function useApprovalMemory(chatId: string | null, folder: string | null, 
       adopt(next);
       return null;
     } catch (e) {
-      return String(e);
+      return errorText(e);
     }
   };
 
@@ -56,7 +57,7 @@ export function useApprovalMemory(chatId: string | null, folder: string | null, 
       setRemember(next);
       return null;
     } catch (e) {
-      return String(e);
+      return errorText(e);
     }
   };
 

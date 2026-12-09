@@ -26,12 +26,6 @@
   flex: 1;
 }
 
-.mongo-connection-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
 .mongo-icon-button {
   display: grid;
   place-items: center;
@@ -65,36 +59,173 @@
   height: 100%;
 }
 
-.mongo-tree {
+/* The tree's column: the search over the list, the list under it. As tall as
+   what it holds and at most the page's — past that the list scrolls itself. */
+.mongo-side {
   align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
   max-height: 100%;
+}
+/* What the list is narrowed to. It does not stick: it stands outside the
+   scrolling list, so the pinned rows have only the row above them. */
+.mongo-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: var(--control-sm);
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-field);
+  color: var(--text-faint);
+}
+.mongo-search:focus-within {
+  border-color: var(--accent);
+}
+.mongo-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+}
+.mongo-search input::placeholder {
+  color: var(--text-box-hint);
+}
+.mongo-search-clear {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.mongo-search-clear:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.mongo-tree {
+  min-height: 0;
   overflow-y: auto;
-  padding: 8px;
+  /* No padding at the top: the scrollport's edge there has to be a row, or the
+     scrolled content shows in the strip between it and the pinned ones — a
+     torn collection name over the server's. The first block carries that
+     inset, and what is above a row scrolls away with it. */
+  padding: 0 8px 8px;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-md);
   background: var(--bg-panel-soft);
 }
-.mongo-tree-head {
+/* A connection heads its databases the way a database heads its collections:
+   the same row and the same type, one level out, with the same guide line
+   under it — a filled band made it a pill of another material, not the parent
+   of these rows.
+
+   It stays at the top of the tree while its databases scroll, and its
+   databases' rows pin just under it: one control tall, as the chips beside it
+   are, which is the offset they pin at. Opaque, because the rows slide under
+   it. */
+.mongo-conn {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 0 2px 6px 6px;
-  color: var(--text-box-hint);
-  font-size: var(--fs-2xs);
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: var(--tracking-label);
+  height: var(--control-sm);
+  padding: 0 2px;
+  background: var(--bg-panel-soft);
 }
-.mongo-tree-head span {
+.mongo-conn-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+.mongo-conn-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.mongo-conn-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The row's "⋯" as the icon button it is: the chip's own chevron would stand
+   as a second opener beside the connection's. */
+.mongo-conn > .dropdown-wrap > .chip {
+  width: var(--control-sm);
+  height: var(--control-sm);
+  padding: 0;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+}
+.mongo-conn .chip-chev {
+  display: none;
+}
+.mongo-conn-block:first-child {
+  padding-top: 8px;
+}
+.mongo-conn-block + .mongo-conn-block {
+  margin-top: 10px;
+}
+/* What became of the row's last copy, under it: the string went to the
+   clipboard, so the row is where it is said. */
+.mongo-conn-note {
+  margin: 0 0 4px;
+  padding: 0 4px;
+  font-size: var(--fs-sm);
+}
+/* Both levels hang the same way: a connection's databases and a database's
+   collections are each a step in, on the same guide line. */
+.mongo-conn-block > .mongo-tree-list,
+.mongo-tree-list .mongo-tree-list {
+  margin-left: 8px;
+  padding-left: 6px;
+  border-left: 1px solid var(--border-soft);
 }
 .mongo-tree-list {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.mongo-tree-list .mongo-tree-list {
-  padding-left: 14px;
+/* A database and the "+" that makes a collection in it, on one line: the
+   button stands on the database it belongs to, not over the list of them.
+
+   It stays at the top of the tree while its own collections scroll: they are
+   read against the database they belong to. Opaque, because the rows slide
+   under it, bounded by its own <li> — the next database's row takes over when
+   this one ends — and pinned under the connection's row, not over it. */
+.mongo-tree-row {
+  position: sticky;
+  top: var(--control-sm);
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  background: var(--bg-panel-soft);
 }
 .mongo-tree-db,
 .mongo-tree-collection {
@@ -108,13 +239,35 @@
   background: none;
   color: var(--text);
   font-family: inherit;
-  font-size: var(--fs-md);
   text-align: left;
   cursor: pointer;
+}
+.mongo-tree-row > .mongo-tree-db {
+  flex: 1;
+  min-width: 0;
+}
+/* The three levels are one family — the same rows and type, told apart by
+   weight and by how far in they hang: the connection's name is the heaviest,
+   a database is a step under it, and a collection — a level in and a size down
+   — stays quiet until it is the one open. */
+.mongo-tree-db {
+  font-size: var(--fs-md);
+  font-weight: 500;
+}
+.mongo-tree-collection {
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+}
+.mongo-tree-add {
+  color: var(--text-faint);
 }
 .mongo-tree-db:hover,
 .mongo-tree-collection:hover {
   background: var(--bg-hover);
+}
+.mongo-tree-collection:hover,
+.mongo-tree-collection.on {
+  color: var(--text);
 }
 .mongo-tree-collection.on {
   background: var(--bg-active);
@@ -228,6 +381,12 @@
   flex-wrap: wrap;
   gap: 12px;
   margin-bottom: 12px;
+}
+/* The view tabs carry a panel's own margins (Tabs.css); in this row the header's
+   gap is the space, and their bottom margin would lift them out of its centre,
+   leaving the menu beside them a few pixels low. */
+.mongo-main-head .tabs {
+  margin: 0;
 }
 .mongo-namespace {
   flex: 1;
@@ -696,6 +855,13 @@
   color: var(--text-dim);
   font-size: var(--fs-sm);
 }
+/* A label that carries an info icon: the sentence sits in the tip, not under the field. */
+.mongo-field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .mongo-field input,
 .mongo-editor {
   box-sizing: border-box;

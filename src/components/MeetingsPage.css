@@ -278,20 +278,31 @@
   flex-direction: column;
   gap: 5px;
 }
+/* A grid of two columns, so the meters start their bars at one line whatever
+   their labels are called: a fixed 36px held "You" and overflowed "Собеседник",
+   which ran into the bar beside it. The label carries the muted word, which is
+   why a meter is exactly two cells and they fall into place by themselves. */
+.meetings-meters {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 3px;
+}
+.meetings-meter {
+  display: contents;
+}
 .meetings-recorder-time {
   flex: none;
   font-size: var(--fs-md);
   color: var(--text-dim);
   font-variant-numeric: tabular-nums;
 }
-.meetings-meter {
+.meetings-meter-label {
   display: flex;
   align-items: center;
-  gap: 10px;
-}
-.meetings-meter-label {
-  flex: none;
-  width: 36px;
+  gap: 6px;
+  white-space: nowrap;
   font-size: var(--fs-sm);
   color: var(--text-dim);
 }

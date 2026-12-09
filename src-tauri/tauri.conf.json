@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Kibo Agent",
-  "version": "0.13.1",
+  "version": "0.17.1",
   "identifier": "com.kibo.agent",
   "build": {
     "beforeDevCommand": "bun run dev",
@@ -40,6 +40,15 @@
     },
     "macOSPrivateApi": true
   },
+  "plugins": {
+    "updater": {
+      "endpoints": ["https://github.com/gribanoveu/kibo-agent/releases/latest/download/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEM1NEQ4NkUyREJCMThCNTcKUldSWGk3SGI0b1pOeGE1NXFKUDdReUh3T21ib1VibDJrQ1NDWnZLRHlDZ1F6L205V1JvT0kra0MK",
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",
@@ -50,11 +59,12 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "resources": [
-      "models/potion-multilingual-128M-int8-ru-en",
-      "models/meeting/",
-      "prototype-libs/"
-    ],
+    "resources": {
+      "models/potion-multilingual-128M-int8-ru-en": "models/potion-multilingual-128M-int8-ru-en",
+      "models/meeting/": "models/meeting/",
+      "prototype-libs/": "prototype-libs/",
+      "infoplist/ru.lproj/InfoPlist.strings": "ru.lproj/InfoPlist.strings"
+    },
     "macOS": {
       "signingIdentity": "-",
       "entitlements": "Entitlements.plist"

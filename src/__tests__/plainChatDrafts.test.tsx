@@ -185,19 +185,14 @@ describe("Chat mode's box", () => {
     expect(readChatDraft(chatDraftKey("chat", null))).toBe("");
   });
 
-  /// A role that needs a Catalog feature is in the menu only while it is on:
+  /// A role that needs a Catalog feature is in the row only while it is on:
   /// the API role without the HTTP client would have nothing to send with.
   test("the role menu lists a role only while its feature is on", () => {
     const roles = [
       { id: "assistant", name: "Assistant", description: "Answers in text", feature: null },
       { id: "api", name: "API", description: "Tests an API", feature: "http-client" },
     ];
-    const listed = () => {
-      fireEvent.click(screen.getByTitle("Who the model is in this chat"));
-      const names = screen.queryAllByRole("option").map((o) => o.textContent ?? "");
-      fireEvent.click(screen.getByTitle("Who the model is in this chat"));
-      return names;
-    };
+    const listed = () => screen.queryAllByRole("radio").map((o) => o.textContent ?? "");
     const { rerender } = render(chatScreen("a", undefined, false, "assistant", () => false, roles));
     expect(listed().some((n) => n.startsWith("API"))).toBe(false);
     rerender(chatScreen("a", undefined, false, "assistant", (id) => id === "http-client", roles));
@@ -231,7 +226,7 @@ describe("a Kubernetes chat's box", () => {
       onCompact={() => {}}
     />
   );
-  const settings = () => fireEvent.click(screen.getByTitle("Mode, model and thinking"));
+  const settings = () => fireEvent.click(screen.getByTitle("Model and thinking"));
   const cluster = () => fireEvent.click(screen.getAllByTitle("Kubeconfig, context, namespace and access")[0]);
   const line = () =>
     [...document.querySelectorAll(".kube-panel .composer-settings-summary > span")].map((el) => el.textContent);

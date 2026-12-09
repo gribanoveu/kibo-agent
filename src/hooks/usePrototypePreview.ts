@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Block } from "../lib/chatTurnReducer";
 import { prepareImageFile } from "../lib/images";
+import { errorText } from "../lib/i18n";
 import {
   addPrototypeAsset,
   edits,
@@ -83,6 +84,11 @@ export function usePrototypePreview(chatId: string | null, blocks: Block[] | nul
   // Pictures are something to show before there is a page.
   const content = url !== null || (assets?.assets.length ?? 0) > 0;
 
+  const showVersion = useCallback((version: number | null) => {
+    setShown(version);
+    setOpen(true);
+  }, []);
+
   return {
     available: prototype && (versions.length > 0 || (assets?.assets.length ?? 0) > 0),
     open: open && content,
@@ -95,10 +101,9 @@ export function usePrototypePreview(chatId: string | null, blocks: Block[] | nul
     url,
     key,
     /** Opens the panel on a version, or on the working folder with `null`. */
-    show: (version: number | null) => {
-      setShown(version);
-      setOpen(true);
-    },
+    // Steady across renders: a row of a Prototype chat is memoised by its props,
+    // and `App` renders again on every delta of a turn.
+    show: showVersion,
     close: () => {
       setOpen(false);
       setExpanded(false);
@@ -138,7 +143,7 @@ export function usePrototypePreview(chatId: string | null, blocks: Block[] | nul
         try {
           await addPrototypeAsset(chatId, name, await prepareImageFile(path));
         } catch (e) {
-          failed.push(`${name}: ${e}`);
+          failed.push(`${name}: ${errorText(e)}`);
         }
       }
       await reloadAssets();

@@ -22,6 +22,7 @@
 
 use super::image::ImagePart;
 use super::llm::{LlmMessage, LlmRole, LlmToolDefinition};
+use super::request_marker::{Anchor, RequestFingerprint};
 use super::tools::{ToolName, TOOL_DENIED_PREFIX, TOOL_ERROR_PREFIX, TOOL_NOT_RUN_PREFIX};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -62,6 +63,38 @@ pub fn share_of_window(context_limit: Option<u32>, percent: u64) -> usize {
     (u64::from(limit) * percent / 100) as usize
 }
 
+/// The share of the window deferred schemas may take and still be declared up
+/// front, in percent — Claude Code's `ENABLE_TOOL_SEARCH=auto:10`, and the
+/// plan's decision 9: with the wrapper the cache is safe anyway, so a scheme
+/// that costs a search round every conversation is worth only while those
+/// schemas are a real slice of the request.
+pub const UP_FRONT_SHARE_PERCENT: u64 = 10;
+
+/// How many tools one request may declare, counted together — the tools of
+/// first need, the servers' direct ones, and the waiting set when it is
+/// declared up front (`docs/72-tool-count-cap.md`).
+///
+/// The share above answers what the schemas cost; this answers what the model
+/// has to choose among, and the window says nothing about it: picking a tool
+/// wrong among sixty is as likely on a 128k window as on a 260k one. At a
+/// tenth of the default window the share alone lets through some eighty
+/// schemas of built-in size, so a large server arrived whole. Codex defers an
+/// MCP server's tools past the same hundred.
+pub const MAX_DECLARED_TOOLS: usize = 100;
+
+/// Whether the tools a conversation would otherwise leave behind a
+/// `toolSearch` are declared up front instead: with `declared_otherwise` — what
+/// the request carries anyway — they stay within [`MAX_DECLARED_TOOLS`] and
+/// their schemas together fit the window's share. All or nothing — a partial
+/// set would leave an arbitrary subset behind the search, and any search still
+/// costs a round.
+/// `history` decides the rest: a conversation that has searched stays in
+/// search mode (decision 9), so this is asked only where nothing found yet.
+pub fn declares_up_front(waiting: &[LlmToolDefinition], declared_otherwise: usize, context_limit: Option<u32>) -> bool {
+    declared_otherwise + waiting.len() <= MAX_DECLARED_TOOLS
+        && estimate_tool_schema_tokens(waiting) <= share_of_window(context_limit, UP_FRONT_SHARE_PERCENT)
+}
+
 /// What the summary message says it is. The model is told plainly that it is
 /// reading a summary rather than a transcript — a summary presented as the
 /// real conversation invites it to quote things nobody said.
@@ -80,10 +113,11 @@ const CHARS_PER_TOKEN: usize = 4;
 
 /// What the next request will cost, near enough to decide with.
 ///
-/// Four characters to a token is the English rule of thumb. Cyrillic packs
-/// more tokens into the same characters, so this **underestimates** exactly
-/// where a long conversation is most likely to be — which is why the trigger
-/// ratio leaves room rather than sitting at the edge.
+/// A rule of thumb, not a tokenizer: the provider's own count for the last
+/// request is the truth, and the meter will anchor on it (docs/60, CU-2 — not
+/// built yet). Until then this estimate is the whole number, so it counts
+/// reasoning ([`LlmMessage::native_content`]) and weighs scripts by their
+/// UTF-8 bytes: ~4 ASCII characters to a token, ~2 Cyrillic, ~1.3 CJK.
 pub fn estimate_tokens(messages: &[LlmMessage]) -> usize {
     messages.iter().map(estimate_message_tokens).sum()
 }
@@ -91,7 +125,9 @@ pub fn estimate_tokens(messages: &[LlmMessage]) -> usize {
 /// The same rule of thumb, over a bare string.
 ///
 /// Public because the two largest things in a request are not messages: the
-/// system prompt and the tool schemas.
+/// system prompt and the tool schemas. Bytes, not characters: a Cyrillic
+/// character is two of them and a CJK one three, which is roughly how much
+/// tighter those scripts pack into tokens.
 pub fn estimate_text_tokens(text: &str) -> usize {
     text.len().div_ceil(CHARS_PER_TOKEN)
 }
@@ -122,15 +158,30 @@ pub fn estimate_tool_schema_tokens(tools: &[LlmToolDefinition]) -> usize {
 }
 
 fn estimate_message_tokens(message: &LlmMessage) -> usize {
-    let mut chars = message.content.as_deref().map_or(0, str::len);
-    chars += message.tool_call_id.as_deref().map_or(0, str::len);
-    for call in &message.tool_calls {
-        chars += call.name.len() + call.arguments.len() + TOOL_CALL_OVERHEAD_CHARS;
+    // Anthropic keeps a thinking round whole in `native_content` — an array of
+    // blocks sent verbatim INSTEAD of the rebuilt text and calls — so counting
+    // both would charge the round twice. The OpenAI-compatible form is an
+    // object carrying only reasoning, on top of the text and calls that do go
+    // out, and is added rather than substituted.
+    let verbatim = message.native_content.as_ref().is_some_and(serde_json::Value::is_array);
+    let mut units = message.tool_call_id.as_deref().map_or(0, str::len);
+    if !verbatim {
+        units += message.content.as_deref().map_or(0, str::len);
+        for call in &message.tool_calls {
+            units += call.name.len() + call.arguments.len() + TOOL_CALL_OVERHEAD_CHARS;
+        }
+    }
+    // Reasoning rides back to the provider in `native_content`; a count that
+    // skipped it would miss a thinking model's whole inner monologue.
+    if let Some(native) = &message.native_content {
+        if let Ok(json) = serde_json::to_string(native) {
+            units += json.len();
+        }
     }
     // A picture by its size, never by its base64: that would count a
     // screenshot as a quarter of a million tokens.
     let images: usize = message.images.iter().map(ImagePart::estimate_tokens).sum();
-    MESSAGE_OVERHEAD_TOKENS + chars.div_ceil(CHARS_PER_TOKEN) + images
+    MESSAGE_OVERHEAD_TOKENS + units.div_ceil(CHARS_PER_TOKEN) + images
 }
 
 /// What the next request will cost, split the way the window shows it.
@@ -162,6 +213,11 @@ pub struct ContextUsage {
     /// The total at which a pass starts happening on its own. `None` without a
     /// limit, for the same reason.
     pub compacts_at: Option<usize>,
+    /// Whether the total is anchored on the provider's own count for the last
+    /// request (docs/60) rather than estimated from the text: the meter names
+    /// its source, so a reader knows which number they are trusting.
+    #[serde(default)]
+    pub anchored: bool,
 }
 
 /// What goes in front of the conversation on every request, by part — the
@@ -181,12 +237,37 @@ impl RequestFrame {
 }
 
 impl ContextUsage {
+    /// Rescales the parts so they sum to `total` — the provider's anchored
+    /// count, which the estimate's parts only approximate in proportion. The
+    /// conversation part absorbs the rounding drift, so the sum is exact and
+    /// the ring, the bar and the rows stay one number (docs/60).
+    pub fn with_total(mut self, total: usize) -> Self {
+        let old = self.total;
+        if old == 0 {
+            self.conversation = total;
+        } else {
+            let scaled = [self.instructions, self.skills, self.tools, self.mcp].iter().map(|part| part * total / old).sum::<usize>();
+            self.instructions = self.instructions * total / old;
+            self.skills = self.skills * total / old;
+            self.tools = self.tools * total / old;
+            self.mcp = self.mcp * total / old;
+            self.conversation = total - scaled;
+        }
+        self.total = total;
+        self
+    }
+
     pub fn new(frame: RequestFrame, history: &[LlmMessage], limit: Option<u32>) -> Self {
         let limit = limit.filter(|limit| *limit > 0);
-        let calls: HashMap<&str, &str> = history
+        // Through the wrapper: a found tool's result is charged where the
+        // inner tool belongs (`docs/69-tool-call-wrapper.md`, decision 4).
+        let calls: HashMap<String, String> = history
             .iter()
             .flat_map(|m| &m.tool_calls)
-            .map(|call| (call.id.as_str(), call.name.as_str()))
+            .map(|call| {
+                let call = crate::domain::call_tool::resolved(call);
+                (call.id, call.name)
+            })
             .collect();
         let (mut skills, mut mcp, mut conversation) = (frame.skills, frame.mcp, 0);
         for message in history {
@@ -213,6 +294,7 @@ impl ContextUsage {
             limit,
             compacts_at: limit
                 .map(|limit| (u64::from(limit) * TRIGGER_PERCENT / 100) as usize),
+            anchored: false,
         }
     }
 }
@@ -229,6 +311,27 @@ pub fn should_compact(estimated_tokens: usize, context_limit: Option<u32>) -> bo
         return false;
     };
     estimated_tokens as u64 * 100 >= u64::from(limit) * TRIGGER_PERCENT
+}
+
+/// The next request's cost, anchored on the provider's own count for the last
+/// request plus the estimate of what was added since (docs/60): the estimate's
+/// error is bounded by the tail, not the whole conversation. Without a
+/// trustworthy anchor — none yet, a rewritten history, another model — the
+/// full estimate, as before. `current` is the fingerprint of the request about
+/// to be sent, taken where it is assembled. Returns the total and whether it
+/// is anchored, so the meter names the source the number actually came from.
+pub fn anchored_tokens(
+    anchor: Option<&Anchor>,
+    current: &RequestFingerprint,
+    provider_id: &str,
+    model: &str,
+    frame: RequestFrame,
+    history: &[LlmMessage],
+) -> (usize, bool) {
+    match anchor.filter(|anchor| anchor.holds_for(provider_id, model, current)) {
+        Some(anchor) => (anchor.prompt_tokens as usize + estimate_tokens(anchor.trailing(history)), true),
+        None => (frame.total() + estimate_tokens(history), false),
+    }
 }
 
 /// One pass, as positions in the history: `[..keep_head]` stays, the
@@ -341,11 +444,7 @@ const READ_FILES: &str = "read-files";
 /// deleted and its destination modified. What a command or an MCP tool did to
 /// files is not known, and not listed.
 pub fn with_file_lists(summary: &str, folded: &[LlmMessage]) -> String {
-    let ran: HashSet<&str> = folded
-        .iter()
-        .filter(|m| m.role == LlmRole::Tool && !m.content.as_deref().is_some_and(did_nothing))
-        .filter_map(|m| m.tool_call_id.as_deref())
-        .collect();
+    let ran = calls_that_ran(folded);
 
     let mut modified = BTreeSet::new();
     let mut deleted = BTreeSet::new();
@@ -359,7 +458,7 @@ pub fn with_file_lists(summary: &str, folded: &[LlmMessage]) -> String {
             deleted.extend(paths_in(earlier, DELETED_FILES));
             read.extend(paths_in(earlier, READ_FILES));
         }
-        for call in message.tool_calls.iter().filter(|c| ran.contains(c.id.as_str())) {
+        for call in message.tool_calls.iter().filter(|c| ran.contains(c.id.as_str())).map(crate::domain::call_tool::resolved) {
             // The first JSON value, as the tool's own parsing takes it: a
             // complete object with noise after it still ran.
             let args = serde_json::Deserializer::from_str(&call.arguments)
@@ -411,10 +510,143 @@ pub fn with_file_lists(summary: &str, folded: &[LlmMessage]) -> String {
     out
 }
 
+/// The summary as the compacted history takes it: the discoveries section and
+/// the file lists, in the one order where a header the summarizer copied
+/// cannot take the lists off with it — the section first, the lists after
+/// (`docs/69-tool-call-wrapper.md`, decisions 10 and CW-6 review).
+pub fn summarized(summary: &str, folded: &[LlmMessage]) -> String {
+    with_file_lists(&with_discovered_tools(summary, folded), folded)
+}
+
+/// Where the summary says what `toolSearch` found: the search's result is
+/// folded like the rest of the history, and the schemas went with it
+/// (`docs/69-tool-call-wrapper.md`, decision 10). Call the found tool by its
+/// name through `callTool`, with the schema shown here.
+pub const DISCOVERED_TOOLS: &str = "[Tools found by toolSearch — call them with callTool; the schema comes with each]";
+
+/// One block per found tool, as `model_text::found_tools` rendered it:
+/// `### `name` (server)`, then the description, then `arguments schema:`.
+fn found_blocks(text: &str) -> Vec<String> {
+    if !text.contains("arguments schema:") {
+        return Vec::new();
+    }
+    let mut blocks = Vec::new();
+    let mut current: Option<String> = None;
+    for line in text.lines() {
+        if line.starts_with("### `") {
+            if let Some(done) = current.take() {
+                blocks.push(done);
+            }
+            current = Some(line.to_string());
+        } else if let Some(block) = current.as_mut() {
+            block.push('\n');
+            block.push_str(line);
+        }
+    }
+    if let Some(done) = current {
+        blocks.push(done);
+    }
+    blocks
+}
+
+fn block_name(block: &str) -> Option<&str> {
+    let open = block.find('`')?;
+    let close = block[open + 1..].find('`')?;
+    Some(&block[open + 1..open + 1 + close])
+}
+
+/// `summary` with the tools its folded history found, and the ones an
+/// earlier summary already kept: cumulative, as the file lists are — a
+/// summary is summarized again, and a discovery must not fall out of it.
+/// Deduplicated by name, newest schema first; an earlier section is
+/// replaced, not repeated.
+pub fn with_discovered_tools(summary: &str, folded: &[LlmMessage]) -> String {
+    // Only a `toolSearch`'s own answers, matched by the call that asked: any
+    // other result may quote this format — a file read that documents it —
+    // and a block scraped from there would stay in the summary for good.
+    let calls: Vec<crate::domain::llm::LlmToolCall> = folded.iter().flat_map(|m| &m.tool_calls).cloned().collect();
+    let searches: std::collections::HashSet<String> = calls
+        .iter()
+        .filter(|call| crate::domain::call_tool::resolved(call).name == crate::domain::mcp::TOOL_SEARCH)
+        .map(|call| call.id.clone())
+        .collect();
+    let mut found: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+    for message in folded {
+        let is_search_result = message.tool_call_id.as_deref().is_some_and(|id| searches.contains(id));
+        let text = match message.role {
+            LlmRole::Tool if is_search_result => message.content.as_deref().unwrap_or_default(),
+            LlmRole::User => message.content.as_deref().and_then(|c| c.strip_prefix(SUMMARY_PREFIX)).unwrap_or_default(),
+            _ => continue,
+        };
+        // A summary carries its section after our header; a search's result
+        // carries the blocks itself. Both are parsed the same way.
+        let text = match text.find(DISCOVERED_TOOLS) {
+            Some(at) => &text[at + DISCOVERED_TOOLS.len()..],
+            None if message.role == LlmRole::Tool => text,
+            None => continue,
+        };
+        for block in found_blocks(text) {
+            if let Some(name) = block_name(&block) {
+                found.insert(name.to_string(), block.clone());
+            }
+        }
+    }
+    let mut out = summary.to_string();
+    if let Some(at) = out.find(DISCOVERED_TOOLS) {
+        out.truncate(at);
+        out.truncate(out.trim_end().len());
+    }
+    // The section marks the conversation's mode as well as its tools: a fold
+    // that searched — or called a tool by name — keeps the mark even when
+    // nothing was found, or the mode would flip back after a compaction and
+    // change `tools` mid-conversation (`docs/69-tool-call-wrapper.md`, decision 9).
+    let earlier_marked = folded.iter().any(|message| {
+        message.role == LlmRole::User
+            && message
+                .content
+                .as_deref()
+                .and_then(|text| text.strip_prefix(SUMMARY_PREFIX))
+                .is_some_and(|text| text.contains(DISCOVERED_TOOLS))
+    });
+    let searched = {
+        // A call that did not run is no mark: refused at a gate or denied by
+        // the user, it sits in the history as the model wrote it and found
+        // nothing (`calls_that_ran`).
+        let ran = calls_that_ran(folded);
+        searches.iter().any(|id| ran.contains(id))
+            || calls.iter().any(|call| call.name == crate::domain::call_tool::CALL_TOOL && ran.contains(&call.id))
+    };
+    if found.is_empty() && !searched && !earlier_marked {
+        return out;
+    }
+    out.push_str("\n\n");
+    out.push_str(DISCOVERED_TOOLS);
+    if found.is_empty() {
+        out.push_str("\n\nNo tool is listed here — the search found none, or the tools were called by name.");
+    }
+    for block in found.values() {
+        out.push_str("\n\n");
+        out.push_str(block);
+    }
+    out
+}
+
 fn did_nothing(result: &str) -> bool {
     [TOOL_ERROR_PREFIX, TOOL_DENIED_PREFIX, TOOL_NOT_RUN_PREFIX]
         .iter()
         .any(|prefix| result.starts_with(prefix))
+}
+
+/// The ids of the calls whose result says they ran. A call refused at a gate,
+/// denied by the user or stopped before it started is in the history as the
+/// model wrote it, with an error for a result, and did nothing — the file
+/// lists above and the mode's ratchet read this.
+pub(crate) fn calls_that_ran(history: &[LlmMessage]) -> HashSet<String> {
+    history
+        .iter()
+        .filter(|message| message.role == LlmRole::Tool && !message.content.as_deref().is_some_and(did_nothing))
+        .filter_map(|message| message.tool_call_id.clone())
+        .collect()
 }
 
 /// The paths of the `<tag>` block in `text`.
@@ -529,7 +761,7 @@ pub fn render_for_summary(messages: &[LlmMessage], budget_tokens: usize) -> Stri
                 if !text.is_empty() {
                     parts.push(format!("Assistant: {text}"));
                 }
-                for call in &message.tool_calls {
+                for call in message.tool_calls.iter().map(crate::domain::call_tool::resolved) {
                     // The arguments, not only the name: the summary is asked
                     // for the files that were touched, and `writeFile` alone
                     // names none of them.
@@ -554,7 +786,7 @@ fn rendered_cap(messages: &[LlmMessage], budget: usize) -> usize {
     let mut lengths: Vec<usize> = messages
         .iter()
         .filter(|m| m.role != LlmRole::System)
-        .flat_map(|m| m.content.as_deref().map(str::len).into_iter().chain(m.tool_calls.iter().map(|c| c.arguments.len())))
+        .flat_map(|m| m.content.as_deref().map(str::len).into_iter().chain(m.tool_calls.iter().map(|c| crate::domain::call_tool::resolved(c).arguments.len())))
         .collect();
     if lengths.iter().sum::<usize>() <= budget {
         return usize::MAX;
@@ -622,6 +854,74 @@ mod tests {
     fn a_picture_in_a_summary_is_its_size() {
         let rendered = render_for_summary(&[LlmMessage::user_with_images("why red?", vec![picture(30, 20)])], 10_000);
         assert_eq!(rendered, "User: [image 30×20] why red?\n");
+    }
+
+    /// Reasoning in `native_content` goes back to the provider, so it is part
+    /// of the request's cost — a count that skipped it would miss a thinking
+    /// model's whole inner monologue.
+    #[test]
+    fn reasoning_in_native_content_is_counted() {
+        let plain = assistant("done");
+        let mut thinking = assistant("done");
+        thinking.native_content = Some(serde_json::json!({ "thinking": "x".repeat(400) }));
+
+        let added = estimate_tokens(&[thinking]) - estimate_tokens(&[plain]);
+        assert!(added >= 100, "400 characters of reasoning added {added} tokens");
+    }
+
+    /// Non-ASCII packs tighter, and the byte count sees it: a Cyrillic
+    /// character is two UTF-8 bytes, so N characters cost about N/2 tokens,
+    /// where a flat four-characters rule would say N/4 and under-count by half.
+    #[test]
+    fn cyrillic_counts_at_two_characters_a_token() {
+        let russian = "привет мир"; // 10 characters, 19 UTF-8 bytes
+        assert_eq!(estimate_text_tokens(russian), 5);
+        assert_eq!(estimate_tokens(&[user(russian)]), MESSAGE_OVERHEAD_TOKENS + 5);
+    }
+
+    /// ASCII keeps the English rule of thumb unchanged.
+    #[test]
+    fn ascii_keeps_four_characters_a_token() {
+        assert_eq!(estimate_text_tokens(&"x".repeat(4_000)), 1_000);
+        assert_eq!(estimate_text_tokens("abcde"), 2);
+    }
+
+    /// CJK is three bytes a character, and the byte count keeps that: ~0.75
+    /// token a character, nearer the real tokenizers than a flat weight of two
+    /// characters per token would be.
+    #[test]
+    fn cjk_counts_by_its_utf8_bytes() {
+        assert_eq!(estimate_text_tokens("你好世界"), 3); // 12 bytes / 4
+    }
+
+    /// An Anthropic thinking round goes back as its verbatim block array, in
+    /// place of the rebuilt text and calls: counting those too would charge
+    /// the round twice and fold the conversation earlier than needed.
+    #[test]
+    fn a_verbatim_native_array_replaces_text_and_calls() {
+        let native = serde_json::json!([
+            { "type": "thinking", "thinking": "hm", "signature": "s" },
+            { "type": "text", "text": "hello" },
+            { "type": "tool_use", "id": "c1", "name": "readFile", "input": { "path": "a" } }
+        ]);
+        let mut message = assistant("hello");
+        message.tool_calls = vec![LlmToolCall { id: "c1".into(), name: "readFile".into(), arguments: "{\"path\":\"a\"}".into() }];
+        message.native_content = Some(native.clone());
+
+        let native_only = MESSAGE_OVERHEAD_TOKENS + serde_json::to_string(&native).unwrap().len().div_ceil(CHARS_PER_TOKEN);
+        assert_eq!(estimate_tokens(&[message]), native_only);
+    }
+
+    /// The OpenAI-compatible form is an object with only the reasoning field:
+    /// the text and calls still go out, so it is added on top of them.
+    #[test]
+    fn an_openai_reasoning_object_adds_on_top() {
+        let native = serde_json::json!({ "reasoning_content": "hm" });
+        let mut message = assistant("hello");
+        message.native_content = Some(native.clone());
+
+        let together = "hello".len() + serde_json::to_string(&native).unwrap().len();
+        assert_eq!(estimate_tokens(&[message]), MESSAGE_OVERHEAD_TOKENS + together.div_ceil(CHARS_PER_TOKEN));
     }
 
     #[test]
@@ -726,9 +1026,55 @@ mod tests {
             .collect()
     }
 
+    /// The parts are proportions of the anchored total: rescaled they sum to
+    /// it exactly, the conversation absorbing the rounding drift.
+    #[test]
+    fn parts_rescaled_to_a_total_sum_to_it() {
+        let usage = ContextUsage::new(RequestFrame { instructions: 100, skills: 30, tools: 50, mcp: 20 }, &[user("go"), assistant("ok")], Some(1_000));
+        let rescaled = usage.with_total(1_000);
+        assert_eq!(rescaled.total, 1_000);
+        assert_eq!(rescaled.instructions + rescaled.skills + rescaled.tools + rescaled.mcp + rescaled.conversation, 1_000);
+        assert!(rescaled.instructions > rescaled.skills, "proportions kept");
+        // An empty estimate puts the whole anchored count in the conversation.
+        let empty = ContextUsage::new(RequestFrame::default(), &[], None).with_total(500);
+        assert_eq!((empty.total, empty.conversation), (500, 500));
+    }
+
     #[test]
     fn an_empty_conversation_costs_nothing() {
         assert_eq!(estimate_tokens(&[]), 0);
+    }
+
+    fn counted_frame() -> RequestFrame {
+        RequestFrame { instructions: 100, skills: 0, tools: 50, mcp: 0 }
+    }
+
+    /// With a trustworthy anchor the number is the provider's own count plus
+    /// the estimate of what was added since — the estimate's error is bounded
+    /// by the tail, not the whole conversation.
+    #[test]
+    fn an_anchored_total_is_the_real_count_plus_the_tail() {
+        let history = vec![user("go"), assistant("ok"), user("next")];
+        let anchor = Anchor { prompt_tokens: 1_000, fingerprint: crate::domain::request_marker::fingerprint(&[], &[], &history[..2]), provider_id: "p".into(), model: "m".into() };
+        let current = crate::domain::request_marker::fingerprint(&[], &[], &history);
+        assert_eq!(anchored_tokens(Some(&anchor), &current, "p", "m", counted_frame(), &history), (1_000 + estimate_tokens(&history[2..]), true));
+        // Nothing added since: exactly the provider's count, no estimate at all.
+        let same = crate::domain::request_marker::fingerprint(&[], &[], &history[..2]);
+        assert_eq!(anchored_tokens(Some(&anchor), &same, "p", "m", counted_frame(), &history[..2]), (1_000, true));
+    }
+
+    /// Without a trustworthy anchor — none yet, a rewritten history, another
+    /// model — the full estimate, as before.
+    #[test]
+    fn without_a_trustworthy_anchor_the_total_is_the_full_estimate() {
+        let history = vec![user("go"), assistant("ok")];
+        let full = counted_frame().total() + estimate_tokens(&history);
+        let current = crate::domain::request_marker::fingerprint(&[], &[], &history);
+        assert_eq!(anchored_tokens(None, &current, "p", "m", counted_frame(), &history), (full, false));
+        let stale = Anchor { prompt_tokens: 1_000, fingerprint: crate::domain::request_marker::fingerprint(&[], &[], &[user("other")]), provider_id: "p".into(), model: "m".into() };
+        assert_eq!(anchored_tokens(Some(&stale), &current, "p", "m", counted_frame(), &history), (full, false));
+        let other_model = Anchor { model: "m2".into(), ..stale.clone() };
+        assert_eq!(anchored_tokens(Some(&other_model), &current, "p", "m", counted_frame(), &history), (full, false));
     }
 
     #[test]
@@ -1119,5 +1465,248 @@ mod tests {
         let history = folded(&[ran("1", "writeFile", "{\"path\":\"a.rs\",\"content\":\"\"}}", "ok")]);
 
         assert_eq!(with_file_lists("S.", &history), "S.\n\n<modified-files>\na.rs\n</modified-files>");
+    }
+    fn search_call(id: &str) -> LlmMessage {
+        LlmMessage {
+            role: LlmRole::Assistant,
+            content: None,
+            tool_call_id: None,
+            tool_calls: vec![crate::domain::llm::LlmToolCall { id: id.into(), name: "toolSearch".into(), arguments: "{}".into() }],
+            native_content: None,
+            images: Vec::new(),
+        }
+    }
+
+    fn found(name: &str, schema: &str) -> String {
+        format!("Found. Call one with `callTool`: …\n\n### `{name}` (tracker)\nFinds things.\narguments schema: {schema}")
+    }
+
+    /// The search's schemas ride into the summary: the result that carried
+    /// them is folded away (`docs/69-tool-call-wrapper.md`, decision 10).
+    #[test]
+    fn the_schemas_of_found_tools_ride_into_the_summary() {
+        let folded = vec![
+            search_call("s1"),
+            LlmMessage::tool_result("s1", found("mcp__gh__get", r#"{"type":"object"}"#)),
+            LlmMessage::assistant("they were fixing the parser"),
+        ];
+        let summary = with_discovered_tools("they were fixing the parser", &folded);
+        assert!(summary.contains(DISCOVERED_TOOLS), "{summary}");
+        assert!(summary.contains("### `mcp__gh__get` (tracker)"), "{summary}");
+        assert!(summary.contains("arguments schema: {\"type\":\"object\"}"), "{summary}");
+        // Nothing found, nothing added.
+        assert_eq!(with_discovered_tools("plain", &[LlmMessage::assistant("x")]), "plain");
+    }
+
+    /// A summary is summarized again: the earlier section is carried forward,
+    /// not repeated, and a newer schema wins (`docs/69-tool-call-wrapper.md`,
+    /// decision 10).
+    #[test]
+    fn a_second_compaction_keeps_the_discoveries() {
+        let earlier = with_discovered_tools("first summary", &[search_call("s1"), LlmMessage::tool_result("s1", found("mcp__gh__get", r#"{"old":true}"#))]);
+        // The earlier summary as a compaction leaves it: prefixed, so the
+        // section is read back out of it.
+        let folded = vec![
+            summary_message(&earlier),
+            search_call("s2"),
+            LlmMessage::tool_result("s2", found("mcp__gh__get", r#"{"new":true}"#)),
+            search_call("s3"),
+            LlmMessage::tool_result("s3", found("mcp__gh__list", r#"{"type":"object"}"#)),
+        ];
+        let summary = with_discovered_tools("second summary", &folded);
+        assert_eq!(summary.matches(DISCOVERED_TOOLS).count(), 1, "{summary}");
+        assert!(summary.contains("{\"new\":true}") && !summary.contains("{\"old\":true}"), "{summary}");
+        assert!(summary.contains("mcp__gh__get") && summary.contains("mcp__gh__list"), "{summary}");
+    }
+
+    /// `toolSearch` called through `callTool` is a search too: its result is
+    /// where the schemas are (`docs/69-tool-call-wrapper.md`, decision 4).
+    #[test]
+    fn a_search_called_through_the_wrapper_still_contributes() {
+        let wrapper = LlmMessage {
+            role: LlmRole::Assistant,
+            content: None,
+            tool_call_id: None,
+            tool_calls: vec![crate::domain::llm::LlmToolCall {
+                id: "s1".into(),
+                name: "callTool".into(),
+                arguments: r#"{"name":"toolSearch","arguments":{"query":"get"}}"#.into(),
+            }],
+            native_content: None,
+            images: Vec::new(),
+        };
+        let folded = vec![wrapper, LlmMessage::tool_result("s1", found("mcp__gh__get", r#"{"type":"object"}"#))];
+        let summary = with_discovered_tools("plain", &folded);
+        assert!(summary.contains("### `mcp__gh__get`"), "{summary}");
+    }
+
+    /// The section is the conversation's mode mark, not only its tools: a
+    /// fold that searched (or called a tool by name) keeps it with nothing
+    /// found, or the mode flips back after a compaction
+    /// (`docs/69-tool-call-wrapper.md`, decision 9).
+    #[test]
+    fn a_search_that_found_nothing_still_marks_the_mode() {
+        // A search with no hits.
+        let miss = vec![search_call("s1"), LlmMessage::tool_result("s1", "No tool matched. Search with other words.")];
+        let summary = with_discovered_tools("plain", &miss);
+        assert!(summary.contains(DISCOVERED_TOOLS), "{summary}");
+        assert!(summary.contains("No tool is listed here"), "{summary}");
+        // A tool called by name, never found.
+        let called = vec![
+            LlmMessage {
+                role: LlmRole::Assistant,
+                content: None,
+                tool_call_id: None,
+                tool_calls: vec![crate::domain::llm::LlmToolCall { id: "c1".into(), name: "callTool".into(), arguments: r#"{"name":"mcp__gh__get","arguments":{}}"#.into() }],
+                native_content: None,
+                images: Vec::new(),
+            },
+            LlmMessage::tool_result("c1", "done"),
+        ];
+        assert!(with_discovered_tools("plain", &called).contains(DISCOVERED_TOOLS));
+        // And a mark an earlier summary already carried is carried on.
+        let earlier = with_discovered_tools("plain", &miss);
+        assert!(with_discovered_tools("plain", &[summary_message(&earlier)]).contains(DISCOVERED_TOOLS));
+        // Nothing searched, nothing added.
+        assert_eq!(with_discovered_tools("plain", &[LlmMessage::assistant("x")]), "plain");
+    }
+
+    /// A mark is a call that ran: a wrapper refused at a gate or denied at
+    /// the card is in the history as the model wrote it, and it found nothing
+    /// (`docs/69-tool-call-wrapper.md`, decision 9).
+    #[test]
+    fn a_wrapper_that_did_not_run_is_no_mark() {
+        let refused = vec![
+            LlmMessage {
+                role: LlmRole::Assistant,
+                content: None,
+                tool_call_id: None,
+                tool_calls: vec![crate::domain::llm::LlmToolCall { id: "c1".into(), name: "callTool".into(), arguments: r#"{"name":"mcp__gh__get","arguments":{}}"#.into() }],
+                native_content: None,
+                images: Vec::new(),
+            },
+            LlmMessage::tool_result("c1", "Error: unknown tool: mcp__gh__get"),
+        ];
+        assert_eq!(with_discovered_tools("plain", &refused), "plain", "a call that never ran marks nothing");
+        // The same call with a result that ran does mark it.
+        let ran = vec![refused[0].clone(), LlmMessage::tool_result("c1", "done")];
+        assert!(with_discovered_tools("plain", &ran).contains(DISCOVERED_TOOLS));
+    }
+
+    /// The composition order is what keeps a copied header from taking the
+    /// file lists with it (`docs/69-tool-call-wrapper.md`, CW-6 review).
+    #[test]
+    fn the_lists_survive_a_copied_header() {
+        let echoed = format!("they fixed it\n\n{DISCOVERED_TOOLS}\n\n### `mcp__gh__old` (tracker)\nd\narguments schema: {{\"old\":true}}");
+        let folded = vec![
+            search_call("s1"),
+            LlmMessage::tool_result("s1", found("mcp__gh__new", r#"{"new":true}"#)),
+            LlmMessage {
+                role: LlmRole::Assistant,
+                content: None,
+                tool_call_id: None,
+                tool_calls: vec![crate::domain::llm::LlmToolCall { id: "w1".into(), name: "writeFile".into(), arguments: r#"{"path":"src/a.rs","content":"x"}"#.into() }],
+                native_content: None,
+                images: Vec::new(),
+            },
+            LlmMessage::tool_result("w1", "written"),
+        ];
+        let out = summarized(&echoed, &folded);
+        assert!(out.contains(MODIFIED_FILES) && out.contains("src/a.rs"), "the lists went with the echo: {out}");
+        assert!(out.contains("### `mcp__gh__new`"), "{out}");
+        assert_eq!(out.matches(DISCOVERED_TOOLS).count(), 1, "{out}");
+    }
+
+    /// A summary that echoed our header — the summarizer is shown the old
+    /// summary — must not take the file lists with it: the section is added
+    /// before them (`docs/69-tool-call-wrapper.md`, CW-6 review).
+    #[test]
+    fn an_echoed_header_does_not_take_the_files_with_it() {
+        let echoed = format!("they fixed it\n\n{DISCOVERED_TOOLS}\n\n### `mcp__gh__old` (tracker)\nd\narguments schema: {{\"old\":true}}");
+        let search = LlmMessage {
+            role: LlmRole::Assistant,
+            content: None,
+            tool_call_id: None,
+            tool_calls: vec![crate::domain::llm::LlmToolCall { id: "s1".into(), name: "toolSearch".into(), arguments: r#"{"query":"get"}"#.into() }],
+            native_content: None,
+            images: Vec::new(),
+        };
+        let folded = vec![
+            summary_message(&echoed),
+            search,
+            LlmMessage::tool_result("s1", found("mcp__gh__new", r#"{"new":true}"#)),
+            LlmMessage {
+                role: LlmRole::Assistant,
+                content: None,
+                tool_call_id: None,
+                tool_calls: vec![crate::domain::llm::LlmToolCall { id: "w1".into(), name: "writeFile".into(), arguments: r#"{"path":"src/a.rs","content":"x"}"#.into() }],
+                native_content: None,
+                images: Vec::new(),
+            },
+            LlmMessage::tool_result("w1", "written"),
+        ];
+        let summary = with_file_lists(&with_discovered_tools("they fixed it", &folded), &folded);
+        // An earlier section is carried (it is ours, copied by the model);
+        // the new schema joins it, the lists survive the cut.
+        assert_eq!(summary.matches(DISCOVERED_TOOLS).count(), 1, "{summary}");
+        assert!(summary.contains("### `mcp__gh__new`"), "{summary}");
+        assert!(summary.contains(MODIFIED_FILES) && summary.contains("src/a.rs"), "the files went with it: {summary}");
+    }
+
+    /// Only a search's own answer contributes: a file that documents the
+    /// format, read in the folded part, must not become a tool (`CW-6` review).
+    #[test]
+    fn only_a_searchs_result_contributes_discoveries() {
+        let read = LlmMessage {
+            role: LlmRole::Assistant,
+            content: None,
+            tool_call_id: None,
+            tool_calls: vec![crate::domain::llm::LlmToolCall { id: "r1".into(), name: "readFile".into(), arguments: r#"{"path":"docs/format.md"}"#.into() }],
+            native_content: None,
+            images: Vec::new(),
+        };
+        let folded = vec![read, LlmMessage::tool_result("r1", found("mcp__gh__fake", r#"{"type":"object"}"#))];
+        assert_eq!(with_discovered_tools("plain", &folded), "plain");
+    }
+
+    /// The share is exactly ten percent: at it the waiting set is declared,
+    /// one token over it is not (`docs/69-tool-call-wrapper.md`, decision 9).
+    #[test]
+    fn the_threshold_is_the_share_and_not_a_token_more() {
+        let tools = vec![LlmToolDefinition {
+            name: "waiting".into(),
+            description: "A tool that waits. ".repeat(60),
+            parameters: serde_json::json!({ "type": "object", "properties": { "path": { "type": "string" } } }),
+        }];
+        let tokens = estimate_tool_schema_tokens(&tools);
+        assert!(tokens > 0);
+        let window = (tokens as u64 * 100 / UP_FRONT_SHARE_PERCENT) as u32;
+        assert!(declares_up_front(&tools, 0, Some(window)), "exactly at the share");
+        assert!(!declares_up_front(&tools, 0, Some(window - 10)), "one share below");
+        assert!(!declares_up_front(&tools, 0, Some(1)), "no window at all");
+        assert!(declares_up_front(&[], 0, Some(1)), "nothing waiting costs nothing");
+    }
+
+    /// The count is a ceiling of its own (`docs/72-tool-count-cap.md`): a set
+    /// the window has room for is left behind the search once the request
+    /// would carry more than [`MAX_DECLARED_TOOLS`] — and what is declared
+    /// anyway is counted with it, since the model sees one list.
+    #[test]
+    fn the_count_is_a_ceiling_and_what_is_declared_anyway_counts_with_it() {
+        let waiting = |count: usize| -> Vec<LlmToolDefinition> {
+            (0..count)
+                .map(|i| LlmToolDefinition {
+                    name: format!("t{i}"),
+                    description: "Does a thing.".into(),
+                    parameters: serde_json::json!({ "type": "object" }),
+                })
+                .collect()
+        };
+        // A window the schemas fit with room to spare: only the count can refuse them.
+        let roomy = Some(2_600_000);
+        assert!(declares_up_front(&waiting(MAX_DECLARED_TOOLS), 0, roomy), "exactly at the count");
+        assert!(!declares_up_front(&waiting(MAX_DECLARED_TOOLS + 1), 0, roomy), "one tool over");
+        assert!(declares_up_front(&waiting(MAX_DECLARED_TOOLS - 31), 31, roomy), "the tools of first need fill it");
+        assert!(!declares_up_front(&waiting(MAX_DECLARED_TOOLS - 30), 31, roomy), "one over with them");
     }
 }

@@ -37,7 +37,20 @@ afterEach(() => {
 });
 
 /** The panel the mode, the model and the switches live in. */
-const openSettings = () => fireEvent.click(screen.getByTitle("Mode, model and thinking"));
+const openSettings = () => fireEvent.click(screen.getByTitle("Model and thinking"));
+/** The mode at the box's row: an icon whose menu holds the two words. */
+const openMode = () => fireEvent.click(document.querySelector(".composer-mode .chip") as HTMLElement);
+
+/**
+ * A press as the browser sends it: pointerdown, then click. Worth spelling out:
+ * the panel closes itself on a pointerdown outside it, and the menu is drawn in
+ * the viewport rather than in the panel — so a bare `click`, which no pointer
+ * ever preceded, is a press that cannot happen and a bug it cannot see.
+ */
+const press = (el: Element) => {
+  fireEvent.pointerDown(el);
+  fireEvent.click(el);
+};
 
 function composer(
   conversation: "agent" | "analyst",
@@ -93,7 +106,7 @@ describe("the settings panel", () => {
       />,
     );
     const words = [...document.querySelectorAll(".composer-settings-summary > span")].map((el) => el.textContent);
-    expect(words).toEqual(["analyst", "claude-sonnet-5", "high", "ask"]);
+    expect(words).toEqual(["claude-sonnet-5", "high"]);
   });
 
   /// The app's words are lower case on the line; a model's name is its own.
@@ -123,18 +136,36 @@ describe("the settings panel", () => {
   test("with no model, the line says so and no level", () => {
     composer("agent");
     const words = [...document.querySelectorAll(".composer-settings-summary > span")].map((el) => el.textContent);
-    expect(words).toEqual(["agent", "no model", "ask"]);
+    expect(words).toEqual(["no model"]);
   });
 
   test("opens and closes on its button, and stays open while a row is used", () => {
     const picked: string[] = [];
-    composer("agent", (mode) => picked.push(mode));
+    render(
+      <Composer
+        draftKey="draft"
+        onSend={() => {}}
+        onStop={() => {}}
+        running={false}
+        conversation="agent"
+        onConversation={() => {}}
+        unattended={false}
+        onUnattended={() => {}}
+        models={{ choices: [{ providerId: "Local", model: "GPT-4o", label: "local/GPT-4o" }], current: null }}
+        onModel={(model) => picked.push(model.label)}
+        onEffort={() => {}}
+        onLoadModels={() => {}}
+        context={null}
+        usage={null}
+        onCompact={() => {}}
+      />,
+    );
     expect(screen.queryByRole("dialog")).toBeNull();
 
     openSettings();
-    fireEvent.click(screen.getByTitle("What the agent may do"));
-    fireEvent.click(screen.getByRole("option", { name: /Analyst/ }));
-    expect(picked).toEqual(["analyst"]);
+    fireEvent.click(screen.getByTitle("Model"));
+    press(screen.getByRole("option", { name: /GPT-4o/ }));
+    expect(picked).toEqual(["local/GPT-4o"]);
     expect(screen.getByRole("dialog")).toBeTruthy();
 
     openSettings();
@@ -145,7 +176,7 @@ describe("the settings panel", () => {
   test("Escape closes a menu open in it first, then the panel", () => {
     composer("agent");
     openSettings();
-    fireEvent.click(screen.getByTitle("What the agent may do"));
+    fireEvent.click(screen.getByTitle("Model"));
     expect(screen.getByRole("listbox")).toBeTruthy();
 
     fireEvent.keyDown(document.body, { code: "Escape", key: "Escape" });
@@ -172,113 +203,128 @@ describe("the conversation mode", () => {
     const picked: string[] = [];
     composer("agent", (mode) => picked.push(mode));
 
-    openSettings();
-    fireEvent.click(screen.getByTitle("What the agent may do"));
+    openMode();
     expect(screen.getAllByRole("option").map((option) => option.textContent?.split(/(?<=[a-z])(?=[A-Z])/)[0])).toEqual(["Agent", "Analyst"]);
 
-    fireEvent.click(screen.getByRole("option", { name: /Analyst/ }));
+    press(screen.getByRole("option", { name: /Analyst/ }));
     expect(picked).toEqual(["analyst"]);
+  });
+
+  /// Back the other way, with a real press: an analyst that cannot return to
+  /// Agent is stuck.
+  test("switches back from analyst with a real press", () => {
+    const picked: string[] = [];
+    composer("analyst", (mode) => picked.push(mode));
+
+    openMode();
+    press(screen.getByRole("option", { name: /Agent/ }));
+    expect(picked).toEqual(["agent"]);
   });
 
   /// The wire value and the word on screen are different things: "analyst" is
   /// what `domain::conversation_mode` deserializes, not a word for a menu.
   test("shows the word, not the wire value", () => {
     composer("analyst");
-    openSettings();
-    expect(screen.getByTitle("What the agent may do").textContent).toContain("Analyst");
-    expect(screen.getByTitle("What the agent may do").textContent).not.toContain("analyst");
+    openMode();
+    const words = screen.getAllByRole("option").map((option) => option.textContent ?? "");
+    expect(words[0]).toContain("Agent");
+    expect(words[1]).toContain("Analyst");
+    expect(words.join(" ")).not.toMatch(/\banalyst\b/);
   });
 
   /// Two controls, two questions. Permissions decide who agrees before a call;
   /// the mode decides whether the call exists at all.
-  test("does not replace the permission switch", () => {
+  test("does not replace the permission menu", () => {
     composer("agent");
+    // At the box's row, not inside the panel this opens.
+    const approve = document.querySelector(".composer-approve");
+    expect(approve).toBeTruthy();
+    expect(approve?.closest(".composer-settings-panel")).toBeNull();
     openSettings();
-    expect(screen.getByRole("switch", { name: "Approve automatically" })).toBeTruthy();
-    expect(screen.getByTitle("What the agent may do")).toBeTruthy();
+    expect(screen.getByTitle("What the agent may do — Agent")).toBeTruthy();
+  });
+
+  /// The chip is an icon alone, so the mode it stands for is said where a screen
+  /// reader — or a reader who does not know the glyph — can find it.
+  test("names the mode in force on the chip", () => {
+    composer("agent");
+    composer("analyst");
+    expect(screen.getByTitle("What the agent may do — Agent")).toBeTruthy();
+    expect(screen.getByTitle("What the agent may do — Analyst")).toBeTruthy();
   });
 });
 
-describe("the permission switch", () => {
-  test("turned on, reports that nothing will be asked", () => {
+describe("the permission menu", () => {
+  /** The icon in the box's row, which opens the two states. */
+  const openMenu = () => fireEvent.click(document.querySelector(".composer-approve .chip") as HTMLElement);
+
+  test("picking automatic approval reports that nothing will be asked", () => {
     const picked: boolean[] = [];
     composer("agent", () => {}, false, (v) => picked.push(v));
 
-    openSettings();
-    fireEvent.click(screen.getByRole("switch", { name: "Approve automatically" }));
+    openMenu();
+    fireEvent.click(screen.getByRole("option", { name: /Approve automatically/ }));
     expect(picked).toEqual([true]);
   });
 
-  /// Its word is part of the control: a click on it does what one on the switch does.
-  test("a click on its name turns it too, once", () => {
+  /// Both states are always offered: the menu says what the one in force is and
+  /// what the other would be.
+  test("marks the state it was given", () => {
+    composer("agent", () => {}, true);
+    openMenu();
+    expect(screen.getByRole("option", { name: /Approve automatically/ }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("option", { name: /Ask before each change/ }).getAttribute("aria-selected")).toBe("false");
+  });
+
+  /// Two menus, two names: each says what it asks, as the settings panel's own
+  /// rows do.
+  test("each menu is named for its question", () => {
+    composer("agent");
+    openMenu();
+    expect(screen.getByRole("listbox", { name: "Approval" })).toBeTruthy();
+    fireEvent.pointerDown(document.body);
+
+    openMode();
+    expect(screen.getByRole("listbox", { name: "Mode" })).toBeTruthy();
+  });
+
+  test("picking asking turns it off again", () => {
     const picked: boolean[] = [];
     composer("agent", () => {}, true, (v) => picked.push(v));
-
-    openSettings();
-    fireEvent.click(screen.getByText("Approve automatically"));
+    openMenu();
+    fireEvent.click(screen.getByRole("option", { name: /Ask before each change/ }));
     expect(picked).toEqual([false]);
   });
 
-  /// What it shows is the backend's state, not a click this component remembered.
-  test("shows the state it was given", () => {
-    composer("agent", () => {}, true);
-    openSettings();
-    expect(screen.getByRole("switch", { name: "Approve automatically" }).getAttribute("aria-checked")).toBe("true");
-  });
+  /// The chip says which policy is in force before anything is opened: the word
+  /// of the state, and an icon that is the second word of it — a shield while
+  /// the agent runs on its own, the classifier still holding the unrecoverable
+  /// back, and a speech bubble while every change is put to the reader.
+  test("the chip is the state", () => {
+    const chip = () => document.querySelector(".composer-approve .chip");
+    const icon = () => chip()?.querySelector("svg")?.classList;
+    const word = () => document.querySelector(".composer-approve .composer-chip-icon")?.textContent;
 
-  /// Read before sending, with the panel closed.
-  test("what it says is on the line, last", () => {
-    const first = composer("agent", () => {}, true);
-    const words = () => [...document.querySelectorAll(".composer-settings-summary > span")];
-    expect(words().at(-1)?.textContent).toBe("auto");
+    const first = composer("agent", () => {}, false);
+    expect(icon()?.contains("lucide-message-square")).toBe(true);
+    expect(word()).toBe("Will ask");
     first.unmount();
 
-    composer("agent", () => {}, false);
-    expect(words().at(-1)?.textContent).toBe("ask");
+    composer("agent", () => {}, true);
+    expect(icon()?.contains("lucide-shield-check")).toBe(true);
+    expect(word()).toBe("Auto");
+  });
+
+  /// The settings chip under the box is the mode, the model and its thinking;
+  /// the policy is not repeated there — the shield in the row is where it lives.
+  test("the settings line does not repeat the policy", () => {
+    composer("agent", () => {}, true);
+    const words = [...document.querySelectorAll(".composer-settings-summary > span")].map((one) => one.textContent);
+    expect(words).not.toContain("auto");
+    expect(words).not.toContain("on request");
   });
 });
 
-describe("the worktree switch", () => {
-  const box = (worktree?: { on: boolean; title: string; onChange: (on: boolean) => void }) =>
-    render(
-      <Composer
-        draftKey="draft"
-        onSend={() => {}}
-        onStop={() => {}}
-        running={false}
-        conversation="agent"
-        onConversation={() => {}}
-        unattended={false}
-        onUnattended={() => {}}
-        worktree={worktree}
-        models={{ choices: [], current: null }}
-        onModel={() => {}}
-        onEffort={() => {}}
-        onLoadModels={() => {}}
-        context={null}
-        usage={null}
-        onCompact={() => {}}
-      />,
-    );
-
-  test("reports the change and says where the worktree would start", () => {
-    const picked: boolean[] = [];
-    box({ on: false, title: "Starts from main", onChange: (on) => picked.push(on) });
-    openSettings();
-    const toggle = screen.getByRole("switch", { name: "Worktree" });
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(toggle.closest("label")?.title).toBe("Starts from main");
-    fireEvent.click(toggle);
-    expect(picked).toEqual([true]);
-  });
-
-  /// A worktree is a new folder and a new chat in it: nothing a started chat can become.
-  test("is not offered without being asked for", () => {
-    box();
-    openSettings();
-    expect(screen.queryByRole("switch", { name: "Worktree" })).toBeNull();
-  });
-});
 
 describe("the folder's index", () => {
   const box = (index: IndexState | null) =>
@@ -322,10 +368,11 @@ describe("the folder's index", () => {
   });
 });
 
-describe("the line under the box", () => {
-  test("holds the folder, the settings and the balance, in that order", () => {
+describe("the folder and settings line", () => {
+  const line = (stacked: boolean) =>
     render(
       <Composer
+        stacked={stacked}
         tab={<span>the folder</span>}
         end={<span>the balance</span>}
         draftKey="draft"
@@ -345,8 +392,23 @@ describe("the line under the box", () => {
         onCompact={() => {}}
       />,
     );
+
+  test("a chat under way keeps it under the box; a new chat keeps it outside, above", () => {
+    const started = line(true);
+    let strip = document.querySelector(".composer-strip")!;
+    expect(strip.className).not.toContain("above");
+    expect(strip.previousElementSibling?.className).toBe("composer");
+    started.unmount();
+    line(false);
+    strip = document.querySelector(".composer-strip")!;
+    expect(strip.className).toContain("above");
+    expect(strip.parentElement?.className).toBe("composer-wrap");
+    expect(strip.nextElementSibling?.className).toBe("composer");
+  });
+
+  test("holds the folder, the settings and the balance, in that order", () => {
+    line(true);
     const strip = document.querySelector(".composer-strip");
-    expect(strip?.previousElementSibling?.className).toBe("composer");
     const [folder, settings, balance] = [...(strip?.children ?? [])];
     expect(folder.textContent).toBe("the folder");
     expect(settings.className).toBe("composer-settings");
@@ -669,10 +731,21 @@ describe("the model row", () => {
     expect(screen.getByTitle("Model").textContent).toContain("openrouter/anthropic/claude-sonnet-5");
     fireEvent.click(screen.getByTitle("Model"));
     expect(loads).toBe(1);
-    fireEvent.click(screen.getByRole("option", { name: /openrouter\/openai\/gpt-5/ }));
+    // Read by provider: the name once, its models under it, the provider no
+    // longer repeated on every row.
+    const groups = () => [...document.querySelectorAll(".dropdown-group")].map((el) => el.textContent);
+    expect(groups()).toEqual(["OpenRouter", "local"]);
+    expect(screen.getAllByRole("option").map((option) => option.querySelector(".dropdown-item-label")?.textContent)).toEqual([
+      "anthropic/claude-sonnet-5",
+      "openai/gpt-5",
+      "auto",
+    ]);
+    press(screen.getByRole("option", { name: /openai\/gpt-5/ }));
     expect(picked).toEqual(["OpenRouter|openai/gpt-5"]);
   });
 
+  /// A level typed by hand in Settings is still the one in force: it stands as
+  /// a stop of its own at the end of the scale, and the row says it.
   test("the thinking row shows the active provider's level and reports the pick", () => {
     const models = modelChoices(
       { ...settings, providers: settings.providers.map((p) => ({ ...p, reasoningEffort: "max" })) },
@@ -700,16 +773,135 @@ describe("the model row", () => {
     );
 
     openSettings();
-    // A level typed by hand in Settings is still the one shown as chosen.
-    expect(screen.getByTitle("Thinking level").textContent).toContain("max");
-    fireEvent.click(screen.getByTitle("Thinking level"));
-    fireEvent.click(screen.getByRole("option", { name: /High/ }));
-    fireEvent.click(screen.getByTitle("Thinking level"));
-    fireEvent.click(screen.getByRole("option", { name: /Default/ }));
-    expect(picked).toEqual(["high", null]);
+    const scale = screen.getByRole("slider", { name: "Thinking level" });
+    expect(scale.getAttribute("aria-valuetext")).toBe("max");
+    expect(document.querySelector(".thinking-level")?.textContent).toBe("max");
+    // Every stop before the one in force is lit: the scale reads as a path taken.
+    expect(document.querySelectorAll(".thinking-stop.passed").length).toBe(4);
+
+    // One stop back is the level under it.
+    fireEvent.keyDown(scale, { key: "ArrowLeft", code: "ArrowLeft" });
+    expect(picked).toEqual(["high"]);
   });
 
-  test("the context ring sits in the bar, beside the send button", () => {
+  /// The folder's index is the panel's first row: it is what a new chat waits
+  /// on, while the model and its level are set once.
+  test("the index row stands first in the panel", () => {
+    render(
+      <Composer
+        draftKey="draft"
+        onSend={() => {}}
+        onStop={() => {}}
+        running={false}
+        conversation="agent"
+        onConversation={() => {}}
+        unattended={false}
+        onUnattended={() => {}}
+        models={modelChoices(settings, {})}
+        onModel={() => {}}
+        onEffort={() => {}}
+        onLoadModels={() => {}}
+        index={{ phase: "ready", done: 0, total: 0, embedded: 0, skipped: 0, embeddingError: null, error: null }}
+        context={null}
+        usage={null}
+        onCompact={() => {}}
+      />,
+    );
+    openSettings();
+    const first = document.querySelector(".composer-settings-panel")?.firstElementChild;
+    expect(first?.className).toContain("composer-settings-status");
+    expect(first?.textContent).toContain("Index");
+  });
+
+  /// The scale is its stops: the level in force is read on the row above, and
+  /// nothing is written under the track.
+  test("the scale is four stops with the knob on the one in force", () => {
+    render(
+      <Composer
+        draftKey="draft"
+        onSend={() => {}}
+        onStop={() => {}}
+        running={false}
+        conversation="agent"
+        onConversation={() => {}}
+        unattended={false}
+        onUnattended={() => {}}
+        models={modelChoices(settings, {})}
+        onModel={() => {}}
+        onEffort={() => {}}
+        onLoadModels={() => {}}
+        context={null}
+        usage={null}
+        onCompact={() => {}}
+      />,
+    );
+    openSettings();
+    expect(document.querySelectorAll(".thinking-stop").length).toBe(4);
+    expect(document.querySelector(".thinking-stop.on")).toBeTruthy();
+    expect(document.querySelector(".thinking-ends")).toBeNull();
+    expect(document.querySelector(".thinking-level")?.textContent).toBe("Default");
+    // The life of the scale is an impulse from the knob, not a band crossing it.
+    expect(document.querySelector(".thinking-pulse")).toBeTruthy();
+    // The light is clipped to the selected part: the band lives in a rounded
+    // clipper inside the track, and the dot field lives inside the band.
+    expect(document.querySelector(".thinking-aurora")).toBeNull();
+    expect(document.querySelector(".thinking-track > .thinking-clip")).toBeTruthy();
+    expect(document.querySelector(".thinking-clip > .thinking-fill")).toBeTruthy();
+    expect(document.querySelector(".thinking-fill > .thinking-field")).toBeTruthy();
+    // At the model's own default nothing is selected, so no stop is passed.
+    expect(document.querySelectorAll(".thinking-stop.passed").length).toBe(0);
+  });
+
+  /// A fresh chat's row is already four controls: a ring reading zero is one
+  /// glyph that tells nothing, and the empty chat's parts are read in Overview.
+  test("a ring at zero is not drawn, one with something spent is", () => {
+    const { rerender } = render(
+      <Composer
+        draftKey="draft"
+        onSend={() => {}}
+        onStop={() => {}}
+        running={false}
+        conversation="agent"
+        onConversation={() => {}}
+        unattended={false}
+        onUnattended={() => {}}
+        models={{ choices: [], current: null }}
+        onModel={() => {}}
+        onEffort={() => {}}
+        onLoadModels={() => {}}
+        context={{ instructions: 0, tools: 0, conversation: 0, total: 0, limit: 200_000, compactsAt: null }}
+        usage={null}
+        onCompact={() => {}}
+      />,
+    );
+    expect(document.querySelector(".composer-meter")).toBeNull();
+
+    rerender(
+      <Composer
+        draftKey="draft"
+        onSend={() => {}}
+        onStop={() => {}}
+        running={false}
+        conversation="agent"
+        onConversation={() => {}}
+        unattended={false}
+        onUnattended={() => {}}
+        models={{ choices: [], current: null }}
+        onModel={() => {}}
+        onEffort={() => {}}
+        onLoadModels={() => {}}
+        context={{ instructions: 1_000, tools: 3_000, conversation: 4_000, total: 8_000, limit: 200_000, compactsAt: null }}
+        usage={null}
+        onCompact={() => {}}
+      />,
+    );
+    expect(document.querySelector(".composer-meter")).toBeTruthy();
+  });
+
+  /// The ring is a number about the turn, so it stands with the other numbers of
+  /// it — the model, its thinking, the balance — and not among the controls that
+  /// write and send.
+  test("the context ring sits on the line under the box, beside the model", () => {
     render(
       <Composer
         draftKey="draft"
@@ -723,15 +915,46 @@ describe("the model row", () => {
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}
-        onEffort={() => {}}
-      onLoadModels={() => {}}
+        onLoadModels={() => {}}
         context={{ instructions: 1_000, tools: 3_000, conversation: 4_000, total: 8_000, limit: 200_000, compactsAt: null }}
         usage={null}
         onCompact={() => {}}
       />,
     );
     const ring = screen.getByRole("button", { name: "Context usage: 4%" });
-    expect(ring.closest(".composer-meter")?.nextElementSibling?.className).toContain("send");
+    const meter = ring.closest(".composer-meter");
+    expect(meter?.parentElement?.className).toContain("composer-strip");
+    expect(document.querySelector(".composer-bar .composer-meter")).toBeNull();
+  });
+
+  /// The microphone is the control next to send: the hand is already there for
+  /// the button, and the state chips sit to their left.
+  test("the microphone stands beside the send button", () => {
+    render(
+      <Composer
+        draftKey="draft"
+        onSend={() => {}}
+        onStop={() => {}}
+        running={false}
+        conversation="agent"
+        onConversation={() => {}}
+        unattended={false}
+        onUnattended={() => {}}
+        models={{ choices: [], current: null }}
+        onModel={() => {}}
+        onEffort={() => {}}
+        onLoadModels={() => {}}
+        context={null}
+        usage={null}
+        onCompact={() => {}}
+        dictate
+      />,
+    );
+    const bar = document.querySelector(".composer-bar");
+    const mic = bar?.querySelector(".dictate");
+    expect(mic).toBeTruthy();
+    expect(mic?.nextElementSibling).toBe(bar?.querySelector(".send"));
+    expect(bar?.querySelector(".composer-approve")?.compareDocumentPosition(mic!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 
@@ -1120,7 +1343,7 @@ describe("the queue", () => {
   test("a message that is only a picture is listed as one", () => {
     const picture: ImagePart = { mediaType: "image/png", data: "PNG", width: 4, height: 3 };
     queueing(true, [{ id: 1, text: "", images: [picture] }]);
-    expect(screen.getByRole("button", { name: "A picture" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "1 picture" })).toBeTruthy();
   });
 
   test("a message of several pictures says how many", () => {
@@ -1135,7 +1358,7 @@ describe("the queue", () => {
   test("a row with words says it carries a picture too", () => {
     const picture: ImagePart = { mediaType: "image/png", data: "PNG", width: 4, height: 3 };
     queueing(true, [{ id: 1, text: "then the docs", images: [picture] }]);
-    expect(screen.getByRole("button", { name: "then the docs · a picture" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "then the docs · 1 picture" })).toBeTruthy();
   });
 
   /// What a row is and when it is read is said on it, not in a tooltip; a long
@@ -1299,5 +1522,43 @@ describe("the draft a chat keeps", () => {
     fireEvent.keyDown(screen.getByRole("textbox"), { code: "Enter", key: "Enter" });
     expect(readChatDraft(first)).toBe("");
     expect(value()).toBe("");
+  });
+});
+
+describe("what the empty box asks for", () => {
+  const box = (props: { placeholder?: string; running?: boolean } = {}) =>
+    render(
+      <Composer
+        draftKey="draft"
+        onSend={() => {}}
+        onStop={() => {}}
+        running={props.running ?? false}
+        conversation="agent"
+        onConversation={() => {}}
+        unattended={false}
+        onUnattended={() => {}}
+        models={{ choices: [], current: null }}
+        onModel={() => {}}
+        onEffort={() => {}}
+        onLoadModels={() => {}}
+        context={null}
+        usage={null}
+        onCompact={() => {}}
+        placeholder={props.placeholder}
+      />,
+    );
+
+  test("its own line by default, and the one it is given on a start screen", () => {
+    const { unmount } = box();
+    expect(screen.getByRole("textbox").getAttribute("placeholder")).toBe("Describe your task…");
+    unmount();
+    box({ placeholder: "Ask anything, or describe a task…" });
+    expect(screen.getByRole("textbox").getAttribute("placeholder")).toBe("Ask anything, or describe a task…");
+  });
+
+  /// A turn under way is about adding to it, whatever the screen was asking.
+  test("a running turn says how to add to it, start screen or not", () => {
+    box({ placeholder: "Ask anything, or describe a task…", running: true });
+    expect(screen.getByRole("textbox").getAttribute("placeholder")).toMatch(/^Add something — /);
   });
 });

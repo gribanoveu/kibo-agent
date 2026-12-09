@@ -18,6 +18,7 @@ use crate::domain::git_changes::{ChangeTotals, FileSide, FileView, GitChangesErr
 use crate::infra::file_watcher::FileWatcher;
 use crate::infra::{chat_store, git_branches, git_changes};
 use crate::services::{commit_message, llm_session};
+use crate::domain::ui_error::UiError;
 
 /// The open folder's repository changed its index, HEAD or refs.
 pub const GIT_EVENT: &str = "workspace-git:changed";
@@ -62,24 +63,24 @@ pub fn watch_git<R: Runtime>(app: &AppHandle<R>, watch: &GitWatch, root: &Path, 
     }
 }
 
-async fn in_repo<T: Send + 'static, E: std::fmt::Display + Send + 'static>(
+async fn in_repo<T: Send + 'static, E: Into<UiError> + Send + 'static>(
     state: &AgentState,
     workspace: &Option<String>,
     op: impl FnOnce(PathBuf) -> Result<T, E> + Send + 'static,
-) -> Result<T, String> {
-    let root = state.ui_workspace(workspace)?.ok_or_else(|| "no folder is open".to_string())?;
+) -> Result<T, UiError> {
+    let root = state.ui_workspace(workspace)?.ok_or_else(|| UiError::from(crate::domain::workspace::WorkspaceError::NoFolderOpen))?;
     super::blocking(move || op(root)).await
 }
 
 #[tauri::command]
-pub async fn git_changes(workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<WorkingChanges, String> {
+pub async fn git_changes(workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<WorkingChanges, UiError> {
     in_repo(&state, &workspace, |root| git_changes::changes(&root)).await
 }
 
 /// `None` outside a repository: an ordinary folder has nothing to count, and
 /// the header shows nothing rather than an error.
 #[tauri::command]
-pub async fn git_totals(workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<Option<ChangeTotals>, String> {
+pub async fn git_totals(workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<Option<ChangeTotals>, UiError> {
     in_repo(&state, &workspace, |root| match git_changes::totals(&root) {
         Err(GitChangesError::NotARepository) => Ok(None),
         other => other.map(Some),
@@ -88,52 +89,52 @@ pub async fn git_totals(workspace: Option<String>, state: State<'_, Arc<AgentSta
 }
 
 #[tauri::command]
-pub async fn git_stage(paths: Vec<String>, workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<(), String> {
+pub async fn git_stage(paths: Vec<String>, workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<(), UiError> {
     in_repo(&state, &workspace, move |root| git_changes::stage(&root, &paths)).await
 }
 
 #[tauri::command]
-pub async fn git_unstage(paths: Vec<String>, workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<(), String> {
+pub async fn git_unstage(paths: Vec<String>, workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<(), UiError> {
     in_repo(&state, &workspace, move |root| git_changes::unstage(&root, &paths)).await
 }
 
 /// The new commit's short id.
 #[tauri::command]
-pub async fn git_commit(message: String, workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<String, String> {
+pub async fn git_commit(message: String, workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<String, UiError> {
     in_repo(&state, &workspace, move |root| git_changes::commit(&root, &message)).await
 }
 
 /// A commit message for what is staged, written by the active provider's
 /// model; `draft` is what the box already holds.
 #[tauri::command]
-pub async fn git_commit_message(draft: String, workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<String, String> {
-    let root = state.ui_workspace(&workspace)?.ok_or_else(|| "no folder is open".to_string())?;
+pub async fn git_commit_message(draft: String, workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<String, UiError> {
+    let root = state.ui_workspace(&workspace)?.ok_or_else(|| UiError::from(crate::domain::workspace::WorkspaceError::NoFolderOpen))?;
     // A request to the provider, which would freeze the IPC loop for its duration.
     tauri::async_runtime::spawn_blocking(move || {
-        let session = llm_session::resolve(None).map_err(|e| e.to_string())?;
-        commit_message::generate(&session, &root, &draft).map_err(|e| e.to_string())
+        let session = llm_session::resolve(None).map_err(UiError::from)?;
+        commit_message::generate(&session, &root, &draft).map_err(UiError::raw)
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(UiError::raw)?
 }
 
 /// Where HEAD is and the newest `limit` commits, for the History tab.
 #[tauri::command]
-pub async fn git_history(limit: usize, workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<GitHistory, String> {
+pub async fn git_history(limit: usize, workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<GitHistory, UiError> {
     in_repo(&state, &workspace, move |root| git_changes::history(&root, limit)).await
 }
 
 /// The two versions of a file the viewer diffs; see [`FileSide`] for which
 /// and what `path` is relative to.
 #[tauri::command]
-pub async fn file_view(path: String, side: FileSide, workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<FileView, String> {
+pub async fn file_view(path: String, side: FileSide, workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<FileView, UiError> {
     in_repo(&state, &workspace, move |root| git_changes::file_view(&root, &path, side)).await
 }
 
 /// The branches a new chat can start on: local ones, then remote ones with
 /// no local branch of that name.
 #[tauri::command]
-pub async fn git_branches(workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<Vec<BranchRef>, String> {
+pub async fn git_branches(workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<Vec<BranchRef>, UiError> {
     in_repo(&state, &workspace, |root| git_branches::list(&root)).await
 }
 
@@ -141,8 +142,8 @@ pub async fn git_branches(workspace: Option<String>, state: State<'_, Arc<AgentS
 /// stand in the way — it never overwrites them. A turn in that folder, or in
 /// one around or inside it, holds it (F-8); one in an unrelated folder does not.
 #[tauri::command]
-pub async fn git_checkout(branch: String, workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<CheckoutOutcome, String> {
-    let root = state.ui_workspace(&workspace)?.ok_or_else(|| "no folder is open".to_string())?;
+pub async fn git_checkout(branch: String, workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<CheckoutOutcome, UiError> {
+    let root = state.ui_workspace(&workspace)?.ok_or_else(|| UiError::from(crate::domain::workspace::WorkspaceError::NoFolderOpen))?;
     state.ensure_folder_idle(&root)?;
     super::blocking(move || git_branches::checkout(&root, &branch)).await
 }
@@ -150,7 +151,7 @@ pub async fn git_checkout(branch: String, workspace: Option<String>, state: Stat
 /// Starts a worktree on a new branch from `base`, in the app's directory, and
 /// returns its folder for the window to open. The open folder is left as it is.
 #[tauri::command]
-pub async fn git_worktree_add(base: String, workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<String, String> {
+pub async fn git_worktree_add(base: String, workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<String, UiError> {
     let worktrees = crate::infra::app_dir::ensure()?.join("worktrees");
     let stamp = chrono::Local::now().format("%m%d-%H%M").to_string();
     let path = in_repo(&state, &workspace, move |root| git_branches::add_worktree(&root, &base, &stamp, &worktrees)).await?;
@@ -170,35 +171,38 @@ pub struct WorktreeCheck {
 /// `path` as a worktree the window may remove: a folder the app has opened,
 /// and not one still open (F-8) — its processes, terminals and watchers run
 /// in it until it is closed.
-fn removable(path: &str, open: &[PathBuf], recent: &[String]) -> Result<PathBuf, String> {
+fn removable(path: &str, open: &[PathBuf], recent: &[String]) -> Result<PathBuf, UiError> {
     // Plain (no `\\?\` on Windows): the target's chats are found and deleted
     // by the spelling they were saved under.
     let plain = crate::infra::paths::canonicalize_plain;
-    let target = plain(Path::new(path)).map_err(|e| format!("{path}: {e}"))?;
+    let target = plain(Path::new(path)).map_err(|e| crate::domain::workspace::WorkspaceError::CannotOpen {
+        path: path.to_string(),
+        reason: e.to_string(),
+    })?;
     let same = |folder: &Path| plain(folder).is_ok_and(|folder| folder == target);
     if open.iter().any(|folder| same(folder)) {
-        return Err("this worktree is an open folder — close it to remove it".into());
+        return Err(crate::domain::git_branches::WorktreeError::StillOpen.into());
     }
     if !recent.iter().any(|folder| same(Path::new(folder))) {
-        return Err(format!("{path} is not a folder Kibo has opened"));
+        return Err(crate::domain::git_branches::WorktreeError::NotOpened { path: path.to_string() }.into());
     }
     Ok(target)
 }
 
-fn removable_now(path: &str, state: &AgentState) -> Result<PathBuf, String> {
+fn removable_now(path: &str, state: &AgentState) -> Result<PathBuf, UiError> {
     removable(path, &state.open_folders(), &crate::infra::recent_workspaces::load())
 }
 
 #[tauri::command]
-pub async fn git_worktree_check(path: String, state: State<'_, Arc<AgentState>>) -> Result<WorktreeCheck, String> {
+pub async fn git_worktree_check(path: String, state: State<'_, Arc<AgentState>>) -> Result<WorktreeCheck, UiError> {
     let target = removable_now(&path, &state)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let worktree = git_branches::worktree_state(&target).map_err(|e| e.to_string())?;
-        let chats = chat_store::list(&target.display().to_string()).map_err(|e| e.to_string())?.len();
+        let worktree = git_branches::worktree_state(&target).map_err(UiError::from)?;
+        let chats = chat_store::list(&target.display().to_string()).map_err(UiError::from)?.len();
         Ok(WorktreeCheck { state: worktree, chats })
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(UiError::raw)?
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -212,11 +216,11 @@ pub struct WorktreeRemoved {
 /// Removes the worktree at `path` — one from the folder list, not the open
 /// folder — and its chats.
 #[tauri::command]
-pub async fn git_worktree_remove(app: AppHandle, path: String, state: State<'_, Arc<AgentState>>) -> Result<WorktreeRemoved, String> {
+pub async fn git_worktree_remove(app: AppHandle, path: String, state: State<'_, Arc<AgentState>>) -> Result<WorktreeRemoved, UiError> {
     let target = removable_now(&path, &state)?;
     let removed = tauri::async_runtime::spawn_blocking(move || remove_with_chats(&target))
         .await
-        .map_err(|e| e.to_string())??;
+        .map_err(UiError::raw)??;
     super::http::http_event_sink(&app)(crate::domain::http_client::HttpChanged);
     Ok(removed)
 }
@@ -224,11 +228,11 @@ pub async fn git_worktree_remove(app: AppHandle, path: String, state: State<'_, 
 /// The folder first: chats deleted for a worktree that then stayed would be
 /// lost for nothing. Keyed by the same canonical spelling `workspace_add`
 /// saved them under — `target` is already canonical.
-fn remove_with_chats(target: &Path) -> Result<WorktreeRemoved, String> {
+fn remove_with_chats(target: &Path) -> Result<WorktreeRemoved, UiError> {
     let saved_under = target.display().to_string();
-    let branch_kept = git_branches::remove_worktree(target).map_err(|e| e.to_string())?;
+    let branch_kept = git_branches::remove_worktree(target).map_err(UiError::from)?;
     let chats = chat_store::delete_in(&saved_under)
-        .map_err(|e| format!("the worktree is removed, but its chats are not: {e}"))?;
+        .map_err(|e| UiError::internal(format!("the worktree is removed, but its chats are not: {e}")))?;
     if let Err(e) = crate::services::http_client::forget_drafts_of(&chats) {
         eprintln!("http: the drafts of deleted chats are kept: {e}");
     }
@@ -320,12 +324,12 @@ mod tests {
         let spelled = listed.join(".").display().to_string();
 
         assert_eq!(removable(&spelled, &[], &recent).unwrap(), crate::infra::paths::canonicalize_plain(&listed).unwrap());
-        assert!(removable(&spelled, &[listed.clone()], &recent).unwrap_err().contains("close it"));
+        assert!(removable(&spelled, &[listed.clone()], &recent).unwrap_err().message.contains("close it"));
         // Open beside another folder, not the active one: still not removable.
         let other = temp_dir("cmd-removable-other");
-        assert!(removable(&spelled, &[other, listed.clone()], &recent).unwrap_err().contains("close it"));
+        assert!(removable(&spelled, &[other, listed.clone()], &recent).unwrap_err().message.contains("close it"));
         let elsewhere = temp_dir("cmd-removable-elsewhere");
-        assert!(removable(&elsewhere.display().to_string(), &[], &recent).unwrap_err().contains("not a folder Kibo has opened"));
+        assert!(removable(&elsewhere.display().to_string(), &[], &recent).unwrap_err().message.contains("not a folder Kibo has opened"));
         assert!(removable("/no/such/folder", &[], &recent).is_err());
     }
 
@@ -346,13 +350,13 @@ mod tests {
         // Active is another folder: the answer must be the one named, not it.
         state.set_workspace_for_test(temp_dir("git-in-repo-active"));
 
-        let seen = tauri::async_runtime::block_on(in_repo(&state, &Some(root.display().to_string()), |p| Ok::<_, String>(p))).unwrap();
+        let seen = tauri::async_runtime::block_on(in_repo(&state, &Some(root.display().to_string()), |p| Ok::<_, UiError>(p))).unwrap();
         assert_eq!(seen, root);
         let elsewhere = temp_dir("git-in-repo-elsewhere");
-        let err = tauri::async_runtime::block_on(in_repo(&state, &Some(elsewhere.display().to_string()), |p| Ok::<_, String>(p))).unwrap_err();
-        assert!(err.contains("not an open folder"), "{err}");
-        let err = tauri::async_runtime::block_on(in_repo(&state, &None, |p| Ok::<_, String>(p))).unwrap_err();
-        assert!(err.contains("no folder is open"), "{err}");
+        let err = tauri::async_runtime::block_on(in_repo(&state, &Some(elsewhere.display().to_string()), |p| Ok::<_, UiError>(p))).unwrap_err();
+        assert!(err.message.contains("not an open folder"), "{err}");
+        let err = tauri::async_runtime::block_on(in_repo(&state, &None, |p| Ok::<_, UiError>(p))).unwrap_err();
+        assert!(err.message.contains("no folder is open"), "{err}");
     }
 
     /// A checkout is held only by a turn in its own folder (F-8), and a
@@ -370,15 +374,15 @@ mod tests {
         let guard = state.begin_running("c1", 3, &other).unwrap();
         // Reaches git (and fails there — not a repository), not the idle guard.
         let err = tauri::async_runtime::block_on(git_checkout("main".into(), asked.clone(), app.state())).unwrap_err();
-        assert!(!err.contains("turn is running"), "{err}");
+        assert!(!err.message.contains("turn is running"), "{err}");
         drop(guard);
 
         let guard = state.begin_running("c2", 3, &root).unwrap();
         let err = tauri::async_runtime::block_on(git_checkout("main".into(), asked, app.state())).unwrap_err();
-        assert!(err.contains("worktree"), "{err}");
+        assert!(err.message.contains("worktree"), "{err}");
         drop(guard);
 
         let err = tauri::async_runtime::block_on(git_checkout("main".into(), Some(other.display().to_string()), app.state())).unwrap_err();
-        assert!(err.contains("not an open folder"), "{err}");
+        assert!(err.message.contains("not an open folder"), "{err}");
     }
 }
