@@ -159,7 +159,7 @@ export function HttpPage() {
     if (!deleting) return;
     if (deleting.environment) {
       setSheet(null);
-      http.deleteEnvironment(deleting.id).catch((e) => setFailed(`The environment was not deleted: ${e}`));
+      http.deleteEnvironment(deleting.id).catch((e) => setFailed(t("ui.http.environment_not_deleted", { reason: errorText(e) })));
     } else http.remove(deleting.id);
     setDeleting(null);
   };
@@ -178,25 +178,25 @@ export function HttpPage() {
     row?.scrollIntoView?.({ block: "nearest" });
     setScrollTo(null);
   }, [scrollTo]);
-  const newCollection = () => setRenaming({ kind: "collection", name: "New collection" });
-  const newRequest = (parent: string) => setRenaming({ kind: "request", parent, name: "New request" });
-  const newFolder = (parent: string) => setRenaming({ kind: "folder", parent, name: "New folder" });
+  const newCollection = () => setRenaming({ kind: "collection", name: t("ui.http.new_collection") });
+  const newRequest = (parent: string) => setRenaming({ kind: "request", parent, name: t("ui.http.new_request") });
+  const newFolder = (parent: string) => setRenaming({ kind: "folder", parent, name: t("ui.http.new_folder") });
   const importFile = () =>
     http.importFile().then(
       (imported) => imported?.kind === "collection" && reveal(imported.id),
-      (e) => setFailed(`Nothing was imported: ${e}`),
+      (e) => setFailed(t("ui.http.nothing_imported", { reason: errorText(e) })),
     );
   const newEnvironment = () =>
     http.newEnvironment().then(
       (id) => setSheet({ kind: "environment", id }),
-      (e) => setFailed(`The environment was not made: ${e}`),
+      (e) => setFailed(t("ui.http.environment_not_made", { reason: errorText(e) })),
     );
   const menu = (node: TreeNode): Action[] => {
     // Counted when Delete is picked, not for every row on every render.
     const holds = () => {
       const requests = requestsUnder(http.collections, node.id).length;
-      if (requests === 0) return "— there is nothing in it";
-      return `with ${requests === 1 ? "its request" : `its ${requests} requests`}`;
+      if (requests === 0) return t("ui.http.nothing_inside");
+      return t("ui.http.holds_requests" as PluralBase, { count: requests });
     };
     // A file that does not read can only go.
     const broken = node.kind === "collection" && http.collections.some((c) => c.id === node.id && c.error);
@@ -217,13 +217,13 @@ export function HttpPage() {
               hint: t("ui.http.copy_for_agent_hint"),
               run: () => {
                 const text = agentReference(http.collections, node.id);
-                if (text) navigator.clipboard.writeText(text).catch((e) => setFailed(`Not copied: ${e}`));
+                if (text) navigator.clipboard.writeText(text).catch((e) => setFailed(t("ui.http.not_copied", { reason: errorText(e) })));
               },
             },
           ]
         : []),
       ...(node.kind === "collection" && !broken
-        ? [{ value: "export", label: t("ui.http.export"), hint: t("ui.http.export_hint"), run: () => void http.exportCollection(node.id).catch((e) => setFailed(`The collection was not exported: ${e}`)) }]
+        ? [{ value: "export", label: t("ui.http.export"), hint: t("ui.http.export_hint"), run: () => void http.exportCollection(node.id).catch((e) => setFailed(t("ui.http.export_failed", { reason: errorText(e) }))) }]
         : []),
       {
         value: "delete",
@@ -232,7 +232,7 @@ export function HttpPage() {
           setDeleting({
             id: node.id,
             name: node.name,
-            what: node.kind === "request" ? "Deletes the request and its last response." : `Deletes the ${node.kind} ${holds()}.`,
+            what: node.kind === "request" ? t("ui.http.deletes_request") : t("ui.http.deletes_level", { level: t(kindOf(node.kind)), holds: holds() }),
           }),
       },
     ];
@@ -309,7 +309,7 @@ export function HttpPage() {
               onSave={http.saveEnvironment}
               onReveal={(key) => http.secretOf(editingEnv.id, key)}
               onExport={() => http.exportEnvironment(editingEnv.id)}
-              onDelete={() => setDeleting({ id: editingEnv.id, name: editingEnv.name, what: "Deletes the environment, its sealed secrets and its certificate files.", environment: true })}
+              onDelete={() => setDeleting({ id: editingEnv.id, name: editingEnv.name, what: t("ui.http.deletes_environment"), environment: true })}
             />
           </PageSheet>
         ) : sheet?.kind === "history" ? (
@@ -390,7 +390,7 @@ export function HttpPage() {
               layout={layout}
               sent={http.sent[openTab.request.id]}
               onEdit={http.edit}
-              onPasteCurl={(command) => http.pasteCurl(openTab.request, command).catch((e) => setFailed(`The command was not read: ${e}`))}
+              onPasteCurl={(command) => http.pasteCurl(openTab.request, command).catch((e) => setFailed(t("ui.http.curl_not_read", { reason: errorText(e) })))}
               onSend={() => http.send(openTab.request.id)}
               scripts={http.scripts[openTab.collection.id] ?? NO_SCRIPTS}
               onTurnScripts={(hashes, on) => void http.turnScripts(openTab.collection.id, hashes, on)}
@@ -524,11 +524,12 @@ type Mark = "on" | "off";
 
 /** Says a level carries Postman scripts and whether they run — on hover, in words. */
 function ScriptsMark({ mark }: { mark: Mark | undefined }) {
+  useT();
   if (!mark) return null;
-  const said = mark === "on" ? "Postman scripts, on" : "Postman scripts, off";
-  const where = mark === "on" ? "they run on Send" : "they do not run until turned on in a request's Scripts tab";
+  const said = mark === "on" ? t("ui.http.scripts_mark_on") : t("ui.http.scripts_mark_off");
+  const where = mark === "on" ? t("ui.http.scripts_mark_on_why") : t("ui.http.scripts_mark_off_why");
   return (
-    <span className={`http-tree-mark${mark === "off" ? " off" : ""}`} title={`${said} — ${where}`} aria-label={said}>
+    <span className={`http-tree-mark${mark === "off" ? " off" : ""}`} title={t("ui.http.said_where", { said, where })} aria-label={said}>
       <FileCode2 size={12} />
     </span>
   );
@@ -570,6 +571,7 @@ function scriptMarks(collections: Collection[], states: Record<string, HttpScrip
 
 /** A row of the tree, and beside it what can be done to it. */
 function TreeRow({ node, menu, children }: { node: TreeNode; menu: TreeProps["menu"]; children: ReactNode }) {
+  useT();
   const actions = menu(node);
   return (
     <div className="http-tree-item">
@@ -590,6 +592,7 @@ function TreeRow({ node, menu, children }: { node: TreeNode; menu: TreeProps["me
 }
 
 function CollectionNode({ collection, ...tree }: { collection: Collection } & TreeProps) {
+  useT();
   const isOpen = tree.expanded.has(collection.id);
   return (
     <li>
@@ -615,6 +618,7 @@ function CollectionNode({ collection, ...tree }: { collection: Collection } & Tr
 }
 
 function Items({ items, collection, ...tree }: { items: Item[]; collection: string } & TreeProps) {
+  useT();
   return (
     <ul className="http-tree-list">
       {items.map((item) =>
@@ -1328,7 +1332,7 @@ function RequestView({
         </div>
         <PanelResizeHandle
           axis={stacked ? "y" : "x"}
-          ariaLabel="Resize the request and the response"
+          ariaLabel={t("ui.http.resize")}
           onResize={resize}
           onResizeEnd={(px) => px && (stacked ? setHeight : setWidth)(Math.round(px))}
         />
@@ -1384,7 +1388,7 @@ function PairsTable({ rows, keyLabel, values, onChange }: { rows: Pair[]; keyLab
             <tr key={i} className={r.disabled ? "off" : ""}>
               <td>{!last && <input type="checkbox" aria-label={t("ui.http.send_named", { name: r.key })} checked={!r.disabled} onChange={(e) => put(i, { disabled: !e.target.checked })} />}</td>
               <td>
-                <VarInput className="http-mono" aria-label={keyLabel} spellCheck={false} values={values} value={r.key} placeholder={last ? t("ui.http.new_named", { name: keyLabel.toLowerCase() }) : ""} onChange={(e) => put(i, { key: e.target.value })} />
+                <VarInput className="http-mono" aria-label={keyLabel} spellCheck={false} values={values} value={r.key} placeholder={last ? t("ui.http.new_row") : ""} onChange={(e) => put(i, { key: e.target.value })} />
               </td>
               <td>
                 <VarInput className="http-mono" aria-label={t("ui.http.value")} spellCheck={false} values={values} value={r.value} onChange={(e) => put(i, { value: e.target.value })} />
@@ -1627,6 +1631,10 @@ function BodyEditor({ body, values, marks, onChange }: { body: Body; values: Rea
 
 const KIND = { prerequest: "ui.http.pre_request", test: "ui.http.post_response" } as const;
 
+/** A level of the tree, as the window calls it — `of` where a sentence goes on ("deletes the {level}"), `nom` where it stands alone. */
+const kindOf = (kind: string | undefined, which: "of" | "nom" = "of"): MessageKey =>
+  kind === "folder" ? (which === "of" ? "ui.http.kind_folder" : "ui.http.kind_folder_nom") : kind === "collection" ? (which === "of" ? "ui.http.kind_collection" : "ui.http.kind_collection_nom") : which === "of" ? "ui.http.kind_request" : "ui.http.kind_request_nom";
+
 /** `Orders · pre-request`, or the request's own `Pre-request`. */
 function scriptLabel(collection: Collection, s: HttpScriptState) {
   const level = levelOf(collection, s.item);
@@ -1717,7 +1725,7 @@ function ScriptsView({
         ) : (
           <span className="http-quiet">{t("ui.http.script_empty")}</span>
         )}
-        {owner && owner !== "request" && <span className="http-quiet">{t("ui.http.script_shared", { owner })}</span>}
+        {owner && owner !== "request" && <span className="http-quiet">{owner === "folder" ? t("ui.http.script_shared_folder") : t("ui.http.script_shared_collection")}</span>}
         {current.own && current.state?.on === false && <span className="http-quiet">{t("ui.http.edit_leaves_off")}</span>}
         <span className="http-spacer" />
         {off.length > 0 && (
@@ -1783,7 +1791,7 @@ function ScriptsView({
           const level = levelOf(collection, s.item);
           return (
             <div key={`${s.item ?? "collection"}-${s.listen}`} className="http-script-read">
-              <p className="http-quiet">{t("ui.http.script_place", { kind: level?.kind ?? "?", name: level?.name ?? "?", moment: t(KIND[s.listen]).toLowerCase() })}</p>
+              <p className="http-quiet">{t("ui.http.script_place", { kind: t(kindOf(level?.kind, "nom")), name: level?.name ?? "?", moment: t(KIND[s.listen]).toLowerCase() })}</p>
               <pre className="http-mono">{s.codes.join("\n\n")}</pre>
             </div>
           );
@@ -1826,7 +1834,7 @@ function DraftBlock({
   const [moving, setMoving] = useState<{ draft: HttpScriptDraft; current: string; alsoOn: string[] } | null>(null);
   const rows = useMemo(() => (moving ? fileRows(moving.current, moving.draft.code, true) : []), [moving]);
   const { report } = draft;
-  const on = draft.listen === "prerequest" ? "the saved request" : report.ranOn;
+  const on = draft.listen === "prerequest" ? t("ui.http.the_saved_request") : report.ranOn;
   return (
     <section className="http-draft" aria-label={t("ui.http.draft_from", { chat: draft.chatTitle })}>
       <div className="http-draft-head">
