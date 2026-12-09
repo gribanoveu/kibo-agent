@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-09 The HTTP page reads in the window's language, and its failures come to it as codes: every text of the page is in the catalog, and what it shows of a failure — from the app or from the stand itself, a timeout, a body past 10 MB, an address that will not parse — is the catalog's text, not the backend's English
+
 ## v0.17.0 — 2026-12-08
 
 - 2026-12-08 The first run's last step names a feature in the window's language: its name and its line are read from the catalog by the feature's id, as the Catalog reads them, where the manifest's English — written for the backend's errors — stood on a Russian screen. A Russian line that is still the English one is now a test of its own: «One more thing», MongoDB, «Top P» and the rest of the words that are names of things are the exceptions it holds, each with the reason it is one
