@@ -120,6 +120,7 @@ mod tests {
         check(crate::domain::artifacts::ArtifactError::ui_samples(), &mut codes);
         check(crate::domain::dictation::DictationError::ui_samples(), &mut codes);
         check(crate::domain::code_host::CodeHostError::ui_samples(), &mut codes);
+        check(crate::domain::http_client::HttpError::ui_samples(), &mut codes);
         check(crate::domain::updates::UpdateError::ui_samples(), &mut codes);
         check(crate::infra::daily_metrics::DailyMetricsError::ui_samples(), &mut codes);
         check(crate::infra::tool_call_log::ToolCallLogError::ui_samples(), &mut codes);

@@ -21,7 +21,7 @@ pub(super) fn run(chat: &str, chat_title: &str, environment_id: &str, draft: &Ag
         return Err(HttpError::BadListen(listen.into()));
     }
     if let Some(exchange) = draft.exchange.as_deref().map(str::trim).filter(|e| !e.is_empty() && listen == "prerequest") {
-        return Err(HttpError::BadExchange { exchange: exchange.into(), why: "a pre-request draft runs on the saved request, not on a send — leave `exchange` out" });
+        return Err(HttpError::ExchangePreRequest { exchange: exchange.into() });
     }
     let environment = http_env_store::get(environment_id)?;
     let request_id = draft.request.trim();
@@ -44,7 +44,7 @@ pub(super) fn run(chat: &str, chat_title: &str, environment_id: &str, draft: &Ag
         let history = http_collections::history()?;
         let entry = fingerprint(&history, chat, request_id, draft.exchange.as_deref())?;
         let Outcome::Response { status, headers, elapsed_ms, .. } = &entry.outcome else {
-            return Err(HttpError::BadExchange { exchange: entry.id.clone(), why: "it got no response; send again" });
+            return Err(HttpError::ExchangeNoResponse { exchange: entry.id.clone() });
         };
         // The send as History keeps it, and the collection's written credentials masked over
         // it too: a send kept before they were masked on sending has them as written.

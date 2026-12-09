@@ -169,20 +169,19 @@ pub fn fingerprint<'a>(history: &'a [HistoryEntry], chat: &str, request: &str, e
     let ours = |e: &&HistoryEntry| e.agent_chat_id.as_deref() == Some(chat);
     let found = match exchange.map(str::trim).filter(|e| !e.is_empty()) {
         Some(id) => {
-            let bad = |why| HttpError::BadExchange { exchange: id.into(), why };
-            let entry = history.iter().find(|e| e.id == id).ok_or_else(|| bad("not in History — it may have been dropped as old; send again"))?;
+            let entry = history.iter().find(|e| e.id == id).ok_or_else(|| HttpError::ExchangeGone { exchange: id.into() })?;
             if !ours(&entry) {
-                return Err(bad("not a send of this chat's"));
+                return Err(HttpError::ExchangeOtherChat { exchange: id.into() });
             }
             if entry.request_id.as_deref() != Some(request) {
-                return Err(bad("a send of another request"));
+                return Err(HttpError::ExchangeOtherRequest { exchange: id.into() });
             }
             entry
         }
         None => history.iter().rev().filter(ours).find(|e| e.request_id.as_deref() == Some(request)).ok_or_else(|| HttpError::NoExchange(request.into()))?,
     };
     if !matches!(found.outcome, Outcome::Response { .. }) {
-        return Err(HttpError::BadExchange { exchange: found.id.clone(), why: "it got no response; send again" });
+        return Err(HttpError::ExchangeNoResponse { exchange: found.id.clone() });
     }
     Ok(found)
 }

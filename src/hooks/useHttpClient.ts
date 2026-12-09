@@ -52,6 +52,7 @@ import {
   type HttpRequest,
 } from "../lib/httpClient";
 import { useStoredState } from "./useStoredState";
+import { errorText } from "../lib/i18n";
 
 /** A request's state on the page: its last answer, whether it is out now, and a refusal before sending. */
 export type Sent = { busy: boolean; view?: HttpResponseView; notSent?: string };
@@ -464,7 +465,7 @@ export function useHttpClient(historyShown = false) {
           // A pre-request script that failed keeps what it had written.
           void reloadVariables();
           // Refused before sending — a variable nowhere, a body kept from Postman: the last answer stays.
-          if (current()) setNotSent((n) => ({ ...n, [id]: String(e) }));
+          if (current()) setNotSent((n) => ({ ...n, [id]: errorText(e) }));
         })
         .finally(() => {
           if (current()) setBusy((b) => ({ ...b, [id]: false }));

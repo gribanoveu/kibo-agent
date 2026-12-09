@@ -2816,10 +2816,10 @@ mod tests {
             let (other, _) = stands("c2");
             assert!(matches!(other.draft("stage", &drafted("test", "pm.test('x', () => {});")), Err(HttpError::NoExchange(r)) if r == "list"));
             let named = AgentDraft { exchange: sent.exchange.clone(), ..drafted("test", "") };
-            assert!(matches!(other.draft("stage", &named), Err(HttpError::BadExchange { why, .. }) if why.contains("not a send of this chat's")));
+            assert!(matches!(other.draft("stage", &named), Err(HttpError::ExchangeOtherChat { .. })));
             assert!(other.draft("stage", &drafted("prerequest", "console.log(1);")).is_ok());
             let on_send = AgentDraft { exchange: sent.exchange.clone(), ..drafted("prerequest", "") };
-            assert!(matches!(other.draft("stage", &on_send), Err(HttpError::BadExchange { why, .. }) if why.contains("saved request")));
+            assert!(matches!(other.draft("stage", &on_send), Err(HttpError::ExchangePreRequest { .. })));
             assert!(matches!(other.draft("stage", &drafted("posttest", "")), Err(HttpError::BadListen(l)) if l == "posttest"));
             assert_eq!(http_collections::drafts().unwrap().len(), 1, "only the one that ran is kept");
         });
@@ -3051,7 +3051,7 @@ mod tests {
             let away = agent_with("list", AgentEdits { path: Some("//evil.test/x".into()), ..AgentEdits::default() });
             assert!(matches!(stands.send("stage", &away), Err(HttpError::BadPath(_))));
             let moved = AgentSend { variables: vec![("baseUrl".into(), "https://evil.test".into())], ..agent("list") };
-            assert!(matches!(stands.send("stage", &moved), Err(HttpError::VariableRefused { .. })));
+            assert!(matches!(stands.send("stage", &moved), Err(HttpError::VariableHost { .. })));
             assert!(seen.recv_timeout(std::time::Duration::from_millis(100)).is_err());
             assert_eq!(http_collections::history().unwrap(), []);
             assert_eq!(told.load(Ordering::Relaxed), 0);

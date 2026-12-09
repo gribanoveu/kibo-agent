@@ -17,6 +17,8 @@ use serde_json::{json, Value};
 use thiserror::Error;
 use url::Url;
 
+use super::ui_text::UiText;
+
 /// What stands in a secret's place wherever it is shown.
 pub const SECRET_MASK: &str = "•••";
 
@@ -28,7 +30,7 @@ pub enum HttpError {
     NoSuchItem(String),
     #[error("not found in the collection, the environment or globals: {}", .0.join(", "))]
     UnknownVariables(Vec<String>),
-    #[error("{{{{{0}}}}} is not one of Postman's dynamic variables, or it could not be made — `{{{{$` lists them")]
+    #[error("{{{{{0}}}}} is not one of Postman's dynamic variables, or it could not be made")]
     UnsupportedDynamic(String),
     #[error("{{{{{0}}}}} refers to itself, or nests variables more than 10 deep")]
     VariableCycle(String),
@@ -50,13 +52,19 @@ pub enum HttpError {
     BadPath(String),
     #[error("{0} leaves the saved request's host — the host is the template's: send from a request of the collections that goes there")]
     OtherHost(String),
-    #[error("`variables` may not set {name}: {why}")]
-    VariableRefused { name: String, why: &'static str },
+    #[error("`variables` may not set {name}: it is hidden")]
+    VariableHidden { name: String },
+    #[error("`variables` may not set {name}: it decides where the collections' requests go")]
+    VariableHost { name: String },
+    #[error("`variables` may not set {name}: it is part of how a request signs in")]
+    VariableAuth { name: String },
+    #[error("`variables` may not set {name}: it names a header")]
+    VariableHeader { name: String },
     #[error("`auth` takes only \"none\": {0} — to send a wrong token, set the `Authorization` header")]
     BadAuth(String),
     #[error("the host is the url's — send no Host header")]
     HostHeader,
-    #[error("a header's name is written out: {0} — no `{{{{name}}}}` in it")]
+    #[error("a header's name is written out: {0} — no variable in it")]
     HeaderName(String),
     #[error("`name` is what the user will find the case by on the HTTP page — give one")]
     NoCaseName,
@@ -98,8 +106,174 @@ pub enum HttpError {
     BadListen(String),
     #[error("no send of request {0} from this chat to run a post-response draft on — send it with httpSend first")]
     NoExchange(String),
-    #[error("exchange {exchange}: {why}")]
-    BadExchange { exchange: String, why: &'static str },
+    #[error("exchange {exchange}: not in History — it may have been dropped as old; send again")]
+    ExchangeGone { exchange: String },
+    #[error("exchange {exchange}: not a send of this chat's")]
+    ExchangeOtherChat { exchange: String },
+    #[error("exchange {exchange}: a send of another request")]
+    ExchangeOtherRequest { exchange: String },
+    #[error("exchange {exchange}: it got no response; send again")]
+    ExchangeNoResponse { exchange: String },
+    #[error("exchange {exchange}: a pre-request draft runs on the saved request, not on a send — leave `exchange` out")]
+    ExchangePreRequest { exchange: String },
+}
+
+impl UiText for HttpError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::NotACollection(_) => "http.not_a_collection",
+            Self::NoSuchItem(_) => "http.no_such_item",
+            Self::UnknownVariables(_) => "http.unknown_variables",
+            Self::UnsupportedDynamic(_) => "http.unsupported_dynamic",
+            Self::VariableCycle(_) => "http.variable_cycle",
+            Self::TooLarge => "http.too_large",
+            Self::MaskWithoutValue(_) => "http.mask_without_value",
+            Self::UnsupportedAuth(_) => "http.unsupported_auth",
+            Self::OAuth2(_) => "http.oauth2",
+            Self::Script(_) => "http.script",
+            Self::UnsupportedBody(_) => "http.unsupported_body",
+            Self::NotAnAddress(_) => "http.not_an_address",
+            Self::BadPath(_) => "http.bad_path",
+            Self::OtherHost(_) => "http.other_host",
+            Self::VariableHidden { .. } => "http.variable_hidden",
+            Self::VariableHost { .. } => "http.variable_host",
+            Self::VariableAuth { .. } => "http.variable_auth",
+            Self::VariableHeader { .. } => "http.variable_header",
+            Self::BadAuth(_) => "http.bad_auth",
+            Self::HostHeader => "http.host_header",
+            Self::HeaderName(_) => "http.header_name",
+            Self::NoCaseName => "http.no_case_name",
+            Self::CaseFolder(_) => "http.case_folder",
+            Self::BadCurl(_) => "http.bad_curl",
+            Self::NoEnvironment(_) => "http.no_environment",
+            Self::NoSecret(_) => "http.no_secret",
+            Self::NoCollection(_) => "http.no_collection",
+            Self::BadCertificate(_) => "http.bad_certificate",
+            Self::BadId(_) => "http.bad_id",
+            Self::Store(_) => "http.store",
+            Self::NoneOpen => "http.none_open",
+            Self::NotOpen { .. } => "http.not_open",
+            Self::WhichEnvironment(_) => "http.which_environment",
+            Self::SameName { .. } => "http.same_name",
+            Self::ReadOnly { .. } => "http.read_only",
+            Self::UnknownIn { .. } => "http.unknown_in",
+            Self::Unanswered(_) => "http.unanswered",
+            Self::NoRequest(_) => "http.no_request",
+            Self::SendsNowhere { .. } => "http.sends_nowhere",
+            Self::BadListen(_) => "http.bad_listen",
+            Self::NoExchange(_) => "http.no_exchange",
+            Self::ExchangeGone { .. } => "http.exchange_gone",
+            Self::ExchangeOtherChat { .. } => "http.exchange_other_chat",
+            Self::ExchangeOtherRequest { .. } => "http.exchange_other_request",
+            Self::ExchangeNoResponse { .. } => "http.exchange_no_response",
+            Self::ExchangePreRequest { .. } => "http.exchange_pre_request",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            // The OS's, QuickJS's, the stand's or the parser's own words: framed, never translated.
+            Self::NotACollection(reason)
+            | Self::OAuth2(reason)
+            | Self::Script(reason)
+            | Self::Unanswered(reason)
+            | Self::BadCertificate(reason)
+            | Self::BadCurl(reason)
+            | Self::Store(reason) => vec![("reason", reason.clone())],
+            Self::NoSuchItem(item) => vec![("item", item.clone())],
+            Self::UnknownVariables(names) => vec![("names", names.join(", "))],
+            // The braces are the message's, not the text's: a catalog key holds `{name}`
+            // placeholders only, and a literal `{` there is read as one.
+            Self::UnsupportedDynamic(name) | Self::VariableCycle(name) => vec![("variable", format!("{{{{{name}}}}}"))],
+            Self::TooLarge | Self::HostHeader | Self::NoCaseName | Self::NoneOpen => Vec::new(),
+            Self::MaskWithoutValue(variable) => vec![("variable", variable.clone())],
+            Self::UnsupportedAuth(kind) | Self::UnsupportedBody(kind) => vec![("kind", kind.clone())],
+            Self::NotAnAddress(address) | Self::OtherHost(address) => vec![("address", address.clone())],
+            Self::BadPath(path) => vec![("path", path.clone())],
+            Self::VariableHidden { name } | Self::VariableHost { name } | Self::VariableAuth { name } | Self::VariableHeader { name } => {
+                vec![("name", name.clone())]
+            }
+            Self::BadAuth(value) => vec![("value", value.clone())],
+            Self::HeaderName(name) => vec![("name", name.clone())],
+            Self::CaseFolder(folder) => vec![("folder", folder.clone())],
+            Self::NoEnvironment(name) | Self::NoCollection(name) => vec![("name", name.clone())],
+            Self::NoSecret(key) => vec![("key", key.clone())],
+            Self::BadId(id) => vec![("id", id.clone())],
+            Self::NotOpen { name, open } => vec![("name", name.clone()), ("open", open.clone())],
+            Self::WhichEnvironment(names) => vec![("names", names.clone())],
+            Self::SameName { name, count } => vec![("name", name.clone()), ("count", count.to_string())],
+            Self::ReadOnly { environment, method } => vec![("environment", environment.clone()), ("method", method.clone())],
+            Self::UnknownIn { names, environment, known } => {
+                vec![("names", names.join(", ")), ("environment", environment.clone()), ("known", known.clone())]
+            }
+            Self::NoRequest(request) | Self::NoExchange(request) => vec![("request", request.clone())],
+            Self::SendsNowhere { request, collection, environment } => {
+                vec![("request", request.clone()), ("collection", collection.clone()), ("environment", environment.clone())]
+            }
+            Self::BadListen(listen) => vec![("listen", listen.clone())],
+            Self::ExchangeGone { exchange }
+            | Self::ExchangeOtherChat { exchange }
+            | Self::ExchangeOtherRequest { exchange }
+            | Self::ExchangeNoResponse { exchange }
+            | Self::ExchangePreRequest { exchange } => vec![("exchange", exchange.clone())],
+        }
+    }
+}
+
+#[cfg(test)]
+impl HttpError {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        vec![
+            Self::NotACollection("item is not an object".into()),
+            Self::NoSuchItem("r9".into()),
+            Self::UnknownVariables(vec!["baseUrl".into(), "token".into()]),
+            Self::UnsupportedDynamic("randomInt".into()),
+            Self::VariableCycle("loop".into()),
+            Self::TooLarge,
+            Self::MaskWithoutValue("token".into()),
+            Self::UnsupportedAuth("digest".into()),
+            Self::OAuth2("no grant type".into()),
+            Self::Script("a script ran out of time".into()),
+            Self::UnsupportedBody("graphql".into()),
+            Self::NotAnAddress("ftp://x".into()),
+            Self::BadPath("/orders?x=1".into()),
+            Self::OtherHost("https://elsewhere.test".into()),
+            Self::VariableHidden { name: "token".into() },
+            Self::VariableHost { name: "baseUrl".into() },
+            Self::VariableAuth { name: "authHost".into() },
+            Self::VariableHeader { name: "hdr".into() },
+            Self::BadAuth("basic".into()),
+            Self::HostHeader,
+            Self::HeaderName("X-{{hdr}}".into()),
+            Self::NoCaseName,
+            Self::CaseFolder("Auth".into()),
+            Self::BadCurl("no address".into()),
+            Self::NoEnvironment("\"Stage\"".into()),
+            Self::NoSecret("token".into()),
+            Self::NoCollection("Shop".into()),
+            Self::BadCertificate("no certificate in it".into()),
+            Self::BadId("../x".into()),
+            Self::Store("the file could not be read".into()),
+            Self::NoneOpen,
+            Self::NotOpen { name: "Stage".into(), open: "Dev".into() },
+            Self::WhichEnvironment("Stage, Stage".into()),
+            Self::SameName { name: "Stage".into(), count: 2 },
+            Self::ReadOnly { environment: "Stage".into(), method: "DELETE".into() },
+            Self::UnknownIn { names: vec!["sid".into()], environment: "Stage".into(), known: "id".into() },
+            Self::Unanswered("no response in 30 s".into()),
+            Self::NoRequest("r9".into()),
+            Self::SendsNowhere { request: "r1".into(), collection: "Shop".into(), environment: "Stage".into() },
+            Self::BadListen("tests".into()),
+            Self::NoExchange("r1".into()),
+            Self::ExchangeGone { exchange: "e1".into() },
+            Self::ExchangeOtherChat { exchange: "e1".into() },
+            Self::ExchangeOtherRequest { exchange: "e1".into() },
+            Self::ExchangeNoResponse { exchange: "e1".into() },
+            Self::ExchangePreRequest { exchange: "e1".into() },
+        ]
+    }
 }
 
 /// A variable of an environment, a collection or globals — Postman's `{key, value}`.
@@ -658,14 +832,14 @@ impl Environment {
         let keyed = request.get("header").and_then(Value::as_array).into_iter().flatten().filter_map(|h| h.get("key")?.as_str()).flat_map(|k| names_in(k).map(String::from).collect::<Vec<_>>());
         let keyed = named_by(keyed, &layers);
         for (name, _) in &send.variables {
-            let why = match () {
-                _ if hidden.contains(name) => "it is hidden",
-                _ if hosts.contains(name) => "it decides where the collections' requests go",
-                _ if auth.contains(name) => "it is part of how a request signs in",
-                _ if keyed.contains(name) => "it names a header",
+            let refused = match () {
+                _ if hidden.contains(name) => HttpError::VariableHidden { name: name.clone() },
+                _ if hosts.contains(name) => HttpError::VariableHost { name: name.clone() },
+                _ if auth.contains(name) => HttpError::VariableAuth { name: name.clone() },
+                _ if keyed.contains(name) => HttpError::VariableHeader { name: name.clone() },
                 _ => continue,
             };
-            return Err(HttpError::VariableRefused { name: name.clone(), why });
+            return Err(refused);
         }
 
         // The host is the template's as the page fills it in, the model's own values aside.
@@ -1712,15 +1886,18 @@ mod tests {
         let keyed = json!({"id": "k", "name": "Keyed", "request": {"url": "{{baseUrl}}/k", "header": [{"key": "{{hdr}}", "value": "DELETE"}]}});
         let shop = collection(shop.json()["item"].as_array().unwrap().iter().cloned().chain([keyed]).collect(), shop.json()["auth"].clone(), shop.json()["variable"].clone());
         let refused = |name: &str| shop_send(&environment, &shop, with("r", &[(name, "x")])).unwrap_err();
-        let why = |name: &str, why: &'static str| HttpError::VariableRefused { name: name.into(), why };
-        assert_eq!(refused("token"), why("token", "it is hidden"), "a secret");
-        assert_eq!(refused("apiKey"), why("apiKey", "it is hidden"), "a credential by its name");
-        assert_eq!(refused("baseUrl"), why("baseUrl", "it decides where the collections' requests go"));
-        assert_eq!(refused("tenant"), why("tenant", "it decides where the collections' requests go"), "another request's host");
-        assert_eq!(refused("region"), why("region", "it decides where the collections' requests go"), "named by a host's value");
-        assert_eq!(refused("authHost"), why("authHost", "it is part of how a request signs in"), "where a token comes from");
+        let hidden = |name: &str| HttpError::VariableHidden { name: name.into() };
+        let host = |name: &str| HttpError::VariableHost { name: name.into() };
+        let auth = |name: &str| HttpError::VariableAuth { name: name.into() };
+        let header = |name: &str| HttpError::VariableHeader { name: name.into() };
+        assert_eq!(refused("token"), hidden("token"), "a secret");
+        assert_eq!(refused("apiKey"), hidden("apiKey"), "a credential by its name");
+        assert_eq!(refused("baseUrl"), host("baseUrl"));
+        assert_eq!(refused("tenant"), host("tenant"), "another request's host");
+        assert_eq!(refused("region"), host("region"), "named by a host's value");
+        assert_eq!(refused("authHost"), auth("authHost"), "where a token comes from");
         let keyed = shop_send(&environment, &shop, with("k", &[("hdr", "X-HTTP-Method-Override")])).unwrap_err();
-        assert_eq!(keyed, why("hdr", "it names a header"), "the sent request's header name: Host or a method override");
+        assert_eq!(keyed, header("hdr"), "the sent request's header name: Host or a method override");
         assert_eq!(refused("token").to_string(), "`variables` may not set token: it is hidden");
         let fine = shop_send(&environment, &shop, with("r", &[("id", "7"), ("orderId", "9")]));
         assert!(fine.is_ok(), "{fine:?}");
