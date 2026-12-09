@@ -61,6 +61,10 @@ pub fn merged(notes: &[String]) -> String {
 /// cap is not dropped: it waits for the user's next message.
 pub const MAX_WOKEN_TURNS: u32 = 3;
 
+/// How long a window is waited for to take an offered turn before the
+/// executor starts it without one.
+pub const OFFER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Why a turn could not be started.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum WakeError {
@@ -79,6 +83,15 @@ pub trait WakePort: Send + Sync {
     /// Whether `chat` still has journal rows the window has not folded into
     /// its record.
     fn unsettled(&self, chat: &str) -> bool;
+    /// Offers the turn to whatever may take it over — a window, today — and
+    /// answers with the id the turn will run under. `count` is how many
+    /// helpers the note tells of.
+    fn offer(&self, chat: &str, note: &str, count: u32) -> Result<String, WakeError>;
+    /// Whether the turn offered under `turn_id` has been taken over.
+    fn taken(&self, turn_id: &str) -> bool;
+    /// Takes an offer back unless it has been taken over: `false` when one
+    /// got there first.
+    fn withdraw(&self, turn_id: &str) -> bool;
     /// Starts a turn of `chat` with `note` as the user's message, and returns
     /// when it ends. `count` is how many helpers the note tells of.
     fn start(&self, chat: &str, note: &str, count: u32) -> Result<(), WakeError>;

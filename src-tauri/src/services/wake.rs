@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use crate::domain::wake::{self, Finished, WakeError, WakePort, MAX_WOKEN_TURNS};
+use crate::domain::wake::{self, Finished, WakeError, WakePort, MAX_WOKEN_TURNS, OFFER_TIMEOUT};
 
 /// How often a chat that is busy or unsettled is looked at again. A chat's
 /// freedom is only observable by asking — nothing signals it.
@@ -58,11 +58,11 @@ pub struct Wake {
 
 impl Wake {
     pub fn new(port: Arc<dyn WakePort>) -> Result<Self, std::io::Error> {
-        Self::paced(port, TICK, SETTLE_TIMEOUT)
+        Self::paced(port, TICK, SETTLE_TIMEOUT, OFFER_TIMEOUT)
     }
 
     /// With the executor's own pace, for a test that must not wait seconds.
-    pub(crate) fn paced(port: Arc<dyn WakePort>, tick: Duration, settle: Duration) -> Result<Self, std::io::Error> {
+    pub(crate) fn paced(port: Arc<dyn WakePort>, tick: Duration, settle: Duration, offer: Duration) -> Result<Self, std::io::Error> {
         let shared = Arc::new(Shared {
             port,
             state: Mutex::new(State::default()),
@@ -70,7 +70,7 @@ impl Wake {
             stop: AtomicBool::new(false),
         });
         let worker = Arc::clone(&shared);
-        std::thread::Builder::new().name("wake".to_string()).spawn(move || work(&worker, tick, settle))?;
+        std::thread::Builder::new().name("wake".to_string()).spawn(move || work(&worker, tick, settle, offer))?;
         Ok(Self { shared })
     }
 
@@ -97,7 +97,7 @@ impl Drop for Wake {
     }
 }
 
-fn work(shared: &Arc<Shared>, tick: Duration, settle: Duration) {
+fn work(shared: &Arc<Shared>, tick: Duration, settle: Duration, offer: Duration) {
     loop {
         let chats: Vec<String> = {
             let state = shared.state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -108,7 +108,7 @@ fn work(shared: &Arc<Shared>, tick: Duration, settle: Duration) {
         };
         let mut delivered = false;
         for chat in &chats {
-            delivered |= deliver(shared, chat, settle);
+            delivered |= deliver(shared, chat, tick, settle, offer);
         }
         // Nothing went out: a chat is busy, unsettled, held by the cap — or
         // there is nothing pending at all. Either way, wait to be told or
@@ -123,9 +123,9 @@ fn work(shared: &Arc<Shared>, tick: Duration, settle: Duration) {
     }
 }
 
-/// Starts `chat`'s turn if the chat is free, settled and under the cap; says
-/// whether it did.
-fn deliver(shared: &Arc<Shared>, chat: &str, settle: Duration) -> bool {
+/// Offers `chat`'s turn to a window, waits for one to take it over, and
+/// starts it without a window when none does; says whether a turn started.
+fn deliver(shared: &Arc<Shared>, chat: &str, tick: Duration, settle: Duration, offer: Duration) -> bool {
     let (taken, note, count) = {
         let mut state = shared.state.lock().unwrap_or_else(PoisonError::into_inner);
         if !state.pending.contains_key(chat) {
@@ -160,6 +160,45 @@ fn deliver(shared: &Arc<Shared>, chat: &str, settle: Duration) -> bool {
         *state.woken.entry(chat.to_string()).or_default() += 1;
         (taken, wake::merged(&notes), notes.len() as u32)
     };
+    // A window is offered the turn first: it draws the turn and saves it as
+    // it saves its own.
+    let turn_id = match shared.port.offer(chat, &note, count) {
+        Ok(turn_id) => turn_id,
+        Err(error) => {
+            shared.refused(chat.to_string(), taken, error);
+            return false;
+        }
+    };
+    // The executor waits for one to take it: not longer than `offer`, and
+    // not while the chat is busy with something else.
+    let poll = tick.min(Duration::from_millis(20));
+    let deadline = Instant::now() + offer;
+    let mut adopted = false;
+    while Instant::now() < deadline {
+        if shared.port.busy(chat) {
+            break;
+        }
+        if shared.port.taken(&turn_id) {
+            adopted = true;
+            break;
+        }
+        std::thread::sleep(poll);
+    }
+    // Taken since the last look: the offer is taken back in one question, so
+    // that a window cannot run it after the executor has decided it will.
+    if !adopted && !shared.port.withdraw(&turn_id) {
+        adopted = true;
+    }
+    if adopted {
+        // The window runs it, and answers for it.
+        return true;
+    }
+    // Nobody took it, and a turn of the user's came in the meantime: the
+    // wake waits for the next gap.
+    if shared.port.busy(chat) {
+        shared.refused(chat.to_string(), taken, WakeError::Busy);
+        return false;
+    }
     // The turn runs on a thread of its own: it lasts minutes, and another
     // chat's wake must not wait for it.
     let port = Arc::clone(&shared.port);
@@ -193,9 +232,16 @@ mod tests {
         refuse: AtomicBool,
         /// Answer `Busy` to a start, though nothing said the chat was busy.
         start_busy: AtomicBool,
+        /// A window takes every offer at once.
+        takes: AtomicBool,
+        /// Answer `Busy` to an offer, though nothing said the chat was busy.
+        offer_busy: AtomicBool,
         /// How many times a start was asked for, whatever came of it.
         asked: AtomicUsize,
         started: Mutex<Vec<(String, String)>>,
+        offered: Mutex<Vec<(String, String)>>,
+        /// How many offers the executor took back.
+        withdrawn: AtomicUsize,
     }
 
     impl WakePort for Fake {
@@ -204,6 +250,21 @@ mod tests {
         }
         fn unsettled(&self, _: &str) -> bool {
             self.unsettled.load(Ordering::SeqCst)
+        }
+        fn offer(&self, chat: &str, note: &str, _count: u32) -> Result<String, WakeError> {
+            if self.offer_busy.load(Ordering::SeqCst) {
+                return Err(WakeError::Busy);
+            }
+            let mut offered = self.offered.lock().unwrap();
+            offered.push((chat.to_string(), note.to_string()));
+            Ok(format!("{chat}/wake-{}", offered.len()))
+        }
+        fn taken(&self, _: &str) -> bool {
+            self.takes.load(Ordering::SeqCst)
+        }
+        fn withdraw(&self, _: &str) -> bool {
+            self.withdrawn.fetch_add(1, Ordering::SeqCst);
+            !self.takes.load(Ordering::SeqCst)
         }
         fn start(&self, chat: &str, note: &str, _count: u32) -> Result<(), WakeError> {
             self.asked.fetch_add(1, Ordering::SeqCst);
@@ -227,7 +288,8 @@ mod tests {
     }
 
     fn executor(fake: &Arc<Fake>) -> Wake {
-        Wake::paced(Arc::clone(fake) as Arc<dyn WakePort>, Duration::from_millis(5), Duration::from_millis(150)).expect("the thread starts")
+        Wake::paced(Arc::clone(fake) as Arc<dyn WakePort>, Duration::from_millis(5), Duration::from_millis(150), Duration::from_millis(5))
+            .expect("the thread starts")
     }
 
     fn started(fake: &Fake) -> Vec<(String, String)> {
@@ -391,6 +453,15 @@ mod tests {
             fn unsettled(&self, _: &str) -> bool {
                 false
             }
+            fn offer(&self, chat: &str, _: &str, _: u32) -> Result<String, WakeError> {
+                Ok(format!("{chat}/wake-1"))
+            }
+            fn taken(&self, _: &str) -> bool {
+                false
+            }
+            fn withdraw(&self, _: &str) -> bool {
+                true
+            }
             fn start(&self, chat: &str, _: &str, _: u32) -> Result<(), WakeError> {
                 self.started.lock().unwrap().push(chat.to_string());
                 if chat == "a" {
@@ -403,7 +474,8 @@ mod tests {
             }
         }
         let fake = Arc::new(Slow { gate: Mutex::new(false), opened: Condvar::new(), started: Mutex::new(Vec::new()) });
-        let wake = Wake::paced(Arc::clone(&fake) as Arc<dyn WakePort>, Duration::from_millis(5), Duration::from_millis(150)).expect("the thread starts");
+        let wake =
+            Wake::paced(Arc::clone(&fake) as Arc<dyn WakePort>, Duration::from_millis(5), Duration::from_millis(150), Duration::from_millis(5)).expect("the thread starts");
         let helper = |chat: &str| Finished { chat: chat.into(), agent: 1, task: "where is X".into(), outcome: Outcome::Answered("X is nowhere".into()) };
 
         wake.finished(helper("a"));
@@ -444,5 +516,79 @@ mod tests {
         wake.finished(answered(1));
         assert!(until(|| started(&fake).len() == 1));
         drop(wake);
+    }
+
+    /// A window that takes the offer runs the turn: the executor starts none
+    /// of its own, and the turn counts as one the chat started by itself.
+    #[test]
+    fn a_turn_a_window_takes_is_not_started_again() {
+        let fake = Arc::new(Fake::default());
+        fake.takes.store(true, Ordering::SeqCst);
+        let wake =
+            Wake::paced(Arc::clone(&fake) as Arc<dyn WakePort>, Duration::from_millis(5), Duration::from_millis(150), Duration::from_millis(300)).expect("the thread starts");
+        wake.finished(answered(1));
+        assert!(until(|| fake.offered.lock().unwrap().len() == 1), "the turn is offered");
+        // Well past the executor's wait: it never asks to take back an offer a window has taken.
+        std::thread::sleep(Duration::from_millis(350));
+        assert_eq!(fake.withdrawn.load(Ordering::SeqCst), 0, "the executor does not wait out its timeout for a window that has taken the turn");
+        pause();
+        assert!(started(&fake).is_empty() && fake.asked.load(Ordering::SeqCst) == 0, "the window runs it: {:?}", started(&fake));
+
+        // And it counts: the cap holds what comes next.
+        for agent in 2..=MAX_WOKEN_TURNS {
+            wake.finished(answered(agent));
+            assert!(until(|| fake.offered.lock().unwrap().len() == agent as usize), "turn {agent}");
+        }
+        wake.finished(answered(4));
+        pause();
+        assert_eq!(fake.offered.lock().unwrap().len(), MAX_WOKEN_TURNS as usize, "the cap holds the fourth");
+    }
+
+    /// A window that takes the offer after the executor's last look has it
+    /// all the same: the offer is taken back in one question.
+    #[test]
+    fn an_offer_taken_after_the_last_look_is_not_started_again() {
+        let fake = Arc::new(Fake::default());
+        // No time to look at all: the executor goes straight to taking the offer back.
+        let wake =
+            Wake::paced(Arc::clone(&fake) as Arc<dyn WakePort>, Duration::from_millis(5), Duration::from_millis(150), Duration::ZERO).expect("the thread starts");
+        fake.takes.store(true, Ordering::SeqCst);
+        wake.finished(answered(1));
+        assert!(until(|| fake.offered.lock().unwrap().len() == 1), "the turn is offered");
+        pause();
+        assert_eq!(fake.withdrawn.load(Ordering::SeqCst), 1, "it asked once, and was answered");
+        assert!(started(&fake).is_empty() && fake.asked.load(Ordering::SeqCst) == 0, "the window got there first: {:?}", started(&fake));
+    }
+
+    /// A turn of the user's that starts while the turn is on offer sends the
+    /// wake back to wait; when the chat is free again, the turn starts.
+    #[test]
+    fn a_chat_that_goes_busy_while_the_turn_is_on_offer_keeps_the_wake() {
+        let fake = Arc::new(Fake::default());
+        let wake =
+            Wake::paced(Arc::clone(&fake) as Arc<dyn WakePort>, Duration::from_millis(5), Duration::from_millis(150), Duration::from_millis(300)).expect("the thread starts");
+        wake.finished(answered(1));
+        assert!(until(|| fake.offered.lock().unwrap().len() == 1), "the turn is offered");
+        fake.busy.store(true, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(fake.withdrawn.load(Ordering::SeqCst), 1, "the offer is taken back at once: the wake waits for the next gap");
+        assert!(started(&fake).is_empty(), "a running turn is not interrupted, or started beside: {:?}", started(&fake));
+        fake.busy.store(false, Ordering::SeqCst);
+        assert!(until(|| started(&fake).len() == 1), "the wake waited: {:?}", started(&fake));
+    }
+
+    /// An offer refused for busyness — a chat taken between the question and
+    /// the offer — is not a turn started: the wake waits for the next gap.
+    #[test]
+    fn a_turn_no_window_takes_is_kept_when_the_offer_is_refused_as_busy() {
+        let fake = Arc::new(Fake::default());
+        fake.offer_busy.store(true, Ordering::SeqCst);
+        let wake = executor(&fake);
+        wake.finished(answered(1));
+        pause();
+        assert!(started(&fake).is_empty() && fake.offered.lock().unwrap().is_empty(), "nothing was offered, nothing started");
+
+        fake.offer_busy.store(false, Ordering::SeqCst);
+        assert!(until(|| started(&fake).len() == 1), "the wake waited: {:?}", started(&fake));
     }
 }

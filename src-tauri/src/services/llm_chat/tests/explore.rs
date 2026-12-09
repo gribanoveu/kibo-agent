@@ -671,6 +671,15 @@ fn recording_helpers() -> (Arc<BackgroundHelpers>, Arc<Mutex<Vec<String>>>) {
         fn unsettled(&self, _: &str) -> bool {
             false
         }
+        fn offer(&self, chat: &str, _: &str, _: u32) -> Result<String, WakeError> {
+            Ok(format!("{chat}/wake-1"))
+        }
+        fn taken(&self, _: &str) -> bool {
+            false
+        }
+        fn withdraw(&self, _: &str) -> bool {
+            true
+        }
         fn start(&self, chat: &str, note: &str, _count: u32) -> Result<(), WakeError> {
             self.0.lock().unwrap().push(format!("{chat}: {note}"));
             Ok(())
@@ -678,7 +687,7 @@ fn recording_helpers() -> (Arc<BackgroundHelpers>, Arc<Mutex<Vec<String>>>) {
     }
     let told = Arc::new(Mutex::new(Vec::new()));
     let wake = Arc::new(
-        crate::services::wake::Wake::paced(Arc::new(Recorder(Arc::clone(&told))), std::time::Duration::from_millis(5), std::time::Duration::from_millis(50))
+        crate::services::wake::Wake::paced(Arc::new(Recorder(Arc::clone(&told))), std::time::Duration::from_millis(5), std::time::Duration::from_millis(50), std::time::Duration::from_millis(5))
             .expect("the wake thread starts"),
     );
     (Arc::new(BackgroundHelpers::new(Some(wake))), told)

@@ -500,6 +500,13 @@ pub enum ChatEventPayload {
     /// window's meter estimates it between turns — sent before each round so
     /// the meter fills while the turn works, not only once it ends.
     ContextEstimate(crate::domain::compaction::ContextUsage),
+    /// A turn the app is about to start on its own: something it left running
+    /// has answered. Outside any turn's sequence, like `CommandOutput` — it
+    /// is sent before the turn exists, and `turnId` is the one the turn will
+    /// run under. A window that takes the turn over subscribes to that id and
+    /// then asks for it; nobody has to.
+    #[serde(rename_all = "camelCase")]
+    TurnStarted { chat_id: String, count: u32 },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

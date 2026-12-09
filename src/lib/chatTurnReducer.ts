@@ -144,6 +144,17 @@ export function liveSpeed(state: TurnState, now: number): number | null {
 }
 
 /**
+ * The notice a turn the app started on its own opens with. It is also what
+ * counts that turn — the place of the question it has none of.
+ */
+export const WOKEN = "ui.chat.woken";
+
+/** What opens a turn: the user's question, or the notice of one nobody asked for. */
+function opensTurn(block: Block): boolean {
+  return block.kind === "user" || (block.kind === "notice" && block.code === WOKEN);
+}
+
+/**
  * Stops the clock: the time since `runningSince` is added to the message that
  * started the turn. Every way a stretch of work ends goes through here — a
  * pause for approval, the end, a failure.
@@ -152,6 +163,9 @@ function stopClock(state: TurnState, now: number): TurnState {
   if (state.runningSince === null) return state;
   const spent = Math.max(0, now - state.runningSince);
   const at = state.blocks.map((b) => b.kind).lastIndexOf("user");
+  // A turn the app started on its own was asked for by nobody: its time goes
+  // on no message, and on the one before it would be a lie about that one.
+  if (state.blocks.map(opensTurn).lastIndexOf(true) !== at) return { ...state, runningSince: null };
   const blocks = state.blocks.map((block, i) =>
     i === at && block.kind === "user" ? { ...block, workedMs: (block.workedMs ?? 0) + spent } : block,
   );
@@ -161,6 +175,31 @@ function stopClock(state: TurnState, now: number): TurnState {
 /** The turn ended without an outcome — it failed on the way. */
 export function endTurn(state: TurnState, now = Date.now()): TurnState {
   return { ...compactionEnded(stopClock(state, now), null), status: "done" };
+}
+
+/**
+ * A turn the app started on its own, which this window took over: something
+ * it left running has answered, and the agent goes on with its work. No
+ * question opens it, so a notice says why the agent is speaking — and that
+ * notice takes the question's place in counting the turn, or this answer
+ * would join the paragraph the turn before left.
+ *
+ * `count` is how many helpers ended. The event cursor starts again, as it
+ * does for any turn.
+ */
+export function beginAdopted(state: TurnState, count = 1, now = Date.now()): TurnState {
+  return appendNotice(
+    {
+      ...state,
+      status: "running",
+      runningSince: now,
+      lastSeq: 0,
+      buffered: [],
+      estimate: null,
+      spent: 0,
+    },
+    { code: WOKEN, count },
+  );
 }
 
 /** A summary of the older history has been asked for: a card, under way. */
@@ -630,7 +669,7 @@ function setText(
  * it, including the ones restored from disk.
  */
 function textId(state: TurnState, kind: "message" | "reasoning", round: number) {
-  const turn = state.blocks.filter((block) => block.kind === "user").length;
+  const turn = state.blocks.filter(opensTurn).length;
   return `turn:${turn}:round:${round}:${kind}`;
 }
 

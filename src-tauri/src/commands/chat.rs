@@ -1594,6 +1594,15 @@ mod tests {
                 fn unsettled(&self, _: &str) -> bool {
                     false
                 }
+                fn offer(&self, chat: &str, _: &str, _: u32) -> Result<String, WakeError> {
+                    Ok(format!("{chat}/wake-1"))
+                }
+                fn taken(&self, _: &str) -> bool {
+                    false
+                }
+                fn withdraw(&self, _: &str) -> bool {
+                    true
+                }
                 fn start(&self, _: &str, note: &str, _count: u32) -> Result<(), WakeError> {
                     self.1.lock().unwrap().push(note.to_string());
                     Ok(())
@@ -1605,6 +1614,7 @@ mod tests {
                     Arc::new(Recorder(Arc::clone(&state), Arc::clone(&told))),
                     std::time::Duration::from_millis(5),
                     std::time::Duration::from_millis(50),
+                    std::time::Duration::from_millis(5),
                 )
                 .expect("the wake thread starts"),
             );

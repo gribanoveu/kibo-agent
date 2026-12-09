@@ -200,15 +200,18 @@ pub fn run() {
             // that wakes a chat when one of them finishes. The app is what
             // the executor starts a turn through; their folders stay busy
             // meanwhile, which the state of turns is told here.
+            let offers = std::sync::Arc::new(commands::wake::Offers::default());
             let port: std::sync::Arc<dyn domain::wake::WakePort> = std::sync::Arc::new(commands::wake::AppWake::new(
                 app.handle().clone(),
                 app.state::<std::sync::Arc<commands::agent_state::AgentState>>().inner().clone(),
+                std::sync::Arc::clone(&offers),
             ));
             let wake = std::sync::Arc::new(services::wake::Wake::new(port)?);
             let helpers = std::sync::Arc::new(services::llm_chat::background_helpers::BackgroundHelpers::new(Some(std::sync::Arc::clone(&wake))));
             app.state::<std::sync::Arc<commands::agent_state::AgentState>>().attach_helpers(std::sync::Arc::clone(&helpers));
             app.manage(helpers);
             app.manage(wake);
+            app.manage(offers);
             // The Assistant's board, for its `board` tool and the Board page.
             app.manage(std::sync::Arc::new(infra::board_store::Board::in_app_dir(
                 commands::board::board_event_sink(app.handle()),
@@ -301,6 +304,7 @@ pub fn run() {
             commands::chat::chat_start,
             commands::chat::chat_resume,
             commands::chat::chat_cancel,
+            commands::wake::chat_adopt_turn,
             commands::chat::chat_preview,
             commands::rewind::rewind_preview,
             commands::rewind::rewind_apply,

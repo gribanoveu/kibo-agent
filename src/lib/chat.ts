@@ -137,6 +137,8 @@ export type TurnEvent = { turnId: string; seq: number; round: number; targetId?:
   | { type: "mcpQuestionClosed"; payload: { id: string; action: McpAnswer["action"] } }
   | { type: "contextUsage"; payload: ChatUsage & { cause?: MissCause } }
   | { type: "contextEstimate"; payload: ContextUsage }
+  /** A turn the app is about to start on its own: something it left running has answered. `turnId` is the turn's, `chatId` the chat it belongs to. */
+  | { type: "turnStarted"; payload: { chatId: string; count: number } }
 );
 
 /**
@@ -436,6 +438,29 @@ export async function onTurnEvent(
   return listen<TurnEvent>(CHAT_TURN_EVENT, ({ payload }) => {
     if (payload.turnId === turnId) handler(payload);
   });
+}
+
+/** What the app offers before it starts a turn on its own: which chat, the turn's id, and how many helpers ended. */
+export type TurnStarted = { chatId: string; turnId: string; count: number };
+
+/**
+ * Subscribes to the turns the app starts on its own — a helper left running
+ * has answered, and the agent is about to go on with what it was doing.
+ *
+ * The window that takes one over calls `adoptTurn` with the turn's id; one
+ * that does not is not waited for, and the turn runs without it.
+ */
+export async function onTurnStarted(handler: (started: TurnStarted) => void): Promise<UnlistenFn> {
+  if (!inTauri()) return () => {};
+  return listen<TurnEvent>(CHAT_TURN_EVENT, ({ payload }) => {
+    if (payload.type === "turnStarted") handler({ ...payload.payload, turnId: payload.turnId });
+  });
+}
+
+/** Takes over a turn the app started on its own, and answers when it ends, pauses or is stopped — as `startChat` does. */
+export async function adoptTurn(turnId: string): Promise<Outcome> {
+  requireBackend();
+  return invoke<Outcome>("chat_adopt_turn", { turnId });
 }
 
 /** What a tool call came back with, in any turn. */

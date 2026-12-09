@@ -3,6 +3,7 @@ import { dropOpen, writtenChecklist, writtenPlan } from "../lib/plan";
 import { branchAt, branchPoints } from "../lib/branch";
 import { changesFrom, rewoundNotice } from "../lib/rewind";
 import {
+  adoptTurn,
   alwaysAllow,
   asTurnFailure,
   branchSummary,
@@ -14,6 +15,7 @@ import {
   type FileRewind,
   type LlmMessage,
   onTurnEvent,
+  onTurnStarted,
   resumeChat,
   rewindApply,
   rewindPreview,
@@ -34,6 +36,7 @@ import {
   acceptOutcome,
   appendNotice,
   appendUserMessage,
+  beginAdopted,
   clearApproval,
   compactionEnded,
   compactionStarted,
@@ -645,6 +648,87 @@ export function useAgentTurn({
     },
     [activate, changed],
   );
+
+  /** Takes over a turn the app started on its own — a helper it left running
+      has answered, and the agent goes on with what it was doing.
+
+      A chat this window has not opened is loaded, not shown: a turn nobody
+      asked for must not take the user off the chat they are in. The sidebar
+      says that chat is working, and that it has finished. */
+  const adopt = useCallback(
+    async (chatId: string, id: string, count: number) => {
+      let session = sessions.current.get(chatId);
+      if (!session || session.stale) {
+        try {
+          const { record, paused } = await loadChat(chatId);
+          // A chat the agent went on with is read afresh, as `open` reads it.
+          session = session?.stale ? restored(record, paused) : sessions.current.get(chatId) ?? restored(record, paused);
+          sessions.current.set(chatId, session);
+        } catch {
+          // No chat to take over here: the backend starts the turn itself.
+          return;
+        }
+      }
+      // Busy since the offer — the user wrote, or the turn is already ours.
+      if (session.turn.status === "running" || session.turn.status === "awaitingApproval") return;
+      const before = session.turn;
+      // What the window still owes the record, should the backend refuse.
+      const was = { unsaved: session.unsaved, lastTurn: session.lastTurn, error: session.error, turnStart: session.turnStart, pausedTurnId: session.pausedTurnId };
+      session.error = null;
+      session.unsaved = true;
+      session.turnStart = before.blocks.length;
+      // The turn's id is the backend's: its events come under it, and the
+      // save that ends it folds that turn's journal.
+      session.pausedTurnId = id;
+      session.lastTurn = null;
+      setTurn(session, (state) => beginAdopted(state, count));
+      changed(session, true);
+      try {
+        // Subscribed before asking: an event sent before the call would be lost.
+        await listen(session, id);
+        finish(session, await adoptTurn(id));
+      } catch (e) {
+        const failure = asTurnFailure(e);
+        if (failure.recovery) {
+          // The turn ran and failed on the way: its work is kept, as a
+          // failed turn of the user's is.
+          fail(session, failure);
+          return;
+        }
+        // Refused: the backend did not wait for this window — it started the
+        // turn on its own, and saves it itself — or the chat went busy.
+        // Nothing of it is drawn here until the chat is opened again, and
+        // what the window owed the record before is still owed.
+        stop(session);
+        session.pending = [];
+        session.unsaved = was.unsaved;
+        session.lastTurn = was.lastTurn;
+        session.error = was.error;
+        session.turnStart = was.turnStart;
+        session.pausedTurnId = was.pausedTurnId;
+        // A window that has not seen what the chat went on with without it
+        // is told so: the chat is read afresh when it is next opened or
+        // taken over.
+        session.stale ||= isChanged(e);
+        setTurn(session, () => before);
+        changed(session, true);
+      }
+    },
+    [setTurn, listen, finish, fail, stop, changed],
+  );
+
+  useEffect(() => {
+    let live = true;
+    let off: (() => void) | null = null;
+    void onTurnStarted(({ chatId, turnId, count }) => void adopt(chatId, turnId, count)).then((un) => {
+      if (live) off = un;
+      else un();
+    });
+    return () => {
+      live = false;
+      off?.();
+    };
+  }, [adopt]);
 
   const reset = useCallback(() => {
     active.current.journaled = null;

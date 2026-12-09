@@ -3,6 +3,7 @@ import {
   acceptEvent,
   acceptOutcome,
   appendUserMessage,
+  beginAdopted,
   clearApproval,
   compactionEnded,
   compactionStarted,
@@ -646,6 +647,60 @@ describe("speed", () => {
     expect(liveSpeed(state, 5_000)).toBe(15);
     // Too early to say anything.
     expect(liveSpeed(state, 3_900)).toBeNull();
+  });
+});
+
+describe("a turn the app started on its own", () => {
+  const ended = (text: string) => ({ status: "done" as const, value: { text, truncated: false, todos: [], history: [] } });
+  const said = (state: TurnState, text: string, now: number) => {
+    seq = 0;
+    return acceptEvent(state, ev({ type: "delta", payload: { delta: text } }), now);
+  };
+
+  test("opens with a notice and counts its events from one", () => {
+    const state = beginAdopted(emptyTurn(), 2, 1000);
+    expect(state.status).toBe("running");
+    expect(state.runningSince).toBe(1000);
+    expect(state.blocks).toEqual([expect.objectContaining({ kind: "notice", code: "ui.chat.woken", count: 2 })]);
+
+    // The turn before left its cursor behind: carried over, every event of
+    // this one would look like a replay and the answer would never appear.
+    seq = 9;
+    expect(text(acceptEvent({ ...state, lastSeq: 9 }, ev({ type: "delta", payload: { delta: "answer" } })), "message")).toEqual(["answer"]);
+  });
+
+  /// No question opens it, so the answer must not join the paragraph the
+  /// turn before left — nor the one the turn after it writes.
+  test("keeps its own paragraph between two turns of the user's", () => {
+    let state = acceptOutcome(said(appendUserMessage(emptyTurn(), "fix it", 0), "first", 0), ended("first"), 3000);
+    state = acceptOutcome(said(beginAdopted(state, 1, 4000), "second", 4000), ended("second"), 9000);
+    state = acceptOutcome(said(appendUserMessage(state, "and now?", 10_000), "third", 10_000), ended("third"), 12_000);
+
+    expect(kinds(state)).toEqual(["user", "message", "notice", "message", "user", "message"]);
+    expect(text(state, "message")).toEqual(["first", "second", "third"]);
+  });
+
+  /// Its time is nobody's: charged to the question before it, it would say
+  /// that question took longer than it did.
+  test("charges its time to no message", () => {
+    let state = acceptOutcome(said(appendUserMessage(emptyTurn(), "fix it", 0), "first", 0), ended("first"), 3000);
+    state = acceptOutcome(said(beginAdopted(state, 1, 4000), "second", 4000), ended("second"), 9000);
+    expect(state.blocks[0]).toMatchObject({ kind: "user", workedMs: 3000 });
+    expect(state.runningSince).toBeNull();
+
+    state = acceptOutcome(said(appendUserMessage(state, "and now?", 10_000), "third", 10_000), ended("third"), 12_000);
+    expect(state.blocks.filter((b) => b.kind === "user").at(-1)).toMatchObject({ workedMs: 2000 });
+  });
+
+  /// The notice is saved with the chat, so a reopened one still counts it.
+  test("is counted again when the chat is reopened", () => {
+    const saved: Block[] = [
+      { kind: "user", id: "user:0", text: "fix it" },
+      { kind: "notice", id: "notice:1", text: "", code: "ui.chat.woken", count: 1 },
+      { kind: "message", id: "turn:2:round:1:message", round: 1, text: "first" },
+    ];
+    const state = said(beginAdopted(restoredTurn(saved), 1, 0), "second", 0);
+    expect(text(state, "message")).toEqual(["first", "second"]);
   });
 });
 
