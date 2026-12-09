@@ -43,7 +43,7 @@ import {
   type TurnState,
 } from "../lib/chatTurnReducer";
 import type { ChatActivity } from "../types";
-import { errorText } from "../lib/i18n";
+import { errorText, isUiError } from "../lib/i18n";
 
 // Every open conversation has its own session. The active one is drawn; the
 // others keep their subscriptions, histories and queues, and save themselves.
@@ -109,7 +109,16 @@ type Session = {
    * save folds that turn: a fresh id would journal the history twice.
    */
   pausedTurnId: string | null;
+  /**
+   * The agent went on with this chat on its own, and this window has not seen
+   * it: what it holds is older than the record. The backend refuses its starts
+   * and saves until the chat is opened again — and then it is read afresh.
+   */
+  stale: boolean;
 };
+
+/** Whether a refusal says the agent went on with this chat on its own. */
+const isChanged = (e: unknown) => isUiError(e) && e.code === "turn.changed";
 
 const fresh = (key: string = crypto.randomUUID()): Session => ({
   key,
@@ -142,6 +151,7 @@ const fresh = (key: string = crypto.randomUUID()): Session => ({
   folder: null,
   chatModel: null,
   pausedTurnId: null,
+  stale: false,
 });
 
 const restored = (record: ChatRecord, paused?: PausedCard | null): Session => {
@@ -398,6 +408,7 @@ export function useAgentTurn({
           })
           .catch((e) => {
             session.error = errorText(e);
+            session.stale ||= isChanged(e);
             changed(session);
           }),
       );
@@ -430,6 +441,7 @@ export function useAgentTurn({
           .then(() => savedRef.current?.())
           .catch((e) => {
             session.error = errorText(e);
+            session.stale ||= isChanged(e);
             changed(session);
           }),
       );
@@ -556,6 +568,7 @@ export function useAgentTurn({
         await listen(session, id);
         finish(session, await startChat(id, session.key, session.history, session.todos, session.plan, session.folder));
       } catch (e) {
+        session.stale ||= isChanged(e);
         fail(session, asTurnFailure(e));
       }
     },
@@ -606,7 +619,7 @@ export function useAgentTurn({
     async (id: string) => {
       const request = ++openRequest.current;
       const existing = sessions.current.get(id);
-      if (existing) {
+      if (existing && !existing.stale) {
         activate(existing);
         return true;
       }
@@ -617,7 +630,9 @@ export function useAgentTurn({
         if (request !== openRequest.current || openLoads.current.get(id) !== request) return true;
         openLoads.current.delete(id);
         // Two clicks may have loaded the same chat together; keep only one.
-        const session = sessions.current.get(id) ?? restored(record, paused);
+        // What this window held of a chat the agent went on with is older
+        // than the record: the record replaces it.
+        const session = existing?.stale ? restored(record, paused) : sessions.current.get(id) ?? restored(record, paused);
         sessions.current.set(id, session);
         activate(session);
       } catch (e) {
@@ -726,6 +741,7 @@ export function useAgentTurn({
         finish(session, await resumeChat(id, session.key, checkpoint, decisions, plan));
       } catch (e) {
         const failure = asTurnFailure(e);
+        session.stale ||= isChanged(e);
         if (failure.recovery) {
           // The turn ran past the card and then failed: its work is kept and
           // the card goes — deciding it again would run those calls twice.

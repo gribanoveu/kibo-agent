@@ -128,6 +128,8 @@ pub struct FolderHandles {
     /// The turn's journal: history after each completed round, so a crash
     /// does not take the turn's work. `None` under a mock runtime.
     pub journal: Option<Arc<dyn crate::domain::turn_journal::TurnJournal>>,
+    /// Where `explore` with `background` leaves its helper running.
+    pub background: Option<Arc<crate::services::llm_chat::background_helpers::BackgroundHelpers>>,
 }
 
 /// What a turn in a folder is, from the window and the agent's state.
@@ -226,7 +228,7 @@ pub fn run_in_folder(
         skills: &skills,
         rules: &rules,
         frozen: Some(&frozen),
-        log_call: &log_call,
+        log_call: Arc::new(log_call),
         markers: app.markers.as_deref(),
         journal: app.journal.as_deref(),
         plan: folder.plan,
@@ -245,6 +247,7 @@ pub fn run_in_folder(
         deepseek,
         features,
         fork: false,
+        background: app.background,
     };
     Ok(run(&turn)?)
 }
@@ -385,7 +388,7 @@ pub fn run_in_chat(
         approval: &approval,
         events: chat.events,
         cancelled: chat.cancelled,
-        log_call: &log_call,
+        log_call: Arc::new(log_call),
         board,
         mongo,
         deepseek,

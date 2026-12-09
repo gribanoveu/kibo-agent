@@ -291,6 +291,7 @@
   "tool_log.sqlite": "журнал вызовов: {reason}",
   "turn.bad_resume": "не удалось продолжить: {reason}",
   "turn.busy": "ход этого чата уже идёт",
+  "turn.changed": "агент сам продолжил этот чат — откройте чат заново, чтобы увидеть, что он сделал",
   "turn.chat_folder": "{reason}",
   "turn.decision_closed": "вопрос уже закрыт: вызов завершился",
   "turn.decision_missing": "нет решения по вызову инструмента {call}, а оно нужно",

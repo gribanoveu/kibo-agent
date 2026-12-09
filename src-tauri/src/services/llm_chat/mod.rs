@@ -62,6 +62,7 @@ use crate::services::llm_session::LlmSession;
 
 mod calls;
 mod events;
+pub(crate) mod background_helpers;
 mod helpers;
 mod notes;
 mod offer;
@@ -69,6 +70,7 @@ mod round;
 #[cfg(test)]
 mod tests;
 
+use background_helpers::BackgroundHelpers;
 use calls::*;
 use events::*;
 use helpers::*;
@@ -127,7 +129,7 @@ pub struct Turn<'a> {
     /// the app, a list in a test. A port rather than a direct write so that
     /// a turn under test never touches whatever app directory another test
     /// has installed.
-    pub log_call: &'a (dyn Fn(ToolCallLogEntry) + Sync),
+    pub log_call: Arc<dyn Fn(ToolCallLogEntry) + Send + Sync>,
     /// Where each request's marker goes: the chat's previous fingerprint in
     /// memory and the row on disk. `None` for a helper's turn, a chat-mode
     /// turn and a test without one — their requests are not marked.
@@ -179,6 +181,9 @@ pub struct Turn<'a> {
     /// start is read from the provider's cache, and of the tools only what
     /// Explore mode offers runs (`preflight`).
     pub fork: bool,
+    /// Where `explore` with `background` leaves its helper running; `None`
+    /// where there is nowhere to leave one, and the call says so.
+    pub background: Option<Arc<BackgroundHelpers>>,
 }
 
 /// The part of a folder's prompt that the files behind it can change in the

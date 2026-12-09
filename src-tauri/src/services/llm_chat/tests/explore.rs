@@ -620,6 +620,193 @@ fn a_stop_during_the_helper_ends_the_turn_and_says_so() {
     assert_eq!(answer.content.as_deref(), Some("Error: explore: stopped before it answered"));
 }
 
+/// The run's record once it is no longer `Running`, or the timeout's end.
+fn settled(agents: &crate::domain::agents::Agents, id: u32) -> crate::domain::agents::AgentInfo {
+    use crate::domain::agents::AgentState;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        if let Some(run) = agents.get(id) {
+            if run.state != AgentState::Running {
+                return run;
+            }
+        }
+        assert!(std::time::Instant::now() < deadline, "the helper is still running");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+/// Whether `root` is free of helpers, waited for: a thread ends its run's
+/// record a moment before it lets the folder go.
+fn released(helpers: &BackgroundHelpers, root: &std::path::Path) -> bool {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while helpers.holds(root, true) {
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    true
+}
+
+/// A background helper's call: the id of a run that goes on, and a text
+/// that says so. The answer is the app's to deliver later.
+fn background_call(h: &Harness, agents: &Arc<crate::domain::agents::Agents>, label: &str) -> u32 {
+    let args = crate::domain::tools::ExploreArgs { task: "where is X".into(), fork: false, background: true };
+    let progress: CommandSink = Arc::new(|_: CommandEvent| {});
+    let result = h.run(|turn| run_explore(turn, &args, &[], &progress, "e1")).unwrap_or_else(|e| panic!("{label}: {e}"));
+    let ToolResult::Explored { text, agent, .. } = result else { panic!("{label}: {result:?}") };
+    assert!(text.contains("running in the background") && text.contains("later turn"), "{label}: {text}");
+    assert_eq!(agents.get(agent).map(|run| run.call), Some(Some("e1".to_string())), "{label}: the card finds its run");
+    agent
+}
+
+/// A registry whose executor keeps what each chat is woken with.
+fn recording_helpers() -> (Arc<BackgroundHelpers>, Arc<Mutex<Vec<String>>>) {
+    use crate::domain::wake::{WakeError, WakePort};
+    struct Recorder(Arc<Mutex<Vec<String>>>);
+    impl WakePort for Recorder {
+        fn busy(&self, _: &str) -> bool {
+            false
+        }
+        fn unsettled(&self, _: &str) -> bool {
+            false
+        }
+        fn start(&self, chat: &str, note: &str, _count: u32) -> Result<(), WakeError> {
+            self.0.lock().unwrap().push(format!("{chat}: {note}"));
+            Ok(())
+        }
+    }
+    let told = Arc::new(Mutex::new(Vec::new()));
+    let wake = Arc::new(
+        crate::services::wake::Wake::paced(Arc::new(Recorder(Arc::clone(&told))), std::time::Duration::from_millis(5), std::time::Duration::from_millis(50))
+            .expect("the wake thread starts"),
+    );
+    (Arc::new(BackgroundHelpers::new(Some(wake))), told)
+}
+
+/// What a chat has been woken with, waited for.
+fn woken(told: &Arc<Mutex<Vec<String>>>) -> Vec<String> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let notes = told.lock().unwrap().clone();
+        if !notes.is_empty() || std::time::Instant::now() >= deadline {
+            return notes;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// A helper left running answers after the call has returned: its record
+/// ends with the answer, its folder is busy until then, and the chat that
+/// launched it is woken with the answer.
+#[test]
+fn a_background_explore_returns_at_once_and_its_run_answers_later() {
+    use crate::domain::agents::{AgentState, Agents};
+    let mut h = harness("explore-background", vec![text("X is nowhere")]);
+    let agents = Arc::new(Agents::default().for_chat("c-bg"));
+    h.agents = Some(Arc::clone(&agents));
+    let (helpers, told) = recording_helpers();
+    h.background = Some(Arc::clone(&helpers));
+
+    let id = background_call(&h, &agents, "answers later");
+    let run = settled(&agents, id);
+    assert_eq!((run.state, run.answer.as_deref()), (AgentState::Done, Some("X is nowhere")));
+    assert!(released(&helpers, h.scope.root()), "and its folder is free once it has answered");
+    let notes = woken(&told);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].starts_with("c-bg: ") && notes[0].contains(&format!("Helper #{id} — where is X")) && notes[0].contains("X is nowhere"), "{notes:?}");
+}
+
+/// The chat's Stop ends the turn, not a helper that outlives it.
+#[test]
+fn the_chats_stop_does_not_end_a_background_helper() {
+    use crate::domain::agents::{AgentState, Agents};
+    let mut h = harness("explore-background-stop", vec![text("X is nowhere")]);
+    h.cancel_at_poll(1);
+    let agents = Arc::new(Agents::default());
+    h.agents = Some(Arc::clone(&agents));
+    h.background = Some(Arc::new(BackgroundHelpers::new(None)));
+
+    let id = background_call(&h, &agents, "the chat's stop");
+    assert_eq!(settled(&agents, id).state, AgentState::Done);
+}
+
+/// Stop in the Agents tab ends it, with no answer, no request made, and
+/// nothing to wake the chat with.
+#[test]
+fn a_background_helper_stopped_from_the_tab_ends_stopped() {
+    use crate::domain::agents::{AgentChanged, AgentState, Agents};
+    use std::sync::OnceLock;
+    let mut h = harness("explore-background-tab-stop", vec![text("X is nowhere")]);
+    // The user presses Stop as soon as the run shows up in the tab.
+    let registry: Arc<OnceLock<Arc<Agents>>> = Arc::default();
+    let reach = Arc::clone(&registry);
+    let pressed = Arc::new(Mutex::new(false));
+    let agents = Arc::new(
+        Agents::new(Arc::new(move |event: AgentChanged| {
+            let mut pressed = pressed.lock().unwrap();
+            if !*pressed {
+                *pressed = true;
+                drop(pressed);
+                reach.get().unwrap().stop(event.id).unwrap();
+            }
+        }))
+        .for_chat("c-bg"),
+    );
+    registry.set(Arc::clone(&agents)).ok();
+    h.agents = Some(Arc::clone(&agents));
+    let (helpers, told) = recording_helpers();
+    h.background = Some(Arc::clone(&helpers));
+
+    let id = background_call(&h, &agents, "stopped from the tab");
+    let run = settled(&agents, id);
+    assert_eq!((run.state, run.answer), (AgentState::Stopped, None));
+    assert_eq!(h.provider.requests().len(), 0, "it never asked the model");
+    assert!(released(&helpers, h.scope.root()));
+    assert!(woken(&told).is_empty(), "the user stopped it, and knows");
+}
+
+/// A helper whose thread dies leaves a failed run, not one `Running` for ever.
+#[test]
+fn a_background_helper_whose_thread_panics_is_recorded_as_failed() {
+    use crate::domain::agents::{AgentState, Agents};
+    // No script: the helper's first request panics in its thread.
+    let mut h = harness("explore-background-panic", vec![]);
+    let agents = Arc::new(Agents::default());
+    h.agents = Some(Arc::clone(&agents));
+    let helpers = Arc::new(BackgroundHelpers::new(None));
+    h.background = Some(Arc::clone(&helpers));
+
+    let id = background_call(&h, &agents, "panicking");
+    let run = settled(&agents, id);
+    assert!(matches!(run.state, AgentState::Failed { .. }), "{run:?}");
+    assert!(released(&helpers, h.scope.root()), "its folder is free again");
+}
+
+/// Where there is nowhere to leave a helper — a turn with no registry of
+/// them, as under a test's plain runtime — the call says so.
+#[test]
+fn a_background_explore_without_somewhere_to_leave_it_is_refused() {
+    let h = harness("explore-background-nowhere", vec![]);
+    let args = crate::domain::tools::ExploreArgs { task: "where is X".into(), fork: false, background: true };
+    let progress: CommandSink = Arc::new(|_: CommandEvent| {});
+    let refused = h.run(|turn| run_explore(turn, &args, &[], &progress, "e1")).expect_err("nowhere to leave it");
+    assert!(refused.to_string().contains("not available here"), "{refused}");
+}
+
+/// A fork starts from the caller's conversation, which a helper outliving
+/// the call has not got.
+#[test]
+fn a_fork_in_the_background_is_refused() {
+    let mut h = harness("explore-background-fork", vec![]);
+    h.background = Some(Arc::new(BackgroundHelpers::new(None)));
+    let args = crate::domain::tools::ExploreArgs { task: "where is X".into(), fork: true, background: true };
+    let progress: CommandSink = Arc::new(|_: CommandEvent| {});
+    let refused = h.run(|turn| run_explore(turn, &args, &[], &progress, "e1")).expect_err("a fork needs the caller's conversation");
+    assert!(refused.to_string().contains("brief instead (no fork)"), "{refused}");
+    assert_eq!(h.provider.requests().len(), 0, "no helper ran");
+}
+
 #[test]
 fn a_helper_step_names_what_it_was_pointed_at() {
     assert_eq!(explore_step("grep", r#"{"pattern":"fn main","path":"src"}"#), "grep src");

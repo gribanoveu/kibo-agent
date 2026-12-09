@@ -1,7 +1,7 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { Block } from "../lib/chatTurnReducer";
-import { rawError } from "../lib/i18n";
+import { isUiError, rawError } from "../lib/i18n";
 
 // When a conversation is written down, and with what. The interesting part is
 // not the call itself but its timing: a turn that ended is history, a turn
@@ -17,7 +17,8 @@ mock.module("@tauri-apps/api/core", () => ({
     const answer = results[command];
     // A function answers from what was sent, as the backend does.
     const result = typeof answer === "function" ? answer(args) : answer;
-    // Tauri rejects with the command's error string.
+    // Tauri rejects with the command's error string; a coded failure crosses as the object.
+    if (isUiError(result)) return Promise.reject(result);
     return result instanceof Error ? Promise.reject(result.message) : Promise.resolve(result ?? null);
   },
 }));
@@ -2386,5 +2387,50 @@ describe("rewinding", () => {
     expect(rewoundNotice([file(null), file("expired"), file("changedSince")])).toBe(
       "Rewound to before this message — 1 file put back, 2 files left as they are",
     );
+  });
+});
+
+describe("a chat the agent went on with on its own", () => {
+  const changed = {
+    code: "turn.changed",
+    params: {},
+    message: "the agent went on with this chat on its own — reopen the chat to see what it did",
+  };
+  const record = (text: string) => ({
+    schemaVersion: 1,
+    id: "kept",
+    workspace: "/repo",
+    title: "t",
+    createdAt: 1,
+    updatedAt: 2,
+    messages: [{ role: "user", content: "hi" }],
+    blocks: [{ kind: "user", id: "user:0", text }],
+    todos: [],
+    plan: null,
+  });
+
+  test("is not written over by the window's older copy, and is read again when reopened", async () => {
+    results.chat_load = { record: record("before") };
+    const { result } = renderHook(() => useAgentTurn());
+    await act(async () => {
+      await result.current.open("kept");
+    });
+    // The agent went on with the chat: what the backend answers now.
+    results.chat_load = { record: record("after") };
+    results.chat_start = changed;
+    results.chat_save = changed;
+
+    await act(async () => {
+      await result.current.send("and now?");
+    });
+    await waitFor(() => expect(result.current.error).toContain("reopen the chat"));
+    expect(calls.some((call) => call.command === "chat_start")).toBe(true);
+
+    await act(async () => {
+      await result.current.open("kept");
+    });
+    expect(calls.filter((call) => call.command === "chat_load")).toHaveLength(2);
+    expect(result.current.turn.blocks).toEqual(record("after").blocks);
+    expect(result.current.error).toBeNull();
   });
 });

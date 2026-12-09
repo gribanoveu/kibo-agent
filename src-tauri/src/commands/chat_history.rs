@@ -11,7 +11,7 @@ use tauri::State;
 use crate::domain::chat_record::{ChatGroup, ChatModel, ChatRecord, ChatSummary, GroupList};
 use crate::domain::llm::LlmMessage;
 use crate::domain::tools::Task;
-use crate::domain::turn::PendingApproval;
+use crate::domain::turn::{PendingApproval, TurnBusy};
 use crate::domain::turn_journal::is_card;
 use crate::infra::chat_store;
 use crate::services::chat_recovery::{self, Mode};
@@ -49,6 +49,9 @@ pub async fn chat_load(id: String, state: State<'_, Arc<AgentState>>) -> Result<
         // Read here, beside the replay, not before the queue: a turn that
         // starts while this load waits must not be taken for a crash.
         let session = state.session(&id);
+        // How many turns without a window there had been when the load began:
+        // one that starts after this is not in the record the window is given.
+        let as_of = session.changed_count();
         // The run is read first and the pause after, once: `set_paused` comes
         // before the turn stops counting as running, so the two are true
         // together for a moment, and the pause read then is this load's to
@@ -66,6 +69,11 @@ pub async fn chat_load(id: String, state: State<'_, Arc<AgentState>>) -> Result<
             Mode::Crashed
         };
         let loaded = chat_recovery::load(&id, mode)?;
+        // The window now holds what the record says — unless a turn the agent
+        // started on its own was running, or has started since: that one's work
+        // is not in the record, and the mark stays until it has ended and the
+        // chat is loaded again.
+        session.see_changed(as_of, running);
         let card = paused.map(|paused| PausedCard {
             turn_id: paused.turn_id,
             // A turn whose transcript the window never journaled has no slice
@@ -153,6 +161,11 @@ pub async fn chat_save(
         // Read here, beside the write, not before the queue: the next turn
         // may start while this save waits, and its journal must survive.
         let mid_turn = session.is_running() || session.is_paused();
+        if session.is_changed() {
+            // A save from a window that has not seen the turn the agent ran
+            // on its own would write the old conversation over the new one.
+            return Err(TurnBusy::Changed.into());
+        }
         let first = !chat_store::exists(&id).map_err(UiError::from)?;
         let branch = crate::infra::git_head::current_branch(&workspace);
         let saved = if mid_turn {

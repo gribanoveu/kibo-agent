@@ -85,6 +85,30 @@ pub fn load(id: &str, mode: Mode) -> Result<Loaded, ChatError> {
     Ok(Loaded { record, turn_start })
 }
 
+/// The chat as the next turn must see it: the saved record with the journal
+/// replayed over it, saved back and the journal folded — so a turn starting
+/// now begins from the whole conversation, and nothing of the previous turn
+/// is left to replay over the record it saves.
+///
+/// Replayed as a pause is: nothing was interrupted, so no call is marked
+/// failed and no notice is added.
+pub fn settle(id: &str) -> Result<ChatRecord, ChatError> {
+    let Loaded { record, turn_start } = load(id, Mode::Paused)?;
+    if turn_start.is_some() {
+        chat_store::save(
+            id,
+            &record.workspace,
+            &record.messages,
+            &record.blocks,
+            &record.todos,
+            record.plan.as_deref(),
+            record.branched_from.as_deref(),
+            record.git_branch.as_deref(),
+        )?;
+    }
+    Ok(record)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,6 +284,38 @@ mod tests {
             // and the record on disk is still the previous turn's.
             assert_eq!(chat_store::load("c1").unwrap().messages, vec![LlmMessage::user("go")]);
             assert_eq!(chat_store::journal_entries("c1").unwrap().len(), 2);
+        });
+    }
+
+    /// A turn that ended but whose window has not saved yet: settling folds
+    /// its journal into the record, and says nothing was interrupted.
+    #[test]
+    fn settling_folds_a_finished_turns_journal_without_an_interruption_notice() {
+        with_app_dir("recovery-settle", || {
+            saved("c1");
+            chat_store::journal_append("c1", "c1/turn-1", "snapshot", &json!([LlmMessage::user("go")]), 1).unwrap();
+            chat_store::journal_append("c1", "c1/turn-1", "append", &json!([LlmMessage::assistant("done")]), 1).unwrap();
+            chat_store::journal_append("c1", "c1/turn-1", "blocks", &json!({
+                "blocks": [
+                    { "kind": "user", "id": "user:0", "text": "go" },
+                    { "kind": "tool", "id": "r1", "round": 1, "name": "readFile", "arguments": "{}", "status": "running", "output": "" },
+                    { "kind": "message", "id": "message:1:1", "round": 1, "text": "done" }
+                ],
+                "todos": [], "plan": "# Plan"
+            }), 0).unwrap();
+
+            let record = settle("c1").unwrap();
+
+            assert_eq!(record.messages, vec![LlmMessage::user("go"), LlmMessage::assistant("done")]);
+            assert_eq!(record.plan.as_deref(), Some("# Plan"));
+            let blocks = record.blocks.as_array().unwrap();
+            assert_eq!(blocks.len(), 3, "no notice under the turn's own blocks");
+            assert_eq!(blocks[1]["status"], "running", "and no call marked failed");
+            // Folded: the next turn starts from this record, and a load finds nothing to replay.
+            assert!(chat_store::journal_entries("c1").unwrap().is_empty());
+            assert_eq!(chat_store::load("c1").unwrap().messages, record.messages);
+            // Nothing to settle: the record stands, untouched.
+            assert_eq!(settle("c1").unwrap().messages, record.messages);
         });
     }
 

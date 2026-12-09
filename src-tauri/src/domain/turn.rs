@@ -221,6 +221,16 @@ pub enum TurnBusy {
     Waiting,
     #[error("{running} turns are already running — the parallel-turns limit. Wait for one to finish, or raise the limit in Settings")]
     LimitReached { running: u32 },
+    /// The agent went on with this chat on its own, and the window asking has
+    /// not seen it: what it holds of the chat is older than the record.
+    #[error("the agent went on with this chat on its own — reopen the chat to see what it did")]
+    Changed,
+}
+
+impl TurnBusy {
+    /// The parallel limit's code, for a caller that holds only the `UiError`
+    /// a refused admission hands back.
+    pub const LIMIT: &'static str = "turn.limit";
 }
 
 impl crate::domain::ui_text::UiText for TurnBusy {
@@ -228,14 +238,15 @@ impl crate::domain::ui_text::UiText for TurnBusy {
         match self {
             Self::Running => "turn.busy",
             Self::Waiting => "turn.waiting",
-            Self::LimitReached { .. } => "turn.limit",
+            Self::LimitReached { .. } => Self::LIMIT,
+            Self::Changed => "turn.changed",
         }
     }
 
     fn params(&self) -> Vec<(&'static str, String)> {
         match self {
             Self::LimitReached { running } => vec![("running", running.to_string())],
-            Self::Running | Self::Waiting => Vec::new(),
+            Self::Running | Self::Waiting | Self::Changed => Vec::new(),
         }
     }
 }
@@ -243,7 +254,7 @@ impl crate::domain::ui_text::UiText for TurnBusy {
 #[cfg(test)]
 impl TurnBusy {
     pub fn ui_samples() -> Vec<Self> {
-        vec![Self::Running, Self::Waiting, Self::LimitReached { running: 2 }]
+        vec![Self::Running, Self::Waiting, Self::LimitReached { running: 2 }, Self::Changed]
     }
 }
 

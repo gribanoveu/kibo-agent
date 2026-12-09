@@ -1,0 +1,448 @@
+//! Waking an agent: what each chat is waiting to be told, and the thread
+//! that tells it. The rules are `domain::wake`'s; this only carries them out.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use crate::domain::wake::{self, Finished, WakeError, WakePort, MAX_WOKEN_TURNS};
+
+/// How often a chat that is busy or unsettled is looked at again. A chat's
+/// freedom is only observable by asking — nothing signals it.
+const TICK: Duration = Duration::from_millis(100);
+/// How long a chat's unfolded journal is waited for before the turn starts
+/// anyway: a window that is not there will never fold it.
+const SETTLE_TIMEOUT: Duration = Duration::from_secs(3);
+
+#[derive(Default)]
+struct State {
+    /// Helpers that ended and whose chat has not been told yet.
+    pending: HashMap<String, Vec<Finished>>,
+    /// Turns each chat has started on its own since the user last wrote.
+    woken: HashMap<String, u32>,
+    /// Since when a chat's journal has been waiting to be folded.
+    settling: HashMap<String, Instant>,
+}
+
+struct Shared {
+    port: Arc<dyn WakePort>,
+    state: Mutex<State>,
+    signal: Condvar,
+    stop: AtomicBool,
+}
+
+impl Shared {
+    /// A start that came back refused: it is not counted as a turn started,
+    /// and what it was to tell waits again when the refusal was busyness.
+    /// The chat cannot run a turn at all — the wake is dropped, as a message
+    /// sent to it would be.
+    fn refused(&self, chat: String, taken: Vec<Finished>, error: WakeError) {
+        {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(woken) = state.woken.get_mut(&chat) {
+                *woken = woken.saturating_sub(1);
+            }
+            if error == WakeError::Busy {
+                state.pending.entry(chat).or_default().extend(taken);
+            }
+        }
+        self.signal.notify_all();
+    }
+}
+
+/// The executor: one thread, every chat's pending wakes.
+pub struct Wake {
+    shared: Arc<Shared>,
+}
+
+impl Wake {
+    pub fn new(port: Arc<dyn WakePort>) -> Result<Self, std::io::Error> {
+        Self::paced(port, TICK, SETTLE_TIMEOUT)
+    }
+
+    /// With the executor's own pace, for a test that must not wait seconds.
+    pub(crate) fn paced(port: Arc<dyn WakePort>, tick: Duration, settle: Duration) -> Result<Self, std::io::Error> {
+        let shared = Arc::new(Shared {
+            port,
+            state: Mutex::new(State::default()),
+            signal: Condvar::new(),
+            stop: AtomicBool::new(false),
+        });
+        let worker = Arc::clone(&shared);
+        std::thread::Builder::new().name("wake".to_string()).spawn(move || work(&worker, tick, settle))?;
+        Ok(Self { shared })
+    }
+
+    /// A helper of a chat ended.
+    pub fn finished(&self, finished: Finished) {
+        let mut state = self.shared.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.pending.entry(finished.chat.clone()).or_default().push(finished);
+        drop(state);
+        self.shared.signal.notify_all();
+    }
+
+    /// The user wrote to `chat`: turns it starts on its own count from zero
+    /// again, and what the cap held goes out.
+    pub fn user_turn(&self, chat: &str) {
+        self.shared.state.lock().unwrap_or_else(PoisonError::into_inner).woken.remove(chat);
+        self.shared.signal.notify_all();
+    }
+}
+
+impl Drop for Wake {
+    fn drop(&mut self) {
+        self.shared.stop.store(true, Ordering::SeqCst);
+        self.shared.signal.notify_all();
+    }
+}
+
+fn work(shared: &Arc<Shared>, tick: Duration, settle: Duration) {
+    loop {
+        let chats: Vec<String> = {
+            let state = shared.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if shared.stop.load(Ordering::SeqCst) {
+                return;
+            }
+            state.pending.keys().cloned().collect()
+        };
+        let mut delivered = false;
+        for chat in &chats {
+            delivered |= deliver(shared, chat, settle);
+        }
+        // Nothing went out: a chat is busy, unsettled, held by the cap — or
+        // there is nothing pending at all. Either way, wait to be told or
+        // for the next look.
+        if !delivered {
+            let state = shared.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if shared.stop.load(Ordering::SeqCst) {
+                return;
+            }
+            let _ = shared.signal.wait_timeout(state, tick).unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+}
+
+/// Starts `chat`'s turn if the chat is free, settled and under the cap; says
+/// whether it did.
+fn deliver(shared: &Arc<Shared>, chat: &str, settle: Duration) -> bool {
+    let (taken, note, count) = {
+        let mut state = shared.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if !state.pending.contains_key(chat) {
+            return false;
+        }
+        if state.woken.get(chat).copied().unwrap_or(0) >= MAX_WOKEN_TURNS {
+            return false;
+        }
+        // A running turn is not interrupted: the wake waits for it to end.
+        if shared.port.busy(chat) {
+            state.settling.remove(chat);
+            return false;
+        }
+        // The window has not saved the previous turn yet. Its journal must be
+        // folded into the record before this turn takes the chat, or those
+        // rows are replayed over the record this turn saves.
+        if shared.port.unsettled(chat) {
+            let since = *state.settling.entry(chat.to_string()).or_insert_with(Instant::now);
+            if since.elapsed() < settle {
+                return false;
+            }
+        }
+        state.settling.remove(chat);
+        let taken = state.pending.remove(chat).unwrap_or_default();
+        // Only helpers stopped from the tab: nothing to tell, and nothing is kept.
+        let notes: Vec<String> = taken.iter().filter_map(Finished::note).collect();
+        if notes.is_empty() {
+            return false;
+        }
+        // Counted as started before the turn runs: one that ends later must
+        // not leave the cap behind for this chat's next wake.
+        *state.woken.entry(chat.to_string()).or_default() += 1;
+        (taken, wake::merged(&notes), notes.len() as u32)
+    };
+    // The turn runs on a thread of its own: it lasts minutes, and another
+    // chat's wake must not wait for it.
+    let port = Arc::clone(&shared.port);
+    let reporter = Arc::clone(shared);
+    let for_chat = chat.to_string();
+    let kept = taken.clone();
+    let spawned = std::thread::Builder::new().name(format!("wake-{chat}")).spawn(move || {
+        if let Err(error) = port.start(&for_chat, &note, count) {
+            reporter.refused(for_chat, taken, error);
+        }
+    });
+    if spawned.is_err() {
+        // No thread to run it on: the wake is dropped rather than asked for
+        // again and again.
+        shared.refused(chat.to_string(), kept, WakeError::Refused("no thread for the turn".to_string()));
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::wake::Outcome;
+    use std::sync::atomic::AtomicUsize;
+
+    /// A port whose answers the test sets.
+    #[derive(Default)]
+    struct Fake {
+        busy: AtomicBool,
+        unsettled: AtomicBool,
+        refuse: AtomicBool,
+        /// Answer `Busy` to a start, though nothing said the chat was busy.
+        start_busy: AtomicBool,
+        /// How many times a start was asked for, whatever came of it.
+        asked: AtomicUsize,
+        started: Mutex<Vec<(String, String)>>,
+    }
+
+    impl WakePort for Fake {
+        fn busy(&self, _: &str) -> bool {
+            self.busy.load(Ordering::SeqCst)
+        }
+        fn unsettled(&self, _: &str) -> bool {
+            self.unsettled.load(Ordering::SeqCst)
+        }
+        fn start(&self, chat: &str, note: &str, _count: u32) -> Result<(), WakeError> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            if self.busy.load(Ordering::SeqCst) || self.start_busy.load(Ordering::SeqCst) {
+                return Err(WakeError::Busy);
+            }
+            if self.refuse.load(Ordering::SeqCst) {
+                return Err(WakeError::Refused("the folder is closed".into()));
+            }
+            self.started.lock().unwrap().push((chat.to_string(), note.to_string()));
+            Ok(())
+        }
+    }
+
+    fn helper(agent: u32, outcome: Outcome) -> Finished {
+        Finished { chat: "c1".into(), agent, task: "where is X".into(), outcome }
+    }
+
+    fn answered(agent: u32) -> Finished {
+        helper(agent, Outcome::Answered(format!("answer {agent}")))
+    }
+
+    fn executor(fake: &Arc<Fake>) -> Wake {
+        Wake::paced(Arc::clone(fake) as Arc<dyn WakePort>, Duration::from_millis(5), Duration::from_millis(150)).expect("the thread starts")
+    }
+
+    fn started(fake: &Fake) -> Vec<(String, String)> {
+        fake.started.lock().unwrap().clone()
+    }
+
+    /// Until `what` holds, or the wait ran out.
+    fn until(what: impl Fn() -> bool) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !what() {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        true
+    }
+
+    /// A few looks of the executor, for what must not happen.
+    fn pause() {
+        std::thread::sleep(Duration::from_millis(80));
+    }
+
+    #[test]
+    fn an_answered_helper_starts_one_turn_with_its_answer() {
+        let fake = Arc::new(Fake::default());
+        let wake = executor(&fake);
+        wake.finished(answered(1));
+        assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
+        pause();
+        assert_eq!(started(&fake).len(), 1, "once: {:?}", started(&fake));
+        let (chat, note) = started(&fake).remove(0);
+        assert_eq!(chat, "c1");
+        assert!(note.contains("answer 1") && note.contains("Helper #1"), "{note}");
+    }
+
+    #[test]
+    fn a_failed_helper_wakes_the_agent_with_the_reason_and_a_stopped_one_does_not() {
+        let fake = Arc::new(Fake::default());
+        let wake = executor(&fake);
+        wake.finished(helper(1, Outcome::Failed("the provider refused".into())));
+        assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
+        assert!(started(&fake)[0].1.contains("the provider refused"));
+        pause();
+        assert_eq!(started(&fake).len(), 1, "once");
+
+        wake.finished(helper(2, Outcome::Stopped));
+        pause();
+        assert_eq!(started(&fake).len(), 1, "a helper the user stopped says nothing");
+    }
+
+    #[test]
+    fn helpers_that_end_while_the_chat_is_busy_are_told_in_one_turn() {
+        let fake = Arc::new(Fake::default());
+        fake.busy.store(true, Ordering::SeqCst);
+        let wake = executor(&fake);
+        wake.finished(answered(1));
+        wake.finished(helper(2, Outcome::Failed("no answer".into())));
+        pause();
+        assert!(started(&fake).is_empty() && fake.asked.load(Ordering::SeqCst) == 0, "a running turn is not interrupted, or even asked");
+
+        fake.busy.store(false, Ordering::SeqCst);
+        assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
+        pause();
+        let (_, note) = started(&fake).remove(0);
+        assert!(note.contains("2 background helpers") && note.contains("answer 1") && note.contains("no answer"), "{note}");
+    }
+
+    #[test]
+    fn the_cap_holds_a_wake_until_the_user_writes() {
+        let fake = Arc::new(Fake::default());
+        let wake = executor(&fake);
+        for agent in 1..=MAX_WOKEN_TURNS {
+            wake.finished(answered(agent));
+            assert!(until(|| started(&fake).len() == agent as usize), "turn {agent}: {:?}", started(&fake));
+        }
+        wake.finished(answered(4));
+        pause();
+        assert_eq!(started(&fake).len(), MAX_WOKEN_TURNS as usize, "the cap holds the fourth");
+
+        wake.user_turn("c1");
+        assert!(until(|| started(&fake).len() == MAX_WOKEN_TURNS as usize + 1), "{:?}", started(&fake));
+        assert!(started(&fake).last().unwrap().1.contains("answer 4"), "and the user's message lets it out");
+    }
+
+    #[test]
+    fn a_wake_refused_as_busy_at_the_start_is_kept() {
+        let fake = Arc::new(Fake::default());
+        // Nothing says the chat is busy — the refusal comes from the start
+        // itself, between the question and the admission.
+        fake.start_busy.store(true, Ordering::SeqCst);
+        let wake = executor(&fake);
+        wake.finished(answered(1));
+        assert!(until(|| fake.asked.load(Ordering::SeqCst) >= 1), "the start was asked for");
+        assert!(started(&fake).is_empty());
+
+        fake.start_busy.store(false, Ordering::SeqCst);
+        assert!(until(|| started(&fake).len() == 1), "the wake waited: {:?}", started(&fake));
+    }
+
+    /// A start is counted as a turn before it runs; one refused as busy never
+    /// ran, and must not use up the cap.
+    #[test]
+    fn a_start_refused_as_busy_does_not_spend_the_cap() {
+        let fake = Arc::new(Fake::default());
+        let wake = executor(&fake);
+        wake.finished(answered(1));
+        assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
+        wake.finished(answered(2));
+        assert!(until(|| started(&fake).len() == 2), "{:?}", started(&fake));
+
+        // The third is counted as started, and then refused: the chat went busy.
+        fake.start_busy.store(true, Ordering::SeqCst);
+        wake.finished(answered(3));
+        assert!(until(|| fake.asked.load(Ordering::SeqCst) >= 3), "the third start was asked for");
+        fake.start_busy.store(false, Ordering::SeqCst);
+        assert!(until(|| started(&fake).len() == 3), "the refused one still waits, and the cap has room: {:?}", started(&fake));
+
+        // The cap is three turns, not two.
+        wake.finished(answered(4));
+        pause();
+        assert_eq!(started(&fake).len(), 3, "the cap holds the fourth: {:?}", started(&fake));
+        wake.user_turn("c1");
+        assert!(until(|| started(&fake).len() == 4), "{:?}", started(&fake));
+    }
+
+    /// The wait for the journal to be folded begins when the chat is free,
+    /// not while its turn runs.
+    #[test]
+    fn a_busy_chat_does_not_spend_its_wait_for_the_journal() {
+        let fake = Arc::new(Fake::default());
+        fake.unsettled.store(true, Ordering::SeqCst);
+        let wake = executor(&fake);
+        wake.finished(answered(1));
+        // The wait begins...
+        std::thread::sleep(Duration::from_millis(50));
+        // ...and a turn of the user's takes the chat long before it is over.
+        fake.busy.store(true, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(250));
+        assert!(started(&fake).is_empty(), "a running turn is not interrupted");
+
+        fake.busy.store(false, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(started(&fake).is_empty(), "the journal is still to be folded, and the wait has only begun");
+        assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
+    }
+
+    /// One chat's turn runs for minutes; another chat's wake must not wait for it.
+    #[test]
+    fn a_turn_of_one_chat_does_not_hold_up_another_chats_wake() {
+        /// A port whose turn for "a" lasts until the test opens the gate.
+        struct Slow {
+            gate: Mutex<bool>,
+            opened: Condvar,
+            started: Mutex<Vec<String>>,
+        }
+        impl WakePort for Slow {
+            fn busy(&self, _: &str) -> bool {
+                false
+            }
+            fn unsettled(&self, _: &str) -> bool {
+                false
+            }
+            fn start(&self, chat: &str, _: &str, _: u32) -> Result<(), WakeError> {
+                self.started.lock().unwrap().push(chat.to_string());
+                if chat == "a" {
+                    let mut open = self.gate.lock().unwrap();
+                    while !*open {
+                        open = self.opened.wait(open).unwrap();
+                    }
+                }
+                Ok(())
+            }
+        }
+        let fake = Arc::new(Slow { gate: Mutex::new(false), opened: Condvar::new(), started: Mutex::new(Vec::new()) });
+        let wake = Wake::paced(Arc::clone(&fake) as Arc<dyn WakePort>, Duration::from_millis(5), Duration::from_millis(150)).expect("the thread starts");
+        let helper = |chat: &str| Finished { chat: chat.into(), agent: 1, task: "where is X".into(), outcome: Outcome::Answered("X is nowhere".into()) };
+
+        wake.finished(helper("a"));
+        assert!(until(|| fake.started.lock().unwrap().len() == 1), "a's turn starts");
+        wake.finished(helper("b"));
+        assert!(until(|| fake.started.lock().unwrap().len() == 2), "b's wake waits for a's turn: {:?}", fake.started.lock().unwrap());
+
+        *fake.gate.lock().unwrap() = true;
+        fake.opened.notify_all();
+    }
+
+    #[test]
+    fn a_refusal_that_is_not_busyness_drops_the_wake() {
+        let fake = Arc::new(Fake::default());
+        fake.refuse.store(true, Ordering::SeqCst);
+        let wake = executor(&fake);
+        wake.finished(answered(1));
+        pause();
+        fake.refuse.store(false, Ordering::SeqCst);
+        pause();
+        assert!(started(&fake).is_empty(), "a chat that cannot run a turn is not asked again");
+    }
+
+    #[test]
+    fn an_unsettled_chat_is_waited_for_and_then_started_anyway() {
+        let fake = Arc::new(Fake::default());
+        fake.unsettled.store(true, Ordering::SeqCst);
+        let wake = executor(&fake);
+        wake.finished(answered(1));
+        pause();
+        assert!(started(&fake).is_empty(), "the previous turn's journal is still to be folded");
+        // Nobody folds it — as with no window at all: the turn starts anyway.
+        assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
+
+        // And a journal that is folded at once is not waited for.
+        let fake = Arc::new(Fake::default());
+        let wake = executor(&fake);
+        wake.finished(answered(1));
+        assert!(until(|| started(&fake).len() == 1));
+        drop(wake);
+    }
+}

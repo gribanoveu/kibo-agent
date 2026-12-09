@@ -196,6 +196,19 @@ pub fn run() {
                 commands::agents::agent_event_sink(app.handle()),
                 runs,
             )));
+            // Helpers left running after their turn ended, and the thread
+            // that wakes a chat when one of them finishes. The app is what
+            // the executor starts a turn through; their folders stay busy
+            // meanwhile, which the state of turns is told here.
+            let port: std::sync::Arc<dyn domain::wake::WakePort> = std::sync::Arc::new(commands::wake::AppWake::new(
+                app.handle().clone(),
+                app.state::<std::sync::Arc<commands::agent_state::AgentState>>().inner().clone(),
+            ));
+            let wake = std::sync::Arc::new(services::wake::Wake::new(port)?);
+            let helpers = std::sync::Arc::new(services::llm_chat::background_helpers::BackgroundHelpers::new(Some(std::sync::Arc::clone(&wake))));
+            app.state::<std::sync::Arc<commands::agent_state::AgentState>>().attach_helpers(std::sync::Arc::clone(&helpers));
+            app.manage(helpers);
+            app.manage(wake);
             // The Assistant's board, for its `board` tool and the Board page.
             app.manage(std::sync::Arc::new(infra::board_store::Board::in_app_dir(
                 commands::board::board_event_sink(app.handle()),

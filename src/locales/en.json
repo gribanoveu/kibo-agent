@@ -291,6 +291,7 @@
   "tool_log.sqlite": "tool call log: {reason}",
   "turn.bad_resume": "cannot resume: {reason}",
   "turn.busy": "this chat's turn is already running",
+  "turn.changed": "the agent went on with this chat on its own — reopen the chat to see what it did",
   "turn.chat_folder": "{reason}",
   "turn.decision_closed": "the question is no longer open: its call has ended",
   "turn.decision_missing": "no decision for tool call {call}, which needs one",
