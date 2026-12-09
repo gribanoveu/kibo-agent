@@ -509,9 +509,9 @@ describe("the HTTP page", () => {
     drafts = [DRAFT];
     await shown("r1");
     // Said on the collection while it is closed, and on the request once open.
-    await waitFor(() => expect(screen.queryAllByLabelText("A script draft from a chat is waiting").length).toBe(1));
+    await waitFor(() => expect(screen.queryAllByLabelText("1 script draft from a chat is waiting").length).toBe(1));
     fireEvent.click(screen.getByText("Orders API"));
-    await waitFor(() => expect(screen.queryAllByLabelText("A script draft from a chat is waiting").length).toBe(2));
+    await waitFor(() => expect(screen.queryAllByLabelText("1 script draft from a chat is waiting").length).toBe(2));
     expect(screen.getByLabelText("A draft waiting") !== null).toBe(true);
     fireEvent.click(screen.getByRole("tab", { name: /Scripts/ }));
     // Opened on the draft's script, not on the first one there is.

@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { Decoration, keymap, MatchDecorator, tooltips, ViewPlugin, type DecorationSet, type EditorView, type ViewUpdate } from "@codemirror/view";
 import { Prec, type Extension } from "@codemirror/state";
-import { errorText } from "../lib/i18n";
+import { errorText, t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
 import { acceptCompletion, autocompletion, closeCompletion, moveCompletionSelection, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import {
   Bot,
@@ -106,6 +106,7 @@ import "./HttpPage.css";
  * the environment and every send's history in the bar.
  */
 export function HttpPage() {
+  useT();
   const [sheet, setSheet] = useState<{ kind: "environment"; id: string } | { kind: "history" } | { kind: "cookies" } | null>(null);
   const http = useHttpClient(sheet?.kind === "history");
   const [layout, setLayout] = useStoredState<Layout>("http.layout", "stacked", isLayout);
@@ -203,17 +204,17 @@ export function HttpPage() {
       ...(node.kind === "request" || broken
         ? []
         : [
-            { value: "new", label: "New request", run: () => newRequest(node.id) },
-            { value: "folder", label: "New folder", run: () => newFolder(node.id) },
+            { value: "new", label: t("ui.http.new_request"), run: () => newRequest(node.id) },
+            { value: "folder", label: t("ui.http.new_folder"), run: () => newFolder(node.id) },
           ]),
-      ...(broken ? [] : [{ value: "rename", label: "Rename…", run: () => setRenaming({ kind: "rename", id: node.id, name: node.name }) }]),
-      ...(node.kind === "collection" ? [] : [{ value: "move", label: "Move to…", run: () => setMoving({ id: node.id, name: node.name, to: null }) }]),
+      ...(broken ? [] : [{ value: "rename", label: t("ui.http.rename"), run: () => setRenaming({ kind: "rename", id: node.id, name: node.name }) }]),
+      ...(node.kind === "collection" ? [] : [{ value: "move", label: t("ui.http.move_to"), run: () => setMoving({ id: node.id, name: node.name, to: null }) }]),
       ...(node.kind === "request"
         ? [
             {
               value: "copy-for-agent",
-              label: "Copy for the agent",
-              hint: "Its place and id, to paste into a chat",
+              label: t("ui.http.copy_for_agent"),
+              hint: t("ui.http.copy_for_agent_hint"),
               run: () => {
                 const text = agentReference(http.collections, node.id);
                 if (text) navigator.clipboard.writeText(text).catch((e) => setFailed(`Not copied: ${e}`));
@@ -222,11 +223,11 @@ export function HttpPage() {
           ]
         : []),
       ...(node.kind === "collection" && !broken
-        ? [{ value: "export", label: "Export", hint: "A Postman v2.1 collection file", run: () => void http.exportCollection(node.id).catch((e) => setFailed(`The collection was not exported: ${e}`)) }]
+        ? [{ value: "export", label: t("ui.http.export"), hint: t("ui.http.export_hint"), run: () => void http.exportCollection(node.id).catch((e) => setFailed(`The collection was not exported: ${e}`)) }]
         : []),
       {
         value: "delete",
-        label: "Delete…",
+        label: t("ui.http.delete"),
         run: () =>
           setDeleting({
             id: node.id,
@@ -247,21 +248,21 @@ export function HttpPage() {
         <>
           <Dropdown
             below
-            heading="Environment"
+            heading={t("ui.http.environment")}
             label={
               <span className="http-env-label">
                 <Globe size={13} />
-                {http.environment?.name ?? "No environment"}
+                {http.environment?.name ?? t("ui.http.no_environment")}
               </span>
             }
-            title="The environment whose variables fill {{…}}"
+            title={t("ui.http.environment_tip")}
             options={[
-              { value: "", label: "No environment", hint: "Globals and the collection's variables only" },
+              { value: "", label: t("ui.http.no_environment"), hint: t("ui.http.no_environment_hint") },
               ...http.environments.map((e) => ({
                 value: e.id,
                 label: e.name,
                 hint: e.variables.find(({ key }) => key === "baseUrl")?.value,
-                action: { icon: <Settings2 size={13} />, title: `Edit ${e.name}`, onRun: () => setSheet({ kind: "environment", id: e.id }) },
+                action: { icon: <Settings2 size={13} />, title: t("ui.http.edit_named", { name: e.name }), onRun: () => setSheet({ kind: "environment", id: e.id }) },
               })),
             ]}
             value={http.environment?.id ?? ""}
@@ -271,37 +272,37 @@ export function HttpPage() {
             type="button"
             className="http-icon-button"
             data-sheet-opener
-            title={`Edit ${http.environment?.name ?? "the environment"}`}
-            aria-label="Edit the environment"
+            title={t("ui.http.edit_named", { name: http.environment?.name ?? t("ui.http.the_environment") })}
+            aria-label={t("ui.http.edit_environment")}
             disabled={!http.environment}
             onClick={() => http.environment && setSheet({ kind: "environment", id: http.environment.id })}
           >
             <Settings2 size={14} />
           </button>
-          <button type="button" className="http-icon-button" data-sheet-opener title="New environment" aria-label="New environment" onClick={newEnvironment}>
+          <button type="button" className="http-icon-button" data-sheet-opener title={t("ui.http.new_environment")} aria-label={t("ui.http.new_environment")} onClick={newEnvironment}>
             <Plus size={14} />
           </button>
           <span className="http-spacer" />
-          <div className="http-layout-switch" role="group" aria-label="Where the response goes">
+          <div className="http-layout-switch" role="group" aria-label={t("ui.http.response_place")}>
             {LAYOUTS.map(({ value, icon: Icon, title }) => (
-              <button key={value} type="button" className={`http-icon-button${layout === value ? " on" : ""}`} title={title} aria-label={title} aria-pressed={layout === value} onClick={() => setLayout(value)}>
+              <button key={value} type="button" className={`http-icon-button${layout === value ? " on" : ""}`} title={t(title)} aria-label={t(title)} aria-pressed={layout === value} onClick={() => setLayout(value)}>
                 <Icon size={14} />
               </button>
             ))}
           </div>
-          <button type="button" className="http-bar-button" data-sheet-opener title="What each domain set, sent back with its next request" onClick={() => setSheet({ kind: "cookies" })}>
+          <button type="button" className="http-bar-button" data-sheet-opener title={t("ui.http.cookies_tip")} onClick={() => setSheet({ kind: "cookies" })}>
             <Cookie size={13} />
-            Cookies
+            {t("ui.http.cookies")}
           </button>
-          <button type="button" className="http-bar-button" data-sheet-opener title="Every request sent — yours and the agent's" onClick={() => setSheet({ kind: "history" })}>
+          <button type="button" className="http-bar-button" data-sheet-opener title={t("ui.http.history_tip")} onClick={() => setSheet({ kind: "history" })}>
             <History size={13} />
-            History
+            {t("ui.http.history")}
           </button>
         </>
       }
       sheet={
         editingEnv ? (
-          <PageSheet icon={Globe} title="Environment" label={`Environment ${editingEnv.name}`} onClose={() => setSheet(null)}>
+          <PageSheet icon={Globe} title={t("ui.http.environment")} label={t("ui.http.environment_label", { name: editingEnv.name })} onClose={() => setSheet(null)}>
             <EnvironmentForm
               key={editingEnv.id}
               environment={editingEnv}
@@ -312,7 +313,7 @@ export function HttpPage() {
             />
           </PageSheet>
         ) : sheet?.kind === "history" ? (
-          <PageSheet icon={History} title="History" label="Every request sent" onClose={() => setSheet(null)}>
+          <PageSheet icon={History} title={t("ui.http.history")} label={t("ui.http.history_label")} onClose={() => setSheet(null)}>
             <HistoryList
               entries={http.history}
               // A request deleted since keeps its history, with nothing to open.
@@ -325,20 +326,20 @@ export function HttpPage() {
             />
           </PageSheet>
         ) : sheet?.kind === "cookies" ? (
-          <PageSheet icon={Cookie} title="Cookies" label="Cookies kept by domain" onClose={() => setSheet(null)}>
+          <PageSheet icon={Cookie} title={t("ui.http.cookies")} label={t("ui.http.cookies_label")} onClose={() => setSheet(null)}>
             <CookieList />
           </PageSheet>
         ) : null
       }
     >
       <div className="http-layout">
-        <nav className="http-tree" aria-label="Collections">
+        <nav className="http-tree" aria-label={t("ui.http.collections")}>
           <div className="http-tree-head">
-            <span>Collections</span>
-            <button type="button" className="http-icon-button" title="Import a Postman collection, environment or globals file (v2.1)" aria-label="Import" onClick={importFile}>
+            <span>{t("ui.http.collections")}</span>
+            <button type="button" className="http-icon-button" title={t("ui.http.import_tip")} aria-label={t("ui.http.import")} onClick={importFile}>
               <Upload size={14} />
             </button>
-            <button type="button" className="http-icon-button" title="New collection" aria-label="New collection" onClick={newCollection}>
+            <button type="button" className="http-icon-button" title={t("ui.http.new_collection")} aria-label={t("ui.http.new_collection")} onClick={newCollection}>
               <Plus size={14} />
             </button>
           </div>
@@ -349,8 +350,8 @@ export function HttpPage() {
           </ul>
         </nav>
 
-        <section className="http-main" aria-label="Requests">
-          <div className="http-tabs" role="tablist" aria-label="Open requests">
+        <section className="http-main" aria-label={t("ui.http.requests")}>
+          <div className="http-tabs" role="tablist" aria-label={t("ui.http.open_requests")}>
             {http.tabs.map((id) => {
               const found = findRequest(http.collections, id);
               if (!found) return null;
@@ -372,7 +373,7 @@ export function HttpPage() {
                     {found.request.name}
                     {http.sent[id]?.busy && <Loader2 size={11} className="http-spin" />}
                   </button>
-                  <button type="button" className="http-tab-close" title="Close" aria-label={`Close ${found.request.name}`} onClick={() => http.close(id)}>
+                  <button type="button" className="http-tab-close" title={t("ui.common.close")} aria-label={t("ui.http.close_named", { name: found.request.name })} onClick={() => http.close(id)}>
                     <X size={12} />
                   </button>
                 </div>
@@ -400,21 +401,21 @@ export function HttpPage() {
               onRejectDraft={(d) => void http.rejectDraft(d)}
             />
           ) : (
-            <p className="http-quiet http-empty">Pick a request on the left, or import a Postman collection.</p>
+            <p className="http-quiet http-empty">{t("ui.http.pick_request")}</p>
           )}
         </section>
       </div>
       <Modal
-        title={NAMING_TITLE[renaming?.kind ?? "rename"]}
+        title={t(NAMING_TITLE[renaming?.kind ?? "rename"])}
         open={renaming !== null}
         onClose={() => setRenaming(null)}
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setRenaming(null)}>
-              Cancel
+              {t("ui.common.cancel")}
             </button>
             <button type="button" className="btn btn-primary" disabled={!renaming?.name.trim()} onClick={rename}>
-              {renaming?.kind === "rename" ? "Rename" : "Create"}
+              {renaming?.kind === "rename" ? t("ui.common.rename") : t("ui.http.create")}
             </button>
           </>
         }
@@ -423,7 +424,7 @@ export function HttpPage() {
           className="http-rename"
           ref={selectAll}
           value={renaming?.name ?? ""}
-          aria-label="Name"
+          aria-label={t("ui.http.name")}
           onChange={(e) => renaming && setRenaming({ ...renaming, name: e.target.value })}
           // A form field's Enter, as in every settings form here — not a shortcut.
           onKeyDown={(e) => {
@@ -434,16 +435,16 @@ export function HttpPage() {
         />
       </Modal>
       <Modal
-        title={`Delete “${deleting?.name ?? ""}”?`}
+        title={t("ui.http.delete_named", { name: deleting?.name ?? "" })}
         open={deleting !== null}
         onClose={() => setDeleting(null)}
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setDeleting(null)}>
-              Cancel
+              {t("ui.common.cancel")}
             </button>
             <button type="button" className="btn btn-primary" onClick={remove}>
-              Delete
+              {t("ui.common.delete")}
             </button>
           </>
         }
@@ -451,33 +452,33 @@ export function HttpPage() {
         <p className="http-confirm">{deleting?.what}</p>
       </Modal>
       <Modal
-        title={`Move “${moving?.name ?? ""}”`}
+        title={t("ui.http.move_named", { name: moving?.name ?? "" })}
         open={moving !== null}
         onClose={() => setMoving(null)}
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setMoving(null)}>
-              Cancel
+              {t("ui.common.cancel")}
             </button>
             <button type="button" className="btn btn-primary" disabled={!moving?.to} onClick={move}>
-              Move
+              {t("ui.http.move")}
             </button>
           </>
         }
       >
         {targets.every((t) => t.here) ? (
-          <p className="http-confirm">There is nowhere else to put it: make a folder or another collection first.</p>
+          <p className="http-confirm">{t("ui.http.nowhere_to_put_it")}</p>
         ) : (
           moving && <MovePicker key={moving.id} places={targets} value={moving.to} onPick={(to) => setMoving({ ...moving, to })} />
         )}
       </Modal>
       <Modal
-        title="Not done"
+        title={t("ui.http.not_done")}
         open={shownProblem !== null}
         onClose={dismiss}
         footer={
           <button type="button" className="btn btn-primary" onClick={dismiss}>
-            OK
+            {t("ui.common.ok")}
           </button>
         }
       >
@@ -500,7 +501,7 @@ type Naming =
   | { kind: "collection"; name: string }
   | { kind: "request" | "folder"; parent: string; name: string };
 
-const NAMING_TITLE: Record<Naming["kind"], string> = { rename: "Rename", collection: "New collection", request: "New request", folder: "New folder" };
+const NAMING_TITLE: Record<Naming["kind"], MessageKey> = { rename: "ui.common.rename", collection: "ui.http.new_collection", request: "ui.http.new_request", folder: "ui.http.new_folder" };
 
 function MethodBadge({ method }: { method: HttpMethod }) {
   return <span className={`http-method http-method-${method.toLowerCase()}`}>{method === "DELETE" ? "DEL" : method === "OPTIONS" ? "OPT" : method}</span>;
@@ -535,10 +536,11 @@ function ScriptsMark({ mark }: { mark: Mark | undefined }) {
 
 /** Says a chat's script draft waits on this request (HC-11d). */
 function DraftMark({ count }: { count: number }) {
+  useT();
   if (!count) return null;
-  const said = count === 1 ? "A script draft from a chat is waiting" : `${count} script drafts from chats are waiting`;
+  const said = t("ui.http.drafts_waiting" as PluralBase, { count });
   return (
-    <span className="http-tree-mark draft" title={`${said} — on the request's Scripts tab, to move into it or reject`} aria-label={said}>
+    <span className="http-tree-mark draft" title={t("ui.http.draft_where", { said })} aria-label={said}>
       <FilePen size={12} />
     </span>
   );
@@ -574,8 +576,8 @@ function TreeRow({ node, menu, children }: { node: TreeNode; menu: TreeProps["me
       {children}
       <span className="http-tree-menu">
         <Dropdown
-          label={<MoreHorizontal size={14} aria-label={`Actions for ${node.name}`} />}
-          title={`Actions for ${node.name}`}
+          label={<MoreHorizontal size={14} aria-label={t("ui.http.actions_for", { name: node.name })} />}
+          title={t("ui.http.actions_for", { name: node.name })}
           options={actions.map(({ value, label, hint }) => ({ value, label, hint }))}
           value=""
           onPick={(value) => actions.find((a) => a.value === value)?.run()}
@@ -602,11 +604,11 @@ function CollectionNode({ collection, ...tree }: { collection: Collection } & Tr
       </TreeRow>
       {isOpen &&
         (collection.error ? (
-          <p className="http-error http-tree-empty">Does not read: {collection.error}</p>
+          <p className="http-error http-tree-empty">{t("ui.http.does_not_read", { reason: collection.error })}</p>
         ) : collection.items.length > 0 ? (
           <Items items={collection.items} collection={collection.id} {...tree} />
         ) : (
-          <p className="http-quiet http-tree-empty">No requests yet</p>
+          <p className="http-quiet http-tree-empty">{t("ui.http.no_requests_yet")}</p>
         ))}
     </li>
   );
@@ -662,20 +664,21 @@ const statusOf = (outcome: HttpOutcome) => (outcome.kind === "response" ? outcom
 
 /** The jar by domain: names and dates, no value leaves the backend. */
 function CookieList() {
+  useT();
   const { cookies, problem, remove, clear } = useHttpCookies();
-  if (cookies === null) return <p className="http-quiet">{problem ?? "Reading…"}</p>;
-  if (cookies.length === 0) return <p className="http-quiet">No cookies yet. What a response sets goes back with the next request to its domain.</p>;
+  if (cookies === null) return <p className="http-quiet">{problem ?? t("ui.http.reading")}</p>;
+  if (cookies.length === 0) return <p className="http-quiet">{t("ui.http.no_cookies")}</p>;
   return (
     <div className="http-form">
       {problem && <p className="http-kept">{problem}</p>}
       <table className="http-pairs http-cookies">
         <thead>
           <tr>
-            <th>Domain</th>
-            <th>Name</th>
-            <th>Path</th>
-            <th>Expires</th>
-            <th aria-label="Remove" />
+            <th>{t("ui.http.domain")}</th>
+            <th>{t("ui.http.name")}</th>
+            <th>{t("ui.http.path")}</th>
+            <th>{t("ui.http.expires")}</th>
+            <th aria-label={t("ui.http.remove")} />
           </tr>
         </thead>
         <tbody>
@@ -684,9 +687,9 @@ function CookieList() {
               <td className="http-mono">{c.domain}</td>
               <td className="http-mono">{c.name}</td>
               <td className="http-mono">{c.path}</td>
-              <td>{c.expiresAt ? new Date(c.expiresAt).toLocaleString() : "When cleared"}</td>
+              <td>{c.expiresAt ? new Date(c.expiresAt).toLocaleString() : t("ui.http.when_cleared")}</td>
               <td>
-                <button type="button" className="http-icon-button" title={`Delete ${c.name}`} aria-label={`Delete ${c.name}`} onClick={() => remove(c)}>
+                <button type="button" className="http-icon-button" title={t("ui.http.delete_named_action", { name: c.name })} aria-label={t("ui.http.delete_named_action", { name: c.name })} onClick={() => remove(c)}>
                   <X size={13} />
                 </button>
               </td>
@@ -696,7 +699,7 @@ function CookieList() {
       </table>
       <div>
         <button type="button" className="btn" onClick={clear}>
-          Clear all
+          {t("ui.http.clear_all")}
         </button>
       </div>
     </div>
@@ -704,9 +707,10 @@ function CookieList() {
 }
 
 function HistoryList({ entries, ...opening }: { entries: HttpHistoryEntry[] | null } & Opening) {
+  useT();
   const [shown, setShown] = useState<string | null>(null);
-  if (entries === null) return <p className="http-quiet">Reading…</p>;
-  if (entries.length === 0) return <p className="http-quiet">Nothing sent yet.</p>;
+  if (entries === null) return <p className="http-quiet">{t("ui.http.reading")}</p>;
+  if (entries.length === 0) return <p className="http-quiet">{t("ui.http.nothing_sent")}</p>;
   return (
     <ul className="http-history">
       {entries.map((h) => (
@@ -718,7 +722,8 @@ function HistoryList({ entries, ...opening }: { entries: HttpHistoryEntry[] | nu
 
 function HistoryRow({ entry, expanded, onToggle, ...opening }: { entry: HttpHistoryEntry; expanded: boolean; onToggle: () => void } & Opening) {
   const path = entry.templateUrl.replace(/^\{\{baseUrl\}\}/, "");
-  const where = entry.environment ?? "no environment";
+  useT();
+  const where = entry.environment ?? t("ui.http.no_environment_lower");
   const status = statusOf(entry.outcome);
   return (
     <li>
@@ -726,16 +731,16 @@ function HistoryRow({ entry, expanded, onToggle, ...opening }: { entry: HttpHist
         type="button"
         className={`http-tree-row http-history-row${expanded ? " on" : ""}`}
         aria-expanded={expanded}
-        title={`${entry.request.method} ${entry.templateUrl} · ${where}${entry.agentChat ? ` · sent by the agent in “${entry.agentChat}”` : ""}`}
+        title={`${t("ui.http.history_title", { method: entry.request.method, url: entry.templateUrl, where })}${entry.agentChat ? t("ui.http.history_title_agent", { chat: entry.agentChat }) : ""}`}
         onClick={onToggle}
       >
         {expanded ? <ChevronDown size={13} className="http-tree-chevron" /> : <ChevronRight size={13} className="http-tree-chevron" />}
         <MethodBadge method={entry.request.method} />
         <span className="http-tree-name http-mono">{path}</span>
         <span className="http-quiet">{where}</span>
-        {entry.agentChat && <Bot size={12} className="http-tree-mark" aria-label="Sent by the agent" />}
+        {entry.agentChat && <Bot size={12} className="http-tree-mark" aria-label={t("ui.http.sent_by_agent")} />}
         {status === null ? (
-          <span className="http-status-text http-tone-server">failed</span>
+          <span className="http-status-text http-tone-server">{t("ui.http.failed_status")}</span>
         ) : (
           <span className={`http-status-text http-tone-${statusTone(status)}`}>{status}</span>
         )}
@@ -748,6 +753,7 @@ function HistoryRow({ entry, expanded, onToggle, ...opening }: { entry: HttpHist
 
 /** One send in full: the request as it left, a secret masked, and what came back. */
 function Exchange({ entry, canOpen, onOpen }: { entry: HttpHistoryEntry } & Opening) {
+  useT();
   const { request, outcome } = entry;
   const response = outcome.kind === "response" ? outcome : null;
   const body = useMemo(() => (response && entry.responseBody ? pretty(entry.responseBody, contentTypeOf(response.headers)) : null), [response, entry.responseBody]);
@@ -755,28 +761,28 @@ function Exchange({ entry, canOpen, onOpen }: { entry: HttpHistoryEntry } & Open
   return (
     <div className="http-exchange">
       <div className="http-exchange-head">
-        <span className="http-label">Request</span>
+        <span className="http-label">{t("ui.http.request")}</span>
         <span className="http-quiet">
-          {new Date(entry.at).toLocaleString()} · {entry.environment ?? "no environment"}
-          {entry.agentChat && ` · the agent, in “${entry.agentChat}”`}
+          {new Date(entry.at).toLocaleString()} · {entry.environment ?? t("ui.http.no_environment_lower")}
+          {entry.agentChat && t("ui.http.the_agent_in", { chat: entry.agentChat })}
         </span>
         <span className="http-spacer" />
         {requestId && (
           <button type="button" className="http-bar-button" onClick={() => onOpen(requestId)}>
-            Open request
+            {t("ui.http.open_request")}
           </button>
         )}
       </div>
       <div className="http-code-box http-code-box-log">
-        <CodeEditor text={asHttpText(`${request.method} ${request.url}`, pairs(request.headers), request.body)} language="http" numbered={false} label="Request" />
+        <CodeEditor text={asHttpText(`${request.method} ${request.url}`, pairs(request.headers), request.body)} language="http" numbered={false} label={t("ui.http.request")} />
       </div>
       <div className="http-exchange-head">
-        <span className="http-label">Response</span>
+        <span className="http-label">{t("ui.http.response")}</span>
         {response && <span className="http-quiet">{response.elapsedMs} ms</span>}
       </div>
       {response ? (
         <div className="http-code-box http-code-box-log">
-          <CodeEditor text={asHttpText(`HTTP/1.1 ${response.status}`, pairs(response.headers), body)} language="http" numbered={false} label="Response" />
+          <CodeEditor text={asHttpText(`HTTP/1.1 ${response.status}`, pairs(response.headers), body)} language="http" numbered={false} label={t("ui.http.response")} />
         </div>
       ) : (
         <p className="http-error">{outcome.kind === "failed" && errorText(outcome.error)}</p>
@@ -790,8 +796,8 @@ type Tab = "params" | "headers" | "auth" | "body" | "scripts" | "preview";
 /** The response under the request, or beside it. */
 type Layout = "stacked" | "side";
 const LAYOUTS = [
-  { value: "stacked", icon: Rows2, title: "Response under the request" },
-  { value: "side", icon: Columns2, title: "Response beside the request" },
+  { value: "stacked", icon: Rows2, title: "ui.http.response_under" },
+  { value: "side", icon: Columns2, title: "ui.http.response_beside" },
 ] as const;
 const isLayout = (v: unknown): v is Layout => v === "stacked" || v === "side";
 const isIds = (v: unknown): v is string[] => Array.isArray(v) && v.every((id) => typeof id === "string");
@@ -811,6 +817,7 @@ const isSize = (v: unknown): v is number | null => v === null || (typeof v === "
  * a short list.
  */
 function MovePicker({ places, value, onPick }: { places: MovePlace[]; value: string | null; onPick: (id: string) => void }) {
+  useT();
   const holders = new Set(places.flatMap((p) => p.parents));
   const [closed, setClosed] = useState(() => {
     const here = places.find((p) => p.here);
@@ -830,16 +837,16 @@ function MovePicker({ places, value, onPick }: { places: MovePlace[]; value: str
       {holders.size > 0 && (
         <button type="button" className="http-bar-button http-move-all" onClick={() => setClosed(all ? new Set() : new Set(holders))}>
           {all ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-          {all ? "Expand all" : "Collapse all"}
+          {all ? t("ui.http.expand_all") : t("ui.http.collapse_all")}
         </button>
       )}
-      <div className="http-move-list" role="listbox" aria-label="Where to move it — last into">
+      <div className="http-move-list" role="listbox" aria-label={t("ui.http.move_where")}>
         {places
           .filter((p) => !p.parents.some((id) => closed.has(id)))
           .map((p) => (
             <div key={p.id} className="http-move-row" style={{ "--depth": p.parents.length } as CSSProperties}>
               {holders.has(p.id) ? (
-                <button type="button" className="http-icon-button" aria-label={`${closed.has(p.id) ? "Expand" : "Collapse"} ${p.label}`} aria-expanded={!closed.has(p.id)} onClick={() => fold(p.id)}>
+                <button type="button" className="http-icon-button" aria-label={closed.has(p.id) ? t("ui.http.expand_named", { name: p.label }) : t("ui.http.collapse_named", { name: p.label })} aria-expanded={!closed.has(p.id)} onClick={() => fold(p.id)}>
                   {closed.has(p.id) ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
                 </button>
               ) : (
@@ -851,13 +858,13 @@ function MovePicker({ places, value, onPick }: { places: MovePlace[]; value: str
                 aria-label={p.label}
                 aria-selected={value === p.id}
                 disabled={p.here}
-                title={p.here ? "It is here now" : p.label}
+                title={p.here ? t("ui.http.here_now") : p.label}
                 className={`http-move-target${p.parents.length === 0 ? " collection" : ""}${value === p.id ? " on" : ""}`}
                 onClick={() => onPick(p.id)}
               >
                 {p.parents.length > 0 && <Folder size={13} className="http-tree-icon" />}
                 <span className="http-move-name">{p.name}</span>
-                {p.here && <span className="http-move-here">here now</span>}
+                {p.here && <span className="http-move-here">{t("ui.http.here_now")}</span>}
               </button>
             </div>
           ))}
@@ -870,11 +877,11 @@ function MovePicker({ places, value, onPick }: { places: MovePlace[]; value: str
 const variableTitle = (name: string, value: string | null) =>
   name.startsWith("$")
     ? value === null
-      ? `{{${name}}} is not one of Postman's dynamic variables`
-      : `{{${name}}}: ${value}, made as the request is sent`
+      ? t("ui.http.var_unknown_dynamic", { name })
+      : t("ui.http.var_dynamic", { name, value })
     : value === null
-      ? `{{${name}}} is not set in the environment or the collection`
-      : `{{${name}}} = ${value}`;
+      ? t("ui.http.var_unset", { name })
+      : t("ui.http.var_value", { name, value });
 
 /** `{{variables}}` in an editor, found or not, their value on hover. */
 function variableMarks(values: ReadonlyMap<string, string>): Extension {
@@ -1097,7 +1104,7 @@ function VarInput({ values, value, className, ...field }: InputHTMLAttributes<HT
         onKeyUp={follow}
       />
       {picked && (
-        <div className="http-var-list" role="listbox" id={`${id}-list`} aria-label="Variables">
+        <div className="http-var-list" role="listbox" id={`${id}-list`} aria-label={t("ui.http.variables")}>
           {hints.map((hint, i) => (
             <div
               key={hint.name}
@@ -1229,14 +1236,14 @@ function RequestView({
         <Dropdown
           below
           label={<MethodBadge method={request.method} />}
-          title="Method"
+          title={t("ui.http.method")}
           options={METHODS.map((m) => ({ value: m }))}
           value={request.method}
           onPick={(m) => set({ method: m as HttpMethod })}
         />
         <VarInput
           className="http-url http-mono"
-          aria-label="Address"
+          aria-label={t("ui.http.address")}
           spellCheck={false}
           values={values}
           value={request.url}
@@ -1254,41 +1261,41 @@ function RequestView({
             e.preventDefault();
             onPasteCurl(pasted.trim());
           }}
-          placeholder="{{baseUrl}}/path — or paste a curl command"
+          placeholder={t("ui.http.address_placeholder")}
         />
         <button
           type="button"
           className="http-icon-button"
-          title={copied ? "Copied" : "Copy as cURL — secrets as their {{name}}, never their value"}
-          aria-label="Copy as cURL"
+          title={copied ? t("ui.http.copied") : t("ui.http.copy_as_curl")}
+          aria-label={t("ui.http.copy_as_curl_label")}
           onClick={() => copy(toCurl(resolveRequest(collection, request, environment, "name", globals)))}
         >
           {copied ? <Check size={14} /> : <Copy size={14} />}
         </button>
-        <button type="button" className="http-send" title={`Send (${shortcutText("httpSend")})`} disabled={sent?.busy} onClick={onSend}>
+        <button type="button" className="http-send" title={t("ui.http.send_with_shortcut", { shortcut: shortcutText("httpSend") })} disabled={sent?.busy} onClick={onSend}>
           {sent?.busy ? <Loader2 size={14} className="http-spin" /> : <Send size={14} />}
-          Send
+          {t("ui.http.send")}
         </button>
       </div>
 
       <div ref={split} className={`http-split ${layout}`}>
         <div ref={pane} className="http-request-pane" style={size}>
-          <div className="http-subtabs" role="tablist" aria-label="Request">
+          <div className="http-subtabs" role="tablist" aria-label={t("ui.http.request")}>
             {(
               [
-                ["params", "Params", count(params.filter((p) => !p.disabled).length)],
-                ["headers", "Headers", <>{count(request.headers.filter((h) => !h.disabled).length)}{warn("headers")}</>],
-                ["auth", "Auth", warn("auth")],
-                ["body", "Body", warn("body") ?? (request.body.mode === "none" ? null : <span className="http-dot" />)],
+                ["params", t("ui.http.params"), count(params.filter((p) => !p.disabled).length)],
+                ["headers", t("ui.http.headers"), <>{count(request.headers.filter((h) => !h.disabled).length)}{warn("headers")}</>],
+                ["auth", t("ui.http.auth"), warn("auth")],
+                ["body", t("ui.http.body"), warn("body") ?? (request.body.mode === "none" ? null : <span className="http-dot" />)],
                 [
                   "scripts",
-                  "Scripts",
+                  t("ui.http.scripts"),
                   drafts.length > 0 ? (
-                    <span className="http-dot http-dot-accent" role="img" aria-label="A draft waiting" title="A chat's draft of a script waits here, to move into the request or reject" />
+                    <span className="http-dot http-dot-accent" role="img" aria-label={t("ui.http.draft_waiting")} title={t("ui.http.draft_waiting_why")} />
                   ) : scriptsOff ? (
-                    <span className="http-dot http-dot-amber" role="img" aria-label="Scripts off" title="Some of the scripts are off: they do not run" />
+                    <span className="http-dot http-dot-amber" role="img" aria-label={t("ui.http.scripts_off")} title={t("ui.http.scripts_off_why")} />
                   ) : scripts ? (
-                    <span className="http-dot" role="img" aria-label="Scripts on" title="The scripts run on Send" />
+                    <span className="http-dot" role="img" aria-label={t("ui.http.scripts_on")} title={t("ui.http.scripts_on_why")} />
                   ) : null,
                 ],
                 ["preview", <Eye size={15} />, missing || resolved.notes.length ? <span className="http-dot http-dot-amber" /> : null],
@@ -1300,8 +1307,8 @@ function RequestView({
                 role="tab"
                 aria-selected={tab === id}
                 className={`http-subtab${tab === id ? " on" : ""}${id === "preview" ? " http-subtab-aside" : ""}`}
-                title={id === "preview" ? "Preview — the request as it will leave, variables and auth filled in" : undefined}
-                aria-label={id === "preview" ? "Preview" : undefined}
+                title={id === "preview" ? t("ui.http.preview_why") : undefined}
+                aria-label={id === "preview" ? t("ui.http.preview") : undefined}
                 onClick={() => setTab(id)}
               >
                 {label}
@@ -1311,8 +1318,8 @@ function RequestView({
           </div>
 
           <div className={`http-editor${(tab === "body" && request.body.mode === "raw") || tab === "scripts" || tab === "preview" ? " fills" : ""}`}>
-            {tab === "params" && <PairsTable rows={params} keyLabel="Parameter" values={values} onChange={(rows) => onEdit(withParams(request, rows))} />}
-            {tab === "headers" && <PairsTable rows={request.headers} keyLabel="Header" values={values} onChange={(headers) => set({ headers })} />}
+            {tab === "params" && <PairsTable rows={params} keyLabel={t("ui.http.parameter")} values={values} onChange={(rows) => onEdit(withParams(request, rows))} />}
+            {tab === "headers" && <PairsTable rows={request.headers} keyLabel={t("ui.http.header")} values={values} onChange={(headers) => set({ headers })} />}
             {tab === "auth" && <AuthEditor auth={request.auth} inherited={effectiveAuth(collection, request.id)} values={values} onChange={(auth) => set({ auth })} />}
             {tab === "body" && <BodyEditor body={request.body} values={values} marks={typed} onChange={(body) => set({ body })} />}
             {tab === "scripts" && <ScriptsView collection={collection} request={request.id} chain={chain} all={states} typed={typedScripts} onTurn={onTurnScripts} onEdit={onEditScript} drafts={drafts} onApplyDraft={onApplyDraft} onRejectDraft={onRejectDraft} variables={scoped} />}
@@ -1333,11 +1340,12 @@ function RequestView({
 
 /** The request as it will leave — what Send sends, a secret masked. */
 function PreviewView({ resolved, missing, marks }: { resolved: ReturnType<typeof resolveRequest>; missing?: string; marks: Extension }) {
+  useT();
   // The body as written, not reformatted: a preview that pretty-prints shows `1250` for the `1250.00` sent.
   const text = asHttpText(`${resolved.method} ${resolved.url}`, resolved.headers, resolved.body);
   return (
     <div className="http-form">
-      {missing && <p className="http-error">{missing} — nothing would be sent.</p>}
+      {missing && <p className="http-error">{t("ui.http.nothing_would_be_sent", { missing })}</p>}
       {resolved.notes.map((n) => (
         <p key={n} className="http-note">
           <FileCode2 size={13} />
@@ -1345,13 +1353,14 @@ function PreviewView({ resolved, missing, marks }: { resolved: ReturnType<typeof
         </p>
       ))}
       <div className="http-code-box http-code-box-fill">
-        <CodeEditor text={text} language="http" numbered={false} label="The request as it will leave" extensions={marks} />
+        <CodeEditor text={text} language="http" numbered={false} label={t("ui.http.request_as_it_leaves")} extensions={marks} />
       </div>
     </div>
   );
 }
 
 function PairsTable({ rows, keyLabel, values, onChange }: { rows: Pair[]; keyLabel: string; values: ReadonlyMap<string, string>; onChange: (rows: Pair[]) => void }) {
+  useT();
   // The last row is always empty: typing into it adds one.
   const shown = [...rows, { key: "", value: "" }];
   const put = (i: number, patch: Partial<Pair>) => {
@@ -1362,10 +1371,10 @@ function PairsTable({ rows, keyLabel, values, onChange }: { rows: Pair[]; keyLab
     <table className="http-pairs">
       <thead>
         <tr>
-          <th aria-label="On" />
+          <th aria-label={t("ui.http.on")} />
           <th>{keyLabel}</th>
-          <th>Value</th>
-          <th aria-label="Remove" />
+          <th>{t("ui.http.value")}</th>
+          <th aria-label={t("ui.http.remove")} />
         </tr>
       </thead>
       <tbody>
@@ -1373,16 +1382,16 @@ function PairsTable({ rows, keyLabel, values, onChange }: { rows: Pair[]; keyLab
           const last = i === rows.length;
           return (
             <tr key={i} className={r.disabled ? "off" : ""}>
-              <td>{!last && <input type="checkbox" aria-label={`Send ${r.key}`} checked={!r.disabled} onChange={(e) => put(i, { disabled: !e.target.checked })} />}</td>
+              <td>{!last && <input type="checkbox" aria-label={t("ui.http.send_named", { name: r.key })} checked={!r.disabled} onChange={(e) => put(i, { disabled: !e.target.checked })} />}</td>
               <td>
-                <VarInput className="http-mono" aria-label={keyLabel} spellCheck={false} values={values} value={r.key} placeholder={last ? `New ${keyLabel.toLowerCase()}` : ""} onChange={(e) => put(i, { key: e.target.value })} />
+                <VarInput className="http-mono" aria-label={keyLabel} spellCheck={false} values={values} value={r.key} placeholder={last ? t("ui.http.new_named", { name: keyLabel.toLowerCase() }) : ""} onChange={(e) => put(i, { key: e.target.value })} />
               </td>
               <td>
-                <VarInput className="http-mono" aria-label="Value" spellCheck={false} values={values} value={r.value} onChange={(e) => put(i, { value: e.target.value })} />
+                <VarInput className="http-mono" aria-label={t("ui.http.value")} spellCheck={false} values={values} value={r.value} onChange={(e) => put(i, { value: e.target.value })} />
               </td>
               <td>
                 {!last && (
-                  <button type="button" className="http-icon-button" title="Remove" aria-label={`Remove ${r.key}`} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
+                  <button type="button" className="http-icon-button" title={t("ui.http.remove")} aria-label={t("ui.http.remove_named", { name: r.key })} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
                     <Trash2 size={13} />
                   </button>
                 )}
@@ -1395,20 +1404,20 @@ function PairsTable({ rows, keyLabel, values, onChange }: { rows: Pair[]; keyLab
   );
 }
 
-const AUTH_TYPES = [
-  { value: "inherit", label: "Inherit from parent" },
-  { value: "noauth", label: "No auth" },
-  { value: "bearer", label: "Bearer token" },
-  { value: "basic", label: "Basic auth" },
-  { value: "apikey", label: "API key" },
-  { value: "digest", label: "Digest" },
-  { value: "oauth2", label: "OAuth 2.0" },
+const AUTH_TYPES: { value: string; label: MessageKey }[] = [
+  { value: "inherit", label: "ui.http.auth_inherit" },
+  { value: "noauth", label: "ui.http.no_auth" },
+  { value: "bearer", label: "ui.http.auth_bearer" },
+  { value: "basic", label: "ui.http.auth_basic" },
+  { value: "apikey", label: "ui.http.auth_api_key" },
+  { value: "digest", label: "ui.http.auth_digest" },
+  { value: "oauth2", label: "ui.http.auth_oauth2" },
 ];
 
 /** The grants Kibo gets a token by; anything else is shown as written, and takes a pasted token. */
-const GRANTS = [
-  { value: "client_credentials", label: "Client credentials" },
-  { value: "password_credentials", label: "Password" },
+const GRANTS: { value: string; label: MessageKey }[] = [
+  { value: "client_credentials", label: "ui.http.grant_client" },
+  { value: "password_credentials", label: "ui.http.grant_password" },
 ];
 
 function authLine(auth: Auth): string {
@@ -1424,9 +1433,9 @@ function authLine(auth: Auth): string {
     case "oauth2":
       return `OAuth 2.0 ${authParam(auth, "grant_type")}`.trim();
     case "other":
-      return `${auth.name} — kept from Postman`;
+      return t("ui.http.kept_from_postman_named", { name: auth.name });
     default:
-      return "No auth";
+      return t("ui.http.no_auth");
   }
 }
 
@@ -1441,6 +1450,7 @@ function AuthEditor({
   values: ReadonlyMap<string, string>;
   onChange: (a: Auth) => void;
 }) {
+  useT();
   const pick = (type: string) => {
     if (type === "bearer") onChange({ type, token: "{{token}}" });
     else if (type === "basic") onChange({ type, username: "", password: "" });
@@ -1452,36 +1462,36 @@ function AuthEditor({
   return (
     <div className="http-form">
       <div className="http-field-row">
-        <span className="http-label">Type</span>
+        <span className="http-label">{t("ui.http.type")}</span>
         {auth.type === "other" ? (
-          <span className="http-kept">{auth.name} — kept from Postman, not editable here</span>
+          <span className="http-kept">{t("ui.http.kept_not_editable", { name: auth.name })}</span>
         ) : (
-          <Dropdown below label={AUTH_TYPES.find((t) => t.value === auth.type)?.label} options={AUTH_TYPES} value={auth.type} onPick={pick} />
+          <Dropdown below label={t(AUTH_TYPES.find((a) => a.value === auth.type)?.label ?? "ui.http.no_auth")} options={AUTH_TYPES.map((a) => ({ value: a.value, label: t(a.label) }))} value={auth.type} onPick={pick} />
         )}
       </div>
       {auth.type === "inherit" && inherited && (
         <p className="http-quiet">
-          From <strong>{inherited.from}</strong>: <span className="http-mono">{authLine(inherited.auth)}</span>
-          {inherited.auth.type === "other" && " — not sent yet"}
+          {t("ui.http.from")} <strong>{inherited.from}</strong>: <span className="http-mono">{authLine(inherited.auth)}</span>
+          {inherited.auth.type === "other" && t("ui.http.not_sent_yet")}
         </p>
       )}
-      {auth.type === "bearer" && <Field label="Token" values={values} value={auth.token} onChange={(token) => onChange({ ...auth, token })} />}
+      {auth.type === "bearer" && <Field label={t("ui.http.token")} values={values} value={auth.token} onChange={(token) => onChange({ ...auth, token })} />}
       {auth.type === "basic" && (
         <>
-          <Field label="Username" values={values} value={auth.username} onChange={(username) => onChange({ ...auth, username })} />
-          <Field label="Password" values={values} value={auth.password} onChange={(password) => onChange({ ...auth, password })} />
+          <Field label={t("ui.http.username")} values={values} value={auth.username} onChange={(username) => onChange({ ...auth, username })} />
+          <Field label={t("ui.http.password")} values={values} value={auth.password} onChange={(password) => onChange({ ...auth, password })} />
         </>
       )}
       {auth.type === "apikey" && (
         <>
-          <Field label="Key" values={values} value={auth.key} onChange={(key) => onChange({ ...auth, key })} />
-          <Field label="Value" values={values} value={auth.value} onChange={(value) => onChange({ ...auth, value })} />
+          <Field label={t("ui.http.key")} values={values} value={auth.key} onChange={(key) => onChange({ ...auth, key })} />
+          <Field label={t("ui.http.value")} values={values} value={auth.value} onChange={(value) => onChange({ ...auth, value })} />
         </>
       )}
       {auth.type === "digest" && (
         <>
-          <Field label="Username" values={values} value={authParam(auth, "username")} onChange={(v) => onChange(withAuthParam(auth, "username", v))} />
-          <Field label="Password" values={values} value={authParam(auth, "password")} onChange={(v) => onChange(withAuthParam(auth, "password", v))} />
+          <Field label={t("ui.http.username")} values={values} value={authParam(auth, "username")} onChange={(v) => onChange(withAuthParam(auth, "username", v))} />
+          <Field label={t("ui.http.password")} values={values} value={authParam(auth, "password")} onChange={(v) => onChange(withAuthParam(auth, "password", v))} />
         </>
       )}
       {auth.type === "oauth2" && <OAuth2Editor auth={auth} values={values} onChange={onChange} />}
@@ -1490,6 +1500,7 @@ function AuthEditor({
 }
 
 function OAuth2Editor({ auth, values, onChange }: { auth: Extract<Auth, { params: unknown }>; values: ReadonlyMap<string, string>; onChange: (a: Auth) => void }) {
+  useT();
   const param = (label: string, key: string) => <Field label={label} values={values} value={authParam(auth, key)} onChange={(v) => onChange(withAuthParam(auth, key, v))} />;
   const pick = (label: string, key: string, options: { value: string; label: string }[], fallback: string) => {
     const value = authParam(auth, key) || fallback;
@@ -1504,38 +1515,38 @@ function OAuth2Editor({ auth, values, onChange }: { auth: Extract<Auth, { params
   const known = GRANTS.some((g) => g.value === grant);
   return (
     <>
-      {pick("Grant", "grant_type", GRANTS, grant)}
-      {!known && <p className="http-quiet">Kibo cannot get a token by this grant: it needs a browser. Put one below, as a secret variable to keep it out of the collection's file, or pick a grant above.</p>}
-      {param("Access token", "accessToken")}
+      {pick(t("ui.http.grant"), "grant_type", GRANTS.map((g) => ({ value: g.value, label: t(g.label) })), grant)}
+      {!known && <p className="http-quiet">{t("ui.http.grant_unknown")}</p>}
+      {param(t("ui.http.access_token"), "accessToken")}
       {known && (
         <>
-          {param("Token URL", "accessTokenUrl")}
-          {param("Client ID", "clientId")}
-          {param("Client secret", "clientSecret")}
-          {param("Scope", "scope")}
-          {grant === "password_credentials" && param("Username", "username")}
-          {grant === "password_credentials" && param("Password", "password")}
+          {param(t("ui.http.token_url"), "accessTokenUrl")}
+          {param(t("ui.http.client_id"), "clientId")}
+          {param(t("ui.http.client_secret"), "clientSecret")}
+          {param(t("ui.http.scope"), "scope")}
+          {grant === "password_credentials" && param(t("ui.http.username"), "username")}
+          {grant === "password_credentials" && param(t("ui.http.password"), "password")}
           {pick(
-            "Client goes in",
+            t("ui.http.client_goes_in"),
             "client_authentication",
             [
-              { value: "header", label: "Basic auth header" },
-              { value: "body", label: "Request body" },
+              { value: "header", label: t("ui.http.basic_auth_header") },
+              { value: "body", label: t("ui.http.request_body") },
             ],
             "header",
           )}
         </>
       )}
       {pick(
-        "Token goes in",
+        t("ui.http.token_goes_in"),
         "addTokenTo",
         [
-          { value: "header", label: "Header" },
-          { value: "queryParams", label: "Query" },
+          { value: "header", label: t("ui.http.header") },
+          { value: "queryParams", label: t("ui.http.query") },
         ],
         "header",
       )}
-      {known && <p className="http-quiet">The token is got as the request goes, kept sealed, and renewed when it runs out or a 401 says so.</p>}
+      {known && <p className="http-quiet">{t("ui.http.token_kept")}</p>}
     </>
   );
 }
@@ -1557,15 +1568,11 @@ const BODY_MODES = [
 ];
 
 function BodyEditor({ body, values, marks, onChange }: { body: Body; values: ReadonlyMap<string, string>; marks: Extension; onChange: (b: Body) => void }) {
-  if (body.mode === "other")
-    return (
-      <p className="http-kept">
-        A <strong>{body.name}</strong> body — kept from Postman as it came, not editable or sent yet.
-      </p>
-    );
+  useT();
+  if (body.mode === "other") return <p className="http-kept">{t("ui.http.body_kept", { name: body.name })}</p>;
   return (
     <div className="http-form">
-      <div className="http-segments" role="radiogroup" aria-label="Body">
+      <div className="http-segments" role="radiogroup" aria-label={t("ui.http.body")}>
         {BODY_MODES.map((m) => (
           <button
             key={m.value}
@@ -1587,8 +1594,8 @@ function BodyEditor({ body, values, marks, onChange }: { body: Body; values: Rea
               <button
                 type="button"
                 className="http-icon-button"
-                title={`Beautify the ${body.language.toUpperCase()} — numbers, {{variables}} and comments stay as written`}
-                aria-label="Beautify"
+                title={t("ui.http.beautify_why", { language: body.language.toUpperCase() })}
+                aria-label={t("ui.http.beautify")}
                 onClick={() => onChange({ ...body, raw: body.language === "json" ? formatJson(body.raw) : formatXml(body.raw) })}
               >
                 <WandSparkles size={14} />
@@ -1605,26 +1612,26 @@ function BodyEditor({ body, values, marks, onChange }: { body: Body; values: Rea
           </>
         )}
       </div>
-      {body.mode === "none" && <p className="http-quiet">This request sends no body.</p>}
+      {body.mode === "none" && <p className="http-quiet">{t("ui.http.no_body")}</p>}
       {body.mode === "raw" && (
         <div className="http-code-box http-code-box-input">
-          <CodeEditor text={body.raw} language={body.language} label="Body" extensions={marks} onChange={(raw) => onChange({ ...body, raw })} />
+          <CodeEditor text={body.raw} language={body.language} label={t("ui.http.body")} extensions={marks} onChange={(raw) => onChange({ ...body, raw })} />
         </div>
       )}
-      {body.mode === "urlencoded" && <PairsTable rows={body.fields} keyLabel="Field" values={values} onChange={(fields) => onChange({ ...body, fields })} />}
-      {body.mode === "formdata" && <PairsTable rows={body.fields} keyLabel="Field" values={values} onChange={(fields) => onChange({ ...body, fields })} />}
-      {body.mode === "formdata" && body.fields.some((f) => f.file !== undefined) && <p className="http-quiet">A file field goes empty; one with a file picked in Postman is not sent yet.</p>}
+      {body.mode === "urlencoded" && <PairsTable rows={body.fields} keyLabel={t("ui.http.field")} values={values} onChange={(fields) => onChange({ ...body, fields })} />}
+      {body.mode === "formdata" && <PairsTable rows={body.fields} keyLabel={t("ui.http.field")} values={values} onChange={(fields) => onChange({ ...body, fields })} />}
+      {body.mode === "formdata" && body.fields.some((f) => f.file !== undefined) && <p className="http-quiet">{t("ui.http.file_field")}</p>}
     </div>
   );
 }
 
-const KIND = { prerequest: "pre-request", test: "post-response" } as const;
+const KIND = { prerequest: "ui.http.pre_request", test: "ui.http.post_response" } as const;
 
 /** `Orders · pre-request`, or the request's own `Pre-request`. */
 function scriptLabel(collection: Collection, s: HttpScriptState) {
   const level = levelOf(collection, s.item);
-  const kind = KIND[s.listen];
-  return level?.kind === "request" ? kind[0].toUpperCase() + kind.slice(1) : `${level?.name ?? "?"} · ${kind}`;
+  const kind = t(KIND[s.listen]);
+  return level?.kind === "request" ? kind : `${level?.name ?? "?"} · ${kind.toLowerCase()}`;
 }
 
 /**
@@ -1662,13 +1669,14 @@ function ScriptsView({
   onApplyDraft: (draft: HttpScriptDraft) => void;
   onRejectDraft: (draft: HttpScriptDraft) => void;
 }) {
+  useT();
   // In the order Postman runs them: every level's pre-request, then every level's post-response.
   const scripts = (["prerequest", "test"] as const).flatMap((listen) => {
     const above = chain.filter((s) => s.listen === listen && s.item !== request);
     const own = chain.find((s) => s.listen === listen && s.item === request);
     return [
       ...above.map((state) => ({ id: `${state.item ?? "collection"}-${listen}`, listen, own: false, label: scriptLabel(collection, state), text: state.codes.join("\n\n"), state: state as HttpScriptState | undefined })),
-      { id: `own-${listen}`, listen, own: true, label: listen === "prerequest" ? "Pre-request" : "Post-response", text: typed[`${request}\n${listen}`] ?? own?.codes.join("\n\n") ?? "", state: own },
+      { id: `own-${listen}`, listen, own: true, label: listen === "prerequest" ? t("ui.http.pre_request") : t("ui.http.post_response"), text: typed[`${request}\n${listen}`] ?? own?.codes.join("\n\n") ?? "", state: own },
     ];
   });
   // A draft waiting is what the tab opens on; else the first script there is.
@@ -1684,7 +1692,7 @@ function ScriptsView({
   const waiting = current.own ? drafts.filter((d) => d.listen === current.listen) : NO_DRAFTS;
   return (
     <div className="http-form">
-      <div className="http-segments" role="tablist" aria-label="Scripts, in the order they run">
+      <div className="http-segments" role="tablist" aria-label={t("ui.http.scripts_order")}>
         {scripts.map((script) => (
           <button
             key={script.id}
@@ -1695,26 +1703,26 @@ function ScriptsView({
             onClick={() => setShown(script.id)}
           >
             {script.label}
-            {script.state?.on === false && <span className="http-dot http-dot-amber" role="img" aria-label="off" />}
-            {script.own && drafts.some((d) => d.listen === script.listen) && <span className="http-dot http-dot-accent" role="img" aria-label="a draft waiting" />}
+            {script.state?.on === false && <span className="http-dot http-dot-amber" role="img" aria-label={t("ui.http.off")} />}
+            {script.own && drafts.some((d) => d.listen === script.listen) && <span className="http-dot http-dot-accent" role="img" aria-label={t("ui.http.draft_waiting_lower")} />}
           </button>
         ))}
       </div>
       <div className="http-script-bar">
         {current.state ? (
           <label className="http-script-switch">
-            <Switch label={`Run ${current.label}`} on={current.state.on} onChange={(on) => current.state && onTurn(current.state.hashes, on)} />
-            <span>{current.state.on ? "On — runs on Send" : "Off — does not run"}</span>
+            <Switch label={t("ui.http.run_named", { name: current.label })} on={current.state.on} onChange={(on) => current.state && onTurn(current.state.hashes, on)} />
+            <span>{current.state.on ? t("ui.http.switch_on") : t("ui.http.switch_off")}</span>
           </label>
         ) : (
-          <span className="http-quiet">Empty — what you write here runs once you turn it on.</span>
+          <span className="http-quiet">{t("ui.http.script_empty")}</span>
         )}
-        {owner && owner !== "request" && <span className="http-quiet">{`The ${owner}'s script: its switch is for every request in the ${owner}.`}</span>}
-        {current.own && current.state?.on === false && <span className="http-quiet">An edit leaves it off until you turn it on.</span>}
+        {owner && owner !== "request" && <span className="http-quiet">{t("ui.http.script_shared", { owner })}</span>}
+        {current.own && current.state?.on === false && <span className="http-quiet">{t("ui.http.edit_leaves_off")}</span>}
         <span className="http-spacer" />
         {off.length > 0 && (
           <button type="button" className="http-bar-button" onClick={() => setTurningAll(true)}>
-            {off.length === 1 ? "Turn on the 1 script off…" : `Turn on all ${off.length} scripts off…`}
+            {t("ui.http.turn_on_off" as PluralBase, { count: off.length })}
           </button>
         )}
       </div>
@@ -1744,13 +1752,13 @@ function ScriptsView({
         />
       </div>
       <Modal
-        title={`Turn on the scripts of “${collection.name}”?`}
+        title={t("ui.http.turn_on_title", { name: collection.name })}
         open={turningAll}
         onClose={() => setTurningAll(false)}
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setTurningAll(false)}>
-              Cancel
+              {t("ui.common.cancel")}
             </button>
             <button
               type="button"
@@ -1763,19 +1771,19 @@ function ScriptsView({
                 );
               }}
             >
-              Turn on {off.length === 1 ? "1 script" : `${off.length} scripts`}
+              {t("ui.http.turn_on_named" as PluralBase, { count: off.length })}
             </button>
           </>
         }
       >
         <p className="http-confirm">
-          A script reads every variable, secrets too, and can send them anywhere with pm.sendRequest. Turn these on only if you have read them. One that changes later is off again.
+          {t("ui.http.turn_on_why")}
         </p>
         {off.map((s) => {
           const level = levelOf(collection, s.item);
           return (
             <div key={`${s.item ?? "collection"}-${s.listen}`} className="http-script-read">
-              <p className="http-quiet">{`${level?.kind ?? "?"} “${level?.name ?? "?"}” · ${KIND[s.listen]}`}</p>
+              <p className="http-quiet">{t("ui.http.script_place", { kind: level?.kind ?? "?", name: level?.name ?? "?", moment: t(KIND[s.listen]).toLowerCase() })}</p>
               <pre className="http-mono">{s.codes.join("\n\n")}</pre>
             </div>
           );
@@ -1814,36 +1822,37 @@ function DraftBlock({
 }) {
   // What the dialog shows is held as it was opened: a draft the model writes again while it is
   // read is not what the button moves — the backend refuses the one read, as no longer there.
+  useT();
   const [moving, setMoving] = useState<{ draft: HttpScriptDraft; current: string; alsoOn: string[] } | null>(null);
   const rows = useMemo(() => (moving ? fileRows(moving.current, moving.draft.code, true) : []), [moving]);
   const { report } = draft;
   const on = draft.listen === "prerequest" ? "the saved request" : report.ranOn;
   return (
-    <section className="http-draft" aria-label={`Draft from “${draft.chatTitle}”`}>
+    <section className="http-draft" aria-label={t("ui.http.draft_from", { chat: draft.chatTitle })}>
       <div className="http-draft-head">
         <FilePen size={13} className="http-draft-icon" />
-        <span className="http-draft-title">{`Draft from “${draft.chatTitle}”`}</span>
+        <span className="http-draft-title">{t("ui.http.draft_from", { chat: draft.chatTitle })}</span>
         <span className="http-quiet">{`${draft.environment} · ${receivedAt(draft.at)}`}</span>
         <span className="http-spacer" />
         <button type="button" className="http-bar-button" onClick={() => onReject(draft)}>
-          Reject
+          {t("ui.http.reject")}
         </button>
         <button type="button" className="http-bar-button" onClick={() => setMoving({ draft, current, alsoOn })}>
-          Move into the request…
+          {t("ui.http.move_into_request")}
         </button>
       </div>
-      <p className="http-quiet">{`Run on ${on} with nothing sent. It does not run on Send until you move it into the request.`}</p>
+      <p className="http-quiet">{t("ui.http.draft_run_on", { on })}</p>
       <DraftWarnings draft={draft} alsoOn={alsoOn} />
       <DraftRun report={report} />
       <pre className="http-mono http-draft-code">{draft.code}</pre>
       <Modal
-        title={`Move the draft into the request's ${label.toLowerCase()} script?`}
+        title={t("ui.http.move_draft_title", { moment: label.toLowerCase() })}
         open={moving !== null}
         onClose={() => setMoving(null)}
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setMoving(null)}>
-              Cancel
+              {t("ui.common.cancel")}
             </button>
             <button
               type="button"
@@ -1853,16 +1862,16 @@ function DraftBlock({
                 setMoving(null);
               }}
             >
-              Move and turn on
+              {t("ui.http.move_and_turn_on")}
             </button>
           </>
         }
       >
         <p className="http-confirm">
-          It takes the place of the request's own script below, and is on: it runs on every Send. A script reads every variable, secrets too, and can send them anywhere with pm.sendRequest.
+          {t("ui.http.move_draft_why")}
         </p>
         {moving && moving.draft.code !== draft.code && (
-          <p className="http-error">The chat has written this draft again since you opened this: what is below is no longer the draft, and moving it is refused. Cancel to read the new one.</p>
+          <p className="http-error">{t("ui.http.draft_rewritten")}</p>
         )}
         {moving && <DraftWarnings draft={moving.draft} alsoOn={moving.alsoOn} />}
         <DiffView rows={rows} />
@@ -1880,50 +1889,52 @@ const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/;
  * does; what it ran blind to; scripts it would turn on with it; code that does not show.
  */
 function DraftWarnings({ draft, alsoOn }: { draft: HttpScriptDraft; alsoOn: string[] }) {
+  useT();
   const { report } = draft;
   const hidden = INVISIBLE.test(draft.code);
   if (!report.sends.length && !report.masked.length && !report.hidden.length && !report.skipped && !alsoOn.length && !hidden) return null;
   return (
-    <ul className="http-draft-warnings" aria-label="Read before moving">
+    <ul className="http-draft-warnings" aria-label={t("ui.http.read_before_moving")}>
       {report.sends.map((s, i) => {
-        const loud = [s.masked && "a hidden value goes in it", s.foreign && "a host none of the collections' requests goes to"].filter(Boolean);
+        const loud = [s.masked && t("ui.http.draft_loud_masked"), s.foreign && t("ui.http.draft_loud_foreign")].filter(Boolean);
         return (
           <li key={i} className={loud.length ? "http-draft-warning" : undefined}>
-            {`Sends ${s.method} ${s.url}${loud.length ? ` — ${loud.join(", ")}` : ""}`}
+            {t("ui.http.draft_sends", { method: s.method, url: s.url }) + (loud.length ? t("ui.http.draft_sends_loud", { why: loud.join(", ") }) : "")}
           </li>
         );
       })}
-      {report.skipped && <li className="http-draft-warning">It skips the request: Send would not go.</li>}
-      {hidden && <li className="http-draft-warning">Its code has characters that do not show, or that turn the text around them: what runs may not be what reads here.</li>}
-      {alsoOn.length > 0 && <li className="http-draft-warning">{`The same code is a script that is off: moving this turns it on too — ${alsoOn.join(", ")}`}</li>}
-      {report.masked.length > 0 && <li>{`Masked (•••) in the send it ran on — a test of these fails though the API is right: ${report.masked.join(", ")}`}</li>}
-      {report.hidden.length > 0 && <li>{`Hidden, so ••• in the run — what it computed from them was computed from the mask: ${report.hidden.join(", ")}`}</li>}
-      {report.supplied.length > 0 && <li>{`Run with values the chat gave, not the environment's: ${report.supplied.join(", ")}`}</li>}
+      {report.skipped && <li className="http-draft-warning">{t("ui.http.draft_skips")}</li>}
+      {hidden && <li className="http-draft-warning">{t("ui.http.draft_invisible")}</li>}
+      {alsoOn.length > 0 && <li className="http-draft-warning">{t("ui.http.draft_also_on", { names: alsoOn.join(", ") })}</li>}
+      {report.masked.length > 0 && <li>{t("ui.http.draft_masked", { names: report.masked.join(", ") })}</li>}
+      {report.hidden.length > 0 && <li>{t("ui.http.draft_hidden", { names: report.hidden.join(", ") })}</li>}
+      {report.supplied.length > 0 && <li>{t("ui.http.draft_supplied", { names: report.supplied.join(", ") })}</li>}
     </ul>
   );
 }
 
 /** What a draft's run did: its tests and console, what it would write, how the request would change. */
 function DraftRun({ report }: { report: HttpDraftReport }) {
+  useT();
   return (
     <>
       <ScriptResults report={{ off: [], tests: report.tests, console: report.console, error: report.error ?? undefined, changed: false }} scripts />
       {report.request.length > 0 && (
-        <table className="http-draft-changes" aria-label="The request after it">
+        <table className="http-draft-changes" aria-label={t("ui.http.the_request_after")}>
           <tbody>
             {report.request.map((c) => (
               <tr key={c.part}>
                 <th scope="row">{c.part}</th>
                 <td className="http-mono">{c.before ?? "—"}</td>
-                <td className="http-mono">{c.after ?? "removed"}</td>
+                <td className="http-mono">{c.after ?? t("ui.http.removed")}</td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
-      {report.requestError && <p className="http-error">{`The request after it does not put together: ${report.requestError}`}</p>}
+      {report.requestError && <p className="http-error">{t("ui.http.request_after_broken", { reason: report.requestError, }) }</p>}
       {report.writes.length > 0 && (
-        <p className="http-quiet">{`Would set: ${report.writes.map((w) => (w.value === null ? `${w.scope} ${w.key} removed` : `${w.scope} ${w.key} = ${w.value}`)).join("; ")}`}</p>
+        <p className="http-quiet">{t("ui.http.would_set", { writes: report.writes.map((w) => (w.value === null ? t("ui.http.writes_removed", { scope: w.scope, key: w.key }) : t("ui.http.writes_set", { scope: w.scope, key: w.key, value: w.value }))).join("; ") })}</p>
       )}
     </>
   );
@@ -1940,13 +1951,14 @@ function receivedAt(at: number): string {
 
 /** What the scripts of a send said: the tests, what stopped them, their console. */
 function ScriptResults({ report, scripts }: { report: HttpScriptReport; scripts: boolean }) {
+  useT();
   const { tests, console: lines, error } = report;
-  if (!tests.length && !lines.length && !error) return <p className="http-quiet">{scripts ? "No pm.test ran in this request's scripts." : "This request has no scripts."}</p>;
+  if (!tests.length && !lines.length && !error) return <p className="http-quiet">{scripts ? t("ui.http.no_tests") : t("ui.http.no_scripts")}</p>;
   return (
     <>
       {error && <p className="http-error">{error}</p>}
       {tests.length > 0 && (
-        <ul className="http-tests" aria-label="Tests">
+        <ul className="http-tests" aria-label={t("ui.http.tests")}>
           {tests.map((t, i) => (
             // By place: two tests can share a name.
             <li key={i} className={`http-test http-test-${testState(t)}`}>
@@ -1960,7 +1972,7 @@ function ScriptResults({ report, scripts }: { report: HttpScriptReport; scripts:
         </ul>
       )}
       {lines.length > 0 && (
-        <ol className="http-console" aria-label="Console">
+        <ol className="http-console" aria-label={t("ui.http.console")}>
           {lines.map((line, i) => (
             <li key={i} className={`http-mono http-console-${line.level}`}>
               {line.text}
@@ -1975,6 +1987,7 @@ function ScriptResults({ report, scripts }: { report: HttpScriptReport; scripts:
 const testState = (t: HttpTestResult) => (t.skipped ? "skipped" : t.passed ? "passed" : "failed");
 
 function ResponseView({ sent, scripts, onShowScripts }: { sent: Sent | undefined; scripts: boolean; onShowScripts: () => void }) {
+  useT();
   const [tab, setTab] = useState<ResTab>("body");
   const view = sent?.view;
   const report = view?.scripts;
@@ -1986,14 +1999,14 @@ function ResponseView({ sent, scripts, onShowScripts }: { sent: Sent | undefined
   const { copied, copy } = useCopied();
   const count = (n: number | undefined) => (n ? <span className="http-count">{n}</span> : null);
   const tabs: [ResTab, string, ReactNode][] = [
-    ["body", "Response", null],
-    ["headers", "Headers", count(response?.headers.length)],
-    ["tests", "Tests", failed ? <span className="http-count http-count-failed">{failed} failed</span> : count(report?.tests.length)],
+    ["body", t("ui.http.response"), null],
+    ["headers", t("ui.http.headers"), count(response?.headers.length)],
+    ["tests", t("ui.http.tests"), failed ? <span className="http-count http-count-failed">{t("ui.http.failed_tests", { count: failed })}</span> : count(report?.tests.length)],
   ];
   return (
-    <section className="http-response" aria-label="Response" aria-busy={sent?.busy}>
+    <section className="http-response" aria-label={t("ui.http.response")} aria-busy={sent?.busy}>
       <div className="http-response-head">
-        <div className="http-subtabs" role="tablist" aria-label="Response">
+        <div className="http-subtabs" role="tablist" aria-label={t("ui.http.response")}>
           {tabs.map(([id, label, extra]) => (
             <button key={id} type="button" role="tab" aria-selected={tab === id} className={`http-subtab${tab === id ? " on" : ""}`} onClick={() => setTab(id)}>
               {label}
@@ -2003,22 +2016,22 @@ function ResponseView({ sent, scripts, onShowScripts }: { sent: Sent | undefined
         </div>
         <span className="http-spacer" />
         {/* A script can wait on a timer or on pm.sendRequest for up to a minute. */}
-        {sent?.busy && scripts && <span className="http-quiet">Scripts may be waiting…</span>}
+        {sent?.busy && scripts && <span className="http-quiet">{t("ui.http.scripts_waiting")}</span>}
         {sent?.busy && <Loader2 size={13} className="http-spin" />}
         {response && <span className={`http-status http-tone-${statusTone(response.status)}`}>{response.status}</span>}
         {view && (
-          <span className="http-quiet http-response-meta" title={`Received ${new Date(view.at).toLocaleString()}${view.environment ? ` from ${view.environment}` : ""}`}>
+          <span className="http-quiet http-response-meta" title={t("ui.http.received", { at: new Date(view.at).toLocaleString() }) + (view.environment ? t("ui.http.received_from", { environment: view.environment }) : "")}>
             {[response && `${response.elapsedMs} ms`, response && sizeLabel(view.size), receivedAt(view.at), view.environment].filter(Boolean).join(" · ")}
           </span>
         )}
         {body !== undefined && (
-          <button type="button" className="http-icon-button" title={copied ? "Copied" : "Copy the response's body"} aria-label="Copy the response's body" onClick={() => copy(body)}>
+          <button type="button" className="http-icon-button" title={copied ? t("ui.http.copied") : t("ui.http.copy_body")} aria-label={t("ui.http.copy_body")} onClick={() => copy(body)}>
             {copied ? <Check size={13} /> : <Copy size={13} />}
           </button>
         )}
         {/* TODO(out of plan): no action — saving a response to a file is outside docs/45-http-client.md. */}
         {response && (
-          <button type="button" className="http-icon-button" title="Save the response to a file" aria-label="Save the response">
+          <button type="button" className="http-icon-button" title={t("ui.http.save_response_why")} aria-label={t("ui.http.save_response")}>
             <Download size={13} />
           </button>
         )}
@@ -2026,27 +2039,27 @@ function ResponseView({ sent, scripts, onShowScripts }: { sent: Sent | undefined
       <div className="http-response-body">
         {sent?.notSent && <p className="http-error">{sent.notSent}</p>}
         {view?.outcome.kind === "failed" && <p className="http-error">{errorText(view.outcome.error)}</p>}
-        {!view && !sent?.busy && !sent?.notSent && <p className="http-quiet http-empty">Send the request to see the response here.</p>}
+        {!view && !sent?.busy && !sent?.notSent && <p className="http-quiet http-empty">{t("ui.http.send_to_see")}</p>}
         {report && report.off.length > 0 && (
           <p className="http-note">
             <FileCode2 size={13} />
             <span title={report.off.join("\n")}>
-              {report.off.length === 1 ? "1 script did not run: it is off" : `${report.off.length} scripts did not run: they are off`}. If one of them gets a token, the request went without it.
+              {t("ui.http.off_scripts" as PluralBase, { count: report.off.length })}
             </span>
             <span className="http-spacer" />
             <button type="button" className="http-bar-button" onClick={onShowScripts}>
-              Show scripts
+              {t("ui.http.show_scripts")}
             </button>
           </p>
         )}
-        {response?.redirects && <p className="http-quiet http-mono" title="Redirected through">{[...response.redirects, response.url].join(" → ")}</p>}
+        {response?.redirects && <p className="http-quiet http-mono" title={t("ui.http.redirected_through")}>{[...response.redirects, response.url].join(" → ")}</p>}
         {response && tab === "body" &&
           (body ? (
             <div className="http-code-box http-code-box-fill">
-              <CodeEditor text={body} language={/json/i.test(contentType) ? "json" : /xml/i.test(contentType) ? "xml" : "text"} label="Response body" />
+              <CodeEditor text={body} language={/json/i.test(contentType) ? "json" : /xml/i.test(contentType) ? "xml" : "text"} label={t("ui.http.response_body")} />
             </div>
           ) : (
-            <p className="http-quiet">{view && view.size > 0 ? `Not text — ${sizeLabel(view.size)}${contentType ? ` of ${contentType}` : ""}.` : "No body."}</p>
+            <p className="http-quiet">{view && view.size > 0 ? t("ui.http.not_text", { size: sizeLabel(view.size), type: contentType ? t("ui.http.of_type", { type: contentType }) : "" }) : t("ui.http.no_body_short")}</p>
           ))}
         {response && tab === "headers" && (
           <table className="http-pairs http-pairs-read">
@@ -2105,11 +2118,11 @@ const rebased = (draft: Draft, was: Draft, now: Draft): Draft => {
   return { ...draft, variables: [...variables, ...added] };
 };
 
-const AGENT_ACCESS = [
-  { value: "off", label: "Off", hint: "the agent does not know it is here" },
-  { value: "readOnly", label: "Read only", hint: "GET, HEAD and OPTIONS to your collections' hosts, with no card; it reads the values that are not secret" },
-  { value: "askForWrites", label: "Ask for writes", hint: "reads with no card; POST, PUT, PATCH and DELETE ask every time, even when always allowed or in Auto" },
-  { value: "writesAsOtherTools", label: "Writes as other tools", hint: "reads with no card; a write asks as any change does — Always allow and Auto skip the card" },
+const AGENT_ACCESS: { value: string; label: MessageKey; hint: MessageKey }[] = [
+  { value: "off", label: "ui.http.access_off", hint: "ui.http.access_off_hint" },
+  { value: "readOnly", label: "ui.http.access_read", hint: "ui.http.access_read_hint" },
+  { value: "askForWrites", label: "ui.http.access_ask", hint: "ui.http.access_ask_hint" },
+  { value: "writesAsOtherTools", label: "ui.http.access_writes", hint: "ui.http.access_writes_hint" },
 ];
 
 /**
@@ -2118,11 +2131,12 @@ const AGENT_ACCESS = [
  * together, instead of the public roots.
  */
 function Certificates({ environment, onSaid }: { environment: string; onSaid: (said: { error: boolean; text: string }) => void }) {
+  useT();
   const { certs, failed, add, remove, exportCert } = useHttpCerts(environment);
   const file = useRef<HTMLInputElement>(null);
   const [pasting, setPasting] = useState<{ name: string; pem: string } | null>(null);
-  const added = (named: string) => onSaid({ error: false, text: `Added ${named}.` });
-  const refused = (what: string) => (e: unknown) => onSaid({ error: true, text: `${what}: ${e}` });
+  const added = (named: string) => onSaid({ error: false, text: t("ui.http.added_named", { name: named }) });
+  const refused = (what: string) => (e: unknown) => onSaid({ error: true, text: `${what}: ${errorText(e)}` });
 
   const load = async (files: File[]) => {
     for (const chosen of files) {
@@ -2130,25 +2144,25 @@ function Certificates({ environment, onSaid }: { environment: string; onSaid: (s
       try {
         added(await add(name, pemFromBytes(new Uint8Array(await chosen.arrayBuffer()))));
       } catch (e) {
-        refused(`${chosen.name} not added`)(e);
+        refused(t("ui.http.file_not_added", { name: chosen.name }))(e);
       }
     }
   };
 
   return (
-    <section className="http-certs" aria-label="Certificates">
+    <section className="http-certs" aria-label={t("ui.http.certificates")}>
       <div className="http-certs-head">
         <span className="http-label">
-          <ShieldCheck size={13} /> Certificates
+          <ShieldCheck size={13} /> {t("ui.http.certificates")}
         </span>
         <span className="http-spacer" />
         <button type="button" className="http-bar-button" onClick={() => file.current?.click()}>
           <FileUp size={13} />
-          Load file…
+          {t("ui.http.load_file")}
         </button>
         <button type="button" className="http-bar-button" aria-pressed={!!pasting} onClick={() => setPasting(pasting ? null : { name: "", pem: "" })}>
           <ClipboardPaste size={13} />
-          Paste
+          {t("ui.http.paste")}
         </button>
         <input
           ref={file}
@@ -2164,26 +2178,26 @@ function Certificates({ environment, onSaid }: { environment: string; onSaid: (s
         />
       </div>
       {certs.length === 0 ? (
-        <p className="http-quiet">None — the server is checked against the public roots.</p>
+        <p className="http-quiet">{t("ui.http.no_certificates")}</p>
       ) : (
         <ul className="http-cert-list">
           {certs.map((c) => (
             <li key={c.name}>
               <span className="http-cert-name">{c.name}</span>
               <span className="http-quiet">
-                {c.certificates} certificate{c.certificates === 1 ? "" : "s"}
+                {t("ui.http.certificates_count" as PluralBase, { count: c.certificates })}
               </span>
               <span className="http-spacer" />
               <button
                 type="button"
                 className="http-icon-button"
-                title="Export as a .pem file"
-                aria-label={`Export ${c.name}`}
-                onClick={() => exportCert(c.name).catch(refused(`${c.name} not exported`))}
+                title={t("ui.http.export_pem")}
+                aria-label={t("ui.http.export_named", { name: c.name })}
+                onClick={() => exportCert(c.name).catch(refused(t("ui.http.file_not_exported", { name: c.name })))}
               >
                 <Download size={13} />
               </button>
-              <button type="button" className="http-icon-button" title="Remove" aria-label={`Remove ${c.name}`} onClick={() => remove(c.name).catch(refused(`${c.name} not removed`))}>
+              <button type="button" className="http-icon-button" title={t("ui.http.remove")} aria-label={t("ui.http.remove_named", { name: c.name })} onClick={() => remove(c.name).catch(refused(t("ui.http.file_not_removed", { name: c.name })))}>
                 <Trash2 size={13} />
               </button>
             </li>
@@ -2194,8 +2208,8 @@ function Certificates({ environment, onSaid }: { environment: string; onSaid: (s
         <div className="http-cert-paste">
           <input
             className="http-input"
-            aria-label="Certificate name"
-            placeholder="Name — the stand's, say"
+            aria-label={t("ui.http.certificate_name")}
+            placeholder={t("ui.http.certificate_name_placeholder")}
             value={pasting.name}
             onChange={(e) => setPasting({ ...pasting, name: e.target.value })}
           />
@@ -2203,7 +2217,7 @@ function Certificates({ environment, onSaid }: { environment: string; onSaid: (s
             className="http-input http-mono http-cert"
             rows={5}
             spellCheck={false}
-            aria-label="Certificate PEM"
+            aria-label={t("ui.http.certificate_pem")}
             value={pasting.pem}
             placeholder={"-----BEGIN CERTIFICATE-----\n…\n-----END CERTIFICATE-----"}
             onChange={(e) => setPasting({ ...pasting, pem: e.target.value })}
@@ -2217,21 +2231,21 @@ function Certificates({ environment, onSaid }: { environment: string; onSaid: (s
                 add(pasting.name, pasting.pem).then((named) => {
                   added(named);
                   setPasting(null);
-                }, refused("Not added"))
+                }, refused(t("ui.http.not_added")))
               }
             >
               <Plus size={13} />
-              Add
+              {t("ui.http.add")}
             </button>
             <button type="button" className="http-bar-button" onClick={() => setPasting(null)}>
-              Cancel
+              {t("ui.common.cancel")}
             </button>
           </div>
         </div>
       )}
       {failed && <p className="http-error">{failed}</p>}
       <p className="http-quiet">
-        The stand's own certificate, if it is self-signed, or the CA that issued it — a chain can go whole. Each is a file of its own; all of them are trusted, instead of the public roots.
+        {t("ui.http.certificates_why")}
       </p>
     </section>
   );
@@ -2251,6 +2265,7 @@ function EnvironmentForm({
   onExport: () => Promise<boolean>;
   onDelete: () => void;
 }) {
+  useT();
   // A saved secret's field starts empty — typing replaces it — never `•••` to type after. `kept` says
   // a sealed value is behind the row: left empty, it goes back as the mask, which keeps the value —
   // and is refused when the row was renamed away from it, rather than saved empty.
@@ -2281,7 +2296,7 @@ function EnvironmentForm({
     onReveal(key).then(
       (value) =>
         setDraft((d) => ({ ...d, variables: d.variables.map((r) => (r.secret && key === r.key && r.value === "" ? { ...r, value, shown: true, revealed: value } : r)) })),
-      (e) => setSaid({ error: true, text: `The secret was not read: ${e}` }),
+      (e) => setSaid({ error: true, text: t("ui.http.secret_not_read", { reason: errorText(e) }) }),
     );
   };
   // Saved as a field is left, a switch is flipped, a row goes — and as the form closes. No Save button.
@@ -2293,7 +2308,7 @@ function EnvironmentForm({
     const typed = new Map(next.variables.filter((v) => v.secret && v.value !== SECRET_MASK).map((v) => [v.key, v.value]));
     onSave(next).then(
       () => {
-        setSaid({ error: false, text: "Saved." });
+        setSaid({ error: false, text: t("ui.http.saved") });
         // A secret just typed is sealed now: its field empties, as a saved one's is — unless the eye
         // shows it, or something else has been typed there since.
         setDraft((d) => ({
@@ -2303,7 +2318,7 @@ function EnvironmentForm({
       },
       (e) => {
         sent.current = "";
-        setSaid({ error: true, text: String(e) });
+        setSaid({ error: true, text: errorText(e) });
       },
     );
   };
@@ -2318,7 +2333,7 @@ function EnvironmentForm({
   return (
     <div className="http-form http-env" onBlur={() => save()}>
       <label className="http-field-row">
-        <span className="http-label">Name</span>
+        <span className="http-label">{t("ui.http.name")}</span>
         <input className="http-input" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
       </label>
 
@@ -2326,29 +2341,29 @@ function EnvironmentForm({
         <thead>
           <tr>
             <th aria-label="On" />
-            <th>Variable</th>
-            <th>Value</th>
-            <th aria-label="Secret" />
-            <th aria-label="Remove" />
+            <th>{t("ui.http.variable")}</th>
+            <th>{t("ui.http.value")}</th>
+            <th aria-label={t("ui.http.secret")} />
+            <th aria-label={t("ui.http.remove")} />
           </tr>
         </thead>
         <tbody>
           {draft.variables.map((v, i) => (
             <tr key={i} className={v.enabled ? "" : "off"}>
               <td>
-                <input type="checkbox" aria-label={`Use ${v.key}`} checked={v.enabled} onChange={(e) => flip(i, { enabled: e.target.checked })} />
+                <input type="checkbox" aria-label={t("ui.http.use_named", { name: v.key })} checked={v.enabled} onChange={(e) => flip(i, { enabled: e.target.checked })} />
               </td>
               <td>
-                <input className="http-mono" aria-label="Variable" spellCheck={false} value={v.key} onChange={(e) => put(i, { key: e.target.value })} />
+                <input className="http-mono" aria-label={t("ui.http.variable")} spellCheck={false} value={v.key} onChange={(e) => put(i, { key: e.target.value })} />
               </td>
               <td>
                 <input
                   className="http-mono"
-                  aria-label="Value"
+                  aria-label={t("ui.http.value")}
                   spellCheck={false}
                   type={v.secret && !v.shown ? "password" : "text"}
                   value={v.value}
-                  placeholder={v.secret && v.kept ? `${SECRET_MASK} saved — type to replace` : ""}
+                  placeholder={v.secret && v.kept ? t("ui.http.masked_saved", { mask: SECRET_MASK }) : ""}
                   onChange={(e) => put(i, { value: e.target.value })}
                 />
               </td>
@@ -2357,8 +2372,8 @@ function EnvironmentForm({
                   <button
                     type="button"
                     className="http-icon-button"
-                    title={v.shown ? "Hide the value" : "Show the value — here only, until the form closes"}
-                    aria-label={v.shown ? `Hide ${v.key}` : `Show ${v.key}`}
+                    title={v.shown ? t("ui.http.hide_value") : t("ui.http.show_value")}
+                    aria-label={v.shown ? t("ui.http.hide_named", { name: v.key }) : t("ui.http.show_named", { name: v.key })}
                     aria-pressed={!!v.shown}
                     onClick={() => reveal(i, v)}
                   >
@@ -2368,8 +2383,8 @@ function EnvironmentForm({
                 <button
                   type="button"
                   className={`http-icon-button${v.secret ? " on" : ""}`}
-                  title={v.secret ? "Secret: sealed, shown only by the eye, scrubbed from what the agent reads" : "Make it a secret"}
-                  aria-label={v.secret ? `${v.key} is a secret` : `Make ${v.key} a secret`}
+                  title={v.secret ? t("ui.http.secret_why") : t("ui.http.make_secret")}
+                  aria-label={v.secret ? t("ui.http.is_secret", { name: v.key }) : t("ui.http.make_named_secret", { name: v.key })}
                   aria-pressed={v.secret}
                   onClick={() => flip(i, { secret: !v.secret, shown: false })}
                 >
@@ -2380,8 +2395,8 @@ function EnvironmentForm({
                 <button
                   type="button"
                   className="http-icon-button"
-                  title="Remove"
-                  aria-label={`Remove ${v.key}`}
+                  title={t("ui.http.remove")}
+                  aria-label={t("ui.http.remove_named", { name: v.key })}
                   onClick={() => change({ ...draft, variables: draft.variables.filter((_, j) => j !== i) })}
                 >
                   <Trash2 size={13} />
@@ -2393,19 +2408,19 @@ function EnvironmentForm({
       </table>
       <button type="button" className="http-bar-button" onClick={() => setDraft({ ...draft, variables: [...draft.variables, { key: "", value: "", secret: false, enabled: true }] })}>
         <Plus size={13} />
-        Variable
+        {t("ui.http.variable")}
       </button>
 
       <div className="http-field-row http-agent-row">
         <span className="http-label">
-          <Bot size={13} /> Agent access
+          <Bot size={13} /> {t("ui.http.agent_access")}
         </span>
         <Dropdown
           below
           right
-          label={AGENT_ACCESS.find((a) => a.value === (draft.agent ?? "off"))?.label}
-          title="What the agent may do here"
-          options={AGENT_ACCESS}
+          label={t(AGENT_ACCESS.find((a) => a.value === (draft.agent ?? "off"))?.label ?? "ui.http.access_off")}
+          title={t("ui.http.agent_access_why")}
+          options={AGENT_ACCESS.map((a) => ({ value: a.value, label: t(a.label), hint: t(a.hint) }))}
           value={draft.agent ?? "off"}
           onPick={(agent) => change({ ...draft, agent: agent as AgentAccess })}
         />
@@ -2414,21 +2429,21 @@ function EnvironmentForm({
       <Certificates environment={environment.id} onSaid={setSaid} />
 
       <p className="http-quiet">
-        Saved as you leave a field. Sealed on this computer under the app's master key, as the API keys are. A secret shows only here, by its eye — leave it empty to keep it.
+        {t("ui.http.environment_saved")}
       </p>
       <div className="http-actions">
         <button
           type="button"
           className="http-bar-button"
-          title="As a Postman environment file — secrets empty"
-          onClick={() => onExport().catch((e) => setSaid({ error: true, text: `Not exported: ${e}` }))}
+          title={t("ui.http.export_environment_why")}
+          onClick={() => onExport().catch((e) => setSaid({ error: true, text: t("ui.http.not_exported", { reason: errorText(e) }) }))}
         >
           <Download size={13} />
-          Export
+          {t("ui.http.export")}
         </button>
         <button type="button" className="http-bar-button" onClick={onDelete}>
           <Trash2 size={13} />
-          Delete…
+          {t("ui.http.delete")}
         </button>
         <span className="http-spacer" />
         {said && <span className={said.error ? "http-error" : "http-quiet"}>{said.text}</span>}

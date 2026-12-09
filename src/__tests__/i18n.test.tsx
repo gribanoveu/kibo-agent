@@ -257,6 +257,7 @@ describe("the catalogs", () => {
       "ui.prov.top_p": "the sampling parameter's own name",
       "ui.shell.account": "the product's name",
       "ui.tool.pullRequestStatus": "the tool's name, as the model calls it",
+      "ui.http.auth_oauth2": "the grant's own name, as OAuth calls it",
     };
     const same = Object.keys(source)
       .filter((key) => source[key] === translated[key])
