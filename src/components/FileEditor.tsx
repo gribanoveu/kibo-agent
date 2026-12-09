@@ -209,7 +209,9 @@ export function FileEditor({ path, text, wrap, onChange, onSave, original, revea
   return (
     <div
       ref={host}
-      className="file-editor"
+      // `code-editor` as well: the search panel and the match highlight are
+      // CodeEditor.css's rules, shared with the HTTP page's editors.
+      className="file-editor code-editor"
       onKeyDown={(e) => {
         if (!matches(e, "save")) return;
         e.preventDefault();
