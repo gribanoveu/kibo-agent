@@ -263,6 +263,10 @@ mod tests {
 
         let signal = process(Ended::Exited(None), "killed\n", None).note();
         assert!(signal.contains("It was ended by a signal.") && signal.contains("It wrote:\nkilled"), "{signal}");
+        // Exactly what the note carries is all of it, not "the last ten".
+        let ten = (1..=10).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n");
+        let exact = process(Ended::Exited(Some(0)), &format!("{ten}\n"), None).note();
+        assert!(exact.contains("It wrote:\nline 1\n") && !exact.contains("The last"), "{exact}");
         let stopped = process(Ended::StoppedByUser, "", None).note();
         assert!(stopped.contains("The user stopped it.") && stopped.contains("It wrote nothing."), "{stopped}");
     }

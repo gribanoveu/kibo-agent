@@ -564,7 +564,7 @@ fn watch(registry: &Arc<Mutex<Registry>>, changed: &ProcessEventSink, log: &Arc<
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use crate::testing::temp_dir;
+    use crate::testing::{temp_dir, with_app_dir};
     use std::time::Instant;
 
     fn start(processes: &Processes, command: &str) -> ProcessInfo {
@@ -726,19 +726,53 @@ mod tests {
 
     #[test]
     fn an_exit_is_told_once_with_how_it_ended() {
+        with_app_dir("bg-told", || {
+            let (processes, ended) = ending();
+            let dir = temp_dir("bg-told");
+            let info = processes.for_chat("c", &dir).start(&Shell::default(), "echo boom; exit 3", None, &dir, ".").unwrap();
+            until("the exit, told", || ended.lock().unwrap().len() == 1);
+            assert_eq!(processes.list()[0].state, ProcessState::Exited { code: Some(3) });
+            let told = ended.lock().unwrap();
+            assert_eq!((told[0].chat.as_str(), told[0].info.id, told[0].ended), ("c", info.id, Ended::Exited(Some(3))));
+            assert_eq!(told[0].tail, "boom\n", "the last of what it wrote goes with the end");
+            let path = told[0].output_file.clone().expect("and where the whole of it is");
+            drop(told);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "boom\n", "the whole of it, as it was written");
+            thread::sleep(POLL * 3);
+            assert_eq!(ended.lock().unwrap().len(), 1, "once");
+            assert_eq!(processes.read(info.id).unwrap().process.state, ProcessState::Exited { code: Some(3) });
+        });
+    }
+
+    /// A command moved to the background at its timeout keeps what it wrote
+    /// before the move — in its buffer and in its file.
+    #[test]
+    fn the_whole_of_a_moved_command_is_in_its_file_too() {
+        with_app_dir("bg-adopt-file", || {
+            let (processes, ended) = ending();
+            let dir = temp_dir("bg-adopt-file");
+            let child = std::process::Command::new("sleep").arg("300").spawn().unwrap();
+            let (adopted, _feeds) = processes.for_chat("c", &dir).adopt(child, "sleep 300", None, ".", "before the move\n").unwrap();
+            let file = {
+                let mut registry = lock(&processes.registry);
+                registry.entry(adopted.id).unwrap().file.clone().expect("a chat's process has a file")
+            };
+            assert_eq!(std::fs::read_to_string(lock(&file).path()).unwrap(), "before the move\n");
+            assert_eq!(processes.read(adopted.id).unwrap().output, "before the move\n", "and in its buffer");
+            processes.stop_all();
+            assert!(ended.lock().unwrap().is_empty(), "a stop at quitting tells nobody");
+        });
+    }
+
+    /// A process that belongs to no chat has nobody to tell — its end is not
+    /// somebody's turn.
+    #[test]
+    fn a_process_outside_a_chat_ends_untold() {
         let (processes, ended) = ending();
-        let dir = temp_dir("bg-told");
-        let info = processes.for_chat("c", &dir).start(&Shell::default(), "echo boom; exit 3", None, &dir, ".").unwrap();
-        until("the exit, told", || ended.lock().unwrap().len() == 1);
-        assert_eq!(processes.list()[0].state, ProcessState::Exited { code: Some(3) });
-        let told = ended.lock().unwrap();
-        assert_eq!((told[0].chat.as_str(), told[0].info.id, told[0].ended), ("c", info.id, Ended::Exited(Some(3))));
-        assert_eq!(told[0].tail, "boom\n", "the last of what it wrote goes with the end");
-        assert!(told[0].output_file.is_some(), "and where the whole of it is");
-        drop(told);
+        start(&processes, "exit 0");
+        until("the exit", || !processes.list()[0].running());
         thread::sleep(POLL * 3);
-        assert_eq!(ended.lock().unwrap().len(), 1, "once");
-        assert_eq!(processes.read(info.id).unwrap().process.state, ProcessState::Exited { code: Some(3) });
+        assert!(ended.lock().unwrap().is_empty());
     }
 
     /// The model stopped it and knows; the user stopped it and the chat is

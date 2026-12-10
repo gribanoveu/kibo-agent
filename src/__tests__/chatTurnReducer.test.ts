@@ -701,6 +701,13 @@ describe("a turn the app started on its own", () => {
 
     state = acceptOutcome(said(appendUserMessage(state, "and now?", 10_000), "third", 10_000), ended("third"), 12_000);
     expect(state.blocks.filter((b) => b.kind === "user").at(-1)).toMatchObject({ workedMs: 2000 });
+
+    // A turn a background process woke is nobody's too: its notice opens it
+    // as a helper's does, so its five seconds go on no question.
+    const before = state.blocks.filter((b) => b.kind === "user").at(-1);
+    state = acceptOutcome(said(beginAdopted(state, "processes", 1, 20_000), "fourth", 20_000), ended("fourth"), 25_000);
+    expect(state.blocks.filter((b) => b.kind === "user").at(-1)).toEqual(before);
+    expect(state.runningSince).toBeNull();
   });
 
   /// The notice is saved with the chat, so a reopened one still counts it.
