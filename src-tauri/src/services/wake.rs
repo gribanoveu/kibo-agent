@@ -285,6 +285,9 @@ mod tests {
         offer_busy: AtomicBool,
         /// How many times a start was asked for, whatever came of it.
         asked: AtomicUsize,
+        /// How many times the chat's journal was asked about — the executor is
+        /// seen to have looked, so a test need not sleep for it.
+        looked: AtomicUsize,
         started: Mutex<Vec<(String, String)>>,
         offered: Mutex<Vec<(String, String)>>,
         /// What the transcript was to say about each turn offered or started.
@@ -298,6 +301,7 @@ mod tests {
             self.busy.load(Ordering::SeqCst)
         }
         fn unsettled(&self, _: &str) -> bool {
+            self.looked.fetch_add(1, Ordering::SeqCst);
             self.unsettled.load(Ordering::SeqCst)
         }
         fn offer(&self, chat: &str, note: &str, notice: Notice) -> Result<String, WakeError> {
@@ -637,18 +641,52 @@ mod tests {
         assert!(started(&fake).is_empty(), "a chat that cannot run a turn is not asked again");
     }
 
+    /// An unfolded journal is waited for: the executor asks about it, and starts
+    /// nothing while the answer holds. The wait in this test never runs out, so
+    /// the assert is about what the executor does with the answer, not about
+    /// this machine's clock — a loaded runner descheduled the test thread past a
+    /// short wait and the turn had already started (the macOS shard, 2026-12-10).
     #[test]
-    fn an_unsettled_chat_is_waited_for_and_then_started_anyway() {
+    fn an_unsettled_chat_is_waited_for() {
         let fake = Arc::new(Fake::default());
         fake.unsettled.store(true, Ordering::SeqCst);
-        let wake = executor(&fake);
+        let wake = Wake::paced(
+            Arc::clone(&fake) as Arc<dyn WakePort>,
+            Duration::from_millis(5),
+            Duration::from_secs(3600),
+            Duration::from_millis(5),
+        )
+        .expect("the thread starts");
         wake.finished(answered(1));
+        assert!(until(|| fake.looked.load(Ordering::SeqCst) > 0), "the chat's journal is asked about");
+        // Asked, answered "unsettled": some more looks change nothing.
         pause();
-        assert!(started(&fake).is_empty(), "the previous turn's journal is still to be folded");
-        // Nobody folds it — as with no window at all: the turn starts anyway.
-        assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
+        assert!(started(&fake).is_empty(), "the turn waits for the journal to be folded");
+        drop(wake);
+    }
 
-        // And a journal that is folded at once is not waited for.
+    /// Nobody folds it — as with no window at all: the turn starts anyway, once
+    /// the wait has run out. Only the start is asserted here, and `until` waits
+    /// for it, so how fast this machine is changes nothing.
+    #[test]
+    fn an_unsettled_chat_that_nobody_folds_is_started_anyway() {
+        let fake = Arc::new(Fake::default());
+        fake.unsettled.store(true, Ordering::SeqCst);
+        let wake = Wake::paced(
+            Arc::clone(&fake) as Arc<dyn WakePort>,
+            Duration::from_millis(5),
+            Duration::from_millis(30),
+            Duration::from_millis(5),
+        )
+        .expect("the thread starts");
+        wake.finished(answered(1));
+        assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
+        drop(wake);
+    }
+
+    /// And a journal that is folded at once is not waited for.
+    #[test]
+    fn a_settled_chat_is_started_at_once() {
         let fake = Arc::new(Fake::default());
         let wake = executor(&fake);
         wake.finished(answered(1));

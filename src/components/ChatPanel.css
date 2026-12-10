@@ -387,6 +387,13 @@
 .turn:last-child {
   margin-bottom: 0;
 }
+/* A turn is one element of its own (`ChatPanel.tsx`, `Transcript`), so the space
+   between two of them is the elements' and not the last group's below: with it
+   the last group's `:last-child` zeroed the gap, and a finished turn's «Работал
+   13s» sat flush against the next «Вы». */
+.turn-group + .turn-group {
+  margin-top: 18px;
+}
 
 /* How long the agent worked: ticking while it does, a quiet line after. */
 .turn-clock {
@@ -1030,6 +1037,11 @@ button.turn-processes:hover {
 /* Not a detail for the hover: it is what the note is waiting for. */
 .bubble-foot.unread {
   opacity: 1;
+}
+/* The words say what the note is waiting for; the way to take it back sits at the
+   far side of the row, out of the way of the text. */
+.bubble-foot.unread > .bubble-action {
+  margin-left: auto;
 }
 .bubble-action {
   display: inline-flex;
