@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { MessageKey } from "./i18n";
+import type { ProcessInfo } from "./processes";
 import type { WokenSubject } from "./chatTurnReducer";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri, requireBackend } from "./backend";
@@ -136,8 +137,8 @@ export type TurnEvent = { turnId: string; seq: number; round: number; targetId?:
   | { type: "mcpQuestionClosed"; payload: { id: string; action: McpAnswer["action"] } }
   | { type: "contextUsage"; payload: ChatUsage & { cause?: MissCause } }
   | { type: "contextEstimate"; payload: ContextUsage }
-  /** A turn the app is about to start on its own: something it left running has finished. `turnId` is the turn's, `chatId` the chat it belongs to, `subject` what finished. */
-  | { type: "turnStarted"; payload: { chatId: string; subject: WokenSubject; count: number } }
+  /** A turn the app is about to start on its own: something it left running has finished. `turnId` is the turn's, `chatId` the chat it belongs to, `subject` what finished, and `processes` are the ended processes — a card of each is drawn under the notice. */
+  | { type: "turnStarted"; payload: { chatId: string; subject: WokenSubject; count: number; processes: ProcessInfo[] } }
 );
 
 /**
@@ -439,8 +440,8 @@ export async function onTurnEvent(
   });
 }
 
-/** What the app offers before it starts a turn on its own: which chat, the turn's id, what finished, and how many things ended. */
-export type TurnStarted = { chatId: string; turnId: string; subject: WokenSubject; count: number };
+/** What the app offers before it starts a turn on its own: which chat, the turn's id, what finished, how many things ended, and the processes themselves. */
+export type TurnStarted = { chatId: string; turnId: string; subject: WokenSubject; count: number; processes: ProcessInfo[] };
 
 /**
  * Subscribes to the turns the app starts on its own — something it left

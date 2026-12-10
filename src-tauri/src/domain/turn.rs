@@ -500,9 +500,15 @@ pub enum ChatEventPayload {
     /// is sent before the turn exists, and `turnId` is the one the turn will
     /// run under. A window that takes the turn over subscribes to that id and
     /// then asks for it; nobody has to. `subject` is what ended, which the
-    /// window's transcript names in its own language.
+    /// window's transcript names in its own language, and `processes` are the
+    /// ended processes themselves — a card of each is drawn under the notice.
     #[serde(rename_all = "camelCase")]
-    TurnStarted { chat_id: String, subject: crate::domain::wake::Subject, count: u32 },
+    TurnStarted {
+        chat_id: String,
+        subject: crate::domain::wake::Subject,
+        count: u32,
+        processes: Vec<crate::domain::background::ProcessInfo>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

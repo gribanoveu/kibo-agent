@@ -128,12 +128,17 @@ impl Subject {
     }
 }
 
-/// What the transcript says about a turn nobody asked for: what ended, and
-/// how many.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What the transcript says about a turn nobody asked for: what ended, how
+/// many, and the processes themselves — one card each, drawn under the
+/// notice.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
     pub subject: Subject,
     pub count: u32,
+    /// The processes that ended, oldest first: the transcript draws a card of
+    /// each under the notice, as the plaque and the Terminal tab draw them.
+    /// Empty when only helpers ended.
+    pub processes: Vec<crate::domain::background::ProcessInfo>,
 }
 
 impl Notice {
@@ -141,13 +146,19 @@ impl Notice {
     /// something to tell: a helper stopped from the tab has not.
     pub fn of(woken: &[Woken]) -> Self {
         let helps = woken.iter().filter(|w| matches!(w, Woken::Helper(helper) if helper.note().is_some())).count();
-        let processes = woken.iter().filter(|w| matches!(w, Woken::Process(_))).count();
-        let subject = match (helps, processes) {
+        let processes: Vec<crate::domain::background::ProcessInfo> = woken
+            .iter()
+            .filter_map(|woken| match woken {
+                Woken::Process(ended) => Some(ended.info.clone()),
+                Woken::Helper(_) => None,
+            })
+            .collect();
+        let subject = match (helps, processes.len()) {
             (_, 0) => Subject::Helpers,
             (0, _) => Subject::Processes,
             _ => Subject::Both,
         };
-        Notice { subject, count: (helps + processes) as u32 }
+        Notice { subject, count: (helps + processes.len()) as u32, processes }
     }
 }
 
@@ -211,6 +222,17 @@ mod tests {
 
     fn helper(outcome: Outcome) -> Finished {
         Finished { chat: "c1".into(), agent: 7, task: "where is X".into(), outcome }
+    }
+
+    /// The same ended process, numbered `id`.
+    fn with_id(mut ended: ProcessEnded, id: u32) -> ProcessEnded {
+        ended.info.id = id;
+        ended
+    }
+
+    /// The process the tests' `process` is, without its end.
+    fn ended_process_info() -> crate::domain::background::ProcessInfo {
+        process(Ended::Exited(Some(1)), "", None).info
     }
 
     fn process(ended: Ended, tail: &str, output_file: Option<&str>) -> ProcessEnded {
@@ -282,13 +304,23 @@ mod tests {
     fn the_notice_names_helpers_processes_or_both() {
         let answer = Woken::Helper(helper(Outcome::Answered("x".into())));
         let ended = Woken::Process(process(Ended::Exited(Some(0)), "", None));
-        assert_eq!(Notice::of(&[answer.clone(), answer.clone()]), Notice { subject: Subject::Helpers, count: 2 });
-        assert_eq!(Notice::of(&[ended.clone()]), Notice { subject: Subject::Processes, count: 1 });
-        assert_eq!(Notice::of(&[answer.clone(), ended]), Notice { subject: Subject::Both, count: 2 });
+        let info = |id| crate::domain::background::ProcessInfo { id, ..ended_process_info() };
+        assert_eq!(
+            Notice::of(&[answer.clone(), answer.clone()]),
+            Notice { subject: Subject::Helpers, count: 2, processes: Vec::new() }
+        );
+        // The process itself goes with the notice: the transcript draws its card.
+        assert_eq!(Notice::of(&[ended.clone()]), Notice { subject: Subject::Processes, count: 1, processes: vec![info(3)] });
+        let other = Woken::Process(with_id(process(Ended::Exited(Some(0)), "", None), 4));
+        assert_eq!(
+            Notice::of(&[ended.clone(), other]),
+            Notice { subject: Subject::Processes, count: 2, processes: vec![info(3), info(4)] }
+        );
+        assert_eq!(Notice::of(&[answer.clone(), ended]), Notice { subject: Subject::Both, count: 2, processes: vec![info(3)] });
         // A helper stopped from the tab has nothing to tell, and is not
         // counted: "2 have finished" about one is not true.
         let stopped = Woken::Helper(helper(Outcome::Stopped));
-        assert_eq!(Notice::of(&[stopped, answer]), Notice { subject: Subject::Helpers, count: 1 });
+        assert_eq!(Notice::of(&[stopped, answer]), Notice { subject: Subject::Helpers, count: 1, processes: Vec::new() });
         assert_eq!((Subject::Helpers.code(), Subject::Processes.code(), Subject::Both.code()), ("ui.chat.woken", "ui.chat.wokenProcess", "ui.chat.wokenMixed"));
     }
 }

@@ -11,6 +11,10 @@ export type TurnAlert = {
   failed: boolean;
   /** Messages waiting to be sent: a turn that ends with one is not the end of the work. */
   queued?: number;
+  /** Background processes the chat on screen still runs — a turn that ends
+      with one is not the end of the work either, and its end starts another
+      turn. Only the chat on screen is followed: one off screen is heard. */
+  runningProcesses?: number;
   chatTitle: string | null;
 };
 
@@ -43,7 +47,11 @@ export function useTurnAlerts({ turns, prefs }: { turns: Record<string, TurnAler
       const before = previous[key];
       if (before === undefined) continue;
       const attention = attentionFor(before, turn.status, turn.failed);
-      if (!attention || (attention === "done" && (turn.queued ?? 0) > 0)) continue;
+      // A turn that ends with something of its own still going — a message
+      // queued, a background process — is not the end of the work: the next
+      // turn comes by itself. A failure or a card still asks for the user.
+      const stillGoing = (turn.queued ?? 0) > 0 || (turn.runningProcesses ?? 0) > 0;
+      if (!attention || (attention === "done" && stillGoing)) continue;
       // Neither may break the chat: no audio device, or no notification
       // permission, only means the user is not told this way.
       const sound = soundFor(attention, prefs);

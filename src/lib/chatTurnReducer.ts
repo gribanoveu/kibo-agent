@@ -154,6 +154,14 @@ export const WOKEN = "ui.chat.woken";
 /** What finished, as the backend names it in the offer of a turn. */
 export type WokenSubject = "helpers" | "processes" | "both";
 
+/** What a turn nobody asked for says it was woken by. */
+export type WokenNotice = {
+  subject: WokenSubject;
+  count: number;
+  /** The processes that ended: a card of each goes under the notice. */
+  processes?: ProcessInfo[];
+};
+
 /**
  * The catalog entry of that notice. A name this build does not know — a newer
  * backend — says what it has always said: a helper finished.
@@ -207,12 +215,14 @@ export function endTurn(state: TurnState, now = Date.now()): TurnState {
  * notice takes the question's place in counting the turn, or this answer
  * would join the paragraph the turn before left.
  *
- * `subject` names what finished — a helper, a background process, or both —
- * and `count` is how many. The event cursor starts again, as it does for any
- * turn.
+ * `notice` names what finished — a helper, a background process, or both —
+ * and how many; each ended process draws its card under the notice, as the
+ * plaque and the Terminal tab draw it. The event cursor starts again, as it
+ * does for any turn.
  */
-export function beginAdopted(state: TurnState, subject: WokenSubject = "helpers", count = 1, now = Date.now()): TurnState {
-  return appendNotice(
+export function beginAdopted(state: TurnState, notice: WokenNotice = { subject: "helpers", count: 1 }, now = Date.now()): TurnState {
+  const processes = notice.processes ?? [];
+  const opened = appendNotice(
     {
       ...state,
       status: "running",
@@ -222,8 +232,19 @@ export function beginAdopted(state: TurnState, subject: WokenSubject = "helpers"
       estimate: null,
       spent: 0,
     },
-    { code: wokenCode(subject), count },
+    {
+      code: wokenCode(notice.subject),
+      count: notice.count,
+      // One process is named by its number in the line, as the plaque does.
+      ...(processes.length === 1 ? { params: { process: processes[0].id } } : {}),
+    },
   );
+  // What the turn was told about, under the line that says why it spoke.
+  const from = opened.blocks.length;
+  return {
+    ...opened,
+    blocks: [...opened.blocks, ...processes.map((process, at) => ({ kind: "processEnded" as const, id: `ended:${from + at}`, process }))],
+  };
 }
 
 /** A summary of the older history has been asked for: a card, under way. */

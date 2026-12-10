@@ -27,7 +27,7 @@ import {
   type TurnFailure,
 } from "../lib/chat";
 import type { ImagePart } from "../lib/images";
-import type { WokenSubject } from "../lib/chatTurnReducer";
+import type { WokenNotice } from "../lib/chatTurnReducer";
 import { answerMcpQuestion, type McpAnswer } from "../lib/mcp";
 import { useChatTokens, useSubagentTokens } from "./useChatTokens";
 import { generateChatTitle, journalBlocks, loadChat, logNextPrompt, nextPromptSent, saveChat, setChatModel, type ChatModel, type ChatRecord, type PausedCard } from "../lib/savedChats";
@@ -657,7 +657,7 @@ export function useAgentTurn({
       asked for must not take the user off the chat they are in. The sidebar
       says that chat is working, and that it has finished. */
   const adopt = useCallback(
-    async (chatId: string, id: string, subject: WokenSubject, count: number) => {
+    async (chatId: string, id: string, notice: WokenNotice) => {
       let session = sessions.current.get(chatId);
       if (!session || session.stale) {
         try {
@@ -682,7 +682,7 @@ export function useAgentTurn({
       // save that ends it folds that turn's journal.
       session.pausedTurnId = id;
       session.lastTurn = null;
-      setTurn(session, (state) => beginAdopted(state, subject, count));
+      setTurn(session, (state) => beginAdopted(state, notice));
       changed(session, true);
       try {
         // Subscribed before asking: an event sent before the call would be lost.
@@ -721,7 +721,7 @@ export function useAgentTurn({
   useEffect(() => {
     let live = true;
     let off: (() => void) | null = null;
-    void onTurnStarted(({ chatId, turnId, subject, count }) => void adopt(chatId, turnId, subject, count)).then((un) => {
+    void onTurnStarted(({ chatId, turnId, subject, count, processes }) => void adopt(chatId, turnId, { subject, count, processes })).then((un) => {
       if (live) off = un;
       else un();
     });

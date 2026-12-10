@@ -117,15 +117,18 @@ fn refused(e: impl std::fmt::Display) -> WakeError {
 /// The English text of the transcript's notice, for a record no window
 /// translates. A window draws the notice's code in its own language; this is
 /// what stays in the record when there was none.
-fn woken_text(notice: Notice) -> String {
+fn woken_text(notice: &Notice) -> String {
     let (one, many) = match notice.subject {
         Subject::Helpers => ("A background helper has finished", "background helpers have finished"),
         Subject::Processes => ("A background process has finished", "background processes have finished"),
         Subject::Both => return "Background helpers and processes have finished — the agent goes on with its work".to_string(),
     };
-    match notice.count {
-        1 => format!("{one} — the agent goes on with its work"),
-        n => format!("{n} {many} — the agent goes on with its work"),
+    match (notice.count, notice.processes.as_slice()) {
+        // The one process that ended is named by its number, as the plaque
+        // and the Terminal tab name it.
+        (_, [ended]) => format!("Background process #{} has finished — the agent goes on with its work", ended.id),
+        (1, _) => format!("{one} — the agent goes on with its work"),
+        (n, _) => format!("{n} {many} — the agent goes on with its work"),
     }
 }
 
@@ -169,7 +172,7 @@ impl<R: Runtime> WakePort for AppWake<R> {
             seq: 0,
             round: 0,
             target_id: None,
-            event: ChatEventPayload::TurnStarted { chat_id: chat.to_string(), subject: notice.subject, count: notice.count },
+            event: ChatEventPayload::TurnStarted { chat_id: chat.to_string(), subject: notice.subject, count: notice.count, processes: notice.processes.clone() },
         });
         Ok(turn_id)
     }
@@ -219,10 +222,19 @@ impl<R: Runtime> WakePort for AppWake<R> {
         blocks.push(serde_json::json!({
             "kind": "notice",
             "id": format!("notice:{}", blocks.len()),
-            "text": woken_text(notice),
+            "text": woken_text(&notice),
             "code": notice.subject.code(),
             "count": notice.count,
         }));
+        // What the turn was told about, under the line that says why it spoke:
+        // a card of each process, as the window draws one.
+        for process in &notice.processes {
+            blocks.push(serde_json::json!({
+                "kind": "processEnded",
+                "id": format!("ended:{}", blocks.len()),
+                "process": process,
+            }));
+        }
         let answer = done.result.text.trim();
         if !answer.is_empty() {
             blocks.push(serde_json::json!({ "kind": "message", "id": format!("message:{turn_id}"), "round": 1, "text": answer }));
@@ -342,11 +354,22 @@ mod tests {
 
     /// The notice of a turn woken by helpers — what most tests here wake with.
     fn helpers(count: u32) -> Notice {
-        Notice { subject: Subject::Helpers, count }
+        Notice { subject: Subject::Helpers, count, processes: Vec::new() }
     }
 
     fn processes(count: u32) -> Notice {
-        Notice { subject: Subject::Processes, count }
+        Notice { subject: Subject::Processes, count, processes: Vec::new() }
+    }
+
+    /// A process as the notice carries it: what a card of it draws.
+    fn ended_info(id: u32) -> crate::domain::background::ProcessInfo {
+        crate::domain::background::ProcessInfo {
+            id,
+            command: "npm run dev".into(),
+            description: None,
+            cwd: ".".into(),
+            state: crate::domain::background::ProcessState::Exited { code: Some(0) },
+        }
     }
 
     /// A chat with a turn, or a card waiting, is busy; neither leaves it free.
@@ -445,6 +468,61 @@ mod tests {
             assert_eq!(state.session("c1").changed_count(), marks + 2, "the turn's own mark, and the one its save leaves");
             assert_eq!(blocks[2]["text"], "hello");
             assert!(chat_store::journal_entries("c1").unwrap().is_empty(), "folded, as the window's save would");
+        });
+    }
+
+    /// A window that hears the offer draws the ended process's card too: the
+    /// offer carries the process, not only its number.
+    #[test]
+    fn an_offer_of_a_processs_wake_carries_the_process() {
+        with_app_dir("wake-offer-process", || {
+            let root = crate::infra::paths::canonicalize_plain(&temp_dir("wake-offer-process-ws")).unwrap();
+            let state = state(&root);
+            let app = tauri::test::mock_app();
+            app.manage(Arc::clone(&state));
+            let offers = Arc::new(Offers::default());
+            app.manage(Arc::clone(&offers));
+            let wake = AppWake::new(app.handle().clone(), Arc::clone(&state), Arc::clone(&offers));
+            let heard = Arc::new(Mutex::new(Vec::new()));
+            let ears = Arc::clone(&heard);
+            app.handle().listen(CHAT_TURN_EVENT, move |event| ears.lock().unwrap().push(event.payload().to_string()));
+
+            let notice = Notice { subject: Subject::Processes, count: 1, processes: vec![ended_info(4)] };
+            let turn_id = wake.offer("c1", "the build finished", notice).expect("the turn is offered");
+            wake.withdraw(&turn_id);
+
+            let wire: serde_json::Value = serde_json::from_str(&heard.lock().unwrap()[0]).unwrap();
+            let card = &wire["payload"]["processes"][0];
+            assert_eq!((card["id"].as_u64(), card["command"].as_str()), (Some(4), Some("npm run dev")), "{wire}");
+        });
+    }
+
+    /// A turn the app starts for an ended process says why it speaks with the
+    /// notice, and says what ended with the process's own card under it — the
+    /// same card the window draws from the offer.
+    #[test]
+    fn the_record_of_a_processs_wake_holds_the_notice_and_its_card() {
+        with_app_dir("wake-process-record", || {
+            let root = crate::infra::paths::canonicalize_plain(&temp_dir("wake-process-record-ws")).unwrap();
+            let port = crate::infra::llm_providers::stub_server(crate::testing::spending_reply("it built", 10, 2));
+            crate::testing::spending_provider_on(port);
+            let state = state(&root);
+            let app = tauri::test::mock_app();
+            let wake = AppWake::new(app.handle().clone(), Arc::clone(&state), Arc::new(Offers::default()));
+            chat_store::save("c1", &root.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
+
+            let notice = Notice { subject: Subject::Processes, count: 1, processes: vec![ended_info(4)] };
+            wake.start("c1", "the build finished", notice).expect("the turn runs");
+
+            let blocks = chat_store::load("c1").unwrap().blocks;
+            let blocks = blocks.as_array().unwrap();
+            assert_eq!(blocks.len(), 3, "{blocks:?}");
+            assert_eq!((blocks[0]["kind"].as_str(), blocks[0]["code"].as_str()), (Some("notice"), Some("ui.chat.wokenProcess")));
+            assert!(blocks[0]["text"].as_str().unwrap().contains("#4"), "{blocks:?}");
+            assert_eq!(blocks[1]["kind"], "processEnded");
+            assert_eq!(blocks[1]["process"]["id"], 4, "the card carries the process the tab lists");
+            assert_eq!(blocks[1]["process"]["command"], "npm run dev");
+            assert_eq!(blocks[2]["text"], "it built");
         });
     }
 
@@ -593,11 +671,11 @@ mod tests {
     #[test]
     fn the_notice_a_record_holds_is_the_catalogs_own_english() {
         let catalog: std::collections::BTreeMap<String, String> = serde_json::from_str(include_str!("../../../src/locales/en.json")).unwrap();
-        assert_eq!(catalog["ui.chat.woken_one"], woken_text(helpers(1)));
-        assert_eq!(catalog["ui.chat.woken_other"].replace("{count}", "3"), woken_text(helpers(3)));
-        assert_eq!(catalog["ui.chat.wokenProcess_one"], woken_text(processes(1)));
-        assert_eq!(catalog["ui.chat.wokenProcess_other"].replace("{count}", "3"), woken_text(processes(3)));
-        assert_eq!(catalog["ui.chat.wokenMixed"], woken_text(Notice { subject: Subject::Both, count: 2 }));
+        assert_eq!(catalog["ui.chat.woken_one"], woken_text(&helpers(1)));
+        assert_eq!(catalog["ui.chat.woken_other"].replace("{count}", "3"), woken_text(&helpers(3)));
+        assert_eq!(catalog["ui.chat.wokenProcess_one"].replace("{process}", "4"), woken_text(&Notice { processes: vec![ended_info(4)], ..processes(1) }));
+        assert_eq!(catalog["ui.chat.wokenProcess_other"].replace("{count}", "3"), woken_text(&processes(3)));
+        assert_eq!(catalog["ui.chat.wokenMixed"], woken_text(&Notice { subject: Subject::Both, count: 2, processes: Vec::new() }));
     }
 
     /// A window that hears the offer takes the turn over: it runs it as it
@@ -631,6 +709,7 @@ mod tests {
             assert_eq!(wire["type"], "turnStarted");
             assert_eq!(wire["payload"]["chatId"], "c1");
             assert_eq!(wire["payload"]["subject"], "helpers");
+            assert_eq!(wire["payload"]["processes"], serde_json::json!([]), "a helper has no card to draw");
             assert_eq!(wire["payload"]["count"], 2);
             drop(heard);
 

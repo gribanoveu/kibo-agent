@@ -648,7 +648,7 @@
   "ui.chat.wokenMixed": "Background helpers and processes have finished — the agent goes on with its work",
   "ui.chat.wokenProcess_few": "{count} background processes have finished — the agent goes on with its work",
   "ui.chat.wokenProcess_many": "{count} background processes have finished — the agent goes on with its work",
-  "ui.chat.wokenProcess_one": "A background process has finished — the agent goes on with its work",
+  "ui.chat.wokenProcess_one": "Background process #{process} has finished — the agent goes on with its work",
   "ui.chat.wokenProcess_other": "{count} background processes have finished — the agent goes on with its work",
   "ui.chat.worked_for": "Worked for {duration}",
   "ui.chat.working": "Working…",

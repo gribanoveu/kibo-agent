@@ -389,7 +389,7 @@ fn payloads(events: &[ChatTurnEvent]) -> Vec<String> {
             ChatEventPayload::WrapUpReminded { rounds, .. } => format!("wrap-up:{rounds}"),
             ChatEventPayload::McpQuestion { call, .. } => format!("question:{call}"),
             ChatEventPayload::McpQuestionClosed { action, .. } => format!("questionClosed:{action}"),
-            ChatEventPayload::TurnStarted { chat_id, subject, count } => format!("turnStarted:{chat_id}:{subject:?}:{count}"),
+            ChatEventPayload::TurnStarted { chat_id, subject, count, processes } => format!("turnStarted:{chat_id}:{subject:?}:{count}:{}", processes.len()),
         })
         .collect()
 }

@@ -188,7 +188,7 @@ fn deliver(shared: &Arc<Shared>, chat: &str, tick: Duration, settle: Duration, o
     };
     // A window is offered the turn first: it draws the turn and saves it as
     // it saves its own.
-    let turn_id = match shared.port.offer(chat, &note, notice) {
+    let turn_id = match shared.port.offer(chat, &note, notice.clone()) {
         Ok(turn_id) => turn_id,
         Err(error) => {
             shared.refused(chat.to_string(), taken, error);
@@ -318,6 +318,11 @@ mod tests {
         helper(agent, Outcome::Answered(format!("answer {agent}")))
     }
 
+    /// A process as the notice carries it.
+    fn ended_info(id: u32) -> ProcessInfo {
+        ProcessInfo { id, command: "npm run build".into(), description: None, cwd: ".".into(), state: ProcessState::Exited { code: Some(1) } }
+    }
+
     fn process(ended: Ended) -> ProcessEnded {
         ProcessEnded {
             chat: "c1".into(),
@@ -378,7 +383,7 @@ mod tests {
         let (chat, note) = started(&fake).remove(0);
         assert_eq!(chat, "c1");
         assert!(note.contains("Process #3") && note.contains("exited with code 1") && note.contains("line 2"), "{note}");
-        assert_eq!(fake.noticed.lock().unwrap().last(), Some(&Notice { subject: Subject::Processes, count: 1 }));
+        assert_eq!(fake.noticed.lock().unwrap().last(), Some(&Notice { subject: Subject::Processes, count: 1, processes: vec![ended_info(3)] }));
     }
 
     #[test]
@@ -396,7 +401,7 @@ mod tests {
         pause();
         let (_, note) = started(&fake).remove(0);
         assert!(note.contains("2 things you left running") && note.contains("answer 1") && note.contains("The user stopped it."), "{note}");
-        assert_eq!(fake.noticed.lock().unwrap().last(), Some(&Notice { subject: Subject::Both, count: 2 }));
+        assert_eq!(fake.noticed.lock().unwrap().last(), Some(&Notice { subject: Subject::Both, count: 2, processes: vec![ended_info(3)] }));
     }
 
     /// The turn that ends a process may read that end itself (`readOutput`,

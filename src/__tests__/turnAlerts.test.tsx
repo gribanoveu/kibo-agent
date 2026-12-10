@@ -220,3 +220,20 @@ describe("with messages queued", () => {
     expect(played).toEqual(["attention"]);
   });
 });
+
+// A process the turn started outlives it, and its end starts a turn of its
+// own: that end is not the one to be called back for.
+describe("with a background process still running", () => {
+  test("the turn that started it is not heard; the one after it is", async () => {
+    run([{ status: "done", runningProcesses: 2 }, { status: "running", runningProcesses: 0 }, { status: "done", runningProcesses: 0 }]);
+    await waitFor(() => expect(played).toEqual(["done"]));
+    await settle();
+    expect(played).toEqual(["done"]);
+    expect(shown.map((n) => n.body)).toEqual(["The agent has finished."]);
+  });
+
+  test("a failure is still told", async () => {
+    run([{ status: "done", failed: true, runningProcesses: 1 }]);
+    expect(played).toEqual(["attention"]);
+  });
+});
