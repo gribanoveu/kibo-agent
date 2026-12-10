@@ -134,7 +134,7 @@ mod tests {
 
     #[test]
     fn nothing_open_says_where_to_open_it() {
-        let told = "no environment is open to the agent — set its agent access on the HTTP page";
+        let told = "no environment is open to the agent — set its agent access on the API page";
         assert_eq!(http_environment(&HttpEnvironmentArgs::default(), &ToolDeps::default()).unwrap_err().to_string(), told, "the feature off");
     }
 }

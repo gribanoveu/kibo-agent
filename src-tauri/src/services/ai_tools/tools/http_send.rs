@@ -352,7 +352,7 @@ pub(crate) mod tests {
 
     #[test]
     fn nothing_open_says_where_to_open_it() {
-        let told = "no environment is open to the agent — set its agent access on the HTTP page";
+        let told = "no environment is open to the agent — set its agent access on the API page";
         assert_eq!(http_send(&of("r1"), &ToolDeps::default()).unwrap_err().to_string(), told, "the feature off");
         assert_eq!(error_of(call(Canned::default(), &of("r1")).0), told);
         let named = HttpSendArgs { environment: Some("Stage".into()), ..of("r1") };
@@ -378,7 +378,7 @@ pub(crate) mod tests {
         assert_eq!(error_of(result), "no environment \"Prod\" is open to the agent: \"Stage\", \"Local\"");
         assert!(asked.is_empty());
         let (result, _, _) = call(Canned { open: stands(&["Stage", "stage"]), ..Canned::default() }, &by_name("STAGE"));
-        assert_eq!(error_of(result), "2 environments are named \"STAGE\" — rename one on the HTTP page");
+        assert_eq!(error_of(result), "2 environments are named \"STAGE\" — rename one on the API page");
         let (result, _, _) = call(canned(b""), &HttpSendArgs { environment: Some(" ".into()), ..of("r1") });
         assert!(result.is_ok(), "an empty name is no name: {result:?}");
     }

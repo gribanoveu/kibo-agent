@@ -67,7 +67,7 @@ pub enum HttpError {
     HostHeader,
     #[error("a header's name is written out: {0} — no variable in it")]
     HeaderName(String),
-    #[error("`name` is what the user will find the case by on the HTTP page — give one")]
+    #[error("`name` is what the user will find the case by on the API page — give one")]
     NoCaseName,
     #[error("folder \"{0}\" signs in or runs scripts of its own, so a case in it would not go as the request it was made from — name another folder, or leave `folder` out")]
     CaseFolder(String),
@@ -85,15 +85,15 @@ pub enum HttpError {
     BadId(String),
     #[error("{0}")]
     Store(String),
-    #[error("no environment is open to the agent — set its agent access on the HTTP page")]
+    #[error("no environment is open to the agent — set its agent access on the API page")]
     NoneOpen,
     #[error("no environment \"{name}\" is open to the agent: {open}")]
     NotOpen { name: String, open: String },
     #[error("say which `environment`: {0}")]
     WhichEnvironment(String),
-    #[error("{count} environments are named \"{name}\" — rename one on the HTTP page")]
+    #[error("{count} environments are named \"{name}\" — rename one on the API page")]
     SameName { name: String, count: usize },
-    #[error("\"{environment}\" is read only for the agent: {method} is refused — the user can change its agent access on the HTTP page")]
+    #[error("\"{environment}\" is read only for the agent: {method} is refused — the user can change its agent access on the API page")]
     ReadOnly { environment: String, method: String },
     #[error("{} not in \"{environment}\", which has: {known}", .names.join(", "))]
     UnknownIn { names: Vec<String>, environment: String, known: String },

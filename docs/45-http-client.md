@@ -316,7 +316,7 @@ httpRequest { environment?, method?, url?, headers?, body?, showHeaders? }   // 
 - **Где предлагается**: в Agent и у ассистента в Chat, пока функция включена. В режиме
   Agent инструмент ждёт за `toolSearch` (`loads_up_front` — шаблон «нет»). Если ни одно
   окружение не открыто агенту, вызов отвечает «no environment is open to the agent — set
-  its agent access on the HTTP page».
+  its agent access on the API page».
 - **Заметка в промпте не нужна.** Модель узнаёт окружения из ошибки или по имени,
   которое пользователь называет в сообщении, как с соединениями MongoDB. Заметка
   ломала бы кэш промпта при каждой правке окружения.
