@@ -3209,7 +3209,7 @@ mod tests {
             approval: &approval,
             events: &events,
             cancelled: &cancelled,
-            log_call: &|_| {},
+            log_call: Arc::new(|_| {}),
             board: None,
             mongo: None,
             http: Some(http),

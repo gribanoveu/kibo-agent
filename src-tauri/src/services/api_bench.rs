@@ -329,7 +329,7 @@ fn run_task(session: &LlmSession, task: &Task, limit: Duration) -> Run {
     let events: ChatEventSink = Arc::new(move |e| sink.lock().unwrap().push(e));
     let calls: Arc<Mutex<Vec<ToolCallLogEntry>>> = Arc::default();
     let logged = Arc::clone(&calls);
-    let log_call = move |entry: ToolCallLogEntry| logged.lock().unwrap().push(entry);
+    let log_call: Arc<dyn Fn(ToolCallLogEntry) + Send + Sync> = Arc::new(move |entry: ToolCallLogEntry| logged.lock().unwrap().push(entry));
     let started = Instant::now();
     let cancelled = || started.elapsed() > limit;
     let approval = ApprovalPolicy { skip_all: true, ..ApprovalPolicy::default() };
@@ -345,7 +345,7 @@ fn run_task(session: &LlmSession, task: &Task, limit: Duration) -> Run {
         approval: &approval,
         events: &events,
         cancelled: &cancelled,
-        log_call: &log_call,
+        log_call,
         board: None,
         mongo: None,
         http: Some(Arc::clone(&http)),

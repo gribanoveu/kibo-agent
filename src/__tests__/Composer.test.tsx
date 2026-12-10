@@ -959,7 +959,7 @@ describe("the model row", () => {
 });
 
 describe("slash commands", () => {
-  function withCommands(unavailable?: string, withArguments = false, pending?: string) {
+  function withCommands(unavailable?: string, withArguments = false, pending?: string, blocked = false) {
     const ran: string[] = [];
     const sent: string[] = [];
     const commands = [
@@ -986,6 +986,7 @@ describe("slash commands", () => {
         context={null}
         usage={null}
         onCompact={() => {}}
+        blocked={blocked}
         commands={commands}
         pendingCommands={pending}
       />,
@@ -1007,6 +1008,21 @@ describe("slash commands", () => {
     expect(screen.getAllByRole("option").map((o) => o.querySelector(".slash-name")?.textContent)).toEqual(["/fork"]);
     type("/f ");
     expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  /// A pass folding the history takes the menu too: Enter runs nothing, and
+  /// the name stays in the box for after it.
+  test("the menu runs nothing while the history is folded", () => {
+    const { ran, box, type, key } = withCommands(undefined, false, undefined, true);
+    type("/f");
+    key("Enter");
+    expect(ran).toEqual([]);
+    expect(box.value).toBe("/f");
+
+    // A click on the row is the same nothing.
+    fireEvent.click(screen.getByRole("option", { name: /fork/ }));
+    expect(ran).toEqual([]);
+    expect(box.value).toBe("/f");
   });
 
   test("Enter runs the highlighted command instead of sending it, and the arrows move", () => {
@@ -1522,6 +1538,60 @@ describe("the draft a chat keeps", () => {
     fireEvent.keyDown(screen.getByRole("textbox"), { code: "Enter", key: "Enter" });
     expect(readChatDraft(first)).toBe("");
     expect(value()).toBe("");
+  });
+});
+
+describe("a box whose history is being folded", () => {
+  const box = (blocked: boolean, sent: string[]) => (
+    <Composer
+      draftKey="folding"
+      onSend={(text) => sent.push(text)}
+      onStop={() => {}}
+      running={false}
+      blocked={blocked}
+      conversation="agent"
+      onConversation={() => {}}
+      unattended={false}
+      onUnattended={() => {}}
+      models={{ choices: [], current: null }}
+      onModel={() => {}}
+      onEffort={() => {}}
+      onLoadModels={() => {}}
+      context={null}
+      usage={null}
+      onCompact={() => {}}
+    />
+  );
+
+  /// The pass is the box's: Enter and the button do nothing for as long as it
+  /// runs, and what was typed stays there rather than going out with the
+  /// history the fold is rewriting.
+  test("a message typed then stays in the box, and the button says why", () => {
+    const sent: string[] = [];
+    render(box(true, sent));
+    const area = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.change(area, { target: { value: "hold this" } });
+
+    fireEvent.keyDown(area, { code: "Enter", key: "Enter" });
+    expect(sent).toEqual([]);
+    expect(area.value).toBe("hold this");
+
+    const button = document.querySelector(".send") as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute("title")).toBe("Folding the history into a summary — sending waits for it");
+    press(button);
+    expect(sent).toEqual([]);
+    expect(area.value).toBe("hold this");
+  });
+
+  test("and it goes once the pass has ended", () => {
+    const sent: string[] = [];
+    const view = render(box(true, sent));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "hold this" } });
+
+    view.rerender(box(false, sent));
+    fireEvent.keyDown(screen.getByRole("textbox"), { code: "Enter", key: "Enter" });
+    expect(sent).toEqual(["hold this"]);
   });
 });
 

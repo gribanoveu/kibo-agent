@@ -3,6 +3,7 @@ import {
   acceptEvent,
   acceptOutcome,
   appendUserMessage,
+  beginAdopted,
   clearApproval,
   compactionEnded,
   compactionStarted,
@@ -10,6 +11,7 @@ import {
   endTurn,
   liveSpeed,
   restoredTurn,
+  wokenCode,
   type Block,
   type TurnState,
 } from "../lib/chatTurnReducer";
@@ -541,32 +543,14 @@ describe("the loop guard", () => {
 });
 
 describe("background processes", () => {
-  /// The model was told at the start of its round; the reader sees the same.
-  test("each ended process is a block of its own, carrying the process", () => {
-    const state = run([
-      ev({
-        type: "processesEnded",
-        seq: 1,
-        payload: {
-          processes: [
-            { id: 2, command: "npm run dev", cwd: ".", state: { state: "exited", code: 1 } },
-            { id: 3, command: "tail -f log", cwd: ".", state: { state: "stopped" } },
-          ],
-        },
-      }),
-    ]);
-    expect(state.blocks).toEqual([
-      {
-        kind: "processEnded",
-        id: "ended:0",
-        process: { id: 2, command: "npm run dev", cwd: ".", state: { state: "exited", code: 1 } },
-      },
-      {
-        kind: "processEnded",
-        id: "ended:1",
-        process: { id: 3, command: "tail -f log", cwd: ".", state: { state: "stopped" } },
-      },
-    ]);
+  /// A record saved while a process's end was still told at the next round
+  /// keeps its card: nothing produces that block any more, and the transcript
+  /// that holds one draws it all the same.
+  test("an ended process a saved record holds is still drawn", () => {
+    const ended = { id: 2, command: "npm run dev", cwd: ".", state: { state: "exited" as const, code: 1 } };
+    const state = restoredTurn([{ kind: "processEnded", id: "ended:0", process: ended }]);
+
+    expect(state.blocks).toEqual([{ kind: "processEnded", id: "ended:0", process: ended }]);
   });
 });
 
@@ -646,6 +630,101 @@ describe("speed", () => {
     expect(liveSpeed(state, 5_000)).toBe(15);
     // Too early to say anything.
     expect(liveSpeed(state, 3_900)).toBeNull();
+  });
+});
+
+describe("a turn the app started on its own", () => {
+  const ended = (text: string) => ({ status: "done" as const, value: { text, truncated: false, todos: [], history: [] } });
+  const said = (state: TurnState, text: string, now: number) => {
+    seq = 0;
+    return acceptEvent(state, ev({ type: "delta", payload: { delta: text } }), now);
+  };
+
+  test("opens with a notice and counts its events from one", () => {
+    const state = beginAdopted(emptyTurn(), { subject: "helpers", count: 2 }, 1000);
+    expect(state.status).toBe("running");
+    expect(state.runningSince).toBe(1000);
+    expect(state.blocks).toEqual([expect.objectContaining({ kind: "notice", code: "ui.chat.woken", count: 2 })]);
+
+    // The turn before left its cursor behind: carried over, every event of
+    // this one would look like a replay and the answer would never appear.
+    seq = 9;
+    expect(text(acceptEvent({ ...state, lastSeq: 9 }, ev({ type: "delta", payload: { delta: "answer" } })), "message")).toEqual(["answer"]);
+  });
+
+  /// What finished is said, and a name this build does not know is still a
+  /// notice — a helper's — rather than none at all.
+  test("the notice names what finished", () => {
+    const opens = (subject: "helpers" | "processes" | "both") => beginAdopted(emptyTurn(), { subject, count: 1 }, 0).blocks[0];
+    expect(opens("helpers")).toMatchObject({ code: "ui.chat.woken", count: 1 });
+    expect(opens("processes")).toMatchObject({ code: "ui.chat.wokenProcess", count: 1 });
+    expect(opens("both")).toMatchObject({ code: "ui.chat.wokenMixed", count: 1 });
+    expect(wokenCode("nonsense" as "helpers")).toBe("ui.chat.woken");
+  });
+
+  /// What the turn was told about, under the line that says why it spoke: a
+  /// card of each process, as the plaque and the Terminal tab draw one, and
+  /// the one process named by its number in the line.
+  test("each ended process is a card under the notice", () => {
+    const ended = (id: number) => ({ id, command: `cmd ${id}`, cwd: ".", state: { state: "exited" as const, code: 1 } });
+    const one = beginAdopted(emptyTurn(), { subject: "processes", count: 1, processes: [ended(7)] }, 0);
+    expect(one.blocks).toEqual([
+      expect.objectContaining({ kind: "notice", code: "ui.chat.wokenProcess", count: 1, params: { process: 7 } }),
+      { kind: "processEnded", id: "ended:1", process: ended(7) },
+    ]);
+
+    // Two processes have no one number to name, and each keeps its card.
+    const two = beginAdopted(emptyTurn(), { subject: "processes", count: 2, processes: [ended(7), ended(9)] }, 0);
+    expect(two.blocks).toEqual([
+      expect.objectContaining({ kind: "notice", count: 2 }),
+      { kind: "processEnded", id: "ended:1", process: ended(7) },
+      { kind: "processEnded", id: "ended:2", process: ended(9) },
+    ]);
+    expect((two.blocks[0] as { params?: unknown }).params).toBeUndefined();
+
+    // A helper's answer has no process to draw.
+    expect(beginAdopted(emptyTurn(), { subject: "helpers", count: 1 }, 0).blocks).toHaveLength(1);
+  });
+
+  /// No question opens it, so the answer must not join the paragraph the
+  /// turn before left — nor the one the turn after it writes.
+  test("keeps its own paragraph between two turns of the user's", () => {
+    let state = acceptOutcome(said(appendUserMessage(emptyTurn(), "fix it", 0), "first", 0), ended("first"), 3000);
+    state = acceptOutcome(said(beginAdopted(state, { subject: "helpers", count: 1 }, 4000), "second", 4000), ended("second"), 9000);
+    state = acceptOutcome(said(appendUserMessage(state, "and now?", 10_000), "third", 10_000), ended("third"), 12_000);
+
+    expect(kinds(state)).toEqual(["user", "message", "notice", "message", "user", "message"]);
+    expect(text(state, "message")).toEqual(["first", "second", "third"]);
+  });
+
+  /// Its time is nobody's: charged to the question before it, it would say
+  /// that question took longer than it did.
+  test("charges its time to no message", () => {
+    let state = acceptOutcome(said(appendUserMessage(emptyTurn(), "fix it", 0), "first", 0), ended("first"), 3000);
+    state = acceptOutcome(said(beginAdopted(state, { subject: "helpers", count: 1 }, 4000), "second", 4000), ended("second"), 9000);
+    expect(state.blocks[0]).toMatchObject({ kind: "user", workedMs: 3000 });
+    expect(state.runningSince).toBeNull();
+
+    state = acceptOutcome(said(appendUserMessage(state, "and now?", 10_000), "third", 10_000), ended("third"), 12_000);
+    expect(state.blocks.filter((b) => b.kind === "user").at(-1)).toMatchObject({ workedMs: 2000 });
+
+    // A turn a background process woke is nobody's too: its notice opens it
+    // as a helper's does, so its five seconds go on no question.
+    const before = state.blocks.filter((b) => b.kind === "user").at(-1);
+    state = acceptOutcome(said(beginAdopted(state, { subject: "processes", count: 1 }, 20_000), "fourth", 20_000), ended("fourth"), 25_000);
+    expect(state.blocks.filter((b) => b.kind === "user").at(-1)).toEqual(before);
+    expect(state.runningSince).toBeNull();
+  });
+
+  /// The notice is saved with the chat, so a reopened one still counts it.
+  test("is counted again when the chat is reopened", () => {
+    const saved: Block[] = [
+      { kind: "user", id: "user:0", text: "fix it" },
+      { kind: "notice", id: "notice:1", text: "", code: "ui.chat.woken", count: 1 },
+      { kind: "message", id: "turn:2:round:1:message", round: 1, text: "first" },
+    ];
+    const state = said(beginAdopted(restoredTurn(saved), { subject: "helpers", count: 1 }, 0), "second", 0);
+    expect(text(state, "message")).toEqual(["first", "second"]);
   });
 });
 

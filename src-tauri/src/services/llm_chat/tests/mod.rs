@@ -226,6 +226,8 @@ struct Harness {
     pull_requests: Option<Arc<dyn crate::domain::code_host::AgentPullRequests>>,
     parallel: Vec<String>,
     parallel_calls: Arc<Mutex<usize>>,
+    /// Where `explore` with `background` leaves its helper; `None` refuses it.
+    background: Option<Arc<BackgroundHelpers>>,
 }
 
 fn harness(label: &str, steps: Vec<Step>) -> Harness {
@@ -287,6 +289,7 @@ fn harness(label: &str, steps: Vec<Step>) -> Harness {
         pull_requests: None,
         parallel: Vec::new(),
         parallel_calls: Arc::new(Mutex::new(0)),
+        background: None,
     }
 }
 
@@ -340,7 +343,7 @@ impl Harness {
             skills: &self.skills,
             rules: &self.rules,
             frozen: self.frozen.as_ref(),
-            log_call: &log_call,
+            log_call: Arc::new(log_call),
             plan: self.plan.as_deref(),
             worktree_of: self.worktree_of.as_deref(),
             chat_head: None,
@@ -358,6 +361,7 @@ impl Harness {
             deepseek: None,
             features: self.features.clone(),
             fork: false,
+            background: self.background.clone(),
             markers: self.markers.as_deref(),
             journal: self.journal.as_deref(),
         };
@@ -384,11 +388,11 @@ fn payloads(events: &[ChatTurnEvent]) -> Vec<String> {
             ChatEventPayload::HistoryCompacted { folded } => format!("compacted:{folded}"),
             ChatEventPayload::HistoryCompacting => "compacting".to_string(),
             ChatEventPayload::HookFeedback { event, blocked, .. } => format!("hook:{event}:{blocked}"),
-            ChatEventPayload::ProcessesEnded { processes } => format!("ended:{}", processes.len()),
             ChatEventPayload::LoopReminded { tool, failing } => format!("loop:{tool}:{failing}"),
             ChatEventPayload::WrapUpReminded { rounds, .. } => format!("wrap-up:{rounds}"),
             ChatEventPayload::McpQuestion { call, .. } => format!("question:{call}"),
             ChatEventPayload::McpQuestionClosed { action, .. } => format!("questionClosed:{action}"),
+            ChatEventPayload::TurnStarted { chat_id, subject, count, processes } => format!("turnStarted:{chat_id}:{subject:?}:{count}:{}", processes.len()),
         })
         .collect()
 }

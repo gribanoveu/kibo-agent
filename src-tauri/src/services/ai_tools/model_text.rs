@@ -89,14 +89,15 @@ pub fn for_model(result: &ToolResult) -> String {
         // The folder before the command: last, a `.` folder ran into the
         // sentence's own full stop.
         ToolResult::ProcessStarted(process) => format!(
-            "Started background process #{} in `{}`: `{}`. Read what it writes with readOutput.",
+            "Started background process #{} in `{}`: `{}`. Read what it writes with readOutput. When it ends, a new turn starts with what it left — end your turn rather than waiting for it in this one.",
             process.id, process.cwd, process.command
         ),
         // "Do not run it again" first: a model that took this for a failure
         // would start a second copy beside the first.
         ToolResult::CommandMoved { process, after_ms } => format!(
             "Still running{} — not killed: it goes on as background process #{}. Do not run it again. readOutput #{} \
-             has everything it wrote so far and what it writes next; you are told when it ends; stopProcess ends it.",
+             has everything it wrote so far and what it writes next; stopProcess ends it. When it ends, a new turn \
+             starts with what it left — end your turn rather than waiting for it in this one.",
             took(*after_ms),
             process.id,
             process.id
@@ -901,6 +902,7 @@ mod tests {
         let text = for_model(&ToolResult::CommandMoved { process, after_ms: 120_000 });
         assert!(text.starts_with("Still running after 120.0 s — not killed: it goes on as background process #2. Do not run it again."), "{text}");
         assert!(text.contains("readOutput #2"), "{text}");
+        assert!(text.contains("end your turn rather than waiting for it in this one"), "{text}");
     }
 
     /// What the chat reads: the process's fields at the top, as a start has them.
@@ -919,7 +921,7 @@ mod tests {
         let process = ProcessInfo { id: 1, command: "npm run dev".into(), description: None, cwd: ".".into(), state: ProcessState::Running };
         assert_eq!(
             for_model(&ToolResult::ProcessStarted(process)),
-            "Started background process #1 in `.`: `npm run dev`. Read what it writes with readOutput."
+            "Started background process #1 in `.`: `npm run dev`. Read what it writes with readOutput. When it ends, a new turn starts with what it left — end your turn rather than waiting for it in this one."
         );
     }
 

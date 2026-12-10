@@ -2,36 +2,6 @@ use super::*;
 
 // --------------------------------------------------- background processes
 
-/// Reports one ended process, once.
-pub(super) struct EndedOnce(Mutex<Vec<crate::domain::background::ProcessInfo>>);
-impl BackgroundProcesses for EndedOnce {
-    fn start(&self, _: &Shell, _: &str, _: Option<&str>, _: &std::path::Path, _: &str) -> Result<crate::domain::background::ProcessInfo, crate::domain::background::BackgroundError> {
-        unreachable!()
-    }
-    fn read(&self, _: u32) -> Result<crate::domain::background::ProcessOutput, crate::domain::background::BackgroundError> {
-        unreachable!()
-    }
-    fn stop(&self, _: u32) -> Result<crate::domain::background::ProcessInfo, crate::domain::background::BackgroundError> {
-        unreachable!()
-    }
-    fn list(&self) -> Vec<crate::domain::background::ProcessInfo> {
-        vec![]
-    }
-    fn take_ended(&self) -> Vec<crate::domain::background::ProcessInfo> {
-        std::mem::take(&mut self.0.lock().unwrap())
-    }
-    fn adopt(
-        &self,
-        _: std::process::Child,
-        _: &str,
-        _: Option<&str>,
-        _: &str,
-        _: &str,
-    ) -> Result<(crate::domain::background::ProcessInfo, [crate::domain::background::Feed; 2]), crate::domain::background::BackgroundError> {
-        unreachable!()
-    }
-}
-
 /// The turn hands its processes to the tools: a background start in the
 /// loop comes back as a number, not as a command that ran.
 #[cfg(unix)]
@@ -81,34 +51,6 @@ fn a_note_typed_during_a_command_is_answered_while_it_runs() {
     assert!(processes.list()[0].running());
     processes.stop(1).unwrap();
 }
-
-/// A dev server that died between turns is news the model gets before
-/// its next round — once, and in the history, so a retry keeps it.
-#[test]
-fn a_process_that_ended_is_told_to_the_model_once() {
-    let mut h = harness("bg-ended", vec![text("I see"), text("ok")]);
-    h.processes = Some(Arc::new(EndedOnce(Mutex::new(vec![crate::domain::background::ProcessInfo {
-        id: 2,
-        command: "npm run dev".into(),
-        description: None,
-        cwd: ".".into(),
-        state: crate::domain::background::ProcessState::Exited { code: Some(1) },
-    }]))));
-    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
-    h.run(|turn| stream(turn, vec![LlmMessage::user("again")], vec![])).expect("finishes");
-
-    let requests = h.provider.requests();
-    let told = |request: &ChatRequest| {
-        request.messages.iter().any(|m| {
-            m.role == LlmRole::User && m.content.as_deref().is_some_and(|c| c.contains("#2 `npm run dev` exited with code 1"))
-        })
-    };
-    assert!(told(&requests[0]));
-    assert!(!told(&requests[1]), "said once");
-    assert!(payloads(&h.events()).contains(&"ended:1".to_string()));
-}
-
-// ---------------------------------------------------- running a command
 
 /// Scenario S-1, the reason stage two exists: the agent runs the tests,
 /// reads the failure, fixes the code, and runs them again. Nothing about
@@ -310,17 +252,6 @@ fn each_note_of_the_loop_repeats_the_reply_language() {
     circling.run(|turn| stream(turn, vec![LlmMessage::user("look")], vec![])).expect("turn");
     let loop_notes = notes_in(&circling, "");
     assert!(loop_notes.iter().any(|c| c.ends_with(SAID) && c.contains("listFiles")), "{loop_notes:?}");
-
-    let mut ended = russian(harness("lang-ended", vec![text("I see")]));
-    ended.processes = Some(Arc::new(EndedOnce(Mutex::new(vec![crate::domain::background::ProcessInfo {
-        id: 2,
-        command: "npm run dev".into(),
-        description: None,
-        cwd: ".".into(),
-        state: crate::domain::background::ProcessState::Exited { code: Some(1) },
-    }]))));
-    ended.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
-    assert!(notes_in(&ended, "[Background processes")[0].ends_with(SAID));
 
     let mut review = russian(weighing("lang-wrap-up", 2));
     review.mode = ConversationMode::Review;

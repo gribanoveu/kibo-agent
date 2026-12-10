@@ -166,15 +166,9 @@ pub fn run() {
         // Tauri's to know: the resource directory of the installed app.
         .setup(|app| {
             use tauri::Manager;
-            // Background processes the agent started; they outlive turns.
-            // Here because what they report goes out through the app.
             // A chat's processes and helper runs are kept in `chats.db` as well,
             // so a chat reopened after a restart still lists them.
             let runs: std::sync::Arc<dyn domain::runs::RunLog> = std::sync::Arc::new(infra::run_store::RunStore);
-            app.manage(std::sync::Arc::new(infra::background::Processes::with_log(
-                commands::processes::process_event_sink(app.handle()),
-                std::sync::Arc::clone(&runs),
-            )));
             // The MCP servers, kept running between turns. Here because their
             // starts and ends go out through the app.
             app.manage(std::sync::Arc::new(services::mcp_servers::McpServers::new(
@@ -196,8 +190,31 @@ pub fn run() {
             // Every `explore` run, for the Agents tab; the record outlives the run.
             app.manage(std::sync::Arc::new(domain::agents::Agents::with_log(
                 commands::agents::agent_event_sink(app.handle()),
+                std::sync::Arc::clone(&runs),
+            )));
+            // Helpers left running after their turn ended, and the thread
+            // that wakes a chat when one of them finishes. The app is what
+            // the executor starts a turn through; their folders stay busy
+            // meanwhile, which the state of turns is told here.
+            let offers = std::sync::Arc::new(commands::wake::Offers::default());
+            let port: std::sync::Arc<dyn domain::wake::WakePort> = std::sync::Arc::new(commands::wake::AppWake::new(
+                app.handle().clone(),
+                app.state::<std::sync::Arc<commands::agent_state::AgentState>>().inner().clone(),
+                std::sync::Arc::clone(&offers),
+            ));
+            let wake = std::sync::Arc::new(services::wake::Wake::new(port)?);
+            let helpers = std::sync::Arc::new(services::llm_chat::background_helpers::BackgroundHelpers::new(Some(std::sync::Arc::clone(&wake))));
+            app.state::<std::sync::Arc<commands::agent_state::AgentState>>().attach_helpers(std::sync::Arc::clone(&helpers));
+            app.manage(helpers);
+            // Background processes the agent started; they outlive turns.
+            // Here because what they report goes out through the app, and
+            // because their ends wake the chat that started them.
+            app.manage(std::sync::Arc::new(infra::background::Processes::with_log(
+                commands::processes::process_event_sink(app.handle(), std::sync::Arc::clone(&wake)),
                 runs,
             )));
+            app.manage(wake);
+            app.manage(offers);
             // The Assistant's board, for its `board` tool and the Board page.
             app.manage(std::sync::Arc::new(infra::board_store::Board::in_app_dir(
                 commands::board::board_event_sink(app.handle()),
@@ -322,6 +339,7 @@ pub fn run() {
             commands::chat::chat_start,
             commands::chat::chat_resume,
             commands::chat::chat_cancel,
+            commands::wake::chat_adopt_turn,
             commands::chat::chat_preview,
             commands::rewind::rewind_preview,
             commands::rewind::rewind_apply,

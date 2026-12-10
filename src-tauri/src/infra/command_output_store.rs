@@ -1,5 +1,5 @@
 //! `<app dir>/command-output/`: the whole output of a command whose result
-//! was cut, kept for [`RETENTION_DAYS`].
+//! was cut, and of a background process — kept for [`RETENTION_DAYS`].
 //!
 //! The model sees the head and the tail of a long log; what it needs is often
 //! in the middle — the first error of a build that failed five hundred lines
@@ -9,7 +9,8 @@
 //! no background job.
 
 use std::fs;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -37,6 +38,68 @@ pub fn save(stdout: &str, stderr: &str) -> Option<PathBuf> {
     let path = dir.join(format!("{millis}-{}-{}.log", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
     app_dir::write_private(&path, text.as_bytes()).ok()?;
     Some(path)
+}
+
+/// A file a background process's output is appended to as it arrives: the
+/// whole of it, beyond what the buffer in memory keeps.
+pub struct Stream {
+    file: fs::File,
+    path: PathBuf,
+    /// Bytes written so far, for [`MAX_FILE_BYTES`].
+    written: u64,
+}
+
+/// The most a process's file keeps. A dev server left running for days is the
+/// case the buffer's own ceiling guards against, and a file without one fills
+/// a disk instead; past this the file stays what it was, and the last of what
+/// the process wrote is still the buffer's for `readOutput`.
+pub const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
+
+/// Opens a new file for a background process's output, or `None` when it
+/// could not be — the process then runs as it did, and nothing points at a
+/// file that is not there.
+pub fn open() -> Option<Stream> {
+    static N: AtomicU32 = AtomicU32::new(0);
+    let dir = app_dir::ensure().ok()?.join(DIR);
+    fs::create_dir_all(&dir).ok()?;
+    prune(&dir);
+
+    let millis = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis();
+    // Its own prefix: `create_new` would refuse a name a `save` of the same
+    // millisecond took.
+    let path = dir.join(format!("process-{millis}-{}-{}.log", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    let mut options = fs::OpenOptions::new();
+    options.create_new(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = options.open(&path).ok()?;
+    Some(Stream { file, path, written: 0 })
+}
+
+impl Stream {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Appends what a process wrote, up to [`MAX_FILE_BYTES`] and never into
+    /// the middle of a character. A failure is dropped: the output is in the
+    /// buffer as well, and a process never fails for a file.
+    pub fn write(&mut self, text: &str) {
+        let room = MAX_FILE_BYTES.saturating_sub(self.written) as usize;
+        let mut fits = text.len().min(room);
+        while !text.is_char_boundary(fits) {
+            fits -= 1;
+        }
+        if fits == 0 {
+            return;
+        }
+        if self.file.write_all(text[..fits].as_bytes()).is_ok() {
+            self.written += fits as u64;
+        }
+    }
 }
 
 fn prune(dir: &std::path::Path) {
@@ -81,6 +144,39 @@ mod tests {
 
             assert!(!old.exists(), "past retention");
             assert!(recent.exists(), "within retention");
+        });
+    }
+
+    #[test]
+    fn a_stream_keeps_what_is_written_to_it_as_it_comes() {
+        with_app_dir("cmd-out-stream", || {
+            let old = save("old", "").expect("saved");
+            let past = SystemTime::now() - RETENTION - Duration::from_secs(60);
+            fs::File::options().write(true).open(&old).unwrap().set_modified(past).unwrap();
+
+            let mut stream = open().expect("opened");
+            stream.write("one\n");
+            stream.write("two\n");
+
+            assert_eq!(fs::read_to_string(stream.path()).unwrap(), "one\ntwo\n");
+            assert!(!old.exists(), "opening prunes as saving does");
+        });
+    }
+
+    /// A process writing for days must not fill a disk: the file stops at the
+    /// ceiling, on a character boundary, and the last of it stays the
+    /// buffer's for `readOutput`.
+    #[test]
+    fn a_stream_stops_at_the_ceiling() {
+        with_app_dir("cmd-out-cap", || {
+            let mut stream = open().expect("opened");
+            stream.write(&"x".repeat(MAX_FILE_BYTES as usize - 1));
+            stream.write("ééé");
+            stream.write("past the end\n");
+
+            let kept = fs::read(stream.path()).unwrap();
+            assert_eq!(kept.len() as u64, MAX_FILE_BYTES, "cut on a character boundary, at the ceiling");
+            assert!(std::str::from_utf8(&kept).is_ok(), "no half a character");
         });
     }
 }

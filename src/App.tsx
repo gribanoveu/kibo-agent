@@ -288,7 +288,7 @@ export default function App() {
     turns: Object.fromEntries(
       Object.entries(agent.turns).map(([key, one]) => [
         key,
-        { status: one.turn.status, failed: one.failed, queued: one.queued, chatTitle: chatName(everyChat, key, one.turn) },
+        { status: one.turn.status, failed: one.failed, queued: one.queued, runningProcesses: key === agent.chatId ? runningProcesses.length : 0, chatTitle: chatName(everyChat, key, one.turn) },
       ]),
     ),
     prefs: alerts,
@@ -632,6 +632,7 @@ export default function App() {
             draftKey={chatDraftKey("agent", agent.chatId)}
             onStop={agent.cancel}
             running={agent.turn.status === "running"}
+            blocked={agent.compacting}
             conversation={conversation.value}
             onConversation={pickConversation}
             unattended={approval.unattended}

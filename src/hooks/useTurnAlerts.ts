@@ -11,6 +11,11 @@ export type TurnAlert = {
   failed: boolean;
   /** Messages waiting to be sent: a turn that ends with one is not the end of the work. */
   queued?: number;
+  /** Background processes the chat on screen still runs. A turn that started
+      one is not the end of the work: its end starts another turn. A process
+      an earlier turn left running — a dev server — is not that, and the turn
+      after it is heard. Only the chat on screen is followed. */
+  runningProcesses?: number;
   chatTitle: string | null;
 };
 
@@ -30,6 +35,9 @@ const statusesOf = (turns: Record<string, TurnAlert>) =>
  */
 export function useTurnAlerts({ turns, prefs }: { turns: Record<string, TurnAlert>; prefs: AlertPrefs }) {
   const last = useRef(statusesOf(turns));
+  /// The processes each chat had running when its turn began: a turn that
+  /// ends with more of them left one behind, and it is not the end of the work.
+  const atStart = useRef<Record<string, number>>({});
   const anySound = prefs.sound.done || prefs.sound.failed;
 
   useEffect(() => {
@@ -42,8 +50,17 @@ export function useTurnAlerts({ turns, prefs }: { turns: Record<string, TurnAler
     for (const [key, turn] of Object.entries(turns)) {
       const before = previous[key];
       if (before === undefined) continue;
+      const running = turn.status === "running" || turn.status === "awaitingApproval";
+      if (running && before !== "running" && before !== "awaitingApproval") {
+        atStart.current[key] = turn.runningProcesses ?? 0;
+      }
       const attention = attentionFor(before, turn.status, turn.failed);
-      if (!attention || (attention === "done" && (turn.queued ?? 0) > 0)) continue;
+      // A turn that ends with something of its own still going — a message
+      // queued, a process it started — is not the end of the work: the next
+      // turn comes by itself. One an earlier turn left behind, a server that
+      // runs for hours, is not that. A failure or a card is still the user's.
+      const leftOne = (turn.runningProcesses ?? 0) > (atStart.current[key] ?? 0);
+      if (!attention || (attention === "done" && ((turn.queued ?? 0) > 0 || leftOne))) continue;
       // Neither may break the chat: no audio device, or no notification
       // permission, only means the user is not told this way.
       const sound = soundFor(attention, prefs);

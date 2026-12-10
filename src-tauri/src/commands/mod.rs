@@ -42,6 +42,7 @@ pub mod http;
 pub mod images;
 pub mod rewind;
 pub mod viewer;
+pub mod wake;
 pub mod updates;
 
 /// Runs `work` off the main thread, where a synchronous command runs: for one

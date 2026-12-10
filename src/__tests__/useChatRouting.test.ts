@@ -46,6 +46,7 @@ type Over = Partial<{
   resetAnswer: boolean;
   newChatAnswer: boolean;
   compactResult: true | string | null;
+  compacting: boolean;
   modeFail: string | null;
   worktreeMain: string | null;
   pullRequestsOn: boolean;
@@ -84,6 +85,7 @@ function setup(over: Over = {}) {
       calls.push(`compact:${force}`);
       return over.compactResult === undefined ? true : over.compactResult;
     },
+    compacting: over.compacting ?? false,
   };
   const plain = {
     open: async (id: string) => {
@@ -247,6 +249,12 @@ describe("sending", () => {
     await act(async () => busy.result.current.compactNow());
     expect(busy.said).toEqual(["Not while a turn is running"]);
     expect(busy.calls).toEqual([]);
+    // A pass already under way is not "nothing to fold": the press is told
+    // what it is waiting for, and the session is not asked at all.
+    const folding = setup({ compacting: true });
+    await act(async () => folding.result.current.compactNow());
+    expect(folding.said).toEqual(["Already folding the history"]);
+    expect(folding.calls).toEqual([]);
     const failed = setup({ compactResult: "Error: provider said no" });
     await act(async () => failed.result.current.compactNow());
     expect(failed.said).toEqual(["Error: provider said no"]);

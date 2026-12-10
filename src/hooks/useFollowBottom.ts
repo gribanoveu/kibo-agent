@@ -206,6 +206,25 @@ export function useFollowBottom(): FollowBottom {
       // — the thread bounced at the moment a round read the note (SB-1f). Away
       // from the end nothing writes, so the box keeps the anchor (see `anchor`).
       anchor(atBottom.current.value);
+      // The last turn asks this box for its own height: `--thread-space` is what
+      // a short turn's tail is kept as tall as, so the thread's end is the turn's
+      // start (`docs/75-top-anchored-turn.md`). Not `cqh`: a size container is
+      // sized as if it had no contents, and the thread on a start screen takes
+      // its height from them. Not a percentage either: that needs a box pinned
+      // to the thread's height, and a pinned box stops the growth this hook
+      // follows. One write per resize of the box costs nothing.
+      const measureSpace = () => {
+        const style = getComputedStyle(el);
+        const px = (value: string) => {
+          const n = parseFloat(value);
+          return Number.isFinite(n) ? n : 0;
+        };
+        const height = el.clientHeight - px(style.paddingTop) - px(style.paddingBottom);
+        el.style.setProperty("--thread-space", `${Math.max(0, Math.round(height))}px`);
+      };
+      const spaceObserver = new ResizeObserver(measureSpace);
+      spaceObserver.observe(el);
+      measureSpace();
       // Where the last read left the box, whether it was a step back nobody has
       // accounted for, and when the reader last gestured — the three facts the
       // release is decided by.
@@ -311,6 +330,8 @@ export function useFollowBottom(): FollowBottom {
         // garbage — its own unmount does the same.
         stickRef(null);
         box.current = null;
+        spaceObserver.disconnect();
+        el.style.removeProperty("--thread-space");
         cancelAnimationFrame(sampling.current);
         sampling.current = 0;
       };

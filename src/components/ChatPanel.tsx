@@ -717,10 +717,11 @@ export function formatTokens(n: number): string {
 }
 
 /**
- * "· 2 processes" beside the clock: background processes outlive the turn, and
- * without this a server left running is out of sight. A click opens the newest
- * in the Terminal tab. "Running" is the clock's own word — at the chat's
- * minimum width the line has no room to say it twice.
+ * "· 2 background processes" beside the clock: background processes outlive
+ * the turn, and without this a server left running is out of sight. A click
+ * opens the newest in the Terminal tab. "Running" is the clock's own word —
+ * at the chat's minimum width the line has no room to say it twice — and a
+ * task here is not the checklist's: the word is the process's.
  */
 function RunningProcesses({ ids, onOpen }: { ids: number[]; onOpen?: (id: number) => void }) {
   if (ids.length === 0) return null;
@@ -1075,6 +1076,9 @@ type TranscriptProps = Pick<
   onOpenVersion?: (version: number) => void;
   /** The chat's subagent runs, read while a turn runs; the Working panel's line. */
   subagents?: AgentInfo[];
+  /** What the caller puts under the turn itself — a chat's error line, which
+   *  belongs inside the tail rather than below its spacer, out of the frame. */
+  children?: ReactNode;
 };
 
 type PreviewCalls = (calls: PendingToolCall[]) => Promise<ToolPreview[]>;
@@ -1134,6 +1138,7 @@ export function Transcript({
   steered = [],
   onWithdraw,
   subagents = [],
+  children,
 }: TranscriptProps) {
   useT();
   // Where the drawn part of the thread starts. The rest of a long chat waits
@@ -1182,6 +1187,94 @@ export function Transcript({
     () => (subagents.length === 0 ? noHelpers : helperAgents(turn.blocks, subagents)),
     [turn.blocks, subagents],
   );
+  // A turn is the unit the thread's end is anchored to: the groups from the
+  // message that began it, or the note steered into it, to the clock. Each turn
+  // is one element of its own, keyed by its first block, so a send — a new turn
+  // starting — does not move the previous one to another parent: its open runs
+  // stay open and its Markdown is not built again
+  // (`docs/75-top-anchored-turn.md`).
+  const turns: { at: number; groups: Group[] }[] = [];
+  visible.forEach((turnGroup, at) => {
+    if (turns.length === 0 || turnGroup.role === "user") turns.push({ at, groups: [turnGroup] });
+    else turns[turns.length - 1].groups.push(turnGroup);
+  });
+  const lastTurn = turns.length - 1;
+  // While the turn fits on one screen its top is the thread's end, so a send puts
+  // the message at the top of what is read and the answer fills the space below
+  // it. The space stays after the turn has ended: taken away, it clamps the
+  // thread back by what is left of a screen, and the exchange jumped down the
+  // moment it finished (seen in the running app on 2026-12-10).
+  //
+  // The newest note steered into the turn is where the reader's eye is now: the
+  // space is asked for by the note then, not by the message that began the run.
+  const tailOnEnd = steered.length > 0;
+  // What the last turn keeps under its groups: the cards under a finished
+  // answer, the notes waiting on a round, the clock of the run. Absent when
+  // there is nothing, so the thread's end is the last group itself, with the
+  // margins a finished turn has always had.
+  const hasEnd =
+    steered.length > 0 ||
+    (onOffer !== undefined && offers.length > 0) ||
+    (prTasks !== null && onPrTask !== undefined && turn.status === "done") ||
+    (turn.status === "running" && turn.runningSince !== null) ||
+    Boolean(children);
+
+  // Keyed by the group's first block, not by its place: the window moves, and an
+  // index would make React rebuild every group on each step — the cost the
+  // window is here to remove.
+  const groupView = (turnGroup: Group, index: number) => (
+    <div className="turn" key={turnGroup.blocks[0].id}>
+      {turnGroup.role !== "notice" && (
+        <div className={`role${turnGroup.role === "agent" ? " agent" : ""}`}>
+          {turnGroup.role === "agent" ? (speaker ?? t("ui.chat.speaker.agent")) : t("ui.chat.speaker.you")}
+        </div>
+      )}
+      {fold(turnGroup.blocks).map((block, at, items) =>
+        block.kind === "run" ? (
+          <ToolRun
+            key={block.id}
+            run={block}
+            // Only the work at the very end is under way; a run the
+            // agent has already written past is finished.
+            live={turn.status === "running" && index === visible.length - 1 && at === items.length - 1}
+            onOpenProcess={onOpenProcess}
+            onOpenAgent={onOpenAgent}
+          />
+        ) : block.kind === "user" ? (
+          <UserBubble key={block.id} block={block} branchable={branchable} onBranch={onBranch} onRewind={onRewind} />
+        ) : (
+          <Row
+            key={block.id}
+            block={block}
+            streaming={block.id === streamingId}
+            live={turn.status === "running"}
+            onDecide={onDecide}
+            onOpenProcess={onOpenProcess}
+            onPasteCommand={onPasteCommand}
+            onOpenFile={onOpenFile}
+            onFix={onFix}
+            onOpenAgent={onOpenAgent}
+            preview={preview}
+            onAnswer={onAnswerQuestion}
+            onOpenVersion={onOpenVersion}
+            agent={helper.get(block.id)}
+          />
+        ),
+      )}
+      {workedFooter(
+        groups,
+        index + shift,
+        turn,
+        index === visible.length - 1 && (
+          <>
+            <Speed rate={averageSpeed(turn)} prefix="avg " />
+            <RunningProcesses ids={runningProcesses} onOpen={onOpenProcess} />
+          </>
+        ),
+      )}
+    </div>
+  );
+
   return (
     <>
       {from > 0 && (
@@ -1189,79 +1282,37 @@ export function Transcript({
           {t("ui.chat.show_earlier")}
         </button>
       )}
-      {/* Keyed by the group's first block, not by its place: the window moves,
-          and an index would make React rebuild every group on each step — the
-          cost the window is here to remove. */}
-      {visible.map((turnGroup, index) => (
-        <div className="turn" key={turnGroup.blocks[0].id}>
-          {turnGroup.role !== "notice" && (
-            <div className={`role${turnGroup.role === "agent" ? " agent" : ""}`}>
-              {turnGroup.role === "agent" ? (speaker ?? t("ui.chat.speaker.agent")) : t("ui.chat.speaker.you")}
+      {turns.map((oneTurn, i) => (
+        <div className={`turn-group${!tailOnEnd && i === lastTurn ? " turn-tail" : ""}`} key={oneTurn.groups[0].blocks[0].id}>
+          {oneTurn.groups.map((turnGroup, at) => groupView(turnGroup, oneTurn.at + at))}
+          {/* The tail carries the space: it is never shorter than the thread, so
+              the thread's end is the turn's own start until the answer has
+              filled the screen (`docs/75-top-anchored-turn.md`). */}
+          {i === lastTurn && hasEnd && (
+            <div className={`turn-end${tailOnEnd ? " turn-tail" : ""}`}>
+              {onOffer && <OfferCards offers={offers} onPick={onOffer} />}
+              {prTasks && onPrTask && turn.status === "done" && <PrTaskCards tasks={prTasks} onTask={onPrTask} />}
+              {steered.length > 0 && (
+                <div className="turn">
+                  <div className="role">{t("ui.chat.you")}</div>
+                  {steered.map((note) => (
+                    <UnreadNote key={note.id} note={note} onWithdraw={onWithdraw} />
+                  ))}
+                </div>
+              )}
+              {turn.status === "running" && turn.runningSince !== null && (
+                <>
+                  <TaskTicker checklist={checklist} />
+                  <WorkingClock since={turn.runningSince} before={turnMessage(groups, groups.length - 1)?.workedMs ?? 0} turn={turn}>
+                    <RunningProcesses ids={runningProcesses} onOpen={onOpenProcess} />
+                  </WorkingClock>
+                </>
+              )}
+              {children}
             </div>
-          )}
-          {fold(turnGroup.blocks).map((block, at, items) =>
-            block.kind === "run" ? (
-              <ToolRun
-                key={block.id}
-                run={block}
-                // Only the work at the very end is under way; a run the
-                // agent has already written past is finished.
-                live={turn.status === "running" && index === visible.length - 1 && at === items.length - 1}
-                onOpenProcess={onOpenProcess}
-                onOpenAgent={onOpenAgent}
-              />
-            ) : block.kind === "user" ? (
-              <UserBubble key={block.id} block={block} branchable={branchable} onBranch={onBranch} onRewind={onRewind} />
-            ) : (
-              <Row
-                key={block.id}
-                block={block}
-                streaming={block.id === streamingId}
-                live={turn.status === "running"}
-                onDecide={onDecide}
-                onOpenProcess={onOpenProcess}
-                onPasteCommand={onPasteCommand}
-                onOpenFile={onOpenFile}
-                onFix={onFix}
-                onOpenAgent={onOpenAgent}
-                preview={preview}
-                onAnswer={onAnswerQuestion}
-                onOpenVersion={onOpenVersion}
-                agent={helper.get(block.id)}
-              />
-            ),
-          )}
-          {workedFooter(
-            groups,
-            index + shift,
-            turn,
-            index === visible.length - 1 && (
-              <>
-                <Speed rate={averageSpeed(turn)} prefix="avg " />
-                <RunningProcesses ids={runningProcesses} onOpen={onOpenProcess} />
-              </>
-            ),
           )}
         </div>
       ))}
-      {onOffer && <OfferCards offers={offers} onPick={onOffer} />}
-      {prTasks && onPrTask && turn.status === "done" && <PrTaskCards tasks={prTasks} onTask={onPrTask} />}
-      {steered.length > 0 && (
-        <div className="turn">
-          <div className="role">{t("ui.chat.you")}</div>
-          {steered.map((note) => (
-            <UnreadNote key={note.id} note={note} onWithdraw={onWithdraw} />
-          ))}
-        </div>
-      )}
-      {turn.status === "running" && turn.runningSince !== null && (
-        <>
-          <TaskTicker checklist={checklist} />
-          <WorkingClock since={turn.runningSince} before={turnMessage(groups, groups.length - 1)?.workedMs ?? 0} turn={turn}>
-            <RunningProcesses ids={runningProcesses} onOpen={onOpenProcess} />
-          </WorkingClock>
-        </>
-      )}
     </>
   );
 }

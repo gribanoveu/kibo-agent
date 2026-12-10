@@ -27,18 +27,6 @@ pub(super) fn command_output_sink(events: &ChatEventSink, round: u32, call_id: &
     })
 }
 
-/// Tells the model which background processes ended since it last looked —
-/// a dev server that died is otherwise invisible until something fails
-/// against its port. Into the history rather than a tail note: a retried
-/// request must not lose it, and it is said once.
-pub(super) fn report_ended_processes(turn: &Turn, events: &Events, round: u32, history: &mut Vec<LlmMessage>) {
-    let Some(processes) = &turn.processes else { return };
-    let ended = processes.take_ended();
-    let Some(said) = background::ended_note(&ended) else { return };
-    history.push(note(turn, said));
-    events.emit(round, None, ChatEventPayload::ProcessesEnded { processes: ended });
-}
-
 /// Runs the hooks of one event and reports what they said; returns the
 /// reason when they refused.
 pub(super) fn fire_hook(

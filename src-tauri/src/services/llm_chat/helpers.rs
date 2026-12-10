@@ -2,6 +2,8 @@
 
 use super::*;
 
+use std::path::PathBuf;
+
 /// `remember`'s check: `text` alone under `prompt`, to
 /// the turn's model with no tools and no history, as a chat's name is asked
 /// for (`services::chat_title`). The verdict is SAVE or REFUSE either way.
@@ -19,66 +21,169 @@ pub(super) fn check_with(session: &LlmSession, prompt: &str, text: &str) -> Resu
     memory_verdict(&reply.content.unwrap_or_default())
 }
 
+/// What a helper takes from the calling turn, owned: a helper that outlives
+/// the call cannot borrow a turn that is gone.
+pub(super) struct HelperKit {
+    session: LlmSession,
+    scope: ToolScope,
+    /// The calling turn's mode, for a fork.
+    caller_mode: Option<ConversationMode>,
+    web: Option<Web>,
+    mcp: McpTools,
+    features: Features,
+    frozen: Option<Frozen>,
+    agents: Option<Arc<crate::domain::agents::Agents>>,
+    shell: Shell,
+    shell_described: String,
+    search: Option<CodeSearchFn>,
+    skills: Vec<Skill>,
+    rules: Vec<RuleFile>,
+    hooks: Hooks,
+    log_call: Arc<dyn Fn(ToolCallLogEntry) + Send + Sync>,
+    worktree_of: Option<PathBuf>,
+    terminals: Option<Arc<dyn crate::domain::terminal::UserTerminals>>,
+    mongo: Option<Arc<dyn crate::domain::mongo::MongoServers>>,
+    pull_requests: Option<Arc<dyn crate::domain::code_host::AgentPullRequests>>,
+}
+
+impl HelperKit {
+    /// The calling turn's, as a helper needs it. `tool` names the refusal
+    /// where the turn has no folder.
+    pub(super) fn of(turn: &Turn, tool: &str) -> Result<Self, crate::domain::tools::ToolError> {
+        let Some(scope) = turn.place.scope() else {
+            return Err(crate::domain::tools::ToolError::NoFolder(tool.to_string()));
+        };
+        Ok(Self {
+            session: turn.session.clone(),
+            scope: scope.clone(),
+            caller_mode: turn.place.mode(),
+            web: match turn.place {
+                Place::Folder { web, .. } | Place::Chat { web, .. } => web.cloned(),
+            },
+            mcp: turn.mcp.clone(),
+            features: turn.features.clone(),
+            frozen: turn.frozen.cloned(),
+            agents: turn.agents.clone(),
+            shell: turn.shell.clone(),
+            shell_described: turn.shell_described.to_string(),
+            search: turn.search.clone(),
+            skills: turn.skills.to_vec(),
+            rules: turn.rules.to_vec(),
+            hooks: turn.hooks.clone(),
+            log_call: Arc::clone(&turn.log_call),
+            worktree_of: turn.worktree_of.map(std::path::Path::to_path_buf),
+            terminals: turn.terminals.clone(),
+            mongo: turn.mongo.clone(),
+            pull_requests: turn.pull_requests.clone(),
+        })
+    }
+}
+
+/// What a helper inside a running turn keeps borrowing from it: asked live,
+/// so they stay the caller's.
+#[derive(Clone, Copy)]
+pub(super) struct Live<'a> {
+    cancelled: &'a (dyn Fn() -> bool + Sync),
+    parallel: &'a (dyn Fn() -> Vec<String> + Sync),
+    sleep: &'a (dyn Fn(Duration) + Sync),
+}
+
+impl<'a> Live<'a> {
+    /// The calling turn's, for a helper in its folder — what `HelperKit::of`
+    /// has accepted.
+    pub(super) fn of(turn: &'a Turn) -> Option<Self> {
+        match turn.place {
+            Place::Folder { parallel, .. } => Some(Self { cancelled: turn.cancelled, parallel, sleep: turn.sleep }),
+            Place::Chat { .. } => None,
+        }
+    }
+}
+
+/// Opens the run's record — a throwaway one where the app keeps none, so a
+/// run is counted the same way either way — and names the call that started
+/// it: the calling card finds its own run by that while it is still running.
+fn begin(kit: &HelperKit, brief: &str, call: &str) -> (Arc<crate::domain::agents::Agents>, u32) {
+    let agents = kit.agents.clone().unwrap_or_default();
+    let id = agents.start(brief);
+    agents.link_call(id, call);
+    (agents, id)
+}
+
 /// A helper: `brief` as a turn of its own in `mode`, from an empty history —
 /// `explore`'s research, `/review`'s review.
 ///
-/// It shares what the calling turn has — the model, the folder, the stop
-/// button, the hooks, the log — and nothing of its conversation: no history,
+/// It shares what [`HelperKit`] took from the calling turn — the model, the
+/// folder, the hooks, the log — and nothing of its conversation: no history,
 /// no plan, no checklist. Of its events only the calls go out, as lines of
-/// the calling card's output; its usage and the shape of its stream go to
-/// its record, for the live meter: its text is the result, and its tokens
-/// are not this chat's context.
+/// the calling card's output (`progress`, where there is a card); its usage
+/// and the shape of its stream go to its record, for the live meter: its text
+/// is the result, and its tokens are not this chat's context.
 ///
 /// Recorded in the Agents tab from start to end, and stopped from there too;
-/// the caller says how it ended (`Agents::finish`). The chat's own Stop ends
-/// both.
+/// the caller says how it ended ([`settle`]). `live` is the calling turn, for
+/// a helper inside one: it stops with the chat's Stop and waits as the turn
+/// waits. Without it — a helper left running — only the tab's Stop ends it.
 ///
 /// `fork`: the conversation so far comes before `brief`, and the helper is
 /// the calling turn's place, MCP tools and features — what its prompt and
 /// tool list are made of — so its requests start as the calling turn's last
 /// one did.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn run_helper(
-    turn: &Turn,
+    kit: &HelperKit,
+    live: Option<Live<'_>>,
+    progress: Option<&CommandSink>,
     brief: &str,
     fork: Option<&[LlmMessage]>,
     mode: ConversationMode,
     review: Option<Arc<crate::domain::review::ReviewDesk>>,
     approval: &ApprovalPolicy,
-    progress: &CommandSink,
     call: &str,
 ) -> Result<(Arc<crate::domain::agents::Agents>, u32, Result<ChatStreamOutcome, TurnError>), crate::domain::tools::ToolError> {
-    // Offered only in a folder; the chat's preflight refuses it first.
-    let Some(scope) = turn.place.scope() else {
-        let tool = if mode == ConversationMode::Review { "review" } else { "explore" };
-        return Err(crate::domain::tools::ToolError::NoFolder(tool.to_string()));
-    };
-    // A throwaway record where the app keeps none, so a run is counted the
-    // same way either way.
-    let agents = turn.agents.clone().unwrap_or_default();
-    let id = agents.start(brief);
-    // The calling card finds its own run by this, while it is still running.
-    agents.link_call(id, call);
+    let (agents, id) = begin(kit, brief, call);
+    let outcome = drive(kit, live, progress, brief, fork, mode, review, approval, &agents, id);
+    Ok((agents, id, outcome))
+}
+
+/// The helper's turn itself, its record `id` already open.
+#[allow(clippy::too_many_arguments)]
+fn drive(
+    kit: &HelperKit,
+    live: Option<Live<'_>>,
+    progress: Option<&CommandSink>,
+    brief: &str,
+    fork: Option<&[LlmMessage]>,
+    mode: ConversationMode,
+    review: Option<Arc<crate::domain::review::ReviewDesk>>,
+    approval: &ApprovalPolicy,
+    agents: &Arc<crate::domain::agents::Agents>,
+    id: u32,
+) -> Result<ChatStreamOutcome, TurnError> {
     let events: ChatEventSink = {
-        let agents = Arc::clone(&agents);
-        let progress = progress.clone();
+        let agents = Arc::clone(agents);
+        let progress = progress.cloned();
         Arc::new(move |event: ChatTurnEvent| {
             let now = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
             match event.event {
                 ChatEventPayload::ToolCall(call) => {
                     let step = explore_step(&call.name, &call.arguments);
-                    progress(CommandEvent {
-                        stream: crate::domain::command_exec::OutputStream::Stdout,
-                        chunk: format!("{step}\n"),
-                    });
+                    if let Some(progress) = &progress {
+                        progress(CommandEvent {
+                            stream: crate::domain::command_exec::OutputStream::Stdout,
+                            chunk: format!("{step}\n"),
+                        });
+                    }
                     agents.step(id, step);
                 }
                 // The budget note is the card's own line, not a notice in the
                 // chat: it belongs where the review's steps are.
                 ChatEventPayload::WrapUpReminded { text, .. } => {
-                    progress(CommandEvent {
-                        stream: crate::domain::command_exec::OutputStream::Stdout,
-                        chunk: format!("{text}\n"),
-                    });
+                    if let Some(progress) = &progress {
+                        progress(CommandEvent {
+                            stream: crate::domain::command_exec::OutputStream::Stdout,
+                            chunk: format!("{text}\n"),
+                        });
+                    }
                 }
                 ChatEventPayload::ContextUsage { usage, .. } => {
                     agents.spent(id, &usage, now());
@@ -104,75 +209,195 @@ pub(super) fn run_helper(
             }
         })
     };
-    let stopped = || (turn.cancelled)() || agents.stop_asked(id);
+    // A helper inside a turn stops with it; one left running stops only from the tab.
+    let stopped = || live.is_some_and(|live| (live.cancelled)()) || agents.stop_asked(id);
     let no_steering = Vec::new;
     let no_parallel = Vec::new;
-    let parallel = match turn.place {
-        Place::Folder { parallel, .. } => parallel,
-        Place::Chat { .. } => &no_parallel,
+    let own_sleep = |d: Duration| std::thread::sleep(d);
+    let parallel: &(dyn Fn() -> Vec<String> + Sync) = match live {
+        Some(live) => live.parallel,
+        None => &no_parallel,
     };
+    let sleep: &(dyn Fn(Duration) + Sync) = match live {
+        Some(live) => live.sleep,
+        None => &own_sleep,
+    };
+    let own_mcp = McpTools::default();
     let (mode, web, mcp, features, messages) = match fork {
         // A fork does not search the web either: offered for the cache, refused when called.
         Some(history) => {
-            let web = match turn.place {
-                Place::Folder { web, .. } => web,
-                Place::Chat { .. } => None,
-            };
             let mut messages = history.to_vec();
             messages.push(LlmMessage::user(prompt::explore_fork_brief(brief)));
-            (turn.place.mode().unwrap_or(mode), web, turn.mcp, turn.features.clone(), messages)
+            (kit.caller_mode.unwrap_or(mode), kit.web.as_ref(), &kit.mcp, kit.features.clone(), messages)
         }
         // A helper reads; no feature of the user's is for it. Several run side
         // by side, and each searching the web would multiply the queries — and
         // Tavily's credits.
-        None => (mode, None, &McpTools::default(), Features::default(), vec![LlmMessage::user(brief)]),
+        None => (mode, None, &own_mcp, Features::default(), vec![LlmMessage::user(brief)]),
     };
     let helper = Turn {
         events: &events,
-        session: turn.session,
-        place: Place::Folder { scope, mode, web, parallel, worktree_base: None },
+        session: &kit.session,
+        place: Place::Folder { scope: &kit.scope, mode, web, parallel, worktree_base: None },
         approval,
         cancelled: &stopped,
-        sleep: turn.sleep,
-        shell: turn.shell,
-        shell_described: turn.shell_described,
+        sleep,
+        shell: &kit.shell,
+        shell_described: &kit.shell_described,
         take_steering: &no_steering,
         notes_typed: &|| 0,
-        search: turn.search.clone(),
-        skills: turn.skills,
-        rules: turn.rules,
+        search: kit.search.clone(),
+        skills: &kit.skills,
+        rules: &kit.rules,
         // A fork's prompt is the calling turn's, for the cache; a helper's
         // own starts fresh and has nothing to be told changed.
-        frozen: turn.frozen.filter(|_| fork.is_some()),
-        log_call: turn.log_call,
+        frozen: kit.frozen.as_ref().filter(|_| fork.is_some()),
+        log_call: Arc::clone(&kit.log_call),
         plan: None,
-        worktree_of: turn.worktree_of,
+        worktree_of: kit.worktree_of.as_deref(),
         // A helper's base is its brief's, not its own: a review's marker is
         // the calling turn's fact.
         chat_head: None,
         mcp,
-        hooks: turn.hooks,
+        hooks: &kit.hooks,
         // The calling turn's to report when they end.
         processes: None,
-        terminals: turn.terminals.clone(),
+        terminals: kit.terminals.clone(),
         review,
         agents: None,
         questions: None,
         board: None,
         // A fork reads the databases the calling turn may; a helper has no feature on, and is not offered it.
-        mongo: turn.mongo.clone(),
+        mongo: kit.mongo.clone(),
         // Neither is let call it: `httpSend` is no read of the folder's, and it will write (HC-8).
         http: None,
         // A read, like the databases: a fork asks what the calling turn may.
-        pull_requests: turn.pull_requests.clone(),
+        pull_requests: kit.pull_requests.clone(),
         deepseek: None,
         features,
         fork: fork.is_some(),
         markers: None,
         journal: None,
+        // A helper starts none.
+        background: None,
     };
-    let outcome = stream(&helper, messages, Vec::new());
-    Ok((agents, id, outcome))
+    stream(&helper, messages, Vec::new())
+}
+
+/// How a helper's run ended: the state its record takes, and its answer
+/// checked against the folder — or why it has none. The record is finished
+/// here, whoever started the run.
+pub(super) fn settle(
+    agents: &crate::domain::agents::Agents,
+    id: u32,
+    outcome: Result<ChatStreamOutcome, TurnError>,
+    stopped_by_caller: bool,
+    scope: &ToolScope,
+) -> (crate::domain::agents::AgentState, Result<String, crate::domain::tools::ToolError>) {
+    use crate::domain::agents::AgentState;
+    use crate::domain::tools::ToolError;
+    let failed = |reason: String| (AgentState::Failed { reason: reason.clone() }, Err(ToolError::Explore(reason)));
+    let (state, answer) = match outcome {
+        Ok(ChatStreamOutcome::Done(ChatDone { limit_reached: Some(rounds), .. })) => failed(format!(
+            "the helper used up its {rounds} rounds without answering. Give it a narrower task, or look yourself."
+        )),
+        Ok(ChatStreamOutcome::Done(done)) if !done.result.text.trim().is_empty() => (AgentState::Done, Ok(done.result.text)),
+        Ok(ChatStreamOutcome::Done(_)) => failed("the helper finished without an answer".to_string()),
+        Ok(ChatStreamOutcome::Cancelled(_)) if stopped_by_caller => {
+            (AgentState::Stopped, Err(ToolError::Explore("stopped before it answered".to_string())))
+        }
+        Ok(ChatStreamOutcome::Cancelled(_)) => (
+            AgentState::Stopped,
+            Err(ToolError::Explore("the user stopped the helper before it answered. Carry on without it; do not start it again for the same question unless the user asks".to_string())),
+        ),
+        Ok(ChatStreamOutcome::PendingApproval(_)) => failed("the helper asked for a call that needs approval".to_string()),
+        Err(e) => failed(e.to_string()),
+    };
+    agents.finish(id, state.clone(), answer.as_ref().ok().cloned());
+    let read = agents.get(id).map(|run| helper_reads(&run.steps)).unwrap_or_default();
+    let lines_of = |path: &str| {
+        // Bytes, not text: a file in Latin-1 has its lines all the same.
+        let bytes = std::fs::read(resolve_existing(scope, path).ok()?).ok()?;
+        Some(bytes.iter().filter(|&&b| b == b'\n').count() + usize::from(!bytes.is_empty() && !bytes.ends_with(b"\n")))
+    };
+    (state, answer.map(|text| explore_answer::checked(&text, &read, lines_of)))
+}
+
+/// What the model is told when a helper is left running: the answer comes
+/// in a later turn, so there is nothing to wait for here.
+fn started(id: u32) -> String {
+    format!(
+        "Helper #{id} is running in the background. You will be told its answer in a later turn — do not wait for it, do not check on it and do not start it again for the same question. Continue with other work, or tell the user what you launched and end your turn."
+    )
+}
+
+/// Ends a run as failed unless its thread got to end it: a helper whose
+/// thread panics must not stay `Running` in the tab for ever.
+struct FinishOnDrop {
+    agents: Arc<crate::domain::agents::Agents>,
+    id: u32,
+    armed: bool,
+}
+
+impl FinishOnDrop {
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for FinishOnDrop {
+    fn drop(&mut self) {
+        if self.armed {
+            self.agents.finish(
+                self.id,
+                crate::domain::agents::AgentState::Failed { reason: "the helper's thread ended without an answer".to_string() },
+                None,
+            );
+        }
+    }
+}
+
+/// A helper that outlives the call: `kit`'s helper on a thread of its own,
+/// its record finished there. Returns the run's id at once, with the folder
+/// it reads marked busy in `helpers` until the thread ends.
+pub(super) fn start_in_background(
+    kit: HelperKit,
+    brief: String,
+    call: String,
+    helpers: &super::background_helpers::BackgroundHelpers,
+) -> Result<u32, crate::domain::tools::ToolError> {
+    let (agents, id) = begin(&kit, &brief, &call);
+    let held = helpers.hold(kit.scope.root().to_path_buf());
+    let mut guard = FinishOnDrop { agents: Arc::clone(&agents), id, armed: true };
+    // The executor's handle is taken before the thread starts: a reference
+    // into this registry cannot be carried across.
+    let wake = helpers.wake().cloned();
+    let spawned = std::thread::Builder::new().name(format!("explore-{id}")).spawn(move || {
+        let _held = held;
+        let approval = ApprovalPolicy::default();
+        let outcome = drive(&kit, None, None, &brief, None, ConversationMode::Explore, None, &approval, &agents, id);
+        let (state, answer) = settle(&agents, id, outcome, false, &kit.scope);
+        // The chat that launched it is woken with what became of it.
+        if let (Some(wake), Some(chat)) = (wake, agents.chat()) {
+            use crate::domain::agents::AgentState;
+            use crate::domain::wake::{Finished, Outcome};
+            let outcome = match (state, answer) {
+                (AgentState::Done, Ok(text)) => Outcome::Answered(text),
+                (AgentState::Stopped, _) => Outcome::Stopped,
+                (AgentState::Failed { reason }, _) => Outcome::Failed(reason),
+                (AgentState::Done, Err(e)) => Outcome::Failed(e.to_string()),
+                // `settle` never ends a run `Running`; a record that says so is broken.
+                (AgentState::Running, _) => Outcome::Failed("the helper ended while it was still running".to_string()),
+            };
+            wake.finished(Finished { chat: chat.to_string(), agent: id, task: brief.clone(), outcome });
+        }
+        guard.disarm();
+    });
+    match spawned {
+        Ok(_) => Ok(id),
+        // The closure is dropped with its two guards: the run ends as failed and the folder is released.
+        Err(e) => Err(crate::domain::tools::ToolError::Explore(format!("the helper's thread could not start ({e})"))),
+    }
 }
 
 /// `explore`: `task` as a helper in `ConversationMode::Explore`, returning
@@ -181,6 +406,9 @@ pub(super) fn run_helper(
 ///
 /// Nothing it is offered asks for approval, so it never pauses; if it did,
 /// there would be no card to answer, and it ends as an error instead.
+///
+/// `background` leaves the helper running instead: the call answers with its
+/// id at once, and its answer is the app's to deliver later.
 ///
 /// A fork starts from `history` as it was before the reply that called it:
 /// what the calling turn's last request sent, so the provider has it cached,
@@ -192,45 +420,31 @@ pub(super) fn run_explore(
     progress: &CommandSink,
     call: &str,
 ) -> Result<ToolResult, crate::domain::tools::ToolError> {
-    use crate::domain::agents::AgentState;
     use crate::domain::tools::ToolError;
     let task = args.task.as_str();
+    if args.background {
+        if args.fork {
+            return Err(ToolError::Explore(
+                "a background helper starts from the brief alone: a fork would start from a conversation that is no longer the caller's. Give it a brief instead (no fork)".to_string(),
+            ));
+        }
+        let Some(helpers) = turn.background.as_ref() else {
+            return Err(ToolError::Explore("not available here".to_string()));
+        };
+        let kit = HelperKit::of(turn, "explore")?;
+        let id = start_in_background(kit, task.to_string(), call.to_string(), helpers)?;
+        return Ok(ToolResult::Explored { text: started(id), agent: id, tokens: Default::default() });
+    }
     let before_reply = history.iter().rposition(|m| m.role == LlmRole::Assistant && !m.tool_calls.is_empty()).unwrap_or(history.len());
     let fork = args.fork.then(|| &history[..before_reply]);
     if let Some(start) = fork {
         fork_can_start(turn, start, &history[before_reply..])?;
     }
-    let (agents, id, outcome) = run_helper(turn, task, fork, ConversationMode::Explore, None, &ApprovalPolicy::default(), progress, call)?;
-    let failed = |reason: String| (AgentState::Failed { reason: reason.clone() }, Err(reason));
-    let (state, answer) = match outcome {
-        Ok(ChatStreamOutcome::Done(ChatDone { limit_reached: Some(rounds), .. })) => failed(format!(
-            "the helper used up its {rounds} rounds without answering. Give it a narrower task, or look yourself."
-        )),
-        Ok(ChatStreamOutcome::Done(done)) if !done.result.text.trim().is_empty() => (AgentState::Done, Ok(done.result.text)),
-        Ok(ChatStreamOutcome::Done(_)) => failed("the helper finished without an answer".to_string()),
-        Ok(ChatStreamOutcome::Cancelled(_)) if (turn.cancelled)() => {
-            (AgentState::Stopped, Err("stopped before it answered".to_string()))
-        }
-        Ok(ChatStreamOutcome::Cancelled(_)) => (
-            AgentState::Stopped,
-            Err("the user stopped the helper before it answered. Carry on without it; do not start it again for the same question unless the user asks".to_string()),
-        ),
-        Ok(ChatStreamOutcome::PendingApproval(_)) => failed("the helper asked for a call that needs approval".to_string()),
-        Err(e) => failed(e.to_string()),
-    };
-    agents.finish(id, state, answer.as_ref().ok().cloned());
-    let run = agents.get(id);
-    let tokens = run.as_ref().map(|run| run.tokens).unwrap_or_default();
-    let read = run.map(|run| helper_reads(&run.steps)).unwrap_or_default();
-    let lines_of = |path: &str| {
-        let scope = turn.place.scope()?;
-        // Bytes, not text: a file in Latin-1 has its lines all the same.
-        let bytes = std::fs::read(resolve_existing(scope, path).ok()?).ok()?;
-        Some(bytes.iter().filter(|&&b| b == b'\n').count() + usize::from(!bytes.is_empty() && !bytes.ends_with(b"\n")))
-    };
-    answer
-        .map(|text| ToolResult::Explored { text: explore_answer::checked(&text, &read, lines_of), agent: id, tokens })
-        .map_err(ToolError::Explore)
+    let kit = HelperKit::of(turn, "explore")?;
+    let (agents, id, outcome) = run_helper(&kit, Live::of(turn), Some(progress), task, fork, ConversationMode::Explore, None, &ApprovalPolicy::default(), call)?;
+    let (_, answer) = settle(&agents, id, outcome, (turn.cancelled)(), &kit.scope);
+    let tokens = agents.get(id).map(|run| run.tokens).unwrap_or_default();
+    answer.map(|text| ToolResult::Explored { text, agent: id, tokens })
 }
 
 /// Whether a fork may start from `start`, the conversation before the reply
@@ -310,7 +524,8 @@ pub(super) fn run_review(
         Stopped,
         Failed(String),
     }
-    let (agents, id, outcome) = run_helper(turn, brief, None, ConversationMode::Review, Some(Arc::clone(&desk)), turn.approval, progress, call)?;
+    let kit = HelperKit::of(turn, "review")?;
+    let (agents, id, outcome) = run_helper(&kit, Live::of(turn), Some(progress), brief, None, ConversationMode::Review, Some(Arc::clone(&desk)), turn.approval, call)?;
     let (state, answer, close) = match outcome {
         Ok(ChatStreamOutcome::Done(done)) if done.limit_reached.is_some() => (AgentState::Done, Some(done.result.text), Close::Rounds),
         Ok(ChatStreamOutcome::Done(done)) => (AgentState::Done, Some(done.result.text), Close::Clean),

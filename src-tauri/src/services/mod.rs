@@ -48,3 +48,4 @@ pub mod http_client;
 pub mod http_draft;
 pub mod pull_requests;
 pub mod app_update;
+pub mod wake;

@@ -335,6 +335,9 @@ pub struct ExploreArgs {
     pub task: String,
     #[serde(default)]
     pub fork: bool,
+    /// Work after this call returns: the helper's answer comes in a later turn.
+    #[serde(default)]
+    pub background: bool,
 }
 
 /// `review`: what to review. `from` and `to` name the range's ends; left out,

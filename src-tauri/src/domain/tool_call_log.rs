@@ -371,7 +371,7 @@ mod tests {
                 ToolResult::Kube { text: LEAK.into(), summary: "1 object".into() },
             ),
             ToolName::Explore => (
-                Some(ToolCall::Explore(ExploreArgs { task: "where is X".into(), fork: false })),
+                Some(ToolCall::Explore(ExploreArgs { task: "where is X".into(), fork: false, background: false })),
                 ToolResult::Explored { text: LEAK.into(), agent: 1, tokens: Default::default() },
             ),
             // The range is the caller's own words; the report is the review's.

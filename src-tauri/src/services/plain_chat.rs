@@ -5,6 +5,7 @@
 //! the loop guard are the agent's; what a chat does not have — a shell,
 //! skills, rules, hooks, MCP servers — is left empty.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::domain::chat_role::ChatRole;
@@ -43,7 +44,7 @@ pub struct ChatTurn<'a> {
     pub approval: &'a ApprovalPolicy,
     pub events: &'a ChatEventSink,
     pub cancelled: &'a (dyn Fn() -> bool + Sync),
-    pub log_call: &'a (dyn Fn(ToolCallLogEntry) + Sync),
+    pub log_call: Arc<dyn Fn(ToolCallLogEntry) + Send + Sync>,
     /// The board the Assistant's `board` keeps cards on.
     pub board: Option<std::sync::Arc<dyn crate::domain::board::TaskBoard>>,
     /// The MongoDB servers `mongo` reads, while that feature is on.
@@ -144,7 +145,7 @@ fn in_place<T>(chat: &ChatTurn, run: impl FnOnce(&Turn) -> T) -> T {
         skills: &[],
         rules: &[],
         frozen: None,
-        log_call: chat.log_call,
+        log_call: Arc::clone(&chat.log_call),
         plan: None,
         worktree_of: None,
         chat_head: None,
@@ -163,6 +164,7 @@ fn in_place<T>(chat: &ChatTurn, run: impl FnOnce(&Turn) -> T) -> T {
         deepseek: chat.deepseek.clone(),
         features: chat.features.clone(),
         fork: false,
+        background: None,
         markers: None,
         journal: None,
     };
@@ -287,7 +289,7 @@ mod tests {
                 approval: &self.approval,
                 events: &events,
                 cancelled: &stop,
-                log_call: &log,
+                log_call: Arc::new(log),
                 board: self.board.clone(),
                 mongo: self.mongo.clone(),
                 http: self.http.clone(),

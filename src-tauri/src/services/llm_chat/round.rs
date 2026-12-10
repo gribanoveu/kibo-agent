@@ -150,7 +150,6 @@ fn prepare_round(turn: &Turn, events: &Events, round: u32, state: &mut State, pa
         }
     }
     apply_steering(&events, round, &mut state.history, (turn.take_steering)());
-    report_ended_processes(turn, &events, round, &mut state.history);
     // The window's ladder, cheapest first: old results at 85%, then a
     // summary at 90% if clearing was not enough, then — should the
     // provider still refuse — a harder summary in `ask_the_model`.
