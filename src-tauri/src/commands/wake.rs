@@ -959,4 +959,151 @@ mod tests {
         });
     }
 
+    /// A background process the agent started: it ends its turn instead of
+    /// waiting, and when the process is done the app starts a new turn with
+    /// what it left. Nobody takes the offer — as when no window is open.
+    ///
+    /// The provider comes from the environment, as `background_explore_live`'s
+    /// does.
+    ///
+    /// ```text
+    /// AGENT_BENCH_BASE_URL=https://api.deepseek.com \
+    /// AGENT_BENCH_MODEL=deepseek-flash AGENT_BENCH_API_KEY=… \
+    /// cargo test background_process_live -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore]
+    fn background_process_live_the_agent_ends_its_turn_and_goes_on_when_it_is_done() {
+        with_app_dir("process-live", || {
+            let root = crate::infra::paths::canonicalize_plain(&temp_dir("process-live-ws")).unwrap();
+            std::fs::write(root.join("README.md"), "# Build\n\nThe build prints one line.\n").unwrap();
+
+            let key = std::env::var("AGENT_BENCH_API_KEY").expect("AGENT_BENCH_API_KEY is not set — see the top of agent_bench.rs");
+            let model = std::env::var("AGENT_BENCH_MODEL").expect("AGENT_BENCH_MODEL is not set");
+            let base_url = std::env::var("AGENT_BENCH_BASE_URL").unwrap_or_else(|_| "https://api.deepseek.com".to_string());
+            let token = format!("sk-{:016x}", rand::random::<u64>());
+            let port = crate::infra::llm_providers::forwarding_server(&base_url, &key, &token);
+            let mut settings = crate::infra::settings_store::load().expect("settings");
+            settings.llm.providers = vec![crate::domain::settings::ProviderConfig {
+                id: "local".into(),
+                base_url: format!("http://127.0.0.1:{port}/v1"),
+                model: Some(model),
+                ..Default::default()
+            }];
+            crate::infra::settings_store::save(&settings).expect("saves");
+            crate::infra::llm_credentials_store::save_api_key("local", &token).expect("key");
+
+            let state = state(&root);
+            // The composer's Auto chip: a turn that runs unattended asks no
+            // window, and there is none here.
+            state.approval.lock().unwrap().skip_all = true;
+            let app = tauri::test::mock_app();
+            app.manage(Arc::clone(&state));
+            app.manage(Arc::new(crate::domain::agents::Agents::default()));
+            let offers = Arc::new(Offers::default());
+            app.manage(Arc::clone(&offers));
+            let port: Arc<dyn crate::domain::wake::WakePort> = Arc::new(AppWake::new(app.handle().clone(), Arc::clone(&state), Arc::clone(&offers)));
+            let wake = Arc::new(crate::services::wake::Wake::new(port).expect("the wake thread starts"));
+            app.manage(Arc::clone(&wake));
+            // The processes, whose ends wake the chat that started them — the
+            // app's own sink, wired as `lib.rs` wires it.
+            app.manage(Arc::new(crate::infra::background::Processes::new(crate::commands::processes::process_event_sink(
+                app.handle(),
+                Arc::clone(&wake),
+            ))));
+            chat_store::save("c1", &root.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap();
+
+            let seen = Arc::new(Mutex::new((0usize, Vec::<(String, bool)>::new())));
+            let ears = Arc::clone(&seen);
+            app.handle().listen(CHAT_TURN_EVENT, move |event| {
+                let wire: serde_json::Value = serde_json::from_str(event.payload()).expect("json");
+                if wire["turnId"] != "c1/turn-1" {
+                    return;
+                }
+                let mut seen = ears.lock().unwrap();
+                match wire["type"].as_str() {
+                    Some("roundStarted") => seen.0 += 1,
+                    Some("toolCall") => {
+                        let arguments: serde_json::Value = serde_json::from_str(wire["payload"]["arguments"].as_str().unwrap_or("{}")).unwrap_or_default();
+                        let name = wire["payload"]["name"].as_str().unwrap_or_default().to_string();
+                        seen.1.push((name, arguments["background"].as_bool().unwrap_or(false)));
+                    }
+                    _ => {}
+                }
+            });
+
+            let ask = "Run `sleep 15; echo the-whale` in the background with runCommand, so that it does \
+                       not hold me up. Tell me in one line what you started, and end your turn there — I am \
+                       not in a hurry and I do not need its output in this turn.";
+            let outcome = tauri::async_runtime::block_on(crate::commands::chat::chat_start(
+                app.handle().clone(),
+                app.state(),
+                "c1/turn-1".into(),
+                "c1".into(),
+                vec![LlmMessage::user(ask)],
+                Vec::new(),
+                None,
+                None,
+            ))
+            .expect("the agent's turn runs");
+            let ChatStreamOutcome::Done(done) = outcome else { panic!("the agent's turn ends: {outcome:?}") };
+            println!("--- what the agent said before it ended its turn:\n{}", done.result.text);
+            let (rounds, calls) = seen.lock().unwrap().clone();
+            println!("--- its rounds: {rounds}, its calls: {calls:?}");
+            assert_eq!(
+                calls,
+                [("runCommand".to_string(), true)],
+                "the agent's turn was the one background call — it did not wait for the process, poll it or run it in the foreground"
+            );
+
+            tauri::async_runtime::block_on(crate::commands::chat_history::chat_save(
+                app.state(),
+                "c1".into(),
+                done.history.clone(),
+                serde_json::json!([]),
+                done.todos.clone(),
+                None,
+                None,
+                None,
+                Some("c1/turn-1".into()),
+            ))
+            .expect("the window's save");
+
+            // The app wakes the agent when the process ends; nobody takes the
+            // offer, so the turn runs without a window and saves itself: the
+            // note it starts with, and its answer after it.
+            // The note is the app's own, in English: the reply's language is
+            // the model's business, not the wake's.
+            const OPENS: &str = "A background process you started has finished.";
+            let deadline = std::time::Instant::now() + Duration::from_secs(600);
+            let (record, at) = loop {
+                let record = chat_store::load("c1").unwrap();
+                let said: Vec<&str> = record.messages.iter().filter_map(|m| m.content.as_deref()).collect();
+                if let Some(at) = said.iter().position(|said| said.starts_with(OPENS)) {
+                    if said.len() > at + 1 {
+                        break (record, at);
+                    }
+                }
+                assert!(std::time::Instant::now() < deadline, "the woken turn never saved its answer: {:?}", record.messages);
+                std::thread::sleep(Duration::from_secs(2));
+            };
+            let said: Vec<&str> = record.messages.iter().filter_map(|m| m.content.as_deref()).collect();
+            let note = said[at];
+            println!("--- the note the woken turn started with:\n{note}");
+            assert!(note.contains("Process #1") && note.contains("It exited with code 0."), "the note names the process and how it ended: {note}");
+            assert!(note.contains("the-whale"), "and the last of what it wrote: {note}");
+            assert!(note.contains("command-output"), "and where the output is kept: {note}");
+            println!("--- what the woken agent said:\n{}", said[at + 1]);
+
+            // One process, started once: the woken turn did not start it again.
+            let page = crate::infra::tool_call_log::query(&crate::domain::tool_call_log::ToolCallLogFilter {
+                tool: Some("runCommand".into()),
+                limit: Some(100),
+                ..Default::default()
+            })
+            .expect("the call log");
+            let mine = page.rows.iter().filter(|row| row.entry.chat_id == "c1").count();
+            assert_eq!(mine, 1, "one command, started once");
+        });
+    }
 }

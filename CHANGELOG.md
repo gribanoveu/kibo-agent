@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-10 A background process the agent left running now wakes it: when the process ends on its own — or the user stops it in the Terminal tab — the app starts a new turn of the agent's with what it left, the exit code, the last ten lines of its output and the path of the file the whole of it is written to. A dev server or a build no longer has to be waited for or polled: the model is told to end its turn, and a turn that already read the end itself is not told twice; the file stops at 32 MiB, as the buffer in memory stops at one, and a command that left a process of its own outside its group no longer holds the end back
 - 2026-12-10 `explore` can run in the background: the helper keeps working after the agent's turn has ended, and when it answers the app starts a new turn on its own — the agent reads the helper's answer and goes on with the work the helper was launched for. An open window takes that turn over and draws it as it draws the user's own; with no window the turn runs by itself and is saved, to be seen when the chat is opened again. A chat gets three such turns in a row at most, until the user writes again; the helper itself is stopped from the Agents tab, not by the chat's Stop. A live check on `deepseek-flash`: asked for something it need not act on at once, the agent made the one call and ended its turn, and went on with the answer when the helper was done
 
 ## v0.17.0 — 2026-12-08

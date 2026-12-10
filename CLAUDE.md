@@ -74,6 +74,18 @@ sees it. Run it after touching `explore`'s description, `domain/wake.rs`,
 cd src-tauri && AGENT_BENCH_BASE_URL=https://api.deepseek.com AGENT_BENCH_MODEL=deepseek-flash AGENT_BENCH_API_KEY=… cargo test background_explore_live -- --ignored --nocapture
 ```
 
+A background process has one beside it: asked to run something in the background and end its
+turn there, a real model makes the one `runCommand` call with `background: true` and stops;
+the process ends; the app wakes the agent with what it left — the exit code, the last of its
+output and the file the whole of it is in — and the woken turn answers. The provider is the
+same, and the turn runs unattended (the composer's Auto): no window asks for approval. Run
+it after touching a background process's end (`infra/background.rs`), `services/wake.rs`,
+`commands/wake.rs` or what `runCommand` and `readOutput` say about waiting:
+
+```bash
+cd src-tauri && AGENT_BENCH_BASE_URL=https://api.deepseek.com AGENT_BENCH_MODEL=deepseek-flash AGENT_BENCH_API_KEY=… cargo test background_process_live -- --ignored --nocapture
+```
+
 The Kubernetes role has one as well: a namespace with something wrong in it on the local
 cluster (OrbStack), a request, and a hidden check of the cluster and the answer —
 `src-tauri/bench/kube-tasks/`. The provider is the agent bench's (`AGENT_BENCH_*`). Run it
