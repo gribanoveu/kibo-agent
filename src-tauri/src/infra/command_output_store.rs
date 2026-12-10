@@ -45,7 +45,15 @@ pub fn save(stdout: &str, stderr: &str) -> Option<PathBuf> {
 pub struct Stream {
     file: fs::File,
     path: PathBuf,
+    /// Bytes written so far, for [`MAX_FILE_BYTES`].
+    written: u64,
 }
+
+/// The most a process's file keeps. A dev server left running for days is the
+/// case the buffer's own ceiling guards against, and a file without one fills
+/// a disk instead; past this the file stays what it was, and the last of what
+/// the process wrote is still the buffer's for `readOutput`.
+pub const MAX_FILE_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Opens a new file for a background process's output, or `None` when it
 /// could not be — the process then runs as it did, and nothing points at a
@@ -68,7 +76,7 @@ pub fn open() -> Option<Stream> {
         options.mode(0o600);
     }
     let file = options.open(&path).ok()?;
-    Some(Stream { file, path })
+    Some(Stream { file, path, written: 0 })
 }
 
 impl Stream {
@@ -76,10 +84,21 @@ impl Stream {
         &self.path
     }
 
-    /// Appends what a process wrote. A failure is dropped: the output is in
-    /// the buffer as well, and a process never fails for a file.
+    /// Appends what a process wrote, up to [`MAX_FILE_BYTES`] and never into
+    /// the middle of a character. A failure is dropped: the output is in the
+    /// buffer as well, and a process never fails for a file.
     pub fn write(&mut self, text: &str) {
-        let _ = self.file.write_all(text.as_bytes());
+        let room = MAX_FILE_BYTES.saturating_sub(self.written) as usize;
+        let mut fits = text.len().min(room);
+        while !text.is_char_boundary(fits) {
+            fits -= 1;
+        }
+        if fits == 0 {
+            return;
+        }
+        if self.file.write_all(text[..fits].as_bytes()).is_ok() {
+            self.written += fits as u64;
+        }
     }
 }
 
@@ -141,6 +160,23 @@ mod tests {
 
             assert_eq!(fs::read_to_string(stream.path()).unwrap(), "one\ntwo\n");
             assert!(!old.exists(), "opening prunes as saving does");
+        });
+    }
+
+    /// A process writing for days must not fill a disk: the file stops at the
+    /// ceiling, on a character boundary, and the last of it stays the
+    /// buffer's for `readOutput`.
+    #[test]
+    fn a_stream_stops_at_the_ceiling() {
+        with_app_dir("cmd-out-cap", || {
+            let mut stream = open().expect("opened");
+            stream.write(&"x".repeat(MAX_FILE_BYTES as usize - 1));
+            stream.write("ééé");
+            stream.write("past the end\n");
+
+            let kept = fs::read(stream.path()).unwrap();
+            assert_eq!(kept.len() as u64, MAX_FILE_BYTES, "cut on a character boundary, at the ceiling");
+            assert!(std::str::from_utf8(&kept).is_ok(), "no half a character");
         });
     }
 }

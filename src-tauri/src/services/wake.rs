@@ -91,6 +91,22 @@ impl Wake {
         self.shared.signal.notify_all();
     }
 
+    /// The model read the end of process `id` itself: nothing is to wake the
+    /// chat about it. A turn already started for that end is not taken back
+    /// — it is running, and its own read is part of it.
+    pub fn forget(&self, chat: &str, id: u32) {
+        {
+            let mut state = self.shared.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(pending) = state.pending.get_mut(chat) {
+                pending.retain(|woken| !matches!(woken, Woken::Process(ended) if ended.info.id == id));
+                if pending.is_empty() {
+                    state.pending.remove(chat);
+                }
+            }
+        }
+        self.shared.signal.notify_all();
+    }
+
     /// The user wrote to `chat`: turns it starts on its own count from zero
     /// again, and what the cap held goes out.
     pub fn user_turn(&self, chat: &str) {
@@ -381,6 +397,27 @@ mod tests {
         let (_, note) = started(&fake).remove(0);
         assert!(note.contains("2 things you left running") && note.contains("answer 1") && note.contains("The user stopped it."), "{note}");
         assert_eq!(fake.noticed.lock().unwrap().last(), Some(&Notice { subject: Subject::Both, count: 2 }));
+    }
+
+    /// The turn that ends a process may read that end itself (`readOutput`,
+    /// `waitSeconds`): the chat is not woken to be told what it already
+    /// knows.
+    #[test]
+    fn an_end_the_model_read_itself_does_not_wake_the_chat() {
+        let fake = Arc::new(Fake::default());
+        // Still its own turn: the wake waits, as it does for a busy chat.
+        fake.busy.store(true, Ordering::SeqCst);
+        let wake = executor(&fake);
+        wake.process(process(Ended::Exited(Some(1))));
+        pause();
+        wake.forget("c1", 3);
+        fake.busy.store(false, Ordering::SeqCst);
+        pause();
+        assert!(started(&fake).is_empty() && fake.offered.lock().unwrap().is_empty(), "the model read it in its own turn");
+
+        // Another end, nothing read: the chat is woken as before.
+        wake.process(process(Ended::Exited(Some(1))));
+        assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
     }
 
     #[test]

@@ -17,7 +17,8 @@ use crate::services::wake::Wake;
 pub const PROCESS_EVENT: &str = "processes:changed";
 
 /// What a process says outward: a change, for the tab to read the list
-/// again; an end, for the chat that started it to be woken with a turn.
+/// again; an end, for the chat that started it to be woken with a turn; a
+/// read of that end by the model itself, for the wake to be dropped.
 pub fn process_event_sink<R: Runtime>(app: &AppHandle<R>, wake: Arc<Wake>) -> ProcessEventSink {
     let app = app.clone();
     Arc::new(move |event: ProcessEvent| match event {
@@ -25,6 +26,7 @@ pub fn process_event_sink<R: Runtime>(app: &AppHandle<R>, wake: Arc<Wake>) -> Pr
             let _ = app.emit(PROCESS_EVENT, changed);
         }
         ProcessEvent::Ended(ended) => wake.process(ended),
+        ProcessEvent::Read(read) => wake.forget(&read.chat, read.id),
     })
 }
 

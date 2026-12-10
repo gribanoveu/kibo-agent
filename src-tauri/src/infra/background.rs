@@ -19,10 +19,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::domain::background::{
-    BackgroundError, BackgroundProcesses, Ended, Feed, OutputBuffer, ProcessChanged, ProcessEnded, ProcessEvent, ProcessEventSink, ProcessInfo,
+    BackgroundError, BackgroundProcesses, Ended, Feed, OutputBuffer, ProcessChanged, ProcessEnded, ProcessEvent, ProcessEventSink, ProcessInfo, ProcessRead,
     ProcessOutput, ProcessState, ProcessView, MAX_FINISHED, MAX_RUNNING, TAIL_BYTES,
 };
 use crate::domain::runs::{self, NoLog, RunKind, RunLog};
@@ -31,6 +31,12 @@ use crate::sync::lock;
 
 use super::command_output_store::{self, Stream};
 use super::process_runner::{kill_tree, set_process_group, shell_command, Utf8Decoder};
+
+/// How long a finished process's pipes are waited for before the chat is told
+/// anyway: a child that left a process of its own outside its group
+/// (`setsid`, a daemon) holds them open for as long as that one runs, and
+/// the end is not that one's to delay.
+const DRAIN_GRACE: Duration = Duration::from_secs(2);
 
 /// How often an exit is looked for — and new output, which is signalled at
 /// most this often: a server writing a line per millisecond is one signal a
@@ -337,8 +343,12 @@ fn end(child: &mut Child) {
 }
 
 impl Processes {
+    /// The chat that started `id`, if it belongs to one.
+    fn chat_of(&self, id: u32) -> Option<String> {
+        lock(&self.registry).entries.iter().find(|e| e.info.id == id).and_then(|e| e.chat.clone())
+    }
+
     fn start_in(&self, owner: Owner, shell: &Shell, command: &str, description: Option<&str>, cwd: &Path, shown_cwd: &str) -> Result<ProcessInfo, BackgroundError> {
-        let file = owner.chat.and_then(|_| command_output_store::open());
         let mut registry = lock(&self.registry);
         room(&registry, owner.workspace)?;
 
@@ -351,6 +361,8 @@ impl Processes {
         set_process_group(&mut process);
         super::login_path::apply(&mut process);
         let mut child = process.spawn().map_err(|e| BackgroundError::NotStarted(format!("{}: {e}", shell.program)))?;
+        // Opened once it runs, so that a refused start leaves no file behind.
+        let file = owner.chat.and_then(|_| command_output_store::open());
 
         let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
         let (info, [out, err]) = self.register(&mut registry, child, command, description, shown_cwd, "", owner, file);
@@ -372,12 +384,13 @@ impl Processes {
         shown_cwd: &str,
         backlog: &str,
     ) -> Result<(ProcessInfo, [Feed; 2]), BackgroundError> {
-        let file = owner.chat.and_then(|_| command_output_store::open());
         let mut registry = lock(&self.registry);
         if let Err(full) = room(&registry, owner.workspace) {
             end(&mut child);
             return Err(full);
         }
+        // Opened once it is taken over, so that a refused one leaves no file behind.
+        let file = owner.chat.and_then(|_| command_output_store::open());
         let adopted = self.register(&mut registry, child, command, description, shown_cwd, backlog, owner, file);
         drop(registry);
         save(&self.registry, &self.log, adopted.0.id);
@@ -441,7 +454,15 @@ impl BackgroundProcesses for ChatProcesses {
 
     fn read(&self, id: u32) -> Result<ProcessOutput, BackgroundError> {
         lock(&self.processes.registry).entry_in(&self.workspace, id)?;
-        self.processes.read(id)
+        let output = self.processes.read(id)?;
+        // The model's own read of an end it can see: it knows, and a turn
+        // that said so would tell it twice.
+        if !output.process.running() {
+            if let Some(chat) = self.processes.chat_of(id) {
+                (self.processes.changed)(ProcessEvent::Read(ProcessRead { chat, id }));
+            }
+        }
+        Ok(output)
     }
 
     fn stop(&self, id: u32) -> Result<ProcessInfo, BackgroundError> {
@@ -504,12 +525,14 @@ fn read_into(mut pipe: Option<impl Read + Send + 'static>, mut feed: Feed) {
 /// drained, so the last of the output is signalled too. A stop ends it
 /// without a signal — the stop sends its own. The exit is saved to the log,
 /// and again once drained, with the last of the output; then the chat that
-/// started it is told.
+/// started it is told — once the pipes are drained, or [`DRAIN_GRACE`] after
+/// the exit, whichever comes first.
 fn watch(registry: &Arc<Mutex<Registry>>, changed: &ProcessEventSink, log: &Arc<dyn RunLog>, id: u32) {
     let registry = Arc::clone(registry);
     let changed = Arc::clone(changed);
     let log = Arc::clone(log);
     let mut seen = 0;
+    let mut exited_at: Option<Instant> = None;
     thread::spawn(move || loop {
         thread::sleep(POLL);
         let (signal, exited, done) = {
@@ -543,12 +566,16 @@ fn watch(registry: &Arc<Mutex<Registry>>, changed: &ProcessEventSink, log: &Arc<
         if exited || done {
             save(&registry, &log, id);
         }
+        if exited {
+            exited_at = Some(Instant::now());
+        }
         if signal {
             (changed)(ProcessEvent::Changed(ProcessChanged { id }));
         }
-        if done {
-            // Drained: the last of the output is in. One outside a chat has
-            // nobody to tell.
+        let overdue = exited_at.is_some_and(|at| at.elapsed() >= DRAIN_GRACE);
+        if done || overdue {
+            // Over, or over and its pipes held open by what it left behind.
+            // One outside a chat has nobody to tell.
             let ended = {
                 let mut registry = lock(&registry);
                 registry.entry(id).ok().and_then(|entry| how_it_ended(entry.info.state).and_then(|how| tell(entry, how)))
@@ -773,6 +800,53 @@ mod tests {
         until("the exit", || !processes.list()[0].running());
         thread::sleep(POLL * 3);
         assert!(ended.lock().unwrap().is_empty());
+    }
+
+    /// A child that left a process of its own outside its group (`setsid`) is
+    /// gone while its pipes stay open: the end is told anyway, and not left to
+    /// wait for however long that one runs. Two pipes nobody closes are the
+    /// same wait.
+    #[test]
+    fn an_end_is_told_even_while_the_pipes_stay_open() {
+        with_app_dir("bg-grace", || {
+            let (processes, ended) = ending();
+            let dir = temp_dir("bg-grace");
+            let child = std::process::Command::new("true").spawn().unwrap();
+            let (_adopted, feeds) = processes.for_chat("c", &dir).adopt(child, "true", None, ".", "").unwrap();
+            let started = Instant::now();
+            until("the end, despite the pipes", || !ended.lock().unwrap().is_empty());
+            assert!(started.elapsed() >= DRAIN_GRACE, "the pipes were waited for, then the end told anyway");
+            assert_eq!(ended.lock().unwrap()[0].ended, Ended::Exited(Some(0)));
+            drop(feeds);
+            processes.stop_all();
+        });
+    }
+
+    /// The model's own read of an end is what the wake must not repeat: a
+    /// read of a process still running says nothing.
+    #[test]
+    fn a_read_of_an_ended_process_says_the_model_knows() {
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&heard);
+        let processes = Arc::new(Processes::new(Arc::new(move |event| sink.lock().unwrap().push(event))));
+        let dir = temp_dir("bg-read");
+        let chat = processes.for_chat("c", &dir);
+        let ended = chat.start(&Shell::default(), "sleep 0.2", None, &dir, ".").unwrap();
+        let running = chat.start(&Shell::default(), "sleep 30", None, &dir, ".").unwrap();
+        until("the end", || heard.lock().unwrap().iter().any(|event| matches!(event, ProcessEvent::Ended(_))));
+
+        chat.read(ended.id).unwrap();
+        assert!(
+            heard.lock().unwrap().iter().any(|event| matches!(event, ProcessEvent::Read(read) if read.id == ended.id && read.chat == "c")),
+            "a read of the end is the model knowing"
+        );
+        let before = heard.lock().unwrap().len();
+        chat.read(running.id).unwrap();
+        assert!(
+            heard.lock().unwrap()[before..].iter().all(|event| !matches!(event, ProcessEvent::Read(_))),
+            "a process still running has no end to know"
+        );
+        processes.stop_all();
     }
 
     /// The model stopped it and knows; the user stopped it and the chat is

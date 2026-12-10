@@ -69,7 +69,7 @@ impl ProcessEnded {
         };
         let more = match &self.output_file {
             Some(path) => format!(
-                "The whole output is in {} — read it with readOutput #{}, or grep, head or tail that path.",
+                "Its output is in {} — read it with readOutput #{}, or grep, head or tail that path.",
                 path.display(),
                 self.info.id
             ),
@@ -137,16 +137,17 @@ pub struct Notice {
 }
 
 impl Notice {
-    /// The notice a turn told of `woken` opens with.
+    /// The notice a turn told of `woken` opens with — counting only what has
+    /// something to tell: a helper stopped from the tab has not.
     pub fn of(woken: &[Woken]) -> Self {
-        let helpers = woken.iter().filter(|w| matches!(w, Woken::Helper(_))).count();
-        let processes = woken.len() - helpers;
-        let subject = match (helpers, processes) {
+        let helps = woken.iter().filter(|w| matches!(w, Woken::Helper(helper) if helper.note().is_some())).count();
+        let processes = woken.iter().filter(|w| matches!(w, Woken::Process(_))).count();
+        let subject = match (helps, processes) {
             (_, 0) => Subject::Helpers,
             (0, _) => Subject::Processes,
             _ => Subject::Both,
         };
-        Notice { subject, count: woken.len() as u32 }
+        Notice { subject, count: (helps + processes) as u32 }
     }
 }
 
@@ -274,7 +275,7 @@ mod tests {
     #[test]
     fn the_whole_output_is_named_when_it_is_in_a_file() {
         let note = process(Ended::Exited(Some(0)), "done\n", Some("/home/me/.kibo/command-output/process-1.log")).note();
-        assert!(note.contains("The whole output is in /home/me/.kibo/command-output/process-1.log — read it with readOutput #3, or grep, head or tail that path."), "{note}");
+        assert!(note.contains("Its output is in /home/me/.kibo/command-output/process-1.log — read it with readOutput #3, or grep, head or tail that path."), "{note}");
     }
 
     #[test]
@@ -283,7 +284,11 @@ mod tests {
         let ended = Woken::Process(process(Ended::Exited(Some(0)), "", None));
         assert_eq!(Notice::of(&[answer.clone(), answer.clone()]), Notice { subject: Subject::Helpers, count: 2 });
         assert_eq!(Notice::of(&[ended.clone()]), Notice { subject: Subject::Processes, count: 1 });
-        assert_eq!(Notice::of(&[answer, ended]), Notice { subject: Subject::Both, count: 2 });
+        assert_eq!(Notice::of(&[answer.clone(), ended]), Notice { subject: Subject::Both, count: 2 });
+        // A helper stopped from the tab has nothing to tell, and is not
+        // counted: "2 have finished" about one is not true.
+        let stopped = Woken::Helper(helper(Outcome::Stopped));
+        assert_eq!(Notice::of(&[stopped, answer]), Notice { subject: Subject::Helpers, count: 1 });
         assert_eq!((Subject::Helpers.code(), Subject::Processes.code(), Subject::Both.code()), ("ui.chat.woken", "ui.chat.wokenProcess", "ui.chat.wokenMixed"));
     }
 }

@@ -126,8 +126,16 @@ pub struct ProcessEnded {
     pub ended: Ended,
     /// The last of what it wrote.
     pub tail: String,
-    /// Where the whole output is, when it could be written.
+    /// Where the output is kept, when it could be written.
     pub output_file: Option<PathBuf>,
+}
+
+/// The model read the end of a process of `chat` from `readOutput`: it knows,
+/// and a turn that says so would be a second telling of one end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcessRead {
+    pub chat: String,
+    pub id: u32,
 }
 
 /// What a process has to say outward.
@@ -138,6 +146,8 @@ pub enum ProcessEvent {
     /// One of a chat's ended, and how. A process outside a chat has nobody
     /// to tell, and says nothing.
     Ended(ProcessEnded),
+    /// The model read that end itself; nothing is to wake the chat about it.
+    Read(ProcessRead),
 }
 
 pub type ProcessEventSink = Arc<dyn Fn(ProcessEvent) + Send + Sync>;
