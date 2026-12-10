@@ -761,10 +761,31 @@
 
 /* The conversation's reading column, in the agent's thread and a chat's alike:
    on a wide monitor it keeps a reading width and stays centred, instead of
-   stretching across the whole panel. */
+   stretching across the whole panel. Its height is the content's own — never
+   `height: 100%`: a box pinned to the thread's height does not grow with the
+   answer, and the follower's ResizeObserver watches this box for exactly that
+   growth. */
 .thread-content {
   max-width: var(--thread-width);
   margin: 0 auto;
+}
+
+/* The tail of the thread: the last turn, from the message that started it (or
+   the note steered into it) to the clock. Never shorter than the thread, so the
+   thread's end is the turn's own start while the answer still fits on a screen:
+   a send puts the message at the top of what is read and the answer fills the
+   space below it, and the following pins only once it has filled the screen
+   (`docs/75-top-anchored-turn.md`). The space stays after the turn ends — taken
+   away, it clamps the thread back and the finished exchange jumps down.
+
+   The height comes from the thread itself, as `--thread-space` set by
+   `useFollowBottom` from the box's client height: not a percentage (the box it
+   would resolve against has to be pinned to the thread's height, and a pinned
+   box hides the growth the follower chases), and not `cqh` (a size container is
+   sized as if it had no contents, and the start screen's thread takes its height
+   from them). Both were seen in the running app on 2026-12-10. */
+.turn-tail {
+  min-height: var(--thread-space, 0px);
 }
 
 * {

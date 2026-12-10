@@ -158,6 +158,7 @@ function setup(start = 1000) {
     content,
     grow,
     shrink,
+    fire,
     userScrollsTo,
     boxGrowsTo,
     wheelUp,
@@ -185,6 +186,22 @@ describe("following the end of the thread", () => {
     expect(box.scrollTop).toBeLessThan(end());
     await glide();
     expect(box.scrollTop).toBeCloseTo(end(), 0);
+  });
+
+  test("the thread hands its own height to the last turn", async () => {
+    // The turn's space is the thread's own height, handed over as a variable: a
+    // percentage needs a box pinned to the thread's height (and a pinned box
+    // stops the growth this hook follows), and a size container is sized as if
+    // it had no contents (which collapses the thread on a start screen)
+    // (`docs/75-top-anchored-turn.md`).
+    const { box, boxGrowsTo, fire } = setup();
+    // The hook writes on observe and on every resize of the box; the harness
+    // gives the box its height after the ref has run, as a first layout does.
+    act(() => fire(box));
+    expect(box.style.getPropertyValue("--thread-space")).toBe("300px");
+    await boxGrowsTo(360);
+    act(() => fire(box));
+    expect(box.style.getPropertyValue("--thread-space")).toBe("360px");
   });
 
   test("a wheel turned up lets go, and growth leaves the reader put", async () => {
@@ -519,13 +536,14 @@ describe("following the end of the thread", () => {
     expect(box.scrollTop).toBe(end());
   });
 
-  /// Typing grows the message box, which takes its height from the thread.
-  /// That is not the answer growing: the hook observes the content alone, so
-  /// the box's own resize is nothing to it.
-  test("only the content is observed, never the scrolling box", async () => {
+  /// Only the content's growth is followed; the box is observed as well, and
+  /// only to hand its height to CSS (`--thread-space`) — the space the last turn
+  /// asks for. What grows is still the content, which is what the follower
+  /// chases.
+  test("the box is watched for its height, the content for its growth", async () => {
     const { box, content } = setup();
-    expect(resized.length).toBeGreaterThan(0);
-    expect(resized.every((r) => r.target === content && r.target !== box)).toBe(true);
+    expect(resized.some((r) => r.target === content)).toBe(true);
+    expect(resized.some((r) => r.target === box)).toBe(true);
   });
 
   /// The hook's ref returns a cleanup, so React never calls it with null:

@@ -358,8 +358,11 @@ export function PlainChat({
             branchable={chat.branchable}
             onRewind={onRewind}
             onOpenVersion={pages?.onOpenVersion}
-          />
-          {chat.error && <div className="plain-error">{chat.error}</div>}
+          >
+            {/* Inside the turn's tail: under the spacer a reason the turn
+                stopped would be out of the frame while it still runs. */}
+            {chat.error && <div className="plain-error">{chat.error}</div>}
+          </Transcript>
         </FollowThread>
       </section>
 

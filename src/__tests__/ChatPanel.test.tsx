@@ -32,6 +32,18 @@ const panel = (turn: TurnState, onDecide = () => {}) =>
     />,
   );
 
+/** `n` questions and answers, later ones last — with the positional ids the
+ *  reducer gives blocks, which is why a chat is told apart by its id and not
+ *  by its first block's. */
+const thread = (n: number, from = 0): Block[] => {
+  const out: Block[] = [];
+  for (let i = from; i < from + n; i++) {
+    out.push({ kind: "user", id: `user:${i * 2}`, text: `question ${i}` });
+    out.push({ kind: "message", id: `message:${i * 2 + 1}`, round: 1, text: `answer ${i}` });
+  }
+  return out;
+};
+
 describe("the checklist while the agent works", () => {
   const task = (id: string, title: string, status: "pending" | "inProgress" | "completed") => ({ id, title, status });
   const list = [task("1", "read", "completed"), task("2", "fix the parser", "inProgress"), task("3", "test", "pending")];
@@ -145,17 +157,6 @@ describe("a tool row", () => {
 });
 
 describe("a long thread's window", () => {
-  /** `n` questions and answers, later ones last — with the positional ids the
-   *  reducer gives blocks, which is why a chat is told apart by its id and not
-   *  by its first block's. */
-  const thread = (n: number, from = 0): Block[] => {
-    const out: Block[] = [];
-    for (let i = from; i < from + n; i++) {
-      out.push({ kind: "user", id: `user:${i * 2}`, text: `question ${i}` });
-      out.push({ kind: "message", id: `message:${i * 2 + 1}`, round: 1, text: `answer ${i}` });
-    }
-    return out;
-  };
   /** The blocks drawn: an answer is a `.msg`, a question a `.user-msg`. */
   const shown = (container: HTMLElement) => container.querySelectorAll(".msg, .user-msg").length;
 
@@ -1642,5 +1643,113 @@ describe("the pull request's tasks under the answer (BB-8)", () => {
     expect(screen.getByText("Resolve conflicts")).toBeTruthy();
     expect(screen.queryByText("Address comments")).toBeNull();
     expect(conflictOnly).toEqual([]);
+  });
+});
+
+describe("the turn under way is the thread's tail", () => {
+  const said = (id: string, text: string): Block => ({ kind: "user", id, text });
+  const answer = (id: string, text: string): Block => ({ kind: "message", id, round: 1, text });
+  const live = { status: "running" as const, runningSince: Date.now() };
+  const tail = () => document.querySelector(".turn-tail");
+  const inTail = (el: Element | null) => Boolean(el && el.closest(".turn-tail"));
+
+  /// The spacer is the tail's height, and the thread's end is pinned to the
+  /// tail: it has to start at the message that began the turn, or the exchange
+  /// above it would be scrolled away with it (`docs/75-top-anchored-turn.md`).
+  test("the last turn's tail starts at the message that began it", () => {
+    panel(
+      state(
+        [said("u0", "first question"), answer("m1", "first answer"), said("u1", "second question"), answer("m2", "underway")],
+        { status: "done" },
+      ),
+    );
+    expect(tail()).toBeTruthy();
+    expect(inTail(screen.getByText("second question"))).toBe(true);
+    expect(inTail(screen.getByText("underway"))).toBe(true);
+    expect(inTail(screen.getByText("first question"))).toBe(false);
+    expect(inTail(screen.getByText("first answer"))).toBe(false);
+  });
+
+  test("the clock under a running turn's answer is in it", () => {
+    panel(state([said("u0", "the question"), answer("m1", "underway")], live));
+    expect(inTail(screen.getByRole("timer"))).toBe(true);
+  });
+
+  /// A finished turn keeps the space. Taken back, it clamps the thread by what
+  /// is left of a screen, and the exchange jumped down the moment it finished —
+  /// seen in the running app on 2026-12-10.
+  test("a finished turn keeps the space below it", () => {
+    panel(state([said("u0", "the question"), answer("m1", "the answer")], { status: "done" }));
+    expect(inTail(screen.getByText("the question"))).toBe(true);
+    expect(inTail(screen.getByText("the answer"))).toBe(true);
+  });
+
+  /// The app saying what it did after the answer is news of the same run: it
+  /// must not be left under the spacer.
+  test("a notice after the answer is in it, an earlier one is not", () => {
+    panel(
+      state(
+        [
+          said("u0", "first question"),
+          answer("m1", "first answer"),
+          { kind: "notice", id: "n1", text: "earlier news" },
+          said("u1", "second question"),
+          answer("m2", "underway"),
+          { kind: "notice", id: "n2", text: "later news" },
+        ],
+        live,
+      ),
+    );
+    expect(inTail(screen.getByText("later news"))).toBe(true);
+    expect(inTail(screen.getByText("earlier news"))).toBe(false);
+  });
+
+  /// A note steered into the run is where the reader's eye is now: the tail
+  /// starts at the note, so the run's answer above it slides away and the
+  /// continuation grows under the note (`docs/75-top-anchored-turn.md`).
+  test("a note steered into the run starts the tail", () => {
+    render(
+      <ChatPanel
+        turn={state([said("u0", "the question"), answer("m1", "underway")], live)}
+        onDecide={() => {}}
+        steered={[{ id: "s1", text: "also check the parser" }]}
+      />,
+    );
+    expect(inTail(screen.getByText("also check the parser"))).toBe(true);
+    expect(inTail(screen.getByText("the question"))).toBe(false);
+    expect(inTail(screen.getByText("underway"))).toBe(false);
+  });
+
+  /// The way to the earlier blocks is the thread's, not the tail's: under the
+  /// spacer it would be out of the frame while a run works.
+  test("the line to earlier messages stays out of it", () => {
+    const { container } = panel(state(thread(200), live));
+    expect(screen.getByText("Show earlier messages")).toBeTruthy();
+    expect(container.querySelector(".turn-tail .chat-show-earlier")).toBeNull();
+  });
+
+  /// A chat's reason for a turn that stopped is its panel's to write, but it
+  /// belongs inside the tail: below the spacer it would be out of the frame.
+  test("what the caller puts under the turn is inside the tail", () => {
+    render(
+      <Transcript turn={state([said("u0", "the question")], live)} chatId={null} onDecide={() => {}}>
+        <div className="plain-error">the reason</div>
+      </Transcript>,
+    );
+    expect(inTail(screen.getByText("the reason"))).toBe(true);
+  });
+
+  /// A send starts a new turn beside the last one, not around it: the previous
+  /// turn's nodes stay the nodes React already built, so a run the reader left
+  /// open stays open and its Markdown is not built again.
+  test("a send does not rebuild the turn above it", () => {
+    const before = [said("u0", "first question"), answer("m1", "first answer")];
+    const { rerender } = render(<Transcript turn={state(before, { status: "done" })} chatId={null} onDecide={() => {}} />);
+    const kept = screen.getByText("first answer");
+    expect(inTail(kept)).toBe(true);
+    rerender(<Transcript turn={state([...before, said("u1", "second question")], live)} chatId={null} onDecide={() => {}} />);
+    expect(screen.getByText("first answer")).toBe(kept);
+    expect(inTail(kept)).toBe(false);
+    expect(inTail(screen.getByText("second question"))).toBe(true);
   });
 });
