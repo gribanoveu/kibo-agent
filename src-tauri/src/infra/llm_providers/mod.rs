@@ -212,6 +212,108 @@ fn read_request(socket: &mut std::net::TcpStream) {
     }
 }
 
+/// A provider for a live test: a thread that passes every request on to the
+/// real one at `base_url`, adding `key` — which stays in this process's
+/// memory, so a test that runs the app's own turn never writes the key into
+/// the app's settings or credential store. Only a request that carries
+/// `token` is passed on. Here, beside the providers, because it is network
+/// code (`data_policy`) — local only.
+#[cfg(test)]
+pub(crate) fn forwarding_server(base_url: &str, key: &str, token: &str) -> u16 {
+    use std::sync::Arc;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("binds");
+    let port = listener.local_addr().expect("addr").port();
+    let (base_url, key, token): (Arc<str>, Arc<str>, Arc<str>) = (Arc::from(base_url.trim_end_matches('/')), Arc::from(key), Arc::from(token));
+    std::thread::spawn(move || {
+        for socket in listener.incoming() {
+            let Ok(socket) = socket else { return };
+            // The agent and its helper talk at the same time: every request
+            // has a thread of its own.
+            let (base_url, key, token) = (Arc::clone(&base_url), Arc::clone(&key), Arc::clone(&token));
+            std::thread::spawn(move || {
+                if let Err(e) = forward(socket, &base_url, &key, &token) {
+                    eprintln!("the forwarding provider: {e}");
+                }
+            });
+        }
+    });
+    port
+}
+
+/// One request and its answer, as the app's provider writes and reads them:
+/// a line, headers, a body of `Content-Length` bytes; the answer goes back
+/// piece by piece as it comes, until the connection is closed.
+#[cfg(test)]
+fn forward(mut socket: std::net::TcpStream, base_url: &str, key: &str, token: &str) -> std::io::Result<()> {
+    use std::io::{Read, Write};
+    let mut reader = BufReader::new(socket.try_clone()?);
+    let mut line = String::new();
+    reader.read_line(&mut line)?;
+    let path = line.split_whitespace().nth(1).unwrap_or_default().to_string();
+    let mut length = 0usize;
+    let mut authorized = false;
+    loop {
+        line.clear();
+        reader.read_line(&mut line)?;
+        if line == "\r\n" || line.is_empty() {
+            break;
+        }
+        if let Some((name, value)) = line.split_once(':') {
+            match name.trim().to_ascii_lowercase().as_str() {
+                "content-length" => length = value.trim().parse().unwrap_or_default(),
+                "authorization" => authorized = value.trim() == format!("Bearer {token}"),
+                _ => {}
+            }
+        }
+    }
+    let mut body = vec![0u8; length];
+    reader.read_exact(&mut body)?;
+    if !authorized {
+        // Only the app of that test run, which holds the token, is passed on.
+        return socket.write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    }
+
+    let agent = http_agent::build_agent(None).expect("agent");
+    let url = format!("{base_url}{}", path.strip_prefix("/v1").unwrap_or(&path));
+    let sent = agent
+        .post(&url)
+        .header("Authorization", format!("Bearer {key}").as_str())
+        .header("Content-Type", "application/json")
+        .send(&body[..]);
+    let response = match sent {
+        Ok(response) => response,
+        Err(e) => {
+            let said = e.to_string();
+            write!(
+                socket,
+                "HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{said}",
+                said.len()
+            )?;
+            return socket.flush();
+        }
+    };
+    let status = response.status();
+    let content_type = response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("application/json");
+    write!(
+        socket,
+        "HTTP/1.1 {} {}\r\nContent-Type: {content_type}\r\nConnection: close\r\n\r\n",
+        status.as_u16(),
+        status.canonical_reason().unwrap_or("OK")
+    )?;
+    socket.flush()?;
+    let mut upstream = response.into_body().into_reader();
+    let mut piece = [0u8; 4096];
+    loop {
+        let read = upstream.read(&mut piece)?;
+        if read == 0 {
+            break;
+        }
+        socket.write_all(&piece[..read])?;
+        socket.flush()?;
+    }
+    Ok(())
+}
+
 /// A stub server that answers once `gate` opens — or 30 s in, so a failing
 /// test never strands the turn it holds — saying through `arrived` as each
 /// request comes in. What a test keeps a turn mid-flight with. Each

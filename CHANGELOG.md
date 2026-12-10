@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-10 `explore` can run in the background: the helper keeps working after the agent's turn has ended, and when it answers the app starts a new turn on its own — the agent reads the helper's answer and goes on with the work the helper was launched for. An open window takes that turn over and draws it as it draws the user's own; with no window the turn runs by itself and is saved, to be seen when the chat is opened again. A chat gets three such turns in a row at most, until the user writes again; the helper itself is stopped from the Agents tab, not by the chat's Stop. A live check on `deepseek-flash`: asked for something it need not act on at once, the agent made the one call and ended its turn, and went on with the answer when the helper was done
+
 ## v0.17.0 — 2026-12-08
 
 - 2026-12-08 The first run's last step names a feature in the window's language: its name and its line are read from the catalog by the feature's id, as the Catalog reads them, where the manifest's English — written for the backend's errors — stood on a Russian screen. A Russian line that is still the English one is now a test of its own: «One more thing», MongoDB, «Top P» and the rest of the words that are names of things are the exceptions it holds, each with the reason it is one

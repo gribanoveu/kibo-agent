@@ -60,6 +60,20 @@ at the top of `services/agent_bench.rs`:
 cd src-tauri && AGENT_BENCH_API_KEY=… AGENT_BENCH_MODEL=… AGENT_BENCH_RUNS=3 cargo test --release agent_bench -- --ignored --nocapture
 ```
 
+A background helper has a live test too: asked for something it need not act on at once, a
+real model leaves it to a background `explore` and ends its turn; the helper answers; the
+app wakes the agent, which goes on with the answer. Nobody takes the offer, as when no
+window is open. The provider comes from the environment, as the agent bench's does
+(`AGENT_BENCH_API_KEY` and `AGENT_BENCH_MODEL` are required, `AGENT_BENCH_BASE_URL` is an
+OpenAI-compatible endpoint, DeepSeek by default); the key stays in the test process's
+memory — a thread of its own adds it to the request, so the app's credential store never
+sees it. Run it after touching `explore`'s description, `domain/wake.rs`,
+`services/wake.rs` or `commands/wake.rs`:
+
+```bash
+cd src-tauri && AGENT_BENCH_BASE_URL=https://api.deepseek.com AGENT_BENCH_MODEL=deepseek-flash AGENT_BENCH_API_KEY=… cargo test background_explore_live -- --ignored --nocapture
+```
+
 The Kubernetes role has one as well: a namespace with something wrong in it on the local
 cluster (OrbStack), a request, and a hidden check of the cluster and the answer —
 `src-tauri/bench/kube-tasks/`. The provider is the agent bench's (`AGENT_BENCH_*`). Run it

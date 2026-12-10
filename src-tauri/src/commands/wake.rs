@@ -775,4 +775,170 @@ mod tests {
             assert!(!state.session("c1").is_changed(), "and what it drew is what the record will take");
         });
     }
+
+    /// End to end against a real model, through the app's own turn, helper
+    /// and wake: asked for something it need not act on at once, the agent
+    /// leaves it to a background helper and ends its turn; the helper
+    /// answers; the app wakes the agent, which goes on with the answer.
+    /// Nobody takes the offer — as when no window is open.
+    ///
+    /// The provider comes from the environment, as the agent bench's does:
+    /// `AGENT_BENCH_API_KEY` and `AGENT_BENCH_MODEL` are required,
+    /// `AGENT_BENCH_BASE_URL` is an OpenAI-compatible endpoint (DeepSeek by
+    /// default). The key stays in this process's memory — the app's own
+    /// settings and credential store never see it, as in `agent_bench`.
+    ///
+    /// ```text
+    /// AGENT_BENCH_BASE_URL=https://api.deepseek.com \
+    /// AGENT_BENCH_MODEL=deepseek-flash AGENT_BENCH_API_KEY=… \
+    /// cargo test background_explore_live -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore]
+    fn background_explore_live_the_agent_ends_its_turn_and_goes_on_with_the_answer() {
+        use crate::domain::agents::{AgentState, Agents};
+        with_app_dir("wake-live", || {
+            let root = crate::infra::paths::canonicalize_plain(&temp_dir("wake-live-ws")).unwrap();
+            std::fs::create_dir_all(root.join("src")).unwrap();
+            std::fs::write(
+                root.join("src/ports.rs"),
+                "//! The ports the server listens on.\n\n/// The port nothing else says otherwise.\npub fn default_port() -> u16 {\n    7421\n}\n",
+            )
+            .unwrap();
+            std::fs::write(root.join("README.md"), "# Ports\n\nWhere the server picks its port is in `src/`.\n").unwrap();
+
+            // The real provider, through the forwarding server beside the
+            // providers: it adds the key, so nothing of the key reaches the
+            // app's settings or credential store.
+            let key = std::env::var("AGENT_BENCH_API_KEY").expect("AGENT_BENCH_API_KEY is not set — see the top of agent_bench.rs");
+            let model = std::env::var("AGENT_BENCH_MODEL").expect("AGENT_BENCH_MODEL is not set");
+            let base_url = std::env::var("AGENT_BENCH_BASE_URL").unwrap_or_else(|_| "https://api.deepseek.com".to_string());
+            let token = format!("sk-{:016x}", rand::random::<u64>());
+            let port = crate::infra::llm_providers::forwarding_server(&base_url, &key, &token);
+            let mut settings = crate::infra::settings_store::load().expect("settings");
+            settings.llm.providers = vec![crate::domain::settings::ProviderConfig {
+                id: "local".into(),
+                base_url: format!("http://127.0.0.1:{port}/v1"),
+                model: Some(model),
+                ..Default::default()
+            }];
+            crate::infra::settings_store::save(&settings).expect("saves");
+            crate::infra::llm_credentials_store::save_api_key("local", &token).expect("key");
+
+            let state = state(&root);
+            let app = tauri::test::mock_app();
+            app.manage(Arc::clone(&state));
+            let agents = Arc::new(Agents::new(Arc::new(|_| {})));
+            app.manage(Arc::clone(&agents));
+            let offers = Arc::new(Offers::default());
+            app.manage(Arc::clone(&offers));
+            let port: Arc<dyn crate::domain::wake::WakePort> = Arc::new(AppWake::new(app.handle().clone(), Arc::clone(&state), Arc::clone(&offers)));
+            let wake = Arc::new(crate::services::wake::Wake::new(port).expect("the wake thread starts"));
+            app.manage(Arc::clone(&wake));
+            let helpers = Arc::new(crate::services::llm_chat::background_helpers::BackgroundHelpers::new(Some(Arc::clone(&wake))));
+            app.manage(Arc::clone(&helpers));
+            state.attach_helpers(Arc::clone(&helpers));
+            chat_store::save("c1", &root.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap();
+
+            // What the agent's own turn does: its rounds, and the calls it
+            // makes — each with whether it leaves a helper running.
+            let seen = Arc::new(Mutex::new((0usize, Vec::<(String, bool)>::new())));
+            let ears = Arc::clone(&seen);
+            app.handle().listen(CHAT_TURN_EVENT, move |event| {
+                let wire: serde_json::Value = serde_json::from_str(event.payload()).expect("json");
+                if wire["turnId"] != "c1/turn-1" {
+                    return;
+                }
+                let mut seen = ears.lock().unwrap();
+                match wire["type"].as_str() {
+                    Some("roundStarted") => seen.0 += 1,
+                    Some("toolCall") => {
+                        let arguments: serde_json::Value = serde_json::from_str(wire["payload"]["arguments"].as_str().unwrap_or("{}")).unwrap_or_default();
+                        let name = wire["payload"]["name"].as_str().unwrap_or_default().to_string();
+                        seen.1.push((name, arguments["background"].as_bool().unwrap_or(false)));
+                    }
+                    _ => {}
+                }
+            });
+
+            let ask = "Which file defines the function default_port, and what number does it return? \
+                       I will not act on it right now and I am not in a hurry: leave that to a background helper, \
+                       tell me in one line what you launched, and end your turn there.";
+            let outcome = tauri::async_runtime::block_on(crate::commands::chat::chat_start(
+                app.handle().clone(),
+                app.state(),
+                "c1/turn-1".into(),
+                "c1".into(),
+                vec![LlmMessage::user(ask)],
+                Vec::new(),
+                None,
+                None,
+            ))
+            .expect("the agent's turn runs");
+            let ChatStreamOutcome::Done(done) = outcome else { panic!("the agent's turn ends: {outcome:?}") };
+            println!("--- what the agent said before it ended its turn:\n{}", done.result.text);
+            let (rounds, calls) = seen.lock().unwrap().clone();
+            println!("--- its rounds: {rounds}, its calls: {calls:?}");
+            assert_eq!(
+                calls,
+                [("explore".to_string(), true)],
+                "the agent's turn was the one call that leaves the helper running — it did not wait for it, check on it or do the reading itself"
+            );
+
+            // The window saves its turn, as it does; then it is gone.
+            tauri::async_runtime::block_on(crate::commands::chat_history::chat_save(
+                app.state(),
+                "c1".into(),
+                done.history.clone(),
+                serde_json::json!([]),
+                done.todos.clone(),
+                None,
+                None,
+                None,
+                Some("c1/turn-1".into()),
+            ))
+            .expect("the window's save");
+
+            // The helper's run.
+            let deadline = std::time::Instant::now() + Duration::from_secs(600);
+            let run = loop {
+                let runs = agents.list_for("c1");
+                if let Some(run) = runs.into_iter().find(|run| run.state != AgentState::Running) {
+                    break run;
+                }
+                assert!(std::time::Instant::now() < deadline, "the helper never finished");
+                std::thread::sleep(Duration::from_secs(2));
+            };
+            assert_eq!(run.state, AgentState::Done, "{run:?}");
+            println!("--- the helper's answer:\n{}", run.answer.as_deref().unwrap_or_default());
+
+            // The app wakes the agent; nobody takes the offer, so the turn
+            // runs without a window and saves itself: the note it starts
+            // with, and its answer after it.
+            let said_before = done.history.len();
+            let record = loop {
+                let record = chat_store::load("c1").unwrap();
+                let note = record.messages.get(said_before).and_then(|m| m.content.as_deref()).unwrap_or_default();
+                if record.messages.len() >= said_before + 2 && note.contains("background helper") {
+                    break record;
+                }
+                assert!(std::time::Instant::now() < deadline, "the woken turn never saved its answer: {:?}", record.messages);
+                std::thread::sleep(Duration::from_secs(2));
+            };
+            let said: Vec<&str> = record.messages.iter().filter_map(|m| m.content.as_deref()).collect();
+            println!("--- what the woken agent said:\n{}", said.last().copied().unwrap_or_default());
+            let last = said.last().copied().unwrap_or_default();
+            assert!(last.contains("ports.rs") && last.contains("7421"), "the woken agent went on with the helper's answer: {last}");
+            // The question was asked once: the woken agent did not start the helper again.
+            let page = crate::infra::tool_call_log::query(&crate::domain::tool_call_log::ToolCallLogFilter {
+                tool: Some("explore".into()),
+                limit: Some(100),
+                ..Default::default()
+            })
+            .expect("the call log");
+            let mine = page.rows.iter().filter(|row| row.entry.chat_id == "c1").count();
+            assert_eq!(mine, 1, "one explore, for one question");
+        });
+    }
+
 }
