@@ -672,6 +672,7 @@
   "ui.compose.images": "Приложенные картинки",
   "ui.composer.add_something": "Добавить — {shortcut}, чтобы отправить после",
   "ui.composer.after_this_turn": "После этого хода",
+  "ui.composer.blocked": "Сжимаю историю в сводку — отправка подождёт",
   "ui.composer.branch.current": "Текущая ветка",
   "ui.composer.branch.heading": "Ветка",
   "ui.composer.branch.loading": "Загрузка веток…",

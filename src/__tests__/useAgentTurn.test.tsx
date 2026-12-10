@@ -1989,6 +1989,58 @@ describe("parallel sessions", () => {
     expect(listeners.size).toBe(ears);
   });
 
+  /// The box stops taking messages from the press, not from the first event:
+  /// the pass has already begun on the history a message typed now would carry.
+  test("the box is held from the press, before the backend says the pass began", async () => {
+    results.chat_load = { record: { id: "a", title: "A", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] } };
+    results.chat_compact = () => new Promise(() => {});
+    const { result } = renderHook(() => useAgentTurn());
+    await act(async () => result.current.open("a"));
+
+    act(() => {
+      void result.current.compact(true);
+    });
+    expect(result.current.compacting).toBe(true);
+  });
+
+  /// A pass folding the history takes the box for as long as it runs: a
+  /// message typed then would be sent with the history the fold is rewriting,
+  /// and the fold — counted on the history the press had — would write over what
+  /// it added. It waits in the box and goes as the next turn once the pass has
+  /// ended.
+  test("a message typed while the history is folded starts no turn", async () => {
+    let finish: (value: unknown) => void = () => {};
+    results.chat_load = { record: { id: "a", title: "A", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] } };
+    results.chat_compact = (args: Record<string, unknown>) => {
+      emit({ turnId: args.turnId, seq: 1, round: 0, type: "historyCompacting" });
+      return new Promise((resolve) => (finish = resolve));
+    };
+    results.chat_start = done("ok");
+    const { result } = renderHook(() => useAgentTurn());
+    await act(async () => result.current.open("a"));
+
+    let compacting: Promise<true | string | null> = Promise.resolve(null);
+    act(() => {
+      compacting = result.current.compact(true);
+    });
+    await waitFor(() => expect(result.current.compacting).toBe(true));
+
+    await act(async () => result.current.send("hello"));
+    expect(calls.filter((call) => call.command === "chat_start")).toEqual([]);
+
+    await act(async () => {
+      finish({ history: [{ role: "user", content: "summary" }], folded: 3 });
+      await compacting;
+    });
+    expect(result.current.compacting).toBe(false);
+
+    await act(async () => result.current.send("hello"));
+    expect(calls.find((call) => call.command === "chat_start")?.args.messages).toEqual([
+      { role: "user", content: "summary" },
+      { role: "user", content: "hello" },
+    ]);
+  });
+
   test("compaction ending in the background is not a finished turn", async () => {
     let finish: (value: unknown) => void = () => {};
     results.chat_load = { record: { id: "a", title: "A", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] } };
