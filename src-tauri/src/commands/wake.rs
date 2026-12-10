@@ -219,13 +219,19 @@ impl<R: Runtime> WakePort for AppWake<R> {
         let mut blocks = settled.blocks.as_array().cloned().unwrap_or_default();
         // Why the agent is speaking with no question asked, as the window's
         // own turn says it.
-        blocks.push(serde_json::json!({
+        let mut notice_block = serde_json::json!({
             "kind": "notice",
             "id": format!("notice:{}", blocks.len()),
             "text": woken_text(&notice),
             "code": notice.subject.code(),
             "count": notice.count,
-        }));
+        });
+        // The window draws the line from the code, not the text: the one
+        // process's number has to be in the params or it reads `{process}`.
+        if let [one] = notice.processes.as_slice() {
+            notice_block["params"] = serde_json::json!({ "process": one.id });
+        }
+        blocks.push(notice_block);
         // What the turn was told about, under the line that says why it spoke:
         // a card of each process, as the window draws one.
         for process in &notice.processes {
@@ -462,6 +468,7 @@ mod tests {
             assert_eq!(blocks[1]["kind"], "notice");
             assert_eq!(blocks[1]["code"], "ui.chat.woken");
             assert_eq!(blocks[1]["count"], 1);
+            assert!(blocks[1].get("params").is_none(), "a helper's line names no process: {}", blocks[1]);
             // Two marks, not one: the turn starting, and its record being
             // written. A window that loaded the chat in between saw neither
             // the turn nor the save, and is told so by the second.
@@ -519,6 +526,9 @@ mod tests {
             assert_eq!(blocks.len(), 3, "{blocks:?}");
             assert_eq!((blocks[0]["kind"].as_str(), blocks[0]["code"].as_str()), (Some("notice"), Some("ui.chat.wokenProcess")));
             assert!(blocks[0]["text"].as_str().unwrap().contains("#4"), "{blocks:?}");
+            // What the window draws from: the number has to be a param, or
+            // the line shows `{process}` where the number belongs.
+            assert_eq!(blocks[0]["params"]["process"], 4, "{blocks:?}");
             assert_eq!(blocks[1]["kind"], "processEnded");
             assert_eq!(blocks[1]["process"]["id"], 4, "the card carries the process the tab lists");
             assert_eq!(blocks[1]["process"]["command"], "npm run dev");

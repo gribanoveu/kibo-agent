@@ -41,9 +41,9 @@ export type Block =
   | { kind: "notice"; id: string; text: string; code?: MessageKey | PluralBase; count?: number; params?: Record<string, string | number> }
   /** A pass folding older history into a summary: under way, done, or given up on. */
   | { kind: "compaction"; id: string; status: "running" | "done" | "failed"; folded?: number }
-  /** A background process ended — a card in a record saved while an end was
-      told at the next round. A process's end starts a turn of its own now, so
-      nothing produces this block; the records that hold one still draw it. */
+  /** A background process ended — a card under the notice of a turn the app
+      started on its own, in the window's transcript (`beginAdopted`) and in
+      the record the backend saves when no window took the turn. */
   | { kind: "processEnded"; id: string; process: ProcessInfo }
   /** A Prototype chat's folder put back to version `from`, now kept as `version`;
       `before` is the version the folder was kept as first, when it had changed. */

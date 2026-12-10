@@ -655,8 +655,7 @@ describe("a turn the app started on its own", () => {
   /// What finished is said, and a name this build does not know is still a
   /// notice — a helper's — rather than none at all.
   test("the notice names what finished", () => {
-    const opens = (subject: "helpers" | "processes" | "both", process?: number) =>
-      beginAdopted(emptyTurn(), { subject, count: 1, process }, 0).blocks[0];
+    const opens = (subject: "helpers" | "processes" | "both") => beginAdopted(emptyTurn(), { subject, count: 1 }, 0).blocks[0];
     expect(opens("helpers")).toMatchObject({ code: "ui.chat.woken", count: 1 });
     expect(opens("processes")).toMatchObject({ code: "ui.chat.wokenProcess", count: 1 });
     expect(opens("both")).toMatchObject({ code: "ui.chat.wokenMixed", count: 1 });
