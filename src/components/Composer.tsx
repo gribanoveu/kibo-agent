@@ -49,6 +49,9 @@ type Props = {
   onUnqueue?: (id: number) => void;
   onStop: () => void;
   running: boolean;
+  /** A pass is folding this chat's history into a summary: neither Enter nor
+      the button sends, and what is typed stays in the box until it ends. */
+  blocked?: boolean;
   /** A chat under way keeps the two-row layout from the start — the text a row
       of its own at full width, the buttons a row under it — rather than waiting
       for the text to wrap to a second line. A new chat's box stays one row. */
@@ -113,6 +116,7 @@ export function Composer({
   onUnqueue,
   onStop,
   running,
+  blocked = false,
   stacked = false,
   conversation,
   onConversation,
@@ -143,6 +147,10 @@ export function Composer({
   const [openRow, setOpenRow] = useState<number | null>(null);
   /** A send waiting for a picture to be read: a second Enter is the same message, not a copy of it. */
   const waiting = useRef(false);
+  /** `blocked` as of the latest render: a message already being assembled must
+      not go out under a pass that began while it waited for a picture. */
+  const folding = useRef(blocked);
+  folding.current = blocked;
   const attachments = useAttachments(boxTakesPictures(imagesEnabled), draftKey);
   const area = useRef<HTMLTextAreaElement>(null);
   const box = useRef<HTMLElement>(null);
@@ -294,14 +302,18 @@ export function Composer({
 
   // A command that cannot run now stays in the box, its menu row saying why.
   const run = (command: SlashCommand, args = "") => {
-    if (command.unavailable) return;
+    // A pass folding the history takes the commands too: `/fork` reads and
+    // writes the chat the fold is rewriting.
+    if (command.unavailable || blocked) return;
     command.run(args);
     clear();
   };
 
   const send = async () => {
     // What is said goes in the box first; Stop, then Send, as with anything typed.
-    if (dictation.active) return;
+    // A pass folding the history takes the box for as long as it runs: refused
+    // before anything is taken out of it, so what was typed stays there.
+    if (dictation.active || blocked) return;
     const typed = commandFor(commands, text);
     if (typed) return run(typed.command, typed.args);
     if (waiting.current) return;
@@ -313,6 +325,9 @@ export function Composer({
     waiting.current = true;
     try {
       if (attachments.preparing > 0) await attachments.settle();
+      // The press was made before that wait: a pass may have begun in it, and
+      // then nothing is taken out of the box.
+      if (folding.current) return;
       const pictures = attachments.take();
       if (!message.trim() && pictures.length === 0) return;
       onSend(message, pictures);
@@ -584,7 +599,13 @@ export function Composer({
               <Square size={14} />
             </button>
           ) : (
-            <button className="send" type="button" title={t("ui.composer.send")} onClick={send}>
+            <button
+              className="send"
+              type="button"
+              title={blocked ? t("ui.composer.blocked") : t("ui.composer.send")}
+              disabled={blocked}
+              onClick={send}
+            >
               <SendHorizontal size={16} />
             </button>
           )}

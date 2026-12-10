@@ -40,7 +40,7 @@ export function useChatRouting({
   askWorktreeRemoval,
 }: {
   agentMode: boolean;
-  agent: Pick<ReturnType<typeof useAgentTurn>, "chatId" | "turn" | "open" | "reset" | "send" | "compact">;
+  agent: Pick<ReturnType<typeof useAgentTurn>, "chatId" | "turn" | "open" | "reset" | "send" | "compact" | "compacting">;
   plain: Pick<ReturnType<typeof usePlainChat>, "open" | "newChat">;
   history: Pick<ReturnType<typeof useChatHistory>, "chats" | "folderOf">;
   workspace: Pick<ReturnType<typeof useWorkspace>, "path" | "open" | "pick" | "close">;
@@ -108,6 +108,9 @@ export function useChatRouting({
   const busy = agent.turn.status === "running" || agent.turn.status === "awaitingApproval";
   const compactNow = async () => {
     if (busy) return notify(t("ui.chat.busy"));
+    // A pass already folding this chat's history: the call would only come back
+    // empty, and "nothing to fold" is not what happened.
+    if (agent.compacting) return notify(t("ui.chat.compacting"));
     const folded = await agent.compact(true);
     // The reason comes back from the call: the hook's error is a render behind.
     if (folded !== true) notify(typeof folded === "string" ? folded : t("ui.chat.nothing_to_fold"));

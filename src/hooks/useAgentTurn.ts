@@ -496,6 +496,10 @@ export function useAgentTurn({
       if (session.turn.status === "running" || session.turn.status === "awaitingApproval") return null;
       if (session.compacting) return null;
       session.compacting = true;
+      // The box stops taking messages from this press rather than from the
+      // first event: the pass has already begun on the history a message
+      // typed now would be sent with.
+      changed(session);
       const id = mint(session, "compact");
       let ended = false;
       const off = await onTurnEvent(id, (event) => {
@@ -537,6 +541,16 @@ export function useAgentTurn({
       const trimmed = text.trim();
       const content = sent?.trim() || trimmed;
       if (!trimmed && images.length === 0) return;
+
+      // A pass is folding this chat's history from under it: a turn started now
+      // would carry the history as it was before the fold, and the fold —
+      // counted on the history the press had — would then write over what the
+      // turn added. A steer is not what is meant either: no turn of this chat
+      // is running to take one. Refused here and not only at the box, because a
+      // keystroke can come before the render that disables it — the box keeps
+      // what was typed, down to a picture still being read — and a card's press
+      // is simply not acted on, the card staying where it was.
+      if (session.compacting) return;
 
       if (session.turn.status === "running") {
         const id = await steerCommand(content, content === trimmed ? undefined : trimmed, session.key, images);
@@ -1054,6 +1068,8 @@ export function useAgentTurn({
     context: busy ? (current.turn.estimate ?? current.context) : current.context,
     /** The open chat's estimate not read yet — a chat just opened. */
     contextPending: !current.contextRead && !(busy && current.turn.estimate),
+    /** A pass is folding this chat's history: nothing is sent until it ends. */
+    compacting: current.compacting,
     send: (text: string, sent?: string, images: ImagePart[] = [], keepChecklist = false) =>
       sendSession(active.current, text, sent, images, keepChecklist),
     queued: current.queued,

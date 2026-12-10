@@ -83,9 +83,15 @@
   color: var(--text-dim);
   cursor: pointer;
 }
-.composer .send:hover {
+.composer .send:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--accent);
+}
+/* A pass is folding the history: the button is there, and says it cannot be
+   pressed — the ring above it names the pass. */
+.composer .send:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 /* The send button while a turn runs. Same place, same size — only stopping is

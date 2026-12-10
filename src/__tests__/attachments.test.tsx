@@ -84,12 +84,13 @@ const picture = (n: number, type = "image/png") => new File([new Uint8Array([n])
 
 type Sent = { text: string; images: ImagePart[] };
 
-function box({ imagesEnabled = true, running = false, draftKey = "draft" } = {}) {
+function box({ imagesEnabled = true, running = false, draftKey = "draft", blocked = false } = {}) {
   const sent: Sent[] = [];
   const queued: Sent[] = [];
   // The box's whole state, so a test can open another chat — the key is what
-  // decides whose pictures the box is holding.
-  const build = (key = draftKey) => (
+  // decides whose pictures the box is holding — and a pass can begin between
+  // two renders of it.
+  const build = (key = draftKey, folding = blocked) => (
     <Composer
       draftKey={key}
       onSend={(text, images) => sent.push({ text, images })}
@@ -97,6 +98,7 @@ function box({ imagesEnabled = true, running = false, draftKey = "draft" } = {})
       imagesEnabled={imagesEnabled}
       onStop={() => {}}
       running={running}
+      blocked={folding}
       conversation="agent"
       onConversation={() => {}}
       unattended={false}
@@ -161,6 +163,27 @@ describe("attaching a picture", () => {
     await waitFor(() => expect(prepared).toHaveLength(1));
     await act(async () => release());
     await waitFor(() => expect(sent).toEqual([{ text: "look at this", images: [part(4)] }]));
+  });
+
+  /// A pass folding the history may begin while a picture is still being
+  /// read: the message is not taken out of the box — words and picture wait for
+  /// the press after the pass.
+  test("a message being assembled is not sent into a pass that began meanwhile", async () => {
+    manual = true;
+    const { sent, paste, type, enter, rerender, build } = box();
+    paste([picture(5)]);
+    type("look at this");
+    enter();
+    await act(async () => {});
+    expect(sent).toEqual([]);
+
+    // The press was made, and the picture was still being read when the pass
+    // began.
+    rerender(build(undefined, true));
+    await act(async () => release());
+    await waitFor(() => expect(thumbs()).toHaveLength(1));
+    expect(sent).toEqual([]);
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("look at this");
   });
 
   /// Dropped anywhere on the window, the file goes to the backend by its
