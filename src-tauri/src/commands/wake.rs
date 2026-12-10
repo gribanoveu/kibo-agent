@@ -27,7 +27,7 @@ use crate::domain::chat_record::ChatRecord;
 use crate::domain::llm::LlmMessage;
 use crate::domain::turn::{ChatEventPayload, ChatStreamOutcome, ChatTurnEvent, TurnBusy};
 use crate::domain::ui_error::UiError;
-use crate::domain::wake::{WakeError, WakePort};
+use crate::domain::wake::{Notice, Subject, WakeError, WakePort};
 use crate::infra::chat_store;
 use crate::services::chat_recovery;
 
@@ -115,12 +115,17 @@ fn refused(e: impl std::fmt::Display) -> WakeError {
 }
 
 /// The English text of the transcript's notice, for a record no window
-/// translates. A window draws `ui.chat.woken` in its own language; this is
+/// translates. A window draws the notice's code in its own language; this is
 /// what stays in the record when there was none.
-fn woken_text(count: u32) -> String {
-    match count {
-        1 => "A background helper has finished — the agent goes on with its work".to_string(),
-        n => format!("{n} background helpers have finished — the agent goes on with its work"),
+fn woken_text(notice: Notice) -> String {
+    let (one, many) = match notice.subject {
+        Subject::Helpers => ("A background helper has finished", "background helpers have finished"),
+        Subject::Processes => ("A background process has finished", "background processes have finished"),
+        Subject::Both => return "Background helpers and processes have finished — the agent goes on with its work".to_string(),
+    };
+    match notice.count {
+        1 => format!("{one} — the agent goes on with its work"),
+        n => format!("{n} {many} — the agent goes on with its work"),
     }
 }
 
@@ -155,7 +160,7 @@ impl<R: Runtime> WakePort for AppWake<R> {
         chat_store::journal_entries(chat).map(|entries| !entries.is_empty()).unwrap_or(false)
     }
 
-    fn offer(&self, chat: &str, note: &str, count: u32) -> Result<String, WakeError> {
+    fn offer(&self, chat: &str, note: &str, notice: Notice) -> Result<String, WakeError> {
         let turn_id = turn_id(chat);
         self.offers.lock().insert(turn_id.clone(), Offer { chat: chat.to_string(), note: note.to_string(), taken: false });
         // Out before anything can answer: a window takes the turn only after
@@ -164,7 +169,7 @@ impl<R: Runtime> WakePort for AppWake<R> {
             seq: 0,
             round: 0,
             target_id: None,
-            event: ChatEventPayload::TurnStarted { chat_id: chat.to_string(), count },
+            event: ChatEventPayload::TurnStarted { chat_id: chat.to_string(), subject: notice.subject, count: notice.count },
         });
         Ok(turn_id)
     }
@@ -184,7 +189,7 @@ impl<R: Runtime> WakePort for AppWake<R> {
         }
     }
 
-    fn start(&self, chat: &str, note: &str, count: u32) -> Result<(), WakeError> {
+    fn start(&self, chat: &str, note: &str, notice: Notice) -> Result<(), WakeError> {
         let prepared = Self::prepare(&self.state, chat)?;
         // No window drew this turn: a window still holding the chat from
         // before must not write its older copy over what this one leaves.
@@ -214,9 +219,9 @@ impl<R: Runtime> WakePort for AppWake<R> {
         blocks.push(serde_json::json!({
             "kind": "notice",
             "id": format!("notice:{}", blocks.len()),
-            "text": woken_text(count),
-            "code": "ui.chat.woken",
-            "count": count,
+            "text": woken_text(notice),
+            "code": notice.subject.code(),
+            "count": notice.count,
         }));
         let answer = done.result.text.trim();
         if !answer.is_empty() {
@@ -329,6 +334,15 @@ mod tests {
         state
     }
 
+    /// The notice of a turn woken by helpers — what most tests here wake with.
+    fn helpers(count: u32) -> Notice {
+        Notice { subject: Subject::Helpers, count }
+    }
+
+    fn processes(count: u32) -> Notice {
+        Notice { subject: Subject::Processes, count }
+    }
+
     /// A chat with a turn, or a card waiting, is busy; neither leaves it free.
     #[test]
     fn a_chat_with_a_turn_or_a_card_is_busy() {
@@ -398,7 +412,7 @@ mod tests {
             chat_store::journal_append("c1", "c1/turn-0", "append", &serde_json::json!([LlmMessage::assistant("earlier")]), 1).unwrap();
 
             let (done_tx, done) = std::sync::mpsc::channel();
-            let turn = std::thread::spawn(move || done_tx.send(wake.start("c1", "the helper answered", 1)).unwrap());
+            let turn = std::thread::spawn(move || done_tx.send(wake.start("c1", "the helper answered", helpers(1))).unwrap());
             arrived.recv_timeout(Duration::from_secs(10)).expect("the turn never asked the provider");
             assert!(state.session("c1").is_running(), "the woken turn holds the chat");
             *gate.0.lock().unwrap() = true;
@@ -433,7 +447,7 @@ mod tests {
             let wake = AppWake::new(app.handle().clone(), Arc::clone(&state), Arc::new(Offers::default()));
             chat_store::save("c1", &root.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
             state.unregister_if_idle(&root);
-            let refused = wake.start("c1", "the helper answered", 1).expect_err("no folder to run in");
+            let refused = wake.start("c1", "the helper answered", helpers(1)).expect_err("no folder to run in");
             assert!(matches!(refused, WakeError::Refused(_)), "{refused:?}");
             assert!(!wake.busy("c1"));
         });
@@ -451,7 +465,7 @@ mod tests {
             let app = tauri::test::mock_app();
             let wake = AppWake::new(app.handle().clone(), Arc::clone(&state), Arc::new(Offers::default()));
             chat_store::save("c1", &root.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
-            let _ = wake.start("c1", "the helper answered", 1);
+            let _ = wake.start("c1", "the helper answered", helpers(1));
             assert!(!wake.busy("c1"), "a failed turn leaves the chat free");
         });
     }
@@ -478,11 +492,11 @@ mod tests {
             }
             let other = state.begin_running("c2", parallel_limit(), &root).expect("the other chat's turn runs");
             assert!(!wake.busy("c1"), "this chat is free");
-            let refused = wake.start("c1", "the helper answered", 1).expect_err("no slot for it");
+            let refused = wake.start("c1", "the helper answered", helpers(1)).expect_err("no slot for it");
             assert_eq!(refused, WakeError::Busy, "{refused:?}");
             drop(other);
             // No provider: the turn fails at its setup, and the wake is delivered all the same.
-            let _ = wake.start("c1", "the helper answered", 1);
+            let _ = wake.start("c1", "the helper answered", helpers(1));
             assert!(!wake.busy("c1"));
         });
     }
@@ -500,7 +514,7 @@ mod tests {
             let wake = AppWake::new(app.handle().clone(), Arc::clone(&state), Arc::new(Offers::default()));
             chat_store::save("c1", &root.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
             // No provider: the turn fails at its setup, and the wake is delivered all the same.
-            wake.start("c1", "the helper answered", 1).unwrap();
+            wake.start("c1", "the helper answered", helpers(1)).unwrap();
 
             let refused = tauri::async_runtime::block_on(crate::commands::chat::chat_start(
                 app.handle().clone(),
@@ -568,8 +582,11 @@ mod tests {
     #[test]
     fn the_notice_a_record_holds_is_the_catalogs_own_english() {
         let catalog: std::collections::BTreeMap<String, String> = serde_json::from_str(include_str!("../../../src/locales/en.json")).unwrap();
-        assert_eq!(catalog["ui.chat.woken_one"], woken_text(1));
-        assert_eq!(catalog["ui.chat.woken_other"].replace("{count}", "3"), woken_text(3));
+        assert_eq!(catalog["ui.chat.woken_one"], woken_text(helpers(1)));
+        assert_eq!(catalog["ui.chat.woken_other"].replace("{count}", "3"), woken_text(helpers(3)));
+        assert_eq!(catalog["ui.chat.wokenProcess_one"], woken_text(processes(1)));
+        assert_eq!(catalog["ui.chat.wokenProcess_other"].replace("{count}", "3"), woken_text(processes(3)));
+        assert_eq!(catalog["ui.chat.wokenMixed"], woken_text(Notice { subject: Subject::Both, count: 2 }));
     }
 
     /// A window that hears the offer takes the turn over: it runs it as it
@@ -595,13 +612,14 @@ mod tests {
             let ears = Arc::clone(&heard);
             app.handle().listen(CHAT_TURN_EVENT, move |event| ears.lock().unwrap().push(event.payload().to_string()));
 
-            let turn_id = wake.offer("c1", "the helper answered", 2).expect("the turn is offered");
+            let turn_id = wake.offer("c1", "the helper answered", helpers(2)).expect("the turn is offered");
             assert!(!wake.taken(&turn_id));
             let heard = heard.lock().unwrap();
             let wire: serde_json::Value = serde_json::from_str(&heard[0]).unwrap();
             assert_eq!(wire["turnId"], turn_id.as_str());
             assert_eq!(wire["type"], "turnStarted");
             assert_eq!(wire["payload"]["chatId"], "c1");
+            assert_eq!(wire["payload"]["subject"], "helpers");
             assert_eq!(wire["payload"]["count"], 2);
             drop(heard);
 
@@ -654,7 +672,7 @@ mod tests {
             app.manage(Arc::clone(&offers));
             let wake = AppWake::new(app.handle().clone(), Arc::clone(&state), Arc::clone(&offers));
             chat_store::save("c1", &root.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
-            let turn_id = wake.offer("c1", "the helper answered", 1).unwrap();
+            let turn_id = wake.offer("c1", "the helper answered", helpers(1)).unwrap();
             assert!(wake.withdraw(&turn_id), "the executor takes it back");
 
             let refused = tauri::async_runtime::block_on(chat_adopt_turn(app.handle().clone(), app.state(), app.state(), turn_id.clone()))
@@ -693,7 +711,7 @@ mod tests {
             chat_store::save("c1", &root.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
             state.unregister_if_idle(&root);
 
-            let turn_id = wake.offer("c1", "the helper answered", 1).unwrap();
+            let turn_id = wake.offer("c1", "the helper answered", helpers(1)).unwrap();
             let refused = tauri::async_runtime::block_on(chat_adopt_turn(app.handle().clone(), app.state(), app.state(), turn_id.clone()))
                 .expect_err("no folder to run in");
             match refused {
@@ -720,7 +738,7 @@ mod tests {
             let wake = AppWake::new(app.handle().clone(), Arc::clone(&state), Arc::clone(&offers));
             chat_store::save("c1", &root.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
 
-            let turn_id = wake.offer("c1", "the helper answered", 1).unwrap();
+            let turn_id = wake.offer("c1", "the helper answered", helpers(1)).unwrap();
             let running = state.begin_running("c1", 2, &root).expect("the user's turn runs");
             let refused = tauri::async_runtime::block_on(chat_adopt_turn(app.handle().clone(), app.state(), app.state(), turn_id.clone()))
                 .expect_err("the chat is busy");
@@ -749,10 +767,10 @@ mod tests {
             chat_store::save("c1", &root.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
             // A turn went on without a window. No provider, so it fails at
             // its setup — and the chat is marked all the same.
-            wake.start("c1", "the helper answered", 1).unwrap();
+            wake.start("c1", "the helper answered", helpers(1)).unwrap();
             assert!(state.session("c1").is_changed());
 
-            let turn_id = wake.offer("c1", "the helper answered again", 1).unwrap();
+            let turn_id = wake.offer("c1", "the helper answered again", helpers(1)).unwrap();
             let refused = tauri::async_runtime::block_on(chat_adopt_turn(app.handle().clone(), app.state(), app.state(), turn_id.clone()))
                 .expect_err("the window holds an older copy");
             match refused {
@@ -764,7 +782,7 @@ mod tests {
 
             // A window that loads the chat holds what the record says, and may.
             tauri::async_runtime::block_on(crate::commands::chat_history::chat_load("c1".into(), app.state())).unwrap();
-            let turn_id = wake.offer("c1", "the helper answered once more", 1).unwrap();
+            let turn_id = wake.offer("c1", "the helper answered once more", helpers(1)).unwrap();
             // No provider again: the turn fails at its setup, but it was admitted.
             let refused = tauri::async_runtime::block_on(chat_adopt_turn(app.handle().clone(), app.state(), app.state(), turn_id.clone()))
                 .expect_err("no provider");

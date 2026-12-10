@@ -149,10 +149,31 @@ export function liveSpeed(state: TurnState, now: number): number | null {
  */
 export const WOKEN = "ui.chat.woken";
 
+/** What finished, as the backend names it in the offer of a turn. */
+export type WokenSubject = "helpers" | "processes" | "both";
+
+/**
+ * The catalog entry of that notice. A name this build does not know — a newer
+ * backend — says what it has always said: a helper finished.
+ */
+export function wokenCode(subject: WokenSubject): MessageKey | PluralBase {
+  switch (subject) {
+    case "processes":
+      return "ui.chat.wokenProcess";
+    case "both":
+      return "ui.chat.wokenMixed";
+    default:
+      return WOKEN;
+  }
+}
+
 /** What opens a turn: the user's question, or the notice of one nobody asked for. */
 function opensTurn(block: Block): boolean {
-  return block.kind === "user" || (block.kind === "notice" && block.code === WOKEN);
+  return block.kind === "user" || (block.kind === "notice" && WOKEN_NOTICES.includes(block.code as MessageKey | PluralBase));
 }
+
+/** Every notice a turn nobody asked for may open with. */
+const WOKEN_NOTICES: (MessageKey | PluralBase)[] = [WOKEN, "ui.chat.wokenProcess", "ui.chat.wokenMixed"];
 
 /**
  * Stops the clock: the time since `runningSince` is added to the message that
@@ -179,15 +200,16 @@ export function endTurn(state: TurnState, now = Date.now()): TurnState {
 
 /**
  * A turn the app started on its own, which this window took over: something
- * it left running has answered, and the agent goes on with its work. No
+ * it left running has finished, and the agent goes on with its work. No
  * question opens it, so a notice says why the agent is speaking — and that
  * notice takes the question's place in counting the turn, or this answer
  * would join the paragraph the turn before left.
  *
- * `count` is how many helpers ended. The event cursor starts again, as it
- * does for any turn.
+ * `subject` names what finished — a helper, a background process, or both —
+ * and `count` is how many. The event cursor starts again, as it does for any
+ * turn.
  */
-export function beginAdopted(state: TurnState, count = 1, now = Date.now()): TurnState {
+export function beginAdopted(state: TurnState, subject: WokenSubject = "helpers", count = 1, now = Date.now()): TurnState {
   return appendNotice(
     {
       ...state,
@@ -198,7 +220,7 @@ export function beginAdopted(state: TurnState, count = 1, now = Date.now()): Tur
       estimate: null,
       spent: 0,
     },
-    { code: WOKEN, count },
+    { code: wokenCode(subject), count },
   );
 }
 

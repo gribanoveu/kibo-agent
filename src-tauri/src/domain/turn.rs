@@ -456,11 +456,6 @@ pub enum ChatEventPayload {
         message: String,
         blocked: bool,
     },
-    /// Background processes ended while the model was not looking; it has
-    /// been told, and so is the transcript.
-    ProcessesEnded {
-        processes: Vec<crate::domain::background::ProcessInfo>,
-    },
     /// The model was told it is going round in circles
     /// (`domain::loop_guard`): the same call and result, or the same failure,
     /// several rounds running. Said to the reader too, since the note is in
@@ -504,9 +499,10 @@ pub enum ChatEventPayload {
     /// has answered. Outside any turn's sequence, like `CommandOutput` — it
     /// is sent before the turn exists, and `turnId` is the one the turn will
     /// run under. A window that takes the turn over subscribes to that id and
-    /// then asks for it; nobody has to.
+    /// then asks for it; nobody has to. `subject` is what ended, which the
+    /// window's transcript names in its own language.
     #[serde(rename_all = "camelCase")]
-    TurnStarted { chat_id: String, count: u32 },
+    TurnStarted { chat_id: String, subject: crate::domain::wake::Subject, count: u32 },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

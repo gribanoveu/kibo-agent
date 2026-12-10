@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { MessageKey } from "./i18n";
+import type { WokenSubject } from "./chatTurnReducer";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri, requireBackend } from "./backend";
 import type { ImagePart } from "./images";
@@ -137,8 +138,8 @@ export type TurnEvent = { turnId: string; seq: number; round: number; targetId?:
   | { type: "mcpQuestionClosed"; payload: { id: string; action: McpAnswer["action"] } }
   | { type: "contextUsage"; payload: ChatUsage & { cause?: MissCause } }
   | { type: "contextEstimate"; payload: ContextUsage }
-  /** A turn the app is about to start on its own: something it left running has answered. `turnId` is the turn's, `chatId` the chat it belongs to. */
-  | { type: "turnStarted"; payload: { chatId: string; count: number } }
+  /** A turn the app is about to start on its own: something it left running has finished. `turnId` is the turn's, `chatId` the chat it belongs to, `subject` what finished. */
+  | { type: "turnStarted"; payload: { chatId: string; subject: WokenSubject; count: number } }
 );
 
 /**
@@ -440,12 +441,13 @@ export async function onTurnEvent(
   });
 }
 
-/** What the app offers before it starts a turn on its own: which chat, the turn's id, and how many helpers ended. */
-export type TurnStarted = { chatId: string; turnId: string; count: number };
+/** What the app offers before it starts a turn on its own: which chat, the turn's id, what finished, and how many things ended. */
+export type TurnStarted = { chatId: string; turnId: string; subject: WokenSubject; count: number };
 
 /**
- * Subscribes to the turns the app starts on its own — a helper left running
- * has answered, and the agent is about to go on with what it was doing.
+ * Subscribes to the turns the app starts on its own — something it left
+ * running has finished, and the agent is about to go on with what it was
+ * doing.
  *
  * The window that takes one over calls `adoptTurn` with the turn's id; one
  * that does not is not waited for, and the turn runs without it.

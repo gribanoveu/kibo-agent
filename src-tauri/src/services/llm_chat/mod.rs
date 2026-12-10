@@ -39,7 +39,7 @@ use crate::domain::project_rules::RuleFile;
 use crate::domain::skills::Skill;
 use crate::domain::mcp::McpTools;
 use crate::domain::hooks::{HookEvent, Hooks, MAX_STOP_BLOCKS};
-use crate::domain::background::{self, BackgroundProcesses};
+use crate::domain::background::BackgroundProcesses;
 use crate::domain::command_exec::{CommandEvent, CommandSink, Shell};
 use crate::domain::tools::{
     ApprovalPolicy, CodeSearchFn, ReadFiles, Task, ToolDeps, ToolName, ToolResult, ToolScope,

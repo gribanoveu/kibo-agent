@@ -2407,7 +2407,7 @@ describe("a turn the app started on its own", () => {
     plan: null,
   };
   /** What the backend says before it starts the turn. */
-  const offered = () => emit({ turnId: "kept/wake-1", seq: 0, round: 0, type: "turnStarted", payload: { chatId: "kept", count: 1 } });
+  const offered = () => emit({ turnId: "kept/wake-1", seq: 0, round: 0, type: "turnStarted", payload: { chatId: "kept", subject: "helpers", count: 1 } });
   const adoptCalls = () => calls.filter((call) => call.command === "chat_adopt_turn");
 
   test("is taken over, drawn from its first event, and saved under the backend's turn", async () => {

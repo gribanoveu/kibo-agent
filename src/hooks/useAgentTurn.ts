@@ -27,6 +27,7 @@ import {
   type TurnFailure,
 } from "../lib/chat";
 import type { ImagePart } from "../lib/images";
+import type { WokenSubject } from "../lib/chatTurnReducer";
 import { answerMcpQuestion, type McpAnswer } from "../lib/mcp";
 import { useChatTokens, useSubagentTokens } from "./useChatTokens";
 import { generateChatTitle, journalBlocks, loadChat, logNextPrompt, nextPromptSent, saveChat, setChatModel, type ChatModel, type ChatRecord, type PausedCard } from "../lib/savedChats";
@@ -649,14 +650,14 @@ export function useAgentTurn({
     [activate, changed],
   );
 
-  /** Takes over a turn the app started on its own — a helper it left running
-      has answered, and the agent goes on with what it was doing.
+  /** Takes over a turn the app started on its own — something it left
+      running has finished, and the agent goes on with what it was doing.
 
       A chat this window has not opened is loaded, not shown: a turn nobody
       asked for must not take the user off the chat they are in. The sidebar
       says that chat is working, and that it has finished. */
   const adopt = useCallback(
-    async (chatId: string, id: string, count: number) => {
+    async (chatId: string, id: string, subject: WokenSubject, count: number) => {
       let session = sessions.current.get(chatId);
       if (!session || session.stale) {
         try {
@@ -681,7 +682,7 @@ export function useAgentTurn({
       // save that ends it folds that turn's journal.
       session.pausedTurnId = id;
       session.lastTurn = null;
-      setTurn(session, (state) => beginAdopted(state, count));
+      setTurn(session, (state) => beginAdopted(state, subject, count));
       changed(session, true);
       try {
         // Subscribed before asking: an event sent before the call would be lost.
@@ -720,7 +721,7 @@ export function useAgentTurn({
   useEffect(() => {
     let live = true;
     let off: (() => void) | null = null;
-    void onTurnStarted(({ chatId, turnId, count }) => void adopt(chatId, turnId, count)).then((un) => {
+    void onTurnStarted(({ chatId, turnId, subject, count }) => void adopt(chatId, turnId, subject, count)).then((un) => {
       if (live) off = un;
       else un();
     });

@@ -1594,7 +1594,7 @@ mod tests {
                 fn unsettled(&self, _: &str) -> bool {
                     false
                 }
-                fn offer(&self, chat: &str, _: &str, _: u32) -> Result<String, WakeError> {
+                fn offer(&self, chat: &str, _: &str, _: crate::domain::wake::Notice) -> Result<String, WakeError> {
                     Ok(format!("{chat}/wake-1"))
                 }
                 fn taken(&self, _: &str) -> bool {
@@ -1603,7 +1603,7 @@ mod tests {
                 fn withdraw(&self, _: &str) -> bool {
                     true
                 }
-                fn start(&self, _: &str, note: &str, _count: u32) -> Result<(), WakeError> {
+                fn start(&self, _: &str, note: &str, _notice: crate::domain::wake::Notice) -> Result<(), WakeError> {
                     self.1.lock().unwrap().push(note.to_string());
                     Ok(())
                 }

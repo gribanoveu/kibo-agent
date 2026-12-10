@@ -7,18 +7,24 @@ use tauri::{AppHandle, Emitter, Runtime, State};
 
 use super::agent_state::AgentState;
 use super::blocking;
-use crate::domain::background::{ProcessChanged, ProcessEventSink, ProcessInfo, ProcessView};
+use crate::domain::background::{ProcessEvent, ProcessEventSink, ProcessInfo, ProcessView};
 use crate::domain::command_exec::collapse_redraws;
 use crate::infra::background::Processes;
 use crate::domain::ui_error::UiError;
+use crate::services::wake::Wake;
 
 /// A background process started, wrote, ended or was stopped.
 pub const PROCESS_EVENT: &str = "processes:changed";
 
-pub fn process_event_sink<R: Runtime>(app: &AppHandle<R>) -> ProcessEventSink {
+/// What a process says outward: a change, for the tab to read the list
+/// again; an end, for the chat that started it to be woken with a turn.
+pub fn process_event_sink<R: Runtime>(app: &AppHandle<R>, wake: Arc<Wake>) -> ProcessEventSink {
     let app = app.clone();
-    Arc::new(move |event: ProcessChanged| {
-        let _ = app.emit(PROCESS_EVENT, event);
+    Arc::new(move |event: ProcessEvent| match event {
+        ProcessEvent::Changed(changed) => {
+            let _ = app.emit(PROCESS_EVENT, changed);
+        }
+        ProcessEvent::Ended(ended) => wake.process(ended),
     })
 }
 
@@ -94,11 +100,39 @@ fn stop(processes: &Processes, id: u32, chat: &str) -> Result<Vec<ProcessView>, 
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use crate::domain::background::BackgroundProcesses;
+    use crate::domain::background::{BackgroundProcesses, Ended};
     use crate::domain::command_exec::Shell;
+    use crate::domain::wake::{Notice, WakeError, WakePort};
+    use std::sync::Mutex;
     use std::sync::mpsc;
     use std::time::Duration;
     use tauri::Listener;
+
+    /// A wake nothing is told through — these tests are about the tab.
+    fn wake() -> Arc<Wake> {
+        struct Idle;
+        impl WakePort for Idle {
+            fn busy(&self, _: &str) -> bool {
+                false
+            }
+            fn unsettled(&self, _: &str) -> bool {
+                false
+            }
+            fn offer(&self, chat: &str, _: &str, _: Notice) -> Result<String, WakeError> {
+                Ok(format!("{chat}/wake-1"))
+            }
+            fn taken(&self, _: &str) -> bool {
+                false
+            }
+            fn withdraw(&self, _: &str) -> bool {
+                true
+            }
+            fn start(&self, _: &str, _: &str, _: Notice) -> Result<(), WakeError> {
+                Ok(())
+            }
+        }
+        Arc::new(Wake::new(Arc::new(Idle)).expect("the thread starts"))
+    }
 
     /// `src/lib/chat.ts` listens on this name.
     #[test]
@@ -113,9 +147,10 @@ mod tests {
         app.handle().listen(PROCESS_EVENT, move |event| {
             let _ = tx.send(event.payload().to_string());
         });
-        let processes = Processes::new(process_event_sink(app.handle()));
+        let processes = Processes::new(process_event_sink(app.handle(), wake()));
         processes.start(&Shell::default(), "sleep 30", None, &crate::testing::temp_dir("cmd-processes-event"), ".").unwrap();
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), r#"{"id":1}"#);
+        processes.stop_all();
     }
 
     #[test]
@@ -158,10 +193,17 @@ mod tests {
         assert_eq!(running(&processes, "c").iter().map(|p| p.id).collect::<Vec<_>>(), [3, 1]);
     }
 
-    /// The tab's Stop is the user's: the model hears of it at its next round.
+    /// The tab's Stop is the user's: the chat that started the process is
+    /// woken with a turn that says so.
     #[test]
-    fn a_stop_from_the_tab_is_told_to_the_model() {
-        let processes = Arc::new(Processes::default());
+    fn a_stop_from_the_tab_wakes_the_chat() {
+        let ended = Arc::new(Mutex::new(Vec::new()));
+        let heard = Arc::clone(&ended);
+        let processes = Arc::new(Processes::new(Arc::new(move |event| {
+            if let ProcessEvent::Ended(ended) = event {
+                heard.lock().unwrap().push(ended);
+            }
+        })));
         let dir = crate::testing::temp_dir("cmd-processes-stop");
         processes.for_chat("c", &dir).start(&Shell::default(), "sleep 30", None, &dir, ".").unwrap();
         processes.for_chat("other", &dir).start(&Shell::default(), "sleep 30", None, &dir, ".").unwrap();
@@ -169,7 +211,10 @@ mod tests {
         // Answered with the open chat's list, which the tab draws as it is.
         assert_eq!(shown.len(), 1);
         assert_eq!(shown[0].info.state, crate::domain::background::ProcessState::Stopped);
-        assert_eq!(processes.take_ended().len(), 1);
+        let ended = ended.lock().unwrap();
+        assert_eq!(ended.iter().map(|e| (e.chat.as_str(), e.info.id, e.ended)).collect::<Vec<_>>(), [("c", 1, Ended::StoppedByUser)]);
         assert!(stop(&processes, 7, "c").unwrap_err().message.contains("no background process #7"));
+        drop(ended);
+        processes.stop_all();
     }
 }

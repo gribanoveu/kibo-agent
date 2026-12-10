@@ -11,6 +11,7 @@ import {
   endTurn,
   liveSpeed,
   restoredTurn,
+  wokenCode,
   type Block,
   type TurnState,
 } from "../lib/chatTurnReducer";
@@ -658,7 +659,7 @@ describe("a turn the app started on its own", () => {
   };
 
   test("opens with a notice and counts its events from one", () => {
-    const state = beginAdopted(emptyTurn(), 2, 1000);
+    const state = beginAdopted(emptyTurn(), "helpers", 2, 1000);
     expect(state.status).toBe("running");
     expect(state.runningSince).toBe(1000);
     expect(state.blocks).toEqual([expect.objectContaining({ kind: "notice", code: "ui.chat.woken", count: 2 })]);
@@ -669,11 +670,21 @@ describe("a turn the app started on its own", () => {
     expect(text(acceptEvent({ ...state, lastSeq: 9 }, ev({ type: "delta", payload: { delta: "answer" } })), "message")).toEqual(["answer"]);
   });
 
+  /// What finished is said, and a name this build does not know is still a
+  /// notice — a helper's — rather than none at all.
+  test("the notice names what finished", () => {
+    const opens = (subject: "helpers" | "processes" | "both") => beginAdopted(emptyTurn(), subject, 1, 0).blocks[0];
+    expect(opens("helpers")).toMatchObject({ code: "ui.chat.woken", count: 1 });
+    expect(opens("processes")).toMatchObject({ code: "ui.chat.wokenProcess", count: 1 });
+    expect(opens("both")).toMatchObject({ code: "ui.chat.wokenMixed", count: 1 });
+    expect(wokenCode("nonsense" as "helpers")).toBe("ui.chat.woken");
+  });
+
   /// No question opens it, so the answer must not join the paragraph the
   /// turn before left — nor the one the turn after it writes.
   test("keeps its own paragraph between two turns of the user's", () => {
     let state = acceptOutcome(said(appendUserMessage(emptyTurn(), "fix it", 0), "first", 0), ended("first"), 3000);
-    state = acceptOutcome(said(beginAdopted(state, 1, 4000), "second", 4000), ended("second"), 9000);
+    state = acceptOutcome(said(beginAdopted(state, "helpers", 1, 4000), "second", 4000), ended("second"), 9000);
     state = acceptOutcome(said(appendUserMessage(state, "and now?", 10_000), "third", 10_000), ended("third"), 12_000);
 
     expect(kinds(state)).toEqual(["user", "message", "notice", "message", "user", "message"]);
@@ -684,7 +695,7 @@ describe("a turn the app started on its own", () => {
   /// that question took longer than it did.
   test("charges its time to no message", () => {
     let state = acceptOutcome(said(appendUserMessage(emptyTurn(), "fix it", 0), "first", 0), ended("first"), 3000);
-    state = acceptOutcome(said(beginAdopted(state, 1, 4000), "second", 4000), ended("second"), 9000);
+    state = acceptOutcome(said(beginAdopted(state, "helpers", 1, 4000), "second", 4000), ended("second"), 9000);
     expect(state.blocks[0]).toMatchObject({ kind: "user", workedMs: 3000 });
     expect(state.runningSince).toBeNull();
 
@@ -699,7 +710,7 @@ describe("a turn the app started on its own", () => {
       { kind: "notice", id: "notice:1", text: "", code: "ui.chat.woken", count: 1 },
       { kind: "message", id: "turn:2:round:1:message", round: 1, text: "first" },
     ];
-    const state = said(beginAdopted(restoredTurn(saved), 1, 0), "second", 0);
+    const state = said(beginAdopted(restoredTurn(saved), "helpers", 1, 0), "second", 0);
     expect(text(state, "message")).toEqual(["first", "second"]);
   });
 });

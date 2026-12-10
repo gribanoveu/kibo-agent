@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use crate::domain::wake::{self, Finished, WakeError, WakePort, MAX_WOKEN_TURNS, OFFER_TIMEOUT};
+use crate::domain::background::ProcessEnded;
+use crate::domain::wake::{self, Finished, Notice, WakeError, WakePort, Woken, MAX_WOKEN_TURNS, OFFER_TIMEOUT};
 
 /// How often a chat that is busy or unsettled is looked at again. A chat's
 /// freedom is only observable by asking — nothing signals it.
@@ -17,8 +18,8 @@ const SETTLE_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Default)]
 struct State {
-    /// Helpers that ended and whose chat has not been told yet.
-    pending: HashMap<String, Vec<Finished>>,
+    /// What ended and whose chat has not been told yet.
+    pending: HashMap<String, Vec<Woken>>,
     /// Turns each chat has started on its own since the user last wrote.
     woken: HashMap<String, u32>,
     /// Since when a chat's journal has been waiting to be folded.
@@ -37,7 +38,7 @@ impl Shared {
     /// and what it was to tell waits again when the refusal was busyness.
     /// The chat cannot run a turn at all — the wake is dropped, as a message
     /// sent to it would be.
-    fn refused(&self, chat: String, taken: Vec<Finished>, error: WakeError) {
+    fn refused(&self, chat: String, taken: Vec<Woken>, error: WakeError) {
         {
             let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some(woken) = state.woken.get_mut(&chat) {
@@ -77,7 +78,15 @@ impl Wake {
     /// A helper of a chat ended.
     pub fn finished(&self, finished: Finished) {
         let mut state = self.shared.state.lock().unwrap_or_else(PoisonError::into_inner);
-        state.pending.entry(finished.chat.clone()).or_default().push(finished);
+        state.pending.entry(finished.chat.clone()).or_default().push(Woken::Helper(finished));
+        drop(state);
+        self.shared.signal.notify_all();
+    }
+
+    /// A background process of a chat ended.
+    pub fn process(&self, ended: ProcessEnded) {
+        let mut state = self.shared.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.pending.entry(ended.chat.clone()).or_default().push(Woken::Process(ended));
         drop(state);
         self.shared.signal.notify_all();
     }
@@ -126,7 +135,7 @@ fn work(shared: &Arc<Shared>, tick: Duration, settle: Duration, offer: Duration)
 /// Offers `chat`'s turn to a window, waits for one to take it over, and
 /// starts it without a window when none does; says whether a turn started.
 fn deliver(shared: &Arc<Shared>, chat: &str, tick: Duration, settle: Duration, offer: Duration) -> bool {
-    let (taken, note, count) = {
+    let (taken, note, notice) = {
         let mut state = shared.state.lock().unwrap_or_else(PoisonError::into_inner);
         if !state.pending.contains_key(chat) {
             return false;
@@ -151,18 +160,19 @@ fn deliver(shared: &Arc<Shared>, chat: &str, tick: Duration, settle: Duration, o
         state.settling.remove(chat);
         let taken = state.pending.remove(chat).unwrap_or_default();
         // Only helpers stopped from the tab: nothing to tell, and nothing is kept.
-        let notes: Vec<String> = taken.iter().filter_map(Finished::note).collect();
+        let notes: Vec<String> = taken.iter().filter_map(Woken::note).collect();
         if notes.is_empty() {
             return false;
         }
         // Counted as started before the turn runs: one that ends later must
         // not leave the cap behind for this chat's next wake.
         *state.woken.entry(chat.to_string()).or_default() += 1;
-        (taken, wake::merged(&notes), notes.len() as u32)
+        let notice = Notice::of(&taken);
+        (taken, wake::merged(&notes), notice)
     };
     // A window is offered the turn first: it draws the turn and saves it as
     // it saves its own.
-    let turn_id = match shared.port.offer(chat, &note, count) {
+    let turn_id = match shared.port.offer(chat, &note, notice) {
         Ok(turn_id) => turn_id,
         Err(error) => {
             shared.refused(chat.to_string(), taken, error);
@@ -206,7 +216,7 @@ fn deliver(shared: &Arc<Shared>, chat: &str, tick: Duration, settle: Duration, o
     let for_chat = chat.to_string();
     let kept = taken.clone();
     let spawned = std::thread::Builder::new().name(format!("wake-{chat}")).spawn(move || {
-        if let Err(error) = port.start(&for_chat, &note, count) {
+        if let Err(error) = port.start(&for_chat, &note, notice) {
             reporter.refused(for_chat, taken, error);
         }
     });
@@ -221,7 +231,8 @@ fn deliver(shared: &Arc<Shared>, chat: &str, tick: Duration, settle: Duration, o
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::wake::Outcome;
+    use crate::domain::background::{Ended, ProcessInfo, ProcessState};
+    use crate::domain::wake::{Outcome, Subject};
     use std::sync::atomic::AtomicUsize;
 
     /// A port whose answers the test sets.
@@ -240,6 +251,8 @@ mod tests {
         asked: AtomicUsize,
         started: Mutex<Vec<(String, String)>>,
         offered: Mutex<Vec<(String, String)>>,
+        /// What the transcript was to say about each turn offered or started.
+        noticed: Mutex<Vec<Notice>>,
         /// How many offers the executor took back.
         withdrawn: AtomicUsize,
     }
@@ -251,10 +264,11 @@ mod tests {
         fn unsettled(&self, _: &str) -> bool {
             self.unsettled.load(Ordering::SeqCst)
         }
-        fn offer(&self, chat: &str, note: &str, _count: u32) -> Result<String, WakeError> {
+        fn offer(&self, chat: &str, note: &str, notice: Notice) -> Result<String, WakeError> {
             if self.offer_busy.load(Ordering::SeqCst) {
                 return Err(WakeError::Busy);
             }
+            self.noticed.lock().unwrap().push(notice);
             let mut offered = self.offered.lock().unwrap();
             offered.push((chat.to_string(), note.to_string()));
             Ok(format!("{chat}/wake-{}", offered.len()))
@@ -266,7 +280,7 @@ mod tests {
             self.withdrawn.fetch_add(1, Ordering::SeqCst);
             !self.takes.load(Ordering::SeqCst)
         }
-        fn start(&self, chat: &str, note: &str, _count: u32) -> Result<(), WakeError> {
+        fn start(&self, chat: &str, note: &str, notice: Notice) -> Result<(), WakeError> {
             self.asked.fetch_add(1, Ordering::SeqCst);
             if self.busy.load(Ordering::SeqCst) || self.start_busy.load(Ordering::SeqCst) {
                 return Err(WakeError::Busy);
@@ -274,6 +288,7 @@ mod tests {
             if self.refuse.load(Ordering::SeqCst) {
                 return Err(WakeError::Refused("the folder is closed".into()));
             }
+            self.noticed.lock().unwrap().push(notice);
             self.started.lock().unwrap().push((chat.to_string(), note.to_string()));
             Ok(())
         }
@@ -285,6 +300,16 @@ mod tests {
 
     fn answered(agent: u32) -> Finished {
         helper(agent, Outcome::Answered(format!("answer {agent}")))
+    }
+
+    fn process(ended: Ended) -> ProcessEnded {
+        ProcessEnded {
+            chat: "c1".into(),
+            info: ProcessInfo { id: 3, command: "npm run build".into(), description: None, cwd: ".".into(), state: ProcessState::Exited { code: Some(1) } },
+            ended,
+            tail: "line 1\nline 2\n".to_string(),
+            output_file: None,
+        }
     }
 
     fn executor(fake: &Arc<Fake>) -> Wake {
@@ -327,6 +352,38 @@ mod tests {
     }
 
     #[test]
+    fn a_process_that_ends_starts_one_turn_with_what_it_left() {
+        let fake = Arc::new(Fake::default());
+        let wake = executor(&fake);
+        wake.process(process(Ended::Exited(Some(1))));
+        assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
+        pause();
+        assert_eq!(started(&fake).len(), 1, "once: {:?}", started(&fake));
+        let (chat, note) = started(&fake).remove(0);
+        assert_eq!(chat, "c1");
+        assert!(note.contains("Process #3") && note.contains("exited with code 1") && note.contains("line 2"), "{note}");
+        assert_eq!(fake.noticed.lock().unwrap().last(), Some(&Notice { subject: Subject::Processes, count: 1 }));
+    }
+
+    #[test]
+    fn a_helper_and_a_process_that_end_while_the_chat_is_busy_are_told_in_one_turn() {
+        let fake = Arc::new(Fake::default());
+        fake.busy.store(true, Ordering::SeqCst);
+        let wake = executor(&fake);
+        wake.finished(answered(1));
+        wake.process(process(Ended::StoppedByUser));
+        pause();
+        assert!(started(&fake).is_empty(), "a running turn is not interrupted");
+
+        fake.busy.store(false, Ordering::SeqCst);
+        assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
+        pause();
+        let (_, note) = started(&fake).remove(0);
+        assert!(note.contains("2 things you left running") && note.contains("answer 1") && note.contains("The user stopped it."), "{note}");
+        assert_eq!(fake.noticed.lock().unwrap().last(), Some(&Notice { subject: Subject::Both, count: 2 }));
+    }
+
+    #[test]
     fn a_failed_helper_wakes_the_agent_with_the_reason_and_a_stopped_one_does_not() {
         let fake = Arc::new(Fake::default());
         let wake = executor(&fake);
@@ -355,7 +412,7 @@ mod tests {
         assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
         pause();
         let (_, note) = started(&fake).remove(0);
-        assert!(note.contains("2 background helpers") && note.contains("answer 1") && note.contains("no answer"), "{note}");
+        assert!(note.contains("2 things you left running") && note.contains("answer 1") && note.contains("no answer"), "{note}");
     }
 
     #[test]
@@ -453,7 +510,7 @@ mod tests {
             fn unsettled(&self, _: &str) -> bool {
                 false
             }
-            fn offer(&self, chat: &str, _: &str, _: u32) -> Result<String, WakeError> {
+            fn offer(&self, chat: &str, _: &str, _: Notice) -> Result<String, WakeError> {
                 Ok(format!("{chat}/wake-1"))
             }
             fn taken(&self, _: &str) -> bool {
@@ -462,7 +519,7 @@ mod tests {
             fn withdraw(&self, _: &str) -> bool {
                 true
             }
-            fn start(&self, chat: &str, _: &str, _: u32) -> Result<(), WakeError> {
+            fn start(&self, chat: &str, _: &str, _: Notice) -> Result<(), WakeError> {
                 self.started.lock().unwrap().push(chat.to_string());
                 if chat == "a" {
                     let mut open = self.gate.lock().unwrap();

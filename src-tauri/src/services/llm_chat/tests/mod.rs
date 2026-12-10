@@ -385,12 +385,11 @@ fn payloads(events: &[ChatTurnEvent]) -> Vec<String> {
             ChatEventPayload::HistoryCompacted { folded } => format!("compacted:{folded}"),
             ChatEventPayload::HistoryCompacting => "compacting".to_string(),
             ChatEventPayload::HookFeedback { event, blocked, .. } => format!("hook:{event}:{blocked}"),
-            ChatEventPayload::ProcessesEnded { processes } => format!("ended:{}", processes.len()),
             ChatEventPayload::LoopReminded { tool, failing } => format!("loop:{tool}:{failing}"),
             ChatEventPayload::WrapUpReminded { rounds, .. } => format!("wrap-up:{rounds}"),
             ChatEventPayload::McpQuestion { call, .. } => format!("question:{call}"),
             ChatEventPayload::McpQuestionClosed { action, .. } => format!("questionClosed:{action}"),
-            ChatEventPayload::TurnStarted { chat_id, count } => format!("turnStarted:{chat_id}:{count}"),
+            ChatEventPayload::TurnStarted { chat_id, subject, count } => format!("turnStarted:{chat_id}:{subject:?}:{count}"),
         })
         .collect()
 }
