@@ -41,7 +41,9 @@ export type Block =
   | { kind: "notice"; id: string; text: string; code?: MessageKey | PluralBase; count?: number; params?: Record<string, string | number> }
   /** A pass folding older history into a summary: under way, done, or given up on. */
   | { kind: "compaction"; id: string; status: "running" | "done" | "failed"; folded?: number }
-  /** A background process ended — what the model was told at its round, drawn as a card. */
+  /** A background process ended — a card in a record saved while an end was
+      told at the next round. A process's end starts a turn of its own now, so
+      nothing produces this block; the records that hold one still draw it. */
   | { kind: "processEnded"; id: string; process: ProcessInfo }
   /** A Prototype chat's folder put back to version `from`, now kept as `version`;
       `before` is the version the folder was kept as first, when it had changed. */
@@ -518,20 +520,6 @@ function applyEvent(state: TurnState, event: TurnEvent, now: number, model?: str
         code: event.payload.failing ? "ui.chat.loop_failing" : "ui.chat.loop_repeating",
         params: { tool: event.payload.tool },
       });
-
-    case "processesEnded":
-      // What the model was just told, said to the reader too.
-      return {
-        ...state,
-        blocks: [
-          ...state.blocks,
-          ...event.payload.processes.map((process, at) => ({
-            kind: "processEnded" as const,
-            id: `ended:${state.blocks.length + at}`,
-            process,
-          })),
-        ],
-      };
 
     case "steeringApplied":
       return {

@@ -238,6 +238,12 @@ impl<R: Runtime> WakePort for AppWake<R> {
             settled.git_branch.as_deref(),
         )
         .map_err(refused)?;
+        // The record now holds the turn. A window that loaded the chat in the
+        // moment between the turn ending and this save — when nothing was
+        // running any more, and the count it read was already this turn's —
+        // must not take its older copy for current: the mark left by the save
+        // is what refuses its next save.
+        self.state.session(chat).mark_changed();
         Ok(())
     }
 }
@@ -412,6 +418,7 @@ mod tests {
             chat_store::journal_append("c1", "c1/turn-0", "append", &serde_json::json!([LlmMessage::assistant("earlier")]), 1).unwrap();
 
             let (done_tx, done) = std::sync::mpsc::channel();
+            let marks = state.session("c1").changed_count();
             let turn = std::thread::spawn(move || done_tx.send(wake.start("c1", "the helper answered", helpers(1))).unwrap());
             arrived.recv_timeout(Duration::from_secs(10)).expect("the turn never asked the provider");
             assert!(state.session("c1").is_running(), "the woken turn holds the chat");
@@ -432,6 +439,10 @@ mod tests {
             assert_eq!(blocks[1]["kind"], "notice");
             assert_eq!(blocks[1]["code"], "ui.chat.woken");
             assert_eq!(blocks[1]["count"], 1);
+            // Two marks, not one: the turn starting, and its record being
+            // written. A window that loaded the chat in between saw neither
+            // the turn nor the save, and is told so by the second.
+            assert_eq!(state.session("c1").changed_count(), marks + 2, "the turn's own mark, and the one its save leaves");
             assert_eq!(blocks[2]["text"], "hello");
             assert!(chat_store::journal_entries("c1").unwrap().is_empty(), "folded, as the window's save would");
         });

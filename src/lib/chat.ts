@@ -5,7 +5,6 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri, requireBackend } from "./backend";
 import type { ImagePart } from "./images";
 import type { McpAnswer, McpQuestion } from "./mcp";
-import type { ProcessInfo } from "./processes";
 import { errorText, isUiError, rawError, type UiError } from "./i18n";
 
 // One typed wrapper per command. Components and hooks call these, never
@@ -124,7 +123,6 @@ export type TurnEvent = { turnId: string; seq: number; round: number; targetId?:
   | { type: "historyCompacting" }
   | { type: "historyCompacted"; payload: { folded: number } }
   | { type: "hookFeedback"; payload: { event: string; message: string; blocked: boolean } }
-  | { type: "processesEnded"; payload: { processes: ProcessInfo[] } }
   | { type: "loopReminded"; payload: { tool: string; failing: boolean } }
   // Carries the budget note; it lands on the review card's own output, not here.
   | { type: "wrapUpReminded"; payload: { rounds: number; tokens: number; text: string } }

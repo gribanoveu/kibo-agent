@@ -543,32 +543,14 @@ describe("the loop guard", () => {
 });
 
 describe("background processes", () => {
-  /// The model was told at the start of its round; the reader sees the same.
-  test("each ended process is a block of its own, carrying the process", () => {
-    const state = run([
-      ev({
-        type: "processesEnded",
-        seq: 1,
-        payload: {
-          processes: [
-            { id: 2, command: "npm run dev", cwd: ".", state: { state: "exited", code: 1 } },
-            { id: 3, command: "tail -f log", cwd: ".", state: { state: "stopped" } },
-          ],
-        },
-      }),
-    ]);
-    expect(state.blocks).toEqual([
-      {
-        kind: "processEnded",
-        id: "ended:0",
-        process: { id: 2, command: "npm run dev", cwd: ".", state: { state: "exited", code: 1 } },
-      },
-      {
-        kind: "processEnded",
-        id: "ended:1",
-        process: { id: 3, command: "tail -f log", cwd: ".", state: { state: "stopped" } },
-      },
-    ]);
+  /// A record saved while a process's end was still told at the next round
+  /// keeps its card: nothing produces that block any more, and the transcript
+  /// that holds one draws it all the same.
+  test("an ended process a saved record holds is still drawn", () => {
+    const ended = { id: 2, command: "npm run dev", cwd: ".", state: { state: "exited" as const, code: 1 } };
+    const state = restoredTurn([{ kind: "processEnded", id: "ended:0", process: ended }]);
+
+    expect(state.blocks).toEqual([{ kind: "processEnded", id: "ended:0", process: ended }]);
   });
 });
 

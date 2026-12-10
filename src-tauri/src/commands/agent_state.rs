@@ -555,6 +555,23 @@ mod tests {
         assert!(!session.is_changed());
     }
 
+    /// The turn ended, a window loaded the chat while its record was still to
+    /// be written there — nothing running, the count already its own — and
+    /// then the record took the turn. The mark the write leaves is what keeps
+    /// that window's copy from being taken as current.
+    #[test]
+    fn a_load_that_missed_the_turns_write_is_not_current() {
+        let session = SessionHandle::default();
+        session.mark_changed();
+        // The load, in that moment: it saw no turn running and its own count.
+        session.see_changed(session.changed_count(), false);
+        assert!(!session.is_changed());
+
+        // The record now holds the turn.
+        session.mark_changed();
+        assert!(session.is_changed(), "the window's copy is older than the record it was given");
+    }
+
     /// A late call for an older turn must not take the newer one's place in
     /// the journal, and a turn is journaled once.
     #[test]
