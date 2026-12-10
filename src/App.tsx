@@ -632,6 +632,7 @@ export default function App() {
             draftKey={chatDraftKey("agent", agent.chatId)}
             onStop={agent.cancel}
             running={agent.turn.status === "running"}
+            blocked={agent.compacting}
             conversation={conversation.value}
             onConversation={pickConversation}
             unattended={approval.unattended}
