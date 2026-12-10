@@ -231,7 +231,7 @@ impl Processes {
                 None => false,
             };
             // ponytail: the tail of a stopped process may miss what was still in its pipes; the file has it
-            let ended = (stopped && by_user).then(|| ended(entry, Ended::StoppedByUser)).flatten();
+            let ended = (stopped && by_user).then(|| tell(entry, Ended::StoppedByUser)).flatten();
             (entry.info.clone(), stopped, ended)
         };
         if stopped {
@@ -290,7 +290,7 @@ impl Processes {
             file.write(backlog);
             Arc::new(Mutex::new(file))
         });
-        registry.entries.push(Entry { info: info.clone(), child: Some(child), buffer, streams: 2, file: file.clone(), chat: owner.chat.map(str::to_string), workspace: owner.workspace.map(Path::to_path_buf) });
+        registry.entries.push(Entry { info: info.clone(), child: Some(child), buffer, streams: 2, file, chat: owner.chat.map(str::to_string), workspace: owner.workspace.map(Path::to_path_buf) });
         watch(&self.registry, &self.changed, &self.log, id);
 
         // Forget the oldest finished ones past the limit.
@@ -324,7 +324,7 @@ fn how_it_ended(state: ProcessState) -> Option<Ended> {
 
 /// What the chat that started an ended process is to be told; `None` for one
 /// outside a chat, which has nobody to tell.
-fn ended(entry: &Entry, how: Ended) -> Option<ProcessEnded> {
+fn tell(entry: &Entry, how: Ended) -> Option<ProcessEnded> {
     let chat = entry.chat.clone()?;
     let output_file = entry.file.as_ref().map(|file| lock(file).path().to_path_buf());
     Some(ProcessEnded { chat, info: entry.info.clone(), ended: how, tail: entry.buffer.tail(TAIL_BYTES).to_string(), output_file })
@@ -551,7 +551,7 @@ fn watch(registry: &Arc<Mutex<Registry>>, changed: &ProcessEventSink, log: &Arc<
             // nobody to tell.
             let ended = {
                 let mut registry = lock(&registry);
-                registry.entry(id).ok().and_then(|entry| how_it_ended(entry.info.state).and_then(|how| ended(entry, how)))
+                registry.entry(id).ok().and_then(|entry| how_it_ended(entry.info.state).and_then(|how| tell(entry, how)))
             };
             if let Some(ended) = ended {
                 (changed)(ProcessEvent::Ended(ended));
