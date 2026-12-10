@@ -28,7 +28,7 @@ use crate::domain::tools::{CodeSearchFn, Task, ToolPreview, ToolScope};
 use crate::domain::next_prompt::{self};
 use crate::domain::turn::{
     ChatEventPayload, ChatEventSink, ChatStreamOutcome, ChatTurnEvent, PausedTurn, PendingApproval, PendingToolCall, SteeringNote,
-    ToolCallDecision, TurnFailure, TurnRecovery,
+    ToolCallDecision, TurnBusy, TurnFailure, TurnRecovery,
 };
 use crate::services::ai_tools::preview;
 use crate::services::llm_chat::{self, Turn, TurnError};
@@ -166,10 +166,21 @@ pub async fn chat_start<R: Runtime>(
     let state = state.inner().clone();
     let (workspace, worktree_base) = state.chat_workspace_in(&chat_id, workspace.as_deref())?;
     let session = state.session(&chat_id);
+    // The agent went on with this chat on its own, and this window has not
+    // seen it: the history it holds is older than the record's, and a start
+    // from here would send the old one and save over the new.
+    if session.is_changed() {
+        return Err(ChatTurnError::Message(TurnBusy::Changed.into()));
+    }
     // Admission before anything about the session is touched: a refused
     // start must leave the running turn's stop flag and journal alone.
     let running = state.begin_running(&chat_id, parallel_limit(), &workspace)?;
     state.still_open(&workspace)?;
+    // The user wrote: turns this chat starts on its own count from zero, and
+    // what their cap held goes out.
+    if let Some(wake) = app.try_state::<Arc<crate::services::wake::Wake>>() {
+        wake.user_turn(&chat_id);
+    }
     // An unsaved chat stays in this folder when the window moves to another.
     session.home.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(|| workspace.clone());
     // A stray stop from a turn that already finished must not end this one
@@ -201,6 +212,9 @@ pub async fn chat_resume<R: Runtime>(
     let state = state.inner().clone();
     let (workspace, worktree_base) = state.chat_workspace(&chat_id)?;
     let session = state.session(&chat_id);
+    if session.is_changed() {
+        return Err(ChatTurnError::Message(TurnBusy::Changed.into()));
+    }
     // The question is answered: the wait ends when the turn runs, and a refused
     // admission gives the whole card back — the checkpoint with the journal id
     // its resume writes on.
@@ -532,7 +546,7 @@ pub(crate) fn parallel_limit() -> u32 {
 /// `running` is the admission the caller took before touching the session;
 /// the guard lives here until the turn ends and clears the mark on any way
 /// out — finished, paused, stopped, refused or lost to a panicked thread.
-async fn run_off_the_event_loop<R, F>(
+pub(super) async fn run_off_the_event_loop<R, F>(
     app: AppHandle<R>,
     state: Arc<AgentState>,
     session: Arc<SessionHandle>,
@@ -580,6 +594,9 @@ where
         })),
         // Built on the turn's thread below: its count is read from the store.
         journal: None,
+        background: app
+            .try_state::<Arc<crate::services::llm_chat::background_helpers::BackgroundHelpers>>()
+            .map(|helpers| Arc::clone(&helpers)),
     };
 
     tauri::async_runtime::spawn_blocking(move || {
@@ -1551,6 +1568,85 @@ mod tests {
             });
             assert_eq!(crate::testing::chat_tokens("c1"), 12);
             assert_eq!(crate::testing::chat_tokens("c2"), 12);
+        });
+    }
+
+    /// The user's message releases what the cap on woken turns held: the
+    /// wake goes out once the turn it started has ended.
+    #[test]
+    fn a_users_message_releases_a_wake_the_cap_held() {
+        crate::testing::with_app_dir("cmd-user-turn-wake", || {
+            use crate::domain::wake::{Finished, Outcome, WakeError, WakePort};
+            let provider = HeldProvider::start();
+            provider.install();
+            let state = state();
+            state.set_workspace_for_test(crate::infra::paths::canonicalize_plain(&temp_dir("cmd-user-turn-wake-ws")).unwrap());
+            let app = tauri::test::mock_app();
+            app.manage(Arc::clone(&state));
+            // An executor that keeps what it is asked to start, and reads
+            // whether the chat is free as the app's adapter does.
+            struct Recorder(Arc<AgentState>, Arc<Mutex<Vec<String>>>);
+            impl WakePort for Recorder {
+                fn busy(&self, chat: &str) -> bool {
+                    let session = self.0.session(chat);
+                    session.is_running() || session.is_paused()
+                }
+                fn unsettled(&self, _: &str) -> bool {
+                    false
+                }
+                fn offer(&self, chat: &str, _: &str, _: crate::domain::wake::Notice) -> Result<String, WakeError> {
+                    Ok(format!("{chat}/wake-1"))
+                }
+                fn taken(&self, _: &str) -> bool {
+                    false
+                }
+                fn withdraw(&self, _: &str) -> bool {
+                    true
+                }
+                fn start(&self, _: &str, note: &str, _notice: crate::domain::wake::Notice) -> Result<(), WakeError> {
+                    self.1.lock().unwrap().push(note.to_string());
+                    Ok(())
+                }
+            }
+            let told = Arc::new(Mutex::new(Vec::new()));
+            let wake = Arc::new(
+                crate::services::wake::Wake::paced(
+                    Arc::new(Recorder(Arc::clone(&state), Arc::clone(&told))),
+                    std::time::Duration::from_millis(5),
+                    std::time::Duration::from_millis(50),
+                    std::time::Duration::from_millis(5),
+                )
+                .expect("the wake thread starts"),
+            );
+            app.manage(Arc::clone(&wake));
+            let until = |n: usize| {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+                while told.lock().unwrap().len() < n && std::time::Instant::now() < deadline {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                told.lock().unwrap().len()
+            };
+            // A few looks of the executor, for what must not have happened.
+            let settles = || {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                told.lock().unwrap().len()
+            };
+            // The cap is reached, and one more wake is held.
+            for agent in 1..=crate::domain::wake::MAX_WOKEN_TURNS {
+                wake.finished(Finished { chat: "c1".into(), agent, task: "where is X".into(), outcome: Outcome::Answered(format!("answer {agent}")) });
+                assert_eq!(until(agent as usize), agent as usize, "wake {agent}");
+            }
+            wake.finished(Finished { chat: "c1".into(), agent: 4, task: "where is X".into(), outcome: Outcome::Answered("answer 4".into()) });
+            assert_eq!(settles(), 3, "the cap holds the fourth");
+
+            let handle = app.handle().clone();
+            let turn = std::thread::spawn(move || start_turn(&handle, "c1", "t1", "mine"));
+            provider.wait_request();
+            assert_eq!(settles(), 3, "the user's turn is running: the wake waits for it");
+            provider.open();
+            assert!(turn.join().expect("the turn's thread").is_ok());
+            assert_eq!(until(4), 4);
+            assert!(told.lock().unwrap()[3].contains("answer 4"));
         });
     }
 

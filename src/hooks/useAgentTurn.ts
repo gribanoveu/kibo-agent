@@ -3,6 +3,7 @@ import { dropOpen, writtenChecklist, writtenPlan } from "../lib/plan";
 import { branchAt, branchPoints } from "../lib/branch";
 import { changesFrom, rewoundNotice } from "../lib/rewind";
 import {
+  adoptTurn,
   alwaysAllow,
   asTurnFailure,
   branchSummary,
@@ -14,6 +15,7 @@ import {
   type FileRewind,
   type LlmMessage,
   onTurnEvent,
+  onTurnStarted,
   resumeChat,
   rewindApply,
   rewindPreview,
@@ -25,6 +27,7 @@ import {
   type TurnFailure,
 } from "../lib/chat";
 import type { ImagePart } from "../lib/images";
+import type { WokenNotice } from "../lib/chatTurnReducer";
 import { answerMcpQuestion, type McpAnswer } from "../lib/mcp";
 import { useChatTokens, useSubagentTokens } from "./useChatTokens";
 import { generateChatTitle, journalBlocks, loadChat, logNextPrompt, nextPromptSent, saveChat, setChatModel, type ChatModel, type ChatRecord, type PausedCard } from "../lib/savedChats";
@@ -34,6 +37,7 @@ import {
   acceptOutcome,
   appendNotice,
   appendUserMessage,
+  beginAdopted,
   clearApproval,
   compactionEnded,
   compactionStarted,
@@ -43,7 +47,7 @@ import {
   type TurnState,
 } from "../lib/chatTurnReducer";
 import type { ChatActivity } from "../types";
-import { errorText } from "../lib/i18n";
+import { errorText, isUiError } from "../lib/i18n";
 
 // Every open conversation has its own session. The active one is drawn; the
 // others keep their subscriptions, histories and queues, and save themselves.
@@ -109,7 +113,16 @@ type Session = {
    * save folds that turn: a fresh id would journal the history twice.
    */
   pausedTurnId: string | null;
+  /**
+   * The agent went on with this chat on its own, and this window has not seen
+   * it: what it holds is older than the record. The backend refuses its starts
+   * and saves until the chat is opened again — and then it is read afresh.
+   */
+  stale: boolean;
 };
+
+/** Whether a refusal says the agent went on with this chat on its own. */
+const isChanged = (e: unknown) => isUiError(e) && e.code === "turn.changed";
 
 const fresh = (key: string = crypto.randomUUID()): Session => ({
   key,
@@ -142,6 +155,7 @@ const fresh = (key: string = crypto.randomUUID()): Session => ({
   folder: null,
   chatModel: null,
   pausedTurnId: null,
+  stale: false,
 });
 
 const restored = (record: ChatRecord, paused?: PausedCard | null): Session => {
@@ -398,6 +412,7 @@ export function useAgentTurn({
           })
           .catch((e) => {
             session.error = errorText(e);
+            session.stale ||= isChanged(e);
             changed(session);
           }),
       );
@@ -430,6 +445,7 @@ export function useAgentTurn({
           .then(() => savedRef.current?.())
           .catch((e) => {
             session.error = errorText(e);
+            session.stale ||= isChanged(e);
             changed(session);
           }),
       );
@@ -556,6 +572,13 @@ export function useAgentTurn({
         await listen(session, id);
         finish(session, await startChat(id, session.key, session.history, session.todos, session.plan, session.folder));
       } catch (e) {
+        const refused = isChanged(e);
+        session.stale ||= refused;
+        // The backend did not start it: the chat went on without this window,
+        // and the record says nothing of this message. It goes back to the
+        // box — the chat is read afresh when it is opened again, and what
+        // only this window holds would not come back with it.
+        if (refused) giveBackRef.current?.(text, images);
         fail(session, asTurnFailure(e));
       }
     },
@@ -606,7 +629,7 @@ export function useAgentTurn({
     async (id: string) => {
       const request = ++openRequest.current;
       const existing = sessions.current.get(id);
-      if (existing) {
+      if (existing && !existing.stale) {
         activate(existing);
         return true;
       }
@@ -617,7 +640,9 @@ export function useAgentTurn({
         if (request !== openRequest.current || openLoads.current.get(id) !== request) return true;
         openLoads.current.delete(id);
         // Two clicks may have loaded the same chat together; keep only one.
-        const session = sessions.current.get(id) ?? restored(record, paused);
+        // What this window held of a chat the agent went on with is older
+        // than the record: the record replaces it.
+        const session = existing?.stale ? restored(record, paused) : sessions.current.get(id) ?? restored(record, paused);
         sessions.current.set(id, session);
         activate(session);
       } catch (e) {
@@ -630,6 +655,87 @@ export function useAgentTurn({
     },
     [activate, changed],
   );
+
+  /** Takes over a turn the app started on its own — something it left
+      running has finished, and the agent goes on with what it was doing.
+
+      A chat this window has not opened is loaded, not shown: a turn nobody
+      asked for must not take the user off the chat they are in. The sidebar
+      says that chat is working, and that it has finished. */
+  const adopt = useCallback(
+    async (chatId: string, id: string, notice: WokenNotice) => {
+      let session = sessions.current.get(chatId);
+      if (!session || session.stale) {
+        try {
+          const { record, paused } = await loadChat(chatId);
+          // A chat the agent went on with is read afresh, as `open` reads it.
+          session = session?.stale ? restored(record, paused) : sessions.current.get(chatId) ?? restored(record, paused);
+          sessions.current.set(chatId, session);
+        } catch {
+          // No chat to take over here: the backend starts the turn itself.
+          return;
+        }
+      }
+      // Busy since the offer — the user wrote, or the turn is already ours.
+      if (session.turn.status === "running" || session.turn.status === "awaitingApproval") return;
+      const before = session.turn;
+      // What the window still owes the record, should the backend refuse.
+      const was = { unsaved: session.unsaved, lastTurn: session.lastTurn, error: session.error, turnStart: session.turnStart, pausedTurnId: session.pausedTurnId };
+      session.error = null;
+      session.unsaved = true;
+      session.turnStart = before.blocks.length;
+      // The turn's id is the backend's: its events come under it, and the
+      // save that ends it folds that turn's journal.
+      session.pausedTurnId = id;
+      session.lastTurn = null;
+      setTurn(session, (state) => beginAdopted(state, notice));
+      changed(session, true);
+      try {
+        // Subscribed before asking: an event sent before the call would be lost.
+        await listen(session, id);
+        finish(session, await adoptTurn(id));
+      } catch (e) {
+        const failure = asTurnFailure(e);
+        if (failure.recovery) {
+          // The turn ran and failed on the way: its work is kept, as a
+          // failed turn of the user's is.
+          fail(session, failure);
+          return;
+        }
+        // Refused: the backend did not wait for this window — it started the
+        // turn on its own, and saves it itself — or the chat went busy.
+        // Nothing of it is drawn here until the chat is opened again, and
+        // what the window owed the record before is still owed.
+        stop(session);
+        session.pending = [];
+        session.unsaved = was.unsaved;
+        session.lastTurn = was.lastTurn;
+        session.error = was.error;
+        session.turnStart = was.turnStart;
+        session.pausedTurnId = was.pausedTurnId;
+        // A window that has not seen what the chat went on with without it
+        // is told so: the chat is read afresh when it is next opened or
+        // taken over.
+        session.stale ||= isChanged(e);
+        setTurn(session, () => before);
+        changed(session, true);
+      }
+    },
+    [setTurn, listen, finish, fail, stop, changed],
+  );
+
+  useEffect(() => {
+    let live = true;
+    let off: (() => void) | null = null;
+    void onTurnStarted(({ chatId, turnId, subject, count, processes }) => void adopt(chatId, turnId, { subject, count, processes })).then((un) => {
+      if (live) off = un;
+      else un();
+    });
+    return () => {
+      live = false;
+      off?.();
+    };
+  }, [adopt]);
 
   const reset = useCallback(() => {
     active.current.journaled = null;
@@ -726,6 +832,7 @@ export function useAgentTurn({
         finish(session, await resumeChat(id, session.key, checkpoint, decisions, plan));
       } catch (e) {
         const failure = asTurnFailure(e);
+        session.stale ||= isChanged(e);
         if (failure.recovery) {
           // The turn ran past the card and then failed: its work is kept and
           // the card goes — deciding it again would run those calls twice.

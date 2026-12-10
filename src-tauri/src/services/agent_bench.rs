@@ -395,7 +395,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         skills: &[],
         rules: &rules,
         frozen: None,
-        log_call: &log_call,
+        log_call: Arc::new(log_call),
         plan: None,
         worktree_of: None,
         chat_head: None,
@@ -412,6 +412,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         deepseek: None,
         features: Default::default(),
         fork: false,
+        background: None,
         markers: Some(&markers),
         journal: None,
     };

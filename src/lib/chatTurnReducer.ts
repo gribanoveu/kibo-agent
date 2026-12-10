@@ -41,7 +41,9 @@ export type Block =
   | { kind: "notice"; id: string; text: string; code?: MessageKey | PluralBase; count?: number; params?: Record<string, string | number> }
   /** A pass folding older history into a summary: under way, done, or given up on. */
   | { kind: "compaction"; id: string; status: "running" | "done" | "failed"; folded?: number }
-  /** A background process ended — what the model was told at its round, drawn as a card. */
+  /** A background process ended — a card under the notice of a turn the app
+      started on its own, in the window's transcript (`beginAdopted`) and in
+      the record the backend saves when no window took the turn. */
   | { kind: "processEnded"; id: string; process: ProcessInfo }
   /** A Prototype chat's folder put back to version `from`, now kept as `version`;
       `before` is the version the folder was kept as first, when it had changed. */
@@ -144,6 +146,46 @@ export function liveSpeed(state: TurnState, now: number): number | null {
 }
 
 /**
+ * The notice a turn the app started on its own opens with. It is also what
+ * counts that turn — the place of the question it has none of.
+ */
+export const WOKEN = "ui.chat.woken";
+
+/** What finished, as the backend names it in the offer of a turn. */
+export type WokenSubject = "helpers" | "processes" | "both";
+
+/** What a turn nobody asked for says it was woken by. */
+export type WokenNotice = {
+  subject: WokenSubject;
+  count: number;
+  /** The processes that ended: a card of each goes under the notice. */
+  processes?: ProcessInfo[];
+};
+
+/**
+ * The catalog entry of that notice. A name this build does not know — a newer
+ * backend — says what it has always said: a helper finished.
+ */
+export function wokenCode(subject: WokenSubject): MessageKey | PluralBase {
+  switch (subject) {
+    case "processes":
+      return "ui.chat.wokenProcess";
+    case "both":
+      return "ui.chat.wokenMixed";
+    default:
+      return WOKEN;
+  }
+}
+
+/** What opens a turn: the user's question, or the notice of one nobody asked for. */
+function opensTurn(block: Block): boolean {
+  return block.kind === "user" || (block.kind === "notice" && WOKEN_NOTICES.includes(block.code as MessageKey | PluralBase));
+}
+
+/** Every notice a turn nobody asked for may open with. */
+const WOKEN_NOTICES: (MessageKey | PluralBase)[] = [WOKEN, "ui.chat.wokenProcess", "ui.chat.wokenMixed"];
+
+/**
  * Stops the clock: the time since `runningSince` is added to the message that
  * started the turn. Every way a stretch of work ends goes through here — a
  * pause for approval, the end, a failure.
@@ -152,6 +194,9 @@ function stopClock(state: TurnState, now: number): TurnState {
   if (state.runningSince === null) return state;
   const spent = Math.max(0, now - state.runningSince);
   const at = state.blocks.map((b) => b.kind).lastIndexOf("user");
+  // A turn the app started on its own was asked for by nobody: its time goes
+  // on no message, and on the one before it would be a lie about that one.
+  if (state.blocks.map(opensTurn).lastIndexOf(true) !== at) return { ...state, runningSince: null };
   const blocks = state.blocks.map((block, i) =>
     i === at && block.kind === "user" ? { ...block, workedMs: (block.workedMs ?? 0) + spent } : block,
   );
@@ -161,6 +206,45 @@ function stopClock(state: TurnState, now: number): TurnState {
 /** The turn ended without an outcome — it failed on the way. */
 export function endTurn(state: TurnState, now = Date.now()): TurnState {
   return { ...compactionEnded(stopClock(state, now), null), status: "done" };
+}
+
+/**
+ * A turn the app started on its own, which this window took over: something
+ * it left running has finished, and the agent goes on with its work. No
+ * question opens it, so a notice says why the agent is speaking — and that
+ * notice takes the question's place in counting the turn, or this answer
+ * would join the paragraph the turn before left.
+ *
+ * `notice` names what finished — a helper, a background process, or both —
+ * and how many; each ended process draws its card under the notice, as the
+ * plaque and the Terminal tab draw it. The event cursor starts again, as it
+ * does for any turn.
+ */
+export function beginAdopted(state: TurnState, notice: WokenNotice = { subject: "helpers", count: 1 }, now = Date.now()): TurnState {
+  const processes = notice.processes ?? [];
+  const opened = appendNotice(
+    {
+      ...state,
+      status: "running",
+      runningSince: now,
+      lastSeq: 0,
+      buffered: [],
+      estimate: null,
+      spent: 0,
+    },
+    {
+      code: wokenCode(notice.subject),
+      count: notice.count,
+      // One process is named by its number in the line, as the plaque does.
+      ...(processes.length === 1 ? { params: { process: processes[0].id } } : {}),
+    },
+  );
+  // What the turn was told about, under the line that says why it spoke.
+  const from = opened.blocks.length;
+  return {
+    ...opened,
+    blocks: [...opened.blocks, ...processes.map((process, at) => ({ kind: "processEnded" as const, id: `ended:${from + at}`, process }))],
+  };
 }
 
 /** A summary of the older history has been asked for: a card, under way. */
@@ -458,20 +542,6 @@ function applyEvent(state: TurnState, event: TurnEvent, now: number, model?: str
         params: { tool: event.payload.tool },
       });
 
-    case "processesEnded":
-      // What the model was just told, said to the reader too.
-      return {
-        ...state,
-        blocks: [
-          ...state.blocks,
-          ...event.payload.processes.map((process, at) => ({
-            kind: "processEnded" as const,
-            id: `ended:${state.blocks.length + at}`,
-            process,
-          })),
-        ],
-      };
-
     case "steeringApplied":
       return {
         ...state,
@@ -630,7 +700,7 @@ function setText(
  * it, including the ones restored from disk.
  */
 function textId(state: TurnState, kind: "message" | "reasoning", round: number) {
-  const turn = state.blocks.filter((block) => block.kind === "user").length;
+  const turn = state.blocks.filter(opensTurn).length;
   return `turn:${turn}:round:${round}:${kind}`;
 }
 

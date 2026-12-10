@@ -253,7 +253,7 @@ fn run_task(session: &LlmSession, clusters: &Arc<Clusters>, task: &Task, run: us
         approval: &approval,
         events: &events,
         cancelled: &cancelled,
-        log_call: &log_call,
+        log_call: Arc::new(log_call),
         board: None,
         mongo: None,
         deepseek: None,

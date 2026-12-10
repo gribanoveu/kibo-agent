@@ -221,6 +221,16 @@ pub enum TurnBusy {
     Waiting,
     #[error("{running} turns are already running — the parallel-turns limit. Wait for one to finish, or raise the limit in Settings")]
     LimitReached { running: u32 },
+    /// The agent went on with this chat on its own, and the window asking has
+    /// not seen it: what it holds of the chat is older than the record.
+    #[error("the agent went on with this chat on its own — reopen the chat to see what it did")]
+    Changed,
+}
+
+impl TurnBusy {
+    /// The parallel limit's code, for a caller that holds only the `UiError`
+    /// a refused admission hands back.
+    pub const LIMIT: &'static str = "turn.limit";
 }
 
 impl crate::domain::ui_text::UiText for TurnBusy {
@@ -228,14 +238,15 @@ impl crate::domain::ui_text::UiText for TurnBusy {
         match self {
             Self::Running => "turn.busy",
             Self::Waiting => "turn.waiting",
-            Self::LimitReached { .. } => "turn.limit",
+            Self::LimitReached { .. } => Self::LIMIT,
+            Self::Changed => "turn.changed",
         }
     }
 
     fn params(&self) -> Vec<(&'static str, String)> {
         match self {
             Self::LimitReached { running } => vec![("running", running.to_string())],
-            Self::Running | Self::Waiting => Vec::new(),
+            Self::Running | Self::Waiting | Self::Changed => Vec::new(),
         }
     }
 }
@@ -243,7 +254,7 @@ impl crate::domain::ui_text::UiText for TurnBusy {
 #[cfg(test)]
 impl TurnBusy {
     pub fn ui_samples() -> Vec<Self> {
-        vec![Self::Running, Self::Waiting, Self::LimitReached { running: 2 }]
+        vec![Self::Running, Self::Waiting, Self::LimitReached { running: 2 }, Self::Changed]
     }
 }
 
@@ -445,11 +456,6 @@ pub enum ChatEventPayload {
         message: String,
         blocked: bool,
     },
-    /// Background processes ended while the model was not looking; it has
-    /// been told, and so is the transcript.
-    ProcessesEnded {
-        processes: Vec<crate::domain::background::ProcessInfo>,
-    },
     /// The model was told it is going round in circles
     /// (`domain::loop_guard`): the same call and result, or the same failure,
     /// several rounds running. Said to the reader too, since the note is in
@@ -489,6 +495,20 @@ pub enum ChatEventPayload {
     /// window's meter estimates it between turns — sent before each round so
     /// the meter fills while the turn works, not only once it ends.
     ContextEstimate(crate::domain::compaction::ContextUsage),
+    /// A turn the app is about to start on its own: something it left running
+    /// has answered. Outside any turn's sequence, like `CommandOutput` — it
+    /// is sent before the turn exists, and `turnId` is the one the turn will
+    /// run under. A window that takes the turn over subscribes to that id and
+    /// then asks for it; nobody has to. `subject` is what ended, which the
+    /// window's transcript names in its own language, and `processes` are the
+    /// ended processes themselves — a card of each is drawn under the notice.
+    #[serde(rename_all = "camelCase")]
+    TurnStarted {
+        chat_id: String,
+        subject: crate::domain::wake::Subject,
+        count: u32,
+        processes: Vec<crate::domain::background::ProcessInfo>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -451,7 +451,7 @@ mod definition_tests {
             ),
             ToolName::Explore => (
                 r#"{"task":"where is X"}"#,
-                vec![ToolCall::Explore(crate::domain::tools::ExploreArgs { task: "where is X".to_string(), fork: false })],
+                vec![ToolCall::Explore(crate::domain::tools::ExploreArgs { task: "where is X".to_string(), fork: false, background: false })],
             ),
             ToolName::Review => (
                 r#"{"from":"main","focus":"the loader"}"#,

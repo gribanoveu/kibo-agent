@@ -614,7 +614,8 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       const spent = result.tokens ? tokensSpent(result.tokens as AgentTokens) : "";
       const agent = num(result.agent);
       return {
-        name,
+        // A helper left running outlives the call: the row says it was started.
+        name: args.background === true ? t("ui.tool.exploreBackground") : name,
         arg: primaryArgument(block.name, args),
         meta:
           [

@@ -67,7 +67,7 @@ pub(super) fn unavailable() -> ToolError {
 pub(super) fn read_definition() -> LlmToolDefinition {
     LlmToolDefinition {
         name: "readOutput".to_string(),
-        description: "Read what a background process (started by runCommand with background: true) has written since you last read it — stdout and stderr together, in order — and whether it is still running or how it ended. Each call returns only new output. Check it after starting a server to see it came up, and before relying on it. To wait for a build or test run moved to the background, set waitSeconds rather than calling it again and again."
+        description: "Read what a background process (started by runCommand with background: true) has written since you last read it — stdout and stderr together, in order — and whether it is still running or how it ended. Each call returns only new output. Check it after starting a server to see it came up, and before relying on it. A process that ends starts a new turn of yours with what it left, so waiting for one is rarely needed; waitSeconds is for a process a later step of this turn depends on, rather than calling it again and again."
             .to_string(),
         parameters: serde_json::json!({
             "type": "object",

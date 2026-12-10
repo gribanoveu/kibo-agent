@@ -1,7 +1,7 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { Block } from "../lib/chatTurnReducer";
-import { rawError } from "../lib/i18n";
+import { isUiError, rawError } from "../lib/i18n";
 
 // When a conversation is written down, and with what. The interesting part is
 // not the call itself but its timing: a turn that ended is history, a turn
@@ -17,7 +17,8 @@ mock.module("@tauri-apps/api/core", () => ({
     const answer = results[command];
     // A function answers from what was sent, as the backend does.
     const result = typeof answer === "function" ? answer(args) : answer;
-    // Tauri rejects with the command's error string.
+    // Tauri rejects with the command's error string; a coded failure crosses as the object.
+    if (isUiError(result)) return Promise.reject(result);
     return result instanceof Error ? Promise.reject(result.message) : Promise.resolve(result ?? null);
   },
 }));
@@ -1980,9 +1981,12 @@ describe("parallel sessions", () => {
   test("a failed start closes its event subscription", async () => {
     results.chat_start = new Error("provider said no");
     const { result } = renderHook(() => useAgentTurn());
+    // The window's own ear for the turns the app starts on its own stays;
+    // the failed turn's is the one that must be gone.
+    const ears = listeners.size;
     await act(async () => result.current.send("task"));
     expect(result.current.turn.status).toBe("done");
-    expect(listeners.size).toBe(0);
+    expect(listeners.size).toBe(ears);
   });
 
   test("compaction ending in the background is not a finished turn", async () => {
@@ -2386,5 +2390,259 @@ describe("rewinding", () => {
     expect(rewoundNotice([file(null), file("expired"), file("changedSince")])).toBe(
       "Rewound to before this message — 1 file put back, 2 files left as they are",
     );
+  });
+});
+
+describe("a turn the app started on its own", () => {
+  const record = {
+    schemaVersion: 1,
+    id: "kept",
+    workspace: "/repo",
+    title: "t",
+    createdAt: 1,
+    updatedAt: 2,
+    messages: [{ role: "user", content: "hi" }],
+    blocks: [{ kind: "user", id: "user:0", text: "hi" }],
+    todos: [],
+    plan: null,
+  };
+  /** What the backend says before it starts the turn. */
+  const offered = () => emit({ turnId: "kept/wake-1", seq: 0, round: 0, type: "turnStarted", payload: { chatId: "kept", subject: "helpers", count: 1, processes: [] } });
+  const adoptCalls = () => calls.filter((call) => call.command === "chat_adopt_turn");
+
+  test("is taken over, drawn from its first event, and saved under the backend's turn", async () => {
+    results.chat_load = { record };
+    results.chat_adopt_turn = (args: Record<string, unknown>) => {
+      // Sent the moment the call is made: only a window that subscribed
+      // before asking sees it.
+      emit({ turnId: args.turnId, seq: 1, round: 1, type: "delta", payload: { delta: "it is in a.rs" } });
+      return {
+        status: "done",
+        value: {
+          text: "it is in a.rs",
+          truncated: false,
+          todos: [],
+          history: [...record.messages, { role: "user", content: "a helper answered" }, { role: "assistant", content: "it is in a.rs" }],
+        },
+      };
+    };
+    const { result } = renderHook(() => useAgentTurn());
+
+    await act(async () => {
+      offered();
+    });
+
+    expect(adoptCalls().map((call) => call.args)).toEqual([{ turnId: "kept/wake-1" }]);
+    await waitFor(() => expect(saved()).toHaveLength(1));
+    expect(saved()[0].args.turnId).toBe("kept/wake-1");
+    const blocks = saved()[0].args.blocks as Block[];
+    expect(blocks.map((b) => b.kind)).toEqual(["user", "notice", "message"]);
+    expect(blocks[1]).toMatchObject({ code: "ui.chat.woken", count: 1 });
+    expect((saved()[0].args.messages as unknown[]).at(-1)).toEqual({ role: "assistant", content: "it is in a.rs" });
+    // The chat was not open: it is loaded, and the user stays where they are.
+    expect(result.current.chatId).toBeNull();
+    expect(result.current.turn.status).toBe("idle");
+    expect(result.current.chatActivity.kept).toBe("finished");
+  });
+
+  test("is stopped by Stop, as any turn", async () => {
+    results.chat_load = { record };
+    results.chat_adopt_turn = () => new Promise(() => {});
+    const { result } = renderHook(() => useAgentTurn());
+    await act(async () => {
+      await result.current.open("kept");
+    });
+
+    await act(async () => {
+      offered();
+    });
+    expect(result.current.turn.status).toBe("running");
+
+    await act(async () => {
+      await result.current.cancel();
+    });
+    expect(calls.find((call) => call.command === "chat_cancel")?.args).toEqual({ chatId: "kept" });
+  });
+
+  test("pauses on its card and resumes under the backend's turn", async () => {
+    results.chat_load = { record };
+    results.chat_adopt_turn = {
+      status: "pendingApproval",
+      value: {
+        history: [],
+        round: 1,
+        budgetUsed: 0,
+        eventSeq: 0,
+        calls: [{ id: "w1", name: "writeFile", arguments: "{}", requiresConfirmation: true }],
+        todos: [],
+        reads: {},
+      },
+    };
+    results.chat_resume = { status: "done", value: { text: "wrote it", truncated: false, todos: [], history: [] } };
+    const { result } = renderHook(() => useAgentTurn());
+    await act(async () => {
+      await result.current.open("kept");
+    });
+
+    await act(async () => {
+      offered();
+    });
+    expect(result.current.turn.status).toBe("awaitingApproval");
+
+    await act(async () => {
+      await result.current.decide([{ id: "w1", approved: true }]);
+    });
+    expect(calls.find((call) => call.command === "chat_resume")?.args.turnId).toBe("kept/wake-1");
+    await waitFor(() => expect(saved()).toHaveLength(1));
+    expect(saved()[0].args.turnId).toBe("kept/wake-1");
+  });
+
+  /// The backend waits for a window for a while, then runs the turn itself.
+  test("a window the backend did not wait for is left as it was", async () => {
+    results.chat_load = { record };
+    results.chat_adopt_turn = new Error("the chat is busy");
+    const { result } = renderHook(() => useAgentTurn());
+    await act(async () => {
+      await result.current.open("kept");
+    });
+
+    await act(async () => {
+      offered();
+    });
+
+    expect(result.current.turn.status).toBe("done");
+    expect(result.current.turn.blocks).toEqual(record.blocks);
+    expect(result.current.error).toBeNull();
+    expect(saved()).toHaveLength(0);
+  });
+
+  test("is not taken over while the chat is busy with a turn of the user's", async () => {
+    results.chat_load = { record };
+    results.chat_start = () => new Promise(() => {});
+    const { result } = renderHook(() => useAgentTurn());
+    await act(async () => {
+      await result.current.open("kept");
+    });
+    act(() => {
+      void result.current.send("go");
+    });
+    await waitFor(() => expect(result.current.turn.status).toBe("running"));
+
+    await act(async () => {
+      offered();
+    });
+    expect(adoptCalls()).toEqual([]);
+  });
+
+  /// The offer can reach the window between a turn's end and the render that
+  /// saves it; a refusal must leave that save to happen.
+  test("a refusal leaves a turn that is not saved yet to be saved", async () => {
+    results.chat_load = { record };
+    results.chat_start = done("first answer");
+    results.chat_adopt_turn = new Error("the chat is busy");
+    const { result } = renderHook(() => useAgentTurn());
+    await act(async () => {
+      await result.current.open("kept");
+    });
+
+    // Outside `act`: the turn ends, and the offer arrives before React has
+    // run the effect that saves it.
+    await result.current.send("hi");
+    expect(saved()).toHaveLength(0);
+    offered();
+    await act(async () => {});
+
+    expect(adoptCalls()).toHaveLength(1);
+    expect(result.current.turn.status).toBe("done");
+    expect(saved()).toHaveLength(1);
+    expect((saved()[0].args.messages as unknown[]).at(-1)).toEqual({ role: "assistant", content: "first answer" });
+    // The row of the prompt that turn answered is still to be written.
+    expect(calls.some((call) => call.command === "next_prompt_log" && call.args.user === "hi")).toBe(true);
+  });
+
+  test("a window that has not seen what the chat went on with is told so, and reads the chat afresh", async () => {
+    results.chat_load = { record };
+    results.chat_adopt_turn = { code: "turn.changed", params: {}, message: "reopen the chat" };
+    const { result } = renderHook(() => useAgentTurn());
+    await act(async () => {
+      await result.current.open("kept");
+    });
+
+    const before = result.current.turn;
+    await act(async () => {
+      offered();
+    });
+    expect(adoptCalls()).toHaveLength(1);
+    expect(result.current.turn.status).toBe(before.status);
+    expect(result.current.turn.blocks).toEqual(record.blocks);
+
+    await act(async () => {
+      await result.current.open("kept");
+    });
+    expect(calls.filter((call) => call.command === "chat_load")).toHaveLength(2);
+  });
+});
+
+describe("a chat the agent went on with on its own", () => {
+  const changed = {
+    code: "turn.changed",
+    params: {},
+    message: "the agent went on with this chat on its own — reopen the chat to see what it did",
+  };
+  const record = (text: string) => ({
+    schemaVersion: 1,
+    id: "kept",
+    workspace: "/repo",
+    title: "t",
+    createdAt: 1,
+    updatedAt: 2,
+    messages: [{ role: "user", content: "hi" }],
+    blocks: [{ kind: "user", id: "user:0", text }],
+    todos: [],
+    plan: null,
+  });
+
+  test("is not written over by the window's older copy, and is read again when reopened", async () => {
+    results.chat_load = { record: record("before") };
+    const { result } = renderHook(() => useAgentTurn());
+    await act(async () => {
+      await result.current.open("kept");
+    });
+    // The agent went on with the chat: what the backend answers now.
+    results.chat_load = { record: record("after") };
+    results.chat_start = changed;
+    results.chat_save = changed;
+
+    await act(async () => {
+      await result.current.send("and now?");
+    });
+    await waitFor(() => expect(result.current.error).toContain("reopen the chat"));
+    expect(calls.some((call) => call.command === "chat_start")).toBe(true);
+
+    await act(async () => {
+      await result.current.open("kept");
+    });
+    expect(calls.filter((call) => call.command === "chat_load")).toHaveLength(2);
+    expect(result.current.turn.blocks).toEqual(record("after").blocks);
+    expect(result.current.error).toBeNull();
+  });
+
+  /// The message the backend refused never reached the model, and the record
+  /// says nothing of it: reopening the chat would take it with the copy the
+  /// record replaces. It goes back to the box, the pictures that went with it too.
+  test("hands the message that never went back to the box", async () => {
+    results.chat_load = { record: record("before") };
+    results.chat_start = changed;
+    const back: [string, unknown[]][] = [];
+    const { result } = renderHook(() => useAgentTurn({ onGiveBack: (text, images) => back.push([text, images ?? []]) }));
+    await act(async () => {
+      await result.current.open("kept");
+    });
+
+    const picture = { mediaType: "image/png" as const, data: "PNG", width: 2, height: 2 };
+    await act(async () => {
+      await result.current.send("and now?", undefined, [picture]);
+    });
+    expect(back).toEqual([["and now?", [picture]]]);
   });
 });

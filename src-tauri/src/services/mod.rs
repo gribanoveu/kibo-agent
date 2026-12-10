@@ -44,3 +44,4 @@ pub mod meeting_notes;
 pub mod mongo;
 pub mod pull_requests;
 pub mod app_update;
+pub mod wake;

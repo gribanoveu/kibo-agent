@@ -4,7 +4,7 @@
 use crate::domain::turn::TurnBusy;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 
@@ -45,6 +45,11 @@ pub(crate) struct SessionHandle {
     /// again, reloaded, restarted after its webview died), and the question
     /// has to be findable by the next one (`chat_load`).
     pub(super) paused: Mutex<Option<PausedTurn>>,
+    /// How many turns of this chat ran without a window, and how many of them
+    /// a window has loaded. What a window holds is current while the two are
+    /// equal; a turn that starts after the load is counted by neither.
+    pub(super) changed: AtomicU64,
+    pub(super) seen: AtomicU64,
     /// The folder an unsaved chat's first turn started in (F-8.7): until its
     /// record names it, the chat belongs there, not to whichever folder the
     /// window has made active since — its first save, its "always allow",
@@ -98,6 +103,30 @@ impl SessionHandle {
     /// stop: the four ways a card goes.
     pub(super) fn set_paused(&self, turn: Option<PausedTurn>) {
         *self.paused.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = turn;
+    }
+
+    /// A turn of this chat ran with no window to draw it.
+    pub(super) fn mark_changed(&self) {
+        self.changed.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// How many such turns there have been, for a load to compare against.
+    pub(super) fn changed_count(&self) -> u64 {
+        self.changed.load(Ordering::SeqCst)
+    }
+
+    /// Whether a turn ran without a window since this chat was last loaded.
+    pub(super) fn is_changed(&self) -> bool {
+        self.changed.load(Ordering::SeqCst) != self.seen.load(Ordering::SeqCst)
+    }
+
+    /// A window has loaded the chat. What it holds is current when no turn
+    /// without a window was running; one that has started since `as_of` was
+    /// read is counted by neither, and stays a difference.
+    pub(super) fn see_changed(&self, as_of: u64, running: bool) {
+        if !running {
+            self.seen.store(as_of, Ordering::SeqCst);
+        }
     }
 
     // The next-prompt journal's side of a turn. A poisoned lock costs the
@@ -175,6 +204,10 @@ pub struct AgentState {
     /// settings as well: this is the copy turns read, that is the one that
     /// outlives the app.
     pub(super) mode: Mutex<PickedMode>,
+    /// The helpers left running after their turn ended, which read their
+    /// folders still. Set once the app is built, as a helper is started
+    /// through the app's state.
+    pub(super) helpers: std::sync::OnceLock<Arc<crate::services::llm_chat::background_helpers::BackgroundHelpers>>,
 }
 
 impl AgentState {
@@ -249,12 +282,24 @@ impl AgentState {
         }
     }
 
+    /// The helpers left running after their turn ended, told once at startup.
+    pub(crate) fn attach_helpers(&self, helpers: Arc<crate::services::llm_chat::background_helpers::BackgroundHelpers>) {
+        let _ = self.helpers.set(helpers);
+    }
+
+    /// A helper left running reads its folder as a turn does, so it holds it
+    /// the same way; `around` is what the nested rule is for there.
+    fn a_helper_holds(&self, root: &std::path::Path, around: bool) -> bool {
+        self.helpers.get().is_some_and(|helpers| helpers.holds(root, around))
+    }
+
     /// Automatic cleanup never removes a checkout another turn is still using.
     /// A turn holds its folder, the folders around it and the ones inside it:
     /// `/repo` and `/repo/packages/x` open together share files and one git
     /// index, and a checkout in one changes the tree under the other's turn.
+    /// So does a helper left running.
     pub(crate) fn root_is_idle(&self, workspace: &std::path::Path) -> bool {
-        !self.any_running(|running| running.starts_with(workspace) || workspace.starts_with(running))
+        !self.any_running(|running| running.starts_with(workspace) || workspace.starts_with(running)) && !self.a_helper_holds(workspace, true)
     }
 
     fn any_running(&self, holds: impl Fn(&std::path::Path) -> bool) -> bool {
@@ -310,7 +355,7 @@ impl AgentState {
         let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
         // Exactly this folder: closing stops only what is keyed by it, so a
         // turn in a folder inside or around it loses nothing.
-        if self.any_running(|running| running == root) {
+        if self.any_running(|running| running == root) || self.a_helper_holds(root, false) {
             return false;
         }
         open.retain(|known| known != root);
@@ -482,6 +527,51 @@ mod tests {
         ChatEventPayload::RoundCompleted { text: text.into(), reasoning: String::new(), truncated: false }
     }
 
+    /// What a window holds of a chat is current only if no turn without a
+    /// window was running when it loaded the chat, and none has started since.
+    #[test]
+    fn a_chat_loaded_as_a_turn_without_a_window_starts_is_stale() {
+        let session = SessionHandle::default();
+        assert!(!session.is_changed());
+
+        let as_of = session.changed_count();
+        session.see_changed(as_of, false);
+        assert!(!session.is_changed(), "nothing of the sort has run");
+
+        // A turn starts between the read and the load: the window was given
+        // the record as it was before that turn.
+        session.mark_changed();
+        session.see_changed(as_of, false);
+        assert!(session.is_changed(), "the window holds the chat as it was before that turn");
+
+        // The turn is running while the chat is loaded: its work is not in the record yet.
+        let as_of = session.changed_count();
+        session.see_changed(as_of, true);
+        assert!(session.is_changed());
+
+        // Loaded again once it has ended.
+        let as_of = session.changed_count();
+        session.see_changed(as_of, false);
+        assert!(!session.is_changed());
+    }
+
+    /// The turn ended, a window loaded the chat while its record was still to
+    /// be written there — nothing running, the count already its own — and
+    /// then the record took the turn. The mark the write leaves is what keeps
+    /// that window's copy from being taken as current.
+    #[test]
+    fn a_load_that_missed_the_turns_write_is_not_current() {
+        let session = SessionHandle::default();
+        session.mark_changed();
+        // The load, in that moment: it saw no turn running and its own count.
+        session.see_changed(session.changed_count(), false);
+        assert!(!session.is_changed());
+
+        // The record now holds the turn.
+        session.mark_changed();
+        assert!(session.is_changed(), "the window's copy is older than the record it was given");
+    }
+
     /// A late call for an older turn must not take the newer one's place in
     /// the journal, and a turn is journaled once.
     #[test]
@@ -618,6 +708,32 @@ mod tests {
         state.register_open(PathBuf::from("/repo"));
         assert!(state.unregister_if_idle(Path::new("/repo")), "closing the folder around it stops nothing of the turn's");
         drop(running);
+    }
+
+    /// A helper left running reads its folder after the turn that started it
+    /// has ended: the folder cannot be switched or closed under it.
+    #[test]
+    fn a_folder_a_background_helper_reads_is_busy() {
+        use crate::services::llm_chat::background_helpers::BackgroundHelpers;
+        let state = state();
+        let helpers = std::sync::Arc::new(BackgroundHelpers::new(None));
+        state.attach_helpers(std::sync::Arc::clone(&helpers));
+        let held = helpers.hold(PathBuf::from("/repo"));
+        state.ensure_folder_idle(Path::new("/repo")).expect_err("a helper reading it holds the folder");
+        state.ensure_folder_idle(Path::new("/repo/packages/x")).expect_err("a folder inside it too");
+        state.ensure_folder_idle(Path::new("/other")).expect("another folder is not held");
+        state.register_open(PathBuf::from("/repo"));
+        assert!(!state.unregister_if_idle(Path::new("/repo")), "nor can it be closed");
+        drop(held);
+        state.ensure_folder_idle(Path::new("/repo")).expect("and the finished helper releases it");
+        assert!(state.unregister_if_idle(Path::new("/repo")));
+
+        // Closing the folder around the helper's stops nothing of its own,
+        // as with a turn.
+        let inner = helpers.hold(PathBuf::from("/repo/packages/x"));
+        state.register_open(PathBuf::from("/repo"));
+        assert!(state.unregister_if_idle(Path::new("/repo")), "the folder around it closes");
+        drop(inner);
     }
 
     /// The turn's thread dying with the guard frees the mark all the same —
