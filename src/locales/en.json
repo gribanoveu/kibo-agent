@@ -567,6 +567,7 @@
   "ui.chat.compact.failed.title": "History not compacted",
   "ui.chat.compact.running.detail": "Summarizing older messages so the conversation fits the context window",
   "ui.chat.compact.running.title": "Compacting history…",
+  "ui.chat.compacting": "Already folding the history",
   "ui.chat.copied": "Copied",
   "ui.chat.copy": "Copy",
   "ui.chat.element.about": "The element on the page this message is about",
