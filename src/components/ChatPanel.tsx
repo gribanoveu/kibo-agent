@@ -710,10 +710,11 @@ export function formatTokens(n: number): string {
 }
 
 /**
- * "· 2 processes" beside the clock: background processes outlive the turn, and
- * without this a server left running is out of sight. A click opens the newest
- * in the Terminal tab. "Running" is the clock's own word — at the chat's
- * minimum width the line has no room to say it twice.
+ * "· 2 background processes" beside the clock: background processes outlive
+ * the turn, and without this a server left running is out of sight. A click
+ * opens the newest in the Terminal tab. "Running" is the clock's own word —
+ * at the chat's minimum width the line has no room to say it twice — and a
+ * task here is not the checklist's: the word is the process's.
  */
 function RunningProcesses({ ids, onOpen }: { ids: number[]; onOpen?: (id: number) => void }) {
   if (ids.length === 0) return null;

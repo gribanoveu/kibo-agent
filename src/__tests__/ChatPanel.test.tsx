@@ -683,11 +683,11 @@ describe("how long the agent worked", () => {
       render(<ChatPanel turn={turnState} onDecide={() => {}} runningProcesses={ids} onOpenProcess={(id) => opened.push(id)} />);
 
     const live = running(state([{ kind: "user", id: "u0", text: "fix it" }], { status: "running", runningSince: Date.now() - 5_000 }), [3]);
-    expect(screen.getByRole("timer").textContent).toBe("Working… 5s·1 process");
+    expect(screen.getByRole("timer").textContent).toBe("Working… 5s·1 background process");
     live.unmount();
 
     running(state(turn, { status: "done" }), [4, 2]);
-    fireEvent.click(screen.getByRole("button", { name: "2 processes" }));
+    fireEvent.click(screen.getByRole("button", { name: "2 background processes" }));
     expect(opened).toEqual([4]);
   });
 
