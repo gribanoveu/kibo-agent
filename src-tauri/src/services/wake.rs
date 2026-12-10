@@ -1,7 +1,7 @@
 //! Waking an agent: what each chat is waiting to be told, and the thread
 //! that tells it. The rules are `domain::wake`'s; this only carries them out.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -24,6 +24,12 @@ struct State {
     woken: HashMap<String, u32>,
     /// Since when a chat's journal has been waiting to be folded.
     settling: HashMap<String, Instant>,
+    /// Ends the model read itself before they were told. `watch` waits for a
+    /// finished process's pipes, so its read of the end can come first; the
+    /// end that comes after it would tell the model what it just read. A
+    /// process's number is never used twice, so a mark whose end is never
+    /// told costs nothing.
+    read: HashSet<(String, u32)>,
 }
 
 struct Shared {
@@ -86,6 +92,11 @@ impl Wake {
     /// A background process of a chat ended.
     pub fn process(&self, ended: ProcessEnded) {
         let mut state = self.shared.state.lock().unwrap_or_else(PoisonError::into_inner);
+        // The model read this end itself, before it was told: there is
+        // nothing left to say about it.
+        if state.read.remove(&(ended.chat.clone(), ended.info.id)) {
+            return;
+        }
         state.pending.entry(ended.chat.clone()).or_default().push(Woken::Process(ended));
         drop(state);
         self.shared.signal.notify_all();
@@ -97,11 +108,20 @@ impl Wake {
     pub fn forget(&self, chat: &str, id: u32) {
         {
             let mut state = self.shared.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut told = false;
             if let Some(pending) = state.pending.get_mut(chat) {
+                let waiting = pending.len();
                 pending.retain(|woken| !matches!(woken, Woken::Process(ended) if ended.info.id == id));
+                told = pending.len() != waiting;
                 if pending.is_empty() {
                     state.pending.remove(chat);
                 }
+            }
+            // The end has not been told yet — `watch` waits for the pipes
+            // before it tells — and one told after this read would tell the
+            // model what it read itself.
+            if !told {
+                state.read.insert((chat.to_string(), id));
             }
         }
         self.shared.signal.notify_all();
@@ -422,6 +442,25 @@ mod tests {
 
         // Another end, nothing read: the chat is woken as before.
         wake.process(process(Ended::Exited(Some(1))));
+        assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
+    }
+
+    /// A finished process's pipes are waited for before its end is told
+    /// (`DRAIN_GRACE`), so the turn's own `readOutput` can see the end first.
+    /// The end that arrives after that read is not news, and wakes nobody.
+    #[test]
+    fn an_end_read_before_it_was_told_does_not_wake_the_chat() {
+        let fake = Arc::new(Fake::default());
+        let wake = executor(&fake);
+        wake.forget("c1", 3);
+        wake.process(process(Ended::Exited(Some(1))));
+        pause();
+        assert!(started(&fake).is_empty() && fake.offered.lock().unwrap().is_empty(), "the model read it before it was told");
+
+        // Another process, another number: the mark is that one's own.
+        let mut next = process(Ended::Exited(Some(0)));
+        next.info.id = 4;
+        wake.process(next);
         assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
     }
 

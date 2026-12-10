@@ -2626,4 +2626,23 @@ describe("a chat the agent went on with on its own", () => {
     expect(result.current.turn.blocks).toEqual(record("after").blocks);
     expect(result.current.error).toBeNull();
   });
+
+  /// The message the backend refused never reached the model, and the record
+  /// says nothing of it: reopening the chat would take it with the copy the
+  /// record replaces. It goes back to the box, the pictures that went with it too.
+  test("hands the message that never went back to the box", async () => {
+    results.chat_load = { record: record("before") };
+    results.chat_start = changed;
+    const back: [string, unknown[]][] = [];
+    const { result } = renderHook(() => useAgentTurn({ onGiveBack: (text, images) => back.push([text, images ?? []]) }));
+    await act(async () => {
+      await result.current.open("kept");
+    });
+
+    const picture = { mediaType: "image/png" as const, data: "PNG", width: 2, height: 2 };
+    await act(async () => {
+      await result.current.send("and now?", undefined, [picture]);
+    });
+    expect(back).toEqual([["and now?", [picture]]]);
+  });
 });

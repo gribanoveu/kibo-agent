@@ -572,7 +572,13 @@ export function useAgentTurn({
         await listen(session, id);
         finish(session, await startChat(id, session.key, session.history, session.todos, session.plan, session.folder));
       } catch (e) {
-        session.stale ||= isChanged(e);
+        const refused = isChanged(e);
+        session.stale ||= refused;
+        // The backend did not start it: the chat went on without this window,
+        // and the record says nothing of this message. It goes back to the
+        // box — the chat is read afresh when it is opened again, and what
+        // only this window holds would not come back with it.
+        if (refused) giveBackRef.current?.(text, images);
         fail(session, asTurnFailure(e));
       }
     },
