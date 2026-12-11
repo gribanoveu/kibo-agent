@@ -1442,6 +1442,13 @@ describe("a message with pictures", () => {
     expect(note.closest(".user-msg")?.textContent).toContain("Not read yet");
     expect(screen.getByAltText("Image 1, 30×20")).toBeTruthy();
 
+    // The words start the line and the take-back ends it: the row is pushed
+    // apart by the action's own `margin-left` (`ChatPanel.css`), so the order
+    // of the two is what puts each at its edge.
+    const foot = note.closest(".user-msg")?.querySelector(".bubble-foot.unread") as HTMLElement;
+    expect(foot.textContent).toMatch(/^Not read yet/);
+    expect(foot.lastElementChild).toBe(screen.getByTitle("Take back to the message box"));
+
     fireEvent.click(screen.getByTitle("Take back to the message box"));
     expect(withdrawn).toEqual(["n1"]);
   });
