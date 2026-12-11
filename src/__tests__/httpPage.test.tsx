@@ -664,6 +664,18 @@ describe("the API page", () => {
     expect(document.querySelector(".http-code-box") !== null).toBe(true);
   });
 
+  /// A draft that reads a hidden variable but puts it in no send still has something to read
+  /// before moving: what it computed from that value was computed from a mask.
+  test("a draft that names a hidden variable is read for it, even with no masked send", async () => {
+    drafts = [{ ...DRAFT, report: { ...DRAFT.report, masked: [], sends: [], hidden: ["$.token"] } }];
+    await shown("r1");
+    fireEvent.click(screen.getByRole("tab", { name: /Scripts/ }));
+    const warned = within(await screen.findByRole("list", { name: "Read before moving" }));
+    expect(warned.getAllByRole("listitem").map((w) => w.textContent)).toEqual([
+      "Hidden variables it names: they are ••• in the run, and whatever it computed from them was computed from the mask — $.token",
+    ]);
+  });
+
   test("what was typed into the script is written before the draft takes its place, and the draft is what shows", async () => {
     states = [{ item: "r1", listen: "test", codes: ["old();"], hashes: ["h2"], on: false }];
     drafts = [DRAFT];
@@ -872,6 +884,19 @@ describe("the API page", () => {
     await act(async () => fireEvent.click(sendButton()));
     expect((await screen.findByText(/1 script did not run: it is off/)) !== null).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Show scripts" }));
+    expect(screen.getByRole("tab", { name: /Scripts/ }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  /// In the tabs layout the scripts sit behind the Request tab: the note's button must bring the
+  /// request back, not switch a tab of a pane nobody can see.
+  test("in the tabs layout, the note's button shows the scripts on the request's side", async () => {
+    answer = reported({ off: ['pre-request of request "Create order"'] });
+    await shown("r1");
+    fireEvent.click(screen.getByRole("button", { name: "Request and response as tabs" }));
+    await act(async () => fireEvent.click(sendButton()));
+    await waitFor(() => expect(document.querySelector(".http-split")!.className).toContain("response-shown"));
+    fireEvent.click(await screen.findByRole("button", { name: "Show scripts" }));
+    expect(document.querySelector(".http-split")!.className).not.toContain("response-shown");
     expect(screen.getByRole("tab", { name: /Scripts/ }).getAttribute("aria-selected")).toBe("true");
   });
 

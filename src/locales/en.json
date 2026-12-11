@@ -1138,6 +1138,7 @@
   "ui.http.draft_also_on": "The same code is a script that is off: moving this turns it on too — {names}",
   "ui.http.draft_from": "Draft from “{chat}”",
   "ui.http.draft_invisible": "Its code has characters that do not show, or that turn the text around them: what runs may not be what reads here.",
+  "ui.http.draft_hidden": "Hidden variables it names: they are ••• in the run, and whatever it computed from them was computed from the mask — {names}",
   "ui.http.draft_loud_foreign": "a host none of the collections' requests goes to",
   "ui.http.draft_loud_masked": "a hidden value goes in it",
   "ui.http.draft_masked": "For safety, hidden values from the environment reach the agent as a placeholder (•••), so a test that checks one comes out with an error. Where: {names}",

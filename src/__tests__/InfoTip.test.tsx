@@ -44,22 +44,27 @@ describe("InfoTip", () => {
   });
 
   /// A dialog the icon sits in takes only the Escape the tip did not use: as a menu
-  /// in a dialog does, closing the tip marks the key handled.
+  /// in a dialog does, closing the tip marks the key handled. The dialog's own listener
+  /// is on `document` already when the tip pins itself, and it is a bubbling one — so the
+  /// tip's has to be in the capture phase, or the dialog sees `defaultPrevented` still
+  /// false and closes together with the tip.
   test("the Escape that closes it is marked handled, so a dialog over it stays open", () => {
-    tip();
-    fireEvent.click(button());
-    let closed = 0;
+    const closed: string[] = [];
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) closed++;
+      if (e.key === "Escape" && !e.defaultPrevented) closed.push("dialog");
     };
     document.addEventListener("keydown", onKey);
     try {
-      fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
+      tip();
+      fireEvent.click(button());
+      // From something inside, as a key really comes: at `document` itself the two
+      // listeners would be the node's own and run in the order they were added.
+      fireEvent.keyDown(button(), { key: "Escape", code: "Escape" });
     } finally {
       document.removeEventListener("keydown", onKey);
     }
     expect(shown()).toBeNull();
-    expect(closed).toBe(0);
+    expect(closed).toEqual([]);
   });
 
   /// A mouse click focuses the button before it clicks: the focus's show

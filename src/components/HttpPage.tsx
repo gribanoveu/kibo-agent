@@ -211,6 +211,9 @@ export function HttpPage() {
     };
     // A file that does not read can only go.
     const broken = node.kind === "collection" && http.collections.some((c) => c.id === node.id && c.error);
+    // Once per row, not twice and not per render of the tree where it can be helped: `edit`
+    // replaces `collections` on every keystroke in the request form.
+    const [up, down] = [canShift(http.collections, node.id, true), canShift(http.collections, node.id, false)];
     return [
       ...(node.kind === "request" || broken
         ? []
@@ -225,8 +228,8 @@ export function HttpPage() {
       ...(node.kind === "collection" || broken
         ? []
         : [
-            { value: "up", label: t("ui.shell.move_up"), icon: <ArrowUp size={14} />, disabled: !canShift(http.collections, node.id, true), hint: canShift(http.collections, node.id, true) ? undefined : t("ui.shell.already_first"), run: () => http.shift(node.id, true) },
-            { value: "down", label: t("ui.shell.move_down"), icon: <ArrowDown size={14} />, disabled: !canShift(http.collections, node.id, false), hint: canShift(http.collections, node.id, false) ? undefined : t("ui.shell.already_last"), run: () => http.shift(node.id, false) },
+            { value: "up", label: t("ui.shell.move_up"), icon: <ArrowUp size={14} />, disabled: !up, hint: up ? undefined : t("ui.shell.already_first"), run: () => http.shift(node.id, true) },
+            { value: "down", label: t("ui.shell.move_down"), icon: <ArrowDown size={14} />, disabled: !down, hint: down ? undefined : t("ui.shell.already_last"), run: () => http.shift(node.id, false) },
           ]),
       ...(node.kind === "request"
         ? [
@@ -1399,7 +1402,11 @@ function RequestView({
         {layout === "tabs" ? (
           // Its head is the card's own header: below it, only what its tabs show.
           <section className="http-response" aria-label={t("ui.http.response")} aria-busy={sent?.busy}>
-            <ResponseBody answer={answer} sent={sent} environment={environment?.id ?? null} address={resolved.url} tab={resTab} scripts={scripts} onShowScripts={() => setTab("scripts")} />
+            <ResponseBody answer={answer} sent={sent} environment={environment?.id ?? null} address={resolved.url} tab={resTab} scripts={scripts} onShowScripts={() => {
+              // The scripts are the request's, and this layout keeps the request behind its own tab.
+              setShown("request");
+              setTab("scripts");
+            }} />
           </section>
         ) : (
           <ResponseView
@@ -2017,6 +2024,8 @@ function draftWarnings(draft: HttpScriptDraft, alsoOn: string[]): string[] {
         return t("ui.http.draft_sends", { method: s.method, url: s.url }) + t("ui.http.draft_sends_loud", { why: why.join(", ") });
       }),
     ...(report.skipped ? [t("ui.http.draft_skips")] : []),
+    // Hidden ones it names: whatever it computed from them was computed from the mask.
+    ...(report.hidden.length ? [t("ui.http.draft_hidden", { names: report.hidden.join(", ") })] : []),
     ...(INVISIBLE.test(draft.code) ? [t("ui.http.draft_invisible")] : []),
     ...(alsoOn.length ? [t("ui.http.draft_also_on", { names: alsoOn.join(", ") })] : []),
   ];

@@ -47,10 +47,13 @@ export function InfoTip({ text, below = false }: { text: string; below?: boolean
       }
     };
     document.addEventListener("pointerdown", onDown);
-    document.addEventListener("keydown", onKey);
+    // In the capture phase, as `Dropdown` does: a dialog's own Escape is a listener too,
+    // and it was attached before this one — bubbling, it would see `defaultPrevented` still
+    // false and close itself together with the tip.
+    document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("pointerdown", onDown);
-      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKey, true);
     };
   }, [pinned]);
 
