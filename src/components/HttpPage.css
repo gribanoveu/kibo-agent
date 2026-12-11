@@ -952,12 +952,29 @@
   flex-direction: column;
   gap: 6px;
 }
+.http-cert-taken-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.http-cert-taken-head svg {
+  flex: none;
+}
 .http-cert-facts {
   display: grid;
   grid-template-columns: auto 1fr;
   gap: 3px 10px;
   margin: 0;
   font-size: var(--fs-sm);
+}
+/* The fingerprint is wider than a pair's own column, and a break inside it leaves a line
+   starting with a colon: it takes the row whole. */
+.http-cert-facts .http-cert-span {
+  grid-column: 1 / -1;
 }
 .http-cert-facts dt {
   color: var(--text-dim);

@@ -2355,7 +2355,7 @@ function TakeCertificate({
       )}
       {taking !== null && taken && (
         <div className="http-cert-paste">
-          <p className="http-label">
+          <p className="http-cert-taken-head">
             <ShieldAlert size={13} /> {t("ui.host.cert_from", { host })}
           </p>
           <dl className="http-cert-facts">
@@ -2372,8 +2372,10 @@ function TakeCertificate({
               {taken.expired && t("ui.host.expired")}
               {taken.notYetValid && t("ui.host.not_yet")}
             </dd>
-            <dt>SHA-256</dt>
-            <dd className="http-mono http-cert-fingerprint">{taken.fingerprint}</dd>
+            {/* The fingerprint is longer than the pair's own column: it takes the row whole,
+                where it fits on one line and does not break mid-pair. */}
+            <dt className="http-cert-span">SHA-256</dt>
+            <dd className="http-mono http-cert-fingerprint http-cert-span">{taken.fingerprint}</dd>
           </dl>
           {/* It came over the channel that is not trusted yet: what trusts it is the fingerprint
               compared against the user's own, from somewhere else. The whole chain says what is
