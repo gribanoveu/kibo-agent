@@ -921,11 +921,14 @@ describe("the API page", () => {
     localStorage.setItem("http.environment", JSON.stringify("stage"));
     await shown();
     fireEvent.click(screen.getByLabelText("Edit the environment"));
-    const access = screen.getByTitle("What the agent may do here");
+    const access = screen.getByRole("button", { name: "Off" });
     expect(access.textContent).toContain("Off");
+    // What the agent may do here is a sentence of its own, a hover away.
+    fireEvent.click(screen.getAllByLabelText("More info")[0]!);
+    expect(screen.getByRole("tooltip").textContent).toContain("Saved as you leave a field");
     fireEvent.click(access);
     fireEvent.click(screen.getByRole("option", { name: /Read only/ }));
-    expect(screen.getByTitle("What the agent may do here").textContent).toContain("Read only");
+    expect(screen.getByRole("button", { name: "Read only" })).toBeTruthy();
     await waitFor(() => expect(called("http_environment_save").length).toBe(1));
     expect((called("http_environment_save")[0]!.environment as Environment).agent).toBe("readOnly");
   });
@@ -934,7 +937,7 @@ describe("the API page", () => {
     localStorage.setItem("http.environment", JSON.stringify("stage"));
     await shown();
     fireEvent.click(screen.getByLabelText("Edit the environment"));
-    fireEvent.click(screen.getByTitle("What the agent may do here"));
+    fireEvent.click(screen.getByRole("button", { name: "Off" }));
     expect(screen.getByRole("option", { name: /Writes as other tools/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("option", { name: /Ask for writes/ }));
     await waitFor(() => expect(called("http_environment_save").length).toBe(1));

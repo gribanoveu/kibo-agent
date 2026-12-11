@@ -952,7 +952,6 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-top: 6px;
 }
 .http-certs > .http-quiet,
 .http-certs > .http-error {
@@ -968,6 +967,15 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+}
+/* A certificate taken from the address opens from beside the two files' ways in:
+   the button takes a place in that row, and what it opens — the address, then
+   what the stand handed over — falls under the row as a block of its own. */
+.http-certs-head .http-take {
+  display: contents;
+}
+.http-certs-head .http-take > :not(.http-bar-button) {
+  flex: 1 1 100%;
 }
 .http-cert-list {
   margin: 0;
@@ -1230,6 +1238,25 @@
   gap: 6px;
   width: 9em;
   white-space: nowrap;
+}
+/* The settings come in blocks — the variables, the agent's access, the
+   certificates, what can be done to the environment as a whole — divided by a
+   line, rather than read as one wall of fields. */
+.http-env-divider {
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+}
+.http-actions.http-env-divider {
+  margin-top: 0;
+}
+/* What a block is called, with the sentence about it a hover away — the icon
+   brings its own space from the words (`InfoTip.css`). */
+.http-env-head {
+  display: flex;
+  align-items: center;
+}
+.http-env-head .http-label {
+  width: auto;
 }
 .http-env .http-pairs {
   margin-top: 4px;

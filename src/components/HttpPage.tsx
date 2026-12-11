@@ -45,6 +45,7 @@ import { Page, PageSheet } from "./Page";
 import { CodeEditor } from "./CodeEditor";
 import { pmCompletions, pmVariableAt, type PmScope } from "../lib/pmCompletions";
 import { Dropdown } from "./Dropdown";
+import { InfoTip } from "./InfoTip";
 import { Switch } from "./Switch";
 import { Modal } from "./Modal";
 import { PanelResizeHandle } from "./PanelResizeHandle";
@@ -2344,11 +2345,12 @@ function Certificates({ environment, address, onSaid }: { environment: string; a
   };
 
   return (
-    <section className="http-certs" aria-label={t("ui.http.certificates")}>
-      <div className="http-certs-head">
+    <section className="http-certs http-env-divider" aria-label={t("ui.http.certificates")}>
+      <div className="http-certs-head http-env-head">
         <span className="http-label">
           <ShieldCheck size={13} /> {t("ui.http.certificates")}
         </span>
+        <InfoTip text={t("ui.http.certificates_why")} />
         <span className="http-spacer" />
         <button type="button" className="http-bar-button" onClick={() => file.current?.click()}>
           <FileUp size={13} />
@@ -2370,8 +2372,10 @@ function Certificates({ environment, address, onSaid }: { environment: string; a
             e.target.value = "";
           }}
         />
+        {/* The third way in, beside the other two: its button sits among them and
+            what it opens falls under the row (`HttpPage.css`, `display: contents`). */}
+        <TakeCertificate address={address} add={add} fetchCert={fetchAt} onSaid={onSaid} />
       </div>
-      <TakeCertificate address={address} add={add} fetchCert={fetchAt} onSaid={onSaid} />
       {certs.length === 0 ? (
         <p className="http-quiet">{t("ui.http.no_certificates")}</p>
       ) : (
@@ -2439,9 +2443,6 @@ function Certificates({ environment, address, onSaid }: { environment: string; a
         </div>
       )}
       {failed && <p className="http-error">{failed}</p>}
-      <p className="http-quiet">
-        {t("ui.http.certificates_why")}
-      </p>
     </section>
   );
 }
@@ -2716,6 +2717,11 @@ function EnvironmentForm({
         <input className="http-input" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
       </label>
 
+      <div className="http-env-head http-env-divider">
+        <span className="http-label">{t("ui.http.variables")}</span>
+        <InfoTip text={t("ui.http.environment_saved")} />
+      </div>
+
       <table className="http-pairs">
         <thead>
           <tr>
@@ -2790,15 +2796,17 @@ function EnvironmentForm({
         {t("ui.http.variable")}
       </button>
 
-      <div className="http-field-row http-agent-row">
-        <span className="http-label">
-          <Bot size={13} /> {t("ui.http.agent_access")}
+      <div className="http-field-row http-agent-row http-env-divider">
+        <span className="http-env-head">
+          <span className="http-label">
+            <Bot size={13} /> {t("ui.http.agent_access")}
+          </span>
+          <InfoTip text={t("ui.http.agent_access_why")} />
         </span>
         <Dropdown
           below
           right
           label={t(AGENT_ACCESS.find((a) => a.value === (draft.agent ?? "off"))?.label ?? "ui.http.access_off")}
-          title={t("ui.http.agent_access_why")}
           options={AGENT_ACCESS.map((a) => ({ value: a.value, label: t(a.label), hint: t(a.hint) }))}
           value={draft.agent ?? "off"}
           onPick={(agent) => change({ ...draft, agent: agent as AgentAccess })}
@@ -2811,10 +2819,7 @@ function EnvironmentForm({
         onSaid={setSaid}
       />
 
-      <p className="http-quiet">
-        {t("ui.http.environment_saved")}
-      </p>
-      <div className="http-actions">
+      <div className="http-actions http-env-divider">
         <button
           type="button"
           className="http-bar-button"
