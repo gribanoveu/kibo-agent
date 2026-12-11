@@ -2354,7 +2354,7 @@ function TakeCertificate({
         </div>
       )}
       {taking !== null && taken && (
-        <div className="http-cert-paste">
+        <div className="http-cert-taken">
           <p className="http-cert-taken-head">
             <ShieldAlert size={13} /> {t("ui.host.cert_from", { host })}
           </p>
@@ -2377,11 +2377,11 @@ function TakeCertificate({
             <dt className="http-cert-span">SHA-256</dt>
             <dd className="http-mono http-cert-fingerprint http-cert-span">{taken.fingerprint}</dd>
           </dl>
-          {/* It came over the channel that is not trusted yet: what trusts it is the fingerprint
-              compared against the user's own, from somewhere else. The whole chain says what is
-              being added — a root, not the leaf that expires first. */}
+          {/* It came over the channel that is not trusted yet, and the fingerprint above is what is
+              compared, not assumed. The chain says which certificate is being added — a root, not
+              the leaf that expires first — and only where more than one came back. */}
           <p className="http-note" title="openssl s_client -showcerts -connect host:443">
-            <ShieldAlert size={13} /> {t("ui.host.caution")}
+            <ShieldAlert size={13} /> {t("ui.http.cert_caution")}
             {taken.chain > 1 &&
               (taken.selfSigned
                 ? t("ui.host.chain_root" as PluralBase, { count: taken.chain })

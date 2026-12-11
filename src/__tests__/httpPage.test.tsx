@@ -943,8 +943,11 @@ describe("the API page", () => {
     expect(await screen.findByText("Certificate from dev.stage.test")).toBeDefined();
     expect(screen.getByText("Self-signed")).toBeDefined();
     expect(screen.getByText("7C:AD:15:73")).toBeDefined();
-    // Taken over the channel that is not trusted yet: the fingerprint is compared, not assumed.
+    // The caution stays, and the words about checking the fingerprint with the admins' copy do not.
     expect(screen.getByText(/Shown over a connection you do not trust yet/)).toBeDefined();
+    expect(screen.queryByText(/compare the fingerprint/)).toBeNull();
+    // One certificate is the whole of what came back: nothing about a chain to say.
+    expect(screen.queryByText(/this is its root/)).toBeNull();
     expect(called("http_cert_fetch").map((a) => a.address)).toEqual(["https://dev.stage.test", "https://dev.stage.test"]);
 
     // Shown, not trusted: discarded, it leaves nothing behind.
@@ -976,7 +979,7 @@ describe("the API page", () => {
     fetched = {
       pem: PEM,
       fingerprint: "7C:AD:15:73",
-      chain: 1,
+      chain: 2,
       subject: "stage.test",
       issuer: "stage.test",
       selfSigned: true,
@@ -986,6 +989,8 @@ describe("the API page", () => {
     };
     fireEvent.click(screen.getByRole("button", { name: "Take" }));
     expect(await screen.findByText("Certificate from stage.test")).toBeDefined();
+    // Two came back, and it is the root of them that is being added.
+    expect(screen.getByText(/this is its root/)).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     expect(await screen.findByText("Added stage.test.")).toBeDefined();
     expect(called("http_cert_add")).toEqual([{ environment: "stage", name: "stage.test", pem: PEM }]);

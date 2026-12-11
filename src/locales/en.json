@@ -1095,6 +1095,7 @@
   "ui.http.body": "Body",
   "ui.http.body_kept": "A {name} body — kept from Postman as it came, not editable or sent yet.",
   "ui.http.cert_address": "Stand address",
+  "ui.http.cert_caution": "Shown over a connection you do not trust yet.",
   "ui.http.cert_fetch": "Take from the address",
   "ui.http.cert_take": "Take",
   "ui.http.certificate_name": "Certificate name",

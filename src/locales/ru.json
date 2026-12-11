@@ -1101,6 +1101,7 @@
   "ui.http.body": "Тело",
   "ui.http.body_kept": "Тело «{name}» — сохранено из Postman как есть, не правится и пока не отправляется.",
   "ui.http.cert_address": "Адрес стенда",
+  "ui.http.cert_caution": "Показано через соединение, которому вы ещё не доверяете.",
   "ui.http.cert_fetch": "Взять у адреса",
   "ui.http.cert_take": "Взять",
   "ui.http.certificate_name": "Имя сертификата",

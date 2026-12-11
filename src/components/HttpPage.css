@@ -942,7 +942,7 @@
 .http-take {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 .http-take > .http-bar-button {
   align-self: flex-start;
@@ -950,7 +950,17 @@
 .http-failed {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
+}
+/* The certificate taken from an address, before it is kept: a card of its own, with room
+   around each line — it is read, not skimmed. */
+.http-cert-taken {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
 }
 .http-cert-taken-head {
   display: flex;
@@ -967,7 +977,7 @@
 .http-cert-facts {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 3px 10px;
+  gap: 6px 16px;
   margin: 0;
   font-size: var(--fs-sm);
 }
