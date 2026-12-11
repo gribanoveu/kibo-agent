@@ -403,6 +403,7 @@ describe("the API page", () => {
     // A pick puts the name in, after the quote.
     typeIn("pm.environment.get('ba");
     await waitFor(() => expect(offered()).toEqual([["baseUrl", "https://stage.test"]]));
+    // CodeMirror takes no pick for its `interactionDelay` (75 ms) after the list opens.
     await new Promise((done) => setTimeout(done, 100));
     act(() => {
       editor().contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true }));
@@ -1173,7 +1174,7 @@ describe("the API page", () => {
     await waitFor(() => expect(value().value).toBe("s3cr3t"));
     expect(called("http_environment_secret")).toEqual([{ id: "stage", key: "baseUrl" }]);
     expect([value().type, value().placeholder]).toEqual(["text", ""]);
-    expect(stage.variables[0]).toEqual({ key: "baseUrl", value: "s3cr3t", secret: false, enabled: true });
+    await waitFor(() => expect(stage.variables[0]).toEqual({ key: "baseUrl", value: "s3cr3t", secret: false, enabled: true }));
     // Another change saves too: the row left unmarked carries no mask, so nothing is refused.
     fireEvent.click(screen.getByLabelText("Use token"));
     await waitFor(() => expect(stage.variables[1].enabled).toBe(false));
@@ -1276,6 +1277,7 @@ describe("the API page", () => {
     // Drawn in the page's body, where the editor's box does not cut it.
     await waitFor(() => expect(document.querySelector(".cm-tooltip.http-completions")).not.toBeNull());
     expect(document.querySelector(".cm-tooltip.http-completions")!.closest(".cm-editor")).toBeNull();
+    // CodeMirror takes no pick for its `interactionDelay` (75 ms) after the list opens.
     await new Promise((done) => setTimeout(done, 100));
     act(() => {
       editor().contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true }));

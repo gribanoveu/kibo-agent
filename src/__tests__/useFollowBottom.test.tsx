@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { act, fireEvent, render } from "@testing-library/react";
 import { FollowThread } from "../components/FollowThread";
 
@@ -16,6 +16,7 @@ const RealObserver = globalThis.ResizeObserver;
 beforeEach(() => {
   resized = [];
   painted = 0;
+  pending.length = 0;
   globalThis.ResizeObserver = class {
     constructor(private cb: ResizeObserverCallback) {}
     observe(target: Element) {
@@ -42,8 +43,40 @@ function Page({ open = "chat", sent = "0", note }: { open?: string; sent?: strin
   );
 }
 
-/** Let the library's frames and its 1ms scroll reads run. */
-const settle = (ms = 80) => act(async () => void (await Bun.sleep(ms)));
+// The frames are the test's, not the machine's: the library writes the scroll in
+// `requestAnimationFrame` and measures each step by `performance.now`, so both are
+// stubbed here and the frames are stepped by hand. A loaded runner no longer
+// changes what these tests see — and the file runs in seconds instead of a minute.
+let clock = 0;
+const pending: FrameRequestCallback[] = [];
+const realRaf = globalThis.requestAnimationFrame;
+const realNow = globalThis.performance.now;
+beforeAll(() => {
+  globalThis.requestAnimationFrame = ((callback: FrameRequestCallback) => {
+    pending.push(callback);
+    return pending.length;
+  }) as typeof globalThis.requestAnimationFrame;
+  Object.defineProperty(globalThis.performance, "now", { value: () => clock, configurable: true, writable: true });
+});
+afterAll(() => {
+  globalThis.requestAnimationFrame = realRaf;
+  Object.defineProperty(globalThis.performance, "now", { value: realNow, configurable: true, writable: true });
+});
+
+/** One frame of the browser's clock, and the real timers that follow it — the library's 1ms scroll reads, React's own work. */
+const frame = async () => {
+  clock += 1000 / 60;
+  const due = pending.splice(0, pending.length);
+  await act(async () => {
+    for (const callback of due) callback(clock);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+};
+
+/** Let the library's frames and its 1ms scroll reads run: `ms` of the browser's clock, a frame at a time. */
+const settle = async (ms = 80) => {
+  for (let waited = 0; waited < Math.max(1, ms); waited += 1000 / 60) await frame();
+};
 /** Let the spring catch up: from far up it approaches the end over ~1.5s. */
 const glide = () => settle(1600);
 
@@ -498,8 +531,13 @@ describe("following the end of the thread", () => {
     }
     const put = box.scrollTop;
     await dragTo(put - 100, put - 110); // a throw up through it
+    // The library writes its own scroll once more on the way out — the value it had in
+    // hand — so the reader's place is taken after that frame: what the growth must not
+    // move is where the drag left them, not the last read of the drag itself.
+    const left = box.scrollTop;
+    expect(left).toBeLessThan(put);
     await grow(30);
-    expect(box.scrollTop).toBe(put - 110);
+    expect(box.scrollTop).toBe(left);
   });
 
   /// Under load the commits come late one after another: the first is ours, and

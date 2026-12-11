@@ -1373,7 +1373,10 @@ mod tests {
 
             *lock(&double.commit) = Some("94beed9".to_string());
             assert!(eventually(Duration::from_secs(5), || !lock(&events).is_empty()), "a pushed branch is a change");
-            std::thread::sleep(Duration::from_millis(100));
+            // The watcher looks again at the same answer — a look of its own, not this
+            // machine's clock — and what was said stays said once.
+            let looked = double.asked("default_branch");
+            assert!(eventually(Duration::from_secs(5), || double.asked("default_branch") > looked + 2), "the watcher looks again");
             assert_eq!(*lock(&events), [root.display().to_string()], "said once");
 
             service.unwatch(&root);
@@ -1402,7 +1405,9 @@ mod tests {
 
             *lock(&double.comments) = vec![remark(101, false)];
             assert!(eventually(Duration::from_secs(5), || !lock(&events).is_empty()), "a new remark is a change");
-            std::thread::sleep(Duration::from_millis(100));
+            // As above: the watcher's own looks, not a pause that hopes for one.
+            let looked = double.asked("comments");
+            assert!(eventually(Duration::from_secs(5), || double.asked("comments") > looked + 2), "the watcher looks again");
             assert_eq!(*lock(&events), [root.display().to_string()], "said once");
 
             *lock(&double.comments) = vec![remark(101, true)];
