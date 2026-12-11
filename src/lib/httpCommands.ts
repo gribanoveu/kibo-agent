@@ -163,6 +163,12 @@ export async function moveHttpItem(collection: string, id: string, to: string, p
   return invoke("http_item_move", { collection, id, to, parent });
 }
 
+/** A folder or request one place up or down among its neighbours in its own level; `false` at the edge. */
+export async function shiftHttpItem(collection: string, id: string, up: boolean): Promise<boolean> {
+  requireBackend();
+  return invoke("http_item_shift", { collection, id, up });
+}
+
 export async function deleteHttpItem(collection: string, id: string): Promise<void> {
   requireBackend();
   return invoke("http_item_delete", { collection, id });

@@ -4,6 +4,8 @@ import { Prec, type Extension } from "@codemirror/state";
 import { errorText, t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
 import { acceptCompletion, autocompletion, closeCompletion, moveCompletionSelection, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import {
+  ArrowDown,
+  ArrowUp,
   Bot,
   ChevronDown,
   ChevronRight,
@@ -19,7 +21,9 @@ import {
   FileUp,
   FilePen,
   Folder,
+  FolderInput,
   FolderOpen,
+  FolderPlus,
   Globe,
   History,
   Info,
@@ -85,6 +89,7 @@ import {
   VARIABLE,
   putVariable,
   moveTargets,
+  canShift,
   type MovePlace,
   variableAt,
   variableHints,
@@ -210,16 +215,25 @@ export function HttpPage() {
       ...(node.kind === "request" || broken
         ? []
         : [
-            { value: "new", label: t("ui.http.new_request"), run: () => newRequest(node.id) },
-            { value: "folder", label: t("ui.http.new_folder"), run: () => newFolder(node.id) },
+            { value: "new", label: t("ui.http.new_request"), icon: <Plus size={14} />, run: () => newRequest(node.id) },
+            { value: "folder", label: t("ui.http.new_folder"), icon: <FolderPlus size={14} />, run: () => newFolder(node.id) },
           ]),
-      ...(broken ? [] : [{ value: "rename", label: t("ui.http.rename"), run: () => setRenaming({ kind: "rename", id: node.id, name: node.name }) }]),
-      ...(node.kind === "collection" ? [] : [{ value: "move", label: t("ui.http.move_to"), run: () => setMoving({ id: node.id, name: node.name, to: null }) }]),
+      ...(broken ? [] : [{ value: "rename", label: t("ui.http.rename"), icon: <FilePen size={14} />, run: () => setRenaming({ kind: "rename", id: node.id, name: node.name }) }]),
+      ...(node.kind === "collection" ? [] : [{ value: "move", label: t("ui.http.move_to"), icon: <FolderInput size={14} />, run: () => setMoving({ id: node.id, name: node.name, to: null }) }]),
+      // Its place among its neighbours in its own level — the order Postman's file keeps, so the
+      // page writes it there. At the edge there is nowhere to go, and the item says so.
+      ...(node.kind === "collection" || broken
+        ? []
+        : [
+            { value: "up", label: t("ui.shell.move_up"), icon: <ArrowUp size={14} />, disabled: !canShift(http.collections, node.id, true), hint: canShift(http.collections, node.id, true) ? undefined : t("ui.shell.already_first"), run: () => http.shift(node.id, true) },
+            { value: "down", label: t("ui.shell.move_down"), icon: <ArrowDown size={14} />, disabled: !canShift(http.collections, node.id, false), hint: canShift(http.collections, node.id, false) ? undefined : t("ui.shell.already_last"), run: () => http.shift(node.id, false) },
+          ]),
       ...(node.kind === "request"
         ? [
             {
               value: "copy-for-agent",
               label: t("ui.http.copy_for_agent"),
+              icon: <Copy size={14} />,
               hint: t("ui.http.copy_for_agent_hint"),
               run: () => {
                 const text = agentReference(http.collections, node.id);
@@ -229,11 +243,12 @@ export function HttpPage() {
           ]
         : []),
       ...(node.kind === "collection" && !broken
-        ? [{ value: "export", label: t("ui.http.export"), hint: t("ui.http.export_hint"), run: () => void http.exportCollection(node.id).catch((e) => setFailed(t("ui.http.export_failed", { reason: errorText(e) }))) }]
+        ? [{ value: "export", label: t("ui.http.export"), icon: <Download size={14} />, hint: t("ui.http.export_hint"), run: () => void http.exportCollection(node.id).catch((e) => setFailed(t("ui.http.export_failed", { reason: errorText(e) }))) }]
         : []),
       {
         value: "delete",
         label: t("ui.http.delete"),
+        icon: <Trash2 size={14} />,
         run: () =>
           setDeleting({
             id: node.id,
@@ -512,7 +527,7 @@ function MethodBadge({ method }: { method: HttpMethod }) {
 }
 
 type TreeNode = { id: string; name: string; kind: "collection" | "folder" | "request" };
-type Action = { value: string; label: string; hint?: string; run: () => void };
+type Action = { value: string; label: string; hint?: string; icon?: ReactNode; disabled?: boolean; run: () => void };
 type TreeProps = {
   expanded: Set<string>;
   toggle: (id: string) => void;
@@ -584,7 +599,7 @@ function TreeRow({ node, menu, children }: { node: TreeNode; menu: TreeProps["me
         <Dropdown
           label={<MoreHorizontal size={14} aria-label={t("ui.http.actions_for", { name: node.name })} />}
           title={t("ui.http.actions_for", { name: node.name })}
-          options={actions.map(({ value, label, hint }) => ({ value, label, hint }))}
+          options={actions.map(({ value, label, hint, icon, disabled }) => ({ value, label, hint, icon, disabled }))}
           value=""
           onPick={(value) => actions.find((a) => a.value === value)?.run()}
           below

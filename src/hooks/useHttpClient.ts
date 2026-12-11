@@ -7,6 +7,7 @@ import {
   deleteHttpEnvironment,
   deleteHttpItem,
   moveHttpItem,
+  shiftHttpItem,
   exportHttpCollection,
   exportHttpEnvironment,
   httpEnvironmentSecret,
@@ -43,6 +44,7 @@ import {
   removeNode,
   renameNode,
   replaceRequest,
+  shiftNode,
   requestFrom,
   requestsUnder,
   requestToPostman,
@@ -375,6 +377,22 @@ export function useHttpClient(historyShown = false) {
   );
 
   /**
+   * A folder or request one place up or down among its neighbours. The order is Postman's —
+   * an export keeps it and a runner walks it — so it is written to the collection's file,
+   * though the tree shows it at once.
+   */
+  const shift = useCallback(
+    (id: string, up: boolean) => {
+      const owner = ownerOf(collections, id);
+      if (!owner) return;
+      flush();
+      setCollections((c) => shiftNode(c, id, up));
+      void write("It was not moved", () => shiftHttpItem(owner.id, id, up).then(() => undefined));
+    },
+    [collections, write, flush],
+  );
+
+  /**
    * A collection, folder or request gone — its requests' tabs and last answers with it.
    * A send still out is dropped: its answer has no request to go to.
    */
@@ -564,6 +582,7 @@ export function useHttpClient(historyShown = false) {
       exportEnvironment,
       problem,
       dismissProblem,
+      shift,
     }),
     [
       collections,
@@ -603,6 +622,7 @@ export function useHttpClient(historyShown = false) {
       exportEnvironment,
       problem,
       dismissProblem,
+      shift,
     ],
   );
 }

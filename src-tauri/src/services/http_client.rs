@@ -833,6 +833,13 @@ pub fn move_item(from: &str, id: &str, to: &str, parent: Option<&str>) -> Result
     Ok(())
 }
 
+/// A folder or request one place up or down among its neighbours in its own level (HC-12b):
+/// the order is Postman's — an export keeps it and a runner walks it — so it is written to
+/// the file rather than kept by the window. `false` at the edge of that level.
+pub fn shift_item(collection: &str, id: &str, up: bool) -> Result<bool, HttpError> {
+    change(collection, |c| c.shift_item(id, up))
+}
+
 /// A folder or request gone, and the last responses of the requests it took.
 pub fn delete_item(collection: &str, id: &str) -> Result<(), HttpError> {
     for request in change(collection, |c| c.remove(id))? {
@@ -1501,6 +1508,40 @@ mod tests {
             assert_eq!(http_collections::get(&id).unwrap().request_ids(), ["out"]);
             assert_eq!(http_collections::last_response(&id, "in").unwrap(), None);
             assert!(http_collections::last_response(&id, "out").unwrap().is_some());
+        });
+    }
+
+    #[test]
+    fn a_request_moves_one_place_in_its_own_level_and_the_file_says_so() {
+        with_app_dir("http-shift-item", || {
+            let id = new_collection("Shop").unwrap().id;
+            for n in ["a", "b", "c"] {
+                add_item(&id, None, json!({"id": n, "name": n, "request": {"url": format!("/{n}")}})).unwrap();
+            }
+            add_item(&id, None, json!({"id": "f", "name": "F", "item": []})).unwrap();
+            add_item(&id, Some("f"), json!({"id": "in", "name": "In", "request": {}})).unwrap();
+            add_item(&id, Some("f"), json!({"id": "out", "name": "Out", "request": {}})).unwrap();
+            let in_folder = || {
+                http_collections::get(&id)
+                    .unwrap()
+                    .item_mut("f")
+                    .map(|f| f["item"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap().to_string()).collect::<Vec<_>>())
+                    .unwrap()
+            };
+
+            // Read again from the file, not from what the call held: the order is Postman's.
+            assert!(shift_item(&id, "b", true).unwrap());
+            assert_eq!(http_collections::get(&id).unwrap().request_ids(), ["b", "a", "c", "in", "out"]);
+
+            // Its own level only, and the edge of it is nowhere to go.
+            assert!(shift_item(&id, "out", true).unwrap());
+            assert_eq!(in_folder(), ["out", "in"]);
+            assert_eq!(http_collections::get(&id).unwrap().request_ids(), ["b", "a", "c", "out", "in"]);
+            assert!(!shift_item(&id, "b", true).unwrap());
+            assert!(!shift_item(&id, "f", false).unwrap());
+            assert!(!shift_item(&id, "in", false).unwrap());
+            assert_eq!(http_collections::get(&id).unwrap().request_ids(), ["b", "a", "c", "out", "in"]);
+            assert!(matches!(shift_item(&id, "nope", true), Err(HttpError::NoSuchItem(_))));
         });
     }
 

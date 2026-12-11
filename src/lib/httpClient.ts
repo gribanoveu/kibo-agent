@@ -439,6 +439,50 @@ export function moveNode(collections: Collection[], id: string, to: string): Col
   return moved ? addItem(removeNode(collections, id), to, moved) : collections;
 }
 
+/** A folder or request swapped with its neighbour in its own level — the order Postman's file keeps. */
+export function shiftNode(collections: Collection[], id: string, up: boolean): Collection[] {
+  const swap = (items: Item[]): Item[] | null => {
+    const at = items.findIndex((item) => item.id === id);
+    if (at >= 0) {
+      const to = up ? at - 1 : at + 1;
+      if (to < 0 || to >= items.length) return items;
+      const swapped = [...items];
+      [swapped[at], swapped[to]] = [swapped[to], swapped[at]];
+      return swapped;
+    }
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      if (item.kind !== "folder") continue;
+      const inner = swap(item.items);
+      if (inner) return items.map((other, j) => (j === i ? { ...item, items: inner } : other));
+    }
+    return null;
+  };
+  return collections.map((c) => {
+    const items = swap(c.items);
+    return items ? { ...c, items } : c;
+  });
+}
+
+/** Whether a folder or request can move that way: at the edge of its level there is nowhere to go. */
+export function canShift(collections: Collection[], id: string, up: boolean): boolean {
+  const find = (items: Item[]): { at: number; count: number } | null => {
+    const at = items.findIndex((item) => item.id === id);
+    if (at >= 0) return { at, count: items.length };
+    for (const item of items) {
+      if (item.kind !== "folder") continue;
+      const found = find(item.items);
+      if (found) return found;
+    }
+    return null;
+  };
+  for (const c of collections) {
+    const place = find(c.items);
+    if (place) return up ? place.at > 0 : place.at < place.count - 1;
+  }
+  return false;
+}
+
 /** A collection or folder in the tree a move picks from; `here` is where the item is now, not a place to pick. */
 export type MovePlace = { id: string; name: string; label: string; parents: string[]; here: boolean };
 

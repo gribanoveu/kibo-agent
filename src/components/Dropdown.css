@@ -140,6 +140,11 @@
   background: none;
 }
 /* The label, and what it means on the line under it. */
+.dropdown-item-icon {
+  display: flex;
+  flex: none;
+  color: var(--text-dim);
+}
 .dropdown-item-text {
   flex: 1;
   min-width: 0;

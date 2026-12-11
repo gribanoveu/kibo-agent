@@ -61,6 +61,26 @@ test("closes on Escape", () => {
   expect(screen.queryByRole("listbox")).toBeNull();
 });
 
+// A mark before the label, as the app's own menus carry; and an option at the edge
+// of what it belongs to stays in place, unpickable, its hint saying why.
+test("an option's icon is drawn before its label, and a disabled one cannot be picked", () => {
+  const picked: string[] = [];
+  render(
+    <Dropdown
+      label="branch"
+      options={[{ value: "up", label: "Move up", icon: <svg data-icon /> }, { value: "down", disabled: true, hint: "Already last" }]}
+      value=""
+      onPick={(v) => picked.push(v)}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /branch/ }));
+  const up = screen.getByRole("option", { name: "Move up" });
+  expect(up.querySelector(".dropdown-item-icon svg")).toBeTruthy();
+  fireEvent.click(screen.getByRole("option", { name: /Already last/ }));
+  expect(picked).toEqual([]);
+  expect(screen.getByRole("listbox")).toBeTruthy();
+});
+
 // A row's own button does something to the option rather than picking it; an
 // unavailable one stays where it is, with a tooltip saying why.
 test("a row's action runs without picking, and an unavailable one does nothing", () => {

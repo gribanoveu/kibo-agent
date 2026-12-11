@@ -11,6 +11,8 @@ type Option = {
   value: string;
   label?: string;
   hint?: string;
+  /** A small mark before the label, as the app's own menus carry (`ChatMenu`). */
+  icon?: ReactNode;
   /** Drawn under the option before it, as something that belongs to it. */
   nested?: boolean;
   /** What the option belongs to, said once over the first of its group — a
@@ -231,6 +233,7 @@ export function Dropdown({ label, title, options, value, onPick, emptyLabel, bel
                     setOpen(false);
                   }}
                 >
+                  {opt.icon && <span className="dropdown-item-icon">{opt.icon}</span>}
                   <span className="dropdown-item-text">
                     <span className="dropdown-item-label">{opt.label ?? opt.value}</span>
                     {opt.hint && <span className="hint">{opt.hint}</span>}

@@ -227,6 +227,27 @@ impl Collection {
         Ok(held.request_ids())
     }
 
+    /// A folder or request moved one place up or down among its neighbours, or nowhere at the
+    /// edge of its level — `true` when it moved. The order is Postman's own: it is what an
+    /// export keeps and a runner walks.
+    pub fn shift_item(&mut self, id: &str, up: bool) -> Result<bool, HttpError> {
+        fn shift(items: &mut Vec<Value>, id: &str, up: bool) -> Option<bool> {
+            if let Some(at) = items.iter().position(|v| v.get("id").and_then(Value::as_str) == Some(id)) {
+                let to = if up { at.checked_sub(1) } else { Some(at + 1).filter(|to| *to < items.len()) };
+                return Some(match to {
+                    Some(to) => {
+                        items.swap(at, to);
+                        true
+                    }
+                    None => false,
+                });
+            }
+            items.iter_mut().filter_map(|v| v.get_mut("item")?.as_array_mut()).find_map(|children| shift(children, id, up))
+        }
+        let items = self.root.get_mut("item").and_then(Value::as_array_mut).ok_or_else(|| HttpError::NoSuchItem(id.into()))?;
+        shift(items, id, up).ok_or_else(|| HttpError::NoSuchItem(id.into()))
+    }
+
     pub fn name(&self) -> String {
         text_of(self.root.pointer("/info/name"))
     }
@@ -1387,6 +1408,44 @@ mod tests {
 
     fn header<'a>(o: &'a Outgoing, name: &str) -> Option<&'a str> {
         o.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+    }
+
+    #[test]
+    fn a_folder_or_request_moves_one_place_among_its_own_neighbours() {
+        let mut c = Collection::parse(
+            &json!({
+                "info": {"name": "C", "schema": SCHEMA},
+                "item": [
+                    {"id": "a", "name": "A", "request": "http://a.test"},
+                    {"id": "f", "name": "F", "item": [
+                        {"id": "x", "name": "X", "request": "http://x.test"},
+                        {"id": "y", "name": "Y", "request": "http://y.test"},
+                    ]},
+                    {"id": "b", "name": "B", "request": "http://b.test"},
+                ],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let ids = |items: &Value| items.as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(ids(&c.root["item"]), ["a", "f", "b"]);
+
+        // Swapped with its neighbour, and nothing else moves.
+        assert!(c.shift_item("a", false).unwrap());
+        assert_eq!(ids(&c.root["item"]), ["f", "a", "b"]);
+        assert!(c.shift_item("a", true).unwrap());
+        assert_eq!(ids(&c.root["item"]), ["a", "f", "b"]);
+
+        // In a folder its neighbours are the folder's: it stays in its own level.
+        assert!(c.shift_item("x", false).unwrap());
+        assert_eq!(ids(&c.root["item"][1]["item"]), ["y", "x"]);
+        assert_eq!(ids(&c.root["item"]), ["a", "f", "b"]);
+
+        // The edge of a level is nowhere to go.
+        assert!(!c.shift_item("a", true).unwrap());
+        assert!(!c.shift_item("b", false).unwrap());
+        assert_eq!(ids(&c.root["item"]), ["a", "f", "b"]);
+        assert!(matches!(c.shift_item("nope", true), Err(HttpError::NoSuchItem(_))));
     }
 
     #[test]

@@ -411,6 +411,29 @@ describe("the API page", () => {
     expect(editor().state.doc.toString()).toBe("pm.environment.get('baseUrl");
   });
 
+  test("a request moves one place up or down among its neighbours, and the edge says there is nowhere to go", async () => {
+    await shown();
+    fireEvent.click(screen.getByText("Orders API"));
+    const order = () => [...document.querySelectorAll("[data-tree-request]")].map((row) => row.getAttribute("data-tree-request"));
+    expect(order()).toEqual(["r1", "r2", "r4", "r3"]);
+
+    fireEvent.click(screen.getByLabelText("Actions for Health"));
+    fireEvent.click(screen.getByRole("option", { name: /Move up/ }));
+    await waitFor(() => expect(called("http_item_shift")).toEqual([{ collection: "c", id: "r2", up: true }]));
+    // The tree shows it at once; the file is what the command writes.
+    expect(order()).toEqual(["r2", "r1", "r4", "r3"]);
+
+    // Its own level's edges: the first has nothing above it, the last nothing below.
+    fireEvent.click(screen.getByLabelText("Actions for Health"));
+    const up = screen.getByRole("option", { name: /Move up/ });
+    expect(up.getAttribute("aria-disabled")).toBe("true");
+    // Each item carries its mark, as the sidebar's menu does.
+    expect(up.querySelector(".dropdown-item-icon svg")).toBeTruthy();
+    fireEvent.pointerDown(document.body);
+    fireEvent.click(screen.getByLabelText("Actions for Upload"));
+    expect(screen.getByRole("option", { name: /Move down/ }).getAttribute("aria-disabled")).toBe("true");
+  });
+
   test("a request moves into a folder picked from its menu, with nowhere to go said", async () => {
     await shown();
     fireEvent.click(screen.getByText("Orders API"));

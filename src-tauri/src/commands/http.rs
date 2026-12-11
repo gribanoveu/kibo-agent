@@ -83,6 +83,13 @@ pub async fn http_item_move(collection: String, id: String, to: String, parent: 
     blocking(move || http_client::move_item(&collection, &id, &to, parent.as_deref())).await
 }
 
+/// A folder or request one place up or down among its neighbours in its own level; `false` at
+/// the edge — the order is Postman's own, so it is written to the collection's file.
+#[tauri::command]
+pub async fn http_item_shift(collection: String, id: String, up: bool) -> Result<bool, UiError> {
+    blocking(move || http_client::shift_item(&collection, &id, up)).await
+}
+
 #[tauri::command]
 pub async fn http_item_delete(collection: String, id: String) -> Result<(), UiError> {
     blocking(move || http_client::delete_item(&collection, &id)).await
