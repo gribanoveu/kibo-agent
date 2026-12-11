@@ -38,6 +38,12 @@ pub async fn http_response_last(collection: String, request_id: String) -> Resul
     blocking(move || http_client::last_response(&collection, &request_id)).await
 }
 
+/// The request's last response at `dest`, a path from the save dialog: the body as bytes.
+#[tauri::command]
+pub async fn http_response_save(collection: String, request_id: String, dest: String) -> Result<(), UiError> {
+    blocking(move || http_client::save_response_as(&collection, &request_id, Path::new(&dest))).await
+}
+
 #[tauri::command]
 pub async fn http_collection_list() -> Result<Vec<CollectionView>, UiError> {
     blocking(|| http_client::collections()).await

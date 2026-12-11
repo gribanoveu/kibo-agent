@@ -106,6 +106,10 @@ pub enum HttpError {
     UnknownIn { names: Vec<String>, environment: String, known: String },
     #[error("the request failed: {0}")]
     Unanswered(String),
+    /// Nothing to save: the request was never sent from here, or its answer was dropped
+    /// to keep the folder under its limit.
+    #[error("there is no saved response for this request — send it again")]
+    NoSavedResponse,
     #[error("no request {0} in the user's collections — the ids are in httpEnvironment's description")]
     NoRequest(String),
     #[error("request {request} is in \"{collection}\", which sends nowhere with \"{environment}\": its requests are not open to the agent there")]
@@ -168,6 +172,7 @@ impl UiText for HttpError {
             Self::ReadOnly { .. } => "http.read_only",
             Self::UnknownIn { .. } => "http.unknown_in",
             Self::Unanswered(_) => "http.unanswered",
+            Self::NoSavedResponse => "http.no_saved_response",
             Self::NoRequest(_) => "http.no_request",
             Self::SendsNowhere { .. } => "http.sends_nowhere",
             Self::BadListen(_) => "http.bad_listen",
@@ -195,7 +200,7 @@ impl UiText for HttpError {
             // The braces are the message's, not the text's: a catalog key holds `{name}`
             // placeholders only, and a literal `{` there is read as one.
             Self::UnsupportedDynamic(name) | Self::VariableCycle(name) => vec![("variable", format!("{{{{{name}}}}}"))],
-            Self::TooLarge | Self::HostHeader | Self::NoCaseName | Self::NoneOpen => Vec::new(),
+            Self::TooLarge | Self::HostHeader | Self::NoCaseName | Self::NoneOpen | Self::NoSavedResponse => Vec::new(),
             Self::MaskWithoutValue(variable) => vec![("variable", variable.clone())],
             Self::UnsupportedAuth(kind) | Self::UnsupportedBody(kind) => vec![("kind", kind.clone())],
             Self::NotAnAddress(address) | Self::OtherHost(address) => vec![("address", address.clone())],
@@ -277,6 +282,7 @@ impl HttpError {
             Self::ReadOnly { environment: "Stage".into(), method: "DELETE".into() },
             Self::UnknownIn { names: vec!["sid".into()], environment: "Stage".into(), known: "id".into() },
             Self::Unanswered("no response in 30 s".into()),
+            Self::NoSavedResponse,
             Self::NoRequest("r9".into()),
             Self::SendsNowhere { request: "r1".into(), collection: "Shop".into(), environment: "Stage".into() },
             Self::BadListen("tests".into()),

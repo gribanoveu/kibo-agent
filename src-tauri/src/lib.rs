@@ -264,6 +264,7 @@ pub fn run() {
             commands::prototype::prototype_asset_remove,
             commands::http::http_send,
             commands::http::http_response_last,
+            commands::http::http_response_save,
             commands::http::http_collection_list,
             commands::http::http_collection_new,
             commands::http::http_collection_delete,

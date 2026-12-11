@@ -63,6 +63,10 @@ let certs: { name: string; pem: string }[] = [];
 let fetched: Record<string, unknown> | null = null;
 /** Where the save dialog says; null is cancelled. */
 let savedTo: string | null = null;
+/** What the save dialog was offered — the name and the extension the page picked. */
+let saveDialog: { defaultPath?: string; filters?: { extensions: string[] }[] } | null = null;
+/** What `http_response_last` hands back when a tab or a save asks; null is nothing kept. */
+let stored: HttpResponseView | null = null;
 /** A chat's post-response draft of "Create order", run on a send of it. */
 const DRAFT: HttpScriptDraft = {
   collection: "c",
@@ -153,6 +157,7 @@ mock.module("@tauri-apps/api/core", () => ({
       if (args!.requestId === "r3") return Promise.reject("a graphql body is kept from Postman and not sent yet");
       return holdSends ? new Promise<HttpResponseView>(() => {}) : Promise.resolve(answer);
     }
+    if (command === "http_response_last") return Promise.resolve(stored);
     if (command === "http_environment_secret") {
       const found = stage.variables.find((v) => v.secret && v.key === args!.key);
       return found ? Promise.resolve(found.value) : Promise.reject(new Error(`${args!.key} is not a saved secret`));
@@ -197,7 +202,10 @@ mock.module("@tauri-apps/api/core", () => ({
 /** Who listens on `http:changed`: a test tells them the backend changed. */
 const told = new Set<() => void>();
 mock.module("@tauri-apps/plugin-dialog", () => ({
-  save: () => Promise.resolve(savedTo),
+  save: (offered: { defaultPath?: string; filters?: { extensions: string[] }[] }) => {
+    saveDialog = offered;
+    return Promise.resolve(savedTo);
+  },
   open: () => Promise.resolve(null),
 }));
 
@@ -242,6 +250,8 @@ beforeEach(() => {
   certs = [];
   fetched = null;
   savedTo = null;
+  saveDialog = null;
+  stored = null;
   answer = reported({});
 });
 
@@ -526,6 +536,59 @@ describe("the API page", () => {
     fireEvent.keyDown(window, { code: "Enter", key: "Enter", ...MOD });
     expect(sendButton().disabled).toBe(true);
     await waitFor(() => expect(called("http_send")).toEqual([{ collection: "c", requestId: "r2", request: "{{baseUrl}}/health", environment: null }]));
+  });
+
+  /// The bytes go from the backend, so a picture is a picture; the name and the extension
+  /// are the page's, taken from what the stand said it sent.
+  test("the answer is saved where the dialog says, as the type it came back as", async () => {
+    answer = { ...reported({}), outcome: { kind: "response", status: 200, headers: [["Content-Type", "application/json; charset=utf-8"]], url: "http://stand.test/health", elapsedMs: 5 } };
+    await shown("r2");
+    // Nothing came back yet: nothing to save.
+    expect(screen.queryByLabelText("Save the response")).toBe(null);
+    await act(async () => fireEvent.click(sendButton()));
+    await waitFor(() => expect(called("http_send").length).toBe(1));
+
+    // The dialog cancelled: nothing is written.
+    fireEvent.click(screen.getByLabelText("Save the response"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(called("http_response_save")).toEqual([]);
+
+    savedTo = "/exported/health.json";
+    fireEvent.click(screen.getByLabelText("Save the response"));
+    await waitFor(() => expect(called("http_response_save")).toEqual([{ collection: "c", requestId: "r2", dest: "/exported/health.json" }]));
+    expect(saveDialog?.defaultPath).toBe("Health.json");
+  });
+
+  /// The bytes written are the store's, so the name must be that same answer's: an agent's
+  /// send may have replaced it since the tab read, and the tab still shows the old one.
+  test("the name follows the answer the backend writes, not one the screen still shows", async () => {
+    answer = reported({});
+    await shown("r2");
+    await act(async () => fireEvent.click(sendButton()));
+    await waitFor(() => expect(called("http_send").length).toBe(1));
+
+    stored = { ...reported({}), outcome: { kind: "response", status: 200, headers: [["content-type", "text/html"]], url: "http://stand.test/health", elapsedMs: 5 } };
+    savedTo = "/exported/health.html";
+    fireEvent.click(screen.getByLabelText("Save the response"));
+    await waitFor(() => expect(saveDialog?.defaultPath).toBe("Health.html"));
+    await waitFor(() => expect(called("http_response_save")).toEqual([{ collection: "c", requestId: "r2", dest: "/exported/health.html" }]));
+  });
+
+  /// A stand that sent no `Content-Type`: `.txt` when the window read the body as text, `.bin`
+  /// when it could not — the file must not claim to be text it is not.
+  test("a body with no type of its own goes by what the window could read", async () => {
+    answer = reported({});
+    await shown("r2");
+    await act(async () => fireEvent.click(sendButton()));
+    await waitFor(() => expect(called("http_send").length).toBe(1));
+    fireEvent.click(screen.getByLabelText("Save the response"));
+    await waitFor(() => expect(saveDialog?.defaultPath).toBe("Health.txt"));
+
+    answer = { ...reported({}), body: null, size: 4096 };
+    await act(async () => fireEvent.click(sendButton()));
+    await waitFor(() => expect(called("http_send").length).toBe(2));
+    fireEvent.click(screen.getByLabelText("Save the response"));
+    await waitFor(() => expect(saveDialog?.defaultPath).toBe("Health.bin"));
   });
 
   test("a script off is marked in the tree and on its tab, and its switch turns it on", async () => {

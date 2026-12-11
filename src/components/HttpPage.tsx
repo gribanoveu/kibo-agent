@@ -72,6 +72,7 @@ import {
   requestsUnder,
   METHODS,
   asHttpText,
+  contentTypeOf,
   SECRET_MASK,
   effectiveAuth,
   authParam,
@@ -414,6 +415,7 @@ export function HttpPage() {
               onEdit={http.edit}
               onPasteCurl={(command) => http.pasteCurl(openTab.request, command).catch((e) => setFailed(t("ui.http.curl_not_read", { reason: errorText(e) })))}
               onSend={() => http.send(openTab.request.id)}
+              onSaveResponse={() => http.saveResponse(openTab.request.id).catch((e) => setFailed(t("ui.http.response_not_saved", { reason: errorText(e) })))}
               scripts={http.scripts[openTab.collection.id] ?? NO_SCRIPTS}
               onTurnScripts={(hashes, on) => void http.turnScripts(openTab.collection.id, hashes, on)}
               onEditScript={(listen, code) => http.editScript(openTab.collection.id, openTab.request.id, listen, code)}
@@ -685,7 +687,6 @@ function ago(at: number): string {
 type Opening = { canOpen: (requestId: string) => boolean; onOpen: (requestId: string) => void };
 
 const pairs = (headers: [string, string][]): Pair[] => headers.map(([key, value]) => ({ key, value }));
-const contentTypeOf = (headers: [string, string][]) => headers.find(([key]) => key.toLowerCase() === "content-type")?.[1] ?? "";
 const statusOf = (outcome: HttpOutcome) => (outcome.kind === "response" ? outcome.status : null);
 
 /** The jar by domain: names and dates, no value leaves the backend. */
@@ -1188,6 +1189,7 @@ function RequestView({
   drafts,
   onApplyDraft,
   onRejectDraft,
+  onSaveResponse,
 }: {
   collection: Collection;
   request: HttpRequest;
@@ -1207,6 +1209,8 @@ function RequestView({
   drafts: HttpScriptDraft[];
   onApplyDraft: (draft: HttpScriptDraft) => void;
   onRejectDraft: (draft: HttpScriptDraft) => void;
+  /** The answer on screen at the path the save dialog says. */
+  onSaveResponse: () => void;
 }) {
   const [tab, setTab] = useState<Tab>(request.body.mode === "none" ? "params" : "body");
   // The answer's own tab: in its head in two layouts, and in the card's header on tabs.
@@ -1361,7 +1365,7 @@ function RequestView({
         {layout === "tabs" && (
           // One row over both: the tabs of what is shown, and the switch to the other at its end.
           <div className="http-split-head">
-            {shown === "request" ? requestTabs : <ResponseHead answer={answer} sent={sent} scripts={scripts} tab={resTab} onTab={setResTab} />}
+            {shown === "request" ? requestTabs : <ResponseHead answer={answer} sent={sent} scripts={scripts} tab={resTab} onTab={setResTab} onSave={onSaveResponse} />}
             <div className="http-split-tabs" role="tablist" aria-label={t("ui.http.request_and_response")}>
               {(
                 [
@@ -1418,6 +1422,7 @@ function RequestView({
             address={resolved.url}
             tab={resTab}
             onTab={setResTab}
+            onSave={onSaveResponse}
           />
         )}
       </div>
@@ -2162,7 +2167,21 @@ type Answer = ReturnType<typeof readAnswer>;
  * Under the request or beside it, it is the head of the answer's section; on tabs it is the
  * card's header, on the far side of the switch.
  */
-function ResponseHead({ answer, sent, scripts, tab, onTab }: { answer: Answer; sent: Sent | undefined; scripts: boolean; tab: ResTab; onTab: (tab: ResTab) => void }) {
+function ResponseHead({
+  answer,
+  sent,
+  scripts,
+  tab,
+  onTab,
+  onSave,
+}: {
+  answer: Answer;
+  sent: Sent | undefined;
+  scripts: boolean;
+  tab: ResTab;
+  onTab: (tab: ResTab) => void;
+  onSave: () => void;
+}) {
   useT();
   const { view, response, body } = answer;
   const { copied, copy } = useCopied();
@@ -2184,9 +2203,9 @@ function ResponseHead({ answer, sent, scripts, tab, onTab }: { answer: Answer; s
           {copied ? <Check size={13} /> : <Copy size={13} />}
         </button>
       )}
-      {/* TODO(out of plan): no action — saving a response to a file is outside docs/45-http-client.md. */}
+      {/* The body goes as bytes from the backend; the extension follows what the stand sent. */}
       {response && (
-        <button type="button" className="http-icon-button" title={t("ui.http.save_response_why")} aria-label={t("ui.http.save_response")}>
+        <button type="button" className="http-icon-button" title={t("ui.http.save_response_why")} aria-label={t("ui.http.save_response")} onClick={onSave}>
           <Download size={13} />
         </button>
       )}
@@ -2277,6 +2296,7 @@ function ResponseView({
   address,
   tab,
   onTab,
+  onSave,
 }: {
   answer: Answer;
   sent: Sent | undefined;
@@ -2286,12 +2306,13 @@ function ResponseView({
   address: string;
   tab: ResTab;
   onTab: (tab: ResTab) => void;
+  onSave: () => void;
 }) {
   useT();
   return (
     <section className="http-response" aria-label={t("ui.http.response")} aria-busy={sent?.busy}>
       <div className="http-response-head">
-        <ResponseHead answer={answer} sent={sent} scripts={scripts} tab={tab} onTab={onTab} />
+        <ResponseHead answer={answer} sent={sent} scripts={scripts} tab={tab} onTab={onTab} onSave={onSave} />
       </div>
       <ResponseBody answer={answer} sent={sent} environment={environment} address={address} tab={tab} scripts={scripts} onShowScripts={onShowScripts} />
     </section>

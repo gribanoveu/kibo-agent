@@ -117,6 +117,12 @@ export async function lastHttpResponse(collection: string, requestId: string): P
   return invoke<HttpResponseView | null>("http_response_last", { collection, requestId });
 }
 
+/** The request's last response's body, as it came, written at `dest` — a path from the save dialog. */
+export async function saveHttpResponse(collection: string, requestId: string, dest: string): Promise<void> {
+  requireBackend();
+  return invoke<void>("http_response_save", { collection, requestId, dest });
+}
+
 /** Every collection; opening the page this way also drops the responses of requests gone. */
 export async function listHttpCollections(): Promise<HttpCollectionView[]> {
   requireBackend();

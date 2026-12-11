@@ -623,6 +623,17 @@ pub fn last_response(collection_id: &str, request_id: &str) -> Result<Option<Res
     Ok(http_collections::last_response(collection_id, request_id)?.map(ResponseView::from))
 }
 
+/// The request's last response, at `dest` — a path the user picked in the save dialog.
+/// The body goes as bytes, so a picture is saved as a picture; a send that failed has
+/// none, and a response dropped to keep the folder small is not a file to write either.
+pub fn save_response_as(collection_id: &str, request_id: &str, dest: &Path) -> Result<(), HttpError> {
+    let saved = http_collections::last_response(collection_id, request_id)?.ok_or(HttpError::NoSavedResponse)?;
+    if !matches!(saved.outcome, Outcome::Response { .. }) {
+        return Err(HttpError::NoSavedResponse);
+    }
+    std::fs::write(dest, &saved.body).map_err(|e| HttpError::Store(format!("could not write {}: {e}", dest.display())))
+}
+
 /// What an Import brought in, for the page to open it.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
@@ -1408,6 +1419,32 @@ mod tests {
             let globals = r#"{"values": [{"key": "a", "value": "1"}, {"key": "b", "value": "2"}], "_postman_variable_scope": "globals"}"#;
             assert_eq!(import(globals).unwrap(), ImportedAs::Globals { count: 2 });
             assert!(matches!(import("{\"openapi\": \"3.0.0\"}"), Err(HttpError::NotACollection(_))));
+        });
+    }
+
+    /// The bytes on disk are the ones the stand sent — a picture is still a picture after a
+    /// save, and what the window could give instead (text, or nothing) never stands in for them.
+    #[test]
+    fn a_saved_response_keeps_the_bytes_it_came_with() {
+        with_app_dir("http-response-save", || {
+            let ImportedAs::Collection { id, .. } = import(PROBE).unwrap() else { panic!("a collection") };
+            let request = http_collections::get(&id).unwrap().request_ids()[0].clone();
+            let keep = |outcome, body: Vec<u8>| SavedResponse { at: 1, environment: None, outcome, body, scripts: Default::default() };
+            let answered = Outcome::Response { status: 200, headers: vec![("content-type".into(), "image/png".into())], url: "http://stand.test/x".into(), redirects: Vec::new(), elapsed_ms: 3 };
+            let body = b"\x89PNG\r\n\x1a\n\x00\xff binary".to_vec();
+            http_collections::save_response(&id, &request, &keep(answered, body.clone())).unwrap();
+            let dest = http_collections::dir().unwrap().join("saved.png");
+            save_response_as(&id, &request, &dest).unwrap();
+            assert_eq!(std::fs::read(&dest).unwrap(), body);
+
+            // A send that failed left no body to save, and a request with nothing kept is none either.
+            let failed = keep(Outcome::Failed { error: "connection refused".into() }, Vec::new());
+            http_collections::save_response(&id, &request, &failed).unwrap();
+            assert_eq!(save_response_as(&id, &request, &dest), Err(HttpError::NoSavedResponse));
+            assert_eq!(std::fs::read(&dest).unwrap(), body, "the file kept what was written before it");
+            let never = http_collections::dir().unwrap().join("never.txt");
+            assert_eq!(save_response_as(&id, "never", &never), Err(HttpError::NoSavedResponse));
+            assert!(!never.exists(), "a refusal writes no empty file");
         });
     }
 

@@ -4,6 +4,7 @@ import {
   addRequest,
   asHttpText,
   collectionFrom,
+  contentTypeOf,
   levelOf,
   scriptsFor,
   effectiveAuth,
@@ -26,6 +27,7 @@ import {
   shownValues,
   requestFrom,
   requestToPostman,
+  responseExtension,
   toCurl,
   variableParts,
   variableValue,
@@ -731,5 +733,38 @@ describe("a collection's scripts", () => {
       { kind: "request", name: "Deep" },
       null,
     ]);
+  });
+});
+
+describe("the file an answer is saved as", () => {
+  test("its own type says what it is, a charset and a vendor prefix aside", () => {
+    expect(responseExtension("application/json; charset=utf-8", true)).toBe("json");
+    expect(responseExtension("application/vnd.api+json", true)).toBe("json");
+    expect(responseExtension("text/xml", true)).toBe("xml");
+    expect(responseExtension("application/geo+json", false)).toBe("json");
+    // A page, whatever `xml` the type carries after its `+`: the whole type is known.
+    expect(responseExtension("application/xhtml+xml", true)).toBe("html");
+    expect(responseExtension("TEXT/HTML", true)).toBe("html");
+    expect(responseExtension("image/jpeg", false)).toBe("jpg");
+    // A picture that happens to be XML: its own type knows it is a picture, the `+` does not.
+    expect(responseExtension("image/svg+xml", true)).toBe("svg");
+    expect(responseExtension("image/x-icon", false)).toBe("ico");
+    expect(responseExtension("application/pdf", false)).toBe("pdf");
+  });
+
+  test("a type the table does not name goes by what the window read: text, or bytes", () => {
+    expect(responseExtension("text/calendar", true)).toBe("txt");
+    expect(responseExtension("", true)).toBe("txt");
+    expect(responseExtension("application/x-sqlite3", false)).toBe("bin");
+    expect(responseExtension("", false)).toBe("bin");
+    // A stand decides its own `Content-Type`: a name `Object.prototype` has comes back as
+    // neither of them, and not as a function the dialog would choke on either.
+    expect(responseExtension("constructor", true)).toBe("txt");
+    expect(responseExtension("__proto__/toString", false)).toBe("bin");
+  });
+
+  test("the content type is read whatever the case of its name", () => {
+    expect(contentTypeOf([["Content-Type", "application/json"]] as [string, string][])).toBe("application/json");
+    expect(contentTypeOf([["accept", "*/*"]] as [string, string][])).toBe("");
   });
 });

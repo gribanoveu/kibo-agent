@@ -72,6 +72,52 @@ export function asHttpText(first: string, headers: Pair[], body: string | null):
   return [first, ...headers.map((h) => `${h.key}: ${h.value}`), ...(body ? ["", body] : [])].join("\n");
 }
 
+/** An answer's `Content-Type` — its type and charset both; empty when the stand sent none. */
+export function contentTypeOf(headers: [string, string][]): string {
+  return headers.find(([key]) => key.toLowerCase() === "content-type")?.[1] ?? "";
+}
+
+/** What a body is saved as, by the type it came under — the whole type first, then the subtype. */
+const EXTENSIONS = new Map<string, string>([
+  ["application/xhtml+xml", "html"],
+  ["image/svg+xml", "svg"],
+  ["json", "json"],
+  ["xml", "xml"],
+  ["html", "html"],
+  ["css", "css"],
+  ["javascript", "js"],
+  ["csv", "csv"],
+  ["plain", "txt"],
+  ["pdf", "pdf"],
+  ["png", "png"],
+  ["jpeg", "jpg"],
+  ["gif", "gif"],
+  ["webp", "webp"],
+  ["svg", "svg"],
+  ["ico", "ico"],
+  ["x-icon", "ico"],
+  ["zip", "zip"],
+  ["gzip", "gz"],
+  ["octet-stream", "bin"],
+]);
+
+/**
+ * The extension a response is saved with: `.json` for JSON, `.html` for a page, `.txt` for
+ * anything else that came as text, `.bin` for the rest. `text` says whether the window read
+ * the body as text at all — a stand that sent no `Content-Type` and bytes that are readable
+ * is text, and `.bin` would be a lie.
+ */
+export function responseExtension(contentType: string, text: boolean): string {
+  const type = contentType.split(";")[0]!.trim().toLowerCase();
+  const [family, subtype = ""] = type.split("/");
+  // `application/vnd.api+json` is JSON, `application/geo+json` too: a `+` carries the type
+  // the vendor one is made of. `application/xhtml+xml` is a page, and its whole type says so.
+  // A map, not an object: a `Content-Type` of `constructor` finds nothing rather than
+  // something inherited from `Object.prototype` — a stand decides that header.
+  const known = EXTENSIONS.get(type) ?? EXTENSIONS.get(subtype) ?? EXTENSIONS.get(subtype.split("+").pop() ?? "");
+  return known ?? (text || family === "text" ? "txt" : "bin");
+}
+
 export const SECRET_MASK = "•••";
 
 /** `{{name}}` in `text`, in order, each once; Postman's dynamic `{{$…}}` left out. */

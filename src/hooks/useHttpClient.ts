@@ -24,6 +24,7 @@ import {
   renameHttpItem,
   saveHttpEnvironment,
   saveHttpRequest,
+  saveHttpResponse,
   saveHttpScript,
   sendHttpRequest,
   setHttpScripts,
@@ -38,12 +39,14 @@ import {
   addItem,
   addRequest,
   collectionFrom,
+  contentTypeOf,
   findRequest,
   moveNode,
   ownerOf,
   removeNode,
   renameNode,
   replaceRequest,
+  responseExtension,
   shiftNode,
   requestFrom,
   requestsUnder,
@@ -433,6 +436,31 @@ export function useHttpClient(historyShown = false) {
     [collections, flush],
   );
 
+  /**
+   * The tab's last response at the path the save dialog says, its extension from what the
+   * stand sent. The body goes as bytes from the backend: the window has the text only, so a
+   * picture would come back as none at all.
+   */
+  const saveResponse = useCallback(
+    async (id: string) => {
+      const found = findRequest(collections, id);
+      if (!found) return false;
+      // The answer as stored, not as the screen still shows it: an agent's send may have
+      // replaced it since the tab read, and the bytes written are the store's — the name
+      // has to be that same answer's. One dropped meanwhile keeps what the tab shows, and
+      // the write refuses if there is truly nothing.
+      const view = (await lastHttpResponse(found.collection.id, id)) ?? saved[id];
+      if (!view) return false;
+      const response = view.outcome.kind === "response" ? view.outcome : null;
+      const extension = responseExtension(response ? contentTypeOf(response.headers) : "", view.body !== null);
+      const dest = await pickSavePath(found.request.name, extension);
+      if (!dest) return false;
+      await saveHttpResponse(found.collection.id, id, dest);
+      return true;
+    },
+    [collections, saved],
+  );
+
   /** A Postman file picked in the open dialog, into its store; null when cancelled. Throws what the import said. */
   const importFile = useCallback(async (): Promise<HttpImported | null> => {
     const path = await pickFile("Import a Postman collection, environment or globals");
@@ -580,6 +608,7 @@ export function useHttpClient(historyShown = false) {
       newEnvironment,
       deleteEnvironment,
       exportEnvironment,
+      saveResponse,
       problem,
       dismissProblem,
       shift,
@@ -620,6 +649,7 @@ export function useHttpClient(historyShown = false) {
       newEnvironment,
       deleteEnvironment,
       exportEnvironment,
+      saveResponse,
       problem,
       dismissProblem,
       shift,
