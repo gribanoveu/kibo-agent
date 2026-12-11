@@ -939,6 +939,19 @@
   flex-direction: column;
   gap: 6px;
 }
+.http-take {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.http-take > .http-bar-button {
+  align-self: flex-start;
+}
+.http-failed {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
 .http-cert-facts {
   display: grid;
   grid-template-columns: auto 1fr;

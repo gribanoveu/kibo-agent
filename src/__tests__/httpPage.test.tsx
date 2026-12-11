@@ -959,6 +959,38 @@ describe("the API page", () => {
     expect(called("http_cert_add")).toEqual([{ environment: "stage", name: "dev.stage.test", pem: PEM }]);
   });
 
+  test("a stand whose certificate is refused offers to take it, on the response itself", async () => {
+    const PEM = "-----BEGIN CERTIFICATE-----\nMIIBAAAA\n-----END CERTIFICATE-----";
+    answer = {
+      ...reported({}),
+      environment: "Stage",
+      outcome: { kind: "failed", error: { code: "http.stand.certificate", params: { reason: "invalid peer certificate: UnknownIssuer" }, message: "RAW" } },
+    };
+    localStorage.setItem("http.environment", JSON.stringify("stage"));
+    await shown("r1");
+    fireEvent.click(sendButton());
+    expect(await screen.findByText(/certificate is not trusted/)).toBeDefined();
+    // From the address the request went to, its variables filled in: what was refused is what is taken.
+    fireEvent.click(screen.getByRole("button", { name: "Take from the address" }));
+    expect((screen.getByLabelText("Stand address") as HTMLInputElement).value).toBe("https://stage.test/orders");
+    fetched = {
+      pem: PEM,
+      fingerprint: "7C:AD:15:73",
+      chain: 1,
+      subject: "stage.test",
+      issuer: "stage.test",
+      selfSigned: true,
+      validUntil: "2126-09-01",
+      expired: false,
+      notYetValid: false,
+    };
+    fireEvent.click(screen.getByRole("button", { name: "Take" }));
+    expect(await screen.findByText("Certificate from stage.test")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(await screen.findByText("Added stage.test.")).toBeDefined();
+    expect(called("http_cert_add")).toEqual([{ environment: "stage", name: "stage.test", pem: PEM }]);
+  });
+
   test("certificates are files of their own: loaded, pasted, listed, exported and removed", async () => {
     const PEM = "-----BEGIN CERTIFICATE-----\nMIIBAAAA\n-----END CERTIFICATE-----";
     certs = [{ name: "old", pem: PEM }];

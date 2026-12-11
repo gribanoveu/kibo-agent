@@ -1339,7 +1339,7 @@ function RequestView({
           onResize={resize}
           onResizeEnd={(px) => px && (stacked ? setHeight : setWidth)(Math.round(px))}
         />
-        <ResponseView sent={sent} scripts={scripts} onShowScripts={() => setTab("scripts")} />
+        <ResponseView sent={sent} scripts={scripts} onShowScripts={() => setTab("scripts")} environment={environment?.id ?? null} address={resolved.url} />
       </div>
     </div>
   );
@@ -1997,7 +1997,7 @@ function ScriptResults({ report, scripts }: { report: HttpScriptReport; scripts:
 
 const testState = (t: HttpTestResult) => (t.skipped ? "skipped" : t.passed ? "passed" : "failed");
 
-function ResponseView({ sent, scripts, onShowScripts }: { sent: Sent | undefined; scripts: boolean; onShowScripts: () => void }) {
+function ResponseView({ sent, scripts, onShowScripts, environment, address }: { sent: Sent | undefined; scripts: boolean; onShowScripts: () => void; environment: string | null; address: string }) {
   useT();
   const [tab, setTab] = useState<ResTab>("body");
   const view = sent?.view;
@@ -2049,7 +2049,16 @@ function ResponseView({ sent, scripts, onShowScripts }: { sent: Sent | undefined
       </div>
       <div className="http-response-body">
         {sent?.notSent && <p className="http-error">{sent.notSent}</p>}
-        {view?.outcome.kind === "failed" && <p className="http-error">{errorText(view.outcome.error)}</p>}
+        {view?.outcome.kind === "failed" && (
+          <div className="http-failed">
+            <p className="http-error">{errorText(view.outcome.error)}</p>
+            {/* A refused handshake is fixed by the stand's own certificate, and this is where the
+                user meets it: taken from the address the request went to, not typed in by hand. */}
+            {view.outcome.error.code === "http.stand.certificate" && environment && (
+              <AddCertificate environment={environment} address={address} />
+            )}
+          </div>
+        )}
         {!view && !sent?.busy && !sent?.notSent && <p className="http-quiet http-empty">{t("ui.http.send_to_see")}</p>}
         {report && report.off.length > 0 && (
           <p className="http-note">
@@ -2147,24 +2156,8 @@ function Certificates({ environment, address, onSaid }: { environment: string; a
   const { certs, failed, add, remove, exportCert, fetchAt } = useHttpCerts(environment);
   const file = useRef<HTMLInputElement>(null);
   const [pasting, setPasting] = useState<{ name: string; pem: string } | null>(null);
-  // The address a certificate is taken from, and what came back: shown, trusted only once added.
-  const [taking, setTaking] = useState<string | null>(null);
-  const [taken, setTaken] = useState<FetchedCert | null>(null);
-  const [fetching, setFetching] = useState(false);
   const added = (named: string) => onSaid({ error: false, text: t("ui.http.added_named", { name: named }) });
   const refused = (what: string) => (e: unknown) => onSaid({ error: true, text: `${what}: ${errorText(e)}` });
-  const host = hostOfAddress(taking ?? "");
-  // Nothing goes to the stand but a handshake: no request, so no token and no path leave.
-  const take = async () => {
-    setFetching(true);
-    try {
-      setTaken(await fetchAt((taking ?? "").trim()));
-    } catch (e) {
-      onSaid({ error: true, text: errorText(e) });
-    } finally {
-      setFetching(false);
-    }
-  };
 
   const load = async (files: File[]) => {
     for (const chosen of files) {
@@ -2192,18 +2185,6 @@ function Certificates({ environment, address, onSaid }: { environment: string; a
           <ClipboardPaste size={13} />
           {t("ui.http.paste")}
         </button>
-        <button
-          type="button"
-          className="http-bar-button"
-          aria-pressed={taking !== null}
-          onClick={() => {
-            setTaken(null);
-            setTaking(taking === null ? address : null);
-          }}
-        >
-          <ShieldAlert size={13} />
-          {t("ui.http.cert_fetch")}
-        </button>
         <input
           ref={file}
           type="file"
@@ -2217,6 +2198,7 @@ function Certificates({ environment, address, onSaid }: { environment: string; a
           }}
         />
       </div>
+      <TakeCertificate address={address} add={add} fetchCert={fetchAt} onSaid={onSaid} />
       {certs.length === 0 ? (
         <p className="http-quiet">{t("ui.http.no_certificates")}</p>
       ) : (
@@ -2283,6 +2265,73 @@ function Certificates({ environment, address, onSaid }: { environment: string; a
           </div>
         </div>
       )}
+      {failed && <p className="http-error">{failed}</p>}
+      <p className="http-quiet">
+        {t("ui.http.certificates_why")}
+      </p>
+    </section>
+  );
+}
+
+/** The host of an address, as the certificate's file is named: `stage.test` out of `https://stage.test:8443/x`. */
+function hostOfAddress(address: string): string {
+  try {
+    return new URL(address.trim()).hostname;
+  } catch {
+    return address.trim();
+  }
+}
+
+/**
+ * The certificate a stand hands over: one handshake with its address and no request, so no token
+ * and no path leave while the certificate is still in doubt. What came back is shown before it is
+ * kept — whom it was issued to and by whom, its dates, its SHA-256 and the caution to compare that
+ * fingerprint — and only Add writes it, as a file of the environment's certificates.
+ */
+function TakeCertificate({
+  address,
+  add,
+  fetchCert,
+  onSaid,
+}: {
+  /** Where the handshake starts: the environment's `baseUrl`, or the address a request went to. */
+  address: string;
+  add: (name: string, pem: string) => Promise<string>;
+  fetchCert: (address: string) => Promise<FetchedCert>;
+  onSaid: (said: { error: boolean; text: string }) => void;
+}) {
+  useT();
+  // The address a certificate is taken from, and what came back: shown, trusted only once added.
+  const [taking, setTaking] = useState<string | null>(null);
+  const [taken, setTaken] = useState<FetchedCert | null>(null);
+  const [fetching, setFetching] = useState(false);
+  const host = hostOfAddress(taking ?? "");
+  const added = (named: string) => onSaid({ error: false, text: t("ui.http.added_named", { name: named }) });
+  const refused = (what: string) => (e: unknown) => onSaid({ error: true, text: `${what}: ${errorText(e)}` });
+  const take = async () => {
+    setFetching(true);
+    try {
+      setTaken(await fetchCert((taking ?? "").trim()));
+    } catch (e) {
+      onSaid({ error: true, text: errorText(e) });
+    } finally {
+      setFetching(false);
+    }
+  };
+  return (
+    <div className="http-take">
+      <button
+        type="button"
+        className="http-bar-button"
+        aria-pressed={taking !== null}
+        onClick={() => {
+          setTaken(null);
+          setTaking(taking === null ? address : null);
+        }}
+      >
+        <ShieldAlert size={13} />
+        {t("ui.http.cert_fetch")}
+      </button>
       {taking !== null && !taken && (
         <div className="http-cert-paste">
           <input
@@ -2364,21 +2413,24 @@ function Certificates({ environment, address, onSaid }: { environment: string; a
           </div>
         </div>
       )}
-      {failed && <p className="http-error">{failed}</p>}
-      <p className="http-quiet">
-        {t("ui.http.certificates_why")}
-      </p>
-    </section>
+    </div>
   );
 }
 
-/** The host of an address, as the certificate's file is named: `stage.test` out of `https://stage.test:8443/x`. */
-function hostOfAddress(address: string): string {
-  try {
-    return new URL(address.trim()).hostname;
-  } catch {
-    return address.trim();
-  }
+/**
+ * The same control beside a failed send — where a refused handshake is first met — to put the stand's
+ * certificate into the environment the request went with, and to say what became of it right there.
+ */
+function AddCertificate({ environment, address }: { environment: string; address: string }) {
+  useT();
+  const { add, fetchAt } = useHttpCerts(environment);
+  const [said, setSaid] = useState<{ error: boolean; text: string } | null>(null);
+  return (
+    <>
+      <TakeCertificate address={address} add={add} fetchCert={fetchAt} onSaid={setSaid} />
+      {said && <p className={said.error ? "http-error" : "http-quiet"}>{said.text}</p>}
+    </>
+  );
 }
 
 function EnvironmentForm({
