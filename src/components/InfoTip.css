@@ -43,4 +43,10 @@
   letter-spacing: normal;
   line-height: 1.45;
   text-align: left;
+  /* A tip may be a few lines (the HTTP draft's notes), one to a line: the
+     newlines between them are kept, as the text around them collapses. */
+  white-space: pre-line;
+  /* An address or a path has no space to break at, and the tip has a width of
+     its own: a word longer than it breaks rather than running out of the box. */
+  overflow-wrap: anywhere;
 }

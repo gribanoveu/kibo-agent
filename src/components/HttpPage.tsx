@@ -22,6 +22,7 @@ import {
   FolderOpen,
   Globe,
   History,
+  Info,
   Layers,
   Loader2,
   Lock,
@@ -1702,7 +1703,7 @@ function ScriptsView({
   const suggested = useMemo(() => scriptCompletion(current.listen, variables), [current.listen, variablesKey]);
   const waiting = current.own ? drafts.filter((d) => d.listen === current.listen) : NO_DRAFTS;
   return (
-    <div className="http-form">
+    <div className={`http-form${waiting.length ? " with-drafts" : ""}`}>
       <div className="http-segments" role="tablist" aria-label={t("ui.http.scripts_order")}>
         {scripts.map((script) => (
           <button
@@ -1837,14 +1838,13 @@ function DraftBlock({
   const [moving, setMoving] = useState<{ draft: HttpScriptDraft; current: string; alsoOn: string[] } | null>(null);
   const rows = useMemo(() => (moving ? fileRows(moving.current, moving.draft.code, true) : []), [moving]);
   const { report } = draft;
-  const on = draft.listen === "prerequest" ? t("ui.http.the_saved_request") : report.ranOn;
   return (
     <section className="http-draft" aria-label={t("ui.http.draft_from", { chat: draft.chatTitle })}>
       <div className="http-draft-head">
         <FilePen size={13} className="http-draft-icon" />
         <span className="http-draft-title">{t("ui.http.draft_from", { chat: draft.chatTitle })}</span>
-        <span className="http-quiet">{`${draft.environment} · ${receivedAt(draft.at)}`}</span>
-        <span className="http-spacer" />
+      </div>
+      <div className="http-draft-actions">
         <button type="button" className="http-bar-button" onClick={() => onReject(draft)}>
           {t("ui.http.reject")}
         </button>
@@ -1852,9 +1852,15 @@ function DraftBlock({
           {t("ui.http.move_into_request")}
         </button>
       </div>
-      <p className="http-quiet">{t("ui.http.draft_run_on", { on })}</p>
       <DraftWarnings draft={draft} alsoOn={alsoOn} />
       <DraftRun report={report} />
+      {/* A test that fails only because the value is masked, said where its red line is. */}
+      {report.masked.length > 0 && (
+        <p className="http-draft-note">
+          <Info size={13} aria-hidden />
+          {t("ui.http.draft_masked", { names: report.masked.join(", ") })}
+        </p>
+      )}
       <pre className="http-mono http-draft-code">{draft.code}</pre>
       <Modal
         title={t("ui.http.move_draft_title", { moment: label.toLowerCase() })}
@@ -1878,14 +1884,27 @@ function DraftBlock({
           </>
         }
       >
-        <p className="http-confirm">
-          {t("ui.http.move_draft_why")}
-        </p>
-        {moving && moving.draft.code !== draft.code && (
-          <p className="http-error">{t("ui.http.draft_rewritten")}</p>
-        )}
-        {moving && <DraftWarnings draft={moving.draft} alsoOn={moving.alsoOn} />}
-        <DiffView rows={rows} />
+        {/* What the button does and what it ran on, read together; then the one thing the
+            script may do with the secrets it can see; then what to read, and the difference. */}
+        <div className="http-draft-move">
+          <div className="http-draft-move-why">
+            <p className="http-confirm">{t("ui.http.move_draft_why")}</p>
+            {moving && (
+              <p className="http-quiet">
+                {t("ui.http.move_draft_meta", { environment: moving.draft.environment, at: receivedAt(moving.draft.at) })}
+              </p>
+            )}
+          </div>
+          <p className="http-draft-caution">
+            <ShieldAlert size={14} aria-hidden />
+            {t("ui.http.move_draft_secrets")}
+          </p>
+          {moving && moving.draft.code !== draft.code && (
+            <p className="http-error">{t("ui.http.draft_rewritten")}</p>
+          )}
+          {moving && <DraftWarnings draft={moving.draft} alsoOn={moving.alsoOn} />}
+          <DiffView rows={rows} />
+        </div>
       </Modal>
     </section>
   );
@@ -1895,31 +1914,39 @@ function DraftBlock({
 const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/;
 
 /**
- * What a draft asks to be read for before it is moved (decision 7): every request it would send,
- * louder when a hidden value goes in it or it goes to a host none of the collection's requests
- * does; what it ran blind to; scripts it would turn on with it; code that does not show.
+ * What a draft asks to be read for before it is moved (decision 7): every request it would send
+ * that asks to be read — with a hidden value in it, or to a host none of the collection's
+ * requests goes to; what it ran blind to; scripts it would turn on with it; code that does not
+ * show. The rest of the report — the sends that ask for nothing, what the chat supplied — is the
+ * model's to say in the chat, where it has the same report in words.
  */
+function draftWarnings(draft: HttpScriptDraft, alsoOn: string[]): string[] {
+  const { report } = draft;
+  return [
+    ...report.sends
+      .filter((s) => s.masked || s.foreign)
+      .map((s) => {
+        const why = [s.masked && t("ui.http.draft_loud_masked"), s.foreign && t("ui.http.draft_loud_foreign")].filter(Boolean);
+        return t("ui.http.draft_sends", { method: s.method, url: s.url }) + t("ui.http.draft_sends_loud", { why: why.join(", ") });
+      }),
+    ...(report.skipped ? [t("ui.http.draft_skips")] : []),
+    ...(INVISIBLE.test(draft.code) ? [t("ui.http.draft_invisible")] : []),
+    ...(alsoOn.length ? [t("ui.http.draft_also_on", { names: alsoOn.join(", ") })] : []),
+  ];
+}
+
+/** The warnings under the card, and in the dialog that moves it. */
 function DraftWarnings({ draft, alsoOn }: { draft: HttpScriptDraft; alsoOn: string[] }) {
   useT();
-  const { report } = draft;
-  const hidden = INVISIBLE.test(draft.code);
-  if (!report.sends.length && !report.masked.length && !report.hidden.length && !report.skipped && !alsoOn.length && !hidden) return null;
+  const warnings = draftWarnings(draft, alsoOn);
+  if (!warnings.length) return null;
   return (
     <ul className="http-draft-warnings" aria-label={t("ui.http.read_before_moving")}>
-      {report.sends.map((s, i) => {
-        const loud = [s.masked && t("ui.http.draft_loud_masked"), s.foreign && t("ui.http.draft_loud_foreign")].filter(Boolean);
-        return (
-          <li key={i} className={loud.length ? "http-draft-warning" : undefined}>
-            {t("ui.http.draft_sends", { method: s.method, url: s.url }) + (loud.length ? t("ui.http.draft_sends_loud", { why: loud.join(", ") }) : "")}
-          </li>
-        );
-      })}
-      {report.skipped && <li className="http-draft-warning">{t("ui.http.draft_skips")}</li>}
-      {hidden && <li className="http-draft-warning">{t("ui.http.draft_invisible")}</li>}
-      {alsoOn.length > 0 && <li className="http-draft-warning">{t("ui.http.draft_also_on", { names: alsoOn.join(", ") })}</li>}
-      {report.masked.length > 0 && <li>{t("ui.http.draft_masked", { names: report.masked.join(", ") })}</li>}
-      {report.hidden.length > 0 && <li>{t("ui.http.draft_hidden", { names: report.hidden.join(", ") })}</li>}
-      {report.supplied.length > 0 && <li>{t("ui.http.draft_supplied", { names: report.supplied.join(", ") })}</li>}
+      {warnings.map((w, i) => (
+        <li key={i} className="http-draft-warning">
+          {w}
+        </li>
+      ))}
     </ul>
   );
 }

@@ -1248,15 +1248,22 @@
   user-select: text;
 }
 
-/* A chat's drafts of the script on screen (HC-11d): over the editor, scrolled within
-   themselves so the script itself keeps room. */
+/* A chat's drafts of the script on screen (HC-11d): over the editor. While one waits
+   the pane scrolls as one, and a card taller than the space left keeps its whole frame
+   — scrolled on its own, cut at 50 %, it read as a card the editor had chopped. */
 .http-drafts {
   display: flex;
   flex: none;
   flex-direction: column;
   gap: 8px;
-  max-height: 50%;
-  overflow: auto;
+}
+.http-editor.fills > .http-form.with-drafts {
+  overflow-y: auto;
+}
+/* Scrolled, the editor keeps a height of its own rather than shrinking to nothing,
+   and takes what is left when the card leaves room. */
+.http-editor.fills > .http-form.with-drafts > .http-code-box {
+  flex: 1 0 200px;
 }
 .http-draft {
   display: flex;
@@ -1280,6 +1287,67 @@
 .http-draft-title {
   color: var(--text);
   font-weight: 500;
+}
+/* The card's two answers on a row of their own: a long chat title and the
+   buttons each have their line, the buttons a little further down. */
+.http-draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+/* The dialog's body, one block under the next: what the button does and what it
+   ran on, read together; then what to read before moving it, and the difference. */
+.http-draft-move {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.http-draft-move-why {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+/* The dialog's body already scrolls: the difference is no window of 240px inside a
+   window, cut off where the reader has to scroll twice. */
+.http-draft-move > .diff-view {
+  max-height: none;
+  overflow: visible;
+}
+/* The one thing the script may do with the secrets it can see, as a box of its own. */
+.http-draft-caution {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel-soft);
+  color: var(--text-dim);
+}
+.http-draft-caution svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--amber);
+}
+/* A test that fails only because the value it checks is masked: a note under the
+   tests, on a surface of its own, so it does not read as another test line. */
+.http-draft-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 2px 0 0;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-box);
+  color: var(--text-dim);
+  line-height: 1.45;
+}
+.http-draft-note svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-faint);
 }
 .http-draft-warnings {
   margin: 0;

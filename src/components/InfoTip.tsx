@@ -37,9 +37,11 @@ export function InfoTip({ text, below = false }: { text: string; below?: boolean
       }
     };
     // A real click focuses the button first, so focus's show is let go of
-    // too — else Escape and the second click would leave it open.
+    // too — else Escape and the second click would leave it open. It is marked
+    // handled as a menu's is: the dialog the icon sits in stays open.
     const onKey = (e: KeyboardEvent) => {
       if (matches(e, "close")) {
+        e.preventDefault();
         setPinned(false);
         setHovered(false);
       }

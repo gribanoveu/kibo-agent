@@ -544,18 +544,21 @@ describe("the API page", () => {
     const segments = within(screen.getByRole("tablist", { name: "Scripts, in the order they run" }));
     expect(segments.getByRole("tab", { selected: true }).textContent).toBe("Post-response");
     const block = within(screen.getByRole("region", { name: "Draft from “Check orders”" }));
-    expect(block.getByText("Run on POST https://stage.test/orders → 200 with nothing sent. It does not run on Send until you move it into the request.") !== null).toBe(true);
+    // Nothing is folded into an icon: what must be read is a line, and a value the run masked is
+    // a line under the tests it makes red. What the model knows anyway stays its to say.
+    expect(block.queryByRole("button", { name: "More info" })).toBeNull();
+    expect(block.queryByText("Sends GET https://stage.test/ok")).toBeNull();
+    expect(block.getByText("For safety, hidden values from the environment reach the agent as a placeholder (•••), so a test that checks one comes out with an error. Where: $.token") !== null).toBe(true);
     expect(block.getByText("expected 200 to be 201") !== null).toBe(true);
-    // Every send, and louder the one that asks to be read, for either reason.
+    // Only the sends that ask to be read, for either reason.
     const warned = within(block.getByRole("list", { name: "Read before moving" }));
     expect(warned.getAllByRole("listitem").map((w) => [w.textContent, w.className])).toEqual([
       ["Sends GET https://elsewhere.test/x — a host none of the collections' requests goes to", "http-draft-warning"],
       ["Sends POST https://stage.test/sign — a hidden value goes in it", "http-draft-warning"],
-      ["Sends GET https://stage.test/ok", ""],
-      ["Masked (•••) in the send it ran on — a test of these fails though the API is right: $.token", ""],
-      ["Run with values the chat gave, not the environment's: orderId", ""],
     ]);
     expect(block.getByText("Would set: environment orderId = 7") !== null).toBe(true);
+    // The environment and the time are the dialog's now: the card says only whose draft it is.
+    expect(block.queryByText(/^(Stage|Not in)\b.*·/)).toBeNull();
     expect(document.querySelector(".http-code-box .cm-content")?.textContent).toBe("old();");
     // Only under the script it is a draft of.
     fireEvent.click(segments.getByRole("tab", { name: "Pre-request" }));
@@ -565,6 +568,13 @@ describe("the API page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Move into the request…" }));
     const shownDialog = screen.getByRole("dialog", { name: "Move the draft into the request's post-response script?" });
     const dialog = within(shownDialog);
+    // What the button does and what it ran on, then the one thing the script may do with the
+    // secrets it reads; the sends to be read stay a list, and the quiet ones are not there.
+    expect(dialog.getByText("It takes the place of the request's own script below, and is on: it runs on every Send.") !== null).toBe(true);
+    expect(dialog.getByText(/^Run: Stage · /) !== null).toBe(true);
+    expect(dialog.getByText("A script sees every variable, secrets included, and can send them anywhere with pm.sendRequest.") !== null).toBe(true);
+    expect(dialog.queryByRole("button", { name: "More info" })).toBeNull();
+    expect(dialog.getByRole("list", { name: "Read before moving" }).textContent).not.toContain("Sends GET https://stage.test/ok");
     // What it takes the place of, and what goes in: the words of a line changed are marked one by one.
     const flat = (text: string) => text.replace(/\s+/g, "");
     const diff = flat(shownDialog.querySelector(".diff-view")?.textContent ?? "");

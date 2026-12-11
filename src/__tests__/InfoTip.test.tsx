@@ -43,6 +43,25 @@ describe("InfoTip", () => {
     expect(shown()).toBeNull();
   });
 
+  /// A dialog the icon sits in takes only the Escape the tip did not use: as a menu
+  /// in a dialog does, closing the tip marks the key handled.
+  test("the Escape that closes it is marked handled, so a dialog over it stays open", () => {
+    tip();
+    fireEvent.click(button());
+    let closed = 0;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) closed++;
+    };
+    document.addEventListener("keydown", onKey);
+    try {
+      fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
+    } finally {
+      document.removeEventListener("keydown", onKey);
+    }
+    expect(shown()).toBeNull();
+    expect(closed).toBe(0);
+  });
+
   /// A mouse click focuses the button before it clicks: the focus's show
   /// must not keep the tooltip open past the closing click or Escape.
   test("focused by the click itself, a second click and Escape still close it", () => {
