@@ -726,6 +726,64 @@
 .http-split.stacked {
   flex-direction: column;
 }
+/* On tabs, one of them fills the place: the request or the response, by its tab — and
+   the two in one card, so that the address above it is plainly another box. */
+.http-split.tabs {
+  flex-direction: column;
+  margin-top: 12px;
+  padding: 6px 10px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+}
+.http-split.tabs > .http-request-pane,
+.http-split.tabs > .http-response {
+  flex: 1;
+  min-height: 0;
+}
+/* The card's header: the tabs of what is shown on the left, the switch over both at the
+   far end. */
+.http-split-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  flex: none;
+  min-height: 26px;
+  margin-bottom: 6px;
+}
+.http-split-head > .http-subtabs {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-top: 0;
+}
+/* The switch over both — a track with a pill in it, a level above the tabs beside it. */
+.http-split-tabs {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  margin-left: auto;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-active);
+}
+.http-split-tabs .http-segment {
+  padding: 3px 12px;
+  border-color: transparent;
+}
+.http-split-tabs .http-segment.on {
+  background: var(--bg-panel);
+  border-color: var(--border);
+}
+.http-split.tabs > .http-response {
+  border-top: none;
+  padding-top: 0;
+}
+.http-split.tabs.response-shown > .http-request-pane,
+.http-split.tabs:not(.response-shown) > .http-response {
+  display: none;
+}
 .http-request-pane {
   display: flex;
   flex-direction: column;

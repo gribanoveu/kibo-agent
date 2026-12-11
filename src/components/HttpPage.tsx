@@ -29,6 +29,7 @@ import {
   LockOpen,
   Minus,
   MoreHorizontal,
+  PanelTop,
   Plus,
   Rows2,
   Send,
@@ -801,21 +802,23 @@ function Exchange({ entry, canOpen, onOpen }: { entry: HttpHistoryEntry } & Open
 
 type Tab = "params" | "headers" | "auth" | "body" | "scripts" | "preview";
 
-/** The response under the request, or beside it. */
-type Layout = "stacked" | "side";
+/** The response under the request, beside it, or on a tab of its own. */
+type Layout = "stacked" | "side" | "tabs";
 const LAYOUTS = [
   { value: "stacked", icon: Rows2, title: "ui.http.response_under" },
   { value: "side", icon: Columns2, title: "ui.http.response_beside" },
+  { value: "tabs", icon: PanelTop, title: "ui.http.response_as_tabs" },
 ] as const;
-const isLayout = (v: unknown): v is Layout => v === "stacked" || v === "side";
+const isLayout = (v: unknown): v is Layout => v === "stacked" || v === "side" || v === "tabs";
 const isIds = (v: unknown): v is string[] => Array.isArray(v) && v.every((id) => typeof id === "string");
 
 /**
  * Neither side closes: the request keeps its tabs and a couple of lines of
- * body, the response its tabs and a few lines — under it, or beside it.
+ * body, the response its tabs and a few lines — under it, or beside it. On tabs
+ * there is no line between them to drag.
  */
-const PANE_MIN = { stacked: 160, side: 400 };
-const RESPONSE_MIN = { stacked: 160, side: 320 };
+const PANE_MIN: Record<Layout, number> = { stacked: 160, side: 400, tabs: 160 };
+const RESPONSE_MIN: Record<Layout, number> = { stacked: 160, side: 320, tabs: 160 };
 const isSize = (v: unknown): v is number | null => v === null || (typeof v === "number" && v > 0);
 
 /**
@@ -1189,6 +1192,9 @@ function RequestView({
   onRejectDraft: (draft: HttpScriptDraft) => void;
 }) {
   const [tab, setTab] = useState<Tab>(request.body.mode === "none" ? "params" : "body");
+  // The answer's own tab: in its head in two layouts, and in the card's header on tabs.
+  const [resTab, setResTab] = useState<ResTab>("body");
+  const answer = useMemo(() => readAnswer(sent), [sent]);
   // Dragged by the line between the request and the response, a size per layout. Until then, stacked,
   // the request takes what it needs up to 45%; side by side, half.
   const [height, setHeight] = useStoredState<number | null>("http.requestHeight", null, isSize);
@@ -1196,6 +1202,12 @@ function RequestView({
   const split = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLDivElement>(null);
   const stacked = layout === "stacked";
+  // The third layout shows one of them at a time, under two tabs of its own.
+  const [shown, setShown] = useState<"request" | "response">("request");
+  // Its answer would be behind the request's tab: a send takes it there.
+  useEffect(() => {
+    if (layout === "tabs" && sent?.busy) setShown("response");
+  }, [layout, sent?.busy]);
   const resize = (delta: number) => {
     if (!split.current || !pane.current) return;
     const whole = split.current.getBoundingClientRect();
@@ -1204,7 +1216,7 @@ function RequestView({
     if (stacked) setHeight((h) => fit(h, own.height, whole.bottom - own.top));
     else setWidth((w) => fit(w, own.width, whole.right - own.left));
   };
-  const size = stacked ? (height === null ? undefined : { height, maxHeight: "none" }) : width === null ? undefined : { width, flexBasis: "auto" };
+  const size = layout === "tabs" ? undefined : stacked ? (height === null ? undefined : { height, maxHeight: "none" }) : width === null ? undefined : { width, flexBasis: "auto" };
   const resolved = useMemo(() => resolveRequest(collection, request, environment, "mask", globals), [collection, request, environment, globals]);
   const values = useMemo(() => shownValues(scope(collection, environment, globals)), [collection, environment, globals]);
   const scoped = useMemo(
@@ -1237,6 +1249,47 @@ function RequestView({
   const chain = useMemo(() => scriptsFor(collection, request.id, states), [collection, request.id, states]);
   const scripts = chain.length > 0;
   const scriptsOff = chain.some((s) => !s.on);
+
+  // The request's own tabs: in the pane under the address in two layouts, and in the card's
+  // header on tabs, beside the switch that puts the answer there instead.
+  const requestTabs = (
+    <div className="http-subtabs" role="tablist" aria-label={t("ui.http.request")}>
+      {(
+        [
+          ["params", t("ui.http.params"), count(params.filter((p) => !p.disabled).length)],
+          ["headers", t("ui.http.headers"), <>{count(request.headers.filter((h) => !h.disabled).length)}{warn("headers")}</>],
+          ["auth", t("ui.http.auth"), warn("auth")],
+          ["body", t("ui.http.body"), warn("body") ?? (request.body.mode === "none" ? null : <span className="http-dot" />)],
+          [
+            "scripts",
+            t("ui.http.scripts"),
+            drafts.length > 0 ? (
+              <span className="http-dot http-dot-accent" role="img" aria-label={t("ui.http.draft_waiting")} title={t("ui.http.draft_waiting_why")} />
+            ) : scriptsOff ? (
+              <span className="http-dot http-dot-amber" role="img" aria-label={t("ui.http.scripts_off")} title={t("ui.http.scripts_off_why")} />
+            ) : scripts ? (
+              <span className="http-dot" role="img" aria-label={t("ui.http.scripts_on")} title={t("ui.http.scripts_on_why")} />
+            ) : null,
+          ],
+          ["preview", <Eye size={15} />, missing || resolved.notes.length ? <span className="http-dot http-dot-amber" /> : null],
+        ] as [Tab, ReactNode, ReactNode][]
+      ).map(([id, label, extra]) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          aria-selected={tab === id}
+          className={`http-subtab${tab === id ? " on" : ""}${id === "preview" ? " http-subtab-aside" : ""}`}
+          title={id === "preview" ? t("ui.http.preview_why") : undefined}
+          aria-label={id === "preview" ? t("ui.http.preview") : undefined}
+          onClick={() => setTab(id)}
+        >
+          {label}
+          {extra}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <div className="http-request">
@@ -1286,44 +1339,29 @@ function RequestView({
         </button>
       </div>
 
-      <div ref={split} className={`http-split ${layout}`}>
-        <div ref={pane} className="http-request-pane" style={size}>
-          <div className="http-subtabs" role="tablist" aria-label={t("ui.http.request")}>
-            {(
-              [
-                ["params", t("ui.http.params"), count(params.filter((p) => !p.disabled).length)],
-                ["headers", t("ui.http.headers"), <>{count(request.headers.filter((h) => !h.disabled).length)}{warn("headers")}</>],
-                ["auth", t("ui.http.auth"), warn("auth")],
-                ["body", t("ui.http.body"), warn("body") ?? (request.body.mode === "none" ? null : <span className="http-dot" />)],
+      <div ref={split} className={`http-split ${layout}${layout === "tabs" && shown === "response" ? " response-shown" : ""}`}>
+        {layout === "tabs" && (
+          // One row over both: the tabs of what is shown, and the switch to the other at its end.
+          <div className="http-split-head">
+            {shown === "request" ? requestTabs : <ResponseHead answer={answer} sent={sent} scripts={scripts} tab={resTab} onTab={setResTab} />}
+            <div className="http-split-tabs" role="tablist" aria-label={t("ui.http.request_and_response")}>
+              {(
                 [
-                  "scripts",
-                  t("ui.http.scripts"),
-                  drafts.length > 0 ? (
-                    <span className="http-dot http-dot-accent" role="img" aria-label={t("ui.http.draft_waiting")} title={t("ui.http.draft_waiting_why")} />
-                  ) : scriptsOff ? (
-                    <span className="http-dot http-dot-amber" role="img" aria-label={t("ui.http.scripts_off")} title={t("ui.http.scripts_off_why")} />
-                  ) : scripts ? (
-                    <span className="http-dot" role="img" aria-label={t("ui.http.scripts_on")} title={t("ui.http.scripts_on_why")} />
-                  ) : null,
-                ],
-                ["preview", <Eye size={15} />, missing || resolved.notes.length ? <span className="http-dot http-dot-amber" /> : null],
-              ] as [Tab, ReactNode, ReactNode][]
-            ).map(([id, label, extra]) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={tab === id}
-                className={`http-subtab${tab === id ? " on" : ""}${id === "preview" ? " http-subtab-aside" : ""}`}
-                title={id === "preview" ? t("ui.http.preview_why") : undefined}
-                aria-label={id === "preview" ? t("ui.http.preview") : undefined}
-                onClick={() => setTab(id)}
-              >
-                {label}
-                {extra}
-              </button>
-            ))}
+                  ["request", t("ui.http.request")],
+                  ["response", t("ui.http.response")],
+                ] as ["request" | "response", string][]
+              ).map(([id, label]) => (
+                <button key={id} type="button" role="tab" aria-selected={shown === id} className={`http-segment${shown === id ? " on" : ""}`} onClick={() => setShown(id)}>
+                  {label}
+                  {/* A send of its own while the request is on screen: the dot says the answer is coming. */}
+                  {id === "response" && sent?.busy && <span className="http-dot http-dot-accent" />}
+                </button>
+              ))}
+            </div>
           </div>
+        )}
+        <div ref={pane} className="http-request-pane" style={size}>
+          {layout !== "tabs" && requestTabs}
 
           <div className={`http-editor${(tab === "body" && request.body.mode === "raw") || tab === "scripts" || tab === "preview" ? " fills" : ""}`}>
             {tab === "params" && <PairsTable rows={params} keyLabel={t("ui.http.parameter")} values={values} onChange={(rows) => onEdit(withParams(request, rows))} />}
@@ -1334,13 +1372,31 @@ function RequestView({
             {tab === "preview" && <PreviewView resolved={resolved} missing={missing} marks={marks} />}
           </div>
         </div>
-        <PanelResizeHandle
-          axis={stacked ? "y" : "x"}
-          ariaLabel={t("ui.http.resize")}
-          onResize={resize}
-          onResizeEnd={(px) => px && (stacked ? setHeight : setWidth)(Math.round(px))}
-        />
-        <ResponseView sent={sent} scripts={scripts} onShowScripts={() => setTab("scripts")} environment={environment?.id ?? null} address={resolved.url} />
+        {layout !== "tabs" && (
+          <PanelResizeHandle
+            axis={stacked ? "y" : "x"}
+            ariaLabel={t("ui.http.resize")}
+            onResize={resize}
+            onResizeEnd={(px) => px && (stacked ? setHeight : setWidth)(Math.round(px))}
+          />
+        )}
+        {layout === "tabs" ? (
+          // Its head is the card's own header: below it, only what its tabs show.
+          <section className="http-response" aria-label={t("ui.http.response")} aria-busy={sent?.busy}>
+            <ResponseBody answer={answer} sent={sent} environment={environment?.id ?? null} address={resolved.url} tab={resTab} scripts={scripts} onShowScripts={() => setTab("scripts")} />
+          </section>
+        ) : (
+          <ResponseView
+            answer={answer}
+            sent={sent}
+            scripts={scripts}
+            onShowScripts={() => setTab("scripts")}
+            environment={environment?.id ?? null}
+            address={resolved.url}
+            tab={resTab}
+            onTab={setResTab}
+          />
+        )}
       </div>
     </div>
   );
@@ -2024,17 +2080,13 @@ function ScriptResults({ report, scripts }: { report: HttpScriptReport; scripts:
 
 const testState = (t: HttpTestResult) => (t.skipped ? "skipped" : t.passed ? "passed" : "failed");
 
-function ResponseView({ sent, scripts, onShowScripts, environment, address }: { sent: Sent | undefined; scripts: boolean; onShowScripts: () => void; environment: string | null; address: string }) {
+/** The answer's own tabs — what came back, its headers, its scripts' tests. */
+function ResponseTabs({ sent, tab, onTab }: { sent: Sent | undefined; tab: ResTab; onTab: (tab: ResTab) => void }) {
   useT();
-  const [tab, setTab] = useState<ResTab>("body");
   const view = sent?.view;
   const report = view?.scripts;
-  const failed = (report?.tests.filter((t) => testState(t) === "failed").length ?? 0) + (report?.error ? 1 : 0);
   const response = view?.outcome.kind === "response" ? view.outcome : null;
-  const contentType = response ? contentTypeOf(response.headers) : "";
-  // Undefined when there is no text to show: nothing came back, or not text.
-  const body = useMemo(() => (response && view?.body != null ? pretty(view.body, contentType) : undefined), [response, view, contentType]);
-  const { copied, copy } = useCopied();
+  const failed = (report?.tests.filter((t) => testState(t) === "failed").length ?? 0) + (report?.error ? 1 : 0);
   const count = (n: number | undefined) => (n ? <span className="http-count">{n}</span> : null);
   const tabs: [ResTab, string, ReactNode][] = [
     ["body", t("ui.http.response"), null],
@@ -2042,87 +2094,166 @@ function ResponseView({ sent, scripts, onShowScripts, environment, address }: { 
     ["tests", t("ui.http.tests"), failed ? <span className="http-count http-count-failed">{t("ui.http.failed_tests", { count: failed })}</span> : count(report?.tests.length)],
   ];
   return (
+    <div className="http-subtabs" role="tablist" aria-label={t("ui.http.response")}>
+      {tabs.map(([id, label, extra]) => (
+        <button key={id} type="button" role="tab" aria-selected={tab === id} className={`http-subtab${tab === id ? " on" : ""}`} onClick={() => onTab(id)}>
+          {label}
+          {extra}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** What the answer says, in the shapes its head and its body draw. */
+function readAnswer(sent: Sent | undefined) {
+  const view = sent?.view;
+  const response = view?.outcome.kind === "response" ? view.outcome : null;
+  const contentType = response ? contentTypeOf(response.headers) : "";
+  // Undefined when there is no text to show: nothing came back, or not text.
+  const body = response && view?.body != null ? pretty(view.body, contentType) : undefined;
+  return { view, response, contentType, body, report: view?.scripts };
+}
+
+type Answer = ReturnType<typeof readAnswer>;
+
+/**
+ * The answer's head: its tabs, the status it came back with, and what can be done with it.
+ * Under the request or beside it, it is the head of the answer's section; on tabs it is the
+ * card's header, on the far side of the switch.
+ */
+function ResponseHead({ answer, sent, scripts, tab, onTab }: { answer: Answer; sent: Sent | undefined; scripts: boolean; tab: ResTab; onTab: (tab: ResTab) => void }) {
+  useT();
+  const { view, response, body } = answer;
+  const { copied, copy } = useCopied();
+  return (
+    <>
+      <ResponseTabs sent={sent} tab={tab} onTab={onTab} />
+      <span className="http-spacer" />
+      {/* A script can wait on a timer or on pm.sendRequest for up to a minute. */}
+      {sent?.busy && scripts && <span className="http-quiet">{t("ui.http.scripts_waiting")}</span>}
+      {sent?.busy && <Loader2 size={13} className="http-spin" />}
+      {response && <span className={`http-status http-tone-${statusTone(response.status)}`}>{response.status}</span>}
+      {view && (
+        <span className="http-quiet http-response-meta" title={t("ui.http.received", { at: new Date(view.at).toLocaleString() }) + (view.environment ? t("ui.http.received_from", { environment: view.environment }) : "")}>
+          {[response && `${response.elapsedMs} ms`, response && sizeLabel(view.size), receivedAt(view.at), view.environment].filter(Boolean).join(" · ")}
+        </span>
+      )}
+      {body !== undefined && (
+        <button type="button" className="http-icon-button" title={copied ? t("ui.http.copied") : t("ui.http.copy_body")} aria-label={t("ui.http.copy_body")} onClick={() => copy(body)}>
+          {copied ? <Check size={13} /> : <Copy size={13} />}
+        </button>
+      )}
+      {/* TODO(out of plan): no action — saving a response to a file is outside docs/45-http-client.md. */}
+      {response && (
+        <button type="button" className="http-icon-button" title={t("ui.http.save_response_why")} aria-label={t("ui.http.save_response")}>
+          <Download size={13} />
+        </button>
+      )}
+    </>
+  );
+}
+
+/** What the answer's tabs show. */
+function ResponseBody({
+  answer,
+  sent,
+  environment,
+  address,
+  tab,
+  scripts,
+  onShowScripts,
+}: {
+  answer: Answer;
+  sent: Sent | undefined;
+  environment: string | null;
+  address: string;
+  tab: ResTab;
+  scripts: boolean;
+  onShowScripts: () => void;
+}) {
+  useT();
+  const { view, response, contentType, body, report } = answer;
+  return (
+    <div className="http-response-body">
+      {sent?.notSent && <p className="http-error">{sent.notSent}</p>}
+      {view?.outcome.kind === "failed" && (
+        <div className="http-failed">
+          <p className="http-error">{errorText(view.outcome.error)}</p>
+          {/* A refused handshake is fixed by the stand's own certificate, and this is where the
+              user meets it: taken from the address the request went to, not typed in by hand. */}
+          {view.outcome.error.code === "http.stand.certificate" && environment && (
+            <AddCertificate environment={environment} address={address} />
+          )}
+        </div>
+      )}
+      {!view && !sent?.busy && !sent?.notSent && <p className="http-quiet http-empty">{t("ui.http.send_to_see")}</p>}
+      {report && report.off.length > 0 && (
+        <p className="http-note">
+          <FileCode2 size={13} />
+          <span title={report.off.join("\n")}>
+            {t("ui.http.off_scripts" as PluralBase, { count: report.off.length })}
+          </span>
+          <span className="http-spacer" />
+          <button type="button" className="http-bar-button" onClick={onShowScripts}>
+            {t("ui.http.show_scripts")}
+          </button>
+        </p>
+      )}
+      {response?.redirects && <p className="http-quiet http-mono" title={t("ui.http.redirected_through")}>{[...response.redirects, response.url].join(" → ")}</p>}
+      {response && tab === "body" &&
+        (body ? (
+          <div className="http-code-box http-code-box-fill">
+            <CodeEditor text={body} language={/json/i.test(contentType) ? "json" : /xml/i.test(contentType) ? "xml" : "text"} label={t("ui.http.response_body")} />
+          </div>
+        ) : (
+          <p className="http-quiet">{view && view.size > 0 ? t("ui.http.not_text", { size: sizeLabel(view.size), type: contentType ? t("ui.http.of_type", { type: contentType }) : "" }) : t("ui.http.no_body_short")}</p>
+        ))}
+      {response && tab === "headers" && (
+        <table className="http-pairs http-pairs-read">
+          <tbody>
+            {response.headers.map(([key, value], i) => (
+              // By place: a header can come more than once (`Set-Cookie`).
+              <tr key={i}>
+                <td className="http-mono">{key}</td>
+                <td className="http-mono">{value}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {report && tab === "tests" && <ScriptResults report={report} scripts={scripts} />}
+    </div>
+  );
+}
+
+/** The answer as one section — under the request or beside it: its head, and what it shows. */
+function ResponseView({
+  answer,
+  sent,
+  scripts,
+  onShowScripts,
+  environment,
+  address,
+  tab,
+  onTab,
+}: {
+  answer: Answer;
+  sent: Sent | undefined;
+  scripts: boolean;
+  onShowScripts: () => void;
+  environment: string | null;
+  address: string;
+  tab: ResTab;
+  onTab: (tab: ResTab) => void;
+}) {
+  useT();
+  return (
     <section className="http-response" aria-label={t("ui.http.response")} aria-busy={sent?.busy}>
       <div className="http-response-head">
-        <div className="http-subtabs" role="tablist" aria-label={t("ui.http.response")}>
-          {tabs.map(([id, label, extra]) => (
-            <button key={id} type="button" role="tab" aria-selected={tab === id} className={`http-subtab${tab === id ? " on" : ""}`} onClick={() => setTab(id)}>
-              {label}
-              {extra}
-            </button>
-          ))}
-        </div>
-        <span className="http-spacer" />
-        {/* A script can wait on a timer or on pm.sendRequest for up to a minute. */}
-        {sent?.busy && scripts && <span className="http-quiet">{t("ui.http.scripts_waiting")}</span>}
-        {sent?.busy && <Loader2 size={13} className="http-spin" />}
-        {response && <span className={`http-status http-tone-${statusTone(response.status)}`}>{response.status}</span>}
-        {view && (
-          <span className="http-quiet http-response-meta" title={t("ui.http.received", { at: new Date(view.at).toLocaleString() }) + (view.environment ? t("ui.http.received_from", { environment: view.environment }) : "")}>
-            {[response && `${response.elapsedMs} ms`, response && sizeLabel(view.size), receivedAt(view.at), view.environment].filter(Boolean).join(" · ")}
-          </span>
-        )}
-        {body !== undefined && (
-          <button type="button" className="http-icon-button" title={copied ? t("ui.http.copied") : t("ui.http.copy_body")} aria-label={t("ui.http.copy_body")} onClick={() => copy(body)}>
-            {copied ? <Check size={13} /> : <Copy size={13} />}
-          </button>
-        )}
-        {/* TODO(out of plan): no action — saving a response to a file is outside docs/45-http-client.md. */}
-        {response && (
-          <button type="button" className="http-icon-button" title={t("ui.http.save_response_why")} aria-label={t("ui.http.save_response")}>
-            <Download size={13} />
-          </button>
-        )}
+        <ResponseHead answer={answer} sent={sent} scripts={scripts} tab={tab} onTab={onTab} />
       </div>
-      <div className="http-response-body">
-        {sent?.notSent && <p className="http-error">{sent.notSent}</p>}
-        {view?.outcome.kind === "failed" && (
-          <div className="http-failed">
-            <p className="http-error">{errorText(view.outcome.error)}</p>
-            {/* A refused handshake is fixed by the stand's own certificate, and this is where the
-                user meets it: taken from the address the request went to, not typed in by hand. */}
-            {view.outcome.error.code === "http.stand.certificate" && environment && (
-              <AddCertificate environment={environment} address={address} />
-            )}
-          </div>
-        )}
-        {!view && !sent?.busy && !sent?.notSent && <p className="http-quiet http-empty">{t("ui.http.send_to_see")}</p>}
-        {report && report.off.length > 0 && (
-          <p className="http-note">
-            <FileCode2 size={13} />
-            <span title={report.off.join("\n")}>
-              {t("ui.http.off_scripts" as PluralBase, { count: report.off.length })}
-            </span>
-            <span className="http-spacer" />
-            <button type="button" className="http-bar-button" onClick={onShowScripts}>
-              {t("ui.http.show_scripts")}
-            </button>
-          </p>
-        )}
-        {response?.redirects && <p className="http-quiet http-mono" title={t("ui.http.redirected_through")}>{[...response.redirects, response.url].join(" → ")}</p>}
-        {response && tab === "body" &&
-          (body ? (
-            <div className="http-code-box http-code-box-fill">
-              <CodeEditor text={body} language={/json/i.test(contentType) ? "json" : /xml/i.test(contentType) ? "xml" : "text"} label={t("ui.http.response_body")} />
-            </div>
-          ) : (
-            <p className="http-quiet">{view && view.size > 0 ? t("ui.http.not_text", { size: sizeLabel(view.size), type: contentType ? t("ui.http.of_type", { type: contentType }) : "" }) : t("ui.http.no_body_short")}</p>
-          ))}
-        {response && tab === "headers" && (
-          <table className="http-pairs http-pairs-read">
-            <tbody>
-              {response.headers.map(([key, value], i) => (
-                // By place: a header can come more than once (`Set-Cookie`).
-                <tr key={i}>
-                  <td className="http-mono">{key}</td>
-                  <td className="http-mono">{value}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        {report && tab === "tests" && <ScriptResults report={report} scripts={scripts} />}
-      </div>
+      <ResponseBody answer={answer} sent={sent} environment={environment} address={address} tab={tab} scripts={scripts} onShowScripts={onShowScripts} />
     </section>
   );
 }

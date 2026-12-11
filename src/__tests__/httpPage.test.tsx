@@ -590,6 +590,41 @@ describe("the API page", () => {
     expect(called("http_script_save")).toEqual([]);
   });
 
+  test("the third layout keeps the request and the response in one place, as two tabs of their own", async () => {
+    await shown("r1");
+    // Under the request until asked; then the answer is a tab beside it, not a place below.
+    expect(screen.queryByRole("tablist", { name: "Request and response" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Request and response as tabs" }));
+    const tabs = within(screen.getByRole("tablist", { name: "Request and response" }));
+    expect(tabs.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Request", "Response"]);
+    expect(tabs.getByRole("tab", { selected: true }).textContent).toBe("Request");
+    const split = () => document.querySelector(".http-split")!;
+    expect(split().className).toContain("tabs");
+    expect(split().className).not.toContain("response-shown");
+    // The request's own tabs are up in the card's header, beside the switch to the answer.
+    expect(split().querySelector(".http-split-head > .http-subtabs[aria-label='Request']") !== null).toBe(true);
+    expect(split().querySelector(".http-request-pane .http-subtabs") === null).toBe(true);
+    expect(screen.getByRole("tablist", { name: "Request" }) !== null).toBe(true);
+    // Nothing left to drag between them.
+    expect(screen.queryByRole("separator", { name: "Resize the request and the response" })).toBeNull();
+    // A send takes the reader to the answer: it would otherwise be behind the request's tab.
+    await act(async () => fireEvent.click(sendButton()));
+    await waitFor(() => expect(split().className).toContain("response-shown"));
+    expect(tabs.getByRole("tab", { selected: true }).textContent).toBe("Response");
+    // The answer's tabs are up there too, and not drawn a second time in its head.
+    expect(split().querySelector(".http-split-head > .http-subtabs[aria-label='Response']") !== null).toBe(true);
+    expect(split().querySelector(".http-response-head .http-subtabs") === null).toBe(true);
+    // And so are its status and what can be done with it.
+    expect(split().querySelector(".http-split-head .http-status")?.textContent).toBe("200");
+    expect(split().querySelector(".http-split-head [aria-label=\"Copy the response's body\"]") !== null).toBe(true);
+    expect(split().querySelector(".http-split-head [aria-label='Save the response']") !== null).toBe(true);
+    // And back to the request, whose editor is still there.
+    fireEvent.click(tabs.getByRole("tab", { name: "Request" }));
+    expect(split().className).not.toContain("response-shown");
+    expect(split().querySelector(".http-split-head > .http-subtabs[aria-label='Request']") !== null).toBe(true);
+    expect(document.querySelector(".http-code-box") !== null).toBe(true);
+  });
+
   test("what was typed into the script is written before the draft takes its place, and the draft is what shows", async () => {
     states = [{ item: "r1", listen: "test", codes: ["old();"], hashes: ["h2"], on: false }];
     drafts = [DRAFT];
