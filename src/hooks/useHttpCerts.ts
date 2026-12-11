@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { pickSavePath } from "../lib/dialog";
-import { addHttpCert, deleteHttpCert, exportHttpCert, listHttpCerts, type TrustedCert } from "../lib/httpCommands";
+import { addHttpCert, deleteHttpCert, exportHttpCert, fetchHttpCert, listHttpCerts, type TrustedCert } from "../lib/httpCommands";
 
 /**
  * An environment's certificates, a file each on the backend. Only the form changes
@@ -55,5 +55,12 @@ export function useHttpCerts(environment: string) {
     [environment],
   );
 
-  return { certs, failed, add, remove, exportCert };
+  /**
+   * The certificate the address presents, not yet trusted and not kept: the form shows it
+   * and asks before it is added. `environment` is not its own — a stand is found by its
+   * address — so nothing here goes stale.
+   */
+  const fetchAt = useCallback((address: string) => fetchHttpCert(address), []);
+
+  return { certs, failed, add, remove, exportCert, fetchAt };
 }

@@ -10,6 +10,7 @@ use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::domain::code_host::FetchedCert;
 use crate::domain::http_auth::{refusal, OAuth2, Token};
 use crate::domain::http_draft::{AgentDraft, DraftShown, ScriptDraft};
 use crate::domain::http_client::{agent_hidden, credential_literals, hiding, AgentReply, AgentSave, AgentSaved, AgentSend, AgentSent, Environment, HistoryEntry, HttpChanged, HttpError, HttpEventSink, HttpStands, OpenStand, Outcome, Outgoing, Prepared, Reach, ResponseView, SavedResponse, Scope, StandView, Variable};
@@ -40,6 +41,27 @@ pub fn send(collection_id: &str, request_id: &str, edited: Option<Value>, enviro
     let (sent, report, _) = run(&mut collection, collection_id, request_id, environment.as_ref(), Vec::new(), None)?;
     let saved = SavedResponse { at: sent.at, environment: sent.environment, outcome: sent.outcome, body: sent.body, scripts: ScriptReport::default() };
     save(collection_id, request_id, Sent { key, ticket, saved }, report)
+}
+
+/// The certificate the stand at `address` presents, taken by a handshake alone: no request
+/// goes out, so nothing reaches a stand whose certificate is still in doubt. It is the same
+/// button the Bitbucket form has (BB-10), on the API page; what comes back is not trusted —
+/// the form shows it, and the user adds it to the environment's certificates.
+pub fn fetch_cert(address: &str) -> Result<FetchedCert, HttpError> {
+    use crate::infra::http_agent::FetchCertError;
+    // What the user typed, kept whole: the refusal quotes it back. A certificate comes over
+    // TLS and nowhere else, so an `http` stand has none to hand over.
+    let typed = address.trim();
+    // A scheme in capitals is the same scheme: `http::Uri` reads it as https too.
+    if !typed.to_ascii_lowercase().starts_with("https://") {
+        return Err(HttpError::NotHttps(typed.to_string()));
+    }
+    crate::infra::http_agent::fetch_cert(typed).map_err(|e| {
+        let why = match e {
+            FetchCertError::Unreachable(why) | FetchCertError::Tls(why) => why,
+        };
+        HttpError::FetchCert { address: typed.to_string(), reason: why }
+    })
 }
 
 /// An agent's send: the chat that signs it in history, and the names the
@@ -1735,6 +1757,34 @@ mod tests {
             assert!(matches!(view.outcome, Outcome::Response { status: 200, .. }), "{view:?}");
             assert_eq!(http_collections::history().unwrap()[0].request.body.as_deref(), Some("{\"sum\": 5}"));
         });
+    }
+
+    /// The API page's take-a-certificate button (the Bitbucket form's, BB-10): the stand's
+    /// own certificate comes back by a handshake alone, and it is what trusts that stand.
+    #[test]
+    fn a_stands_certificate_is_taken_over_tls_and_is_what_trusts_it() {
+        use crate::infra::http_agent::tests::{serve_tls_with, LEAF, LEAF_KEY};
+        let port = serve_tls_with(LEAF, LEAF_KEY, "HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok");
+        let address = format!("https://127.0.0.1:{port}");
+        // A certificate comes over TLS and nowhere else, and the refusal quotes what was typed.
+        let refused = fetch_cert(" http://127.0.0.1:9 ").expect_err("http has no certificate").to_string();
+        assert!(refused.starts_with("http://127.0.0.1:9 is not https"), "{refused}");
+        // A scheme in capitals is the same scheme: it is not refused as if it were http.
+        assert!(matches!(fetch_cert("HTTPS://127.0.0.1:1"), Err(HttpError::FetchCert { .. })), "HTTPS is https");
+        // Nothing listening, or not TLS: no certificate, and the reason is not ours.
+        let nothing = fetch_cert("https://127.0.0.1:1").expect_err("nothing listens");
+        let HttpError::FetchCert { address: asked, reason } = nothing else { panic!("{nothing:?}") };
+        assert_eq!(asked, "https://127.0.0.1:1", "the address it was asked for is quoted back");
+        assert!(!reason.is_empty(), "the OS's own words are the reason");
+        let taken = fetch_cert(&address).expect("fetched");
+        assert!(taken.pem.contains("BEGIN CERTIFICATE"), "{}", taken.pem);
+        // Untrusted as it stands; the very certificate taken is what makes the stand answer.
+        let request = Outgoing { method: "GET".into(), url: format!("{address}/"), headers: vec![], body: None, digest: None };
+        assert!(matches!(http_client::send(&request, None, &NoCookies).0, Outcome::Failed { .. }));
+        assert!(matches!(
+            http_client::send(&request, Some(taken.pem.as_str()), &NoCookies).0,
+            Outcome::Response { status: 200, .. }
+        ));
     }
 
     #[test]

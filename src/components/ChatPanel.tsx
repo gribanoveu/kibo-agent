@@ -1099,6 +1099,7 @@ function UnreadNote({ note, onWithdraw }: { note: SteeredNote; onWithdraw?: (id:
       <ImageThumbs images={note.images ?? []} align="end" />
       {note.text && <div className="bubble">{note.text}</div>}
       <div className="bubble-foot unread">
+        {t("ui.chat.not_read")}
         <button
           type="button"
           className="bubble-action"
@@ -1108,7 +1109,6 @@ function UnreadNote({ note, onWithdraw }: { note: SteeredNote; onWithdraw?: (id:
           <Undo2 size={12} />
           {t("ui.chat.take_back.short")}
         </button>
-        {t("ui.chat.not_read")}
       </div>
     </div>
   );

@@ -3,6 +3,9 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri, requireBackend } from "./backend";
 import type { Environment, EnvVariable } from "./httpClient";
 import type { UiError } from "./i18n";
+// The handshake's answer has one shape, whoever asks for it: the Bitbucket form's button
+// and the API page's read `domain::code_host::FetchedCert`.
+import type { FetchedCert } from "./pullRequests";
 
 // The API page's commands (docs/45-http-client.md). Mirrors `services::http_client`.
 
@@ -219,6 +222,16 @@ export async function deleteHttpCert(environment: string, name: string): Promise
 export async function exportHttpCert(environment: string, name: string, dest: string): Promise<void> {
   requireBackend();
   return invoke("http_cert_export", { environment, name, dest });
+}
+
+/**
+ * The certificate the address presents, taken by a handshake alone — no request, so nothing
+ * is sent while it is in doubt. Not trusted: the form shows it and the user adds it to the
+ * environment's certificates.
+ */
+export async function fetchHttpCert(address: string): Promise<FetchedCert> {
+  requireBackend();
+  return invoke<FetchedCert>("http_cert_fetch", { address });
 }
 
 /** One saved secret's value, for the form's eye button — the lists keep `•••`. */

@@ -32,6 +32,7 @@ import {
   Rows2,
   Send,
   Settings2,
+  ShieldAlert,
   ShieldCheck,
   Trash2,
   Upload,
@@ -57,6 +58,8 @@ import { useStoredState } from "../hooks/useStoredState";
 import { formatJson, formatXml } from "../lib/formatText";
 import { matches, shortcutText } from "../lib/shortcuts";
 import type { HttpDraftReport, HttpHistoryEntry, HttpOutcome, HttpScriptDraft, HttpScriptReport, HttpScriptState, HttpTestResult } from "../lib/httpCommands";
+// The handshake's answer: the same shape the Bitbucket form's button shows (`ui.host.*`).
+import type { FetchedCert } from "../lib/pullRequests";
 import {
   type AgentAccess,
   requestsUnder,
@@ -1336,7 +1339,7 @@ function RequestView({
           onResize={resize}
           onResizeEnd={(px) => px && (stacked ? setHeight : setWidth)(Math.round(px))}
         />
-        <ResponseView sent={sent} scripts={scripts} onShowScripts={() => setTab("scripts")} />
+        <ResponseView sent={sent} scripts={scripts} onShowScripts={() => setTab("scripts")} environment={environment?.id ?? null} address={resolved.url} />
       </div>
     </div>
   );
@@ -1994,7 +1997,7 @@ function ScriptResults({ report, scripts }: { report: HttpScriptReport; scripts:
 
 const testState = (t: HttpTestResult) => (t.skipped ? "skipped" : t.passed ? "passed" : "failed");
 
-function ResponseView({ sent, scripts, onShowScripts }: { sent: Sent | undefined; scripts: boolean; onShowScripts: () => void }) {
+function ResponseView({ sent, scripts, onShowScripts, environment, address }: { sent: Sent | undefined; scripts: boolean; onShowScripts: () => void; environment: string | null; address: string }) {
   useT();
   const [tab, setTab] = useState<ResTab>("body");
   const view = sent?.view;
@@ -2046,7 +2049,16 @@ function ResponseView({ sent, scripts, onShowScripts }: { sent: Sent | undefined
       </div>
       <div className="http-response-body">
         {sent?.notSent && <p className="http-error">{sent.notSent}</p>}
-        {view?.outcome.kind === "failed" && <p className="http-error">{errorText(view.outcome.error)}</p>}
+        {view?.outcome.kind === "failed" && (
+          <div className="http-failed">
+            <p className="http-error">{errorText(view.outcome.error)}</p>
+            {/* A refused handshake is fixed by the stand's own certificate, and this is where the
+                user meets it: taken from the address the request went to, not typed in by hand. */}
+            {view.outcome.error.code === "http.stand.certificate" && environment && (
+              <AddCertificate environment={environment} address={address} />
+            )}
+          </div>
+        )}
         {!view && !sent?.busy && !sent?.notSent && <p className="http-quiet http-empty">{t("ui.http.send_to_see")}</p>}
         {report && report.off.length > 0 && (
           <p className="http-note">
@@ -2135,12 +2147,13 @@ const AGENT_ACCESS: { value: string; label: MessageKey; hint: MessageKey }[] = [
 
 /**
  * The certificates an environment trusts, a file each: loaded from files — several at
- * once — or pasted, listed, exported and removed one by one. All of them are trusted
- * together, instead of the public roots.
+ * once — or pasted, listed, exported and removed one by one; or taken from a stand's
+ * address by one handshake, shown first and added only when the user asks. All of them
+ * are trusted together, instead of the public roots.
  */
-function Certificates({ environment, onSaid }: { environment: string; onSaid: (said: { error: boolean; text: string }) => void }) {
+function Certificates({ environment, address, onSaid }: { environment: string; address: string; onSaid: (said: { error: boolean; text: string }) => void }) {
   useT();
-  const { certs, failed, add, remove, exportCert } = useHttpCerts(environment);
+  const { certs, failed, add, remove, exportCert, fetchAt } = useHttpCerts(environment);
   const file = useRef<HTMLInputElement>(null);
   const [pasting, setPasting] = useState<{ name: string; pem: string } | null>(null);
   const added = (named: string) => onSaid({ error: false, text: t("ui.http.added_named", { name: named }) });
@@ -2185,6 +2198,7 @@ function Certificates({ environment, onSaid }: { environment: string; onSaid: (s
           }}
         />
       </div>
+      <TakeCertificate address={address} add={add} fetchCert={fetchAt} onSaid={onSaid} />
       {certs.length === 0 ? (
         <p className="http-quiet">{t("ui.http.no_certificates")}</p>
       ) : (
@@ -2256,6 +2270,168 @@ function Certificates({ environment, onSaid }: { environment: string; onSaid: (s
         {t("ui.http.certificates_why")}
       </p>
     </section>
+  );
+}
+
+/** The host of an address, as the certificate's file is named: `stage.test` out of `https://stage.test:8443/x`. */
+function hostOfAddress(address: string): string {
+  try {
+    return new URL(address.trim()).hostname;
+  } catch {
+    return address.trim();
+  }
+}
+
+/**
+ * The certificate a stand hands over: one handshake with its address and no request, so no token
+ * and no path leave while the certificate is still in doubt. What came back is shown before it is
+ * kept — whom it was issued to and by whom, its dates, its SHA-256 and the caution to compare that
+ * fingerprint — and only Add writes it, as a file of the environment's certificates.
+ */
+function TakeCertificate({
+  address,
+  add,
+  fetchCert,
+  onSaid,
+}: {
+  /** Where the handshake starts: the environment's `baseUrl`, or the address a request went to. */
+  address: string;
+  add: (name: string, pem: string) => Promise<string>;
+  fetchCert: (address: string) => Promise<FetchedCert>;
+  onSaid: (said: { error: boolean; text: string }) => void;
+}) {
+  useT();
+  // The address a certificate is taken from, and what came back: shown, trusted only once added.
+  const [taking, setTaking] = useState<string | null>(null);
+  const [taken, setTaken] = useState<FetchedCert | null>(null);
+  const [fetching, setFetching] = useState(false);
+  const host = hostOfAddress(taking ?? "");
+  const added = (named: string) => onSaid({ error: false, text: t("ui.http.added_named", { name: named }) });
+  const refused = (what: string) => (e: unknown) => onSaid({ error: true, text: `${what}: ${errorText(e)}` });
+  const take = async () => {
+    setFetching(true);
+    try {
+      setTaken(await fetchCert((taking ?? "").trim()));
+    } catch (e) {
+      onSaid({ error: true, text: errorText(e) });
+    } finally {
+      setFetching(false);
+    }
+  };
+  return (
+    <div className="http-take">
+      <button
+        type="button"
+        className="http-bar-button"
+        aria-pressed={taking !== null}
+        onClick={() => {
+          setTaken(null);
+          setTaking(taking === null ? address : null);
+        }}
+      >
+        <ShieldAlert size={13} />
+        {t("ui.http.cert_fetch")}
+      </button>
+      {taking !== null && !taken && (
+        <div className="http-cert-paste">
+          <input
+            className="http-input http-mono"
+            aria-label={t("ui.http.cert_address")}
+            placeholder="https://localhost:8443"
+            spellCheck={false}
+            value={taking}
+            onChange={(e) => setTaking(e.target.value)}
+          />
+          <div className="http-actions">
+            <button type="button" className="http-bar-button" disabled={!taking.trim() || fetching} onClick={take}>
+              {fetching ? <Loader2 size={13} className="http-spin" /> : <ShieldAlert size={13} />}
+              {t("ui.http.cert_take")}
+            </button>
+            <button type="button" className="http-bar-button" onClick={() => setTaking(null)}>
+              {t("ui.common.cancel")}
+            </button>
+          </div>
+        </div>
+      )}
+      {taking !== null && taken && (
+        <div className="http-cert-taken">
+          <p className="http-cert-taken-head">
+            <ShieldAlert size={13} /> {t("ui.host.cert_from", { host })}
+          </p>
+          <dl className="http-cert-facts">
+            <dt>{t("ui.host.issued_to")}</dt>
+            <dd>{taken.subject}</dd>
+            <dt>{t("ui.host.issued_by")}</dt>
+            <dd>
+              {taken.issuer}
+              {taken.selfSigned && <span className="http-cert-badge">{t("ui.host.self_signed")}</span>}
+            </dd>
+            <dt>{t("ui.host.valid_until")}</dt>
+            <dd className={taken.expired || taken.notYetValid ? "http-error" : undefined}>
+              {taken.validUntil}
+              {taken.expired && t("ui.host.expired")}
+              {taken.notYetValid && t("ui.host.not_yet")}
+            </dd>
+            {/* The fingerprint is longer than the pair's own column: it takes the row whole,
+                where it fits on one line and does not break mid-pair. */}
+            <dt className="http-cert-span">SHA-256</dt>
+            <dd className="http-mono http-cert-fingerprint http-cert-span">{taken.fingerprint}</dd>
+          </dl>
+          {/* It came over the channel that is not trusted yet, and the fingerprint above is what is
+              compared, not assumed. The chain says which certificate is being added — a root, not
+              the leaf that expires first — and only where more than one came back. */}
+          <p className="http-note" title="openssl s_client -showcerts -connect host:443">
+            <ShieldAlert size={13} /> {t("ui.http.cert_caution")}
+            {taken.chain > 1 &&
+              (taken.selfSigned
+                ? t("ui.host.chain_root" as PluralBase, { count: taken.chain })
+                : t("ui.host.chain_last" as PluralBase, { count: taken.chain }))}
+          </p>
+          <div className="http-actions">
+            <button
+              type="button"
+              className="http-bar-button"
+              onClick={() =>
+                add(host || "certificate", taken.pem).then((named) => {
+                  added(named);
+                  setTaken(null);
+                  setTaking(null);
+                }, refused(t("ui.http.not_added")))
+              }
+            >
+              <Plus size={13} />
+              {t("ui.http.add")}
+            </button>
+            <button
+              type="button"
+              className="http-bar-button"
+              onClick={() => {
+                setTaken(null);
+                setTaking(null);
+              }}
+            >
+              {t("ui.host.discard")}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The same control beside a failed send — where a refused handshake is first met — to put the stand's
+ * certificate into the environment the request went with, and to say what became of it right there.
+ */
+function AddCertificate({ environment, address }: { environment: string; address: string }) {
+  useT();
+  const { add, fetchAt } = useHttpCerts(environment);
+  const [said, setSaid] = useState<{ error: boolean; text: string } | null>(null);
+  return (
+    <>
+      <TakeCertificate address={address} add={add} fetchCert={fetchAt} onSaid={setSaid} />
+      {said && <p className={said.error ? "http-error" : "http-quiet"}>{said.text}</p>}
+    </>
   );
 }
 
@@ -2456,7 +2632,11 @@ function EnvironmentForm({
         />
       </div>
 
-      <Certificates environment={environment.id} onSaid={setSaid} />
+      <Certificates
+        environment={environment.id}
+        address={draft.variables.find((v) => v.key.toLowerCase() === "baseurl" && v.enabled && !v.secret)?.value ?? ""}
+        onSaid={setSaid}
+      />
 
       <p className="http-quiet">
         {t("ui.http.environment_saved")}

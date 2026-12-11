@@ -283,6 +283,7 @@ pub fn run() {
             commands::http::http_cert_add,
             commands::http::http_cert_delete,
             commands::http::http_cert_export,
+            commands::http::http_cert_fetch,
             commands::http::http_environment_secret,
             commands::http::http_history_list,
             commands::http::http_cookies,

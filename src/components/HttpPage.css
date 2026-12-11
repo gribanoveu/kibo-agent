@@ -939,6 +939,72 @@
   flex-direction: column;
   gap: 6px;
 }
+.http-take {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.http-take > .http-bar-button {
+  align-self: flex-start;
+}
+.http-failed {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+/* The certificate taken from an address, before it is kept: a card of its own, with room
+   around each line — it is read, not skimmed. */
+.http-cert-taken {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.http-cert-taken-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.http-cert-taken-head svg {
+  flex: none;
+}
+.http-cert-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+/* The fingerprint is wider than a pair's own column, and a break inside it leaves a line
+   starting with a colon: it takes the row whole. */
+.http-cert-facts .http-cert-span {
+  grid-column: 1 / -1;
+}
+.http-cert-facts dt {
+  color: var(--text-dim);
+}
+.http-cert-facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.http-cert-badge {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+}
+.http-cert-fingerprint {
+  font-size: var(--fs-xs);
+}
 .http-kept {
   margin: 0;
   padding: 8px 10px;

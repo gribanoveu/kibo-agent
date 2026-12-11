@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-11 The API page takes a stand's certificate straight from its address — one handshake and no request, so no token and no path leave while the certificate is still in doubt — shows whom it was issued to, by whom, until when and its SHA-256, and adds it to the environment's certificates on one click, where it had to be dug out with openssl by hand before; a stand on a self-signed certificate that fails the handshake now says its certificate is not trusted and that the file goes in the environment's certificates, instead of passing rustls' "UnknownIssuer" off as a host that is down; the same take sits right under that failure, starting from the address the request went to, and puts the file into the environment it was sent with
+
 - 2026-12-10 A message you send lands at the top of the chat's reading area and the answer fills the space below it, the thread starting to follow the end only once the answer has filled the screen — a note steered into a running turn takes that place too, and the space under a finished turn stays where it is, so nothing jumps down the moment it ends
 - 2026-12-10 The take-back of a note still waiting for a round sits at the right end of its line, away from the words that say it has not been read yet
 - 2026-12-10 A turn that ends with a background process it started still running plays no finish sound and shows no "finished" notification: that process outlives the turn, and its end starts a turn of its own — the one to be called back for. A server an earlier turn left running does not silence the chat, a failed turn and a card still ask for you, and a chat off screen is announced as before
