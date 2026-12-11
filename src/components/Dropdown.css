@@ -131,6 +131,14 @@
 .dropdown-item.active {
   color: var(--text);
 }
+/* An edge item: in its place, so the menu reads the same, but nothing picks it. */
+.dropdown-item.disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.dropdown-item.disabled:hover {
+  background: none;
+}
 /* The label, and what it means on the line under it. */
 .dropdown-item-text {
   flex: 1;
@@ -196,6 +204,20 @@
   padding: 6px 9px;
   font-size: var(--fs-sm);
   color: var(--text-faint);
+}
+/* A row under the options, doing something to the list rather than choosing
+   from it — divided off, so it is not read as one more of them. */
+.dropdown-footer {
+  margin-top: 4px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border-soft);
+}
+.dropdown-footer svg {
+  flex: none;
+  color: var(--text-faint);
+}
+.dropdown-footer:hover svg {
+  color: var(--text-dim);
 }
 .dropdown-item .hint {
   font-size: var(--fs-xs);

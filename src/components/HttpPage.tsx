@@ -272,6 +272,7 @@ export function HttpPage() {
             ]}
             value={http.environment?.id ?? ""}
             onPick={(id) => http.setEnvironmentId(id || null)}
+            footer={{ icon: <Plus size={13} />, label: t("ui.http.new_environment"), opensSheet: true, onRun: () => void newEnvironment() }}
           />
           <button
             type="button"
@@ -283,9 +284,6 @@ export function HttpPage() {
             onClick={() => http.environment && setSheet({ kind: "environment", id: http.environment.id })}
           >
             <Settings2 size={14} />
-          </button>
-          <button type="button" className="http-icon-button" data-sheet-opener title={t("ui.http.new_environment")} aria-label={t("ui.http.new_environment")} onClick={newEnvironment}>
-            <Plus size={14} />
           </button>
           <span className="http-spacer" />
           <div className="http-layout-switch" role="group" aria-label={t("ui.http.response_place")}>

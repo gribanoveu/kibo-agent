@@ -19,6 +19,9 @@ type Option = {
   /** A button at the row's right edge, doing something to the option rather
       than picking it. Unavailable, it stays in place and its `title` says why. */
   action?: { icon: ReactNode; title: string; unavailable?: boolean; onRun: () => void };
+  /** Shown in its place but not pickable — its `hint` says why, as the sidebar's
+      edge items do (FO-1). */
+  disabled?: boolean;
 };
 
 type Props = {
@@ -45,12 +48,19 @@ type Props = {
   custom?: { placeholder: string; onEnter: (value: string) => void; onType?: (value: string) => void };
   /** A line under the heading about the options themselves — why some are missing. */
   note?: string;
+  /** A row under the options doing something to what they list rather than
+      picking from it — a new environment beside the ones there are.
+
+      `opensSheet` marks it as the opener of a sheet: a click that opens one in
+      place of the sheet already open must not close that one first (the
+      `data-sheet-opener` rule of `Page.tsx`). */
+  footer?: { icon: ReactNode; label: string; title?: string; opensSheet?: boolean; onRun: () => void };
   /** Shown but not changeable: the menu does not open, and `title` says why. */
   locked?: boolean;
 };
 
 /** Trigger + role="listbox" menu — the app draws its own dropdowns, never <select>. */
-export function Dropdown({ label, title, options, value, onPick, emptyLabel, below, right, heading, onOpen, custom, note, locked = false }: Props) {
+export function Dropdown({ label, title, options, value, onPick, emptyLabel, below, right, heading, onOpen, custom, note, footer, locked = false }: Props) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -213,8 +223,10 @@ export function Dropdown({ label, title, options, value, onPick, emptyLabel, bel
                   type="button"
                   role="option"
                   aria-selected={opt.value === value}
-                  className={`dropdown-item${opt.value === value ? " active" : ""}${opt.nested ? " nested" : ""}`}
+                  className={`dropdown-item${opt.value === value ? " active" : ""}${opt.nested ? " nested" : ""}${opt.disabled ? " disabled" : ""}`}
+                  aria-disabled={opt.disabled || undefined}
                   onClick={() => {
+                    if (opt.disabled) return;
                     onPick(opt.value);
                     setOpen(false);
                   }}
@@ -261,6 +273,23 @@ export function Dropdown({ label, title, options, value, onPick, emptyLabel, bel
                 </Fragment>
               );
             })}
+            {footer && (
+              <button
+                type="button"
+                className="dropdown-item dropdown-footer"
+                title={footer.title}
+                data-sheet-opener={footer.opensSheet || undefined}
+                onClick={() => {
+                  footer.onRun();
+                  setOpen(false);
+                }}
+              >
+                {footer.icon}
+                <span className="dropdown-item-text">
+                  <span className="dropdown-item-label">{footer.label}</span>
+                </span>
+              </button>
+            )}
           </div>,
           document.body,
         )}

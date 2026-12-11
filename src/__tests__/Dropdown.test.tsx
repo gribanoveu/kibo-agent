@@ -100,6 +100,30 @@ test("a row's action runs without picking, and an unavailable one does nothing",
   expect(screen.queryByRole("listbox")).toBeNull();
 });
 
+// A row under the options does something to the list rather than picking from
+// it, and closes the menu it was run from. As a sheet's opener it says so, or
+// the sheet already open would close on the press before its click landed.
+test("a footer row runs without picking, and closes the menu", () => {
+  const picked: string[] = [];
+  const ran: string[] = [];
+  render(
+    <Dropdown
+      label="environment"
+      options={OPTIONS}
+      value="main"
+      onPick={(v) => picked.push(v)}
+      footer={{ icon: "x", label: "New environment", opensSheet: true, onRun: () => ran.push("new") }}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /environment/ }));
+  const row = screen.getByRole("button", { name: /New environment/ });
+  expect(row.getAttribute("data-sheet-opener")).toBe("true");
+  fireEvent.click(row);
+  expect(ran).toEqual(["new"]);
+  expect(picked).toEqual([]);
+  expect(screen.queryByRole("listbox")).toBeNull();
+});
+
 test("a typed value is picked on Enter, and an empty box picks nothing", () => {
   const typed: string[] = [];
   render(
