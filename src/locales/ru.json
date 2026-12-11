@@ -1139,6 +1139,8 @@
   "ui.http.deletes_environment": "Удаляет окружение, его запечатанные секреты и файлы сертификатов.",
   "ui.http.deletes_level": "Удаляет {level} {holds}.",
   "ui.http.deletes_request": "Удаляет запрос и его последний ответ.",
+  "ui.http.description": "Описание",
+  "ui.http.description_placeholder": "Зачем этот запрос, что он возвращает, чего от него ждать",
   "ui.http.does_not_read": "Не читается: {reason}",
   "ui.http.domain": "Домен",
   "ui.http.draft_also_on": "Тот же код есть у выключенного скрипта: перенос включит и его — {names}",

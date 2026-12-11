@@ -562,6 +562,28 @@ describe("a Postman file read and written back", () => {
     expect(JSON.stringify(requestToPostman(request("g")))).toBe(JSON.stringify(FILE.item[2].request));
   });
 
+  test("a description is read as prose however it is written, and goes back in the shape it came", () => {
+    const plain = requestFrom("d", "D", { method: "GET", url: "/x", description: "Why it is here" });
+    expect(plain.description).toBe("Why it is here");
+    expect(requestToPostman(plain)).toEqual({ method: "GET", url: "/x", description: "Why it is here" });
+    expect(requestToPostman({ ...plain, description: "Why it is here still" })).toEqual({ method: "GET", url: "/x", description: "Why it is here still" });
+
+    // Postman's other shape: the prose in `content`, and the type it is written in, which an edit keeps.
+    const wrapped = { method: "GET", url: "/x", description: { content: "Why", type: "text/markdown" } };
+    const doc = requestFrom("d", "D", wrapped);
+    expect(doc.description).toBe("Why");
+    expect(requestToPostman(doc)).toEqual(wrapped);
+    expect(requestToPostman({ ...doc, description: "Why not" })).toEqual({ method: "GET", url: "/x", description: { content: "Why not", type: "text/markdown" } });
+
+    // Emptied, it is not there at all, and one with no text reads as none.
+    expect("description" in (requestToPostman({ ...doc, description: undefined }) as Record<string, unknown>)).toBe(false);
+    expect(requestFrom("d", "D", { method: "GET", url: "/x", description: { type: "text/markdown" } }).description).toBeUndefined();
+
+    // A request made on the page takes one too.
+    const made = requestFrom("n", "N", undefined);
+    expect(requestToPostman({ ...made, source: undefined, description: "New" })).toEqual({ method: "GET", url: "", header: [], description: "New" });
+  });
+
   test("an edit is written over what it changes, and the rest keeps its place and its extras", () => {
     const r = request("r");
     const out = requestToPostman({ ...r, url: "{{baseUrl}}/orders/:id?page=3&sort=asc" }) as Record<string, unknown>;

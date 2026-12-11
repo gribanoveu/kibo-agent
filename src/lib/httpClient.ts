@@ -48,6 +48,8 @@ export type HttpRequest = {
   auth: Auth;
   body: Body;
   scripts: Scripts;
+  /** What Postman keeps as the request's description: prose for whoever reads the collection. */
+  description?: string;
   /** The Postman `request` it was read from — what the page does not edit goes back from it. None for one made here. */
   source?: unknown;
 };
@@ -547,6 +549,8 @@ export function requestFrom(id: string, name: string, source: unknown, events?: 
   const off = pairsFrom(obj(url).query)
     .filter((q) => q.disabled)
     .map(({ key, value }) => ({ key, value }));
+  // A description is prose, or an object with that prose in `content` and the type it is written in.
+  const description = typeof request.description === "string" ? request.description : text(obj(request.description).content);
   return {
     id,
     name,
@@ -557,6 +561,7 @@ export function requestFrom(id: string, name: string, source: unknown, events?: 
     auth: authFrom(request.auth),
     body: bodyFrom(request.body),
     scripts: scriptsFrom(events),
+    ...(description === "" ? {} : { description }),
     source,
   };
 }
@@ -687,6 +692,16 @@ function urlToPostman(raw: string, off: Pair[], old: unknown): unknown {
 }
 
 /**
+ * The request's description written back as it came: a string stays a string, and one that came
+ * as an object keeps its wrapper and its type, `content` becoming the text. Emptied, it goes.
+ */
+function putDescription(out: Json, description: string | undefined, old: unknown): void {
+  if (!description) delete out.description;
+  else if (old !== null && typeof old === "object") out.description = { ...obj(old), content: description };
+  else out.description = description;
+}
+
+/**
  * The request as Postman's `request` object: what the page changed written over
  * what it came as, and nothing else — an unedited request goes back as it came,
  * a header keeps its `description`, a body its options.
@@ -694,9 +709,10 @@ function urlToPostman(raw: string, off: Pair[], old: unknown): unknown {
 export function requestToPostman(request: HttpRequest): unknown {
   const before = request.source === undefined ? null : requestFrom(request.id, request.name, request.source);
   const changed = (...keys: (keyof HttpRequest)[]) => before === null || keys.some((k) => !same(before[k], request[k]));
-  if (!changed("method", "url", "paramsOff", "headers", "auth", "body")) return request.source;
+  if (!changed("method", "url", "paramsOff", "headers", "auth", "body", "description")) return request.source;
   const was = typeof request.source === "string" ? { url: request.source } : obj(request.source);
   const out: Json = { ...was };
+  if (changed("description")) putDescription(out, request.description, was.description);
   if (changed("method") || !("method" in was)) out.method = request.method;
   if (changed("url", "paramsOff")) out.url = urlToPostman(request.url, request.paramsOff ?? [], was.url);
   if (changed("headers")) out.header = pairsOver(request.headers, was.header);

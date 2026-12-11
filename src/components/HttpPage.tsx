@@ -800,7 +800,7 @@ function Exchange({ entry, canOpen, onOpen }: { entry: HttpHistoryEntry } & Open
   );
 }
 
-type Tab = "params" | "headers" | "auth" | "body" | "scripts" | "preview";
+type Tab = "params" | "headers" | "auth" | "body" | "scripts" | "description" | "preview";
 
 /** The response under the request, beside it, or on a tab of its own. */
 type Layout = "stacked" | "side" | "tabs";
@@ -1271,6 +1271,7 @@ function RequestView({
               <span className="http-dot" role="img" aria-label={t("ui.http.scripts_on")} title={t("ui.http.scripts_on_why")} />
             ) : null,
           ],
+          ["description", t("ui.http.description"), null],
           ["preview", <Eye size={15} />, missing || resolved.notes.length ? <span className="http-dot http-dot-amber" /> : null],
         ] as [Tab, ReactNode, ReactNode][]
       ).map(([id, label, extra]) => (
@@ -1363,12 +1364,13 @@ function RequestView({
         <div ref={pane} className="http-request-pane" style={size}>
           {layout !== "tabs" && requestTabs}
 
-          <div className={`http-editor${(tab === "body" && request.body.mode === "raw") || tab === "scripts" || tab === "preview" ? " fills" : ""}`}>
+          <div className={`http-editor${(tab === "body" && request.body.mode === "raw") || tab === "scripts" || tab === "description" || tab === "preview" ? " fills" : ""}`}>
             {tab === "params" && <PairsTable rows={params} keyLabel={t("ui.http.parameter")} values={values} onChange={(rows) => onEdit(withParams(request, rows))} />}
             {tab === "headers" && <PairsTable rows={request.headers} keyLabel={t("ui.http.header")} values={values} onChange={(headers) => set({ headers })} />}
             {tab === "auth" && <AuthEditor auth={request.auth} inherited={effectiveAuth(collection, request.id)} values={values} onChange={(auth) => set({ auth })} />}
             {tab === "body" && <BodyEditor body={request.body} values={values} marks={typed} onChange={(body) => set({ body })} />}
             {tab === "scripts" && <ScriptsView collection={collection} request={request.id} chain={chain} all={states} typed={typedScripts} onTurn={onTurnScripts} onEdit={onEditScript} drafts={drafts} onApplyDraft={onApplyDraft} onRejectDraft={onRejectDraft} variables={scoped} />}
+            {tab === "description" && <DescriptionView text={request.description ?? ""} onChange={(description) => set({ description: description === "" ? undefined : description })} />}
             {tab === "preview" && <PreviewView resolved={resolved} missing={missing} marks={marks} />}
           </div>
         </div>
@@ -1399,6 +1401,21 @@ function RequestView({
         )}
       </div>
     </div>
+  );
+}
+
+/** The request's description: the prose Postman keeps with it, for whoever reads the collection. */
+function DescriptionView({ text, onChange }: { text: string; onChange: (text: string) => void }) {
+  useT();
+  return (
+    <textarea
+      className="http-description"
+      aria-label={t("ui.http.description")}
+      placeholder={t("ui.http.description_placeholder")}
+      spellCheck
+      value={text}
+      onChange={(e) => onChange(e.target.value)}
+    />
   );
 }
 

@@ -12,7 +12,7 @@ const FILE = {
   info: { name: "Orders API", schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json" },
   variable: [{ key: "orderId", value: "9" }],
   item: [
-    { id: "r1", name: "Create order", event: [{ listen: "prerequest", script: { exec: ["pm.environment.set('t', 1);"] } }], request: { method: "POST", url: "{{baseUrl}}/orders" } },
+    { id: "r1", name: "Create order", event: [{ listen: "prerequest", script: { exec: ["pm.environment.set('t', 1);"] } }], request: { method: "POST", url: "{{baseUrl}}/orders", description: { content: "Creates an order", type: "text/markdown" } } },
     { id: "r2", name: "Health", request: "{{baseUrl}}/health" },
     { id: "r4", name: "Me", request: { method: "GET", url: "{{baseUrl}}/me", auth: { type: "bearer", bearer: [{ key: "token", value: "{{apiToken}}" }] } } },
     { id: "r3", name: "Upload", request: { method: "POST", url: "{{baseUrl}}/files", body: { mode: "graphql", graphql: {} } } },
@@ -588,6 +588,22 @@ describe("the API page", () => {
     expect(document.querySelector(".http-code-box .cm-content")?.textContent).toBe(DRAFT.code);
     expect(screen.queryByLabelText("A script draft from a chat is waiting") === null).toBe(true);
     expect(called("http_script_save")).toEqual([]);
+  });
+
+  test("a request's description is the prose Postman keeps, and goes back in the shape it came", async () => {
+    await shown("r1");
+    fireEvent.click(screen.getByRole("tab", { name: "Description" }));
+    const field = () => screen.getByLabelText("Description") as HTMLTextAreaElement;
+    expect(field().value).toBe("Creates an order");
+    fireEvent.change(field(), { target: { value: "Creates one order, or a page of them" } });
+    // Left and come back to, what was typed is the request's.
+    fireEvent.click(screen.getByRole("tab", { name: /Params/ }));
+    fireEvent.click(screen.getByRole("tab", { name: "Description" }));
+    expect(field().value).toBe("Creates one order, or a page of them");
+    // And it leaves as Postman's own shape: the wrapper keeps its type, its content is the text.
+    await act(async () => fireEvent.click(sendButton()));
+    await waitFor(() => expect(called("http_send").length).toBe(1));
+    expect(called("http_send")[0]).toMatchObject({ request: { description: { content: "Creates one order, or a page of them", type: "text/markdown" } } });
   });
 
   test("the third layout keeps the request and the response in one place, as two tabs of their own", async () => {
