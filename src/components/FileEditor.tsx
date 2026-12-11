@@ -1,17 +1,17 @@
 import { useEffect, useRef } from "react";
 import { Compartment, EditorState, Transaction, type Extension } from "@codemirror/state";
-import { Decoration, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, type KeyBinding } from "@codemirror/view";
+import { Decoration, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { HighlightStyle, LanguageDescription, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
+import { LanguageDescription, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
-import { closeSearchPanel, findNext, findPrevious, openSearchPanel, search } from "@codemirror/search";
+import { search } from "@codemirror/search";
 import { markdown } from "@codemirror/lang-markdown";
 import { unifiedMergeView } from "@codemirror/merge";
-import { tags } from "@lezer/highlight";
 import { t } from "../lib/i18n";
 import { asciidoc } from "codemirror-asciidoc";
 import { languageOf } from "../lib/highlight";
 import { REVEAL_MS, sameText } from "../hooks/useOpenFiles";
+import { commentKeys, editorColours, editorTheme, searchKeys, selectingClass } from "./CodeEditor";
 import { matches } from "../lib/shortcuts";
 import "./FileEditor.css";
 
@@ -68,54 +68,6 @@ function language(path: string): Extension | null {
       return null;
   }
 }
-
-// Colours from the theme's tokens, so the editor follows light and dark and
-// the font size preference like the rest of the window.
-const theme = EditorView.theme({
-  "&": { height: "100%", color: "var(--text)", backgroundColor: "transparent", fontSize: "var(--fs-sm)" },
-  "&.cm-focused": { outline: "none" },
-  ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.55", overscrollBehavior: "contain" },
-  ".cm-content": { caretColor: "var(--text)", padding: "6px 0" },
-  ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--text)" },
-  ".cm-gutters": { backgroundColor: "transparent", color: "var(--text-faint)", border: "none" },
-  ".cm-activeLine": { backgroundColor: "var(--bg-hover)" },
-  // The selection is drawn under the lines (drawSelection) and the cursor's
-  // line fill over it: lit while selecting, that line's part looked unselected.
-  "&.cm-selecting .cm-activeLine": { backgroundColor: "transparent" },
-  ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--text-dim)" },
-  "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection":
-    { backgroundColor: "color-mix(in srgb, var(--accent) 28%, transparent)" },
-});
-
-const colours = HighlightStyle.define([
-  { tag: tags.heading, color: "var(--text)", fontWeight: "600" },
-  { tag: tags.strong, fontWeight: "600" },
-  { tag: tags.emphasis, fontStyle: "italic" },
-  { tag: [tags.link, tags.url], color: "var(--accent)" },
-  { tag: tags.comment, color: "var(--text-faint)", fontStyle: "italic" },
-  { tag: [tags.keyword, tags.meta, tags.processingInstruction], color: "var(--purple)" },
-  { tag: [tags.string, tags.monospace, tags.literal], color: "var(--green)" },
-  { tag: tags.quote, color: "var(--text-dim)", fontStyle: "italic" },
-  { tag: [tags.list, tags.special(tags.variableName), tags.modifier, tags.tagName], color: "var(--amber)" },
-  { tag: [tags.typeName, tags.className, tags.namespace], color: "var(--amber)" },
-  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.labelName, tags.attributeName], color: "var(--accent)" },
-  { tag: [tags.number, tags.bool, tags.null, tags.atom, tags.escape], color: "var(--red)" },
-  { tag: tags.invalid, color: "var(--red)" },
-]);
-
-// Search's keys by the registry rather than its own keymap, so the shortcuts
-// dialog lists them; in the editor and in the search panel alike.
-const searchKeys: KeyBinding = {
-  scope: "editor search-panel",
-  any: (view, e) =>
-    matches(e, "find")
-      ? openSearchPanel(view)
-      : matches(e, "findNext")
-        ? findNext(view)
-        : matches(e, "findPrevious")
-          ? findPrevious(view)
-          : matches(e, "close") && closeSearchPanel(view),
-};
 
 const wrapping = new Compartment();
 const syntax = new Compartment();
@@ -183,14 +135,12 @@ export function FileEditor({ path, text, wrap, onChange, onSave, original, revea
           history(),
           drawSelection(),
           highlightActiveLine(),
-          EditorView.editorAttributes.compute(["selection"], (state): Record<string, string> =>
-            state.selection.ranges.every((range) => range.empty) ? {} : { class: "cm-selecting" },
-          ),
-          keymap.of([searchKeys, ...defaultKeymap, ...historyKeymap, indentWithTab]),
+          selectingClass,
+          keymap.of([searchKeys, commentKeys, ...defaultKeymap, ...historyKeymap, indentWithTab]),
           search({ top: true }),
           syntax.of(own ?? []),
-          syntaxHighlighting(colours),
-          theme,
+          syntaxHighlighting(editorColours),
+          editorTheme,
           wrapping.of(lines(wrap)),
           changes.of(changesFrom(original)),
           lit.of([]),
@@ -259,7 +209,9 @@ export function FileEditor({ path, text, wrap, onChange, onSave, original, revea
   return (
     <div
       ref={host}
-      className="file-editor"
+      // `code-editor` as well: the search panel and the match highlight are
+      // CodeEditor.css's rules, shared with the API page's editors.
+      className="file-editor code-editor"
       onKeyDown={(e) => {
         if (!matches(e, "save")) return;
         e.preventDefault();

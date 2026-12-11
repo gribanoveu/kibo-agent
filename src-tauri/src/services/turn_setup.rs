@@ -16,6 +16,7 @@ use crate::domain::agents::Agents;
 use crate::domain::background::BackgroundProcesses;
 use crate::domain::board::TaskBoard;
 use crate::domain::code_host::AgentPullRequests;
+use crate::domain::http_client::HttpStands;
 use crate::domain::mongo::MongoServers;
 use crate::domain::chat_role::ChatRole;
 use crate::domain::conversation_mode::{self, ConversationMode};
@@ -121,6 +122,7 @@ pub struct FolderHandles {
     pub terminals: Option<Arc<dyn UserTerminals>>,
     pub board: Option<Arc<dyn TaskBoard>>,
     pub mongo: Option<Arc<dyn MongoServers>>,
+    pub http: Option<Arc<dyn HttpStands>>,
     pub pull_requests: Option<Arc<dyn AgentPullRequests>>,
     /// The chat's request markers: its previous fingerprint in memory and
     /// the row on disk. `None` under a mock runtime, as the rest.
@@ -202,6 +204,7 @@ pub fn run_in_folder(
     let features = features::enabled();
     let board = app.board.filter(|_| features.is_on(Feature::Board));
     let mongo = app.mongo.filter(|_| features.is_on(Feature::Mongodb));
+    let http = app.http.filter(|_| features.is_on(Feature::HttpClient));
     let pull_requests = app.pull_requests.filter(|_| features.is_on(Feature::PullRequests));
     let deepseek = app.embeddings.as_ref().and_then(|model| web_search::deepseek_for(&features, model));
     let parallel = crate::domain::prompt::parallel_block(&(folder.parallel)(), folder.mode);
@@ -243,6 +246,7 @@ pub fn run_in_folder(
         questions: app.questions,
         board,
         mongo,
+        http,
         pull_requests,
         deepseek,
         features,
@@ -327,6 +331,7 @@ pub struct ChatTurnInput<'a> {
     pub board: Arc<dyn TaskBoard>,
     /// The MongoDB servers; `None` where the app has none.
     pub mongo: Option<Arc<dyn MongoServers>>,
+    pub http: Option<Arc<dyn HttpStands>>,
     pub embeddings: Arc<dyn EmbeddingProvider>,
     pub approval: ApprovalPolicy,
     pub events: &'a ChatEventSink,
@@ -375,6 +380,7 @@ pub fn run_in_chat(
     let features = features::enabled();
     let board = Some(chat.board).filter(|_| features.is_on(Feature::Board));
     let mongo = chat.mongo.filter(|_| features.is_on(Feature::Mongodb));
+    let http = chat.http.filter(|_| features.is_on(Feature::HttpClient));
     let deepseek = web_search::deepseek_for(&features, &chat.embeddings);
     let turn = plain_chat::ChatTurn {
         session: &session,
@@ -391,6 +397,7 @@ pub fn run_in_chat(
         log_call: Arc::new(log_call),
         board,
         mongo,
+        http,
         deepseek,
         features,
     };
@@ -432,8 +439,8 @@ mod tests {
     use crate::domain::tools::ToolName;
     use crate::testing::temp_dir;
 
-    /// A chat's turn is given the board and MongoDB only while their
-    /// features are on, as the agent's is.
+    /// A chat's turn is given the board, MongoDB and the HTTP stands only
+    /// while their features are on, as the agent's is.
     #[test]
     fn a_chat_turn_gets_the_board_and_mongodb_only_while_they_are_on() {
         crate::testing::with_app_dir("turn-setup-chat", || {
@@ -462,6 +469,7 @@ mod tests {
                 crate::infra::settings_store::update(|s| {
                     s.features.insert("board".into(), on);
                     s.features.insert("mongodb".into(), on);
+                    s.features.insert("http-client".into(), on);
                 })
                 .unwrap();
                 let chat = ChatTurnInput {
@@ -472,6 +480,7 @@ mod tests {
                     clusters: Arc::new(Clusters::default()),
                     board: Arc::new(crate::infra::board_store::Board::new(None, Arc::new(|_| {}))),
                     mongo: Some(Arc::new(crate::services::mongo::Servers(Arc::default()))),
+                    http: Some(Arc::new(crate::services::http_client::Stands { changed: Arc::new(|_| {}), chat: "board-chat".into() })),
                     embeddings: Arc::new(NoModel),
                     approval: ApprovalPolicy::default(),
                     events: &events,
@@ -479,7 +488,7 @@ mod tests {
                 };
                 let mut seen = None;
                 run_in_chat(chat, |turn| {
-                    seen = Some((turn.board.is_some(), turn.mongo.is_some()));
+                    seen = Some((turn.board.is_some(), turn.mongo.is_some(), turn.http.is_some()));
                     Ok(ChatStreamOutcome::Done(crate::domain::turn::ChatDone {
                         result: Default::default(),
                         todos: Vec::new(),
@@ -490,8 +499,8 @@ mod tests {
                 .unwrap();
                 seen.expect("run was called")
             };
-            assert_eq!(handed(false), (false, false));
-            assert_eq!(handed(true), (true, true));
+            assert_eq!(handed(false), (false, false, false));
+            assert_eq!(handed(true), (true, true, true));
         });
     }
 
@@ -532,6 +541,7 @@ mod tests {
                     clusters: Arc::new(Clusters::default()),
                     board: Arc::new(crate::infra::board_store::Board::new(None, Arc::new(|_| {}))),
                     mongo: None,
+                    http: None,
                     embeddings: Arc::new(NoModel),
                     approval: ApprovalPolicy::default(),
                     events: &events,
@@ -678,6 +688,7 @@ mod tests {
                 clusters: Arc::new(Clusters::default()),
                 board: Arc::new(crate::infra::board_store::Board::new(None, Arc::new(|_| {}))),
                 mongo: None,
+                http: None,
                 embeddings: Arc::new(NoModel),
                 approval: ApprovalPolicy::default(),
                 events: &events,
@@ -795,6 +806,7 @@ mod tests {
                 let mut settings = crate::infra::settings_store::load().unwrap();
                 settings.features.insert("board".into(), on);
                 settings.features.insert("mongodb".into(), on);
+                settings.features.insert("http-client".into(), on);
                 settings.features.insert("pull-requests".into(), on);
                 crate::infra::settings_store::save(&settings).unwrap();
                 let folder = FolderTurn {
@@ -813,6 +825,7 @@ mod tests {
                 };
                 let board: Arc<dyn TaskBoard> = Arc::new(crate::infra::board_store::Board::new(None, Arc::new(|_| {})));
                 let mut seen = None;
+                let http: Arc<dyn crate::domain::http_client::HttpStands> = Arc::new(crate::services::http_client::Stands { changed: Arc::new(|_| {}), chat: "c1".into() });
                 struct NoPullRequests;
                 impl AgentPullRequests for NoPullRequests {
                     fn status(&self, _: &Path, _: Option<&str>) -> Result<crate::domain::code_host::PrStrip, crate::domain::code_host::CodeHostError> {
@@ -825,6 +838,7 @@ mod tests {
                 let handles = FolderHandles {
                     board: Some(board),
                     mongo: Some(Arc::new(crate::services::mongo::Servers(Arc::default()))),
+                    http: Some(http),
                     pull_requests: Some(Arc::new(NoPullRequests)),
                     ..Default::default()
                 };
@@ -834,7 +848,7 @@ mod tests {
                     assert_eq!(turn.plan, Some("the plan"));
                     assert!(turn.frozen.is_some_and(|f| f.rules[..] == *turn.rules), "the folder's turn is frozen");
                     assert!(matches!(turn.place, Place::Folder { mode: ConversationMode::Analyst, web: None, .. }));
-                    seen = Some((turn.board.is_some(), turn.mongo.is_some(), turn.pull_requests.is_some()));
+                    seen = Some((turn.board.is_some(), turn.mongo.is_some(), turn.http.is_some(), turn.pull_requests.is_some()));
                     Ok(ChatStreamOutcome::Done(crate::domain::turn::ChatDone {
                         result: Default::default(),
                         todos: Vec::new(),
@@ -844,8 +858,8 @@ mod tests {
                 })
                 .map(|_| seen.expect("run was called"))
             };
-            assert_eq!(turn(false).unwrap(), (false, false, false), "the board, MongoDB and pull requests are off until their features are");
-            assert_eq!(turn(true).unwrap(), (true, true, true));
+            assert_eq!(turn(false).unwrap(), (false, false, false, false), "the board, MongoDB, HTTP and pull requests are off until their features are");
+            assert_eq!(turn(true).unwrap(), (true, true, true, true));
 
             std::fs::write(crate::infra::hooks::path().unwrap(), "{ not json").unwrap();
             let refused = turn(true).expect_err("hooks that do not parse").to_string();

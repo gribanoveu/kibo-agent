@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppWindow, MessagesSquare, MousePointerClick, SendHorizontal, ShipWheel, Square, X, type LucideIcon } from "lucide-react";
+import { AppWindow, Globe, MessagesSquare, MousePointerClick, SendHorizontal, ShipWheel, Square, X, type LucideIcon } from "lucide-react";
 import { AttachImagesButton } from "./AttachImagesButton";
 import { ComposerSettings } from "./ComposerSettings";
 import { KubePanel } from "./KubePanel";
@@ -36,6 +36,7 @@ const ROLE_ICONS: Record<ChatRoleId, LucideIcon> = {
   assistant: MessagesSquare,
   kubernetes: ShipWheel,
   prototype: AppWindow,
+  api: Globe,
 };
 
 type Props = {
@@ -74,6 +75,8 @@ type Props = {
   };
   /** Whether Voice input is on: its button, its key. */
   dictate?: boolean;
+  /** Whether a Catalog feature is on: a role that needs one is listed only while it is. */
+  featureOn: (id: string) => boolean;
   /** Whether the wrong-layout hint is on. Corrections are never automatic. */
   layoutCorrection?: boolean;
   /** Whether Fix also selects the corrected prose's dominant system layout. */
@@ -101,6 +104,7 @@ export function PlainChat({
   onRewind,
   pages,
   dictate = false,
+  featureOn,
   layoutCorrection = false,
   switchLayoutAfterFix = false,
   onLayoutCorrectionError,
@@ -262,9 +266,11 @@ export function PlainChat({
   // once it has started only its own is left, marked and not a press: on the
   // strip beside the model, where the role's menu was; the row under the card
   // is the empty chat's pick.
-  const rolesRow = chat.roles.length > 0 && (
+  // The API role waits for its feature: off, and the row does not list it.
+  const offered = chat.roles.filter((r) => !r.feature || featureOn(r.feature));
+  const rolesRow = offered.length > 0 && (
     <div className="plain-roles" role="radiogroup" aria-label={t("ui.plain.role")} ref={rolesRef}>
-      {(empty ? chat.roles : chat.roles.filter((r) => r.id === chat.role)).map((r, at) => {
+      {(empty ? offered : offered.filter((r) => r.id === chat.role)).map((r, at) => {
         const Icon = ROLE_ICONS[r.id];
         const on = r.id === chat.role;
         return (
@@ -287,8 +293,8 @@ export function PlainChat({
               const step = matches(e, "roleNext") ? 1 : matches(e, "rolePrev") ? -1 : 0;
               if (!step) return;
               e.preventDefault();
-              const next = (at + step + chat.roles.length) % chat.roles.length;
-              chat.setRole(chat.roles[next].id);
+              const next = (at + step + offered.length) % offered.length;
+              chat.setRole(offered[next].id);
               rolesRef.current?.querySelectorAll<HTMLButtonElement>(".plain-role")[next]?.focus();
             }}
           >

@@ -182,6 +182,8 @@ export function usePlainChat(
   shown = false,
   /** Each provider's own model pin (auto resolved), for the cache-miss hint. */
   providerModels: Record<string, string | null> = {},
+  /** Whether a feature is on: a role whose feature is off is not offered. */
+  featureOn: (id: string) => boolean = () => true,
 ) {
   const [chats, setChats] = useState<ChatSummary[]>([]);
   const [openId, setOpenId] = useStoredState<string | null>("plain-chat-open", null, isId);
@@ -415,11 +417,14 @@ export function usePlainChat(
     const pinned = previous.pinned
       ? { kubeconfig: previous.pinned.kubeconfig, context: previous.pinned.context, namespace: previous.pinned.namespace }
       : null;
-    const session = fresh(crypto.randomUUID(), previous.role, pinned);
+    // The role goes on, unless its feature was turned off: the menu no longer lists it.
+    const needs = roles.find((r) => r.id === previous.role)?.feature;
+    const role = needs && !featureOn(needs) ? "assistant" : previous.role;
+    const session = fresh(crypto.randomUUID(), role, pinned);
     sessions.current.set(session.key, session);
     activate(session);
     return true;
-  }, [activate]);
+  }, [activate, roles, featureOn]);
 
   const setRole = (next: ChatRoleId) => {
     const session = active.current;

@@ -214,6 +214,7 @@ struct Harness {
     shell_described: String,
     agents: Option<Arc<crate::domain::agents::Agents>>,
     questions: Option<Arc<crate::services::mcp_questions::McpQuestions>>,
+    http: Option<Arc<dyn crate::domain::http_client::HttpStands>>,
     /// The agent's web, as Settings would give it; `None` is off.
     web: Option<Web>,
     /// The chat's request markers; `None` leaves the requests unmarked.
@@ -281,6 +282,7 @@ fn harness(label: &str, steps: Vec<Step>) -> Harness {
         agents: None,
         questions: None,
         web: None,
+        http: None,
         markers: None,
         journal: None,
         features: Features::default(),
@@ -354,6 +356,7 @@ impl Harness {
             questions: self.questions.clone(),
             board: None,
             mongo: None,
+            http: self.http.clone(),
             pull_requests: self.pull_requests.clone(),
             deepseek: None,
             features: self.features.clone(),

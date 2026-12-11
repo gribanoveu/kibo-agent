@@ -210,7 +210,7 @@ fn commands() -> Vec<Command> {
 const SLOW: &[&str] = &[
     "chat_store::", "chat_model::", "tool_call_log::", "daily_metrics::", "next_prompt_log::", "llm_session::resolve", "list_models",
     "llm_credentials_store::", "has_saved_key", "master_key::", "git_head::", "git2::", "rewind::", "preview::",
-    "meeting_store::", "rename_speaker", "meeting_notes::", "artifacts::", "free_space", "mongo::", "microphone::", "code_host_store::", "PullRequests::",
+    "meeting_store::", "rename_speaker", "meeting_notes::", "artifacts::", "free_space", "mongo::", "http_client::", "http_collections::", "http_env_store::", "microphone::", "code_host_store::", "PullRequests::",
     // The update's check and download are a network wait of the updater's own:
     // the service's calls by name, since its methods are reached through an `Arc`.
     "updates.check(", "updates.download(", "updates.install(",
@@ -378,6 +378,8 @@ fn every_ui_text_variant_has_a_sample() {
         ("domain/artifacts.rs", "pub enum ArtifactError", "ArtifactError", crate::domain::artifacts::ArtifactError::ui_samples().len()),
         ("domain/dictation.rs", "pub enum DictationError", "DictationError", crate::domain::dictation::DictationError::ui_samples().len()),
         ("domain/code_host.rs", "pub enum CodeHostError", "CodeHostError", crate::domain::code_host::CodeHostError::ui_samples().len()),
+        ("domain/http_client.rs", "pub enum HttpError", "HttpError", crate::domain::http_client::HttpError::ui_samples().len()),
+        ("domain/http_client.rs", "pub enum StandFailure", "StandFailure", crate::domain::http_client::StandFailure::ui_samples().len()),
         ("domain/updates.rs", "pub enum UpdateError", "UpdateError", crate::domain::updates::UpdateError::ui_samples().len()),
         ("infra/daily_metrics.rs", "pub enum DailyMetricsError", "DailyMetricsError", crate::infra::daily_metrics::DailyMetricsError::ui_samples().len()),
         ("infra/tool_call_log.rs", "pub enum ToolCallLogError", "ToolCallLogError", crate::infra::tool_call_log::ToolCallLogError::ui_samples().len()),

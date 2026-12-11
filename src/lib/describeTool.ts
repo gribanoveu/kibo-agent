@@ -90,6 +90,11 @@ export const LABELS: Record<string, MessageKey> = {
   deepseekFetch: "ui.tool.deepseekFetch",
   board: "ui.tool.board",
   mongo: "ui.tool.mongo",
+  httpEnvironment: "ui.tool.httpEnvironment",
+  httpSend: "ui.tool.httpSend",
+  httpReadRequest: "ui.tool.httpReadRequest",
+  httpSaveRequest: "ui.tool.httpSaveRequest",
+  httpDraftScript: "ui.tool.httpDraftScript",
   pullRequestStatus: "ui.tool.pullRequestStatus",
   pullRequestCreate: "ui.tool.pullRequestCreate",
   present: "ui.tool.present",
@@ -312,6 +317,57 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
                 : t("ui.tool.list"),
         meta: cards === undefined ? undefined : t("ui.tool.cards", { count: cards }),
         detail: [str(args.note), str(args.due) && `due ${str(args.due)}`].filter(Boolean).join("\n"),
+      };
+    }
+
+    // The environment described: its name, and how many requests it has.
+    case "httpEnvironment":
+      return { name, arg: str(args.environment)?.trim() || "the environment", meta: str(result.summary), detail: str(result.text) ?? "" };
+
+    // `POST /orders/2 from r1 on Stage`: what the call changed, and the saved request it went from.
+    case "httpSend": {
+      const method = str(args.method)?.trim().toUpperCase();
+      const query = str(args.query)?.trim().replace(/^\?/, "");
+      const changed = [method, (str(args.path)?.trim() ?? "") + (query ? `?${query}` : "")].filter(Boolean).join(" ");
+      const environment = str(args.environment);
+      const from = str(args.request)?.trim() ?? "";
+      return {
+        name,
+        arg: [changed && `${changed} from`, from, environment && `on ${environment}`].filter(Boolean).join(" "),
+        meta: str(result.summary),
+        detail: str(result.text) ?? "",
+      };
+    }
+
+    // A saved request read: where it is once read (`Shop / Orders / Get one`), its id until then.
+    case "httpReadRequest": {
+      const environment = str(args.environment);
+      return {
+        name,
+        arg: [str(result.summary) ?? str(args.request)?.trim() ?? "", environment && `in ${environment}`].filter(Boolean).join(" "),
+        detail: str(result.text) ?? "",
+      };
+    }
+
+    // A case kept: its name and where it went once saved, its name and the request it starts from until then.
+    case "httpSaveRequest": {
+      const named = str(args.name)?.trim() ?? "";
+      const from = str(args.from)?.trim();
+      return {
+        name,
+        arg: [named && `"${named}"`, str(result.summary) ? `in ${str(result.summary)}` : from && `from ${from}`].filter(Boolean).join(" "),
+        detail: str(result.text) ?? "",
+      };
+    }
+
+    // A script drafted: its kind and request, and how its tests went once run.
+    case "httpDraftScript": {
+      const kind = str(args.listen) === "prerequest" ? "pre-request" : "post-response";
+      return {
+        name,
+        arg: [kind, `for ${str(args.request)?.trim() ?? ""}`].join(" "),
+        meta: str(result.summary),
+        detail: str(result.text) ?? str(args.code) ?? "",
       };
     }
 

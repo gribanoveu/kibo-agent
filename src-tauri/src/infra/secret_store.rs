@@ -36,6 +36,11 @@ pub enum SecretPurpose {
     /// The MongoDB page's saved connections (`infra::mongo_store`): their
     /// URIs carry the passwords.
     MongoConnections,
+    /// The HTTP page's environments and globals (`infra::http_env_store`): their secrets.
+    HttpEnvironments,
+    /// The HTTP page's saved responses and history (`infra::http_collections`):
+    /// a "Get token" request's response is the token.
+    HttpResponses,
     /// The pull request feature's servers (`infra::code_host_store`): the HTTP
     /// access token lives beside the address it is sent to.
     CodeHosts,
@@ -53,6 +58,8 @@ impl SecretPurpose {
             SecretPurpose::ProviderApiKey => b"provider-api-key",
             SecretPurpose::KubeBackup => b"kube-backup",
             SecretPurpose::MongoConnections => b"mongo-connections",
+            SecretPurpose::HttpEnvironments => b"http-environments",
+            SecretPurpose::HttpResponses => b"http-responses",
             SecretPurpose::CodeHosts => b"code-hosts",
             #[cfg(test)]
             SecretPurpose::Other => b"something-else",

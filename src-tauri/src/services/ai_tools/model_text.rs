@@ -125,7 +125,7 @@ pub fn for_model(result: &ToolResult) -> String {
         ToolResult::Mcp { text } => text.clone(),
         ToolResult::Explored { text, .. } => text.clone(),
         ToolResult::Reviewed { findings, text, range, .. } => reviewed(findings, text, range),
-        ToolResult::Kube { text, .. } | ToolResult::Mongo { text, .. } | ToolResult::PullRequest { text, .. } => text.clone(),
+        ToolResult::Kube { text, .. } | ToolResult::Mongo { text, .. } | ToolResult::PullRequest { text, .. } | ToolResult::HttpEnvironment { text, .. } | ToolResult::HttpSend { text, .. } | ToolResult::HttpReadRequest { text, .. } | ToolResult::HttpSaveRequest { text, .. } | ToolResult::HttpDraftScript { text, .. } => text.clone(),
         ToolResult::PullRequestCreated { id, title, from, to, url, draft } => {
             crate::services::ai_tools::tools::pull_request_create::created_text(*id, title, from, to, url, *draft)
         }

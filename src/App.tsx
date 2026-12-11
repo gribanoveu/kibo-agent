@@ -135,7 +135,7 @@ export default function App() {
   const providerModels = Object.fromEntries((llm.settings?.providers ?? []).map((p) => [p.id, p.model ?? llm.served[p.id]?.[0] ?? null]));
   // The global choice goes to the chat hooks: its pair is what a new chat's
   // first save stamps.
-  const plain = usePlainChat(kube.active?.name ?? null, llm.models.current, !agentMode && !onPage, providerModels);
+  const plain = usePlainChat(kube.active?.name ?? null, llm.models.current, !agentMode && !onPage, providerModels, features.isOn);
   const prototypePreview = usePrototypePreview(plain.chatId, plain.role === "prototype" ? plain.turn.blocks : null, plain.turn.status === "running");
   // Held here, not in the Changes pane: closing the pane, or moving it to the
   // other dock, would otherwise throw away a message half written. A different
@@ -678,6 +678,7 @@ export default function App() {
       ) : (
         <PlainChat
           chat={plain}
+          featureOn={features.isOn}
           dictate={features.isOn("voice-input") && !onPage}
           layoutCorrection={features.isOn("layout-correction") && !onPage}
           switchLayoutAfterFix={features.layoutSwitch}

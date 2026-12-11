@@ -269,6 +269,8 @@ fn drive(
         board: None,
         // A fork reads the databases the calling turn may; a helper has no feature on, and is not offered it.
         mongo: kit.mongo.clone(),
+        // Neither is let call it: `httpSend` is no read of the folder's, and it will write (HC-8).
+        http: None,
         // A read, like the databases: a fork asks what the calling turn may.
         pull_requests: kit.pull_requests.clone(),
         deepseek: None,

@@ -77,6 +77,8 @@ pub fn preview_tool_call(scope: &ToolScope, call: &LlmToolCall, worktree_base: O
             }
         }
 
+        ToolCall::HttpSend(args) => super::tools::http_send::preview(&args),
+        ToolCall::HttpSaveRequest(args) => super::tools::http_save_request::preview(&args),
         // Where the pull request goes and what it says, from the folder alone.
         ToolCall::PullRequestCreate(args) => super::tools::pull_request_create::preview(scope, &args, worktree_base),
 
@@ -124,6 +126,15 @@ mod tests {
             ToolPreview::Diff { diff, .. } => diff,
             other => panic!("expected a diff, got {other:?}"),
         }
+    }
+
+    /// The agent's card for a write to a stand: the call as written, no file in it.
+    #[test]
+    fn an_http_write_shows_the_call_as_written() {
+        let shown = preview(&temp_dir("preview-http"), "httpSend", r#"{"request":"w1","environment":"Stage","method":"POST","path":"/orders","body":"{}"}"#);
+        assert!(matches!(&shown, ToolPreview::Change { place, summary, .. } if place == "environment Stage" && summary == "request w1: POST /orders"), "{shown:?}");
+        let kept = preview(&temp_dir("preview-http"), "httpSaveRequest", r#"{"from":"w1","name":"Empty","folder":"Cases","body":"{}"}"#);
+        assert!(matches!(&kept, ToolPreview::Change { place, summary, .. } if place == "your HTTP collections, folder Cases" && summary == "\"Empty\" — request w1 as saved"), "{kept:?}");
     }
 
     #[test]

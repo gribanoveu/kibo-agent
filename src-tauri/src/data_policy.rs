@@ -29,6 +29,7 @@ const NETWORK_ALLOWED: &[&str] = &[
     "src/infra/deepseek_web.rs",
     "src/infra/catalog_http.rs",
     "src/infra/mongo_client.rs",
+    "src/infra/http_client.rs",
     "src/infra/bitbucket_client.rs",
     // The updater plugin, and nothing else in the app: it asks GitHub for the
     // manifest and the release itself (`docs/71-auto-update.md`). The plugin's

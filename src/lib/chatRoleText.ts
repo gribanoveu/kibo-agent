@@ -10,6 +10,7 @@ const ROLE_TEXT: Record<ChatRoleId, { name: MessageKey; description: MessageKey 
   assistant: { name: "ui.role.assistant", description: "ui.role.assistant.detail" },
   kubernetes: { name: "ui.role.kubernetes", description: "ui.role.kubernetes.detail" },
   prototype: { name: "ui.role.prototype", description: "ui.role.prototype.detail" },
+  api: { name: "ui.role.api", description: "ui.role.api.detail" },
 };
 
 /** The role's name as the menu and the transcript's speaker line show it. */

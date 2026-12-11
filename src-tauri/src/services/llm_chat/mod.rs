@@ -169,6 +169,8 @@ pub struct Turn<'a> {
     pub board: Option<Arc<dyn crate::domain::board::TaskBoard>>,
     /// The MongoDB servers `mongo` reads; `None` while the feature is off.
     pub mongo: Option<Arc<dyn crate::domain::mongo::MongoServers>>,
+    /// The environments the `http*` tools reach, while that feature is on.
+    pub http: Option<std::sync::Arc<dyn crate::domain::http_client::HttpStands>>,
     /// The pull requests `pullRequestStatus` reads and `pullRequestCreate` opens; `None` while the feature is off.
     pub pull_requests: Option<Arc<dyn crate::domain::code_host::AgentPullRequests>>,
     /// DeepSeek's search and page reader, for `deepseekSearch` and

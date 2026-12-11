@@ -155,6 +155,12 @@ pub fn tools(mode: ConversationMode) -> HashSet<ToolName> {
                 ToolName::Remember,
                 // While the user has the feature on (`domain::features`).
                 ToolName::Board,
+                // Here and not in `base_tools`: with HC-8 it writes, and Analyst gets nothing that does.
+                ToolName::HttpEnvironment,
+                ToolName::HttpSend,
+                ToolName::HttpReadRequest,
+                ToolName::HttpSaveRequest,
+                ToolName::HttpDraftScript,
                 // A pull request opened on the user's server, through the
                 // approval card, while that feature is on.
                 ToolName::PullRequestCreate,

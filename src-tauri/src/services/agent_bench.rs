@@ -408,6 +408,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         questions: None,
         board: None,
         mongo: None,
+        http: None,
         pull_requests: None,
         deepseek: None,
         features: Default::default(),

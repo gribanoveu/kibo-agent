@@ -19,7 +19,8 @@ export type ShortcutGroup =
   | "ui.shortcut.group.artifacts"
   | "ui.shortcut.group.board"
   | "ui.shortcut.group.board_card"
-  | "ui.shortcut.group.mongodb";
+  | "ui.shortcut.group.mongodb"
+  | "ui.shortcut.group.http";
 type Shortcut = { label: MessageKey; group: ShortcutGroup; combos: Combo[] };
 
 // Every pane has one: `Record<AsideTab, …>` fails to compile when a pane is added without it.
@@ -63,6 +64,8 @@ export const SHORTCUTS = {
   roleNext: { label: "ui.shortcut.roleNext", group: "ui.shortcut.group.chat", combos: [{ code: "ArrowRight" }] },
   rolePrev: { label: "ui.shortcut.rolePrev", group: "ui.shortcut.group.chat", combos: [{ code: "ArrowLeft" }] },
   closeFile: { label: "ui.shortcut.closeFile", group: "ui.shortcut.group.files", combos: [{ code: "KeyE", mod: true }] },
+  // The same key as the shortcuts dialog: in an editor that can be written in, this one wins.
+  comment: { label: "ui.shortcut.comment", group: "ui.shortcut.group.files", combos: [{ code: "Slash", mod: true }] },
   nextFile: { label: "ui.shortcut.nextFile", group: "ui.shortcut.group.files", combos: [{ code: "ArrowDown", alt: true }] },
   prevFile: { label: "ui.shortcut.prevFile", group: "ui.shortcut.group.files", combos: [{ code: "ArrowUp", alt: true }] },
   save: { label: "ui.shortcut.save", group: "ui.shortcut.group.files", combos: [{ code: "KeyS", mod: true }] },
@@ -84,6 +87,11 @@ export const SHORTCUTS = {
   mongoSuggestPrev: { label: "ui.shortcut.mongoSuggestPrev", group: "ui.shortcut.group.mongodb", combos: [{ code: "ArrowUp" }] },
   mongoSuggestPick: { label: "ui.shortcut.mongoSuggestPick", group: "ui.shortcut.group.mongodb", combos: [{ code: "Tab" }, { code: "Enter" }, { code: "NumpadEnter" }] },
   mongoPairErase: { label: "ui.shortcut.mongoPairErase", group: "ui.shortcut.group.mongodb", combos: [{ code: "Backspace" }] },
+  // The API page's: the Send, and the list a `{{` opens.
+  httpSend: { label: "ui.shortcut.httpSend", group: "ui.shortcut.group.http", combos: [{ code: "Enter", mod: true }, { code: "NumpadEnter", mod: true }] },
+  httpVarNext: { label: "ui.shortcut.httpVarNext", group: "ui.shortcut.group.http", combos: [{ code: "ArrowDown" }] },
+  httpVarPrev: { label: "ui.shortcut.httpVarPrev", group: "ui.shortcut.group.http", combos: [{ code: "ArrowUp" }] },
+  httpVarPick: { label: "ui.shortcut.httpVarPick", group: "ui.shortcut.group.http", combos: [{ code: "Tab" }, { code: "Enter" }, { code: "NumpadEnter" }] },
 } satisfies Record<string, Shortcut>;
 
 export type ShortcutId = keyof typeof SHORTCUTS;

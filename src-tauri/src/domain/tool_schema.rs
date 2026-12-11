@@ -263,10 +263,30 @@ impl<'a> State<'a> {
     /// The unambiguous spellings, repaired in place: a number sent as a
     /// string where the schema names one non-null type, `"true"` and the
     /// spellings flexible_args already takes for a boolean, JSON text for an
-    /// object or an array, and an object or array as the text of a string
-    /// field. Anything less certain — a type union, a string that is not
-    /// whole JSON — is left for the type check to refuse.
+    /// object or an array, an object or array as the text of a string
+    /// field, and a text the schema lists in another case. Anything less
+    /// certain — a type union, a string that is not whole JSON — is left for
+    /// the type check to refuse.
     fn repair(&mut self, schema: &Map<String, Value>, value: &mut Value, path: &str, optional: bool) {
+        // A text the schema lists in another case — `post` where the enum says
+        // `POST` — is the spelling it lists: a list of values a field takes is
+        // guidance about the values, not about typing, and a refusal there
+        // costs the model a round for nothing. Two spellings of one name
+        // ignoring case (`Low`, `low`) leave it alone: which was meant is a guess.
+        if let Value::String(text) = &*value {
+            if let Some(allowed) = schema.get("enum").and_then(Value::as_array) {
+                let named: Vec<&str> =
+                    allowed.iter().filter_map(Value::as_str).filter(|a| a.eq_ignore_ascii_case(text)).collect();
+                if let [declared] = named[..] {
+                    if declared != text.as_str() {
+                        let declared = declared.to_string();
+                        self.repairs.push(format!("{}: {} → {} (another case)", shown(path), quote(text), quote(&declared)));
+                        *value = Value::String(declared);
+                        return;
+                    }
+                }
+            }
+        }
         // The spellings of "not set" flexible_args reads for a built-in: a
         // call the app accepts today must not become an error once the check
         // stands in front of it (cw-2). Where the schema allows null, or the
@@ -717,6 +737,30 @@ mod tests {
         let found = problems(&fixture(FASTMCP), json!({ "query": "q", "filters": { "status": "bogus" } }));
         assert_eq!(found[0].path, "filters.status");
         assert_eq!(found[0].message, "expected one of open, closed, all");
+    }
+
+    /// A text the schema lists in another case is repaired to the spelling it
+    /// lists — `post` is `POST` — with the repair said to the model. Two
+    /// spellings of one name ignoring case leave it to the check: which was
+    /// meant is a guess.
+    #[test]
+    fn an_enum_takes_another_case_and_keeps_its_own_spelling() {
+        let schema = json!({
+            "type": "object",
+            "properties": { "method": { "type": "string", "enum": ["GET", "POST"] } }
+        });
+        let checked = check(&schema, json!({ "method": "post" })).unwrap();
+        assert_eq!(checked.value["method"], json!("POST"));
+        assert_eq!(checked.repairs.len(), 1, "{:?}", checked.repairs);
+        assert!(checked.repairs[0].contains("another case"), "{:?}", checked.repairs);
+        // The spelling the list has is taken as it is: nothing to repair.
+        assert!(check(&schema, json!({ "method": "POST" })).unwrap().repairs.is_empty());
+
+        let ambiguous = json!({
+            "type": "object",
+            "properties": { "x": { "type": "string", "enum": ["Low", "low"] } }
+        });
+        assert!(check(&ambiguous, json!({ "x": "LOW" })).is_err());
     }
 
     /// FastMCP reaches the nested model through `anyOf` + `$ref`; a valid
