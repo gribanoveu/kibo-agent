@@ -8,6 +8,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Runtime};
 
+use crate::domain::code_host::FetchedCert;
 use crate::domain::http_client::{parse_curl, CookieRow, Environment, HistoryEntry, HttpChanged, HttpEventSink, ResponseView, TrustedCert};
 use crate::domain::http_draft::{DraftShown, ScriptDraft};
 use crate::infra::{http_certs, http_collections, http_cookies, http_env_store};
@@ -137,6 +138,14 @@ pub async fn http_cert_delete(environment: String, name: String) -> Result<(), U
 #[tauri::command]
 pub async fn http_cert_export(environment: String, name: String, dest: String) -> Result<(), UiError> {
     blocking(move || http_certs::export(&environment, &name, Path::new(&dest))).await
+}
+
+/// The certificate the address presents, taken without trusting it: one handshake, no
+/// request and nothing sent. The form shows it, and the user adds it to the environment's
+/// certificates — that is how a stand on its own certificate is trusted.
+#[tauri::command]
+pub async fn http_cert_fetch(address: String) -> Result<FetchedCert, UiError> {
+    blocking(move || http_client::fetch_cert(&address)).await
 }
 
 /// One saved secret's value, asked for by the form's eye button.

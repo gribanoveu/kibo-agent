@@ -218,8 +218,25 @@ fn run(agent: &ureq::Agent, request: Result<Request<impl AsSendBody>, ureq::http
 fn described(e: ureq::Error, timeout: Duration) -> StandFailure {
     match e {
         ureq::Error::Timeout(_) => no_response(timeout),
-        // DNS, a refused connection, a handshake: the OS's or rustls's own words.
+        // A handshake refused over a certificate has a fix of its own — the stand's own
+        // certificate, or the CA that issued it, in the environment's certificates — so it
+        // is a failure of its own rather than a host the user cannot reach.
+        e if certificate_in_doubt(&e) => StandFailure::Certificate { reason: e.to_string() },
+        // DNS, a refused connection: the OS's own words.
         e => StandFailure::Host { reason: e.to_string() },
+    }
+}
+
+/// Whether the handshake ended over a certificate nobody vouches for. rustls reaches ureq
+/// as an io error whose text is rustls' own — "invalid peer certificate: UnknownIssuer" —
+/// which is the same reading `infra::bitbucket_client::classify` makes.
+fn certificate_in_doubt(e: &ureq::Error) -> bool {
+    match e {
+        ureq::Error::Io(io) => {
+            let said = io.to_string().to_lowercase();
+            said.contains("certificate") || said.contains("unknownissuer")
+        }
+        _ => false,
     }
 }
 
@@ -665,6 +682,27 @@ pub(crate) mod tests {
         assert_eq!(body, b"ok");
         let (outcome, _) = send(&request, None);
         assert!(matches!(outcome, Outcome::Failed { .. }), "{outcome:?}");
+    }
+
+    /// A stand on a certificate no environment trusts is not a stand that is down: the
+    /// failure names the certificate, so the fix — its file in the environment — is at hand.
+    #[test]
+    fn a_stand_on_an_untrusted_certificate_says_so() {
+        use crate::infra::http_agent::tests::{serve_tls_with, LEAF, LEAF_KEY};
+        let port = serve_tls_with(LEAF, LEAF_KEY, "HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+        let request = outgoing("GET", format!("https://127.0.0.1:{port}/"), None);
+        let (outcome, _) = send(&request, None);
+        let Outcome::Failed { error } = outcome else { panic!("answered: {outcome:?}") };
+        // Its own code, so the page can say where the fix is; rustls' words ride along.
+        assert_eq!(error.code, "http.stand.certificate", "{error:?}");
+        assert!(
+            error.params.iter().any(|(name, value)| name == "reason" && value.contains("certificate")),
+            "{error:?}"
+        );
+        // A stand that is merely down has refused no certificate, and keeps its own words.
+        let (down, _) = send_once(&outgoing("GET", format!("http://127.0.0.1:{}/", closed_port()), None), None, &NoCookies);
+        let Outcome::Failed { error } = down else { panic!("{down:?}") };
+        assert_eq!(error.code, "http.stand.host", "{error:?}");
     }
 
     #[test]

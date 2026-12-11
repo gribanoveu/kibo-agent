@@ -81,6 +81,13 @@ pub enum HttpError {
     NoCollection(String),
     #[error("the certificate: {0}")]
     BadCertificate(String),
+    /// A certificate is taken over TLS and nowhere else: an `http` stand has none to show.
+    #[error("{0} is not https — a certificate is taken over TLS")]
+    NotHttps(String),
+    /// Nothing came back from the handshake: the address names no host, nothing listens, or
+    /// what answered is not TLS. The reason is the OS's or rustls' own.
+    #[error("no certificate came back from {address}: {reason}")]
+    FetchCert { address: String, reason: String },
     #[error("{0} is not an id Kibo keeps a file under")]
     BadId(String),
     #[error("{0}")]
@@ -150,6 +157,8 @@ impl UiText for HttpError {
             Self::NoSecret(_) => "http.no_secret",
             Self::NoCollection(_) => "http.no_collection",
             Self::BadCertificate(_) => "http.bad_certificate",
+            Self::NotHttps(_) => "http.not_https",
+            Self::FetchCert { .. } => "http.fetch_cert",
             Self::BadId(_) => "http.bad_id",
             Self::Store(_) => "http.store",
             Self::NoneOpen => "http.none_open",
@@ -190,6 +199,8 @@ impl UiText for HttpError {
             Self::MaskWithoutValue(variable) => vec![("variable", variable.clone())],
             Self::UnsupportedAuth(kind) | Self::UnsupportedBody(kind) => vec![("kind", kind.clone())],
             Self::NotAnAddress(address) | Self::OtherHost(address) => vec![("address", address.clone())],
+            Self::NotHttps(address) => vec![("address", address.clone())],
+            Self::FetchCert { address, reason } => vec![("address", address.clone()), ("reason", reason.clone())],
             Self::BadPath(path) => vec![("path", path.clone())],
             Self::VariableHidden { name } | Self::VariableHost { name } | Self::VariableAuth { name } | Self::VariableHeader { name } => {
                 vec![("name", name.clone())]
@@ -255,6 +266,8 @@ impl HttpError {
             Self::NoSecret("token".into()),
             Self::NoCollection("Shop".into()),
             Self::BadCertificate("no certificate in it".into()),
+            Self::NotHttps("http://stage.test".into()),
+            Self::FetchCert { address: "https://127.0.0.1:1".into(), reason: "connection refused".into() },
             Self::BadId("../x".into()),
             Self::Store("the file could not be read".into()),
             Self::NoneOpen,
@@ -299,6 +312,11 @@ pub enum StandFailure {
     BadMethod { method: String },
     #[error("tls configuration error: {reason}")]
     Tls { reason: String },
+    /// The handshake ended over a certificate nobody vouches for — most often a stand's own,
+    /// self-signed one. Its fix is a certificate in the environment, not the address, so it
+    /// is told apart from a host that is simply out of reach.
+    #[error("the stand's certificate is not trusted: {reason} — add it, or the CA that issued it, in the environment's certificates")]
+    Certificate { reason: String },
     #[error("the request does not go out as written: {reason}")]
     Request { reason: String },
     #[error("{reason}")]
@@ -316,6 +334,7 @@ impl UiText for StandFailure {
             Self::BadRedirect { .. } => "http.stand.bad_redirect",
             Self::BadMethod { .. } => "http.stand.method",
             Self::Tls { .. } => "http.stand.tls",
+            Self::Certificate { .. } => "http.stand.certificate",
             Self::Request { .. } => "http.stand.request",
             Self::Host { .. } => "http.stand.host",
         }
@@ -330,7 +349,9 @@ impl UiText for StandFailure {
             Self::NotAnAddress { address, reason } => vec![("address", address.clone()), ("reason", reason.clone())],
             Self::BadRedirect { url, reason } => vec![("url", url.clone()), ("reason", reason.clone())],
             Self::BadMethod { method } => vec![("method", method.clone())],
-            Self::Tls { reason } | Self::Request { reason } | Self::Host { reason } => vec![("reason", reason.clone())],
+            Self::Tls { reason } | Self::Certificate { reason } | Self::Request { reason } | Self::Host { reason } => {
+                vec![("reason", reason.clone())]
+            }
         }
     }
 }
@@ -349,6 +370,7 @@ impl StandFailure {
             Self::BadRedirect { url: "/x".into(), reason: "relative URL without a base".into() },
             Self::BadMethod { method: "GRAB".into() },
             Self::Tls { reason: "no certificate".into() },
+            Self::Certificate { reason: "invalid peer certificate: UnknownIssuer".into() },
             Self::Request { reason: "header value".into() },
             Self::Host { reason: "connection refused".into() },
         ]

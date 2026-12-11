@@ -939,6 +939,32 @@
   flex-direction: column;
   gap: 6px;
 }
+.http-cert-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 10px;
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+.http-cert-facts dt {
+  color: var(--text-dim);
+}
+.http-cert-facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.http-cert-badge {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+}
+.http-cert-fingerprint {
+  font-size: var(--fs-xs);
+}
 .http-kept {
   margin: 0;
   padding: 8px 10px;

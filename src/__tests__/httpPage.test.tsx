@@ -59,6 +59,8 @@ let jar: { domain: string; path: string; name: string; expiresAt?: number | null
 let drafts: HttpScriptDraft[] = [];
 /** The environment's certificate files, as the backend keeps them. */
 let certs: { name: string; pem: string }[] = [];
+/** What `http_cert_fetch` hands back; null is a stand that handed back nothing. */
+let fetched: Record<string, unknown> | null = null;
 /** Where the save dialog says; null is cancelled. */
 let savedTo: string | null = null;
 /** A chat's post-response draft of "Create order", run on a send of it. */
@@ -156,6 +158,10 @@ mock.module("@tauri-apps/api/core", () => ({
       return found ? Promise.resolve(found.value) : Promise.reject(new Error(`${args!.key} is not a saved secret`));
     }
     if (command === "http_certs") return Promise.resolve(certs.map((c) => ({ name: c.name, certificates: c.pem.split("-----BEGIN CERTIFICATE-----").length - 1 })));
+    if (command === "http_cert_fetch") {
+      if (!fetched) return Promise.reject(`no certificate came back from ${args!.address}: connection refused`);
+      return Promise.resolve(structuredClone(fetched));
+    }
     if (command === "http_cert_add") {
       // As the backend: what is no certificate is refused — a DER one's base64 starts `MII` — and a name taken is numbered.
       const { name, pem } = args as { name: string; pem: string };
@@ -234,6 +240,7 @@ beforeEach(() => {
   jar = [];
   drafts = [];
   certs = [];
+  fetched = null;
   savedTo = null;
   answer = reported({});
 });
@@ -903,6 +910,53 @@ describe("the API page", () => {
       { key: "baseUrl", value: "https://stage2.test", secret: false, enabled: true },
       { key: "token", value: "•••", secret: true, enabled: true },
     ]);
+  });
+
+  test("a certificate is taken from a stand's address, shown before it is added", async () => {
+    const PEM = "-----BEGIN CERTIFICATE-----\nMIIBAAAA\n-----END CERTIFICATE-----";
+    localStorage.setItem("http.environment", JSON.stringify("stage"));
+    await shown();
+    fireEvent.click(screen.getByLabelText("Edit the environment"));
+    // The field starts from what the form is editing now, not only from what was saved.
+    fireEvent.change((screen.getAllByLabelText("Value") as HTMLInputElement[])[0], { target: { value: "https://dev.stage.test" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Take from the address" }));
+    // The environment's own baseUrl is where the handshake starts from; nothing is trusted yet.
+    const address = screen.getByLabelText("Stand address") as HTMLInputElement;
+    expect(address.value).toBe("https://dev.stage.test");
+    // A stand that hands back nothing says why, and no file is written for it.
+    fireEvent.click(screen.getByRole("button", { name: "Take" }));
+    expect(await screen.findByText("no certificate came back from https://dev.stage.test: connection refused")).toBeDefined();
+    expect(called("http_cert_add")).toEqual([]);
+
+    fetched = {
+      pem: PEM,
+      fingerprint: "7C:AD:15:73",
+      chain: 1,
+      subject: "stage.test",
+      issuer: "stage.test",
+      selfSigned: true,
+      validUntil: "2126-09-01",
+      expired: false,
+      notYetValid: false,
+    };
+    fireEvent.click(screen.getByRole("button", { name: "Take" }));
+    expect(await screen.findByText("Certificate from dev.stage.test")).toBeDefined();
+    expect(screen.getByText("Self-signed")).toBeDefined();
+    expect(screen.getByText("7C:AD:15:73")).toBeDefined();
+    // Taken over the channel that is not trusted yet: the fingerprint is compared, not assumed.
+    expect(screen.getByText(/Shown over a connection you do not trust yet/)).toBeDefined();
+    expect(called("http_cert_fetch").map((a) => a.address)).toEqual(["https://dev.stage.test", "https://dev.stage.test"]);
+
+    // Shown, not trusted: discarded, it leaves nothing behind.
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(called("http_cert_add")).toEqual([]);
+
+    // Taken again and added: a file of its own, named after the host it came from.
+    fireEvent.click(screen.getByRole("button", { name: "Take from the address" }));
+    fireEvent.click(screen.getByRole("button", { name: "Take" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    expect(await screen.findByText("Added dev.stage.test.")).toBeDefined();
+    expect(called("http_cert_add")).toEqual([{ environment: "stage", name: "dev.stage.test", pem: PEM }]);
   });
 
   test("certificates are files of their own: loaded, pasted, listed, exported and removed", async () => {
