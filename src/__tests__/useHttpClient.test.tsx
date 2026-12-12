@@ -15,6 +15,8 @@ const FILE = {
       item: [{ id: "r1", name: "Create order", request: { method: "POST", url: "{{baseUrl}}/orders", header: [{ key: "Accept", value: "*/*", description: "kept" }] } }],
     },
     { id: "r2", name: "Health", request: "{{baseUrl}}/health" },
+    // Fifteen more, for the tabs' limit.
+    { id: "many", name: "Many", item: Array.from({ length: 15 }, (_, i) => ({ id: `m${i}`, name: `M${i}`, request: "{{baseUrl}}/m" })) },
   ],
 };
 
@@ -358,6 +360,23 @@ describe("the API page's state", () => {
     act(() => hook.result.current.remove("c"));
     await waitFor(() => expect(called("http_collection_delete")).toEqual([{ id: "c" }]));
     expect(hook.result.current.tabs).toEqual([]);
+  });
+
+  test("fifteen requests stay open: a new tab closes the oldest, as a queue", async () => {
+    const hook = await page();
+    const many = Array.from({ length: 15 }, (_, i) => `m${i}`);
+    await act(async () => {
+      for (const id of ["r1", ...many.slice(0, 14)]) hook.result.current.open(id);
+    });
+    expect(hook.result.current.tabs).toEqual(["r1", ...many.slice(0, 14)]);
+
+    await act(async () => hook.result.current.open(many[14]));
+    expect(hook.result.current.tabs).toEqual(many, "the oldest went, the new one at the end");
+    expect(hook.result.current.active).toBe(many[14]);
+
+    await act(async () => hook.result.current.open("r2"));
+    await act(async () => hook.result.current.open("r2"));
+    expect(hook.result.current.tabs).toEqual([...many.slice(1), "r2"], "a tab already open is not opened twice, and nothing else closes");
   });
 
   test("an agent's send shows in the log while the log is on screen, and nothing listens after", async () => {

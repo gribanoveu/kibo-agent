@@ -709,6 +709,7 @@ pub fn new_collection(name: &str) -> Result<CollectionView, HttpError> {
     let id = uuid::Uuid::new_v4().to_string();
     let collection = Collection::new(&id, name);
     http_collections::save(&id, &collection)?;
+    http_collections::note_added(&id);
     Ok(CollectionView { id, file: Some(collection.json().clone()), error: None, current: Vec::new() })
 }
 

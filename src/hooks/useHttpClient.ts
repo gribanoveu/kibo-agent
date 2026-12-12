@@ -68,6 +68,12 @@ const isId = (v: unknown): v is string | null => v === null || typeof v === "str
 /** An edit is written this long after the last keystroke, not on each. */
 const SAVE_AFTER_MS = 400;
 
+/** How many requests the page keeps open: a new one closes the oldest, as a queue. */
+const OPEN_TABS = 15;
+
+/** The open tabs with `id` at the end, and no more than `OPEN_TABS` of them: the oldest goes first. */
+const withTab = (tabs: string[], id: string) => (tabs.includes(id) ? tabs : [...tabs, id].slice(-OPEN_TABS));
+
 /**
  * The API page's state over the backend's stores (docs/45-http-client.md):
  * collections, environments, the requests open in tabs, what each got back,
@@ -231,7 +237,7 @@ export function useHttpClient(historyShown = false) {
   const open = useCallback(
     (id: string) => {
       if (!findRequest(collections, id)) return;
-      setTabs((t) => (t.includes(id) ? t : [...t, id]));
+      setTabs((t) => withTab(t, id));
       setActive(id);
     },
     [collections, setTabs, setActive],
@@ -334,7 +340,7 @@ export function useHttpClient(historyShown = false) {
       setCollections((c) => addRequest(c, parent, request));
       void write("The request was not added", () => addHttpItem(owner.id, parent === owner.id ? null : parent, { id, name: request.name, request: requestToPostman(request) }));
       // Not through `open`: it checks the collections this render holds, which do not have it yet.
-      setTabs((t) => [...t, id]);
+      setTabs((t) => withTab(t, id));
       setActive(id);
       return id;
     },

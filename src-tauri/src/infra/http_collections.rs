@@ -63,7 +63,8 @@ fn remove(path: &Path, result: std::io::Result<()>) -> Result<(), HttpError> {
 /// A collection's id, and the collection or why its file does not read.
 pub type Stored = (String, Result<Collection, HttpError>);
 
-/// Every collection by id, in the order of their ids; one that does not read says why, in its place.
+/// Every collection by id, in the order they were added — the newest last;
+/// one that does not read says why, in its place.
 pub fn all() -> Result<Vec<Stored>, HttpError> {
     let folder = dir()?.join("collections");
     let entries = match std::fs::read_dir(&folder) {
@@ -74,8 +75,85 @@ pub fn all() -> Result<Vec<Stored>, HttpError> {
     let mut ids: Vec<String> = entries
         .filter_map(|e| e.ok()?.file_name().to_str()?.strip_suffix(SUFFIX).filter(|id| is_safe_id(id)).map(String::from))
         .collect();
-    ids.sort();
+    let mut at = placed(&ids);
+    ids.sort_by(|a, b| at.get(a).cmp(&at.get(b)).then_with(|| a.cmp(b)));
     Ok(ids.into_iter().map(|id| (id.clone(), get(&id))).collect())
+}
+
+/// When each collection was added, by id: what the list is ordered by.
+///
+/// Not the file's own time — a save replaces the file, so its stamp is the last
+/// edit's — and not the folder's order, which is the file system's to choose.
+fn places_path() -> Result<PathBuf, HttpError> {
+    Ok(dir()?.join("collections.order.json"))
+}
+
+/// id → its place in the list, in milliseconds since the epoch. A file that does
+/// not read counts as none known: it decides an order, never whether a
+/// collection is listed.
+fn places() -> HashMap<String, u64> {
+    let Ok(path) = places_path() else { return HashMap::new() };
+    read(&path).ok().flatten().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+}
+
+fn keep_places(at: &HashMap<String, u64>) -> Result<(), HttpError> {
+    let bytes = serde_json::to_vec(at).map_err(|e| HttpError::Store(e.to_string()))?;
+    app_dir::write_private(&places_path()?, &bytes).map_err(HttpError::Store)
+}
+
+/// The file's time, for a collection added before its place was kept: it stands
+/// in once, then the place it gave is the one kept.
+fn file_time(id: &str) -> Option<u64> {
+    let meta = std::fs::metadata(collection_path(id).ok()?).ok()?;
+    let since_epoch = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some(since_epoch.as_millis() as u64)
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+/// The place of every collection listed, in the order of the list: those not
+/// known yet take their file's time, and a collection gone leaves nothing
+/// behind. Kept on disk once it changes; a place not kept costs an order, not
+/// a collection, so a failure is said and the list goes on.
+fn placed(ids: &[String]) -> HashMap<String, u64> {
+    let _held = placing();
+    let mut at = places();
+    let known = at.len();
+    at.retain(|id, _| ids.contains(id));
+    let mut changed = at.len() != known;
+    for id in ids {
+        if let std::collections::hash_map::Entry::Vacant(slot) = at.entry(id.clone()) {
+            slot.insert(file_time(id).unwrap_or(0));
+            changed = true;
+        }
+    }
+    if changed {
+        if let Err(e) = keep_places(&at) {
+            eprintln!("http: the collections' order not kept: {e}");
+        }
+    }
+    at
+}
+
+/// A collection added or imported: from now on it is the last in the list.
+pub fn note_added(id: &str) {
+    let _held = placing();
+    let mut at = places();
+    // A step past the newest already there: two added in the same millisecond keep the order they came in.
+    let place = at.values().copied().max().unwrap_or(0).saturating_add(1).max(now_ms());
+    at.insert(id.to_string(), place);
+    if let Err(e) = keep_places(&at) {
+        eprintln!("http: {id} added, its place in the list not kept: {e}");
+    }
+}
+
+/// From the read of the places to their write: two at once would each drop the other's.
+static PLACING: Mutex<()> = Mutex::new(());
+
+fn placing() -> MutexGuard<'static, ()> {
+    PLACING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 pub fn get(id: &str) -> Result<Collection, HttpError> {
@@ -93,6 +171,7 @@ pub fn save(id: &str, collection: &Collection) -> Result<(), HttpError> {
 pub fn add(collection: &Collection) -> Result<String, HttpError> {
     let id = uuid::Uuid::new_v4().to_string();
     save(&id, collection)?;
+    note_added(&id);
     Ok(id)
 }
 
@@ -313,7 +392,9 @@ mod tests {
             assert!(get(&id).unwrap().name().starts_with("../x"));
             let files: Vec<String> = std::fs::read_dir(dir().unwrap().join("collections")).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
             assert_eq!(files, [format!("{id}{SUFFIX}")], "one file, named by its id");
-            assert_eq!(std::fs::read_dir(dir().unwrap()).unwrap().count(), 1, "nothing beside the collections folder");
+            let mut beside: Vec<String> = std::fs::read_dir(dir().unwrap()).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+            beside.sort();
+            assert_eq!(beside, ["collections".to_string(), "collections.order.json".to_string()], "the folder, and where the list's order is kept");
             assert_eq!(all().unwrap().iter().map(|(i, _)| i.as_str()).collect::<Vec<_>>(), [id.as_str()]);
             assert_eq!(get("../evil").err(), Some(HttpError::BadId("../evil".into())));
             assert_eq!(get("nope").err(), Some(HttpError::NoCollection("nope".into())));
@@ -327,10 +408,73 @@ mod tests {
             app_dir::write_private(&collection_path("zzz").unwrap(), b"{").unwrap();
             app_dir::write_private(&collection_path("000").unwrap(), b"{").unwrap();
             let listed = all().unwrap();
-            let ids: Vec<&str> = listed.iter().map(|(id, _)| id.as_str()).collect();
-            assert_eq!(ids, ["000", ok.as_str(), "zzz"], "in the order of their ids, not of the folder");
+            let mut ids: Vec<&str> = listed.iter().map(|(id, _)| id.as_str()).collect();
+            ids.sort();
+            let mut every = vec!["000", ok.as_str(), "zzz"];
+            every.sort();
+            assert_eq!(ids, every, "each file listed, the ones that do not read in their place too");
             assert!(listed.iter().any(|(id, c)| id == &ok && c.is_ok()));
             assert!(matches!(&listed.iter().find(|(id, _)| id == "zzz").unwrap().1, Err(HttpError::NotACollection(_))));
+        });
+    }
+
+    fn listed() -> Vec<String> {
+        all().unwrap().into_iter().map(|(id, _)| id).collect()
+    }
+
+    /// A save replaces the file: its own time is the edit's, never the collection's.
+    fn touched_at(id: &str, secs: u64) {
+        let file = std::fs::File::options().write(true).open(collection_path(id).unwrap()).unwrap();
+        file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs)).unwrap();
+    }
+
+    #[test]
+    fn the_list_is_in_the_order_they_were_added_the_newest_last() {
+        with_app_dir("http-collections-order", || {
+            let ids: Vec<String> = (0..3).map(|_| add(&Collection::parse(PROBE).unwrap()).unwrap()).collect();
+            // The same millisecond would leave them in id order: give each its own, to say what is checked.
+            keep_places(&ids.iter().enumerate().map(|(i, id)| (id.clone(), 1_000 + i as u64)).collect()).unwrap();
+            assert_eq!(listed(), ids, "oldest first, the one added last at the bottom");
+            touched_at(&ids[0], 9_000);
+            assert_eq!(listed(), ids, "an edit does not move it: its file's time is the edit's, not its own");
+            delete(&ids[1]).unwrap();
+            assert_eq!(listed(), [ids[0].clone(), ids[2].clone()]);
+            assert!(!places().contains_key(&ids[1]), "a collection gone leaves no place behind");
+        });
+    }
+
+    #[test]
+    fn a_collection_from_before_the_order_file_takes_its_file_time_once() {
+        with_app_dir("http-collections-order-seeded", || {
+            // The folder as an older version of the app left it: files, and no places beside them.
+            for (id, secs) in [("b", 3_000), ("a", 1_000), ("c", 2_000)] {
+                app_dir::write_private(&collection_path(id).unwrap(), PROBE.as_bytes()).unwrap();
+                touched_at(id, secs);
+            }
+            assert_eq!(listed(), ["a", "c", "b"], "their file times seed the order");
+            touched_at("a", 9_000);
+            assert_eq!(listed(), ["a", "c", "b"], "seeded once, then kept: the next edit does not move it");
+        });
+    }
+
+    #[test]
+    fn a_collection_keeps_the_place_it_came_in_with_when_it_is_edited_later() {
+        with_app_dir("http-collections-order-added", || {
+            let first = add(&Collection::parse(PROBE).unwrap()).unwrap();
+            let second = add(&Collection::parse(PROBE).unwrap()).unwrap();
+            // Edited before the page was opened again: its file's time is now the later one.
+            touched_at(&first, 4_000_000_000);
+            assert_eq!(listed(), [first.clone(), second], "its place was kept when it came in, not read from a file its edits replace");
+        });
+    }
+
+    #[test]
+    fn a_place_file_that_does_not_read_still_lists_every_collection() {
+        with_app_dir("http-collections-order-damaged", || {
+            let id = add(&Collection::parse(PROBE).unwrap()).unwrap();
+            app_dir::write_private(&places_path().unwrap(), b"not json").unwrap();
+            assert_eq!(listed(), [id.clone()], "a place decides an order, never whether a collection is listed");
+            assert!(places().contains_key(&id), "and the file is written again, so the order holds from now on");
         });
     }
 
