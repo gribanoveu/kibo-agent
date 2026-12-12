@@ -50,6 +50,14 @@ export const speakerName = (meeting: Meeting, speaker: number) => meeting.names?
 /** How many speakers there are: numbered from 0, the highest one plus one. */
 export const speakerCount = (meeting: Meeting) => Math.max(0, ...meeting.utterances.map((u) => u.speaker + 1));
 
+/** The days of the month `month` falls in, as a calendar lays them out from
+    Monday: `null` for the places before the first day. */
+export function monthDays(month: Date): (Date | null)[] {
+  const first = new Date(month.getFullYear(), month.getMonth(), 1);
+  const length = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  return [...new Array<null>((first.getDay() + 6) % 7).fill(null), ...Array.from({ length }, (_, i) => new Date(month.getFullYear(), month.getMonth(), i + 1))];
+}
+
 /** What a meeting is called: its title, or its file's name until the notes give it one. */
 export const meetingTitle = (m: { name: string; title?: string }) => m.title ?? m.name;
 

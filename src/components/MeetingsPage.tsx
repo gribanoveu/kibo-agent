@@ -10,6 +10,7 @@ import { Switch } from "./Switch";
 import { Dropdown } from "./Dropdown";
 import { useMeetings, type Job } from "../hooks/useMeetings";
 import { sizeLabel } from "../lib/prototype";
+import { localDay } from "../lib/board";
 import { useCopied } from "../hooks/useCopied";
 import { useFeatures } from "../hooks/useFeatures";
 import { useVoices } from "../hooks/useVoices";
@@ -19,6 +20,7 @@ import {
   audioUrl,
   callSilent,
   meetingTitle,
+  monthDays,
   speakerCount,
   speakerName,
   withoutTitle,
@@ -62,7 +64,7 @@ export function clock(seconds: number): string {
 }
 
 /** The list's heading for the day `created` falls on: Today, Yesterday, or the date. */
-export function day(created: string, now = new Date()): string {
+export function day(created: string | Date, now = new Date()): string {
   const date = new Date(created);
   const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const ago = Math.round((midnight(now) - midnight(date)) / 86_400_000);
@@ -77,6 +79,9 @@ const time = (created: string) => new Date(created).toLocaleTimeString(locale(),
 const when = (created: string) =>
   new Date(created).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
+/** A month as its heading names it: "December 2026". */
+const monthName = (date: Date) => date.toLocaleDateString(locale(), { month: "long", year: "numeric" });
+
 /** A call's recording in, its notes out: the summary first, the transcript
     with speakers and times under it. Recognition runs on this computer; the
     notes are written by the model chosen in Settings. */
@@ -88,6 +93,9 @@ export function MeetingsPage({ item }: PageContext) {
   const [deleting, setDeleting] = useState<{ id: string; title: string; recording: boolean } | null>(null);
   const remembering = useFeatures().isOn("voice-memory");
   const [voicesOpen, setVoicesOpen] = useState(false);
+  // The month the calendar shows — the previous, the current or the next — and the day picked in it, if any.
+  const [shift, setShift] = useState(0);
+  const [picked, setPicked] = useState<string | null>(null);
   const player = usePlayer(openId && audioUrl(openId));
   const access = useRecordingAccess();
 
@@ -154,23 +162,42 @@ export function MeetingsPage({ item }: PageContext) {
           recording={meetings.recording}
           stopping={meetings.switching}
           onMute={(on) => void meetings.mute(on)}
-          onStop={() => void meetings.stopRecording()}
+          onStop={() => {
+            // The call just recorded is today's: a day picked in the past would hide it.
+            setPicked(null);
+            void meetings.stopRecording();
+          }}
         />
       )}
       {job && <JobCard job={job} title={titleOf(job, meetings.list)} onStop={meetings.stop} />}
       {meetings.error && <ErrorNote className="meetings-error" message={meetings.error} onClose={meetings.clearError} />}
       {openId === null ? (
-        <MeetingList
-          list={meetings.list}
-          recordings={meetings.recordings}
-          queued={meetings.queued}
-          transcribing={meetings.transcribing}
-          onOpen={meetings.open}
-          onDelete={(m) => setDeleting({ id: m.id, title: meetingTitle(m), recording: false })}
-          onTranscribe={meetings.transcribe}
-          onDeleteRecording={(r) => setDeleting({ id: r.id, title: "", recording: true })}
-          job={job}
-        />
+        <div className="meetings-body">
+          <div className="meetings-layout">
+            <MeetingList
+              list={meetings.list}
+              recordings={meetings.recordings}
+              queued={meetings.queued}
+              transcribing={meetings.transcribing}
+              onOpen={meetings.open}
+              onDelete={(m) => setDeleting({ id: m.id, title: meetingTitle(m), recording: false })}
+              onTranscribe={meetings.transcribe}
+              onDeleteRecording={(r) => setDeleting({ id: r.id, title: "", recording: true })}
+              job={job}
+              picked={picked}
+              onPick={setPicked}
+            />
+            {(meetings.list.length > 0 || meetings.recordings.length > 0) && (
+              <MeetingsCalendar
+                created={[...meetings.list.map((m) => m.created), ...meetings.recordings.map((r) => r.created)]}
+                shift={shift}
+                picked={picked}
+                onShift={(by) => setShift(shift + by)}
+                onPick={setPicked}
+              />
+            )}
+          </div>
+        </div>
       ) : (
         meeting && (
           <MeetingView
@@ -532,6 +559,71 @@ function MeetingState({ summarized, writing }: { summarized: boolean; writing: b
   );
 }
 
+/** One of the three months around today: its days laid out from Monday, the
+    ones with a meeting or a recording marked, and the day picked. */
+function MeetingsCalendar({
+  created,
+  shift,
+  picked,
+  onShift,
+  onPick,
+}: {
+  /** When each meeting and recording was made, RFC 3339. */
+  created: string[];
+  /** Which of the three months is shown: -1, 0 or 1. */
+  shift: number;
+  picked: string | null;
+  onShift: (by: number) => void;
+  onPick: (day: string | null) => void;
+}) {
+  const now = new Date();
+  const month = (by: number) => new Date(now.getFullYear(), now.getMonth() + by, 1);
+  const counts = new Map<string, number>();
+  for (const at of created) {
+    const key = localDay(new Date(at));
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return (
+    <div className="meetings-calendar" role="group" aria-label={t("ui.meet.calendar")}>
+      <div className="meetings-calendar-head">
+        <button type="button" className="iconbtn" disabled={shift <= -1} aria-label={t("ui.meet.calendar.prev")} onClick={() => onShift(-1)}>
+          <ChevronLeft size={14} />
+        </button>
+        <span className="meetings-calendar-month">{monthName(month(shift))}</span>
+        <button type="button" className="iconbtn" disabled={shift >= 1} aria-label={t("ui.meet.calendar.next")} onClick={() => onShift(1)}>
+          <ChevronRight size={14} />
+        </button>
+      </div>
+      <div className="meetings-calendar-week" aria-hidden>
+        {/* A Monday, and the six days after it. */}
+        {Array.from({ length: 7 }, (_, i) => (
+          <span key={i}>{new Date(2024, 0, 1 + i).toLocaleDateString(locale(), { weekday: "short" })}</span>
+        ))}
+      </div>
+      <div className="meetings-calendar-days">
+        {monthDays(month(shift)).map((date, i) => {
+          // A place before the first day of the month, so that day stands under its weekday.
+          if (date === null) return <span key={`lead${i}`} />;
+          const key = localDay(date);
+          const count = counts.get(key) ?? 0;
+          return (
+            <button
+              key={key}
+              type="button"
+              className={`meetings-calendar-day${count > 0 ? " has" : ""}`}
+              aria-pressed={picked === key}
+              aria-label={`${date.toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" })}, ${t("ui.meet.meetings" as PluralBase, { count })}`}
+              onClick={() => onPick(picked === key ? null : key)}
+            >
+              {date.getDate()}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function MeetingList({
   list,
   recordings,
@@ -542,6 +634,8 @@ function MeetingList({
   onTranscribe,
   onDeleteRecording,
   job,
+  picked,
+  onPick,
 }: {
   list: MeetingInfo[];
   recordings: RecordingInfo[];
@@ -552,6 +646,9 @@ function MeetingList({
   onTranscribe: (id: string) => void;
   onDeleteRecording: (r: RecordingInfo) => void;
   job: Job | null;
+  /** The day the list is filtered to, `YYYY-MM-DD`; `null` shows every day. */
+  picked: string | null;
+  onPick: (day: string | null) => void;
 }) {
   const busy = job !== null;
   if (list.length === 0 && recordings.length === 0) {
@@ -561,11 +658,13 @@ function MeetingList({
       </PageEmpty>
     );
   }
-  // Both newest first, merged: a day's rows are together.
+  // Both newest first, merged: a day's rows are together. A day picked keeps its own.
   const rows: { created: string; meeting?: MeetingInfo; recording?: RecordingInfo }[] = [
     ...list.map((m) => ({ created: m.created, meeting: m })),
     ...recordings.map((r) => ({ created: r.created, recording: r })),
-  ].sort((a, b) => Date.parse(b.created) - Date.parse(a.created));
+  ]
+    .sort((a, b) => Date.parse(b.created) - Date.parse(a.created))
+    .filter((row) => picked === null || localDay(new Date(row.created)) === picked);
   const days: [string, typeof rows][] = [];
   for (const row of rows) {
     const label = day(row.created);
@@ -573,29 +672,42 @@ function MeetingList({
     if (last?.[0] === label) last[1].push(row);
     else days.push([label, [row]]);
   }
+  // A day picked that has nothing still gets its heading, and the way back.
+  if (days.length === 0 && picked !== null) days.push([day(new Date(`${picked}T12:00:00`)), []]);
   return (
     <div className="meetings-days">
       {days.map(([label, rows]) => (
         <section key={label} className="meetings-day" aria-label={label}>
-          <h3 className="meetings-day-head">{label}</h3>
-          <ul className="meetings-list">
-            {rows.map((row) =>
-              row.meeting ? (
-                <MeetingRow key={row.meeting.id} m={row.meeting} job={job} busy={busy} onOpen={onOpen} onDelete={onDelete} />
-              ) : (
-                row.recording && (
-                  <RecordingRow
-                    key={row.recording.id}
-                    r={row.recording}
-                    queued={queued.includes(row.recording.id)}
-                    transcribing={row.recording.id === transcribing}
-                    onTranscribe={onTranscribe}
-                    onDelete={onDeleteRecording}
-                  />
-                )
-              ),
+          <div className="meetings-day-top">
+            <h3 className="meetings-day-head">{label}</h3>
+            {picked !== null && (
+              <button type="button" className="link-btn" onClick={() => onPick(null)}>
+                {t("ui.meet.all")}
+              </button>
             )}
-          </ul>
+          </div>
+          {rows.length === 0 ? (
+            <p className="meetings-empty">{t("ui.meet.none.day")}</p>
+          ) : (
+            <ul className="meetings-list">
+              {rows.map((row) =>
+                row.meeting ? (
+                  <MeetingRow key={row.meeting.id} m={row.meeting} job={job} busy={busy} onOpen={onOpen} onDelete={onDelete} />
+                ) : (
+                  row.recording && (
+                    <RecordingRow
+                      key={row.recording.id}
+                      r={row.recording}
+                      queued={queued.includes(row.recording.id)}
+                      transcribing={row.recording.id === transcribing}
+                      onTranscribe={onTranscribe}
+                      onDelete={onDeleteRecording}
+                    />
+                  )
+                ),
+              )}
+            </ul>
+          )}
         </section>
       ))}
     </div>

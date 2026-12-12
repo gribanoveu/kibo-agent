@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { withoutTopics, type Meeting, type MeetingEvent } from "../lib/meeting";
+import { withoutTopics, monthDays, type Meeting, type MeetingEvent } from "../lib/meeting";
+import { localDay } from "../lib/board";
 
 // The Meetings page (docs/36): a recording in, its notes and transcript out.
 // The backend's job reports on `meeting:event`, each event naming its meeting;
@@ -159,6 +160,28 @@ const call: Meeting = {
     { speaker: 1, start: 65, end: 67, text: "Я подготовлю релиз." },
   ],
   summary: "## Decisions\n- Release on Friday.",
+};
+
+// Noon of the day `day` in the month `months` from now, in the user's own time.
+const at = (months: number, day: number) => {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth() + months, day, 12).toISOString();
+};
+const monthNamed = (months: number) => {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth() + months, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+};
+const dayNamed = (months: number, day: number) => {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth() + months, day).toLocaleDateString("en-US", { day: "numeric", month: "long", year: "numeric" });
+};
+// Half past midnight of the day `day` this month, written in a zone two hours behind the user's: the same moment, a date the day before — whatever zone the runner is in.
+const late = (day: number) => {
+  const now = new Date();
+  const moment = new Date(now.getFullYear(), now.getMonth(), day, 0, 30);
+  const offset = -moment.getTimezoneOffset() - 120;
+  const wall = new Date(moment.getTime() + offset * 60_000).toISOString().slice(0, 19);
+  return `${wall}${offset < 0 ? "-" : "+"}${String(Math.floor(Math.abs(offset) / 60)).padStart(2, "0")}:${String(Math.abs(offset) % 60).padStart(2, "0")}`;
 };
 
 beforeEach(() => {
@@ -829,5 +852,151 @@ describe("the meetings page", () => {
 
   test("times read as minutes, and hours past an hour", () => {
     expect([clock(5.4), clock(754), clock(3725)]).toEqual(["0:05", "12:34", "1:02:05"]);
+  });
+
+  test("a day picked in the calendar leaves that day's meetings and recordings; pressed again, it shows all", async () => {
+    stored = [
+      // Half past midnight, written in another zone: the day is the user's own, not the string's.
+      { ...structuredClone(call), id: "m1", created: late(10) },
+      { ...structuredClone(call), id: "m2", name: "retro.wav", created: at(0, 12) },
+    ];
+    recordings = [{ id: "r1", created: at(0, 10), seconds: 60 }];
+    render(<MeetingsPage openPane={() => {}} />);
+    await settle();
+    const calendar = () => within(screen.getByRole("group", { name: "Calendar" }));
+    expect(calendar().getByLabelText(`${dayNamed(0, 10)}, 2 meetings`)).toBeTruthy();
+    expect(calendar().getByText("10").className).toContain("has");
+    expect(calendar().getByText("11").className).not.toContain("has");
+
+    fireEvent.click(calendar().getByText("10"));
+    expect(calendar().getByText("10").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText("planning.wav")).toBeTruthy();
+    expect(screen.getByText("Recorded call")).toBeTruthy();
+    expect(screen.queryByText("retro.wav")).toBeNull();
+
+    fireEvent.click(calendar().getByText("10"));
+    expect(calendar().getByText("10").getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByText("retro.wav")).toBeTruthy();
+
+    // And the list's own way back.
+    fireEvent.click(calendar().getByText("10"));
+    fireEvent.click(screen.getByText("All meetings"));
+    expect(screen.getByText("retro.wav")).toBeTruthy();
+  });
+
+  test("a day with nothing on it says so, under its own heading", async () => {
+    render(<MeetingsPage openPane={() => {}} />);
+    await settle();
+    fireEvent.click(within(screen.getByRole("group", { name: "Calendar" })).getByText("11"));
+    const now = new Date();
+    expect(screen.getByRole("heading", { level: 3 }).textContent).toBe(day(new Date(now.getFullYear(), now.getMonth(), 11, 12)));
+    expect(screen.getByText("No meetings on this day")).toBeTruthy();
+    expect(screen.queryByText("planning.wav")).toBeNull();
+
+    fireEvent.click(screen.getByText("All meetings"));
+    expect(screen.getByText("planning.wav")).toBeTruthy();
+  });
+
+  test("the calendar shows the previous, the current or the next month, and keeps the day picked", async () => {
+    stored = [
+      { ...structuredClone(call), id: "m1", created: at(0, 10) },
+      { ...structuredClone(call), id: "m0", name: "last.wav", created: at(-1, 15) },
+    ];
+    render(<MeetingsPage openPane={() => {}} />);
+    await settle();
+    const calendar = () => within(screen.getByRole("group", { name: "Calendar" }));
+    const prev = () => screen.getByRole("button", { name: "Previous month" }) as HTMLButtonElement;
+    const next = () => screen.getByRole("button", { name: "Next month" }) as HTMLButtonElement;
+    expect(calendar().getByText(monthNamed(0))).toBeTruthy();
+    expect(prev().disabled).toBe(false);
+    expect(next().disabled).toBe(false);
+
+    fireEvent.click(prev());
+    expect(calendar().getByText(monthNamed(-1))).toBeTruthy();
+    expect(prev().disabled).toBe(true);
+    fireEvent.click(calendar().getByText("15"));
+    expect(screen.getByText("last.wav")).toBeTruthy();
+    expect(screen.queryByText("planning.wav")).toBeNull();
+
+    // Moving on keeps the day picked, until it is cleared.
+    fireEvent.click(next());
+    fireEvent.click(next());
+    expect(calendar().getByText(monthNamed(1))).toBeTruthy();
+    expect(next().disabled).toBe(true);
+    expect(screen.getByText("last.wav")).toBeTruthy();
+    expect(screen.queryByText("planning.wav")).toBeNull();
+    fireEvent.click(screen.getByText("All meetings"));
+    expect(screen.getByText("planning.wav")).toBeTruthy();
+  });
+
+  test("the calendar is not shown while a meeting is open, and the day picked waits for the way back", async () => {
+    stored = [
+      { ...structuredClone(call), id: "m1", created: at(0, 10) },
+      { ...structuredClone(call), id: "m2", name: "retro.wav", created: at(0, 12) },
+    ];
+    render(<MeetingsPage openPane={() => {}} />);
+    await settle();
+    fireEvent.click(within(screen.getByRole("group", { name: "Calendar" })).getByText("10"));
+    fireEvent.click(screen.getByText("planning.wav"));
+    await settle();
+    expect(screen.queryByRole("group", { name: "Calendar" })).toBeNull();
+    fireEvent.click(screen.getByText("All meetings"));
+    await settle();
+    expect(screen.queryByText("retro.wav")).toBeNull();
+    expect(within(screen.getByRole("group", { name: "Calendar" })).getByText("10").getAttribute("aria-pressed")).toBe("true");
+
+    // Nothing to filter: the empty page has no calendar either.
+    cleanup();
+    stored = [];
+    render(<MeetingsPage openPane={() => {}} />);
+    await settle();
+    expect(screen.getByText(/No meetings yet/)).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Calendar" })).toBeNull();
+  });
+
+  test("a call stopped while a past day is picked is there to see", async () => {
+    render(<MeetingsPage openPane={() => {}} />);
+    await settle();
+    fireEvent.click(within(screen.getByRole("group", { name: "Calendar" })).getByText("11"));
+    expect(screen.queryByText("planning.wav")).toBeNull();
+
+    fireEvent.click(screen.getByText("Record"));
+    await settle();
+    fireEvent.click(within(screen.getByRole("status", { name: "Recording" })).getByText("Stop"));
+    await settle();
+    expect(screen.getByText("Recorded call")).toBeTruthy();
+    expect(screen.getByText("planning.wav")).toBeTruthy();
+  });
+
+  test("the first of the month stands under its own weekday", async () => {
+    render(<MeetingsPage openPane={() => {}} />);
+    await settle();
+    const now = new Date();
+    const calendar = () => screen.getByRole("group", { name: "Calendar" });
+    // Three months in a row cannot all start on a Monday: one of them has places before its first day.
+    let shown = 0;
+    for (const months of [-1, 0, 1]) {
+      if (months < shown) fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
+      if (months > shown) fireEvent.click(screen.getByRole("button", { name: "Next month" }));
+      shown = months;
+      const first = new Date(now.getFullYear(), now.getMonth() + months, 1);
+      const lead = (first.getDay() + 6) % 7;
+      const cells = Array.from(calendar().querySelector(".meetings-calendar-days")!.children);
+      expect(cells.slice(0, lead).map((cell) => cell.textContent)).toEqual(Array(lead).fill(""));
+      expect(cells[lead].textContent).toBe("1");
+      const weekdays = Array.from(calendar().querySelector(".meetings-calendar-week")!.children);
+      expect(weekdays[lead].textContent).toBe(first.toLocaleDateString("en-US", { weekday: "short" }));
+    }
+  });
+
+  test("a month is laid out from Monday, with its own days only", () => {
+    // October 2026 starts on a Thursday; June 2026 on a Monday.
+    const october = monthDays(new Date(2026, 9, 1));
+    expect(october.slice(0, 3)).toEqual([null, null, null]);
+    expect(localDay(october[3]!)).toBe("2026-10-01");
+    expect(october.filter((date) => date !== null)).toHaveLength(31);
+    expect(localDay(october.at(-1)!)).toBe("2026-10-31");
+    expect(localDay(monthDays(new Date(2026, 5, 1))[0]!)).toBe("2026-06-01");
+    expect(monthDays(new Date(2026, 1, 1)).filter((date) => date !== null)).toHaveLength(28);
   });
 });
