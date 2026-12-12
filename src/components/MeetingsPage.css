@@ -373,18 +373,19 @@
 .meetings-body {
   container-type: inline-size;
   --meetings-calendar: 264px;
+  --meetings-gap: 24px;
   /* How wide the blocks over the list may be. */
   --meetings-blocks: 820px;
 }
-/* With the calendar beside the list, they end where it begins. */
+/* With the calendar beside the list, they end where it ends. */
 .meetings-body.listing {
-  --meetings-blocks: min(820px, calc(100% - var(--meetings-calendar)));
+  --meetings-blocks: min(100%, calc(820px + var(--meetings-gap) + var(--meetings-calendar)));
 }
 /* The list, and the calendar beside it. */
 .meetings-layout {
   display: grid;
   grid-template-columns: minmax(0, 820px) var(--meetings-calendar);
-  gap: 24px;
+  gap: var(--meetings-gap);
   align-items: start;
   margin-top: 16px;
 }
