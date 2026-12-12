@@ -154,25 +154,25 @@ export function MeetingsPage({ item }: PageContext) {
 
   return (
     <Page title={t("ui.meet.title")} bar={bar} sheet={panel}>
-      {openId && <audio {...player.audio} />}
-      {!openId && access.access && <AccessNotes access={access.access} onAllow={(source) => void access.allow(source)} />}
-      {access.error && <ErrorNote className="meetings-error" message={access.error} onClose={access.clearError} />}
-      {meetings.recording && (
-        <RecorderCard
-          recording={meetings.recording}
-          stopping={meetings.switching}
-          onMute={(on) => void meetings.mute(on)}
-          onStop={() => {
-            // The call just recorded is today's: a day picked in the past would hide it.
-            setPicked(null);
-            void meetings.stopRecording();
-          }}
-        />
-      )}
-      {job && <JobCard job={job} title={titleOf(job, meetings.list)} onStop={meetings.stop} />}
-      {meetings.error && <ErrorNote className="meetings-error" message={meetings.error} onClose={meetings.clearError} />}
-      {openId === null ? (
-        <div className="meetings-body">
+      <div className={openId === null ? "meetings-body listing" : "meetings-body"}>
+        {openId && <audio {...player.audio} />}
+        {!openId && access.access && <AccessNotes access={access.access} onAllow={(source) => void access.allow(source)} />}
+        {access.error && <ErrorNote className="meetings-error" message={access.error} onClose={access.clearError} />}
+        {meetings.recording && (
+          <RecorderCard
+            recording={meetings.recording}
+            stopping={meetings.switching}
+            onMute={(on) => void meetings.mute(on)}
+            onStop={() => {
+              // The call just recorded is today's: a day picked in the past would hide it.
+              setPicked(null);
+              void meetings.stopRecording();
+            }}
+          />
+        )}
+        {job && <JobCard job={job} title={titleOf(job, meetings.list)} onStop={meetings.stop} />}
+        {meetings.error && <ErrorNote className="meetings-error" message={meetings.error} onClose={meetings.clearError} />}
+        {openId === null ? (
           <div className="meetings-layout">
             <MeetingList
               list={meetings.list}
@@ -197,23 +197,23 @@ export function MeetingsPage({ item }: PageContext) {
               />
             )}
           </div>
-        </div>
-      ) : (
-        meeting && (
-          <MeetingView
-            meeting={meeting}
-            draft={meetings.draft}
-            writing={job?.id === meeting.id && job.stage === "notes" ? (job.kind === "document" ? (job.topic ?? null) : NOTES) : null}
-            busy={job !== null}
-            onSummarize={() => void meetings.summarize(meeting.id)}
-            onWriteDocument={(topic) => void meetings.writeDocument(meeting.id, topic)}
-            onDeleteDocument={(topic) => void meetings.deleteDocument(topic)}
-            onRename={(speaker, name) => void meetings.rename(speaker, name)}
-            player={player}
-            bytes={meetings.list.find((m) => m.id === meeting.id)?.bytes ?? 0}
-          />
-        )
-      )}
+        ) : (
+          meeting && (
+            <MeetingView
+              meeting={meeting}
+              draft={meetings.draft}
+              writing={job?.id === meeting.id && job.stage === "notes" ? (job.kind === "document" ? (job.topic ?? null) : NOTES) : null}
+              busy={job !== null}
+              onSummarize={() => void meetings.summarize(meeting.id)}
+              onWriteDocument={(topic) => void meetings.writeDocument(meeting.id, topic)}
+              onDeleteDocument={(topic) => void meetings.deleteDocument(topic)}
+              onRename={(speaker, name) => void meetings.rename(speaker, name)}
+              player={player}
+              bytes={meetings.list.find((m) => m.id === meeting.id)?.bytes ?? 0}
+            />
+          )
+        )}
+      </div>
       <Modal
         title={t("ui.meet.delete.title", {
           name: deleting?.recording ? recordedTitle() : (deleting?.title ?? ""),

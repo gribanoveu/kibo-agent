@@ -78,7 +78,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  max-width: 820px;
+  max-width: var(--meetings-blocks);
   margin-top: 4px;
   padding: 10px 10px 10px 12px;
   border: 1px solid var(--border-soft);
@@ -213,7 +213,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  max-width: 820px;
+  max-width: var(--meetings-blocks);
   margin-top: 4px;
   padding: 10px 10px 10px 12px;
   border: 1px solid color-mix(in srgb, var(--amber) 40%, var(--border-soft));
@@ -255,7 +255,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  max-width: 820px;
+  max-width: var(--meetings-blocks);
   margin-top: 4px;
   padding: 10px 10px 10px 12px;
   border: 1px solid color-mix(in srgb, var(--red) 35%, var(--border-soft));
@@ -358,7 +358,7 @@
 }
 /* Its note of what failed keeps to the column the page's blocks keep to. */
 .meetings-error {
-  max-width: 820px;
+  max-width: var(--meetings-blocks);
   margin-top: 4px;
 }
 .meetings-empty,
@@ -369,20 +369,24 @@
 
 /* The page's own width, which the layout under it answers. A page is drawn
    beside `.main`, not in it (`Columns.tsx`), so `.main`'s container is not
-   this one's — and a wrapper that is also the grid could not restyle itself. */
+   this one's. */
 .meetings-body {
   container-type: inline-size;
+  --meetings-calendar: 264px;
+  /* How wide the blocks over the list may be. */
+  --meetings-blocks: 820px;
+}
+/* With the calendar beside the list, they end where it begins. */
+.meetings-body.listing {
+  --meetings-blocks: min(820px, calc(100% - var(--meetings-calendar)));
 }
 /* The list, and the calendar beside it. */
 .meetings-layout {
   display: grid;
-  grid-template-columns: minmax(0, 820px) 264px;
+  grid-template-columns: minmax(0, 820px) var(--meetings-calendar);
   gap: 24px;
   align-items: start;
   margin-top: 16px;
-}
-.meetings-layout > .meetings-days {
-  margin-top: 0;
 }
 .meetings-calendar {
   padding: 10px 12px 12px;
@@ -462,14 +466,17 @@
 .meetings-calendar-day[aria-pressed="true"]::after {
   background: currentColor;
 }
-/* A narrow column: the calendar goes over the list. */
+/* A narrow page: the calendar goes over the list, and the blocks are as wide as the page again. */
 @container (max-width: 900px) {
+  .meetings-body.listing > * {
+    --meetings-blocks: 820px;
+  }
   .meetings-layout {
     grid-template-columns: minmax(0, 1fr);
   }
   .meetings-calendar {
     order: -1;
-    width: 264px;
+    width: var(--meetings-calendar);
   }
 }
 .meetings-days {
