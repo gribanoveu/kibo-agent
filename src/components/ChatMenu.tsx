@@ -120,6 +120,9 @@ export function ChatMenu({
 
   useT();
   const shown = trail.length > 0 ? trail[trail.length - 1] : items;
+  // A row with a mark gives every row its slot, so that the names line up under it — an
+  // empty slot where a row has none. A menu of plain rows keeps its names at the edge.
+  const marked = shown.some((item) => item.icon);
 
   return (
     <div className="chat-menu-wrap" ref={wrap}>
@@ -172,7 +175,7 @@ export function ChatMenu({
                   item.onSelect();
                 }}
               >
-                {item.icon && <span className="chat-menu-icon">{item.icon}</span>}
+                {(item.icon || marked) && <span className={`chat-menu-icon${marked ? " chat-menu-icon-slot" : ""}`}>{item.icon}</span>}
                 <span className="chat-menu-text">
                   <span>{item.label}</span>
                   {item.hint && <span className="hint">{item.hint}</span>}

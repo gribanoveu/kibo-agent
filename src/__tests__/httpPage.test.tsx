@@ -798,6 +798,83 @@ describe("the API page", () => {
     }
   });
 
+  /// The answer's tabs are three, and the card's header is as narrow for them as for the
+  /// request's: they go into the same "⋯" instead of wrapping to a line below it.
+  test("the answer's tabs go into the \"⋯\" where the header has no room for them", async () => {
+    const offset = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
+    const client = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    const RealObserver = globalThis.ResizeObserver;
+    const watchers: (() => void)[] = [];
+    try {
+      // A tab is 70, the "⋯" 24, the switch 150, the head 292: one tab and the "⋯" stand —
+      // 70 + 2 + 24 over 292 - 150 - 12 — and the other two do not.
+      Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+        configurable: true,
+        get(this: HTMLElement) {
+          if (this.dataset.tab) return 70;
+          if (this.classList.contains("http-subtab-more")) return 24;
+          if (this.classList.contains("http-split-tabs")) return 150;
+          return 0;
+        },
+      });
+      Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+        configurable: true,
+        get(this: HTMLElement) {
+          return this.classList.contains("http-split-head") ? 292 : 0;
+        },
+      });
+      globalThis.ResizeObserver = class {
+        constructor(readonly cb: () => void) {
+          watchers.push(this.cb);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      } as unknown as typeof ResizeObserver;
+
+      await shown("r1");
+      fireEvent.click(screen.getByRole("button", { name: "Request and response as tabs" }));
+      // A send puts the answer on screen, with a count on its Headers tab.
+      answer = { ...reported({}), outcome: { kind: "response", status: 200, headers: [["content-type", "application/json"]], url: "http://stand.test/x", elapsedMs: 5 } };
+      await act(async () => fireEvent.click(sendButton()));
+      await waitFor(() => expect(document.querySelector(".http-split-head > .http-subtabs[aria-label='Response']") !== null).toBe(true));
+      const row = () => document.querySelector<HTMLElement>(".http-split-head > .http-subtabs[aria-label='Response']")!;
+      const head = row().parentElement as HTMLElement;
+      head.style.columnGap = "12px";
+      row().style.columnGap = "2px";
+      head.querySelector<HTMLElement>(".http-split-tabs")!.style.flexGrow = "0";
+      act(() => watchers.forEach((told) => told()));
+
+      // One line, cut like the request's rather than wrapped.
+      expect(row().classList.contains("http-subtabs-fit")).toBe(true);
+      const tabs = () => [...row().querySelectorAll<HTMLElement>(".http-subtab")];
+      expect(tabs().map((tab) => tab.dataset.tab)).toEqual(["body", "headers", "tests"]);
+      expect(tabs().filter((tab) => tab.classList.contains("cut")).map((tab) => tab.dataset.tab)).toEqual(["headers", "tests"]);
+      expect(tabs().filter((tab) => tab.hasAttribute("inert")).map((tab) => tab.dataset.tab)).toEqual(["headers", "tests"]);
+      // Their names are in the menu behind the "⋯", with the count — and both rows keep the
+      // mark's slot, an empty one where a row has none, so that the names line up.
+      const more = row().querySelector<HTMLElement>(".http-subtab-more")!;
+      expect(more.classList.contains("idle")).toBe(false);
+      fireEvent.click(more.querySelector<HTMLElement>(".chat-menu-button")!);
+      const items = [...document.querySelectorAll<HTMLElement>(".chat-menu-item")];
+      expect(items.map((item) => item.querySelector(".chat-menu-text")?.textContent)).toEqual(["Headers", "Tests"]);
+      expect(items.map((item) => item.querySelector(".chat-menu-icon")?.textContent)).toEqual(["1", ""]);
+      // Picked there, it says it is in the menu rather than marking none as chosen.
+      fireEvent.click(within(document.body).getByRole("menuitem", { name: /Tests/ }));
+      expect(tabs().find((tab) => tab.dataset.tab === "tests")!.getAttribute("aria-selected")).toBe("true");
+      expect(more.querySelector(".http-dot") !== null).toBe(true);
+      // The first of them too: it is the tab that sits just past the row's end.
+      fireEvent.click(more.querySelector<HTMLElement>(".chat-menu-button")!);
+      fireEvent.click(within(document.body).getByRole("menuitem", { name: /Headers/ }));
+      expect(tabs().find((tab) => tab.dataset.tab === "headers")!.getAttribute("aria-selected")).toBe("true");
+      expect(more.querySelector(".http-dot") !== null).toBe(true);
+    } finally {
+      if (offset) Object.defineProperty(HTMLElement.prototype, "offsetWidth", offset);
+      if (client) Object.defineProperty(HTMLElement.prototype, "clientWidth", client);
+      globalThis.ResizeObserver = RealObserver;
+    }
+  });
+
   /// A draft that reads a hidden variable but puts it in no send still has something to read
   /// before moving: what it computed from that value was computed from a mask.
   test("a draft that names a hidden variable is read for it, even with no masked send", async () => {
@@ -1503,6 +1580,71 @@ describe("the API page", () => {
     fireEvent.change(address, { target: { value: "{{" } });
     fireEvent.blur(address);
     expect(options()).toEqual([]);
+  });
+
+  /// A selection dragged past the address's edge pulls its text along: WebKit scrolls a
+  /// one-line input by nothing at all, and the selection is the browser's drag's own.
+  test("a selection dragged past the address's edge pulls the text along, and let go it stops", async () => {
+    await shown("r2");
+    const field = screen.getByLabelText("Address") as HTMLInputElement;
+    const real = globalThis.requestAnimationFrame;
+    const realCancel = globalThis.cancelAnimationFrame;
+    const frames: FrameRequestCallback[] = [];
+    try {
+      // A frame of the test's own, and a field whose text is wider than the room it has.
+      globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => frames.push(cb)) as unknown as typeof requestAnimationFrame;
+      globalThis.cancelAnimationFrame = (() => {}) as typeof cancelAnimationFrame;
+      Object.defineProperty(field, "scrollWidth", { configurable: true, value: 170 });
+      Object.defineProperty(field, "clientWidth", { configurable: true, value: 100 });
+      const frame = () => act(() => frames.splice(0).forEach((cb) => cb(0)));
+      const selected = () => [field.selectionStart, field.selectionEnd];
+
+      // A value with something to select in it.
+      act(() => field.focus());
+      field.setSelectionRange(4, 9);
+      act(() => fireEvent.pointerDown(field, { clientX: 40, button: 0 }));
+      // Past the right edge — nothing in this DOM has a size of its own, so any point is.
+      // 120 out is as fast as a frame goes: 24px.
+      fireEvent.pointerMove(field, { clientX: 120 });
+      frame();
+      expect(field.scrollLeft).toBe(24);
+      frame();
+      expect(field.scrollLeft).toBe(48);
+      // The selection is the browser's drag: nothing here writes into it.
+      expect(selected()).toEqual([4, 9]);
+      // Held inside the field, the pointer moves nothing.
+      fireEvent.pointerMove(field, { clientX: 0 });
+      frame();
+      expect(field.scrollLeft).toBe(48);
+      // Past the left edge, back the other way — and slower, 20 out being 6.67px.
+      fireEvent.pointerMove(field, { clientX: -20 });
+      frame();
+      expect(field.scrollLeft).toBeCloseTo(48 - 20 / 3);
+      // The field stops at its end, not past it.
+      fireEvent.pointerMove(field, { clientX: 120 });
+      frame();
+      frame();
+      expect(field.scrollLeft).toBe(70);
+      // Nor past its beginning.
+      fireEvent.pointerMove(field, { clientX: -72 });
+      frame();
+      frame();
+      frame();
+      expect(field.scrollLeft).toBe(0);
+      frame();
+      expect(field.scrollLeft).toBe(0);
+      // Let go out past the edge, where a step would move it: the walk ends with the drag.
+      fireEvent.pointerMove(field, { clientX: 120 });
+      act(() => fireEvent.pointerUp(field));
+      frame();
+      expect(field.scrollLeft).toBe(0);
+      expect(selected()).toEqual([4, 9]);
+    } finally {
+      globalThis.requestAnimationFrame = real;
+      globalThis.cancelAnimationFrame = realCancel;
+      delete (field as unknown as Record<string, unknown>).scrollWidth;
+      delete (field as unknown as Record<string, unknown>).clientWidth;
+    }
   });
 
   test("a script's own editor offers pm's names as they are typed — the response after it only — and a pick puts one in", async () => {

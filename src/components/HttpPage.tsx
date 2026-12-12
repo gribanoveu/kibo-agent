@@ -57,6 +57,7 @@ import { PanelResizeHandle } from "./PanelResizeHandle";
 import { DiffView } from "./DiffView";
 import { fileRows } from "../lib/diffRows";
 import { tabsThatFit } from "../lib/tabFit";
+import { windowsFrame } from "../lib/window";
 import { useHttpClient, type Sent } from "../hooks/useHttpClient";
 import { useCopied } from "../hooks/useCopied";
 import { useHttpCookies } from "../hooks/useHttpCookies";
@@ -1019,6 +1020,14 @@ function scriptCompletion(listen: "prerequest" | "test", variables: Record<PmSco
 }
 
 /**
+ * Whether a one-line `input` pulls its own text along while a selection is dragged past its
+ * edge: Chromium does, the Windows webview (WebView2) among them. WebKit scrolls a
+ * `textarea` that way and an `input` not (bugs 74346, 119760), and on macOS it does not
+ * even scroll the page at its edge (317717) — there the field is moved by the drag itself.
+ */
+const FIELD_SCROLLS_ITSELF = windowsFrame;
+
+/**
  * A text field whose `{{variables}}` are drawn found or not. A field cannot
  * colour part of its text, so while it holds a variable its own text is made
  * invisible and drawn again over it — the caret, the selection and the
@@ -1101,6 +1110,48 @@ function VarInput({ values, value, className, ...field }: InputHTMLAttributes<HT
     });
     follow();
   });
+  // A selection dragged past the field's edge pulls the text under it along, so that what
+  // the drag reaches is what the drag shows. Only the field is moved here, and never the
+  // selection: the browser's drag owns that, and a range written back into it comes out
+  // from the wrong end — the next move takes its anchor to be where the range says.
+  const drag = useRef<{ at: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (!dragging || !el || FIELD_SCROLLS_ITSELF) return;
+    let frame = requestAnimationFrame(function step() {
+      const held = drag.current;
+      if (held) {
+        const box = el.getBoundingClientRect();
+        const out = held.at < box.left ? held.at - box.left : held.at > box.right ? held.at - box.right : 0;
+        // Faster the further out the pointer is — a scroll at an edge, not a step.
+        const by = Math.sign(out) * Math.min(24, Math.max(4, Math.abs(out) / 3));
+        if (by !== 0) el.scrollLeft = Math.max(0, Math.min(el.scrollLeft + by, el.scrollWidth - el.clientWidth));
+      }
+      frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [dragging]);
+  // Where the pointer is, taken from the window: dragging a selection past the field's edge
+  // takes it out of the field, and a pointer up out there ends the drag all the same.
+  useEffect(() => {
+    if (!dragging) return;
+    const moved = (e: PointerEvent) => {
+      if (drag.current) drag.current.at = e.clientX;
+    };
+    const letGo = () => {
+      drag.current = null;
+      setDragging(false);
+    };
+    window.addEventListener("pointermove", moved);
+    window.addEventListener("pointerup", letGo);
+    window.addEventListener("pointercancel", letGo);
+    return () => {
+      window.removeEventListener("pointermove", moved);
+      window.removeEventListener("pointerup", letGo);
+      window.removeEventListener("pointercancel", letGo);
+    };
+  }, [dragging]);
   const title = parts.flatMap((part) => (part.variable ? [variableTitle(part.variable.name, part.variable.value)] : [])).join("\n");
   return (
     <span className="http-var-field">
@@ -1128,6 +1179,13 @@ function VarInput({ values, value, className, ...field }: InputHTMLAttributes<HT
           field.onBlur?.(e);
         }}
         onScroll={follow}
+        onPointerDown={(e) => {
+          field.onPointerDown?.(e);
+          if (e.button !== 0) return;
+          // Where the pointer is until it is let go; the text it drags is the field's own.
+          drag.current = { at: e.clientX };
+          setDragging(true);
+        }}
         onSelect={(e) => {
           follow();
           setCaret(e.currentTarget.selectionStart);
@@ -1174,9 +1232,9 @@ function VarInput({ values, value, className, ...field }: InputHTMLAttributes<HT
   );
 }
 
-/** One of the request's tabs: what the row draws, and what the "⋯" names it by. */
-type TabFace = {
-  id: Tab;
+/** One of a row's tabs: what the row draws, and what the "⋯" names it by. */
+type TabFace<Id extends string> = {
+  id: Id;
   label: ReactNode;
   /** The same tab in the "⋯", where the preview's eye alone would say nothing. */
   menu: string;
@@ -1189,13 +1247,27 @@ type TabFace = {
 };
 
 /**
- * The request's tabs in one row, each with its mark.
+ * A row of tabs, each with its mark — the request's, and in the card's header the
+ * answer's too, `label` naming which of the two it is.
  *
  * `fitted` is the card's header, where the window can be narrower than the row:
  * the tabs it has no room for wait behind a "⋯" at the row's end, with their
  * marks, so that none of them is off the edge. Elsewhere they all stay, and wrap.
  */
-function RequestTabs({ items, value, onPick, fitted = false }: { items: TabFace[]; value: Tab; onPick: (tab: Tab) => void; fitted?: boolean }) {
+function TabsRow<Id extends string>({
+  label,
+  items,
+  value,
+  onPick,
+  fitted = false,
+}: {
+  /** What the row is a row of, for a reader that cannot see it. */
+  label: string;
+  items: TabFace<Id>[];
+  value: Id;
+  onPick: (id: Id) => void;
+  fitted?: boolean;
+}) {
   useT();
   const row = useRef<HTMLDivElement>(null);
   /** How many of the last tabs the window has no room for — none while they fit. */
@@ -1223,9 +1295,9 @@ function RequestTabs({ items, value, onPick, fitted = false }: { items: TabFace[
       // Every tab's width, the ones already in the "⋯" included: out of the row they keep
       // the width they would have in it, and so come back when the window makes room.
       let more = 0;
-      const widths = new Map<Tab, number>();
+      const widths = new Map<Id, number>();
       for (const child of Array.from(el.children) as HTMLElement[]) {
-        const id = child.dataset.tab as Tab | undefined;
+        const id = child.dataset.tab as Id | undefined;
         if (id === undefined) more = child.offsetWidth;
         else widths.set(id, child.offsetWidth);
       }
@@ -1243,7 +1315,7 @@ function RequestTabs({ items, value, onPick, fitted = false }: { items: TabFace[
   // than marking none as chosen while the pane below shows that very tab.
   const inMenu = cut > 0 && items.findIndex((item) => item.id === value) >= shown;
   return (
-    <div className={`http-subtabs${fitted ? " http-subtabs-fit" : ""}`} role="tablist" aria-label={t("ui.http.request")} ref={row}>
+    <div className={`http-subtabs${fitted ? " http-subtabs-fit" : ""}`} role="tablist" aria-label={label} ref={row}>
       {items.map((item, i) => (
         <button
           key={item.id}
@@ -1380,7 +1452,7 @@ function RequestView({
 
   // The request's own tabs: in the pane under the address in two layouts, and in the card's
   // header on tabs, beside the switch that puts the answer there instead.
-  const faces: TabFace[] = [
+  const faces: TabFace<Tab>[] = [
     { id: "params", label: t("ui.http.params"), menu: t("ui.http.params"), extra: count(params.filter((p) => !p.disabled).length) },
     { id: "headers", label: t("ui.http.headers"), menu: t("ui.http.headers"), extra: <>{count(request.headers.filter((h) => !h.disabled).length)}{warn("headers")}</> },
     { id: "auth", label: t("ui.http.auth"), menu: t("ui.http.auth"), extra: warn("auth") },
@@ -1409,9 +1481,9 @@ function RequestView({
       ariaLabel: t("ui.http.preview"),
     },
   ];
-  const requestTabs = <RequestTabs items={faces} value={tab} onPick={setTab} />;
+  const requestTabs = <TabsRow label={t("ui.http.request")} items={faces} value={tab} onPick={setTab} />;
   // In the card, where the window can be narrower than the row: what does not fit goes into its "⋯".
-  const requestTabsInCard = <RequestTabs items={faces} value={tab} onPick={setTab} fitted />;
+  const requestTabsInCard = <TabsRow label={t("ui.http.request")} items={faces} value={tab} onPick={setTab} fitted />;
 
   return (
     <div className="http-request">
@@ -1465,7 +1537,7 @@ function RequestView({
         {layout === "tabs" && (
           // One row over both: the tabs of what is shown, and the switch to the other at its end.
           <div className="http-split-head">
-            {shown === "request" ? requestTabsInCard : <ResponseHead answer={answer} sent={sent} scripts={scripts} tab={resTab} onTab={setResTab} onSave={onSaveResponse} />}
+            {shown === "request" ? requestTabsInCard : <ResponseHead answer={answer} sent={sent} scripts={scripts} tab={resTab} onTab={setResTab} onSave={onSaveResponse} fitted />}
             <div className="http-split-tabs" role="tablist" aria-label={t("ui.http.request_and_response")}>
               {(
                 [
@@ -2225,29 +2297,26 @@ function ScriptResults({ report, scripts }: { report: HttpScriptReport; scripts:
 
 const testState = (t: HttpTestResult) => (t.skipped ? "skipped" : t.passed ? "passed" : "failed");
 
-/** The answer's own tabs — what came back, its headers, its scripts' tests. */
-function ResponseTabs({ sent, tab, onTab }: { sent: Sent | undefined; tab: ResTab; onTab: (tab: ResTab) => void }) {
+/** The answer's own tabs — what came back, its headers, its scripts' tests. In the card's
+    header the window can be narrower than the row, and what does not fit waits in its "⋯". */
+function ResponseTabs({ sent, tab, onTab, fitted = false }: { sent: Sent | undefined; tab: ResTab; onTab: (tab: ResTab) => void; fitted?: boolean }) {
   useT();
   const view = sent?.view;
   const report = view?.scripts;
   const response = view?.outcome.kind === "response" ? view.outcome : null;
   const failed = (report?.tests.filter((t) => testState(t) === "failed").length ?? 0) + (report?.error ? 1 : 0);
   const count = (n: number | undefined) => (n ? <span className="http-count">{n}</span> : null);
-  const tabs: [ResTab, string, ReactNode][] = [
-    ["body", t("ui.http.response"), null],
-    ["headers", t("ui.http.headers"), count(response?.headers.length)],
-    ["tests", t("ui.http.tests"), failed ? <span className="http-count http-count-failed">{t("ui.http.failed_tests", { count: failed })}</span> : count(report?.tests.length)],
+  const faces: TabFace<ResTab>[] = [
+    { id: "body", label: t("ui.http.response"), menu: t("ui.http.response") },
+    { id: "headers", label: t("ui.http.headers"), menu: t("ui.http.headers"), extra: count(response?.headers.length) },
+    {
+      id: "tests",
+      label: t("ui.http.tests"),
+      menu: t("ui.http.tests"),
+      extra: failed ? <span className="http-count http-count-failed">{t("ui.http.failed_tests", { count: failed })}</span> : count(report?.tests.length),
+    },
   ];
-  return (
-    <div className="http-subtabs" role="tablist" aria-label={t("ui.http.response")}>
-      {tabs.map(([id, label, extra]) => (
-        <button key={id} type="button" role="tab" aria-selected={tab === id} className={`http-subtab${tab === id ? " on" : ""}`} onClick={() => onTab(id)}>
-          {label}
-          {extra}
-        </button>
-      ))}
-    </div>
-  );
+  return <TabsRow label={t("ui.http.response")} items={faces} value={tab} onPick={onTab} fitted={fitted} />;
 }
 
 /** What the answer says, in the shapes its head and its body draw. */
@@ -2265,7 +2334,8 @@ type Answer = ReturnType<typeof readAnswer>;
 /**
  * The answer's head: its tabs, the status it came back with, and what can be done with it.
  * Under the request or beside it, it is the head of the answer's section; on tabs it is the
- * card's header, on the far side of the switch.
+ * card's header, on the far side of the switch and as narrow as the request's — so its tabs
+ * go into the header's "⋯" as the request's do.
  */
 function ResponseHead({
   answer,
@@ -2274,6 +2344,7 @@ function ResponseHead({
   tab,
   onTab,
   onSave,
+  fitted = false,
 }: {
   answer: Answer;
   sent: Sent | undefined;
@@ -2281,13 +2352,15 @@ function ResponseHead({
   tab: ResTab;
   onTab: (tab: ResTab) => void;
   onSave: () => void;
+  /** The card's header: the tabs it has no room for wait in its "⋯". */
+  fitted?: boolean;
 }) {
   useT();
   const { view, response, body } = answer;
   const { copied, copy } = useCopied();
   return (
     <>
-      <ResponseTabs sent={sent} tab={tab} onTab={onTab} />
+      <ResponseTabs sent={sent} tab={tab} onTab={onTab} fitted={fitted} />
       <span className="http-spacer" />
       {/* A script can wait on a timer or on pm.sendRequest for up to a minute. */}
       {sent?.busy && scripts && <span className="http-quiet">{t("ui.http.scripts_waiting")}</span>}

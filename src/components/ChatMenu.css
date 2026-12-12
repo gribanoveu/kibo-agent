@@ -83,6 +83,15 @@
   margin-top: 1px;
   color: var(--text-faint);
 }
+/* A menu where a row carries a mark gives every row its slot, so that the names line up
+   under one mark's width — an empty slot where a row has none. The slot is the height of
+   the label's line and the mark is centred in it, so a count sits on that line rather
+   than under it, where a small size and its own line box put it. */
+.chat-menu-icon-slot {
+  min-width: 14px;
+  height: 1.5em;
+  margin-top: 0;
+}
 .chat-menu-text {
   min-width: 0;
   display: flex;
