@@ -756,6 +756,38 @@
   flex: 0 1 auto;
   min-width: 0;
   margin-top: 0;
+  /* Narrow, the tabs go under each other rather than under the switch. */
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+/* The request's tabs there are cut instead: one line, and what does not fit in the
+   "⋯" at its end (HttpPage.tsx, `RequestTabs`). */
+.http-subtabs-fit {
+  position: relative;
+}
+.http-split-head > .http-subtabs-fit {
+  flex-wrap: nowrap;
+}
+.http-subtabs-fit .http-subtab {
+  white-space: nowrap;
+}
+/* A tab the "⋯" took: out of the row, so it takes no width there, and out of sight —
+   but laid out, so the width it comes back to is known. Scaled to nothing as well:
+   a box only hidden still stands out of the row, and pushes a scrollbar into the page. */
+.http-subtab.cut,
+.http-subtab-more.idle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  transform: scale(0);
+  pointer-events: none;
+}
+/* The "⋯": on the row while something is behind it, and out of the row while not. */
+.http-subtab-more {
+  display: flex;
+  flex: none;
+  align-items: center;
 }
 /* The switch over both — a track with a pill in it, a level above the tabs beside it. */
 .http-split-tabs {

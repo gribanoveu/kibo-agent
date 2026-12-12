@@ -49,12 +49,14 @@ import { Page, PageSheet } from "./Page";
 import { CodeEditor } from "./CodeEditor";
 import { pmCompletions, pmVariableAt, type PmScope } from "../lib/pmCompletions";
 import { Dropdown } from "./Dropdown";
+import { ChatMenu } from "./ChatMenu";
 import { InfoTip } from "./InfoTip";
 import { Switch } from "./Switch";
 import { Modal } from "./Modal";
 import { PanelResizeHandle } from "./PanelResizeHandle";
 import { DiffView } from "./DiffView";
 import { fileRows } from "../lib/diffRows";
+import { tabsThatFit } from "../lib/tabFit";
 import { useHttpClient, type Sent } from "../hooks/useHttpClient";
 import { useCopied } from "../hooks/useCopied";
 import { useHttpCookies } from "../hooks/useHttpCookies";
@@ -1172,6 +1174,105 @@ function VarInput({ values, value, className, ...field }: InputHTMLAttributes<HT
   );
 }
 
+/** One of the request's tabs: what the row draws, and what the "⋯" names it by. */
+type TabFace = {
+  id: Tab;
+  label: ReactNode;
+  /** The same tab in the "⋯", where the preview's eye alone would say nothing. */
+  menu: string;
+  /** The mark beside the name: a count, or the dot of something to look at. */
+  extra?: ReactNode;
+  /** The eye: at the row's far end where there is room for it. */
+  aside?: boolean;
+  title?: string;
+  ariaLabel?: string;
+};
+
+/**
+ * The request's tabs in one row, each with its mark.
+ *
+ * `fitted` is the card's header, where the window can be narrower than the row:
+ * the tabs it has no room for wait behind a "⋯" at the row's end, with their
+ * marks, so that none of them is off the edge. Elsewhere they all stay, and wrap.
+ */
+function RequestTabs({ items, value, onPick, fitted = false }: { items: TabFace[]; value: Tab; onPick: (tab: Tab) => void; fitted?: boolean }) {
+  useT();
+  const row = useRef<HTMLDivElement>(null);
+  /** How many of the last tabs the window has no room for — none while they fit. */
+  const [cut, setCut] = useState(0);
+
+  useLayoutEffect(() => {
+    if (!fitted) return;
+    const el = row.current;
+    const head = el?.parentElement;
+    if (!el || !head) return;
+    const measure = () => {
+      // The room the head leaves this row: its own width less every child of the head
+      // that keeps a width of its own — a spacer takes what is left, not room — and the
+      // gaps between. Read on the head, and never on the row: the row gives way as tabs
+      // go into the "⋯", and a width read there would put one more in on every pass.
+      const gap = parseFloat(getComputedStyle(head).columnGap) || 0;
+      let taken = 0;
+      for (const child of Array.from(head.children) as HTMLElement[]) {
+        if (child === el || child.offsetWidth === 0) continue;
+        if (getComputedStyle(child).flexGrow !== "0") continue;
+        taken += child.offsetWidth + gap;
+      }
+      const room = head.clientWidth - taken;
+      const rowGap = parseFloat(getComputedStyle(el).columnGap) || 0;
+      // Every tab's width, the ones already in the "⋯" included: out of the row they keep
+      // the width they would have in it, and so come back when the window makes room.
+      let more = 0;
+      const widths = new Map<Tab, number>();
+      for (const child of Array.from(el.children) as HTMLElement[]) {
+        const id = child.dataset.tab as Tab | undefined;
+        if (id === undefined) more = child.offsetWidth;
+        else widths.set(id, child.offsetWidth);
+      }
+      // The longest run from the left that fits, the "⋯" counted in where it is needed.
+      setCut(items.length - tabsThatFit(items.map((item) => widths.get(item.id) ?? 0), rowGap, more, room));
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(head);
+    return () => watch.disconnect();
+  });
+
+  const shown = items.length - cut;
+  return (
+    <div className={`http-subtabs${fitted ? " http-subtabs-fit" : ""}`} role="tablist" aria-label={t("ui.http.request")} ref={row}>
+      {items.map((item, i) => (
+        <button
+          key={item.id}
+          type="button"
+          role="tab"
+          data-tab={item.id}
+          aria-selected={value === item.id}
+          // Out of the row, and out of the tab order with it: `visibility: hidden` still takes the focus.
+          inert={i >= shown || undefined}
+          className={`http-subtab${value === item.id ? " on" : ""}${item.aside ? " http-subtab-aside" : ""}${i >= shown ? " cut" : ""}`}
+          title={item.title}
+          aria-label={item.ariaLabel}
+          onClick={() => onPick(item.id)}
+        >
+          {item.label}
+          {item.extra}
+        </button>
+      ))}
+      {fitted && (
+        // Drawn whether or not anything is behind it: its width is what the row has to
+        // keep for the tabs it can no longer show.
+        <div className={`http-subtab-more${cut > 0 ? "" : " idle"}`}>
+          <ChatMenu
+            icon={<MoreHorizontal size={15} />}
+            items={items.slice(shown).map((item) => ({ id: item.id, label: item.menu, icon: item.extra, onSelect: () => onPick(item.id) }))}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 function RequestView({
   collection,
   request,
@@ -1273,45 +1374,38 @@ function RequestView({
 
   // The request's own tabs: in the pane under the address in two layouts, and in the card's
   // header on tabs, beside the switch that puts the answer there instead.
-  const requestTabs = (
-    <div className="http-subtabs" role="tablist" aria-label={t("ui.http.request")}>
-      {(
-        [
-          ["params", t("ui.http.params"), count(params.filter((p) => !p.disabled).length)],
-          ["headers", t("ui.http.headers"), <>{count(request.headers.filter((h) => !h.disabled).length)}{warn("headers")}</>],
-          ["auth", t("ui.http.auth"), warn("auth")],
-          ["body", t("ui.http.body"), warn("body") ?? (request.body.mode === "none" ? null : <span className="http-dot" />)],
-          [
-            "scripts",
-            t("ui.http.scripts"),
-            drafts.length > 0 ? (
-              <span className="http-dot http-dot-accent" role="img" aria-label={t("ui.http.draft_waiting")} title={t("ui.http.draft_waiting_why")} />
-            ) : scriptsOff ? (
-              <span className="http-dot http-dot-amber" role="img" aria-label={t("ui.http.scripts_off")} title={t("ui.http.scripts_off_why")} />
-            ) : scripts ? (
-              <span className="http-dot" role="img" aria-label={t("ui.http.scripts_on")} title={t("ui.http.scripts_on_why")} />
-            ) : null,
-          ],
-          ["description", t("ui.http.description"), null],
-          ["preview", <Eye size={15} />, missing || resolved.notes.length ? <span className="http-dot http-dot-amber" /> : null],
-        ] as [Tab, ReactNode, ReactNode][]
-      ).map(([id, label, extra]) => (
-        <button
-          key={id}
-          type="button"
-          role="tab"
-          aria-selected={tab === id}
-          className={`http-subtab${tab === id ? " on" : ""}${id === "preview" ? " http-subtab-aside" : ""}`}
-          title={id === "preview" ? t("ui.http.preview_why") : undefined}
-          aria-label={id === "preview" ? t("ui.http.preview") : undefined}
-          onClick={() => setTab(id)}
-        >
-          {label}
-          {extra}
-        </button>
-      ))}
-    </div>
-  );
+  const faces: TabFace[] = [
+    { id: "params", label: t("ui.http.params"), menu: t("ui.http.params"), extra: count(params.filter((p) => !p.disabled).length) },
+    { id: "headers", label: t("ui.http.headers"), menu: t("ui.http.headers"), extra: <>{count(request.headers.filter((h) => !h.disabled).length)}{warn("headers")}</> },
+    { id: "auth", label: t("ui.http.auth"), menu: t("ui.http.auth"), extra: warn("auth") },
+    { id: "body", label: t("ui.http.body"), menu: t("ui.http.body"), extra: warn("body") ?? (request.body.mode === "none" ? null : <span className="http-dot" />) },
+    {
+      id: "scripts",
+      label: t("ui.http.scripts"),
+      menu: t("ui.http.scripts"),
+      extra:
+        drafts.length > 0 ? (
+          <span className="http-dot http-dot-accent" role="img" aria-label={t("ui.http.draft_waiting")} title={t("ui.http.draft_waiting_why")} />
+        ) : scriptsOff ? (
+          <span className="http-dot http-dot-amber" role="img" aria-label={t("ui.http.scripts_off")} title={t("ui.http.scripts_off_why")} />
+        ) : scripts ? (
+          <span className="http-dot" role="img" aria-label={t("ui.http.scripts_on")} title={t("ui.http.scripts_on_why")} />
+        ) : null,
+    },
+    { id: "description", label: t("ui.http.description"), menu: t("ui.http.description") },
+    {
+      id: "preview",
+      label: <Eye size={15} />,
+      menu: t("ui.http.preview"),
+      extra: missing || resolved.notes.length ? <span className="http-dot http-dot-amber" /> : null,
+      aside: true,
+      title: t("ui.http.preview_why"),
+      ariaLabel: t("ui.http.preview"),
+    },
+  ];
+  const requestTabs = <RequestTabs items={faces} value={tab} onPick={setTab} />;
+  // In the card, where the window can be narrower than the row: what does not fit goes into its "⋯".
+  const requestTabsInCard = <RequestTabs items={faces} value={tab} onPick={setTab} fitted />;
 
   return (
     <div className="http-request">
@@ -1365,7 +1459,7 @@ function RequestView({
         {layout === "tabs" && (
           // One row over both: the tabs of what is shown, and the switch to the other at its end.
           <div className="http-split-head">
-            {shown === "request" ? requestTabs : <ResponseHead answer={answer} sent={sent} scripts={scripts} tab={resTab} onTab={setResTab} onSave={onSaveResponse} />}
+            {shown === "request" ? requestTabsInCard : <ResponseHead answer={answer} sent={sent} scripts={scripts} tab={resTab} onTab={setResTab} onSave={onSaveResponse} />}
             <div className="http-split-tabs" role="tablist" aria-label={t("ui.http.request_and_response")}>
               {(
                 [
