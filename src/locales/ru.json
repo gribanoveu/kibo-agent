@@ -1340,6 +1340,8 @@
   "ui.http.show_value": "Показать значение — только здесь, до закрытия формы",
   "ui.http.switch_off": "Выкл. — не выполняется",
   "ui.http.switch_on": "Вкл. — выполняется при отправке",
+  "ui.http.tab_in_menu": "На этой вкладке — то, что в меню",
+  "ui.http.tab_in_menu_why": "«⋯» забрал её: в строке для неё нет места",
   "ui.http.tests": "Тесты",
   "ui.http.the_agent_in": " · агент, в «{chat}»",
   "ui.http.the_environment": "окружение",

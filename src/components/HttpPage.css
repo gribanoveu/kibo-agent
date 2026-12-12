@@ -742,11 +742,13 @@
   min-height: 0;
 }
 /* The card's header: the tabs of what is shown on the left, the switch over both at the
-   far end. */
+   far end. One line, never two: the row's room is measured against the head less what
+   stands beside it, so a head that wrapped would give the row a whole line and take the
+   tab it just put into the "⋯" back out — a jump at every width the wrap came and went. */
 .http-split-head {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px 12px;
   flex: none;
   min-height: 26px;

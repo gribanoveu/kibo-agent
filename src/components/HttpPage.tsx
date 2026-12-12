@@ -1239,6 +1239,9 @@ function RequestTabs({ items, value, onPick, fitted = false }: { items: TabFace[
   });
 
   const shown = items.length - cut;
+  // The tab on screen may be one the "⋯" took: the row then says it is in there, rather
+  // than marking none as chosen while the pane below shows that very tab.
+  const inMenu = cut > 0 && items.findIndex((item) => item.id === value) >= shown;
   return (
     <div className={`http-subtabs${fitted ? " http-subtabs-fit" : ""}`} role="tablist" aria-label={t("ui.http.request")} ref={row}>
       {items.map((item, i) => (
@@ -1267,6 +1270,9 @@ function RequestTabs({ items, value, onPick, fitted = false }: { items: TabFace[
             icon={<MoreHorizontal size={15} />}
             items={items.slice(shown).map((item) => ({ id: item.id, label: item.menu, icon: item.extra, onSelect: () => onPick(item.id) }))}
           />
+          {inMenu && (
+            <span className="http-dot http-dot-accent" role="img" aria-label={t("ui.http.tab_in_menu")} title={t("ui.http.tab_in_menu_why")} />
+          )}
         </div>
       )}
     </div>

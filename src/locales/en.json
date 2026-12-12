@@ -1326,6 +1326,8 @@
   "ui.http.show_value": "Show the value — here only, until the form closes",
   "ui.http.switch_off": "Off — does not run",
   "ui.http.switch_on": "On — runs on Send",
+  "ui.http.tab_in_menu": "The tab on screen is in this menu",
+  "ui.http.tab_in_menu_why": "The “⋯” took it: the row has no room for it",
   "ui.http.tests": "Tests",
   "ui.http.the_agent_in": " · the agent, in “{chat}”",
   "ui.http.the_environment": "the environment",

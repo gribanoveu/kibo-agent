@@ -727,6 +727,77 @@ describe("the API page", () => {
     expect(document.querySelector(".http-code-box") !== null).toBe(true);
   });
 
+  /// What the row has no room for waits behind the "⋯" — with the widths the layout would
+  /// give it, since nothing in this DOM has a size of its own.
+  test("the tabs the row cannot hold wait behind the \"⋯\", and the one on screen says it is in there", async () => {
+    const offset = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
+    const client = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    const RealObserver = globalThis.ResizeObserver;
+    const watchers: (() => void)[] = [];
+    try {
+      // A tab is 70, the "⋯" 24, the switch 150, the head 534: four tabs and the "⋯" stand,
+      // and the fifth does not — 358 + 2 + 24 over 534 - 150 - 12.
+      Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+        configurable: true,
+        get(this: HTMLElement) {
+          if (this.dataset.tab) return 70;
+          if (this.classList.contains("http-subtab-more")) return 24;
+          if (this.classList.contains("http-split-tabs")) return 150;
+          return 0;
+        },
+      });
+      Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+        configurable: true,
+        get(this: HTMLElement) {
+          return this.classList.contains("http-split-head") ? 534 : 0;
+        },
+      });
+      globalThis.ResizeObserver = class {
+        constructor(readonly cb: () => void) {
+          watchers.push(this.cb);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      } as unknown as typeof ResizeObserver;
+
+      await shown("r1");
+      fireEvent.click(screen.getByRole("button", { name: "Request and response as tabs" }));
+      const row = () => document.querySelector<HTMLElement>(".http-split-head > .http-subtabs-fit")!;
+      const more = () => row().querySelector<HTMLElement>(".http-subtab-more")!;
+      const tabs = () => [...row().querySelectorAll<HTMLElement>(".http-subtab")];
+      const head = row().parentElement as HTMLElement;
+      head.style.columnGap = "12px";
+      row().style.columnGap = "2px";
+      head.querySelector<HTMLElement>(".http-split-tabs")!.style.flexGrow = "0";
+      // The room the row has — its head less the switch beside it and the gaps between.
+      act(() => watchers.forEach((told) => told()));
+
+      expect(tabs().filter((tab) => tab.classList.contains("cut")).map((tab) => tab.dataset.tab)).toEqual(["scripts", "description", "preview"]);
+      expect(tabs().filter((tab) => tab.hasAttribute("inert")).map((tab) => tab.dataset.tab)).toEqual(["scripts", "description", "preview"]);
+      expect(more().classList.contains("idle")).toBe(false);
+
+      // Their names, and only theirs, are in the menu behind it.
+      fireEvent.click(more().querySelector<HTMLElement>(".chat-menu-button")!);
+      expect(within(document.body).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Scripts", "Description", "Preview"]);
+
+      // Chosen from the menu, one of them is on screen although the row holds it not — and the "⋯" says so.
+      fireEvent.click(within(document.body).getByRole("menuitem", { name: "Description" }));
+      expect(tabs().find((tab) => tab.dataset.tab === "description")!.getAttribute("aria-selected")).toBe("true");
+      expect(more().querySelector(".http-dot") !== null).toBe(true);
+      expect(more().querySelector<HTMLElement>(".http-dot")!.getAttribute("aria-label")).toBe("The tab on screen is in this menu");
+
+      // One the row does hold marks itself, and the "⋯" says nothing.
+      fireEvent.click(tabs().find((tab) => tab.dataset.tab === "params")!);
+      expect(tabs().find((tab) => tab.dataset.tab === "params")!.getAttribute("aria-selected")).toBe("true");
+      expect(more().querySelector(".http-dot") === null).toBe(true);
+    } finally {
+      if (offset) Object.defineProperty(HTMLElement.prototype, "offsetWidth", offset);
+      if (client) Object.defineProperty(HTMLElement.prototype, "clientWidth", client);
+      globalThis.ResizeObserver = RealObserver;
+    }
+  });
+
   /// A draft that reads a hidden variable but puts it in no send still has something to read
   /// before moving: what it computed from that value was computed from a mask.
   test("a draft that names a hidden variable is read for it, even with no masked send", async () => {
