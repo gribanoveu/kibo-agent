@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-12 The Meetings page has a calendar beside its list: it opens on the current month, ‹ › move to the previous and the next, and pressing a day leaves only that day's meetings and calls not yet transcribed — pressing the day again, or «All meetings» by the list's heading, brings every day back. Days with something on them are marked, and on a narrow window the calendar goes over the list
 - 2026-12-11 The API page takes a stand's certificate straight from its address — one handshake and no request, so no token and no path leave while the certificate is still in doubt — shows whom it was issued to, by whom, until when and its SHA-256, and adds it to the environment's certificates on one click, where it had to be dug out with openssl by hand before; a stand on a self-signed certificate that fails the handshake now says its certificate is not trusted and that the file goes in the environment's certificates, instead of passing rustls' "UnknownIssuer" off as a host that is down; the same take sits right under that failure, starting from the address the request went to, and puts the file into the environment it was sent with
 
 - 2026-12-10 A message you send lands at the top of the chat's reading area and the answer fills the space below it, the thread starting to follow the end only once the answer has filled the screen — a note steered into a running turn takes that place too, and the space under a finished turn stays where it is, so nothing jumps down the moment it ends
