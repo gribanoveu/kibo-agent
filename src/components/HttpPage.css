@@ -549,9 +549,9 @@
   flex: none;
   white-space: pre;
 }
-/* Purple: the one colour no other text here takes — the accent is orange, a JSON
-   string green, a number red. Set nowhere, it is red and underlined, so the
-   two differ by more than their colour. */
+/* Purple: the variables' colour here, and the editor's for a literal — `true`, `false`,
+   `null`. A value is not a variable: a variable sits inside a string, which stays green.
+   Set nowhere, it is red and underlined, so the two differ by more than their colour. */
 .http-var,
 .code-editor .cm-variable {
   border-radius: var(--radius-xs);

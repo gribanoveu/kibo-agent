@@ -50,7 +50,17 @@ export const editorColours = HighlightStyle.define([
   { tag: [t.list, t.special(t.variableName), t.modifier, t.tagName], color: "var(--amber)" },
   { tag: [t.typeName, t.className, t.namespace], color: "var(--amber)" },
   { tag: [t.function(t.variableName), t.function(t.propertyName), t.labelName, t.attributeName], color: "var(--accent)" },
-  { tag: [t.number, t.bool, t.null, t.atom, t.escape], color: "var(--red)" },
+  // A key of a JSON in it, under the strings' rule on purpose: a legacy mode's key carries
+  // both tags, and of two rules of one weight the later one wins. What a value belongs to.
+  { tag: t.propertyName, color: "var(--accent)" },
+  // The numbers and the constants, each apart from the other and from `red`, which is the
+  // invalid token's here: a value being read is not a mistake.
+  { tag: t.number, color: "var(--amber)" },
+  // `atom` is the legacy modes' `true`, `false` and `null` — the API page's JSON is one.
+  { tag: [t.bool, t.null, t.atom], color: "var(--purple)" },
+  { tag: t.escape, color: "var(--red)" },
+  // The commas and the colons step back, so that a name and its value read as one pair.
+  { tag: t.separator, color: "var(--text-dim)" },
   { tag: t.invalid, color: "var(--red)" },
 ]);
 
@@ -96,7 +106,10 @@ const jsonWithComments = LanguageDescription.of({
   load: async () => {
     const { json } = await import("@codemirror/legacy-modes/mode/javascript");
     const commentTokens = { line: "//", block: { open: "/*", close: "*/" } };
-    return new LanguageSupport(StreamLanguage.define({ ...json, languageData: { ...json.languageData, commentTokens } }), jsonFolding);
+    // The mode calls a key `string property`, and a word it does not know is dropped:
+    // without this it is drawn as the string it is spelled with, not as the name it is.
+    const tokenTable = { property: t.propertyName };
+    return new LanguageSupport(StreamLanguage.define({ ...json, tokenTable, languageData: { ...json.languageData, commentTokens } }), jsonFolding);
   },
 });
 

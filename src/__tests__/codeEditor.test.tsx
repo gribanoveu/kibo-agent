@@ -3,7 +3,9 @@ import { act, render, waitFor } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import { undo, undoDepth } from "@codemirror/commands";
 import { syntaxTree, syntaxTreeAvailable } from "@codemirror/language";
-import { CodeEditor } from "../components/CodeEditor";
+import { jsonLanguage } from "@codemirror/lang-json";
+import { highlightTree } from "@lezer/highlight";
+import { CodeEditor, editorColours } from "../components/CodeEditor";
 
 const viewOf = (container: HTMLElement) => EditorView.findFromDOM(container.querySelector(".cm-editor") as HTMLElement)!;
 
@@ -55,5 +57,71 @@ describe("a text put into the editor from outside", () => {
     const page = render(<CodeEditor text="a" language="javascript" label="Pre-request" />);
     page.rerender(<CodeEditor text="b" language="javascript" label="Tests" />);
     expect(page.container.querySelector(".cm-content")?.getAttribute("aria-label")).toBe("Tests");
+  });
+});
+
+// Тело запроса и ответ на странице API — тот же редактор, что у файлов, и его же палитра.
+const body = '{"name": "kibo", "size": 12, "open": true, "none": null}';
+
+/** Объявленные палитрой правила: класс → его свойства, в том порядке, в каком они стоят в CSS. */
+function paletteRules(): Map<string, string> {
+  const rules = new Map<string, string>();
+  for (const rule of (editorColours.module?.getRules() ?? "").split("\n")) {
+    const [, name, style] = /^\.(\S+) \{(.*)\}$/.exec(rule) ?? [];
+    if (name && style) rules.set(name, style);
+  }
+  return rules;
+}
+const rules = paletteRules();
+
+/** Чем нарисован кусок текста в редакторе: из классов на нём побеждает поздний, как в CSS. */
+function paint(container: HTMLElement, text: string): string {
+  const span = [...container.querySelectorAll(".cm-line span")].find((one) => one.textContent === text);
+  let win = "";
+  for (const [name, style] of rules) if (span?.classList.contains(name)) win = style;
+  return win;
+}
+
+/** Как палитра размечает тело, грамматикой и стилем без редактора — путь файла `.json`. */
+const drawn = new Map<string, string>();
+highlightTree(jsonLanguage.parser.parse(body), editorColours, (from, to, name) => drawn.set(body.slice(from, to), rules.get(name) ?? ""));
+
+/** Первое число каждой пары «что нарисовано» → «каким цветом». */
+const KINDS = ['"name"', '"kibo"', "12", "true"] as const;
+
+async function drawnBody() {
+  const page = render(<CodeEditor text={body} language="json" />);
+  const view = viewOf(page.container);
+  await waitFor(() => expect(syntaxTreeAvailable(view.state, view.state.doc.length)).toBe(true));
+  await waitFor(() => expect(paint(page.container, '"name"')).not.toBe(""));
+  return (text: string) => paint(page.container, text);
+}
+
+describe("the colours of a JSON body", () => {
+  test("a key, a string, a number, a constant and null, each in a colour of its own", async () => {
+    const colourOf = await drawnBody();
+    for (const kind of [...KINDS, "null"]) expect(colourOf(kind)).not.toBe("");
+    expect(new Set(KINDS.map(colourOf)).size).toBe(KINDS.length);
+    expect(colourOf("null")).toBe(colourOf("true"));
+  });
+
+  test("from the theme's own colours, and none of them the red of a mistake", async () => {
+    const colourOf = await drawnBody();
+    expect(colourOf('"name"')).toContain("var(--accent)");
+    expect(colourOf('"kibo"')).toContain("var(--green)");
+    expect(colourOf("12")).toContain("var(--amber)");
+    expect(colourOf("true")).toContain("var(--purple)");
+    expect(colourOf("null")).toContain("var(--purple)");
+    // Кра́сный остаётся неправильному токену: значение в нём не нарисовано ни одно.
+    for (const kind of [...KINDS, "null"]) expect(colourOf(kind)).not.toContain("var(--red)");
+  });
+
+  test("and a file's JSON, read by the other grammar, by the same palette", () => {
+    const colourOf = (text: string) => drawn.get(text) ?? "";
+    expect(colourOf('"name"')).toContain("var(--accent)");
+    expect(colourOf('"kibo"')).toContain("var(--green)");
+    expect(colourOf("12")).toContain("var(--amber)");
+    expect(colourOf("true")).toContain("var(--purple)");
+    expect(colourOf(":")).toContain("var(--text-dim)");
   });
 });
