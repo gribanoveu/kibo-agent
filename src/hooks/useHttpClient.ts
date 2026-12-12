@@ -101,6 +101,14 @@ export function useHttpClient(historyShown = false) {
   // A send per request: a second press while the first is out wins, and the first's answer is dropped.
   const latest = useRef<Record<string, number>>({});
 
+  // Tabs restored from a build before the limit came in: the oldest go, as a new tab would push them.
+  useEffect(() => {
+    if (tabs.length <= OPEN_TABS) return;
+    const kept = tabs.slice(-OPEN_TABS);
+    setTabs(kept);
+    setActive((a) => (a === null || kept.includes(a) ? a : kept[kept.length - 1] ?? null));
+  }, [tabs, setTabs, setActive]);
+
   const environment = environments.find((e) => e.id === environmentId) ?? null;
 
   const reloadEnvironments = useCallback(async () => {

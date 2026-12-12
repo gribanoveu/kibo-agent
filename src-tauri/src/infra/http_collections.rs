@@ -75,7 +75,7 @@ pub fn all() -> Result<Vec<Stored>, HttpError> {
     let mut ids: Vec<String> = entries
         .filter_map(|e| e.ok()?.file_name().to_str()?.strip_suffix(SUFFIX).filter(|id| is_safe_id(id)).map(String::from))
         .collect();
-    let mut at = placed(&ids);
+    let at = placed(&ids);
     ids.sort_by(|a, b| at.get(a).cmp(&at.get(b)).then_with(|| a.cmp(b)));
     Ok(ids.into_iter().map(|id| (id.clone(), get(&id))).collect())
 }

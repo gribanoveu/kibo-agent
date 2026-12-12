@@ -379,6 +379,16 @@ describe("the API page's state", () => {
     expect(hook.result.current.tabs).toEqual([...many.slice(1), "r2"], "a tab already open is not opened twice, and nothing else closes");
   });
 
+  test("tabs restored from a build before the limit come back as the newest fifteen", async () => {
+    const many = Array.from({ length: 20 }, (_, i) => `t${i}`);
+    localStorage.setItem("http.tabs", JSON.stringify(many));
+    localStorage.setItem("http.active", JSON.stringify("t0"));
+    const hook = await page();
+    await waitFor(() => expect(hook.result.current.tabs).toEqual(many.slice(-15)));
+    expect(hook.result.current.active).toBe("t19", "the active tab went with the oldest, and the newest takes over");
+    expect(JSON.parse(localStorage.getItem("http.tabs")!)).toEqual(many.slice(-15), "and the shortened list is what the next launch starts from");
+  });
+
   test("an agent's send shows in the log while the log is on screen, and nothing listens after", async () => {
     const hook = renderHook(({ shown }) => useHttpClient(shown), { initialProps: { shown: false } });
     await waitFor(() => expect(hook.result.current.collections.length).toBe(1));
