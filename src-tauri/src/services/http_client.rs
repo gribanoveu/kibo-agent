@@ -15,7 +15,7 @@ use crate::domain::http_auth::{refusal, OAuth2, Token};
 use crate::domain::http_draft::{AgentDraft, DraftShown, ScriptDraft};
 use crate::domain::http_client::{agent_hidden, credential_literals, hiding, AgentReply, AgentSave, AgentSaved, AgentSend, AgentSent, Environment, HistoryEntry, HttpChanged, HttpError, HttpEventSink, HttpStands, OpenStand, Outcome, Outgoing, Prepared, Reach, ResponseView, SavedResponse, Scope, StandView, Variable};
 use crate::domain::http_scripts::{changes, overlaid, request_after, request_for_script, request_sent, response_for, ScriptReport, ScriptVars};
-use crate::domain::postman::{environment_to_postman, read_import, script_hash, Auth, Collection, Imported};
+use crate::domain::postman::{environment_to_postman, read_import, script_hash, Auth, Collection, HeaderSet, Imported};
 use crate::infra::http_client::NoCookies;
 use crate::infra::http_cookies::StoredJar;
 use crate::infra::postman_sandbox::{Ran, Sandbox, LIMITS};
@@ -852,6 +852,38 @@ pub fn shift_item(collection: &str, id: &str, up: bool) -> Result<bool, HttpErro
     change(collection, |c| c.shift_item(id, up))
 }
 
+/// A collection's shared headers (`docs/78`): its sets by name, each row with the number of
+/// requests that write it.
+pub fn header_sets(collection: &str) -> Result<Vec<HeaderSet>, HttpError> {
+    Ok(http_collections::get(collection)?.header_sets())
+}
+
+/// A row added to its set, or its value changed.
+pub fn set_row_save(collection: &str, set: &str, key: &str, value: &str) -> Result<(), HttpError> {
+    change(collection, |c| c.set_row_save(set, key, value))
+}
+
+/// A row gone; one the set does not own is left as it is.
+pub fn set_row_delete(collection: &str, set: &str, key: &str) -> Result<(), HttpError> {
+    change(collection, |c| c.set_row_delete(set, key))
+}
+
+/// A key renamed within its set, with every reference to it in the collection — one change, so the
+/// row and what writes it never disagree.
+pub fn set_key_rename(collection: &str, set: &str, from: &str, to: &str) -> Result<(), HttpError> {
+    change(collection, |c| c.set_key_rename(set, from, to))
+}
+
+/// A set renamed, its keys keeping their names, and every reference to its rows rewritten.
+pub fn set_rename(collection: &str, from: &str, to: &str) -> Result<(), HttpError> {
+    change(collection, |c| c.set_rename(from, to))
+}
+
+/// A set gone, its rows with it.
+pub fn set_delete(collection: &str, set: &str) -> Result<(), HttpError> {
+    change(collection, |c| c.set_delete(set))
+}
+
 /// A folder or request gone, and the last responses of the requests it took.
 pub fn delete_item(collection: &str, id: &str) -> Result<(), HttpError> {
     for request in change(collection, |c| c.remove(id))? {
@@ -927,6 +959,40 @@ mod tests {
             "item": [{"id": "res", "name": "Res", "request": {"method": "GET", "url": {"raw": "{{baseUrl}}/res"}, "auth": auth}}],
         });
         http_collections::add(&Collection::parse(&collection.to_string()).unwrap()).unwrap()
+    }
+
+    /// The sets of shared headers written from the page are in the collection's file, and the send
+    /// finds them there as `hdr.<set>.<key>` (`docs/78`).
+    #[test]
+    fn a_set_row_written_is_in_the_collection_file() {
+        with_app_dir("http-header-set", || {
+            let collection = json!({
+                "info": {"name": "Shop", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+                "item": [{"id": "r", "name": "R", "request": {"url": "{{baseUrl}}/x", "header": [{"key": "clientType", "value": "{{hdr.backend.clientType}}"}]}}],
+            });
+            let id = http_collections::add(&Collection::parse(&collection.to_string()).unwrap()).unwrap();
+            set_row_save(&id, "backend", "clientType", "BACKEND").unwrap();
+            set_row_save(&id, "partner", "apiKey", "k-1").unwrap();
+            let stored = http_collections::get(&id).unwrap();
+            let sets: Vec<(String, Vec<(String, String)>)> = stored
+                .header_sets()
+                .into_iter()
+                .map(|set| (set.name, set.rows.into_iter().map(|r| (r.key, r.value)).collect()))
+                .collect();
+            assert_eq!(sets, vec![("backend".into(), vec![("clientType".into(), "BACKEND".into())]), ("partner".into(), vec![("apiKey".into(), "k-1".into())])]);
+            assert_eq!(stored.variables().into_iter().find(|v| v.key == "hdr.backend.clientType").map(|v| v.value), Some("BACKEND".into()));
+            // A set renamed takes its rows, and the reference in the request with them.
+            set_rename(&id, "backend", "core").unwrap();
+            let renamed = http_collections::get(&id).unwrap();
+            assert_eq!(renamed.header_sets().into_iter().map(|s| s.name).collect::<Vec<_>>(), vec!["core", "partner"]);
+            let text = renamed.to_text();
+            assert!(text.contains("{{hdr.core.clientType}}") && !text.contains("{{hdr.backend.clientType}}"), "the reference in the request is rewritten too");
+            // A set is its rows: the last one gone is a set gone.
+            set_row_delete(&id, "core", "clientType").unwrap();
+            assert_eq!(http_collections::get(&id).unwrap().header_sets().into_iter().map(|s| s.name).collect::<Vec<_>>(), vec!["partner"]);
+            set_delete(&id, "partner").unwrap();
+            assert!(http_collections::get(&id).unwrap().header_sets().is_empty());
+        });
     }
 
     /// Client credentials against `{{baseUrl}}/token`, the secret being the environment's.

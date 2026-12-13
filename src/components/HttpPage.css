@@ -573,6 +573,31 @@
 .code-editor .cm-variable.missing * {
   color: var(--red);
 }
+/* A path variable is the address's own: `:id` filled from the Params tab, not from the
+   environment — so the same chip in another colour. Set nowhere, it is red like the rest. */
+.http-var.http-path {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+.http-var.http-path.missing {
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  color: var(--red);
+}
+
+/* The Params tab: the address's path variables over the query's, each under its heading. */
+.http-params {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+  overflow: auto;
+}
+.http-params-title {
+  margin: 2px 0 0;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
 
 .http-url-row {
   display: flex;
@@ -914,6 +939,120 @@
 .http-pairs.http-cookies th:first-child {
   width: auto;
   text-align: left;
+}
+/* A path variable's name is read-only: it sits exactly where a typed key's text sits —
+   the full width of the column, its own padding, and the checkbox's column left empty
+   above it so the two tables line up. The layout is fixed so that the two middle
+   columns are halves: an empty value field would otherwise take the least there is. */
+.http-pairs-fixed {
+  table-layout: fixed;
+}
+.http-pairs-name {
+  display: block;
+  padding: 6px;
+}
+
+/* The Headers tab: the collection's set over the request's own rows. */
+.http-headers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+/* «Add a set» under the request's own rows: a line of the table's own, as a new row's is. */
+.http-set-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
+}
+/* A row the collection's set writes: its value is read-only here, and the chip says where it lives. */
+.http-pairs td input.http-set-row {
+  color: var(--text-dim);
+}
+/* A row a set writes, tinted: what comes from the collection is told from the request's own at a
+   glance, not only by the ✕ in its last cell. */
+.http-pairs tr.in-set td {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+/* The set's own sheet: its rows are the collection's variables. */
+.http-set {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+/* No checkbox column here, and the key and the value are the two halves that the count and the
+   `✕` leave: a typed value must not be narrower than its key. The header is left, like the rows. */
+.http-set .http-pairs {
+  table-layout: fixed;
+}
+.http-set .http-pairs th:first-child,
+.http-set .http-pairs td:first-child {
+  width: auto;
+  text-align: left;
+}
+.http-set .http-pairs th {
+  text-align: left;
+}
+.http-set-key {
+  width: 100%;
+  padding: 6px;
+  border: none;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  font-size: var(--fs-sm);
+  cursor: text;
+}
+.http-set-key:hover,
+.http-set-name:hover {
+  background: var(--bg-hover);
+}
+/* One set of the sheet: its name and its rows, set off from the next one by a rule — and the
+   button that starts another one sits on a rule of its own, as a table's new row does. */
+.http-set-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.http-set-block + .http-set-block {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+}
+.http-set-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.http-set-name {
+  padding: 4px 6px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: text;
+}
+/* The line a new set starts on, under the last one. */
+.http-set-add {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+}
+.http-set-uses {
+  width: 72px;
+  color: var(--text-faint);
+  text-align: left;
+  font-size: var(--fs-xs);
+}
+.http-pairs td.http-set-uses {
+  text-align: center;
+}
+.http-set-problem {
+  color: var(--red);
 }
 .http-pairs td input:not([type="checkbox"]):focus {
   background: var(--bg-hover);

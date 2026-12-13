@@ -30,7 +30,7 @@ pub(super) fn definition() -> LlmToolDefinition {
                 "folder": {"type": "string", "description": "A folder right inside `from`'s own, by name, made when there is none; beside `from` when left out"},
                 "environment": {"type": "string", "description": "Its name; may be left out when only one is open"},
                 "method": {"type": "string", "enum": ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"], "description": "`from`'s when left out"},
-                "path": {"type": "string", "description": "In place of `from`'s, from one `/`"},
+                "path": {"type": "string", "description": "In place of `from`'s, from one `/`; a `:name` in it has no value here — write the id out"},
                 "query": {"type": "string", "description": "The whole query in place of `from`'s, `a=1&b={{name}}`; empty for none"},
                 "headers": {"type": "object", "additionalProperties": {"type": ["string", "null"]}, "description": "Set by name over `from`'s; null takes one away"},
                 "body": {"type": "string", "description": "The whole body in place of `from`'s"},

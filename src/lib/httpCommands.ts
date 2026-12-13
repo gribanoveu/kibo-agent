@@ -180,6 +180,48 @@ export async function deleteHttpItem(collection: string, id: string): Promise<vo
   return invoke("http_item_delete", { collection, id });
 }
 
+/** A row of a set of shared headers (`docs/78`): its key, its value, and the number of requests that write it. */
+export type HttpSetRow = { key: string; value: string; uses: number };
+
+/** A set of a collection's shared headers, as the file keeps it: `hdr.<name>.<key>` variables. */
+export type HttpSet = { name: string; rows: HttpSetRow[] };
+
+/** The collection's shared headers: its sets by name, keys without `hdr.<set>.`. */
+export async function listHttpSet(collection: string): Promise<HttpSet[]> {
+  requireBackend();
+  return invoke<HttpSet[]>("http_set", { collection });
+}
+
+/** A row added to its set, or its value changed; a name the collection holds as a secret variable is refused. */
+export async function saveHttpSetRow(collection: string, set: string, key: string, value: string): Promise<void> {
+  requireBackend();
+  return invoke("http_set_row_save", { collection, set, key, value });
+}
+
+/** A row gone; one the set does not own is left as it is. */
+export async function deleteHttpSetRow(collection: string, set: string, key: string): Promise<void> {
+  requireBackend();
+  return invoke("http_set_row_delete", { collection, set, key });
+}
+
+/** A key renamed within its set, with every `{{hdr.<set>.old}}` in the collection written as the new name. */
+export async function renameHttpSetKey(collection: string, set: string, from: string, to: string): Promise<void> {
+  requireBackend();
+  return invoke("http_set_key_rename", { collection, set, from, to });
+}
+
+/** A set renamed, its keys keeping their names, and every reference to its rows rewritten. */
+export async function renameHttpSet(collection: string, from: string, to: string): Promise<void> {
+  requireBackend();
+  return invoke("http_set_rename", { collection, from, to });
+}
+
+/** A set gone, its rows with it; references to them stay, and the send names them. */
+export async function deleteHttpSet(collection: string, set: string): Promise<void> {
+  requireBackend();
+  return invoke("http_set_delete", { collection, set });
+}
+
 /** A Postman collection, environment or globals file, by its path from the open dialog. */
 export async function importHttpFile(path: string): Promise<HttpImported> {
   requireBackend();

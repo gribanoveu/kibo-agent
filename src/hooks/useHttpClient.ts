@@ -626,6 +626,9 @@ export function useHttpClient(historyShown = false) {
       problem,
       dismissProblem,
       shift,
+      reloadVariables,
+      flush,
+      reload,
     }),
     [
       collections,
@@ -667,6 +670,9 @@ export function useHttpClient(historyShown = false) {
       problem,
       dismissProblem,
       shift,
+      reloadVariables,
+      flush,
+      reload,
     ],
   );
 }

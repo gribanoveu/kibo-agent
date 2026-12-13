@@ -11,6 +11,7 @@ use tauri::{AppHandle, Emitter, Runtime};
 use crate::domain::code_host::FetchedCert;
 use crate::domain::http_client::{parse_curl, CookieRow, Environment, HistoryEntry, HttpChanged, HttpEventSink, ResponseView, TrustedCert};
 use crate::domain::http_draft::{DraftShown, ScriptDraft};
+use crate::domain::postman::HeaderSet;
 use crate::infra::{http_certs, http_collections, http_cookies, http_env_store};
 use crate::domain::ui_error::UiError;
 use crate::services::http_client::{self, CollectionView, Environments, ImportedAs, ScriptState};
@@ -63,6 +64,45 @@ pub async fn http_collection_delete(id: String) -> Result<(), UiError> {
 #[tauri::command]
 pub async fn http_request_save(collection: String, request_id: String, request: Value) -> Result<(), UiError> {
     blocking(move || http_client::save_request(&collection, &request_id, request)).await
+}
+
+/// The collection's shared headers (`docs/78`): its sets by name, each row with the number of
+/// requests that write it.
+#[tauri::command]
+pub async fn http_set(collection: String) -> Result<Vec<HeaderSet>, UiError> {
+    blocking(move || http_client::header_sets(&collection)).await
+}
+
+/// A row added to its set, or its value changed; one the collection holds as a secret variable is
+/// refused.
+#[tauri::command]
+pub async fn http_set_row_save(collection: String, set: String, key: String, value: String) -> Result<(), UiError> {
+    blocking(move || http_client::set_row_save(&collection, &set, &key, &value)).await
+}
+
+/// A row gone; one the set does not own is left as it is.
+#[tauri::command]
+pub async fn http_set_row_delete(collection: String, set: String, key: String) -> Result<(), UiError> {
+    blocking(move || http_client::set_row_delete(&collection, &set, &key)).await
+}
+
+/// A key renamed within its set, with every `{{hdr.<set>.old}}` in the collection written as the
+/// new name.
+#[tauri::command]
+pub async fn http_set_key_rename(collection: String, set: String, from: String, to: String) -> Result<(), UiError> {
+    blocking(move || http_client::set_key_rename(&collection, &set, &from, &to)).await
+}
+
+/// A set renamed, with every `{{hdr.<old>.…}}` of its rows in the collection rewritten.
+#[tauri::command]
+pub async fn http_set_rename(collection: String, from: String, to: String) -> Result<(), UiError> {
+    blocking(move || http_client::set_rename(&collection, &from, &to)).await
+}
+
+/// A set gone, its rows with it; references to them stay and the send names them.
+#[tauri::command]
+pub async fn http_set_delete(collection: String, set: String) -> Result<(), UiError> {
+    blocking(move || http_client::set_delete(&collection, &set)).await
 }
 
 /// The request's own script of one kind, written from its Scripts tab (HC-11b).
