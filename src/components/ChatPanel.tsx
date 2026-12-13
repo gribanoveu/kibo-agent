@@ -43,6 +43,7 @@ import {
   MousePointerClick,
 } from "lucide-react";
 import { ChatEmptyState } from "./ChatEmptyState";
+import { KiboPuff } from "./KiboPuff";
 import { FindingCard, ReviewReport } from "./ReviewCard";
 import { findingOf, reviewOf } from "../lib/finding";
 import { offerOf, offersOf, type Offer } from "../lib/offer";
@@ -793,7 +794,7 @@ function WorkingClock({
   const live = liveSpeed(turn, now);
   return (
     <div className="turn-clock live" role="timer">
-      <GridLoader />
+      <Loader />
       <span className="turn-clock-text">{t("ui.chat.working")}</span>{" "}
       <span className="turn-clock-time">{formatDuration(before + Math.max(0, now - since))}</span>
       {live === null ? <Speed rate={turn.speed.last} /> : <Speed rate={live} prefix="~" />}
@@ -803,41 +804,11 @@ function WorkingClock({
   );
 }
 
-/** The dots of the working line's loader: a three-by-three grid, and the beat
- *  each one takes — a wave that crosses it on the diagonal, with the dots it
- *  lights taken from the accent. */
-const LOADER_DOTS = [
-  { cx: 12, cy: 12, lit: false, beat: 1 },
-  { cx: 25, cy: 12, lit: true, beat: 2 },
-  { cx: 38, cy: 12, lit: false, beat: 3 },
-  { cx: 12, cy: 25, lit: true, beat: 2 },
-  { cx: 25, cy: 25, lit: false, beat: 3 },
-  { cx: 38, cy: 25, lit: true, beat: 4 },
-  { cx: 12, cy: 38, lit: false, beat: 3 },
-  { cx: 25, cy: 38, lit: true, beat: 4 },
-  { cx: 38, cy: 38, lit: false, beat: 1 },
-];
-
-/**
- * A grid of nine dots beating in place while the agent works: each one swells
- * and lights a beat after the one before it, so the wave reads as life rather
- * than as a spinner. Nine circles and one keyframe — no player, and nothing
- * loaded on first use. Under `prefers-reduced-motion` the dots hold their size.
- */
-function GridLoader() {
+/** The working line's loader: Kibo's puff, breathing beside the ticking clock. */
+function Loader() {
   return (
     <span className="turn-clock-grid" aria-hidden="true">
-      <svg viewBox="0 0 50 50" focusable="false">
-        {LOADER_DOTS.map((dot) => (
-          <circle
-            key={`${dot.cx},${dot.cy}`}
-            cx={dot.cx}
-            cy={dot.cy}
-            r={4}
-            className={`beat-${dot.beat}${dot.lit ? " lit" : ""}`}
-          />
-        ))}
-      </svg>
+      <KiboPuff />
     </span>
   );
 }
