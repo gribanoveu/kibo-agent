@@ -370,6 +370,50 @@ fn a_failed_resume_hands_back_the_decided_calls_work() {
     }
 }
 
+/// The turn that runs without asking says so in its transcript: first, and
+/// never when it asks.
+#[test]
+fn the_turn_says_the_mode_it_ran_under() {
+    let script = || vec![text("ok")];
+
+    let h = harness("loop-mode-auto", script());
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+    assert_eq!(payloads(&h.events())[0], "approvalMode:Auto");
+
+    let mut h = harness("loop-mode-full", script());
+    h.approval.full_access = true;
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+    assert_eq!(payloads(&h.events())[0], "approvalMode:Full");
+
+    let mut h = harness("loop-mode-ask", script());
+    h.approval = asking();
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+    assert!(payloads(&h.events()).iter().all(|said| !said.starts_with("approvalMode")), "asking says nothing");
+}
+
+/// One turn, one mark: a resumed pass is the same turn, and does not say again
+/// what its first pass already said.
+#[test]
+fn a_resumed_turn_does_not_say_its_mode_again() {
+    let h = harness(
+        "loop-mode-resume",
+        vec![
+            asks(vec![wants("x1", "runCommand", r#"{"command":"rm -rf build"}"#)]),
+            text("ok"),
+        ],
+    );
+
+    let paused = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![]));
+    let ChatStreamOutcome::PendingApproval(pending) = paused.expect("pauses") else {
+        panic!("expected a pause");
+    };
+    let decisions = vec![ToolCallDecision { id: "x1".to_string(), approved: false, reason: None }];
+    h.run(|turn| resume(turn, pending, decisions)).expect("finishes");
+
+    let said: Vec<String> = payloads(&h.events()).into_iter().filter(|p| p.starts_with("approvalMode")).collect();
+    assert_eq!(said, ["approvalMode:Auto"]);
+}
+
 /// One turn, one stream of numbers: a listener that reconnects after the
 /// pause cannot order anything if resuming starts again from zero.
 #[test]

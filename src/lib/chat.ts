@@ -117,6 +117,7 @@ export type OutputStream = "stdout" | "stderr";
 
 /** One event from a running turn. Flat: `type` picks the branch. */
 export type TurnEvent = { turnId: string; seq: number; round: number; targetId?: string | null } & (
+  | { type: "approvalMode"; payload: { mode: ApprovalMode } }
   | { type: "delta"; payload: { delta: string } }
   | { type: "reasoning"; payload: { delta: string } }
   | { type: "retrying"; payload: { attempt: number; maxAttempts: number; delaySeconds: number } }

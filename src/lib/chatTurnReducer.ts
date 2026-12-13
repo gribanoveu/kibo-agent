@@ -502,6 +502,10 @@ function streamed(state: TurnState, chars: number, now: number): TurnState {
 function applyEvent(state: TurnState, event: TurnEvent, now: number, model?: string): TurnState {
   state = timeStream(state, event, now);
   switch (event.type) {
+    case "approvalMode":
+      // The turn runs without asking, and its transcript says so in its first line.
+      return appendNotice(state, { code: event.payload.mode === "full" ? "ui.chat.turn_full" : "ui.chat.turn_auto" });
+
     case "roundStarted":
       // Nothing to add — but the next prose must not join the previous round's
       // paragraph, so a fresh block is opened by `appendText` keying on the

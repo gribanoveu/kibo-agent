@@ -48,6 +48,17 @@ pub struct ApprovalPolicy {
 }
 
 impl ApprovalPolicy {
+    /// The mode this policy is: what the composer's chip showed when the turn began.
+    pub fn mode(&self) -> ApprovalMode {
+        if self.full_access {
+            ApprovalMode::Full
+        } else if self.skip_all {
+            ApprovalMode::Auto
+        } else {
+            ApprovalMode::Ask
+        }
+    }
+
     /// `risky` is the call's own verdict. Every tool here answers it with
     /// [`ToolName::is_mutating`]; `runCommand` will answer it by looking at the
     /// command line. Passing it in rather than deriving it keeps this gate the

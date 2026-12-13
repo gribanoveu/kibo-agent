@@ -373,6 +373,7 @@ fn payloads(events: &[ChatTurnEvent]) -> Vec<String> {
     events
         .iter()
         .map(|e| match &e.event {
+            ChatEventPayload::ApprovalMode { mode } => format!("approvalMode:{mode:?}"),
             ChatEventPayload::Delta { .. } => "delta".to_string(),
             ChatEventPayload::Reasoning { .. } => "reasoning".to_string(),
             ChatEventPayload::Retrying { .. } => "retrying".to_string(),

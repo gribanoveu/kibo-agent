@@ -542,6 +542,24 @@ describe("the loop guard", () => {
   });
 });
 
+describe("the mode a turn ran under", () => {
+  /// The turn that runs without asking says so, and which of the two it was:
+  /// Auto still asked about what cannot be undone, Full access did not.
+  test("Auto and Full access each say so in a notice", () => {
+    seq = 0;
+    const state = run([
+      ev({ type: "approvalMode", payload: { mode: "auto" }, round: 0 }),
+      ev({ type: "approvalMode", payload: { mode: "full" } }),
+    ]);
+
+    expect(kinds(state)).toEqual(["notice", "notice"]);
+    expect(text(state, "notice")).toEqual([
+      "Auto — the agent ran this turn without asking",
+      "Full access — nothing asked in this turn, not even what cannot be undone",
+    ]);
+  });
+});
+
 describe("background processes", () => {
   /// A record saved while a process's end was still told at the next round
   /// keeps its card: nothing produces that block any more, and the transcript

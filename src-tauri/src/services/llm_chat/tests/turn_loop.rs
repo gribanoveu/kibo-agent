@@ -437,6 +437,7 @@ fn events_are_numbered_in_order_and_pair_by_id() {
     assert_eq!(
         payloads(&events),
         [
+            "approvalMode:Auto",
             "roundStarted",
             "estimate",
             "roundCompleted",
@@ -450,7 +451,8 @@ fn events_are_numbered_in_order_and_pair_by_id() {
     );
     let seqs: Vec<u64> = events.iter().map(|e| e.seq).collect();
     assert_eq!(seqs, (1..=events.len() as u64).collect::<Vec<_>>());
-    assert_eq!(events[0].round, 1);
+    assert_eq!(events[0].round, 0, "the mode is said before the first round");
+    assert_eq!(events[1].round, 1);
     assert_eq!(events.last().unwrap().round, 2);
 }
 

@@ -607,6 +607,8 @@
   "ui.chat.auto_now": "Auto — the agent will change files without asking",
   "ui.chat.auto_on": "Auto is on here — the agent will change files without asking",
   "ui.chat.full_now": "Full access — nothing asks, not even what cannot be undone",
+  "ui.chat.turn_auto": "Auto — the agent ran this turn without asking",
+  "ui.chat.turn_full": "Full access — nothing asked in this turn, not even what cannot be undone",
   "ui.chat.back": "Back",
   "ui.chat.branch.action": "Branch from here",
   "ui.chat.branch.title": "A new chat with the conversation up to this message, which you can change and send again",

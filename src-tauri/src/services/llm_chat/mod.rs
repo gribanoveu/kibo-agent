@@ -589,6 +589,12 @@ fn run(
     let events = Events::new(turn.events, event_seq);
     let mut pass = Pass::default();
 
+    // The turn that runs without asking says so in its transcript — first, and
+    // once: a resumed pass is the same turn carrying on.
+    if resume.is_none() && turn.approval.skip_all {
+        events.emit(state.round, None, ChatEventPayload::ApprovalMode { mode: turn.approval.mode() });
+    }
+
     loop {
         // Checkpoint one. Before the ceiling check as well, so a turn the user
         // stopped reports as cancelled rather than as having run out of rounds.
