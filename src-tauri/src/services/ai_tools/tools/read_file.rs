@@ -463,7 +463,7 @@ mod tests {
         let (scope, _) = fixture("read-404", "body");
         assert!(matches!(
             read(&scope, &args("nope.txt", None, None)),
-            Err(ToolError::NotFound(_))
+            Err(ToolError::NotFound(..))
         ));
     }
 

@@ -462,7 +462,7 @@ fn new_rejects_a_missing_root() {
     let missing = temp_dir("missing").join("no-such-directory");
     assert!(matches!(
         ToolScope::new(&missing),
-        Err(ToolError::NotFound(_))
+        Err(ToolError::NotFound(..))
     ));
 }
 

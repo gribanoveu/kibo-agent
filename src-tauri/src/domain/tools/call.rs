@@ -236,6 +236,10 @@ pub enum ToolResult {
         /// often a section inserted beside the one it meant to replace.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         repeated_headings: Vec<String>,
+        /// The file had changed on disk since the agent read it: every anchor
+        /// still resolved in the text as it is now, so the edit went in there.
+        #[serde(default)]
+        changed_since_read: bool,
     },
     /// Carries the diff for the same reason a write does: the model should see
     /// the size of what it just removed, not only that something was removed.

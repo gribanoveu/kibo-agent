@@ -41,8 +41,11 @@ pub enum ToolError {
     /// answer, so a tool never has to be handed a folder that does not exist.
     #[error("the tool `{0}` works in a folder, and this chat has none")]
     NoFolder(String),
-    #[error("not found: {0}")]
-    NotFound(String),
+    /// A path that does not exist. `.1` is what the nearest existing folder
+    /// holds that looks like it, so the model can name the real one instead
+    /// of listing the folder to find it.
+    #[error("not found: {}{}", .0, closest_paths(.1))]
+    NotFound(String, Vec<String>),
     #[error("not a file: {0}")]
     NotAFile(String),
     #[error("io error: {0}")]
@@ -56,11 +59,12 @@ pub enum ToolError {
     #[error("invalid regex in `pattern`: {0}")]
     InvalidRegex(String),
     /// An `editFile` edit's `old` text appears nowhere in the file.
-    /// `nearest` is the line most like its first one — usually the same line
-    /// indented otherwise, or with a word changed — so the retry copies it
-    /// rather than guessing again.
-    #[error("edit text not found: {text}{}", closest_line(.nearest))]
-    EditTextNotFound { text: String, nearest: Option<(u32, String)> },
+    /// `nearest` is the lines around the one most like its first one —
+    /// usually the same line indented otherwise, or with a word changed —
+    /// with the number of the first of them, so the retry copies them rather
+    /// than guessing again.
+    #[error("edit text not found: {text}{}", closest_lines(.nearest))]
+    EditTextNotFound { text: String, nearest: Option<(u32, Vec<String>)> },
     /// An `editFile` edit's `old` text appears more than once — which
     /// occurrence was meant is unknowable, so nothing is written. `.1` is the
     /// match count, so the model learns how much more context to include.
@@ -159,7 +163,9 @@ pub enum ToolError {
     DeleteNotReadInFull(String),
     /// The file moved under the agent between the read and the change. The
     /// classic loss: the agent read, a person edited in their own editor, the
-    /// agent changed its stale copy over the top.
+    /// agent changed its stale copy over the top. Only a change that replaces
+    /// or removes the whole file is refused for it; `editFile` looks its
+    /// anchors up in the text as it is now, and is refused by them.
     #[error("{0} changed on disk since you read it — read it again before changing it: another running agent or a person may have edited it, and changing it from what you last saw would overwrite their work")]
     FileChangedSinceRead(String),
     #[error("git {0} would change the shared working tree while another agent turn is running — wait for it to finish, or work in a separate worktree")]
@@ -255,11 +261,24 @@ fn task_not_found_message(id: &str, available: &Option<Vec<String>>) -> String {
     }
 }
 
-/// How [`ToolError::EditTextNotFound`] points at the line the anchor was
-/// probably meant to be.
-fn closest_line(nearest: &Option<(u32, String)>) -> String {
+/// How [`ToolError::NotFound`] names what looks like the path the model
+/// wrote.
+fn closest_paths(closest: &[String]) -> String {
+    if closest.is_empty() {
+        String::new()
+    } else {
+        format!(" — the closest: {}", closest.join(", "))
+    }
+}
+
+/// How [`ToolError::EditTextNotFound`] shows the lines the anchor was
+/// probably meant to be: numbered, as a read is asked for by line.
+fn closest_lines(nearest: &Option<(u32, Vec<String>)>) -> String {
     match nearest {
-        Some((line, text)) => format!(" — the closest line is {line}: `{text}`"),
+        Some((line, lines)) => {
+            let shown: Vec<String> = lines.iter().enumerate().map(|(offset, text)| format!("{} | {text}", line + offset as u32)).collect();
+            format!(" — the closest lines are:\n{}", shown.join("\n"))
+        }
         None => String::new(),
     }
 }

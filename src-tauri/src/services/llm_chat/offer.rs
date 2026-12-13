@@ -168,11 +168,24 @@ pub(crate) fn waiting_tools(mode: ConversationMode, web: bool, features: &Featur
 }
 
 /// What the turn advertises: the mode's tools in a folder, the role's in a chat.
+///
+/// A turn that owns no background processes — a helper's, a fork's — is
+/// offered neither `readOutput` and `stopProcess` nor `runCommand`'s
+/// `background`: there they could but fail, after a round spent on the call.
 pub(super) fn offered(turn: &Turn, history: &[LlmMessage]) -> Vec<LlmToolDefinition> {
-    match turn.place {
+    let mut definitions = match turn.place {
         Place::Folder { mode, web, .. } => tool_definitions_for(mode, turn.mcp, web.is_some(), &turn.features, history, turn.session.context_limit),
         Place::Chat { role, web, .. } => tool_definitions_for_role(role, web.is_some(), &turn.features),
+    };
+    if turn.processes.is_none() {
+        definitions.retain(|definition| {
+            !matches!(ToolName::from_wire_name(&definition.name), Some(ToolName::ReadOutput | ToolName::StopProcess))
+        });
+        for definition in definitions.iter_mut().filter(|definition| definition.name == ToolName::RunCommand.wire_name()) {
+            *definition = crate::services::ai_tools::tools::run_command::definition_without_background();
+        }
     }
+    definitions
 }
 
 /// The tools a chat in `role` is offered.

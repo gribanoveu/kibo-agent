@@ -377,6 +377,9 @@ fn an_http_write_let_through_while_a_card_waited_asks_if_the_mode_changed() {
 #[test]
 fn every_request_carries_the_tool_schemas() {
     let mut h = harness("loop-tools", vec![text("hi")]);
+    // A chat's turn owns background processes; a helper's does not, and is
+    // offered two tools fewer.
+    h.processes = Some(Arc::new(crate::infra::background::Processes::default()));
     // A narrow window keeps the waiting tools behind the search.
     h.session.context_limit = Some(1_000);
 

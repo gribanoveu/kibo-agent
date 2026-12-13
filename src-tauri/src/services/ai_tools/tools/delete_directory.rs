@@ -23,7 +23,7 @@ pub fn delete_directory(
     let path = resolve_existing(scope, &args.path)?;
     let _write = super::file_mutation_lock();
     if !path.is_dir() {
-        return Err(ToolError::NotFound(args.path.clone()));
+        return Err(ToolError::NotFound(args.path.clone(), Vec::new()));
     }
     if path == scope.root() {
         return Err(ToolError::PathEscape(args.path.clone()));

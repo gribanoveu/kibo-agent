@@ -36,7 +36,7 @@ impl ToolScope {
         // Plain, as every path checked against it is: on Windows `canonicalize`
         // gives `\\?\C:\…`, which no `C:\…` path starts with.
         let root = canonicalize_plain(root).map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotFound => ToolError::NotFound(root.display().to_string()),
+            std::io::ErrorKind::NotFound => ToolError::NotFound(root.display().to_string(), Vec::new()),
             _ => ToolError::Io(e),
         })?;
         Ok(Self { root })
@@ -47,9 +47,53 @@ impl ToolScope {
 pub fn resolve_existing(scope: &ToolScope, path: &str) -> Result<PathBuf, ToolError> {
     let resolved = resolve(scope, path)?;
     if !resolved.exists() {
-        return Err(ToolError::NotFound(path.to_string()));
+        return Err(ToolError::NotFound(path.to_string(), closest(scope, &resolved)));
     }
     Ok(resolved)
+}
+
+/// What the nearest existing folder holds that looks like the first missing
+/// step of `resolved` — up to five names sharing its first four characters or
+/// its last six. A path the model guessed is mostly a near miss (`chat.rs`
+/// beside `chat_record.rs`, `i18n.tsx` beside `i18n.ts`), and naming the real
+/// one saves it the listing.
+// ponytail: a shared prefix or suffix, not an edit distance: a guess is
+// usually right about one end of the name. A distance if the misses stop
+// being near.
+fn closest(scope: &ToolScope, resolved: &Path) -> Vec<String> {
+    let mut missing = resolved;
+    let mut dir = resolved.parent();
+    while let Some(candidate) = dir.filter(|candidate| !candidate.is_dir()) {
+        missing = candidate;
+        dir = candidate.parent();
+    }
+    let (Some(dir), Some(wanted)) = (dir, missing.file_name().map(|name| name.to_string_lossy().to_lowercase())) else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let folder = relative_to_root(scope, dir).unwrap_or_default();
+    let mut names: Vec<String> = entries
+        .filter_map(|entry| Some(entry.ok()?.file_name().into_string().ok()?))
+        .filter(|name| alike(name, &wanted))
+        .map(|name| if folder == "." { name } else { format!("{folder}/{name}") })
+        .collect();
+    names.sort();
+    names.truncate(5);
+    names
+}
+
+/// Whether `name` looks like `wanted`, which is lower-cased: a shared prefix
+/// of four characters or a shared suffix of six, whatever the case. On a disk
+/// that tells the cases apart `readme.md` is not `README.md`, and the hint
+/// still has to find it.
+fn alike(name: &str, wanted: &str) -> bool {
+    fn shared<I: Iterator<Item = char> + Clone>(a: I, b: I) -> usize {
+        a.zip(b).take_while(|(p, q)| p == q).count()
+    }
+    let name = name.to_lowercase();
+    shared(name.chars(), wanted.chars()) >= 4 || shared(name.chars().rev(), wanted.chars().rev()) >= 6
 }
 
 /// The path the model named, proven to be inside the scope. The target need
@@ -218,8 +262,83 @@ mod tests {
         let (scope, _root) = scope("resolve-missing");
         assert!(matches!(
             resolve_existing(&scope, "src/main.rs"),
-            Err(ToolError::NotFound(_))
+            Err(ToolError::NotFound(..))
         ));
+    }
+
+    /// A near miss is named: what the folder holds that starts or ends like
+    /// the file the model wrote, as paths it can use. Nothing like it, and
+    /// the message stays the plain one.
+    #[test]
+    fn a_missing_file_names_what_the_folder_holds_that_looks_like_it() {
+        let (scope, root) = scope("resolve-closest");
+        for name in ["chat_record.rs", "chat_role.rs", "main.rs", "i18n.ts", "ba.md", "cha.rs", "llm.rs", "ab.tsx"] {
+            write(&root.join("src").join(name), "");
+        }
+        write(&root.join("ui").join("ChatMenu.tsx"), "");
+        write(&root.join("ui").join("xab.tsx"), "");
+
+        let err = resolve_existing(&scope, "src/chat.rs").expect_err("no such file");
+        let ToolError::NotFound(path, closest) = &err else { panic!("{err}") };
+        assert_eq!(path, "src/chat.rs");
+        assert_eq!(closest, &["src/chat_record.rs".to_string(), "src/chat_role.rs".to_string()]);
+        assert_eq!(err.to_string(), "not found: src/chat.rs — the closest: src/chat_record.rs, src/chat_role.rs");
+
+        // Four shared characters at the start, or six at the end; three and
+        // four are not enough.
+        let names = |path: &str| match resolve_existing(&scope, path) {
+            Err(ToolError::NotFound(_, closest)) => closest,
+            other => panic!("{path}: {other:?}"),
+        };
+        assert_eq!(names("src/i18n.tsx"), ["src/i18n.ts"], "a prefix of four");
+        assert_eq!(names("ui/Menu.tsx"), ["ui/ChatMenu.tsx"], "a suffix of eight");
+        assert_eq!(names("ui/ab.tsx"), ["ui/xab.tsx"], "a suffix of six");
+        assert!(names("src/b.tsx").is_empty(), "a suffix of five");
+        assert!(names("src/a.md").is_empty(), "a suffix of four");
+        assert!(names("src/lm_settings.rs").is_empty(), "a prefix of three");
+        assert!(names("src/zzz.txt").is_empty(), "nothing like it");
+    }
+
+    /// The case of a name never hides it: on a disk that tells the cases
+    /// apart `readme.md` is not `README.md`, and the hint still finds it.
+    /// (A disk that does not tell them apart resolves the path, and there is
+    /// nothing to hint about.)
+    #[test]
+    fn a_name_is_alike_in_any_case() {
+        assert!(alike("README.md", "readme.md"));
+        assert!(alike("ChatMenu.tsx", "menu.tsx"));
+        assert!(!alike("cha.rs", "chat.rs"), "three characters at the start");
+        assert!(!alike("ba.md", "a.md"), "four at the end");
+    }
+
+    /// The step of the path that is missing is the one compared: a folder
+    /// that does not exist is looked for beside its nearest existing parent.
+    #[test]
+    fn a_missing_folder_is_looked_for_beside_its_nearest_existing_parent() {
+        let (scope, root) = scope("resolve-closest-folder");
+        write(&root.join("src").join("domain").join("chat_record.rs"), "");
+
+        let err = resolve_existing(&scope, "src/domain_old/chat.rs").expect_err("no such folder");
+        let ToolError::NotFound(_, closest) = &err else { panic!("{err}") };
+        assert_eq!(closest, &["src/domain".to_string()]);
+
+        let err = resolve_existing(&scope, "src/nowhere/deep/file.rs").expect_err("no such folder");
+        assert!(matches!(&err, ToolError::NotFound(_, closest) if closest.is_empty()), "{err}");
+    }
+
+    /// Five at most, in order: a folder of near misses is not a listing.
+    #[test]
+    fn the_closest_names_stop_at_five() {
+        let (scope, root) = scope("resolve-closest-many");
+        for i in 1..=7 {
+            write(&root.join(format!("chat_{i}.rs")), "");
+        }
+
+        let err = resolve_existing(&scope, "chat.rs").expect_err("no such file");
+        let ToolError::NotFound(_, closest) = &err else { panic!("{err}") };
+        assert_eq!(closest.len(), 5);
+        assert_eq!(closest[0], "chat_1.rs");
+        assert_eq!(closest[4], "chat_5.rs");
     }
 
     #[test]

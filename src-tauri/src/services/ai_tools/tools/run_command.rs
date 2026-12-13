@@ -72,10 +72,25 @@ pub fn run_command(
 
 /// What the model is told `runCommand` is for.
 pub(super) fn definition() -> LlmToolDefinition {
-    LlmToolDefinition {
-        name: "runCommand".to_string(),
-        description: format!("Run a shell command in the workspace — build, test, lint, inspect. It runs under `/bin/sh -c` (on Windows the shell picked in Settings: cmd, PowerShell or Git Bash), not the user's shell; what that sh really is here, the prompt says under \"Shell for commands\". PATH is the user's login PATH. Each call is a fresh shell: cd and exported variables do not carry over — use cwd. Nothing can type into it: a command that waits for input or opens an editor fails at once — pass --yes, -m and the like. The exit code, stdout and stderr all come back; a non-zero exit is an ordinary answer, not a failure of the call. The exit code is the whole line's — in `a; b` it is `b`'s, so use `&&` when an earlier failure matters. Past {MAX_OUTPUT_CHARS} characters a stream keeps its first and last {half} and marks what it dropped; both are saved whole in the file the result names — grep, head or tail it instead of running the command again. A command still running at its timeout, or when the user writes to you while it runs, is not killed: the call returns and the command goes on as a background process — do not run it again, read it with readOutput, which can wait for it to end. For something that has to keep running — a dev server, a watcher — set background: the call returns at once with a process number, readOutput reads what it writes, stopProcess ends it, and when one ends on its own — or the user stops it — the app starts a new turn of yours with what it left: end your turn instead of waiting for it.", half = MAX_OUTPUT_CHARS / 2),
-        parameters: serde_json::json!({
+    build(true)
+}
+
+/// The same for a turn that owns no background processes — a helper's or a
+/// fork's. There a command that outruns its timeout is killed rather than
+/// moved, and `background` could only be refused, so neither is advertised.
+pub(crate) fn definition_without_background() -> LlmToolDefinition {
+    // This one does not go through `tool_definitions`, which closes every
+    // schema; an open one would let a typo in a key pass in silence.
+    super::closed(build(false))
+}
+
+fn build(background: bool) -> LlmToolDefinition {
+    let long_run = if background {
+        "A command still running at its timeout, or when the user writes to you while it runs, is not killed: the call returns and the command goes on as a background process — do not run it again, read it with readOutput, which can wait for it to end. For something that has to keep running — a dev server, a watcher — set background: the call returns at once with a process number, readOutput reads what it writes, stopProcess ends it, and when one ends on its own — or the user stops it — the app starts a new turn of yours with what it left: end your turn instead of waiting for it."
+    } else {
+        "A command still running at its timeout is killed: nothing goes on after the call returns, so raise timeoutSeconds for a slow build rather than expecting it to."
+    };
+    let mut parameters = serde_json::json!({
             "type": "object",
             "properties": {
                 "command": {
@@ -101,7 +116,16 @@ pub(super) fn definition() -> LlmToolDefinition {
                 }
             },
             "required": ["command"]
-        }),
+    });
+    if !background {
+        if let Some(properties) = parameters.get_mut("properties").and_then(serde_json::Value::as_object_mut) {
+            properties.remove("background");
+        }
+    }
+    LlmToolDefinition {
+        name: "runCommand".to_string(),
+        description: format!("Run a shell command in the workspace — build, test, lint, inspect. It runs under `/bin/sh -c` (on Windows the shell picked in Settings: cmd, PowerShell or Git Bash), not the user's shell; what that sh really is here, the prompt says under \"Shell for commands\". PATH is the user's login PATH. Each call is a fresh shell: cd and exported variables do not carry over — use cwd. Nothing can type into it: a command that waits for input or opens an editor fails at once — pass --yes, -m and the like. The exit code, stdout and stderr all come back; a non-zero exit is an ordinary answer, not a failure of the call. The exit code is the whole line's — in `a; b` it is `b`'s, so use `&&` when an earlier failure matters. Past {MAX_OUTPUT_CHARS} characters a stream keeps its first and last {half} and marks what it dropped; both are saved whole in the file the result names — grep, head or tail it instead of running the command again. {long_run}", half = MAX_OUTPUT_CHARS / 2),
+        parameters,
     }
 }
 
@@ -177,7 +201,7 @@ mod tests {
     fn a_cwd_that_does_not_exist_says_so() {
         let root = temp_dir("cmd-missing-cwd");
         let err = run(&root, ask("ls", Some("nope"))).expect_err("refused");
-        assert!(matches!(err, ToolError::NotFound(_)), "{err}");
+        assert!(matches!(err, ToolError::NotFound(..)), "{err}");
     }
 
     /// A model that sends an empty command has made a mistake it can fix;
