@@ -58,6 +58,7 @@ function composer(
   onConversation: (mode: "agent" | "analyst") => void = () => {},
   approvalMode: ApprovalMode = "ask",
   onApprovalMode: (mode: ApprovalMode) => void = () => {},
+  folderOpen = true,
 ) {
   return render(
     <Composer
@@ -68,7 +69,7 @@ function composer(
       conversation={conversation}
       onConversation={onConversation}
       approvalMode={approvalMode}
-      onApprovalMode={onApprovalMode}
+      onApprovalMode={onApprovalMode} folderOpen={folderOpen}
       models={{ choices: [], current: null }}
       onModel={() => {}}
       onEffort={() => {}}
@@ -92,7 +93,7 @@ describe("the settings panel", () => {
         conversation="analyst"
         onConversation={() => {}}
         approvalMode="ask"
-        onApprovalMode={() => {}}
+        onApprovalMode={() => {}} folderOpen
         models={{
           choices: [],
           current: { providerId: "OpenRouter", model: "anthropic/claude-sonnet-5", label: "openrouter/anthropic/claude-sonnet-5" },
@@ -121,7 +122,7 @@ describe("the settings panel", () => {
         conversation="agent"
         onConversation={() => {}}
         approvalMode="ask"
-        onApprovalMode={() => {}}
+        onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: { providerId: "Local", model: "GPT-4o", label: "local/GPT-4o" } }}
         onModel={() => {}}
         onEffort={() => {}}
@@ -151,7 +152,7 @@ describe("the settings panel", () => {
         conversation="agent"
         onConversation={() => {}}
         approvalMode="ask"
-        onApprovalMode={() => {}}
+        onApprovalMode={() => {}} folderOpen
         models={{ choices: [{ providerId: "Local", model: "GPT-4o", label: "local/GPT-4o" }], current: null }}
         onModel={(model) => picked.push(model.label)}
         onEffort={() => {}}
@@ -320,6 +321,21 @@ describe("the permission menu", () => {
     expect(screen.queryByRole("dialog", { name: "Full access?" })).toBeNull();
   });
 
+  /// Without a folder there is nothing to lose, and the backend would refuse
+  /// it: the menu says so in the option's place instead of offering it.
+  test("full access is not offered without a folder", () => {
+    const picked: ApprovalMode[] = [];
+    composer("agent", () => {}, "ask", (mode) => picked.push(mode), false);
+
+    openMenu();
+    const full = screen.getByRole("option", { name: /Full access/ });
+    expect(full.getAttribute("aria-disabled")).toBe("true");
+    expect(full.textContent).toContain("Open a folder first");
+    fireEvent.click(full);
+    expect(picked).toEqual([]);
+    expect(screen.queryByRole("dialog", { name: "Full access?" })).toBeNull();
+  });
+
   /// The chip says which policy is in force before anything is opened: the word
   /// of the state, and an icon that is the second word of it — a shield while
   /// the agent runs on its own, the classifier still holding the unrecoverable
@@ -369,7 +385,7 @@ describe("the folder's index", () => {
         conversation="agent"
         onConversation={() => {}}
         approvalMode="ask"
-        onApprovalMode={() => {}}
+        onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}
@@ -413,7 +429,7 @@ describe("the folder and settings line", () => {
         conversation="agent"
         onConversation={() => {}}
         approvalMode="ask"
-        onApprovalMode={() => {}}
+        onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}
@@ -569,7 +585,7 @@ describe("text handed to the box", () => {
       conversation="agent"
       onConversation={() => {}}
       approvalMode="ask"
-      onApprovalMode={() => {}}
+      onApprovalMode={() => {}} folderOpen
       draft={draft}
       quote={quote}
       models={{ choices: [], current: null }}
@@ -721,7 +737,7 @@ describe("the model row", () => {
         conversation="agent"
         onConversation={() => {}}
         approvalMode="ask"
-        onApprovalMode={() => {}}
+        onApprovalMode={() => {}} folderOpen
         models={models}
         onModel={() => {}}
         onEffort={() => {}}
@@ -747,7 +763,7 @@ describe("the model row", () => {
         conversation="agent"
         onConversation={() => {}}
         approvalMode="ask"
-        onApprovalMode={() => {}}
+        onApprovalMode={() => {}} folderOpen
         models={models}
         onModel={(c) => picked.push(`${c.providerId}|${c.model}`)}
         onEffort={() => {}}
@@ -792,7 +808,7 @@ describe("the model row", () => {
         conversation="agent"
         onConversation={() => {}}
         approvalMode="ask"
-        onApprovalMode={() => {}}
+        onApprovalMode={() => {}} folderOpen
         models={models}
         onModel={() => {}}
         onEffort={(e) => picked.push(e)}
@@ -827,7 +843,7 @@ describe("the model row", () => {
         conversation="agent"
         onConversation={() => {}}
         approvalMode="ask"
-        onApprovalMode={() => {}}
+        onApprovalMode={() => {}} folderOpen
         models={modelChoices(settings, {})}
         onModel={() => {}}
         onEffort={() => {}}
@@ -856,7 +872,7 @@ describe("the model row", () => {
         conversation="agent"
         onConversation={() => {}}
         approvalMode="ask"
-        onApprovalMode={() => {}}
+        onApprovalMode={() => {}} folderOpen
         models={modelChoices(settings, {})}
         onModel={() => {}}
         onEffort={() => {}}
@@ -895,7 +911,7 @@ describe("the model row", () => {
         conversation="agent"
         onConversation={() => {}}
         approvalMode="ask"
-        onApprovalMode={() => {}}
+        onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}
@@ -916,7 +932,7 @@ describe("the model row", () => {
         conversation="agent"
         onConversation={() => {}}
         approvalMode="ask"
-        onApprovalMode={() => {}}
+        onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}
@@ -942,7 +958,7 @@ describe("the model row", () => {
         conversation="agent"
         onConversation={() => {}}
         approvalMode="ask"
-        onApprovalMode={() => {}}
+        onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}
@@ -970,7 +986,7 @@ describe("the model row", () => {
         conversation="agent"
         onConversation={() => {}}
         approvalMode="ask"
-        onApprovalMode={() => {}}
+        onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}
@@ -1009,7 +1025,7 @@ describe("slash commands", () => {
         conversation="agent"
         onConversation={() => {}}
         approvalMode="ask"
-        onApprovalMode={() => {}}
+        onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}
@@ -1165,7 +1181,7 @@ describe("slash commands", () => {
         conversation="agent"
         onConversation={() => {}}
         approvalMode="ask"
-        onApprovalMode={() => {}}
+        onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}
@@ -1251,7 +1267,7 @@ describe("the box's focus", () => {
       conversation="agent"
       onConversation={() => {}}
       approvalMode="ask"
-      onApprovalMode={() => {}}
+      onApprovalMode={() => {}} folderOpen
       models={{ choices: [], current: null }}
       onModel={() => {}}
       onEffort={() => {}}
@@ -1307,7 +1323,7 @@ describe("the queue", () => {
         conversation="agent"
         onConversation={() => {}}
         approvalMode="ask"
-        onApprovalMode={() => {}}
+        onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}
@@ -1439,7 +1455,7 @@ describe("the draft a chat keeps", () => {
       conversation="agent"
       onConversation={() => {}}
       approvalMode="ask"
-      onApprovalMode={() => {}}
+      onApprovalMode={() => {}} folderOpen
       models={{ choices: [], current: null }}
       onModel={() => {}}
       onEffort={() => {}}
@@ -1513,7 +1529,7 @@ describe("the draft a chat keeps", () => {
         conversation="agent"
         onConversation={() => {}}
         approvalMode="ask"
-        onApprovalMode={() => {}}
+        onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}
@@ -1550,7 +1566,7 @@ describe("the draft a chat keeps", () => {
           conversation="agent"
           onConversation={() => {}}
           approvalMode="ask"
-          onApprovalMode={() => {}}
+          onApprovalMode={() => {}} folderOpen
           models={{ choices: [], current: null }}
           onModel={() => {}}
           onEffort={() => {}}
@@ -1583,7 +1599,7 @@ describe("a box whose history is being folded", () => {
       conversation="agent"
       onConversation={() => {}}
       approvalMode="ask"
-      onApprovalMode={() => {}}
+      onApprovalMode={() => {}} folderOpen
       models={{ choices: [], current: null }}
       onModel={() => {}}
       onEffort={() => {}}
@@ -1637,7 +1653,7 @@ describe("what the empty box asks for", () => {
         conversation="agent"
         onConversation={() => {}}
         approvalMode="ask"
-        onApprovalMode={() => {}}
+        onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}

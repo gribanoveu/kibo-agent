@@ -753,6 +753,7 @@
   "ui.composer.approval.auto": "Auto",
   "ui.composer.approval.full": "Full access",
   "ui.composer.approval.full.hint": "Nothing asks, not even what cannot be undone",
+  "ui.composer.approval.full.needs_folder": "Open a folder first — there is nothing to lose without one",
   "ui.composer.approval.full.confirm": "Full access?",
   "ui.composer.approval.full.confirm.body": "The agent will stop asking altogether: deleting a folder, `git reset --hard` and anything else that cannot be undone will run without a card. It lasts until you switch chat or folder, and is not remembered.",
   "ui.composer.approval.full.confirm.ok": "Turn on full access",

@@ -102,7 +102,7 @@ function box({ imagesEnabled = true, running = false, draftKey = "draft", blocke
       conversation="agent"
       onConversation={() => {}}
       approvalMode="ask"
-      onApprovalMode={() => {}}
+      onApprovalMode={() => {}} folderOpen
       models={{ choices: [], current: null }}
       onModel={() => {}}
       onEffort={() => {}}

@@ -755,6 +755,7 @@
   "ui.composer.approval.auto": "Авто",
   "ui.composer.approval.full": "Полный доступ",
   "ui.composer.approval.full.hint": "Не спрашивает ни о чём — даже о необратимом",
+  "ui.composer.approval.full.needs_folder": "Сначала откройте папку — без неё нечего терять",
   "ui.composer.approval.full.confirm": "Полный доступ?",
   "ui.composer.approval.full.confirm.body": "Агент перестанет спрашивать совсем: удаление папки, `git reset --hard` и всё, что нельзя вернуть, пойдёт без карточки. Режим действует до смены чата или папки и не запоминается.",
   "ui.composer.approval.full.confirm.ok": "Включить полный доступ",

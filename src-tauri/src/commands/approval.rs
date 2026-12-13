@@ -9,6 +9,7 @@ use crate::domain::conversation_mode::PickedMode;
 use crate::domain::settings::RememberScope;
 use crate::domain::tools::ApprovalMode;
 use crate::domain::ui_error::UiError;
+use crate::domain::workspace::WorkspaceError;
 
 use super::agent_state::AgentState;
 
@@ -70,7 +71,7 @@ pub async fn approval_set_mode(
 fn set_approval_mode(state: &AgentState, mode: ApprovalMode, chat_id: Option<&str>) -> Result<(), UiError> {
     let folder = auto_folder(state, chat_id);
     if mode == ApprovalMode::Full {
-        let root = folder.ok_or_else(|| UiError::raw("full access needs a chat in a folder"))?;
+        let root = folder.ok_or(WorkspaceError::NoFolderOpen)?;
         state.grant_full_access(&root, chat_id)?;
         return set_skip_all(state, true);
     }
@@ -263,7 +264,7 @@ mod tests {
             let remembered = || crate::infra::settings_store::load().unwrap().approval;
 
             // No folder to lose: refused whole, and nothing changes.
-            assert!(set_approval_mode(&state, ApprovalMode::Full, None).is_err());
+            assert_eq!(set_approval_mode(&state, ApprovalMode::Full, None).unwrap_err().code, "workspace.no_folder_open");
             assert!(!skip_all(&state));
 
             state.set_workspace_for_test(a.clone());

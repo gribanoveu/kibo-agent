@@ -64,7 +64,7 @@ const agentBox = (stacked = false) => (
     conversation="agent"
     onConversation={() => {}}
     approvalMode="ask"
-    onApprovalMode={() => {}}
+    onApprovalMode={() => {}} folderOpen
     models={{ choices: [], current: null }}
     onModel={() => {}}
     onEffort={() => {}}

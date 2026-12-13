@@ -638,6 +638,7 @@ export default function App() {
             onConversation={pickConversation}
             approvalMode={approval.mode}
             onApprovalMode={pickApproval}
+            folderOpen={workspace.path !== null}
             draft={agent.draft}
             quote={quote}
             models={models}

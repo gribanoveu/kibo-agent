@@ -64,6 +64,8 @@ type Props = {
   /** Which of Ask, Auto and Full access the turns from now on run in. */
   approvalMode: ApprovalMode;
   onApprovalMode: (mode: ApprovalMode) => void;
+  /** Whether a folder is open: Full access is about what is in one. */
+  folderOpen: boolean;
   /** Text put into the box from outside — a branch hands back its message.
       Replaces what was typed; `seq` makes the same text twice land twice, and
       `images` come back with a note taken out of a running turn. */
@@ -123,6 +125,7 @@ export function Composer({
   onConversation,
   approvalMode,
   onApprovalMode,
+  folderOpen,
   draft = null,
   quote = null,
   models,
@@ -588,7 +591,7 @@ export function Composer({
               options={[
                 { value: "ask", label: t("ui.composer.unattended.ask"), hint: t("ui.composer.unattended.ask.hint") },
                 { value: "auto", label: t("ui.composer.unattended"), hint: t("ui.composer.unattended.hint") },
-                { value: "full", label: t("ui.composer.approval.full"), hint: t("ui.composer.approval.full.hint") },
+                { value: "full", label: t("ui.composer.approval.full"), hint: t(folderOpen ? "ui.composer.approval.full.hint" : "ui.composer.approval.full.needs_folder"), disabled: !folderOpen },
               ]}
               onPick={(picked) => {
                 if (picked === "full") setConfirmFull(true);

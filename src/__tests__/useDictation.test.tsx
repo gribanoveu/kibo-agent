@@ -720,7 +720,7 @@ describe("the message box", () => {
         conversation="agent"
         onConversation={() => {}}
         approvalMode="ask"
-        onApprovalMode={() => {}}
+        onApprovalMode={() => {}} folderOpen
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}
