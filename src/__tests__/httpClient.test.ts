@@ -23,6 +23,12 @@ import {
   pathVarsOf,
   withPathValues,
   withPathVars,
+  setsIn,
+  setName,
+  setRef,
+  setNamesOf,
+  addSetRows,
+  withoutSetRow,
   removeNode,
   renameNode,
   requestsUnder,
@@ -771,6 +777,61 @@ describe("the file an answer is saved as", () => {
   test("the content type is read whatever the case of its name", () => {
     expect(contentTypeOf([["Content-Type", "application/json"]] as [string, string][])).toBe("application/json");
     expect(contentTypeOf([["accept", "*/*"]] as [string, string][])).toBe("");
+  });
+});
+
+describe("the collection's shared headers", () => {
+  const variables = [
+    { key: "hdr.backend.clientType", value: "BACKEND" },
+    { key: "hdr.backend.projectId", value: "CORP-WOWTAX" },
+    { key: "hdr.partner.apiKey", value: "k-1" },
+    { key: "hdr.token", value: "no-set-at-all" },
+    { key: "plain", value: "1" },
+    { key: "hdr.backend.secret", value: "s3cret", secret: true },
+  ];
+  const request: HttpRequest = { id: "r", name: "R", method: "GET", url: "http://a.test/x", headers: [], auth: { type: "noauth" }, body: { mode: "none" }, scripts: {} };
+
+  test("the sets are the `hdr.<set>.<key>` variables, by name, keys without either", () => {
+    expect(setsIn(variables)).toEqual([
+      {
+        name: "backend",
+        rows: [
+          { key: "clientType", value: "BACKEND" },
+          { key: "projectId", value: "CORP-WOWTAX" },
+        ],
+      },
+      { name: "partner", rows: [{ key: "apiKey", value: "k-1" }] },
+    ]);
+    // `hdr.token` names no set, and a secret row is in none.
+    expect(setName("backend", "clientType")).toBe("hdr.backend.clientType");
+    expect(setRef("hdr.backend.clientType")).toBe("{{hdr.backend.clientType}}");
+    expect(setNamesOf(setsIn(variables))).toEqual(["hdr.backend.clientType", "hdr.backend.projectId", "hdr.partner.apiKey"]);
+  });
+
+  test("adding a set writes its references, one per key, and never over a row of the request's own", () => {
+    const [backend, partner] = setsIn(variables);
+    const own: HttpRequest = { ...request, headers: [{ key: "Accept", value: "application/json" }, { key: "clientType", value: "x" }] };
+    const added = addSetRows(own, backend);
+    expect(added.headers).toEqual([
+      { key: "Accept", value: "application/json" },
+      { key: "clientType", value: "x" },
+      { key: "projectId", value: "{{hdr.backend.projectId}}" },
+    ]);
+    // Adding it again adds nothing: the key is already written.
+    expect(addSetRows(added, backend).headers).toEqual(added.headers);
+    // Another set is another set of rows.
+    expect(addSetRows(added, partner).headers).toEqual([...added.headers, { key: "apiKey", value: "{{hdr.partner.apiKey}}" }]);
+    // A row writing the key under another name is kept as it is, and it is the set's row.
+    const spelled = { ...request, headers: [{ key: "Client-Type", value: "{{hdr.backend.clientType}}" }] };
+    expect(addSetRows(spelled, backend).headers).toEqual([
+      { key: "Client-Type", value: "{{hdr.backend.clientType}}" },
+      { key: "projectId", value: "{{hdr.backend.projectId}}" },
+    ]);
+    expect(withoutSetRow(spelled, "hdr.backend.clientType")).toEqual({ ...spelled, headers: [] });
+    // A text of the request's own writing the key is the set's too — `✕` takes the whole row.
+    const bearer = { ...request, headers: [{ key: "Authorization", value: "Bearer {{hdr.partner.apiKey}}" }] };
+    expect(withoutSetRow(bearer, "hdr.partner.apiKey")).toEqual({ ...bearer, headers: [] });
+    expect(withoutSetRow(bearer, "hdr.backend.clientType")).toEqual(bearer);
   });
 });
 

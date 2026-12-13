@@ -485,6 +485,59 @@ export function withPathVars(request: HttpRequest, rows: Pair[]): HttpRequest {
   return { ...request, pathVars: next.length > 0 ? next : undefined };
 }
 
+/** The prefix a collection's shared headers live under (`docs/78`): `hdr.<set>.<key>`. */
+export const SET_PREFIX = "hdr.";
+
+/** One set of the page's copy of the collection's shared headers: its name and its rows. */
+export type SetOf = { name: string; rows: Pair[] };
+
+/** The name a set's row is written under: `hdr.<set>.<key>`. */
+export function setName(set: string, key: string): string {
+  return `${SET_PREFIX}${set}.${key}`;
+}
+
+/** That name as a request writes it: `{{hdr.<set>.<key>}}`. */
+export function setRef(name: string): string {
+  return `{{${name}}}`;
+}
+
+/** The collection's sets of shared headers as the page holds them: its `hdr.<set>.<key>` variables. */
+export function setsIn(variables: readonly (Pair & { secret?: boolean })[]): SetOf[] {
+  const sets: SetOf[] = [];
+  for (const variable of variables) {
+    if (variable.secret) continue;
+    const rest = variable.key.startsWith(SET_PREFIX) ? variable.key.slice(SET_PREFIX.length) : null;
+    const dot = rest?.indexOf(".") ?? -1;
+    // A set is a name, then a dot, then the key; `hdr.token` alone names no set.
+    if (rest === null || dot <= 0 || dot === rest.length - 1) continue;
+    const [name, key] = [rest.slice(0, dot), rest.slice(dot + 1)];
+    const found = sets.find((set) => set.name === name);
+    if (found) found.rows.push({ key, value: variable.value });
+    else sets.push({ name, rows: [{ key, value: variable.value }] });
+  }
+  return sets;
+}
+
+/** The full names of the sets' rows — what a request's value is compared with to be the set's. */
+export function setNamesOf(sets: readonly SetOf[]): string[] {
+  return sets.flatMap((set) => set.rows.map((row) => setName(set.name, row.key)));
+}
+
+/** The request with that set added — one `{{hdr.<set>.<key>}}` row per key it does not write yet. */
+export function addSetRows(request: HttpRequest, set: SetOf): HttpRequest {
+  const written = new Set(request.headers.flatMap(({ value }) => variablesIn(value)));
+  const named = new Set(request.headers.map(({ key }) => key.toLowerCase()));
+  const added = set.rows
+    .filter((row) => !written.has(setName(set.name, row.key)) && !named.has(row.key.toLowerCase()))
+    .map(({ key }) => ({ key, value: setRef(setName(set.name, key)) }));
+  return added.length === 0 ? request : { ...request, headers: [...request.headers, ...added] };
+}
+
+/** The request without the rows that write the variable `name` — the `✕` on a set's row. */
+export function withoutSetRow(request: HttpRequest, name: string): HttpRequest {
+  return { ...request, headers: request.headers.filter(({ value }) => !variablesIn(value).includes(name)) };
+}
+
 /** Where a request's auth comes from when it says "inherit": the nearest folder, then the collection. */
 export function effectiveAuth(collection: Collection, requestId: string): { auth: Auth; from: string } | null {
   const walk = (items: Item[], inherited: { auth: Auth; from: string }): { auth: Auth; from: string } | null => {

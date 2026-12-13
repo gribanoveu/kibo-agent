@@ -33,8 +33,9 @@ export function Page({ title, bar, sheet, tour, children }: PageProps) {
 
 type PanelProps = {
   icon: ComponentType<{ size?: number }>;
-  /** The heading's word, as a pane names itself ("Skill", "MCP"). */
-  title: string;
+  /** The heading's word, as a pane names itself ("Skill", "MCP") — with a tip beside it where the
+   * heading needs a sentence of its own. */
+  title: ReactNode;
   /** What a screen reader calls the panel — the thing it is about. */
   label: string;
   onClose: () => void;

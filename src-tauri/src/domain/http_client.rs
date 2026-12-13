@@ -121,6 +121,20 @@ pub enum HttpError {
     NoRequest(String),
     #[error("request {request} is in \"{collection}\", which sends nowhere with \"{environment}\": its requests are not open to the agent there")]
     SendsNowhere { request: String, collection: String, environment: String },
+    /// A key of a collection's shared headers is written as a variable's name is (`docs/78`).
+    #[error("`{}` is no key of a set of shared headers — its name has no spaces and no braces", .0)]
+    BadSetKey(String),
+    /// A set's name is one word: a dot in it would belong to the keys it carries.
+    #[error("`{}` is no name for a set of shared headers — one word, no dots", .0)]
+    BadSetName(String),
+    /// The set writes open values: a name the collection holds as a secret variable is not its
+    /// to write, and a name it already has is not free to rename onto.
+    #[error("{} is not the set's to write — the collection has it as a secret variable, or that name is taken", .0)]
+    SetKeyTaken(String),
+    #[error("the collection has no {} in that set of shared headers", .0)]
+    NoSetKey(String),
+    #[error("the collection has no set {} of shared headers", .0)]
+    NoSet(String),
     #[error("`listen` is \"prerequest\" or \"test\", not \"{0}\"")]
     BadListen(String),
     #[error("no send of request {0} from this chat to run a post-response draft on — send it with httpSend first")]
@@ -145,6 +159,11 @@ impl UiText for HttpError {
             Self::UnknownVariables(_) => "http.unknown_variables",
             Self::PathVariablesEmpty(_) => "http.path_variables_empty",
             Self::PathVariable(_) => "http.path_variable",
+            Self::BadSetKey(_) => "http.bad_set_key",
+            Self::BadSetName(_) => "http.bad_set_name",
+            Self::SetKeyTaken(_) => "http.set_key_taken",
+            Self::NoSetKey(_) => "http.no_set_key",
+            Self::NoSet(_) => "http.no_set",
             Self::UnsupportedDynamic(_) => "http.unsupported_dynamic",
             Self::VariableCycle(_) => "http.variable_cycle",
             Self::TooLarge => "http.too_large",
@@ -207,6 +226,8 @@ impl UiText for HttpError {
             Self::NoSuchItem(item) => vec![("item", item.clone())],
             Self::UnknownVariables(names) | Self::PathVariablesEmpty(names) => vec![("names", names.join(", "))],
             Self::PathVariable(name) => vec![("name", name.clone())],
+            Self::BadSetKey(key) | Self::BadSetName(key) => vec![("key", key.clone())],
+            Self::SetKeyTaken(name) | Self::NoSetKey(name) | Self::NoSet(name) => vec![("name", name.clone())],
             // The braces are the message's, not the text's: a catalog key holds `{name}`
             // placeholders only, and a literal `{` there is read as one.
             Self::UnsupportedDynamic(name) | Self::VariableCycle(name) => vec![("variable", format!("{{{{{name}}}}}"))],
@@ -258,6 +279,11 @@ impl HttpError {
             Self::UnknownVariables(vec!["baseUrl".into(), "token".into()]),
             Self::PathVariablesEmpty(vec![":id".into(), ":order".into()]),
             Self::PathVariable(":id".into()),
+            Self::BadSetKey("a b".into()),
+            Self::BadSetName("a.b".into()),
+            Self::SetKeyTaken("hdr.token".into()),
+            Self::NoSetKey("hdr.old".into()),
+            Self::NoSet("old".into()),
             Self::UnsupportedDynamic("randomInt".into()),
             Self::VariableCycle("loop".into()),
             Self::TooLarge,
