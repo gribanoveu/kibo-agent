@@ -328,6 +328,43 @@ fn a_folder_removed_by_the_tool_asks_in_auto_too() {
     assert!(policy.approval_reason(&delete(true)).unwrap().contains("folder"));
 }
 
+/// The three modes of the composer's chip, as the gate sees them: Ask, Auto
+/// (`skip_all`) and Full access (Auto and `full_access`). Only what cannot be
+/// had back tells Auto from Full.
+#[test]
+fn the_three_modes_differ_only_in_what_cannot_be_had_back() {
+    let run = |command: &str| {
+        ToolCall::RunCommand(crate::domain::command_exec::CommandRequest { command: command.into(), ..Default::default() })
+    };
+    let delete = |recursive: bool| ToolCall::Delete(crate::domain::tools::DeleteArgs { path: "build".into(), recursive: Some(recursive) });
+    let write = ToolCall::WriteFile(crate::domain::tools::WriteFileArgs { path: "a.rs".into(), content: "x".into() });
+    let pull_request = ToolCall::PullRequestCreate(PullRequestCreateArgs { title: "t".into(), body: None, target: None, draft: None });
+    let modes = [
+        ApprovalPolicy::default(),
+        ApprovalPolicy { skip_all: true, ..ApprovalPolicy::default() },
+        ApprovalPolicy { skip_all: true, full_access: true, ..ApprovalPolicy::default() },
+    ];
+    // Whether it asks under Ask, Auto and Full access.
+    let cases = [
+        (run("git status && rg TODO src"), [false, false, false]),
+        (run("cargo test"), [true, false, false]),
+        (run("curl https://x.io"), [true, false, false]),
+        (run("systemctl restart nginx"), [true, false, false]),
+        (run("rm -rf build"), [true, true, false]),
+        (run("git reset --hard HEAD~1"), [true, true, false]),
+        (run("find . -delete"), [true, true, false]),
+        (delete(false), [true, false, false]),
+        (delete(true), [true, true, false]),
+        (write, [true, false, false]),
+        (pull_request, [true, false, false]),
+    ];
+    for (call, asks) in cases {
+        for (mode, policy) in modes.iter().enumerate() {
+            assert_eq!(policy.requires_approval_for(&call), asks[mode], "{call:?} in mode {mode}");
+        }
+    }
+}
+
 /// The turn's aliases are the ones the gate reads with.
 #[test]
 fn a_git_alias_is_judged_by_what_it_runs() {
@@ -416,6 +453,11 @@ fn a_stand_asks_for_a_write_by_its_mode() {
             }
         }
     }
+    // Full access is about this machine: a stand that asks for every write
+    // still does, and one that follows the mode follows Auto.
+    let full = ApprovalPolicy { skip_all: true, full_access: true, ..ApprovalPolicy::default() };
+    assert_eq!(full.stand_asks(AgentAccess::AskForWrites, "POST", "Stage"), (true, Some("\"Stage\" asks for every write".to_string())));
+    assert_eq!(full.stand_asks(AgentAccess::WritesAsOtherTools, "POST", "Stage"), (false, None));
 }
 
 #[test]

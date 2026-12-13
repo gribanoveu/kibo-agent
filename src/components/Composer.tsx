@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { SendHorizontal, Square, ShieldCheck, MessageSquare, Bot, BookOpen, CornerDownRight, X } from "lucide-react";
+import { SendHorizontal, Square, ShieldCheck, ShieldOff, Hand, Bot, BookOpen, CornerDownRight, X } from "lucide-react";
 import { AttachImagesButton } from "./AttachImagesButton";
 import { ComposerSettings } from "./ComposerSettings";
 import { Dropdown } from "./Dropdown";
@@ -8,7 +8,7 @@ import { IndexBadge } from "./IndexBadge";
 import { SlashMenu } from "./SlashMenu";
 import { commandFor, pendingHint, suggestCommands, typingCommandName, type SlashCommand } from "../lib/slashCommands";
 import { matches, shortcutText } from "../lib/shortcuts";
-import type { ChatUsage, ContextUsage, ConversationMode } from "../lib/chat";
+import type { ApprovalMode, ChatUsage, ContextUsage, ConversationMode } from "../lib/chat";
 import { CONVERSATION_MODES } from "../lib/chat";
 import { boxTakesPictures, type ImagePart } from "../lib/images";
 import type { IndexState } from "../lib/indexStatus";
@@ -60,9 +60,11 @@ type Props = {
       a component does not call commands. */
   conversation: ConversationMode;
   onConversation: (mode: ConversationMode) => void;
-  /** `true` when the turn runs without asking — `ApprovalPolicy::skip_all`. */
-  unattended: boolean;
-  onUnattended: (unattended: boolean) => void;
+  /** Which of Ask, Auto and Full access the turns from now on run in. */
+  approvalMode: ApprovalMode;
+  onApprovalMode: (mode: ApprovalMode) => void;
+  /** Whether a folder is open: Full access is about what is in one. */
+  folderOpen: boolean;
   /** Text put into the box from outside — a branch hands back its message.
       Replaces what was typed; `seq` makes the same text twice land twice, and
       `images` come back with a note taken out of a running turn. */
@@ -120,8 +122,9 @@ export function Composer({
   stacked = false,
   conversation,
   onConversation,
-  unattended,
-  onUnattended,
+  approvalMode,
+  onApprovalMode,
+  folderOpen,
   draft = null,
   quote = null,
   models,
@@ -564,28 +567,29 @@ export function Composer({
             />
           </span>
           {/* Who agrees before an edit or a command, at the row a turn starts
-              from. The chip names the state and draws it: a green shield while
-              the agent runs on its own — the classifier still holding the
-              unrecoverable back — and a speech bubble while every change is put
-              to the reader. The menu holds the two sentences, each with its
-              price. */}
-          <span className={`composer-approve${unattended ? " auto" : ""}`} data-tour="approve">
+              from. The chip names the state and draws it: a raised hand while
+              every change is put to the reader, a green shield while the agent
+              runs on its own — the classifier still holding the unrecoverable
+              back — and an open shield, in red, when nothing is held back at
+              all. The menu holds the three sentences, each with its price. */}
+          <span className={`composer-approve${approvalMode === "ask" ? "" : ` ${approvalMode}`}`} data-tour="approve">
             <Dropdown
               right
               title={t("ui.composer.unattended.title")}
               heading={t("ui.composer.panel.approval")}
               label={
                 <span className="composer-chip-icon">
-                  {unattended ? <ShieldCheck size={14} /> : <MessageSquare size={14} />}
-                  {t(unattended ? "ui.composer.approval.auto" : "ui.composer.approval.ask")}
+                  {approvalMode === "full" ? <ShieldOff size={14} /> : approvalMode === "auto" ? <ShieldCheck size={14} /> : <Hand size={14} />}
+                  {t(`ui.composer.approval.${approvalMode}`)}
                 </span>
               }
-              value={unattended ? "auto" : "ask"}
+              value={approvalMode}
               options={[
                 { value: "ask", label: t("ui.composer.unattended.ask"), hint: t("ui.composer.unattended.ask.hint") },
-                { value: "auto", label: t("ui.composer.unattended"), hint: t("ui.composer.unattended.hint") },
+                { value: "auto", label: t("ui.composer.unattended"), hint: t("ui.composer.unattended.hint"), badge: t("ui.composer.approval.recommended") },
+                { value: "full", label: t("ui.composer.approval.full"), hint: t(folderOpen ? "ui.composer.approval.full.hint" : "ui.composer.approval.full.needs_folder"), disabled: !folderOpen },
               ]}
-              onPick={(picked) => onUnattended(picked === "auto")}
+              onPick={(picked) => onApprovalMode(picked as ApprovalMode)}
             />
           </span>
           {/* Last, where the hand already is: the microphone stands beside the

@@ -97,7 +97,7 @@ describe("command wrappers", () => {
     await chat.steer("", undefined, "c1", [picture]);
     await chat.cancelSteer("note-1", "c1");
     await chat.alwaysAllow("writeFile", "c1");
-    await chat.setUnattended(true);
+    await chat.setApprovalMode("full");
     await chat.addWorkspace("/tmp/project");
     await chat.restoreWorkspaces();
 
@@ -107,13 +107,14 @@ describe("command wrappers", () => {
       "chat_steer",
       "chat_cancel_steer",
       "approval_always_allow",
-      "approval_set_unattended",
+      "approval_set_mode",
       "workspace_add",
       "workspaces_restore",
     ]);
     expect(calls[1]?.args).toEqual({ text: "use the helper", shown: null, images: [], chatId: "c1" });
     expect(calls[2]?.args).toEqual({ text: "", shown: null, images: [picture], chatId: "c1" });
     expect(calls[4]?.args).toEqual({ tool: "writeFile", chatId: "c1" });
+    expect(calls[5]?.args).toEqual({ mode: "full", chatId: null });
     expect(calls[6]?.args).toEqual({ path: "/tmp/project" });
   });
 });

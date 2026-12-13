@@ -453,7 +453,7 @@ fn skip_wrapper_options<'a>(program: &str, args: &'a [String]) -> &'a [String] {
 
 /// `sudo`, `doas`, `su`: the line behind them is read as it would be on its
 /// own, so `sudo rm -rf ~` is a tree deleted rather than a line that merely
-/// runs as root — it asks in every mode. Anything else answers as running as
+/// runs as root — it asks in every mode but Full access. Anything else answers as running as
 /// another user always has.
 fn as_another_user(program: &str, args: &[String], cx: Cx) -> CommandRisk {
     // `su -c '…'` carries a whole line in one word — also as `-lc`, which is
@@ -629,7 +629,7 @@ fn git_destructive(args: &[String]) -> Option<CommandRisk> {
     let (sub, rest, _) = git_split(args)?;
     let forced = has_short(rest, 'f') || has_long(rest, "--force") || has_long(rest, "--force-with-lease");
     // Uncommitted work thrown away is not in the repository, not in the
-    // reflog, and not back after a restart: it asks in every mode. A forced
+    // reflog, and not back after a restart: it asks in every mode but Full access. A forced
     // push and a deleted branch leave something to recover from.
     let lost = |why: String| Some(CommandRisk::Unrecoverable(why));
     let outside = |why: String| Some(CommandRisk::AlwaysAsk(why));
@@ -871,7 +871,8 @@ mod tests {
         }
     }
 
-    /// Why nothing puts it back — the answer no mode of approval silences.
+    /// Why nothing puts it back — the answer Auto does not silence; Full
+    /// access does.
     fn unrecoverable(command: &str) -> String {
         match classify(command) {
             CommandRisk::Unrecoverable(why) => why,

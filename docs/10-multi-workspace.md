@@ -207,7 +207,7 @@
   каждая посещённая папка оставалась открытой без способа закрыть: worktree нельзя было
   удалить до перезапуска, а F-8.8 открыл бы их все. Закрытие удалённой с диска папки идёт по
   написанию из реестра; закрытие последней снимает наблюдателя `.git`;
-  `approval_set_unattended`/`approval_restore` — async (читают чат из SQLite); `removable`
+  `approval_set_mode`/`approval_restore` — async (читают чат из SQLite); `removable`
   (удаление worktree) — plain-написание (Windows). Тест на Auto сохранённого чата под его
   папкой. Мутации: 9, все пойманы. Не исправлено: `open_folders` load→save без блокировки
   (как `recent.json`; гонку двух add закрыла `folder_change`), дублирование с

@@ -132,6 +132,18 @@ fn woken_text(notice: &Notice) -> String {
     }
 }
 
+/// The English text of the transcript's line about the mode a turn ran under,
+/// for a record no window translates, and the code a window draws it by. A
+/// turn that asks says nothing.
+fn mode_line(mode: crate::domain::tools::ApprovalMode) -> Option<(&'static str, &'static str)> {
+    use crate::domain::tools::ApprovalMode;
+    match mode {
+        ApprovalMode::Auto => Some(("Auto — from here the agent runs without asking, except what cannot be undone", "ui.chat.turn_auto")),
+        ApprovalMode::Full => Some(("Full access — from here nothing asks, not even what cannot be undone", "ui.chat.turn_full")),
+        ApprovalMode::Ask => None,
+    }
+}
+
 /// Runs the prepared turn of `chat` with `note` as its first message, and
 /// answers when it ends, pauses or is stopped — what `chat_start` answers.
 async fn run_turn<R: Runtime>(
@@ -194,6 +206,9 @@ impl<R: Runtime> WakePort for AppWake<R> {
 
     fn start(&self, chat: &str, note: &str, notice: Notice) -> Result<(), WakeError> {
         let prepared = Self::prepare(&self.state, chat)?;
+        // No window drew this turn, so the line saying it ran without asking
+        // is added to the record here. Read now, as the loop reads the policy.
+        let mode = self.state.approval(&prepared.workspace).ok().map(|policy| policy.mode());
         // No window drew this turn: a window still holding the chat from
         // before must not write its older copy over what this one leaves.
         prepared.session.mark_changed();
@@ -217,6 +232,15 @@ impl<R: Runtime> WakePort for AppWake<R> {
         // history's last message and the one block the transcript gains.
         let settled = chat_recovery::settle(chat).map_err(refused)?;
         let mut blocks = settled.blocks.as_array().cloned().unwrap_or_default();
+        // The mode the turn ran under, as a window's own turn says it.
+        if let Some((text, code)) = mode.and_then(mode_line) {
+            blocks.push(serde_json::json!({
+                "kind": "notice",
+                "id": format!("notice:{}", blocks.len()),
+                "text": text,
+                "code": code,
+            }));
+        }
         // Why the agent is speaking with no question asked, as the window's
         // own turn says it.
         let mut notice_block = serde_json::json!({
@@ -475,6 +499,35 @@ mod tests {
             assert_eq!(state.session("c1").changed_count(), marks + 2, "the turn's own mark, and the one its save leaves");
             assert_eq!(blocks[2]["text"], "hello");
             assert!(chat_store::journal_entries("c1").unwrap().is_empty(), "folded, as the window's save would");
+        });
+    }
+
+    /// A turn no window drew leaves the line saying it ran without asking:
+    /// its record is read later, by a window that never saw its events.
+    #[test]
+    fn a_woken_turn_that_ran_without_asking_says_so_in_its_record() {
+        with_app_dir("wake-mode", || {
+            let root = crate::infra::paths::canonicalize_plain(&temp_dir("wake-mode-ws")).unwrap();
+            let (arrived_tx, arrived) = std::sync::mpsc::channel::<()>();
+            let gate = Arc::new((Mutex::new(false), Condvar::new()));
+            let port = crate::infra::llm_providers::gated_server(crate::testing::spending_reply("hello", 10, 2), Arc::clone(&gate), arrived_tx);
+            crate::testing::spending_provider_on(port);
+            let state = state(&root);
+            state.approval.lock().unwrap().skip_all = true;
+            let app = tauri::test::mock_app();
+            let wake = AppWake::new(app.handle().clone(), Arc::clone(&state), Arc::new(Offers::default()));
+            chat_store::save("c1", &root.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
+
+            let turn = std::thread::spawn(move || wake.start("c1", "the helper answered", helpers(1)));
+            arrived.recv_timeout(Duration::from_secs(10)).expect("the turn never asked the provider");
+            *gate.0.lock().unwrap() = true;
+            gate.1.notify_all();
+            turn.join().expect("the turn's thread").expect("the turn starts and ends");
+
+            let record = chat_store::load("c1").unwrap();
+            let blocks = record.blocks.as_array().unwrap();
+            let codes: Vec<&str> = blocks.iter().filter_map(|block| block["code"].as_str()).collect();
+            assert_eq!(codes, ["ui.chat.turn_auto", "ui.chat.woken"], "{blocks:?}");
         });
     }
 

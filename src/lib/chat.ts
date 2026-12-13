@@ -117,6 +117,7 @@ export type OutputStream = "stdout" | "stderr";
 
 /** One event from a running turn. Flat: `type` picks the branch. */
 export type TurnEvent = { turnId: string; seq: number; round: number; targetId?: string | null } & (
+  | { type: "approvalMode"; payload: { mode: ApprovalMode } }
   | { type: "delta"; payload: { delta: string } }
   | { type: "reasoning"; payload: { delta: string } }
   | { type: "retrying"; payload: { attempt: number; maxAttempts: number; delaySeconds: number } }
@@ -333,20 +334,24 @@ export async function alwaysAllow(tool: string, chatId: string): Promise<void> {
   return invoke<void>("approval_always_allow", { tool, chatId });
 }
 
+/** The composer's chip: Ask, Auto or Full access for the turns from now on. */
+export type ApprovalMode = "ask" | "auto" | "full";
+
 /**
- * Ask or Auto for the turns from now on, remembered for `chatId` or for the
- * open folder — whichever Settings says. A chat not saved yet (`null`) is
- * remembered when it first is.
+ * Ask, Auto or Full access for the turns from now on. Full access holds in
+ * the chat's folder until the chat or the folder changes, and is remembered
+ * nowhere; Ask and Auto are remembered for `chatId` or for the open folder —
+ * whichever Settings says.
  */
-export async function setUnattended(unattended: boolean, chatId: string | null = null): Promise<void> {
+export async function setApprovalMode(mode: ApprovalMode, chatId: string | null = null): Promise<void> {
   requireBackend();
-  return invoke<void>("approval_set_unattended", { unattended, chatId });
+  return invoke<void>("approval_set_mode", { mode, chatId });
 }
 
-/** Puts back what was chosen for this chat or folder, and says whether it is Auto. */
-export async function restoreUnattended(chatId: string | null): Promise<boolean> {
+/** Puts back what was chosen for this chat or folder, and says which mode it is. */
+export async function restoreApprovalMode(chatId: string | null): Promise<ApprovalMode> {
   requireBackend();
-  return invoke<boolean>("approval_restore", { chatId });
+  return invoke<ApprovalMode>("approval_restore", { chatId });
 }
 
 /** Where Ask/Auto is remembered: each chat its own, or one for the folder. */

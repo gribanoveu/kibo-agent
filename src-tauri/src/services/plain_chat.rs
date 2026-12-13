@@ -774,6 +774,8 @@ mod tests {
 
     /// "Always allow" spares the card everywhere but on a cluster marked as
     /// production: there every change asks, and the card says why and where.
+    /// Full access is about this machine; a production cluster is somebody
+    /// else's, and asks whatever the policy says.
     #[test]
     fn a_production_cluster_asks_for_every_change_even_when_always_allowed() {
         let mut allowed = scaling(true, vec![calls("kubeScale", SCALE), said("stopped")]);
@@ -794,6 +796,16 @@ mod tests {
         // A read of the same cluster is no change: it asks nobody.
         let approve = vec![ToolCallDecision { id: "c1".into(), approved: true, reason: None }];
         assert!(matches!(production.run(ChatRole::Kubernetes, false, |turn| resume(turn, paused, approve)).unwrap(), ChatStreamOutcome::Done(_)));
+
+        let mut full = scaling(true, vec![calls("kubeScale", SCALE), said("stopped")]);
+        full.approval.skip_all = true;
+        full.approval.full_access = true;
+        let KubeSetup::Pinned(target) = &mut full.kube else { unreachable!() };
+        target.config.production = true;
+        let ChatStreamOutcome::PendingApproval(paused) = full.start(ChatRole::Kubernetes, vec![LlmMessage::user("stop it")]) else {
+            panic!("expected a card under full access");
+        };
+        assert_eq!(paused.calls[0].reason.as_deref(), Some("a production cluster — every change to it asks"));
     }
 
     /// The card's preview reads and dry-runs; it has nowhere to record, so it

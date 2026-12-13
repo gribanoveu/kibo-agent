@@ -72,7 +72,7 @@ import { isBoolean, useStoredState } from "./hooks/useStoredState";
 import { removeHook, removeMcpServer } from "./lib/configEntries";
 import { togglePane, toggleTerminal } from "./lib/docks";
 import { useShortcuts } from "./hooks/useShortcuts";
-import { type ConversationMode, getConversationMode, type PendingToolCall, previewCalls, setConversationMode } from "./lib/chat";
+import { type ApprovalMode, type ConversationMode, getConversationMode, type PendingToolCall, previewCalls, setConversationMode } from "./lib/chat";
 import type { ImagePart } from "./lib/images";
 import { type ChatSummary } from "./lib/savedChats";
 import { DEFAULT_TURN_LIMITS, policyProvider } from "./lib/settings";
@@ -362,12 +362,13 @@ export default function App() {
   };
 
   // Said out loud in one direction only. Turning confirmations back on needs
-  // no warning; turning them off means the next write happens without anyone
-  // seeing it, and the chip alone is a small thing to have noticed.
-  const pickUnattended = async (next: boolean) => {
+  // no warning; Auto means the next write happens without anyone seeing it,
+  // and Full access that nothing is held back at all.
+  const pickApproval = async (next: ApprovalMode) => {
     const failed = await approval.pick(next);
     if (failed) toast.show(failed);
-    else if (next) toast.show(t("ui.chat.auto_now"));
+    else if (next === "auto") toast.show(t("ui.chat.auto_now"));
+    else if (next === "full") toast.show(t("ui.chat.full_now"));
   };
 
   // Read from state rather than after the `await`: the closure there still
@@ -635,8 +636,9 @@ export default function App() {
             blocked={agent.compacting}
             conversation={conversation.value}
             onConversation={pickConversation}
-            unattended={approval.unattended}
-            onUnattended={pickUnattended}
+            approvalMode={approval.mode}
+            onApprovalMode={pickApproval}
+            folderOpen={workspace.path !== null}
             draft={agent.draft}
             quote={quote}
             models={models}

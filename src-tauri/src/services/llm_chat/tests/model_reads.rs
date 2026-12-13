@@ -307,9 +307,10 @@ fn a_write_to_a_stand_asks_by_its_mode() {
     assert_eq!(unread(r#"{"request":"r1","method":"GET"}"#), None, "a read by the call's own method");
 }
 
-/// A case kept in the user's collections asks every time, in Auto and after "Always
-/// allow" too, and says what it adds, whatever the environment's mode; with no
-/// HTTP stands there is nothing to approve — the tool refuses.
+/// A case kept in the user's collections asks every time, in Auto, under Full
+/// access and after "Always allow" too, and says what it adds, whatever the
+/// environment's mode; with no HTTP stands there is nothing to approve — the
+/// tool refuses.
 #[test]
 fn a_case_saved_always_asks() {
     use crate::domain::http_client::AgentAccess;
@@ -331,6 +332,11 @@ fn a_case_saved_always_asks() {
     };
     let told = Some(Some("it adds \"No auth\" to your HTTP collections — every save asks".to_string()));
     assert_eq!(run(true, ApprovalPolicy { skip_all: true, ..ApprovalPolicy::default() }), told, "Auto; a read-only environment");
+    assert_eq!(
+        run(true, ApprovalPolicy { skip_all: true, full_access: true, ..ApprovalPolicy::default() }),
+        told,
+        "Full access: the user's collections are not this machine's"
+    );
     let mut allowed = ApprovalPolicy::default();
     allowed.allow_always("httpSaveRequest").unwrap();
     assert_eq!(run(true, allowed), told, "Always allow");

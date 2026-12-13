@@ -589,6 +589,14 @@ fn run(
     let events = Events::new(turn.events, event_seq);
     let mut pass = Pass::default();
 
+    // The mode is said at the start of every pass that does not ask. A resumed
+    // pass says it again, because the chip may have moved while the card was
+    // up and the rest of the turn runs under what it says now; the window
+    // keeps the last one said and draws a line only when it is not the same.
+    if turn.approval.skip_all {
+        events.emit(state.round, None, ChatEventPayload::ApprovalMode { mode: turn.approval.mode() });
+    }
+
     loop {
         // Checkpoint one. Before the ceiling check as well, so a turn the user
         // stopped reports as cancelled rather than as having run out of rounds.

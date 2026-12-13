@@ -153,6 +153,11 @@
 .composer-approve.auto .chip {
   color: var(--green);
 }
+/* Full access is the one state that is a warning: nothing is held back, and
+   the chip says so before the menu is opened. */
+.composer-approve.full .chip {
+  color: var(--red);
+}
 
 /* Where the message is worked on, and what it goes out with. The folder side
    and the settings give up width together; the balance keeps its own. */

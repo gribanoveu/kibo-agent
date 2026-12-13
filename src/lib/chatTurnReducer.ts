@@ -1,5 +1,5 @@
 import { t, type MessageKey, type PluralBase } from "./i18n";
-import type { ChatUsage, Checkpoint, ContextUsage, FileChange, MissCause, Outcome, PendingToolCall, TurnEvent } from "./chat";
+import type { ApprovalMode, ChatUsage, Checkpoint, ContextUsage, FileChange, MissCause, Outcome, PendingToolCall, TurnEvent } from "./chat";
 import type { ImagePart } from "./images";
 import type { McpAnswer, McpQuestion } from "./mcp";
 import type { ProcessInfo } from "./processes";
@@ -87,6 +87,8 @@ export type TurnStatus = "idle" | "running" | "awaitingApproval" | "done" | "can
 export type TurnState = {
   blocks: Block[];
   status: TurnStatus;
+  /** The mode the turn last said it runs under. Said again, it draws no second line. */
+  modeSaid?: ApprovalMode;
   /** The last sequence number applied. Everything at or below it is a replay. */
   lastSeq: number;
   /** Events that arrived early, kept until the gap in front of them is filled. */
@@ -502,6 +504,15 @@ function streamed(state: TurnState, chars: number, now: number): TurnState {
 function applyEvent(state: TurnState, event: TurnEvent, now: number, model?: string): TurnState {
   state = timeStream(state, event, now);
   switch (event.type) {
+    case "approvalMode":
+      // The turn runs without asking, and its transcript says so. A resumed
+      // pass says it again: the same mode is not a second line.
+      if (state.modeSaid === event.payload.mode) return state;
+      return {
+        ...appendNotice(state, { code: event.payload.mode === "full" ? "ui.chat.turn_full" : "ui.chat.turn_auto" }),
+        modeSaid: event.payload.mode,
+      };
+
     case "roundStarted":
       // Nothing to add — but the next prose must not join the previous round's
       // paragraph, so a fresh block is opened by `appendText` keying on the

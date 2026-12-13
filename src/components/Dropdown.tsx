@@ -11,6 +11,8 @@ type Option = {
   value: string;
   label?: string;
   hint?: string;
+  /** A short mark at the row's right edge — the option the app recommends. */
+  badge?: string;
   /** A small mark before the label, as the app's own menus carry (`ChatMenu`). */
   icon?: ReactNode;
   /** Drawn under the option before it, as something that belongs to it. */
@@ -238,6 +240,7 @@ export function Dropdown({ label, title, options, value, onPick, emptyLabel, bel
                     <span className="dropdown-item-label">{opt.label ?? opt.value}</span>
                     {opt.hint && <span className="hint">{opt.hint}</span>}
                   </span>
+                  {opt.badge && <span className="dropdown-item-badge">{opt.badge}</span>}
                   {opt.value === value && <Check className="dropdown-check" size={13} />}
                 </button>
               );
