@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.18.0 — 2026-12-13
+
+- 2026-12-13 The HTTP page is in the app at last: import Postman collections and environments, send a request and read its answer and the history, and run the collection's pre-request and test scripts once you trust them — the page the changelog has described since v0.14.0 was written while its work still waited on a branch — and the API role beside it in Chat, listed while the HTTP client is on
+- 2026-12-13 The page takes a third layout — the request and its answer as tabs of one card — beside side by side and stacked, holds fifteen request tabs with the rest behind the header's «⋯», keeps a request's description as a tab of its own, moves a folder or a request one place up or down among its neighbours, and shows an environment's settings in blocks
 - 2026-12-13 The composer's approval chip has a third mode, Full access: the agent stops asking even about what cannot be undone — deleting a folder, `git reset --hard`, writing to a disk — while a production cluster, a request saved to a collection and a stand that asks for writes still come as a card. Picking it turns the chip red and a toast says what it means; it is never remembered: it ends with the chat or the folder it was turned on in. A review helper never runs under it, and a turn that ran under Auto or Full access says so in its transcript, in the place it started; the menu marks Auto as the recommended mode
 - 2026-12-13 The turn-done sound is Kibo's new one: `task_done.wav` in place of the old chime — a short 48 kHz mono chime, kept in the bundle as it was, so the sound the settings turn on and off is this one
 - 2026-12-13 The working line is Kibo's own puff: a blob that swells, leans and blinks beside the ticking clock (`kibo-puff-12s.svg`, drawn inline), still under «reduce motion» — where the nine beating dots of the grid used to be
