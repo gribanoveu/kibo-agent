@@ -53,12 +53,13 @@
   --amber: #ffcc4d;
   --purple: #da8fff;
 
-  /* Kibo's puff at work: the accent tints it rather than painting it — a light warm top letting go
-     into the artwork's own blue and violet, so the character stays bright on a light card as well as
-     on a dark one. Mixed here, from `--accent` as the theme in effect has it. */
-  --puff-top: color-mix(in srgb, var(--accent) 35%, #ffffff);
-  --puff-mid: color-mix(in srgb, var(--accent) 22%, #96d6ff);
-  --puff-end: color-mix(in srgb, var(--accent) 15%, #ae98f9);
+  /* Kibo's puff at work: the accent tints it rather than painting it. A mix that takes much of the
+     accent goes dark on the light theme, where the accent is the deeper coral, and the blue under it
+     reads grey — so the shares are small: a blush top, then light blue, then light violet, all of
+     them as bright as the artwork's own pastels. `--accent` is the theme in effect's. */
+  --puff-top: color-mix(in srgb, var(--accent) 20%, #ffffff);
+  --puff-mid: color-mix(in srgb, var(--accent) 12%, #96d6ff);
+  --puff-end: color-mix(in srgb, var(--accent) 10%, #ae98f9);
 
   /* The terminal's sixteen ANSI colours (xterm.js reads them as values).
      They are the terminal's own rather than the palette's, so a change to the
