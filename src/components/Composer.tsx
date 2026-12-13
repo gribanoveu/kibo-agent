@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { SendHorizontal, Square, ShieldCheck, ShieldOff, MessageSquare, Bot, BookOpen, CornerDownRight, X } from "lucide-react";
+import { SendHorizontal, Square, ShieldCheck, ShieldOff, Hand, Bot, BookOpen, CornerDownRight, X } from "lucide-react";
 import { AttachImagesButton } from "./AttachImagesButton";
 import { ComposerSettings } from "./ComposerSettings";
 import { Dropdown } from "./Dropdown";
-import { Modal } from "./Modal";
 import { ContextMeter } from "./ContextMeter";
 import { IndexBadge } from "./IndexBadge";
 import { SlashMenu } from "./SlashMenu";
@@ -149,8 +148,6 @@ export function Composer({
   const [text, setText, take] = useChatDraft(draftKey);
   /** The queued row shown whole; the rest are a line each. */
   const [openRow, setOpenRow] = useState<number | null>(null);
-  /** Full access, the one mode the menu does not turn on by itself. */
-  const [confirmFull, setConfirmFull] = useState(false);
   /** A send waiting for a picture to be read: a second Enter is the same message, not a copy of it. */
   const waiting = useRef(false);
   /** `blocked` as of the latest render: a message already being assembled must
@@ -570,12 +567,11 @@ export function Composer({
             />
           </span>
           {/* Who agrees before an edit or a command, at the row a turn starts
-              from. The chip names the state and draws it: a green shield while
-              the agent runs on its own — the classifier still holding the
-              unrecoverable back — a speech bubble while every change is put to
-              the reader, and an open shield, in red, when nothing is held back
-              at all. The menu holds the three sentences, each with its price;
-              the last one is not taken from the menu alone. */}
+              from. The chip names the state and draws it: a raised hand while
+              every change is put to the reader, a green shield while the agent
+              runs on its own — the classifier still holding the unrecoverable
+              back — and an open shield, in red, when nothing is held back at
+              all. The menu holds the three sentences, each with its price. */}
           <span className={`composer-approve${approvalMode === "ask" ? "" : ` ${approvalMode}`}`} data-tour="approve">
             <Dropdown
               right
@@ -583,7 +579,7 @@ export function Composer({
               heading={t("ui.composer.panel.approval")}
               label={
                 <span className="composer-chip-icon">
-                  {approvalMode === "full" ? <ShieldOff size={14} /> : approvalMode === "auto" ? <ShieldCheck size={14} /> : <MessageSquare size={14} />}
+                  {approvalMode === "full" ? <ShieldOff size={14} /> : approvalMode === "auto" ? <ShieldCheck size={14} /> : <Hand size={14} />}
                   {t(`ui.composer.approval.${approvalMode}`)}
                 </span>
               }
@@ -593,36 +589,9 @@ export function Composer({
                 { value: "auto", label: t("ui.composer.unattended"), hint: t("ui.composer.unattended.hint") },
                 { value: "full", label: t("ui.composer.approval.full"), hint: t(folderOpen ? "ui.composer.approval.full.hint" : "ui.composer.approval.full.needs_folder"), disabled: !folderOpen },
               ]}
-              onPick={(picked) => {
-                if (picked === "full") setConfirmFull(true);
-                else onApprovalMode(picked as ApprovalMode);
-              }}
+              onPick={(picked) => onApprovalMode(picked as ApprovalMode)}
             />
           </span>
-          <Modal
-            open={confirmFull}
-            title={t("ui.composer.approval.full.confirm")}
-            onClose={() => setConfirmFull(false)}
-            footer={
-              <>
-                <button type="button" className="btn btn-ghost" onClick={() => setConfirmFull(false)}>
-                  {t("ui.common.cancel")}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => {
-                    setConfirmFull(false);
-                    onApprovalMode("full");
-                  }}
-                >
-                  {t("ui.composer.approval.full.confirm.ok")}
-                </button>
-              </>
-            }
-          >
-            {t("ui.composer.approval.full.confirm.body")}
-          </Modal>
           {/* Last, where the hand already is: the microphone stands beside the
               button that sends, and the state chips sit to their left. */}
           {dictate && <DictateButton dictation={dictation} />}

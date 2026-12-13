@@ -299,26 +299,15 @@ describe("the permission menu", () => {
     expect(picked).toEqual(["ask"]);
   });
 
-  /// Full access is not taken from the menu alone: the menu asks, the dialog
-  /// says what it means, and only its button turns it on.
-  test("full access is turned on in a dialog, not from the menu", () => {
+  /// Full access is the one mode the menu does not hide: its own hint says
+  /// what it means, and the chip that follows says it is on.
+  test("picking full access turns it on", () => {
     const picked: ApprovalMode[] = [];
     composer("agent", () => {}, "ask", (mode) => picked.push(mode));
 
     openMenu();
     fireEvent.click(screen.getByRole("option", { name: /Full access/ }));
-    expect(picked).toEqual([]);
-    expect(screen.getByRole("dialog", { name: "Full access?" }).textContent).toContain("git reset --hard");
-
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(picked).toEqual([]);
-    expect(screen.queryByRole("dialog", { name: "Full access?" })).toBeNull();
-
-    openMenu();
-    fireEvent.click(screen.getByRole("option", { name: /Full access/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Turn on full access" }));
     expect(picked).toEqual(["full"]);
-    expect(screen.queryByRole("dialog", { name: "Full access?" })).toBeNull();
   });
 
   /// Without a folder there is nothing to lose, and the backend would refuse
@@ -333,13 +322,12 @@ describe("the permission menu", () => {
     expect(full.textContent).toContain("Open a folder first");
     fireEvent.click(full);
     expect(picked).toEqual([]);
-    expect(screen.queryByRole("dialog", { name: "Full access?" })).toBeNull();
   });
 
   /// The chip says which policy is in force before anything is opened: the word
-  /// of the state, and an icon that is the second word of it — a shield while
-  /// the agent runs on its own, the classifier still holding the unrecoverable
-  /// back, a speech bubble while every change is put to the reader, and an open
+  /// of the state, and an icon that is the second word of it — a raised hand
+  /// while every change is put to the reader, a shield while the agent runs on
+  /// its own, the classifier still holding the unrecoverable back, and an open
   /// shield when nothing is held back.
   test("the chip is the state", () => {
     const chip = () => document.querySelector(".composer-approve .chip");
@@ -347,7 +335,7 @@ describe("the permission menu", () => {
     const word = () => document.querySelector(".composer-approve .composer-chip-icon")?.textContent;
 
     const first = composer("agent", () => {}, "ask");
-    expect(icon()?.contains("lucide-message-square")).toBe(true);
+    expect(icon()?.contains("lucide-hand")).toBe(true);
     expect(word()).toBe("Will ask");
     first.unmount();
 
