@@ -544,7 +544,7 @@ describe("the loop guard", () => {
 
 describe("the mode a turn ran under", () => {
   /// The turn that runs without asking says so, and which of the two it was:
-  /// Auto still asked about what cannot be undone, Full access did not.
+  /// Auto still asks about what cannot be undone, Full access does not.
   test("Auto and Full access each say so in a notice", () => {
     seq = 0;
     const state = run([
@@ -554,9 +554,25 @@ describe("the mode a turn ran under", () => {
 
     expect(kinds(state)).toEqual(["notice", "notice"]);
     expect(text(state, "notice")).toEqual([
-      "Auto — the agent ran this turn without asking",
-      "Full access — nothing asked in this turn, not even what cannot be undone",
+      "Auto — from here the agent runs without asking, except what cannot be undone",
+      "Full access — from here nothing asks, not even what cannot be undone",
     ]);
+  });
+
+  /// A turn resumed after a card says its mode again, for the chip may have
+  /// moved while the card was up. The same mode is not a second line; a
+  /// different one is.
+  test("the same mode said again in one turn draws no second line", () => {
+    seq = 0;
+    const state = run([
+      ev({ type: "approvalMode", payload: { mode: "auto" }, round: 0 }),
+      ev({ type: "delta", payload: { delta: "working" } }),
+      ev({ type: "approvalMode", payload: { mode: "auto" }, round: 2 }),
+      ev({ type: "approvalMode", payload: { mode: "full" }, round: 2 }),
+    ]);
+
+    expect(kinds(state)).toEqual(["notice", "message", "notice"]);
+    expect(text(state, "notice")).toHaveLength(2);
   });
 });
 

@@ -589,9 +589,11 @@ fn run(
     let events = Events::new(turn.events, event_seq);
     let mut pass = Pass::default();
 
-    // The turn that runs without asking says so in its transcript — first, and
-    // once: a resumed pass is the same turn carrying on.
-    if resume.is_none() && turn.approval.skip_all {
+    // The mode is said at the start of every pass that does not ask. A resumed
+    // pass says it again, because the chip may have moved while the card was
+    // up and the rest of the turn runs under what it says now; the window
+    // keeps the last one said and draws a line only when it is not the same.
+    if turn.approval.skip_all {
         events.emit(state.round, None, ChatEventPayload::ApprovalMode { mode: turn.approval.mode() });
     }
 

@@ -362,7 +362,8 @@ pub struct ChatTurnEvent {
 #[serde(tag = "type", content = "payload", rename_all = "camelCase")]
 pub enum ChatEventPayload {
     /// The mode the turn runs under, when it is not Ask: Auto, or Full access.
-    /// First in the turn and once — a resumed pass continues the same turn.
+    /// Said at the start of a pass — before the first round of a new turn, and
+    /// again by a resumed one, whose chip may have moved while the card was up.
     ApprovalMode { mode: crate::domain::tools::ApprovalMode },
     /// One chunk of answer text.
     Delta { delta: String },
