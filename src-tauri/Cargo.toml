@@ -117,7 +117,7 @@ fs4 = { version = "1.1.0", default-features = false }
 # (`sync`) since every call here runs on `spawn_blocking`. Its TLS is rustls on
 # ring, as `kube`'s is; `mongodb+srv://` needs its DNS resolver (a default).
 mongodb = { version = "3.9.1", features = ["sync"] }
-# The Kafka page (`docs/54-kafka.md`): a pure-Rust client, its TLS on ring as
+# The Kafka page (`docs/80-kafka.md`): a pure-Rust client, its TLS on ring as
 # `mongodb`'s and `kube`'s are; `rdkafka` would need a C toolchain.
 krafka = { version = "0.29.0", default-features = false, features = ["ring"] }
 rquickjs = "0.14"

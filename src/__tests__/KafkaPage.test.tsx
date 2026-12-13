@@ -49,6 +49,9 @@ let producePartition = 0;
 /** Answers held back, so two reads can come home out of order. */
 let holdMessages = false;
 const held: ((answer: unknown) => void)[] = [];
+/** `kafka_live_start` held back, so the channel can speak first. */
+let holdLiveStart = false;
+const heldLive: ((id: string) => void)[] = [];
 
 mock.module("@tauri-apps/api/core", () => ({
   /** The wrapper hands a channel to the command; the test pushes a tick into it. */
@@ -78,7 +81,7 @@ mock.module("@tauri-apps/api/core", () => ({
           ],
         });
       case "kafka_live_start":
-        return Promise.resolve("live-1");
+        return holdLiveStart ? new Promise<string>((resolve) => heldLive.push(resolve)) : Promise.resolve("live-1");
       case "kafka_live_stop":
         return Promise.resolve(null);
       case "kafka_connection_delete":
@@ -133,6 +136,8 @@ afterEach(() => {
   liveChannels.length = 0;
   holdMessages = false;
   held.length = 0;
+  holdLiveStart = false;
+  heldLive.length = 0;
 });
 
 const sent = (command: string) => calls.filter((call) => call.command === command);
@@ -452,6 +457,23 @@ describe("the Kafka page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send", exact: true }));
 
     expect(await screen.findByText(/not in this window/)).toBeTruthy();
+  });
+
+  test("a live read refused before its start answered leaves the chip off", async () => {
+    holdLiveStart = true;
+    render(<KafkaPage />);
+    fireEvent.click(await screen.findByText("orders"));
+    fireEvent.click(await screen.findByRole("button", { name: "Live" }));
+    await waitFor(() => expect(liveChannels).toHaveLength(1));
+    // A closed port refuses at once: the channel speaks before invoke answers.
+    act(() => liveChannels[0].onmessage?.({ messages: [], more: 0, failed: "the live read: broker went quiet" }));
+    expect(await screen.findByText(/broker went quiet/)).toBeTruthy();
+    act(() => heldLive.shift()?.("live-1"));
+    // The start comes home over a read that is over: the chip stays off, and
+    // the handle it handed back is stopped rather than kept.
+    await waitFor(() => expect(sent("kafka_live_stop")).toHaveLength(1));
+    expect(sent("kafka_live_stop")[0].args.id).toBe("live-1");
+    expect((screen.getByRole("button", { name: "Live" }) as HTMLButtonElement).getAttribute("aria-pressed")).toBe("false");
   });
 
   test("leaving the topic ends its live read", async () => {

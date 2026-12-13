@@ -89,10 +89,14 @@ export function useKafkaTopic({ connection, topic }: { connection: string; topic
     setSent(null);
     setError(null);
     setStarting(true);
+    // A refusal can reach the channel before the start answers — a closed port
+    // answers at once: the chip must not come up over a read that is over.
+    let endedEarly = false;
     try {
       const id = await kafkaLiveStart(connection, { topic: topic.name, partitions, from: null }, (batch: LiveBatch) => {
         // The read says its own end, on the channel it has been reporting to.
         if (batch.failed) {
+          endedEarly = true;
           liveId.current = null;
           setLiving(false);
           setError(batch.failed);
@@ -107,9 +111,9 @@ export function useKafkaTopic({ connection, topic }: { connection: string; topic
           more: false,
         }));
       });
-      if (gone.current) {
-        // The tab went while the start was in flight: nothing may be left
-        // reading a cluster this window no longer shows.
+      if (gone.current || endedEarly) {
+        // The tab went, or the read ended, while the start was in flight:
+        // nothing may be left reading a cluster this window no longer shows.
         void kafkaLiveStop(id);
         return;
       }

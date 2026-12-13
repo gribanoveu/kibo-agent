@@ -401,7 +401,12 @@ pub fn scan(clients: &KafkaClients, connection: &Connection, spec: &ScanSpec) ->
     let logs = watermarks(&kafka, topic, &partitions)?;
     // Without `from` a scan starts at the oldest record still stored: from the
     // end it would find nothing by construction.
-    let starts: Vec<(i32, Option<i64>)> = logs.iter().map(|&(partition, earliest, latest)| (partition, Some(spec.from.map_or(earliest, |offset| offset.clamp(earliest, latest))))).collect();
+    // `earliest.min(latest)` and the other way round: a watermark that moved
+    // backwards makes the two bounds cross, and `clamp` panics on that.
+    let starts: Vec<(i32, Option<i64>)> = logs
+        .iter()
+        .map(|&(partition, earliest, latest)| (partition, Some(spec.from.map_or(earliest, |offset| offset.clamp(earliest.min(latest), earliest.max(latest))))))
+        .collect();
     let ends: Vec<(i32, i64)> = logs.iter().map(|&(partition, _, latest)| (partition, latest)).collect();
     let scanned_partitions: Vec<i32> = logs.iter().map(|(partition, _, _)| *partition).collect();
     let budget = REQUEST_TIMEOUT + scan_time(logs.len());

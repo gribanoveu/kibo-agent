@@ -359,7 +359,10 @@ impl ReadSpec {
 /// past the end into a readable answer instead of a broker's complaint.
 pub fn starting(from: Option<i64>, earliest: i64, latest: i64, count: usize) -> i64 {
     match from {
-        Some(offset) => offset.clamp(earliest, latest),
+        // A watermark that moved backwards — retention between the two answers,
+        // an unclean leader — leaves earliest past latest, and `clamp` panics
+        // when its bounds are that way round: the range it spans is the answer.
+        Some(offset) => offset.clamp(earliest.min(latest), earliest.max(latest)),
         None => latest.saturating_sub(count as i64).max(earliest),
     }
 }
@@ -1598,6 +1601,10 @@ mod tests {
         let partition = PartitionView { partition: 0, leader: None, replicas: vec![], in_sync: vec![], earliest: 100, latest: 90 };
         assert_eq!(partition.stored(), 0);
         assert_eq!(starting(None, partition.earliest, partition.latest, 5), 100);
+        // And a read from an offset there is answered rather than a panic.
+        assert_eq!(starting(Some(0), partition.earliest, partition.latest, 5), 90);
+        assert_eq!(starting(Some(95), partition.earliest, partition.latest, 5), 95);
+        assert_eq!(starting(Some(500), partition.earliest, partition.latest, 5), 100);
         let topic = TopicView { name: "one".into(), internal: false, partitions: vec![partition] };
         assert_eq!(topic.describe(), "one — 1 partition, 0 records");
     }

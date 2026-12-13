@@ -169,14 +169,29 @@ fn read(servers: &dyn KafkaServers, open: &[ConnectionView], args: &KafkaArgs) -
     }
 }
 
-/// The partitions a window read, and what was left out of the list asked for:
+/// The partitions a read took, and what was left out of the list asked for:
 /// a topic of a hundred and twenty partitions is not one answer, and a model
 /// that asked for all of them has to be told which twenty it got.
-fn partitions_read(read: &[i32], asked: &[i32]) -> String {
-    if asked.len() <= kafka::MAX_READ_PARTITIONS {
-        return numbers(read);
+fn partitions_read(read: &[i32], asked: &[i32], in_topic: Option<usize>) -> String {
+    if asked.len() > kafka::MAX_READ_PARTITIONS {
+        return format!("{}, the first {} of {} asked for", numbers(read), kafka::MAX_READ_PARTITIONS, asked.len());
     }
-    format!("{}, the first {} of {} asked for", numbers(read), kafka::MAX_READ_PARTITIONS, asked.len())
+    match in_topic {
+        Some(all) if all > read.len() => format!("{}, the first {} of {} in the topic", numbers(read), read.len(), all),
+        _ => numbers(read),
+    }
+}
+
+/// The partitions a read took, asked of the broker only where the answer cannot
+/// tell a topic of twenty partitions from a topic of thirty: nothing named and
+/// the ceiling's worth read. A topic card that cannot be read costs the note,
+/// not the answer.
+fn partitions_taken(servers: &dyn KafkaServers, connection: &ConnectionView, topic: &str, asked: &[i32], read: &[i32]) -> String {
+    let in_topic = match asked.is_empty() && read.len() >= kafka::MAX_READ_PARTITIONS {
+        true => servers.topic(&connection.id, topic).ok().map(|detail| detail.topic.partitions.len()),
+        false => None,
+    };
+    partitions_read(read, asked, in_topic)
 }
 
 /// A window of the topic: the last `count` records, or those from an offset.
@@ -192,7 +207,7 @@ fn window(servers: &dyn KafkaServers, connection: &ConnectionView, topic: &str, 
         "{} messages of \"{topic}\" on {} — partitions {}",
         messages.len(),
         connection.name,
-        partitions_read(&page.partitions, partitions)
+        partitions_taken(servers, connection, topic, partitions, &page.partitions)
     );
     if let Some(from) = args.from {
         text.push_str(&format!(", from offset {from}"));
@@ -228,7 +243,7 @@ fn scanned(servers: &dyn KafkaServers, connection: &ConnectionView, topic: &str,
         "Scanned {} records of \"{topic}\" on {} for key \"{key}\" — partitions {}",
         page.scanned,
         connection.name,
-        partitions_read(&page.partitions, partitions)
+        partitions_taken(servers, connection, topic, partitions, &page.partitions)
     );
     if let Some(from) = args.from {
         text.push_str(&format!(", from offset {from}"));
@@ -434,6 +449,8 @@ mod tests {
         scanned: Vec<Message>,
         scanned_count: usize,
         scan_more: bool,
+        /// A topic wider than one read takes, when the test wants one.
+        wide: Option<usize>,
         failed: Option<KafkaError>,
         asked: Mutex<Vec<String>>,
     }
@@ -481,7 +498,7 @@ mod tests {
             self.ask(format!("topic {connection} {name}"));
             self.answer()?;
             Ok(TopicDetail {
-                topic: topic(name, 2),
+                topic: topic(name, self.wide.unwrap_or(2)),
                 configs: vec![ConfigView { name: "retention.ms".into(), value: "604800000".into() }],
             })
         }
@@ -493,7 +510,12 @@ mod tests {
             // broker does not describe.
             let clamped = spec.clamped();
             let partitions = match clamped.partitions.is_empty() {
-                true => vec![0, 1],
+                // A wide topic: the service hands the ceiling's worth, as the
+                // client's `read_partitions` does.
+                true => match self.wide {
+                    Some(_) => (0..kafka::MAX_READ_PARTITIONS as i32).collect(),
+                    None => vec![0, 1],
+                },
                 false => clamped.partitions,
             };
             Ok(MessagePage { messages: self.messages.clone(), partitions, more: self.more })
@@ -503,7 +525,10 @@ mod tests {
             self.answer()?;
             let clamped = spec.partitions.clone();
             let partitions = match clamped.is_empty() {
-                true => vec![0, 1],
+                true => match self.wide {
+                    Some(_) => (0..kafka::MAX_READ_PARTITIONS as i32).collect(),
+                    None => vec![0, 1],
+                },
                 false => clamped,
             };
             Ok(ScanPage {
@@ -681,6 +706,37 @@ mod tests {
         // The whole log read and nothing in it: said plainly, without a ceiling.
         let fake = Fake { scanned_count: 12, scan_more: false, ..servers() };
         assert!(said(run(fake, json!({ "op": "read", "topic": "orders", "key": "user-1" })).0).ends_with("— that is everything stored on those partitions."));
+    }
+
+    /// A read that asked for all partitions of a wide topic says which twenty
+    /// it got: "no records in that window" over 20 of 30 reads as an empty
+    /// topic, and the model acts on that.
+    #[test]
+    fn a_read_of_all_partitions_of_a_wide_topic_says_what_it_left_out() {
+        let (result, asked) = run(Fake { wide: Some(30), ..servers() }, json!({"op": "read", "topic": "orders"}));
+        let text = said(result);
+        assert!(text.contains("the first 20 of 30 in the topic"), "{text}");
+        assert!(asked.iter().any(|a| a == "topic c1 orders"), "{asked:?}");
+    }
+
+    /// The same for a scan by key, which is the other place an empty `partitions`
+    /// meets the ceiling.
+    #[test]
+    fn a_scan_of_all_partitions_of_a_wide_topic_says_what_it_left_out() {
+        let scanned = Fake { wide: Some(30), scanned_count: 7, scanned: vec![record(0, 5, "user-1", b"x")], ..servers() };
+        let (result, _) = run(scanned, json!({"op": "read", "topic": "orders", "key": "user-1"}));
+        let text = said(result);
+        assert!(text.contains("the first 20 of 30 in the topic"), "{text}");
+    }
+
+    /// A topic that fitted the ceiling is named as it stands — and the broker is
+    /// asked nothing beyond the read itself.
+    #[test]
+    fn a_read_of_all_partitions_of_a_narrow_topic_asks_nothing_more() {
+        let (result, asked) = run(servers(), json!({"op": "read", "topic": "orders"}));
+        let text = said(result);
+        assert!(!text.contains("the first 20"), "{text}");
+        assert!(!asked.iter().any(|a| a.starts_with("topic ")), "{asked:?}");
     }
 
     #[test]
