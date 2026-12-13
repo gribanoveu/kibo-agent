@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-13 The turn-done sound is Kibo's new one: `task_done.wav` in place of the old chime — a short 48 kHz mono chime, kept in the bundle as it was, so the sound the settings turn on and off is this one
+
 - 2026-12-13 The working line is Kibo's own puff: a blob that swells, leans and blinks beside the ticking clock (`kibo-puff-12s.svg`, drawn inline), still under «reduce motion» — where the nine beating dots of the grid used to be
 
 - 2026-12-12 In the API page's tabs layout the answer's tabs go into the card header's «⋯» as the request's already did — Response, Headers and Tests stay on one line and come back when the window has room, instead of wrapping to a second line, and in that menu the names stand in one column with a row's count or dot in a slot of its own — and a long address scrolls while a selection is dragged past its edge: the field moves under the pointer, a few pixels a frame, and the selection stays the browser's own, where writing it by hand came back from the wrong end
