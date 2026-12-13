@@ -59,6 +59,12 @@ impl ApprovalPolicy {
         }
     }
 
+    /// The same policy with Full access taken off: what a helper with no card
+    /// to answer runs under, whatever the calling turn's chip says.
+    pub fn without_full_access(&self) -> Self {
+        Self { full_access: false, ..self.clone() }
+    }
+
     /// `risky` is the call's own verdict. Every tool here answers it with
     /// [`ToolName::is_mutating`]; `runCommand` will answer it by looking at the
     /// command line. Passing it in rather than deriving it keeps this gate the

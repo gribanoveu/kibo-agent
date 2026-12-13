@@ -525,7 +525,12 @@ pub(super) fn run_review(
         Failed(String),
     }
     let kit = HelperKit::of(turn, "review")?;
-    let (agents, id, outcome) = run_helper(&kit, Live::of(turn), Some(progress), brief, None, ConversationMode::Review, Some(Arc::clone(&desk)), turn.approval, call)?;
+    // Review never runs under Full access, whatever the calling turn's chip
+    // says: a helper has no card to answer, and what would ask is refused
+    // before it runs (`preflight`) — so nothing past undoing may pass as
+    // "not asking".
+    let approval = turn.approval.without_full_access();
+    let (agents, id, outcome) = run_helper(&kit, Live::of(turn), Some(progress), brief, None, ConversationMode::Review, Some(Arc::clone(&desk)), &approval, call)?;
     let (state, answer, close) = match outcome {
         Ok(ChatStreamOutcome::Done(done)) if done.limit_reached.is_some() => (AgentState::Done, Some(done.result.text), Close::Rounds),
         Ok(ChatStreamOutcome::Done(done)) => (AgentState::Done, Some(done.result.text), Close::Clean),

@@ -467,3 +467,31 @@ fn a_review_out_of_rounds_keeps_its_findings() {
         .collect();
     assert!(line.contains("— 1 finding — ran out of rounds before it finished"), "{line}");
 }
+
+/// A review is capped at Auto, whatever the calling turn runs under: it has
+/// nobody to answer a card, so what would ask is refused — and under a Full
+/// access caller a command past undoing is refused too, and stays unrun.
+#[test]
+fn a_review_under_full_access_refuses_what_cannot_be_undone() {
+    let mut h = harness(
+        "review-full-access",
+        vec![
+            asks(vec![wants("x1", "runCommand", r#"{"command":"rm -rf victim"}"#)]),
+            text("Done."),
+        ],
+    );
+    h.approval.full_access = true;
+    git2::Repository::init(&h.root).unwrap();
+    std::fs::write(h.root.join("a.rs"), "let x = y / 0;\n").unwrap();
+    std::fs::write(h.root.join("victim"), "keep\n").unwrap();
+    let (brief, desk, range) = review_parts(&h.root);
+
+    let result = h.run(|turn| {
+        let progress = command_output_sink(turn.events, 0, "r1");
+        run_review(turn, &brief, desk, range, &progress, "r1")
+    });
+
+    let ToolResult::Reviewed { text, .. } = result.expect("a review result, never an error now") else { panic!("expected a review result") };
+    assert!(h.root.join("victim").exists(), "the command past undoing was refused, not run");
+    assert_eq!(text, "Done.", "the review went on from the refusal");
+}
