@@ -133,7 +133,8 @@ impl Feature {
                 summary: "A Kafka page: your clusters' topics, their partitions and watermarks, and a topic's messages.",
                 description: "A Kafka page in the spirit of Kafka UI: your clusters' topics with their partitions, replicas, \
                     in-sync copies, watermarks and the configs that matter. Connection passwords are sealed on this \
-                    computer as the API keys are, and the window never sees one.",
+                    computer as the API keys are, and the window never sees one. The agent reads the connections you \
+                    open to it — finds a topic by part of its name, reads its messages — and writes nothing.",
                 enabled_by_default: false,
                 tools: &[ToolName::Kafka],
                 data: Some("kafka_connections.enc"),

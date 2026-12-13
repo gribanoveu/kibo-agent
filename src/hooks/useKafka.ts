@@ -13,12 +13,13 @@ import {
   type TopicDetail,
   type TopicView,
 } from "../lib/kafka";
+import { errorText } from "../lib/i18n";
 
 /** How long a keystroke waits before the broker is asked for the list again. */
 const SEARCH_PAUSE = 300;
 
-/** A failure, as one sentence: the backend already writes them for a person. */
-const said = (error: unknown) => String(error);
+/** A failure as the window reads it: the backend's code in the interface's language. */
+const said = (error: unknown) => errorText(error);
 
 /**
  * The Kafka page's state: the connections, the open one, its topics and the

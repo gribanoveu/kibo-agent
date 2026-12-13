@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { kafkaLiveStart, kafkaLiveStop, kafkaMessages, kafkaProduce, type LiveBatch, type MessageView, type ProduceSpec, type ReadPage, type TopicView } from "../lib/kafka";
+import { errorText, t } from "../lib/i18n";
 
 /** How many messages one answer carries, as the buttons offer them. */
 export const COUNTS = [20, 50, 100];
@@ -44,12 +45,12 @@ export function useKafkaTopic({ connection, topic }: { connection: string; topic
       setOpened(null);
       try {
         const text = at.trim();
-        if (text !== "" && !/^\d+$/.test(text)) throw new Error("an offset is a whole number, or nothing");
+        if (text !== "" && !/^\d+$/.test(text)) throw new Error(t("ui.kafka.offset_whole"));
         const offset = text === "" ? null : Number(text);
         const answer = await kafkaMessages(connection, { topic: topic.name, partitions: chosen, from: offset, count: howMany });
         if (mine === asking.current) setPage(answer);
       } catch (failure) {
-        if (mine === asking.current) setError(String(failure));
+        if (mine === asking.current) setError(errorText(failure));
       } finally {
         if (mine === asking.current) setReading(false);
       }
@@ -115,7 +116,7 @@ export function useKafkaTopic({ connection, topic }: { connection: string; topic
       liveId.current = id;
       setLiving(true);
     } catch (failure) {
-      setError(String(failure));
+      setError(errorText(failure));
     } finally {
       setStarting(false);
     }
@@ -130,17 +131,13 @@ export function useKafkaTopic({ connection, topic }: { connection: string; topic
       // partition's, and saying "sent" over a list that cannot hold it reads as
       // a lie.
       const seen = partitions.length === 0 || partitions.includes(written.partition);
-      setSent(
-        seen
-          ? `Sent to partition ${written.partition} at offset ${written.offset}.`
-          : `Sent to partition ${written.partition} at offset ${written.offset} — not in this window; read that partition to see it.`,
-      );
+      setSent(seen ? t("ui.kafka.sent", written) : t("ui.kafka.sent_elsewhere", written));
       // A live read shows the record when it lands; a read here would replace
       // what it has gathered.
       if (!liveId.current) void read("", count, partitions);
       return null;
     } catch (failure) {
-      return String(failure);
+      return errorText(failure);
     }
   };
 

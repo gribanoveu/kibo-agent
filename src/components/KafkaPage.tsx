@@ -10,6 +10,7 @@ import { Dropdown } from "./Dropdown";
 import { useKafka } from "../hooks/useKafka";
 import { COUNTS, LIVE_PARTITIONS, useKafkaTopic } from "../hooks/useKafkaTopic";
 import { valueText, TOPIC_PAGE, type Connection, type ConnectionView, type GroupList, type MessageView, type ProduceSpec, type SaslMechanism, type TopicDetail, type TopicView } from "../lib/kafka";
+import { useT, type MessageKey, type PluralBase } from "../lib/i18n";
 
 /** A connection as the form edits it: the password apart, so an empty one can mean "keep". */
 type Draft = {
@@ -27,10 +28,10 @@ type Draft = {
   agent: boolean;
 };
 
-const MECHANISMS: { value: SaslMechanism; label: string; hint: string }[] = [
-  { value: "scramSha512", label: "SCRAM-SHA-512", hint: "The usual choice for a modern cluster" },
-  { value: "scramSha256", label: "SCRAM-SHA-256", hint: "Older clusters and some managed ones" },
-  { value: "plain", label: "PLAIN", hint: "Sends the password to the broker as it is — only over TLS" },
+const MECHANISMS: { value: SaslMechanism; label: string; hint: MessageKey }[] = [
+  { value: "scramSha512", label: "SCRAM-SHA-512", hint: "ui.kafka.mechanism_sha512" },
+  { value: "scramSha256", label: "SCRAM-SHA-256", hint: "ui.kafka.mechanism_sha256" },
+  { value: "plain", label: "PLAIN", hint: "ui.kafka.mechanism_plain" },
 ];
 
 const blank = (): Draft => ({
@@ -74,9 +75,8 @@ const toConnection = (draft: Draft): Connection => ({
   agent: draft.agent,
 });
 
-const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
-
 export function KafkaPage() {
+  const t = useT();
   const kafka = useKafka();
   const [editing, setEditing] = useState<Draft | null>(null);
   const [dropping, setDropping] = useState<ConnectionView | null>(null);
@@ -84,7 +84,7 @@ export function KafkaPage() {
 
   return (
     <Page
-      title="Kafka"
+      title={t("ui.page.kafka")}
       bar={
         kafka.connections.length > 0 && (
           <>
@@ -92,24 +92,24 @@ export function KafkaPage() {
               label={
                 <span className="kafka-connection-label">
                   <Radio size={14} />
-                  {open?.name ?? "Connection"}
+                  {open?.name ?? t("ui.kafka.connection")}
                 </span>
               }
               title={open?.brokers}
-              heading="Connection"
+              heading={t("ui.kafka.connection")}
               options={kafka.connections.map((connection) => ({ value: connection.id, label: connection.name, hint: connection.brokers }))}
               value={kafka.selected ?? ""}
               onPick={kafka.select}
               below
             />
             {open && (
-              <button type="button" className="btn btn-ghost" title="Change this connection" onClick={() => setEditing(fromSaved(open))}>
-                <Pencil size={13} /> Edit
+              <button type="button" className="btn btn-ghost" title={t("ui.kafka.change_connection")} onClick={() => setEditing(fromSaved(open))}>
+                <Pencil size={13} /> {t("ui.kafka.edit")}
               </button>
             )}
-            <button type="button" className="btn btn-ghost" title="New connection" onClick={() => setEditing(blank())}>
+            <button type="button" className="btn btn-ghost" title={t("ui.kafka.new_connection")} onClick={() => setEditing(blank())}>
               <Plus size={14} />
-              Connection
+              {t("ui.kafka.connection")}
             </button>
 
           </>
@@ -130,12 +130,11 @@ export function KafkaPage() {
             icon={KafkaIcon}
             action={
               <button type="button" className="btn btn-primary" onClick={() => setEditing(blank())}>
-                <Plus size={14} /> Add connection
+                <Plus size={14} /> {t("ui.kafka.add_connection")}
               </button>
             }
           >
-            No connections yet. Add one with the brokers of a cluster, and a login if it wants one — the password is sealed on this computer as the API keys
-            are, and this window never sees it again.
+            {t("ui.kafka.no_connections")}
           </PageEmpty>
         )}
 
@@ -147,10 +146,10 @@ export function KafkaPage() {
               </h2>
               <span className="kafka-spacer" />
               <span className="kafka-tags">
-                {open.readOnly && <span className="kafka-tag">read-only</span>}
+                {open.readOnly && <span className="kafka-tag">{t("ui.kafka.tag_read_only")}</span>}
                 {open.tls && <span className="kafka-tag">TLS</span>}
-                {open.login && <span className="kafka-tag">{open.login.mechanism === "plain" ? "PLAIN" : "SCRAM"}</span>}
-                {open.agent && <span className="kafka-tag kafka-tag-agent">agent</span>}
+                {open.login && <span className="kafka-tag">{open.login.mechanism === "plain" ? t("ui.kafka.tag_plain") : t("ui.kafka.tag_scram")}</span>}
+                {open.agent && <span className="kafka-tag kafka-tag-agent">{t("ui.kafka.tag_agent")}</span>}
               </span>
             </header>
 
@@ -163,20 +162,20 @@ export function KafkaPage() {
                   <input
                     type="search"
                     value={kafka.search}
-                    aria-label="Find a topic"
-                    placeholder="Find a topic by part of its name"
+                    aria-label={t("ui.kafka.find_topic")}
+                    placeholder={t("ui.kafka.find_topic_hint")}
                     onChange={(event) => kafka.setSearch(event.target.value)}
                   />
                   {kafka.reading && (
                     <span className="kafka-quiet" role="status">
-                      Reading…
+                      {t("ui.kafka.reading")}
                     </span>
                   )}
                   <button
                     type="button"
                     className="kafka-icon-button"
-                    title="Read the topics again — a new one appears now, not in two minutes"
-                    aria-label="Read the topics again"
+                    title={t("ui.kafka.refresh_title")}
+                    aria-label={t("ui.kafka.refresh")}
                     disabled={kafka.reading}
                     onClick={() => kafka.refresh()}
                   >
@@ -186,16 +185,16 @@ export function KafkaPage() {
 
                 <div className="kafka-topics">
                   {kafka.topics.length === 0 && !kafka.reading && !kafka.error && (
-                    <p className="kafka-quiet">{kafka.search.trim() ? "No topic answers that." : "This cluster has no topics."}</p>
+                    <p className="kafka-quiet">{kafka.search.trim() ? t("ui.kafka.no_topic_match") : t("ui.kafka.no_topics")}</p>
                   )}
 
                   {kafka.topics.length > 0 && (
                     <table className="kafka-table">
                       <thead>
                         <tr>
-                          <th scope="col">Topic</th>
-                          <th scope="col">Partitions</th>
-                          <th scope="col">Records</th>
+                          <th scope="col">{t("ui.kafka.topic")}</th>
+                          <th scope="col">{t("ui.kafka.partitions")}</th>
+                          <th scope="col">{t("ui.kafka.records")}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -215,7 +214,7 @@ export function KafkaPage() {
                     </table>
                   )}
 
-                  {kafka.topics.length === 0 && kafka.total > 0 && <p className="kafka-quiet">Nothing on this page — go back a page.</p>}
+                  {kafka.topics.length === 0 && kafka.total > 0 && <p className="kafka-quiet">{t("ui.kafka.empty_page")}</p>}
 
                   {kafka.groups && <Groups list={kafka.groups} open={kafka.group} onOpen={kafka.openGroup} />}
                 </div>
@@ -223,10 +222,10 @@ export function KafkaPage() {
                 {kafka.total > TOPIC_PAGE && (
                   <div className="kafka-pager">
                     <button type="button" className="btn btn-ghost" disabled={kafka.pageAt === 0 || kafka.reading} onClick={() => kafka.setPage(kafka.pageAt - 1)}>
-                      ‹ Previous
+                      {t("ui.kafka.previous")}
                     </button>
                     <span className="kafka-quiet">
-                      {`${count(kafka.total, "topic")} — ${kafka.pageAt * TOPIC_PAGE + 1}–${kafka.pageAt * TOPIC_PAGE + kafka.topics.length} shown`}
+                      {`${t("ui.kafka.topics.count" as PluralBase, { count: kafka.total })} — ${kafka.pageAt * TOPIC_PAGE + 1}–${kafka.pageAt * TOPIC_PAGE + kafka.topics.length} ${t("ui.kafka.shown")}`}
                     </span>
                     <button
                       type="button"
@@ -234,7 +233,7 @@ export function KafkaPage() {
                       disabled={(kafka.pageAt + 1) * TOPIC_PAGE >= kafka.total || kafka.reading}
                       onClick={() => kafka.setPage(kafka.pageAt + 1)}
                     >
-                      Next ›
+                      {t("ui.kafka.next")}
                     </button>
                   </div>
                 )}
@@ -260,13 +259,13 @@ export function KafkaPage() {
       />
 
       <Modal
-        title="Delete this connection?"
+        title={t("ui.kafka.delete_title")}
         open={dropping !== null}
         onClose={() => setDropping(null)}
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setDropping(null)}>
-              Cancel
+              {t("ui.common.cancel")}
             </button>
             <button
               type="button"
@@ -276,12 +275,12 @@ export function KafkaPage() {
                 setDropping(null);
               }}
             >
-              Delete
+              {t("ui.common.delete")}
             </button>
           </>
         }
       >
-        <p>“{dropping?.name}” and the password saved with it go from this computer. The cluster itself is not touched.</p>
+        <p>{t("ui.kafka.delete_body", { name: dropping?.name ?? "" })}</p>
       </Modal>
     </Page>
   );
@@ -289,24 +288,23 @@ export function KafkaPage() {
 
 /** The cluster's consumer groups, and the lag of the one opened. */
 function Groups({ list, open, onOpen }: { list: GroupList; open: string | null; onOpen: (name: string | null) => void }) {
+  const t = useT();
   const shown = list.groups.find((group) => group.name === open) ?? null;
   return (
-    <section className="kafka-groups" aria-label="Consumer groups">
-      <span className="kafka-section-title">Consumer groups</span>
-      {list.groups.length === 0 && <p className="kafka-quiet">This cluster has no consumer groups.</p>}
-      {list.total > list.groups.length && <p className="kafka-quiet">{`Showing ${list.groups.length} of ${list.total} groups.`}</p>}
-      {list.unreadBrokers > 0 && (
-        <p className="kafka-warn">{`${list.unreadBrokers} ${list.unreadBrokers === 1 ? "broker did" : "brokers did"} not answer — their groups are missing from this list, not from the cluster.`}</p>
-      )}
+    <section className="kafka-groups" aria-label={t("ui.kafka.groups")}>
+      <span className="kafka-section-title">{t("ui.kafka.groups")}</span>
+      {list.groups.length === 0 && <p className="kafka-quiet">{t("ui.kafka.no_groups")}</p>}
+      {list.total > list.groups.length && <p className="kafka-quiet">{t("ui.kafka.groups_shown", { shown: list.groups.length, total: list.total })}</p>}
+      {list.unreadBrokers > 0 && <p className="kafka-warn">{t("ui.kafka.unread_brokers.count" as PluralBase, { count: list.unreadBrokers })}</p>}
 
       {list.groups.length > 0 && (
         <table className="kafka-table">
           <thead>
             <tr>
-              <th scope="col">Group</th>
-              <th scope="col">State</th>
-              <th scope="col">Members</th>
-              <th scope="col">Lag</th>
+              <th scope="col">{t("ui.kafka.group")}</th>
+              <th scope="col">{t("ui.kafka.state")}</th>
+              <th scope="col">{t("ui.kafka.members")}</th>
+              <th scope="col">{t("ui.kafka.lag")}</th>
             </tr>
           </thead>
           <tbody>
@@ -320,7 +318,7 @@ function Groups({ list, open, onOpen }: { list: GroupList; open: string | null; 
                 <td>{group.state}</td>
                 <td>{group.members}</td>
                 <td className={group.totalLag === null ? "kafka-quiet" : undefined}>
-                  {group.totalLag !== null ? group.totalLag : group.lagsRead ? "no commits" : "not read"}
+                  {group.totalLag !== null ? group.totalLag : group.lagsRead ? t("ui.kafka.no_commits") : t("ui.kafka.not_read")}
                 </td>
               </tr>
             ))}
@@ -332,11 +330,11 @@ function Groups({ list, open, onOpen }: { list: GroupList; open: string | null; 
         <table className="kafka-table">
           <thead>
             <tr>
-              <th scope="col">Topic</th>
-              <th scope="col">Partition</th>
-              <th scope="col">Committed</th>
-              <th scope="col">End</th>
-              <th scope="col">Lag</th>
+              <th scope="col">{t("ui.kafka.topic")}</th>
+              <th scope="col">{t("ui.kafka.partition")}</th>
+              <th scope="col">{t("ui.kafka.committed")}</th>
+              <th scope="col">{t("ui.kafka.end")}</th>
+              <th scope="col">{t("ui.kafka.lag")}</th>
             </tr>
           </thead>
           <tbody>
@@ -346,38 +344,41 @@ function Groups({ list, open, onOpen }: { list: GroupList; open: string | null; 
                 <td>{lag.partition}</td>
                 <td>{lag.committed ?? "—"}</td>
                 <td>{lag.latest}</td>
-                <td className={lag.lag === null ? "kafka-quiet" : lag.lag > 0 ? "kafka-warn" : undefined}>{lag.lag ?? "no commit"}</td>
+                <td className={lag.lag === null ? "kafka-quiet" : lag.lag > 0 ? "kafka-warn" : undefined}>{lag.lag ?? t("ui.kafka.no_commit")}</td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
-      {shown && !shown.lagsRead && <p className="kafka-quiet">The lag of this group was not read — this page reads the first twenty groups' lag.</p>}
+      {shown && !shown.lagsRead && <p className="kafka-quiet">{t("ui.kafka.lag_not_read")}</p>}
     </section>
   );
 }
 
 /** One topic opened: its partitions, its messages and its configs, a tab each. */
 function Topic({ detail, connection, readOnly, onBack }: { detail: TopicDetail; connection: string; readOnly: boolean; onBack: () => void }) {
+  const t = useT();
   const [view, setView] = useState<"partitions" | "messages" | "configs">("messages");
   const total = detail.topic.partitions.reduce((sum, partition) => sum + Math.max(0, partition.latest - partition.earliest), 0);
 
   return (
     <div className="kafka-topic-panel">
       <div className="kafka-topic-head">
-        <button type="button" className="kafka-icon-button" title="Back to the topics" aria-label="Back to the topics" onClick={onBack}>
+        <button type="button" className="kafka-icon-button" title={t("ui.kafka.back_to_topics")} aria-label={t("ui.kafka.back_to_topics")} onClick={onBack}>
           <ArrowLeft size={14} />
         </button>
         <h3 className="kafka-topic-name">{detail.topic.name}</h3>
-        <span className="kafka-quiet">{`${count(detail.topic.partitions.length, "partition")}, ${count(total, "record")}`}</span>
+        <span className="kafka-quiet">
+          {`${t("ui.kafka.partitions.count" as PluralBase, { count: detail.topic.partitions.length })}, ${t("ui.kafka.records.count" as PluralBase, { count: total })}`}
+        </span>
       </div>
 
       <Tabs<"partitions" | "messages" | "configs">
-        label="What to show of the topic"
+        label={t("ui.kafka.tabs_label")}
         tabs={[
-          { id: "messages", label: "Messages" },
-          { id: "partitions", label: "Partitions", count: detail.topic.partitions.length },
-          ...(detail.configs.length > 0 ? [{ id: "configs" as const, label: "Configs", count: detail.configs.length }] : []),
+          { id: "messages", label: t("ui.kafka.messages") },
+          { id: "partitions", label: t("ui.kafka.partitions"), count: detail.topic.partitions.length },
+          ...(detail.configs.length > 0 ? [{ id: "configs" as const, label: t("ui.kafka.configs"), count: detail.configs.length }] : []),
         ]}
         value={view}
         onChange={setView}
@@ -388,13 +389,13 @@ function Topic({ detail, connection, readOnly, onBack }: { detail: TopicDetail; 
           <table className="kafka-table">
             <thead>
               <tr>
-                <th scope="col">Partition</th>
-                <th scope="col">Leader</th>
-                <th scope="col">Replicas</th>
-                <th scope="col">In sync</th>
-                <th scope="col">First offset</th>
-                <th scope="col">Next offset</th>
-                <th scope="col">Records</th>
+                <th scope="col">{t("ui.kafka.partition")}</th>
+                <th scope="col">{t("ui.kafka.leader")}</th>
+                <th scope="col">{t("ui.kafka.replicas")}</th>
+                <th scope="col">{t("ui.kafka.in_sync")}</th>
+                <th scope="col">{t("ui.kafka.first_offset")}</th>
+                <th scope="col">{t("ui.kafka.next_offset")}</th>
+                <th scope="col">{t("ui.kafka.records")}</th>
               </tr>
             </thead>
             <tbody>
@@ -405,7 +406,7 @@ function Topic({ detail, connection, readOnly, onBack }: { detail: TopicDetail; 
                   <td className="kafka-mono">{partition.replicas.join(", ") || "—"}</td>
                   <td className="kafka-mono">
                     {partition.inSync.join(", ") || "—"}
-                    {partition.inSync.length < partition.replicas.length && <span className="kafka-warn"> behind</span>}
+                    {partition.inSync.length < partition.replicas.length && <span className="kafka-warn"> {t("ui.kafka.behind")}</span>}
                   </td>
                   <td>{partition.earliest}</td>
                   <td>{partition.latest}</td>
@@ -439,16 +440,17 @@ function Topic({ detail, connection, readOnly, onBack }: { detail: TopicDetail; 
  * turned out to be. What it does lives in `useKafkaTopic`.
  */
 function Messages({ connection, topic, readOnly }: { connection: string; topic: TopicView; readOnly: boolean }) {
+  const t = useT();
   const messages = useKafkaTopic({ connection, topic });
   // A live read follows the partitions it started with: another window chosen
   // under it would be overwritten by its next tick.
   const held = messages.living || messages.starting;
 
   return (
-    <section className="kafka-messages" aria-label={`Messages of ${topic.name}`}>
+    <section className="kafka-messages" aria-label={t("ui.kafka.messages_of", { topic: topic.name })}>
       <div className="kafka-message-bar">
-        <span className="kafka-section-title">Messages</span>
-        <div className="kafka-partitions" role="group" aria-label="Partitions to read">
+        <span className="kafka-section-title">{t("ui.kafka.messages")}</span>
+        <div className="kafka-partitions" role="group" aria-label={t("ui.kafka.partitions_to_read")}>
           <button
             type="button"
             className={`kafka-chip${messages.partitions.length === 0 ? " on" : ""}`}
@@ -456,7 +458,7 @@ function Messages({ connection, topic, readOnly }: { connection: string; topic: 
             disabled={held}
             onClick={messages.allPartitions}
           >
-            All
+            {t("ui.kafka.all")}
           </button>
           {topic.partitions.map((partition) => (
             <button
@@ -477,10 +479,10 @@ function Messages({ connection, topic, readOnly }: { connection: string; topic: 
           className={`kafka-chip${messages.living ? " on" : ""}`}
           aria-pressed={messages.living}
           disabled={messages.starting}
-          title={messages.living ? "Stop following this topic" : "Follow this topic as messages arrive"}
+          title={messages.living ? t("ui.kafka.live_stop_title") : t("ui.kafka.live_start_title")}
           onClick={() => void messages.toggleLive()}
         >
-          Live
+          {t("ui.kafka.live")}
         </button>
         {COUNTS.map((howMany) => (
           <button
@@ -490,55 +492,55 @@ function Messages({ connection, topic, readOnly }: { connection: string; topic: 
             disabled={messages.reading || held}
             onClick={() => messages.setCount(howMany)}
           >
-            Last {howMany}
+            {t("ui.kafka.last_count", { count: howMany })}
           </button>
         ))}
         <input
           className="kafka-offset"
-          aria-label="Read from offset"
-          placeholder="from offset"
+          aria-label={t("ui.kafka.read_from_offset")}
+          placeholder={t("ui.kafka.from_offset")}
           value={messages.from}
           onChange={(event) => messages.setFrom(event.target.value)}
         />
         <button type="button" className="btn btn-ghost" disabled={messages.reading || held} onClick={() => void messages.ask()}>
-          Read
+          {t("ui.kafka.read")}
         </button>
         <button
           type="button"
           className="btn btn-ghost"
           disabled={readOnly}
-          title={readOnly ? "This connection is read-only — nothing is sent through it" : "Send a message to this topic"}
+          title={readOnly ? t("ui.kafka.read_only_send") : t("ui.kafka.send_title")}
           onClick={messages.openSend}
         >
-          <Send size={13} /> Send…
+          <Send size={13} /> {t("ui.kafka.send_ellipsis")}
         </button>
       </div>
 
       {topic.partitions.length > LIVE_PARTITIONS && messages.partitions.length === 0 && (
-        <p className="kafka-quiet">This topic has {topic.partitions.length} partitions and one answer spans {LIVE_PARTITIONS} — pick the ones to read.</p>
+        <p className="kafka-quiet">{t("ui.kafka.many_partitions", { count: topic.partitions.length, span: LIVE_PARTITIONS })}</p>
       )}
       {messages.error && <p className="kafka-error" role="alert">{messages.error}</p>}
       {messages.sent && <p className="kafka-ok">{messages.sent}</p>}
-      {messages.living && messages.waiting > 0 && <p className="kafka-quiet">{messages.waiting} more arrived and are on their way.</p>}
+      {messages.living && messages.waiting > 0 && <p className="kafka-quiet">{t("ui.kafka.arrived_more", { count: messages.waiting })}</p>}
       {messages.living && messages.partitions.length === 0 && topic.partitions.length > LIVE_PARTITIONS && (
-        <p className="kafka-quiet">{`Following the first ${LIVE_PARTITIONS} of ${topic.partitions.length} partitions — pick the ones to read.`}</p>
+        <p className="kafka-quiet">{t("ui.kafka.following_first", { span: LIVE_PARTITIONS, count: topic.partitions.length })}</p>
       )}
-      {readOnly && <p className="kafka-quiet">This connection is read-only — nothing is sent through it.</p>}
-      {messages.reading && <p className="kafka-quiet" role="status">Reading…</p>}
+      {readOnly && <p className="kafka-quiet">{t("ui.kafka.read_only_send")}.</p>}
+      {messages.reading && <p className="kafka-quiet" role="status">{t("ui.kafka.reading")}</p>}
 
       {messages.page && !messages.reading && !messages.error && messages.page.messages.length === 0 && (
-        <p className="kafka-quiet">Nothing at that offset in the chosen partitions.</p>
+        <p className="kafka-quiet">{t("ui.kafka.nothing_at_offset")}</p>
       )}
 
       {messages.page && messages.page.messages.length > 0 && (
         <table className="kafka-table">
           <thead>
             <tr>
-              <th scope="col">Partition</th>
-              <th scope="col">Offset</th>
-              <th scope="col">Key</th>
-              <th scope="col">Bytes</th>
-              <th scope="col">Time</th>
+              <th scope="col">{t("ui.kafka.partition")}</th>
+              <th scope="col">{t("ui.kafka.offset")}</th>
+              <th scope="col">{t("ui.kafka.key")}</th>
+              <th scope="col">{t("ui.kafka.bytes")}</th>
+              <th scope="col">{t("ui.kafka.time")}</th>
             </tr>
           </thead>
           <tbody>
@@ -551,7 +553,7 @@ function Messages({ connection, topic, readOnly }: { connection: string; topic: 
                     <button
                       type="button"
                       className="kafka-topic"
-                      aria-label={`Message ${message.partition}/${message.offset}`}
+                      aria-label={t("ui.kafka.message_at", { partition: message.partition, offset: message.offset })}
                       onClick={() => messages.open(on ? null : message)}
                     >
                       {message.offset}
@@ -566,7 +568,7 @@ function Messages({ connection, topic, readOnly }: { connection: string; topic: 
           </tbody>
         </table>
       )}
-      {messages.page?.more && <p className="kafka-quiet">The count ran out before the log did — read on from the last offset.</p>}
+      {messages.page?.more && <p className="kafka-quiet">{t("ui.kafka.count_ran_out")}</p>}
 
       {messages.opened && <MessageBody message={messages.opened} />}
 
@@ -583,6 +585,7 @@ function Messages({ connection, topic, readOnly }: { connection: string; topic: 
 
 /** One message opened: its headers and its value, as its bytes were read. */
 function MessageBody({ message }: { message: MessageView }) {
+  const t = useT();
   const view = message.value;
   return (
     <div className="kafka-message">
@@ -603,10 +606,10 @@ function MessageBody({ message }: { message: MessageView }) {
           ))}
         </dl>
       )}
-      <pre className={`kafka-value${view.kind === "hex" ? " kafka-mono" : ""}`}>{view.kind === "empty" ? "(no value)" : valueText(view)}</pre>
+      <pre className={`kafka-value${view.kind === "hex" ? " kafka-mono" : ""}`}>{view.kind === "empty" ? t("ui.kafka.no_value") : valueText(view)}</pre>
       {(view.kind === "json" || view.kind === "text" || view.kind === "protobuf" || view.kind === "hex") && view.truncated && (
         <p className="kafka-quiet">
-          Cut at {view.kind === "hex" ? `${view.size} bytes seen` : "the page's limit"} — the whole value is not sent to this window.
+          {t("ui.kafka.cut", { where: view.kind === "hex" ? t("ui.kafka.bytes_seen", { size: view.size }) : t("ui.kafka.page_limit") })}
         </p>
       )}
     </div>
@@ -631,6 +634,7 @@ function SendForm({
   onClose: () => void;
   onSend: (spec: ProduceSpec) => Promise<string | null>;
 }) {
+  const t = useT();
   const [partition, setPartition] = useState("");
   const [key, setKey] = useState("");
   const [value, setValue] = useState("");
@@ -653,12 +657,12 @@ function SendForm({
     setFault(null);
     const text = partition.trim();
     if (text !== "" && !/^\d+$/.test(text)) {
-      setFault("a partition is a whole number, or nothing");
+      setFault(t("ui.kafka.partition_whole"));
       setBusy(false);
       return;
     }
     if (text !== "" && Number(text) >= partitionCount) {
-      setFault(`this topic has partitions 0–${partitionCount - 1}`);
+      setFault(t("ui.kafka.partition_range", { last: partitionCount - 1 }));
       setBusy(false);
       return;
     }
@@ -675,7 +679,7 @@ function SendForm({
 
   return (
     <Modal
-      title={`Send to ${topic}`}
+      title={t("ui.kafka.send_to", { topic })}
       open={open}
       onClose={() => {
         // The answer is on its way: closing now would hide where it landed.
@@ -684,57 +688,57 @@ function SendForm({
       footer={
         <>
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>
-            Cancel
+            {t("ui.common.cancel")}
           </button>
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void send()}>
-            Send
+            {t("ui.kafka.send")}
           </button>
         </>
       }
     >
       <div className="kafka-form">
         <label className="kafka-field">
-          <span>Partition — empty for the producer's own choice</span>
-          <input aria-label="Partition" value={partition} onChange={(event) => setPartition(event.target.value)} />
+          <span>{t("ui.kafka.partition_label")}</span>
+          <input aria-label={t("ui.kafka.partition")} value={partition} onChange={(event) => setPartition(event.target.value)} />
         </label>
         <label className="kafka-field">
-          <span>Key</span>
-          <input aria-label="Key" value={key} onChange={(event) => setKey(event.target.value)} />
+          <span>{t("ui.kafka.key")}</span>
+          <input aria-label={t("ui.kafka.key")} value={key} onChange={(event) => setKey(event.target.value)} />
         </label>
 
         <div className="kafka-headers">
-          <span className="kafka-field-label">Headers</span>
+          <span className="kafka-field-label">{t("ui.kafka.headers")}</span>
           {headers.map(([name, headerValue], index) => (
             <div key={index} className="kafka-header-row">
               <input
-                aria-label={`Header ${index + 1} name`}
-                placeholder="name"
+                aria-label={t("ui.kafka.header_name", { index: index + 1 })}
+                placeholder={t("ui.kafka.header_name_hint")}
                 value={name}
                 onChange={(event) => setHeaders(headers.map((row, at) => (at === index ? [event.target.value, row[1]] : row)))}
               />
               <input
-                aria-label={`Header ${index + 1} value`}
-                placeholder="value"
+                aria-label={t("ui.kafka.header_value", { index: index + 1 })}
+                placeholder={t("ui.kafka.header_value_hint")}
                 value={headerValue}
                 onChange={(event) => setHeaders(headers.map((row, at) => (at === index ? [row[0], event.target.value] : row)))}
               />
-              <button type="button" className="kafka-icon-button" aria-label={`Remove header ${index + 1}`} onClick={() => setHeaders(headers.filter((_, at) => at !== index))}>
+              <button type="button" className="kafka-icon-button" aria-label={t("ui.kafka.remove_header", { index: index + 1 })} onClick={() => setHeaders(headers.filter((_, at) => at !== index))}>
                 ×
               </button>
             </div>
           ))}
           <button type="button" className="btn btn-ghost" onClick={() => setHeaders([...headers, ["", ""]])}>
-            <Plus size={13} /> Add header
+            <Plus size={13} /> {t("ui.kafka.add_header")}
           </button>
         </div>
 
         <label className="kafka-field">
-          <span>Value — text, sent as UTF-8</span>
-          <textarea aria-label="Value" rows={6} value={value} onChange={(event) => setValue(event.target.value)} />
+          <span>{t("ui.kafka.value_label")}</span>
+          <textarea aria-label={t("ui.kafka.value")} rows={6} value={value} onChange={(event) => setValue(event.target.value)} />
         </label>
 
         {fault && <p className="kafka-error" role="alert">{fault}</p>}
-        <p className="kafka-quiet">An empty value is a record with nothing in it — not a tombstone, which this cannot write.</p>
+        <p className="kafka-quiet">{t("ui.kafka.empty_value")}</p>
       </div>
     </Modal>
   );
@@ -761,15 +765,17 @@ function ConnectionForm({ draft, ...rest }: Omit<FormProps, "draft"> & { draft: 
 }
 
 function OpenForm({ draft, existing, fault, onSave, onProbe, onDelete, onClose }: FormProps) {
+  const t = useT();
   const [fields, setFields] = useState(draft);
   // What the broker said, under the fields it was asked about — as the
   // MongoDB page's connection form shows its test.
   const [tested, setTested] = useState<{ ok: boolean; text: string } | null>(null);
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setFields((current) => ({ ...current, [key]: value }));
+  const mechanism = MECHANISMS.find((m) => m.value === fields.mechanism);
 
   return (
     <Modal
-      title="Connection"
+      title={t("ui.kafka.connection")}
       open
       onClose={onClose}
       footer={
@@ -777,15 +783,15 @@ function OpenForm({ draft, existing, fault, onSave, onProbe, onDelete, onClose }
           {existing && (
             <>
               <button type="button" className="btn btn-ghost kafka-delete" onClick={onDelete}>
-                Delete…
+                {t("ui.kafka.delete_ellipsis")}
               </button>
               <button type="button" className="btn btn-ghost" onClick={() => void onProbe(fields.id).then(setTested)}>
-                <Check size={13} /> Test
+                <Check size={13} /> {t("ui.kafka.test")}
               </button>
             </>
           )}
           <button type="button" className="btn btn-ghost" onClick={onClose}>
-            Cancel
+            {t("ui.common.cancel")}
           </button>
           <button
             type="button"
@@ -796,80 +802,85 @@ function OpenForm({ draft, existing, fault, onSave, onProbe, onDelete, onClose }
               void onSave(toConnection(fields)).then((saved) => saved && onClose());
             }}
           >
-            Save
+            {t("ui.kafka.save")}
           </button>
         </>
       }
     >
       <div className="kafka-form">
         <label className="kafka-field">
-          <span>Name</span>
-          <input aria-label="Name" value={fields.name} onChange={(event) => set("name", event.target.value)} placeholder="Prod" autoFocus />
+          <span>{t("ui.kafka.name")}</span>
+          <input aria-label={t("ui.kafka.name")} value={fields.name} onChange={(event) => set("name", event.target.value)} placeholder={t("ui.kafka.name_hint")} autoFocus />
         </label>
         <label className="kafka-field">
-          <span>Brokers</span>
+          <span>{t("ui.kafka.brokers")}</span>
           <input
             className="kafka-mono"
-            aria-label="Brokers"
+            aria-label={t("ui.kafka.brokers")}
             value={fields.brokers}
             onChange={(event) => set("brokers", event.target.value)}
-            placeholder="broker-1:9092,broker-2:9092"
+            placeholder={t("ui.kafka.brokers_hint")}
           />
         </label>
 
         <div className="kafka-check">
           <Switch label="TLS" on={fields.tls} onChange={(on) => set("tls", on)} />
-          <span>TLS — the broker is reached over SSL</span>
+          <span>{t("ui.kafka.tls_hint")}</span>
         </div>
         {fields.tls && (
           <label className="kafka-field kafka-indent">
-            <span>CA file, when the cluster has its own (else the bundled roots)</span>
-            <input className="kafka-mono" aria-label="CA file" value={fields.caFile} onChange={(event) => set("caFile", event.target.value)} placeholder="/etc/kafka/ca.pem" />
+            <span>{t("ui.kafka.ca_file_hint")}</span>
+            <input className="kafka-mono" aria-label={t("ui.kafka.ca_file")} value={fields.caFile} onChange={(event) => set("caFile", event.target.value)} placeholder={t("ui.kafka.ca_file_example")} />
           </label>
         )}
 
         <div className="kafka-check">
-          <Switch label="SASL login" on={fields.login} onChange={(on) => set("login", on)} />
-          <span>SASL login</span>
+          <Switch label={t("ui.kafka.sasl")} on={fields.login} onChange={(on) => set("login", on)} />
+          <span>{t("ui.kafka.sasl")}</span>
         </div>
         {fields.login && (
           <>
             <label className="kafka-field kafka-indent">
-              <span>Mechanism</span>
+              <span>{t("ui.kafka.mechanism")}</span>
               <Dropdown
-                label={MECHANISMS.find((m) => m.value === fields.mechanism)?.label ?? "Mechanism"}
-                title="SASL mechanism"
+                label={mechanism?.label ?? t("ui.kafka.mechanism")}
+                title={t("ui.kafka.sasl_mechanism")}
                 value={fields.mechanism}
-                options={MECHANISMS}
+                options={MECHANISMS.map((m) => ({ value: m.value, label: m.label, hint: t(m.hint) }))}
                 onPick={(value) => set("mechanism", value as SaslMechanism)}
                 below
               />
             </label>
             <label className="kafka-field kafka-indent">
-              <span>Username</span>
-              <input aria-label="Username" value={fields.username} onChange={(event) => set("username", event.target.value)} />
+              <span>{t("ui.kafka.username")}</span>
+              <input aria-label={t("ui.kafka.username")} value={fields.username} onChange={(event) => set("username", event.target.value)} />
             </label>
             <label className="kafka-field kafka-indent">
-              <span>Password{fields.hasPassword ? " — saved, leave empty to keep it" : ""}</span>
-              <input type="password" aria-label={fields.hasPassword ? "Password, saved — leave empty to keep it" : "Password"} value={fields.password} onChange={(event) => set("password", event.target.value)} autoComplete="new-password" />
+              <span>{fields.hasPassword ? t("ui.kafka.password_saved") : t("ui.kafka.password")}</span>
+              <input
+                type="password"
+                aria-label={fields.hasPassword ? t("ui.kafka.password_saved_aria") : t("ui.kafka.password")}
+                value={fields.password}
+                onChange={(event) => set("password", event.target.value)}
+                autoComplete="new-password"
+              />
             </label>
           </>
         )}
 
         <div className="kafka-check">
-          <Switch label="Read-only" on={fields.readOnly} onChange={(on) => set("readOnly", on)} />
-          <span>Read-only — nothing is sent through it</span>
+          <Switch label={t("ui.kafka.read_only")} on={fields.readOnly} onChange={(on) => set("readOnly", on)} />
+          <span>{t("ui.kafka.read_only_hint")}</span>
         </div>
         <div className="kafka-check">
-          <Switch label="Open to the agent" on={fields.agent} onChange={(on) => set("agent", on)} />
-          <span>Open to the agent — its `kafka` tool reads this cluster by the name above</span>
+          <Switch label={t("ui.kafka.agent")} on={fields.agent} onChange={(on) => set("agent", on)} />
+          <span>{t("ui.kafka.agent_hint")}</span>
         </div>
 
         {fault && <p className="kafka-error" role="alert">{fault}</p>}
         {tested && <p className={tested.ok ? "kafka-ok" : "kafka-error"}>{tested.text}</p>}
-        <p className="kafka-quiet">Test asks the saved connection — the broker answers about itself.</p>
+        <p className="kafka-quiet">{t("ui.kafka.test_hint")}</p>
       </div>
     </Modal>
   );
 }
-
