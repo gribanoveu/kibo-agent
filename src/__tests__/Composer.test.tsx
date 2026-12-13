@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
+import type { ApprovalMode } from "../lib/chat";
 import type { ImagePart } from "../lib/images";
 import type { IndexState } from "../lib/indexStatus";
 
@@ -55,8 +56,8 @@ const press = (el: Element) => {
 function composer(
   conversation: "agent" | "analyst",
   onConversation: (mode: "agent" | "analyst") => void = () => {},
-  unattended = false,
-  onUnattended: (unattended: boolean) => void = () => {},
+  approvalMode: ApprovalMode = "ask",
+  onApprovalMode: (mode: ApprovalMode) => void = () => {},
 ) {
   return render(
     <Composer
@@ -66,8 +67,8 @@ function composer(
       running={false}
       conversation={conversation}
       onConversation={onConversation}
-      unattended={unattended}
-      onUnattended={onUnattended}
+      approvalMode={approvalMode}
+      onApprovalMode={onApprovalMode}
       models={{ choices: [], current: null }}
       onModel={() => {}}
       onEffort={() => {}}
@@ -90,8 +91,8 @@ describe("the settings panel", () => {
         running={false}
         conversation="analyst"
         onConversation={() => {}}
-        unattended={false}
-        onUnattended={() => {}}
+        approvalMode="ask"
+        onApprovalMode={() => {}}
         models={{
           choices: [],
           current: { providerId: "OpenRouter", model: "anthropic/claude-sonnet-5", label: "openrouter/anthropic/claude-sonnet-5" },
@@ -119,8 +120,8 @@ describe("the settings panel", () => {
         running={false}
         conversation="agent"
         onConversation={() => {}}
-        unattended={false}
-        onUnattended={() => {}}
+        approvalMode="ask"
+        onApprovalMode={() => {}}
         models={{ choices: [], current: { providerId: "Local", model: "GPT-4o", label: "local/GPT-4o" } }}
         onModel={() => {}}
         onEffort={() => {}}
@@ -149,8 +150,8 @@ describe("the settings panel", () => {
         running={false}
         conversation="agent"
         onConversation={() => {}}
-        unattended={false}
-        onUnattended={() => {}}
+        approvalMode="ask"
+        onApprovalMode={() => {}}
         models={{ choices: [{ providerId: "Local", model: "GPT-4o", label: "local/GPT-4o" }], current: null }}
         onModel={(model) => picked.push(model.label)}
         onEffort={() => {}}
@@ -255,25 +256,26 @@ describe("the conversation mode", () => {
 });
 
 describe("the permission menu", () => {
-  /** The icon in the box's row, which opens the two states. */
+  /** The icon in the box's row, which opens the three states. */
   const openMenu = () => fireEvent.click(document.querySelector(".composer-approve .chip") as HTMLElement);
 
   test("picking automatic approval reports that nothing will be asked", () => {
-    const picked: boolean[] = [];
-    composer("agent", () => {}, false, (v) => picked.push(v));
+    const picked: ApprovalMode[] = [];
+    composer("agent", () => {}, "ask", (mode) => picked.push(mode));
 
     openMenu();
     fireEvent.click(screen.getByRole("option", { name: /Approve automatically/ }));
-    expect(picked).toEqual([true]);
+    expect(picked).toEqual(["auto"]);
   });
 
-  /// Both states are always offered: the menu says what the one in force is and
-  /// what the other would be.
+  /// All three states are always offered: the menu says what the one in force
+  /// is and what the others would be.
   test("marks the state it was given", () => {
-    composer("agent", () => {}, true);
+    composer("agent", () => {}, "auto");
     openMenu();
     expect(screen.getByRole("option", { name: /Approve automatically/ }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("option", { name: /Ask before each change/ }).getAttribute("aria-selected")).toBe("false");
+    expect(screen.getByRole("option", { name: /Full access/ }).getAttribute("aria-selected")).toBe("false");
   });
 
   /// Two menus, two names: each says what it asks, as the settings panel's own
@@ -289,36 +291,65 @@ describe("the permission menu", () => {
   });
 
   test("picking asking turns it off again", () => {
-    const picked: boolean[] = [];
-    composer("agent", () => {}, true, (v) => picked.push(v));
+    const picked: ApprovalMode[] = [];
+    composer("agent", () => {}, "auto", (mode) => picked.push(mode));
     openMenu();
     fireEvent.click(screen.getByRole("option", { name: /Ask before each change/ }));
-    expect(picked).toEqual([false]);
+    expect(picked).toEqual(["ask"]);
+  });
+
+  /// Full access is not taken from the menu alone: the menu asks, the dialog
+  /// says what it means, and only its button turns it on.
+  test("full access is turned on in a dialog, not from the menu", () => {
+    const picked: ApprovalMode[] = [];
+    composer("agent", () => {}, "ask", (mode) => picked.push(mode));
+
+    openMenu();
+    fireEvent.click(screen.getByRole("option", { name: /Full access/ }));
+    expect(picked).toEqual([]);
+    expect(screen.getByRole("dialog", { name: "Full access?" }).textContent).toContain("git reset --hard");
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(picked).toEqual([]);
+    expect(screen.queryByRole("dialog", { name: "Full access?" })).toBeNull();
+
+    openMenu();
+    fireEvent.click(screen.getByRole("option", { name: /Full access/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Turn on full access" }));
+    expect(picked).toEqual(["full"]);
+    expect(screen.queryByRole("dialog", { name: "Full access?" })).toBeNull();
   });
 
   /// The chip says which policy is in force before anything is opened: the word
   /// of the state, and an icon that is the second word of it — a shield while
   /// the agent runs on its own, the classifier still holding the unrecoverable
-  /// back, and a speech bubble while every change is put to the reader.
+  /// back, a speech bubble while every change is put to the reader, and an open
+  /// shield when nothing is held back.
   test("the chip is the state", () => {
     const chip = () => document.querySelector(".composer-approve .chip");
     const icon = () => chip()?.querySelector("svg")?.classList;
     const word = () => document.querySelector(".composer-approve .composer-chip-icon")?.textContent;
 
-    const first = composer("agent", () => {}, false);
+    const first = composer("agent", () => {}, "ask");
     expect(icon()?.contains("lucide-message-square")).toBe(true);
     expect(word()).toBe("Will ask");
     first.unmount();
 
-    composer("agent", () => {}, true);
+    const second = composer("agent", () => {}, "auto");
     expect(icon()?.contains("lucide-shield-check")).toBe(true);
     expect(word()).toBe("Auto");
+    second.unmount();
+
+    composer("agent", () => {}, "full");
+    expect(icon()?.contains("lucide-shield-off")).toBe(true);
+    expect(word()).toBe("Full access");
+    expect(document.querySelector(".composer-approve")?.classList.contains("full")).toBe(true);
   });
 
   /// The settings chip under the box is the mode, the model and its thinking;
   /// the policy is not repeated there — the shield in the row is where it lives.
   test("the settings line does not repeat the policy", () => {
-    composer("agent", () => {}, true);
+    composer("agent", () => {}, "auto");
     const words = [...document.querySelectorAll(".composer-settings-summary > span")].map((one) => one.textContent);
     expect(words).not.toContain("auto");
     expect(words).not.toContain("on request");
@@ -337,8 +368,8 @@ describe("the folder's index", () => {
         running={false}
         conversation="agent"
         onConversation={() => {}}
-        unattended={false}
-        onUnattended={() => {}}
+        approvalMode="ask"
+        onApprovalMode={() => {}}
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}
@@ -381,8 +412,8 @@ describe("the folder and settings line", () => {
         running={false}
         conversation="agent"
         onConversation={() => {}}
-        unattended={false}
-        onUnattended={() => {}}
+        approvalMode="ask"
+        onApprovalMode={() => {}}
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}
@@ -515,10 +546,10 @@ describe("holding the chosen mode", () => {
   /// The chip the prototype drew and nobody connected. The command existed on
   /// the backend for two stages with no way to reach it.
   test("the permission chip reaches the policy that enforces it", async () => {
-    const { setUnattended } = await import("../lib/chat");
-    await setUnattended(true, "c1");
+    const { setApprovalMode } = await import("../lib/chat");
+    await setApprovalMode("full", "c1");
     expect(calls).toEqual([
-      { command: "approval_set_unattended", args: { unattended: true, chatId: "c1" } },
+      { command: "approval_set_mode", args: { mode: "full", chatId: "c1" } },
     ]);
   });
 });
@@ -537,8 +568,8 @@ describe("text handed to the box", () => {
       imagesEnabled={imagesEnabled}
       conversation="agent"
       onConversation={() => {}}
-      unattended={false}
-      onUnattended={() => {}}
+      approvalMode="ask"
+      onApprovalMode={() => {}}
       draft={draft}
       quote={quote}
       models={{ choices: [], current: null }}
@@ -689,8 +720,8 @@ describe("the model row", () => {
         running={false}
         conversation="agent"
         onConversation={() => {}}
-        unattended={false}
-        onUnattended={() => {}}
+        approvalMode="ask"
+        onApprovalMode={() => {}}
         models={models}
         onModel={() => {}}
         onEffort={() => {}}
@@ -715,8 +746,8 @@ describe("the model row", () => {
         running={false}
         conversation="agent"
         onConversation={() => {}}
-        unattended={false}
-        onUnattended={() => {}}
+        approvalMode="ask"
+        onApprovalMode={() => {}}
         models={models}
         onModel={(c) => picked.push(`${c.providerId}|${c.model}`)}
         onEffort={() => {}}
@@ -760,8 +791,8 @@ describe("the model row", () => {
         running={false}
         conversation="agent"
         onConversation={() => {}}
-        unattended={false}
-        onUnattended={() => {}}
+        approvalMode="ask"
+        onApprovalMode={() => {}}
         models={models}
         onModel={() => {}}
         onEffort={(e) => picked.push(e)}
@@ -795,8 +826,8 @@ describe("the model row", () => {
         running={false}
         conversation="agent"
         onConversation={() => {}}
-        unattended={false}
-        onUnattended={() => {}}
+        approvalMode="ask"
+        onApprovalMode={() => {}}
         models={modelChoices(settings, {})}
         onModel={() => {}}
         onEffort={() => {}}
@@ -824,8 +855,8 @@ describe("the model row", () => {
         running={false}
         conversation="agent"
         onConversation={() => {}}
-        unattended={false}
-        onUnattended={() => {}}
+        approvalMode="ask"
+        onApprovalMode={() => {}}
         models={modelChoices(settings, {})}
         onModel={() => {}}
         onEffort={() => {}}
@@ -863,8 +894,8 @@ describe("the model row", () => {
         running={false}
         conversation="agent"
         onConversation={() => {}}
-        unattended={false}
-        onUnattended={() => {}}
+        approvalMode="ask"
+        onApprovalMode={() => {}}
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}
@@ -884,8 +915,8 @@ describe("the model row", () => {
         running={false}
         conversation="agent"
         onConversation={() => {}}
-        unattended={false}
-        onUnattended={() => {}}
+        approvalMode="ask"
+        onApprovalMode={() => {}}
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}
@@ -910,8 +941,8 @@ describe("the model row", () => {
         running={false}
         conversation="agent"
         onConversation={() => {}}
-        unattended={false}
-        onUnattended={() => {}}
+        approvalMode="ask"
+        onApprovalMode={() => {}}
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}
@@ -938,8 +969,8 @@ describe("the model row", () => {
         running={false}
         conversation="agent"
         onConversation={() => {}}
-        unattended={false}
-        onUnattended={() => {}}
+        approvalMode="ask"
+        onApprovalMode={() => {}}
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}
@@ -977,8 +1008,8 @@ describe("slash commands", () => {
         running={false}
         conversation="agent"
         onConversation={() => {}}
-        unattended={false}
-        onUnattended={() => {}}
+        approvalMode="ask"
+        onApprovalMode={() => {}}
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}
@@ -1133,8 +1164,8 @@ describe("slash commands", () => {
         running={false}
         conversation="agent"
         onConversation={() => {}}
-        unattended={false}
-        onUnattended={() => {}}
+        approvalMode="ask"
+        onApprovalMode={() => {}}
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}
@@ -1219,8 +1250,8 @@ describe("the box's focus", () => {
       running={false}
       conversation="agent"
       onConversation={() => {}}
-      unattended={false}
-      onUnattended={() => {}}
+      approvalMode="ask"
+      onApprovalMode={() => {}}
       models={{ choices: [], current: null }}
       onModel={() => {}}
       onEffort={() => {}}
@@ -1275,8 +1306,8 @@ describe("the queue", () => {
         quote={quote}
         conversation="agent"
         onConversation={() => {}}
-        unattended={false}
-        onUnattended={() => {}}
+        approvalMode="ask"
+        onApprovalMode={() => {}}
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}
@@ -1407,8 +1438,8 @@ describe("the draft a chat keeps", () => {
       running={false}
       conversation="agent"
       onConversation={() => {}}
-      unattended={false}
-      onUnattended={() => {}}
+      approvalMode="ask"
+      onApprovalMode={() => {}}
       models={{ choices: [], current: null }}
       onModel={() => {}}
       onEffort={() => {}}
@@ -1481,8 +1512,8 @@ describe("the draft a chat keeps", () => {
         running={false}
         conversation="agent"
         onConversation={() => {}}
-        unattended={false}
-        onUnattended={() => {}}
+        approvalMode="ask"
+        onApprovalMode={() => {}}
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}
@@ -1518,8 +1549,8 @@ describe("the draft a chat keeps", () => {
           running={false}
           conversation="agent"
           onConversation={() => {}}
-          unattended={false}
-          onUnattended={() => {}}
+          approvalMode="ask"
+          onApprovalMode={() => {}}
           models={{ choices: [], current: null }}
           onModel={() => {}}
           onEffort={() => {}}
@@ -1551,8 +1582,8 @@ describe("a box whose history is being folded", () => {
       blocked={blocked}
       conversation="agent"
       onConversation={() => {}}
-      unattended={false}
-      onUnattended={() => {}}
+      approvalMode="ask"
+      onApprovalMode={() => {}}
       models={{ choices: [], current: null }}
       onModel={() => {}}
       onEffort={() => {}}
@@ -1605,8 +1636,8 @@ describe("what the empty box asks for", () => {
         running={props.running ?? false}
         conversation="agent"
         onConversation={() => {}}
-        unattended={false}
-        onUnattended={() => {}}
+        approvalMode="ask"
+        onApprovalMode={() => {}}
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}

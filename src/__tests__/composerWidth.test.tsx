@@ -63,8 +63,8 @@ const agentBox = (stacked = false) => (
     running={false}
     conversation="agent"
     onConversation={() => {}}
-    unattended={false}
-    onUnattended={() => {}}
+    approvalMode="ask"
+    onApprovalMode={() => {}}
     models={{ choices: [], current: null }}
     onModel={() => {}}
     onEffort={() => {}}

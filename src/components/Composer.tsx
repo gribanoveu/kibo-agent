@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { SendHorizontal, Square, ShieldCheck, MessageSquare, Bot, BookOpen, CornerDownRight, X } from "lucide-react";
+import { SendHorizontal, Square, ShieldCheck, ShieldOff, MessageSquare, Bot, BookOpen, CornerDownRight, X } from "lucide-react";
 import { AttachImagesButton } from "./AttachImagesButton";
 import { ComposerSettings } from "./ComposerSettings";
 import { Dropdown } from "./Dropdown";
+import { Modal } from "./Modal";
 import { ContextMeter } from "./ContextMeter";
 import { IndexBadge } from "./IndexBadge";
 import { SlashMenu } from "./SlashMenu";
 import { commandFor, pendingHint, suggestCommands, typingCommandName, type SlashCommand } from "../lib/slashCommands";
 import { matches, shortcutText } from "../lib/shortcuts";
-import type { ChatUsage, ContextUsage, ConversationMode } from "../lib/chat";
+import type { ApprovalMode, ChatUsage, ContextUsage, ConversationMode } from "../lib/chat";
 import { CONVERSATION_MODES } from "../lib/chat";
 import { boxTakesPictures, type ImagePart } from "../lib/images";
 import type { IndexState } from "../lib/indexStatus";
@@ -60,9 +61,9 @@ type Props = {
       a component does not call commands. */
   conversation: ConversationMode;
   onConversation: (mode: ConversationMode) => void;
-  /** `true` when the turn runs without asking — `ApprovalPolicy::skip_all`. */
-  unattended: boolean;
-  onUnattended: (unattended: boolean) => void;
+  /** Which of Ask, Auto and Full access the turns from now on run in. */
+  approvalMode: ApprovalMode;
+  onApprovalMode: (mode: ApprovalMode) => void;
   /** Text put into the box from outside — a branch hands back its message.
       Replaces what was typed; `seq` makes the same text twice land twice, and
       `images` come back with a note taken out of a running turn. */
@@ -120,8 +121,8 @@ export function Composer({
   stacked = false,
   conversation,
   onConversation,
-  unattended,
-  onUnattended,
+  approvalMode,
+  onApprovalMode,
   draft = null,
   quote = null,
   models,
@@ -145,6 +146,8 @@ export function Composer({
   const [text, setText, take] = useChatDraft(draftKey);
   /** The queued row shown whole; the rest are a line each. */
   const [openRow, setOpenRow] = useState<number | null>(null);
+  /** Full access, the one mode the menu does not turn on by itself. */
+  const [confirmFull, setConfirmFull] = useState(false);
   /** A send waiting for a picture to be read: a second Enter is the same message, not a copy of it. */
   const waiting = useRef(false);
   /** `blocked` as of the latest render: a message already being assembled must
@@ -566,28 +569,57 @@ export function Composer({
           {/* Who agrees before an edit or a command, at the row a turn starts
               from. The chip names the state and draws it: a green shield while
               the agent runs on its own — the classifier still holding the
-              unrecoverable back — and a speech bubble while every change is put
-              to the reader. The menu holds the two sentences, each with its
-              price. */}
-          <span className={`composer-approve${unattended ? " auto" : ""}`} data-tour="approve">
+              unrecoverable back — a speech bubble while every change is put to
+              the reader, and an open shield, in red, when nothing is held back
+              at all. The menu holds the three sentences, each with its price;
+              the last one is not taken from the menu alone. */}
+          <span className={`composer-approve${approvalMode === "ask" ? "" : ` ${approvalMode}`}`} data-tour="approve">
             <Dropdown
               right
               title={t("ui.composer.unattended.title")}
               heading={t("ui.composer.panel.approval")}
               label={
                 <span className="composer-chip-icon">
-                  {unattended ? <ShieldCheck size={14} /> : <MessageSquare size={14} />}
-                  {t(unattended ? "ui.composer.approval.auto" : "ui.composer.approval.ask")}
+                  {approvalMode === "full" ? <ShieldOff size={14} /> : approvalMode === "auto" ? <ShieldCheck size={14} /> : <MessageSquare size={14} />}
+                  {t(`ui.composer.approval.${approvalMode}`)}
                 </span>
               }
-              value={unattended ? "auto" : "ask"}
+              value={approvalMode}
               options={[
                 { value: "ask", label: t("ui.composer.unattended.ask"), hint: t("ui.composer.unattended.ask.hint") },
                 { value: "auto", label: t("ui.composer.unattended"), hint: t("ui.composer.unattended.hint") },
+                { value: "full", label: t("ui.composer.approval.full"), hint: t("ui.composer.approval.full.hint") },
               ]}
-              onPick={(picked) => onUnattended(picked === "auto")}
+              onPick={(picked) => {
+                if (picked === "full") setConfirmFull(true);
+                else onApprovalMode(picked as ApprovalMode);
+              }}
             />
           </span>
+          <Modal
+            open={confirmFull}
+            title={t("ui.composer.approval.full.confirm")}
+            onClose={() => setConfirmFull(false)}
+            footer={
+              <>
+                <button type="button" className="btn btn-ghost" onClick={() => setConfirmFull(false)}>
+                  {t("ui.common.cancel")}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    setConfirmFull(false);
+                    onApprovalMode("full");
+                  }}
+                >
+                  {t("ui.composer.approval.full.confirm.ok")}
+                </button>
+              </>
+            }
+          >
+            {t("ui.composer.approval.full.confirm.body")}
+          </Modal>
           {/* Last, where the hand already is: the microphone stands beside the
               button that sends, and the state chips sit to their left. */}
           {dictate && <DictateButton dictation={dictation} />}

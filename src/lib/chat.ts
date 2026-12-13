@@ -333,16 +333,6 @@ export async function alwaysAllow(tool: string, chatId: string): Promise<void> {
   return invoke<void>("approval_always_allow", { tool, chatId });
 }
 
-/**
- * Ask or Auto for the turns from now on, remembered for `chatId` or for the
- * open folder — whichever Settings says. A chat not saved yet (`null`) is
- * remembered when it first is.
- */
-export async function setUnattended(unattended: boolean, chatId: string | null = null): Promise<void> {
-  requireBackend();
-  return invoke<void>("approval_set_unattended", { unattended, chatId });
-}
-
 /** The composer's chip: Ask, Auto or Full access for the turns from now on. */
 export type ApprovalMode = "ask" | "auto" | "full";
 
@@ -357,10 +347,10 @@ export async function setApprovalMode(mode: ApprovalMode, chatId: string | null 
   return invoke<void>("approval_set_mode", { mode, chatId });
 }
 
-/** Puts back what was chosen for this chat or folder, and says whether it is Auto. */
-export async function restoreUnattended(chatId: string | null): Promise<boolean> {
+/** Puts back what was chosen for this chat or folder, and says which mode it is. */
+export async function restoreApprovalMode(chatId: string | null): Promise<ApprovalMode> {
   requireBackend();
-  return invoke<boolean>("approval_restore", { chatId });
+  return invoke<ApprovalMode>("approval_restore", { chatId });
 }
 
 /** Where Ask/Auto is remembered: each chat its own, or one for the folder. */

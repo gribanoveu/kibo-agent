@@ -101,8 +101,8 @@ function box({ imagesEnabled = true, running = false, draftKey = "draft", blocke
       blocked={folding}
       conversation="agent"
       onConversation={() => {}}
-      unattended={false}
-      onUnattended={() => {}}
+      approvalMode="ask"
+      onApprovalMode={() => {}}
       models={{ choices: [], current: null }}
       onModel={() => {}}
       onEffort={() => {}}

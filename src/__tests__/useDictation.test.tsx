@@ -719,8 +719,8 @@ describe("the message box", () => {
         running={!!onQueue}
         conversation="agent"
         onConversation={() => {}}
-        unattended={false}
-        onUnattended={() => {}}
+        approvalMode="ask"
+        onApprovalMode={() => {}}
         models={{ choices: [], current: null }}
         onModel={() => {}}
         onEffort={() => {}}
