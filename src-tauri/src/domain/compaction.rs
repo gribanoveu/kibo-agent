@@ -429,6 +429,10 @@ const MODIFIED_FILES: &str = "modified-files";
 const DELETED_FILES: &str = "deleted-files";
 const READ_FILES: &str = "read-files";
 
+/// Where the summary says which pages the folded conversation opened — the
+/// one list of it that is not about files.
+const WEB_PAGES: &str = "web-pages";
+
 /// The summary with the files the folded messages touched appended, as
 /// `<modified-files>`, `<deleted-files>` and `<read-files>` blocks of one path
 /// a line, each path as the model wrote it.
@@ -459,13 +463,7 @@ pub fn with_file_lists(summary: &str, folded: &[LlmMessage]) -> String {
             read.extend(paths_in(earlier, READ_FILES));
         }
         for call in message.tool_calls.iter().filter(|c| ran.contains(c.id.as_str())).map(crate::domain::call_tool::resolved) {
-            // The first JSON value, as the tool's own parsing takes it: a
-            // complete object with noise after it still ran.
-            let args = serde_json::Deserializer::from_str(&call.arguments)
-                .into_iter::<serde_json::Value>()
-                .next()
-                .and_then(Result::ok)
-                .unwrap_or_default();
+            let args = call_args(&call.arguments);
             let field = |key: &str| args.get(key).and_then(serde_json::Value::as_str).map(str::to_string);
             let name = ToolName::from_wire_name(&call.name);
             if name == Some(ToolName::ReadFile) {
@@ -510,12 +508,58 @@ pub fn with_file_lists(summary: &str, folded: &[LlmMessage]) -> String {
     out
 }
 
-/// The summary as the compacted history takes it: the discoveries section and
-/// the file lists, in the one order where a header the summarizer copied
-/// cannot take the lists off with it — the section first, the lists after
-/// (`docs/69-tool-call-wrapper.md`, decisions 10 and CW-6 review).
+/// The first JSON value of a call's arguments, as the tool's own parsing
+/// takes it: a complete object with noise after it still ran.
+fn call_args(arguments: &str) -> serde_json::Value {
+    serde_json::Deserializer::from_str(arguments)
+        .into_iter::<serde_json::Value>()
+        .next()
+        .and_then(Result::ok)
+        .unwrap_or_default()
+}
+
+/// The summary with the addresses the folded messages opened appended, as a
+/// `<web-pages>` block of one address a line.
+///
+/// `webFetch` and `deepseekFetch` open only an address that is in the
+/// conversation already, and a page read before the fold is in none of it:
+/// the summary is where it has to survive. Built from the calls rather than
+/// asked of the summarizer, and cumulative as the file lists are — a summary
+/// is summarized again, and an address must not fall out of it. Only a call
+/// that ran opened a page.
+pub fn with_web_pages(summary: &str, folded: &[LlmMessage]) -> String {
+    let ran = calls_that_ran(folded);
+    let mut pages = BTreeSet::new();
+    for message in folded {
+        let earlier = (message.role == LlmRole::User)
+            .then(|| message.content.as_deref()?.strip_prefix(SUMMARY_PREFIX))
+            .flatten();
+        if let Some(earlier) = earlier {
+            pages.extend(paths_in(earlier, WEB_PAGES));
+        }
+        for call in message.tool_calls.iter().filter(|c| ran.contains(c.id.as_str())).map(crate::domain::call_tool::resolved) {
+            if !matches!(ToolName::from_wire_name(&call.name), Some(ToolName::WebFetch | ToolName::DeepseekFetch)) {
+                continue;
+            }
+            if let Some(url) = call_args(&call.arguments).get("url").and_then(serde_json::Value::as_str) {
+                pages.insert(url.trim().to_string());
+            }
+        }
+    }
+    let mut out = without_blocks(summary, &[WEB_PAGES]);
+    if !pages.is_empty() {
+        let lines: Vec<&str> = pages.iter().map(String::as_str).collect();
+        out.push_str(&format!("\n\n<{WEB_PAGES}>\n{}\n</{WEB_PAGES}>", lines.join("\n")));
+    }
+    out
+}
+
+/// The summary as the compacted history takes it: the discoveries section,
+/// the file lists and the pages read, in the one order where a header the
+/// summarizer copied cannot take the lists off with it — the section first,
+/// the lists after (`docs/69-tool-call-wrapper.md`, decisions 10 and CW-6 review).
 pub fn summarized(summary: &str, folded: &[LlmMessage]) -> String {
-    with_file_lists(&with_discovered_tools(summary, folded), folded)
+    with_web_pages(&with_file_lists(&with_discovered_tools(summary, folded), folded), folded)
 }
 
 /// Where the summary says what `toolSearch` found: the search's result is
@@ -662,8 +706,13 @@ fn paths_in(text: &str, tag: &str) -> Vec<String> {
 }
 
 fn without_file_lists(summary: &str) -> String {
+    without_blocks(summary, &[MODIFIED_FILES, DELETED_FILES, READ_FILES])
+}
+
+/// `summary` without the `<tag>` block of each of `tags`.
+fn without_blocks(summary: &str, tags: &[&str]) -> String {
     let mut text = summary.to_string();
-    for tag in [MODIFIED_FILES, DELETED_FILES, READ_FILES] {
+    for tag in tags {
         let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
         while let Some(start) = text.find(&open) {
             let Some(end) = text[start..].find(&close) else { break };
@@ -1465,6 +1514,54 @@ mod tests {
         let history = folded(&[ran("1", "writeFile", "{\"path\":\"a.rs\",\"content\":\"\"}}", "ok")]);
 
         assert_eq!(with_file_lists("S.", &history), "S.\n\n<modified-files>\na.rs\n</modified-files>");
+    }
+
+    /// A page the folded conversation opened stays openable: `webFetch` and
+    /// `deepseekFetch` take an address only from the conversation, and the
+    /// summary is all that is left of it.
+    #[test]
+    fn the_summary_lists_the_pages_its_calls_opened() {
+        let history = folded(&[
+            ran("1", "deepseekSearch", r#"{"query":"tauri updater"}"#, "https://a.example/tauri"),
+            ran("2", "deepseekFetch", r#"{"url":"https://a.example/tauri"}"#, "the page"),
+            ran("3", "webFetch", r#"{"url":"https://b.example/docs"}"#, "the page"),
+            ran("4", "deepseekFetch", r#"{"url":"https://c.example/gone"}"#, "Error: the page has no text to read: 404"),
+            ran("5", "deepseekFetch", r#"{"url":"https://d.example/never"}"#, "Not run: the user stopped the turn before this call."),
+        ]);
+        let summary = summarized("The work so far.", &history);
+
+        assert_eq!(
+            summary,
+            "The work so far.\n\n<web-pages>\nhttps://a.example/tauri\nhttps://b.example/docs\n</web-pages>"
+        );
+        let compacted = [summary_message(&summary)];
+        assert!(crate::domain::web_search::was_given("https://a.example/tauri", &compacted), "a page read before the fold");
+        assert!(!crate::domain::web_search::was_given("https://c.example/gone", &compacted), "a page that was never read");
+
+        // Nothing opened, nothing listed.
+        let read = folded(&[ran("1", "readFile", r#"{"path":"a.rs"}"#, "x")]);
+        assert_eq!(with_web_pages("Summary.", &read), "Summary.");
+    }
+
+    #[test]
+    fn the_pages_of_an_earlier_summary_carry_into_the_next() {
+        let first = with_web_pages("First.", &folded(&[ran("1", "deepseekFetch", r#"{"url":"https://a.example/tauri"}"#, "the page")]));
+        let mut second = vec![summary_message(&first)];
+        second.extend(folded(&[ran("2", "webFetch", r#"{"url":"https://b.example/docs"}"#, "the page")]));
+
+        assert_eq!(
+            with_web_pages("Second, about something else.", &second),
+            "Second, about something else.\n\n<web-pages>\nhttps://a.example/tauri\nhttps://b.example/docs\n</web-pages>"
+        );
+    }
+
+    /// A block the summarizer copied goes out, as a copied file list does.
+    #[test]
+    fn a_copied_pages_block_is_replaced_by_the_built_one() {
+        let copied = "Done.\n\n<web-pages>\nhttps://made-up.example/\n</web-pages>";
+        let history = folded(&[ran("1", "webFetch", r#"{"url":"https://a.example/tauri"}"#, "the page")]);
+
+        assert_eq!(with_web_pages(copied, &history), "Done.\n\n<web-pages>\nhttps://a.example/tauri\n</web-pages>");
     }
     fn search_call(id: &str) -> LlmMessage {
         LlmMessage {

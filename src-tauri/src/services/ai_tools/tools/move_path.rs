@@ -183,7 +183,7 @@ mod tests {
         let (scope, _, _) = fixture("mv-absent");
         assert!(matches!(
             move_path(&scope, &args("nope.txt", "b.txt"), &mut ReadFiles::default()),
-            Err(ToolError::NotFound(_))
+            Err(ToolError::NotFound(..))
         ));
     }
 

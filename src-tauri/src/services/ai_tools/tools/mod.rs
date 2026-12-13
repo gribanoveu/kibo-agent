@@ -156,8 +156,10 @@ pub fn definition_of(tool: ToolName) -> Option<LlmToolDefinition> {
 /// Every schema is closed — at every level of object, not only the root: a
 /// typo inside `editFile.edits[]` is the same silence as one at the top. One
 /// place, so a new tool cannot forget it; a definition that names
-/// `additionalProperties` itself keeps its own.
-fn closed(mut definition: LlmToolDefinition) -> LlmToolDefinition {
+/// `additionalProperties` itself keeps its own. A definition that does not
+/// come from `DEFINITIONS` — a variant of one, as `runCommand` has for a turn
+/// without background processes — asks for it itself.
+pub(super) fn closed(mut definition: LlmToolDefinition) -> LlmToolDefinition {
     close(&mut definition.parameters);
     definition
 }

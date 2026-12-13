@@ -159,6 +159,38 @@ fn a_review_command_that_would_ask_is_refused() {
     assert!(!h.root.join("built").exists());
 }
 
+/// A helper owns no background processes: the tools that only manage them
+/// could but fail there, so a helper's request carries none of them, and its
+/// `runCommand` comes without `background` — which the chat's own turn keeps.
+#[test]
+fn a_helper_is_offered_no_background_process_tools() {
+    let mut h = harness(
+        "helper-no-background",
+        vec![asks(vec![wants("r1", "review", "{}")]), text("Nothing."), text("Done.")],
+    );
+    h.processes = Some(Arc::new(crate::infra::background::Processes::default()));
+    git2::Repository::init(&h.root).unwrap();
+    std::fs::write(h.root.join("a.rs"), "let x = y / 0;\n").unwrap();
+
+    h.run(|turn| stream(turn, vec![], vec![])).expect("turn");
+
+    let requests = h.provider.requests();
+    let helper = &requests[1];
+    let tools = tool_names(helper);
+    assert!(!tools.contains(&"readOutput".to_string()) && !tools.contains(&"stopProcess".to_string()), "{tools:?}");
+    let run = helper.tools.iter().find(|t| t.name == "runCommand").expect("a reviewer runs commands");
+    assert!(run.parameters["properties"].get("background").is_none(), "{}", run.parameters);
+    assert!(!run.description.contains("readOutput") && !run.description.contains("set background"), "{}", run.description);
+    assert_eq!(run.parameters["additionalProperties"], serde_json::json!(false), "closed like every other schema: {}", run.parameters);
+
+    let own = &requests[0];
+    let tools = tool_names(own);
+    assert!(tools.contains(&"readOutput".to_string()) && tools.contains(&"stopProcess".to_string()), "{tools:?}");
+    let run = own.tools.iter().find(|t| t.name == "runCommand").expect("runCommand");
+    assert!(run.parameters["properties"].get("background").is_some(), "{}", run.parameters);
+    assert!(run.description.contains("set background"), "{}", run.description);
+}
+
 /// The `review` tool: the change in the turn's own folder, read by a
 /// helper that saw none of the conversation — no history, plan or
 /// checklist — and the findings are the call's result in the turn's

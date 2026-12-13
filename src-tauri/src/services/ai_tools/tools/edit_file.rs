@@ -42,23 +42,41 @@ pub fn edit_file(
     let content = fs::read_to_string(&path).map_err(ToolError::Io)?;
 
     // `false`: an anchored edit is content-addressed, so having read part of
-    // the file is enough. The anchor has to be unique in the whole file, and
-    // the hash proves nothing moved underneath — between them the parts the
-    // agent never read are as safe as the parts it did.
-    reads
-        .check(&relative, &content, false)
-        .map_err(|blocked| match blocked {
-            WriteBlocked::NeverRead => ToolError::FileNotRead(relative.clone()),
-            WriteBlocked::ReadInPart => ToolError::FileReadInPart(relative.clone()),
-            WriteBlocked::ChangedSinceRead => ToolError::FileChangedSinceRead(relative.clone()),
-        })?;
+    // the file is enough. Every anchor has to be unique in the whole file as
+    // it is now, and that is what keeps the parts the agent never read safe:
+    // the edit replaces text it quoted and nothing else.
+    let stale = match reads.check(&relative, &content, false) {
+        Ok(()) => false,
+        // Somebody changed the file since the agent read it — a parallel
+        // session, a person. The anchors are looked up in the text as it is
+        // now: all of them still resolve, the edit goes in and the result
+        // says the file had changed; one that is gone or no longer unique
+        // refuses the call, as it would in a file that never moved.
+        Err(WriteBlocked::ChangedSinceRead) => true,
+        // Not reachable with `false`, which asks for no whole read; spelled
+        // out so a new reason has to be answered here.
+        Err(blocked) => {
+            return Err(match blocked {
+                WriteBlocked::NeverRead => ToolError::FileNotRead(relative),
+                WriteBlocked::ReadInPart => ToolError::FileReadInPart(relative),
+                WriteBlocked::ChangedSinceRead => ToolError::FileChangedSinceRead(relative),
+            })
+        }
+    };
 
     let edited = apply_edits(&content, &args.edits)?;
     fs::write(&path, &edited).map_err(ToolError::Io)?;
 
-    // `false`: editing taught the agent nothing about the parts it never read,
-    // so this must not become a licence to replace the file wholesale.
-    reads.record_write(&relative, &edited, false);
+    if stale {
+        // What the agent knows of the file is an older text, and the edit
+        // taught it nothing about the rest as it is now: this must not vouch
+        // for a wholesale replacement, which a read-whole record would.
+        reads.record(&relative, &edited, false);
+    } else {
+        // `false`: editing taught the agent nothing about the parts it never
+        // read, so this must not become a licence to replace the file wholesale.
+        reads.record_write(&relative, &edited, false);
+    }
 
     let repeated_headings = match detect_language(&relative) {
         Language::Markdown => repeated_headings(&content, &edited),
@@ -68,6 +86,7 @@ pub fn edit_file(
         path: relative,
         diff: text_diff::diff_stats(&content, &edited),
         repeated_headings,
+        changed_since_read: stale,
     })
 }
 
@@ -205,7 +224,7 @@ fn find_unique(content: &str, old: &str) -> Result<(usize, usize), ToolError> {
         None => {
             find_loosely(content, old)?.ok_or_else(|| ToolError::EditTextNotFound {
                 text: old.to_string(),
-                nearest: closest_line(content, old),
+                nearest: closest_lines(content, old),
             })?
         }
     };
@@ -280,23 +299,30 @@ fn ascii(c: char) -> char {
     }
 }
 
-/// The line of `content` most like the anchor's first non-blank one: the one
-/// sharing the most words with it — at least half, or it is a guess worth
-/// less than no hint. The same line indented otherwise shares all of them.
+/// The lines around the one of `content` most like the anchor's first
+/// non-blank one: the one sharing the most words with it — at least half, or
+/// it is a guess worth less than no hint. Two lines either side of it, with
+/// the number of the first, so the retry copies them rather than guessing
+/// again — one line rarely shows what the anchor got wrong.
 // ponytail: the anchor's first line only; one that starts `}` finds nothing.
-fn closest_line(content: &str, old: &str) -> Option<(u32, String)> {
+fn closest_lines(content: &str, old: &str) -> Option<(u32, Vec<String>)> {
     let first = old.lines().map(str::trim).find(|line| !line.is_empty())?;
     let words = |text: &str| -> std::collections::HashSet<String> {
         text.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|w| !w.is_empty()).map(str::to_string).collect()
     };
     let wanted = words(first);
-    let (index, line, score) = content
-        .lines()
+    let lines: Vec<&str> = content.lines().collect();
+    let (index, score) = lines
+        .iter()
         .enumerate()
-        .map(|(i, line)| (i, line, words(line).intersection(&wanted).count()))
-        .max_by_key(|&(i, _, score)| (score, std::cmp::Reverse(i)))?;
-    (score > 0 && score * 2 >= wanted.len())
-        .then(|| (index as u32 + 1, line.trim_end().chars().take(200).collect()))
+        .map(|(i, line)| (i, words(line).intersection(&wanted).count()))
+        .max_by_key(|&(i, score)| (score, std::cmp::Reverse(i)))?;
+    if score == 0 || score * 2 < wanted.len() {
+        return None;
+    }
+    let from = index.saturating_sub(2);
+    let to = (index + 3).min(lines.len());
+    Some((from as u32 + 1, lines[from..to].iter().map(|line| line.trim_end().chars().take(200).collect()).collect()))
 }
 
 /// The word `start..end` cuts into, if an edge of it falls between two word
@@ -323,7 +349,7 @@ fn split_word(content: &str, start: usize, end: usize) -> Option<String> {
 pub(super) fn definition() -> LlmToolDefinition {
     LlmToolDefinition {
         name: "editFile".to_string(),
-        description: "Replace exact passages in an existing file. The preferred way to change code: it touches only what you name. Each edit's `old` must appear **exactly once** in the file as it is now — include the surrounding lines needed to make it unique — and must start and end at a word boundary: to change part of a name, anchor on the whole name. If any anchor is missing, ambiguous or overlaps another edit, the whole call is refused and nothing is written, so a failed edit never leaves the file half-changed. All edits are matched against the file's original content, so one edit's replacement can never become another's anchor. The file must already exist. It needs no readFile first: an anchor seen in a grep result is enough, since it has to match exactly. A file that changed on disk since you read it is refused; your own edits and writes do not count as a change, so a second editFile needs no new read. Returns the line diff of what changed — no need to read the file back to check."
+        description: "Replace exact passages in an existing file. The preferred way to change code: it touches only what you name. Each edit's `old` must appear **exactly once** in the file as it is now — include the surrounding lines needed to make it unique: one that matches twice takes the line above or below it — and must start and end at a word boundary: to change part of a name, anchor on the whole name. If any anchor is missing, ambiguous or overlaps another edit, the whole call is refused and nothing is written, so a failed edit never leaves the file half-changed. All edits are matched against the file's original content, so one edit's replacement can never become another's anchor. The file must already exist. It needs no readFile first: an anchor seen in a grep result is enough, since it has to match exactly. If the file changed on disk since you read it, the anchors are matched against the text as it is now: all of them still unique, the edit goes in and the result says the file had changed; one that is gone or no longer unique refuses the call. Your own edits and writes do not count as a change, so a second editFile needs no new read. Returns the line diff of what changed — no need to read the file back to check."
             .to_string(),
         parameters: serde_json::json!({
             "type": "object",
@@ -469,11 +495,11 @@ mod tests {
         assert_eq!(on_disk(&root), "let x = 1;\n", "left untouched");
     }
 
-    /// A miss says which edit of several it was and which line was probably
-    /// meant — indented otherwise here — so the retry fixes one anchor, by
-    /// copying.
+    /// A miss says which edit of several it was and shows the lines around
+    /// the one probably meant — indented otherwise here — numbered, so the
+    /// retry fixes one anchor by copying.
     #[test]
-    fn a_missing_anchor_names_its_edit_and_the_closest_line() {
+    fn a_missing_anchor_names_its_edit_and_shows_the_closest_lines() {
         let body = "fn a() {\n    let total = price * qty;\n    total\n}\n";
         let (scope, _, mut reads) = fixture("edit-closest", body);
 
@@ -481,16 +507,35 @@ mod tests {
             .expect_err("indented otherwise");
         let ToolError::InEdit { index: 2, of: 2, reason } = &err else { panic!("{err}") };
         assert!(
-            matches!(&**reason, ToolError::EditTextNotFound { nearest: Some((2, line)), .. } if line == "    let total = price * qty;"),
+            matches!(&**reason, ToolError::EditTextNotFound { nearest: Some((1, lines)), .. }
+                if lines.as_slice() == ["fn a() {", "    let total = price * qty;", "    total", "}"]),
             "{err}"
         );
         assert!(err.to_string().starts_with("edit 2 of 2: edit text not found"), "{err}");
+        assert!(err.to_string().contains("\n2 |     let total = price * qty;\n3 |     total"), "{err}");
 
         // One word changed is still the line; one word in common of four is not.
         let err = edit_file(&scope, &edits(&[("let total = cost * qty;", "x")]), &mut reads).expect_err("a word differs");
-        assert!(matches!(err, ToolError::EditTextNotFound { nearest: Some((2, _)), .. }), "{err}");
+        assert!(matches!(err, ToolError::EditTextNotFound { nearest: Some((1, _)), .. }), "{err}");
         let err = edit_file(&scope, &edits(&[("let sum = a + b;", "x")]), &mut reads).expect_err("unrelated");
         assert!(matches!(err, ToolError::EditTextNotFound { nearest: None, .. }), "{err}");
+    }
+
+    /// Two lines either side of the one meant, and no more: the window is
+    /// there to copy from, not a read.
+    #[test]
+    fn the_closest_lines_are_two_either_side_of_the_one_meant() {
+        let body: String = (1..=9).map(|i| if i == 5 { "let total = price * qty;\n".to_string() } else { format!("line {i}\n") }).collect();
+        let (scope, _, mut reads) = fixture("edit-closest-window", &body);
+
+        let err = edit_file(&scope, &edits(&[("let total = cost * qty;", "x")]), &mut reads).expect_err("a word differs");
+
+        assert!(
+            matches!(&err, ToolError::EditTextNotFound { nearest: Some((3, lines)), .. }
+                if lines.len() == 5 && lines[0] == "line 3" && lines[2] == "let total = price * qty;" && lines[4] == "line 7"),
+            "{err}"
+        );
+        assert!(err.to_string().contains("\n5 | let total = price * qty;"), "{err}");
     }
 
     /// A model writes `\n` whatever the file uses: the edit takes the file's
@@ -750,35 +795,58 @@ mod tests {
         assert!(matches!(err, ToolError::FileReadInPart(_)));
     }
 
+    /// Somebody changed the file since the agent read it, and its anchor is
+    /// still there once: the edit replaces text the agent quoted and nothing
+    /// else, so it goes in — and the result says the file had changed.
     #[test]
-    fn editing_over_someone_elses_change_is_refused() {
-        let (scope, root, mut reads) = fixture("edit-stale", "original\n");
+    fn an_edit_over_someone_elses_change_goes_in_while_its_anchor_is_still_unique() {
+        let (scope, root, mut reads) = fixture("edit-stale-unique", "original\n");
         std::fs::write(root.join("a.txt"), "edited by a human\n").expect("writable");
 
-        let err = edit_file(&scope, &edits(&[("human", "robot")]), &mut reads)
-            .expect_err("changed under it");
+        let result = edit_file(&scope, &edits(&[("human", "robot")]), &mut reads).expect("the anchor is still there, once");
 
-        assert!(matches!(err, ToolError::FileChangedSinceRead(_)));
-        assert_eq!(on_disk(&root), "edited by a human\n", "left untouched");
+        assert_eq!(on_disk(&root), "edited by a robot\n");
+        let ToolResult::FileEdited { changed_since_read, .. } = result else { panic!("wrong result") };
+        assert!(changed_since_read);
+        let said = crate::services::ai_tools::model_text::for_model(&result);
+        assert!(said.contains("changed on disk since you read it"), "{said}");
     }
 
-    /// PS-4: a stale anchored edit after another turn's write is refused, and
-    /// reading the file again is the only way to make the same edit legal.
+    /// …and once it no longer resolves, the anchor's own error says why and
+    /// nothing is written: the other one's change is not lost.
     #[test]
-    fn a_parallel_session_stale_edit_is_refused_then_a_fresh_read_allows_it() {
-        let (scope, root, mut reads) = fixture("edit-parallel-stale", "original\n");
-        agent_reads(&scope, &mut reads, "a.txt", None);
-        std::fs::write(root.join("a.txt"), "edited by parallel session\n").expect("writable");
+    fn an_edit_over_someone_elses_change_is_refused_once_its_anchor_no_longer_resolves() {
+        let (scope, root, mut reads) = fixture("edit-stale-gone", "original\n");
+        std::fs::write(root.join("a.txt"), "edited by a human\n").expect("writable");
 
-        let err = edit_file(&scope, &edits(&[("parallel", "another agent")]), &mut reads)
-            .expect_err("changed by the other turn");
-        assert!(matches!(err, ToolError::FileChangedSinceRead(_)), "{err}");
-        assert_eq!(on_disk(&root), "edited by parallel session\n", "left untouched");
+        let err = edit_file(&scope, &edits(&[("original", "changed")]), &mut reads).expect_err("the anchor is gone");
+        assert!(matches!(err, ToolError::EditTextNotFound { .. }), "{err}");
+        assert_eq!(on_disk(&root), "edited by a human\n", "left untouched");
+
+        let (scope, root, mut reads) = fixture("edit-stale-twice", "original\n");
+        std::fs::write(root.join("a.txt"), "x = 1;\nx = 1;\n").expect("writable");
+        let err = edit_file(&scope, &edits(&[("x = 1;", "x = 2;")]), &mut reads).expect_err("no longer unique");
+        assert!(matches!(err, ToolError::EditTextAmbiguous(_, 2)), "{err}");
+        assert_eq!(on_disk(&root), "x = 1;\nx = 1;\n", "left untouched");
+    }
+
+    /// An edit over a change teaches the agent nothing about the rest of the
+    /// file as it is now, so it does not vouch for replacing the file: that
+    /// still takes a fresh read of what is on disk.
+    #[test]
+    fn an_edit_over_someone_elses_change_does_not_vouch_for_the_rest_of_the_file() {
+        let (scope, root, mut reads) = fixture("edit-stale-then-write", "original\n");
+        std::fs::write(root.join("a.txt"), "edited by a human\n").expect("writable");
+        edit_file(&scope, &edits(&[("human", "robot")]), &mut reads).expect("the anchor is still there, once");
+
+        let replace = crate::domain::tools::WriteFileArgs { path: "a.txt".into(), content: "mine\n".into() };
+        let err = super::super::write_file::write_file(&scope, &replace, &mut reads).expect_err("never saw the file as it is");
+        assert!(matches!(err, ToolError::FileReadInPart(_)), "{err}");
+        assert_eq!(on_disk(&root), "edited by a robot\n", "left as the edit left it");
 
         agent_reads(&scope, &mut reads, "a.txt", None);
-        edit_file(&scope, &edits(&[("parallel", "another agent")]), &mut reads)
-            .expect("a fresh read vouches for the current file");
-        assert_eq!(on_disk(&root), "edited by another agent session\n");
+        super::super::write_file::write_file(&scope, &replace, &mut reads).expect("a fresh read vouches for the current file");
+        assert_eq!(on_disk(&root), "mine\n");
     }
 
     /// The registry is refreshed by the write, so a follow-up edit is not
@@ -799,7 +867,7 @@ mod tests {
         let scope = ToolScope::new(&dir).expect("root resolves");
         assert!(matches!(
             edit_file(&scope, &edits(&[("a", "b")]), &mut ReadFiles::default()),
-            Err(ToolError::NotFound(_))
+            Err(ToolError::NotFound(..))
         ));
     }
 
@@ -900,6 +968,7 @@ mod tests {
             path: "a.md".into(),
             diff: text_diff::diff_stats("", ""),
             repeated_headings: vec!["### A.1".into()],
+            changed_since_read: false,
         };
         assert!(crate::services::ai_tools::model_text::for_model(&result).contains("### A.1"));
     }

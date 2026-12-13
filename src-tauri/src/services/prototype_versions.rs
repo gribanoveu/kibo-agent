@@ -180,7 +180,8 @@ mod tests {
     }
 
     /// The model's reading of the page is out of date once it is restored:
-    /// an edit made from it is refused, as an edit of a file the user changed is.
+    /// an edit made from it is refused, as an edit of a file the user changed
+    /// is — here because its anchor is not in the restored page any more.
     #[test]
     fn an_edit_from_a_reading_before_the_restore_is_refused() {
         let (files, _) = chat("restore-reads");
@@ -195,6 +196,7 @@ mod tests {
         restore(&files, 1).unwrap();
         let edit = EditFileArgs { path: "index.html".into(), edits: vec![FileEdit { old: "two".into(), new: "three".into() }] };
         let refused = edit_file::edit_file(&scope, &edit, &mut reads).unwrap_err();
-        assert!(matches!(refused, ToolError::FileChangedSinceRead(_)), "{refused:?}");
+        assert!(matches!(refused, ToolError::EditTextNotFound { .. }), "{refused:?}");
+        assert_eq!(fs::read_to_string(files.join("index.html")).unwrap(), "<h1>one</h1>", "the restored page is untouched");
     }
 }

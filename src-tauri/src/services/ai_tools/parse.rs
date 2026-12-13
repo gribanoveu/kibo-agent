@@ -136,7 +136,7 @@ pub fn preflight_tool_call(
 
 /// The folder's half of the gate, for a folder the agent's or a chat's own:
 /// every path the call writes resolves under `scope`, and a file it replaces
-/// was read as it now stands.
+/// or deletes was read as it now stands.
 pub fn preflight_paths(scope: &ToolScope, reads: &ReadFiles, parsed: &ToolCall) -> Result<(), ToolError> {
     // Containment, checked here as well as inside each tool. The duplication is
     // the point: this runs before approval, the tool's own check runs before
@@ -170,7 +170,9 @@ pub fn preflight_paths(scope: &ToolScope, reads: &ReadFiles, parsed: &ToolCall) 
         // A directory has no text to have read: `read_to_string` below fails
         // on it, and the check is skipped.
         ToolCall::Delete(a) => Some((a.path.as_str(), true)),
-        ToolCall::EditFile(a) => Some((a.path.as_str(), false)),
+        // An anchored edit is settled by the tool against the text as it is
+        // now — it goes in when every anchor still matches once — so there is
+        // nothing here to refuse before the card.
         _ => None,
     } {
         let resolved = resolve_writable(scope, path)?;
@@ -541,6 +543,15 @@ mod tests {
         .expect_err("changed by the other turn");
         assert!(matches!(err, ToolError::FileChangedSinceRead(_)), "{err}");
         assert!(err.to_string().contains("another running agent"), "{err}");
+
+        // An anchored edit on the same stale file is the tool's to settle.
+        preflight_tool_call(
+            &scope,
+            ConversationMode::Agent,
+            &reads,
+            &call("editFile", r#"{"path": "a.txt", "edits": [{"old": "parallel", "new": "agent"}]}"#),
+        )
+        .expect("the tool matches its anchors against the text as it is now");
 
         reads.record("a.txt", "edited by a parallel session\n", true);
         preflight_tool_call(

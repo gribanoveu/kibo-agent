@@ -263,7 +263,7 @@ mod tests {
                     path: path(),
                     edits: vec![FileEdit { old: LEAK.into(), new: LEAK.into() }],
                 })),
-                ToolResult::FileEdited { path: path(), diff: diff(), repeated_headings: vec![LEAK.into()] },
+                ToolResult::FileEdited { path: path(), diff: diff(), repeated_headings: vec![LEAK.into()], changed_since_read: false },
             ),
             ToolName::Delete => (None, ToolResult::FileDeleted { path: path(), diff: diff() }),
             ToolName::Move => (None, ToolResult::Moved { from: path(), to: path(), files: None }),
@@ -531,14 +531,14 @@ mod tests {
 
     #[test]
     fn an_edit_that_did_not_apply_is_logged_without_its_text() {
-        let missing = ToolError::EditTextNotFound { text: LEAK.into(), nearest: Some((3, LEAK.into())) };
+        let missing = ToolError::EditTextNotFound { text: LEAK.into(), nearest: Some((3, vec![LEAK.into()])) };
         assert_eq!(redact_error(&missing), "edit text not found");
         assert!(!redact_error(&ToolError::EditTextAmbiguous(LEAK.into(), 3)).contains(LEAK));
         assert!(!redact_error(&ToolError::EditInsideWord(LEAK.into(), LEAK.into())).contains(LEAK));
         assert!(!redact_error(&ToolError::EditAlreadyApplied(LEAK.into())).contains(LEAK));
         let second = ToolError::InEdit { index: 2, of: 3, reason: Box::new(missing) };
         assert_eq!(redact_error(&second), "edit 2 of 3: edit text not found");
-        assert_eq!(redact_error(&ToolError::NotFound("src/a.rs".into())), "not found: src/a.rs");
+        assert_eq!(redact_error(&ToolError::NotFound("src/a.rs".into(), Vec::new())), "not found: src/a.rs");
     }
 
     #[test]
