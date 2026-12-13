@@ -47,6 +47,8 @@ const ENTRY: HttpHistoryEntry = {
 };
 
 let calls: { command: string; args?: Record<string, unknown> }[] = [];
+/** The collection's `variable` rows as the file has them after its set was edited; a test's set lives here. */
+let collectionVariables: { key: string; value: string; type?: string }[] = [];
 /** The environment as the backend keeps it: saved by the form, written by a script. */
 let stage: Environment = structuredClone(STAGE);
 let holdSends = false;
@@ -111,7 +113,8 @@ const reported = (scripts: Partial<HttpResponseView["scripts"]>): HttpResponseVi
 mock.module("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: Record<string, unknown>) => {
     calls.push({ command, args });
-    if (command === "http_collection_list") return Promise.resolve([{ id: "c", file: structuredClone(FILE), error: null }]);
+    if (command === "http_collection_list")
+      return Promise.resolve([{ id: "c", file: { ...structuredClone(FILE), variable: [...structuredClone(FILE.variable), ...structuredClone(collectionVariables)] }, error: null }]);
     if (command === "http_environment_list") return Promise.resolve({ environments: [forWindow(stage)], globals: [] });
     if (command === "http_history_list") return Promise.resolve([ENTRY]);
     if (command === "http_scripts") return Promise.resolve(structuredClone(states));
@@ -158,6 +161,51 @@ mock.module("@tauri-apps/api/core", () => ({
       return holdSends ? new Promise<HttpResponseView>(() => {}) : Promise.resolve(answer);
     }
     if (command === "http_response_last") return Promise.resolve(stored);
+    if (command === "http_set") {
+      // As the backend: `hdr.<set>.<key>` rows by set — not a secret one — each with its count.
+      const sets: { name: string; rows: { key: string; value: string; uses: number }[] }[] = [];
+      for (const v of collectionVariables) {
+        const rest = v.type === "secret" ? null : v.key.startsWith("hdr.") ? v.key.slice(4) : null;
+        const dot = rest?.indexOf(".") ?? -1;
+        if (rest === null || dot <= 0) continue;
+        const name = rest.slice(0, dot);
+        const key = rest.slice(dot + 1);
+        const found = sets.find((set) => set.name === name);
+        const row = { key, value: v.value, uses: 1 };
+        if (found) found.rows.push(row);
+        else sets.push({ name, rows: [row] });
+      }
+      return Promise.resolve(sets);
+    }
+    if (command === "http_set_row_save") {
+      const { set, key, value } = args as { set: string; key: string; value: string };
+      const found = collectionVariables.find((v) => v.key === `hdr.${set}.${key}`);
+      if (found) found.value = value;
+      else collectionVariables.push({ key: `hdr.${set}.${key}`, value });
+      return Promise.resolve(null);
+    }
+    if (command === "http_set_row_delete") {
+      collectionVariables = collectionVariables.filter((v) => v.key !== `hdr.${args!.set as string}.${args!.key as string}`);
+      return Promise.resolve(null);
+    }
+    if (command === "http_set_key_rename") {
+      const { set, from, to } = args as { set: string; from: string; to: string };
+      const row = collectionVariables.find((v) => v.key === `hdr.${set}.${from}`);
+      if (row) row.key = `hdr.${set}.${to}`;
+      return Promise.resolve(null);
+    }
+    if (command === "http_set_rename") {
+      const { from, to } = args as { from: string; to: string };
+      collectionVariables = collectionVariables.map((v) =>
+        v.key.startsWith(`hdr.${from}.`) && v.type !== "secret" ? { ...v, key: `hdr.${to}.${v.key.slice(`hdr.${from}.`.length)}` } : v,
+      );
+      return Promise.resolve(null);
+    }
+    if (command === "http_set_delete") {
+      const set = args!.set as string;
+      collectionVariables = collectionVariables.filter((v) => v.type === "secret" || !v.key.startsWith(`hdr.${set}.`));
+      return Promise.resolve(null);
+    }
     if (command === "http_environment_secret") {
       const found = stage.variables.find((v) => v.secret && v.key === args!.key);
       return found ? Promise.resolve(found.value) : Promise.reject(new Error(`${args!.key} is not a saved secret`));
@@ -252,6 +300,7 @@ beforeEach(() => {
   savedTo = null;
   saveDialog = null;
   stored = null;
+  collectionVariables = [];
   answer = reported({});
 });
 
@@ -1721,6 +1770,168 @@ describe("the API page", () => {
     fireEvent.input(address, { target: { value: "curl x" }, inputType: "insertText" });
     await new Promise((r) => setTimeout(r, 20));
     expect(called("http_parse_curl").length).toBe(1);
+  });
+
+  test("a `:id` typed in the address is a path variable: its value is Params', and the send carries it", async () => {
+    await shown("r1");
+    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "{{baseUrl}}/patents/:id" } });
+    // Nothing fills it yet: the address says so — beside the `{{baseUrl}}` no environment has —
+    // and the name itself is not one typed in the table.
+    await waitFor(() => expect(document.querySelector(".http-url-row")?.getAttribute("title")).toContain("Path variables with no value: :id"));
+    fireEvent.click(screen.getByRole("tab", { name: /Params/ }));
+    expect(screen.getByText("Path variables")).toBeDefined();
+    const path = document.querySelector(".http-params table") as HTMLElement;
+    expect(path.textContent).toContain(":id");
+    expect(within(path).queryByRole("textbox", { name: "Path variable" })).toBeNull();
+    fireEvent.change(within(path).getByLabelText("Value"), { target: { value: "1234" } });
+    await waitFor(() => expect(document.querySelector(".http-url-row")?.getAttribute("title") ?? "").not.toContain("Path variables with no value"));
+    await act(async () => fireEvent.click(sendButton()));
+    await waitFor(() => expect(called("http_send").length).toBe(1));
+    expect(called("http_send")[0]).toMatchObject({ request: { url: { raw: "{{baseUrl}}/patents/:id", variable: [{ key: "id", value: "1234" }] } } });
+  });
+
+  test("a Send stopped by an empty path variable puts the cursor in its field, and nothing goes out", async () => {
+    await shown("r1");
+    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "{{baseUrl}}/patents/:id" } });
+    // From another tab, as the keyboard's Send finds it: Params comes up first, the cursor after it.
+    fireEvent.click(within(screen.getByRole("tablist", { name: "Request" })).getByRole("tab", { name: /Headers/ }));
+    await act(async () => fireEvent.keyDown(window, { code: "Enter", key: "Enter", ...MOD }));
+    expect(called("http_send")).toEqual([]);
+    const path = document.querySelector(".http-params table") as HTMLElement;
+    expect(document.activeElement).toBe(within(path).getByLabelText("Value"));
+  });
+
+  /** A dropdown of the page, opened by the name on its trigger. */
+  const openDropdown = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+  test("a set of the collection's shared headers is added to a request, and taken out from its row", async () => {
+    collectionVariables = [
+      { key: "hdr.backend.clientType", value: "BACKEND" },
+      { key: "hdr.backend.projectId", value: "CORP-WOWTAX" },
+      { key: "hdr.partner.apiKey", value: "k-1" },
+    ];
+    await shown("r1");
+    fireEvent.click(within(screen.getByRole("tablist", { name: "Request" })).getByRole("tab", { name: /Headers/ }));
+    // One set of the two, chosen by its name.
+    openDropdown("Add a set");
+    fireEvent.click(screen.getByRole("option", { name: /backend/ }));
+    const table = document.querySelector(".http-headers table") as HTMLElement;
+    const values = () => within(table).getAllByLabelText("Value").map((field) => (field as HTMLInputElement).value);
+    expect(values()).toEqual(["{{hdr.backend.clientType}}", "{{hdr.backend.projectId}}", ""]);
+    expect(within(table).getAllByLabelText("Value").slice(0, 2).every((field) => (field as HTMLInputElement).readOnly)).toBe(true);
+    // The set's rows are drawn as the set's, apart from the request's own, and neither its name nor
+    // its value is edited here: both are the set's.
+    expect(table.querySelectorAll("tr.in-set").length).toBe(2);
+    expect(within(table).getAllByLabelText("Header").slice(0, 2).every((field) => (field as HTMLInputElement).readOnly)).toBe(true);
+    expect((within(table).getAllByLabelText("Header")[2] as HTMLInputElement).readOnly).toBe(false);
+    // `✕` takes the set's row out of the request — the set itself is untouched.
+    fireEvent.click(within(table).getByRole("button", { name: "Take the set's row hdr.backend.clientType out of this request" }));
+    expect(values()).toEqual(["{{hdr.backend.projectId}}", ""]);
+    expect(called("http_set_row_delete")).toEqual([]);
+  });
+
+  test("the sets of shared headers are edited where their values live", async () => {
+    collectionVariables = [
+      { key: "hdr.backend.clientType", value: "BACKEND" },
+      { key: "hdr.partner.apiKey", value: "k-1" },
+    ];
+    await shown("r1");
+    fireEvent.click(screen.getByRole("button", { name: "Shared headers" }));
+    await waitFor(() => expect(called("http_set").length).toBe(1));
+    const sheet = () => document.querySelector(".http-set") as HTMLElement;
+    // Each set by its name, its rows under it, and how many requests write each.
+    expect(within(sheet()).getByRole("button", { name: "Rename the set backend" })).toBeDefined();
+    expect(within(sheet()).getByRole("button", { name: "Rename the set partner" })).toBeDefined();
+    expect(within(sheet()).getAllByTitle("written in one request").length).toBe(2);
+    // A value written here is a change to the collection's variables, not to a request.
+    const field = sheet().querySelector("input[aria-label='Value']") as HTMLInputElement;
+    expect(field.value).toBe("BACKEND");
+    fireEvent.change(field, { target: { value: "SERVICE" } });
+    fireEvent.blur(field);
+    await waitFor(() => expect(called("http_set_row_save")).toEqual([{ collection: "c", set: "backend", key: "clientType", value: "SERVICE" }]));
+    // A key renamed within its set, then the set itself: each is one change the backend makes.
+    fireEvent.click(screen.getByRole("button", { name: "Rename the key clientType" }));
+    const renamedKey = screen.getByLabelText("The new name") as HTMLInputElement;
+    fireEvent.change(renamedKey, { target: { value: "tenant" } });
+    fireEvent.keyDown(renamedKey, { code: "Enter", key: "Enter" });
+    await waitFor(() => expect(called("http_set_key_rename")).toEqual([{ collection: "c", set: "backend", from: "clientType", to: "tenant" }]));
+    fireEvent.click(screen.getByRole("button", { name: "Rename the set backend" }));
+    const renamedSet = screen.getByLabelText("The new name") as HTMLInputElement;
+    fireEvent.change(renamedSet, { target: { value: "core" } });
+    fireEvent.keyDown(renamedSet, { code: "Enter", key: "Enter" });
+    await waitFor(() => expect(called("http_set_rename")).toEqual([{ collection: "c", from: "backend", to: "core" }]));
+    // A set gone takes its rows with it.
+    const before = called("http_collection_list").length;
+    fireEvent.click(within(sheet()).getByRole("button", { name: "Delete the set partner" }));
+    await waitFor(() => expect(called("http_set_delete")).toEqual([{ collection: "c", set: "partner" }]));
+    expect(called("http_collection_list").length).toBeGreaterThan(before);
+  });
+
+  test("a row typed in the sheet is written when the field is left, by the button, or on close", async () => {
+    collectionVariables = [{ key: "hdr.backend.clientType", value: "BACKEND" }];
+    await shown("r1");
+    fireEvent.click(screen.getByRole("button", { name: "Shared headers" }));
+    await waitFor(() => expect(called("http_set").length).toBe(1));
+    const saved = () => called("http_set_row_save").map((args) => [args.set, args.key, args.value]);
+    // A row added to a set already there: leaving the value field — the row's last — is enough.
+    const rows = () => document.querySelectorAll(".http-set-block");
+    const block = () => within(rows()[0] as HTMLElement);
+    fireEvent.change(block().getByLabelText("New key"), { target: { value: "projectId" } });
+    fireEvent.change(block().getByLabelText("New value"), { target: { value: "CORP" } });
+    fireEvent.blur(block().getByLabelText("New value"));
+    await waitFor(() => expect(saved()).toEqual([["backend", "projectId", "CORP"]]));
+    // So is the row's own button.
+    fireEvent.change(block().getByLabelText("New key"), { target: { value: "tenant" } });
+    fireEvent.change(block().getByLabelText("New value"), { target: { value: "acme" } });
+    fireEvent.click(block().getByRole("button", { name: "Add the row" }));
+    await waitFor(() => expect(saved()).toEqual([["backend", "projectId", "CORP"], ["backend", "tenant", "acme"]]));
+    // A new set is a button and a name it gives itself, `headers_1`; its first row is typed under it.
+    fireEvent.click(screen.getByRole("button", { name: "New set" }));
+    const lastBlock = () => {
+      const blocks = document.querySelectorAll(".http-set-block");
+      return within(blocks[blocks.length - 1] as HTMLElement);
+    };
+    const draft = lastBlock;
+    fireEvent.change(draft().getByLabelText("New key"), { target: { value: "region" } });
+    fireEvent.change(draft().getByLabelText("New value"), { target: { value: "eu" } });
+    fireEvent.click(draft().getByRole("button", { name: "Add the row" }));
+    await waitFor(() => expect(saved()).toEqual([["backend", "projectId", "CORP"], ["backend", "tenant", "acme"], ["headers_1", "region", "eu"]]));
+    // The set is the file's now, so its draft is gone: it is shown once, with its row.
+    await waitFor(() => expect(document.querySelectorAll(".http-set-block").length).toBe(2));
+    // A set renamed before it has a row keeps the name it is given, and the sheet closed with a row
+    // typed writes it: the unmounting is no blur, and nothing typed is lost.
+    fireEvent.click(screen.getByRole("button", { name: "New set" }));
+    const second = lastBlock;
+    fireEvent.click(second().getByRole("button", { name: "Rename the set headers_2" }));
+    const named = screen.getByLabelText("The new name") as HTMLInputElement;
+    fireEvent.change(named, { target: { value: "core" } });
+    fireEvent.keyDown(named, { code: "Enter", key: "Enter" });
+    const renamedDraft = lastBlock;
+    fireEvent.change(renamedDraft().getByLabelText("New key"), { target: { value: "tenant" } });
+    fireEvent.change(renamedDraft().getByLabelText("New value"), { target: { value: "acme" } });
+    fireEvent.click(document.querySelector(".page-sheet-close") as HTMLElement);
+    await waitFor(() => expect(saved()).toEqual([["backend", "projectId", "CORP"], ["backend", "tenant", "acme"], ["headers_1", "region", "eu"], ["core", "tenant", "acme"]]));
+    // A new set with nothing typed into it, and the sheet closed, is no set: nothing written.
+    fireEvent.click(screen.getByRole("button", { name: "Shared headers" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "New set" })).toBeDefined());
+    fireEvent.click(screen.getByRole("button", { name: "New set" }));
+    fireEvent.click(document.querySelector(".page-sheet-close") as HTMLElement);
+    expect(saved()).toHaveLength(4);
+  });
+
+  test("a value built around a set's reference stays the request's own to type", async () => {
+    collectionVariables = [{ key: "hdr.backend.token", value: "s3cret" }];
+    await shown("r1");
+    fireEvent.click(within(screen.getByRole("tablist", { name: "Request" })).getByRole("tab", { name: /Headers/ }));
+    openDropdown("Add a set");
+    fireEvent.click(screen.getByRole("option", { name: /backend/ }));
+    // Only the whole reference is the set's; a value holding one is still the request's to type.
+    const table = document.querySelector(".http-headers table") as HTMLElement;
+    const [, fresh] = within(table).getAllByLabelText("Value") as HTMLInputElement[];
+    expect(fresh.readOnly).toBe(false);
+    fireEvent.change(fresh, { target: { value: "Bearer {{hdr.backend.token}}" } });
+    expect((within(table).getAllByLabelText("Value")[1] as HTMLInputElement).readOnly).toBe(false);
+    expect((within(table).getAllByLabelText("Value")[1] as HTMLInputElement).value).toBe("Bearer {{hdr.backend.token}}");
   });
 
   test("a request with scripts is marked; one with a body kept from Postman shows it and is refused", async () => {
