@@ -35,6 +35,13 @@ test("closes on an outside pointerdown", () => {
   expect(screen.queryByRole("listbox")).toBeNull();
 });
 
+test("an option's badge is drawn beside it, and only where it is given", () => {
+  render(<Dropdown label="mode" options={[{ value: "auto", badge: "Recommended" }, { value: "ask" }]} value="ask" onPick={() => {}} />);
+  fireEvent.click(screen.getByRole("button", { name: /mode/ }));
+  expect(screen.getByRole("option", { name: /auto/ }).querySelector(".dropdown-item-badge")?.textContent).toBe("Recommended");
+  expect(screen.getByRole("option", { name: /ask/ }).querySelector(".dropdown-item-badge")).toBeNull();
+});
+
 // The menu is drawn in the viewport, outside the element its trigger sits in,
 // but a press in it is a press on that element's control. A panel or dialog that
 // closes itself on a press outside it must not close on the option — it would

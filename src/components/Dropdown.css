@@ -152,6 +152,17 @@
   flex-direction: column;
   gap: 1px;
 }
+/* The option the app recommends: a quiet mark at the row's right edge. */
+.dropdown-item-badge {
+  flex: none;
+  font-size: var(--fs-2xs);
+  line-height: 1.5;
+  color: var(--text-dim);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0 7px;
+  white-space: nowrap;
+}
 .dropdown-item-label {
   overflow: hidden;
   text-overflow: ellipsis;

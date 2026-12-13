@@ -760,6 +760,7 @@
   "ui.composer.folder.select": "Select folder",
   "ui.composer.approval.ask": "Will ask",
   "ui.composer.approval.auto": "Auto",
+  "ui.composer.approval.recommended": "Recommended",
   "ui.composer.approval.full": "Full access",
   "ui.composer.approval.full.hint": "Nothing asks, not even what cannot be undone",
   "ui.composer.approval.full.needs_folder": "Open a folder first — there is nothing to lose without one",

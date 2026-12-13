@@ -586,7 +586,7 @@ export function Composer({
               value={approvalMode}
               options={[
                 { value: "ask", label: t("ui.composer.unattended.ask"), hint: t("ui.composer.unattended.ask.hint") },
-                { value: "auto", label: t("ui.composer.unattended"), hint: t("ui.composer.unattended.hint") },
+                { value: "auto", label: t("ui.composer.unattended"), hint: t("ui.composer.unattended.hint"), badge: t("ui.composer.approval.recommended") },
                 { value: "full", label: t("ui.composer.approval.full"), hint: t(folderOpen ? "ui.composer.approval.full.hint" : "ui.composer.approval.full.needs_folder"), disabled: !folderOpen },
               ]}
               onPick={(picked) => onApprovalMode(picked as ApprovalMode)}

@@ -310,6 +310,17 @@ describe("the permission menu", () => {
     expect(picked).toEqual(["full"]);
   });
 
+  /// Auto is what the app recommends: the menu says so beside that one option,
+  /// and beside no other.
+  test("Auto is marked as the recommended mode", () => {
+    composer("agent", () => {}, "ask");
+
+    openMenu();
+    const marked = screen.getAllByRole("option").filter((option) => option.textContent?.includes("Recommended"));
+    expect(marked).toHaveLength(1);
+    expect(marked[0].textContent).toContain("Approve automatically");
+  });
+
   /// Without a folder there is nothing to lose, and the backend would refuse
   /// it: the menu says so in the option's place instead of offering it.
   test("full access is not offered without a folder", () => {

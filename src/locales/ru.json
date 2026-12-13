@@ -762,6 +762,7 @@
   "ui.composer.folder.select": "Выбрать папку",
   "ui.composer.approval.ask": "Спросит",
   "ui.composer.approval.auto": "Авто",
+  "ui.composer.approval.recommended": "Рекомендуется",
   "ui.composer.approval.full": "Полный доступ",
   "ui.composer.approval.full.hint": "Не спрашивает ни о чём — даже о необратимом",
   "ui.composer.approval.full.needs_folder": "Сначала откройте папку — без неё нечего терять",
