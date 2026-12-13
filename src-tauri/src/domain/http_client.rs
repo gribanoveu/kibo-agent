@@ -31,6 +31,13 @@ pub enum HttpError {
     NoSuchItem(String),
     #[error("not found in the collection, the environment or globals: {}", .0.join(", "))]
     UnknownVariables(Vec<String>),
+    /// A `:name` in the address's path whose row is missing or empty: it would go as
+    /// written, `:id` and all, and the stand's 404 would say nothing about the name.
+    #[error("no value for the path variables in the address: {}", .0.join(", "))]
+    PathVariablesEmpty(Vec<String>),
+    /// A `:name` in the path an agent cannot fill from here: it would keep a request that never sends.
+    #[error("{0} is a path variable with no value — write the id out in `path`, or fill it in on the API page")]
+    PathVariable(String),
     #[error("{{{{{0}}}}} is not one of Postman's dynamic variables, or it could not be made")]
     UnsupportedDynamic(String),
     #[error("{{{{{0}}}}} refers to itself, or nests variables more than 10 deep")]
@@ -114,6 +121,20 @@ pub enum HttpError {
     NoRequest(String),
     #[error("request {request} is in \"{collection}\", which sends nowhere with \"{environment}\": its requests are not open to the agent there")]
     SendsNowhere { request: String, collection: String, environment: String },
+    /// A key of a collection's shared headers is written as a variable's name is (`docs/78`).
+    #[error("`{}` is no key of a set of shared headers — its name has no spaces and no braces", .0)]
+    BadSetKey(String),
+    /// A set's name is one word: a dot in it would belong to the keys it carries.
+    #[error("`{}` is no name for a set of shared headers — one word, no dots", .0)]
+    BadSetName(String),
+    /// The set writes open values: a name the collection holds as a secret variable is not its
+    /// to write, and a name it already has is not free to rename onto.
+    #[error("{} is not the set's to write — the collection has it as a secret variable, or that name is taken", .0)]
+    SetKeyTaken(String),
+    #[error("the collection has no {} in that set of shared headers", .0)]
+    NoSetKey(String),
+    #[error("the collection has no set {} of shared headers", .0)]
+    NoSet(String),
     #[error("`listen` is \"prerequest\" or \"test\", not \"{0}\"")]
     BadListen(String),
     #[error("no send of request {0} from this chat to run a post-response draft on — send it with httpSend first")]
@@ -136,6 +157,13 @@ impl UiText for HttpError {
             Self::NotACollection(_) => "http.not_a_collection",
             Self::NoSuchItem(_) => "http.no_such_item",
             Self::UnknownVariables(_) => "http.unknown_variables",
+            Self::PathVariablesEmpty(_) => "http.path_variables_empty",
+            Self::PathVariable(_) => "http.path_variable",
+            Self::BadSetKey(_) => "http.bad_set_key",
+            Self::BadSetName(_) => "http.bad_set_name",
+            Self::SetKeyTaken(_) => "http.set_key_taken",
+            Self::NoSetKey(_) => "http.no_set_key",
+            Self::NoSet(_) => "http.no_set",
             Self::UnsupportedDynamic(_) => "http.unsupported_dynamic",
             Self::VariableCycle(_) => "http.variable_cycle",
             Self::TooLarge => "http.too_large",
@@ -196,7 +224,10 @@ impl UiText for HttpError {
             | Self::BadCurl(reason)
             | Self::Store(reason) => vec![("reason", reason.clone())],
             Self::NoSuchItem(item) => vec![("item", item.clone())],
-            Self::UnknownVariables(names) => vec![("names", names.join(", "))],
+            Self::UnknownVariables(names) | Self::PathVariablesEmpty(names) => vec![("names", names.join(", "))],
+            Self::PathVariable(name) => vec![("name", name.clone())],
+            Self::BadSetKey(key) | Self::BadSetName(key) => vec![("key", key.clone())],
+            Self::SetKeyTaken(name) | Self::NoSetKey(name) | Self::NoSet(name) => vec![("name", name.clone())],
             // The braces are the message's, not the text's: a catalog key holds `{name}`
             // placeholders only, and a literal `{` there is read as one.
             Self::UnsupportedDynamic(name) | Self::VariableCycle(name) => vec![("variable", format!("{{{{{name}}}}}"))],
@@ -246,6 +277,13 @@ impl HttpError {
             Self::NotACollection("item is not an object".into()),
             Self::NoSuchItem("r9".into()),
             Self::UnknownVariables(vec!["baseUrl".into(), "token".into()]),
+            Self::PathVariablesEmpty(vec![":id".into(), ":order".into()]),
+            Self::PathVariable(":id".into()),
+            Self::BadSetKey("a b".into()),
+            Self::BadSetName("a.b".into()),
+            Self::SetKeyTaken("hdr.token".into()),
+            Self::NoSetKey("hdr.old".into()),
+            Self::NoSet("old".into()),
             Self::UnsupportedDynamic("randomInt".into()),
             Self::VariableCycle("loop".into()),
             Self::TooLarge,
@@ -933,6 +971,11 @@ impl Environment {
             return Err(HttpError::SendsNowhere { request: id.into(), collection: collection.name(), environment: self.name.clone() });
         }
         let request = collection.edited_for_agent(id, &send.edits)?;
+        // A path variable is the user's to fill in on the API page: writing `:id` here would keep
+        // a request that cannot go out at all (PV-3).
+        if let Some(name) = super::postman::unfilled_path_variables(&request).into_iter().next() {
+            return Err(HttpError::PathVariable(name));
+        }
         let (method, url) = method_and_url(&request);
         let rows = request.get("header").and_then(Value::as_array).into_iter().flatten().filter(|h| h.get("disabled") != Some(&Value::Bool(true)));
         let headers: Vec<(&str, &str)> = rows.filter_map(|h| Some((h.get("key")?.as_str()?, h.get("value")?.as_str()?))).collect();
@@ -1018,6 +1061,10 @@ impl Environment {
             return Err(HttpError::NoCaseName);
         }
         let request = collection.edited_for_agent(id, &save.edits)?;
+        // The same as a send's: a case written with `:id` could never be sent (PV-3).
+        if let Some(name) = super::postman::unfilled_path_variables(&request).into_iter().next() {
+            return Err(HttpError::PathVariable(name));
+        }
         let (method, url) = method_and_url(&request);
         let case = uuid::Uuid::new_v4().to_string();
         let item = json!({"id": case, "name": name, "request": request});
@@ -1987,6 +2034,26 @@ mod tests {
             HttpError::BadPath("//evil".into()).to_string(),
             "`path` is the path alone, from one `/`: //evil — the host is the saved request's; put a query in `query`"
         );
+    }
+
+    /// A path variable has no value the agent could give it: it writes the id out, or the
+    /// request is filled in on the API page — a case kept with `:id` could never be sent (PV-3).
+    #[test]
+    fn a_path_variable_is_refused_to_the_agent_by_name() {
+        let asked = || AgentEdits { path: Some("/orders/:id".into()), ..AgentEdits::default() };
+        assert_eq!(plan(&stand(), of("r", asked())), Err(HttpError::PathVariable(":id".into())));
+        // The saved request's own, left empty: the same refusal rather than `:id` going out.
+        let blank = json!([{"id": "b", "name": "Blank", "request": {"url": {"raw": "{{baseUrl}}/orders/:id", "variable": [{"key": "id", "value": ""}]}}}]);
+        let blank = collection(blank, json!(null), json!([]));
+        assert_eq!(stand().agent_send(&[(&blank, vec![])], &[], &of("b", AgentEdits::default())), Err(HttpError::PathVariable(":id".into())));
+        // Filled in by the user, it goes: the model's send reads the value as the page put it there.
+        let filled = json!([{"id": "f", "name": "Filled", "request": {"url": {"raw": "{{baseUrl}}/orders/:id", "variable": [{"key": "id", "value": "7"}]}}}]);
+        let filled = collection(filled, json!(null), json!([]));
+        assert_eq!(stand().agent_send(&[(&filled, vec![])], &[], &of("f", AgentEdits::default())).unwrap().url, "{{baseUrl}}/orders/:id");
+        // A case kept with one: no case is written.
+        let save = AgentSave { request: "r".into(), name: "One".into(), folder: None, edits: asked() };
+        let template = shop();
+        assert_eq!(stand().agent_save(&[(&template, vec![])], &[], &save), Err(HttpError::PathVariable(":id".into())));
     }
 
     /// `variables` is for what a case changes, not for where a request goes, how it

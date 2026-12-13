@@ -44,6 +44,11 @@ export type HttpRequest = {
   url: string;
   /** Query parameters turned off in Params: kept beside the address, out of it, as Postman keeps `disabled` ones. */
   paramsOff?: Pair[];
+  /**
+   * A path variable's value, as Postman keeps it in `url.variable`: `:id` in the address is where
+   * the name is written, this is what fills it — the send refuses while one is empty (docs/77).
+   */
+  pathVars?: Pair[];
   headers: Pair[];
   auth: Auth;
   body: Body;
@@ -185,16 +190,36 @@ export function putVariable(text: string, from: number, caret: number, name: str
   return { text: text.slice(0, from) + put + text.slice(caret + rest), caret: from + put.length };
 }
 
-export type TextPart = { text: string; variable?: { name: string; value: string | null } };
+export type TextPart = { text: string; variable?: { name: string; value: string | null }; path?: { name: string; value: string | null } };
 
-/** `text` cut at its variables, each with what it stands for — for drawing them found or not. */
-export function variableParts(text: string, values: ReadonlyMap<string, string>): TextPart[] {
+/**
+ * `text` cut at its variables, each with what it stands for — for drawing them found or not. Given
+ * `pathValues`, an address's `:name`s are cut too: their value is what Params holds.
+ */
+export function variableParts(text: string, values: ReadonlyMap<string, string>, pathValues?: ReadonlyMap<string, string>): TextPart[] {
+  const pieces: { at: number; part: TextPart }[] = [];
+  for (const m of text.matchAll(VARIABLE)) {
+    pieces.push({ at: m.index, part: { text: m[0], variable: { name: m[1], value: variableValue(m[1], values) } } });
+  }
+  // The path only, up to the `?`, and never inside a `{{variable}}` — `{{:id}}` is a name in braces.
+  if (pathValues) {
+    const inside = (at: number) => pieces.some((p) => at >= p.at && at < p.at + p.part.text.length);
+    const path = text.slice(0, pathOf(text).length);
+    for (const m of path.matchAll(/(^|\/)(:[A-Za-z0-9_-]+)(?=\/|$)/g)) {
+      const at = m.index + m[1].length;
+      if (inside(at)) continue;
+      const name = m[2].slice(1);
+      const held = pathValues.get(name);
+      pieces.push({ at, part: { text: m[2], path: { name, value: held === undefined || held === "" ? null : held } } });
+    }
+    pieces.sort((a, b) => a.at - b.at);
+  }
   const parts: TextPart[] = [];
   let at = 0;
-  for (const m of text.matchAll(VARIABLE)) {
-    if (m.index > at) parts.push({ text: text.slice(at, m.index) });
-    parts.push({ text: m[0], variable: { name: m[1], value: variableValue(m[1], values) } });
-    at = m.index + m[0].length;
+  for (const { at: start, part } of pieces) {
+    if (start > at) parts.push({ text: text.slice(at, start) });
+    parts.push(part);
+    at = start + part.text.length;
   }
   if (at < text.length) parts.push({ text: text.slice(at) });
   return parts;
@@ -233,6 +258,8 @@ export type Resolved = {
   missing: string[];
   /** The same, by where each is written. */
   missingIn: Record<Place, string[]>;
+  /** Path variables the address names with no value: the send is refused while there are any. */
+  pathMissing: string[];
   /** What is not sent as written: an auth or a body kept from Postman. */
   notes: string[];
 };
@@ -267,7 +294,11 @@ export function resolveRequest(collection: Collection, request: HttpRequest, env
     return done.text;
   };
   const notes: string[] = [];
-  let url = fill(request.url);
+  // The address's `:name`s are the send's first, as the backend fills them, and then `{{…}}`.
+  const pathMissing = pathVarsOf(request)
+    .filter(({ value }) => value === "")
+    .map(({ key }) => key);
+  let url = fill(withPathValues(request.url, request.pathVars ?? []));
   at = "headers";
   const headers = request.headers.filter(({ key, disabled }) => !disabled && key !== "").map((h) => ({ key: fill(h.key), value: fill(h.value) }));
 
@@ -334,7 +365,7 @@ export function resolveRequest(collection: Collection, request: HttpRequest, env
 
   const by = (p: Place) => [...missingIn[p]];
   const all = new Set([...missingIn.url, ...missingIn.headers, ...missingIn.auth, ...missingIn.body]);
-  return { method: request.method, url, headers, body, form, missing: [...all], missingIn: { url: by("url"), headers: by("headers"), auth: by("auth"), body: by("body") }, notes };
+  return { method: request.method, url, headers, body, form, missing: [...all], missingIn: { url: by("url"), headers: by("headers"), auth: by("auth"), body: by("body") }, pathMissing, notes };
 }
 
 /** One shell word, in single quotes. */
@@ -393,6 +424,118 @@ export function paramsOf(request: HttpRequest): Pair[] {
 export function withParams(request: HttpRequest, rows: Pair[]): HttpRequest {
   const off = rows.filter((r) => r.disabled).map(({ key, value }) => ({ key, value }));
   return { ...request, url: withQuery(request.url, rows), paramsOff: off.length > 0 ? off : undefined };
+}
+
+/** The path of an address — what comes before its `?`. The query is no path, as the backend reads it (HC-0). */
+function pathOf(url: string): string {
+  const at = url.indexOf("?");
+  return at < 0 ? url : url.slice(0, at);
+}
+
+/** A path segment that names a variable: `:id` names `id`; `:`, `::` and `:id.x` name nothing. */
+const PATH_SEGMENT = /^:([A-Za-z0-9_-]+)$/;
+
+/**
+ * The `:name`s of an address's path, in the order they are written, each once. The backend fills
+ * them from `url.variable` and refuses a send while one has no value (docs/77).
+ */
+export function pathNamesIn(url: string): string[] {
+  const names = pathOf(url)
+    .split("/")
+    .map((segment) => PATH_SEGMENT.exec(segment)?.[1])
+    .filter((name): name is string => name !== undefined);
+  return [...new Set(names)];
+}
+
+/** The address with each `:name` in its path replaced from `rows`; one with no value stays as written. */
+export function withPathValues(url: string, rows: Pair[]): string {
+  const values = pathValues(rows);
+  const path = pathOf(url)
+    .split("/")
+    .map((segment) => {
+      const name = PATH_SEGMENT.exec(segment)?.[1];
+      const value = name === undefined ? "" : (values.get(name) ?? "");
+      return value === "" ? segment : value;
+    })
+    .join("/");
+  return path + url.slice(pathOf(url).length);
+}
+
+/** Rows by name, the first of a key written twice — as the backend reads them (`iter().find`). */
+function pathValues(rows: Pair[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const { key, value } of rows) if (!out.has(key)) out.set(key, value);
+  return out;
+}
+
+/** The Params tab's path rows: one per `:name` in the address, with the value Params holds, if any. */
+export function pathVarsOf(request: HttpRequest): Pair[] {
+  const values = pathValues(request.pathVars ?? []);
+  return pathNamesIn(request.url).map((key) => ({ key, value: values.get(key) ?? "" }));
+}
+
+/** The Params tab writing back: a name the address no longer has keeps its value, for when it returns. */
+export function withPathVars(request: HttpRequest, rows: Pair[]): HttpRequest {
+  const before = request.pathVars ?? [];
+  const given = new Map(rows.map((r) => [r.key, r.value]));
+  const kept = before.map((row) => (given.has(row.key) ? { ...row, value: given.get(row.key) ?? "" } : row));
+  const had = new Set(before.map((row) => row.key));
+  const added = rows.filter((row) => !had.has(row.key)).map(({ key, value }) => ({ key, value }));
+  const next = [...kept, ...added];
+  return { ...request, pathVars: next.length > 0 ? next : undefined };
+}
+
+/** The prefix a collection's shared headers live under (`docs/78`): `hdr.<set>.<key>`. */
+export const SET_PREFIX = "hdr.";
+
+/** One set of the page's copy of the collection's shared headers: its name and its rows. */
+export type SetOf = { name: string; rows: Pair[] };
+
+/** The name a set's row is written under: `hdr.<set>.<key>`. */
+export function setName(set: string, key: string): string {
+  return `${SET_PREFIX}${set}.${key}`;
+}
+
+/** That name as a request writes it: `{{hdr.<set>.<key>}}`. */
+export function setRef(name: string): string {
+  return `{{${name}}}`;
+}
+
+/** The collection's sets of shared headers as the page holds them: its `hdr.<set>.<key>` variables. */
+export function setsIn(variables: readonly (Pair & { secret?: boolean })[]): SetOf[] {
+  const sets: SetOf[] = [];
+  for (const variable of variables) {
+    if (variable.secret) continue;
+    const rest = variable.key.startsWith(SET_PREFIX) ? variable.key.slice(SET_PREFIX.length) : null;
+    const dot = rest?.indexOf(".") ?? -1;
+    // A set is a name, then a dot, then the key; `hdr.token` alone names no set.
+    if (rest === null || dot <= 0 || dot === rest.length - 1) continue;
+    const [name, key] = [rest.slice(0, dot), rest.slice(dot + 1)];
+    const found = sets.find((set) => set.name === name);
+    if (found) found.rows.push({ key, value: variable.value });
+    else sets.push({ name, rows: [{ key, value: variable.value }] });
+  }
+  return sets;
+}
+
+/** The full names of the sets' rows — what a request's value is compared with to be the set's. */
+export function setNamesOf(sets: readonly SetOf[]): string[] {
+  return sets.flatMap((set) => set.rows.map((row) => setName(set.name, row.key)));
+}
+
+/** The request with that set added — one `{{hdr.<set>.<key>}}` row per key it does not write yet. */
+export function addSetRows(request: HttpRequest, set: SetOf): HttpRequest {
+  const written = new Set(request.headers.flatMap(({ value }) => variablesIn(value)));
+  const named = new Set(request.headers.map(({ key }) => key.toLowerCase()));
+  const added = set.rows
+    .filter((row) => !written.has(setName(set.name, row.key)) && !named.has(row.key.toLowerCase()))
+    .map(({ key }) => ({ key, value: setRef(setName(set.name, key)) }));
+  return added.length === 0 ? request : { ...request, headers: [...request.headers, ...added] };
+}
+
+/** The request without the rows that write the variable `name` — the `✕` on a set's row. */
+export function withoutSetRow(request: HttpRequest, name: string): HttpRequest {
+  return { ...request, headers: request.headers.filter(({ value }) => !variablesIn(value).includes(name)) };
 }
 
 /** Where a request's auth comes from when it says "inherit": the nearest folder, then the collection. */
@@ -639,6 +782,8 @@ export function requestFrom(id: string, name: string, source: unknown, events?: 
   const off = pairsFrom(obj(url).query)
     .filter((q) => q.disabled)
     .map(({ key, value }) => ({ key, value }));
+  // A path variable's value is `url.variable`; the address only writes where it goes — `:id`.
+  const pathVars = pairsFrom(obj(url).variable).map(({ key, value }) => ({ key, value }));
   // A description is prose, or an object with that prose in `content` and the type it is written in.
   const description = typeof request.description === "string" ? request.description : text(obj(request.description).content);
   return {
@@ -647,6 +792,7 @@ export function requestFrom(id: string, name: string, source: unknown, events?: 
     method: (text(request.method) || "GET").toUpperCase(),
     url: typeof url === "string" ? url : text(obj(url).raw),
     ...(off.length > 0 ? { paramsOff: off } : {}),
+    ...(pathVars.length > 0 ? { pathVars } : {}),
     headers: pairsFrom(request.header),
     auth: authFrom(request.auth),
     body: bodyFrom(request.body),
@@ -760,12 +906,12 @@ function bodyToPostman(body: Body, old: unknown): unknown {
 
 /**
  * An address as Postman writes it. One that was text stays text while no
- * parameter is off; otherwise its parts, as Postman's own export has them —
- * `raw` is what Kibo reads, the parts what other tools read — and the path
- * variables it had.
+ * parameter is off and no path variable is filled in; otherwise its parts, as
+ * Postman's own export has them — `raw` is what Kibo reads, the parts what other
+ * tools read — and the path variables it has.
  */
-function urlToPostman(raw: string, off: Pair[], old: unknown): unknown {
-  if ((typeof old === "string" || old === undefined) && off.length === 0) return raw;
+function urlToPostman(raw: string, off: Pair[], pathVars: Pair[], old: unknown): unknown {
+  if ((typeof old === "string" || old === undefined) && off.length === 0 && pathVars.length === 0) return raw;
   const [, protocol, authority, path] = /^(?:([^:/?#]+):\/\/)?([^/?#]*)([^?#]*)/.exec(raw) ?? [];
   const port = /:(\d+)$/.exec(authority ?? "");
   const host = port ? authority.slice(0, port.index) : authority;
@@ -778,6 +924,8 @@ function urlToPostman(raw: string, off: Pair[], old: unknown): unknown {
   put("port", port ? port[1] : undefined);
   put("path", path ? path.replace(/^\//, "").split("/") : undefined);
   put("query", query.length > 0 ? query : undefined);
+  // A row keeps its `type` and its description; one whose `:name` left the address keeps them too.
+  if (pathVars.length > 0) out.variable = pairsOver(pathVars, obj(old).variable);
   return out;
 }
 
@@ -799,12 +947,12 @@ function putDescription(out: Json, description: string | undefined, old: unknown
 export function requestToPostman(request: HttpRequest): unknown {
   const before = request.source === undefined ? null : requestFrom(request.id, request.name, request.source);
   const changed = (...keys: (keyof HttpRequest)[]) => before === null || keys.some((k) => !same(before[k], request[k]));
-  if (!changed("method", "url", "paramsOff", "headers", "auth", "body", "description")) return request.source;
+  if (!changed("method", "url", "paramsOff", "pathVars", "headers", "auth", "body", "description")) return request.source;
   const was = typeof request.source === "string" ? { url: request.source } : obj(request.source);
   const out: Json = { ...was };
   if (changed("description")) putDescription(out, request.description, was.description);
   if (changed("method") || !("method" in was)) out.method = request.method;
-  if (changed("url", "paramsOff")) out.url = urlToPostman(request.url, request.paramsOff ?? [], was.url);
+  if (changed("url", "paramsOff", "pathVars")) out.url = urlToPostman(request.url, request.paramsOff ?? [], request.pathVars ?? [], was.url);
   if (changed("headers")) out.header = pairsOver(request.headers, was.header);
   if (changed("auth")) {
     const auth = authToPostman(request.auth);

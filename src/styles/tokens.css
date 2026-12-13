@@ -53,6 +53,14 @@
   --amber: #ffcc4d;
   --purple: #da8fff;
 
+  /* Kibo's puff at work: one colour, the theme's accent, lighter where the light falls and deeper
+     towards the bottom — the accent mixed with white alone, so no second hue pulls it grey and it
+     stays bright on the light theme, where the accent is the deeper coral. `--accent` is the theme
+     in effect's; the shares are the three steps of that one gradient. */
+  --puff-top: color-mix(in srgb, var(--accent) 20%, #ffffff);
+  --puff-mid: color-mix(in srgb, var(--accent) 32%, #ffffff);
+  --puff-end: color-mix(in srgb, var(--accent) 45%, #ffffff);
+
   /* The terminal's sixteen ANSI colours (xterm.js reads them as values).
      They are the terminal's own rather than the palette's, so a change to the
      app's accent or status colours does not recolour a program's output;

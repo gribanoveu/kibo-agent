@@ -8,6 +8,7 @@
 use base64::Engine;
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 use rand::Rng;
+use serde::Serialize;
 use serde_json::{json, Map, Value};
 
 use super::http_auth::OAuth2;
@@ -31,6 +32,25 @@ pub struct ScriptsDigest {
     pub count: usize,
 }
 
+/// A set of a collection's shared headers (`docs/78`): its name, and its rows by key — the
+/// `hdr.` variables it owns, `hdr.<name>.<key>` in the file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeaderSet {
+    pub name: String,
+    pub rows: Vec<SetRow>,
+}
+
+/// A row of such a set: its key, its value, and the number of requests of the collection that
+/// write it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetRow {
+    pub key: String,
+    pub value: String,
+    pub uses: usize,
+}
+
 /// The scripts of one level of a collection that run at one moment — the
 /// collection's own (`item` `None`), a folder's or a request's, `prerequest` or
 /// `test` — by the hashes they are turned on by: a level may write several.
@@ -51,6 +71,10 @@ pub fn script_hash(code: &str) -> String {
 }
 
 const SCHEMA: &str = "https://schema.getpostman.com/json/collection/v2.1.0/collection.json";
+
+/// The prefix the shared headers of a collection live under (`docs/78`): `hdr.backend.clientType`
+/// is the key `clientType` of the set `backend`.
+pub const SET_PREFIX: &str = "hdr.";
 
 pub struct Collection {
     /// Always an object: `parse` lets nothing else in.
@@ -578,11 +602,161 @@ impl Collection {
                 Some(Variable {
                     key: v.get("key")?.as_str()?.to_string(),
                     value: text_of(v.get("value")),
-                    secret: v.get("secret") == Some(&Value::Bool(true)) || v.get("type").and_then(Value::as_str) == Some("secret"),
+                    secret: is_secret(v),
                     enabled: v.get("disabled") != Some(&Value::Bool(true)),
                 })
             })
             .collect()
+    }
+
+    /// The collection's shared headers (`docs/78`): the sets its `hdr.` variables name —
+    /// `hdr.backend.clientType` is the key `clientType` of the set `backend` — each row with the
+    /// number of requests that write it. A row marked secret is in no set: the file is no safe.
+    pub fn header_sets(&self) -> Vec<HeaderSet> {
+        let mut sets: Vec<HeaderSet> = Vec::new();
+        for variable in self.variables().into_iter().filter(|v| !v.secret) {
+            let Some((set, key)) = split_set_name(&variable.key) else { continue };
+            let row = SetRow { uses: self.set_uses(&variable.key), key, value: variable.value };
+            match sets.iter_mut().find(|found| found.name == set) {
+                Some(found) => found.rows.push(row),
+                None => sets.push(HeaderSet { name: set, rows: vec![row] }),
+            }
+        }
+        sets
+    }
+
+    /// A row written — added to its set, or its value changed. A name the collection holds as a
+    /// secret variable is not the set's to write: an open value over it would unmask it silently.
+    pub fn set_row_save(&mut self, set: &str, key: &str, value: &str) -> Result<(), HttpError> {
+        let name = set_variable_name(set, key)?;
+        match self.variable_row_mut(&name) {
+            Some(row) if is_secret(row) => Err(HttpError::SetKeyTaken(name)),
+            Some(row) => {
+                if let Some(object) = row.as_object_mut() {
+                    object.insert("value".into(), Value::String(value.to_string()));
+                    // A value written in the set is one the requests use: a row turned off in Postman
+                    // would silently not be one, and the sheet would show a value nothing sends.
+                    object.remove("disabled");
+                }
+                Ok(())
+            }
+            None => {
+                if let Some(root) = self.root.as_object_mut() {
+                    let rows = root.entry("variable").or_insert_with(|| json!([]));
+                    if let Some(rows) = rows.as_array_mut() {
+                        rows.push(json!({"key": name, "value": value}));
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// A row gone; one the set does not own is left as it is, as a cookie that is not there is.
+    pub fn set_row_delete(&mut self, set: &str, key: &str) -> Result<(), HttpError> {
+        let name = set_variable_name(set, key)?;
+        let Some(rows) = self.root.get_mut("variable").and_then(Value::as_array_mut) else { return Ok(()) };
+        if let Some(at) = rows.iter().position(|v| v.get("key").and_then(Value::as_str) == Some(name.as_str()) && !is_secret(v)) {
+            rows.remove(at);
+        }
+        Ok(())
+    }
+
+    /// A key renamed within its set, and every reference to it in the collection written with the new
+    /// name — `{{hdr.backend.old}}` in an address, a header, a body, a script, an auth — in one
+    /// change: the row and what writes it never disagree.
+    pub fn set_key_rename(&mut self, set: &str, from: &str, to: &str) -> Result<(), HttpError> {
+        let (old, new) = (set_variable_name(set, from)?, set_variable_name(set, to)?);
+        if old == new {
+            return Ok(());
+        }
+        let rows = self.variables();
+        match rows.iter().find(|v| v.key == old) {
+            None => return Err(HttpError::NoSetKey(old)),
+            Some(row) if row.secret => return Err(HttpError::SetKeyTaken(old)),
+            Some(_) => {}
+        }
+        if rows.iter().any(|v| v.key == new) {
+            return Err(HttpError::SetKeyTaken(new));
+        }
+        if let Some(row) = self.variable_row_mut(&old) {
+            row["key"] = Value::String(new.clone());
+        }
+        rename_references(&mut self.root, &|name| (name == old).then(|| new.clone()));
+        Ok(())
+    }
+
+    /// A set renamed, its keys keeping their names, and every reference to its rows written with the
+    /// new set's — one change, as a key's rename is.
+    pub fn set_rename(&mut self, from: &str, to: &str) -> Result<(), HttpError> {
+        let (old, new) = (set_name(from)?, set_name(to)?);
+        if old == new {
+            return Ok(());
+        }
+        let (old_prefix, new_prefix) = (format!("{SET_PREFIX}{old}."), format!("{SET_PREFIX}{new}."));
+        let rows = self.variables();
+        if !rows.iter().any(|v| !v.secret && is_in_set(&v.key, &old)) {
+            return Err(HttpError::NoSet(old));
+        }
+        if rows.iter().any(|v| is_in_set(&v.key, &new)) {
+            return Err(HttpError::SetKeyTaken(format!("{SET_PREFIX}{new}")));
+        }
+        let renamed: Vec<(String, String)> = rows
+            .iter()
+            .filter(|v| !v.secret && is_in_set(&v.key, &old))
+            .map(|v| (v.key.clone(), format!("{new_prefix}{}", v.key.trim_start_matches(&old_prefix))))
+            .collect();
+        if let Some(stored) = self.root.get_mut("variable").and_then(Value::as_array_mut) {
+            for row in stored.iter_mut() {
+                let Some(name) = row.get("key").and_then(Value::as_str) else { continue };
+                if let Some((_, new)) = renamed.iter().find(|(old, _)| old == name) {
+                    row["key"] = Value::String(new.clone());
+                }
+            }
+        }
+        let names = renamed;
+        rename_references(&mut self.root, &|name| names.iter().find(|(old, _)| old == name).map(|(_, new)| new.clone()));
+        Ok(())
+    }
+
+    /// A set gone, its rows with it; references to them stay as they are — the send names them.
+    pub fn set_delete(&mut self, set: &str) -> Result<(), HttpError> {
+        let set = set_name(set)?;
+        if let Some(rows) = self.root.get_mut("variable").and_then(Value::as_array_mut) {
+            rows.retain(|row| is_secret(row) || !is_in_set(row.get("key").and_then(Value::as_str).unwrap_or_default(), &set));
+        }
+        Ok(())
+    }
+
+    /// The `variable` row with that name, to edit in place.
+    fn variable_row_mut(&mut self, name: &str) -> Option<&mut Value> {
+        self.root.get_mut("variable")?.as_array_mut()?.iter_mut().find(|v| v.get("key").and_then(Value::as_str) == Some(name))
+    }
+
+    /// How many requests of the collection write the variable `name` — its address, headers,
+    /// body, auth, scripts or name.
+    fn set_uses(&self, name: &str) -> usize {
+        fn mentions(value: &Value, name: &str) -> bool {
+            match value {
+                Value::String(text) => VARIABLE.captures_iter(text).any(|c| &c[1] == name),
+                Value::Array(items) => items.iter().any(|v| mentions(v, name)),
+                Value::Object(map) => map.values().any(|v| mentions(v, name)),
+                _ => false,
+            }
+        }
+        fn walk(items: &[Value], name: &str, count: &mut usize) {
+            for item in items {
+                let Some(obj) = item.as_object() else { continue };
+                match obj.get("item").and_then(Value::as_array) {
+                    Some(children) => walk(children, name, count),
+                    None if mentions(item, name) => *count += 1,
+                    None => {}
+                }
+            }
+        }
+        let mut count = 0;
+        walk(self.root.get("item").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default(), name, &mut count);
+        count
     }
 
     /// A request's auth: its own, else the nearest folder's, else the collection's.
@@ -741,6 +915,12 @@ impl Collection {
             Value::String(url) => ("GET".to_string(), url.clone()),
             r => (r.get("method").and_then(Value::as_str).unwrap_or("GET").to_uppercase(), url_of(r.get("url"))),
         };
+        // A path variable with no value would go out as written, `:id` and all, and the
+        // stand's answer would say nothing about the name that was forgotten (PV-1).
+        let unfilled = unfilled_path_variables(request);
+        if !unfilled.is_empty() {
+            return Err(HttpError::PathVariablesEmpty(unfilled));
+        }
         // Postman drops these methods' body, and its Content-Type, unless told not to (HC-0).
         let pruned = matches!(method.as_str(), "GET" | "HEAD" | "COPY" | "PURGE" | "UNLOCK")
             && item.get("protocolProfileBehavior").and_then(|p| p.get("disableBodyPruning")) != Some(&Value::Bool(true));
@@ -1275,6 +1455,68 @@ pub(crate) fn text_of(v: Option<&Value>) -> String {
     }
 }
 
+/// Whether a `variable` row of a collection or an environment is the masked kind.
+fn is_secret(row: &Value) -> bool {
+    row.get("secret") == Some(&Value::Bool(true)) || row.get("type").and_then(Value::as_str) == Some("secret")
+}
+
+/// The set and the key a variable's name writes — `hdr.backend.clientType` is the set `backend`
+/// and the key `clientType`, a key keeping any dots of its own.
+fn split_set_name(name: &str) -> Option<(String, String)> {
+    let rest = name.strip_prefix(SET_PREFIX)?;
+    let (set, key) = rest.split_once('.')?;
+    (!set.is_empty() && !key.is_empty()).then(|| (set.to_string(), key.to_string()))
+}
+
+/// Whether the variable's name is a row of that set.
+fn is_in_set(name: &str, set: &str) -> bool {
+    split_set_name(name).is_some_and(|(found, _)| found == set)
+}
+
+/// A set's name: one word, no dots — a dot would make the keys it carries ambiguous.
+fn set_name(name: &str) -> Result<String, HttpError> {
+    let name = name.trim().trim_start_matches(SET_PREFIX).trim();
+    let one_word = !name.is_empty() && !name.chars().any(|c| c.is_whitespace() || c == '{' || c == '}' || c == '.');
+    if !one_word {
+        return Err(HttpError::BadSetName(name.to_string()));
+    }
+    Ok(name.to_string())
+}
+
+/// The name a row is written under: the set's, then its key, which is written as a variable's name
+/// is — no spaces and no braces, or `{{…}}` would not close. Dots are the key's to keep.
+fn set_variable_name(set: &str, key: &str) -> Result<String, HttpError> {
+    let set = set_name(set)?;
+    let key = key.trim();
+    let named = !key.is_empty() && !key.chars().any(|c| c.is_whitespace() || c == '{' || c == '}');
+    if !named {
+        return Err(HttpError::BadSetKey(key.to_string()));
+    }
+    Ok(format!("{SET_PREFIX}{set}.{key}"))
+}
+
+/// Every `{{name}}` in a collection renamed by `rename`, which answers the new name or nothing — the
+/// way it is written kept, so a `{{ hdr.a.b }}` stays spaced.
+fn rename_references(value: &mut Value, rename: &impl Fn(&str) -> Option<String>) {
+    match value {
+        Value::String(text) => {
+            if !text.contains("{{") {
+                return;
+            }
+            let renamed = VARIABLE.replace_all(text, |c: &regex::Captures<'_>| match rename(&c[1]) {
+                Some(new) => c[0].replacen(&c[1], &new, 1),
+                None => c[0].to_string(),
+            });
+            if renamed != *text {
+                *text = renamed.into_owned();
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(|v| rename_references(v, rename)),
+        Value::Object(map) => map.values_mut().for_each(|v| rename_references(v, rename)),
+        _ => {}
+    }
+}
+
 /// A request's address as written, `{{baseUrl}}` and all: `url` as text, or its `raw`.
 pub(crate) fn raw_url(url: Option<&Value>) -> String {
     match url {
@@ -1283,21 +1525,74 @@ pub(crate) fn raw_url(url: Option<&Value>) -> String {
     }
 }
 
-/// A request's address: `url` as text, or its `raw` with each `:name` path segment
-/// replaced from `url.variable` — not in the query, as Postman does (HC-0).
-fn url_of(url: Option<&Value>) -> String {
-    let Some(Value::Object(u)) = url else { return text_of(url) };
-    let raw = text_of(u.get("raw"));
-    let vars = u.get("variable").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+/// A segment of a path that names a variable: `:id` names `id`; `:`, `::` and
+/// `:id.b` name nothing and stay a path.
+fn path_variable(segment: &str) -> Option<&str> {
+    let name = segment.strip_prefix(':')?;
+    let named = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    named.then_some(name)
+}
+
+/// `raw` with each `:name` in its path replaced from `vars` — not in the query, as Postman
+/// does (HC-0). A row that is missing, or one whose value is empty, leaves the segment as
+/// it is written, so that the refusal names what is actually there.
+fn fill_path(raw: &str, vars: &[Value]) -> String {
     let (path, query) = raw.split_at(raw.find('?').unwrap_or(raw.len()));
-    let path: Vec<String> = path
+    let filled: Vec<String> = path
         .split('/')
         .map(|segment| {
-            let found = segment.strip_prefix(':').and_then(|name| vars.iter().find(|v| v.get("key").and_then(Value::as_str) == Some(name)));
-            found.map_or_else(|| segment.to_string(), |v| text_of(v.get("value")))
+            let value = path_variable(segment)
+                .and_then(|name| vars.iter().find(|v| v.get("key").and_then(Value::as_str) == Some(name)))
+                .map(|v| text_of(v.get("value")));
+            value.filter(|value| !value.is_empty()).unwrap_or_else(|| segment.to_string())
         })
         .collect();
-    path.join("/") + query
+    filled.join("/") + query
+}
+
+/// The `:name`s of the address's path that `vars` leave empty, in the order they are written,
+/// each once: what stops a send before it goes out.
+fn path_variables_left(raw: &str, vars: &[Value]) -> Vec<String> {
+    let (path, _) = raw.split_at(raw.find('?').unwrap_or(raw.len()));
+    let mut left: Vec<String> = Vec::new();
+    for segment in path.split('/') {
+        let Some(name) = path_variable(segment) else { continue };
+        let filled = vars
+            .iter()
+            .find(|v| v.get("key").and_then(Value::as_str) == Some(name))
+            .map(|v| text_of(v.get("value")))
+            .is_some_and(|value| !value.is_empty());
+        let named = format!(":{name}");
+        if !filled && !left.contains(&named) {
+            left.push(named);
+        }
+    }
+    left
+}
+
+/// A request's address with its path variables filled in, and those left empty.
+fn url_and_unfilled(url: Option<&Value>) -> (String, Vec<String>) {
+    let Some(Value::Object(u)) = url else {
+        let raw = text_of(url);
+        return (raw.clone(), path_variables_left(&raw, &[]));
+    };
+    let raw = text_of(u.get("raw"));
+    let vars = u.get("variable").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    (fill_path(&raw, vars), path_variables_left(&raw, vars))
+}
+
+/// The `:name`s of a request's path that its `url.variable` leaves empty — what a send refuses,
+/// and what an agent is told to write out itself.
+pub(crate) fn unfilled_path_variables(request: &Value) -> Vec<String> {
+    match request {
+        Value::Object(r) => url_and_unfilled(r.get("url")).1,
+        other => url_and_unfilled(Some(other)).1,
+    }
+}
+
+/// A request's address with each `:name` path segment replaced from `url.variable`.
+fn url_of(url: Option<&Value>) -> String {
+    url_and_unfilled(url).0
 }
 
 /// An auth object, or None where it passes the parent's on (`inherit`, `null`).
@@ -1989,6 +2284,218 @@ mod tests {
         let sent = c.prepare("path", &Scope::new(&[&c.variables()])).unwrap().sent;
         let line = wire("15-path-variables");
         assert!(line.starts_with(&format!("GET {} ", sent.url.trim_start_matches("http://127.0.0.1:8099"))), "{}", sent.url);
+    }
+
+    /// A path variable with no value would otherwise go out as written, `:id` and all,
+    /// and the stand's answer would say nothing about the name that was forgotten.
+    #[test]
+    fn a_path_variable_left_empty_stops_the_send_and_is_named() {
+        let c = Collection::parse(&json!({
+            "info": {"schema": SCHEMA},
+            "item": [
+                {"id": "none", "name": "none", "request": {"url": {"raw": "{{baseUrl}}/users/:id"}}},
+                {"id": "str", "name": "str", "request": "{{baseUrl}}/users/:id"},
+                {"id": "empty", "name": "empty", "request": {"url": {"raw": "{{baseUrl}}/users/:id", "variable": [{"key": "id", "value": ""}]}}},
+                {"id": "twice", "name": "twice", "request": {"url": {"raw": "{{baseUrl}}/a/:id/:order/:id", "variable": [{"key": "id", "value": ""}]}}},
+                {"id": "query", "name": "query", "request": {"url": {"raw": "{{baseUrl}}/a?x=:id"}}},
+                {"id": "querypath", "name": "querypath", "request": {"url": {"raw": "{{baseUrl}}/a?next=/users/:id"}}},
+                {"id": "texturl", "name": "texturl", "request": {"method": "GET", "url": "{{baseUrl}}/a/:id"}},
+                {"id": "colon", "name": "colon", "request": {"url": {"raw": "{{baseUrl}}/documents:batchGet"}}},
+                {"id": "colons", "name": "colons", "request": {"url": {"raw": "{{baseUrl}}/a/::"}}},
+                {"id": "dash", "name": "dash", "request": {"url": {"raw": "{{baseUrl}}/a/:order-id", "variable": [{"key": "order-id", "value": "7"}]}}},
+            ],
+        }).to_string()).unwrap();
+        let env = [var("baseUrl", "http://a.test")];
+        assert_eq!(prepare(&c, "none", &env), Err(HttpError::PathVariablesEmpty(vec![":id".into()])), "no row at all");
+        assert_eq!(prepare(&c, "str", &env), Err(HttpError::PathVariablesEmpty(vec![":id".into()])), "an address written as text has no rows");
+        assert_eq!(prepare(&c, "empty", &env), Err(HttpError::PathVariablesEmpty(vec![":id".into()])), "a row with no value");
+        assert_eq!(
+            prepare(&c, "twice", &env),
+            Err(HttpError::PathVariablesEmpty(vec![":id".into(), ":order".into()])),
+            "each named once, in the order written"
+        );
+        assert!(prepare(&c, "query", &env).is_ok(), "`:x` in the query is no path variable (HC-0)");
+        assert!(prepare(&c, "querypath", &env).is_ok(), "nor is one after the `?`, even behind a `/`");
+        assert_eq!(prepare(&c, "texturl", &env), Err(HttpError::PathVariablesEmpty(vec![":id".into()])), "an `url` written as text is read the same");
+        assert!(prepare(&c, "colon", &env).is_ok(), "`/documents:batchGet` is a path");
+        assert!(prepare(&c, "colons", &env).is_ok(), "`::` names nothing");
+        assert_eq!(prepare(&c, "dash", &env).unwrap().sent.url, "http://a.test/a/7", "a name takes a dash");
+        assert_eq!(fill_path("http://a.test/a/:id", &[]), "http://a.test/a/:id", "left as written, so the refusal names it");
+    }
+
+    /// A collection with two sets of shared headers: two rows in one, one in the other, a plain
+    /// variable, a secret one no set owns, and requests writing them in more than one text.
+    fn with_sets() -> Collection {
+        Collection::parse(
+            &json!({
+                "info": {"name": "Shop", "schema": SCHEMA},
+                "variable": [
+                    {"key": "hdr.backend.clientType", "value": "BACKEND"},
+                    {"key": "hdr.backend.projectId", "value": "CORP-WOWTAX"},
+                    {"key": "hdr.partner.apiKey", "value": "k-1"},
+                    {"key": "plain", "value": "1"},
+                    {"key": "hdr.token", "value": "no-set-at-all"},
+                    {"key": "hdr.backend.secret", "value": "s3cret", "type": "secret"},
+                ],
+                "item": [
+                    {"id": "one", "name": "One", "request": {"url": "{{baseUrl}}/orders/{{hdr.backend.clientType}}",
+                        "header": [{"key": "clientType", "value": "{{hdr.backend.clientType}}"}, {"key": "X-Api-Key", "value": "{{hdr.partner.apiKey}}"}]}},
+                    {"id": "two", "name": "Two", "request": {"url": "{{baseUrl}}/x", "body": {"mode": "raw", "raw": "{\"p\": \"{{ hdr.backend.projectId }}\"}"},
+                        "event": [{"listen": "prerequest", "script": {"exec": ["pm.collectionVariables.get('hdr.backend.clientType');"]}}]}},
+                    {"id": "folder", "name": "Folder", "item": [
+                        {"id": "three", "name": "Three", "request": {"url": "{{baseUrl}}/z/{{hdr.backend.clientType}}/{{hdr.backend.clientTypeX}}/{{hdr.backend.secret}}"}},
+                    ]},
+                ],
+            })
+            .to_string(),
+        )
+        .unwrap()
+    }
+
+    /// The sets are the `hdr.` variables a collection owns, by name — not its other variables, not a
+    /// secret one, not a `hdr.` name with no set in it — each row with the number of requests writing it.
+    #[test]
+    fn a_collection_s_shared_headers_are_its_sets() {
+        let sets: Vec<(String, Vec<(String, String, usize)>)> = with_sets()
+            .header_sets()
+            .into_iter()
+            .map(|set| (set.name, set.rows.into_iter().map(|r| (r.key, r.value, r.uses)).collect()))
+            .collect();
+        assert_eq!(
+            sets,
+            vec![
+                (
+                    "backend".into(),
+                    vec![("clientType".into(), "BACKEND".into(), 2), ("projectId".into(), "CORP-WOWTAX".into(), 1)]
+                ),
+                ("partner".into(), vec![("apiKey".into(), "k-1".into(), 1)]),
+            ],
+            "the plain variable, the secret row and `hdr.token` — no set in it — are not sets'"
+        );
+        // A collection that has no `variable` at all has no sets, not a broken one.
+        let bare = Collection::parse(&json!({"info": {"schema": SCHEMA}, "item": []}).to_string()).unwrap();
+        assert!(bare.header_sets().is_empty());
+    }
+
+    /// A row is added to its set where `variable` ends, changed in place and deleted; what the sets do
+    /// not own is left as it is, and deleting what is not there is no error.
+    #[test]
+    fn a_row_is_added_changed_and_deleted_in_its_set() {
+        let mut c = with_sets();
+        c.set_row_save("partner", "tenant", "acme").unwrap();
+        let row = |c: &Collection, set: &str, key: &str| {
+            c.header_sets().into_iter().find(|s| s.name == set)?.rows.into_iter().find(|r| r.key == key)
+        };
+        assert_eq!(row(&c, "partner", "tenant").map(|r| r.value), Some("acme".into()));
+        c.set_row_save("partner", "tenant", "beta").unwrap();
+        assert_eq!(row(&c, "partner", "tenant").map(|r| r.value), Some("beta".into()));
+        assert_eq!(c.variables().len(), 7, "one row added, not a new list");
+        c.set_row_delete("partner", "tenant").unwrap();
+        assert!(row(&c, "partner", "tenant").is_none());
+        c.set_row_delete("partner", "nowhere").unwrap();
+        c.set_row_delete("backend", "secret").unwrap();
+        assert!(c.variables().iter().any(|v| v.key == "hdr.backend.secret"), "a secret row is no set's to delete");
+        c.set_row_delete("nosuchset", "x").unwrap();
+        // Nothing else moved: the rows are still the file's own, in order.
+        let keys: Vec<String> = c.variables().into_iter().map(|v| v.key).collect();
+        assert_eq!(keys, vec!["hdr.backend.clientType", "hdr.backend.projectId", "hdr.partner.apiKey", "plain", "hdr.token", "hdr.backend.secret"]);
+        // A collection with no `variable` at all gets one.
+        let mut bare = Collection::parse(&json!({"info": {"schema": SCHEMA}, "item": []}).to_string()).unwrap();
+        bare.set_row_save("backend", "tenant", "acme").unwrap();
+        assert_eq!(bare.header_sets()[0].rows[0].key, "tenant");
+        // A row turned off in Postman is turned on by writing its value here: a value nothing sends
+        // would be a lie.
+        let mut off = Collection::parse(
+            &json!({"info": {"schema": SCHEMA}, "variable": [{"key": "hdr.backend.tenant", "value": "acme", "disabled": true}], "item": []}).to_string(),
+        )
+        .unwrap();
+        assert!(!off.variables()[0].enabled);
+        off.set_row_save("backend", "tenant", "beta").unwrap();
+        assert_eq!((off.variables()[0].enabled, off.variables()[0].value.as_str()), (true, "beta"));
+    }
+
+    /// A set's name is one word — a dot in it would blur where its keys begin — and a key is written
+    /// as a variable's name is, dots of its own kept; a name the collection holds as a secret variable
+    /// is refused rather than unmasked.
+    #[test]
+    fn a_set_s_name_is_one_word_and_a_key_is_a_variable_s_name() {
+        let mut c = with_sets();
+        assert_eq!(c.set_row_save("a.b", "x", "1"), Err(HttpError::BadSetName("a.b".into())));
+        assert_eq!(c.set_row_save("a b", "x", "1"), Err(HttpError::BadSetName("a b".into())));
+        assert_eq!(c.set_row_save("", "x", "1"), Err(HttpError::BadSetName(String::new())));
+        assert_eq!(c.set_row_save("backend", "a b", "1"), Err(HttpError::BadSetKey("a b".into())));
+        assert_eq!(c.set_row_save("backend", "  ", "1"), Err(HttpError::BadSetKey(String::new())));
+        assert_eq!(c.set_row_save("backend", "secret", "x"), Err(HttpError::SetKeyTaken("hdr.backend.secret".into())), "a secret row is no set's to write");
+        c.set_row_save("backend", "some.key", "1").unwrap();
+        assert!(c.variables().iter().any(|v| v.key == "hdr.backend.some.key"), "a dot is the key's to keep");
+        let backend = c.header_sets().into_iter().find(|s| s.name == "backend").unwrap();
+        assert_eq!(backend.rows.iter().map(|r| r.key.as_str()).collect::<Vec<_>>(), vec!["clientType", "projectId", "some.key"]);
+    }
+
+    /// Renaming a key renames the row and every `{{hdr.<set>.old}}` in the collection — addresses,
+    /// headers, bodies, scripts' `{{…}}` — and nothing else: not a longer name, not a key of another
+    /// set, not a bare string in a script.
+    #[test]
+    fn renaming_a_key_rewrites_its_references() {
+        let mut c = with_sets();
+        c.set_key_rename("backend", "clientType", "tenant").unwrap();
+        assert!(c.variables().iter().any(|v| v.key == "hdr.backend.tenant" && v.value == "BACKEND"));
+        assert!(c.variables().iter().all(|v| v.key != "hdr.backend.clientType"));
+        assert_eq!(c.root["item"][0]["request"]["url"], "{{baseUrl}}/orders/{{hdr.backend.tenant}}");
+        assert_eq!(c.root["item"][0]["request"]["header"][0]["value"], "{{hdr.backend.tenant}}");
+        assert_eq!(c.root["item"][2]["item"][0]["request"]["url"], "{{baseUrl}}/z/{{hdr.backend.tenant}}/{{hdr.backend.clientTypeX}}/{{hdr.backend.secret}}", "a longer name and another full name stay");
+        assert_eq!(
+            c.root["item"][1]["request"]["event"][0]["script"]["exec"][0],
+            "pm.collectionVariables.get('hdr.backend.clientType');",
+            "a name written in a script's string is no `{{…}}` and is left alone"
+        );
+        // The set is part of the name: another set's key of that name is another variable.
+        c.set_key_rename("partner", "apiKey", "apiKey").unwrap();
+        assert!(c.variables().iter().any(|v| v.key == "hdr.partner.apiKey"));
+        // The way it is written stays: `{{ hdr.backend.projectId }}` keeps its spaces.
+        c.set_key_rename("backend", "projectId", "project").unwrap();
+        assert_eq!(c.root["item"][1]["request"]["body"]["raw"], "{\"p\": \"{{ hdr.backend.project }}\"}");
+        // What cannot be: unknown, taken, secret, and the same name again.
+        assert_eq!(c.set_key_rename("backend", "nowhere", "x"), Err(HttpError::NoSetKey("hdr.backend.nowhere".into())));
+        assert_eq!(c.set_key_rename("backend", "tenant", "project"), Err(HttpError::SetKeyTaken("hdr.backend.project".into())));
+        assert_eq!(c.set_key_rename("backend", "tenant", "secret"), Err(HttpError::SetKeyTaken("hdr.backend.secret".into())));
+        assert_eq!(c.set_key_rename("backend", "secret", "x"), Err(HttpError::SetKeyTaken("hdr.backend.secret".into())), "a secret row is no set row to rename");
+        assert_eq!(c.set_key_rename("backend", "tenant", "tenant"), Ok(()));
+        assert!(c.variables().iter().any(|v| v.key == "hdr.backend.tenant"));
+    }
+
+    /// A set renamed takes its rows with it and rewrites every reference to them; another set, a
+    /// secret row of that name and a plain variable are left as they are.
+    #[test]
+    fn renaming_a_set_rewrites_its_rows_and_their_references() {
+        let mut c = with_sets();
+        c.set_rename("backend", "core").unwrap();
+        let keys: Vec<String> = c.header_sets().into_iter().map(|s| s.name).collect();
+        assert_eq!(keys, vec!["core", "partner"]);
+        assert!(c.variables().iter().any(|v| v.key == "hdr.core.clientType" && v.value == "BACKEND"));
+        assert_eq!(c.root["item"][0]["request"]["url"], "{{baseUrl}}/orders/{{hdr.core.clientType}}");
+        assert_eq!(c.root["item"][1]["request"]["body"]["raw"], "{\"p\": \"{{ hdr.core.projectId }}\"}", "the way it is written stays");
+        assert_eq!(c.root["item"][2]["item"][0]["request"]["url"], "{{baseUrl}}/z/{{hdr.core.clientType}}/{{hdr.backend.clientTypeX}}/{{hdr.backend.secret}}", "a name that is no row of the set keeps its own, a secret one included");
+        assert!(c.variables().iter().any(|v| v.key == "hdr.backend.secret"), "a secret row is left as it is");
+        // What cannot be: a set that is not there, a name taken, an empty name.
+        assert_eq!(c.set_rename("nosuchset", "x"), Err(HttpError::NoSet("nosuchset".into())));
+        assert_eq!(c.set_rename("core", "partner"), Err(HttpError::SetKeyTaken("hdr.partner".into())));
+        assert_eq!(c.set_rename("core", "a.b"), Err(HttpError::BadSetName("a.b".into())));
+        assert_eq!(c.set_rename("core", "core"), Ok(()));
+        assert_eq!(c.header_sets().len(), 2);
+    }
+
+    /// A set deleted takes its rows and only its rows; another set, a secret row and a plain variable
+    /// stay, and a set that is not there is no error.
+    #[test]
+    fn deleting_a_set_takes_its_rows() {
+        let mut c = with_sets();
+        c.set_delete("backend").unwrap();
+        let keys: Vec<String> = c.variables().into_iter().map(|v| v.key).collect();
+        assert_eq!(keys, vec!["hdr.partner.apiKey", "plain", "hdr.token", "hdr.backend.secret"]);
+        assert_eq!(c.header_sets().into_iter().map(|s| s.name).collect::<Vec<_>>(), vec!["partner"]);
+        c.set_delete("nosuchset").unwrap();
+        assert_eq!(c.variables().len(), 4);
     }
 
     #[test]
