@@ -501,8 +501,9 @@ pub(super) fn helper_reads(steps: &[String]) -> Vec<String> {
     read
 }
 
-/// The review helper: Review mode over `desk`, under the chat's approval —
-/// what would ask is refused (`preflight`), since a helper has no card.
+/// The review helper: Review mode over `desk`, under the chat's approval
+/// capped at Auto — what would ask is refused (`preflight`), since a helper
+/// has no card.
 ///
 /// Whatever becomes of the run, its findings are the result: the round
 /// ceiling, a stop, a call that would have asked, a provider failure — each
