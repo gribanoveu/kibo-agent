@@ -196,6 +196,14 @@ pub struct AgentState {
     /// released a month ago and forgotten — and dropped with the folder
     /// (invariant 4). Locked after `open`, never before.
     pub(super) allowed: Mutex<HashMap<PathBuf, ApprovalPolicy>>,
+    /// Full access, as the folder it was turned on in and the chat it was
+    /// turned on in — a chat with no id yet is named when it is first saved.
+    /// It belongs to that one chat, not to the app: `approval` gives it to a
+    /// turn in that folder only while it is on. Dropped when the folder
+    /// closes, by a mode picked since, and by a restore for any other chat or
+    /// folder. Not persisted — a saved "never ask me" is a brake released a
+    /// month ago and forgotten.
+    pub(super) full_access: Mutex<Option<(PathBuf, Option<String>)>>,
     /// What the composer's panel says right now. Resident rather than sent
     /// with each turn for the same reason as the approval policy: a paused
     /// turn is resumed from a checkpoint that predates the choice, and a mode
@@ -360,6 +368,10 @@ impl AgentState {
         }
         open.retain(|known| known != root);
         self.allowed.lock().unwrap_or_else(PoisonError::into_inner).remove(root);
+        let mut full = self.full_access.lock().unwrap_or_else(PoisonError::into_inner);
+        if full.as_ref().is_some_and(|(folder, _)| folder == root) {
+            *full = None;
+        }
         true
     }
 
@@ -374,6 +386,48 @@ impl AgentState {
         }
         let mut allowed = self.allowed.lock().unwrap_or_else(PoisonError::into_inner);
         allowed.entry(root.to_path_buf()).or_default().allow_always(tool).map_err(UiError::from)
+    }
+
+    /// Full access for turns in `root`, as chosen in `chat`. Refused for a
+    /// folder no longer open, as "always allow" is: it would otherwise be
+    /// waiting when the folder is opened again.
+    pub(super) fn grant_full_access(&self, root: &std::path::Path, chat: Option<&str>) -> Result<(), UiError> {
+        let open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        if !open.iter().any(|known| known == root) {
+            return Err(WorkspaceError::NotOpen { path: root.display().to_string() }.into());
+        }
+        *self.full_access.lock().unwrap_or_else(PoisonError::into_inner) = Some((root.to_path_buf(), chat.map(str::to_string)));
+        Ok(())
+    }
+
+    /// Full access as it stands once the window has moved to `chat` in `root`
+    /// (`None` when there is no folder): kept only where it was turned on, so
+    /// that a chat or a folder left behind does not keep it. Says whether it
+    /// is still on.
+    pub(super) fn full_access_left_for(&self, root: Option<&std::path::Path>, chat: Option<&str>) -> bool {
+        let mut full = self.full_access.lock().unwrap_or_else(PoisonError::into_inner);
+        let mine = full.as_ref().is_some_and(|(folder, owner)| Some(folder.as_path()) == root && owner.as_deref() == chat);
+        if !mine {
+            *full = None;
+        }
+        mine
+    }
+
+    /// Whether Full access is on anywhere.
+    pub(super) fn full_access_is_on(&self) -> bool {
+        self.full_access.lock().unwrap_or_else(PoisonError::into_inner).is_some()
+    }
+
+    /// A chat that had no id when Full access was turned on in it has one
+    /// now, and keeps it. Says whether there was such a chat.
+    pub(super) fn name_full_access_chat(&self, id: &str) -> bool {
+        let mut full = self.full_access.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some((_, owner)) = full.as_mut() else { return false };
+        if owner.is_some() {
+            return false;
+        }
+        *owner = Some(id.to_string());
+        true
     }
 
     /// A turn just admitted in `root` may run only while `root` is open:
@@ -486,8 +540,9 @@ impl AgentState {
         self.picked().into()
     }
 
-    /// The policy a turn in `root` runs under: Auto as the app has it, and
-    /// "always allow" as given in that folder.
+    /// The policy a turn in `root` runs under: Auto as the app has it,
+    /// "always allow" as given in that folder, and Full access as turned on
+    /// in that folder.
     pub(super) fn approval(&self, root: &std::path::Path) -> Result<ApprovalPolicy, UiError> {
         let mut policy = self
             .approval
@@ -498,6 +553,7 @@ impl AgentState {
         let here = allowed.get(root);
         policy.always_allowed = here.map(|here| here.always_allowed.clone()).unwrap_or_default();
         policy.always_allowed_mcp = here.map(|here| here.always_allowed_mcp.clone()).unwrap_or_default();
+        policy.full_access = self.full_access.lock().unwrap_or_else(PoisonError::into_inner).as_ref().is_some_and(|(folder, _)| folder == root);
         Ok(policy)
     }
 }

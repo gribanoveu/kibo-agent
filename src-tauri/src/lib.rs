@@ -352,6 +352,7 @@ pub fn run() {
             commands::chat::chat_cancel_steer,
             commands::approval::approval_always_allow,
             commands::approval::approval_set_unattended,
+            commands::approval::approval_set_mode,
             commands::approval::approval_restore,
             commands::approval::approval_remember_get,
             commands::approval::approval_remember_set,

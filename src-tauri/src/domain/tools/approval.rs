@@ -1,6 +1,21 @@
 //! Which calls the user is asked about, and what "always allow" widens.
 
+use serde::{Deserialize, Serialize};
+
 use super::*;
+
+/// Which of the composer's three modes a chat's turns run in. The chip sends
+/// it; [`ApprovalPolicy`] keeps what it relaxes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ApprovalMode {
+    /// A card for every change.
+    Ask,
+    /// The turn runs on its own; what cannot be undone still asks.
+    Auto,
+    /// Auto, and what cannot be undone runs too.
+    Full,
+}
 
 /// When the agent may act without asking.
 ///
