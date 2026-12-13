@@ -573,6 +573,31 @@
 .code-editor .cm-variable.missing * {
   color: var(--red);
 }
+/* A path variable is the address's own: `:id` filled from the Params tab, not from the
+   environment — so the same chip in another colour. Set nowhere, it is red like the rest. */
+.http-var.http-path {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+.http-var.http-path.missing {
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  color: var(--red);
+}
+
+/* The Params tab: the address's path variables over the query's, each under its heading. */
+.http-params {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+  overflow: auto;
+}
+.http-params-title {
+  margin: 2px 0 0;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
 
 .http-url-row {
   display: flex;
@@ -914,6 +939,17 @@
 .http-pairs.http-cookies th:first-child {
   width: auto;
   text-align: left;
+}
+/* A path variable's name is read-only: it sits exactly where a typed key's text sits —
+   the full width of the column, its own padding, and the checkbox's column left empty
+   above it so the two tables line up. The layout is fixed so that the two middle
+   columns are halves: an empty value field would otherwise take the least there is. */
+.http-pairs-fixed {
+  table-layout: fixed;
+}
+.http-pairs-name {
+  display: block;
+  padding: 6px;
 }
 .http-pairs td input:not([type="checkbox"]):focus {
   background: var(--bg-hover);

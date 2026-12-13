@@ -1723,6 +1723,35 @@ describe("the API page", () => {
     expect(called("http_parse_curl").length).toBe(1);
   });
 
+  test("a `:id` typed in the address is a path variable: its value is Params', and the send carries it", async () => {
+    await shown("r1");
+    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "{{baseUrl}}/patents/:id" } });
+    // Nothing fills it yet: the address says so — beside the `{{baseUrl}}` no environment has —
+    // and the name itself is not one typed in the table.
+    await waitFor(() => expect(document.querySelector(".http-url-row")?.getAttribute("title")).toContain("Path variables with no value: :id"));
+    fireEvent.click(screen.getByRole("tab", { name: /Params/ }));
+    expect(screen.getByText("Path variables")).toBeDefined();
+    const path = document.querySelector(".http-params table") as HTMLElement;
+    expect(path.textContent).toContain(":id");
+    expect(within(path).queryByRole("textbox", { name: "Path variable" })).toBeNull();
+    fireEvent.change(within(path).getByLabelText("Value"), { target: { value: "1234" } });
+    await waitFor(() => expect(document.querySelector(".http-url-row")?.getAttribute("title") ?? "").not.toContain("Path variables with no value"));
+    await act(async () => fireEvent.click(sendButton()));
+    await waitFor(() => expect(called("http_send").length).toBe(1));
+    expect(called("http_send")[0]).toMatchObject({ request: { url: { raw: "{{baseUrl}}/patents/:id", variable: [{ key: "id", value: "1234" }] } } });
+  });
+
+  test("a Send stopped by an empty path variable puts the cursor in its field, and nothing goes out", async () => {
+    await shown("r1");
+    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "{{baseUrl}}/patents/:id" } });
+    // From another tab, as the keyboard's Send finds it: Params comes up first, the cursor after it.
+    fireEvent.click(within(screen.getByRole("tablist", { name: "Request" })).getByRole("tab", { name: /Headers/ }));
+    await act(async () => fireEvent.keyDown(window, { code: "Enter", key: "Enter", ...MOD }));
+    expect(called("http_send")).toEqual([]);
+    const path = document.querySelector(".http-params table") as HTMLElement;
+    expect(document.activeElement).toBe(within(path).getByLabelText("Value"));
+  });
+
   test("a request with scripts is marked; one with a body kept from Postman shows it and is refused", async () => {
     states = [{ item: "r1", listen: "prerequest", codes: ["x();"], hashes: ["h1"], on: true }];
     await shown("r3");

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { Decoration, keymap, MatchDecorator, tooltips, ViewPlugin, type DecorationSet, type EditorView, type ViewUpdate } from "@codemirror/view";
 import { Prec, type Extension } from "@codemirror/state";
 import { errorText, t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
@@ -102,6 +102,8 @@ import {
   variableValue,
   withAuthParam,
   withParams,
+  pathVarsOf,
+  withPathVars,
   type Auth,
   type Body,
   type Collection,
@@ -139,12 +141,26 @@ export function HttpPage() {
   const shownProblem = failed ?? http.problem;
   const dismiss = () => (failed ? setFailed(null) : http.dismissProblem());
   const marks = useMemo(() => scriptMarks(http.collections, http.scripts), [http.collections, http.scripts]);
+  // A path variable with no value stops the send before it leaves (docs/77): the request is not
+  // sent, and the cursor goes where the value is typed.
+  const [revealPath, setRevealPath] = useState<string | null>(null);
+  const revealRevealed = useCallback(() => setRevealPath(null), []);
+  const sendNow = useCallback(
+    (id: string) => {
+      const found = findRequest(http.collections, id);
+      if (!found) return;
+      const empty = resolveRequest(found.collection, found.request, http.environment, "name", http.globals).pathMissing;
+      if (empty.length > 0) return setRevealPath(empty[0]);
+      http.send(id);
+    },
+    [http.collections, http.environment, http.globals, http.send],
+  );
 
   useShortcuts({
     // Not under a dialog or a sheet: their ⌘Enter is theirs, not the request's.
     httpSend: () => {
       if (renaming || deleting || moving || shownProblem || sheet || !http.active) return false;
-      http.send(http.active);
+      sendNow(http.active);
     },
   });
   const rename = () => {
@@ -417,7 +433,9 @@ export function HttpPage() {
               sent={http.sent[openTab.request.id]}
               onEdit={http.edit}
               onPasteCurl={(command) => http.pasteCurl(openTab.request, command).catch((e) => setFailed(t("ui.http.curl_not_read", { reason: errorText(e) })))}
-              onSend={() => http.send(openTab.request.id)}
+              onSend={() => sendNow(openTab.request.id)}
+              revealPath={revealPath}
+              onRevealed={revealRevealed}
               onSaveResponse={() => http.saveResponse(openTab.request.id).catch((e) => setFailed(t("ui.http.response_not_saved", { reason: errorText(e) })))}
               scripts={http.scripts[openTab.collection.id] ?? NO_SCRIPTS}
               onTurnScripts={(hashes, on) => void http.turnScripts(openTab.collection.id, hashes, on)}
@@ -915,6 +933,10 @@ const variableTitle = (name: string, value: string | null) =>
       ? t("ui.http.var_unset", { name })
       : t("ui.http.var_value", { name, value });
 
+/** What a path variable is said to be on hover: the value Params holds, or that it has none. */
+const pathTitle = (name: string, value: string | null) =>
+  value === null ? t("ui.http.path_unset", { name: `:${name}` }) : t("ui.http.path_value", { name: `:${name}`, value });
+
 /** `{{variables}}` in an editor, found or not, their value on hover. */
 function variableMarks(values: ReadonlyMap<string, string>): Extension {
   const decorator = new MatchDecorator({
@@ -1033,7 +1055,7 @@ const FIELD_SCROLLS_ITSELF = windowsFrame;
  * invisible and drawn again over it — the caret, the selection and the
  * field's look stay the field's. The value of each is on the field's hover.
  */
-function VarInput({ values, value, className, ...field }: InputHTMLAttributes<HTMLInputElement> & { value: string; values: ReadonlyMap<string, string> }) {
+function VarInput({ values, value, className, pathValues, ...field }: InputHTMLAttributes<HTMLInputElement> & { value: string; values: ReadonlyMap<string, string>; pathValues?: ReadonlyMap<string, string> }) {
   const input = useRef<HTMLInputElement>(null);
   const over = useRef<HTMLSpanElement>(null);
   const id = useId();
@@ -1083,8 +1105,8 @@ function VarInput({ values, value, className, ...field }: InputHTMLAttributes<HT
     }
     field.onKeyDown?.(e);
   };
-  const parts = variableParts(value, values);
-  const marked = parts.some((part) => part.variable);
+  const parts = variableParts(value, values, pathValues);
+  const marked = parts.some((part) => part.variable || part.path);
   // The drawn text sits where the field's would: its font, padding and border, and where it is scrolled to.
   const follow = () => {
     if (input.current && over.current) over.current.scrollLeft = input.current.scrollLeft;
@@ -1152,7 +1174,7 @@ function VarInput({ values, value, className, ...field }: InputHTMLAttributes<HT
       window.removeEventListener("pointercancel", letGo);
     };
   }, [dragging]);
-  const title = parts.flatMap((part) => (part.variable ? [variableTitle(part.variable.name, part.variable.value)] : [])).join("\n");
+  const title = parts.flatMap((part) => (part.variable ? [variableTitle(part.variable.name, part.variable.value)] : part.path ? [pathTitle(part.path.name, part.path.value)] : [])).join("\n");
   return (
     <span className="http-var-field">
       <input
@@ -1219,6 +1241,10 @@ function VarInput({ values, value, className, ...field }: InputHTMLAttributes<HT
             {parts.map((part, i) =>
               part.variable ? (
                 <span key={i} className={`http-var${part.variable.value === null ? " missing" : ""}`}>
+                  {part.text}
+                </span>
+              ) : part.path ? (
+                <span key={i} className={`http-var http-path${part.path.value === null ? " missing" : ""}`}>
                   {part.text}
                 </span>
               ) : (
@@ -1361,6 +1387,8 @@ function RequestView({
   onEdit,
   onPasteCurl,
   onSend,
+  revealPath,
+  onRevealed,
   scripts: states,
   onTurnScripts,
   onEditScript,
@@ -1379,6 +1407,10 @@ function RequestView({
   onEdit: (r: HttpRequest) => void;
   onPasteCurl: (command: string) => void;
   onSend: () => void;
+  /** A path variable with no value that the last Send was aimed at; null when none. */
+  revealPath: string | null;
+  /** The page has put the cursor there. */
+  onRevealed: () => void;
   scripts: HttpScriptState[];
   onTurnScripts: (hashes: string[], on: boolean) => void;
   onEditScript: (listen: "prerequest" | "test", code: string) => void;
@@ -1437,12 +1469,23 @@ function RequestView({
   const notIn = (names: string[]) => (names.length > 0 ? `Not in ${environment?.name ?? "any environment"}: ${names.map((m) => `{{${m}}}`).join(", ")}` : undefined);
   const missing = notIn(resolved.missing);
   // Marked where it is written: the address for its own, a tab's dot for the rest.
-  const missingInUrl = notIn(resolved.missingIn.url);
+  const pathMissing = resolved.pathMissing.length > 0 ? t("ui.http.path_missing", { names: resolved.pathMissing.map((n) => `:${n}`).join(", ") }) : undefined;
+  const missingInUrl = [notIn(resolved.missingIn.url), pathMissing].filter(Boolean).join("\n") || undefined;
   const warn = (place: Place) => {
     const said = notIn(resolved.missingIn[place]);
     return said ? <span className="http-dot http-dot-amber" role="img" aria-label={said} title={said} /> : null;
   };
   const params = paramsOf(request);
+  // The address's `:name`s, their values from Params: the send refuses while one has none (docs/77).
+  const pathRows = pathVarsOf(request);
+  const pathValues = useMemo(() => new Map((request.pathVars ?? []).map((r) => [r.key, r.value])), [request.pathVars]);
+  // Where the last Send wanted the value typed: that tab first, then the cursor in its field.
+  useEffect(() => {
+    if (revealPath === null) return;
+    if (tab !== "params") return setTab("params");
+    pane.current?.querySelector<HTMLInputElement>(`[data-path="${revealPath}"]`)?.focus();
+    onRevealed();
+  }, [revealPath, tab, onRevealed]);
   const set = (patch: Partial<HttpRequest>) => onEdit({ ...request, ...patch });
   const count = (n: number) => (n > 0 ? <span className="http-count">{n}</span> : null);
   // As the backend reads them: what is not read yet is not said to be on.
@@ -1501,6 +1544,7 @@ function RequestView({
           aria-label={t("ui.http.address")}
           spellCheck={false}
           values={values}
+          pathValues={pathValues}
           value={request.url}
           // A whole `curl …`, as DevTools copies it, becomes the request rather than its address —
           // caught on `paste`, and again on the input it makes, for a webview whose paste event
@@ -1558,7 +1602,18 @@ function RequestView({
           {layout !== "tabs" && requestTabs}
 
           <div className={`http-editor${(tab === "body" && request.body.mode === "raw") || tab === "scripts" || tab === "description" || tab === "preview" ? " fills" : ""}`}>
-            {tab === "params" && <PairsTable rows={params} keyLabel={t("ui.http.parameter")} values={values} onChange={(rows) => onEdit(withParams(request, rows))} />}
+            {tab === "params" && (
+              <div className="http-params">
+                {pathRows.length > 0 && (
+                  <>
+                    <h4 className="http-params-title">{t("ui.http.path_variables")}</h4>
+                    <PairsTable rows={pathRows} keyLabel={t("ui.http.path_variable")} values={values} fixedKeys onChange={(rows) => onEdit(withPathVars(request, rows))} />
+                  </>
+                )}
+                <h4 className="http-params-title">{t("ui.http.query_params")}</h4>
+                <PairsTable rows={params} keyLabel={t("ui.http.parameter")} values={values} onChange={(rows) => onEdit(withParams(request, rows))} />
+              </div>
+            )}
             {tab === "headers" && <PairsTable rows={request.headers} keyLabel={t("ui.http.header")} values={values} onChange={(headers) => set({ headers })} />}
             {tab === "auth" && <AuthEditor auth={request.auth} inherited={effectiveAuth(collection, request.id)} values={values} onChange={(auth) => set({ auth })} />}
             {tab === "body" && <BodyEditor body={request.body} values={values} marks={typed} onChange={(body) => set({ body })} />}
@@ -1638,43 +1693,62 @@ function PreviewView({ resolved, missing, marks }: { resolved: ReturnType<typeof
   );
 }
 
-function PairsTable({ rows, keyLabel, values, onChange }: { rows: Pair[]; keyLabel: string; values: ReadonlyMap<string, string>; onChange: (rows: Pair[]) => void }) {
+function PairsTable({ rows, keyLabel, values, onChange, fixedKeys = false }: { rows: Pair[]; keyLabel: string; values: ReadonlyMap<string, string>; onChange: (rows: Pair[]) => void; fixedKeys?: boolean }) {
   useT();
-  // The last row is always empty: typing into it adds one.
-  const shown = [...rows, { key: "", value: "" }];
+  // The last row is always empty: typing into it adds one. A path variable's name is its `:name`
+  // in the address — it is not typed here, and a row comes from the address or not at all.
+  const shown = fixedKeys ? rows : [...rows, { key: "", value: "" }];
   const put = (i: number, patch: Partial<Pair>) => {
     const next = shown.map((r, j) => (j === i ? { ...r, ...patch } : r));
     onChange(next.filter(({ key, value }, j) => j < rows.length || key !== "" || value !== ""));
   };
   return (
-    <table className="http-pairs">
+    <table className={`http-pairs${fixedKeys ? " http-pairs-fixed" : ""}`}>
       <thead>
         <tr>
-          <th aria-label={t("ui.http.on")} />
+          {/* A path variable has no on/off and no row to remove: its cells are empty, the columns stay. */}
+          <th aria-label={fixedKeys ? undefined : t("ui.http.on")} />
           <th>{keyLabel}</th>
           <th>{t("ui.http.value")}</th>
-          <th aria-label={t("ui.http.remove")} />
+          <th aria-label={fixedKeys ? undefined : t("ui.http.remove")} />
         </tr>
       </thead>
       <tbody>
         {shown.map((r, i) => {
-          const last = i === rows.length;
+          const last = !fixedKeys && i === rows.length;
           return (
             <tr key={i} className={r.disabled ? "off" : ""}>
-              <td>{!last && <input type="checkbox" aria-label={t("ui.http.send_named", { name: r.key })} checked={!r.disabled} onChange={(e) => put(i, { disabled: !e.target.checked })} />}</td>
+              <td>{!last && !fixedKeys && <input type="checkbox" aria-label={t("ui.http.send_named", { name: r.key })} checked={!r.disabled} onChange={(e) => put(i, { disabled: !e.target.checked })} />}</td>
               <td>
-                <VarInput className="http-mono" aria-label={keyLabel} spellCheck={false} values={values} value={r.key} placeholder={last ? t("ui.http.new_row") : ""} onChange={(e) => put(i, { key: e.target.value })} />
-              </td>
-              <td>
-                <VarInput className="http-mono" aria-label={t("ui.http.value")} spellCheck={false} values={values} value={r.value} onChange={(e) => put(i, { value: e.target.value })} />
-              </td>
-              <td>
-                {!last && (
-                  <button type="button" className="http-icon-button" title={t("ui.http.remove")} aria-label={t("ui.http.remove_named", { name: r.key })} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
-                    <Trash2 size={13} />
-                  </button>
+                {fixedKeys ? (
+                  <span className="http-mono http-pairs-name">:{r.key}</span>
+                ) : (
+                  <VarInput className="http-mono" aria-label={keyLabel} spellCheck={false} values={values} value={r.key} placeholder={last ? t("ui.http.new_row") : ""} onChange={(e) => put(i, { key: e.target.value })} />
                 )}
               </td>
+              <td>
+                <VarInput
+                  className="http-mono"
+                  aria-label={t("ui.http.value")}
+                  spellCheck={false}
+                  values={values}
+                  value={r.value}
+                  // A path variable's row is nothing but its name: the field says what goes there.
+                  placeholder={fixedKeys ? t("ui.http.path_value_hint") : ""}
+                  // Where a Send that stopped for it puts the cursor.
+                  data-path={fixedKeys ? r.key : undefined}
+                  onChange={(e) => put(i, { value: e.target.value })}
+                />
+              </td>
+              {!fixedKeys && (
+                <td>
+                  {!last && (
+                    <button type="button" className="http-icon-button" title={t("ui.http.remove")} aria-label={t("ui.http.remove_named", { name: r.key })} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+                </td>
+              )}
             </tr>
           );
         })}

@@ -19,6 +19,10 @@ import {
   variableHints,
   agentReference,
   queryOf,
+  pathNamesIn,
+  pathVarsOf,
+  withPathValues,
+  withPathVars,
   removeNode,
   renameNode,
   requestsUnder,
@@ -192,6 +196,7 @@ describe("http client rules", () => {
       form: null,
       missing: [],
       missingIn: { url: [], headers: [], auth: [], body: [] },
+      pathMissing: [],
       notes: [],
     });
   });
@@ -766,5 +771,73 @@ describe("the file an answer is saved as", () => {
   test("the content type is read whatever the case of its name", () => {
     expect(contentTypeOf([["Content-Type", "application/json"]] as [string, string][])).toBe("application/json");
     expect(contentTypeOf([["accept", "*/*"]] as [string, string][])).toBe("");
+  });
+});
+
+describe("the address's path variables", () => {
+  test("a `:name` is a path variable, and its value is Postman's `url.variable`", () => {
+    const r = requestFrom("r", "One", { url: { raw: "{{baseUrl}}/patents/:id", variable: [{ key: "id", value: 7, type: "number" }] } });
+    expect(r.url).toBe("{{baseUrl}}/patents/:id");
+    expect(r.pathVars).toEqual([{ key: "id", value: "7" }]);
+    expect(pathVarsOf(r)).toEqual([{ key: "id", value: "7" }]);
+    // The query is no path, as the backend reads it (HC-0); a colon inside a segment is a path.
+    expect(pathNamesIn("{{baseUrl}}/a/:id/b?x=:id&y=1")).toEqual(["id"]);
+    expect(pathNamesIn("{{baseUrl}}/documents:batchGet")).toEqual([]);
+    expect(pathNamesIn("{{baseUrl}}/a/::/")).toEqual([]);
+    expect(pathNamesIn("{{baseUrl}}/a/:id-b/:9")).toEqual(["id-b", "9"]);
+    expect(pathNamesIn("{{baseUrl}}/a/:id/:id")).toEqual(["id"]);
+    // A name is the whole segment, as the backend reads it: `:id.b` and `:id:verb` are paths.
+    expect(pathNamesIn("{{baseUrl}}/a/:id.b/:id:verb")).toEqual([]);
+  });
+
+  test("a value fills the path and not the query, and one left empty is said in the address", () => {
+    const r = requestFrom("r", "One", { url: { raw: "{{baseUrl}}/a/:id?x=:id", variable: [{ key: "id", value: "7" }] } });
+    const sent = resolveRequest(collection, r, env);
+    expect([sent.url, sent.pathMissing]).toEqual(["https://api.test/a/7?x=:id", []]);
+    // A value may be a variable of its own: the path's are filled before `{{…}}` is.
+    const nested = requestFrom("r", "One", { url: { raw: "{{baseUrl}}/a/:key", variable: [{ key: "key", value: "{{id}}" }] } });
+    expect(resolveRequest(collection, nested, env).url).toBe("https://api.test/a/42");
+    // Nothing in Params: the segment stays as written, and the address says what is missing.
+    const empty = requestFrom("r", "One", { url: { raw: "{{baseUrl}}/a/:id" } });
+    expect(resolveRequest(collection, empty, env)).toMatchObject({ url: "https://api.test/a/:id", pathMissing: ["id"] });
+    expect(withPathValues("{{baseUrl}}/a/:id?x=:id", [{ key: "id", value: "7" }])).toBe("{{baseUrl}}/a/7?x=:id");
+    // Two rows of one name: the first is the one, as the backend finds it (`iter().find`).
+    const repeated = [{ key: "id", value: "" }, { key: "id", value: "7" }];
+    expect(pathVarsOf({ ...empty, pathVars: repeated })).toEqual([{ key: "id", value: "" }]);
+    expect(withPathValues("{{baseUrl}}/a/:id", repeated)).toBe("{{baseUrl}}/a/:id");
+  });
+
+  test("a value goes back into `url.variable`, and a name taken out of the address keeps its own", () => {
+    const r = requestFrom("r", "One", { method: "GET", url: { raw: "{{baseUrl}}/patents/:id", variable: [{ key: "id", value: 7, type: "number" }] } });
+    const filled = withPathVars(r, pathVarsOf(r).map((row) => ({ ...row, value: "1234" })));
+    expect((requestToPostman(filled) as { url: { raw: string; variable: unknown[] } }).url).toMatchObject({
+      raw: "{{baseUrl}}/patents/:id",
+      variable: [{ key: "id", value: "1234", type: "number" }],
+    });
+    // `:id` taken out of the address: the row leaves the tab, but not the file.
+    const dropped = withPathVars({ ...filled, url: "{{baseUrl}}/patents" }, []);
+    expect(pathVarsOf(dropped)).toEqual([]);
+    expect(dropped.pathVars).toEqual([{ key: "id", value: "1234" }]);
+    expect((requestToPostman(dropped) as { url: { variable: unknown[] } }).url.variable).toEqual([{ key: "id", value: "1234", type: "number" }]);
+    // Never edited and never filled in, it goes back exactly as it came.
+    const untouched = { url: { raw: "{{baseUrl}}/a/:id", variable: [{ key: "id", value: "7" }] } };
+    expect(requestToPostman(requestFrom("r", "One", untouched))).toEqual(untouched);
+  });
+
+  test("a path variable is drawn as a part of its own, and the query's `:id` is not", () => {
+    const values = new Map([["baseUrl", "https://api.test"]]);
+    const paths = new Map([["id", "7"]]);
+    expect(variableParts("{{baseUrl}}/p/:id/:order?x=:id", values, paths)).toEqual([
+      { text: "{{baseUrl}}", variable: { name: "baseUrl", value: "https://api.test" } },
+      { text: "/p/" },
+      { text: ":id", path: { name: "id", value: "7" } },
+      { text: "/" },
+      { text: ":order", path: { name: "order", value: null } },
+      { text: "?x=:id" },
+    ]);
+    // Without path values nothing is cut: a header's `:x` is the header's own text.
+    expect(variableParts(":id", values)).toEqual([{ text: ":id" }]);
+    // Only a segment that is exactly `:name`, as the backend reads it — not a prefix of one.
+    expect(variableParts("{{baseUrl}}/a/:id.b/:id:verb", values, paths).some((part) => part.path)).toBe(false);
   });
 });
