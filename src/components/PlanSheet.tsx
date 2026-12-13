@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { ClipboardList } from "lucide-react";
 import { PageSheet } from "./Page";
 import { PlanPanel } from "./PlanPanel";
@@ -17,7 +18,12 @@ type Props = {
  */
 export function PlanSheet({ plan, onClose }: Props) {
   return (
-    <PageSheet icon={ClipboardList} title="Plan" label="The plan for this chat" onClose={onClose}>
+    <PageSheet
+      icon={ClipboardList}
+      title={t("ui.plan.title")}
+      label={t("ui.plan.sheet")}
+      onClose={onClose}
+    >
       <PlanPanel {...plan} />
     </PageSheet>
   );

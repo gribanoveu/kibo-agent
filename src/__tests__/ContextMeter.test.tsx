@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ContextMeter } from "../components/ContextMeter";
+import { ContextMeter, ContextDetails } from "../components/ContextMeter";
 import type { ChatUsage, ContextUsage } from "../lib/chat";
 
 // The ring beside the send button, and the panel it opens: how full the
@@ -44,12 +44,19 @@ describe("the context meter", () => {
     expect(screen.getByText("16k of 200k tokens")).toBeTruthy();
   });
 
-  test("opens upwards, and asks for a compaction from its panel", () => {
+  test("opens upwards by the ring, kept inside the window, and asks for a compaction", () => {
     let asked = 0;
-    meter({ onCompact: () => (asked += 1) });
-
+    const view = meter({ onCompact: () => (asked += 1) });
+    // The ring low and at the left edge: the panel goes above it and its left
+    // edge is clamped to the window's, not hung off it.
+    const ring = view.container.querySelector(".ctx") as HTMLElement;
+    ring.getBoundingClientRect = () =>
+      ({ top: 700, bottom: 720, left: 20, right: 40, width: 20, height: 20, x: 20, y: 700, toJSON: () => ({}) }) as DOMRect;
     openMeter();
-    expect(screen.getByRole("dialog", { name: "Context" }).classList.contains("up")).toBe(true);
+    const dialog = screen.getByRole("dialog", { name: "Context" });
+    expect(dialog.style.top).toBe("auto");
+    expect(dialog.style.bottom).not.toBe("");
+    expect(dialog.style.left).toBe("8px");
     fireEvent.click(screen.getByText("Compact now"));
     expect(asked).toBe(1);
     expect(screen.queryByRole("dialog", { name: "Context" })).toBeNull();
@@ -120,6 +127,21 @@ describe("the context meter", () => {
     expect(screen.queryByRole("dialog", { name: "Context" })).toBeNull();
   });
 
+  /// The subagents' share of the session total, under it — with the icon
+  /// that says what the two numbers mean.
+  test("the subagents' row under the session total; a dash until read, and nothing unasked", () => {
+    const live = render(<ContextDetails context={context()} spent={38_000} subagents={12_400} />);
+    expect(screen.getByText("Subagents tokens").nextElementSibling?.textContent).toBe("12k");
+    fireEvent.pointerEnter(screen.getByRole("button", { name: "More info" }));
+    expect(screen.getByRole("tooltip").textContent).toContain("Session tokens above count every call");
+    live.unmount();
+    const unread = render(<ContextDetails context={context()} spent={38_000} subagents={null} />);
+    expect(screen.getByText("Subagents tokens").nextElementSibling?.textContent).toBe("—");
+    unread.unmount();
+    render(<ContextDetails context={context()} spent={38_000} />);
+    expect(screen.queryByText("Subagents tokens")).toBeNull();
+  });
+
   /// No window is a number with no scale — not a ring filled against a guess.
   test("fills no ring without a known window, and says why", () => {
     const { container } = meter();
@@ -127,5 +149,25 @@ describe("the context meter", () => {
     expect(container.querySelector(".ctx-arc")).toBeNull();
     openMeter();
     expect(screen.getByText(/window is not known/)).toBeTruthy();
+  });
+
+  /// The panel says what the window holds and nothing about how the total
+  /// was arrived at: a note naming the source read as an explanation of the
+  /// number already above it, and it was dropped from the meter and the
+  /// overview alike.
+  test("says nothing about where the total came from, anchored or not", () => {
+    const opened = meter({ context: { anchored: true, limit: 200_000 } });
+    openMeter();
+    expect(screen.queryByText(/provider's count/)).toBeNull();
+    expect(screen.queryByText(/estimate from the text/)).toBeNull();
+    // The rows are what is said, and an anchored total does not change them.
+    expect(screen.getByText("Conversation")).toBeTruthy();
+    opened.unmount();
+
+    const overview = render(<ContextDetails context={context()} />);
+    expect(overview.queryByText(/estimate from the text/)).toBeNull();
+    overview.unmount();
+    const anchored = render(<ContextDetails context={context({ anchored: true })} />);
+    expect(anchored.queryByText(/provider's count/)).toBeNull();
   });
 });

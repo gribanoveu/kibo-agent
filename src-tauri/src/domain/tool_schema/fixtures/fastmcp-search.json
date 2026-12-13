@@ -1,0 +1,35 @@
+{
+  "type": "object",
+  "properties": {
+    "query": {
+      "type": "string",
+      "description": "What to search for"
+    },
+    "filters": {
+      "anyOf": [
+        { "$ref": "#/$defs/Filters" },
+        { "type": "null" }
+      ],
+      "default": null,
+      "description": "Optional filters"
+    }
+  },
+  "$defs": {
+    "Filters": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": ["open", "closed", "all"],
+          "description": "Issue status"
+        },
+        "labels": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Labels every result must carry"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "required": ["query"]
+}

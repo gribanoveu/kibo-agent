@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { folderTrust, type FolderTrust, setFolderTrust } from "../lib/skills";
+import { errorText } from "../lib/i18n";
 
 /**
  * Whether the open folder is trusted with its own skills and `/` commands,
@@ -17,7 +18,7 @@ export function useFolderTrust(workspace: string | null, onDecided: () => void) 
     let live = true;
     setAsking(false);
     setError(null);
-    folderTrust().then(
+    folderTrust(workspace).then(
       (read) => {
         if (!live) return;
         setTrust(read);
@@ -33,15 +34,15 @@ export function useFolderTrust(workspace: string | null, onDecided: () => void) 
   const decide = useCallback(
     async (trusted: boolean) => {
       try {
-        await setFolderTrust(trusted);
+        await setFolderTrust(workspace, trusted);
         setTrust((read) => read && { ...read, trusted });
         setAsking(false);
         onDecided();
       } catch (e) {
-        setError(String(e));
+        setError(errorText(e));
       }
     },
-    [onDecided],
+    [onDecided, workspace],
   );
 
   return {

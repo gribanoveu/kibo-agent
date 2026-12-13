@@ -1,0 +1,12 @@
+/* The puff is drawn in the theme's own light: `--puff-top`, `--puff-mid` and `--puff-end` are the
+   accent tinting the artwork's blue and violet (src/styles/tokens.css), so the character is bright
+   on a light card and on a dark one, and follows the accent without a second list of colours. */
+.kibo-puff-top {
+  stop-color: var(--puff-top);
+}
+.kibo-puff-mid {
+  stop-color: var(--puff-mid);
+}
+.kibo-puff-end {
+  stop-color: var(--puff-end);
+}

@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
-// Ask/Auto is put back from the backend's memory whenever the chat or folder
-// changes; Auto coming back on by itself is said out loud.
+// The mode is put back from the backend's memory whenever the chat or folder
+// changes; Auto coming back on by itself is said out loud. Full access is never
+// put back from memory, and says nothing when its own chat is restored.
 
 const calls: { command: string; args: unknown }[] = [];
-let restored = false;
+let restored = "ask";
 let refuse = false;
 // Set to hold restores back until the test lets them answer.
 let gate: Promise<void> | null = null;
@@ -31,7 +32,7 @@ const { act, renderHook, waitFor } = await import("@testing-library/react");
 
 afterEach(() => {
   calls.length = 0;
-  restored = false;
+  restored = "ask";
   refuse = false;
   gate = null;
   scope = "repository";
@@ -39,14 +40,14 @@ afterEach(() => {
 
 const restores = () => calls.filter((c) => c.command === "approval_restore").map((c) => c.args);
 
-describe("remembered Ask/Auto", () => {
+describe("remembered approval mode", () => {
   test("each chat and folder gets back what was chosen for it, and a return of Auto is said", async () => {
     let told = 0;
-    restored = true;
+    restored = "auto";
     const { result, rerender } = renderHook(({ chat, folder }) => useApprovalMemory(chat, folder, () => told++), {
       initialProps: { chat: "c1" as string | null, folder: "/repo" },
     });
-    await waitFor(() => expect(result.current.unattended).toBe(true));
+    await waitFor(() => expect(result.current.mode).toBe("auto"));
     expect(result.current.remember).toBe("repository");
     expect(told).toBe(1);
 
@@ -54,26 +55,37 @@ describe("remembered Ask/Auto", () => {
     await waitFor(() => expect(restores()).toContainEqual({ chatId: "c2" }));
     expect(told).toBe(1, "already on: nothing new to say");
 
-    restored = false;
+    restored = "ask";
     rerender({ chat: null, folder: "/repo" });
-    await waitFor(() => expect(result.current.unattended).toBe(false));
+    await waitFor(() => expect(result.current.mode).toBe("ask"));
     expect(restores().at(-1)).toEqual({ chatId: null });
+  });
+
+  /// The chat it was turned on in keeps Full access across the restore that
+  /// names it: the chip stays Full, and nothing is said — it is not an Auto
+  /// that came back by itself.
+  test("full access put back to its own chat is not an Auto coming back", async () => {
+    let told = 0;
+    restored = "full";
+    const { result } = renderHook(() => useApprovalMemory("c1", "/repo", () => told++));
+    await waitFor(() => expect(result.current.mode).toBe("full"));
+    expect(told).toBe(0);
   });
 
   test("a pick is remembered for the chat it was made in, and only moves once accepted", async () => {
     const { result } = renderHook(() => useApprovalMemory("c1", "/repo", () => {}));
     await waitFor(() => expect(result.current.remember).toBe("repository"));
     await act(async () => {
-      expect(await result.current.pick(true)).toBeNull();
+      expect(await result.current.pick("full")).toBeNull();
     });
-    expect(calls).toContainEqual({ command: "approval_set_unattended", args: { unattended: true, chatId: "c1" } });
-    expect(result.current.unattended).toBe(true);
+    expect(calls).toContainEqual({ command: "approval_set_mode", args: { mode: "full", chatId: "c1" } });
+    expect(result.current.mode).toBe("full");
 
     refuse = true;
     await act(async () => {
-      expect(await result.current.pick(false)).toBeTruthy();
+      expect(await result.current.pick("ask")).toBeTruthy();
     });
-    expect(result.current.unattended).toBe(true);
+    expect(result.current.mode).toBe("full");
   });
 
   test("a restore that answers after the user picked does not undo the pick", async () => {
@@ -82,13 +94,13 @@ describe("remembered Ask/Auto", () => {
     scope = "chat"; // the default: loading it starts no second restore
     const { result } = renderHook(() => useApprovalMemory("c1", "/repo", () => {}));
     await act(async () => {
-      expect(await result.current.pick(true)).toBeNull();
+      expect(await result.current.pick("full")).toBeNull();
     });
     await act(async () => {
       open();
       await gate;
     });
-    expect(result.current.unattended).toBe(true);
+    expect(result.current.mode).toBe("full");
   });
 
   test("where it is remembered is saved, and asked again under the new rule", async () => {

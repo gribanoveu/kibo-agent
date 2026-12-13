@@ -6,8 +6,7 @@
 //! the event as JSON on stdin; exit code 2 blocks and its stderr is the
 //! reason; any other failure is a warning and the turn goes on.
 //!
-//! Decisions behind this (global only, deny-only, fail-open) are in
-//! `docs/06-port-plan.md`, stage 7, "Решения по хукам".
+//! Decisions behind this: global only, deny-only, fail-open.
 //!
 //! **Tool names are this app's** (`runCommand`, `editFile`), not Claude
 //! Code's (`Bash`, `Edit`): a matcher written for those matches nothing here.
@@ -18,6 +17,8 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use thiserror::Error;
+
+use super::ui_text::UiText;
 
 use crate::domain::command_exec::{CommandError, CommandOutput};
 
@@ -97,6 +98,37 @@ pub enum HooksConfigError {
     Parse(String),
     #[error("could not write the hooks configuration: {0}")]
     Write(String),
+}
+
+impl UiText for HooksConfigError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::Read(_) => "hooks_config.read",
+            Self::Parse(_) => "hooks_config.parse",
+            Self::Write(_) => "hooks_config.write",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::Read(reason) | Self::Parse(reason) | Self::Write(reason) => vec![("reason", reason.clone())],
+        }
+    }
+}
+
+#[cfg(test)]
+impl HooksConfigError {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        vec![
+            // A reason passes through as it came: the sample keeps the spaces a
+            // driver's message may carry, so trimming it is caught.
+            Self::Read(" no such file ".into()),
+            Self::Parse("expected value at line 1".into()),
+            Self::Write("permission denied".into()),
+        ]
+    }
 }
 
 pub fn parse(text: &str) -> Result<HooksConfig, HooksConfigError> {

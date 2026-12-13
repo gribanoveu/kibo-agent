@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { errorText } from "../lib/i18n";
 
 /**
  * A list the backend owns, read while `on`: when it starts, and again each
@@ -30,7 +31,7 @@ export function useLiveRead<T>(
           setValue(next);
           setError(null);
         },
-        (e) => live && setError(String(e)),
+        (e) => live && setError(errorText(e)),
       );
     void load();
     let unlisten: (() => void) | undefined;

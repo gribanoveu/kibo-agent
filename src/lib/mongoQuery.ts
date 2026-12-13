@@ -1,3 +1,4 @@
+import type { MessageKey } from "./i18n";
 import type { MongoDocument, Shown } from "./mongo";
 
 // Help while a query is typed in mongosh's syntax: the fields the documents
@@ -10,7 +11,12 @@ export type QueryKind = "filter" | "projection" | "sort";
 export type KnownField = { path: string; bson: string };
 
 /** One suggestion; `insert` replaces the word typed, `|` in it is where the caret goes. */
-export type Suggestion = { label: string; detail: string; insert: string };
+/**
+ * One line of the list under a query field. `detail` is the field's BSON type,
+ * a name no catalog translates; `asks` is what an operator asks for, a key the
+ * screen reads in the window's language.
+ */
+export type Suggestion = { label: string; detail?: string; asks?: MessageKey; insert: string };
 
 /** What is suggested for the word from `from` to `to`. */
 export type Suggestions = { from: number; to: number; items: Suggestion[] };
@@ -33,49 +39,49 @@ export function knownFields(documents: MongoDocument[]): KnownField[] {
 
 /** The query operators a filter takes, with what each asks for. */
 export const OPERATORS: Suggestion[] = [
-  { label: "$eq", detail: "equal to", insert: "$eq: |" },
-  { label: "$ne", detail: "not equal to — a missing field matches too", insert: "$ne: |" },
-  { label: "$gt", detail: "greater than", insert: "$gt: |" },
-  { label: "$gte", detail: "greater than or equal to", insert: "$gte: |" },
-  { label: "$lt", detail: "less than", insert: "$lt: |" },
-  { label: "$lte", detail: "less than or equal to", insert: "$lte: |" },
-  { label: "$in", detail: "equal to one in a list", insert: "$in: [|]" },
-  { label: "$nin", detail: "equal to none in a list", insert: "$nin: [|]" },
-  { label: "$exists", detail: "the field is there — false: it is missing", insert: "$exists: true|" },
-  { label: "$regex", detail: "text matching a pattern", insert: "$regex: /|/" },
-  { label: "$type", detail: "a value of this BSON type", insert: '$type: "|"' },
-  { label: "$size", detail: "an array of this many items", insert: "$size: |" },
-  { label: "$all", detail: "an array holding all of these", insert: "$all: [|]" },
-  { label: "$elemMatch", detail: "an array item matching all of these", insert: "$elemMatch: { | }" },
-  { label: "$not", detail: "not matching the condition", insert: "$not: { | }" },
-  { label: "$and", detail: "all of these conditions", insert: "$and: [{ | }]" },
-  { label: "$or", detail: "any of these conditions", insert: "$or: [{ | }]" },
-  { label: "$nor", detail: "none of these conditions", insert: "$nor: [{ | }]" },
-  { label: "$expr", detail: "compare a document's fields to each other", insert: "$expr: { | }" },
+  { label: "$eq", asks: "ui.mongoq.op.equal_to", insert: "$eq: |" },
+  { label: "$ne", asks: "ui.mongoq.op.not_equal_to_a_missing_field_matches_too", insert: "$ne: |" },
+  { label: "$gt", asks: "ui.mongoq.op.greater_than", insert: "$gt: |" },
+  { label: "$gte", asks: "ui.mongoq.op.greater_than_or_equal_to", insert: "$gte: |" },
+  { label: "$lt", asks: "ui.mongoq.op.less_than", insert: "$lt: |" },
+  { label: "$lte", asks: "ui.mongoq.op.less_than_or_equal_to", insert: "$lte: |" },
+  { label: "$in", asks: "ui.mongoq.op.equal_to_one_in_a_list", insert: "$in: [|]" },
+  { label: "$nin", asks: "ui.mongoq.op.equal_to_none_in_a_list", insert: "$nin: [|]" },
+  { label: "$exists", asks: "ui.mongoq.op.the_field_is_there_false_it_is_missing", insert: "$exists: true|" },
+  { label: "$regex", asks: "ui.mongoq.op.text_matching_a_pattern", insert: "$regex: /|/" },
+  { label: "$type", asks: "ui.mongoq.op.a_value_of_this_bson_type", insert: '$type: "|"' },
+  { label: "$size", asks: "ui.mongoq.op.an_array_of_this_many_items", insert: "$size: |" },
+  { label: "$all", asks: "ui.mongoq.op.an_array_holding_all_of_these", insert: "$all: [|]" },
+  { label: "$elemMatch", asks: "ui.mongoq.op.an_array_item_matching_all_of_these", insert: "$elemMatch: { | }" },
+  { label: "$not", asks: "ui.mongoq.op.not_matching_the_condition", insert: "$not: { | }" },
+  { label: "$and", asks: "ui.mongoq.op.all_of_these_conditions", insert: "$and: [{ | }]" },
+  { label: "$or", asks: "ui.mongoq.op.any_of_these_conditions", insert: "$or: [{ | }]" },
+  { label: "$nor", asks: "ui.mongoq.op.none_of_these_conditions", insert: "$nor: [{ | }]" },
+  { label: "$expr", asks: "ui.mongoq.op.compare_a_document_s_fields_to_each_othe", insert: "$expr: { | }" },
 ];
 
 /** Queries to start from: picked, one replaces what is typed, its `field` selected to type over. */
-export const EXAMPLES: Record<QueryKind, { label: string; text: string }[]> = {
+export const EXAMPLES: Record<QueryKind, { label: MessageKey; text: string }[]> = {
   filter: [
-    { label: "Equal to", text: '{ field: "value" }' },
-    { label: "Not equal to", text: '{ field: { $ne: "value" } }' },
-    { label: "In a range", text: "{ field: { $gte: 10, $lt: 20 } }" },
-    { label: "One of a list", text: '{ field: { $in: ["a", "b"] } }' },
-    { label: "The field is there", text: "{ field: { $exists: true } }" },
-    { label: "Text matching a pattern", text: "{ field: /^abc/i }" },
-    { label: "Either condition", text: '{ $or: [{ field: "a" }, { other: "b" }] }' },
-    { label: "An array item matching", text: "{ field: { $elemMatch: { qty: { $gt: 5 } } } }" },
-    { label: "After a date", text: '{ field: { $gt: ISODate("2026-01-01T00:00:00Z") } }' },
+    { label: "ui.mongoq.example.equal_to", text: '{ field: "value" }' },
+    { label: "ui.mongoq.example.not_equal_to", text: '{ field: { $ne: "value" } }' },
+    { label: "ui.mongoq.example.in_a_range", text: "{ field: { $gte: 10, $lt: 20 } }" },
+    { label: "ui.mongoq.example.one_of_a_list", text: '{ field: { $in: ["a", "b"] } }' },
+    { label: "ui.mongoq.example.the_field_is_there", text: "{ field: { $exists: true } }" },
+    { label: "ui.mongoq.example.text_matching_a_pattern", text: "{ field: /^abc/i }" },
+    { label: "ui.mongoq.example.either_condition", text: '{ $or: [{ field: "a" }, { other: "b" }] }' },
+    { label: "ui.mongoq.example.an_array_item_matching", text: "{ field: { $elemMatch: { qty: { $gt: 5 } } } }" },
+    { label: "ui.mongoq.example.after_a_date", text: '{ field: { $gt: ISODate("2026-01-01T00:00:00Z") } }' },
   ],
   projection: [
-    { label: "Only these fields", text: "{ field: 1, other: 1 }" },
-    { label: "All but these fields", text: "{ field: 0 }" },
-    { label: "Without the _id", text: "{ _id: 0, field: 1 }" },
+    { label: "ui.mongoq.example.only_these_fields", text: "{ field: 1, other: 1 }" },
+    { label: "ui.mongoq.example.all_but_these_fields", text: "{ field: 0 }" },
+    { label: "ui.mongoq.example.without_the_id", text: "{ _id: 0, field: 1 }" },
   ],
   sort: [
-    { label: "Ascending", text: "{ field: 1 }" },
-    { label: "Descending", text: "{ field: -1 }" },
-    { label: "Newest first, by _id", text: "{ _id: -1 }" },
+    { label: "ui.mongoq.example.ascending", text: "{ field: 1 }" },
+    { label: "ui.mongoq.example.descending", text: "{ field: -1 }" },
+    { label: "ui.mongoq.example.newest_first_by_id", text: "{ _id: -1 }" },
   ],
 };
 

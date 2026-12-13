@@ -6,6 +6,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { pasteAtPrompt } from "../lib/pasteAtPrompt";
 import { terminalAttach, terminalResize, terminalWrite } from "../lib/terminal";
 import "@xterm/xterm/css/xterm.css";
+import { errorText } from "../lib/i18n";
 
 /**
  * How long the size has to hold still before the shell is told it. xterm.js
@@ -44,8 +45,11 @@ const ANSI = [
 function look(element: HTMLElement) {
   const root = getComputedStyle(document.documentElement);
   const token = (name: string) => root.getPropertyValue(name).trim();
+  const panel = token("--bg-panel");
   const theme: ITheme = {
-    background: token("--bg-panel"),
+    // A see-through panel (Frost) is painted once, by the pane under the
+    // screen: xterm's own copy would lay a second, darker band over it.
+    background: panel.startsWith("rgba") ? "rgba(0, 0, 0, 0)" : panel,
     foreground: token("--text"),
     cursor: token("--text"),
     cursorAccent: token("--bg-panel"),
@@ -75,7 +79,7 @@ export function useTerminalScreen(
   useEffect(() => {
     const element = container.current;
     if (!element) return;
-    const term = new Terminal({ ...look(element), cursorBlink: true, scrollback: 5000 });
+    const term = new Terminal({ ...look(element), allowTransparency: true, cursorBlink: true, scrollback: 5000 });
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.loadAddon(new WebLinksAddon((_, uri) => void openExternal(uri)));
@@ -115,7 +119,7 @@ export function useTerminalScreen(
     let detach: (() => void) | undefined;
     terminalAttach(id, (bytes) => term.write(bytes)).then(
       (off) => (live ? (detach = off) : off()),
-      (e) => term.write(`\r\n${String(e)}\r\n`),
+      (e) => term.write(`\r\n${errorText(e)}\r\n`),
     );
 
     // Opened from the pane — its "+", a tab — or with nothing else focused:

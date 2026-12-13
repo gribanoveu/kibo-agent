@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { catalogInstall, catalogList, catalogPreview, catalogRemove, catalogUpdate, catalogUpdatePreview, type CatalogKind, type CatalogSource } from "../lib/catalog";
+import { errorText } from "../lib/i18n";
 
 /** Which entry: its source's address, its kind and id — unique across the page. */
 export type EntryKey = { source: string; kind: CatalogKind; id: string };
@@ -26,7 +27,7 @@ export function useCatalog() {
     try {
       setSources(await catalogList());
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     } finally {
       setLoading(false);
     }
@@ -42,7 +43,7 @@ export function useCatalog() {
     try {
       await run(entry.source, entry.kind, entry.id);
     } catch (e) {
-      setFailed({ entry, error: String(e) });
+      setFailed({ entry, error: errorText(e) });
     }
     setBusy(null);
     await refresh();
@@ -82,7 +83,7 @@ function useEntryRead<T>(entry: EntryKey | null, ask: (source: string, kind: Cat
     setAnswer({ entry: asked, read: null, error: null });
     ask(source, kind, id).then(
       (read) => current && setAnswer({ entry: asked, read, error: null }),
-      (e) => current && setAnswer({ entry: asked, read: null, error: String(e) }),
+      (e) => current && setAnswer({ entry: asked, read: null, error: errorText(e) }),
     );
     return () => {
       current = false;

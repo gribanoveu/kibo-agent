@@ -6,6 +6,7 @@ import { useGitHistory } from "../hooks/useGitHistory";
 import { HistoryView } from "./HistoryView";
 import { Tabs } from "./Tabs";
 import "./ChangesPanel.css";
+import { errorText, t, useT } from "../lib/i18n";
 
 type Props = {
   /** On screen: the status is read only while it is. */
@@ -44,14 +45,14 @@ function StageRow({
       <button
         type="button"
         className={`stage-btn${staged ? " unstage" : ""}`}
-        title={staged ? "Unstage" : "Stage"}
+        title={staged ? t("ui.changes.unstage") : t("ui.changes.stage")}
         onClick={onToggle}
       >
         {staged ? <Minus size={12} /> : <Plus size={12} />}
       </button>
       <span
         className="stage-label"
-        title={`${file.path} — show diff`}
+        title={t("ui.changes.show_diff", { path: file.path })}
         onClick={() => onShowDiff(false)}
         onDoubleClick={() => onShowDiff(true)}
       >
@@ -71,6 +72,7 @@ function StageRow({
 }
 
 export function ChangesPanel({ active, workspace, onNotify, openFile, onOpenFile, message, onMessage }: Props) {
+  useT();
   const [view, setView] = useState<"changes" | "history">("changes");
   const { unstaged, staged, error, stage, unstage, commit, describe } = useStaging(active, workspace);
   const history = useGitHistory(active && view === "history", workspace);
@@ -79,7 +81,7 @@ export function ChangesPanel({ active, workspace, onNotify, openFile, onOpenFile
 
   const canCommit = staged.length > 0 && message.trim().length > 0 && !committing;
   // A failed action is said once, in a toast; the lists are read back either way.
-  const run = (op: Promise<unknown>) => op.catch((e) => onNotify(String(e)));
+  const run = (op: Promise<unknown>) => op.catch((e) => onNotify(errorText(e)));
   const commitNow = async () => {
     setCommitting(true);
     try {
@@ -87,7 +89,7 @@ export function ChangesPanel({ active, workspace, onNotify, openFile, onOpenFile
       onMessage("");
       onNotify(`Committed ${id}`);
     } catch (e) {
-      onNotify(String(e));
+      onNotify(errorText(e));
     } finally {
       setCommitting(false);
     }
@@ -98,7 +100,7 @@ export function ChangesPanel({ active, workspace, onNotify, openFile, onOpenFile
     try {
       onMessage(await describe(message));
     } catch (e) {
-      onNotify(String(e));
+      onNotify(errorText(e));
     } finally {
       setGenerating(false);
     }
@@ -107,12 +109,12 @@ export function ChangesPanel({ active, workspace, onNotify, openFile, onOpenFile
   return (
     <div className="changes-panel">
       <Tabs
-        label="Changes"
+        label={t("ui.changes.title")}
         value={view}
         onChange={setView}
         tabs={[
-          { id: "changes", label: "Changes", count: unstaged.length + staged.length },
-          { id: "history", label: "History" },
+          { id: "changes", label: t("ui.changes.tab"), count: unstaged.length + staged.length },
+          { id: "history", label: t("ui.changes.history") },
         ]}
       />
       {view === "history" ? (
@@ -123,10 +125,10 @@ export function ChangesPanel({ active, workspace, onNotify, openFile, onOpenFile
         <>
           <div className="panel-section stage-section">
             <div className="section-label">
-              <span>Changes</span>
+              <span>{t("ui.changes.tab")}</span>
               {unstaged.length > 0 && (
                 <button className="link-btn" type="button" onClick={() => run(stage(unstaged.map((f) => f.path)))}>
-                  Stage all
+                  {t("ui.changes.stage_all")}
                 </button>
               )}
             </div>
@@ -141,13 +143,13 @@ export function ChangesPanel({ active, workspace, onNotify, openFile, onOpenFile
                   onShowDiff={(pin) => onOpenFile({ path: f.path, side: "unstaged" }, pin)}
                 />
               ))}
-              {unstaged.length === 0 && <div className="stage-empty">No unstaged changes</div>}
+              {unstaged.length === 0 && <div className="stage-empty">{t("ui.changes.none_unstaged")}</div>}
             </div>
           </div>
 
           <div className="panel-section stage-section">
             <div className="section-label">
-              <span>Staged</span>
+              <span>{t("ui.changes.staged")}</span>
               <span className="count">{staged.length}</span>
             </div>
             <div className="stage-list">
@@ -161,18 +163,18 @@ export function ChangesPanel({ active, workspace, onNotify, openFile, onOpenFile
                   onShowDiff={(pin) => onOpenFile({ path: f.path, side: "staged" }, pin)}
                 />
               ))}
-              {staged.length === 0 && <div className="stage-empty">Stage files to commit</div>}
+              {staged.length === 0 && <div className="stage-empty">{t("ui.changes.stage_to_commit")}</div>}
             </div>
           </div>
 
           <div className="panel-section commit-section">
             <div className="section-label">
-              <span>Commit message</span>
+              <span>{t("ui.changes.message")}</span>
             </div>
             <textarea
               className="commit-msg"
               rows={4}
-              placeholder="Describe the commit…"
+              placeholder={t("ui.changes.describe")}
               value={message}
               onChange={(e) => onMessage(e.target.value)}
             />
@@ -184,10 +186,10 @@ export function ChangesPanel({ active, workspace, onNotify, openFile, onOpenFile
                 onClick={generate}
               >
                 {generating ? <Loader2 className="commit-gen-spin" size={13} /> : <Sparkles size={13} />}
-                {generating ? "Generating…" : "Generate description"}
+                {generating ? t("ui.changes.generating") : t("ui.changes.generate")}
               </button>
               <button className="btn btn-primary" type="button" disabled={!canCommit} onClick={commitNow}>
-                Commit
+                {t("ui.changes.commit")}
               </button>
             </div>
           </div>

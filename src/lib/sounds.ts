@@ -2,7 +2,7 @@
 // from base64. Not fetched — the window makes no requests (the CSP refuses
 // them, and so does the data-policy test), and a file read at play time would
 // be heard late.
-import doneUri from "../assets/task_done.mp3?inline";
+import doneUri from "../assets/task_done.wav?inline";
 import attentionUri from "../assets/need_answer.mp3?inline";
 
 export type Sound = "done" | "attention";

@@ -35,7 +35,7 @@ pub fn run_command(
         }
         let processes = deps.processes.as_deref().ok_or_else(super::process::unavailable)?;
         let shown = request.cwd.as_deref().filter(|c| !c.is_empty()).unwrap_or(".");
-        return Ok(ToolResult::ProcessStarted(processes.start(&deps.shell, &request.command, &cwd, shown)?));
+        return Ok(ToolResult::ProcessStarted(processes.start(&deps.shell, &request.command, request.description.as_deref(), &cwd, shown)?));
     }
 
     // A note typed while it runs moves it to the background, so the model
@@ -72,15 +72,34 @@ pub fn run_command(
 
 /// What the model is told `runCommand` is for.
 pub(super) fn definition() -> LlmToolDefinition {
-    LlmToolDefinition {
-        name: "runCommand".to_string(),
-        description: format!("Run a shell command in the workspace — build, test, lint, inspect. It runs under `/bin/sh -c` (on Windows the shell picked in Settings: cmd, PowerShell or Git Bash), not the user's shell; what that sh really is here, the prompt says under \"Shell for commands\". PATH is the user's login PATH. Each call is a fresh shell: cd and exported variables do not carry over — use cwd. Nothing can type into it: a command that waits for input or opens an editor fails at once — pass --yes, -m and the like. The exit code, stdout and stderr all come back; a non-zero exit is an ordinary answer, not a failure of the call. The exit code is the whole line's — in `a; b` it is `b`'s, so use `&&` when an earlier failure matters. Past {MAX_OUTPUT_CHARS} characters a stream keeps its first and last {half} and marks what it dropped; both are saved whole in the file the result names — grep, head or tail it instead of running the command again. A command still running at its timeout, or when the user writes to you while it runs, is not killed: the call returns and the command goes on as a background process — do not run it again, read it with readOutput, which can wait for it to end. For something that has to keep running — a dev server, a watcher — set background: the call returns at once with a process number, readOutput reads what it writes, stopProcess ends it, and you are told when one ends on its own.", half = MAX_OUTPUT_CHARS / 2),
-        parameters: serde_json::json!({
+    build(true)
+}
+
+/// The same for a turn that owns no background processes — a helper's or a
+/// fork's. There a command that outruns its timeout is killed rather than
+/// moved, and `background` could only be refused, so neither is advertised.
+pub(crate) fn definition_without_background() -> LlmToolDefinition {
+    // This one does not go through `tool_definitions`, which closes every
+    // schema; an open one would let a typo in a key pass in silence.
+    super::closed(build(false))
+}
+
+fn build(background: bool) -> LlmToolDefinition {
+    let long_run = if background {
+        "A command still running at its timeout, or when the user writes to you while it runs, is not killed: the call returns and the command goes on as a background process — do not run it again, read it with readOutput, which can wait for it to end. For something that has to keep running — a dev server, a watcher — set background: the call returns at once with a process number, readOutput reads what it writes, stopProcess ends it, and when one ends on its own — or the user stops it — the app starts a new turn of yours with what it left: end your turn instead of waiting for it."
+    } else {
+        "A command still running at its timeout is killed: nothing goes on after the call returns, so raise timeoutSeconds for a slow build rather than expecting it to."
+    };
+    let mut parameters = serde_json::json!({
             "type": "object",
             "properties": {
                 "command": {
                     "type": "string",
                     "description": "The command line, as you would type it. Pipes, redirection and `&&` work. Prefer the project's own tooling (its test runner, its formatter) over ad-hoc shell."
+                },
+                "description": {
+                    "type": ["string", "null"],
+                    "description": "What the command does, in a few words — shown to the user approving it and beside it in the transcript. Say it in the first person, as the thing you are doing right now — \"Building the release bundle\", \"Running the tests\", not \"build the release bundle\" or \"run the tests\" — in the language you answer in, with no full stop. Explain what is not obvious from the line itself: a script's effect, why these flags, what depends on it. Omit for a self-evident line like `cargo test`."
                 },
                 "cwd": {
                     "type": ["string", "null"],
@@ -97,7 +116,16 @@ pub(super) fn definition() -> LlmToolDefinition {
                 }
             },
             "required": ["command"]
-        }),
+    });
+    if !background {
+        if let Some(properties) = parameters.get_mut("properties").and_then(serde_json::Value::as_object_mut) {
+            properties.remove("background");
+        }
+    }
+    LlmToolDefinition {
+        name: "runCommand".to_string(),
+        description: format!("Run a shell command in the workspace — build, test, lint, inspect. It runs under `/bin/sh -c` (on Windows the shell picked in Settings: cmd, PowerShell or Git Bash), not the user's shell; what that sh really is here, the prompt says under \"Shell for commands\". PATH is the user's login PATH. Each call is a fresh shell: cd and exported variables do not carry over — use cwd. Nothing can type into it: a command that waits for input or opens an editor fails at once — pass --yes, -m and the like. The exit code, stdout and stderr all come back; a non-zero exit is an ordinary answer, not a failure of the call. The exit code is the whole line's — in `a; b` it is `b`'s, so use `&&` when an earlier failure matters. Past {MAX_OUTPUT_CHARS} characters a stream keeps its first and last {half} and marks what it dropped; both are saved whole in the file the result names — grep, head or tail it instead of running the command again. {long_run}", half = MAX_OUTPUT_CHARS / 2),
+        parameters,
     }
 }
 
@@ -112,6 +140,7 @@ mod tests {
     fn ask(command: &str, cwd: Option<&str>) -> ToolCall {
         ToolCall::RunCommand(CommandRequest {
             command: command.to_string(),
+            description: None,
             cwd: cwd.map(|c| c.to_string()),
             timeout_seconds: Some(10),
             background: None,
@@ -172,7 +201,7 @@ mod tests {
     fn a_cwd_that_does_not_exist_says_so() {
         let root = temp_dir("cmd-missing-cwd");
         let err = run(&root, ask("ls", Some("nope"))).expect_err("refused");
-        assert!(matches!(err, ToolError::NotFound(_)), "{err}");
+        assert!(matches!(err, ToolError::NotFound(..)), "{err}");
     }
 
     /// A model that sends an empty command has made a mistake it can fix;
@@ -224,6 +253,15 @@ mod tests {
         let json = serde_json::to_value(&call).unwrap();
         assert_eq!(json["tool"], "runCommand");
         assert_eq!(json["args"]["command"], "cargo test");
+        assert!(json["args"].get("description").is_none(), "absent when the model wrote none");
         assert!(call.is_risky(), "a command line is never safe by its name alone");
+
+        let mut explained = ask("python scripts/fix.py --apply", None);
+        let ToolCall::RunCommand(request) = &mut explained else { unreachable!() };
+        request.description = Some("regenerating the fixtures the tests compare against".to_string());
+        let json = serde_json::to_value(&explained).unwrap();
+        assert_eq!(json["args"]["description"], "regenerating the fixtures the tests compare against");
+        // The approval gate and the risk class read the command line, never this.
+        assert!(explained.is_risky());
     }
 }

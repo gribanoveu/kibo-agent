@@ -3,6 +3,7 @@ import { ChevronRight, Circle, CircleCheck, CircleDot, CircleX, Pencil } from "l
 import type { Task } from "../lib/chat";
 import { Markdown } from "./Markdown";
 import "./PlanPanel.css";
+import { t, useT, type MessageKey } from "../lib/i18n";
 import { matches } from "../lib/shortcuts";
 
 type Props = {
@@ -16,11 +17,11 @@ type Props = {
   locked: boolean;
 };
 
-const MARK: Record<Task["status"], { icon: typeof Circle; label: string }> = {
-  completed: { icon: CircleCheck, label: "Done" },
-  inProgress: { icon: CircleDot, label: "In progress" },
-  pending: { icon: Circle, label: "To do" },
-  cancelled: { icon: CircleX, label: "Dropped" },
+const MARK: Record<Task["status"], { icon: typeof Circle; label: MessageKey }> = {
+  completed: { icon: CircleCheck, label: "ui.plan.done" },
+  inProgress: { icon: CircleDot, label: "ui.plan.in_progress" },
+  pending: { icon: Circle, label: "ui.plan.todo" },
+  cancelled: { icon: CircleX, label: "ui.plan.dropped" },
 };
 
 /** The task the work is on: the one in progress, else the next to do; `null`
@@ -33,7 +34,7 @@ function TaskRow({ task, current = false }: { task: Task; current?: boolean }) {
   const { icon: Icon, label } = MARK[task.status];
   return (
     <li className={`plan-task ${task.status}${current ? " plan-current" : ""}`}>
-      <Icon size={14} className="plan-mark" aria-label={label} />
+      <Icon size={14} className="plan-mark" aria-label={t(label)} />
       <div className="plan-task-body">
         <div className="plan-task-title">{task.title}</div>
         {task.note && <div className="plan-task-note">{task.note}</div>}
@@ -53,7 +54,7 @@ function Checklist({ tasks }: { tasks: Task[] }) {
       <div className="section-label">
         <button type="button" className="plan-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
           <ChevronRight size={12} className="plan-fold-chev" />
-          Checklist
+          {t("ui.plan.checklist")}
         </button>
         <span className="count">
           {done}/{tasks.length}
@@ -70,8 +71,8 @@ function Checklist({ tasks }: { tasks: Task[] }) {
           <TaskRow key={current.id} task={current} current />
         ) : (
           <li key="done" className="plan-task plan-current completed">
-            <CircleCheck size={14} className="plan-mark" aria-label="Done" />
-            <div className="plan-task-title">All done</div>
+            <CircleCheck size={14} className="plan-mark" aria-label={t("ui.plan.done")} />
+            <div className="plan-task-title">{t("ui.plan.all_done")}</div>
           </li>
         )}
       </ul>
@@ -87,6 +88,7 @@ function Checklist({ tasks }: { tasks: Task[] }) {
  * and the plan has the whole panel.
  */
 export function PlanPanel({ plan, checklist, onEdit, onImplement, locked }: Props) {
+  useT();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(plan ?? "");
   // A new plan from the agent, or another chat opened, replaces the draft.
@@ -104,17 +106,17 @@ export function PlanPanel({ plan, checklist, onEdit, onImplement, locked }: Prop
 
       <div className="panel-section plan-section plan-doc-section">
         <div className="section-label">
-          <span>Plan</span>
+          <span>{t("ui.plan.title")}</span>
           {editing ? (
             <button type="button" className="link-btn" onClick={finish}>
-              Done
+              {t("ui.plan.finish")}
             </button>
           ) : (
             <button
               type="button"
               className="iconbtn plan-edit"
-              title={locked ? "The agent is working on the plan" : "Edit plan"}
-              aria-label="Edit plan"
+              title={locked ? t("ui.plan.locked") : t("ui.plan.edit")}
+              aria-label={t("ui.plan.edit")}
               disabled={locked}
               onClick={() => setEditing(true)}
             >
@@ -125,9 +127,9 @@ export function PlanPanel({ plan, checklist, onEdit, onImplement, locked }: Prop
         {editing ? (
           <textarea
             className="plan-text"
-            aria-label="Plan"
+            aria-label={t("ui.plan.title")}
             autoFocus
-            placeholder="Write the plan in Markdown."
+            placeholder={t("ui.plan.placeholder")}
             value={draft}
             readOnly={locked}
             onChange={(e) => setDraft(e.target.value)}
@@ -140,18 +142,18 @@ export function PlanPanel({ plan, checklist, onEdit, onImplement, locked }: Prop
           </div>
         ) : (
           <div className="empty">
-            No plan yet. Ask the agent for one and it appears here — or{" "}
+            {t("ui.plan.empty_before")}{" "}
             <button type="button" className="link-btn" disabled={locked} onClick={() => setEditing(true)}>
-              write your own
+              {t("ui.plan.write_own")}
             </button>
-            .
+            {t("ui.plan.empty_after")}
           </div>
         )}
       </div>
 
       {onImplement && plan && (
         <button type="button" className="btn btn-primary plan-implement" disabled={locked} onClick={onImplement}>
-          Implement in Agent mode
+          {t("ui.plan.implement")}
         </button>
       )}
     </div>

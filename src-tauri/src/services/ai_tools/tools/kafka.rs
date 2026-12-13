@@ -1,5 +1,5 @@
 //! `kafka` — the Kafka connections the user opened to the agent, read
-//! (`docs/54-kafka.md`, K-9). One tool with an `op`, as `mongo`: where a topic
+//! (`docs/80-kafka.md`, K-9). One tool with an `op`, as `mongo`: where a topic
 //! is, and a window of its records.
 //!
 //! Nothing is written, and no consumer group is created: a read is `assign`,

@@ -47,7 +47,7 @@ pub fn mongo(args: &MongoArgs, deps: &ToolDeps) -> Result<ToolResult, ToolError>
         MongoOp::Schema => schema(servers, &target, &at)?,
         MongoOp::Find => find(servers, &target, &at, args)?,
         MongoOp::Count => {
-            let count = servers.count(&target, query(&args.filter, "the filter")?)?;
+            let count = servers.count(&target, query(&args.filter, mongo::Shape::Filter, "filter")?)?;
             (format!("{count} documents in {at} match."), format!("{count} documents"))
         }
         MongoOp::Aggregate => aggregate(servers, &target, &at, args)?,
@@ -103,8 +103,9 @@ fn target<'a>(open: &'a [ConnectionView], args: &MongoArgs) -> Result<(&'a Conne
     Ok((connection, target))
 }
 
-fn query(text: &Option<String>, what: &'static str) -> Result<Map<String, Value>, MongoError> {
-    mongo::parse_document(text.as_deref().unwrap_or_default(), what)
+fn query(text: &Option<String>, shape: mongo::Shape, argument: &str) -> Result<Map<String, Value>, ToolError> {
+    mongo::parse_document(text.as_deref().unwrap_or_default(), shape)
+        .map_err(|error| ToolError::MongoArgument { argument: argument.to_string(), error })
 }
 
 /// Without `name` or `database`, each connection's databases; with either,
@@ -204,9 +205,9 @@ fn schema(servers: &dyn MongoServers, target: &Target, at: &str) -> Result<(Stri
 fn find(servers: &dyn MongoServers, target: &Target, at: &str, args: &MongoArgs) -> Result<(String, String), ToolError> {
     let limit = args.limit.unwrap_or(FIND_DEFAULT).clamp(1, MOST);
     let spec = FindSpec {
-        filter: query(&args.filter, "the filter")?,
-        projection: query(&args.projection, "the projection")?,
-        sort: query(&args.sort, "the sort")?,
+        filter: query(&args.filter, mongo::Shape::Filter, "filter")?,
+        projection: query(&args.projection, mongo::Shape::Projection, "projection")?,
+        sort: query(&args.sort, mongo::Shape::Sort, "sort")?,
         skip: 0,
         // One past the limit: whether more match.
         limit: limit + 1,
@@ -529,7 +530,10 @@ mod tests {
         assert!(said(run(few, at.clone()).0).starts_with("3 documents from shop.orders on Local:\n{ _id: 0 }"));
 
         let (result, asked) = run(fake(), with(json!({ "filter": "{ _id: " })));
-        assert!(matches!(result, Err(ToolError::Mongo(MongoError::BadInput { what: "the filter", .. }))), "{result:?}");
+        // Named: one call parses a filter, a projection and a sort, and the
+        // model has to know which of the three to fix.
+        let said = result.unwrap_err().to_string();
+        assert!(said.starts_with("filter: line 1, column 8"), "{said}");
         assert!(asked.is_empty());
     }
 

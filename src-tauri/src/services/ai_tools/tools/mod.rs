@@ -33,8 +33,15 @@ pub mod explore;
 pub mod review;
 pub mod git;
 pub mod grep;
+pub mod http_read_request;
+pub mod http_environment;
+pub mod http_save_request;
+pub mod http_draft_script;
+pub mod http_send;
 pub mod mongo;
 pub mod kafka;
+pub mod pull_request_create;
+pub mod pull_request_status;
 pub mod cluster;
 pub mod runbook;
 pub mod list_files;
@@ -55,6 +62,7 @@ pub mod terminal;
 pub mod web_fetch;
 pub mod web_search;
 pub mod tool_search;
+pub mod call_tool;
 
 /// The fresh-read check and its write are one operation between the app's own
 /// sessions. One process-wide lock avoids a canonical-path lock registry for a
@@ -122,6 +130,13 @@ const DEFINITIONS: &[ToolDefinitionRow] = &[
     (ToolName::Board, board::definition),
     (ToolName::Mongo, mongo::definition),
     (ToolName::Kafka, kafka::definition),
+    (ToolName::HttpEnvironment, http_environment::definition),
+    (ToolName::HttpSend, http_send::definition),
+    (ToolName::HttpReadRequest, http_read_request::definition),
+    (ToolName::HttpSaveRequest, http_save_request::definition),
+    (ToolName::HttpDraftScript, http_draft_script::definition),
+    (ToolName::PullRequestStatus, pull_request_status::definition),
+    (ToolName::PullRequestCreate, pull_request_create::definition),
     (ToolName::Present, present::definition),
     (ToolName::ToolSearch, tool_search::definition),
 ];
@@ -131,7 +146,51 @@ const DEFINITIONS: &[ToolDefinitionRow] = &[
 /// on this list (`llm_chat::tool_definitions_for`, `tool_definitions_for_role`),
 /// not a second list.
 pub fn tool_definitions() -> Vec<LlmToolDefinition> {
-    DEFINITIONS.iter().map(|(_, build)| build()).collect()
+    DEFINITIONS.iter().map(|(_, build)| closed(build())).collect()
+}
+
+/// One tool's definition, built on demand — for the check of a call, which
+/// needs only the one being made.
+pub fn definition_of(tool: ToolName) -> Option<LlmToolDefinition> {
+    DEFINITIONS.iter().find(|(name, _)| *name == tool).map(|(_, build)| closed(build()))
+}
+
+/// Every schema is closed — at every level of object, not only the root: a
+/// typo inside `editFile.edits[]` is the same silence as one at the top. One
+/// place, so a new tool cannot forget it; a definition that names
+/// `additionalProperties` itself keeps its own. A definition that does not
+/// come from `DEFINITIONS` — a variant of one, as `runCommand` has for a turn
+/// without background processes — asks for it itself.
+pub(super) fn closed(mut definition: LlmToolDefinition) -> LlmToolDefinition {
+    close(&mut definition.parameters);
+    definition
+}
+
+fn close(schema: &mut serde_json::Value) {
+    let Some(object) = schema.as_object_mut() else { return };
+    let object_schema = object.get("type").and_then(|t| t.as_str()) == Some("object") || object.contains_key("properties");
+    if object_schema {
+        object.entry("additionalProperties").or_insert(serde_json::Value::Bool(false));
+    }
+    for key in ["properties", "$defs", "definitions", "patternProperties"] {
+        if let Some(map) = object.get_mut(key).and_then(|v| v.as_object_mut()) {
+            for subschema in map.values_mut() {
+                close(subschema);
+            }
+        }
+    }
+    for key in ["items", "not"] {
+        if let Some(subschema) = object.get_mut(key) {
+            close(subschema);
+        }
+    }
+    for key in ["anyOf", "oneOf", "allOf", "prefixItems"] {
+        if let Some(list) = object.get_mut(key).and_then(|v| v.as_array_mut()) {
+            for subschema in list {
+                close(subschema);
+            }
+        }
+    }
 }
 
 pub fn execute_tool(
@@ -188,6 +247,13 @@ pub fn dispatch(
         ToolCall::Board(args) => board::board(args, deps),
         ToolCall::Mongo(args) => mongo::mongo(args, deps),
         ToolCall::Kafka(args) => kafka::kafka(args, deps),
+        ToolCall::HttpEnvironment(args) => http_environment::http_environment(args, deps),
+        ToolCall::HttpSend(args) => http_send::http_send(args, deps),
+        ToolCall::HttpReadRequest(args) => http_read_request::http_read_request(args, deps),
+        ToolCall::HttpSaveRequest(args) => http_save_request::http_save_request(args, deps),
+        ToolCall::HttpDraftScript(args) => http_draft_script::http_draft_script(args, deps),
+        ToolCall::PullRequestStatus(args) => pull_request_status::pull_request_status(folder()?, args, deps),
+        ToolCall::PullRequestCreate(args) => pull_request_create::pull_request_create(folder()?, args, deps),
         ToolCall::Present(args) => present::present(folder()?, args),
         ToolCall::ToolSearch(args) => tool_search::tool_search(args, deps),
         ToolCall::KubeList(args) => cluster::kube_list(deps.kube, args),
@@ -360,6 +426,7 @@ mod definition_tests {
                 r#"{"command":"cargo test"}"#,
                 vec![ToolCall::RunCommand(crate::domain::command_exec::CommandRequest {
                     command: "cargo test".to_string(),
+                    description: Some("run the crate's tests".to_string()),
                     cwd: Some("crate".to_string()),
                     timeout_seconds: Some(30),
                     background: Some(true),
@@ -399,11 +466,12 @@ mod definition_tests {
                 vec![ToolCall::Offer(crate::domain::tools::OfferArgs {
                     kind: crate::domain::tools::OfferKind::Commit,
                     reason: "the counter".to_string(),
+                    text: String::new(),
                 })],
             ),
             ToolName::Explore => (
                 r#"{"task":"where is X"}"#,
-                vec![ToolCall::Explore(crate::domain::tools::ExploreArgs { task: "where is X".to_string(), fork: false })],
+                vec![ToolCall::Explore(crate::domain::tools::ExploreArgs { task: "where is X".to_string(), fork: false, background: false })],
             ),
             ToolName::Review => (
                 r#"{"from":"main","focus":"the loader"}"#,
@@ -589,6 +657,55 @@ mod definition_tests {
                     due: None,
                 })],
             ),
+            ToolName::HttpEnvironment => (
+                r#"{}"#,
+                vec![ToolCall::HttpEnvironment(crate::domain::tools::HttpEnvironmentArgs { environment: Some("Stage".into()) })],
+            ),
+            ToolName::HttpSend => (
+                r#"{"request":"r1"}"#,
+                vec![ToolCall::HttpSend(crate::domain::tools::HttpSendArgs {
+                    request: "r1".into(),
+                    environment: Some("Stage".into()),
+                    method: Some("GET".into()),
+                    path: Some("/orders".into()),
+                    query: Some("id=1".into()),
+                    headers: Some([("Authorization".to_string(), Some("Bearer {{token}}".to_string()))].into()),
+                    body: None,
+                    auth: Some("none".into()),
+                    variables: Some([("id".to_string(), serde_json::json!("1"))].into()),
+                    show_headers: Some(true),
+                })],
+            ),
+            ToolName::HttpReadRequest => (
+                r#"{"request":"r1"}"#,
+                vec![ToolCall::HttpReadRequest(crate::domain::tools::HttpReadRequestArgs { request: "r1".into(), environment: Some("Stage".into()) })],
+            ),
+            ToolName::HttpSaveRequest => (
+                r#"{"from":"r1","name":"No auth"}"#,
+                vec![ToolCall::HttpSaveRequest(crate::domain::tools::HttpSaveRequestArgs {
+                    from: "r1".into(),
+                    name: "No auth".into(),
+                    folder: Some("Cases".into()),
+                    environment: Some("Stage".into()),
+                    method: Some("POST".into()),
+                    path: Some("/orders".into()),
+                    query: Some("id=1".into()),
+                    headers: Some([("X-Id".to_string(), None)].into()),
+                    body: Some("{}".into()),
+                    auth: Some("none".into()),
+                })],
+            ),
+            ToolName::HttpDraftScript => (
+                r#"{"request":"r1","listen":"test","code":"pm.test('ok', () => {});"}"#,
+                vec![ToolCall::HttpDraftScript(crate::domain::tools::HttpDraftScriptArgs {
+                    request: "r1".into(),
+                    listen: "test".into(),
+                    code: "pm.test('ok', () => {});".into(),
+                    environment: Some("Stage".into()),
+                    exchange: Some("e1".into()),
+                    variables: Some([("id".to_string(), serde_json::json!("1"))].into()),
+                })],
+            ),
             ToolName::Mongo => (
                 r#"{"op":"collections"}"#,
                 vec![ToolCall::Mongo(crate::domain::tools::MongoArgs {
@@ -602,6 +719,19 @@ mod definition_tests {
                     sort: Some("{ at: -1 }".into()),
                     pipeline: Some("[{ $limit: 1 }]".into()),
                     limit: Some(5),
+                })],
+            ),
+            ToolName::PullRequestStatus => (
+                r#"{"branch":"release/1.2"}"#,
+                vec![ToolCall::PullRequestStatus(crate::domain::tools::PullRequestStatusArgs { branch: Some("release/1.2".into()) })],
+            ),
+            ToolName::PullRequestCreate => (
+                r#"{"title":"Fix it"}"#,
+                vec![ToolCall::PullRequestCreate(crate::domain::tools::PullRequestCreateArgs {
+                    title: "Fix it".into(),
+                    body: Some("Why.".into()),
+                    target: Some("master".into()),
+                    draft: Some(true),
                 })],
             ),
             ToolName::Present => (
@@ -645,6 +775,41 @@ mod definition_tests {
             );
         }
         assert_eq!(advertised.len(), built_in().count());
+    }
+
+    /// A key no schema names is a mistake the model should read, not one
+    /// serde ignores: every object in every schema names its
+    /// `additionalProperties` — false by default, true where the parser
+    /// deliberately ignores extras (a task's `{"title": …, "done": …}`).
+    #[test]
+    fn every_advertised_schema_is_closed() {
+        fn check(schema: &serde_json::Value, tool: &str, path: &str) {
+            let Some(object) = schema.as_object() else { return };
+            let object_schema = object.get("type").and_then(|t| t.as_str()) == Some("object");
+            if object_schema {
+                assert!(
+                    object.contains_key("additionalProperties"),
+                    "{tool}{path} names no additionalProperties"
+                );
+            }
+            for (key, subschema) in object.get("properties").and_then(|p| p.as_object()).into_iter().flatten() {
+                check(subschema, tool, &format!("{path}.{key}"));
+            }
+            for (key, subschema) in object.get("$defs").and_then(|p| p.as_object()).into_iter().flatten() {
+                check(subschema, tool, &format!("{path}.${key}"));
+            }
+            if let Some(items) = object.get("items") {
+                check(items, tool, &format!("{path}[]"));
+            }
+            for key in ["anyOf", "oneOf", "allOf"] {
+                for subschema in object.get(key).and_then(|v| v.as_array()).into_iter().flatten() {
+                    check(subschema, tool, &format!("{path}.{key}"));
+                }
+            }
+        }
+        for definition in tool_definitions() {
+            check(&definition.parameters, &definition.name, "");
+        }
     }
 
     /// The name in the schema is the name the model will send, and the

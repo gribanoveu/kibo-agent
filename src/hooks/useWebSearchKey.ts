@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { saveSearxngUrl, saveWebSearchKey, searxngUrl, setWebSearchBackend, webSearchBackend, type WebSearchBackend, webSearchKeyStatus, type WebSearchPlace, webSearchUsage, type WebUsage } from "../lib/settings";
+import { errorText } from "../lib/i18n";
 
 /**
  * Settings → Web search: which search a chat and an agent use, where SearXNG is,
@@ -21,18 +22,18 @@ export function useWebSearchKey() {
       },
       (e) => {
         setUsage(null);
-        setError(String(e));
+        setError(errorText(e));
       },
     );
 
   useEffect(() => {
     Promise.all([webSearchBackend("chat"), webSearchBackend("agent")]).then(
       ([chat, agent]) => setBackends({ chat, agent }),
-      (e) => setError(String(e)),
+      (e) => setError(errorText(e)),
     );
-    searxngUrl().then(setSearxng, (e) => setError(String(e)));
+    searxngUrl().then(setSearxng, (e) => setError(errorText(e)));
     // Fails when the saved keys cannot be read — said here, not shown as "no key".
-    webSearchKeyStatus().then(setHasKey, (e) => setError(String(e)));
+    webSearchKeyStatus().then(setHasKey, (e) => setError(errorText(e)));
     void readUsage();
   }, []);
 
@@ -45,7 +46,7 @@ export function useWebSearchKey() {
       await readUsage();
       return true;
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
       return false;
     }
   };
@@ -57,7 +58,7 @@ export function useWebSearchKey() {
       setBackends((current) => (current ? { ...current, [place]: next } : current));
       setError(null);
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     }
   };
 
@@ -68,7 +69,7 @@ export function useWebSearchKey() {
       setError(null);
       return true;
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
       return false;
     }
   };

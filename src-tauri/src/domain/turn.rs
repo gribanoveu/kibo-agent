@@ -16,6 +16,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::domain::command_exec::OutputStream;
+use crate::domain::ui_error::UiError;
 use crate::domain::image::ImagePart;
 use crate::domain::llm::{ChatStreamResult, ChatUsage, LlmMessage};
 use crate::domain::tools::{ReadFiles, Task, ToolResult};
@@ -52,6 +53,33 @@ pub struct ChatDone {
     /// "continue" picks up where the work stopped instead of starting over.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit_reached: Option<u32>,
+}
+
+/// A turn that failed after doing work, as the window receives it: the
+/// message to show, and — when the failure came from the provider mid-turn —
+/// everything the turn keeps. The window saves these as it saves a finished
+/// turn, so the next message is sent with the work the model already did
+/// (`docs/57-turn-journal.md`, TJ-2). A failure with nothing to keep (a
+/// refused start, a closed folder) arrives as a plain string instead.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnFailure {
+    pub message: UiError,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recovery: Option<TurnRecovery>,
+}
+
+/// What a failed turn hands back: the history as of the last completed
+/// round — every call in it answered, so it is valid to send on — with the
+/// checklist and the plan the turn reached.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnRecovery {
+    pub history: Vec<LlmMessage>,
+    pub todos: Vec<Task>,
+    /// What `writePlan` last wrote in the turn; `None` when it wrote none,
+    /// and the window's own plan stands.
+    pub plan: Option<String>,
 }
 
 /// A whole round paused, unexecuted — and the entire state needed to continue.
@@ -103,6 +131,10 @@ pub struct PendingToolCall {
     /// remote (git push --force)`. Absent for an ordinary card.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// The note the model is owed for a repaired argument, carried through
+    /// the card so a resumed round still says what was changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// One answer to one pending call.
@@ -150,12 +182,104 @@ impl PendingApproval {
     }
 }
 
+/// A turn waiting for its card, kept while the process runs.
+///
+/// The checkpoint used to live only in the window, and the window is
+/// replaceable: closed and opened again from the Dock, reloaded, restarted
+/// after its webview died. A new window then found a chat that refused every
+/// start ("waiting for approval") with the question gone — nothing left to
+/// answer, and no way back short of quitting the app. Kept here, `chat_load`
+/// hands the card back and the chat goes on.
+#[derive(Debug, Clone)]
+pub struct PausedTurn {
+    /// The turn's journal id, as the window minted it. A resume keeps writing
+    /// that turn: a fresh id would start its journal from nothing, and the
+    /// history before the pause would be journaled a second time.
+    pub turn_id: String,
+    pub checkpoint: PendingApproval,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DecisionError {
     #[error("no decision for tool call {0}, which needs one")]
     Missing(String),
     #[error("decision for unknown tool call {0}")]
     Unknown(String),
+    /// The call the question was asked about has ended: nothing is left to decide.
+    #[error("the question is no longer open: its call has ended")]
+    Closed,
+}
+
+/// Why a chat's turn cannot start, or cannot be decided: what already runs,
+/// what waits for an answer, or a question whose call has ended. Each with a
+/// code, so the screen says it in the window's language (`docs/65`).
+#[derive(Debug, thiserror::Error)]
+pub enum TurnBusy {
+    #[error("this chat's turn is already running")]
+    Running,
+    #[error("this chat's turn is waiting for approval — resume or stop it first")]
+    Waiting,
+    #[error("{running} turns are already running — the parallel-turns limit. Wait for one to finish, or raise the limit in Settings")]
+    LimitReached { running: u32 },
+    /// The agent went on with this chat on its own, and the window asking has
+    /// not seen it: what it holds of the chat is older than the record.
+    #[error("the agent went on with this chat on its own — reopen the chat to see what it did")]
+    Changed,
+}
+
+impl TurnBusy {
+    /// The parallel limit's code, for a caller that holds only the `UiError`
+    /// a refused admission hands back.
+    pub const LIMIT: &'static str = "turn.limit";
+}
+
+impl crate::domain::ui_text::UiText for TurnBusy {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::Running => "turn.busy",
+            Self::Waiting => "turn.waiting",
+            Self::LimitReached { .. } => Self::LIMIT,
+            Self::Changed => "turn.changed",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::LimitReached { running } => vec![("running", running.to_string())],
+            Self::Running | Self::Waiting | Self::Changed => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl TurnBusy {
+    pub fn ui_samples() -> Vec<Self> {
+        vec![Self::Running, Self::Waiting, Self::LimitReached { running: 2 }, Self::Changed]
+    }
+}
+
+impl crate::domain::ui_text::UiText for DecisionError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::Missing(_) => "turn.decision_missing",
+            Self::Unknown(_) => "turn.decision_unknown",
+            Self::Closed => "turn.decision_closed",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::Missing(call) | Self::Unknown(call) => vec![("call", call.clone())],
+            Self::Closed => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl DecisionError {
+    pub fn ui_samples() -> Vec<Self> {
+        vec![Self::Missing("call-1".into()), Self::Unknown("call-1".into()), Self::Closed]
+    }
 }
 
 /// What the model is told a mid-turn note is: a clarification of the work in
@@ -237,6 +361,10 @@ pub struct ChatTurnEvent {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", content = "payload", rename_all = "camelCase")]
 pub enum ChatEventPayload {
+    /// The mode the turn runs under, when it is not Ask: Auto, or Full access.
+    /// Said at the start of a pass — before the first round of a new turn, and
+    /// again by a resumed one, whose chip may have moved while the card was up.
+    ApprovalMode { mode: crate::domain::tools::ApprovalMode },
     /// One chunk of answer text.
     Delta { delta: String },
     /// One chunk of a reasoning model's thinking, kept apart from the answer.
@@ -332,11 +460,6 @@ pub enum ChatEventPayload {
         message: String,
         blocked: bool,
     },
-    /// Background processes ended while the model was not looking; it has
-    /// been told, and so is the transcript.
-    ProcessesEnded {
-        processes: Vec<crate::domain::background::ProcessInfo>,
-    },
     /// The model was told it is going round in circles
     /// (`domain::loop_guard`): the same call and result, or the same failure,
     /// several rounds running. Said to the reader too, since the note is in
@@ -347,8 +470,8 @@ pub enum ChatEventPayload {
     /// also goes to the review card's output, so the reader sees it where
     /// the work is, not as a notice away from it.
     WrapUpReminded { rounds: u32, tokens: u64, text: String },
-    /// An MCP server asks the user something in the middle of call `call`
-    /// (`docs/23-mcp-extension.md`, M-8). The call waits until
+    /// An MCP server asks the user something in the middle of call `call`.
+    /// The call waits until
     /// `chat_answer_mcp_question` answers `id`, or Stop.
     ///
     /// Outside the turn's sequence, like `CommandOutput`: it is sent from
@@ -363,12 +486,33 @@ pub enum ChatEventPayload {
     McpQuestionClosed { id: String, action: String },
     /// Token usage as of the round that just finished. Since every request
     /// resends the whole history, this is the authoritative context size, not
-    /// a per-round statistic.
-    ContextUsage(ChatUsage),
+    /// a per-round statistic. `cause` names what changed since the chat's
+    /// previous request when a marker was taken — the notice's answer to
+    /// "why did the cache miss"; `None` where nothing was compared.
+    ContextUsage {
+        #[serde(flatten)]
+        usage: ChatUsage,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cause: Option<crate::domain::request_marker::MissCause>,
+    },
     /// What the request about to be sent will cost, estimated the way the
     /// window's meter estimates it between turns — sent before each round so
     /// the meter fills while the turn works, not only once it ends.
     ContextEstimate(crate::domain::compaction::ContextUsage),
+    /// A turn the app is about to start on its own: something it left running
+    /// has answered. Outside any turn's sequence, like `CommandOutput` — it
+    /// is sent before the turn exists, and `turnId` is the one the turn will
+    /// run under. A window that takes the turn over subscribes to that id and
+    /// then asks for it; nobody has to. `subject` is what ended, which the
+    /// window's transcript names in its own language, and `processes` are the
+    /// ended processes themselves — a card of each is drawn under the notice.
+    #[serde(rename_all = "camelCase")]
+    TurnStarted {
+        chat_id: String,
+        subject: crate::domain::wake::Subject,
+        count: u32,
+        processes: Vec<crate::domain::background::ProcessInfo>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -419,6 +563,7 @@ mod tests {
             arguments: "{}".into(),
             requires_confirmation,
             reason: None,
+            note: None,
         }
     }
 

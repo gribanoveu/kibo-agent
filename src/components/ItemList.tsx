@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import type { PanelItem } from "../types";
 import "./ItemList.css";
+import { t, useT } from "../lib/i18n";
 
 type ItemProps = {
   item: PanelItem;
@@ -53,7 +54,7 @@ function Item({ item, onToggle, onToggleRow, onOpen, onEdit, onRemove }: ItemPro
               type="button"
               className={`toggle${enabled ? " on" : ""}`}
               aria-pressed={enabled}
-              aria-label={enabled ? "Enabled" : "Disabled"}
+              aria-label={enabled ? t("ui.list.enabled") : t("ui.list.disabled")}
               onClick={(e) => {
                 e.stopPropagation();
                 onToggle(item.id, !enabled);
@@ -74,7 +75,7 @@ function Item({ item, onToggle, onToggleRow, onOpen, onEdit, onRemove }: ItemPro
                   type="button"
                   className={`toggle${row.enabled ? " on" : ""}`}
                   aria-pressed={row.enabled}
-                  aria-label={`${row.id ?? row.name}: ${row.enabled ? "offered to the model" : "hidden from the model"}`}
+                  aria-label={t(row.enabled ? "ui.list.offered" : "ui.list.hidden", { name: row.id ?? row.name })}
                   onClick={() => onToggleRow(item.id, row.id ?? row.name, !row.enabled)}
                 />
               )}
@@ -91,12 +92,12 @@ function Item({ item, onToggle, onToggleRow, onOpen, onEdit, onRemove }: ItemPro
             <div className="item-row-actions">
               {confirming ? (
                 <>
-                  <span className="item-confirm">Remove {item.title} from the file?</span>
+                  <span className="item-confirm">{t("ui.itemlist.remove.title", { name: item.title })}</span>
                   <button type="button" className="link-btn danger" onClick={() => onRemove?.(item.id)}>
-                    Remove
+                    {t("ui.itemlist.remove")}
                   </button>
                   <button type="button" className="link-btn" onClick={() => setConfirming(false)}>
-                    Keep
+                    {t("ui.itemlist.keep")}
                   </button>
                 </>
               ) : (
@@ -104,13 +105,13 @@ function Item({ item, onToggle, onToggleRow, onOpen, onEdit, onRemove }: ItemPro
                   {onEdit && (
                     <button type="button" className="link-btn" onClick={() => onEdit(item.id)}>
                       <Pencil size={11} />
-                      Edit
+                      {t("ui.itemlist.edit")}
                     </button>
                   )}
                   {onRemove && (
                     <button type="button" className="link-btn danger" onClick={() => setConfirming(true)}>
                       <Trash2 size={11} />
-                      Remove
+                      {t("ui.itemlist.remove")}
                     </button>
                   )}
                 </>
@@ -157,6 +158,7 @@ export function ItemList({
   onRemove,
   onEditFile,
 }: Props) {
+  useT();
   return (
     <div className="panel-section">
       <div className="section-label">
@@ -164,7 +166,7 @@ export function ItemList({
         <span className="section-tail">
           {onEditFile && (
             <button type="button" className="link-btn" onClick={onEditFile}>
-              Edit JSON
+              {t("ui.itemlist.edit_json")}
             </button>
           )}
           <span className="count">{count}</span>

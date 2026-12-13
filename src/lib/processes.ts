@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri, requireBackend } from "./backend";
@@ -7,7 +8,7 @@ import { inTauri, requireBackend } from "./backend";
 /** Mirrors `domain::background::ProcessState`. */
 export type ProcessState = { state: "running" } | { state: "exited"; code: number | null } | { state: "stopped" };
 /** Mirrors `domain::background::ProcessInfo`. */
-export type ProcessInfo = { id: number; command: string; cwd: string; state: ProcessState };
+export type ProcessInfo = { id: number; command: string; description?: string | null; cwd: string; state: ProcessState };
 /** A row of the Terminal tab: the process and the end of what it wrote. */
 export type ProcessView = ProcessInfo & { tail: string };
 
@@ -22,10 +23,10 @@ export async function onProcessChanged(handler: (id: number) => void): Promise<U
   return listen<{ id: number }>(PROCESS_EVENT, ({ payload }) => handler(payload.id));
 }
 
-/** The ones chat `chatId` started; with no chat, every one — a folder switch stops them all. */
-export async function processesList(chatId: string | null = null): Promise<ProcessView[]> {
+/** The ones chat `chatId` started; with no chat, every one of the folder `workspace` — what closing it stops. */
+export async function processesList(chatId: string | null, workspace: string | null = null): Promise<ProcessView[]> {
   if (!inTauri()) return [];
-  return invoke<ProcessView[]>("processes_list", { chatId });
+  return invoke<ProcessView[]>("processes_list", { chatId, workspace });
 }
 
 /** The running ones chat `chatId` started, newest first, without output — cheap to read on every change. */
@@ -44,10 +45,10 @@ export async function stopProcess(id: number, chatId: string): Promise<ProcessVi
 export function processStatus(state: ProcessState): string {
   switch (state.state) {
     case "running":
-      return "running";
+      return t("ui.process.running");
     case "stopped":
-      return "stopped";
+      return t("ui.process.stopped");
     case "exited":
-      return state.code === null ? "killed by a signal" : `exit ${state.code}`;
+      return state.code === null ? t("ui.process.killed") : t("ui.process.exit", { code: state.code });
   }
 }

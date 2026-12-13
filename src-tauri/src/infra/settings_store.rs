@@ -98,6 +98,8 @@ mod tests {
             meeting_auto_process: true,
             meeting_denoise: Some(false),
             meeting_microphone: Some("coreaudio:BuiltInMicrophoneDevice".to_string()),
+            http_script_trust: [("c".to_string(), "h".to_string())].into(),
+            http_scripts_on: [("c".to_string(), ["s".to_string()].into())].into(),
             folder_trust: {
                 let mut trust = crate::domain::settings::FolderTrust::default();
                 trust.set(std::path::Path::new("/repo"), true);
@@ -124,6 +126,7 @@ mod tests {
             shell: Some(crate::domain::command_exec::ShellKind::GitBash),
             catalog_sources: vec!["https://cat.example/".to_string()],
             web_search_agent: Some(crate::domain::settings::WebSearchBackend::Tavily),
+            ui_language: crate::domain::settings::UiLanguage::Russian,
         }
     }
 

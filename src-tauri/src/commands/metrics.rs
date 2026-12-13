@@ -2,10 +2,11 @@
 
 use crate::domain::metrics::{DailyMetric, Metric};
 use crate::infra::daily_metrics;
+use crate::domain::ui_error::UiError;
 
 use super::blocking;
 
 #[tauri::command]
-pub async fn daily_metrics(metrics: Vec<Metric>) -> Result<Vec<DailyMetric>, String> {
+pub async fn daily_metrics(metrics: Vec<Metric>) -> Result<Vec<DailyMetric>, UiError> {
     blocking(move || daily_metrics::read(&metrics)).await
 }

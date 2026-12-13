@@ -1,4 +1,4 @@
-//! The Kafka page (`docs/54-kafka.md`): what a connection is, what crosses to
+//! The Kafka page (`docs/80-kafka.md`): what a connection is, what crosses to
 //! the window about it, and what a message's bytes are shown as.
 //!
 //! The message view is the part with rules in it. Kafka carries bytes and
@@ -15,6 +15,8 @@
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+use crate::domain::ui_text::UiText;
 
 /// The most text one message's view carries, escaped text included. Longer
 /// values are cut and say so; a value past [`MAX_DECODE`] is measured and cut
@@ -174,6 +176,48 @@ pub enum KafkaError {
     NotOpen { name: String, open: String },
     #[error("{count} connections open to the agent are named \"{name}\" — ask the user to rename one on the Kafka page")]
     SameName { name: String, count: usize },
+}
+
+impl UiText for KafkaError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::NoConnection(_) => "kafka.no_connection",
+            Self::ReadOnly(_) => "kafka.read_only",
+            Self::Store(_) => "kafka.store",
+            Self::Broker(_) => "kafka.broker",
+            Self::NoneOpen => "kafka.none_open",
+            Self::NotOpen { .. } => "kafka.not_open",
+            Self::SameName { .. } => "kafka.same_name",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::NoConnection(name) | Self::ReadOnly(name) => vec![("name", name.clone())],
+            // The store's and the broker's answers: foreign text under our frame.
+            Self::Store(reason) | Self::Broker(reason) => vec![("reason", reason.clone())],
+            Self::NotOpen { name, open } => vec![("name", name.clone()), ("open", open.clone())],
+            Self::SameName { name, count } => vec![("name", name.clone()), ("count", count.to_string())],
+            Self::NoneOpen => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl KafkaError {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        vec![
+            Self::NoConnection("Local".into()),
+            Self::ReadOnly("Local".into()),
+            Self::Store("disk full".into()),
+            Self::Broker("connection refused".into()),
+            Self::NoneOpen,
+            Self::NotOpen { name: "Local".into(), open: "Local, Staging".into() },
+            Self::SameName { name: "Local".into(), count: 2 },
+        ]
+    }
 }
 
 // -------------------------------------------------------------------- topics
@@ -912,7 +956,7 @@ fn render_fields(fields: &[ProtoField], depth: usize, out: &mut String) {
 // --------------------------------------------------------------- the agent
 
 /// What the agent's `kafka` tool reads, through the same services the page
-/// uses (`docs/54-kafka.md`, K-9). A trait rather than the clients, so the
+/// uses (`docs/80-kafka.md`, K-9). A trait rather than the clients, so the
 /// tool is tested without a broker — and so the tool layer keeps no socket.
 ///
 /// Records cross as bytes — [`Message`], not [`MessageView`] — because the

@@ -112,6 +112,9 @@ fn base_tools() -> HashSet<ToolName> {
         // The Kafka connections the user opened to the agent, read, while the
         // feature is on: what a service publishes is part of how it behaves.
         ToolName::Kafka,
+        // The pull request of the branch, read, while the feature is on:
+        // "why does it not merge" is a question about the code beside it.
+        ToolName::PullRequestStatus,
     ]
     .into_iter()
     .collect()
@@ -155,6 +158,15 @@ pub fn tools(mode: ConversationMode) -> HashSet<ToolName> {
                 ToolName::Remember,
                 // While the user has the feature on (`domain::features`).
                 ToolName::Board,
+                // Here and not in `base_tools`: with HC-8 it writes, and Analyst gets nothing that does.
+                ToolName::HttpEnvironment,
+                ToolName::HttpSend,
+                ToolName::HttpReadRequest,
+                ToolName::HttpSaveRequest,
+                ToolName::HttpDraftScript,
+                // A pull request opened on the user's server, through the
+                // approval card, while that feature is on.
+                ToolName::PullRequestCreate,
             ]);
         }
         // Research handed off reads the same files, only somewhere else.

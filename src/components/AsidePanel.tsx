@@ -3,6 +3,7 @@ import { ArrowLeft, X } from "lucide-react";
 import { PANES, type Dock, type PaneContext } from "./panes";
 import type { AsideTab } from "../types";
 import "./AsidePanel.css";
+import { t, useT } from "../lib/i18n";
 
 type Props = {
   /** Which pane is showing. It is picked from the chat header's "⋮". */
@@ -16,6 +17,7 @@ type Props = {
 /** One dock of the window: a heading naming its pane, and the pane — only the
     pane, for one the chat header has its own button for. */
 export function AsidePanel({ tab, dock, ctx, onClose }: Props) {
+  useT();
   const pane = PANES.find((p) => p.id === tab);
   // The pane Overview led to, while it is the one showing: it goes back instead of closing.
   const [ledTo, setLedTo] = useState<AsideTab | null>(null);
@@ -37,15 +39,15 @@ export function AsidePanel({ tab, dock, ctx, onClose }: Props) {
           {pane && (
             <h2 className="aside-title">
               <pane.icon size={14} />
-              {pane.label}
+              {t(pane.label)}
             </h2>
           )}
           {tab === ledTo ? (
-            <button type="button" className="iconbtn aside-close" title="Back to Overview" onClick={() => ctx.overview.onOpenPanel("overview")}>
+            <button type="button" className="iconbtn aside-close" title={t("ui.pane.back")} onClick={() => ctx.overview.onOpenPanel("overview")}>
               <ArrowLeft size={14} />
             </button>
           ) : (
-            <button type="button" className="iconbtn aside-close" title="Close panel" onClick={onClose}>
+            <button type="button" className="iconbtn aside-close" title={t("ui.panel.close")} onClick={onClose}>
               <X size={14} />
             </button>
           )}

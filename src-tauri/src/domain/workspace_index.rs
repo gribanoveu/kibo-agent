@@ -6,6 +6,8 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
+use crate::domain::ui_error::UiError;
+
 /// One enum for everything a sync reports, rather than a callback per kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -32,8 +34,9 @@ pub enum IndexEvent {
     /// The index is not current and will not become so by itself: the walk
     /// or the store failed, or the folder cannot be watched. The next change
     /// on disk retries a failed sync; a failed watch stays failed until the
-    /// folder is opened again.
-    Failed { error: String },
+    /// folder is opened again. A [`UiError`], so the window says it in its own
+    /// language (`docs/65`, LC-5).
+    Failed { error: UiError },
 }
 
 pub type IndexEventSink = Arc<dyn Fn(IndexEvent) + Send + Sync>;

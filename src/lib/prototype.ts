@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { requireBackend } from "./backend";
 import type { Block } from "./chatTurnReducer";
@@ -38,8 +39,8 @@ export function versionsOf(blocks: Block[]): Presented[] {
     const from = versions.find((v) => v.version === block.from);
     const path = from?.path ?? versions[versions.length - 1]?.path ?? "index.html";
     const last = versions[versions.length - 1]?.path ?? path;
-    if (block.before !== null) versions.push({ version: block.before, path: last, title: `Before restoring version ${block.from}` });
-    versions.push({ version: block.version, path, title: `Version ${block.from}, restored` });
+    if (block.before !== null) versions.push({ version: block.before, path: last, title: t("ui.proto.version.before", { version: block.from }) });
+    versions.push({ version: block.version, path, title: t("ui.proto.version.restored", { version: block.from }) });
   }
   return versions;
 }

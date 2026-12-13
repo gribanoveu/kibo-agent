@@ -34,6 +34,7 @@ import {
   type Recording,
   type RecordingInfo,
 } from "../lib/meeting";
+import { errorText } from "../lib/i18n";
 
 export type Job = MeetingJob;
 
@@ -76,7 +77,7 @@ export function useMeetings(first?: string) {
   openRef.current = openId;
 
   const readList = useCallback(
-    () => Promise.all([meetingList().then(setList), meetingRecordings().then(setRecordings)]).catch((e) => setError(String(e))),
+    () => Promise.all([meetingList().then(setList), meetingRecordings().then(setRecordings)]).catch((e) => setError(errorText(e))),
     [],
   );
   // A read that lands after another meeting was opened is dropped.
@@ -84,14 +85,14 @@ export function useMeetings(first?: string) {
     if (id === null) return setMeeting(null);
     meetingGet(id).then(
       (m) => openRef.current === id && setMeeting(m),
-      (e) => setError(String(e)),
+      (e) => setError(errorText(e)),
     );
   }, []);
 
   useEffect(() => void readList(), []);
-  useEffect(() => void meetingAutoProcessGet().then(setAutoProcess, (e) => setError(String(e))), []);
-  useEffect(() => void meetingDenoiseGet().then(setDenoise, (e) => setError(String(e))), []);
-  useEffect(() => void meetingMicrophoneGet().then(setMicrophone, (e) => setError(String(e))), []);
+  useEffect(() => void meetingAutoProcessGet().then(setAutoProcess, (e) => setError(errorText(e))), []);
+  useEffect(() => void meetingDenoiseGet().then(setDenoise, (e) => setError(errorText(e))), []);
+  useEffect(() => void meetingMicrophoneGet().then(setMicrophone, (e) => setError(errorText(e))), []);
   useEffect(() => readOpen(openId), [openId]);
 
   // How many jobs were seen to end: a snapshot asked for before the last one
@@ -134,12 +135,12 @@ export function useMeetings(first?: string) {
       const seen = ends.current;
       meetingJob().then(
         (running) => live && ends.current === seen && setJob((now) => now ?? running),
-        (e) => live && setError(String(e)),
+        (e) => live && setError(errorText(e)),
       );
       // A call being recorded since before the page opened; what a level event said wins.
       meetingRecording().then(
         (on) => live && on && setRecording((now) => now ?? { ...hearLevels(null, { ...on, mic: 0, call: 0 }), muted: on.muted }),
-        (e) => live && setError(String(e)),
+        (e) => live && setError(errorText(e)),
       );
     });
     return () => {
@@ -159,13 +160,13 @@ export function useMeetings(first?: string) {
     try {
       await work();
     } catch (e) {
-      if (!stopping.current) setError(String(e));
+      if (!stopping.current) setError(errorText(e));
     } finally {
       // What runs now, read again rather than assumed gone: a call turned away
       // as busy ended nothing — another job runs, and its card and notes stay.
       meetingJob().then(
         (running) => runs.current === mine && setJob(running),
-        (e) => setError(String(e)),
+        (e) => setError(errorText(e)),
       );
       void readList();
       readOpen(openRef.current);
@@ -205,7 +206,7 @@ export function useMeetings(first?: string) {
       const id = await meetingRecordStart();
       setRecording((now) => now ?? hearLevels(null, { id, seconds: 0, mic: 0, call: 0 }));
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     } finally {
       setSwitching(false);
     }
@@ -223,7 +224,7 @@ export function useMeetings(first?: string) {
       if (autoProcess) transcribe(id);
     } catch (e) {
       setRecording(null);
-      setError(String(e));
+      setError(errorText(e));
     } finally {
       setSwitching(false);
     }
@@ -234,7 +235,7 @@ export function useMeetings(first?: string) {
       await meetingRecordMute(on);
       setRecording((now) => now && { ...now, muted: on });
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     }
   };
 
@@ -244,14 +245,14 @@ export function useMeetings(first?: string) {
       setQueued((now) => now.filter((q) => q !== id));
       await readList();
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     }
   };
 
   const toggleAutoProcess = () => flip(autoProcess, setAutoProcess, meetingAutoProcessSet);
   const toggleDenoise = () => flip(denoise, setDenoise, meetingDenoiseSet);
 
-  const readMicrophones = () => void meetingMicrophones().then(setMicrophones, (e) => setError(String(e)));
+  const readMicrophones = () => void meetingMicrophones().then(setMicrophones, (e) => setError(errorText(e)));
   const pickMicrophone = async (id: string | null) => {
     const was = microphone;
     setMicrophone(id);
@@ -259,7 +260,7 @@ export function useMeetings(first?: string) {
       await meetingMicrophoneSet(id);
     } catch (e) {
       setMicrophone((now) => (now === id ? was : now));
-      setError(String(e));
+      setError(errorText(e));
     }
   };
 
@@ -270,7 +271,7 @@ export function useMeetings(first?: string) {
       await save(!now);
     } catch (e) {
       show(now);
-      setError(String(e));
+      setError(errorText(e));
     }
   }
 
@@ -286,7 +287,7 @@ export function useMeetings(first?: string) {
       const renamed = await meetingRenameSpeaker(id, speaker, name);
       if (openRef.current === id) setMeeting(renamed);
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     }
   };
 
@@ -297,7 +298,7 @@ export function useMeetings(first?: string) {
       const after = await meetingDeleteDocument(id, topic);
       if (openRef.current === id) setMeeting(after);
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     }
   };
 
@@ -307,7 +308,7 @@ export function useMeetings(first?: string) {
       if (openRef.current === id) setOpenId(null);
       await readList();
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     }
   };
 

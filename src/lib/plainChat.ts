@@ -13,8 +13,9 @@ export async function plainChatPreview(kube: KubePin | null, calls: PendingToolC
 }
 
 /** Mirrors `domain::chat_role::ChatRole`: who the model is in Chat mode, and which tools it has. */
-export type ChatRoleId = "assistant" | "kubernetes" | "prototype";
-export type ChatRoleView = { id: ChatRoleId; name: string; description: string };
+export type ChatRoleId = "assistant" | "kubernetes" | "prototype" | "api";
+/** `feature`: the Catalog feature the menu waits for before it lists the role. */
+export type ChatRoleView = { id: ChatRoleId; name: string; description: string; feature: string | null };
 
 export async function plainChatRoles(): Promise<ChatRoleView[]> {
   if (!inTauri()) return [];
@@ -81,9 +82,11 @@ export async function plainChatContextUsage(
   role: ChatRoleId,
   kube: KubePin | null,
   messages: LlmMessage[],
+  /** The saved chat whose provider the meter measures; null for an unsaved one. */
+  chatId: string | null,
 ): Promise<ContextUsage> {
   requireBackend();
-  return invoke<ContextUsage>("plain_chat_context_usage", { role, kube, messages });
+  return invoke<ContextUsage>("plain_chat_context_usage", { role, kube, messages, chatId });
 }
 
 /** `compactHistory` for a chat in `role`, against its own prompt and tools. */

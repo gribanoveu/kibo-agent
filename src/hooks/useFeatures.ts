@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { useLiveRead } from "./useLiveRead";
 import { deleteFeatureData, featuresList, onFeaturesChanged, setFeature, setFeatureLayoutSwitch, setFeatureTools, type FeatureView } from "../lib/features";
+import { errorText } from "../lib/i18n";
 
 /**
  * The features the Catalog turns on: read once, and again whenever one is
@@ -15,7 +16,7 @@ export function useFeatures() {
       setFeatures(await run());
       setError(null);
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     }
   }, []);
 

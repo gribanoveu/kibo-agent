@@ -246,7 +246,7 @@ describe("the panel", () => {
     frame.requestFullscreen = () => Promise.reject(new Error("denied"));
     focused = false;
     fireEvent.click(screen.getByTitle("Play full screen — Escape to come back"));
-    await waitFor(() => expect(told).toEqual(["Full screen was refused: Error: denied"]));
+    await waitFor(() => expect(told).toEqual(["Full screen was refused: denied"]));
     expect(focused).toBe(false);
   });
 
@@ -502,4 +502,14 @@ describe("the user's pictures", () => {
     picked = null;
     listed = null;
   });
+});
+
+/// A row of a Prototype chat is memoised by its props: a `show` rebuilt on every
+/// render would walk all of them on each delta (`docs/70-chat-thread-performance.md`, TP-1).
+test("show keeps the identity the rows are compared by", () => {
+  const blocks = [presented("p1", 1)];
+  const { result, rerender } = renderHook(({ shown }) => usePrototypePreview("c1", blocks, shown), { initialProps: { shown: false } });
+  const first = result.current.show;
+  rerender({ shown: true });
+  expect(result.current.show).toBe(first);
 });

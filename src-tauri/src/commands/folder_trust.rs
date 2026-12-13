@@ -3,14 +3,27 @@
 use std::sync::Arc;
 
 use crate::services::folder_trust::{self, FolderTrustView};
+use crate::domain::ui_error::UiError;
 
-/// `None` while no folder is open.
+/// `None` while `workspace` is `None` (Chat mode); otherwise the view of the
+/// folder the window named — canonicalized, accepted only as an open folder
+/// (F-8, invariant 1).
 #[tauri::command]
-pub fn folder_trust_get(state: tauri::State<'_, Arc<super::chat::AgentState>>) -> Option<FolderTrustView> {
-    state.workspace().ok().map(|ws| folder_trust::view(&ws))
+pub fn folder_trust_get(
+    workspace: Option<String>,
+    state: tauri::State<'_, Arc<super::agent_state::AgentState>>,
+) -> Result<Option<FolderTrustView>, UiError> {
+    Ok(state.ui_workspace(&workspace)?.map(|ws| folder_trust::view(&ws)))
 }
 
 #[tauri::command]
-pub fn folder_trust_set(trusted: bool, state: tauri::State<'_, Arc<super::chat::AgentState>>) -> Result<(), String> {
-    folder_trust::set(&state.workspace()?, trusted).map_err(|e| e.to_string())
+pub fn folder_trust_set(
+    workspace: Option<String>,
+    trusted: bool,
+    state: tauri::State<'_, Arc<super::agent_state::AgentState>>,
+) -> Result<(), UiError> {
+    let workspace = state
+        .ui_workspace(&workspace)?
+        .ok_or_else(|| UiError::from(crate::domain::workspace::WorkspaceError::NoFolderOpen))?;
+    folder_trust::set(&workspace, trusted).map_err(UiError::from)
 }

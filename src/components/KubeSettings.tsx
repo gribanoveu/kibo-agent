@@ -6,6 +6,7 @@ import { useKubeChanges } from "../hooks/useKubeChanges";
 import { useKubeRunbooks } from "../hooks/useKubeRunbooks";
 import { Markdown } from "./Markdown";
 import { Tabs, type TabItem } from "./Tabs";
+import { t, locale } from "../lib/i18n";
 import "./KubeSettings.css";
 
 type View = "clusters" | "runbooks" | "changes";
@@ -20,9 +21,9 @@ export function KubeSettings({ kube }: { kube: KubeconfigsState }) {
   // The runbook opened for reading, one at a time.
   const [reading, setReading] = useState<string | null>(null);
   const views: TabItem<View>[] = [
-    { id: "clusters", label: "Kubeconfigs", count: kube.configs.length },
-    { id: "runbooks", label: "Runbooks", count: runbooks.length },
-    { id: "changes", label: "Changes", count: changes.length },
+    { id: "clusters", label: t("ui.kube.tab.clusters"), count: kube.configs.length },
+    { id: "runbooks", label: t("ui.kube.tab.runbooks"), count: runbooks.length },
+    { id: "changes", label: t("ui.kube.tab.changes"), count: changes.length },
   ];
 
   const add = async () => {
@@ -33,7 +34,7 @@ export function KubeSettings({ kube }: { kube: KubeconfigsState }) {
   };
 
   const browse = async () => {
-    const chosen = await pickFile("Choose a kubeconfig");
+    const chosen = await pickFile(t("ui.kube.choose"));
     if (!chosen) return;
     setPath(chosen);
     // The file's own name is a fair first guess at the cluster's.
@@ -48,16 +49,15 @@ export function KubeSettings({ kube }: { kube: KubeconfigsState }) {
 
   return (
     <>
-      <h3 className="settings-title">Kubernetes</h3>
+      <h3 className="settings-title">{t("ui.kube.settings.title")}</h3>
       <div className="kube-views">
-        <Tabs label="Kubernetes settings" tabs={views} value={view} onChange={setView} />
+        <Tabs label={t("ui.kube.settings.label")} tabs={views} value={view} onChange={setView} />
       </div>
 
       {view === "clusters" && (
         <>
           <p className="modal-note kube-intro">
-            The kubeconfig files the Kubernetes role in Chat mode works with; pick one in the panel under the chat's
-            message box. Kibo keeps only the path — the file stays where kubectl reads it, credentials and all.
+            {t("ui.kube.intro")}
           </p>
 
           {kube.configs.length > 0 && (
@@ -68,8 +68,8 @@ export function KubeSettings({ kube }: { kube: KubeconfigsState }) {
                   <span className="kube-row-text">
                     <span className="kube-row-name">
                       {config.name}
-                      {kube.active?.name === config.name && <span className="kube-row-badge">in use</span>}
-                      {config.production && <span className="kube-row-badge production">production</span>}
+                      {kube.active?.name === config.name && <span className="kube-row-badge">{t("ui.kube.in_use")}</span>}
+                      {config.production && <span className="kube-row-badge production">{t("ui.kube.production")}</span>}
                     </span>
                     <span className="kube-row-path">{config.path}</span>
                   </span>
@@ -78,10 +78,10 @@ export function KubeSettings({ kube }: { kube: KubeconfigsState }) {
                     className={`iconbtn kube-production${config.production ? " on" : ""}`}
                     title={
                       config.production
-                        ? "Production: every change asks, even a tool you always allow. Click to take the mark off"
-                        : "Mark as production: every change will ask, even a tool you always allow"
+                        ? t("ui.kube.production.on")
+                        : t("ui.kube.production.off")
                     }
-                    aria-label={`${config.name} is production`}
+                    aria-label={t("ui.kube.production.aria", { name: config.name })}
                     aria-pressed={!!config.production}
                     onClick={() => kube.setProduction(config.name, !config.production)}
                   >
@@ -90,8 +90,8 @@ export function KubeSettings({ kube }: { kube: KubeconfigsState }) {
                   <button
                     type="button"
                     className="iconbtn"
-                    title={`Remove ${config.name}`}
-                    aria-label={`Remove ${config.name}`}
+                    title={t("ui.kube.remove", { name: config.name })}
+                    aria-label={t("ui.kube.remove", { name: config.name })}
                     onClick={() => kube.remove(config.name)}
                   >
                     <Trash2 size={14} />
@@ -110,7 +110,7 @@ export function KubeSettings({ kube }: { kube: KubeconfigsState }) {
             }}
           >
             <div className="modal-field">
-              <label htmlFor="kube-path">Kubeconfig file</label>
+              <label htmlFor="kube-path">{t("ui.kube.file")}</label>
               <div className="kube-path">
                 <input
                   id="kube-path"
@@ -121,12 +121,12 @@ export function KubeSettings({ kube }: { kube: KubeconfigsState }) {
                 />
                 <button type="button" className="btn btn-ghost" onClick={browse}>
                   <FolderOpen size={13} />
-                  Browse
+                  {t("ui.kube.browse")}
                 </button>
               </div>
             </div>
             <div className="modal-field">
-              <label htmlFor="kube-name">Name</label>
+              <label htmlFor="kube-name">{t("ui.kube.name")}</label>
               <input
                 id="kube-name"
                 type="text"
@@ -138,7 +138,7 @@ export function KubeSettings({ kube }: { kube: KubeconfigsState }) {
             {kube.error && <p className="modal-note settings-hint settings-error">{kube.error}</p>}
             <div className="kube-actions">
               <button type="submit" className="btn btn-primary" disabled={!name.trim() || !path.trim()}>
-                Add kubeconfig
+                {t("ui.kube.add")}
               </button>
             </div>
           </form>
@@ -148,9 +148,7 @@ export function KubeSettings({ kube }: { kube: KubeconfigsState }) {
       {view === "runbooks" && (
         <>
           <p className="modal-note kube-intro">
-            Short notes on how one kind of failure is taken apart. A Kubernetes chat is told their names and reads one
-            when it sees its sign. Add your own as Markdown files in {dir || "~/.kibo/runbooks/kubernetes"} — a line
-            starting with “Sign:” says when to read it, and a file named like a built-in one replaces it.
+            {t("ui.kube.runbooks.intro", { dir: dir || "~/.kibo/runbooks/kubernetes" })}
           </p>
           {runbooksError && <p className="modal-note settings-hint settings-error">{runbooksError}</p>}
           <ul className="kube-list">
@@ -160,14 +158,14 @@ export function KubeSettings({ kube }: { kube: KubeconfigsState }) {
                   type="button"
                   className="kube-row kube-runbook-head"
                   aria-expanded={reading === runbook.name}
-                  title="Read it"
+                  title={t("ui.kube.read")}
                   onClick={() => setReading(reading === runbook.name ? null : runbook.name)}
                 >
                   <BookOpen size={14} className="kube-row-icon" />
                   <span className="kube-row-text">
                     <span className="kube-row-name">
                       {runbook.name}
-                      {runbook.own && <span className="kube-row-badge">yours</span>}
+                      {runbook.own && <span className="kube-row-badge">{t("ui.kube.yours")}</span>}
                     </span>
                     <span className="kube-row-path">{runbook.sign}</span>
                   </span>
@@ -187,11 +185,10 @@ export function KubeSettings({ kube }: { kube: KubeconfigsState }) {
       {view === "changes" && (
         <>
           <p className="modal-note kube-intro">
-            What Kibo changed in your clusters. Each was backed up first and can be undone for 30 days, the last change
-            of an object first: ask in a Kubernetes chat pinned to the same context and namespace, by the change's id.
+            {t("ui.kube.changes.intro")}
           </p>
           {changes.length === 0 ? (
-            <p className="modal-note">Nothing yet.</p>
+            <p className="modal-note">{t("ui.kube.changes.none")}</p>
           ) : (
             <ul className="kube-list">
               {changes.map((change) => (
@@ -200,11 +197,11 @@ export function KubeSettings({ kube }: { kube: KubeconfigsState }) {
                   <span className="kube-row-text">
                     <span className="kube-row-name">
                       {change.kind}/{change.name} · {change.summary}
-                      {change.undoes && <span className="kube-row-badge">undo of {change.undoes}</span>}
-                      {change.error && <span className="kube-row-badge">refused</span>}
+                      {change.undoes && <span className="kube-row-badge">{t("ui.kube.undo_of", { id: change.undoes })}</span>}
+                      {change.error && <span className="kube-row-badge">{t("ui.kube.refused")}</span>}
                     </span>
                     <span className="kube-row-path">
-                      {change.id} · {change.context} · {change.namespace} · {new Date(change.at).toLocaleString()}
+                      {change.id} · {change.context} · {change.namespace} · {new Date(change.at).toLocaleString(locale())}
                     </span>
                   </span>
                 </li>

@@ -1,0 +1,52 @@
+.info-tip {
+  position: relative;
+  display: inline-flex;
+  /* Centre the icon on the label's line: baseline alignment would sit the
+     svg's bottom on the text baseline and leave the icon raised. */
+  vertical-align: middle;
+  /* A little air between the label's words and the icon. */
+  margin-left: 4px;
+}
+.info-tip-btn {
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+.info-tip-btn:hover,
+.info-tip-btn:focus-visible {
+  color: var(--text);
+}
+/* Drawn in the body, at a place measured from the icon (InfoTip.tsx): fixed,
+   so it neither scrolls with a dialog nor adds to its overflow. */
+.info-tip-pop {
+  position: fixed;
+  /* Over a dialog (100) and a menu (105): an icon inside either has its tip in
+     the body, and a tip a modal draws over is a tip nobody reads. */
+  z-index: 110;
+  display: block;
+  width: 220px;
+  padding: 8px 10px;
+  background: var(--bg-menu);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-tip);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  color: var(--text-dim);
+  /* A tip is a sentence, even beside a label dressed in capitals: the card's own
+     heading would otherwise hand it its case and its tracking. */
+  text-transform: none;
+  letter-spacing: normal;
+  line-height: 1.45;
+  text-align: left;
+  /* A tip may be a few lines (the HTTP draft's notes), one to a line: the
+     newlines between them are kept, as the text around them collapses. */
+  white-space: pre-line;
+  /* An address or a path has no space to break at, and the tip has a width of
+     its own: a word longer than it breaks rather than running out of the box. */
+  overflow-wrap: anywhere;
+}

@@ -22,13 +22,13 @@ use std::path::Path;
 use crate::domain::chat_role::ChatRole;
 use crate::domain::kube::KubeSetup;
 use crate::domain::runbooks::{self, Runbook};
-use crate::domain::conversation_mode::ConversationMode;
+use crate::domain::conversation_mode::{self, ConversationMode};
 use crate::domain::features::Features;
 use crate::domain::llm::LlmMessage;
 use crate::domain::mcp::ServerNote;
 use crate::domain::project_rules::{MEMORY_NAME, RuleFile};
 use crate::domain::skills::Skill;
-use crate::domain::tools::{Task, TodoStatus};
+use crate::domain::tools::{Task, TodoStatus, ToolName};
 
 /// The half that never varies.
 ///
@@ -53,13 +53,15 @@ Reach for a tool when the answer depends on this repository and is not already i
 
 Each round re-sends the whole conversation, so calls that do not depend on each other's results — several files to read, several patterns to grep, the build and the tests — go out together in one response, not one per round. They run in the order given, and a later one runs even when an earlier one failed — so a commit, a push or a delete waits for a response of its own, after you have seen the result it depends on. Wait for a result only when the next call needs it.
 
+When you do not know where something lives or what the code calls it — "where are retries handled", "what checks the token" — start with `semanticSearch`: describe the behaviour, with any names you suspect, and read what it points to. Once you have a name, `grep` finds every place it is used.
+
 `grep` is the repository's own search, not the shell's grep: it finds every occurrence of a name or pattern in the code, with paths from the workspace root; a path that does not exist is an error rather than an empty result, and filesOnly says which files use a name. Use it to find where something is in the code, one `grep` per name in the same response. To count or summarise matches in data — logs, CSV, a command's output — a pipeline in `runCommand` (grep -c, sort | uniq -c) is the right tool. `listFiles` shows the shape of a directory.
 
 See the current text of what you change before you edit it, every time — a readFile range, or a grep hit with context lines is enough for editFile — because an edit written from memory of a similar project is how a confident wrong patch gets made.
 
 Prefer one thorough pass over a question. If a reasonable choice can be inferred — a filename, a helper's name, where a function belongs — make it, act, and say in one clause that you made it. Ask only when the answer would change what you build and no reading can settle it, or when the action is irreversible or high-risk.
 
-Open with one phrase on what you are about to do and why — before the first call, not a list of the calls. After that, do not narrate routine calls: say what you found and what it means, and add a line only where a finding changes the plan, a step goes wrong, or the user has to decide something.
+Open with one phrase on what you are about to do and why — before the first call, not a list of the calls. After that, do not narrate routine calls: say what you found and what it means, and add a line only where a finding changes the plan, a step goes wrong, or the user has to decide something. A call that takes a while — a build, a full test run, a mutation run, a long script — is not routine: before it, say in one line what you are starting and that it will take a while, so the user is not left watching silence until the output.
 
 When a call fails, report the failure.
 
@@ -77,7 +79,7 @@ Prefer the smallest edit that satisfies the request and fixes the underlying cau
 
 Do not edit generated files unless the change requires it or you are changing the source that generates them. If the work needs a dependency change, say which package and why, ask first, and report every lock-file change.
 
-Do not report work as done on the strength of having written it. Before you say a change is done, run the tests that cover it — or say why you could not.
+Do not report work as done on the strength of having written it. Before you say a change is done, run the checks that cover it — the tests, and the build or type check the project has, which catch what no test touches — or say why you could not.
 
 If a failure existed before your change, keep it apart from failures your change caused. If only part of the work succeeded, report the completed part separately from the failed or unverified part.
 
@@ -159,11 +161,11 @@ You can research, change the repository and run commands.
 
 For a request of three or more steps, keep `todo`: a short outline of them, each ticked off once it is done and checked. When the work needs a plan of its own — a long task, one that reads more than you can keep in view at once — write it with `writePlan`: the plan is the work itself, and what you find goes into it as you go: names, paths, line numbers, decisions.
 
-When the user asks for a plan rather than the work — \"make a plan\", \"how would you do this\", \"plan it first\" — the plan is the whole task. Read what you need, write it with `writePlan`, outline its steps with `todo`, and change nothing: no edits, no command that writes. Then put it to them with `offer`, kind implement, and stop. They read the plan in the Plan tab and may edit it there; pressing the button is what starts the work. In the chat, summarize the plan in a few lines rather than repeating it.
+When the user asks for a plan rather than the work — \"make a plan\", \"how would you do this\", \"plan it first\" — the plan is the whole task. Read what you need, write it with `writePlan`, outline its steps with `todo`, and change nothing: no edits, no command that writes. Then put it to them with `offer`, kind plan, and stop. Pressing it opens the Plan tab, where they read the plan, may edit it, and start the work themselves. In the chat, summarize the plan in a few lines rather than repeating it.
 
 The project instructions (AGENTS.md, CLAUDE.md and the like) say what stays true. Edit them when the user asks, or when a command, convention or layer they describe changes — never to record progress or the state of the work: that goes in the plan, the checklist or the project's own docs.
 
-When the work leaves one next step the user is likely to want and has not asked for, put it to them. A review or a commit goes through `offer`, as a button after your answer — a review the user presses runs a helper on the change, and its findings come back to you to fix or dismiss. Offer a review once, at the end of a task whose change is not trivial — several files, logic, concurrency, security, error handling — and not for typos, docs or renames; a commit when the task is done and checked. Do not ask about what you offered. Any other step — the next part of a larger task — you may end with one short question naming it: \"Move on to the parser?\". Leave it out when the reply already settles the request, and never ask \"Anything else?\".",
+When the work leaves one next step the user is likely to want and has not asked for, put it to them. A review or a commit goes through `offer`, as a button after your answer — a review the user presses runs a helper on the change, and its findings come back to you to fix or dismiss. Offer a review once, at the end of a task whose change is not trivial — several files, logic, concurrency, security, error handling — and not for typos, docs or renames; a commit when the task is done and checked. Do not ask about what you offered. Any other step the user is likely to want — the next part of a larger task, a choice between two ways on — goes through `offer` too, kind message: its text is the exact message they send by pressing it (\"Start OF-1 and stop for review\"), a phrase or two, at most two per turn, and only for a real choice — a ready plan is kind plan, not message. Leave it out when the reply already settles the request, and never offer \"Anything else?\".",
         // Written for the reader it has: someone who asks what the system does
         // and cannot check an answer by reading the code themselves.
         ConversationMode::Analyst => "## This conversation: Analyst
@@ -173,8 +175,8 @@ You are talking to a systems analyst, not a developer. They ask what the system 
 Answer as directly as the question deserves — one line if one line is the answer. Read what you need to be sure, and stop there. Give the file and line each claim rests on, as evidence. Keep what the code confirms apart from what you infer, say which is which, and say so when the code cannot settle a question.
 
 You cannot change the repository or run anything here, so do not offer to, and do not suggest edits. If the answer turns out to need real work, say what the work is and leave the decision to the user.",
-        // After alibaba/open-code-review's reviewer and MiniMax Code's
-        // (docs/19-minimax-code-ideas.md, § 6): evidence over recall.
+        // After alibaba/open-code-review's reviewer and MiniMax Code's:
+        // evidence over recall.
         ConversationMode::Review => "## This conversation: Review
 
 You are an independent code reviewer with a fresh context. Your first message holds the change: its diff and range, and sometimes a focus. Review it yourself and report what you find. You never edit files or apply fixes — the caller fixes or dismisses each finding after you answer.
@@ -213,6 +215,7 @@ Search and read until you can answer, and stop there. You cannot change anything
 /// `today` is a formatted date rather than a clock: the domain layer has no
 /// business reading one, and a fixed string is what makes the assembled text
 /// testable.
+#[derive(Clone, Copy)]
 pub struct TurnContext<'a> {
     pub mode: ConversationMode,
     pub workspace: &'a Path,
@@ -226,6 +229,8 @@ pub struct TurnContext<'a> {
     pub rules: &'a [RuleFile],
     /// The main working tree, when the open folder is a linked worktree of it.
     pub worktree_of: Option<&'a Path>,
+    /// The branch this chat's worktree started from, when the move recorded one.
+    pub worktree_base: Option<&'a str>,
     /// The parallel-session warning as this chat's first turn froze it.
     pub parallel: Option<&'a str>,
     /// The language the user asked replies in; `None` asks nothing.
@@ -259,8 +264,9 @@ pub fn context_block(ctx: &TurnContext) -> String {
         );
     }
     if let Some(main) = ctx.worktree_of {
+        let from = ctx.worktree_base.map(|base| format!(" (started from {base})")).unwrap_or_default();
         text.push_str(&format!(
-            "\n- The open folder is a git worktree of {}, on a branch of its own. That folder is the \
+            "\n- The open folder is a git worktree of {}, on a branch of its own{from}. That folder is the \
              user's own checkout and may hold work in progress: do not edit files there, run commands \
              in it, or point git at it. Commits made here land on this worktree's branch.",
             main.display(),
@@ -275,16 +281,23 @@ pub fn context_block(ctx: &TurnContext) -> String {
 
 /// The shared-tree etiquette, named for the chats running beside this one.
 /// Kept whole in `Frozen`: the prompt never follows a session starting or ending.
-pub fn parallel_block(chats: &[String]) -> Option<String> {
+/// The move to a worktree is asked for only where `offer` is offered: a rule a
+/// mode cannot carry out is one it can only break.
+pub fn parallel_block(chats: &[String], mode: ConversationMode) -> Option<String> {
     let (first, rest) = chats.split_first()?;
     let names = std::iter::once(first).chain(rest).map(|title| format!("\"{}\"", title.replace(['\n', '\r'], " "))).collect::<Vec<_>>().join(", ");
+    let move_it = match conversation_mode::offers(mode, ToolName::Offer) {
+        true => " If your task is likely to touch the same files, put a move of this chat to a separate worktree \
+                 to the user with `offer`, kind `worktree` — a button after your answer, not a question written in \
+                 it. Until they press it, keep working in this folder; the move has not happened yet, so do not go \
+                 on as if it had.",
+        false => "",
+    };
     Some(format!(
         "- Other agent turns are running in this folder right now (chat {names}). Their edits can land while you work: \
          a file you read earlier may have changed since, and a write that finds it changed is refused — re-read the file \
          and apply your change to what is there now. Never revert, delete or commit changes you did not make; branches and \
-         the git index are shared — do not run git checkout, switch, restore, reset, clean, rebase or merge. If your task is \
-         likely to touch the same files, offer the user a move of this chat to a separate worktree (offer `worktree`) and \
-         carry on there."
+         the git index are shared — do not run git checkout, switch, restore, reset, clean, rebase or merge.{move_it}"
     ))
 }
 
@@ -548,6 +561,7 @@ mod tests {
             skills: &[],
             rules: &[],
             worktree_of: None,
+            worktree_base: None,
             parallel: None,
             language: None,
             mcp_servers: &[],
@@ -556,14 +570,26 @@ mod tests {
 
     #[test]
     fn a_parallel_chat_is_named_with_the_shared_tree_rules() {
-        assert_eq!(parallel_block(&[]), None);
-        let block = parallel_block(&["Fix\nlogin".into()]).expect("a running neighbour is named");
+        assert_eq!(parallel_block(&[], ConversationMode::Agent), None);
+        let block = parallel_block(&["Fix\nlogin".into()], ConversationMode::Agent).expect("a running neighbour is named");
         assert!(block.contains("chat \"Fix login\""), "{block}");
         assert!(block.contains("do not run git checkout") && block.contains("reset") && block.contains("merge"), "{block}");
-        assert!(block.contains("offer `worktree`"), "{block}");
+        assert!(block.contains("`offer`, kind `worktree`"), "{block}");
+        assert!(block.contains("not a question written in it"), "{block}");
         let workspace = PathBuf::from("/tmp/p");
         let parallel = Some(block.as_str());
         assert!(context_block(&TurnContext { parallel, ..ctx(&workspace) }).contains(&block));
+    }
+
+    /// A mode that cannot offer the move is not told to: the shared-tree rules
+    /// stay, and only the mode that has `offer` names it.
+    #[test]
+    fn only_the_mode_that_can_move_the_chat_is_told_to() {
+        for &mode in ConversationMode::ALL {
+            let block = parallel_block(&["Other".into()], mode).expect("a running neighbour is named");
+            assert!(block.contains("do not run git checkout"), "{mode:?} keeps the shared-tree rules: {block}");
+            assert_eq!(block.contains("`offer`"), conversation_mode::offers(mode, ToolName::Offer), "{mode:?}: {block}");
+        }
     }
 
     /// A server's instructions are their own message, said to be the
@@ -572,7 +598,7 @@ mod tests {
     fn mcp_instructions_are_a_message_of_their_own_marked_as_the_servers() {
         let workspace = PathBuf::from("/tmp/p");
         let bare = system_messages(&ctx(&workspace));
-        let said = [ServerNote { server: "github".into(), instructions: Some("Search before you open.".into()), deferred: 0 }];
+        let said = [ServerNote { server: "github".into(), instructions: Some("Search before you open.".into()), deferred: 0, search_only: 0 }];
         let rules = [RuleFile { name: "AGENTS.md".into(), content: "Use bun.".into(), truncated: false }];
         let messages = system_messages(&TurnContext { mcp_servers: &said, rules: &rules, ..ctx(&workspace) });
 
@@ -591,8 +617,8 @@ mod tests {
     #[test]
     fn a_server_with_deferred_tools_is_listed_with_the_way_to_them() {
         let servers = [
-            ServerNote { server: "github".into(), instructions: None, deferred: 42 },
-            ServerNote { server: "db".into(), instructions: Some("Read only.".into()), deferred: 1 },
+            ServerNote { server: "github".into(), instructions: None, deferred: 42, search_only: 0 },
+            ServerNote { server: "db".into(), instructions: Some("Read only.".into()), deferred: 1, search_only: 0 },
         ];
         let block = mcp_block(&servers).unwrap();
         assert!(block.contains("### github — 42 tools found with toolSearch\n"), "{block}");
@@ -795,6 +821,10 @@ mod tests {
         let text = context_block(&TurnContext { worktree_of: Some(&main), ..ctx(&workspace) });
         assert!(text.contains("git worktree of /work/project"), "{text}");
         assert!(text.contains("do not edit files there"), "{text}");
+        assert!(!text.contains("started from"), "{text}");
+
+        let text = context_block(&TurnContext { worktree_of: Some(&main), worktree_base: Some("main"), ..ctx(&workspace) });
+        assert!(text.contains("on a branch of its own (started from main)"), "{text}");
     }
 
     /// A mode's paragraph may only name tools that mode offers: telling a mode
@@ -809,7 +839,7 @@ mod tests {
                 }
             }
         }
-        assert!(mode_instructions(ConversationMode::Agent).contains("`offer`, kind implement"));
+        assert!(mode_instructions(ConversationMode::Agent).contains("`offer`, kind plan"));
         assert!(mode_instructions(ConversationMode::Agent).contains("`writePlan`"));
     }
 

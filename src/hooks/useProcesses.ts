@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { useLiveRead } from "./useLiveRead";
 import { onProcessChanged, processesList, processesRunning, type ProcessInfo, type ProcessView, stopProcess } from "../lib/processes";
+import { errorText } from "../lib/i18n";
 
 /**
  * The background processes the open chat started, read while the Terminal
@@ -22,7 +23,7 @@ export function useProcesses(visible: boolean, chatId: string | null) {
         setValue({ chatId, list: await stopProcess(id, chatId) });
         setError(null);
       } catch (e) {
-        setError(String(e));
+        setError(errorText(e));
       }
     },
     [chatId],

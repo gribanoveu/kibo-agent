@@ -43,10 +43,10 @@
   stroke: var(--red);
 }
 
+/* Placed by the component (ContextMeter.tsx): fixed in the body, measured
+   from the ring and kept inside the window, so no column clips it. */
 .ctx-pop {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
+  position: fixed;
   z-index: 30;
   width: 280px;
   padding: 12px 14px 14px;
@@ -56,10 +56,6 @@
   box-shadow: var(--shadow-popover);
   font-size: var(--fs-sm);
   color: var(--text-dim);
-}
-.ctx-pop.up {
-  top: auto;
-  bottom: calc(100% + 6px);
 }
 .ctx-head {
   display: flex;
@@ -118,6 +114,11 @@
   align-items: center;
   gap: 7px;
 }
+/* The row's own gap already spaces the ⓘ; the global inline margin would
+   double it. */
+.ctx-rows dt .info-tip {
+  margin-left: 0;
+}
 .ctx-link {
   padding: 0;
   border: 0;
@@ -144,7 +145,8 @@
 }
 /* Not a part of the bar, so not one of its colours: the same dot, hollow. */
 .ctx-dot--cache,
-.ctx-dot--spent {
+.ctx-dot--spent,
+.ctx-dot--subagents {
   box-sizing: border-box;
   border: 1.5px solid var(--text-faint);
 }
@@ -159,4 +161,29 @@
   width: 100%;
   justify-content: center;
   margin-top: 6px;
+}
+
+/* A number still being read: a bar where it will stand, about its width, so
+   the rows keep their height. */
+.ctx-skeleton {
+  display: inline-block;
+  width: 3.5em;
+  height: 0.9em;
+  vertical-align: middle;
+  border-radius: var(--radius-xs);
+  background: var(--bg-active);
+  animation: ctx-skeleton-pulse 1.2s ease-in-out infinite;
+}
+.ctx-total .ctx-skeleton {
+  width: 10em;
+}
+@keyframes ctx-skeleton-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ctx-skeleton {
+    animation: none;
+  }
 }

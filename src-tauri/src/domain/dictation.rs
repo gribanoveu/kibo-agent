@@ -9,6 +9,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::ui_text::UiText;
+
 use crate::domain::recording::{self, RATE};
 
 /// `<exe> --dictation-sidecar <models>` is the recognition process.
@@ -86,6 +88,53 @@ pub enum DictationError {
     NotStarted(String),
     #[error("the recognition process ended: {0}")]
     ProcessEnded(String),
+}
+
+impl UiText for DictationError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::UnknownFrame(_) => "dictation.unknown_frame",
+            Self::FrameTooLong(_) => "dictation.frame_too_long",
+            Self::BrokenSound(_) => "dictation.broken_sound",
+            Self::ModelsMissing => "dictation.models_missing",
+            Self::ModelFailed(_) => "dictation.model_failed",
+            Self::Off => "dictation.off",
+            Self::Busy => "dictation.busy",
+            Self::Microphone(_) => "dictation.microphone",
+            Self::NotStarted(_) => "dictation.not_started",
+            Self::ProcessEnded(_) => "dictation.process_ended",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::UnknownFrame(tag) => vec![("tag", tag.to_string())],
+            Self::FrameTooLong(bytes) | Self::BrokenSound(bytes) => vec![("bytes", bytes.to_string())],
+            Self::ModelFailed(model) => vec![("model", (*model).to_string())],
+            Self::Microphone(reason) | Self::NotStarted(reason) | Self::ProcessEnded(reason) => vec![("reason", reason.clone())],
+            Self::ModelsMissing | Self::Off | Self::Busy => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl DictationError {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        vec![
+            Self::UnknownFrame(9),
+            Self::FrameTooLong(90_000),
+            Self::BrokenSound(5),
+            Self::ModelsMissing,
+            Self::ModelFailed("GigaAM"),
+            Self::Off,
+            Self::Busy,
+            Self::Microphone("permission denied".into()),
+            Self::NotStarted("no such file".into()),
+            Self::ProcessEnded("exit code 3".into()),
+        ]
+    }
 }
 
 /// What makes text of a phrase's sound.

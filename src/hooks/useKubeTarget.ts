@@ -8,6 +8,7 @@ import {
   type KubeNamespaces,
   type KubePin,
 } from "../lib/kube";
+import { errorText } from "../lib/i18n";
 
 /**
  * What a chat's pin resolves to — its context and namespace, named — and what
@@ -28,7 +29,7 @@ export function useKubeTarget(pin: KubePin | null) {
     let live = true;
     kubeContexts(kubeconfig).then(
       (read) => live && setContexts(read),
-      (e) => live && setError(String(e)),
+      (e) => live && setError(errorText(e)),
     );
     return () => {
       live = false;
@@ -38,7 +39,7 @@ export function useKubeTarget(pin: KubePin | null) {
   const loadNamespaces = useCallback(() => {
     if (!pin) return;
     setNamespaces(null);
-    kubeNamespaces(pin).then(setNamespaces, (e) => setError(String(e)));
+    kubeNamespaces(pin).then(setNamespaces, (e) => setError(errorText(e)));
   }, [pin?.kubeconfig, pin?.context]);
 
   const context = chosenContext(contexts, pin);

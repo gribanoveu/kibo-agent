@@ -76,6 +76,13 @@ pub fn parse_tool_call(call: &LlmToolCall) -> Result<ToolCall, ToolError> {
         "board" => ToolCall::Board(args(call)?),
         "mongo" => ToolCall::Mongo(args(call)?),
         "kafka" => ToolCall::Kafka(args(call)?),
+        "httpEnvironment" => ToolCall::HttpEnvironment(args(call)?),
+        "httpSend" => ToolCall::HttpSend(args(call)?),
+        "httpReadRequest" => ToolCall::HttpReadRequest(args(call)?),
+        "httpSaveRequest" => ToolCall::HttpSaveRequest(args(call)?),
+        "httpDraftScript" => ToolCall::HttpDraftScript(args(call)?),
+        "pullRequestStatus" => ToolCall::PullRequestStatus(args(call)?),
+        "pullRequestCreate" => ToolCall::PullRequestCreate(args(call)?),
         "present" => ToolCall::Present(args(call)?),
         "toolSearch" => ToolCall::ToolSearch(args(call)?),
         // No arguments, so nothing to deserialize — and nothing for a model to
@@ -130,7 +137,7 @@ pub fn preflight_tool_call(
 
 /// The folder's half of the gate, for a folder the agent's or a chat's own:
 /// every path the call writes resolves under `scope`, and a file it replaces
-/// was read as it now stands.
+/// or deletes was read as it now stands.
 pub fn preflight_paths(scope: &ToolScope, reads: &ReadFiles, parsed: &ToolCall) -> Result<(), ToolError> {
     // Containment, checked here as well as inside each tool. The duplication is
     // the point: this runs before approval, the tool's own check runs before
@@ -164,7 +171,9 @@ pub fn preflight_paths(scope: &ToolScope, reads: &ReadFiles, parsed: &ToolCall) 
         // A directory has no text to have read: `read_to_string` below fails
         // on it, and the check is skipped.
         ToolCall::Delete(a) => Some((a.path.as_str(), true)),
-        ToolCall::EditFile(a) => Some((a.path.as_str(), false)),
+        // An anchored edit is settled by the tool against the text as it is
+        // now — it goes in when every anchor still matches once — so there is
+        // nothing here to refuse before the card.
         _ => None,
     } {
         let resolved = resolve_writable(scope, path)?;
@@ -421,6 +430,61 @@ mod tests {
         assert!(todo("{}").is_err());
     }
 
+    /// The exact call Qwen made twice in a row: `ids` as a JSON string, both
+    /// refused with `invalid type: string`, after which it closed six tasks
+    /// one call each. The list coercion reads it; a lone id string is a list
+    /// of one; an empty list still says nothing, as a bare `[]` always did.
+    #[test]
+    fn todo_ids_written_as_a_string_are_the_list() {
+        let todo = |arguments: &str| match parse_tool_call(&call("todo", arguments)) {
+            Ok(ToolCall::Todo(args)) => Ok(args),
+            Ok(other) => panic!("{other:?}"),
+            Err(e) => Err(e.to_string()),
+        };
+        let cancelled = |ids: &[&str]| {
+            Ok(TodoArgs::Update {
+                id: None,
+                ids: ids.iter().map(|t| t.to_string()).collect(),
+                status: Some(TodoUpdateStatus::Cancelled),
+                note: None,
+            })
+        };
+        assert_eq!(todo(r#"{"op": "update", "ids": "[\"t7\", \"t8\"]", "status": "cancelled"}"#), cancelled(&["t7", "t8"]));
+        assert_eq!(todo(r#"{"op": "update", "ids": ["t7", "t8"], "status": "cancelled"}"#), cancelled(&["t7", "t8"]));
+        assert_eq!(todo(r#"{"op": "update", "ids": "t7", "status": "cancelled"}"#), cancelled(&["t7"]));
+        // `ids` alone, with no `op`, still says which operation this is.
+        assert_eq!(
+            todo(r#"{"ids": "[\"t7\"]"}"#),
+            Ok(TodoArgs::Update { id: None, ids: vec!["t7".into()], status: None, note: None })
+        );
+        assert!(todo(r#"{"ids": "[]"}"#).unwrap_err().contains("op must be"));
+        let err = todo(r#"{"op": "update", "ids": "[1, 2]"}"#).unwrap_err();
+        assert!(err.contains("ids") && err.contains("list of strings"), "{err}");
+        // `null` and an empty string are the schema's own spelling of "not
+        // set" (`["array", "null"]`): the update lands on the active task.
+        for unset in ["null", "\"\""] {
+            assert_eq!(
+                todo(&format!(r#"{{"op": "update", "ids": {unset}, "status": "completed"}}"#)),
+                Ok(TodoArgs::Update { id: None, ids: vec![], status: Some(TodoUpdateStatus::Completed), note: None })
+            );
+        }
+    }
+
+    /// A list written as a string parses through the same coercion, and one
+    /// holding non-strings is refused with the path to the field — the
+    /// model's only clue which parameter to fix.
+    #[test]
+    fn a_string_array_of_non_strings_names_its_field() {
+        let parsed = parse_tool_call(&call("readFile", r#"{"paths": "[\"a.rs\", \"b.rs\"]"}"#)).unwrap();
+        let ToolCall::ReadFile(args) = parsed else { panic!("wrong variant") };
+        assert_eq!(args.paths, Some(vec!["a.rs".into(), "b.rs".into()]));
+
+        let err = parse_tool_call(&call("readFile", r#"{"paths": "[1, 2]"}"#)).unwrap_err();
+        let ToolError::InvalidArguments { tool, reason } = err else { panic!("wrong error") };
+        assert_eq!(tool, "readFile");
+        assert!(reason.contains("paths") && reason.contains("list of strings"), "{reason}");
+    }
+
     /// A confirmation card for a write that was always going to fail costs a
     /// human decision and teaches the model nothing it could not hear at once.
     #[test]
@@ -480,6 +544,15 @@ mod tests {
         .expect_err("changed by the other turn");
         assert!(matches!(err, ToolError::FileChangedSinceRead(_)), "{err}");
         assert!(err.to_string().contains("another running agent"), "{err}");
+
+        // An anchored edit on the same stale file is the tool's to settle.
+        preflight_tool_call(
+            &scope,
+            ConversationMode::Agent,
+            &reads,
+            &call("editFile", r#"{"path": "a.txt", "edits": [{"old": "parallel", "new": "agent"}]}"#),
+        )
+        .expect("the tool matches its anchors against the text as it is now");
 
         reads.record("a.txt", "edited by a parallel session\n", true);
         preflight_tool_call(

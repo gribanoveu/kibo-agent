@@ -1,0 +1,25 @@
+{
+  "type": "object",
+  "properties": {
+    "title": { "type": "string" },
+    "start": { "type": "string" },
+    "end": {
+      "type": ["string", "null"],
+      "default": null
+    },
+    "attendees": {
+      "type": ["array", "null"],
+      "items": { "type": "string" },
+      "default": null
+    },
+    "visibility": {
+      "enum": ["default", "public", "private"],
+      "default": "default"
+    },
+    "reminders": {
+      "type": ["integer", "null"],
+      "default": null
+    }
+  },
+  "required": ["title", "start"]
+}

@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { useLiveRead } from "./useLiveRead";
 import { boardChange, boardList, onBoardChanged, type BoardChange, type Card } from "../lib/board";
+import { errorText } from "../lib/i18n";
 
 /**
  * The board, read while its page is open: when it opens, and each time the
@@ -16,7 +17,7 @@ export function useBoard() {
       setError(null);
       return true;
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
       return false;
     }
   }, []);

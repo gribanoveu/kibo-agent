@@ -4,6 +4,7 @@
 // has no field for (`disabled`, Claude Code's extra keys) is carried over
 // untouched.
 
+import { t } from "./i18n";
 import type { McpExposure } from "./mcp";
 import { isObject, jsonError, parseFile, parseLoose, snippetServers, stringify, type Json } from "./configSnippets";
 
@@ -14,7 +15,7 @@ function positive(value: string, field: string): number | undefined | { error: s
   const trimmed = value.trim();
   if (!trimmed) return undefined;
   const n = Number(trimmed);
-  return Number.isInteger(n) && n >= 1 ? n : { error: `${field} must be a whole number of at least 1` };
+  return Number.isInteger(n) && n >= 1 ? n : { error: t("ui.config.err.number", { field }) };
 }
 
 // ─── MCP servers ───────────────────────────────────────────────────────────
@@ -135,12 +136,12 @@ export function entrySecrets(text: string, name: string): string[] {
 export function fillSecrets(text: string, name: string, secrets: Record<string, string>): Written {
   const file = parseFile(text);
   const entry = entryIn(text, name);
-  if (!file || !entry) return { error: `The file has no server called ${name}` };
+  if (!file || !entry) return { error: t("ui.config.err.no_server", { name }) };
   let problem: string | null = null;
   const valueOf = (secret: string) => {
     const value = secrets[secret]?.trim() ?? "";
-    if (!value) problem ??= `${secret} is not filled in`;
-    else if (/\p{Cc}/u.test(value)) problem ??= `${secret} has a line break or another control character in it — paste the value alone`;
+    if (!value) problem ??= t("ui.config.err.secret_empty", { secret });
+    else if (/\p{Cc}/u.test(value)) problem ??= t("ui.config.err.secret_break", { secret });
     return value;
   };
   const fill = (block: unknown) =>
@@ -208,20 +209,20 @@ function keyed(text: string, separator: string): Json | { bad: string } {
 function transport(fields: McpServerFields): Json | { error: string } {
   if (fields.transport === "url") {
     const url = fields.url.trim();
-    if (!url) return { error: "The server needs a URL" };
+    if (!url) return { error: t("ui.config.err.needs_url") };
     const headers = keyed(fields.headers, ":");
-    if ("bad" in headers) return { error: `Header lines are Name: value — "${headers.bad}" is not` };
+    if ("bad" in headers) return { error: t("ui.config.err.header_line", { line: String(headers.bad) }) };
     // `type` for Claude Code, which reads an entry without it as a command.
     return { type: "http", url, ...(Object.keys(headers).length ? { headers } : {}) };
   }
   let command = fields.command.trim();
   let args = lines(fields.args);
-  if (!command) return { error: "The server needs a command to start it" };
+  if (!command) return { error: t("ui.config.err.needs_command") };
   if (args.length === 0 && /\s/.test(command) && !/["']/.test(command)) {
     [command, ...args] = command.split(/\s+/);
   }
   const env = keyed(fields.env, "=");
-  if ("bad" in env) return { error: `Environment lines are KEY=VALUE — "${env.bad}" is not` };
+  if ("bad" in env) return { error: t("ui.config.err.env_line", { line: String(env.bad) }) };
   return { command, ...(args.length ? { args } : {}), ...(Object.keys(env).length ? { env } : {}) };
 }
 
@@ -232,16 +233,16 @@ function transport(fields: McpServerFields): Json | { error: string } {
  */
 export function writeMcpServer(text: string, previous: string | null, fields: McpServerFields): Written {
   const file = parseFile(text);
-  if (!file) return { error: "The file is not valid JSON — fix it in the JSON editor first" };
+  if (!file) return { error: t("ui.config.err.bad_json") };
   const name = fields.name.trim();
-  if (!name) return { error: "The server needs a name" };
+  if (!name) return { error: t("ui.config.err.needs_name") };
   const servers = isObject(file.mcpServers) ? file.mcpServers : {};
-  if (name !== previous && own(servers, name)) return { error: `There is already a server called ${name}` };
+  if (name !== previous && own(servers, name)) return { error: t("ui.config.err.taken", { name }) };
 
   const how = transport(fields);
   if ("error" in how) return how as { error: string };
-  const weight = positive(fields.weight, "Weight");
-  const timeoutSecs = positive(fields.timeoutSecs, "Timeout");
+  const weight = positive(fields.weight, t("ui.config.field.weight"));
+  const timeoutSecs = positive(fields.timeoutSecs, t("ui.config.field.timeout"));
   for (const n of [weight, timeoutSecs]) if (isObject(n)) return n as { error: string };
 
   // What the form has no field for comes from the file it edits, or — for an
@@ -281,26 +282,26 @@ export function pastedServers(
   text: string,
   exposure?: McpExposure,
 ): { servers: PastedServer[] } | { error: string } {
-  if (!text.trim()) return { error: "Paste a server's JSON first" };
+  if (!text.trim()) return { error: t("ui.config.err.paste_first") };
   const snippet = parseLoose(text);
   if (snippet === undefined) {
     const problem = jsonError(text);
     const at = problem?.line ? `Line ${problem.line}, column ${problem.column}: ` : "";
-    return { error: `${at}${problem?.message ?? "Not valid JSON"}` };
+    return { error: `${at}${problem?.message ?? t("ui.config.err.not_json")}` };
   }
   const found = snippetServers(snippet);
-  if (!found) return { error: "Not an MCP server: its entry needs a command or a url" };
+  if (!found) return { error: t("ui.config.err.entry_shape") };
   const entries = Object.entries(found.servers);
-  if (entries.length === 0) return { error: "Nothing to read: the snippet holds no servers" };
+  if (entries.length === 0) return { error: t("ui.config.err.no_servers") };
   const servers: PastedServer[] = [];
   for (const [name, server] of entries) {
-    if (!isObject(server)) return { error: `Not an MCP server: ${name || "the entry"} is not an object` };
+    if (!isObject(server)) return { error: t("ui.config.err.not_object", { name: name || t("ui.config.err.entry") }) };
     // A value the fields cannot hold would be dropped on the way in, so the
     // paste is refused instead: `args` one per line, `env` and `headers` as
     // objects are the shapes the entry is written in.
-    if (server.args !== undefined && !Array.isArray(server.args)) return { error: `${name || "The entry"}: args must be a list` };
-    if (server.env !== undefined && !isObject(server.env)) return { error: `${name || "The entry"}: env must be an object` };
-    if (server.headers !== undefined && !isObject(server.headers)) return { error: `${name || "The entry"}: headers must be an object` };
+    if (server.args !== undefined && !Array.isArray(server.args)) return { error: t("ui.config.err.list", { name: name || t("ui.config.err.entry") }) };
+    if (server.env !== undefined && !isObject(server.env)) return { error: t("ui.config.err.object", { name: name || t("ui.config.err.entry") }) };
+    if (server.headers !== undefined && !isObject(server.headers)) return { error: t("ui.config.err.headers_object", { name: name || t("ui.config.err.entry") }) };
     servers.push({ name, fields: exposure && server.exposure === undefined ? { ...serverFields(name, server), exposure } : serverFields(name, server) });
   }
   return { servers };
@@ -376,16 +377,16 @@ function without(hooks: Json, place: Place): Json {
  */
 export function writeHook(text: string, index: number | null, fields: HookFields): Written {
   const file = parseFile(text);
-  if (!file) return { error: "The file is not valid JSON — fix it in the JSON editor first" };
+  if (!file) return { error: t("ui.config.err.bad_json") };
   const command = fields.command.trim();
-  if (!command) return { error: "The hook needs a command to run" };
-  const timeout = positive(fields.timeout, "Timeout");
+  if (!command) return { error: t("ui.config.err.hook_command") };
+  const timeout = positive(fields.timeout, t("ui.config.field.timeout"));
   if (isObject(timeout)) return timeout as { error: string };
   const matcher = fields.event === "Stop" ? "" : fields.matcher.trim();
 
   let hooks = isObject(file.hooks) ? file.hooks : {};
   const place = index === null ? undefined : places(hooks)[index];
-  if (index !== null && !place) return { error: "This hook is no longer in the file — it was changed meanwhile" };
+  if (index !== null && !place) return { error: t("ui.config.err.hook_gone") };
 
   const old = place ? commandAt(hooks, place) : undefined;
   const { timeout: _t, ...kept } = isObject(old) ? old : { type: "command" };

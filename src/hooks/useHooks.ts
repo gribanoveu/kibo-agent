@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { hooksConfig, type HooksView, saveHooksConfig } from "../lib/agentHooks";
+import { errorText } from "../lib/i18n";
 
 /** The hooks file, re-read whenever the tab or the editor opens: it is the user's, and may change outside the app. */
 export function useHooks(visible: boolean) {
@@ -13,7 +14,7 @@ export function useHooks(visible: boolean) {
         setView(v);
         setError(null);
       },
-      (e) => setError(String(e)),
+      (e) => setError(errorText(e)),
     );
   }, [visible]);
 
@@ -24,7 +25,7 @@ export function useHooks(visible: boolean) {
       setError(null);
       return true;
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
       return false;
     }
   }, []);

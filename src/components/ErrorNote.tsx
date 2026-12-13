@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { CircleAlert, X } from "lucide-react";
 import "./ErrorNote.css";
 
@@ -9,7 +10,7 @@ export function ErrorNote({ message, onClose, className }: { message: string; on
         <CircleAlert size={16} />
       </span>
       <p className="error-note-text">{message}</p>
-      <button type="button" className="error-note-close" aria-label="Close" title="Close" onClick={onClose}>
+      <button type="button" className="error-note-close" aria-label={t("ui.common.close")} title={t("ui.common.close")} onClick={onClose}>
         <X size={14} />
       </button>
     </div>

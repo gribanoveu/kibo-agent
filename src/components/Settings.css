@@ -73,6 +73,13 @@
   font-family: var(--font-ui);
   font-size: var(--fs-sm);
   color: var(--text-dim);
+  /* A row, so a long name wraps inside itself and the info icon stays beside
+     it instead of orphaning on a line of its own. */
+  display: flex;
+  align-items: center;
+}
+.settings .info-tip {
+  flex: none;
 }
 /* A hint belongs to the field above it, so it starts under the control. */
 .settings-hint {

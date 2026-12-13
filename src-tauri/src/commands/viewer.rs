@@ -7,7 +7,9 @@
 //! being that window: a viewer reads the one file it was opened on, never a
 //! path the page names.
 
+use crate::domain::settings::UiLanguage;
 use crate::sync::lock;
+use crate::domain::ui_error::UiError;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -136,14 +138,16 @@ pub struct ViewerFile {
 
 /// The file this viewer was opened on: its name, for the title bar, and its text.
 #[tauri::command]
-pub async fn viewer_file(window: WebviewWindow, viewers: State<'_, Arc<Viewers>>) -> Result<ViewerFile, String> {
-    let path = viewers.file(window.label()).ok_or("this window has no file")?;
+pub async fn viewer_file(window: WebviewWindow, viewers: State<'_, Arc<Viewers>>) -> Result<ViewerFile, UiError> {
+    let path = viewers
+        .file(window.label())
+        .ok_or(crate::domain::viewer::ViewerError::NoFile)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let text = std::fs::read_to_string(&path).map_err(|e| UiError::internal(format!("{}: {e}", path.display())))?;
         Ok(ViewerFile { name: name_of(&path), text })
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(UiError::raw)?
 }
 
 /// The viewers' text size lives in the app directory, not in the webview's
@@ -160,14 +164,14 @@ struct ViewerSettings {
     text_scale: Option<f64>,
 }
 
-fn settings_path() -> Result<PathBuf, String> {
+fn settings_path() -> Result<PathBuf, UiError> {
     Ok(crate::infra::app_dir::ensure()?.join(SETTINGS))
 }
 
 /// The text size the viewers last had; `None` before any was set, or from a
 /// file that does not read.
 #[tauri::command]
-pub fn viewer_text_scale_get() -> Result<Option<f64>, String> {
+pub fn viewer_text_scale_get() -> Result<Option<f64>, UiError> {
     let settings = std::fs::read(settings_path()?)
         .ok()
         .and_then(|bytes| serde_json::from_slice::<ViewerSettings>(&bytes).ok())
@@ -175,14 +179,22 @@ pub fn viewer_text_scale_get() -> Result<Option<f64>, String> {
     Ok(settings.text_scale.filter(|s| TEXT_SCALES.contains(s)))
 }
 
+/// The interface language a viewer writes its own texts in: the same setting
+/// the main window reads. A settings file that does not read is `auto` — a
+/// README must open even with a damaged settings.json.
 #[tauri::command]
-pub fn viewer_text_scale_set(scale: f64) -> Result<(), String> {
+pub fn viewer_ui_language_get() -> UiLanguage {
+    crate::infra::settings_store::load().unwrap_or_default().ui_language
+}
+
+#[tauri::command]
+pub fn viewer_text_scale_set(scale: f64) -> Result<(), UiError> {
     if !TEXT_SCALES.contains(&scale) {
-        return Err(format!("text size {scale} is out of range"));
+        return Err(crate::domain::settings::SettingsError::TextScale { scale: scale.to_string() }.into());
     }
-    let json = serde_json::to_vec(&ViewerSettings { text_scale: Some(scale) }).map_err(|e| e.to_string())?;
+    let json = serde_json::to_vec(&ViewerSettings { text_scale: Some(scale) }).map_err(UiError::raw)?;
     let path = settings_path()?;
-    std::fs::write(&path, json).map_err(|e| format!("{}: {e}", path.display()))
+    std::fs::write(&path, json).map_err(|e| UiError::internal(format!("{}: {e}", path.display())))
 }
 
 #[cfg(test)]
@@ -215,6 +227,17 @@ mod tests {
             assert_eq!(viewer_text_scale_get().unwrap(), None);
             std::fs::write(settings_path().unwrap(), b"not json").unwrap();
             assert_eq!(viewer_text_scale_get().unwrap(), None);
+        });
+    }
+
+    #[test]
+    fn the_viewer_reads_the_interface_language_and_defaults_on_a_broken_file() {
+        crate::testing::with_app_dir("viewer-ui-language", || {
+            assert_eq!(viewer_ui_language_get(), UiLanguage::Auto);
+            crate::infra::settings_store::update(|s| s.ui_language = UiLanguage::Russian).unwrap();
+            assert_eq!(viewer_ui_language_get(), UiLanguage::Russian);
+            std::fs::write(crate::infra::settings_store::path().unwrap(), b"not json").unwrap();
+            assert_eq!(viewer_ui_language_get(), UiLanguage::Auto);
         });
     }
 

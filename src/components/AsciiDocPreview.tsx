@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ComponentProps, type MouseEvent } from "react";
 import { openExternal } from "../lib/window";
+import { t } from "../lib/i18n";
 import type { Element as HastElement, Nodes } from "hast";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { createPortal } from "react-dom";
@@ -13,6 +14,7 @@ import { plantumlSvg } from "../lib/plantuml";
 import { highlight, type Token } from "../lib/highlight";
 import { DiagramView } from "./DiagramView";
 import "./AsciiDocPreview.css";
+import { errorText } from "../lib/i18n";
 
 // The classes asciidoctor marks its blocks with that the look is drawn by
 // (AsciiDocPreview.css), or that are read below — and no others: the window's
@@ -47,7 +49,7 @@ function Diagram({ source }: { source: string }) {
     let current = true;
     plantumlSvg(source).then(
       (done) => current && setSvg(done),
-      (e) => current && setError(String(e)),
+      (e) => current && setError(errorText(e)),
     );
     return () => {
       current = false;
@@ -58,8 +60,8 @@ function Diagram({ source }: { source: string }) {
     const src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
     return (
       <>
-        <button type="button" className="adoc-diagram" title="Open larger" onClick={() => setLarge(true)}>
-          <img alt="PlantUML diagram" src={src} />
+        <button type="button" className="adoc-diagram" title={t("ui.asciidoc.open_larger")} onClick={() => setLarge(true)}>
+          <img alt={t("ui.asciidoc.diagram_alt")} src={src} />
         </button>
         {/* Out of the document, whose styles would reach into it. */}
         {large && createPortal(<DiagramView src={src} onClose={() => setLarge(false)} />, document.body)}
@@ -68,7 +70,7 @@ function Diagram({ source }: { source: string }) {
   }
   return (
     <div className="listingblock">
-      {error && <div className="title">Could not draw the diagram: {error}</div>}
+      {error && <div className="title">{t("ui.asciidoc.diagram", { reason: error })}</div>}
       <pre>{source}</pre>
     </div>
   );
@@ -121,22 +123,22 @@ const components = {
     node && [node.properties.className].flat().includes("plantuml") ? <Diagram source={text(node).replace(/^\n+|\n+$/g, "")} /> : <div {...props} />,
 };
 
-const readFile = (path: string) => fileView({ path, side: "worktree" }).then((view) => view.new);
+const readFile = (workspace: string | null) => (path: string) => fileView({ path, side: "worktree" }, workspace).then((view) => view.new);
 
-/** An AsciiDoc file of the open folder as it renders, with its includes put in. */
-export function AsciiDocPreview({ text, path }: { text: string; path: string }) {
+/** An AsciiDoc file of the folder `workspace` names as it renders, with its includes put in. */
+export function AsciiDocPreview({ text, path, workspace }: { text: string; path: string; workspace: string | null }) {
   const [html, setHtml] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let current = true;
-    asciidocHtml(text, path, readFile).then(
+    asciidocHtml(text, path, readFile(workspace)).then(
       (done) => current && (setHtml(done), setError(null)),
-      (e) => current && setError(String(e)),
+      (e) => current && setError(errorText(e)),
     );
     return () => {
       current = false;
     };
-  }, [text, path]);
+  }, [text, path, workspace]);
   const content = useMemo(
     () => html !== null && toJsxRuntime(sanitize(fromParse5(parseFragment(html)), schema), { Fragment, jsx, jsxs, components, passNode: true }),
     [html],
@@ -151,7 +153,7 @@ export function AsciiDocPreview({ text, path }: { text: string; path: string }) 
     else if (/^(https?:|mailto:)/i.test(href)) void openExternal(href);
   };
 
-  if (error) return <div className="file-viewer-note">Could not render: {error}</div>;
+  if (error) return <div className="file-viewer-note">{t("ui.asciidoc.render", { reason: error })}</div>;
   return (
     <div className="adoc" onClick={follow}>
       {content}

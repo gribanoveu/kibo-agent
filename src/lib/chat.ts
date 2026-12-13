@@ -1,9 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { MessageKey } from "./i18n";
+import type { ProcessInfo } from "./processes";
+import type { WokenSubject } from "./chatTurnReducer";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri, requireBackend } from "./backend";
 import type { ImagePart } from "./images";
 import type { McpAnswer, McpQuestion } from "./mcp";
-import type { ProcessInfo } from "./processes";
+import { errorText, isUiError, rawError, type UiError } from "./i18n";
 
 // One typed wrapper per command. Components and hooks call these, never
 // `invoke` directly — the command names and payload shapes live here and
@@ -36,6 +39,8 @@ export type PendingToolCall = {
   requiresConfirmation: boolean;
   /** Why it asks although its tool is always allowed — `rewrites a remote (git push --force)`. */
   reason?: string | null;
+  /** The note the model is owed for a repaired argument; the checkpoint carries it back. */
+  note?: string | null;
 };
 
 /** The whole state of a paused turn. Sent back untouched — see `chat_resume`. */
@@ -59,6 +64,16 @@ export type ChatUsage = {
   cachedTokens?: number;
 };
 
+/** Why the shared prefix was paid for again, as far as the backend's
+    request marker can say — the notice's answer to "why did the cache
+    miss". Mirrors `domain::request_marker::MissCause`. `history.from` is
+    0-based; the notice shows it 1-based. */
+export type MissCause =
+  | { kind: "system" }
+  | { kind: "tools" }
+  | { kind: "history"; from: number; of: number }
+  | { kind: "unchanged" };
+
 export type TurnResult = {
   text: string;
   reasoning?: string;
@@ -77,10 +92,32 @@ export type Outcome =
   | { status: "pendingApproval"; value: Checkpoint }
   | { status: "cancelled"; value: TurnResult };
 
+/** What a failed turn hands back: the history as of its last completed
+    round — every call answered, valid to send on — with its checklist and
+    plan. Mirrors `domain::turn::TurnRecovery`. */
+export type TurnRecovery = { history: LlmMessage[]; todos: Task[]; plan: string | null };
+
+/** A turn that failed with work to keep. Mirrors `domain::turn::TurnFailure`. */
+export type TurnFailure = { message: UiError; recovery?: TurnRecovery };
+
+/**
+ * Reads a `startChat`/`resumeChat` rejection: the failure itself (a refused
+ * start, a closed folder) or a failed turn with work to keep. Anything else —
+ * a string, an Error — reads as its message with nothing to keep.
+ */
+export function asTurnFailure(e: unknown): TurnFailure {
+  if (isUiError(e)) return { message: e };
+  if (typeof e === "object" && e !== null && !(e instanceof Error) && isUiError((e as TurnFailure).message)) {
+    return e as TurnFailure;
+  }
+  return { message: rawError(errorText(e)) };
+}
+
 export type OutputStream = "stdout" | "stderr";
 
 /** One event from a running turn. Flat: `type` picks the branch. */
 export type TurnEvent = { turnId: string; seq: number; round: number; targetId?: string | null } & (
+  | { type: "approvalMode"; payload: { mode: ApprovalMode } }
   | { type: "delta"; payload: { delta: string } }
   | { type: "reasoning"; payload: { delta: string } }
   | { type: "retrying"; payload: { attempt: number; maxAttempts: number; delaySeconds: number } }
@@ -88,7 +125,6 @@ export type TurnEvent = { turnId: string; seq: number; round: number; targetId?:
   | { type: "historyCompacting" }
   | { type: "historyCompacted"; payload: { folded: number } }
   | { type: "hookFeedback"; payload: { event: string; message: string; blocked: boolean } }
-  | { type: "processesEnded"; payload: { processes: ProcessInfo[] } }
   | { type: "loopReminded"; payload: { tool: string; failing: boolean } }
   // Carries the budget note; it lands on the review card's own output, not here.
   | { type: "wrapUpReminded"; payload: { rounds: number; tokens: number; text: string } }
@@ -100,8 +136,10 @@ export type TurnEvent = { turnId: string; seq: number; round: number; targetId?:
   | { type: "commandOutput"; payload: { id: string; stream: OutputStream; chunk: string } }
   | { type: "mcpQuestion"; payload: { id: string; call: string; server: string; question: McpQuestion } }
   | { type: "mcpQuestionClosed"; payload: { id: string; action: McpAnswer["action"] } }
-  | { type: "contextUsage"; payload: ChatUsage }
+  | { type: "contextUsage"; payload: ChatUsage & { cause?: MissCause } }
   | { type: "contextEstimate"; payload: ContextUsage }
+  /** A turn the app is about to start on its own: something it left running has finished. `turnId` is the turn's, `chatId` the chat it belongs to, `subject` what finished, and `processes` are the ended processes — a card of each is drawn under the notice. */
+  | { type: "turnStarted"; payload: { chatId: string; subject: WokenSubject; count: number; processes: ProcessInfo[] } }
 );
 
 /**
@@ -113,9 +151,36 @@ export const CHAT_TURN_EVENT = "chat:turn-event";
 
 // ------------------------------------------------------------- the commands
 
-export async function openWorkspace(path: string, keepRunning = false): Promise<string> {
+/** An open folder. Mirrors `commands::workspace::OpenFolder`. */
+export type OpenFolder = {
+  path: string;
+  active: boolean;
+  /** The main checkout, when the folder is a linked worktree of it. */
+  worktreeOf: string | null;
+};
+
+/** Adds a folder to the open set and makes it active; nothing of the folder active before stops (F-8). */
+export async function addWorkspace(path: string): Promise<string> {
   requireBackend();
-  return invoke<string>("workspace_open", { path, keepRunning });
+  return invoke<string>("workspace_add", { path });
+}
+
+/** At launch, reopens the folders open last time; answers the active one — the folder of the chat viewed last (F-8.8). */
+export async function restoreWorkspaces(): Promise<string | null> {
+  requireBackend();
+  return invoke<string | null>("workspaces_restore");
+}
+
+/** Closes an open folder: out of the open set, its processes, terminals and index stopped. Refused while a turn runs in it (F-8). */
+export async function closeWorkspace(path: string): Promise<void> {
+  requireBackend();
+  return invoke("workspace_close", { path });
+}
+
+/** The folders open in the window, the last added first. */
+export async function listWorkspaces(): Promise<OpenFolder[]> {
+  if (!inTauri()) return [];
+  return invoke<OpenFolder[]>("workspaces_list");
 }
 
 export async function currentWorkspace(): Promise<string | null> {
@@ -123,16 +188,16 @@ export async function currentWorkspace(): Promise<string | null> {
   return invoke<string | null>("workspace_current");
 }
 
-/** The branch checked out in the open folder; `null` outside a repository. */
-export async function currentBranch(): Promise<string | null> {
+/** The branch checked out in the folder `workspace` names; `null` outside a repository. */
+export async function currentBranch(workspace: string | null): Promise<string | null> {
   if (!inTauri()) return null;
-  return invoke<string | null>("workspace_branch");
+  return invoke<string | null>("workspace_branch", { workspace });
 }
 
-/** The main working tree when the open folder is a git worktree of it; `null` otherwise. */
-export async function worktreeOf(): Promise<string | null> {
+/** The main working tree when the folder `workspace` names is a git worktree of it; `null` otherwise. */
+export async function worktreeOf(workspace: string | null): Promise<string | null> {
   if (!inTauri()) return null;
-  return invoke<string | null>("workspace_worktree_of");
+  return invoke<string | null>("workspace_worktree_of", { workspace });
 }
 
 /** Folders opened lately that still exist, the last one first. */
@@ -158,13 +223,13 @@ export async function forgetWorkspace(path: string): Promise<void> {
  */
 export const INDEX_EVENT = "workspace-index:event";
 
-/** One report of a sync. `root` is the string `openWorkspace` returned. */
+/** One report of a sync. `root` is the string `addWorkspace` returned. */
 export type IndexEvent = { root: string } & (
   | { kind: "syncStarted" }
   | { kind: "keywordsReady"; indexed: number; unchanged: number; removed: number; skipped: number }
   | { kind: "embeddingProgress"; done: number; total: number }
   | { kind: "syncFinished"; embedded: number; embeddingError: string | null }
-  | { kind: "failed"; error: string }
+  | { kind: "failed"; error: UiError }
 );
 
 /** The index as it stands, for a window that was not listening when the sync began. */
@@ -176,9 +241,10 @@ export type IndexSnapshot = {
   embeddingError: string | null;
 };
 
-export async function indexStatus(): Promise<IndexSnapshot | null> {
+/** `workspace`'s index — each open folder keeps its own. */
+export async function indexStatus(workspace: string): Promise<IndexSnapshot | null> {
   if (!inTauri()) return null;
-  return invoke<IndexSnapshot | null>("workspace_index_status");
+  return invoke<IndexSnapshot | null>("workspace_index_status", { workspace });
 }
 
 /** Every folder's index events: a sync can outlive its folder being open. */
@@ -195,9 +261,11 @@ export async function startChat(
   messages: LlmMessage[],
   todos: Task[] = [],
   plan: string | null = null,
+  /** The folder a new chat was typed in; ignored once the chat is saved or its turn has started. */
+  workspace: string | null = null,
 ): Promise<Outcome> {
   requireBackend();
-  return invoke<Outcome>("chat_start", { turnId, chatId, messages, todos, plan });
+  return invoke<Outcome>("chat_start", { turnId, chatId, messages, todos, plan, workspace });
 }
 
 /**
@@ -260,25 +328,30 @@ export async function cancelSteer(id: string, chatId: string): Promise<boolean> 
   return invoke<boolean>("chat_cancel_steer", { id, chatId });
 }
 
-export async function alwaysAllow(tool: string): Promise<void> {
+/** "Always allow" from a card of a turn in `chatId`: it holds in that chat's folder only. */
+export async function alwaysAllow(tool: string, chatId: string): Promise<void> {
   requireBackend();
-  return invoke<void>("approval_always_allow", { tool });
+  return invoke<void>("approval_always_allow", { tool, chatId });
 }
+
+/** The composer's chip: Ask, Auto or Full access for the turns from now on. */
+export type ApprovalMode = "ask" | "auto" | "full";
 
 /**
- * Ask or Auto for the turns from now on, remembered for `chatId` or for the
- * open folder — whichever Settings says. A chat not saved yet (`null`) is
- * remembered when it first is.
+ * Ask, Auto or Full access for the turns from now on. Full access holds in
+ * the chat's folder until the chat or the folder changes, and is remembered
+ * nowhere; Ask and Auto are remembered for `chatId` or for the open folder —
+ * whichever Settings says.
  */
-export async function setUnattended(unattended: boolean, chatId: string | null = null): Promise<void> {
+export async function setApprovalMode(mode: ApprovalMode, chatId: string | null = null): Promise<void> {
   requireBackend();
-  return invoke<void>("approval_set_unattended", { unattended, chatId });
+  return invoke<void>("approval_set_mode", { mode, chatId });
 }
 
-/** Puts back what was chosen for this chat or folder, and says whether it is Auto. */
-export async function restoreUnattended(chatId: string | null): Promise<boolean> {
+/** Puts back what was chosen for this chat or folder, and says which mode it is. */
+export async function restoreApprovalMode(chatId: string | null): Promise<ApprovalMode> {
   requireBackend();
-  return invoke<boolean>("approval_restore", { chatId });
+  return invoke<ApprovalMode>("approval_restore", { chatId });
 }
 
 /** Where Ask/Auto is remembered: each chat its own, or one for the folder. */
@@ -317,6 +390,9 @@ export type ContextUsage = {
   limit: number | null;
   /** The total at which a pass starts happening on its own. */
   compactsAt: number | null;
+  /** The total is the provider's own count for the last request plus what was
+   * added since, not an estimate from the text — the meter names its source. */
+  anchored?: boolean;
 };
 
 export async function contextUsage(chatId: string, messages: LlmMessage[]): Promise<ContextUsage> {
@@ -328,9 +404,9 @@ export async function contextUsage(chatId: string, messages: LlmMessage[]): Prom
 export type ConversationMode = "agent" | "analyst";
 
 /** The modes as the user sees them, in the composer's panel. The values are what `PickedMode` deserializes. */
-export const CONVERSATION_MODES: { value: ConversationMode; label: string; hint: string }[] = [
-  { value: "agent", label: "Agent", hint: "Reads, edits files and runs commands" },
-  { value: "analyst", label: "Analyst", hint: "Explains how the system works, from the code; edits nothing" },
+export const CONVERSATION_MODES: { value: ConversationMode; label: MessageKey; hint: MessageKey }[] = [
+  { value: "agent", label: "ui.mode.agent", hint: "ui.mode.agent.detail" },
+  { value: "analyst", label: "ui.mode.analyst", hint: "ui.mode.analyst.detail" },
 ];
 
 /**
@@ -369,6 +445,30 @@ export async function onTurnEvent(
   });
 }
 
+/** What the app offers before it starts a turn on its own: which chat, the turn's id, what finished, how many things ended, and the processes themselves. */
+export type TurnStarted = { chatId: string; turnId: string; subject: WokenSubject; count: number; processes: ProcessInfo[] };
+
+/**
+ * Subscribes to the turns the app starts on its own — something it left
+ * running has finished, and the agent is about to go on with what it was
+ * doing.
+ *
+ * The window that takes one over calls `adoptTurn` with the turn's id; one
+ * that does not is not waited for, and the turn runs without it.
+ */
+export async function onTurnStarted(handler: (started: TurnStarted) => void): Promise<UnlistenFn> {
+  if (!inTauri()) return () => {};
+  return listen<TurnEvent>(CHAT_TURN_EVENT, ({ payload }) => {
+    if (payload.type === "turnStarted") handler({ ...payload.payload, turnId: payload.turnId });
+  });
+}
+
+/** Takes over a turn the app started on its own, and answers when it ends, pauses or is stopped — as `startChat` does. */
+export async function adoptTurn(turnId: string): Promise<Outcome> {
+  requireBackend();
+  return invoke<Outcome>("chat_adopt_turn", { turnId });
+}
+
 /** What a tool call came back with, in any turn. */
 export type ToolResultEvent = Extract<TurnEvent, { type: "toolResult" }>["payload"];
 
@@ -397,7 +497,7 @@ export type FileDiffStats = {
 export type ToolPreview =
   | { kind: "diff"; path: string; diff: FileDiffStats }
   | { kind: "removes"; path: string; files: number }
-  | { kind: "command"; command: string; cwd: string }
+  | { kind: "command"; command: string; description?: string | null; cwd: string }
   /** A change to a cluster: where, what becomes of what, and what to know first. */
   | { kind: "change"; place: string; summary: string; notes: string[]; production?: boolean; diffs?: { title: string; diff: FileDiffStats }[] }
   | { kind: "failed"; reason: string }

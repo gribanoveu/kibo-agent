@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronRight, Folder, Square } from "lucide-react";
+import { ChevronRight, Folder, Square, TerminalSquare } from "lucide-react";
 import { processStatus, type ProcessView } from "../lib/processes";
+import { PageEmpty } from "./Page";
 import "./ProcessList.css";
+import { t } from "../lib/i18n";
 
 type Props = {
   processes: ProcessView[];
@@ -19,7 +21,7 @@ function Tail({ text }: { text: string }) {
   }, [text]);
   return (
     <pre ref={ref} className={`process-tail${text ? "" : " empty"}`}>
-      {text || "No output yet."}
+      {text || t("ui.process.no_output")}
     </pre>
   );
 }
@@ -38,12 +40,8 @@ export function ProcessList({ processes, error, onStop, focus = null }: Props) {
   }, [focus]);
 
   if (!processes.length) {
-    return (
-      <div className="process-list-empty">
-        {error ??
-          "No background processes. The agent starts one with runCommand in the background — a dev server, a watcher — and it runs until stopped."}
-      </div>
-    );
+    if (error) return <div className="process-list-error">{error}</div>;
+    return <PageEmpty icon={TerminalSquare}>{t("ui.process.empty")}</PageEmpty>;
   }
   return (
     <div className="process-list">
@@ -69,9 +67,9 @@ export function ProcessList({ processes, error, onStop, focus = null }: Props) {
                 <code className="process-command">{p.command}</code>
                 <div className="process-meta">
                   <span className="process-id">#{p.id}</span>
-                  <span className="process-cwd" title="Where it runs, from the open folder">
+                  <span className="process-cwd" title={t("ui.process.where")}>
                     <Folder size={11} aria-hidden />
-                    {p.cwd === "." ? "project root" : p.cwd}
+                    {p.cwd === "." ? t("ui.process.project_root") : p.cwd}
                   </span>
                   <span className="process-state">{processStatus(p.state)}</span>
                 </div>
@@ -80,14 +78,14 @@ export function ProcessList({ processes, error, onStop, focus = null }: Props) {
                 <button
                   type="button"
                   className="process-stop"
-                  title="Stop"
+                  title={t("ui.process.stop")}
                   onClick={(e) => {
                     e.stopPropagation();
                     onStop(p.id);
                   }}
                 >
                   <Square size={10} fill="currentColor" aria-hidden />
-                  Stop
+                  {t("ui.process.stop")}
                 </button>
               )}
               <ChevronRight className="process-chev" size={13} aria-hidden />

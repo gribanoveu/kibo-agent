@@ -42,6 +42,8 @@ pub const CONTENT_FIELDS: &[&str] = &[
     "output",
     // skill
     "instructions",
+    // pullRequestCreate's description
+    "body",
 ];
 
 pub const REDACTED: &str = "<redacted>";
@@ -77,6 +79,13 @@ pub struct ToolCallLogEntry {
     /// Unix milliseconds.
     pub ts_ms: i64,
     pub repo_root: String,
+    /// The chat and turn the call belongs to. The loop knows neither — the
+    /// adapter that wires `log_call` fills them in. Empty in a row written
+    /// before they were kept, and in a test's own entry.
+    #[serde(default)]
+    pub chat_id: String,
+    #[serde(default)]
+    pub turn_id: String,
     pub round: u32,
     pub provider_id: String,
     pub model: String,
@@ -221,6 +230,7 @@ mod tests {
         let process = || crate::domain::background::ProcessInfo {
             id: 1,
             command: "npm run dev".into(),
+            description: None,
             cwd: ".".into(),
             state: crate::domain::background::ProcessState::Running,
         };
@@ -253,7 +263,7 @@ mod tests {
                     path: path(),
                     edits: vec![FileEdit { old: LEAK.into(), new: LEAK.into() }],
                 })),
-                ToolResult::FileEdited { path: path(), diff: diff(), repeated_headings: vec![LEAK.into()] },
+                ToolResult::FileEdited { path: path(), diff: diff(), repeated_headings: vec![LEAK.into()], changed_since_read: false },
             ),
             ToolName::Delete => (None, ToolResult::FileDeleted { path: path(), diff: diff() }),
             ToolName::Move => (None, ToolResult::Moved { from: path(), to: path(), files: None }),
@@ -269,7 +279,7 @@ mod tests {
             ToolName::GitBlame => (None, ToolResult::GitBlame { path: path(), hunks: vec![], truncated: false }),
             ToolName::GitLog => (None, ToolResult::GitLog { path: path(), commits: vec![], truncated: false }),
             ToolName::RunCommand => (
-                Some(ToolCall::RunCommand(CommandRequest { command: "cargo test".into(), cwd: None, timeout_seconds: None, background: None })),
+                Some(ToolCall::RunCommand(CommandRequest { command: "cargo test".into(), description: None, cwd: None, timeout_seconds: None, background: None })),
                 ToolResult::CommandRan(CommandOutput {
                     stdout: LEAK.into(),
                     stderr: LEAK.into(),
@@ -300,10 +310,12 @@ mod tests {
                 Some(ToolCall::Remember(crate::domain::tools::RememberArgs { fact: "bench needs --release".into() })),
                 ToolResult::Remembered { already: false },
             ),
-            // The reason is the model's own words, shown on the button.
+            // The reason is the model's own words, shown on the button, and
+            // stays. The suggestion's text is content by field name — the
+            // audit log redacts it as grep's matches; the transcript keeps it.
             ToolName::Offer => (
-                Some(ToolCall::Offer(crate::domain::tools::OfferArgs { kind: crate::domain::tools::OfferKind::Review, reason: "the lock".into() })),
-                ToolResult::Offered { kind: crate::domain::tools::OfferKind::Review },
+                Some(ToolCall::Offer(crate::domain::tools::OfferArgs { kind: crate::domain::tools::OfferKind::Message, reason: "the lock".into(), text: LEAK.into() })),
+                ToolResult::Offered { kind: crate::domain::tools::OfferKind::Message },
             ),
             ToolName::ReportFinding => (
                 None,
@@ -359,7 +371,7 @@ mod tests {
                 ToolResult::Kube { text: LEAK.into(), summary: "1 object".into() },
             ),
             ToolName::Explore => (
-                Some(ToolCall::Explore(ExploreArgs { task: "where is X".into(), fork: false })),
+                Some(ToolCall::Explore(ExploreArgs { task: "where is X".into(), fork: false, background: false })),
                 ToolResult::Explored { text: LEAK.into(), agent: 1, tokens: Default::default() },
             ),
             // The range is the caller's own words; the report is the review's.
@@ -410,6 +422,46 @@ mod tests {
                 Some(ToolCall::Kafka(crate::domain::tools::KafkaArgs { op: crate::domain::tools::KafkaOp::Read, key: Some("user-1".into()), ..Default::default() })),
                 ToolResult::Kafka { text: LEAK.into(), summary: "3 messages".into() },
             ),
+            // What was asked is what the log is for, `{{token}}` written out; what came back goes as `text`.
+            ToolName::HttpEnvironment => (
+                Some(ToolCall::HttpEnvironment(crate::domain::tools::HttpEnvironmentArgs { environment: Some("Stage".into()) })),
+                ToolResult::HttpEnvironment { text: LEAK.into(), summary: "Stage · 3 requests".into() },
+            ),
+            ToolName::HttpSend => (
+                Some(ToolCall::HttpSend(crate::domain::tools::HttpSendArgs { request: "r1".into(), method: Some("GET".into()), path: Some("/orders".into()), ..Default::default() })),
+                ToolResult::HttpSend { text: LEAK.into(), summary: "200 · 12 ms".into() },
+            ),
+            // Which request was read is what the log is for; the request itself goes as `text`.
+            ToolName::HttpReadRequest => (
+                Some(ToolCall::HttpReadRequest(crate::domain::tools::HttpReadRequestArgs { request: "r1".into(), environment: Some("Stage".into()) })),
+                ToolResult::HttpReadRequest { text: LEAK.into(), summary: "Shop / Get one".into() },
+            ),
+            // Which request the case came from and where it went: what the log is for; the request goes as `text`.
+            ToolName::HttpSaveRequest => (
+                Some(ToolCall::HttpSaveRequest(crate::domain::tools::HttpSaveRequestArgs { from: "r1".into(), name: "No auth".into(), auth: Some("none".into()), ..Default::default() })),
+                ToolResult::HttpSaveRequest { text: LEAK.into(), summary: "Shop / Cases".into() },
+            ),
+            // Which request and script, and how its tests went: what the log is for; the report goes as `text`.
+            ToolName::HttpDraftScript => (
+                Some(ToolCall::HttpDraftScript(crate::domain::tools::HttpDraftScriptArgs { request: "r1".into(), listen: "test".into(), code: "pm.test('ok', () => {});".into(), ..Default::default() })),
+                ToolResult::HttpDraftScript { text: LEAK.into(), summary: "post-response · 2 passed".into() },
+            ),
+            // The branch asked about stays; the pull request read goes as `text`.
+            ToolName::PullRequestStatus => (
+                Some(ToolCall::PullRequestStatus(crate::domain::tools::PullRequestStatusArgs { branch: Some("release/1.2".into()) })),
+                ToolResult::PullRequest { text: LEAK.into(), summary: "#153 blocked".into() },
+            ),
+            // Where it went and under what title stay; the body is the model's
+            // prose about the code, as an edit's content is.
+            ToolName::PullRequestCreate => (
+                Some(ToolCall::PullRequestCreate(crate::domain::tools::PullRequestCreateArgs {
+                    title: "Fix it".into(),
+                    body: Some(LEAK.into()),
+                    target: Some("master".into()),
+                    draft: None,
+                })),
+                ToolResult::PullRequestCreated { id: 154, title: "Fix it".into(), from: "feature/x".into(), to: "master".into(), url: "https://u".into(), draft: false },
+            ),
             // A path and the page's name for its card: what the log is for.
             ToolName::Present => (
                 Some(ToolCall::Present(crate::domain::tools::PresentArgs { path: "index.html".into(), title: "Coffee shop".into() })),
@@ -418,7 +470,7 @@ mod tests {
             ToolName::ToolSearch => (
                 None,
                 ToolResult::ToolsFound {
-                    tools: vec![crate::domain::tools::FoundTool { name: "mcp__gh__get_file".into(), server: "gh".into(), description: "Reads".into() }],
+                    tools: vec![crate::domain::tools::FoundTool { name: "mcp__gh__get_file".into(), server: "gh".into(), description: "Reads".into(), parameters: serde_json::json!({"type": "object"}) }],
                 },
             ),
             ToolName::Mcp => (
@@ -484,14 +536,14 @@ mod tests {
 
     #[test]
     fn an_edit_that_did_not_apply_is_logged_without_its_text() {
-        let missing = ToolError::EditTextNotFound { text: LEAK.into(), nearest: Some((3, LEAK.into())) };
+        let missing = ToolError::EditTextNotFound { text: LEAK.into(), nearest: Some((3, vec![LEAK.into()])) };
         assert_eq!(redact_error(&missing), "edit text not found");
         assert!(!redact_error(&ToolError::EditTextAmbiguous(LEAK.into(), 3)).contains(LEAK));
         assert!(!redact_error(&ToolError::EditInsideWord(LEAK.into(), LEAK.into())).contains(LEAK));
         assert!(!redact_error(&ToolError::EditAlreadyApplied(LEAK.into())).contains(LEAK));
         let second = ToolError::InEdit { index: 2, of: 3, reason: Box::new(missing) };
         assert_eq!(redact_error(&second), "edit 2 of 3: edit text not found");
-        assert_eq!(redact_error(&ToolError::NotFound("src/a.rs".into())), "not found: src/a.rs");
+        assert_eq!(redact_error(&ToolError::NotFound("src/a.rs".into(), Vec::new())), "not found: src/a.rs");
     }
 
     #[test]

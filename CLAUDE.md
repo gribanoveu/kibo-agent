@@ -60,6 +60,32 @@ at the top of `services/agent_bench.rs`:
 cd src-tauri && AGENT_BENCH_API_KEY=… AGENT_BENCH_MODEL=… AGENT_BENCH_RUNS=3 cargo test --release agent_bench -- --ignored --nocapture
 ```
 
+A background helper has a live test too: asked for something it need not act on at once, a
+real model leaves it to a background `explore` and ends its turn; the helper answers; the
+app wakes the agent, which goes on with the answer. Nobody takes the offer, as when no
+window is open. The provider comes from the environment, as the agent bench's does
+(`AGENT_BENCH_API_KEY` and `AGENT_BENCH_MODEL` are required, `AGENT_BENCH_BASE_URL` is an
+OpenAI-compatible endpoint, DeepSeek by default); the key stays in the test process's
+memory — a thread of its own adds it to the request, so the app's credential store never
+sees it. Run it after touching `explore`'s description, `domain/wake.rs`,
+`services/wake.rs` or `commands/wake.rs`:
+
+```bash
+cd src-tauri && AGENT_BENCH_BASE_URL=https://api.deepseek.com AGENT_BENCH_MODEL=deepseek-flash AGENT_BENCH_API_KEY=… cargo test background_explore_live -- --ignored --nocapture
+```
+
+A background process has one beside it: asked to run something in the background and end its
+turn there, a real model makes the one `runCommand` call with `background: true` and stops;
+the process ends; the app wakes the agent with what it left — the exit code, the last of its
+output and the file the whole of it is in — and the woken turn answers. The provider is the
+same, and the turn runs unattended (the composer's Auto): no window asks for approval. Run
+it after touching a background process's end (`infra/background.rs`), `services/wake.rs`,
+`commands/wake.rs` or what `runCommand` and `readOutput` say about waiting:
+
+```bash
+cd src-tauri && AGENT_BENCH_BASE_URL=https://api.deepseek.com AGENT_BENCH_MODEL=deepseek-flash AGENT_BENCH_API_KEY=… cargo test background_process_live -- --ignored --nocapture
+```
+
 The Kubernetes role has one as well: a namespace with something wrong in it on the local
 cluster (OrbStack), a request, and a hidden check of the cluster and the answer —
 `src-tauri/bench/kube-tasks/`. The provider is the agent bench's (`AGENT_BENCH_*`). Run it
@@ -107,6 +133,35 @@ after touching `infra/kube_client.rs`:
 
 ```bash
 cd src-tauri && cargo test live_cluster -- --ignored --nocapture
+```
+
+The HTTP client's agent tool has a live test too: the API role, a real model, a
+local orders API with a bug planted in it (an order that does not exist answers 200, its
+spec says 404), and a hidden check — the answer says FAIL, the stand got that request
+with the right token, no write reached it, the token never reached the model. The
+provider is the agent bench's (`AGENT_BENCH_*`). Run it after touching `httpSend`,
+its description, or how a chat turn offers it:
+
+```bash
+cd src-tauri && AGENT_BENCH_API_KEY=… AGENT_BENCH_MODEL=… cargo test http_live -- --ignored --nocapture
+```
+
+The API role has a bench of its own: a stand in Python with a bug planted against its spec
+(or, for a task that asks for script drafts, one to write them against),
+the user's Postman environment and collection for it, and a hidden check of the answer, of
+what reached the stand and of what the model read — `src-tauri/bench/api-tasks/`. The
+provider is the agent bench's (`AGENT_BENCH_*`); the stands need `python3`. Run it after
+touching the role's prompt or an `http*` tool:
+
+```bash
+cd src-tauri && AGENT_BENCH_API_KEY=… AGENT_BENCH_MODEL=… AGENT_BENCH_RUNS=3 cargo test --release api_bench -- --ignored --nocapture --test-threads=1
+```
+
+Its tasks check themselves without a model — the reference turn passes, the untouched and
+the wrong ones fail. Run that after adding or changing a task:
+
+```bash
+cd src-tauri && cargo test api_fixtures -- --ignored --nocapture
 ```
 
 Recording a call has a live test on the real microphone and output: a few seconds with a
@@ -179,3 +234,7 @@ picking another, and `tauri dev` then fails with a blank window.
   how to rebuild it with `scripts/build-embedding-model.py`, and what to check after.
   The weights are Git LFS objects — `git lfs pull` after a clone, or the model tests
   fail with a message saying so.
+- `src/lib/layoutModel.ts` is generated: the letter-trigram model behind the wrong-layout
+  hint, trained on the Hunspell dictionaries in devDependencies. Rebuild it with
+  `bun scripts/build-layout-model.ts`, then run `bun test src/__tests__/layoutCorrection.test.ts`
+  — its corpus is what the threshold in `lib/layoutCorrection.ts` was tuned against.

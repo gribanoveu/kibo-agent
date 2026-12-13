@@ -3,14 +3,14 @@
 //!
 //! Started by `runCommand` with `background: true`, read with `readOutput`,
 //! stopped with `stopProcess` or from the Terminal tab. Each lives until it
-//! exits, is stopped, the workspace changes, or the app quits — not the turn:
+//! exits, is stopped, its folder is closed, or the app quits — not the turn:
 //! a dev server the agent started has to be there when the next message
-//! asks it something. Decisions in `docs/06-port-plan.md`, stage 7.
+//! asks it something.
 //!
 //! The port is here and the processes are in `infra::background`, because
 //! `ToolDeps` carries it and `domain` does not reach into `infra`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -18,8 +18,9 @@ use thiserror::Error;
 
 use crate::domain::command_exec::Shell;
 
-/// Running at once. A sixth start is refused with the list of what runs, so
-/// the model stops one rather than piling up servers on ports.
+/// Running at once in one folder. A sixth start is refused with the list of
+/// what runs there, so the model stops one rather than piling up servers on
+/// ports — another folder's are not its to stop, so they do not count.
 pub const MAX_RUNNING: usize = 5;
 /// Kept per process, newest last; what falls off the front is gone, and a
 /// read that missed it says so.
@@ -35,6 +36,11 @@ pub const TAIL_BYTES: usize = 8 * 1024;
 pub struct ProcessInfo {
     pub id: u32,
     pub command: String,
+    /// What the model said the command does — carried from the `runCommand`
+    /// call that started it, for the user reading the list and the ended
+    /// card. `None` for processes saved before the field, and for hooks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     /// Relative to the workspace, as it was asked for; `.` for the root.
     pub cwd: String,
     pub state: ProcessState,
@@ -46,7 +52,7 @@ pub enum ProcessState {
     Running,
     /// Ended on its own; `None` when a signal ended it.
     Exited { code: Option<i32> },
-    /// Stopped by `stopProcess`, the Terminal tab, or a workspace change.
+    /// Stopped by `stopProcess`, the Terminal tab, or its folder closing.
     Stopped,
 }
 
@@ -101,7 +107,50 @@ pub struct ProcessChanged {
     pub id: u32,
 }
 
-pub type ProcessEventSink = Arc<dyn Fn(ProcessChanged) + Send + Sync>;
+/// How a process of a chat ended, as far as telling the model goes. Its
+/// `ProcessState` cannot say it: `Stopped` is the model's own stop and a
+/// closing folder's as well, and none of those is news to the model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+    /// On its own; `None` when a signal ended it.
+    Exited(Option<i32>),
+    /// From the Terminal tab: the user stopped it.
+    StoppedByUser,
+}
+
+/// A process of a chat that ended — what a wake needs to tell the model.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcessEnded {
+    pub chat: String,
+    pub info: ProcessInfo,
+    pub ended: Ended,
+    /// The last of what it wrote.
+    pub tail: String,
+    /// Where the output is kept, when it could be written.
+    pub output_file: Option<PathBuf>,
+}
+
+/// The model read the end of a process of `chat` from `readOutput`: it knows,
+/// and a turn that says so would be a second telling of one end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcessRead {
+    pub chat: String,
+    pub id: u32,
+}
+
+/// What a process has to say outward.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProcessEvent {
+    /// Something about it changed: a signal to read the list again.
+    Changed(ProcessChanged),
+    /// One of a chat's ended, and how. A process outside a chat has nobody
+    /// to tell, and says nothing.
+    Ended(ProcessEnded),
+    /// The model read that end itself; nothing is to wake the chat about it.
+    Read(ProcessRead),
+}
+
+pub type ProcessEventSink = Arc<dyn Fn(ProcessEvent) + Send + Sync>;
 
 /// One of a process's streams, fed by whoever reads its pipe: `Some` for text
 /// read, `None` once the pipe is closed.
@@ -118,7 +167,16 @@ pub enum BackgroundError {
 }
 
 pub trait BackgroundProcesses: Send + Sync {
-    fn start(&self, shell: &Shell, command: &str, cwd: &Path, shown_cwd: &str) -> Result<ProcessInfo, BackgroundError>;
+    /// `description` is the call's own `description`, carried into the
+    /// [`ProcessInfo`] untouched — for showing, never for deciding.
+    fn start(
+        &self,
+        shell: &Shell,
+        command: &str,
+        description: Option<&str>,
+        cwd: &Path,
+        shown_cwd: &str,
+    ) -> Result<ProcessInfo, BackgroundError>;
 
     /// Takes over a `runCommand` still running at its timeout: it goes on as
     /// one of these, `backlog` — what it wrote so far — unread in its output.
@@ -128,6 +186,7 @@ pub trait BackgroundProcesses: Send + Sync {
         &self,
         child: std::process::Child,
         command: &str,
+        description: Option<&str>,
         shown_cwd: &str,
         backlog: &str,
     ) -> Result<(ProcessInfo, [Feed; 2]), BackgroundError>;
@@ -140,23 +199,6 @@ pub trait BackgroundProcesses: Send + Sync {
     fn stop(&self, id: u32) -> Result<ProcessInfo, BackgroundError>;
 
     fn list(&self) -> Vec<ProcessInfo>;
-
-    /// Processes that ended since the last call, each reported once — except
-    /// those `stop` was asked to end, which the asker already knows about.
-    fn take_ended(&self) -> Vec<ProcessInfo>;
-}
-
-/// What the model is told at the start of a round about processes that
-/// ended while it was not looking. `None` when there is nothing to say.
-pub fn ended_note(ended: &[ProcessInfo]) -> Option<String> {
-    if ended.is_empty() {
-        return None;
-    }
-    let lines: Vec<String> = ended.iter().map(|p| format!("- {}", p.describe())).collect();
-    Some(format!(
-        "[Background processes that ended since you last looked — readOutput has what they wrote:]\n{}",
-        lines.join("\n")
-    ))
 }
 
 /// Output kept for one process: the last [`MAX_BUFFER_BYTES`], with absolute
@@ -250,17 +292,10 @@ mod tests {
     }
 
     #[test]
-    fn ended_processes_are_told_one_line_each() {
-        let info = |id, state| ProcessInfo { id, command: format!("cmd{id}"), cwd: ".".into(), state };
-        assert_eq!(ended_note(&[]), None);
-        let note = ended_note(&[
-            info(1, ProcessState::Exited { code: Some(1) }),
-            info(2, ProcessState::Exited { code: None }),
-            info(3, ProcessState::Stopped),
-        ])
-        .unwrap();
-        assert!(note.ends_with(
-            "- #1 `cmd1` exited with code 1\n- #2 `cmd2` was ended by a signal\n- #3 `cmd3` was stopped"
-        ), "{note}");
+    fn a_buffer_keeps_only_what_it_is_told_to() {
+        let mut buffer = OutputBuffer::default();
+        buffer.push("one\n");
+        assert_eq!(buffer.tail(8), "one\n");
+        assert_eq!(buffer.tail(3), "ne\n");
     }
 }

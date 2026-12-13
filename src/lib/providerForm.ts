@@ -1,6 +1,7 @@
 // Pure pieces of the provider form: which models a search leaves, the known
 // providers, and what a certificate file holds.
 
+import { t, type MessageKey } from "./i18n";
 import type { ProviderKind } from "./settings";
 import catalog from "./providerCatalog.json";
 
@@ -67,14 +68,16 @@ export function pemFromBytes(bytes: Uint8Array): string {
  * own default: nothing is sent. Anything else (`max`, `minimal`, a token
  * budget) is still typed by hand in Settings.
  */
-export const EFFORTS: { value: string; label: string }[] = [
-  { value: "", label: "Default" },
-  { value: "low", label: "Low" },
-  { value: "medium", label: "Medium" },
-  { value: "high", label: "High" },
+export const EFFORTS: { value: string; label: MessageKey }[] = [
+  { value: "", label: "ui.effort.default" },
+  { value: "low", label: "ui.effort.low" },
+  { value: "medium", label: "ui.effort.medium" },
+  { value: "high", label: "ui.effort.high" },
 ];
 
-/** The levels to offer, with `current` added when it is one typed by hand — so it still shows as chosen. */
+/** The levels to offer, in the window's language, with `current` added when it is
+    one typed by hand — so it still shows as chosen. */
 export function effortOptions(current: string): { value: string; label: string }[] {
-  return EFFORTS.some((e) => e.value === current) ? EFFORTS : [...EFFORTS, { value: current, label: current }];
+  const levels = EFFORTS.map(({ value, label }) => ({ value, label: t(label) }));
+  return EFFORTS.some((e) => e.value === current) ? levels : [...levels, { value: current, label: current }];
 }

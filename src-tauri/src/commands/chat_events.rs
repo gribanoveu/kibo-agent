@@ -201,7 +201,15 @@ mod tests {
                 "commandOutput",
                 serde_json::json!("c1"),
             ),
+            (
+                ChatEventPayload::ApprovalMode { mode: crate::domain::tools::ApprovalMode::Full },
+                "approvalMode",
+                serde_json::Value::Null,
+            ),
         ];
+        // The mode crosses the wire as the word the chip shows.
+        let mode = on_the_wire(event(1, ChatEventPayload::ApprovalMode { mode: crate::domain::tools::ApprovalMode::Full }));
+        assert_eq!(mode["payload"]["mode"], "full");
 
         for (payload, expected_type, expected_id) in cases {
             let wire = on_the_wire(event(1, payload));

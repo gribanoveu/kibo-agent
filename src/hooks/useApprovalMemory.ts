@@ -1,25 +1,28 @@
 import { useEffect, useRef, useState } from "react";
-import { getRememberScope, type RememberScope, restoreUnattended, setRememberScope, setUnattended } from "../lib/chat";
+import { type ApprovalMode, getRememberScope, type RememberScope, restoreApprovalMode, setApprovalMode, setRememberScope } from "../lib/chat";
+import { errorText } from "../lib/i18n";
 
 /**
- * The composer's Ask/Auto, remembered per chat or per folder (Settings says
- * which), and put back whenever the chat, the folder or that choice changes.
+ * The composer's Ask / Auto / Full access, remembered per chat or per folder
+ * (Settings says which), and put back whenever the chat, the folder or that
+ * choice changes. Full access is never put back from memory: the backend
+ * keeps it for the chat it was turned on in, until the chat or folder changes.
  *
  * The backend holds and enforces it; this follows. `onRestoredAuto` is told
  * when Auto comes back on by itself — the next write happens without anyone
  * being asked, which is worth saying even when it was chosen long ago.
  */
 export function useApprovalMemory(chatId: string | null, folder: string | null, onRestoredAuto: () => void) {
-  const [unattended, setValue] = useState(false);
+  const [mode, setMode] = useState<ApprovalMode>("ask");
   const [remember, setRemember] = useState<RememberScope>("chat");
   // Read by the restore, which must not re-run each time the value moves.
-  const current = useRef(false);
+  const current = useRef<ApprovalMode>("ask");
   // Bumped by every restore and pick: a restore answered after the user
   // picked, or after the chat changed again, is stale and dropped.
   const seq = useRef(0);
-  const adopt = (auto: boolean) => {
-    current.current = auto;
-    setValue(auto);
+  const adopt = (next: ApprovalMode) => {
+    current.current = next;
+    setMode(next);
   };
 
   useEffect(() => {
@@ -28,25 +31,25 @@ export function useApprovalMemory(chatId: string | null, folder: string | null, 
 
   useEffect(() => {
     const mine = ++seq.current;
-    restoreUnattended(chatId).then(
-      (auto) => {
+    restoreApprovalMode(chatId).then(
+      (restored) => {
         if (mine !== seq.current) return;
-        if (auto && !current.current) onRestoredAuto();
-        adopt(auto);
+        if (restored === "auto" && current.current !== "auto") onRestoredAuto();
+        adopt(restored);
       },
       () => {},
     );
   }, [chatId, folder, remember]);
 
   /** Moves after the backend agreed; the reason on failure. */
-  const pick = async (next: boolean): Promise<string | null> => {
+  const pick = async (next: ApprovalMode): Promise<string | null> => {
     seq.current++;
     try {
-      await setUnattended(next, chatId);
+      await setApprovalMode(next, chatId);
       adopt(next);
       return null;
     } catch (e) {
-      return String(e);
+      return errorText(e);
     }
   };
 
@@ -56,9 +59,9 @@ export function useApprovalMemory(chatId: string | null, folder: string | null, 
       setRemember(next);
       return null;
     } catch (e) {
-      return String(e);
+      return errorText(e);
     }
   };
 
-  return { unattended, pick, remember, pickRemember };
+  return { mode, pick, remember, pickRemember };
 }

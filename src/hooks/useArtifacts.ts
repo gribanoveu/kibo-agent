@@ -1,3 +1,4 @@
+import type { MessageKey } from "../lib/i18n";
 import { useState } from "react";
 import { useLiveRead } from "./useLiveRead";
 import {
@@ -22,16 +23,19 @@ const TOP: Place = { kind: null, id: null, folder: "" };
 
 /** A row of the list where the page is; `id` is unique among its neighbours. */
 export type Row =
-  | { type: "kind"; id: string; kind: ArtifactKind; name: string; count: number }
+  | { type: "kind"; id: string; kind: ArtifactKind; name: MessageKey; count: number }
   | { type: "collection"; id: string; collection: Collection; name: string }
   | { type: "folder"; id: string; name: string; path: string; bytes: number }
   | { type: "file"; id: string; name: string; file: ArtifactFile };
 
-export const KIND_NAMES: Record<ArtifactKind, string> = { meetings: "Meetings", prototypes: "Prototypes" };
+export const KIND_NAMES: Record<ArtifactKind, MessageKey> = {
+  meetings: "ui.artifacts.kind.meetings",
+  prototypes: "ui.artifacts.kind.prototypes",
+};
 const KINDS = Object.keys(KIND_NAMES) as ArtifactKind[];
 
 /**
- * The Artifacts page's state (docs/38-artifacts.md): the collections, read
+ * The Artifacts page's state: the collections, read
  * while the page is on screen and again on `onCollectionsChanged` — never on a
  * timer — the open collection's files on `onArtifactsChanged`, and where the page is.
  * The page's own changes read again when they are done; so does a change to

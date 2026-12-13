@@ -56,7 +56,13 @@ mod tests {
             *seen.lock().unwrap(),
             [
                 serde_json::json!({ "root": "/a", "kind": "embeddingProgress", "done": 1, "total": 2 }),
-                serde_json::json!({ "root": "/b", "kind": "failed", "error": "no" }),
+                // A failure travels as the code the window translates, not as
+                // the English text the log keeps (`docs/65`, LC-5).
+                serde_json::json!({
+                    "root": "/b",
+                    "kind": "failed",
+                    "error": { "code": "raw", "params": { "detail": "no" }, "message": "no" },
+                }),
             ]
         );
     }

@@ -26,7 +26,7 @@ mock.module("@tauri-apps/api/core", () => ({
       for (const event of during) emit({ ...event, turnId: args.turnId as string });
       return (hold ?? Promise.resolve()).then(() => ({ status: stopped ? "cancelled" : "done", value: { text: "", truncated: false, todos: [], history: args.messages } }));
     }
-    if (command === "chat_load") return Promise.resolve(record);
+    if (command === "chat_load") return Promise.resolve({ record });
     return Promise.resolve(null);
   },
 }));

@@ -14,6 +14,8 @@ pub mod services;
 mod prototype_probe;
 mod sync;
 #[cfg(target_os = "macos")]
+mod menu;
+#[cfg(target_os = "macos")]
 mod window_frame;
 
 /// What of the window comes back. Not the frame: that is the config's
@@ -28,29 +30,6 @@ fn window_state() -> tauri_plugin_window_state::StateFlags {
     #[cfg(target_os = "macos")]
     let flags = flags & !(StateFlags::SIZE | StateFlags::POSITION);
     flags
-}
-
-/// The menu bar's Quit, given to the window to decide. The platform's own
-/// ends the app without asking it — tao has no `applicationShouldTerminate`
-/// — and the window saves the files typed into before it goes.
-#[cfg(target_os = "macos")]
-const QUIT: &str = "quit";
-
-/// Tauri's default menu, its app menu's last item, Quit, swapped for one that
-/// closes the window instead — which, the only one, ends the app.
-#[cfg(target_os = "macos")]
-fn app_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    use tauri::menu::{Menu, MenuItem, MenuItemKind};
-    let menu = Menu::default(app)?;
-    if let Some(MenuItemKind::Submenu(first)) = menu.items()?.into_iter().next() {
-        let items = first.items()?;
-        if let Some(MenuItemKind::Predefined(quit)) = items.last() {
-            let text = quit.text()?;
-            first.remove_at(items.len() - 1)?;
-            first.append(&MenuItem::with_id(app, QUIT, text, true, Some("CmdOrCtrl+Q"))?)?;
-        }
-    }
-    Ok(menu)
 }
 
 /// Brings the main window up — making it, from the config's entry
@@ -88,6 +67,8 @@ fn open_launch(app: &tauri::AppHandle, files: Vec<std::path::PathBuf>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // `{{$randomEmail}}` and the rest of Postman's dynamic variables, by Postman's own code.
+    domain::http_client::make_dynamic_with(infra::postman_dynamic::make);
     let builder = commands::meeting::register(commands::prototype::register(tauri::Builder::default()));
     // First, as the plugin requires: plugins start in the order they were
     // added, and a second launch must be turned away before anything else
@@ -135,9 +116,9 @@ pub fn run() {
         }
     });
     #[cfg(target_os = "macos")]
-    let builder = builder.menu(app_menu).on_menu_event(|app, event| {
+    let builder = builder.menu(menu::build).on_menu_event(|app, event| {
         use tauri::Manager;
-        if event.id() == QUIT {
+        if event.id() == menu::QUIT {
             // Viewers first: left open, they would keep the app running
             // after the main window closed.
             for (label, window) in app.webview_windows() {
@@ -163,10 +144,13 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         // "Done" and "waiting for you" when the window is in the background.
         .plugin(tauri_plugin_notification::init())
+        // The update's endpoint and installer: the strip's button downloads
+        // through it, and nothing else reaches it.
+        .plugin(commands::updates::plugin())
         // One resident piece of state, shared by every command that has to
         // reach a turn while it runs. `Arc` because a turn runs on a blocking
         // thread that outlives the command call that started it.
-        .manage(std::sync::Arc::new(commands::chat::AgentState::restored()))
+        .manage(std::sync::Arc::new(commands::agent_state::AgentState::restored()))
         // The questions MCP servers are waiting on the user for.
         .manage(std::sync::Arc::new(services::mcp_questions::McpQuestions::default()))
         .manage(std::sync::Arc::new(commands::plain_chat::PlainChatState::default()))
@@ -185,15 +169,9 @@ pub fn run() {
         // Tauri's to know: the resource directory of the installed app.
         .setup(|app| {
             use tauri::Manager;
-            // Background processes the agent started; they outlive turns.
-            // Here because what they report goes out through the app.
             // A chat's processes and helper runs are kept in `chats.db` as well,
             // so a chat reopened after a restart still lists them.
             let runs: std::sync::Arc<dyn domain::runs::RunLog> = std::sync::Arc::new(infra::run_store::RunStore);
-            app.manage(std::sync::Arc::new(infra::background::Processes::with_log(
-                commands::processes::process_event_sink(app.handle()),
-                std::sync::Arc::clone(&runs),
-            )));
             // The MCP servers, kept running between turns. Here because their
             // starts and ends go out through the app.
             app.manage(std::sync::Arc::new(services::mcp_servers::McpServers::new(
@@ -206,11 +184,40 @@ pub fn run() {
                 }),
                 commands::mcp::mcp_event_sink(app.handle()),
             )));
+            // The pull request strip's server reads and its watcher. Here
+            // because what changes goes out through the app.
+            app.manage(std::sync::Arc::new(services::pull_requests::PullRequests::new(
+                std::sync::Arc::new(infra::bitbucket_client::Bitbucket),
+                commands::pull_requests::pull_request_event_sink(app.handle()),
+            )));
             // Every `explore` run, for the Agents tab; the record outlives the run.
             app.manage(std::sync::Arc::new(domain::agents::Agents::with_log(
                 commands::agents::agent_event_sink(app.handle()),
+                std::sync::Arc::clone(&runs),
+            )));
+            // Helpers left running after their turn ended, and the thread
+            // that wakes a chat when one of them finishes. The app is what
+            // the executor starts a turn through; their folders stay busy
+            // meanwhile, which the state of turns is told here.
+            let offers = std::sync::Arc::new(commands::wake::Offers::default());
+            let port: std::sync::Arc<dyn domain::wake::WakePort> = std::sync::Arc::new(commands::wake::AppWake::new(
+                app.handle().clone(),
+                app.state::<std::sync::Arc<commands::agent_state::AgentState>>().inner().clone(),
+                std::sync::Arc::clone(&offers),
+            ));
+            let wake = std::sync::Arc::new(services::wake::Wake::new(port)?);
+            let helpers = std::sync::Arc::new(services::llm_chat::background_helpers::BackgroundHelpers::new(Some(std::sync::Arc::clone(&wake))));
+            app.state::<std::sync::Arc<commands::agent_state::AgentState>>().attach_helpers(std::sync::Arc::clone(&helpers));
+            app.manage(helpers);
+            // Background processes the agent started; they outlive turns.
+            // Here because what they report goes out through the app, and
+            // because their ends wake the chat that started them.
+            app.manage(std::sync::Arc::new(infra::background::Processes::with_log(
+                commands::processes::process_event_sink(app.handle(), std::sync::Arc::clone(&wake)),
                 runs,
             )));
+            app.manage(wake);
+            app.manage(offers);
             // The Assistant's board, for its `board` tool and the Board page.
             app.manage(std::sync::Arc::new(infra::board_store::Board::in_app_dir(
                 commands::board::board_event_sink(app.handle()),
@@ -219,6 +226,17 @@ pub fn run() {
             app.manage(std::sync::Arc::new(infra::terminal::Terminals::new(
                 commands::terminal::terminal_event_sink(app.handle()),
             )));
+            // The update the strip offers and the plugin behind it. Off in a
+            // dev build: its product name is the release's, and it has no
+            // version of its own to be newer than.
+            app.manage(std::sync::Arc::new(services::app_update::AppUpdate::new(
+                std::sync::Arc::new(infra::updater::Plugin::new(commands::updates::updater_factory(app.handle()))),
+                commands::updates::update_event_sink(app.handle()),
+                !tauri::is_dev(),
+            )));
+            // Its six-hour clock, for a window left open all day.
+            let updates = app.state::<std::sync::Arc<services::app_update::AppUpdate>>().inner().clone();
+            updates.watch();
             let resources = app.path().resource_dir().ok();
             let model = infra::local_embeddings::LocalEmbeddings::new(
                 infra::local_embeddings::bundled_model_dir(resources.as_deref()),
@@ -247,6 +265,47 @@ pub fn run() {
             commands::prototype::prototype_assets,
             commands::prototype::prototype_asset_add,
             commands::prototype::prototype_asset_remove,
+            commands::http::http_send,
+            commands::http::http_response_last,
+            commands::http::http_response_save,
+            commands::http::http_collection_list,
+            commands::http::http_collection_new,
+            commands::http::http_collection_delete,
+            commands::http::http_request_save,
+            commands::http::http_script_save,
+            commands::http::http_item_add,
+            commands::http::http_item_rename,
+            commands::http::http_item_delete,
+            commands::http::http_item_move,
+            commands::http::http_item_shift,
+            commands::http::http_set,
+            commands::http::http_set_row_save,
+            commands::http::http_set_row_delete,
+            commands::http::http_set_key_rename,
+            commands::http::http_set_rename,
+            commands::http::http_set_delete,
+            commands::http::http_import,
+            commands::http::http_export_collection,
+            commands::http::http_export_environment,
+            commands::http::http_environment_list,
+            commands::http::http_environment_save,
+            commands::http::http_environment_delete,
+            commands::http::http_certs,
+            commands::http::http_cert_add,
+            commands::http::http_cert_delete,
+            commands::http::http_cert_export,
+            commands::http::http_cert_fetch,
+            commands::http::http_environment_secret,
+            commands::http::http_history_list,
+            commands::http::http_cookies,
+            commands::http::http_cookie_delete,
+            commands::http::http_cookies_clear,
+            commands::http::http_scripts,
+            commands::http::http_scripts_set,
+            commands::http::http_drafts,
+            commands::http::http_draft_apply,
+            commands::http::http_draft_reject,
+            commands::http::http_parse_curl,
             commands::artifacts::artifact_list,
             commands::artifacts::artifact_free_space,
             commands::artifacts::artifact_files,
@@ -256,10 +315,19 @@ pub fn run() {
             commands::artifacts::artifact_reveal,
             commands::viewer::viewer_text_scale_get,
             commands::viewer::viewer_text_scale_set,
-            commands::chat::workspace_open,
-            commands::chat::workspace_current,
-            commands::chat::workspace_branch,
-            commands::chat::workspace_worktree_of,
+            commands::viewer::viewer_ui_language_get,
+            commands::updates::app_update_status,
+            commands::updates::app_update_auto,
+            commands::updates::app_update_check,
+            commands::updates::app_update_download,
+            commands::updates::app_update_install,
+            commands::workspace::workspaces_restore,
+            commands::workspace::workspace_add,
+            commands::workspace::workspace_close,
+            commands::workspace::workspaces_list,
+            commands::workspace::workspace_current,
+            commands::workspace::workspace_branch,
+            commands::workspace::workspace_worktree_of,
             commands::git::git_changes,
             commands::git::git_totals,
             commands::git::git_stage,
@@ -277,12 +345,13 @@ pub fn run() {
             commands::files::file_write,
             commands::images::image_prepare,
             commands::images::image_prepare_file,
-            commands::chat::workspace_recent,
-            commands::chat::workspace_forget,
-            commands::chat::workspace_index_status,
+            commands::workspace::workspace_recent,
+            commands::workspace::workspace_forget,
+            commands::workspace::workspace_index_status,
             commands::chat::chat_start,
             commands::chat::chat_resume,
             commands::chat::chat_cancel,
+            commands::wake::chat_adopt_turn,
             commands::chat::chat_preview,
             commands::rewind::rewind_preview,
             commands::rewind::rewind_apply,
@@ -290,13 +359,13 @@ pub fn run() {
             commands::chat::chat_branch_summary,
             commands::chat::chat_steer,
             commands::chat::chat_cancel_steer,
-            commands::chat::approval_always_allow,
-            commands::chat::approval_set_unattended,
-            commands::chat::approval_restore,
-            commands::chat::approval_remember_get,
-            commands::chat::approval_remember_set,
-            commands::chat::chat_set_mode,
-            commands::chat::chat_mode,
+            commands::approval::approval_always_allow,
+            commands::approval::approval_set_mode,
+            commands::approval::approval_restore,
+            commands::approval::approval_remember_get,
+            commands::approval::approval_remember_set,
+            commands::approval::chat_set_mode,
+            commands::approval::chat_mode,
             commands::chat::next_prompt_log,
             commands::chat::next_prompt_sent,
             commands::chat::chat_context_usage,
@@ -313,9 +382,11 @@ pub fn run() {
             commands::chat_history::chat_list,
             commands::chat_history::chat_load,
             commands::chat_history::chat_save,
+            commands::chat_history::chat_journal_blocks,
             commands::chat_history::chat_move_to_worktree,
             commands::chat_history::chat_generate_title,
             commands::chat_history::chat_set_archived,
+            commands::chat_history::chat_model_set,
             commands::chat_history::chat_set_pinned,
             commands::chat_history::chat_group_list,
             commands::chat_history::chat_group_create,
@@ -342,6 +413,8 @@ pub fn run() {
             commands::settings::llm_debug_logging_set,
             commands::settings::llm_reply_language_set,
             commands::settings::llm_turn_limits_set,
+            commands::settings::ui_language_get,
+            commands::settings::ui_language_set,
             commands::settings::kube_settings_get,
             commands::settings::kubeconfig_save,
             commands::settings::kubeconfig_remove,
@@ -431,9 +504,25 @@ pub fn run() {
             commands::kafka::kafka_produce,
             commands::kafka::kafka_live_start,
             commands::kafka::kafka_live_stop,
+            commands::pull_requests::code_hosts,
+            commands::pull_requests::code_host_save,
+            commands::pull_requests::code_host_delete,
+            commands::pull_requests::code_host_detect,
+            commands::pull_requests::code_host_fetch_cert,
+            commands::pull_requests::pull_request,
+            commands::pull_requests::pull_request_create,
+            commands::pull_requests::pull_request_approve,
+            commands::pull_requests::pull_request_merge,
+            commands::pull_requests::pull_request_set_draft,
+            commands::pull_requests::pull_request_last,
+            commands::pull_requests::pull_request_git_changed,
+            commands::pull_requests::pull_request_watch,
+            commands::pull_requests::pull_request_unwatch,
             commands::mongo::mongo_connections,
             commands::mongo::mongo_connection_save,
             commands::mongo::mongo_connection_delete,
+            commands::mongo::mongo_disconnect,
+            commands::mongo::mongo_connection_string,
             commands::mongo::mongo_connection_test,
             commands::mongo::mongo_databases,
             commands::mongo::mongo_collections,

@@ -1,6 +1,7 @@
 import { Loader2, Mic, MicOff, Square } from "lucide-react";
 import { Dropdown } from "./Dropdown";
 import { DEFAULT_MIC, micOptions } from "../lib/meeting";
+import { t } from "../lib/i18n";
 import type { useDictation } from "../hooks/useDictation";
 import "./DictateButton.css";
 
@@ -16,8 +17,8 @@ export function DictateButton({ dictation }: { dictation: ReturnType<typeof useD
         <Icon size={button.look === "stop" ? 14 : 16} />
       </button>
       <Dropdown
-        title="Dictate from"
-        heading="Dictate from"
+        title={t("ui.dictate.from")}
+        heading={t("ui.dictate.from")}
         label={null}
         right
         value={microphone ?? DEFAULT_MIC}

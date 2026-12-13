@@ -1,3 +1,4 @@
+import { t, type PluralBase } from "../lib/i18n";
 import { Modal } from "./Modal";
 import type { WorktreeCheck } from "../lib/git";
 import "./WorktreeRemoveDialog.css";
@@ -21,21 +22,21 @@ export function WorktreeRemoveDialog({ asked, onConfirm, onClose }: Props) {
 
   return (
     <Modal
-      title={refused ? "This worktree has work in it" : "Remove this worktree?"}
+      title={refused ? t("ui.wt.refused") : t("ui.wt.title")}
       open={asked !== null}
       onClose={onClose}
       footer={
         refused ? (
           <button type="button" className="btn btn-ghost" onClick={onClose}>
-            Close
+            {t("ui.wt.close")}
           </button>
         ) : (
           <>
             <button type="button" className="btn btn-ghost" onClick={onClose}>
-              Cancel
+              {t("ui.common.cancel")}
             </button>
             <button type="button" className="btn btn-primary" onClick={onConfirm}>
-              Remove
+              {t("ui.wt.remove")}
             </button>
           </>
         )
@@ -43,46 +44,45 @@ export function WorktreeRemoveDialog({ asked, onConfirm, onClose }: Props) {
     >
       {asked && check && dirty && (
         <>
-          <p className="worktree-remove-text">Uncommitted changes would be lost with the folder:</p>
+          <p className="worktree-remove-text">{t("ui.wt.dirty.intro")}</p>
           <ul className="worktree-remove-paths">
             {check.dirty.map((path) => (
               <li key={path}>{path}</li>
             ))}
           </ul>
           <p className="worktree-remove-text">
-            Nothing was removed. Commit or discard them first — or ask the agent to.
+            {t("ui.wt.dirty.nothing")}
           </p>
         </>
       )}
       {asked && check && !dirty && loose && (
         <p className="worktree-remove-text">
-          {check.ownCommits} {check.ownCommits === 1 ? "commit is" : "commits are"} on no branch and would be lost.
-          Nothing was removed. Make a branch for them first — or ask the agent to.
+          {t("ui.wt.loose", { commits: t("ui.wt.commit" as PluralBase, { count: check.ownCommits }) })}
         </p>
       )}
       {asked && check && !refused && (
         <ul className="worktree-remove-facts">
           <li>
-            The folder <b>{folderName(asked.path)}</b>, a worktree of <b>{folderName(check.main)}</b>, is deleted.
+            {t("ui.wt.folder", { folder: folderName(asked.path), main: folderName(check.main) })}
           </li>
           <li>
             {check.chats === 0
-              ? "It has no chats."
-              : `${check.chats === 1 ? "Its chat is" : `Its ${check.chats} chats are`} deleted with it.`}
+              ? t("ui.wt.no_chats")
+              : t("ui.wt.chats" as PluralBase, { count: check.chats })}
           </li>
           {check.branch && (
             <li>
               {check.keepsBranch ? (
                 <>
-                  Branch <b>{check.branch}</b> is kept
+                  {t("ui.wt.branch_kept", { branch: check.branch })}
                   {check.ownCommits > 0
-                    ? ` — ${check.ownCommits} ${check.ownCommits === 1 ? "commit is" : "commits are"} only on it.`
-                    : " — it is not one Kibo made."}
+                    ? t("ui.wt.branch_kept.commits", {
+                        commits: t("ui.wt.commit" as PluralBase, { count: check.ownCommits }),
+                      })
+                    : t("ui.wt.branch_kept.not_made")}
                 </>
               ) : (
-                <>
-                  Branch <b>{check.branch}</b> is deleted — everything on it is on other branches too.
-                </>
+                <>{t("ui.wt.branch_deleted", { branch: check.branch })}</>
               )}
             </li>
           )}

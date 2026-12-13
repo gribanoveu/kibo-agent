@@ -10,6 +10,8 @@ use crate::domain::llm::{LlmMessage, LlmRole};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::ui_text::UiText;
+
 /// How far back a page may have been published or updated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -66,6 +68,55 @@ pub enum WebSearchError {
     /// the web, and a page must not be able to point the model at it.
     #[error("not fetched: {0}")]
     NotAllowed(String),
+}
+
+impl UiText for WebSearchError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::KeyRefused => "web_search.key_refused",
+            Self::RateLimited => "web_search.rate_limited",
+            Self::LimitReached(_) => "web_search.limit_reached",
+            Self::Refused(_) => "web_search.refused",
+            Self::Unavailable(_) => "web_search.unavailable",
+            Self::BadAnswer(_) => "web_search.bad_answer",
+            Self::PageStatus(_) => "web_search.page_status",
+            Self::PageUnavailable(_) => "web_search.page_unavailable",
+            Self::NotReadable(_) => "web_search.not_readable",
+            Self::NotAllowed(_) => "web_search.not_allowed",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::LimitReached(plan) => vec![("plan", plan.clone())],
+            Self::Refused(reason) | Self::Unavailable(reason) | Self::BadAnswer(reason) | Self::PageUnavailable(reason) | Self::NotReadable(reason) => {
+                vec![("reason", reason.clone())]
+            }
+            Self::PageStatus(status) => vec![("status", status.to_string())],
+            Self::NotAllowed(address) => vec![("address", address.clone())],
+            Self::KeyRefused | Self::RateLimited => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl WebSearchError {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        vec![
+            Self::KeyRefused,
+            Self::RateLimited,
+            Self::LimitReached("Researcher".into()),
+            Self::Refused("query too long".into()),
+            Self::Unavailable("connection refused".into()),
+            Self::BadAnswer("not JSON".into()),
+            Self::PageStatus(404),
+            Self::PageUnavailable("timeout".into()),
+            Self::NotReadable("no text".into()),
+            Self::NotAllowed("http://localhost:8080".into()),
+        ]
+    }
 }
 
 /// What the key has spent this billing cycle, and of how much — Settings'

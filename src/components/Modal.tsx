@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import "./Modal.css";
@@ -20,7 +21,10 @@ export function Modal({ title, open, onClose, children, footer, wide, full }: Pr
   const pressedOutside = useRef(false);
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => matches(e, "close") && onClose();
+    // A menu open in the dialog takes this Escape first, and says so by
+    // handling the event: the dialog takes the next one (Dropdown's is in the
+    // capture phase, so it always runs first).
+    const onKey = (e: KeyboardEvent) => matches(e, "close") && !e.defaultPrevented && onClose();
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onClose]);
@@ -36,7 +40,7 @@ export function Modal({ title, open, onClose, children, footer, wide, full }: Pr
       <div className={`modal${wide ? " wide" : ""}${full ? " full" : ""}`} role="dialog" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
-          <button className="modal-close" type="button" aria-label="Close" onClick={onClose}>
+          <button className="modal-close" type="button" aria-label={t("ui.common.close")} onClick={onClose}>
             <X size={14} />
           </button>
         </div>

@@ -19,7 +19,9 @@ use super::parse::parse_tool_call;
 use super::resolve::{resolve_existing, resolve_writable};
 use super::tools::edit_file::apply_edits;
 
-pub fn preview_tool_call(scope: &ToolScope, call: &LlmToolCall) -> ToolPreview {
+/// `worktree_base`: the branch this chat's worktree was cut from — where a
+/// pull request goes unless the call names another.
+pub fn preview_tool_call(scope: &ToolScope, call: &LlmToolCall, worktree_base: Option<&str>) -> ToolPreview {
     let parsed = match parse_tool_call(call) {
         Ok(parsed) => parsed,
         Err(e) => return ToolPreview::Failed { reason: e.to_string() },
@@ -68,11 +70,17 @@ pub fn preview_tool_call(scope: &ToolScope, call: &LlmToolCall) -> ToolPreview {
             match resolve_existing(scope, &cwd) {
                 Ok(_) => ToolPreview::Command {
                     command: request.command,
+                    description: request.description,
                     cwd,
                 },
                 Err(e) => ToolPreview::Failed { reason: e.to_string() },
             }
         }
+
+        ToolCall::HttpSend(args) => super::tools::http_send::preview(&args),
+        ToolCall::HttpSaveRequest(args) => super::tools::http_save_request::preview(&args),
+        // Where the pull request goes and what it says, from the folder alone.
+        ToolCall::PullRequestCreate(args) => super::tools::pull_request_create::preview(scope, &args, worktree_base),
 
         // Where that terminal is now is the user's doing, not a path of ours.
 
@@ -89,8 +97,8 @@ fn diff_preview(path: String, before: &str, after: &str) -> ToolPreview {
 }
 
 /// Exposed for the command layer, which has a whole paused round to describe.
-pub fn preview_round(scope: &ToolScope, calls: &[LlmToolCall]) -> Vec<ToolPreview> {
-    calls.iter().map(|call| preview_tool_call(scope, call)).collect()
+pub fn preview_round(scope: &ToolScope, calls: &[LlmToolCall], worktree_base: Option<&str>) -> Vec<ToolPreview> {
+    calls.iter().map(|call| preview_tool_call(scope, call, worktree_base)).collect()
 }
 
 #[cfg(test)]
@@ -110,7 +118,7 @@ mod tests {
 
     fn preview(root: &Path, name: &str, arguments: &str) -> ToolPreview {
         let scope = ToolScope::new(root).expect("scope");
-        preview_tool_call(&scope, &call(name, arguments))
+        preview_tool_call(&scope, &call(name, arguments), None)
     }
 
     fn diff(preview: ToolPreview) -> FileDiffStats {
@@ -118,6 +126,15 @@ mod tests {
             ToolPreview::Diff { diff, .. } => diff,
             other => panic!("expected a diff, got {other:?}"),
         }
+    }
+
+    /// The agent's card for a write to a stand: the call as written, no file in it.
+    #[test]
+    fn an_http_write_shows_the_call_as_written() {
+        let shown = preview(&temp_dir("preview-http"), "httpSend", r#"{"request":"w1","environment":"Stage","method":"POST","path":"/orders","body":"{}"}"#);
+        assert!(matches!(&shown, ToolPreview::Change { place, summary, .. } if place == "environment Stage" && summary == "request w1: POST /orders"), "{shown:?}");
+        let kept = preview(&temp_dir("preview-http"), "httpSaveRequest", r#"{"from":"w1","name":"Empty","folder":"Cases","body":"{}"}"#);
+        assert!(matches!(&kept, ToolPreview::Change { place, summary, .. } if place == "your HTTP collections, folder Cases" && summary == "\"Empty\" — request w1 as saved"), "{kept:?}");
     }
 
     #[test]
@@ -234,7 +251,28 @@ mod tests {
             shown,
             ToolPreview::Command {
                 command: "cargo test".to_string(),
+                description: None,
                 cwd: "crate".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn a_command_shows_the_models_own_words_beside_the_line() {
+        let root = temp_dir("preview-command-desc");
+
+        let shown = preview(
+            &root,
+            "runCommand",
+            r#"{"command":"python scripts/fix.py --apply","description":"regenerating the fixtures"}"#,
+        );
+
+        assert_eq!(
+            shown,
+            ToolPreview::Command {
+                command: "python scripts/fix.py --apply".to_string(),
+                description: Some("regenerating the fixtures".to_string()),
+                cwd: ".".to_string()
             }
         );
     }
@@ -269,6 +307,7 @@ mod tests {
                 call("readFile", r#"{"path":"a.rs"}"#),
                 call("writeFile", r#"{"path":"a.rs","content":"y\n"}"#),
             ],
+            None,
         );
 
         assert_eq!(shown.len(), 2);

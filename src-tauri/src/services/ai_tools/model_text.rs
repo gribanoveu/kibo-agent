@@ -43,14 +43,19 @@ pub fn for_model(result: &ToolResult) -> String {
             }
         }
         ToolResult::FileWritten { path, diff } => render_for_model("Wrote", path, diff, true),
-        ToolResult::FileEdited { path, diff, repeated_headings } if repeated_headings.is_empty() => {
-            render_for_model("Edited", path, diff, true)
+        ToolResult::FileEdited { path, diff, repeated_headings, changed_since_read } => {
+            let mut out = render_for_model("Edited", path, diff, true);
+            if *changed_since_read {
+                out.push_str("\n[the file changed on disk since you read it; the edit went into the text as it is now — read it again before changing more of it]");
+            }
+            if !repeated_headings.is_empty() {
+                out.push_str(&format!(
+                    "\n[warning: now more than once in the file — check the edit did not duplicate a section: {}]",
+                    repeated_headings.join(" | ")
+                ));
+            }
+            out
         }
-        ToolResult::FileEdited { path, diff, repeated_headings } => format!(
-            "{}\n[warning: now more than once in the file — check the edit did not duplicate a section: {}]",
-            render_for_model("Edited", path, diff, true),
-            repeated_headings.join(" | ")
-        ),
         // How much went, not the whole file read back.
         // With what went: the read it needed is gone after compaction, and
         // this is the only trace of an irreversible change.
@@ -89,14 +94,15 @@ pub fn for_model(result: &ToolResult) -> String {
         // The folder before the command: last, a `.` folder ran into the
         // sentence's own full stop.
         ToolResult::ProcessStarted(process) => format!(
-            "Started background process #{} in `{}`: `{}`. Read what it writes with readOutput.",
+            "Started background process #{} in `{}`: `{}`. Read what it writes with readOutput. When it ends, a new turn starts with what it left — end your turn rather than waiting for it in this one.",
             process.id, process.cwd, process.command
         ),
         // "Do not run it again" first: a model that took this for a failure
         // would start a second copy beside the first.
         ToolResult::CommandMoved { process, after_ms } => format!(
             "Still running{} — not killed: it goes on as background process #{}. Do not run it again. readOutput #{} \
-             has everything it wrote so far and what it writes next; you are told when it ends; stopProcess ends it.",
+             has everything it wrote so far and what it writes next; stopProcess ends it. When it ends, a new turn \
+             starts with what it left — end your turn rather than waiting for it in this one.",
             took(*after_ms),
             process.id,
             process.id
@@ -124,7 +130,10 @@ pub fn for_model(result: &ToolResult) -> String {
         ToolResult::Mcp { text } => text.clone(),
         ToolResult::Explored { text, .. } => text.clone(),
         ToolResult::Reviewed { findings, text, range, .. } => reviewed(findings, text, range),
-        ToolResult::Kube { text, .. } | ToolResult::Mongo { text, .. } | ToolResult::Kafka { text, .. } => text.clone(),
+        ToolResult::Kube { text, .. } | ToolResult::Mongo { text, .. } | ToolResult::Kafka { text, .. } | ToolResult::PullRequest { text, .. } | ToolResult::HttpEnvironment { text, .. } | ToolResult::HttpSend { text, .. } | ToolResult::HttpReadRequest { text, .. } | ToolResult::HttpSaveRequest { text, .. } | ToolResult::HttpDraftScript { text, .. } => text.clone(),
+        ToolResult::PullRequestCreated { id, title, from, to, url, draft } => {
+            crate::services::ai_tools::tools::pull_request_create::created_text(*id, title, from, to, url, *draft)
+        }
         ToolResult::WebResults { hits } => web_results(hits),
         ToolResult::WebPage { page } => web_page(page),
         ToolResult::ToolsFound { tools } => found_tools(tools),
@@ -135,7 +144,7 @@ pub fn for_model(result: &ToolResult) -> String {
     }
 }
 
-/// By column, a line a card: `c3 file the memory request (due 2026-11-01) — wlbuh`. The
+/// By column, a line a card: `T3 file the memory request (due 2026-11-01) — wlbuh`. The
 /// archive only as a count: it is the past, and up to a hundred lines of it.
 fn board(cards: &[crate::domain::board::Card]) -> String {
     use crate::domain::board::Column;
@@ -157,6 +166,11 @@ fn board(cards: &[crate::domain::board::Card]) -> String {
             let note = card.note.as_deref().map(|n| format!(" — {}", n.replace('\n', " "))).unwrap_or_default();
             let due = card.due.as_deref().map(|d| format!(" (due {d})")).unwrap_or_default();
             out.push_str(&format!("\n- {} {}{due}{note}", card.id, card.title));
+            // The user's remarks, each on a line under the card, with its day.
+            for comment in &card.comments {
+                let day = comment.at.get(..10).unwrap_or(&comment.at);
+                out.push_str(&format!("\n  - comment {day}: {}", comment.text.replace('\n', " ")));
+            }
         }
     }
     if archived > 0 {
@@ -165,16 +179,23 @@ fn board(cards: &[crate::domain::board::Card]) -> String {
     out
 }
 
-/// The full names, so the next round's declarations and the model's calls
-/// agree — and so `domain::mcp::loaded_tools` can read them back.
+/// The full names and the schemas: a found tool is never declared, so both
+/// arrive here and the call goes through `callTool`
+/// (`docs/69-tool-call-wrapper.md`, decision 3).
 fn found_tools(tools: &[crate::domain::tools::FoundTool]) -> String {
     if tools.is_empty() {
         return "No tool matched. Search with other words — the action and the thing it acts on — or a server's name."
             .to_string();
     }
-    let mut out = String::from("Declared to you from your next step on; call them as ordinary tools:");
+    // The schemas come with the result, not with the declaration: call the
+    // tool through `callTool`, arguments in the shape shown here.
+    let mut out = String::from(
+        "Found. Call one with `callTool`: {\"name\": \"<the name below>\", \"arguments\": {…the schema's shape…}}. The schema comes with it and stays here for the rest of the conversation:",
+    );
     for tool in tools {
-        out.push_str(&format!("\n- `{}` ({}): {}", tool.name, tool.server, tool.description));
+        out.push_str(&format!("\n\n### `{}` ({})\n{}\n", tool.name, tool.server, tool.description));
+        let schema = serde_json::to_string(&tool.parameters).unwrap_or_else(|_| "{}".to_string());
+        out.push_str(&format!("arguments schema: {schema}"));
     }
     out
 }
@@ -594,21 +615,34 @@ mod tests {
     #[test]
     fn the_board_reads_by_column_with_ids_and_notes_on_one_line() {
         use crate::domain::board::{Card, Column};
-        let card = |id: &str, title: &str, note: Option<&str>, column| Card { id: id.into(), title: title.into(), note: note.map(Into::into), due: None, column };
+        let card = |id: &str, title: &str, note: Option<&str>, column| Card { id: id.into(), title: title.into(), note: note.map(Into::into), due: None, column, comments: vec![], tags: vec![] };
         let cards = [
-            card("c1", "file the request", Some("wlbuh\n16 GB"), Column::Todo),
-            card("c2", "renew cert", None, Column::Done),
-            Card { due: Some("2026-11-01".into()), ..card("c3", "call the bank", None, Column::Todo) },
+            card("T1", "file the request", Some("wlbuh\n16 GB"), Column::Todo),
+            card("T2", "renew cert", None, Column::Done),
+            Card { due: Some("2026-11-01".into()), ..card("T3", "call the bank", None, Column::Todo) },
         ];
         assert_eq!(
             for_model(&ToolResult::Board { cards: cards.to_vec() }),
-            "The board, as the user sees it on the Board page:\n\nTo do:\n- c1 file the request — wlbuh 16 GB\n- c3 call the bank (due 2026-11-01)\n\nDone:\n- c2 renew cert"
+            "The board, as the user sees it on the Board page:\n\nTo do:\n- T1 file the request — wlbuh 16 GB\n- T3 call the bank (due 2026-11-01)\n\nDone:\n- T2 renew cert"
         );
         assert_eq!(for_model(&ToolResult::Board { cards: vec![] }), "The board is empty.");
+        // The user's remarks, under their card, with the day.
+        use crate::domain::board::Comment;
+        let commented = Card {
+            comments: vec![Comment { id: 1, text: "asked\nthe bank".into(), at: "2026-11-19T10:00:00Z".into() }],
+            ..card("T5", "call the bank", None, Column::Doing)
+        };
+        assert_eq!(
+            for_model(&ToolResult::Board { cards: vec![commented] }),
+            "The board, as the user sees it on the Board page:\n\nDoing:\n- T5 call the bank\n  - comment 2026-11-19: asked the bank"
+        );
+        // Tags are the user's own sorting, not shown to the model.
+        let tagged = Card { tags: vec!["bank".into()], ..card("T6", "renew card", None, Column::Todo) };
+        assert_eq!(for_model(&ToolResult::Board { cards: vec![tagged] }), "The board, as the user sees it on the Board page:\n\nTo do:\n- T6 renew card");
 
-        let old = card("c4", "renewed last year", None, Column::Archived);
+        let old = card("T4", "renewed last year", None, Column::Archived);
         let with_archive: Vec<Card> = cards.iter().cloned().chain([old.clone()]).collect();
-        assert!(for_model(&ToolResult::Board { cards: with_archive }).ends_with("- c2 renew cert\n\nArchived: 1 older finished cards, not listed."));
+        assert!(for_model(&ToolResult::Board { cards: with_archive }).ends_with("- T2 renew cert\n\nArchived: 1 older finished cards, not listed."));
         assert_eq!(for_model(&ToolResult::Board { cards: vec![old] }), "The board is empty; 1 finished cards are in its archive.");
     }
 
@@ -869,16 +903,17 @@ mod tests {
 
     #[test]
     fn a_moved_command_says_it_runs_on_and_is_not_to_be_run_again() {
-        let process = ProcessInfo { id: 2, command: "cargo test".into(), cwd: ".".into(), state: ProcessState::Running };
+        let process = ProcessInfo { id: 2, command: "cargo test".into(), description: None, cwd: ".".into(), state: ProcessState::Running };
         let text = for_model(&ToolResult::CommandMoved { process, after_ms: 120_000 });
         assert!(text.starts_with("Still running after 120.0 s — not killed: it goes on as background process #2. Do not run it again."), "{text}");
         assert!(text.contains("readOutput #2"), "{text}");
+        assert!(text.contains("end your turn rather than waiting for it in this one"), "{text}");
     }
 
     /// What the chat reads: the process's fields at the top, as a start has them.
     #[test]
     fn a_moved_command_is_sent_to_the_window_with_its_number() {
-        let process = ProcessInfo { id: 2, command: "cargo test".into(), cwd: ".".into(), state: ProcessState::Running };
+        let process = ProcessInfo { id: 2, command: "cargo test".into(), description: None, cwd: ".".into(), state: ProcessState::Running };
         let json = serde_json::to_value(ToolResult::CommandMoved { process, after_ms: 5 }).unwrap();
         assert_eq!(json["result"], "commandMoved");
         assert_eq!((json["id"].as_u64(), json["afterMs"].as_u64()), (Some(2), Some(5)));
@@ -888,17 +923,17 @@ mod tests {
     /// `is running in ..` read as a typo: the folder is not last any more.
     #[test]
     fn a_background_start_reads_as_a_sentence() {
-        let process = ProcessInfo { id: 1, command: "npm run dev".into(), cwd: ".".into(), state: ProcessState::Running };
+        let process = ProcessInfo { id: 1, command: "npm run dev".into(), description: None, cwd: ".".into(), state: ProcessState::Running };
         assert_eq!(
             for_model(&ToolResult::ProcessStarted(process)),
-            "Started background process #1 in `.`: `npm run dev`. Read what it writes with readOutput."
+            "Started background process #1 in `.`: `npm run dev`. Read what it writes with readOutput. When it ends, a new turn starts with what it left — end your turn rather than waiting for it in this one."
         );
     }
 
     /// Stopped now, or already over: the answer has to tell them apart.
     #[test]
     fn a_stop_says_whether_it_stopped_anything() {
-        let stopped = |state| for_model(&ToolResult::ProcessStopped(ProcessInfo { id: 1, command: "sleep 4".into(), cwd: ".".into(), state }));
+        let stopped = |state| for_model(&ToolResult::ProcessStopped(ProcessInfo { id: 1, command: "sleep 4".into(), description: None, cwd: ".".into(), state }));
         assert_eq!(stopped(ProcessState::Stopped), "#1 `sleep 4` was stopped, with everything it started.");
         assert_eq!(
             stopped(ProcessState::Exited { code: Some(0) }),
@@ -1052,7 +1087,7 @@ mod tests {
 
     #[test]
     fn a_process_read_says_how_it_stands_and_what_was_lost() {
-        let process = ProcessInfo { id: 3, command: "npm run dev".into(), cwd: ".".into(), state: ProcessState::Running };
+        let process = ProcessInfo { id: 3, command: "npm run dev".into(), description: None, cwd: ".".into(), state: ProcessState::Running };
         let shown = for_model(&ToolResult::ProcessOutput(ProcessOutput {
             process: process.clone(),
             output: "ready\n".into(),

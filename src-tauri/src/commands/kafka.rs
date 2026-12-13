@@ -1,4 +1,4 @@
-//! The Kafka page (`docs/54-kafka.md`), through `services::kafka`. No channel
+//! The Kafka page (`docs/80-kafka.md`), through `services::kafka`. No channel
 //! of its own yet: only the page changes what it shows, and each change
 //! answers with what it changed — the list of connections after a save, the
 //! topics after a search.
@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use tauri::State;
 
-use crate::domain::kafka::{Connection, ConnectionView, GroupList, LiveBatch, LiveSpec, ProduceSpec, Produced, ReadPage, ReadSpec, TopicDetail, TopicList};
+use crate::domain::ui_error::UiError;
+use crate::domain::kafka::{Connection, ConnectionView, GroupList, LiveBatch, LiveSink, LiveSpec, ProduceSpec, Produced, ReadPage, ReadSpec, TopicDetail, TopicList};
 use crate::infra::kafka_client::KafkaClients;
 use crate::services::kafka;
 use crate::services::kafka::KafkaLive;
@@ -18,12 +19,12 @@ type Clients<'a> = State<'a, Arc<KafkaClients>>;
 type Live<'a> = State<'a, Arc<KafkaLive>>;
 
 #[tauri::command]
-pub async fn kafka_connections() -> Result<Vec<ConnectionView>, String> {
+pub async fn kafka_connections() -> Result<Vec<ConnectionView>, UiError> {
     blocking(kafka::connections).await
 }
 
 #[tauri::command]
-pub async fn kafka_connection_save(connection: Connection, clients: Clients<'_>, live: Live<'_>) -> Result<Vec<ConnectionView>, String> {
+pub async fn kafka_connection_save(connection: Connection, clients: Clients<'_>, live: Live<'_>) -> Result<Vec<ConnectionView>, UiError> {
     let clients = clients.inner().clone();
     // Reads of the old settings would keep reporting the old cluster under the
     // new ones: they end with the change.
@@ -32,7 +33,7 @@ pub async fn kafka_connection_save(connection: Connection, clients: Clients<'_>,
 }
 
 #[tauri::command]
-pub async fn kafka_connection_delete(id: String, clients: Clients<'_>, live: Live<'_>) -> Result<Vec<ConnectionView>, String> {
+pub async fn kafka_connection_delete(id: String, clients: Clients<'_>, live: Live<'_>) -> Result<Vec<ConnectionView>, UiError> {
     let clients = clients.inner().clone();
     // Its reads end with it: a consumer holding a cluster the user just deleted
     // from this computer is not something to leave behind.
@@ -42,7 +43,7 @@ pub async fn kafka_connection_delete(id: String, clients: Clients<'_>, live: Liv
 
 /// What the broker says about itself.
 #[tauri::command]
-pub async fn kafka_connection_check(id: String, clients: Clients<'_>) -> Result<String, String> {
+pub async fn kafka_connection_check(id: String, clients: Clients<'_>) -> Result<String, UiError> {
     let clients = clients.inner().clone();
     blocking(move || kafka::check(&clients, &id)).await
 }
@@ -50,14 +51,14 @@ pub async fn kafka_connection_check(id: String, clients: Clients<'_>) -> Result<
 /// A page of topics — `name` searches part of a name, any case; `page` counts
 /// from zero, a hundred topics a page.
 #[tauri::command]
-pub async fn kafka_topics(connection: String, name: Option<String>, page: Option<usize>, refresh: Option<bool>, clients: Clients<'_>) -> Result<TopicList, String> {
+pub async fn kafka_topics(connection: String, name: Option<String>, page: Option<usize>, refresh: Option<bool>, clients: Clients<'_>) -> Result<TopicList, UiError> {
     let clients = clients.inner().clone();
     blocking(move || kafka::topics(&clients, &connection, name.as_deref(), page.unwrap_or(0), refresh.unwrap_or(false))).await
 }
 
 /// The cluster's consumer groups: state, members and lag per partition.
 #[tauri::command]
-pub async fn kafka_groups(connection: String, clients: Clients<'_>) -> Result<GroupList, String> {
+pub async fn kafka_groups(connection: String, clients: Clients<'_>) -> Result<GroupList, UiError> {
     let clients = clients.inner().clone();
     blocking(move || kafka::groups(&clients, &connection)).await
 }
@@ -65,7 +66,7 @@ pub async fn kafka_groups(connection: String, clients: Clients<'_>) -> Result<Gr
 /// A page of a topic's messages — `spec` names the partitions, the offset and
 /// how many; its ceilings are the domain's.
 #[tauri::command]
-pub async fn kafka_messages(connection: String, spec: ReadSpec, clients: Clients<'_>) -> Result<ReadPage, String> {
+pub async fn kafka_messages(connection: String, spec: ReadSpec, clients: Clients<'_>) -> Result<ReadPage, UiError> {
     let clients = clients.inner().clone();
     blocking(move || kafka::messages(&clients, &connection, spec)).await
 }
@@ -79,10 +80,10 @@ pub async fn kafka_live_start(
     channel: tauri::ipc::Channel<LiveBatch>,
     clients: Clients<'_>,
     live: Live<'_>,
-) -> Result<String, String> {
+) -> Result<String, UiError> {
     let clients = clients.inner().clone();
     let live = live.inner().clone();
-    let sink: crate::domain::kafka::LiveSink = Arc::new(move |batch| {
+    let sink: LiveSink = Arc::new(move |batch| {
         // A closed channel is a window that reloaded or closed: the read ends,
         // or it would poll a cluster forever with nowhere to put the answer.
         channel.send(batch).is_ok()
@@ -101,13 +102,13 @@ pub fn kafka_live_stop(id: String, live: Live<'_>) {
 #[tauri::command]
 /// Sends one record: `spec` carries the topic, the key, the headers and the
 /// text value. Answers the partition and the offset it landed at.
-pub async fn kafka_produce(connection: String, spec: ProduceSpec, clients: Clients<'_>) -> Result<Produced, String> {
+pub async fn kafka_produce(connection: String, spec: ProduceSpec, clients: Clients<'_>) -> Result<Produced, UiError> {
     let clients = clients.inner().clone();
     blocking(move || kafka::send(&clients, &connection, spec)).await
 }
 
 #[tauri::command]
-pub async fn kafka_topic(connection: String, topic: String, clients: Clients<'_>) -> Result<TopicDetail, String> {
+pub async fn kafka_topic(connection: String, topic: String, clients: Clients<'_>) -> Result<TopicDetail, UiError> {
     let clients = clients.inner().clone();
     blocking(move || kafka::topic(&clients, &connection, &topic)).await
 }

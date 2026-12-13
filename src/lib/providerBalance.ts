@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { inTauri } from "./backend";
 
@@ -28,7 +29,9 @@ export function balanceText(balance: ProviderBalance): string {
 
 /** The chip's title: each currency in full, and why it is red. */
 export function balanceTitle(balance: ProviderBalance): string {
-  const lines = balance.amounts.map((a) => `${a.total} ${a.currency} — ${a.granted} granted, ${a.toppedUp} topped up`);
-  if (!balance.available) lines.push("Not enough for a request — top up the account");
-  return ["Balance", ...lines].join("\n");
+  const lines = balance.amounts.map((a) =>
+    t("ui.balance.line", { total: a.total, currency: a.currency, granted: a.granted, topped_up: a.toppedUp }),
+  );
+  if (!balance.available) lines.push(t("ui.balance.low"));
+  return [t("ui.balance.title"), ...lines].join("\n");
 }

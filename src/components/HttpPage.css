@@ -1,0 +1,1665 @@
+/* The HTTP page (HttpPage.tsx): collections and the history on the left, the
+   open requests on the right, each with its response under it. Its own
+   styles throughout — none borrowed. */
+
+.http-quiet {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+}
+.http-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--green);
+  font-size: var(--fs-sm);
+}
+.http-error {
+  margin: 8px 0;
+  color: var(--red);
+  font-size: var(--fs-sm);
+  white-space: pre-wrap;
+}
+.http-mono {
+  font-family: var(--font-mono);
+}
+.http-spacer {
+  flex: 1;
+}
+.http-empty {
+  padding: 24px 4px;
+}
+.http-spin {
+  animation: http-spin 0.9s linear infinite;
+}
+@keyframes http-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.http-env-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.http-bar-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.http-bar-button:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.http-icon-button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.http-icon-button:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.http-layout-switch {
+  display: flex;
+  gap: 2px;
+}
+.http-layout-switch .http-icon-button.on {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.http-icon-button.on {
+  color: var(--amber);
+}
+
+/* The tree beside the requests, each scrolling on its own. */
+.http-layout {
+  display: grid;
+  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 16px;
+  height: 100%;
+}
+
+.http-tree {
+  align-self: stretch;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel-soft);
+}
+.http-tree-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px 6px 6px;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.http-tree-head span {
+  flex: 1;
+}
+.http-tree-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.http-tree-list .http-tree-list {
+  padding-left: 14px;
+}
+.http-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-md);
+  text-align: left;
+  cursor: pointer;
+}
+/* A row and its menu: the menu shows on hover, and stays while it is open. Its
+   place is kept and it is lower than the row, so a hover moves nothing. */
+.http-tree-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-sm);
+}
+.http-tree-item:hover {
+  background: var(--bg-hover);
+}
+.http-tree-item:has(.http-tree-row.on) {
+  background: var(--bg-active);
+}
+.http-tree-menu {
+  display: flex;
+  flex: none;
+  visibility: hidden;
+}
+.http-tree-item:hover .http-tree-menu,
+.http-tree-item:focus-within .http-tree-menu,
+.http-tree-menu:has(.chip.open) {
+  visibility: visible;
+}
+.http-tree-menu .chip {
+  padding: 2px 6px;
+}
+.http-tree-menu .chip-chev {
+  display: none;
+}
+.http-tree-empty {
+  margin: 2px 0 4px 34px;
+  font-size: var(--fs-xs);
+}
+.http-rename {
+  width: 100%;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  outline: none;
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-md);
+}
+.http-rename:focus {
+  border-color: var(--accent);
+}
+/* Where a request or folder may move: the tree of places, folding, in one scrolling list. */
+.http-move {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.http-move-all {
+  align-self: flex-start;
+}
+.http-move-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.http-move-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: calc(var(--depth) * 16px);
+}
+.http-move-gap {
+  flex: none;
+  width: 24px;
+}
+.http-move-target {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-md);
+  text-align: left;
+  cursor: pointer;
+}
+.http-move-target.collection {
+  font-weight: 600;
+}
+.http-move-target:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+.http-move-target.on {
+  background: var(--bg-active);
+}
+.http-move-target:disabled {
+  color: var(--text-faint);
+  cursor: default;
+}
+.http-move-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.http-move-here {
+  margin-left: auto;
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+}
+.http-confirm {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--fs-md);
+}
+.http-tree-collection {
+  font-weight: 500;
+}
+.http-tree-chevron,
+.http-tree-icon {
+  flex: none;
+  color: var(--text-faint);
+}
+.http-tree-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.http-tree-mark {
+  display: flex;
+  flex: none;
+  color: var(--text-faint);
+}
+/* Scripts there, and not run: the one mark that asks to be looked at. */
+.http-tree-mark.off {
+  color: var(--amber);
+}
+/* A chat's draft waits on the request. */
+.http-tree-mark.draft {
+  color: var(--accent);
+}
+.http-history {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.http-history-row {
+  font-size: var(--fs-sm);
+}
+/* A send opened in the log: what left and what came back, under its row. */
+.http-exchange {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0 12px 20px;
+}
+.http-exchange-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.http-code-box-log {
+  max-height: 280px;
+}
+.http-history-row:hover {
+  background: var(--bg-hover);
+}
+.http-history-row.on {
+  background: var(--bg-active);
+}
+.http-history-row .http-tree-name {
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+}
+
+/* A method in the colours Postman readers know: reads green, writes warm, deletes red. */
+.http-method {
+  flex: none;
+  min-width: 30px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.http-method-get,
+.http-method-head,
+.http-method-options {
+  color: var(--green);
+}
+.http-method-post {
+  color: var(--amber);
+}
+.http-method-put,
+.http-method-patch {
+  color: var(--purple);
+}
+.http-method-delete {
+  color: var(--red);
+}
+
+.http-tone-ok {
+  color: var(--green);
+}
+.http-tone-redirect {
+  color: var(--accent);
+}
+.http-tone-client {
+  color: var(--amber);
+}
+.http-tone-server {
+  color: var(--red);
+}
+.http-status-text {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+
+/* The open requests. */
+.http-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.http-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  box-shadow: inset 0 -1px 0 var(--border-soft);
+}
+.http-tab {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.http-tab.on {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.http-tab-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 4px 7px 10px;
+  border: none;
+  background: none;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.http-tab.on .http-tab-name,
+.http-tab-name:hover {
+  color: var(--text);
+}
+.http-tab-close {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 4px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.http-tab-close:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.http-request {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding-top: 12px;
+}
+
+/* A field with {{variables}} in it: its own text invisible, drawn again over
+   it with each variable coloured — found, or set nowhere. */
+.http-var-field {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+.http-var-field > input {
+  flex: 1;
+  min-width: 0;
+}
+/* The variables a {{ opens, under the field. */
+.http-var-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  min-width: 260px;
+  max-width: 100%;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-menu);
+  box-shadow: var(--shadow-popover);
+}
+.http-var-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.http-var-option.active {
+  background: var(--bg-menu-hover);
+}
+.http-var-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  color: var(--text-faint);
+}
+/* The same list in an editor — the body's, a script's — drawn by CodeMirror into the page's
+   body (`completionList`), so no box cuts it: the theme's colours, not its own. Three classes
+   to stand over CodeMirror's own theme, whichever is loaded last. */
+.cm-tooltip.cm-tooltip-autocomplete.http-completions {
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-menu);
+  box-shadow: var(--shadow-popover);
+}
+.cm-tooltip.cm-tooltip-autocomplete.http-completions > ul {
+  font-family: var(--font-mono);
+}
+.cm-tooltip.cm-tooltip-autocomplete.http-completions > ul > li {
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+.cm-tooltip.cm-tooltip-autocomplete.http-completions > ul > li[aria-selected] {
+  background: var(--bg-menu-hover);
+  color: var(--text);
+}
+.http-completions .cm-completionDetail {
+  margin-left: 10px;
+  color: var(--text-faint);
+  font-style: normal;
+}
+/* What a script's `pm.*` name does, beside the list. */
+.http-completions .cm-tooltip.cm-completionInfo {
+  max-width: 320px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-menu);
+  box-shadow: var(--shadow-popover);
+  color: var(--text-dim);
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+}
+.http-var-hidden {
+  -webkit-text-fill-color: transparent;
+}
+.http-var-over {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-style: solid;
+  border-color: transparent;
+  pointer-events: none;
+}
+.http-var-line {
+  flex: none;
+  white-space: pre;
+}
+/* Purple: the variables' colour here, and the editor's for a literal — `true`, `false`,
+   `null`. A value is not a variable: a variable sits inside a string, which stays green.
+   Set nowhere, it is red and underlined, so the two differ by more than their colour. */
+.http-var,
+.code-editor .cm-variable {
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--purple) 14%, transparent);
+}
+.http-var,
+.code-editor .cm-variable,
+.code-editor .cm-variable * {
+  color: var(--purple);
+}
+.http-var.missing,
+.code-editor .cm-variable.missing {
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  text-decoration: underline wavy;
+  text-decoration-skip-ink: none;
+}
+.http-var.missing,
+.code-editor .cm-variable.missing,
+.code-editor .cm-variable.missing * {
+  color: var(--red);
+}
+/* A path variable is the address's own: `:id` filled from the Params tab, not from the
+   environment — so the same chip in another colour. Set nowhere, it is red like the rest. */
+.http-var.http-path {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+.http-var.http-path.missing {
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  color: var(--red);
+}
+
+/* The Params tab: the address's path variables over the query's, each under its heading. */
+.http-params {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+  overflow: auto;
+}
+.http-params-title {
+  margin: 2px 0 0;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.http-url-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 3px 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel-soft);
+}
+.http-url-row:focus-within {
+  border-color: var(--accent);
+}
+.http-url-row.missing {
+  border-color: var(--amber);
+}
+.http-url {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 4px;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font-size: var(--fs-md);
+}
+.http-send {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.http-send:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.http-subtabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 12px;
+}
+.http-subtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.http-subtab:hover {
+  color: var(--text);
+}
+.http-subtab-aside {
+  margin-left: auto;
+}
+.http-subtab.on {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.http-count {
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+}
+.http-count-failed {
+  color: var(--red);
+}
+.http-tests,
+.http-console {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+}
+.http-test {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 3px 0;
+  color: var(--text);
+}
+.http-test svg {
+  flex: none;
+  margin-top: 2px;
+}
+.http-test-passed svg {
+  color: var(--green);
+}
+.http-test-failed svg {
+  color: var(--red);
+}
+.http-test-skipped {
+  color: var(--text-dim);
+}
+.http-test-error {
+  display: block;
+  color: var(--text-dim);
+  white-space: pre-wrap;
+}
+.http-console {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  color: var(--text-dim);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.http-console-error {
+  color: var(--red);
+}
+.http-console-warn {
+  color: var(--amber);
+}
+.http-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--green);
+}
+.http-dot-amber {
+  background: var(--amber);
+}
+.http-dot-accent {
+  background: var(--accent);
+}
+
+/* Under the address: the request's tabs and editor, and the response — one
+   under the other, or side by side. The request's side is sized by the line
+   between them; it gives way before the response does when the window is
+   smaller than the size kept. */
+.http-split {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.http-split.stacked {
+  flex-direction: column;
+}
+/* On tabs, one of them fills the place: the request or the response, by its tab — and
+   the two in one card, so that the address above it is plainly another box. */
+.http-split.tabs {
+  flex-direction: column;
+  margin-top: 12px;
+  padding: 6px 10px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+}
+.http-split.tabs > .http-request-pane,
+.http-split.tabs > .http-response {
+  flex: 1;
+  min-height: 0;
+}
+/* The card's header: the tabs of what is shown on the left, the switch over both at the
+   far end. One line, never two: the row's room is measured against the head less what
+   stands beside it, so a head that wrapped would give the row a whole line and take the
+   tab it just put into the "⋯" back out — a jump at every width the wrap came and went. */
+.http-split-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px 12px;
+  flex: none;
+  min-height: 26px;
+  margin-bottom: 6px;
+}
+.http-split-head > .http-subtabs {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-top: 0;
+  /* Narrow, the tabs go under each other rather than under the switch. */
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+/* The request's tabs there are cut instead: one line, and what does not fit in the
+   "⋯" at its end (HttpPage.tsx, `RequestTabs`). */
+.http-subtabs-fit {
+  position: relative;
+}
+.http-split-head > .http-subtabs-fit {
+  flex-wrap: nowrap;
+}
+.http-subtabs-fit .http-subtab {
+  white-space: nowrap;
+}
+/* A tab the "⋯" took: out of the row, so it takes no width there, and out of sight —
+   but laid out, so the width it comes back to is known. Scaled to nothing as well:
+   a box only hidden still stands out of the row, and pushes a scrollbar into the page. */
+.http-subtab.cut,
+.http-subtab-more.idle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  transform: scale(0);
+  pointer-events: none;
+}
+/* The "⋯": on the row while something is behind it, and out of the row while not. */
+.http-subtab-more {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+/* The switch over both — a track with a pill in it, a level above the tabs beside it. */
+.http-split-tabs {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  margin-left: auto;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-active);
+}
+.http-split-tabs .http-segment {
+  padding: 3px 12px;
+  border-color: transparent;
+}
+.http-split-tabs .http-segment.on {
+  background: var(--bg-panel);
+  border-color: var(--border);
+}
+.http-split.tabs > .http-response {
+  border-top: none;
+  padding-top: 0;
+}
+.http-split.tabs.response-shown > .http-request-pane,
+.http-split.tabs:not(.response-shown) > .http-response {
+  display: none;
+}
+.http-request-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.http-split.stacked > .http-request-pane {
+  flex: 0 1 auto;
+  min-height: 160px;
+  max-height: 45%;
+}
+/* Side by side, each keeps room for its tabs in one row — the request's,
+   the eye included, are 350px; only a window too narrow for both wraps a
+   row, rather than running it under the other side. */
+.http-split.side > .http-request-pane {
+  flex: 0 1 50%;
+  min-width: min(400px, 55%);
+  padding-right: 12px;
+}
+.http-split.side > .http-response {
+  min-width: min(320px, 45%);
+  margin-top: 12px;
+  padding: 0 0 0 12px;
+  border-top: none;
+  border-left: 1px solid var(--border-soft);
+}
+/* The request's tabs and the response's on one line, the same height. */
+.http-split.side .http-subtabs {
+  min-height: 30px;
+}
+.http-request-pane .http-subtabs,
+.http-segments {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.http-editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 2px 12px;
+}
+/* An editor that fills it scrolls its own text; the area around it would be a
+   second scrollbar, and would carry the mode row up under the tabs. */
+.http-editor.fills {
+  overflow: hidden;
+}
+/* In it, a row or a note keeps its height; the editor takes what is left. */
+.http-editor.fills > .http-form > :not(.http-code-box) {
+  flex: none;
+}
+.http-editor > .http-form {
+  flex: 1;
+  min-height: 0;
+}
+
+.http-pairs {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+.http-pairs th {
+  padding: 4px 6px;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  text-align: left;
+}
+.http-pairs td {
+  padding: 0;
+  border-top: 1px solid var(--border-soft);
+}
+.http-pairs td:first-child,
+.http-pairs td:last-child,
+.http-pairs th:first-child,
+.http-pairs th:last-child {
+  width: 28px;
+  text-align: center;
+}
+.http-pairs td input:not([type="checkbox"]) {
+  width: 100%;
+  padding: 6px;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+.http-cookies td {
+  padding: 6px;
+}
+.http-pairs.http-cookies td:first-child,
+.http-pairs.http-cookies th:first-child {
+  width: auto;
+  text-align: left;
+}
+/* A path variable's name is read-only: it sits exactly where a typed key's text sits —
+   the full width of the column, its own padding, and the checkbox's column left empty
+   above it so the two tables line up. The layout is fixed so that the two middle
+   columns are halves: an empty value field would otherwise take the least there is. */
+.http-pairs-fixed {
+  table-layout: fixed;
+}
+.http-pairs-name {
+  display: block;
+  padding: 6px;
+}
+
+/* The Headers tab: the collection's set over the request's own rows. */
+.http-headers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+/* «Add a set» under the request's own rows: a line of the table's own, as a new row's is. */
+.http-set-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
+}
+/* A row the collection's set writes: its value is read-only here, and the chip says where it lives. */
+.http-pairs td input.http-set-row {
+  color: var(--text-dim);
+}
+/* A row a set writes, tinted: what comes from the collection is told from the request's own at a
+   glance, not only by the ✕ in its last cell. */
+.http-pairs tr.in-set td {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+/* The set's own sheet: its rows are the collection's variables. */
+.http-set {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+/* No checkbox column here, and the key and the value are the two halves that the count and the
+   `✕` leave: a typed value must not be narrower than its key. The header is left, like the rows. */
+.http-set .http-pairs {
+  table-layout: fixed;
+}
+.http-set .http-pairs th:first-child,
+.http-set .http-pairs td:first-child {
+  width: auto;
+  text-align: left;
+}
+.http-set .http-pairs th {
+  text-align: left;
+}
+.http-set-key {
+  width: 100%;
+  padding: 6px;
+  border: none;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  font-size: var(--fs-sm);
+  cursor: text;
+}
+.http-set-key:hover,
+.http-set-name:hover {
+  background: var(--bg-hover);
+}
+/* One set of the sheet: its name and its rows, set off from the next one by a rule — and the
+   button that starts another one sits on a rule of its own, as a table's new row does. */
+.http-set-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.http-set-block + .http-set-block {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+}
+.http-set-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.http-set-name {
+  padding: 4px 6px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: text;
+}
+/* The line a new set starts on, under the last one. */
+.http-set-add {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+}
+.http-set-uses {
+  width: 72px;
+  color: var(--text-faint);
+  text-align: left;
+  font-size: var(--fs-xs);
+}
+.http-pairs td.http-set-uses {
+  text-align: center;
+}
+.http-set-problem {
+  color: var(--red);
+}
+.http-pairs td input:not([type="checkbox"]):focus {
+  background: var(--bg-hover);
+}
+.http-pairs tr.off td input:not([type="checkbox"]) {
+  color: var(--text-faint);
+  text-decoration: line-through;
+}
+/* A row turned off is not sent: its variables are neither found nor missing. */
+.http-pairs tr.off .http-var {
+  color: inherit;
+  background: none;
+  text-decoration: none;
+}
+.http-pairs-read td {
+  padding: 5px 6px;
+  color: var(--text-dim);
+  text-align: left !important;
+  width: auto !important;
+}
+.http-pairs-read td:first-child {
+  width: 30% !important;
+  color: var(--text);
+}
+
+.http-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.http-field-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.http-label {
+  flex: none;
+  width: 84px;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+.http-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  outline: none;
+  background: var(--bg-panel-soft);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+}
+.http-input:focus {
+  border-color: var(--accent);
+}
+.http-field-top {
+  align-items: flex-start;
+}
+.http-field-top .http-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-top: 6px;
+}
+.http-cert {
+  resize: vertical;
+}
+.http-certs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.http-certs > .http-quiet,
+.http-certs > .http-error {
+  margin: 0;
+}
+.http-certs-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.http-certs-head .http-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+/* A certificate taken from the address opens from beside the two files' ways in:
+   the button takes a place in that row, and what it opens — the address, then
+   what the stand handed over — falls under the row as a block of its own. */
+.http-certs-head .http-take {
+  display: contents;
+}
+.http-certs-head .http-take > :not(.http-bar-button) {
+  flex: 1 1 100%;
+}
+.http-cert-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.http-cert-list > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+}
+.http-cert-list > li + li {
+  border-top: 1px solid var(--border);
+}
+.http-cert-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-sm);
+}
+.http-cert-paste {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.http-take {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.http-take > .http-bar-button {
+  align-self: flex-start;
+}
+.http-failed {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+/* The certificate taken from an address, before it is kept: a card of its own, with room
+   around each line — it is read, not skimmed. */
+.http-cert-taken {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.http-cert-taken-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.http-cert-taken-head svg {
+  flex: none;
+}
+.http-cert-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+/* The fingerprint is wider than a pair's own column, and a break inside it leaves a line
+   starting with a colon: it takes the row whole. */
+.http-cert-facts .http-cert-span {
+  grid-column: 1 / -1;
+}
+.http-cert-facts dt {
+  color: var(--text-dim);
+}
+.http-cert-facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.http-cert-badge {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-dim);
+  font-size: var(--fs-xs);
+}
+.http-cert-fingerprint {
+  font-size: var(--fs-xs);
+}
+.http-kept {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+.http-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel-soft);
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+.http-note svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--amber);
+}
+
+.http-segments {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.http-segment {
+  padding: 3px 9px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.http-segment.on {
+  border-color: var(--border);
+  background: var(--bg-active);
+  color: var(--text);
+}
+.http-segment .http-dot {
+  display: inline-block;
+  margin-left: 5px;
+  vertical-align: middle;
+}
+
+/* Under a script's picker: its switch, whose it is, and turning on the rest. */
+.http-script-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: var(--fs-sm);
+}
+.http-script-switch {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.http-script-read {
+  margin-top: 10px;
+}
+.http-script-read p {
+  margin: 0 0 4px;
+}
+.http-script-read pre {
+  max-height: 240px;
+  margin: 0;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel-soft);
+  font-size: var(--fs-xs);
+  white-space: pre-wrap;
+}
+
+
+
+/* The response takes what is left under the request. */
+.http-response {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 160px;
+  border-top: 1px solid var(--border-soft);
+  padding-top: 8px;
+}
+.http-response-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-height: 30px;
+}
+/* Narrow, the status goes under the tabs instead of pushing the page sideways. */
+.http-response-head .http-subtabs {
+  flex: none;
+  margin-top: 0;
+}
+.http-response-head .http-status {
+  flex: none;
+}
+.http-response-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.http-response-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  padding-top: 6px;
+}
+.http-status {
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-panel-soft);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+
+.http-tests {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-sm);
+}
+.http-tests li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 2px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.http-test-mark {
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  font-weight: 700;
+}
+.http-tests .pass .http-test-mark {
+  color: var(--green);
+}
+.http-tests .fail .http-test-mark {
+  color: var(--red);
+}
+
+/* The environment's sheet reads at the user's text size: a label column in em, on one
+   line, so "Agent access" neither wraps nor pushes its field off the others' edge. */
+.http-env .http-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 9em;
+  white-space: nowrap;
+}
+/* The settings come in blocks — the variables, the agent's access, the
+   certificates, what can be done to the environment as a whole — divided by a
+   line, rather than read as one wall of fields. */
+.http-env-divider {
+  padding-top: 12px;
+  border-top: 1px solid var(--border-soft);
+}
+.http-actions.http-env-divider {
+  margin-top: 0;
+}
+/* What a block is called, with the sentence about it a hover away — the icon
+   brings its own space from the words (`InfoTip.css`). */
+.http-env-head {
+  display: flex;
+  align-items: center;
+}
+.http-env-head .http-label {
+  width: auto;
+}
+.http-env .http-pairs {
+  margin-top: 4px;
+}
+/* The agent's access at the row's right end, its menu opening from there. */
+.http-agent-row > .dropdown-wrap {
+  margin-left: auto;
+}
+/* The agent's access drawn as the fields around it are. */
+.http-env .http-field-row .chip {
+  min-width: 14em;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel-soft);
+  color: var(--text);
+}
+.http-env .http-field-row .chip .chip-label {
+  flex: 1;
+  text-align: left;
+}
+/* The eye and the lock side by side: an icon button is a block of its own, and two would stack. */
+/* Right-aligned: the lock keeps its place whether an eye stands before it or not. */
+.http-env-secret {
+  width: 56px;
+  white-space: nowrap;
+  text-align: right;
+}
+.http-env-secret > .http-icon-button {
+  display: inline-grid;
+  vertical-align: middle;
+}
+.http-env > .http-bar-button {
+  align-self: flex-start;
+}
+.http-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.http-actions > .http-quiet,
+.http-actions > .http-error {
+  margin: 0;
+}
+
+/* The request's description: prose, not code — as wide and as tall as the pane it fills. */
+.http-description {
+  flex: 1;
+  min-height: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel-soft);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  resize: none;
+}
+.http-description:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.http-description::placeholder {
+  color: var(--text-faint);
+}
+
+/* Text shown in the editor: selected, copied and searched like a file's. */
+.http-code-box {
+  display: flex;
+  flex-direction: column;
+  margin-top: 6px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel-soft);
+}
+/* The body fills the request's area, as tall as it is dragged, and as short:
+   its text scrolls inside it. */
+.http-code-box-input {
+  flex: 1;
+  min-height: 0;
+}
+.http-code-box-input:focus-within {
+  border-color: var(--accent);
+}
+.http-code-box-fill {
+  flex: 1;
+  min-height: 0;
+}
+/* A response's headers are copied as often as its body. */
+.http-pairs-read,
+.http-history {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* A chat's drafts of the script on screen (HC-11d): over the editor. While one waits
+   the pane scrolls as one, and a card taller than the space left keeps its whole frame
+   — scrolled on its own, cut at 50 %, it read as a card the editor had chopped. */
+.http-drafts {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+}
+.http-editor.fills > .http-form.with-drafts {
+  overflow-y: auto;
+}
+/* Scrolled, the editor keeps a height of its own rather than shrinking to nothing,
+   and takes what is left when the card leaves room. */
+.http-editor.fills > .http-form.with-drafts > .http-code-box {
+  flex: 1 0 200px;
+}
+.http-draft {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel-soft);
+  font-size: var(--fs-sm);
+}
+.http-draft-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.http-draft-icon {
+  color: var(--accent);
+}
+.http-draft-title {
+  color: var(--text);
+  font-weight: 500;
+}
+/* The card's two answers on a row of their own: a long chat title and the
+   buttons each have their line, the buttons a little further down. */
+.http-draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+/* The dialog's body, one block under the next: what the button does and what it
+   ran on, read together; then what to read before moving it, and the difference. */
+.http-draft-move {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.http-draft-move-why {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+/* The dialog's body already scrolls: the difference is no window of 240px inside a
+   window, cut off where the reader has to scroll twice. */
+.http-draft-move > .diff-view {
+  max-height: none;
+  overflow: visible;
+}
+/* The one thing the script may do with the secrets it can see, as a box of its own. */
+.http-draft-caution {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel-soft);
+  color: var(--text-dim);
+}
+.http-draft-caution svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--amber);
+}
+/* A test that fails only because the value it checks is masked: a note under the
+   tests, on a surface of its own, so it does not read as another test line. */
+.http-draft-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 2px 0 0;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-box);
+  color: var(--text-dim);
+  line-height: 1.45;
+}
+.http-draft-note svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--text-faint);
+}
+.http-draft-warnings {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-dim);
+}
+.http-draft-warning {
+  color: var(--amber);
+}
+.http-draft-changes {
+  border-collapse: collapse;
+}
+.http-draft-changes th,
+.http-draft-changes td {
+  padding: 2px 10px 2px 0;
+  text-align: left;
+  vertical-align: top;
+  word-break: break-all;
+}
+.http-draft-changes th {
+  color: var(--text-dim);
+  font-weight: 400;
+  white-space: nowrap;
+}
+.http-draft-code {
+  max-height: 160px;
+  margin: 0;
+  padding: 6px 8px;
+  overflow: auto;
+  border-radius: var(--radius-sm);
+  background: var(--bg-box);
+  /* Wrapped, not scrolled: the end of a long line is code that runs too. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

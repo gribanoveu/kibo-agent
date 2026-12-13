@@ -1,0 +1,132 @@
+/* One line of news at the top of the chat column (`NoticeBar`): the panel's own
+   surface with the kind in an icon's colour, not a coloured band. */
+
+.notice-bar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 9px;
+  /* A card inside the column, not a band across it: it keeps the panel's air
+     around itself as a dialog does, and floats while a new chat's screen
+     scrolls under it (`App.css`, `.main.chat-new`). */
+  margin: 8px 10px 0;
+  padding: 7px 8px 7px 12px;
+  position: sticky;
+  top: 8px;
+  z-index: 1;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel-soft);
+  color: var(--text-dim);
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+.notice-bar-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--text-faint);
+}
+
+/* An offer is a shade warmer than the panel and no louder than that: the tint
+   carries the kind, the icon and the text carry the news. */
+.notice-bar.offer {
+  background: color-mix(in srgb, var(--amber) 10%, var(--bg-panel-soft));
+  border-color: color-mix(in srgb, var(--amber) 24%, var(--border-soft));
+}
+
+.notice-bar.offer .notice-bar-icon {
+  color: var(--amber);
+}
+
+.notice-bar.danger {
+  background: color-mix(in srgb, var(--red) 9%, var(--bg-panel-soft));
+  border-color: color-mix(in srgb, var(--red) 22%, var(--border-soft));
+}
+
+.notice-bar.danger .notice-bar-icon {
+  color: var(--red);
+}
+
+.notice-bar-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* The news itself is the line's headline: a step above the actions beside it
+     and a touch heavier, so it reads first. */
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 500;
+}
+
+/* The one action is an icon with its tooltip: a bar of news carries no
+   primary button, and the work itself happens where `Details` goes. */
+.notice-bar .iconbtn {
+  width: 28px;
+  height: 28px;
+}
+
+.notice-bar-details {
+  flex: 0 0 auto;
+  padding: 3px 4px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-dim);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.notice-bar-details:hover {
+  color: var(--text);
+}
+
+/* The one mark that moves: an install turning the update over, so the bar says
+   it is at work while the window waits to be replaced. */
+.notice-bar-spin {
+  animation: notice-bar-spin 900ms linear infinite;
+}
+
+@keyframes notice-bar-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.notice-bar-progress {
+  flex: 0 0 110px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.notice-bar-progress-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 120ms linear;
+}
+
+/* No total in the answer: a bar that says "some", not one that lies about how much. */
+.notice-bar-progress.unknown .notice-bar-progress-fill {
+  width: 35%;
+  animation: notice-bar-slide 1.2s ease-in-out infinite;
+}
+
+@keyframes notice-bar-slide {
+  0% {
+    margin-left: 0;
+  }
+  50% {
+    margin-left: 65%;
+  }
+  100% {
+    margin-left: 0;
+  }
+}

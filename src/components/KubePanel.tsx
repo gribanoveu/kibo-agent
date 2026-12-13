@@ -5,6 +5,7 @@ import type { KubeconfigsState } from "../hooks/useKubeconfigs";
 import { namespaceOptions, useKubeTarget } from "../hooks/useKubeTarget";
 import { rememberNamespace, type KubePin } from "../lib/kube";
 import "./KubePanel.css";
+import { t, useT } from "../lib/i18n";
 
 // Not a kubeconfig's name: the menu's last row, which opens Settings instead.
 const MANAGE_KUBECONFIGS = "\u0000manage";
@@ -27,36 +28,42 @@ export function KubePanel({ pin, onPin, kube, onSetUpKube }: Props) {
   // The chat's own cluster: its kubeconfig from Settings, and what its pin resolves to.
   const config = kube.configs.find((c) => c.name === pin?.kubeconfig) ?? null;
   const target = useKubeTarget(config ? pin : null);
+  useT();
   const known = config && pin && target.context ? pin : null;
 
   return (
     <ComposerPanel
       left
-      title="Kubeconfig, context, namespace and access"
+      title={t("ui.kube.panel.title")}
       className="kube-panel"
       summary={
         <>
           <span className={`composer-settings-shrink${config ? "" : " kube-panel-unset"}${config?.production ? " kube-panel-production" : ""}`}>
-            {config?.name ?? "No kubeconfig"}
+            {config?.name ?? t("ui.kube.no_config")}
           </span>
           {known && <span className="composer-settings-shrink">{target.namespace}</span>}
-          {known?.writes && <span className="kube-panel-changes">changes</span>}
+          {known?.writes && <span className="kube-panel-changes">{t("ui.kube.changes")}</span>}
         </>
       }
     >
       <Dropdown
         right
-        title="The kubeconfig this chat works with"
-        heading="Kubeconfig"
+        title={t("ui.kube.config.title")}
+        heading={t("ui.kube.config.heading")}
         label={panelRow(
           <FileCog size={14} />,
-          "Kubeconfig",
-          <span className={`composer-settings-model${config?.production ? " kube-panel-production" : ""}`}>{config?.name ?? "None"}</span>,
+          t("ui.kube.config.heading"),
+          <span className={`composer-settings-model${config?.production ? " kube-panel-production" : ""}`}>
+            {config?.name ?? t("ui.kube.none")}
+          </span>,
         )}
         value={config?.name ?? ""}
         options={[
           ...kube.configs.map((c) => ({ value: c.name, hint: c.path })),
-          { value: MANAGE_KUBECONFIGS, label: kube.configs.length ? "Manage kubeconfigs…" : "Add a kubeconfig…" },
+          {
+            value: MANAGE_KUBECONFIGS,
+            label: kube.configs.length ? t("ui.kube.config.manage") : t("ui.kube.config.add"),
+          },
         ]}
         onPick={(value) => {
           if (value === MANAGE_KUBECONFIGS) return onSetUpKube();
@@ -68,40 +75,48 @@ export function KubePanel({ pin, onPin, kube, onSetUpKube }: Props) {
       {config && pin && (
         <Dropdown
           right
-          title="The context of the kubeconfig — which cluster, as which user"
-          heading="Context"
+          title={t("ui.kube.context.title")}
+          heading={t("ui.kube.context.heading")}
           label={panelRow(
             <Server size={14} />,
-            "Context",
-            <span className="composer-settings-model">{target.context?.name ?? pin.context ?? "None"}</span>,
+            t("ui.kube.context.heading"),
+            <span className="composer-settings-model">
+              {target.context?.name ?? pin.context ?? t("ui.kube.none")}
+            </span>,
           )}
           value={target.context?.name ?? ""}
           options={(target.contexts?.contexts ?? []).map((c) => ({
             value: c.name,
-            hint: [c.cluster, c.namespace, c.name === target.contexts?.current ? "current" : null].filter(Boolean).join(" · "),
+            hint: [c.cluster, c.namespace, c.name === target.contexts?.current ? t("ui.kube.context.current") : null]
+              .filter(Boolean)
+              .join(" · "),
           }))}
-          emptyLabel={target.error ?? "The kubeconfig has no contexts"}
+          emptyLabel={target.error ?? t("ui.kube.context.empty")}
           onPick={(context) => onPin({ ...pin, context, namespace: null, writes: false })}
         />
       )}
       {known && (
         <Dropdown
           right
-          title="The namespace this chat works in"
-          heading="Namespace"
-          label={panelRow(<Layers size={14} />, "Namespace", <span className="composer-settings-model">{target.namespace}</span>)}
+          title={t("ui.kube.namespace.title")}
+          heading={t("ui.kube.namespace.heading")}
+          label={panelRow(
+            <Layers size={14} />,
+            t("ui.kube.namespace.heading"),
+            <span className="composer-settings-model">{target.namespace}</span>,
+          )}
           value={target.namespace}
           options={namespaceOptions(target.namespace, target.namespaces)}
           onOpen={target.loadNamespaces}
           note={
             target.namespaces === null
-              ? "Asking the cluster…"
+              ? t("ui.kube.namespace.asking")
               : target.namespaces.clusterError
-                ? `The cluster did not list its namespaces: ${target.namespaces.clusterError}`
+                ? t("ui.kube.namespace.error", { reason: target.namespaces.clusterError })
                 : undefined
           }
           custom={{
-            placeholder: "Another namespace",
+            placeholder: t("ui.kube.namespace.other"),
             onEnter: (namespace) => {
               onPin({ ...known, namespace, writes: false });
               void rememberNamespace(known.kubeconfig, namespace).catch(() => {});
@@ -114,9 +129,9 @@ export function KubePanel({ pin, onPin, kube, onSetUpKube }: Props) {
         <>
           <PanelLine />
           <PanelSwitch
-            label="Allow changes"
+            label={t("ui.kube.writes")}
             icon={<PencilLine size={14} />}
-            title={`Off, the model only reads the cluster. On, it may change ${target.namespace} — each change asks you first and is backed up`}
+            title={t("ui.kube.writes.title", { namespace: target.namespace })}
             on={known.writes ?? false}
             onChange={(writes) => onPin({ ...known, writes })}
             warn

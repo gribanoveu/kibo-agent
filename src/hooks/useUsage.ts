@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { dailyMetrics, METRICS, type DailyMetric } from "../lib/usage";
+import { errorText } from "../lib/i18n";
 
 /**
  * Settings → Usage: every counter of every day, read once when the
@@ -11,7 +12,7 @@ export function useUsage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    dailyMetrics(METRICS).then(setRows, (e) => setError(String(e)));
+    dailyMetrics(METRICS).then(setRows, (e) => setError(errorText(e)));
   }, []);
 
   return { rows, error };

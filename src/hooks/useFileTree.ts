@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type FolderListing, workspaceList } from "../lib/fileTree";
 import { onFolderChanged } from "../lib/git";
+import { errorText } from "../lib/i18n";
 
 /**
  * The open folder as a tree, one folder read at a time as it is unfolded —
@@ -29,7 +30,7 @@ export function useFileTree(visible: boolean, workspace: string | null) {
    */
   const load = useCallback((dir: string, chain = false) => {
     const asked = current.current;
-    workspaceList(dir).then(
+    workspaceList(dir, asked).then(
       (listing) => {
         if (current.current !== asked) return;
         setListings((known) => ({ ...known, [dir]: listing }));
@@ -40,7 +41,7 @@ export function useFileTree(visible: boolean, workspace: string | null) {
           load(only.path, true);
         }
       },
-      (e) => current.current === asked && setError(String(e)),
+      (e) => current.current === asked && setError(errorText(e)),
     );
   }, []);
 

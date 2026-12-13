@@ -5,67 +5,20 @@
   align-items: center;
   justify-content: center;
   text-align: center;
-  gap: 10px;
+  gap: 14px;
   padding: 24px 28px;
 }
 
-.chat-empty-title {
+/* A start screen's mark, with the box under it. Smaller than it was beside the
+   greeting: the words are what the reader came for, the mark is its signature. */
+.chat-empty .kibo-brand {
+  height: calc(var(--fs-lg) * 2.6);
+}
+/* The hour's greeting under the mark, as Chat mode's empty chat has it. */
+.chat-empty h2 {
   font-size: var(--fs-lg);
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--text);
 }
 
-.chat-empty-text {
-  max-width: 380px;
-  font-size: var(--fs-sm);
-  line-height: 1.6;
-  color: var(--text-faint);
-}
-
-.chat-empty-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 4px;
-  flex-wrap: wrap;
-  justify-content: center;
-}
-
-.chat-empty-hint {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
-  justify-content: center;
-  margin-top: 6px;
-  font-size: var(--fs-xs);
-  color: var(--text-faint);
-}
-.chat-empty-hint kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-bubble);
-  border: 1px solid var(--border-soft);
-  font-family: var(--font-mono);
-  font-size: var(--fs-2xs);
-  line-height: 1;
-  color: var(--text-dim);
-}
-.chat-empty-hint .plus {
-  margin: 0 -2px;
-}
-.chat-empty-hint .sep {
-  margin: 0 3px;
-  opacity: 0.6;
-}
-
-/* Twelve weeks and the figures under them, as in `/stats`. */
-.chat-empty-usage {
-  width: min(100%, 420px);
-  margin-top: 10px;
-}

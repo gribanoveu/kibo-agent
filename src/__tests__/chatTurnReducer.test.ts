@@ -3,6 +3,7 @@ import {
   acceptEvent,
   acceptOutcome,
   appendUserMessage,
+  beginAdopted,
   clearApproval,
   compactionEnded,
   compactionStarted,
@@ -10,10 +11,11 @@ import {
   endTurn,
   liveSpeed,
   restoredTurn,
+  wokenCode,
   type Block,
   type TurnState,
 } from "../lib/chatTurnReducer";
-import type { Checkpoint, TurnEvent } from "../lib/chat";
+import type { Checkpoint, MissCause, TurnEvent } from "../lib/chat";
 
 // The reducer is where a stream that crossed a process boundary becomes a
 // transcript. Everything that can go wrong with such a stream — a repeat, an
@@ -239,6 +241,23 @@ describe("pausing", () => {
     expect(state.status).toBe("awaitingApproval");
     expect(kinds(state)).toEqual(["approval"]);
     expect(state.checkpoint).toEqual(checkpoint);
+    expect(state.lastSeq).toBe(checkpoint.eventSeq, "the stream is where the pause left it");
+  });
+
+  /// A card drawn again in a fresh window: the resume numbers its events on
+  /// from the pause, so the first of them follows the checkpoint's count —
+  /// there is no gap to wait on, and none of them is held back as early.
+  test("the resume's first event follows the checkpoint", () => {
+    const resumed = acceptEvent(acceptOutcome(emptyTurn(), { status: "pendingApproval", value: checkpoint }), {
+      turnId: "t",
+      seq: checkpoint.eventSeq + 1,
+      round: 3,
+      type: "delta",
+      payload: { delta: "written" },
+    });
+
+    expect(resumed.buffered).toEqual([]);
+    expect(text(resumed, "message")).toEqual(["written"]);
   });
 
   test("a turn stopped at its limits ends with a notice saying its work is kept; a finished one adds none", () => {
@@ -279,6 +298,21 @@ describe("pausing", () => {
     state = acceptEvent(state, { turnId: "t", seq: 1, round: 1, type: "contextEstimate", payload: estimate });
     expect(state.estimate).toEqual(estimate);
     expect(appendUserMessage(state, "more", 2_000).estimate).toBeNull();
+  });
+
+  /// A card left in a saved transcript cannot be answered — its checkpoint
+  /// died with the window that asked. Opening such a chat draws the
+  /// conversation without it; a card the backend still holds is added fresh
+  /// (`useAgentTurn`).
+  test("a restored transcript drops a card no checkpoint can answer", () => {
+    const state = restoredTurn([
+      { kind: "user", id: "user:0", text: "go" },
+      { kind: "approval", id: "approval:2", round: 2, calls: checkpoint.calls },
+    ]);
+
+    expect(kinds(state)).toEqual(["user"]);
+    expect(state.checkpoint).toBeNull();
+    expect(state.status).toBe("done");
   });
 
   test("answering it clears the card", () => {
@@ -508,33 +542,49 @@ describe("the loop guard", () => {
   });
 });
 
-describe("background processes", () => {
-  /// The model was told at the start of its round; the reader sees the same.
-  test("each ended process is a block of its own, carrying the process", () => {
+describe("the mode a turn ran under", () => {
+  /// The turn that runs without asking says so, and which of the two it was:
+  /// Auto still asks about what cannot be undone, Full access does not.
+  test("Auto and Full access each say so in a notice", () => {
+    seq = 0;
     const state = run([
-      ev({
-        type: "processesEnded",
-        seq: 1,
-        payload: {
-          processes: [
-            { id: 2, command: "npm run dev", cwd: ".", state: { state: "exited", code: 1 } },
-            { id: 3, command: "tail -f log", cwd: ".", state: { state: "stopped" } },
-          ],
-        },
-      }),
+      ev({ type: "approvalMode", payload: { mode: "auto" }, round: 0 }),
+      ev({ type: "approvalMode", payload: { mode: "full" } }),
     ]);
-    expect(state.blocks).toEqual([
-      {
-        kind: "processEnded",
-        id: "ended:0",
-        process: { id: 2, command: "npm run dev", cwd: ".", state: { state: "exited", code: 1 } },
-      },
-      {
-        kind: "processEnded",
-        id: "ended:1",
-        process: { id: 3, command: "tail -f log", cwd: ".", state: { state: "stopped" } },
-      },
+
+    expect(kinds(state)).toEqual(["notice", "notice"]);
+    expect(text(state, "notice")).toEqual([
+      "Auto — from here the agent runs without asking, except what cannot be undone",
+      "Full access — from here nothing asks, not even what cannot be undone",
     ]);
+  });
+
+  /// A turn resumed after a card says its mode again, for the chip may have
+  /// moved while the card was up. The same mode is not a second line; a
+  /// different one is.
+  test("the same mode said again in one turn draws no second line", () => {
+    seq = 0;
+    const state = run([
+      ev({ type: "approvalMode", payload: { mode: "auto" }, round: 0 }),
+      ev({ type: "delta", payload: { delta: "working" } }),
+      ev({ type: "approvalMode", payload: { mode: "auto" }, round: 2 }),
+      ev({ type: "approvalMode", payload: { mode: "full" }, round: 2 }),
+    ]);
+
+    expect(kinds(state)).toEqual(["notice", "message", "notice"]);
+    expect(text(state, "notice")).toHaveLength(2);
+  });
+});
+
+describe("background processes", () => {
+  /// A record saved while a process's end was still told at the next round
+  /// keeps its card: nothing produces that block any more, and the transcript
+  /// that holds one draws it all the same.
+  test("an ended process a saved record holds is still drawn", () => {
+    const ended = { id: 2, command: "npm run dev", cwd: ".", state: { state: "exited" as const, code: 1 } };
+    const state = restoredTurn([{ kind: "processEnded", id: "ended:0", process: ended }]);
+
+    expect(state.blocks).toEqual([{ kind: "processEnded", id: "ended:0", process: ended }]);
   });
 });
 
@@ -617,16 +667,111 @@ describe("speed", () => {
   });
 });
 
+describe("a turn the app started on its own", () => {
+  const ended = (text: string) => ({ status: "done" as const, value: { text, truncated: false, todos: [], history: [] } });
+  const said = (state: TurnState, text: string, now: number) => {
+    seq = 0;
+    return acceptEvent(state, ev({ type: "delta", payload: { delta: text } }), now);
+  };
+
+  test("opens with a notice and counts its events from one", () => {
+    const state = beginAdopted(emptyTurn(), { subject: "helpers", count: 2 }, 1000);
+    expect(state.status).toBe("running");
+    expect(state.runningSince).toBe(1000);
+    expect(state.blocks).toEqual([expect.objectContaining({ kind: "notice", code: "ui.chat.woken", count: 2 })]);
+
+    // The turn before left its cursor behind: carried over, every event of
+    // this one would look like a replay and the answer would never appear.
+    seq = 9;
+    expect(text(acceptEvent({ ...state, lastSeq: 9 }, ev({ type: "delta", payload: { delta: "answer" } })), "message")).toEqual(["answer"]);
+  });
+
+  /// What finished is said, and a name this build does not know is still a
+  /// notice — a helper's — rather than none at all.
+  test("the notice names what finished", () => {
+    const opens = (subject: "helpers" | "processes" | "both") => beginAdopted(emptyTurn(), { subject, count: 1 }, 0).blocks[0];
+    expect(opens("helpers")).toMatchObject({ code: "ui.chat.woken", count: 1 });
+    expect(opens("processes")).toMatchObject({ code: "ui.chat.wokenProcess", count: 1 });
+    expect(opens("both")).toMatchObject({ code: "ui.chat.wokenMixed", count: 1 });
+    expect(wokenCode("nonsense" as "helpers")).toBe("ui.chat.woken");
+  });
+
+  /// What the turn was told about, under the line that says why it spoke: a
+  /// card of each process, as the plaque and the Terminal tab draw one, and
+  /// the one process named by its number in the line.
+  test("each ended process is a card under the notice", () => {
+    const ended = (id: number) => ({ id, command: `cmd ${id}`, cwd: ".", state: { state: "exited" as const, code: 1 } });
+    const one = beginAdopted(emptyTurn(), { subject: "processes", count: 1, processes: [ended(7)] }, 0);
+    expect(one.blocks).toEqual([
+      expect.objectContaining({ kind: "notice", code: "ui.chat.wokenProcess", count: 1, params: { process: 7 } }),
+      { kind: "processEnded", id: "ended:1", process: ended(7) },
+    ]);
+
+    // Two processes have no one number to name, and each keeps its card.
+    const two = beginAdopted(emptyTurn(), { subject: "processes", count: 2, processes: [ended(7), ended(9)] }, 0);
+    expect(two.blocks).toEqual([
+      expect.objectContaining({ kind: "notice", count: 2 }),
+      { kind: "processEnded", id: "ended:1", process: ended(7) },
+      { kind: "processEnded", id: "ended:2", process: ended(9) },
+    ]);
+    expect((two.blocks[0] as { params?: unknown }).params).toBeUndefined();
+
+    // A helper's answer has no process to draw.
+    expect(beginAdopted(emptyTurn(), { subject: "helpers", count: 1 }, 0).blocks).toHaveLength(1);
+  });
+
+  /// No question opens it, so the answer must not join the paragraph the
+  /// turn before left — nor the one the turn after it writes.
+  test("keeps its own paragraph between two turns of the user's", () => {
+    let state = acceptOutcome(said(appendUserMessage(emptyTurn(), "fix it", 0), "first", 0), ended("first"), 3000);
+    state = acceptOutcome(said(beginAdopted(state, { subject: "helpers", count: 1 }, 4000), "second", 4000), ended("second"), 9000);
+    state = acceptOutcome(said(appendUserMessage(state, "and now?", 10_000), "third", 10_000), ended("third"), 12_000);
+
+    expect(kinds(state)).toEqual(["user", "message", "notice", "message", "user", "message"]);
+    expect(text(state, "message")).toEqual(["first", "second", "third"]);
+  });
+
+  /// Its time is nobody's: charged to the question before it, it would say
+  /// that question took longer than it did.
+  test("charges its time to no message", () => {
+    let state = acceptOutcome(said(appendUserMessage(emptyTurn(), "fix it", 0), "first", 0), ended("first"), 3000);
+    state = acceptOutcome(said(beginAdopted(state, { subject: "helpers", count: 1 }, 4000), "second", 4000), ended("second"), 9000);
+    expect(state.blocks[0]).toMatchObject({ kind: "user", workedMs: 3000 });
+    expect(state.runningSince).toBeNull();
+
+    state = acceptOutcome(said(appendUserMessage(state, "and now?", 10_000), "third", 10_000), ended("third"), 12_000);
+    expect(state.blocks.filter((b) => b.kind === "user").at(-1)).toMatchObject({ workedMs: 2000 });
+
+    // A turn a background process woke is nobody's too: its notice opens it
+    // as a helper's does, so its five seconds go on no question.
+    const before = state.blocks.filter((b) => b.kind === "user").at(-1);
+    state = acceptOutcome(said(beginAdopted(state, { subject: "processes", count: 1 }, 20_000), "fourth", 20_000), ended("fourth"), 25_000);
+    expect(state.blocks.filter((b) => b.kind === "user").at(-1)).toEqual(before);
+    expect(state.runningSince).toBeNull();
+  });
+
+  /// The notice is saved with the chat, so a reopened one still counts it.
+  test("is counted again when the chat is reopened", () => {
+    const saved: Block[] = [
+      { kind: "user", id: "user:0", text: "fix it" },
+      { kind: "notice", id: "notice:1", text: "", code: "ui.chat.woken", count: 1 },
+      { kind: "message", id: "turn:2:round:1:message", round: 1, text: "first" },
+    ];
+    const state = said(beginAdopted(restoredTurn(saved), { subject: "helpers", count: 1 }, 0), "second", 0);
+    expect(text(state, "message")).toEqual(["first", "second"]);
+  });
+});
+
 describe("cache misses", () => {
   const MIN = 60_000;
   // One request as a turn of its own: sent at `sentAt`, answered at `endedAt`.
   const request = (
     state: TurnState,
-    { prompt, cached, sentAt, endedAt = sentAt + 1_000, model = "a/one" }: { prompt: number; cached: number; sentAt: number; endedAt?: number; model?: string },
+    { prompt, cached, sentAt, endedAt = sentAt + 1_000, model = "a/one", cause }: { prompt: number; cached: number; sentAt: number; endedAt?: number; model?: string; cause?: MissCause },
   ) => {
     state = appendUserMessage(state, "go", sentAt);
     state = acceptEvent(state, { turnId: "t", seq: 1, round: 1, type: "roundStarted" }, sentAt, model);
-    const payload = { promptTokens: prompt, completionTokens: 10, totalTokens: prompt + 10, cachedTokens: cached };
+    const payload = { promptTokens: prompt, completionTokens: 10, totalTokens: prompt + 10, cachedTokens: cached, ...(cause ? { cause } : {}) };
     return acceptEvent(state, { turnId: "t", seq: 2, round: 1, type: "contextUsage", payload }, endedAt, model);
   };
   const notices = (state: TurnState) => text(state, "notice");
@@ -688,5 +833,53 @@ describe("cache misses", () => {
   test("a pass that gave up keeps the history, and the comparison", () => {
     const failed = compactionEnded(warm(), null);
     expect(notices(request(failed, { prompt: 95_000, cached: 0, sentAt: MIN }))).toHaveLength(1);
+  });
+
+  /// TJ-3: the backend's request marker names what changed — the notice
+  /// says it instead of the empty "Cache miss —".
+  test("the marker's cause is named: the tool set, the system part, a message", () => {
+    const miss = (cause: MissCause) => notices(request(warm(), { prompt: 95_000, cached: 6_000, sentAt: MIN, cause }));
+    expect(miss({ kind: "tools" })).toEqual([
+      "Cache miss after the tool set changed — ~84k tokens of the prompt were sent again at full price",
+    ]);
+    expect(miss({ kind: "system" })).toEqual([
+      "Cache miss after the system prompt changed — ~84k tokens of the prompt were sent again at full price",
+    ]);
+    expect(miss({ kind: "history", from: 4, of: 12 })).toEqual([
+      "Cache miss after history changed at message 5 of 12 — ~84k tokens of the prompt were sent again at full price",
+    ]);
+  });
+
+  test("nothing changed on our side is said as the provider losing the cache", () => {
+    expect(notices(request(warm(), { prompt: 95_000, cached: 6_000, sentAt: MIN, cause: { kind: "unchanged" } }))).toEqual([
+      "Cache miss (nothing changed on our side — the provider dropped the cache) — ~84k tokens of the prompt were sent again at full price",
+    ]);
+  });
+
+  test("what the window saw itself still comes first: a model switch, a pause", () => {
+    expect(notices(request(warm(), { prompt: 95_000, cached: 0, sentAt: 9 * MIN, model: "b/two", cause: { kind: "tools" } }))).toEqual([
+      "Cache miss after the model switch — ~90k tokens of the prompt were sent again at full price",
+    ]);
+    expect(notices(request(warm(), { prompt: 95_000, cached: 6_000, sentAt: 7 * MIN, cause: { kind: "tools" } }))).toEqual([
+      "Cache miss after 7 min idle — ~84k tokens of the prompt were sent again at full price",
+    ]);
+  });
+
+  /// The cause is part of the notice's code, not a fragment translated when
+  /// the event arrived: the panel draws the code again in the language the
+  /// window has then, and the whole line must follow — cause included.
+  test("the whole line follows the language, cause included", async () => {
+    const { applyLanguage, t } = await import("../lib/i18n");
+    const state = request(warm(), { prompt: 95_000, cached: 6_000, sentAt: MIN, cause: { kind: "history", from: 4, of: 12 } });
+    const notice = state.blocks.find((b) => b.kind === "notice") as Extract<Block, { kind: "notice" }>;
+    applyLanguage("russian");
+    try {
+      // What the panel draws: the code with its parameters, in the language now.
+      expect(notice.code && t(notice.code, notice.params)).toBe(
+        "Промах кэша после изменения истории на сообщении 5 из 12 — ~84k токенов промпта отправлены заново по полной цене",
+      );
+    } finally {
+      applyLanguage("auto", "en-US");
+    }
   });
 });

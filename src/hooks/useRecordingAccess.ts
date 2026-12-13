@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { meetingRecordingAccess, meetingRecordingAccessRequest, meetingRecordingAccessSettings, type Access, type RecordingAccess, type Source } from "../lib/meeting";
+import { errorText } from "../lib/i18n";
 
 /**
  * Whether the system lets the app record each side of a call, read when the
@@ -12,7 +13,7 @@ import { meetingRecordingAccess, meetingRecordingAccessRequest, meetingRecording
 export function useRecordingAccess(on = true) {
   const [access, setAccess] = useState<RecordingAccess | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const read = useCallback(() => void meetingRecordingAccess().then(setAccess, (e) => setError(String(e))), []);
+  const read = useCallback(() => void meetingRecordingAccess().then(setAccess, (e) => setError(errorText(e))), []);
 
   useEffect(() => {
     if (!on) return;
@@ -31,7 +32,7 @@ export function useRecordingAccess(on = true) {
         return now;
       }
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     }
   };
 

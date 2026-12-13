@@ -9,7 +9,7 @@ import { briefTitle } from "../lib/agents";
 
 const tool = (over: Partial<Extract<Block, { kind: "tool" }>>): Extract<Block, { kind: "tool" }> => ({
   kind: "tool",
-  id: "c1",
+  id: "T1",
   round: 1,
   name: "readFile",
   arguments: "{}",
@@ -19,6 +19,38 @@ const tool = (over: Partial<Extract<Block, { kind: "tool" }>>): Extract<Block, {
 });
 
 describe("what each call shows", () => {
+  test("a send shows what the call changed, the request it went from, its status and what came back", () => {
+    const done = tool({ name: "httpSend", arguments: '{"request":"r1","method":"post","path":"/orders/2","query":"?a=1","environment":"Stage"}', result: { summary: "201 · 12 ms", text: "POST /orders/2 → 201" } });
+    expect(describeTool(done)).toMatchObject({ name: "HTTP", arg: "POST /orders/2?a=1 from r1 on Stage", meta: "201 · 12 ms", detail: "POST /orders/2 → 201" });
+    expect(describeTool(tool({ name: "httpSend", arguments: '{"request":"r1"}' })).arg).toBe("r1");
+    expect(describeTool(tool({ name: "httpSend", arguments: '{"request":"r1","path":"/x"}' })).arg).toBe("/x from r1");
+    expect(describeTool(tool({ name: "httpSend", arguments: '{"request":"r1","method":" head "}' })).arg).toBe("HEAD from r1");
+  });
+
+  test("an environment described shows its name", () => {
+    expect(describeTool(tool({ name: "httpEnvironment", arguments: '{"environment":"Stage"}', result: { summary: "Stage · 3 requests", text: "Environment" } }))).toMatchObject({ name: "HTTP environment", arg: "Stage", meta: "Stage · 3 requests" });
+    expect(describeTool(tool({ name: "httpEnvironment", arguments: "{}" })).arg).toBe("the environment");
+  });
+
+  test("a saved request read shows where it is once read, and its id until then", () => {
+    const done = tool({ name: "httpReadRequest", arguments: '{"request":"r1","environment":"Stage"}', result: { summary: "Shop / Get one", text: "Request \"Shop / Get one\"" } });
+    expect(describeTool(done)).toMatchObject({ name: "HTTP request", arg: "Shop / Get one in Stage", detail: 'Request "Shop / Get one"' });
+    expect(describeTool(tool({ name: "httpReadRequest", arguments: '{"request":" r1 "}', status: "running" })).arg).toBe("r1");
+  });
+
+  test("a case kept shows its name, and where it went once saved", () => {
+    const done = tool({ name: "httpSaveRequest", arguments: '{"from":"r1","name":" No auth ","folder":"Cases"}', result: { summary: "Shop / Cases", text: "Saved" } });
+    expect(describeTool(done)).toMatchObject({ name: "Save HTTP case", arg: '"No auth" in Shop / Cases', detail: "Saved" });
+    expect(describeTool(tool({ name: "httpSaveRequest", arguments: '{"from":" r1 ","name":"No auth"}', status: "running" })).arg).toBe('"No auth" from r1');
+  });
+
+  test("a script draft shows its kind and request, how its tests went, and its code until it ran", () => {
+    const done = tool({ name: "httpDraftScript", arguments: '{"request":" r1 ","listen":"test","code":"pm.test()"}', result: { summary: "post-response · 2 passed", text: "Draft post-response" } });
+    expect(describeTool(done)).toMatchObject({ name: "HTTP script draft", arg: "post-response for r1", meta: "post-response · 2 passed", detail: "Draft post-response" });
+    const running = describeTool(tool({ name: "httpDraftScript", arguments: '{"request":"r1","listen":"prerequest","code":"pm.request"}', status: "running" }));
+    expect(running).toMatchObject({ arg: "pre-request for r1", detail: "pm.request" });
+  });
+
   test("a presented page shows its name and the version kept, and its title while it runs", () => {
     const running = describeTool(tool({ name: "present", arguments: '{"path":"index.html","title":"Coffee shop"}', status: "running" }));
     expect(running).toMatchObject({ name: "Prototype", arg: "Coffee shop", detail: "index.html" });
@@ -32,13 +64,31 @@ describe("what each call shows", () => {
     expect(done).toMatchObject({ name: "Prototype", arg: "Coffee shop", meta: "version 3", detail: "index.html" });
   });
 
+  test("a pull request read names its branch; one created shows its number, branches and link", () => {
+    const read = (args: string) => describeTool(tool({ name: "pullRequestStatus", arguments: args, result: { result: "pullRequest", text: "Pull request #153", summary: "#153 blocked" } }));
+    expect(read('{"branch":"release/1.2"}')).toMatchObject({ name: "Pull request", arg: "release/1.2", meta: "#153 blocked", detail: "Pull request #153" });
+    expect(read('{"branch":"  "}')).toMatchObject({ arg: "current branch" });
+    expect(read("{}")).toMatchObject({ arg: "current branch" });
+
+    const asked = describeTool(tool({ name: "pullRequestCreate", arguments: '{"title":"Fix it","draft":true}', status: "running" }));
+    expect(asked).toMatchObject({ name: "Create pull request", arg: "Fix it", meta: "draft" });
+    const made = describeTool(
+      tool({
+        name: "pullRequestCreate",
+        arguments: '{"title":"Fix it"}',
+        result: { result: "pullRequestCreated", id: 154, title: "Fix it", from: "feature/x", to: "master", url: "https://git/pr/154", draft: false },
+      }),
+    );
+    expect(made).toMatchObject({ name: "Create pull request", arg: "Fix it", meta: "#154", detail: "feature/x → master\nhttps://git/pr/154" });
+  });
+
   test("a board call names the card it is about, and an edit shows the note it wrote", () => {
     const board = (args: string) => describeTool(tool({ name: "board", arguments: args, result: { cards: [{}, {}] } }));
     expect(board('{"op":"add","title":"Renew cert"}')).toMatchObject({ name: "Board", arg: "Renew cert", meta: "2 cards" });
-    expect(board('{"op":"move","id":"c1","column":"done"}')).toMatchObject({ arg: "c1 → done" });
-    expect(board('{"op":"edit","id":"c1","title":null,"note":"wlbuh, 1 Nov"}')).toMatchObject({ arg: "c1", detail: "wlbuh, 1 Nov" });
-    expect(board('{"op":"edit","id":"c1","title":"Renew the cert"}')).toMatchObject({ arg: "c1 Renew the cert" });
-    expect(board('{"op":"edit","id":"c1","due":"2026-11-01"}')).toMatchObject({ arg: "c1", detail: "due 2026-11-01" });
+    expect(board('{"op":"move","id":"T1","column":"done"}')).toMatchObject({ arg: "T1 → done" });
+    expect(board('{"op":"edit","id":"T1","title":null,"note":"wlbuh, 1 Nov"}')).toMatchObject({ arg: "T1", detail: "wlbuh, 1 Nov" });
+    expect(board('{"op":"edit","id":"T1","title":"Renew the cert"}')).toMatchObject({ arg: "T1 Renew the cert" });
+    expect(board('{"op":"edit","id":"T1","due":"2026-11-01"}')).toMatchObject({ arg: "T1", detail: "due 2026-11-01" });
     expect(board('{"op":"add","title":"Renew cert","note":"wlbuh","due":"2026-11-01"}')).toMatchObject({ detail: "wlbuh\ndue 2026-11-01" });
     expect(board('{"op":"list"}')).toMatchObject({ arg: "list", detail: "" });
   });
@@ -150,6 +200,22 @@ describe("what each call shows", () => {
     expect(briefTitle("")).toBe("");
   });
 
+  test("a review brief is named by its first line, not a `task:` line of code in its diff", () => {
+    const task =
+      'Review the change in this repository.\nRange: HEAD → working tree, 2 files.\n\n<changes>\n=== src-tauri/src/infra/run_store.rs (modified) ===\n@@ -120,4 +120,4 @@\n     fn agent(id: u32) {\n         task: format!("t{id}"),\n</changes>';
+    expect(briefTitle(task)).toBe("Review the change in this repository.");
+    // The rule is the line's start, not a marker: an indented snippet in any
+    // brief is material too, and a `+` line of a diff is not a label either.
+    expect(briefTitle('Where is the retry?\nSnippet:\n    task: format!("t{id}"),')).toBe("Where is the retry?");
+    expect(briefTitle("What changed?\n+task: run the tests")).toBe("What changed?");
+  });
+
+  test("a review with a focus is named by the focus, without the template's dot", () => {
+    const task =
+      "Review the change in this repository.\nRange: HEAD → working tree, 2 files.\nThe one asking for this review asks to pay particular attention to: error handling in the loader.\n\n<changes>\n@@ -1 +1 @@\n-a\n+b\n</changes>";
+    expect(briefTitle(task)).toBe("error handling in the loader");
+  });
+
   test("a note to memory shows the note, and says when it was there already", () => {
     const args = '{"fact":"bench needs --release"}';
     expect(describeTool(tool({ name: "remember", arguments: args, result: { result: "remembered", already: false } }))).toMatchObject({
@@ -253,7 +319,7 @@ describe("what each call shows", () => {
           result: { matches: [{ path: "a.java", line: 1, text: "x" }], truncated, total: 347, totalFiles: 58 },
         }),
       ).meta;
-    expect(files(false)).toBe("1 files");
+    expect(files(false)).toBe("1 file");
     expect(files(true)).toBe("1 of 58 files");
     // Grouped by file, as grep prints it, with the lines around a hit.
     expect(shown.detail).toBe("a.java\n1: getIncome()\n--\n7- // why\n8- // because\n9: getIncome()\n10- }\n\nb.java\n4: getIncome()");
@@ -563,6 +629,23 @@ describe("what each call shows", () => {
     expect(shown.detail).toBe("--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1 +1 @@\n-a\n+b\n--- a/src/c.rs\n+++ b/src/c.rs\n@@ -0,0 +1,2 @@\n+x\n+y\n");
   });
 
+  test("a command's description is its note, in every shape the row takes", () => {
+    const described = (args: string, over: Partial<Extract<Block, { kind: "tool" }>> = {}) =>
+      describeTool(tool({ name: "runCommand", arguments: args, ...over })).note;
+    const finished = { result: { stdout: "", stderr: "", exitCode: 0, timedOut: false } };
+    expect(described('{"command":"python fix.py --apply","description":"Rewrites imports in place"}', finished)).toBe("Rewrites imports in place");
+    expect(described('{"command":"npm run dev","background":true,"description":"Dev server"}')).toBe("Dev server");
+    expect(
+      described('{"command":"cargo test","description":"The whole suite"}', {
+        result: { result: "commandMoved", id: 4, command: "cargo test", cwd: ".", state: { state: "running" }, afterMs: 120000 },
+      }),
+    ).toBe("The whole suite");
+    // Nothing said, or an empty string: no note under the row.
+    expect(described('{"command":"make"}', finished)).toBeUndefined();
+    expect(described('{"command":"make","description":null}', finished)).toBeUndefined();
+    expect(described('{"command":"make","description":""}', finished)).toBeUndefined();
+  });
+
   test("a command says how long it took next to how it ended", () => {
     const ran = (durationMs: number) =>
       describeTool(tool({ name: "runCommand", arguments: '{"command":"make"}', result: { stdout: "", stderr: "", exitCode: 0, timedOut: false, durationMs } })).meta;
@@ -747,7 +830,15 @@ describe("a run of calls in one line", () => {
       tool({ name: "readFile" }),
       tool({ name: "runCommand" }),
     ];
-    expect(describeRun(run)).toBe("Read 2 files, searched a pattern, ran a command");
+    expect(describeRun(run)).toBe("Read 2 files, searched for a match, ran a command");
+  });
+
+  // Two names for one tool: `deleteFile` and `deleteDirectory` are what older
+  // chats saved, and they answer with the same verb and phrase as the new name.
+  test("an old name answers as the tool it is", () => {
+    expect(describeRun([tool({ name: "deleteFile" }), tool({ name: "delete" })])).toBe("Deleted 2 entries");
+    expect(describeRun([tool({ name: "deleteDirectory" })])).toBe("Deleted an entry");
+    expect(describeActive(tool({ name: "deleteFile", arguments: '{"path":"a.rs"}' }))).toBe("Deleting a.rs");
   });
 
   test("a tool without a phrase is counted under its own name", () => {
@@ -761,6 +852,16 @@ describe("a call under way, in words", () => {
   test("says what it is doing to what", () => {
     expect(describeActive(tool({ name: "readFile", arguments: '{"path":"a.rs"}' }))).toBe("Reading a.rs");
     expect(describeActive(tool({ name: "runCommand", arguments: '{"command":"cargo test"}' }))).toMatch(/^Running cargo test/);
+  });
+
+  test("a command described by the line's own words shows them, not the command", () => {
+    const described = tool({ name: "runCommand", arguments: '{"command":"bun test","description":"Run the frontend tests"}' });
+    expect(describeActive(described)).toBe("Run the frontend tests");
+    // Background and moved-to-background are the same call, said the same way.
+    const background = tool({ name: "runCommand", arguments: '{"command":"bun run tauri dev","description":"Start the dev server","background":true}' });
+    expect(describeActive(background)).toBe("Start the dev server");
+    // An empty description is none: the command line stays.
+    expect(describeActive(tool({ name: "runCommand", arguments: '{"command":"cargo test","description":""}' }))).toMatch(/^Running cargo test/);
   });
 });
 

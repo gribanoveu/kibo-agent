@@ -9,18 +9,24 @@ use std::sync::Arc;
 
 use secrecy::SecretString;
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, Emitter, Runtime, State};
 
 use std::path::{Path, PathBuf};
 
 use crate::domain::command_exec::{ShellKind, ShellOption};
 use crate::domain::kube::{KubeContexts, KubePin};
 use crate::domain::provider_balance::ProviderBalance;
-use crate::domain::settings::{KubeSettings, Kubeconfig, ProviderConfig, ReplyLanguage, TurnLimits, WebSearchBackend, WebSearchPlace};
+use crate::domain::settings::SettingsError;
+use crate::domain::settings::{KubeSettings, Kubeconfig, ProviderConfig, ReplyLanguage, TurnLimits, UiLanguage, WebSearchBackend, WebSearchPlace};
 use crate::infra::kube_client::Clusters;
 use crate::infra::master_key::{self, KeyStore};
 use crate::infra::{http_agent, llm_credentials_store, settings_store};
 use crate::services::{kube_changes, kubeconfigs, llm_session, web_search};
+use crate::domain::ui_error::UiError;
+
+/// The interface language was saved: every window re-reads it and rewrites
+/// its own texts (`docs/65-interface-language.md`).
+pub const UI_LANGUAGE_EVENT: &str = "ui-language:changed";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -49,12 +55,12 @@ pub struct LlmSettingsView {
 /// Off the main thread: whether each provider has a key is asked of the key
 /// store, which may be the system keychain.
 #[tauri::command]
-pub async fn llm_settings_get() -> Result<LlmSettingsView, String> {
+pub async fn llm_settings_get() -> Result<LlmSettingsView, UiError> {
     super::blocking(llm_settings_view).await
 }
 
-fn llm_settings_view() -> Result<LlmSettingsView, String> {
-    let settings = settings_store::load().map_err(|e| e.to_string())?.llm;
+fn llm_settings_view() -> Result<LlmSettingsView, UiError> {
+    let settings = settings_store::load().map_err(UiError::from)?.llm;
     let mut key_error = None;
     let providers = settings
         .providers
@@ -81,61 +87,61 @@ fn llm_settings_view() -> Result<LlmSettingsView, String> {
 /// Off the main thread: a rename reaches the key store, which may be the system
 /// keychain and may wait on the user.
 #[tauri::command]
-pub async fn llm_provider_save(provider: ProviderConfig, renamed_from: Option<String>) -> Result<(), String> {
+pub async fn llm_provider_save(provider: ProviderConfig, renamed_from: Option<String>) -> Result<(), UiError> {
     super::blocking(move || save_provider(provider, renamed_from.as_deref())).await
 }
 
-fn save_provider(mut provider: ProviderConfig, renamed_from: Option<&str>) -> Result<(), String> {
+fn save_provider(mut provider: ProviderConfig, renamed_from: Option<&str>) -> Result<(), UiError> {
     if provider.id.trim().is_empty() {
-        return Err("a provider needs a name".to_string());
+        return Err(SettingsError::ProviderNeedsName.into());
     }
     if provider.base_url.trim().is_empty() {
-        return Err("a provider needs a base URL".to_string());
+        return Err(SettingsError::ProviderNeedsUrl.into());
     }
     if provider.temperature.is_some_and(|t| !(0.0..=2.0).contains(&t)) {
-        return Err("temperature is between 0 and 2".to_string());
+        return Err(SettingsError::TemperatureRange.into());
     }
     if provider.top_p.is_some_and(|p| !(0.0..=1.0).contains(&p)) {
-        return Err("top P is between 0 and 1".to_string());
+        return Err(SettingsError::TopPRange.into());
     }
     // Refused here rather than at the first turn, where a certificate that
     // does not parse would read as a provider that does not answer.
     provider.trusted_cert_pem = provider.trusted_cert_pem.filter(|pem| !pem.trim().is_empty());
     if let Some(pem) = &provider.trusted_cert_pem {
-        http_agent::parse_trusted_certs(pem).map_err(|e| format!("the certificate: {}", e.0))?;
+        http_agent::parse_trusted_certs(pem).map_err(|e| SettingsError::Certificate { reason: e.0 })?;
     }
-    llm_session::save_provider(provider, renamed_from).map_err(|e| e.to_string())
+    llm_session::save_provider(provider, renamed_from).map_err(UiError::from)
 }
 
 #[tauri::command]
-pub fn llm_provider_remove(id: String) -> Result<(), String> {
-    llm_session::remove_provider(&id).map_err(|e| e.to_string())
+pub fn llm_provider_remove(id: String) -> Result<(), UiError> {
+    llm_session::remove_provider(&id).map_err(UiError::from)
 }
 
 /// Seals the key under the app master key. There is no command that reads one
 /// back, which is the point.
 #[tauri::command]
-pub async fn llm_api_key_save(id: String, key: String) -> Result<(), String> {
+pub async fn llm_api_key_save(id: String, key: String) -> Result<(), UiError> {
     super::blocking(move || save_api_key(&id, &key)).await
 }
 
-fn save_api_key(id: &str, key: &str) -> Result<(), String> {
+fn save_api_key(id: &str, key: &str) -> Result<(), UiError> {
     if key.trim().is_empty() {
-        return llm_credentials_store::delete_api_key(id);
+        return llm_credentials_store::delete_api_key(id).map_err(UiError::from);
     }
-    llm_credentials_store::save_api_key(id, key.trim())
+    llm_credentials_store::save_api_key(id, key.trim()).map_err(UiError::from)
 }
 
 /// Which search `webSearch` asks in `place` (`services::web_search::backend`).
 #[tauri::command]
-pub async fn web_search_backend_get(place: WebSearchPlace) -> Result<WebSearchBackend, String> {
+pub async fn web_search_backend_get(place: WebSearchPlace) -> Result<WebSearchBackend, UiError> {
     // Whether a Tavily key is saved may be asked of the key store.
     super::blocking(move || web_search::backend(place)).await
 }
 
 #[tauri::command]
-pub fn web_search_backend_set(place: WebSearchPlace, backend: WebSearchBackend) -> Result<(), String> {
-    settings_store::update(|s| s.set_web_search(place, backend)).map_err(|e| e.to_string())
+pub fn web_search_backend_set(place: WebSearchPlace, backend: WebSearchBackend) -> Result<(), UiError> {
+    settings_store::update(|s| s.set_web_search(place, backend)).map_err(UiError::from)
 }
 
 /// The shells there are to pick from — none off Windows — and the one in use.
@@ -155,8 +161,8 @@ pub fn shell_choices_get() -> ShellChoices {
 
 /// From the next command and the next terminal tab on.
 #[tauri::command]
-pub fn shell_set(kind: ShellKind) -> Result<(), String> {
-    settings_store::update(|s| s.shell = Some(kind)).map_err(|e| e.to_string())
+pub fn shell_set(kind: ShellKind) -> Result<(), UiError> {
+    settings_store::update(|s| s.shell = Some(kind)).map_err(UiError::from)
 }
 
 /// Where the user's SearXNG answers, as saved or the default.
@@ -167,149 +173,178 @@ pub fn web_search_searxng_url_get() -> String {
 
 /// Saves the SearXNG address, as the base its `/search` is joined to.
 #[tauri::command]
-pub fn web_search_searxng_url_set(url: String) -> Result<String, String> {
-    let base = crate::domain::web_search::searxng_base(&url).map_err(|e| e.to_string())?;
-    settings_store::update(|s| s.searxng_url = Some(base.to_string())).map_err(|e| e.to_string())?;
+pub fn web_search_searxng_url_set(url: String) -> Result<String, UiError> {
+    let base = crate::domain::web_search::searxng_base(&url).map_err(UiError::raw)?;
+    settings_store::update(|s| s.searxng_url = Some(base.to_string())).map_err(UiError::from)?;
     Ok(base.to_string())
 }
 
 /// Whether a key for the chat's web search is saved — all the window learns
 /// of it (`docs/24-web-search.md`).
 #[tauri::command]
-pub async fn web_search_key_status() -> Result<bool, String> {
+pub async fn web_search_key_status() -> Result<bool, UiError> {
     super::blocking(crate::infra::tavily::has_saved_key).await
 }
 
 /// Seals the Tavily key beside the providers'; an empty one deletes it.
 #[tauri::command]
-pub async fn web_search_key_save(key: String) -> Result<(), String> {
+pub async fn web_search_key_save(key: String) -> Result<(), UiError> {
     super::blocking(move || save_api_key(crate::infra::tavily::KEY_ID, &key)).await
 }
 
 /// What the saved key has spent, asked of Tavily; `None` without a key. A
 /// refused key says so here, where the user can fix it.
 #[tauri::command]
-pub async fn web_search_usage() -> Result<Option<crate::domain::web_search::WebUsage>, String> {
+pub async fn web_search_usage() -> Result<Option<crate::domain::web_search::WebUsage>, UiError> {
     use crate::domain::web_search::WebSearchError;
     let asked = tauri::async_runtime::spawn_blocking(crate::infra::tavily::saved_usage)
         .await
-        .map_err(|e| format!("the usage thread failed: {e}"))?;
+        .map_err(|e| UiError::internal(format!("the usage thread failed: {e}")))?;
     match asked {
         None => Ok(None),
         Some(Ok(usage)) => Ok(Some(usage)),
-        Some(Err(WebSearchError::KeyRefused)) => Err("Tavily refused this key — check it and save it again".to_string()),
-        Some(Err(e)) => Err(format!("could not ask Tavily what the key has spent: {e}")),
+        Some(Err(WebSearchError::KeyRefused)) => Err(SettingsError::TavilyKeyRefused.into()),
+        Some(Err(e)) => Err(SettingsError::TavilyBalance { reason: e.to_string() }.into()),
     }
 }
 
 /// Moves the master key between the key file and the OS keychain. Off the
 /// main thread: the keychain may put up a prompt and wait for the user.
 #[tauri::command]
-pub async fn llm_key_store_set(store: KeyStore) -> Result<(), String> {
+pub async fn llm_key_store_set(store: KeyStore) -> Result<(), UiError> {
     tauri::async_runtime::spawn_blocking(move || master_key::move_to(store))
         .await
-        .map_err(|e| format!("the key thread failed: {e}"))?
+        .map_err(|e| UiError::internal(format!("the key thread failed: {e}")))?
+        .map_err(UiError::from)
 }
 
 #[tauri::command]
-pub fn llm_active_provider_set(id: Option<String>) -> Result<(), String> {
-    llm_session::set_active_provider(id).map_err(|e| e.to_string())
+pub fn llm_active_provider_set(id: Option<String>) -> Result<(), UiError> {
+    llm_session::set_active_provider(id).map_err(UiError::from)
 }
 
 #[tauri::command]
-pub fn llm_debug_logging_set(enabled: bool) -> Result<(), String> {
-    llm_session::set_debug_logging(enabled).map_err(|e| e.to_string())
+pub fn llm_debug_logging_set(enabled: bool) -> Result<(), UiError> {
+    llm_session::set_debug_logging(enabled).map_err(UiError::from)
 }
 
 /// The language replies are asked in, from the next turn on.
 #[tauri::command]
-pub fn llm_reply_language_set(language: ReplyLanguage) -> Result<(), String> {
-    llm_session::set_reply_language(language).map_err(|e| e.to_string())
+pub fn llm_reply_language_set(language: ReplyLanguage) -> Result<(), UiError> {
+    llm_session::set_reply_language(language).map_err(UiError::from)
+}
+
+/// The interface language, as saved; `auto` is the system's.
+#[tauri::command]
+pub fn ui_language_get() -> Result<UiLanguage, UiError> {
+    Ok(settings_store::load().map_err(UiError::from)?.ui_language)
+}
+
+/// The language every window writes its own texts in, from the moment it is
+/// saved: the others re-read on [`UI_LANGUAGE_EVENT`].
+#[tauri::command]
+pub fn ui_language_set<R: Runtime>(app: AppHandle<R>, language: UiLanguage) -> Result<(), UiError> {
+    settings_store::update(|s| s.ui_language = language).map_err(UiError::from)?;
+    // The menu bar is the app's own text the window cannot draw: rebuild it
+    // in the new language. The setting is saved either way; a menu that did
+    // not rebuild is logged, not a failed save (docs/65, LC-3). muda makes
+    // menu items only on the main thread — a sync command runs there in the
+    // app; a test calls it from its own thread, and there the rebuild is
+    // skipped (the menu's texts are tested in menu.rs).
+    #[cfg(target_os = "macos")]
+    if objc2::MainThreadMarker::new().is_some() {
+        if let Err(e) = crate::menu::build(&app).and_then(|menu| app.set_menu(menu)) {
+            eprintln!("the menu did not rebuild: {e}");
+        }
+    }
+    let _ = app.emit(UI_LANGUAGE_EVENT, ());
+    Ok(())
 }
 
 /// How far an agent turn may run, from the next turn on.
 #[tauri::command]
-pub fn llm_turn_limits_set(limits: TurnLimits) -> Result<(), String> {
+pub fn llm_turn_limits_set(limits: TurnLimits) -> Result<(), UiError> {
     // A zero would end every turn before its first round — or refuse it.
     if limits.rounds == 0 || limits.budget == 0 || limits.parallel == 0 {
-        return Err("turn limits are at least 1".to_string());
+        return Err(SettingsError::TurnLimit.into());
     }
-    llm_session::set_turn_limits(limits).map_err(|e| e.to_string())
+    llm_session::set_turn_limits(limits).map_err(UiError::from)
 }
 
 /// The kubeconfig files Chat mode's Kubernetes role knows of, and the one picked.
 #[tauri::command]
-pub fn kube_settings_get() -> Result<KubeSettings, String> {
-    kubeconfigs::list().map_err(|e| e.to_string())
+pub fn kube_settings_get() -> Result<KubeSettings, UiError> {
+    kubeconfigs::list().map_err(UiError::from)
 }
 
 /// Adds a kubeconfig, or replaces the one of that name. Refused unless a file is
 /// there now: a typo found here beats one found as a command the model wrote fails.
 #[tauri::command]
-pub fn kubeconfig_save(name: String, path: String) -> Result<(), String> {
+pub fn kubeconfig_save(name: String, path: String) -> Result<(), UiError> {
     let name = name.trim();
     if name.is_empty() {
-        return Err("a kubeconfig needs a name".to_string());
+        return Err(SettingsError::KubeconfigNeedsName.into());
     }
-    let path = expand_home(path.trim()).ok_or("the path starts with ~, and there is no home folder")?;
+    let path = expand_home(path.trim()).ok_or(SettingsError::AppDir(crate::domain::settings::AppDirError::NoHome))?;
     if !path.is_absolute() {
-        return Err("give the whole path, from / or ~".to_string());
+        return Err(SettingsError::KubeconfigNeedsPath.into());
     }
     if !path.is_file() {
-        return Err(format!("there is no file at {}", path.display()));
+        return Err(SettingsError::KubeconfigMissing { path: path.display().to_string() }.into());
     }
     let config = Kubeconfig { name: name.to_string(), path: path.to_string_lossy().into_owned(), production: false };
-    kubeconfigs::save(config).map_err(|e| e.to_string())
+    kubeconfigs::save(config).map_err(UiError::from)
 }
 
 /// The user's mark that a kubeconfig's clusters are production: changes
 /// there always ask.
 #[tauri::command]
-pub fn kubeconfig_production_set(name: String, production: bool) -> Result<(), String> {
-    kubeconfigs::set_production(&name, production).map_err(|e| e.to_string())
+pub fn kubeconfig_production_set(name: String, production: bool) -> Result<(), UiError> {
+    kubeconfigs::set_production(&name, production).map_err(UiError::from)
 }
 
 #[tauri::command]
-pub fn kubeconfig_remove(name: String) -> Result<(), String> {
-    kubeconfigs::remove(&name).map_err(|e| e.to_string())
+pub fn kubeconfig_remove(name: String) -> Result<(), UiError> {
+    kubeconfigs::remove(&name).map_err(UiError::from)
 }
 
 /// The one the Kubernetes role works with, from its next reply on.
 #[tauri::command]
-pub fn kubeconfig_pick(name: Option<String>) -> Result<(), String> {
-    kubeconfigs::pick(name).map_err(|e| e.to_string())
+pub fn kubeconfig_pick(name: Option<String>) -> Result<(), UiError> {
+    kubeconfigs::pick(name).map_err(UiError::from)
 }
 
 /// A kubeconfig's contexts and its current one, from the file — no cluster is asked.
 #[tauri::command]
-pub fn kube_contexts(kubeconfig: String) -> Result<KubeContexts, String> {
-    kubeconfigs::contexts(&kubeconfig)
+pub fn kube_contexts(kubeconfig: String) -> Result<KubeContexts, UiError> {
+    kubeconfigs::contexts(&kubeconfig).map_err(UiError::from)
 }
 
 /// The namespaces a chat's menu offers: the file's, the ones typed before, and
 /// the cluster's when this identity may list them. A live call, off the IPC loop.
 #[tauri::command]
-pub async fn kube_namespaces(pin: KubePin, clusters: State<'_, Arc<Clusters>>) -> Result<kubeconfigs::Namespaces, String> {
+pub async fn kube_namespaces(pin: KubePin, clusters: State<'_, Arc<Clusters>>) -> Result<kubeconfigs::Namespaces, UiError> {
     let clusters = clusters.inner().clone();
     tauri::async_runtime::spawn_blocking(move || kubeconfigs::namespaces(&pin, &clusters))
         .await
-        .map_err(|e| format!("the request thread failed: {e}"))?
+        .map_err(|e| UiError::internal(format!("the request thread failed: {e}")))?
+        .map_err(UiError::from)
 }
 
 /// A namespace typed in a chat's panel, offered again for that kubeconfig.
 #[tauri::command]
-pub fn kube_namespace_remember(kubeconfig: String, namespace: String) -> Result<(), String> {
+pub fn kube_namespace_remember(kubeconfig: String, namespace: String) -> Result<(), UiError> {
     let namespace = namespace.trim();
     if namespace.is_empty() {
-        return Err("a namespace needs a name".to_string());
+        return Err(SettingsError::NamespaceNeedsName.into());
     }
-    kubeconfigs::remember_namespace(&kubeconfig, namespace).map_err(|e| e.to_string())
+    kubeconfigs::remember_namespace(&kubeconfig, namespace).map_err(UiError::from)
 }
 
 /// What the app changed in the user's clusters and can still put back, newest first.
 #[tauri::command]
-pub fn kube_changes() -> Result<Vec<crate::domain::kube::KubeChange>, String> {
-    kube_changes::list()
+pub fn kube_changes() -> Result<Vec<crate::domain::kube::KubeChange>, UiError> {
+    kube_changes::list().map_err(UiError::from)
 }
 
 /// The runbooks a Kubernetes chat is told of — the app's and the user's — and
@@ -321,7 +356,7 @@ pub struct Runbooks {
 }
 
 #[tauri::command]
-pub fn kube_runbooks() -> Result<Runbooks, String> {
+pub fn kube_runbooks() -> Result<Runbooks, UiError> {
     use crate::infra::runbooks_store;
     Ok(Runbooks {
         dir: runbooks_store::dir()?.to_string_lossy().into_owned(),
@@ -342,36 +377,36 @@ fn expand_home(path: &str) -> Option<PathBuf> {
 /// Asks the provider what it serves. A live call, so it is also the one thing
 /// that proves the base URL and the key are both right.
 #[tauri::command]
-pub async fn llm_models_list(id: Option<String>) -> Result<Vec<String>, String> {
+pub async fn llm_models_list(id: Option<String>) -> Result<Vec<String>, UiError> {
     tauri::async_runtime::spawn_blocking(move || {
-        let session = llm_session::resolve(id.as_deref()).map_err(|e| e.to_string())?;
+        let session = llm_session::resolve(id.as_deref()).map_err(UiError::from)?;
         session
             .provider
             .list_models()
             .map(|models| models.into_iter().map(|m| m.id).collect())
-            .map_err(|e| e.to_string())
+            .map_err(UiError::from)
     })
     .await
-    .map_err(|e| format!("the request thread failed: {e}"))?
+    .map_err(|e| UiError::internal(format!("the request thread failed: {e}")))?
 }
 
 /// What a provider serves, asked from the settings form before it is saved —
 /// so a refresh reflects the URL, key and certificate as typed. `api_key`
 /// `None` uses the stored one.
 #[tauri::command]
-pub async fn llm_models_probe(provider: ProviderConfig, api_key: Option<String>) -> Result<Vec<String>, String> {
+pub async fn llm_models_probe(provider: ProviderConfig, api_key: Option<String>) -> Result<Vec<String>, UiError> {
     tauri::async_runtime::spawn_blocking(move || {
         let api_key = api_key.filter(|k| !k.trim().is_empty()).map(|k| SecretString::from(k.trim().to_string()));
-        llm_session::list_models_for(&provider, api_key).map_err(|e| e.to_string())
+        llm_session::list_models_for(&provider, api_key).map_err(UiError::from)
     })
     .await
-    .map_err(|e| format!("the request thread failed: {e}"))?
+    .map_err(|e| UiError::internal(format!("the request thread failed: {e}")))?
 }
 
 /// What is left on `id`'s account; `null` while the feature is off or the
 /// provider does not say. A live call, read again after each answer.
 #[tauri::command]
-pub async fn provider_balance(id: String) -> Result<Option<ProviderBalance>, String> {
+pub async fn provider_balance(id: String) -> Result<Option<ProviderBalance>, UiError> {
     super::blocking(move || crate::services::provider_balance::balance(&id)).await
 }
 
@@ -394,6 +429,39 @@ mod tests {
                 assert!(llm_turn_limits_set(zero).is_err(), "{zero:?} must be refused");
             }
             llm_turn_limits_set(limits).expect("all ones and up are fine");
+        });
+    }
+
+    /// `src/lib/settings.ts` listens on this name.
+    #[test]
+    fn the_ui_language_channel_name_is_pinned() {
+        assert_eq!(UI_LANGUAGE_EVENT, "ui-language:changed");
+    }
+
+    #[test]
+    fn the_interface_language_is_saved_read_back_and_signalled() {
+        use tauri::Listener;
+        with_app_dir("ui-language", || {
+            assert_eq!(ui_language_get().unwrap(), UiLanguage::Auto);
+            let app = tauri::test::mock_app();
+            let (tx, rx) = std::sync::mpsc::channel();
+            app.handle().listen(UI_LANGUAGE_EVENT, move |_| { let _ = tx.send(()); });
+            ui_language_set(app.handle().clone(), UiLanguage::Russian).unwrap();
+            assert_eq!(ui_language_get().unwrap(), UiLanguage::Russian);
+            rx.recv_timeout(std::time::Duration::from_secs(5)).expect("the change is signalled");
+        });
+    }
+
+    /// A file that does not parse is reported, never overwritten with the
+    /// defaults — the same rule `settings_store::update` keeps for every save.
+    #[test]
+    fn a_damaged_settings_file_refuses_the_language_save() {
+        with_app_dir("ui-language-damaged", || {
+            crate::infra::app_dir::ensure().unwrap();
+            std::fs::write(settings_store::path().unwrap(), "{ not json").unwrap();
+            let app = tauri::test::mock_app();
+            assert!(ui_language_set(app.handle().clone(), UiLanguage::Russian).is_err());
+            assert_eq!(std::fs::read_to_string(settings_store::path().unwrap()).unwrap(), "{ not json");
         });
     }
 
@@ -548,7 +616,7 @@ mod tests {
         with_app_dir("cmd-settings-cert", || {
             let with = |pem: &str| ProviderConfig { trusted_cert_pem: Some(pem.to_string()), ..provider("gateway") };
             let err = wait(llm_provider_save(with("not a certificate"), None)).expect_err("refused");
-            assert!(err.contains("certificate"), "{err}");
+            assert!(err.message.contains("certificate"), "{err}");
             wait(llm_provider_save(with("  \n"), None)).unwrap();
             assert_eq!(wait(llm_settings_get()).unwrap().providers[0].config.trusted_cert_pem, None);
         });
@@ -576,11 +644,11 @@ mod tests {
             let file = crate::infra::app_dir::dir().unwrap().join("prod.yaml");
             let path = file.to_string_lossy().into_owned();
             let err = kubeconfig_save("prod".to_string(), path.clone()).unwrap_err();
-            assert!(err.contains("no file"), "{err}");
-            assert!(kubeconfig_save("prod".to_string(), "kube/config".to_string()).unwrap_err().contains("whole path"));
+            assert!(err.message.contains("no file"), "{err}");
+            assert!(kubeconfig_save("prod".to_string(), "kube/config".to_string()).unwrap_err().message.contains("whole path"));
 
             std::fs::write(&file, "apiVersion: v1\n").unwrap();
-            assert!(kubeconfig_save("  ".to_string(), path.clone()).unwrap_err().contains("name"));
+            assert!(kubeconfig_save("  ".to_string(), path.clone()).unwrap_err().message.contains("name"));
             kubeconfig_save(" prod ".to_string(), path.clone()).unwrap();
             let kube = kube_settings_get().unwrap();
             assert_eq!(kube.configs, vec![Kubeconfig { name: "prod".to_string(), path: path.clone(), production: false }]);

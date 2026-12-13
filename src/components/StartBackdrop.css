@@ -1,0 +1,104 @@
+/* The start screen's light: two soft bodies of it drifting behind the greeting,
+   over a field of dots. Nothing here answers the pointer and nothing is drawn by
+   script — the compositor moves and fades the lights, and the field is two CSS
+   tiles the browser repeats. A still screen costs nothing at all.
+
+   The field is the column's own background rather than a layer in it: a column
+   short enough to scroll — the IDE layout, the smallest window — scrolls its
+   layers with the content, so a field painted in one would slide off the top and
+   leave a hard edge where it ended (App.css, `.main.chat-new`). A background
+   stays with the column. The lights are layers still: soft enough that drifting
+   with the content is not seen. */
+.main.chat-new {
+  /* CSS pixels between two dots of the field. */
+  --field-step: 14px;
+  background-image:
+    /* A film of noise over the field: fractal noise drawn once by an SVG filter
+       into a 160px tile, grey so it is grain on a dark theme and on a light one
+       alike, and faint enough to be felt more than seen — it is what keeps a
+       near-black gradient from banding. A background layer has no opacity of its
+       own, so the whisper is the alpha the matrix writes: four per cent of the
+       noise the filter produced. */
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0.04 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)'/%3E%3C/svg%3E"),
+    /* The field itself: one dot per tile. */
+    radial-gradient(circle, color-mix(in srgb, var(--text) 11%, transparent) 0.9px, transparent 1.1px);
+  background-size:
+    160px 160px,
+    var(--field-step) var(--field-step);
+}
+
+/* The layer the lights live in: behind everything in the column (the negative
+   z-index buys that with the column's own `isolation`, App.css), and out of
+   reach of the pointer. */
+.start-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Two soft bodies of light under the greeting, drifting and breathing on loops
+   that do not meet: the screen is never quite the same twice, and nothing is
+   ever asked of the pointer. Their colour is the text token, not the accent —
+   white on a dark theme and black on a light one, one source for every theme.
+
+   The blur is what makes them read as light rather than as discs: it costs one
+   rasterisation when the layer is first painted, and nothing after that. It is
+   also why the drift below only moves them — a `scale` on a blurred layer has to
+   be rasterised again at every step, a translate does not. */
+.start-backdrop .glow {
+  position: absolute;
+  width: min(72vmin, 660px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--text) 10%, transparent), transparent 66%);
+  filter: blur(48px);
+  animation:
+    glow-drift 74s ease-in-out infinite,
+    glow-breath 23s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* The upper light, and the lower one: smaller and fainter, on its own slower
+   clock, offset so the two never pulse together. */
+.start-backdrop .glow.a {
+  left: -14%;
+  top: -20%;
+}
+
+.start-backdrop .glow.b {
+  right: -16%;
+  bottom: -24%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--text) 7%, transparent), transparent 70%);
+  animation-duration: 98s, 31s;
+  animation-delay: -38s, -11s;
+}
+
+@keyframes glow-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(9%, 7%, 0);
+  }
+}
+
+@keyframes glow-breath {
+  0%,
+  100% {
+    opacity: 0.65;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* Nothing moves on its own: the lights stay where they are, half lit. */
+@media (prefers-reduced-motion: reduce) {
+  .start-backdrop .glow {
+    animation: none;
+    opacity: 0.8;
+  }
+}

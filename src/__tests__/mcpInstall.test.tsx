@@ -57,7 +57,9 @@ describe("installing a server", () => {
     // A snippet rarely says how its tools are reached: the screen's default goes in.
     expect(shown).toContain('"exposure": "deferred"');
     expect(screen.getByText(/Adds the server/)).toBeTruthy();
-    expect(screen.getByText(PATH)).toBeTruthy();
+    // The review names the file inside its sentence — and the note under it names it
+    // again, so the first of the two is the one asked about.
+    expect(screen.getAllByText(new RegExp(PATH.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).length).toBeGreaterThan(0);
 
     await act(async () => {
       fireEvent.click(button("Install"));

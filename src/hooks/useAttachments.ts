@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { pickImages } from "../lib/dialog";
 import { type ImagePart, prepareImage, prepareImageFile } from "../lib/images";
 import { onFileDrop } from "../lib/window";
+import { errorText, t, type PluralBase } from "../lib/i18n";
 
 /** Past this many a message takes no more: each is up to a megabyte in the chat file. */
 export const MAX_IMAGES = 10;
@@ -57,7 +58,7 @@ export function useAttachments(enabled: boolean, key?: string) {
 
   const add = async (sources: Source[]) => {
     if (!enabled) {
-      setError("This model is set to text only — turn images on in Settings → Models.");
+      setError(t("ui.attach.text_only"));
       return;
     }
     if (held.current.length >= MAX_IMAGES) {
@@ -88,7 +89,7 @@ export function useAttachments(enabled: boolean, key?: string) {
           }
           hold([...held.current, { image: part, name: source.name }]);
         } catch (e) {
-          setError(`${source.name}: ${e}`);
+          setError(`${source.name}: ${errorText(e)}`);
         } finally {
           // Its picture has landed, or the error says why there is none.
           setPreparing((ids) => ids.filter((one) => one !== placeholders[at]));
@@ -116,7 +117,7 @@ export function useAttachments(enabled: boolean, key?: string) {
     e.preventDefault();
     run(
       pictures.map((file) => ({
-        name: file.name || "The image",
+        name: file.name || t("ui.attach.image_name"),
         prepare: async () => prepareImage(new Uint8Array(await file.arrayBuffer())),
       })),
     );
@@ -139,7 +140,7 @@ export function useAttachments(enabled: boolean, key?: string) {
     try {
       attach(await pickImages());
     } catch (e) {
-      setError(String(e));
+      setError(errorText(e));
     }
   };
 
@@ -186,13 +187,13 @@ export function useAttachments(enabled: boolean, key?: string) {
       return;
     }
     if (!enabled) {
-      setError("This model is set to text only — turn images on in Settings → Models to attach the pictures that came back with the message.");
+      setError(t("ui.attach.text_only_returned"));
       return;
     }
     const room = replace ? MAX_IMAGES : MAX_IMAGES - held.current.length;
-    const put = images.slice(0, Math.max(room, 0)).map((image) => ({ image, name: "The image" }));
+    const put = images.slice(0, Math.max(room, 0)).map((image) => ({ image, name: t("ui.attach.image_name") }));
     const dropped = images.length - put.length;
-    if (dropped > 0) setError(`${dropped === 1 ? "One picture" : `${dropped} pictures`} did not fit: up to ${MAX_IMAGES} in one message.`);
+    if (dropped > 0) setError(t("ui.attach.did_not_fit" as PluralBase, { count: dropped, max: MAX_IMAGES }));
     else setError(null);
     if (put.length === 0) return;
     hold(replace ? put : [...held.current, ...put]);

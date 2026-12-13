@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import { gitWorktreeCheck, gitWorktreeRemove, type WorktreeCheck, type WorktreeRemoved } from "../lib/git";
+import { errorText } from "../lib/i18n";
 
 type Deps = {
   notify: (message: string) => void;
@@ -30,7 +31,7 @@ export function useWorktreeRemoval({ notify, refreshRecent }: Deps) {
       try {
         setAsked({ path, check: await gitWorktreeCheck(path) });
       } catch (e) {
-        notify(String(e));
+        notify(errorText(e));
       }
     },
     [notify],
@@ -44,7 +45,7 @@ export function useWorktreeRemoval({ notify, refreshRecent }: Deps) {
     try {
       notify(describeRemoval(await gitWorktreeRemove(asked.path)));
     } catch (e) {
-      notify(String(e));
+      notify(errorText(e));
     } finally {
       refreshRecent();
     }

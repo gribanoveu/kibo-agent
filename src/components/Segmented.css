@@ -18,7 +18,6 @@
   color: var(--text-dim);
   font-family: inherit;
   font-size: var(--fs-sm);
-  text-transform: capitalize;
   cursor: pointer;
 }
 .segment:hover {

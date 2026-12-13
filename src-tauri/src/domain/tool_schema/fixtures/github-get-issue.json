@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "properties": {
+    "owner": {
+      "type": "string",
+      "description": "Repository owner, e.g. octocat"
+    },
+    "repo": {
+      "type": "string",
+      "description": "Repository name, e.g. hello-world"
+    },
+    "issue_number": {
+      "type": "integer",
+      "description": "Number that identifies the issue"
+    }
+  },
+  "required": ["owner", "repo", "issue_number"],
+  "additionalProperties": false
+}

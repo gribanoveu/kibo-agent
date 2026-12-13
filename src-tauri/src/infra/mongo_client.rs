@@ -401,7 +401,7 @@ fn canonical(doc: Document) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::mongo::{parse, parse_document, to_shell};
+    use crate::domain::mongo::{Shape, parse, parse_document, to_shell};
     use serde_json::json;
 
     /// The domain's text and the driver agree on every type: what `parse`
@@ -424,7 +424,7 @@ mod tests {
     null
   ]
 }"#;
-        let doc = document(parse_document(text, "the document").unwrap()).unwrap();
+        let doc = document(parse_document(text, Shape::Document).unwrap()).unwrap();
         assert!(matches!(doc.get("n32"), Some(Bson::Int32(5))));
         assert!(matches!(doc.get("n64"), Some(Bson::Int64(5))));
         assert!(matches!(doc.get("dbl"), Some(Bson::Double(d)) if *d == 5.0));
@@ -439,7 +439,7 @@ mod tests {
 
     #[test]
     fn a_wrapper_with_a_bad_value_is_refused_not_stored_as_text() {
-        assert!(document(parse_document("{ d: NumberDecimal('abc') }", "the document").unwrap()).is_err());
+        assert!(document(parse_document("{ d: NumberDecimal('abc') }", Shape::Document).unwrap()).is_err());
     }
 
     /// A one-member replica set at `KIBO_MONGO_RS_URI` (default port 27018), asked
@@ -450,7 +450,7 @@ mod tests {
         let uri = std::env::var("KIBO_MONGO_RS_URI").unwrap_or_else(|_| "mongodb://localhost:27018/?directConnection=true".into());
         let client = open(&SecretString::from(format!("{uri}{}w=2&wtimeoutMS=500", if uri.contains('?') { '&' } else { '?' }))).unwrap();
         let (db, coll) = ("kibo_live_test", format!("w{}", std::process::id()));
-        let docs = crate::domain::mongo::parse_documents("[{ _id: 1 }, { _id: 2 }]", "d").unwrap();
+        let docs = crate::domain::mongo::parse_documents("[{ _id: 1 }, { _id: 2 }]").unwrap();
         let unconfirmed = insert(&client, db, &coll, docs);
         assert!(matches!(&unconfirmed, Err(MongoError::Unconfirmed { inserted: 2, reason }) if reason.contains("UnsatisfiableWriteConcern")), "{unconfirmed:?}");
         assert_eq!(count(&client, db, &coll, Map::new()).unwrap(), 2, "they stay in");
@@ -480,40 +480,40 @@ mod tests {
         assert!(collections(&client, db).unwrap().iter().any(|c| c.name == coll && c.kind == "collection"));
         assert!(databases(&client).unwrap().iter().any(|d| d.name == db));
 
-        let docs = crate::domain::mongo::parse_documents("[{ _id: 1, n: NumberLong(5), name: 'a' }, { _id: 2, name: 'b' }, { _id: 3, name: 'c' }]", "the documents").unwrap();
+        let docs = crate::domain::mongo::parse_documents("[{ _id: 1, n: NumberLong(5), name: 'a' }, { _id: 2, name: 'b' }, { _id: 3, name: 'c' }]").unwrap();
         assert_eq!(insert(&client, db, &coll, docs).unwrap(), 3);
         assert_eq!(count(&client, db, &coll, Map::new()).unwrap(), 3);
         // In order, up to the first refused: what went in before it is said, not a dump of the reply.
-        let partly = crate::domain::mongo::parse_documents("[{ _id: 20 }, { _id: 1 }, { _id: 21 }]", "d").unwrap();
+        let partly = crate::domain::mongo::parse_documents("[{ _id: 20 }, { _id: 1 }, { _id: 21 }]").unwrap();
         let refused = insert(&client, db, &coll, partly);
         assert!(matches!(&refused, Err(MongoError::PartlyInserted { inserted: 1, total: 3, reason }) if reason.ends_with("(code 11000)")), "{refused:?}");
-        let first = crate::domain::mongo::parse_documents("[{ _id: 1 }]", "d").unwrap();
+        let first = crate::domain::mongo::parse_documents("[{ _id: 1 }]").unwrap();
         assert!(matches!(insert(&client, db, &coll, first), Err(MongoError::Server(m)) if m.starts_with("E11000") && m.ends_with("(code 11000)")));
         delete(&client, db, &coll, json!(20)).unwrap();
-        assert_eq!(count(&client, db, &coll, parse_document("{ name: /^[ab]$/ }", "f").unwrap()).unwrap(), 2);
+        assert_eq!(count(&client, db, &coll, parse_document("{ name: /^[ab]$/ }", Shape::Filter).unwrap()).unwrap(), 2);
 
-        let spec = FindSpec { sort: parse_document("{ _id: -1 }", "s").unwrap(), projection: parse_document("{ name: 1 }", "p").unwrap(), limit: 2, skip: 0, ..Default::default() };
+        let spec = FindSpec { sort: parse_document("{ _id: -1 }", Shape::Sort).unwrap(), projection: parse_document("{ name: 1 }", Shape::Projection).unwrap(), limit: 2, skip: 0, ..Default::default() };
         let found = clients.find(place(), db, &coll, spec).unwrap().documents;
         assert_eq!(found, vec![json!({ "_id": { "$numberInt": "3" }, "name": "c" }), json!({ "_id": { "$numberInt": "2" }, "name": "b" })]);
 
-        let first = clients.find(place(), db, &coll, FindSpec { filter: parse_document("{ _id: 1 }", "f").unwrap(), limit: 1, ..Default::default() }).unwrap().documents;
+        let first = clients.find(place(), db, &coll, FindSpec { filter: parse_document("{ _id: 1 }", Shape::Filter).unwrap(), limit: 1, ..Default::default() }).unwrap().documents;
         assert_eq!(first[0]["n"], json!({ "$numberLong": "5" }), "an Int64 comes back as one");
 
-        replace(&client, db, &coll, json!(1), parse_document("{ _id: 1, name: 'z' }", "d").unwrap()).unwrap();
-        assert!(matches!(replace(&client, db, &coll, json!(1), parse_document("{ _id: 9 }", "d").unwrap()), Err(MongoError::IdChanged)));
+        replace(&client, db, &coll, json!(1), parse_document("{ _id: 1, name: 'z' }", Shape::Document).unwrap()).unwrap();
+        assert!(matches!(replace(&client, db, &coll, json!(1), parse_document("{ _id: 9 }", Shape::Document).unwrap()), Err(MongoError::IdChanged)));
         let one = |keys: &[&str], text: &str| {
             crate::domain::mongo::set_fields(&[crate::domain::mongo::FieldChange { path: keys.iter().map(|k| k.to_string()).collect(), text: text.into() }]).unwrap()
         };
         update(&client, db, &coll, json!(3), one(&["tags"], "['x', 'y']")).unwrap();
         update(&client, db, &coll, json!(3), one(&["tags", "1"], "NumberLong(7)")).unwrap();
-        let third = clients.find(place(), db, &coll, FindSpec { filter: parse_document("{ _id: 3 }", "f").unwrap(), limit: 1, ..Default::default() }).unwrap().documents;
+        let third = clients.find(place(), db, &coll, FindSpec { filter: parse_document("{ _id: 3 }", Shape::Filter).unwrap(), limit: 1, ..Default::default() }).unwrap().documents;
         assert_eq!(third[0]["tags"], json!(["x", { "$numberLong": "7" }]), "one item of an array set, its type kept");
         assert!(matches!(update(&client, db, &coll, json!(99), one(&["name"], "'q'")), Err(MongoError::Gone)));
         let grouped = aggregate(&client, db, &coll, crate::domain::mongo::parse_pipeline("[{ $match: { name: 'z' } }, { $project: { _id: 0, name: 1 } }]").unwrap(), 10, true).unwrap();
         assert_eq!(grouped, vec![json!({ "name": "z" })]);
         assert_eq!(aggregate(&client, db, &coll, Vec::new(), 2, true).unwrap().len(), 2, "capped");
 
-        let name = create_index(&client, db, &coll, parse_document("{ name: 1 }", "k").unwrap(), true, None).unwrap();
+        let name = create_index(&client, db, &coll, parse_document("{ name: 1 }", Shape::IndexKeys).unwrap(), true, None).unwrap();
         let indexes = indexes(&client, db, &coll).unwrap();
         let made = indexes.iter().find(|i| i.name == name).unwrap();
         assert!(made.unique);
@@ -530,16 +530,16 @@ mod tests {
         assert!(collections(&client, db).unwrap().iter().any(|c| c.name == view && c.kind == "view"));
         assert_eq!(clients.find(place(), db, &view, FindSpec { limit: 5, ..Default::default() }).unwrap().documents.len(), 2);
         assert_eq!(count(&client, db, &view, Map::new()).unwrap(), 2);
-        let slow = document(parse_document("{ $expr: { $function: { body: 'function() { sleep(1000); return true; }', args: [], lang: 'js' } } }", "f").unwrap()).unwrap();
+        let slow = document(parse_document("{ $expr: { $function: { body: 'function() { sleep(1000); return true; }', args: [], lang: 'js' } } }", Shape::Filter).unwrap()).unwrap();
         let stopped = client.database(db).collection::<Document>(&view).count_documents(slow).max_time(Duration::from_millis(300)).run().unwrap_err();
         assert!(matches!(server(stopped), MongoError::TimedOut));
-        assert!(matches!(clients.find(place(), db, &view, FindSpec { filter: parse_document("{ $nope: 1 }", "f").unwrap(), limit: 1, ..Default::default() }), Err(MongoError::Server(m)) if m.ends_with("(BadValue)") && !m.contains("RawDocumentBuf")));
+        assert!(matches!(clients.find(place(), db, &view, FindSpec { filter: parse_document("{ $nope: 1 }", Shape::Filter).unwrap(), limit: 1, ..Default::default() }), Err(MongoError::Server(m)) if m.ends_with("(BadValue)") && !m.contains("RawDocumentBuf")));
         drop_collection(&client, db, &view).unwrap();
 
         // Pages read on from where the last stopped, and on again when the server let the cursor go.
         let more = (10..15).map(|id| format!("{{ _id: {id}, name: 'p' }}")).collect::<Vec<_>>().join(", ");
-        insert(&client, db, &coll, crate::domain::mongo::parse_documents(&format!("[{more}]"), "d").unwrap()).unwrap();
-        let by_id = |limit: usize| FindSpec { sort: parse_document("{ _id: 1 }", "s").unwrap(), projection: parse_document("{ _id: 1 }", "p").unwrap(), limit, ..Default::default() };
+        insert(&client, db, &coll, crate::domain::mongo::parse_documents(&format!("[{more}]")).unwrap()).unwrap();
+        let by_id = |limit: usize| FindSpec { sort: parse_document("{ _id: 1 }", Shape::Sort).unwrap(), projection: parse_document("{ _id: 1 }", Shape::Projection).unwrap(), limit, ..Default::default() };
         let ids = |found: &Found| found.documents.iter().map(|d| d["_id"]["$numberInt"].as_str().unwrap().to_string()).collect::<Vec<_>>();
         let first = clients.find(place(), db, &coll, by_id(3)).unwrap();
         assert_eq!(ids(&first), ["1", "3", "10"]);

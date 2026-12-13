@@ -3,7 +3,7 @@
 //! (the provider, skills, rules, hooks, web search, features), read per turn so
 //! a change made a minute ago counts. The command layer takes the app's handles
 //! out of Tauri's state, hands them over with the window's sink, and does
-//! nothing else (`docs/34-architecture-audit.md`, #5).
+//! nothing else.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -15,6 +15,8 @@ use thiserror::Error;
 use crate::domain::agents::Agents;
 use crate::domain::background::BackgroundProcesses;
 use crate::domain::board::TaskBoard;
+use crate::domain::code_host::AgentPullRequests;
+use crate::domain::http_client::HttpStands;
 use crate::domain::mongo::MongoServers;
 use crate::domain::kafka::KafkaServers;
 use crate::domain::chat_role::ChatRole;
@@ -63,6 +65,49 @@ pub enum TurnSetupError {
     ChatFolder(#[from] crate::domain::prototype::PrototypeError),
 }
 
+impl crate::domain::ui_text::UiText for TurnSetupError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::Session(e) => e.code(),
+            // Errors of the tool surface, hooks, web search and Prototype are
+            // outside LC-2's six areas: their text rides as `reason`.
+            Self::Folder(_) => "turn.folder",
+            Self::Hooks { .. } => "turn.hooks",
+            Self::Web(_) => "turn.web",
+            Self::Settings(e) => e.code(),
+            Self::Turn(e) => e.code(),
+            Self::ChatFolder(_) => "turn.chat_folder",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::Session(e) => e.params(),
+            Self::Folder(e) => crate::domain::ui_text::reason(e),
+            Self::Hooks { error, path } => vec![("reason", error.to_string()), ("path", path.clone())],
+            Self::Web(e) => crate::domain::ui_text::reason(e),
+            Self::Settings(e) => e.params(),
+            Self::Turn(e) => e.params(),
+            Self::ChatFolder(e) => crate::domain::ui_text::reason(e),
+        }
+    }
+}
+
+#[cfg(test)]
+impl TurnSetupError {
+    pub fn ui_samples() -> Vec<Self> {
+        vec![
+            Self::Session(LlmError::Message("no model".into())),
+            Self::Folder(ToolError::PathEscape("../x".into())),
+            Self::Hooks { error: HooksConfigError::Read("locked".into()), path: "/hooks.json".into() },
+            Self::Web(WebSetupError::Keys(crate::domain::settings::CredentialsError::Save("disk full".into()))),
+            Self::Settings(crate::domain::settings::SettingsError::Write("disk full".into())),
+            Self::Turn(TurnError::BadResume("no checkpoint".into())),
+            Self::ChatFolder(crate::domain::prototype::PrototypeError::NotAChatId("../x".into())),
+        ]
+    }
+}
+
 /// What a turn in a folder gets from the running app — each `None` where the
 /// app has none of it, as under a mock runtime.
 #[derive(Default)]
@@ -79,12 +124,25 @@ pub struct FolderHandles {
     pub board: Option<Arc<dyn TaskBoard>>,
     pub mongo: Option<Arc<dyn MongoServers>>,
     pub kafka: Option<Arc<dyn KafkaServers>>,
+    pub http: Option<Arc<dyn HttpStands>>,
+    pub pull_requests: Option<Arc<dyn AgentPullRequests>>,
+    /// The chat's request markers: its previous fingerprint in memory and
+    /// the row on disk. `None` under a mock runtime, as the rest.
+    pub markers: Option<Arc<dyn crate::domain::request_marker::RequestMarkers>>,
+    /// The turn's journal: history after each completed round, so a crash
+    /// does not take the turn's work. `None` under a mock runtime.
+    pub journal: Option<Arc<dyn crate::domain::turn_journal::TurnJournal>>,
+    /// Where `explore` with `background` leaves its helper running.
+    pub background: Option<Arc<crate::services::llm_chat::background_helpers::BackgroundHelpers>>,
 }
 
 /// What a turn in a folder is, from the window and the agent's state.
 pub struct FolderTurn<'a> {
     /// The chat the turn's tokens are counted under (`llm_session::resolve_for`).
     pub chat_id: &'a str,
+    /// The turn's id on the event channel — named in the call log and the
+    /// request markers, so a row can be found by the turn that wrote it.
+    pub turn_id: &'a str,
     pub workspace: &'a Path,
     pub mode: ConversationMode,
     pub approval: ApprovalPolicy,
@@ -121,7 +179,12 @@ pub fn run_in_folder(
     let skills = skills::enabled_catalog(Some(workspace)).unwrap_or_default();
     let rules = project_rules::load(workspace);
     let record = crate::infra::tool_call_log::recorder();
-    let log_call = |entry: ToolCallLogEntry| record(&entry);
+    let (chat_id, turn_id) = (folder.chat_id.to_string(), folder.turn_id.to_string());
+    let log_call = move |mut entry: ToolCallLogEntry| {
+        entry.chat_id = chat_id.clone();
+        entry.turn_id = turn_id.clone();
+        record(&entry);
+    };
     let hooks = crate::infra::hooks::load()
         .map(|config| Hooks::new(config, Arc::new(crate::infra::hooks::run)))
         .map_err(|error| TurnSetupError::Hooks {
@@ -144,8 +207,10 @@ pub fn run_in_folder(
     let board = app.board.filter(|_| features.is_on(Feature::Board));
     let mongo = app.mongo.filter(|_| features.is_on(Feature::Mongodb));
     let kafka = app.kafka.filter(|_| features.is_on(Feature::Kafka));
+    let http = app.http.filter(|_| features.is_on(Feature::HttpClient));
+    let pull_requests = app.pull_requests.filter(|_| features.is_on(Feature::PullRequests));
     let deepseek = app.embeddings.as_ref().and_then(|model| web_search::deepseek_for(&features, model));
-    let parallel = crate::domain::prompt::parallel_block(&(folder.parallel)());
+    let parallel = crate::domain::prompt::parallel_block(&(folder.parallel)(), folder.mode);
     let frozen = frozen_for(folder.chat_id, workspace, Frozen { rules: rules.clone(), parallel });
 
     let turn = Turn {
@@ -169,7 +234,9 @@ pub fn run_in_folder(
         skills: &skills,
         rules: &rules,
         frozen: Some(&frozen),
-        log_call: &log_call,
+        log_call: Arc::new(log_call),
+        markers: app.markers.as_deref(),
+        journal: app.journal.as_deref(),
         plan: folder.plan,
         worktree_of: worktree_of.as_deref(),
         chat_head: chat_head.as_deref(),
@@ -183,11 +250,63 @@ pub fn run_in_folder(
         board,
         mongo,
         kafka,
+        http,
+        pull_requests,
         deepseek,
         features,
         fork: false,
+        background: app.background,
     };
     Ok(run(&turn)?)
+}
+
+/// What the next turn in `workspace` will send in front of the conversation:
+/// the prompt parts and tools [`run_in_folder`] gathers, read the same way —
+/// but MCP servers only as they run now, since none is started to be
+/// measured. The shell is described as a turn describes it (probing it runs
+/// it, off the event loop): a measured prompt that differs from the sent one
+/// would break the anchor's system hash between turns (docs/60). Without a
+/// folder, the prompt a turn there would have.
+pub fn next_folder_frame(
+    workspace: Option<&Path>,
+    mode: ConversationMode,
+    servers: Option<&McpServers>,
+    history: &[crate::domain::llm::LlmMessage],
+    context_limit: Option<u32>,
+) -> (crate::domain::compaction::RequestFrame, Vec<crate::domain::llm::LlmMessage>, Vec<crate::domain::llm::LlmToolDefinition>) {
+    let skills = skills::enabled_catalog(workspace).unwrap_or_default();
+    let rules = workspace.map(project_rules::load).unwrap_or_default();
+    let mcp = match (workspace, servers_for(servers, mode)) {
+        (Some(root), Some(servers)) => servers.running(root),
+        _ => McpTools::default(),
+    };
+    let worktree_of = workspace.and_then(crate::infra::git_head::worktree_of);
+    let shell = crate::infra::shells::for_commands();
+    let shell_described = crate::domain::command_exec::describe_shell(&shell.program, crate::infra::process_runner::probe_shell(&shell).as_ref());
+    let today = crate::services::llm_chat::today();
+    let features = features::enabled();
+    crate::services::context_compaction::request_parts(
+        &crate::domain::prompt::TurnContext {
+            mode,
+            workspace: workspace.unwrap_or(Path::new("")),
+            shell: &shell_described,
+            today: &today,
+            skills: &skills,
+            rules: &rules,
+            worktree_of: worktree_of.as_deref(),
+            // Per-chat, and this frame is no chat's: the turn names its own base.
+            worktree_base: None,
+            parallel: None,
+            // Read like the rest of the frame: as the next turn will read it.
+            language: crate::infra::settings_store::load().ok().map(|s| s.llm.reply_language.name(s.ui_language)),
+            mcp_servers: mcp.notes(),
+        },
+        &mcp,
+        web_search::is_on(WebSearchPlace::Agent),
+        &features,
+        history,
+        context_limit,
+    )
 }
 
 /// The part of each chat's prompt its first turn in a folder read
@@ -208,6 +327,8 @@ fn frozen_for(chat_id: &str, workspace: &Path, now: Frozen) -> Arc<Frozen> {
 pub struct ChatTurnInput<'a> {
     /// The chat the turn is of: a role that works in a folder finds its folder by it.
     pub chat_id: String,
+    /// The turn's id on the event channel, named in the call log.
+    pub turn_id: String,
     pub role: ChatRole,
     pub kube: Option<KubePin>,
     pub clusters: Arc<Clusters>,
@@ -216,6 +337,7 @@ pub struct ChatTurnInput<'a> {
     pub mongo: Option<Arc<dyn MongoServers>>,
     /// The Kafka connections; `None` where the app has none.
     pub kafka: Option<Arc<dyn KafkaServers>>,
+    pub http: Option<Arc<dyn HttpStands>>,
     pub embeddings: Arc<dyn EmbeddingProvider>,
     pub approval: ApprovalPolicy,
     pub events: &'a ChatEventSink,
@@ -252,7 +374,12 @@ pub fn run_in_chat(
         _ => None,
     };
     let record = crate::infra::tool_call_log::recorder();
-    let log_call = |entry: ToolCallLogEntry| record(&entry);
+    let (chat_id, turn_id) = (chat.chat_id.clone(), chat.turn_id.clone());
+    let log_call = move |mut entry: ToolCallLogEntry| {
+        entry.chat_id = chat_id.clone();
+        entry.turn_id = turn_id.clone();
+        record(&entry);
+    };
     // Read each turn: a runbook the user just wrote is there for this answer.
     let runbooks = crate::domain::runbooks::merged(crate::infra::runbooks_store::own());
     let web = web_search::web_for(WebSearchPlace::Chat, &chat.embeddings)?;
@@ -260,6 +387,7 @@ pub fn run_in_chat(
     let board = Some(chat.board).filter(|_| features.is_on(Feature::Board));
     let mongo = chat.mongo.filter(|_| features.is_on(Feature::Mongodb));
     let kafka = chat.kafka.filter(|_| features.is_on(Feature::Kafka));
+    let http = chat.http.filter(|_| features.is_on(Feature::HttpClient));
     let deepseek = web_search::deepseek_for(&features, &chat.embeddings);
     let turn = plain_chat::ChatTurn {
         session: &session,
@@ -273,10 +401,11 @@ pub fn run_in_chat(
         approval: &approval,
         events: chat.events,
         cancelled: chat.cancelled,
-        log_call: &log_call,
+        log_call: Arc::new(log_call),
         board,
         mongo,
         kafka,
+        http,
         deepseek,
         features,
     };
@@ -318,8 +447,8 @@ mod tests {
     use crate::domain::tools::ToolName;
     use crate::testing::temp_dir;
 
-    /// A chat's turn is given the board, MongoDB and Kafka only while their
-    /// features are on, as the agent's is.
+    /// A chat's turn is given the board, MongoDB, Kafka and the HTTP stands
+    /// only while their features are on, as the agent's is.
     #[test]
     fn a_chat_turn_gets_the_board_and_the_databases_only_while_they_are_on() {
         crate::testing::with_app_dir("turn-setup-chat", || {
@@ -349,16 +478,19 @@ mod tests {
                     s.features.insert("board".into(), on);
                     s.features.insert("mongodb".into(), on);
                     s.features.insert("kafka".into(), on);
+                    s.features.insert("http-client".into(), on);
                 })
                 .unwrap();
                 let chat = ChatTurnInput {
                     chat_id: "board-chat".into(),
+                    turn_id: "t1".into(),
                     role: ChatRole::Assistant,
                     kube: None,
                     clusters: Arc::new(Clusters::default()),
                     board: Arc::new(crate::infra::board_store::Board::new(None, Arc::new(|_| {}))),
                     mongo: Some(Arc::new(crate::services::mongo::Servers(Arc::default()))),
                     kafka: Some(Arc::new(crate::services::kafka::Servers(Arc::default()))),
+                    http: Some(Arc::new(crate::services::http_client::Stands { changed: Arc::new(|_| {}), chat: "board-chat".into() })),
                     embeddings: Arc::new(NoModel),
                     approval: ApprovalPolicy::default(),
                     events: &events,
@@ -366,7 +498,7 @@ mod tests {
                 };
                 let mut seen = None;
                 run_in_chat(chat, |turn| {
-                    seen = Some((turn.board.is_some(), turn.mongo.is_some(), turn.kafka.is_some()));
+                    seen = Some((turn.board.is_some(), turn.mongo.is_some(), turn.kafka.is_some(), turn.http.is_some()));
                     Ok(ChatStreamOutcome::Done(crate::domain::turn::ChatDone {
                         result: Default::default(),
                         todos: Vec::new(),
@@ -377,8 +509,8 @@ mod tests {
                 .unwrap();
                 seen.expect("run was called")
             };
-            assert_eq!(handed(false), (false, false, false));
-            assert_eq!(handed(true), (true, true, true));
+            assert_eq!(handed(false), (false, false, false, false));
+            assert_eq!(handed(true), (true, true, true, true));
         });
     }
 
@@ -413,12 +545,14 @@ mod tests {
             let handed = |role: ChatRole| {
                 let chat = ChatTurnInput {
                     chat_id: id.into(),
+                    turn_id: "t1".into(),
                     role,
                     kube: None,
                     clusters: Arc::new(Clusters::default()),
                     board: Arc::new(crate::infra::board_store::Board::new(None, Arc::new(|_| {}))),
                     mongo: None,
                     kafka: None,
+                    http: None,
                     embeddings: Arc::new(NoModel),
                     approval: ApprovalPolicy::default(),
                     events: &events,
@@ -450,6 +584,62 @@ mod tests {
         });
     }
 
+    /// TJ-3: the call log names the chat and turn — the loop's own entry
+    /// carries neither, the wiring here fills them in, and a row can be
+    /// found by the turn that wrote it.
+    #[test]
+    fn the_call_log_names_the_chat_and_turn() {
+        crate::testing::with_app_dir("turn-setup-log-ids", || {
+            crate::testing::spending_provider("ok", 10, 2);
+            let events: ChatEventSink = Arc::new(|_| {});
+            let (no, none, zero) = (|| false, Vec::new, || 0);
+            let dir = temp_dir("turn-setup-log-ids-root");
+            let folder = FolderTurn {
+                chat_id: "c9",
+                turn_id: "c9/turn-3",
+                workspace: &dir,
+                mode: ConversationMode::Agent,
+                approval: ApprovalPolicy::default(),
+                plan: None,
+                events: &events,
+                cancelled: &no,
+                take_steering: &none,
+                notes_typed: &zero,
+                parallel: &Vec::<String>::new,
+                worktree_base: None,
+            };
+            run_in_folder(folder, FolderHandles::default(), |turn| {
+                (turn.log_call)(ToolCallLogEntry {
+                    ts_ms: crate::infra::tool_call_log::now_ms(),
+                    repo_root: String::new(),
+                    chat_id: String::new(),
+                    turn_id: String::new(),
+                    round: 1,
+                    provider_id: "p".into(),
+                    model: "m".into(),
+                    tool: "readFile".into(),
+                    args: serde_json::json!({}),
+                    status: crate::domain::tool_call_log::CallStatus::Ok,
+                    error: None,
+                    result: None,
+                    duration_ms: 0,
+                });
+                Ok(ChatStreamOutcome::Done(crate::domain::turn::ChatDone {
+                    result: Default::default(),
+                    todos: Vec::new(),
+                    history: Vec::new(),
+                    limit_reached: None,
+                }))
+            })
+            .unwrap();
+
+            let page = crate::infra::tool_call_log::query(&crate::domain::tool_call_log::ToolCallLogFilter::default()).unwrap();
+            assert_eq!(page.total, 1);
+            assert_eq!(page.rows[0].entry.chat_id, "c9");
+            assert_eq!(page.rows[0].entry.turn_id, "c9/turn-3");
+        });
+    }
+
     /// A turn asks through the session it was put together with, so what the
     /// model spends there — the turn's rounds, its helpers', its checks' —
     /// counts under the turn's chat, in a folder and in Chat mode alike.
@@ -474,6 +664,7 @@ mod tests {
             let dir = temp_dir("turn-setup-spent-root");
             let folder = FolderTurn {
                 chat_id: "folder-chat",
+                turn_id: "t1",
                 workspace: &dir,
                 mode: ConversationMode::Analyst,
                 approval: ApprovalPolicy::default(),
@@ -502,12 +693,14 @@ mod tests {
             }
             let chat = ChatTurnInput {
                 chat_id: "plain-chat".into(),
+                turn_id: "t1".into(),
                 role: ChatRole::Assistant,
                 kube: None,
                 clusters: Arc::new(Clusters::default()),
                 board: Arc::new(crate::infra::board_store::Board::new(None, Arc::new(|_| {}))),
                 mongo: None,
                 kafka: None,
+                http: None,
                 embeddings: Arc::new(NoModel),
                 approval: ApprovalPolicy::default(),
                 events: &events,
@@ -573,6 +766,7 @@ mod tests {
             for chat in ["marked", "unmarked"] {
                 let folder = FolderTurn {
                     chat_id: chat,
+                    turn_id: "t1",
                     workspace: &dir,
                     mode: ConversationMode::Agent,
                     approval: ApprovalPolicy::default(),
@@ -624,9 +818,12 @@ mod tests {
                 let mut settings = crate::infra::settings_store::load().unwrap();
                 settings.features.insert("board".into(), on);
                 settings.features.insert("mongodb".into(), on);
+                settings.features.insert("http-client".into(), on);
+                settings.features.insert("pull-requests".into(), on);
                 crate::infra::settings_store::save(&settings).unwrap();
                 let folder = FolderTurn {
                     chat_id: "c1",
+                    turn_id: "t1",
                     workspace: &dir,
                     mode: ConversationMode::Analyst,
                     approval: ApprovalPolicy::default(),
@@ -636,17 +833,34 @@ mod tests {
                     take_steering: &none,
                     notes_typed: &zero,
                     parallel: &Vec::<String>::new,
-                worktree_base: None,
+                    worktree_base: None,
                 };
                 let board: Arc<dyn TaskBoard> = Arc::new(crate::infra::board_store::Board::new(None, Arc::new(|_| {})));
                 let mut seen = None;
-                run_in_folder(folder, FolderHandles { board: Some(board), mongo: Some(Arc::new(crate::services::mongo::Servers(Arc::default()))), ..Default::default() }, |turn| {
+                let http: Arc<dyn crate::domain::http_client::HttpStands> = Arc::new(crate::services::http_client::Stands { changed: Arc::new(|_| {}), chat: "c1".into() });
+                struct NoPullRequests;
+                impl AgentPullRequests for NoPullRequests {
+                    fn status(&self, _: &Path, _: Option<&str>) -> Result<crate::domain::code_host::PrStrip, crate::domain::code_host::CodeHostError> {
+                        Ok(crate::domain::code_host::PrStrip::NoRemote)
+                    }
+                    fn create(&self, _: &Path, _: &str, _: &str, _: Option<&str>, _: bool) -> Result<crate::domain::code_host::PullRequest, crate::domain::code_host::CodeHostError> {
+                        Err(crate::domain::code_host::CodeHostError::NoRemote)
+                    }
+                }
+                let handles = FolderHandles {
+                    board: Some(board),
+                    mongo: Some(Arc::new(crate::services::mongo::Servers(Arc::default()))),
+                    http: Some(http),
+                    pull_requests: Some(Arc::new(NoPullRequests)),
+                    ..Default::default()
+                };
+                run_in_folder(folder, handles, |turn| {
                     assert_eq!(turn.session.provider_id, "local");
                     assert_eq!(turn.approval.git_aliases.get("pf").map(String::as_str), Some("push --force"));
                     assert_eq!(turn.plan, Some("the plan"));
                     assert!(turn.frozen.is_some_and(|f| f.rules[..] == *turn.rules), "the folder's turn is frozen");
                     assert!(matches!(turn.place, Place::Folder { mode: ConversationMode::Analyst, web: None, .. }));
-                    seen = Some((turn.board.is_some(), turn.mongo.is_some()));
+                    seen = Some((turn.board.is_some(), turn.mongo.is_some(), turn.http.is_some(), turn.pull_requests.is_some()));
                     Ok(ChatStreamOutcome::Done(crate::domain::turn::ChatDone {
                         result: Default::default(),
                         todos: Vec::new(),
@@ -656,8 +870,8 @@ mod tests {
                 })
                 .map(|_| seen.expect("run was called"))
             };
-            assert_eq!(turn(false).unwrap(), (false, false), "the board and MongoDB are off until their features are");
-            assert_eq!(turn(true).unwrap(), (true, true));
+            assert_eq!(turn(false).unwrap(), (false, false, false, false), "the board, MongoDB, HTTP and pull requests are off until their features are");
+            assert_eq!(turn(true).unwrap(), (true, true, true, true));
 
             std::fs::write(crate::infra::hooks::path().unwrap(), "{ not json").unwrap();
             let refused = turn(true).expect_err("hooks that do not parse").to_string();

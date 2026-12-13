@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { countLayoutCorrection, detectLayoutCorrection, dominantLayout, type LayoutCorrection } from "../lib/layoutCorrection";
 import { keyboardLayoutSet } from "../lib/keyboardLayout";
+import { errorText } from "../lib/i18n";
 
 type Options = {
   on: boolean;
@@ -62,7 +63,7 @@ export function useLayoutCorrection({ on, text, setText, area, draftKey, switchL
     fallbackUndo.current = null;
     countLayoutCorrection("accepted");
     const layout = switchLayout ? dominantLayout(result.corrected) : null;
-    if (layout) void keyboardLayoutSet(layout).catch((e) => onError?.(String(e)));
+    if (layout) void keyboardLayoutSet(layout).catch((e) => onError?.(errorText(e)));
 
     if (!el) {
       fallbackUndo.current = { draft: draftKey, source: text, corrected: result.corrected, start, end };

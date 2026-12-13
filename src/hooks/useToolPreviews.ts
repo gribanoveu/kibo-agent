@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { PendingToolCall, ToolPreview } from "../lib/chat";
+import { errorText } from "../lib/i18n";
 
 /**
  * What each of a paused round's calls would do, asked of the backend once per
@@ -20,7 +21,7 @@ export function useToolPreviews(
     preview(calls).then(
       // `?? []`: the card is worth drawing even if the previews are not.
       (next) => live && setPreviews(next ?? []),
-      (e) => live && setError(String(e)),
+      (e) => live && setError(errorText(e)),
     );
     return () => {
       live = false;

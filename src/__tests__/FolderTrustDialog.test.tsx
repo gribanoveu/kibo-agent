@@ -7,9 +7,11 @@ const asked = { folder: "/work/shop", needed: true, trusted: null };
 describe("the folder trust question", () => {
   test("names the folder and what it would let in, and says what trust does not do", () => {
     render(<FolderTrustDialog trust={asked} open error={null} onDecide={() => {}} onClose={() => {}} />);
-    expect(screen.getByText("shop")).toBeTruthy();
-    expect(screen.getByText(".kibo/commands")).toBeTruthy();
-    expect(screen.getByRole("dialog").textContent).toContain("does not limit what the agent's tools can do");
+    // The folder is named inside the sentence now, not in a <b> of its own.
+    const said = screen.getByRole("dialog").textContent ?? "";
+    expect(said).toContain("shop");
+    expect(said).toContain(".kibo/commands");
+    expect(said).toContain("does not limit what the agent's tools can do");
     expect(screen.queryByText(/^Now:/)).toBeNull();
   });
 

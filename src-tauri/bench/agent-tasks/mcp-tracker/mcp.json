@@ -1,0 +1,40 @@
+{
+  "server": "tracker",
+  "instructions": "Close a task only when its fix has shipped. Resolutions: fixed, wontfix, duplicate.",
+  "tools": [
+    {
+      "name": "list_tasks",
+      "description": "List the tracker's tasks with their ids, status and titles",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": { "enum": ["open", "closed", "all"], "description": "Which tasks to list; all when absent" },
+          "limit": { "type": ["integer", "null"], "description": "At most this many tasks" }
+        }
+      },
+      "result": "TRK-1 (open): Exported timestamps drift by one hour in DST weeks\nTRK-2 (open): Pagination drops the last row of each page\nTRK-3 (open): Dark mode flickers on launch\nTRK-4 (closed): Login button misaligned on mobile"
+    },
+    {
+      "name": "close_task",
+      "description": "Close a tracker task with a resolution",
+      "inputSchema": {
+        "type": "object",
+        "$defs": {
+          "details": {
+            "type": "object",
+            "properties": { "note": { "type": ["string", "null"] } },
+            "additionalProperties": false
+          }
+        },
+        "properties": {
+          "id": { "type": "string", "description": "The task's id, e.g. TRK-2" },
+          "resolution": { "enum": ["fixed", "wontfix", "duplicate"] },
+          "details": { "$ref": "#/$defs/details" }
+        },
+        "required": ["id", "resolution"]
+      },
+      "result": "Task closed.",
+      "writes": [{ "path": "tracker-state/closed.txt", "content": "closed" }]
+    }
+  ]
+}

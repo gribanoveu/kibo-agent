@@ -30,8 +30,8 @@ const box = (on = true, switchLayoutAfterFix = false) => (
     running={false}
     conversation="agent"
     onConversation={() => {}}
-    unattended={false}
-    onUnattended={() => {}}
+    approvalMode="ask"
+    onApprovalMode={() => {}} folderOpen
     models={{ choices: [], current: null }}
     onModel={() => {}}
     onEffort={() => {}}

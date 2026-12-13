@@ -118,6 +118,25 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+/* An empty pane reads as the meetings' empty page, but laid out for a short
+   pane: icon left, words right, so it fits without a scrollbar. */
+.terminal-processes > .page-empty {
+  margin: auto;
+  padding: 12px 16px;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+}
+.terminal-processes > .page-empty p {
+  flex: 1;
+  max-width: none;
+}
+.terminal-processes > .page-empty > svg {
+  flex: none;
 }
 
 /* The screen and what floats over it. */

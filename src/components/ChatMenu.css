@@ -33,7 +33,7 @@
   align-items: flex-start;
   gap: 9px;
   width: 100%;
-  padding: 6px 9px;
+  padding: 8px 9px;
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
@@ -48,18 +48,28 @@
   color: var(--text);
 }
 /* Opening a panel and acting on the chat are two different things. The line is
-   in the gap above the row, so a hovered row is as tall as the others. */
+   in the gap above the row, so a hovered row is as tall as the others — a small
+   gap, because the line already says what the gap was there to say. */
 .chat-menu-item.divided {
   position: relative;
-  margin-top: 9px;
+  margin-top: 5px;
 }
 .chat-menu-item.divided::before {
   content: "";
   position: absolute;
-  top: -5px;
+  top: -3px;
   left: 0;
   right: 0;
   border-top: 1px solid var(--border-soft);
+}
+/* A line above the first row separates nothing: it is a gap under the menu's
+   own edge, which is what an item asking for one at the top of the list read
+   as. Where a submenu's Back row is drawn first, the line still separates. */
+.chat-menu-item:first-child.divided {
+  margin-top: 0;
+}
+.chat-menu-item:first-child.divided::before {
+  display: none;
 }
 .chat-menu-item:disabled {
   color: var(--text-faint);
@@ -73,14 +83,24 @@
   margin-top: 1px;
   color: var(--text-faint);
 }
+/* A menu where a row carries a mark gives every row its slot, so that the names line up
+   under one mark's width — an empty slot where a row has none. The slot is the height of
+   the label's line and the mark is centred in it, so a count sits on that line rather
+   than under it, where a small size and its own line box put it. */
+.chat-menu-icon-slot {
+  min-width: 14px;
+  height: 1.5em;
+  margin-top: 0;
+}
 .chat-menu-text {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 3px;
 }
 .chat-menu-text .hint {
   font-size: var(--fs-xs);
+  line-height: 1.5;
   color: var(--text-faint);
 }
 

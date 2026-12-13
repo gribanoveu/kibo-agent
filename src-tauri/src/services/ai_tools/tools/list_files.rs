@@ -31,7 +31,7 @@ pub fn list_files(scope: &ToolScope, args: &ListFilesArgs) -> Result<ToolResult,
         Some(path) => {
             let resolved = resolve_existing(scope, path)?;
             if !resolved.is_dir() {
-                return Err(ToolError::NotFound(path.to_string()));
+                return Err(ToolError::NotFound(path.to_string(), Vec::new()));
             }
             resolved
         }
@@ -455,7 +455,7 @@ mod tests {
         };
         assert!(matches!(
             list_files(&scope, &args),
-            Err(ToolError::NotFound(_))
+            Err(ToolError::NotFound(..))
         ));
     }
 
