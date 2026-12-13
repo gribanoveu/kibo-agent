@@ -741,6 +741,12 @@ impl Collection {
             Value::String(url) => ("GET".to_string(), url.clone()),
             r => (r.get("method").and_then(Value::as_str).unwrap_or("GET").to_uppercase(), url_of(r.get("url"))),
         };
+        // A path variable with no value would go out as written, `:id` and all, and the
+        // stand's answer would say nothing about the name that was forgotten (PV-1).
+        let unfilled = unfilled_path_variables(request);
+        if !unfilled.is_empty() {
+            return Err(HttpError::PathVariablesEmpty(unfilled));
+        }
         // Postman drops these methods' body, and its Content-Type, unless told not to (HC-0).
         let pruned = matches!(method.as_str(), "GET" | "HEAD" | "COPY" | "PURGE" | "UNLOCK")
             && item.get("protocolProfileBehavior").and_then(|p| p.get("disableBodyPruning")) != Some(&Value::Bool(true));
@@ -1283,21 +1289,74 @@ pub(crate) fn raw_url(url: Option<&Value>) -> String {
     }
 }
 
-/// A request's address: `url` as text, or its `raw` with each `:name` path segment
-/// replaced from `url.variable` — not in the query, as Postman does (HC-0).
-fn url_of(url: Option<&Value>) -> String {
-    let Some(Value::Object(u)) = url else { return text_of(url) };
-    let raw = text_of(u.get("raw"));
-    let vars = u.get("variable").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+/// A segment of a path that names a variable: `:id` names `id`; `:`, `::` and
+/// `:id.b` name nothing and stay a path.
+fn path_variable(segment: &str) -> Option<&str> {
+    let name = segment.strip_prefix(':')?;
+    let named = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    named.then_some(name)
+}
+
+/// `raw` with each `:name` in its path replaced from `vars` — not in the query, as Postman
+/// does (HC-0). A row that is missing, or one whose value is empty, leaves the segment as
+/// it is written, so that the refusal names what is actually there.
+fn fill_path(raw: &str, vars: &[Value]) -> String {
     let (path, query) = raw.split_at(raw.find('?').unwrap_or(raw.len()));
-    let path: Vec<String> = path
+    let filled: Vec<String> = path
         .split('/')
         .map(|segment| {
-            let found = segment.strip_prefix(':').and_then(|name| vars.iter().find(|v| v.get("key").and_then(Value::as_str) == Some(name)));
-            found.map_or_else(|| segment.to_string(), |v| text_of(v.get("value")))
+            let value = path_variable(segment)
+                .and_then(|name| vars.iter().find(|v| v.get("key").and_then(Value::as_str) == Some(name)))
+                .map(|v| text_of(v.get("value")));
+            value.filter(|value| !value.is_empty()).unwrap_or_else(|| segment.to_string())
         })
         .collect();
-    path.join("/") + query
+    filled.join("/") + query
+}
+
+/// The `:name`s of the address's path that `vars` leave empty, in the order they are written,
+/// each once: what stops a send before it goes out.
+fn path_variables_left(raw: &str, vars: &[Value]) -> Vec<String> {
+    let (path, _) = raw.split_at(raw.find('?').unwrap_or(raw.len()));
+    let mut left: Vec<String> = Vec::new();
+    for segment in path.split('/') {
+        let Some(name) = path_variable(segment) else { continue };
+        let filled = vars
+            .iter()
+            .find(|v| v.get("key").and_then(Value::as_str) == Some(name))
+            .map(|v| text_of(v.get("value")))
+            .is_some_and(|value| !value.is_empty());
+        let named = format!(":{name}");
+        if !filled && !left.contains(&named) {
+            left.push(named);
+        }
+    }
+    left
+}
+
+/// A request's address with its path variables filled in, and those left empty.
+fn url_and_unfilled(url: Option<&Value>) -> (String, Vec<String>) {
+    let Some(Value::Object(u)) = url else {
+        let raw = text_of(url);
+        return (raw.clone(), path_variables_left(&raw, &[]));
+    };
+    let raw = text_of(u.get("raw"));
+    let vars = u.get("variable").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    (fill_path(&raw, vars), path_variables_left(&raw, vars))
+}
+
+/// The `:name`s of a request's path that its `url.variable` leaves empty — what a send refuses,
+/// and what an agent is told to write out itself.
+pub(crate) fn unfilled_path_variables(request: &Value) -> Vec<String> {
+    match request {
+        Value::Object(r) => url_and_unfilled(r.get("url")).1,
+        other => url_and_unfilled(Some(other)).1,
+    }
+}
+
+/// A request's address with each `:name` path segment replaced from `url.variable`.
+fn url_of(url: Option<&Value>) -> String {
+    url_and_unfilled(url).0
 }
 
 /// An auth object, or None where it passes the parent's on (`inherit`, `null`).
@@ -1989,6 +2048,43 @@ mod tests {
         let sent = c.prepare("path", &Scope::new(&[&c.variables()])).unwrap().sent;
         let line = wire("15-path-variables");
         assert!(line.starts_with(&format!("GET {} ", sent.url.trim_start_matches("http://127.0.0.1:8099"))), "{}", sent.url);
+    }
+
+    /// A path variable with no value would otherwise go out as written, `:id` and all,
+    /// and the stand's answer would say nothing about the name that was forgotten.
+    #[test]
+    fn a_path_variable_left_empty_stops_the_send_and_is_named() {
+        let c = Collection::parse(&json!({
+            "info": {"schema": SCHEMA},
+            "item": [
+                {"id": "none", "name": "none", "request": {"url": {"raw": "{{baseUrl}}/users/:id"}}},
+                {"id": "str", "name": "str", "request": "{{baseUrl}}/users/:id"},
+                {"id": "empty", "name": "empty", "request": {"url": {"raw": "{{baseUrl}}/users/:id", "variable": [{"key": "id", "value": ""}]}}},
+                {"id": "twice", "name": "twice", "request": {"url": {"raw": "{{baseUrl}}/a/:id/:order/:id", "variable": [{"key": "id", "value": ""}]}}},
+                {"id": "query", "name": "query", "request": {"url": {"raw": "{{baseUrl}}/a?x=:id"}}},
+                {"id": "querypath", "name": "querypath", "request": {"url": {"raw": "{{baseUrl}}/a?next=/users/:id"}}},
+                {"id": "texturl", "name": "texturl", "request": {"method": "GET", "url": "{{baseUrl}}/a/:id"}},
+                {"id": "colon", "name": "colon", "request": {"url": {"raw": "{{baseUrl}}/documents:batchGet"}}},
+                {"id": "colons", "name": "colons", "request": {"url": {"raw": "{{baseUrl}}/a/::"}}},
+                {"id": "dash", "name": "dash", "request": {"url": {"raw": "{{baseUrl}}/a/:order-id", "variable": [{"key": "order-id", "value": "7"}]}}},
+            ],
+        }).to_string()).unwrap();
+        let env = [var("baseUrl", "http://a.test")];
+        assert_eq!(prepare(&c, "none", &env), Err(HttpError::PathVariablesEmpty(vec![":id".into()])), "no row at all");
+        assert_eq!(prepare(&c, "str", &env), Err(HttpError::PathVariablesEmpty(vec![":id".into()])), "an address written as text has no rows");
+        assert_eq!(prepare(&c, "empty", &env), Err(HttpError::PathVariablesEmpty(vec![":id".into()])), "a row with no value");
+        assert_eq!(
+            prepare(&c, "twice", &env),
+            Err(HttpError::PathVariablesEmpty(vec![":id".into(), ":order".into()])),
+            "each named once, in the order written"
+        );
+        assert!(prepare(&c, "query", &env).is_ok(), "`:x` in the query is no path variable (HC-0)");
+        assert!(prepare(&c, "querypath", &env).is_ok(), "nor is one after the `?`, even behind a `/`");
+        assert_eq!(prepare(&c, "texturl", &env), Err(HttpError::PathVariablesEmpty(vec![":id".into()])), "an `url` written as text is read the same");
+        assert!(prepare(&c, "colon", &env).is_ok(), "`/documents:batchGet` is a path");
+        assert!(prepare(&c, "colons", &env).is_ok(), "`::` names nothing");
+        assert_eq!(prepare(&c, "dash", &env).unwrap().sent.url, "http://a.test/a/7", "a name takes a dash");
+        assert_eq!(fill_path("http://a.test/a/:id", &[]), "http://a.test/a/:id", "left as written, so the refusal names it");
     }
 
     #[test]

@@ -41,7 +41,7 @@ pub(super) fn definition() -> LlmToolDefinition {
                 "request": {"type": "string", "description": "A request's id, from httpEnvironment"},
                 "environment": {"type": "string", "description": "Its name; may be left out when only one is open"},
                 "method": {"type": "string", "enum": ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"], "description": "The saved request's when left out"},
-                "path": {"type": "string", "description": "In place of the saved one, from one `/`; `{{name}}` filled in"},
+                "path": {"type": "string", "description": "In place of the saved one, from one `/`; `{{name}}` filled in, a `:name` written out — a path variable has no value here"},
                 "query": {"type": "string", "description": "The whole query in place of the saved one, `a=1&b={{name}}`; empty for none"},
                 "headers": {"type": "object", "additionalProperties": {"type": ["string", "null"]}, "description": "Set by name over the saved ones, `{{name}}` filled in; null takes one away"},
                 "body": {"type": "string", "description": "The whole body in place of the saved one, `{{name}}` filled in"},
