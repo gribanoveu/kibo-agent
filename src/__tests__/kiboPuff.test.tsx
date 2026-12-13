@@ -32,6 +32,12 @@ describe("Kibo at work", () => {
     expect(container.querySelectorAll("animate").length).toBe(1);
     expect(container.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
     expect(container.querySelector("path")?.getAttribute("fill")).toBe("url(#kibo-puff)");
+    // Its colours are the theme's: the gradient's stops are the stylesheet's, from the accent on.
+    expect(Array.from(container.querySelectorAll("stop")).map((stop) => stop.getAttribute("class"))).toEqual([
+      "kibo-puff-top",
+      "kibo-puff-mid",
+      "kibo-puff-end",
+    ]);
   });
 
   test("under reduced motion it is drawn still, the eyes where the animation would put them", () => {

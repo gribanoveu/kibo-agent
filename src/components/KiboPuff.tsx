@@ -1,4 +1,5 @@
 import { useMediaQuery } from "../hooks/useMediaQuery";
+import "./KiboPuff.css";
 
 /**
  * Kibo at work (`kibo-puff-12s.svg`, 2026-12-13): a puff that swells, leans and blinks over twelve
@@ -7,8 +8,9 @@ import { useMediaQuery } from "../hooks/useMediaQuery";
  *
  * Under `prefers-reduced-motion` the same puff is drawn still: SMIL has no way to be paused from
  * CSS, so the turns are left out and the eyes take the place the animation would have put them in.
- * The art is the artwork's own, not the theme's accent: it reads the same on a light and a dark
- * card. `aria-hidden` because the line beside it already says the agent is working.
+ * The gradient starts at the theme's accent and lets it go into the artwork's blue and violet
+ * (`KiboPuff.css`), so the puff belongs to the card it sits on; the eyes are the artwork's own
+ * dark. `aria-hidden` because the line beside it already says the agent is working.
  */
 
 /** The puff's body: the first shape is the still one, every other one a turn of the wobble. */
@@ -56,9 +58,9 @@ export function KiboPuff({ size = 26 }: { size?: number }) {
     <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden="true" focusable="false">
       <defs>
         <linearGradient id="kibo-puff" x1=".26" y1=".08" x2=".62" y2="1">
-          <stop stopColor="#b3f3eb" />
-          <stop offset=".54" stopColor="#96d6ff" />
-          <stop offset="1" stopColor="#ae98f9" />
+          <stop className="kibo-puff-top" />
+          <stop offset=".54" className="kibo-puff-mid" />
+          <stop offset="1" className="kibo-puff-end" />
         </linearGradient>
       </defs>
       <g transform="translate(20 36)">
