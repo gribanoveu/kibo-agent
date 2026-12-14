@@ -5,7 +5,7 @@ mock.module("@tauri-apps/plugin-opener", () => ({ openUrl: async (url: string) =
 mock.module("@tauri-apps/api/app", () => ({ getVersion: async () => "9.9.9-1" }));
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { Sidebar, type UpdateAbout } from "../components/Sidebar";
-import { PAGES, pagesShown } from "../components/pages";
+import { PAGES, pagesOpenable, pagesShown } from "../components/pages";
 import type { ChatGroup, ChatSummary } from "../lib/savedChats";
 import { IS_MAC } from "../lib/shortcuts";
 import type { ChatActivity } from "../types";
@@ -25,6 +25,7 @@ type Handlers = {
   remove?: (id: string) => void;
   select?: (id: string) => void;
   toggleTheme?: () => void;
+  page?: (id: string) => void;
 };
 
 const sidebar = (
@@ -41,7 +42,7 @@ const sidebar = (
       onMode={() => {}}
       pages={PAGES}
       page={null}
-      onPage={() => {}}
+      onPage={(id) => on.page?.(id)}
       sections={[{ path: null, chats: rows }]}
       groups={groups}
       activeChat={null}
@@ -564,6 +565,29 @@ describe("about", () => {
   });
 });
 
+/// Puff lives on its own page (`docs/81-pet-poof.md`): the menu's item beside About
+/// opens it, the same page the list of pages opens.
+describe("Puff the pet", () => {
+  test("the user menu's item opens the pet page", () => {
+    const pages: string[] = [];
+    sidebar({ page: (id) => pages.push(id) });
+    fireEvent.click(screen.getByRole("button", { name: /Kibo Agent/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Puff the pet" }));
+    expect(pages).toEqual(["pet"]);
+  });
+
+  test("its item stands first in the menu, apart from the rest by a line", () => {
+    sidebar();
+    fireEvent.click(screen.getByRole("button", { name: /Kibo Agent/ }));
+    const menu = screen.getByRole("menu");
+    expect(menu.children[0].getAttribute("role")).toBe("menuitem");
+    expect(menu.children[0].textContent).toBe("Puff the pet");
+    expect(menu.children[1].getAttribute("role")).toBe("separator");
+    // And what the menu was for comes right under the line.
+    expect(menu.children[2].textContent).toBe("Light theme");
+  });
+});
+
 describe("pages", () => {
   const views = (page: "catalog" | null, on: { mode?: (m: string) => void; page?: (p: string) => void } = {}, board = false) =>
     render(
@@ -611,6 +635,14 @@ describe("pages", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Catalog" }));
     fireEvent.click(screen.getByRole("tab", { name: "Agent" }));
     expect(calls).toEqual(["catalog", "agent"]);
+  });
+
+  test("Puff's page is not in the row of pages — the user menu's item opens it by id", () => {
+    expect(pagesShown(() => true).some((page) => page.id === "pet")).toBe(false);
+    // Still openable, hidden or not, by the page's own id.
+    expect(pagesOpenable(() => true).some((page) => page.id === "pet")).toBe(true);
+    // And a hidden page is not a feature's: turning features off leaves it openable.
+    expect(pagesOpenable(() => false).some((page) => page.id === "pet")).toBe(true);
   });
 
   /// A page changes what is right of the sidebar, not the sidebar.

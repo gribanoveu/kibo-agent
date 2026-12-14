@@ -22,6 +22,7 @@ import {
   MessageSquare,
   MessagesSquare,
   Moon,
+  PawPrint,
   Pencil,
   Pin,
   PinOff,
@@ -736,6 +737,22 @@ export function Sidebar({
           </button>
           {menuOpen && (
             <div className="user-menu" role="menu">
+              <button
+                className="user-menu-item"
+                role="menuitem"
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onPage("pet");
+                }}
+              >
+                <span className="ico">
+                  <PawPrint size={14} />
+                </span>
+                {t("ui.shell.pet")}
+              </button>
+              {/* Puff stands apart, over the line, above the app's own settings. */}
+              <div className="user-menu-sep" role="separator" />
               <button
                 className="user-menu-item"
                 role="menuitem"

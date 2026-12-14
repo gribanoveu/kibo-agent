@@ -1,0 +1,209 @@
+/* The pet's page, in the spirit of a mobile game's wardrobe: Puff up top, then the
+   wardrobe as cards — swatches, faces and glyphs — with a ring of progress around
+   the lock of every piece the days have not opened yet. */
+.pet-page {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 12px 0 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pet-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+.pet-stage-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.pet-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--bg-panel) 60%, transparent);
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.pet-reset:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.pet-reset.on {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.pet-portrait {
+  flex: none;
+  width: 210px;
+  height: 210px;
+  filter: drop-shadow(var(--shadow-tip));
+}
+.pet-toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--bg-panel) 55%, transparent);
+  font-size: var(--fs-md);
+  cursor: pointer;
+}
+.pet-group h3 {
+  margin-bottom: 8px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+/* Palettes and eyes: cards a tap picks, the art in front and the name under it. */
+.pet-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.pet-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: 14px;
+  background: var(--bg-panel-soft);
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease;
+}
+.pet-pick:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.pet-pick.on {
+  border-color: var(--accent);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.pet-pick:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.pet-pick-art {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+}
+.pet-pick-name {
+  max-width: 88px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pet-pick-day {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--bg-active) 80%, transparent);
+  color: var(--text-faint);
+  font-size: var(--fs-2xs);
+}
+.pet-swatch {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    var(--shadow-tip);
+}
+.pet-face {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    var(--shadow-tip);
+}
+.pet-face svg {
+  display: block;
+  width: 28px;
+  height: 17px;
+}
+/* Accessories: the glyph in a soft slot, as the art of its card. */
+.pet-badge {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-active) 60%, transparent);
+  color: var(--text-dim);
+}
+.pet-pick.on .pet-badge {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--text);
+}
+/* The ring: the arc is the days already had, the rest is the wait; the lock sits inside. */
+.pet-ring {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: conic-gradient(var(--accent) var(--pet-progress), color-mix(in srgb, var(--bg-active) 90%, transparent) 0);
+  color: var(--text-dim);
+}
+.pet-ring::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: var(--bg-panel-soft);
+}
+.pet-ring svg {
+  position: relative;
+}
+.pet-pick-art .pet-ring {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+}
+.pet-check {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+.pet-pick-art .pet-check {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pet-pick {
+    transition: none;
+  }
+}

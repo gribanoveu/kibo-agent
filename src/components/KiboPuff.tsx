@@ -1,4 +1,7 @@
+import { useId } from "react";
 import { useMediaQuery } from "../hooks/useMediaQuery";
+import type { AccessoryId, PetLook } from "../lib/petConfig";
+import { Ears, Eyes, Glasses, GLASSES_STROKE, Halo, PALETTE_STOPS, Wings } from "./pet/artwork";
 import "./KiboPuff.css";
 
 /**
@@ -11,6 +14,13 @@ import "./KiboPuff.css";
  * The gradient starts at the theme's accent and lets it go into the artwork's blue and violet
  * (`KiboPuff.css`), so the puff belongs to the card it sits on; the eyes are the artwork's own
  * dark. `aria-hidden` because the line beside it already says the agent is working.
+ *
+ * Given a `look` it is the pet of the new chat screen (`docs/81-pet-poof.md`): the palette's own
+ * stops, the chosen eyes and the wardrobe — the same motion, with the accessories' own wiggles
+ * around it. Its face hops no longer: it looks where `gaze` says — at the message box's caret
+ * while one is typed in (`kibo-compose.html`, 2026-12-14) — sliding there on a CSS transform,
+ * and sits at rest `(0, 0)` when nothing is watched. Each instance has its own gradient id, since
+ * a page and a chat can show it at once.
  */
 
 /** The puff's body: the first shape is the still one, every other one a turn of the wobble. */
@@ -52,15 +62,60 @@ const BODY_TURNS = {
   values: [BODY, BODY_SWALLOW, BODY_LEAN, BODY, BODY, BODY_SWALLOW, BODY, BODY_LEAN, BODY, BODY, BODY_SWALLOW, BODY_LEAN, BODY, BODY_SWALLOW, BODY, BODY].join(";"),
 };
 
-export function KiboPuff({ size = 26 }: { size?: number }) {
+/** What the working line draws: the body and its two eyes, no wardrobe. */
+const WORKING_BOX = "0 0 40 40";
+/** The artwork's own box with the wardrobe in: ears, wings and halo reach past the body. */
+const DRESSED_BOX = "-8 -12 56 56";
+
+export function KiboPuff({ size = 26, look, gaze, className }: { size?: number; look?: PetLook; gaze?: { x: number; y: number }; className?: string }) {
   const moving = !useMediaQuery("(prefers-reduced-motion: reduce)");
+  // One gradient per instance: the page's preview and a chat's working puff can share a screen.
+  const gradient = `kibo-puff-${useId().replace(/[^A-Za-z0-9_-]/g, "")}`;
+  const stops = look ? PALETTE_STOPS[look.palette] : null;
+  const wears = (piece: AccessoryId) => look?.accessories.includes(piece) ?? false;
+  const glasses = wears("glasses");
+  // Where the pet's face looks, in the artwork's units from its resting place.
+  const at = gaze ?? { x: 0, y: 0 };
+  const face = (
+    <>
+      <g>
+        {moving && <animateTransform type="scale" attributeName="transform" dur="12s" repeatCount="indefinite" calcMode="spline" keySplines={splines(BLINK.keyTimes)} {...BLINK} />}
+        {look ? (
+          <Eyes style={look.eyes} glasses={glasses} />
+        ) : (
+          <g fill="#282d50">
+            <rect x="-6.6" y="-4" width="4.3" height="8" rx="2.15" />
+            <rect x="2.3" y="-4" width="4.3" height="8" rx="2.15" />
+          </g>
+        )}
+      </g>
+      {look && glasses && <Glasses stroke={GLASSES_STROKE[look.palette]} moving={moving} />}
+    </>
+  );
   return (
-    <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden="true" focusable="false">
+    <svg
+      className={`kibo-puff${className ? ` ${className}` : ""}`}
+      width={size}
+      height={size}
+      viewBox={look ? DRESSED_BOX : WORKING_BOX}
+      aria-hidden="true"
+      focusable="false"
+    >
       <defs>
-        <linearGradient id="kibo-puff" x1=".26" y1=".08" x2=".62" y2="1">
-          <stop className="kibo-puff-top" />
-          <stop offset=".54" className="kibo-puff-mid" />
-          <stop offset="1" className="kibo-puff-end" />
+        <linearGradient id={gradient} x1=".26" y1=".08" x2=".62" y2="1">
+          {stops ? (
+            <>
+              <stop stopColor={stops[0]} />
+              <stop offset=".54" stopColor={stops[1]} />
+              <stop offset="1" stopColor={stops[2]} />
+            </>
+          ) : (
+            <>
+              <stop className="kibo-puff-top" />
+              <stop offset=".54" className="kibo-puff-mid" />
+              <stop offset="1" className="kibo-puff-end" />
+            </>
+          )}
         </linearGradient>
       </defs>
       <g transform="translate(20 36)">
@@ -69,19 +124,28 @@ export function KiboPuff({ size = 26 }: { size?: number }) {
           <g transform="translate(-20 -36)">
             <g>
               {moving && <animateTransform type="rotate" attributeName="transform" dur="12s" repeatCount="indefinite" calcMode="spline" keySplines={splines(LEAN.keyTimes)} {...LEAN} />}
-              <path fill="url(#kibo-puff)" d={BODY}>
+              {stops && wears("wings") && <Wings stops={stops} moving={moving} />}
+              {stops && wears("ears") && <Ears stops={stops} moving={moving} />}
+              <path fill={`url(#${gradient})`} d={BODY}>
                 {moving && <animate attributeName="d" dur="12s" repeatCount="indefinite" calcMode="spline" keySplines={splines(BODY_TURNS.keyTimes)} {...BODY_TURNS} />}
               </path>
-              <g transform={moving ? undefined : "translate(20 22)"}>
-                {moving && <animateTransform type="translate" attributeName="transform" dur="12s" repeatCount="indefinite" calcMode="spline" keySplines={splines(HOP.keyTimes)} {...HOP} />}
-                <g>
-                  {moving && <animateTransform type="scale" attributeName="transform" dur="12s" repeatCount="indefinite" calcMode="spline" keySplines={splines(BLINK.keyTimes)} {...BLINK} />}
-                  <g fill="#282d50">
-                    <rect x="-6.6" y="-4" width="4.3" height="8" rx="2.15" />
-                    <rect x="2.3" y="-4" width="4.3" height="8" rx="2.15" />
-                  </g>
+              {wears("halo") && <Halo moving={moving} />}
+              {look ? (
+                // The pet's face goes by gaze, not by the hop: the message box's caret.
+                <g
+                  style={{
+                    transform: `translate(${20 + at.x}px, ${22 + at.y}px)`,
+                    transition: moving ? "transform .23s ease" : undefined,
+                  }}
+                >
+                  {face}
                 </g>
-              </g>
+              ) : (
+                <g transform={moving ? undefined : "translate(20 22)"}>
+                  {moving && <animateTransform type="translate" attributeName="transform" dur="12s" repeatCount="indefinite" calcMode="spline" keySplines={splines(HOP.keyTimes)} {...HOP} />}
+                  {face}
+                </g>
+              )}
             </g>
           </g>
         </g>

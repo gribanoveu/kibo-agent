@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
-import { AudioLines, Database, FolderOpen, Globe, SquareKanban, Store } from "lucide-react";
+import { AudioLines, Database, FolderOpen, Globe, PawPrint, SquareKanban, Store } from "lucide-react";
 import { ArtifactsPage } from "./ArtifactsPage";
 import { BoardPage } from "./BoardPage";
 import { CatalogPage } from "./CatalogPage";
 import { HttpPage } from "./HttpPage";
 import { MeetingsPage } from "./MeetingsPage";
 import { MongoPage } from "./MongoPage";
+import { PetPage } from "./PetPage";
 import type { AsideTab } from "../types";
 import type { MessageKey } from "../lib/i18n";
 import "./pages.css";
@@ -37,6 +38,8 @@ export type PageDef = {
   dock: boolean;
   /** The feature it belongs to (`lib/features.ts`): listed only while that is on. */
   feature?: string;
+  /** Reached by its own menu item by id only: the sidebar's row of pages leaves it out. */
+  hidden?: boolean;
   /** Stays mounted once opened, hidden while away, so the work on it survives a visit elsewhere.
       Only for a page that listens to nothing: a hidden one would go on listening. */
   keep?: boolean;
@@ -56,12 +59,23 @@ export const PAGES = [
   { id: "http", label: "ui.page.http", title: "ui.page.http.title", icon: Globe, dock: false, feature: "http-client", Component: HttpPage },
   { id: "mongodb", label: "ui.page.mongodb", title: "ui.page.mongodb.title", icon: Database, dock: false, feature: "mongodb", keep: true, Component: MongoPage },
   { id: "artifacts", label: "ui.page.artifacts", title: "ui.page.artifacts.title", icon: FolderOpen, dock: false, Component: ArtifactsPage },
+  /* Puff's page is no feature's: it is always there, on from the first launch and absent from the
+     Catalog — the pet itself has its switch on the page. The sidebar does not list it; the user
+     menu's item opens it (`docs/81-pet-poof.md`). */
+  { id: "pet", label: "ui.page.pet", title: "ui.page.pet.title", icon: PawPrint, dock: false, hidden: true, Component: PetPage },
 ] as const satisfies readonly PageDef[];
 
 export type PageId = (typeof PAGES)[number]["id"];
 
-/** The pages the sidebar lists: every one not of a feature, and those of the features that are on. */
+/** The pages the sidebar lists: not hidden ones, and every one not of a feature or of the features that are on. */
 export const pagesShown = (isOn: (feature: string) => boolean) =>
+  PAGES.filter((page) => {
+    const one = page as PageDef;
+    return !one.hidden && (!one.feature || isOn(one.feature));
+  });
+
+/** The pages the window can open: hidden ones too, so their own items open them by id. */
+export const pagesOpenable = (isOn: (feature: string) => boolean) =>
   PAGES.filter((page) => {
     const feature = (page as PageDef).feature;
     return !feature || isOn(feature);

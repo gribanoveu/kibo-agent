@@ -24,6 +24,7 @@ import { ImageThumbs } from "./ImageThumbs";
 import { ErrorNote } from "./ErrorNote";
 import { LayoutCorrectionHint } from "./LayoutCorrectionHint";
 import { useLayoutCorrection } from "../hooks/useLayoutCorrection";
+import { watchCaret } from "../lib/petGaze";
 import "./Composer.css";
 
 type Props = {
@@ -177,6 +178,11 @@ export function Composer({
   const attachments = useAttachments(boxTakesPictures(imagesEnabled), draftKey);
   const area = useRef<HTMLTextAreaElement>(null);
   const box = useRef<HTMLElement>(null);
+  // The pet on the new chat screen looks where this box's caret is (`lib/petGaze`).
+  useEffect(() => {
+    const field = area.current;
+    return field ? watchCaret(field) : undefined;
+  }, []);
   /** How long the text was when the box's height was last measured for it. */
   const grownAt = useRef(0);
   /** More than one line: the text takes a row of its own at the box's full
