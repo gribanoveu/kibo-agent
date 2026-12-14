@@ -9,6 +9,10 @@
 - 2026-12-14 How many messages a Kafka read carries is a menu instead of three chips, shut while a live read follows its own window
 - 2026-12-14 The offset box is gone from a Kafka topic's messages: the window is the last N of every partition, and Read asks for it again
 - 2026-12-14 A Kafka topic opens on its messages: the Partitions and Configs tabs are gone, their partition counts standing in the head
+- 2026-12-14 A Kafka connection's name stands in the bar alone: the page body no longer repeats it as a heading, and only its tags keep a line there
+- 2026-12-14 Editing a Kafka connection is the bar's own icon button, as the HTTP page's environment settings are — a settings mark beside the name instead of a labelled button
+- 2026-12-14 A Kafka connection is added from its menu, as an environment is on the HTTP page: New connection is the menu's own last row, and each row's settings mark edits that connection
+- 2026-12-14 A dropdown's last row is divided off by a straight strip: the row's rounded corners no longer bend the line above it into a curve
 - 2026-12-13 The Kafka page reads in the window's language: every text of the page is in the catalog, with a count's forms — a topic's partitions and records — and a failure arrives as a code the window translates, a broker's own words kept as the value they are. The Catalog card's name, line and description come from the catalog by the feature's id too, as every other feature's do
 - 2026-12-13 The Kafka feature sits where the tool surface and the window's texts have moved since it was written: its tool lives in `domain/tools/` with the rest and its commands answer with `UiError` carrying `KafkaError`'s own codes, while the plan is `docs/80-kafka.md` — the number `54` belongs to another document now
 - 2026-11-11 Kafka: an edited connection asks the cluster again, a refresh asks the broker once, and a failed save says why where you pressed Save

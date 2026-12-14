@@ -1464,6 +1464,7 @@
   "ui.kafka.delete_ellipsis": "Delete…",
   "ui.kafka.delete_title": "Delete this connection?",
   "ui.kafka.edit": "Edit",
+  "ui.kafka.edit_named": "Edit {name}",
   "ui.kafka.empty_page": "Nothing on this page — go back a page.",
   "ui.kafka.empty_value": "An empty value is a record with nothing in it — not a tombstone, which this cannot write.",
   "ui.kafka.find_topic": "Find a topic",

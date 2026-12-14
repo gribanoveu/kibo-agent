@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
-import { ArrowLeft, Check, Database, Pencil, Plus, Radio, RefreshCw, Search, Send } from "lucide-react";
+import { ArrowLeft, Check, Database, Plus, Radio, RefreshCw, Search, Send, Settings2 } from "lucide-react";
 import "./KafkaPage.css";
 import { Modal } from "./Modal";
 import { KafkaIcon } from "./KafkaIcon";
@@ -100,21 +100,32 @@ export function KafkaPage() {
               }
               title={open?.brokers}
               heading={t("ui.kafka.connection")}
-              options={kafka.connections.map((connection) => ({ value: connection.id, label: connection.name, hint: connection.brokers }))}
+              options={kafka.connections.map((connection) => ({
+                value: connection.id,
+                label: connection.name,
+                hint: connection.brokers,
+                action: { icon: <Settings2 size={13} />, title: t("ui.kafka.edit_named", { name: connection.name }), onRun: () => setEditing(fromSaved(connection)) },
+              }))}
               value={kafka.selected ?? ""}
               onPick={kafka.select}
+              // A new connection is the menu's own last row, as a new environment
+              // is on the HTTP page's: what the list holds it also adds to.
+              footer={{ icon: <Plus size={13} />, label: t("ui.kafka.new_connection"), onRun: () => setEditing(blank()) }}
               below
             />
+            {/* The bar's own icon button, as the HTTP page's environment carries:
+                the settings of the thing named beside it. */}
             {open && (
-              <button type="button" className="btn btn-ghost" title={t("ui.kafka.change_connection")} onClick={() => setEditing(fromSaved(open))}>
-                <Pencil size={13} /> {t("ui.kafka.edit")}
+              <button
+                type="button"
+                className="kafka-icon-button"
+                title={t("ui.kafka.change_connection")}
+                aria-label={t("ui.kafka.edit")}
+                onClick={() => setEditing(fromSaved(open))}
+              >
+                <Settings2 size={14} />
               </button>
             )}
-            <button type="button" className="btn btn-ghost" title={t("ui.kafka.new_connection")} onClick={() => setEditing(blank())}>
-              <Plus size={14} />
-              {t("ui.kafka.connection")}
-            </button>
-
           </>
         )
       }
@@ -143,23 +154,23 @@ export function KafkaPage() {
 
         {open && (
           <>
-            <header className="kafka-main-head">
-              <h2 className="kafka-title" title={open.brokers}>
-                {open.name}
-              </h2>
-              <span className="kafka-spacer" />
-              <span className="kafka-tags">
-                {open.readOnly && <span className="kafka-tag">{t("ui.kafka.tag_read_only")}</span>}
-                {open.tls && <span className="kafka-tag">TLS</span>}
-                {open.login && <span className="kafka-tag">{open.login.mechanism === "plain" ? t("ui.kafka.tag_plain") : t("ui.kafka.tag_scram")}</span>}
-                {open.agent && <span className="kafka-tag kafka-tag-agent">{t("ui.kafka.tag_agent")}</span>}
-              </span>
-            </header>
-
             {kafka.detail ? (
               <Topic detail={kafka.detail} connection={open.id} readOnly={open.readOnly} onBack={kafka.closeTopic} />
             ) : (
               <>
+                {/* The connection's name is the bar's: what is worth a line
+                    here is only what the name does not say. */}
+                {(open.readOnly || open.tls || open.login || open.agent) && (
+                  <header className="kafka-main-head">
+                    <span className="kafka-tags">
+                      {open.readOnly && <span className="kafka-tag">{t("ui.kafka.tag_read_only")}</span>}
+                      {open.tls && <span className="kafka-tag">TLS</span>}
+                      {open.login && <span className="kafka-tag">{open.login.mechanism === "plain" ? t("ui.kafka.tag_plain") : t("ui.kafka.tag_scram")}</span>}
+                      {open.agent && <span className="kafka-tag kafka-tag-agent">{t("ui.kafka.tag_agent")}</span>}
+                    </span>
+                  </header>
+                )}
+
                 <div className="kafka-search">
                   <Search size={13} />
                   <input

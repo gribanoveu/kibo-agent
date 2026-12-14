@@ -130,19 +130,27 @@ afterEach(() => {
 
 const sent = (command: string) => calls.filter((call) => call.command === command);
 
+/** The bar's connection menu opened, and the row in it that starts a new one. */
+const newConnection = () => {
+  fireEvent.click(screen.getByRole("button", { name: "prod" }));
+  fireEvent.click(screen.getByRole("button", { name: "New connection" }));
+};
+
 describe("the Kafka page", () => {
   test("lists the saved connections and the topics of the open one", async () => {
     render(<KafkaPage />);
-    expect(await screen.findByRole("heading", { name: "prod" })).toBeTruthy();
+    // The connection's name is in the bar; the body has no heading of its own.
+    expect(await screen.findByRole("button", { name: "prod" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "prod" })).toBeNull();
     expect(await screen.findByText("orders")).toBeTruthy();
     expect(sent("kafka_topics")[0].args).toMatchObject({ connection: "c1", name: null, page: 0 });
   });
 
   test("a new connection is saved with the window's own key names", async () => {
     render(<KafkaPage />);
-    await screen.findByRole("heading", { name: "prod" });
+    await screen.findByText("orders");
 
-    fireEvent.click(screen.getByRole("button", { name: "Connection" }));
+    newConnection();
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: " stage " } });
     fireEvent.change(screen.getByLabelText("Brokers"), { target: { value: " stage-1:9092 " } });
     fireEvent.click(screen.getByLabelText("Read-only"));
@@ -169,9 +177,9 @@ describe("the Kafka page", () => {
   test("a save that is refused keeps the dialog and what was typed in it", async () => {
     refuseSave = true;
     render(<KafkaPage />);
-    await screen.findByRole("heading", { name: "prod" });
+    await screen.findByText("orders");
 
-    fireEvent.click(screen.getByRole("button", { name: "Connection" }));
+    newConnection();
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "stage" } });
     fireEvent.change(screen.getByLabelText("Brokers"), { target: { value: "stage-1:9092" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -183,9 +191,9 @@ describe("the Kafka page", () => {
 
   test("a connection without a name or brokers cannot be saved", async () => {
     render(<KafkaPage />);
-    await screen.findByRole("heading", { name: "prod" });
+    await screen.findByText("orders");
 
-    fireEvent.click(screen.getByRole("button", { name: "Connection" }));
+    newConnection();
     const save = () => screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
     expect(save().disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "stage" } });
@@ -441,7 +449,7 @@ describe("the Kafka page", () => {
 
   test("saving an edited connection asks the cluster again", async () => {
     render(<KafkaPage />);
-    await screen.findByRole("heading", { name: "prod" });
+    await screen.findByText("orders");
     const before = sent("kafka_topics").length;
 
     fireEvent.click(screen.getByTitle("Change this connection"));
@@ -516,6 +524,16 @@ describe("the Kafka page", () => {
     expect(kept[kept.length - 1].offset).toBe(599);
   });
 
+  test("a connection's own row in the bar's menu edits that connection", async () => {
+    render(<KafkaPage />);
+    await screen.findByText("orders");
+
+    fireEvent.click(screen.getByRole("button", { name: "prod" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit reports" }));
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("reports");
+    expect((screen.getByLabelText("Brokers") as HTMLInputElement).value).toBe("broker-2:9092");
+  });
+
   test("a broker that answers nothing is an error, not an empty cluster", async () => {
     refuseTopics = true;
     render(<KafkaPage />);
@@ -525,7 +543,7 @@ describe("the Kafka page", () => {
 
   test("a TLS connection switched off sends no CA, even one still typed", async () => {
     render(<KafkaPage />);
-    await screen.findByRole("heading", { name: "prod" });
+    await screen.findByText("orders");
 
     fireEvent.click(screen.getByTitle("Change this connection"));
     fireEvent.click(screen.getByLabelText("TLS"));
@@ -538,7 +556,7 @@ describe("the Kafka page", () => {
 
   test("an edit sends the saved login with an empty password, and a TLS connection without CA as null", async () => {
     render(<KafkaPage />);
-    await screen.findByRole("heading", { name: "prod" });
+    await screen.findByText("orders");
 
     fireEvent.click(screen.getByTitle("Change this connection"));
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("prod");

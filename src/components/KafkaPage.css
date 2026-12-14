@@ -52,16 +52,6 @@
   gap: 7px;
 }
 /* The name as a head: one line, the address fading out after it. */
-.kafka-title {
-  margin: 0;
-  overflow: hidden;
-  color: var(--text);
-  font-size: var(--fs-lg);
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* The Kafka page (KafkaPage.tsx): the connections on the left, the topics of
    the open one on the right. Its own styles throughout — none borrowed. */
 

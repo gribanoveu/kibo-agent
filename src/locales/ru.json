@@ -1486,6 +1486,7 @@
   "ui.kafka.delete_ellipsis": "Удалить…",
   "ui.kafka.delete_title": "Удалить это подключение?",
   "ui.kafka.edit": "Изменить",
+  "ui.kafka.edit_named": "Изменить {name}",
   "ui.kafka.empty_page": "На этой странице ничего нет — вернитесь на предыдущую.",
   "ui.kafka.empty_value": "Пустое значение — это запись, в которой ничего нет, а не надгробие: такой записи отсюда не написать.",
   "ui.kafka.find_topic": "Найти топик",
