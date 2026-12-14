@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { useEffect, type ComponentType, type CSSProperties, type ReactNode } from "react";
 import { Cat, Check, CircleDot, Feather, Glasses as GlassesIcon, Lock, RotateCcw } from "lucide-react";
 import { usePetDays } from "../hooks/usePetDays";
 import { t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
@@ -10,7 +10,7 @@ import { Switch } from "./Switch";
 import { Eyes, PALETTE_STOPS } from "./pet/artwork";
 import "./PetPage.css";
 
-/** What an accessory's tile draws: the piece of the wardrobe in a glyph of its own. */
+/** What an accessory's row draws: the piece of the wardrobe in a glyph of its own. */
 const ACCESSORY_ICONS: Record<AccessoryId, ComponentType<{ size?: number }>> = {
   ears: Cat,
   wings: Feather,
@@ -18,34 +18,19 @@ const ACCESSORY_ICONS: Record<AccessoryId, ComponentType<{ size?: number }>> = {
   glasses: GlassesIcon,
 };
 
-/** The wardrobe's drawers, as a game's wardrobe row keeps them. */
-type Drawer = "palettes" | "eyes" | "accessories";
-const DRAWERS: { id: Drawer; label: MessageKey }[] = [
-  { id: "palettes", label: "ui.pet.section.palettes" },
-  { id: "eyes", label: "ui.pet.section.eyes" },
-  { id: "accessories", label: "ui.pet.section.accessories" },
-];
-
-/** The pieces a drawer holds, in its own order. */
-const inDrawer = (drawer: Drawer): Piece[] =>
-  drawer === "palettes"
-    ? PALETTES.map((id) => ({ kind: "palette" as const, id }))
-    : drawer === "eyes"
-      ? EYES.map((id) => ({ kind: "eye" as const, id }))
-      : ACCESSORIES.map((id) => ({ kind: "accessory" as const, id }));
-
 /**
  * The pet's page (`docs/81-pet-poof.md`), in the spirit of a mobile game's
- * wardrobe: the stage on top with Puff and the Original beside the switch, and
- * under it a drawer row of the wardrobe — one drawer open at a time as tiles,
- * each a tap that picks it or a lock with the day it opens. A piece the days
- * have not opened is still shown, dimmed, and a click on it changes nothing.
+ * wardrobe: Puff on top with the Original beside the switch, and under it the
+ * wardrobe in three sections — palettes as round swatches, eyes as cards with a
+ * little face, accessories as cards with their glyph — each under its heading,
+ * no drawers. A piece the days have not opened yet carries a ring filled by how
+ * near its day is, the lock inside it and the day under it; open pieces carry a
+ * check when worn. A click on a locked piece changes nothing.
  */
 export function PetPage() {
   useT();
   const pet = usePet();
   const days = usePetDays();
-  const [drawer, setDrawer] = useState<Drawer>("palettes");
   const unlocked = unlockedAt(days ?? 0);
   const open = (piece: Piece) =>
     piece.kind === "palette"
@@ -64,42 +49,54 @@ export function PetPage() {
       setPet({ ...pet, look: allowed });
     }
   }, [days, pet]);
-  /** The face's own light for the eye tiles: the palette Puff wears right now. */
+  /** The face's own light for the eye cards: the palette Puff wears right now. */
   const [top, middle, bottom] = PALETTE_STOPS[pet.look.palette];
 
-  const tile = (piece: Piece, pressed: boolean, onPick: () => void, art: ReactNode) => {
-    const key = `${piece.kind}.${piece.id}`;
+  /** How near the days stand to the piece, in whole percent: full once it is open. */
+  const progressOf = (opened: boolean, day: number) =>
+    opened || day === 0 ? 100 : Math.round(Math.max(0, Math.min(1, (days ?? 0) / day)) * 100);
+  const hint = (opened: boolean, day: number) =>
+    opened ? undefined : `${t("ui.pet.locked", { day })} · ${t("ui.pet.days" as PluralBase, { count: days ?? 0 })}`;
+  /** The ring that says how near a locked piece is: the arc is the days, the lock sits inside. */
+  const ring = (percent: number) => (
+    <span className="pet-ring" style={{ "--pet-progress": `${percent}%` } as CSSProperties} data-progress={percent} aria-hidden="true">
+      <Lock size={9} />
+    </span>
+  );
+  const check = (
+    <span className="pet-check" aria-hidden="true">
+      <Check size={12} />
+    </span>
+  );
+
+  const pick = (piece: Piece, pressed: boolean, onPick: () => void, art: ReactNode) => {
     const label = t(`ui.pet.${piece.kind}.${piece.id}` as MessageKey);
     const opened = open(piece);
-    // Worn only while open: a piece the days no longer open is not pressed under a locked tile.
+    // Worn only while open: a piece the days no longer open is not pressed under a locked card.
     const worn = pressed && opened;
+    const day = openDay(piece);
     return (
       <button
-        key={key}
+        key={piece.id}
         type="button"
-        className={`pet-tile${worn ? " on" : ""}${opened ? "" : " locked"}`}
+        className={`pet-pick${worn ? " on" : ""}`}
         aria-label={label}
         aria-pressed={worn}
         disabled={!opened}
-        title={opened ? undefined : `${t("ui.pet.locked", { day: openDay(piece) })} · ${t("ui.pet.days" as PluralBase, { count: days ?? 0 })}`}
+        title={hint(opened, day)}
         onClick={onPick}
       >
-        <span className="pet-tile-art" aria-hidden="true">
+        <span className="pet-pick-art" aria-hidden="true">
           {art}
+          {!opened && ring(progressOf(opened, day))}
+          {worn && check}
         </span>
-        <span className="pet-tile-name" aria-hidden="true">
+        <span className="pet-pick-name" aria-hidden="true">
           {label}
         </span>
-        {opened ? (
-          worn && (
-            <span className="pet-tile-mark pet-tile-check" aria-hidden="true">
-              <Check size={11} />
-            </span>
-          )
-        ) : (
-          <span className="pet-tile-mark pet-tile-lock" aria-hidden="true">
-            <Lock size={10} />
-            {openDay(piece)}
+        {!opened && (
+          <span className="pet-pick-day" aria-hidden="true">
+            {day}
           </span>
         )}
       </button>
@@ -129,56 +126,49 @@ export function PetPage() {
           </div>
         </section>
 
-        <div className="pet-tabs" role="tablist" aria-label={t("ui.pet.section.outfit")}>
-          {DRAWERS.map((one) => {
-            const pieces = inDrawer(one.id);
-            const label = t(one.label);
-            const on = drawer === one.id;
-            return (
-              <button
-                key={one.id}
-                type="button"
-                role="tab"
-                aria-selected={on}
-                aria-label={label}
-                className={`pet-tab${on ? " on" : ""}`}
-                onClick={() => setDrawer(one.id)}
-              >
-                {label}
-                <span className="pet-tab-count" aria-hidden="true">
-                  {pieces.filter(open).length}/{pieces.length}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="pet-tiles">
-          {drawer === "palettes" &&
-            PALETTES.map((id) => {
+        <section className="pet-group">
+          <h3>{t("ui.pet.section.palettes")}</h3>
+          <div className="pet-picks">
+            {PALETTES.map((id) => {
               const [sky, mid, deep] = PALETTE_STOPS[id];
               const swatch = <i className="pet-swatch" style={{ background: `linear-gradient(135deg, ${sky}, ${mid} 55%, ${deep})` }} />;
-              return tile({ kind: "palette", id }, pet.look.palette === id, () => wear({ ...pet.look, palette: id }), swatch);
+              return pick({ kind: "palette", id }, pet.look.palette === id, () => wear({ ...pet.look, palette: id }), swatch);
             })}
-          {drawer === "eyes" &&
-            EYES.map((id) => {
+          </div>
+        </section>
+
+        <section className="pet-group">
+          <h3>{t("ui.pet.section.eyes")}</h3>
+          <div className="pet-picks">
+            {EYES.map((id) => {
               const face = (
-                <span className="pet-tile-face" style={{ background: `radial-gradient(circle at 50% 32%, ${top}, ${middle} 55%, ${bottom})` }}>
+                <span className="pet-face" style={{ background: `radial-gradient(circle at 50% 32%, ${top}, ${middle} 55%, ${bottom})` }}>
                   <svg viewBox="-10 -6 20 12">
                     <Eyes style={id} glasses={false} />
                   </svg>
                 </span>
               );
-              return tile({ kind: "eye", id }, pet.look.eyes === id, () => wear({ ...pet.look, eyes: id }), face);
+              return pick({ kind: "eye", id }, pet.look.eyes === id, () => wear({ ...pet.look, eyes: id }), face);
             })}
-          {drawer === "accessories" &&
-            ACCESSORIES.map((id) => {
+          </div>
+        </section>
+
+        <section className="pet-group">
+          <h3>{t("ui.pet.section.accessories")}</h3>
+          <div className="pet-picks">
+            {ACCESSORIES.map((id) => {
               const on = pet.look.accessories.includes(id);
               const accessories = on ? pet.look.accessories.filter((one) => one !== id) : [...pet.look.accessories, id];
               const Icon = ACCESSORY_ICONS[id];
-              return tile({ kind: "accessory", id }, on, () => wear({ ...pet.look, accessories }), <Icon size={22} />);
+              const art = (
+                <span className="pet-badge">
+                  <Icon size={18} />
+                </span>
+              );
+              return pick({ kind: "accessory", id }, on, () => wear({ ...pet.look, accessories }), art);
             })}
-        </div>
+          </div>
+        </section>
       </div>
     </Page>
   );
