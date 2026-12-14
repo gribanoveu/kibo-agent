@@ -11,14 +11,41 @@ import { windowsFrame } from "./window";
 // with the chat, is the list.
 
 /** One `present` call that kept a version. */
-export type Presented = { version: number; path: string; title: string };
+export type Presented = { version: number; path: string; title: string; focus?: string };
+
+export type CanvasLayout = Record<string, { x: number; y: number }>;
+export type PrototypeCanvas = {
+  kind: "mobile" | "web" | "deck" | null;
+  frames: {
+    id: string;
+    title: string;
+    statusBar: "light" | "dark" | null;
+    path: string;
+    position: CanvasLayout[string];
+  }[];
+  edges: { from: string; to: string }[];
+  errors: string[];
+};
+
+/** A saved HTML version gets its original page from the transcript. */
+export function prototypeCanvas(chatId: string, saved?: Presented): Promise<PrototypeCanvas> {
+  requireBackend();
+  const legacy = saved ? { path: saved.path, title: saved.title } : null;
+  return invoke<PrototypeCanvas>("prototype_canvas", { chatId, version: saved?.version ?? null, legacy });
+}
+
+export function savePrototypeLayout(chatId: string, layout: CanvasLayout): Promise<void> {
+  requireBackend();
+  return invoke<void>("prototype_layout_save", { chatId, layout });
+}
 
 /** The page a settled `present` call showed; `null` for any other block, or one refused. */
 export function presentedOf(block: Block): Presented | null {
   if (block.kind !== "tool" || block.name !== "present" || block.status !== "done") return null;
-  const result = block.result as { result?: string; version?: unknown; path?: unknown; title?: unknown } | undefined;
+  const result = block.result as { result?: string; version?: unknown; path?: unknown; title?: unknown; focus?: unknown } | undefined;
   if (result?.result !== "presented" || typeof result.version !== "number" || typeof result.path !== "string") return null;
-  return { version: result.version, path: result.path, title: typeof result.title === "string" ? result.title : result.path };
+  const focus = typeof result.focus === "string" ? { focus: result.focus } : {};
+  return { ...focus, version: result.version, path: result.path, title: typeof result.title === "string" ? result.title : result.path };
 }
 
 /**

@@ -258,6 +258,8 @@ pub fn run() {
             commands::viewer::viewer_file,
             commands::prototype::prototype_reveal,
             commands::prototype::prototype_restore,
+            commands::prototype::prototype_canvas,
+            commands::prototype::prototype_layout_save,
             commands::prototype::prototype_export,
             commands::prototype::prototype_assets,
             commands::prototype::prototype_asset_add,

@@ -75,7 +75,7 @@ fn closest(scope: &ToolScope, resolved: &Path) -> Vec<String> {
     };
     let folder = relative_to_root(scope, dir).unwrap_or_default();
     let mut names: Vec<String> = entries
-        .filter_map(|entry| Some(entry.ok()?.file_name().into_string().ok()?))
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
         .filter(|name| alike(name, &wanted))
         .map(|name| if folder == "." { name } else { format!("{folder}/{name}") })
         .collect();

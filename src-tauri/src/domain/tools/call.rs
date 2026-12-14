@@ -429,5 +429,11 @@ pub enum ToolResult {
     /// `pullRequestCreate`: the pull request the server opened.
     PullRequestCreated { id: u64, title: String, from: String, to: String, url: String, draft: bool },
     /// `present`: the page shown, and the version its folder was kept as.
-    Presented { path: String, title: String, version: u32 },
+    Presented {
+        path: String,
+        title: String,
+        version: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        focus: Option<String>,
+    },
 }

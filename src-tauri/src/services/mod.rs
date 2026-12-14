@@ -4,6 +4,7 @@ pub mod llm_session;
 pub mod llm_chat;
 pub mod plain_chat;
 pub mod prototype_assets;
+pub mod prototype_canvas;
 pub mod prototype_versions;
 pub mod artifacts;
 pub mod features;

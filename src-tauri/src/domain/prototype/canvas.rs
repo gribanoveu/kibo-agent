@@ -2,12 +2,12 @@
 //! frame until the chat actually supplies a canvas.
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::Manifest;
 
-#[derive(Debug, Deserialize, PartialEq, Eq, Clone, Copy)]
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Deck,
@@ -15,7 +15,7 @@ pub enum Kind {
     Web,
 }
 
-#[derive(Debug, Deserialize, PartialEq, Eq, Clone, Copy)]
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
 pub enum StatusBar {
     Light,
@@ -93,19 +93,18 @@ fn valid_id(id: &str) -> bool {
 }
 
 impl Canvas {
+    pub fn html(page: String, title: String) -> Self {
+        Self {
+            kind: Kind::Web,
+            frames: vec![Frame { id: "index".into(), title, status_bar: None, source: Source::Html(page) }],
+        }
+    }
+
     /// None means the file is absent. A broken file must surface its error
     /// even if there is a previous HTML presentation.
     pub fn read(json: Option<&str>, last: Option<&Manifest>) -> Result<Option<Self>, CanvasError> {
         let Some(json) = json else {
-            return Ok(last.map(|m| Self {
-                kind: Kind::Web,
-                frames: vec![Frame {
-                    id: "index".into(),
-                    title: m.title.clone(),
-                    status_bar: None,
-                    source: Source::Html(m.page.clone()),
-                }],
-            }));
+            return Ok(last.map(|m| Self::html(m.page.clone(), m.title.clone())));
         };
         let Document { kind, frames } = serde_json::from_str(json)?;
         if frames.is_empty() {
@@ -155,7 +154,7 @@ pub enum LinkError {
     MissingFrame { path: String, target: String },
 }
 
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Edge {
     pub from: String,
     pub to: String,
@@ -283,6 +282,14 @@ impl Canvas {
         }
     }
 }
+
+#[derive(Debug, Serialize, Deserialize, Clone, Copy)]
+pub struct Position {
+    pub x: f64,
+    pub y: f64,
+}
+
+pub type Layout = BTreeMap<String, Position>;
 
 #[cfg(test)]
 mod tests;

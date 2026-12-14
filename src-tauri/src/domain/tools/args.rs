@@ -362,12 +362,14 @@ pub struct RememberArgs {
     pub fact: String,
 }
 
-/// `present` arguments: the page, by its path in the chat's folder, and what
-/// to call it on its card.
+/// A whole canvas, a frame to focus, or a legacy HTML page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct PresentArgs {
-    pub path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     pub title: String,
 }
 

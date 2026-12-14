@@ -1,7 +1,4 @@
-//! `present` — the Prototype role's page put in front of the user
-//! (`docs/31-prototype-role.md`, P-4): the call names the page, the chat's
-//! folder is kept as a version beside it, and the transcript shows a card.
-//! `prototype.json` takes the title and page.
+//! Present a checked canvas or legacy HTML page and keep its version.
 
 use crate::domain::llm::LlmToolDefinition;
 use crate::domain::prototype::Manifest;
@@ -14,11 +11,6 @@ const MAX_TITLE_CHARS: usize = 80;
 
 pub fn present(scope: &ToolScope, args: &PresentArgs) -> Result<ToolResult, ToolError> {
     let invalid = |reason: String| ToolError::InvalidArguments { tool: "present".into(), reason };
-    let page = resolve_existing(scope, &args.path)?;
-    let html = page.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"));
-    if !page.is_file() || !html {
-        return Err(invalid(format!("{} is not an HTML page — present the .html file the user should see", args.path)));
-    }
     let title = args.title.trim();
     if title.is_empty() {
         return Err(invalid("title is empty — name the page in a few words".into()));
@@ -26,23 +18,51 @@ pub fn present(scope: &ToolScope, args: &PresentArgs) -> Result<ToolResult, Tool
     if title.chars().count() > MAX_TITLE_CHARS {
         return Err(invalid(format!("the title is over {MAX_TITLE_CHARS} characters — a few words name the page")));
     }
-    let path = relative_to_root(scope, &page)?;
+    let root = prototype_store::canvas_root(scope.root(), None)?;
+    let path = if let Some(mut view) = crate::services::prototype_canvas::inspect(&root)? {
+        if args.path.is_some() {
+            view.errors.push("omit path for a canvas, use id to focus a frame".into());
+        }
+        let selected = match &args.id {
+            None => view.frames.first(),
+            Some(id) => view.frames.iter().find(|frame| &frame.id == id),
+        };
+        if let Some(id) = &args.id {
+            if selected.is_none() {
+                view.errors.push(format!("unknown frame {id:?}"));
+            }
+        }
+        if !view.errors.is_empty() {
+            return Err(invalid(view.errors.join("\n")));
+        }
+        selected.ok_or_else(|| invalid("canvas.json: add a frame".into()))?.path.clone()
+    } else {
+        if args.id.is_some() {
+            return Err(invalid("id requires canvas.json".into()));
+        }
+        let path = args.path.as_deref().ok_or_else(|| invalid("provide an HTML path or write canvas.json".into()))?;
+        let page = resolve_existing(scope, path)?;
+        let html = page.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"));
+        if !page.is_file() || !html {
+            return Err(invalid(format!("{path} is not an HTML page — present the .html file the user should see")));
+        }
+        relative_to_root(scope, &page)?
+    };
     let version = prototype_store::kept(scope.root())?;
     let was = prototype_store::manifest(scope.root())?;
     let at = chrono::Utc::now().to_rfc3339();
     prototype_store::write_manifest(scope.root(), &Manifest::presented(was, title, &path, version, &at))?;
-    Ok(ToolResult::Presented { path, title: title.to_string(), version })
+    Ok(ToolResult::Presented { path, title: title.to_string(), version, focus: args.id.clone() })
 }
 
 pub(super) fn definition() -> LlmToolDefinition {
     LlmToolDefinition {
         name: "present".to_string(),
-        description: "Show the user a page you wrote in this chat's folder: it opens beside the chat, and the folder is kept as a numbered version the user can go back to. \
-Call it once the page is ready to look at — after it is written, and again after each change worth seeing. A page that is written but not presented is not in front of the user."
-            .to_string(),
+        description: "Show the finished canvas beside the chat and keep a numbered version. Call after changes worth seeing. Omit path for canvas.json, optionally focus a frame by id. For legacy HTML without canvas.json supply path.".into(),
         parameters: serde_json::json!({
             "type": "object",
             "properties": {
+                "id": { "type": "string", "description": "Optional frame to center on. Omit for the whole canvas." },
                 "path": {
                     "type": "string",
                     "description": "The HTML page, relative to the chat's folder, e.g. index.html."
@@ -52,7 +72,7 @@ Call it once the page is ready to look at — after it is written, and again aft
                     "description": "What the page is, in a few words, for its card: \"Coffee shop landing page\"."
                 }
             },
-            "required": ["path", "title"]
+            "required": ["title"]
         }),
     }
 }
@@ -73,14 +93,14 @@ mod tests {
     }
 
     fn args(path: &str, title: &str) -> PresentArgs {
-        PresentArgs { path: path.into(), title: title.into() }
+        PresentArgs { path: Some(path.into()), id: None, title: title.into() }
     }
 
     #[test]
     fn a_page_is_presented_and_its_folder_kept_as_the_next_version() {
         let (scope, files) = chat("present-ok");
         let shown = present(&scope, &args("index.html", "  Coffee shop  ")).unwrap();
-        assert_eq!(shown, ToolResult::Presented { path: "index.html".into(), title: "Coffee shop".into(), version: 1 });
+        assert_eq!(shown, ToolResult::Presented { path: "index.html".into(), title: "Coffee shop".into(), version: 1, focus: None });
         assert!(files.parent().unwrap().join("versions").join("1").join("index.html").is_file());
         fs::write(files.join("index.html"), "<h1>hello</h1>").unwrap();
         let changed = present(&scope, &args("./index.html", "Coffee shop")).unwrap();
@@ -126,5 +146,50 @@ mod tests {
             assert!(refused.to_lowercase().contains(&said.to_lowercase()), "{call:?}: {refused}");
         }
         assert!(!files.parent().unwrap().join("versions").exists());
+    }
+
+    #[test]
+    fn prototype_canvas_selects_a_frame_only_when_requested() {
+        let (scope, files) = chat("canvas-present");
+        assert_eq!(definition().parameters["required"], serde_json::json!(["title"]));
+        let whole: PresentArgs = serde_json::from_str(r#"{"title":"Site"}"#).unwrap();
+        let focus: PresentArgs = serde_json::from_str(r#"{"title":"Site","id":"menu"}"#).unwrap();
+        assert!(present(&scope, &whole).is_err());
+        assert!(present(&scope, &focus).is_err());
+        fs::write(files.join("canvas.json"), r#"{"kind":"web","frames":[{"id":"home","title":"Home"},{"id":"menu","title":"Menu"}]}"#).unwrap();
+        fs::create_dir(files.join("frames")).unwrap();
+        for name in ["home", "menu"] {
+            fs::write(files.join(format!("frames/{name}.jsx")), "export default () => <div/>").unwrap();
+        }
+        assert!(present(&scope, &args("index.html", "Site")).is_err());
+        let unknown = PresentArgs { id: Some("absent".into()), ..whole.clone() };
+        assert!(present(&scope, &unknown).unwrap_err().to_string().contains("absent"));
+        assert_eq!(prototype_store::latest(&files).unwrap(), None);
+        for (call, id) in [(&whole, "home"), (&focus, "menu")] {
+            assert_eq!(present(&scope, call).unwrap(), ToolResult::Presented {
+                path: format!(".kibo-frame-{id}"), title: "Site".into(), version: 1, focus: call.id.clone(),
+            });
+        }
+        assert_eq!(prototype_store::manifest(&files).unwrap().unwrap().page, ".kibo-frame-menu");
+    }
+
+    #[test]
+    fn prototype_canvas_reports_all_modules_before_keeping_anything() {
+        let (scope, files) = chat("canvas-errors");
+        fs::create_dir(files.join("frames")).unwrap();
+        fs::write(files.join("canvas.json"), r#"{"kind":"web","frames":[{"id":"a","title":"A"},{"id":"b","title":"B"}]}"#).unwrap();
+        fs::write(files.join("frames/a.jsx"), "import './gone.jsx'; export const A = <a data-goto='oops'/>").unwrap();
+        fs::write(files.join("unused.jsx"), "const a=1; const a=2;").unwrap();
+        fs::write(files.join("bad.jsx"), "const = ;").unwrap();
+        let call = PresentArgs { title: "Site".into(), id: Some("absent".into()), ..Default::default() };
+        let reason = present(&scope, &call).unwrap_err().to_string();
+        for expected in ["frames/a.jsx: export a default", "frames/b.jsx", "gone.jsx", "oops", "bad.jsx:1:", "unused.jsx:1:18", "absent"] {
+            assert!(reason.contains(expected), "{expected} in {reason}");
+        }
+        fs::write(files.join("canvas.json"), "{").unwrap();
+        let reason = present(&scope, &args("index.html", "Site")).unwrap_err().to_string();
+        assert!(reason.contains("canvas.json") && reason.contains("bad.jsx:1:"), "{reason}");
+        assert_eq!(prototype_store::latest(&files).unwrap(), None);
+        assert!(prototype_store::manifest(&files).unwrap().is_none());
     }
 }

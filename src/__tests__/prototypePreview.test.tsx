@@ -5,6 +5,7 @@ import { emptyTurn, type Block } from "../lib/chatTurnReducer";
 // A Prototype chat's Preview panel (docs/31-prototype-role.md, P-5): what was
 // presented is read off the transcript, and the panel follows the turn.
 
+const canvasCalls: unknown[] = [];
 const revealed: string[] = [];
 const exported: unknown[] = [];
 let exportFails = false;
@@ -14,6 +15,7 @@ const assetCalls: { command: string; args: unknown }[] = [];
 const picture = { mediaType: "image/png", data: "PNG", width: 2, height: 2 };
 mock.module("@tauri-apps/api/core", () => ({
   invoke: (command: string, args: { chatId: string }) => {
+    if (command === "prototype_canvas" || command === "prototype_layout_save") canvasCalls.push({ command, args });
     if (command === "prototype_assets") {
       assetCalls.push({ command, args });
       return Promise.resolve(listed);
@@ -44,7 +46,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { assetsNote, edits, pageUrl, pointedOf, pointNote, presentedOf, restoreNote, sizeLabel, versionsOf } = await import("../lib/prototype");
+const { prototypeCanvas, savePrototypeLayout, assetsNote, edits, pageUrl, pointedOf, pointNote, presentedOf, restoreNote, sizeLabel, versionsOf } = await import("../lib/prototype");
 const { usePrototypePreview } = await import("../hooks/usePrototypePreview");
 const { PrototypePreview } = await import("../components/PrototypePreview");
 const { Transcript } = await import("../components/ChatPanel");
@@ -512,4 +514,19 @@ test("show keeps the identity the rows are compared by", () => {
   const first = result.current.show;
   rerender({ shown: true });
   expect(result.current.show).toBe(first);
+});
+
+test("canvas reads the working copy or the historical page and saves chat-wide positions", async () => {
+  const page = { path: "old.html", title: "Old" };
+  const layout = { menu: { x: -40.5, y: 120 } };
+  await prototypeCanvas("chat");
+  await prototypeCanvas("chat", { ...page, version: 3 });
+  await savePrototypeLayout("chat", layout);
+  expect(canvasCalls).toEqual([
+    { command: "prototype_canvas", args: { chatId: "chat", version: null, legacy: null } },
+    { command: "prototype_canvas", args: { chatId: "chat", version: 3, legacy: page } },
+    { command: "prototype_layout_save", args: { chatId: "chat", layout } },
+  ]);
+  const result = { result: "presented", version: 4, title: "Site", path: ".kibo-frame-menu", focus: "menu" };
+  expect(presentedOf(tool("id", "present", { status: "done", result }))?.focus).toBe("menu");
 });
