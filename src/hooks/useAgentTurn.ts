@@ -58,13 +58,16 @@ import { errorText, isUiError } from "../lib/i18n";
 export type Queued = { id: number; text: string; images?: ImagePart[] };
 
 /** A note typed into the running turn, until a round of it reads the note. */
-export type Steered = { id: string; text: string; images?: ImagePart[] };
+export type Steered = { id: string; text: string; images?: ImagePart[]; withdrawing?: boolean };
 
 type Session = {
   key: string;
   chatId: string | null;
   turn: TurnState;
   error: string | null;
+  /** The turn failed — the one thing that hands the queue back as stopped;
+      an error of an operation (a refused note, a save) is not it. */
+  turnFailed: boolean;
   context: ContextUsage | null;
   /** Whether `context` has been read for this session at all — until then the Overview draws a placeholder. */
   contextRead: boolean;
@@ -83,6 +86,8 @@ type Session = {
   queued: Queued[];
   queueSeq: number;
   sentNotes: Steered[];
+  /** The notes whose take-back is on its way: the row waits, a second press waits with it. */
+  withdrawing: Set<string>;
   lastTurn: { id: string; user: string } | null;
   journaled: Promise<string | null> | null;
   subscribed: (() => void) | null;
@@ -132,6 +137,7 @@ const fresh = (key: string = crypto.randomUUID()): Session => ({
   chatId: null,
   turn: emptyTurn(),
   error: null,
+  turnFailed: false,
   context: null,
   contextRead: false,
   history: [],
@@ -147,6 +153,7 @@ const fresh = (key: string = crypto.randomUUID()): Session => ({
   queued: [],
   queueSeq: 0,
   sentNotes: [],
+  withdrawing: new Set(),
   lastTurn: null,
   journaled: null,
   subscribed: null,
@@ -242,6 +249,19 @@ export function useAgentTurn({
   // does: it is what the sidebar's per-chat indicator is derived from.
   const changed = useCallback((session: Session, force = false) => {
     if (force || session === active.current) redraw();
+  }, []);
+  /** A message that did not reach the turn comes back to its own chat: the box
+      on screen, or that chat's draft until it opens again. The words join what
+      the draft already holds; the pictures come along. */
+  const handBack = useCallback((session: Session, text: string, images: ImagePart[]) => {
+    if (session === active.current) {
+      giveBackRef.current?.(text, images);
+      return;
+    }
+    const draft = session.draft;
+    const joined = draft && draft.text.trim() ? `${draft.text.trimEnd()}\n\n${text}` : text;
+    const pictures = [...(draft?.images ?? []), ...images];
+    session.draft = { text: joined, seq: (draft?.seq ?? 0) + 1, ...(pictures.length > 0 && { images: pictures }) };
   }, []);
   const trackWrite = useCallback((session: Session, write: (snapshot: Session) => Promise<unknown>) => {
     const snapshot = { ...session };
@@ -379,6 +399,7 @@ export function useAgentTurn({
         if (failure.recovery.plan !== null) session.plan = failure.recovery.plan;
       }
       session.error = errorText(failure.message);
+      session.turnFailed = true;
       session.currentTurn = null;
       stop(session);
       setTurn(session, (state) => appendNotice(endTurn(state), { code: "ui.chat.turn_failed", params: { reason: errorText(failure.message) } }));
@@ -559,9 +580,16 @@ export function useAgentTurn({
       if (session.compacting) return;
 
       if (session.turn.status === "running") {
-        const id = await steerCommand(content, content === trimmed ? undefined : trimmed, session.key, images, session.currentTurn);
-        const pictures = images.length > 0 ? { images } : {};
-        session.sentNotes = [...session.sentNotes, { id, text: trimmed, ...pictures }];
+        try {
+          const id = await steerCommand(content, content === trimmed ? undefined : trimmed, session.key, images, session.currentTurn);
+          const pictures = images.length > 0 ? { images } : {};
+          session.sentNotes = [...session.sentNotes, { id, text: trimmed, ...pictures }];
+        } catch (e) {
+          // The note never reached the turn: the message goes back, whole and in
+          // its own chat, and the turn goes on without it.
+          handBack(session, trimmed, images);
+          setTurn(session, (state) => appendNotice(state, { code: "ui.chat.steer_failed", params: { reason: errorText(e) } }));
+        }
         changed(session);
         return;
       }
@@ -574,6 +602,7 @@ export function useAgentTurn({
       }
 
       session.error = null;
+      session.turnFailed = false;
       const answered = session.journaled;
       session.journaled = null;
       void answered?.then((row) => (row ? nextPromptSent(row, trimmed) : undefined)).catch(() => {});
@@ -616,7 +645,7 @@ export function useAgentTurn({
       const read = new Set(session.turn.blocks.flatMap((block) => (block.kind === "steer" ? [block.id] : [])));
       const unread = session.sentNotes.filter((note) => !read.has(`steer:${note.id}`));
       session.sentNotes = [];
-      const stopped = session.turn.status === "cancelled" || session.error !== null;
+      const stopped = session.turn.status === "cancelled" || session.turnFailed;
       // What the turn never read — and, stopped, what never got its turn.
       // Each message comes back whole, words and pictures, but the box has one
       // row for pictures: their words are joined and the pictures go together,
@@ -701,8 +730,9 @@ export function useAgentTurn({
       if (session.turn.status === "running" || session.turn.status === "awaitingApproval") return;
       const before = session.turn;
       // What the window still owes the record, should the backend refuse.
-      const was = { unsaved: session.unsaved, lastTurn: session.lastTurn, error: session.error, turnStart: session.turnStart, pausedTurnId: session.pausedTurnId, currentTurn: session.currentTurn };
+      const was = { unsaved: session.unsaved, lastTurn: session.lastTurn, error: session.error, turnStart: session.turnStart, pausedTurnId: session.pausedTurnId, currentTurn: session.currentTurn, turnFailed: session.turnFailed };
       session.error = null;
+      session.turnFailed = false;
       session.unsaved = true;
       session.turnStart = before.blocks.length;
       // The turn's id is the backend's: its events come under it, and the
@@ -736,6 +766,7 @@ export function useAgentTurn({
         session.turnStart = was.turnStart;
         session.pausedTurnId = was.pausedTurnId;
         session.currentTurn = was.currentTurn;
+        session.turnFailed = was.turnFailed;
         // A window that has not seen what the chat went on with without it
         // is told so: the chat is read afresh when it is next opened or
         // taken over.
@@ -814,26 +845,32 @@ export function useAgentTurn({
     async (id: string) => {
       const session = active.current;
       const note = session.sentNotes.find((n) => n.id === id);
-      if (!note) return;
-      const previous = session.draft?.seq ?? 0;
-      session.sentNotes = session.sentNotes.filter((n) => n.id !== id);
+      if (!note || session.withdrawing.has(id)) return;
+      // The row stays, marked as waiting: a second press must not send the same
+      // withdrawal twice, and a refusal leaves the note where it was.
+      session.withdrawing.add(id);
       changed(session);
       try {
         if (await cancelSteer(id, session.key)) {
-          if (session === active.current) giveBackRef.current?.(note.text, note.images);
-          else {
-            const text = session.draft ? `${session.draft.text}\n\n${note.text}` : note.text;
-            const images = [...(session.draft?.images ?? []), ...(note.images ?? [])];
-            session.draft = { text, seq: (session.draft?.seq ?? previous) + 1, ...(images.length > 0 && { images }) };
+          // In hand again — unless the turn ended while the answer was on its
+          // way and already gave back what it never read.
+          if (session.sentNotes.some((n) => n.id === id)) {
+            session.sentNotes = session.sentNotes.filter((n) => n.id !== id);
+            handBack(session, note.text, note.images ?? []);
           }
-          changed(session);
+        } else {
+          // A round took it: the model has it and the transcript will show it.
+          session.sentNotes = session.sentNotes.filter((n) => n.id !== id);
         }
       } catch (e) {
-        session.error = errorText(e);
+        // Not withdrawn: the note stays, and the turn is not the one that failed.
+        setTurn(session, (state) => appendNotice(state, { code: "ui.chat.withdraw_failed", params: { reason: errorText(e) } }));
+      } finally {
+        session.withdrawing.delete(id);
         changed(session);
       }
     },
-    [changed],
+    [changed, handBack, setTurn],
   );
 
   const decide = useCallback(
@@ -843,6 +880,7 @@ export function useAgentTurn({
       const checkpoint = before.checkpoint;
       if (!checkpoint) return;
       setTurn(session, clearApproval);
+      session.turnFailed = false;
       // A card the backend handed this window keeps its turn: the resume goes
       // on writing the journal the paused one began. Its events come under
       // that turn, and the window that listened to it went away with the card
@@ -983,6 +1021,7 @@ export function useAgentTurn({
       session.unsaved = true;
       session.turnStart = cut.blocks.length;
       session.error = null;
+      session.turnFailed = false;
       setTurn(session, () => appendNotice(restoredTurn(cut.blocks), rewoundNotice(files, summary !== null)));
       session.draft = cut.text === null ? null : { text: cut.text, seq: (session.draft?.seq ?? 0) + 1 };
       refreshContext(session);
@@ -1027,9 +1066,9 @@ export function useAgentTurn({
   const liveBlocks = busy ? current.turn.blocks.slice(current.turnStart) : [];
   const liveChecklist = writtenChecklist(liveBlocks);
   const livePlan = writtenPlan(liveBlocks);
-  const steered = current.sentNotes.filter((note) =>
-    !current.turn.blocks.some((block) => block.kind === "steer" && block.id === `steer:${note.id}`),
-  );
+  const steered = current.sentNotes
+    .filter((note) => !current.turn.blocks.some((block) => block.kind === "steer" && block.id === `steer:${note.id}`))
+    .map((note) => (current.withdrawing.has(note.id) ? { ...note, withdrawing: true } : note));
   const chatActivity: Record<string, ChatActivity> = {};
   // Every chat's turn, the ones off screen too, by session key: what the
   // alerts follow — a turn ending in another chat or folder is told as well.
@@ -1038,7 +1077,7 @@ export function useAgentTurn({
     // Only the chat on screen sends its queue when its turn ends; one off
     // screen waits for the user, so its end is told even with messages queued.
     const queued = session === active.current ? session.queued.length : 0;
-    turns[session.key] = { turn: session.turn, failed: session.error !== null, queued };
+    turns[session.key] = { turn: session.turn, failed: session.turnFailed, queued };
     if (!session.chatId) continue;
     if (session.turn.status === "running" || session.turn.status === "awaitingApproval") {
       chatActivity[session.chatId] = session.turn.status;
