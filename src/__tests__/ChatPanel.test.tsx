@@ -654,6 +654,67 @@ describe("how long the agent worked", () => {
     expect(screen.getByText("Worked for 1m 23s")).toBeTruthy();
   });
 
+  /// The report's table: one turn with a note steered into it says the time
+  /// once, under the last answer — not under the answer the note interrupted.
+  test("is said once, under the last answer, when a note came between the answers", () => {
+    const noted: Block[] = [
+      { kind: "user", id: "u0", text: "fix it", workedMs: 83_000 },
+      { kind: "message", id: "m1", round: 1, text: "first answer" },
+      { kind: "steer", id: "steer:n1", text: "also check the parser" },
+      { kind: "message", id: "m2", round: 2, text: "second answer" },
+    ];
+    panel(state(noted, { status: "done" }));
+    expect(screen.getAllByText("Worked for 1m 23s")).toHaveLength(1);
+    expect(screen.getByText("first answer").closest(".turn")?.textContent).not.toContain("Worked for");
+    expect(screen.getByText("second answer").closest(".turn")?.textContent).toContain("Worked for 1m 23s");
+  });
+
+  /// A notice after the answer is the app saying what it did, not the end of
+  /// the turn: the time stays under the answer, before the notice.
+  test("is said under the answer when a notice follows it", () => {
+    const noticed: Block[] = [
+      { kind: "user", id: "u0", text: "fix it", workedMs: 83_000 },
+      { kind: "message", id: "m1", round: 1, text: "the answer" },
+      { kind: "notice", id: "n1", text: "earlier news" },
+    ];
+    panel(state(noticed, { status: "done" }));
+    expect(screen.getAllByText("Worked for 1m 23s")).toHaveLength(1);
+    expect(screen.getByText("the answer").closest(".turn")?.textContent).toContain("Worked for 1m 23s");
+    const line = screen.getByText("Worked for 1m 23s").closest(".turn-clock") as Node;
+    expect(line.compareDocumentPosition(screen.getByText("earlier news")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  test("with two notes steered into the turn the time is still said once", () => {
+    const noted: Block[] = [
+      { kind: "user", id: "u0", text: "fix it", workedMs: 83_000 },
+      { kind: "message", id: "m1", round: 1, text: "first answer" },
+      { kind: "steer", id: "steer:a", text: "first note" },
+      { kind: "message", id: "m2", round: 2, text: "second answer" },
+      { kind: "steer", id: "steer:b", text: "second note" },
+      { kind: "message", id: "m3", round: 3, text: "third answer" },
+    ];
+    panel(state(noted, { status: "done" }));
+    expect(screen.getAllByText("Worked for 1m 23s")).toHaveLength(1);
+    expect(screen.getByText("third answer").closest(".turn")?.textContent).toContain("Worked for 1m 23s");
+  });
+
+  /// A turn that paused for an approval already has time on its message, and
+  /// after the answer the thread runs on: while it runs, the clock says the
+  /// time, not the finished line.
+  test("a turn running again after a pause says its time with the clock, not the line", () => {
+    panel(
+      state(
+        [
+          { kind: "user", id: "u0", text: "fix it", workedMs: 83_000 },
+          { kind: "message", id: "m1", round: 1, text: "so far" },
+        ],
+        { status: "running", runningSince: Date.now() - 5_000 },
+      ),
+    );
+    expect(screen.getByRole("timer")).toBeTruthy();
+    expect(screen.queryByText(/Worked for/)).toBeNull();
+  });
+
   /// The last turn's line takes the ticking clock's box: the two swap the
   /// moment the turn ends, and the thread pinned to its end would pull the
   /// answer down by the difference. An earlier turn's line keeps its own size.

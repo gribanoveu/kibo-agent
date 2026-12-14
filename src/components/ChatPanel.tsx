@@ -826,21 +826,43 @@ function turnMessage(groups: Group[], index: number) {
 }
 
 /**
- * "Worked for 1m 23s" under the last group of a finished turn's answer. The
- * turn under way shows its ticking clock at the end of the thread instead.
+ * "Worked for 1m 23s" under the last group of a finished turn's answer — the
+ * turn's own, `last` being what [`lastAnswers`] says of it. The turn under way
+ * shows its ticking clock at the end of the thread instead.
  */
-function workedFooter(groups: Group[], index: number, turn: TurnState, extra?: ReactNode) {
-  const next = groups[index + 1];
-  if (groups[index].role !== "agent" || (next && next.role !== "user")) return null;
-  const live = !next && (turn.status === "running" || turn.status === "awaitingApproval");
+function workedFooter(groups: Group[], index: number, turn: TurnState, last: boolean, extra?: ReactNode) {
+  if (!last) return null;
+  const atEnd = index === groups.length - 1;
+  const live = atEnd && (turn.status === "running" || turn.status === "awaitingApproval");
   const worked = turnMessage(groups, index)?.workedMs;
   if (live || !worked) return null;
   return (
-    <div className={`turn-clock${next ? "" : " tail"}`}>
+    <div className={`turn-clock${atEnd ? " tail" : ""}`}>
       <span>{t("ui.chat.worked_for", { duration: formatDuration(worked) })}</span>
       {extra}
     </div>
   );
+}
+
+/**
+ * Which groups carry "Worked for": the last answer of their turn — no group
+ * of the agent between it and the next message (a group with a `user` block,
+ * which starts the next turn). A note steered into the turn (`steer`) and a
+ * notice after it are not another answer and do not close the turn
+ * (`docs/81-thread-notes-and-fit.md`). One pass from the end.
+ */
+function lastAnswers(groups: Group[]): Set<number> {
+  const last = new Set<number>();
+  let open = true;
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const group = groups[i];
+    if (group.blocks.some((block) => block.kind === "user")) open = true;
+    else if (group.role === "agent" && open) {
+      last.add(i);
+      open = false;
+    }
+  }
+  return last;
 }
 
 type Tool = Extract<Block, { kind: "tool" }>;
@@ -1131,6 +1153,9 @@ export function Transcript({
   // The whole thread is grouped anyway: the clock and the "Worked for" line
   // read the turn's own start, which may sit above the window.
   const groups = group(turn.blocks);
+  // The answers a turn ends with: "Worked for" is said under each of them,
+  // once, whatever a note or a notice after it did (`workedFooter`).
+  const answers = lastAnswers(groups);
   // The cut falls between groups, never inside one: a run folded in a group
   // would count only the calls the window kept ("Edited 299 files" for 400),
   // and its key — its first block — would move as the window moves, rebuilding
@@ -1146,8 +1171,8 @@ export function Transcript({
   const cut = groups.find((group_) => group_.start + group_.blocks.length > asked);
   const from = cut?.start ?? 0;
   const visible = from > 0 ? group(turn.blocks.slice(from)) : groups;
-  // Where the window begins among the groups: `workedFooter` reads both
-  // neighbours of a group, and only the full list knows the one above.
+  // Where the window begins among the groups: `workedFooter` reads the full
+  // list — the turn's start, its last answer — and the window has only a suffix.
   const shift = groups.length - visible.length;
   // Under a finished answer only, gathered from the whole last turn — a notice
   // after the answer does not hide them — and gone once the user says more.
@@ -1254,6 +1279,7 @@ export function Transcript({
         groups,
         index + shift,
         turn,
+        answers.has(index + shift),
         index === visible.length - 1 && (
           <>
             <Speed rate={averageSpeed(turn)} prefix="avg " />
