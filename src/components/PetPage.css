@@ -1,81 +1,201 @@
-/* The pet's page: the portrait beside its words, the wardrobe under them. */
+/* The pet's page, in the spirit of a game's wardrobe: the stage up top with Puff in
+   its glow, and the wardrobe under it as tiles a tap picks or a lock keeps closed. */
 .pet-page {
-  max-width: 640px;
-  padding-top: 12px;
+  max-width: 620px;
+  padding: 12px 0 24px;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 16px;
 }
-.pet-hero {
-  display: flex;
-  align-items: center;
-  gap: 22px;
-}
-.pet-portrait {
-  flex: none;
-  width: 168px;
-  height: 168px;
-}
-.pet-hero-side {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-}
-.pet-hero h2 {
+.pet-heading {
   font-size: var(--fs-lg);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
-.pet-days {
-  font-size: var(--fs-sm);
+.pet-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px 18px;
+  border: 1px solid var(--border-soft);
+  border-radius: 22px;
+  background:
+    radial-gradient(58% 68% at 50% 46%, color-mix(in srgb, var(--accent) 24%, transparent), transparent 70%),
+    linear-gradient(180deg, var(--bg-panel-soft), color-mix(in srgb, var(--bg-panel-soft) 70%, var(--bg-panel)));
+}
+.pet-stage-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.pet-days-badge {
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--bg-active) 65%, transparent);
+  font-size: var(--fs-xs);
   color: var(--text-dim);
+}
+.pet-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--bg-panel) 60%, transparent);
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.pet-reset:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.pet-reset.on {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.pet-portrait {
+  flex: none;
+  width: 196px;
+  height: 196px;
+  filter: drop-shadow(0 12px 26px color-mix(in srgb, var(--accent) 26%, transparent));
 }
 .pet-toggle {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: var(--fs-md);
-}
-.pet-group h3 {
-  margin-bottom: 8px;
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  color: var(--text-dim);
-}
-.pet-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.pet-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 8px 12px;
+  gap: 12px;
+  padding: 8px 14px;
   border: 1px solid var(--border-soft);
-  border-radius: var(--radius-md);
-  background: var(--bg-panel-soft);
-  color: var(--text);
-  font-family: inherit;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--bg-panel) 55%, transparent);
   font-size: var(--fs-md);
   cursor: pointer;
 }
-.pet-chip:hover:not(:disabled) {
-  background: var(--bg-hover);
+.pet-tray {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
-.pet-chip.on {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
-}
-.pet-chip:disabled {
-  cursor: default;
+.pet-group h3 {
+  margin-bottom: 8px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: var(--text-faint);
+}
+.pet-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.pet-tile {
+  position: relative;
+  width: 100px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 12px 8px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 16px;
+  background: var(--bg-panel-soft);
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+  transition:
+    transform 0.12s ease,
+    background 0.12s ease,
+    border-color 0.12s ease;
+}
+.pet-tile:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+  transform: translateY(-1px);
+}
+.pet-tile.on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-panel-soft));
+  color: var(--text);
+  box-shadow:
+    0 0 0 1px var(--accent),
+    0 8px 20px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.pet-tile:disabled {
+  cursor: default;
   opacity: 0.55;
 }
+.pet-tile-art {
+  height: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--text-dim);
+}
+.pet-tile.on .pet-tile-art {
+  color: var(--text);
+}
+.pet-tile-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .pet-swatch {
-  flex: none;
-  width: 14px;
-  height: 14px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, #000 14%, transparent),
+    0 4px 10px color-mix(in srgb, #000 20%, transparent);
+}
+.pet-tile-face {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, #000 12%, transparent),
+    0 4px 10px color-mix(in srgb, #000 18%, transparent);
+}
+.pet-tile-face svg {
+  display: block;
+  width: 26px;
+  height: 16px;
+}
+.pet-tile-mark {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-2xs);
+}
+.pet-tile-lock {
+  padding: 2px 6px;
+  background: color-mix(in srgb, var(--bg-active) 80%, transparent);
+  color: var(--text-faint);
+}
+.pet-tile-check {
+  width: 18px;
+  height: 18px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pet-tile {
+    transition: none;
+  }
+  .pet-tile:hover:not(:disabled) {
+    transform: none;
+  }
 }

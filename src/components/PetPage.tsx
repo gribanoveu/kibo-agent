@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { Lock } from "lucide-react";
+import { useEffect, type ComponentType, type ReactNode } from "react";
+import { Cat, Check, CircleDot, Feather, Glasses as GlassesIcon, Lock, RotateCcw } from "lucide-react";
 import { usePetDays } from "../hooks/usePetDays";
 import { t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
 import { allowedAt, openDay, setPet, unlockedAt, usePet, type Piece } from "../lib/pet";
@@ -7,14 +7,23 @@ import { ACCESSORIES, EYES, ORIGINAL, PALETTES, type AccessoryId, type EyeId, ty
 import { KiboPuff } from "./KiboPuff";
 import { Page } from "./Page";
 import { Switch } from "./Switch";
-import { PALETTE_STOPS } from "./pet/artwork";
+import { Eyes, PALETTE_STOPS } from "./pet/artwork";
 import "./PetPage.css";
 
+/** What an accessory's tile draws: the piece of the wardrobe in a glyph of its own. */
+const ACCESSORY_ICONS: Record<AccessoryId, ComponentType<{ size?: number }>> = {
+  ears: Cat,
+  wings: Feather,
+  halo: CircleDot,
+  glasses: GlassesIcon,
+};
+
 /**
- * The pet's page (`docs/81-pet-poof.md`): whether Puff lives on the new chat
- * screen and what it wears. A piece the days have not opened yet is still
- * shown, dimmed, with the day it opens — the page never hides what there is
- * to earn, and a click on it changes nothing.
+ * The pet's page (`docs/81-pet-poof.md`), in the spirit of a game's wardrobe:
+ * the stage on top with Puff in its glow, the days beside the Original, and
+ * under it the wardrobe as tiles — each a tap that picks it, or a lock with
+ * the day it opens. A piece the days have not opened is still shown, dimmed,
+ * and a click on it changes nothing.
  */
 export function PetPage() {
   useT();
@@ -38,25 +47,44 @@ export function PetPage() {
       setPet({ ...pet, look: allowed });
     }
   }, [days, pet]);
+  /** The face's own light for the eye tiles: the palette Puff wears right now. */
+  const [top, middle, bottom] = PALETTE_STOPS[pet.look.palette];
 
-  const chip = (piece: Piece, pressed: boolean, onPick: () => void, swatch?: string) => {
+  const tile = (piece: Piece, pressed: boolean, onPick: () => void, art: ReactNode) => {
     const key = `${piece.kind}.${piece.id}`;
+    const label = t(`ui.pet.${piece.kind}.${piece.id}` as MessageKey);
     const opened = open(piece);
-    // Worn only while open: a piece the days no longer open is not pressed under a locked chip.
+    // Worn only while open: a piece the days no longer open is not pressed under a locked tile.
     const worn = pressed && opened;
     return (
       <button
         key={key}
         type="button"
-        className={`pet-chip${worn ? " on" : ""}`}
+        className={`pet-tile${worn ? " on" : ""}${opened ? "" : " locked"}`}
+        aria-label={label}
         aria-pressed={worn}
         disabled={!opened}
         title={opened ? undefined : `${t("ui.pet.locked", { day: openDay(piece) })} · ${t("ui.pet.days" as PluralBase, { count: days ?? 0 })}`}
         onClick={onPick}
       >
-        {swatch && <i className="pet-swatch" style={{ background: swatch }} aria-hidden="true" />}
-        {!opened && <Lock size={11} aria-hidden="true" />}
-        <span>{t(`ui.pet.${piece.kind}.${piece.id}` as MessageKey)}</span>
+        <span className="pet-tile-art" aria-hidden="true">
+          {art}
+        </span>
+        <span className="pet-tile-name" aria-hidden="true">
+          {label}
+        </span>
+        {opened ? (
+          worn && (
+            <span className="pet-tile-mark pet-tile-check" aria-hidden="true">
+              <Check size={11} />
+            </span>
+          )
+        ) : (
+          <span className="pet-tile-mark pet-tile-lock" aria-hidden="true">
+            <Lock size={10} />
+            {openDay(piece)}
+          </span>
+        )}
       </button>
     );
   };
@@ -64,54 +92,69 @@ export function PetPage() {
   return (
     <Page title={t("ui.pet.title")}>
       <div className="pet-page">
-        <section className="pet-hero">
-          <KiboPuff size={168} look={pet.look} className="pet-portrait" />
-          <div className="pet-hero-side">
-            <h2>{t("ui.pet.heading")}</h2>
-            <p className="pet-days">{t("ui.pet.days" as PluralBase, { count: days ?? 0 })}</p>
-            <label className="pet-toggle">
-              <span>{t("ui.pet.enable")}</span>
-              <Switch label={t("ui.pet.enable")} on={pet.on} onChange={(on) => setPet({ ...pet, on })} />
-            </label>
-          </div>
-        </section>
+        <h2 className="pet-heading">{t("ui.pet.heading")}</h2>
 
-        <section className="pet-group">
-          <h3>{t("ui.pet.section.outfit")}</h3>
-          <div className="pet-chips">
-            <button type="button" className={`pet-chip${original ? " on" : ""}`} aria-pressed={original} onClick={() => wear(ORIGINAL)}>
-              <span>{t("ui.pet.original")}</span>
+        <section className="pet-stage" aria-label={t("ui.pet.section.outfit")}>
+          <div className="pet-stage-bar">
+            <span className="pet-days-badge">{t("ui.pet.days" as PluralBase, { count: days ?? 0 })}</span>
+            <button
+              type="button"
+              className={`pet-reset${original ? " on" : ""}`}
+              aria-label={t("ui.pet.original")}
+              aria-pressed={original}
+              onClick={() => wear(ORIGINAL)}
+            >
+              <RotateCcw size={13} aria-hidden="true" />
+              {t("ui.pet.original")}
             </button>
           </div>
+          <KiboPuff size={196} look={pet.look} className="pet-portrait" />
+          <label className="pet-toggle">
+            {t("ui.pet.enable")}
+            <Switch label={t("ui.pet.enable")} on={pet.on} onChange={(on) => setPet({ ...pet, on })} />
+          </label>
         </section>
 
-        <section className="pet-group">
-          <h3>{t("ui.pet.section.palettes")}</h3>
-          <div className="pet-chips">
-            {PALETTES.map((id) => {
-              const [top, middle, bottom] = PALETTE_STOPS[id];
-              return chip({ kind: "palette", id }, pet.look.palette === id, () => wear({ ...pet.look, palette: id }), `linear-gradient(135deg, ${top}, ${middle} 55%, ${bottom})`);
-            })}
-          </div>
-        </section>
+        <div className="pet-tray">
+          <section className="pet-group">
+            <h3>{t("ui.pet.section.palettes")}</h3>
+            <div className="pet-tiles">
+              {PALETTES.map((id) => {
+                const [sky, middle, deep] = PALETTE_STOPS[id];
+                const swatch = <i className="pet-swatch" style={{ background: `linear-gradient(135deg, ${sky}, ${middle} 55%, ${deep})` }} />;
+                return tile({ kind: "palette", id }, pet.look.palette === id, () => wear({ ...pet.look, palette: id }), swatch);
+              })}
+            </div>
+          </section>
 
-        <section className="pet-group">
-          <h3>{t("ui.pet.section.eyes")}</h3>
-          <div className="pet-chips">
-            {EYES.map((id) => chip({ kind: "eye", id }, pet.look.eyes === id, () => wear({ ...pet.look, eyes: id })))}
-          </div>
-        </section>
+          <section className="pet-group">
+            <h3>{t("ui.pet.section.eyes")}</h3>
+            <div className="pet-tiles">
+              {EYES.map((id) => {
+                const face = (
+                  <span className="pet-tile-face" style={{ background: `radial-gradient(circle at 50% 32%, ${top}, ${middle} 55%, ${bottom})` }}>
+                    <svg viewBox="-10 -6 20 12">
+                      <Eyes style={id} glasses={false} />
+                    </svg>
+                  </span>
+                );
+                return tile({ kind: "eye", id }, pet.look.eyes === id, () => wear({ ...pet.look, eyes: id }), face);
+              })}
+            </div>
+          </section>
 
-        <section className="pet-group">
-          <h3>{t("ui.pet.section.accessories")}</h3>
-          <div className="pet-chips">
-            {ACCESSORIES.map((id) => {
-              const on = pet.look.accessories.includes(id);
-              const accessories = on ? pet.look.accessories.filter((one) => one !== id) : [...pet.look.accessories, id];
-              return chip({ kind: "accessory", id }, on, () => wear({ ...pet.look, accessories }));
-            })}
-          </div>
-        </section>
+          <section className="pet-group">
+            <h3>{t("ui.pet.section.accessories")}</h3>
+            <div className="pet-tiles">
+              {ACCESSORIES.map((id) => {
+                const on = pet.look.accessories.includes(id);
+                const accessories = on ? pet.look.accessories.filter((one) => one !== id) : [...pet.look.accessories, id];
+                const Icon = ACCESSORY_ICONS[id];
+                return tile({ kind: "accessory", id }, on, () => wear({ ...pet.look, accessories }), <Icon size={22} />);
+              })}
+            </div>
+          </section>
+        </div>
       </div>
     </Page>
   );
