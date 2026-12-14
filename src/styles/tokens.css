@@ -839,12 +839,16 @@ textarea,
 .approval-why,
 .modal-note,
 .toast,
-.settings-pane {
+.settings-pane,
+/* A Kafka record's sheet: its key, its time and its value are what the user
+   came to read and copy. */
+.kafka-record {
   -webkit-user-select: text;
   user-select: text;
 }
 /* A control's own label still does not highlight under a stray drag. */
-.settings-pane button {
+.settings-pane button,
+.kafka-record button {
   -webkit-user-select: none;
   user-select: none;
 }
