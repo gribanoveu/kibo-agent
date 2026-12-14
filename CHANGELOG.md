@@ -13,6 +13,8 @@
 - 2026-12-14 Editing a Kafka connection is the bar's own icon button, as the HTTP page's environment settings are — a settings mark beside the name instead of a labelled button
 - 2026-12-14 A Kafka connection is added from its menu, as an environment is on the HTTP page: New connection is the menu's own last row, and each row's settings mark edits that connection
 - 2026-12-14 A dropdown's last row is divided off by a straight strip: the row's rounded corners no longer bend the line above it into a curve
+- 2026-12-14 The Kafka connection form says the agent's line shorter, and no longer explains what Test asks — the button itself does
+- 2026-12-14 No agent pill stands beside a Kafka connection's name: the form's switch is where being open to the agent is set
 - 2026-12-13 The Kafka page reads in the window's language: every text of the page is in the catalog, with a count's forms — a topic's partitions and records — and a failure arrives as a code the window translates, a broker's own words kept as the value they are. The Catalog card's name, line and description come from the catalog by the feature's id too, as every other feature's do
 - 2026-12-13 The Kafka feature sits where the tool surface and the window's texts have moved since it was written: its tool lives in `domain/tools/` with the rest and its commands answer with `UiError` carrying `KafkaError`'s own codes, while the plan is `docs/80-kafka.md` — the number `54` belongs to another document now
 - 2026-11-11 Kafka: an edited connection asks the cluster again, a refresh asks the broker once, and a failed save says why where you pressed Save

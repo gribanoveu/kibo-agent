@@ -166,7 +166,6 @@ export function KafkaPage() {
                       {open.readOnly && <span className="kafka-tag">{t("ui.kafka.tag_read_only")}</span>}
                       {open.tls && <span className="kafka-tag">TLS</span>}
                       {open.login && <span className="kafka-tag">{open.login.mechanism === "plain" ? t("ui.kafka.tag_plain") : t("ui.kafka.tag_scram")}</span>}
-                      {open.agent && <span className="kafka-tag kafka-tag-agent">{t("ui.kafka.tag_agent")}</span>}
                     </span>
                   </header>
                 )}
@@ -767,7 +766,6 @@ function OpenForm({ draft, existing, fault, onSave, onProbe, onDelete, onClose }
 
         {fault && <p className="kafka-error" role="alert">{fault}</p>}
         {tested && <p className={tested.ok ? "kafka-ok" : "kafka-error"}>{tested.text}</p>}
-        <p className="kafka-quiet">{t("ui.kafka.test_hint")}</p>
       </div>
     </Modal>
   );

@@ -137,10 +137,6 @@
   font-size: var(--fs-xs);
   color: var(--text-faint);
 }
-.kafka-tag-agent {
-  border-color: var(--accent);
-  color: var(--accent);
-}
 
 /* ---- the open connection */
 
