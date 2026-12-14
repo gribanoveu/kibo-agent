@@ -4,6 +4,10 @@
 
 - 2026-12-14 A Kafka topic's messages show each record's value in the list itself, one clipped line of it, and a click on a row unfolds its key, headers and whole value right under that row instead of a panel below the table
 - 2026-12-14 The Kafka page keeps its one list of topics, chosen from the bar; consumer groups are gone from the page, the commands and the app
+- 2026-12-14 A Kafka topic's message table keeps to its pane: the number columns fixed and right-aligned, the value taking the rest of the width, a time short enough for one line with the whole of it in a tooltip, and offsets no longer dressed as links
+- 2026-12-14 A Kafka topic's messages are read from every partition at once: the row of partition buttons is gone, and a topic with more partitions than one answer spans says so in a line
+- 2026-12-14 How many messages a Kafka read carries is a menu instead of three chips, shut while a live read follows its own window
+- 2026-12-14 The offset box is gone from a Kafka topic's messages: the window is the last N of every partition, and Read asks for it again
 - 2026-12-13 The Kafka page reads in the window's language: every text of the page is in the catalog, with a count's forms — a topic's partitions and records — and a failure arrives as a code the window translates, a broker's own words kept as the value they are. The Catalog card's name, line and description come from the catalog by the feature's id too, as every other feature's do
 - 2026-12-13 The Kafka feature sits where the tool surface and the window's texts have moved since it was written: its tool lives in `domain/tools/` with the rest and its commands answer with `UiError` carrying `KafkaError`'s own codes, while the plan is `docs/80-kafka.md` — the number `54` belongs to another document now
 - 2026-11-11 Kafka: an edited connection asks the cluster again, a refresh asks the broker once, and a failed save says why where you pressed Save

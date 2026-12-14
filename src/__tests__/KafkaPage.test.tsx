@@ -206,6 +206,14 @@ describe("the Kafka page", () => {
     // The value stands in the row itself, one line of it — no click needed to know what a record holds.
     expect(within(row).getByText('1: "PAY-1" 5: 30')).toBeTruthy();
     expect(within(screen.getByLabelText("Message 0/3").closest("tr") as HTMLElement).getByText("cut")).toBeTruthy();
+    // The time stands in its cell short and in one piece, the whole of it in
+    // the title; the offset is the row's own name, not a link elsewhere.
+    const time = row.lastElementChild as HTMLElement;
+    expect(time.className).toContain("kafka-time");
+    expect(time.textContent).toBeTruthy();
+    expect(time.textContent).not.toContain("\n");
+    expect(time.getAttribute("title")).toContain("2023");
+    expect(offset.className).toContain("kafka-offset-cell");
     expect(sent("kafka_messages")[0].args.spec).toEqual({ topic: "orders", partitions: [], from: null, count: 20 });
     expect(row.nextElementSibling?.className ?? "").not.toContain("kafka-message-detail");
 
@@ -232,40 +240,57 @@ describe("the Kafka page", () => {
     expect((other.nextElementSibling as HTMLElement).textContent).toContain("the whole value is not sent");
   });
 
-  test("an offset that is not a number is refused before the broker is asked", async () => {
+  test("how many to read is a menu, and the count chosen is the one asked for", async () => {
     render(<KafkaPage />);
     fireEvent.click(await screen.findByText("orders"));
     fireEvent.click(await screen.findByRole("tab", { name: /Messages/ }));
-    await screen.findByLabelText("Read from offset");
+    await screen.findByLabelText("Message 0/2");
+
+    fireEvent.click(screen.getByRole("button", { name: "Last 20" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Last 50" }));
+
+    await waitFor(() => expect(sent("kafka_messages").at(-1)?.args.spec).toMatchObject({ count: 50, partitions: [] }));
+    // The trigger wears the choice it made, and the menu marks it.
+    expect(screen.getByRole("button", { name: "Last 50" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Last 50" }));
+    expect(screen.getByRole("option", { name: "Last 50" }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  test("Read asks the broker for the window again", async () => {
+    render(<KafkaPage />);
+    fireEvent.click(await screen.findByText("orders"));
+    fireEvent.click(await screen.findByRole("tab", { name: /Messages/ }));
+    await screen.findByLabelText("Message 0/2");
     const before = sent("kafka_messages").length;
 
-    fireEvent.change(screen.getByLabelText("Read from offset"), { target: { value: "-1" } });
     fireEvent.click(screen.getByRole("button", { name: "Read" }));
-
-    expect(await screen.findByRole("alert")).toBeTruthy();
-    expect(sent("kafka_messages")).toHaveLength(before);
+    await waitFor(() => expect(sent("kafka_messages")).toHaveLength(before + 1));
+    expect(sent("kafka_messages").at(-1)?.args.spec).toEqual({ topic: "orders", partitions: [], from: null, count: 20 });
   });
 
   test("a read asked for last does not lose to one asked for before it", async () => {
+    // Two reads in flight at once is the hook's rule, and the page's buttons
+    // wait for the first: the hook is asked directly.
     holdMessages = true;
-    render(<KafkaPage />);
-    fireEvent.click(await screen.findByText("orders"));
-    fireEvent.click(await screen.findByRole("tab", { name: /Messages/ }));
-    await screen.findByLabelText("Read from offset");
-    // The first read (all partitions, the last 20) is still out.
-    fireEvent.click(screen.getByRole("button", { name: "0" }));
+    const topic = { name: "orders", partitions: [{ partition: 0 }] } as never;
+    const { result } = renderHook(() => useKafkaTopic({ connection: "c1", topic }));
+    await waitFor(() => expect(held).toHaveLength(1));
 
     const page = (offset: number) => ({
       partitions: [0],
       more: false,
       messages: [{ partition: 0, offset, timestamp: 1, key: null, value: { kind: "text", text: `v${offset}`, truncated: false }, size: 2, headers: [] }],
     });
+    act(() => {
+      void result.current.reload();
+    });
+    await waitFor(() => expect(held).toHaveLength(2));
+
     await act(async () => held[1](page(2)));
-    expect(await screen.findByLabelText("Message 0/2")).toBeTruthy();
+    expect(result.current.page?.messages[0].offset).toBe(2);
     // The older answer arrives last and must not replace it.
     await act(async () => held[0](page(1)));
-    expect(screen.queryByLabelText("Message 0/1")).toBeNull();
-    expect(screen.getByLabelText("Message 0/2")).toBeTruthy();
+    expect(result.current.page?.messages[0].offset).toBe(2);
   });
 
   test("the topics turn a page at a time, and the buttons say where they are", async () => {
@@ -362,7 +387,7 @@ describe("the Kafka page", () => {
     expect(sent("kafka_produce")).toHaveLength(0);
   });
 
-  test("a live read is started for the chosen partitions and stopped by the toggle", async () => {
+  test("a live read is started over every partition and stopped by the toggle", async () => {
     render(<KafkaPage />);
     fireEvent.click(await screen.findByText("orders"));
     fireEvent.click(await screen.findByRole("tab", { name: /Messages/ }));
@@ -371,14 +396,14 @@ describe("the Kafka page", () => {
     await waitFor(() => expect(sent("kafka_live_start")).toHaveLength(1));
     expect(sent("kafka_live_start")[0].args).toMatchObject({ connection: "c1", spec: { topic: "orders", partitions: [], from: null } });
     // The window it follows is held while it runs: another read under it would
-    // be overwritten by its next tick.
-    await waitFor(() => expect((screen.getByRole("button", { name: "Last 50" }) as HTMLButtonElement).disabled).toBe(true));
-    expect((screen.getByRole("button", { name: "All" }) as HTMLButtonElement).disabled).toBe(true);
+    // be overwritten by its next tick, so the count's menu does not open.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Last 20" }).getAttribute("aria-disabled")).toBe("true"));
+    expect((screen.getByRole("button", { name: "Read" }) as HTMLButtonElement).disabled).toBe(true);
 
     fireEvent.click(screen.getByRole("button", { name: "Live" }));
     await waitFor(() => expect(sent("kafka_live_stop")).toHaveLength(1));
     expect(sent("kafka_live_stop")[0].args.id).toBe("live-1");
-    await waitFor(() => expect((screen.getByRole("button", { name: "Last 50" }) as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Last 20" }).getAttribute("aria-disabled")).toBeNull());
   });
 
   test("deleting another connection leaves the open topic open", async () => {
@@ -434,21 +459,6 @@ describe("the Kafka page", () => {
 
     // Other brokers are another cluster: the list on screen is not its.
     await waitFor(() => expect(sent("kafka_topics").length).toBeGreaterThan(before));
-  });
-
-  test("a record sent where this window cannot show it says so", async () => {
-    producePartition = 2;
-    render(<KafkaPage />);
-    fireEvent.click(await screen.findByText("orders"));
-    fireEvent.click(await screen.findByRole("tab", { name: /Messages/ }));
-    // Reading partition 0 only: a record that lands in another is not on screen.
-    fireEvent.click(await screen.findByRole("button", { name: "0", exact: true }));
-
-    fireEvent.click(await screen.findByRole("button", { name: /Send/ }));
-    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "hello" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send", exact: true }));
-
-    expect(await screen.findByText(/not in this window/)).toBeTruthy();
   });
 
   test("a live read refused before its start answered leaves the chip off", async () => {

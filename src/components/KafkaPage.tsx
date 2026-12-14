@@ -12,6 +12,10 @@ import { COUNTS, LIVE_PARTITIONS, useKafkaTopic } from "../hooks/useKafkaTopic";
 import { valueText, TOPIC_PAGE, type Connection, type ConnectionView, type MessageView, type ProduceSpec, type SaslMechanism, type TopicDetail, type TopicView } from "../lib/kafka";
 import { useT, type MessageKey, type PluralBase } from "../lib/i18n";
 
+/** A time short enough for the list's column: day and month, hour to the second. */
+const stamp = (at: number) =>
+  new Date(at).toLocaleString(undefined, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
 /** A connection as the form edits it: the password apart, so an empty one can mean "keep". */
 type Draft = {
   id: string;
@@ -380,29 +384,6 @@ function Messages({ connection, topic, readOnly }: { connection: string; topic: 
     <section className="kafka-messages" aria-label={t("ui.kafka.messages_of", { topic: topic.name })}>
       <div className="kafka-message-bar">
         <span className="kafka-section-title">{t("ui.kafka.messages")}</span>
-        <div className="kafka-partitions" role="group" aria-label={t("ui.kafka.partitions_to_read")}>
-          <button
-            type="button"
-            className={`kafka-chip${messages.partitions.length === 0 ? " on" : ""}`}
-            aria-pressed={messages.partitions.length === 0}
-            disabled={held}
-            onClick={messages.allPartitions}
-          >
-            {t("ui.kafka.all")}
-          </button>
-          {topic.partitions.map((partition) => (
-            <button
-              key={partition.partition}
-              type="button"
-              className={`kafka-chip${messages.partitions.includes(partition.partition) ? " on" : ""}`}
-              aria-pressed={messages.partitions.includes(partition.partition)}
-              disabled={held}
-              onClick={() => messages.togglePartition(partition.partition)}
-            >
-              {partition.partition}
-            </button>
-          ))}
-        </div>
         <span className="kafka-spacer" />
         <button
           type="button"
@@ -414,25 +395,20 @@ function Messages({ connection, topic, readOnly }: { connection: string; topic: 
         >
           {t("ui.kafka.live")}
         </button>
-        {COUNTS.map((howMany) => (
-          <button
-            key={howMany}
-            type="button"
-            className={`kafka-chip${messages.count === howMany ? " on" : ""}`}
-            disabled={messages.reading || held}
-            onClick={() => messages.setCount(howMany)}
-          >
-            {t("ui.kafka.last_count", { count: howMany })}
-          </button>
-        ))}
-        <input
-          className="kafka-offset"
-          aria-label={t("ui.kafka.read_from_offset")}
-          placeholder={t("ui.kafka.from_offset")}
-          value={messages.from}
-          onChange={(event) => messages.setFrom(event.target.value)}
+        {/* How many, as a menu of its own: three chips said the same thing
+            three times over a toolbar that has enough in it. Locked while a
+            live read runs, whose window another read would replace. */}
+        <Dropdown
+          label={t("ui.kafka.last_count", { count: messages.count })}
+          title={held ? t("ui.kafka.read_count_locked") : t("ui.kafka.read_count")}
+          heading={t("ui.kafka.read_count")}
+          options={COUNTS.map((howMany) => ({ value: String(howMany), label: t("ui.kafka.last_count", { count: howMany }) }))}
+          value={String(messages.count)}
+          onPick={(howMany) => messages.setCount(Number(howMany))}
+          locked={held}
+          below
         />
-        <button type="button" className="btn btn-ghost" disabled={messages.reading || held} onClick={() => void messages.ask()}>
+        <button type="button" className="btn btn-ghost" disabled={messages.reading || held} onClick={() => void messages.reload()}>
           {t("ui.kafka.read")}
         </button>
         <button
@@ -446,13 +422,13 @@ function Messages({ connection, topic, readOnly }: { connection: string; topic: 
         </button>
       </div>
 
-      {topic.partitions.length > LIVE_PARTITIONS && messages.partitions.length === 0 && (
+      {topic.partitions.length > LIVE_PARTITIONS && (
         <p className="kafka-quiet">{t("ui.kafka.many_partitions", { count: topic.partitions.length, span: LIVE_PARTITIONS })}</p>
       )}
       {messages.error && <p className="kafka-error" role="alert">{messages.error}</p>}
       {messages.sent && <p className="kafka-ok">{messages.sent}</p>}
       {messages.living && messages.waiting > 0 && <p className="kafka-quiet">{t("ui.kafka.arrived_more", { count: messages.waiting })}</p>}
-      {messages.living && messages.partitions.length === 0 && topic.partitions.length > LIVE_PARTITIONS && (
+      {messages.living && topic.partitions.length > LIVE_PARTITIONS && (
         <p className="kafka-quiet">{t("ui.kafka.following_first", { span: LIVE_PARTITIONS, count: topic.partitions.length })}</p>
       )}
       {readOnly && <p className="kafka-quiet">{t("ui.kafka.read_only_send")}.</p>}
@@ -462,15 +438,25 @@ function Messages({ connection, topic, readOnly }: { connection: string; topic: 
         <p className="kafka-quiet">{t("ui.kafka.nothing_at_offset")}</p>
       )}
 
+      {/* Fixed columns, and the value takes what is left: a long JSON clips in
+          its cell instead of pushing the table past the pane. */}
       {messages.page && messages.page.messages.length > 0 && (
-        <table className="kafka-table">
+        <table className="kafka-table kafka-messages-table">
+          <colgroup>
+            <col className="kafka-col-num" />
+            <col className="kafka-col-num" />
+            <col className="kafka-col-key" />
+            <col />
+            <col className="kafka-col-num" />
+            <col className="kafka-col-time" />
+          </colgroup>
           <thead>
             <tr>
-              <th scope="col">{t("ui.kafka.partition")}</th>
-              <th scope="col">{t("ui.kafka.offset")}</th>
+              <th scope="col" className="kafka-num">{t("ui.kafka.partition")}</th>
+              <th scope="col" className="kafka-num">{t("ui.kafka.offset")}</th>
               <th scope="col">{t("ui.kafka.key")}</th>
               <th scope="col">{t("ui.kafka.value")}</th>
-              <th scope="col">{t("ui.kafka.bytes")}</th>
+              <th scope="col" className="kafka-num">{t("ui.kafka.bytes")}</th>
               <th scope="col">{t("ui.kafka.time")}</th>
             </tr>
           </thead>
@@ -484,11 +470,11 @@ function Messages({ connection, topic, readOnly }: { connection: string; topic: 
               return (
                 <Fragment key={`${message.partition}/${message.offset}`}>
                   <tr className={`kafka-row${on ? " on" : ""}`} onClick={() => messages.open(on ? null : message)}>
-                    <td>{message.partition}</td>
-                    <td>
+                    <td className="kafka-num">{message.partition}</td>
+                    <td className="kafka-num">
                       <button
                         type="button"
-                        className="kafka-topic"
+                        className="kafka-offset-cell"
                         aria-expanded={on}
                         aria-label={t("ui.kafka.message_at", { partition: message.partition, offset: message.offset })}
                       >
@@ -497,8 +483,10 @@ function Messages({ connection, topic, readOnly }: { connection: string; topic: 
                     </td>
                     <td className="kafka-mono kafka-key">{valueText(message.key) || "—"}</td>
                     <td className="kafka-mono kafka-key kafka-preview">{valueText(message.value) || "—"}</td>
-                    <td>{message.size}</td>
-                    <td>{new Date(message.timestamp).toLocaleString()}</td>
+                    <td className="kafka-num">{message.size}</td>
+                    <td className="kafka-time" title={new Date(message.timestamp).toLocaleString()}>
+                      {stamp(message.timestamp)}
+                    </td>
                   </tr>
                   {on && (
                     <tr className="kafka-message-detail">
@@ -535,7 +523,9 @@ function MessageBody({ message }: { message: MessageView }) {
     <div className="kafka-message">
       <div className="kafka-message-head">
         <span className="kafka-tag">{view.kind}</span>
-        <span className="kafka-quiet">{new Date(message.timestamp).toLocaleString()}</span>
+        <span className="kafka-quiet" title={new Date(message.timestamp).toLocaleString()}>
+          {stamp(message.timestamp)}
+        </span>
       </div>
       <dl className="kafka-configs">
         <div className="kafka-config">
