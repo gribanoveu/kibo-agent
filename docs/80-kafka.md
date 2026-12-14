@@ -1,6 +1,6 @@
 # Kafka: страница топиков и сообщений, похожая на Kafka UI, и инструмент агенту
 
-План, K-0…K-9 сделаны 2026-11-12. Новая функция `kafka`, которую пользователь включает
+План, K-0…K-10 сделаны (K-0…K-9 — 2026-11-12, K-10 — 2026-12-14). Новая функция `kafka`, которую пользователь включает
 в Catalog, как MongoDB и Knowledge ([33-features.md](33-features.md)). Она добавляет
 страницу Kafka: пользователь подключается к брокерам, видит топики, читает сообщения
 топика в JSON и в сыром виде protobuf, включает живой режим, отправляет сообщение. Строки
@@ -637,11 +637,46 @@ null` — законный по схеме вызов — терял весь в
 водарки из кеша раскладки (две минуты, как страница), а у агента нет кнопки Refresh, —
 счётчики карточки могут быть двухминутной давности; `op: read` считает водарки сам.
 
-**K-10. Ожидание в фоне.** `domain::kafka::KafkaWaiters` (`start`/`list`/`take_ended`) и
-`infra/kafka_waiters.rs` — поток с `assign`-потребителем, который ждёт сообщение (любое или
-с ключом) до дедлайна и не переживает закрытие приложения; строка в историю — через
-`kafka::waited_note` рядом с `background::ended_note`; свой вариант `ChatEventPayload` для
-окна; `op: wait` и `op: waited`. Тесты: `wait` возвращается сразу, с номером и стартовыми
+**K-10. Ожидание в фоне. Сделано 2026-12-14.** Мутационная проверка: 11 мутантов — все
+пойманы (таймаут не урезан, `waitSeconds` не урезан, таймаут не сказан как ответ, одно
+ожидание названо процессом, прочитанный моделью конец будит чат, прочитанный до пробуждения
+не помечается, остановленное ожидание рассказывает о таймауте, заметка не обрывает `waited`,
+`waited` не сообщает о прочтении, `waited` не ждёт конца); фронт — 5 из 5; после ревью —
+5 из 5 (ключ не редактируется, остановленное выглядит идущим, ошибка после остановки будит,
+чужой чат читается/перечисляется) и 1 из 1 (карточка как реплика агента). Ревью нашло
+6 находок, все исправлены: ключ пришедшей записи редактируется `redact_text` (как в `op:
+read`); остановленное `stop_all` ожидание получает в слот `Failed` («stopped»), но wake
+не шлёт — `op: waited` не висит до 600 с; `Err` после остановки тоже не будит; `waited(id)`
+и `list` ограничены своим чатом (`Slot.chat`); `waitEnded` в списке notice-блоков
+`group()`; мёртвый `wanted_key` и лишние импорты убраны. Не проверено руками: живой брокер
+(настоящее пришедшее сообщение и таймаут через `kafka_client::wait` — юнит-тесты гоняют
+`Waits` с подменённым раннером; `kafka_client::wait` без брокера не проверялся).
+
+(2026-12-14: переписано под нынешний wake-образец — «вычерпывания
+`take_ended` перед запросом» больше нет, концы фоновой работы идут через `Wake`/`WakePort`.)
+
+`domain::kafka`: `WaitSpec` (топик, партиции, ключ), `WaitStarted` (id, стартовые оффсеты по
+партициям, секунды), `WaitOutcome::{Arrived{partition,offset,key}, TimedOut, Failed{reason}}`,
+`WaitEnded` (кому — чат, и итог), `WaitEvent::{Ended, Read}` + `WaitEventSink` (как у
+процессов), трейт `KafkaWaiters` (`start`/`waited`/`list`/`read`), `wait_seconds` (30 по
+умолчанию, 1..=120) и `waited_seconds` (0..=600). `WaitEnded::note()` — рядом с
+`ProcessEnded::note()` в `domain/wake.rs`: пришло — «A Kafka message you were waiting for has
+arrived: a message with key `Y` in topic `X` — partition 3, offset 812 … op `read`, from 812»;
+время вышло — «ended with nothing after 30 s: nothing arrived on partition 0 from offset 10,
+… That is an answer, not an error»; ошибка — причина. `domain/wake`: `Woken::Wait`, `Subject::
+Waits` (`ui.chat.wokenWait`), `Notice.waits`; `Mixed` (`ui.chat.wokenMixed`) становится общим
+для любой смеси. `infra/kafka_waiters.rs`: `Waits` — слот на ожидание (старт, итог, флаг
+остановки), поток зовёт `kafka_client::wait` (`assign` без группы, seek на стартовые оффсеты,
+опрос 100 мс, ключ через `key_is`), на исходе кладёт итог в слот и шлёт `WaitEvent::Ended`
+один раз; `start` отвечает сразу, стартовые оффсеты — `kafka_client::starting` (watermarks);
+`read` шлёт `WaitEvent::Read`; `stop_all` — при удалении/сохранении соединения и выключении
+фичи. `services::kafka::wait_start`; `commands::kafka::kafka_wait_sink` (Ended → `wake.wait`,
+Read → `wake.forget_wait`), `Waits` в состоянии приложения (`lib.rs`), `Turn`/`ToolDeps`
+получают `chat_id`/`chat` и `kafka_waits`; `op: wait` (connection, topic, partitions, key,
+seconds) и `op: waited` (id, waitSeconds — ждёт с обрывом на `notes_typed`/`cancelled`, как
+`readOutput`; без id — что ждёт); `waitEnded`-блок карточки в записи окна и `waits` в
+`TurnStarted`; фронт: `Block{kind:"waitEnded"}`, `WokenSubject`"waits", карточка
+`WaitEndedCard`, локали. Тесты: `wait` возвращается сразу, с номером и стартовыми
 оффсетами; пришедшее сообщение даёт ровно одну строку в истории и одно событие окну;
 время вышло — строка «за 30 с ничего не пришло» с партициями и оффсетами, а не ошибка;
 `waited` с `waitSeconds` обрывается на заметке пользователя и на остановке хода; таймаут
