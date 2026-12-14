@@ -199,7 +199,6 @@ describe("the Kafka page", () => {
     await screen.findByText("orders");
     fireEvent.click(screen.getByText("orders"));
     // The messages are a tab of the topic, beside its partitions and configs.
-    fireEvent.click(await screen.findByRole("tab", { name: /Messages/ }));
 
     const offset = await screen.findByLabelText("Message 0/2");
     const row = offset.closest("tr") as HTMLElement;
@@ -243,7 +242,6 @@ describe("the Kafka page", () => {
   test("how many to read is a menu, and the count chosen is the one asked for", async () => {
     render(<KafkaPage />);
     fireEvent.click(await screen.findByText("orders"));
-    fireEvent.click(await screen.findByRole("tab", { name: /Messages/ }));
     await screen.findByLabelText("Message 0/2");
 
     fireEvent.click(screen.getByRole("button", { name: "Last 20" }));
@@ -259,7 +257,6 @@ describe("the Kafka page", () => {
   test("Read asks the broker for the window again", async () => {
     render(<KafkaPage />);
     fireEvent.click(await screen.findByText("orders"));
-    fireEvent.click(await screen.findByRole("tab", { name: /Messages/ }));
     await screen.findByLabelText("Message 0/2");
     const before = sent("kafka_messages").length;
 
@@ -319,7 +316,6 @@ describe("the Kafka page", () => {
   test("a message is sent from the page as the window's own keys, and it says where it landed", async () => {
     render(<KafkaPage />);
     fireEvent.click(await screen.findByText("orders"));
-    fireEvent.click(await screen.findByRole("tab", { name: /Messages/ }));
 
     fireEvent.click(await screen.findByRole("button", { name: /Send…/ }));
     fireEvent.change(screen.getByLabelText("Partition"), { target: { value: "0" } });
@@ -347,7 +343,6 @@ describe("the Kafka page", () => {
     refuseProduce = true;
     render(<KafkaPage />);
     fireEvent.click(await screen.findByText("orders"));
-    fireEvent.click(await screen.findByRole("tab", { name: /Messages/ }));
 
     fireEvent.click(await screen.findByRole("button", { name: /Send…/ }));
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
@@ -365,7 +360,6 @@ describe("the Kafka page", () => {
     fireEvent.click(trigger as HTMLButtonElement);
     fireEvent.click(await screen.findByText("reports"));
     fireEvent.click(await screen.findByText("orders"));
-    fireEvent.click(await screen.findByRole("tab", { name: /Messages/ }));
 
     const send = (await screen.findByRole("button", { name: /Send…/ })) as HTMLButtonElement;
     expect(send.disabled).toBe(true);
@@ -376,7 +370,6 @@ describe("the Kafka page", () => {
   test("a partition that is not a whole number never reaches the broker", async () => {
     render(<KafkaPage />);
     fireEvent.click(await screen.findByText("orders"));
-    fireEvent.click(await screen.findByRole("tab", { name: /Messages/ }));
 
     fireEvent.click(await screen.findByRole("button", { name: /Send…/ }));
     fireEvent.change(screen.getByLabelText("Partition"), { target: { value: "-2" } });
@@ -390,7 +383,6 @@ describe("the Kafka page", () => {
   test("a live read is started over every partition and stopped by the toggle", async () => {
     render(<KafkaPage />);
     fireEvent.click(await screen.findByText("orders"));
-    fireEvent.click(await screen.findByRole("tab", { name: /Messages/ }));
 
     fireEvent.click(await screen.findByRole("button", { name: "Live" }));
     await waitFor(() => expect(sent("kafka_live_start")).toHaveLength(1));
@@ -419,7 +411,6 @@ describe("the Kafka page", () => {
   test("a tick lands in the table, and a read that ends says why and lets go", async () => {
     render(<KafkaPage />);
     fireEvent.click(await screen.findByText("orders"));
-    fireEvent.click(await screen.findByRole("tab", { name: /Messages/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Live" }));
     await waitFor(() => expect(liveChannels).toHaveLength(1));
 
@@ -481,7 +472,6 @@ describe("the Kafka page", () => {
   test("leaving the topic ends its live read", async () => {
     const { unmount } = render(<KafkaPage />);
     fireEvent.click(await screen.findByText("orders"));
-    fireEvent.click(await screen.findByRole("tab", { name: /Messages/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Live" }));
     await waitFor(() => expect(sent("kafka_live_start")).toHaveLength(1));
 

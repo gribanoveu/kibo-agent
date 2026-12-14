@@ -5,7 +5,6 @@ import { Modal } from "./Modal";
 import { KafkaIcon } from "./KafkaIcon";
 import { Page, PageEmpty } from "./Page";
 import { Switch } from "./Switch";
-import { Tabs } from "./Tabs";
 import { Dropdown } from "./Dropdown";
 import { useKafka } from "../hooks/useKafka";
 import { COUNTS, LIVE_PARTITIONS, useKafkaTopic } from "../hooks/useKafkaTopic";
@@ -289,10 +288,9 @@ export function KafkaPage() {
   );
 }
 
-/** One topic opened: its partitions, its messages and its configs, a tab each. */
+/** One topic opened: its name and counts, and the messages read from it. */
 function Topic({ detail, connection, readOnly, onBack }: { detail: TopicDetail; connection: string; readOnly: boolean; onBack: () => void }) {
   const t = useT();
-  const [view, setView] = useState<"partitions" | "messages" | "configs">("messages");
   const total = detail.topic.partitions.reduce((sum, partition) => sum + Math.max(0, partition.latest - partition.earliest), 0);
 
   return (
@@ -307,62 +305,8 @@ function Topic({ detail, connection, readOnly, onBack }: { detail: TopicDetail; 
         </span>
       </div>
 
-      <Tabs<"partitions" | "messages" | "configs">
-        label={t("ui.kafka.tabs_label")}
-        tabs={[
-          { id: "messages", label: t("ui.kafka.messages") },
-          { id: "partitions", label: t("ui.kafka.partitions"), count: detail.topic.partitions.length },
-          ...(detail.configs.length > 0 ? [{ id: "configs" as const, label: t("ui.kafka.configs"), count: detail.configs.length }] : []),
-        ]}
-        value={view}
-        onChange={setView}
-      />
-
-      <div className="kafka-topic-body" role="tabpanel">
-        {view === "partitions" && (
-          <table className="kafka-table">
-            <thead>
-              <tr>
-                <th scope="col">{t("ui.kafka.partition")}</th>
-                <th scope="col">{t("ui.kafka.leader")}</th>
-                <th scope="col">{t("ui.kafka.replicas")}</th>
-                <th scope="col">{t("ui.kafka.in_sync")}</th>
-                <th scope="col">{t("ui.kafka.first_offset")}</th>
-                <th scope="col">{t("ui.kafka.next_offset")}</th>
-                <th scope="col">{t("ui.kafka.records")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {detail.topic.partitions.map((partition) => (
-                <tr key={partition.partition}>
-                  <td>{partition.partition}</td>
-                  <td>{partition.leader ?? "—"}</td>
-                  <td className="kafka-mono">{partition.replicas.join(", ") || "—"}</td>
-                  <td className="kafka-mono">
-                    {partition.inSync.join(", ") || "—"}
-                    {partition.inSync.length < partition.replicas.length && <span className="kafka-warn"> {t("ui.kafka.behind")}</span>}
-                  </td>
-                  <td>{partition.earliest}</td>
-                  <td>{partition.latest}</td>
-                  <td>{Math.max(0, partition.latest - partition.earliest)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-
-        {view === "messages" && <Messages connection={connection} topic={detail.topic} readOnly={readOnly} />}
-
-        {view === "configs" && (
-          <dl className="kafka-configs">
-            {detail.configs.map((config) => (
-              <div key={config.name} className="kafka-config">
-                <dt>{config.name}</dt>
-                <dd className="kafka-mono">{config.value || "—"}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
+      <div className="kafka-topic-body">
+        <Messages connection={connection} topic={detail.topic} readOnly={readOnly} />
       </div>
     </div>
   );
