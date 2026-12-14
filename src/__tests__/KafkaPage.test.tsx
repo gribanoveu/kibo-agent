@@ -554,8 +554,8 @@ describe("the Kafka page", () => {
   });
 
   test("a long live read keeps the newest, not the first", async () => {
-    // The rule is the hook's, so the hook is asked: drawing five hundred rows to
-    // find out what it kept is what made this test crawl.
+    // The rule is the hook's, so the hook is asked: drawing the window's rows
+    // to find out what it kept is what made this test crawl.
     const topic = { name: "orders", partitions: [{ partition: 0 }], replicas: 1, isr: 1 } as never;
     const { result } = renderHook(() => useKafkaTopic({ connection: "c1", topic }));
     await waitFor(() => expect(sent("kafka_messages")).toHaveLength(1));
@@ -585,6 +585,9 @@ describe("the Kafka page", () => {
     }
 
     const kept = result.current.page?.messages ?? [];
+    // A hundred of the newest, and not one of the first to leave.
+    expect(kept).toHaveLength(100);
+    expect(kept[0].offset).toBe(500);
     expect(kept.some((message) => message.offset === 0)).toBe(false);
     expect(kept[kept.length - 1].offset).toBe(599);
   });

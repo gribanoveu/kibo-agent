@@ -7,7 +7,7 @@ export const COUNTS = [20, 50, 100];
 /** `MAX_READ_PARTITIONS` in `domain::kafka`: what one live read follows. */
 export const LIVE_PARTITIONS = 20;
 /** The window keeps this many messages of a live read; a tick appends to it. */
-const KEPT = 500;
+const KEPT = 100;
 
 /**
  * One topic's messages as the application sees them: the last how many of
