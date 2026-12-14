@@ -827,17 +827,17 @@ function turnMessage(groups: Group[], index: number) {
 
 /**
  * "Worked for 1m 23s" under the last group of a finished turn's answer — the
- * turn's own, `last` being what [`lastAnswers`] says of it. The turn under way
- * shows its ticking clock at the end of the thread instead.
+ * turn's own, `last` being what [`lastAnswers`] says of it, and not the answer
+ * the thread's running turn is still on (`live`, [`liveAnswer`]): that one
+ * shows its ticking clock at the end of the thread instead, whatever notice
+ * followed it.
  */
-function workedFooter(groups: Group[], index: number, turn: TurnState, last: boolean, extra?: ReactNode) {
-  if (!last) return null;
-  const atEnd = index === groups.length - 1;
-  const live = atEnd && (turn.status === "running" || turn.status === "awaitingApproval");
+function workedFooter(groups: Group[], index: number, last: boolean, live: boolean, extra?: ReactNode) {
+  if (!last || live) return null;
   const worked = turnMessage(groups, index)?.workedMs;
-  if (live || !worked) return null;
+  if (!worked) return null;
   return (
-    <div className={`turn-clock${atEnd ? " tail" : ""}`}>
+    <div className={`turn-clock${index === groups.length - 1 ? " tail" : ""}`}>
       <span>{t("ui.chat.worked_for", { duration: formatDuration(worked) })}</span>
       {extra}
     </div>
@@ -863,6 +863,22 @@ function lastAnswers(groups: Group[]): Set<number> {
     }
   }
   return last;
+}
+
+/**
+ * The answer the thread's running turn is still on: the last group of the
+ * agent, with no message after it (a group with a `user` block began the turn
+ * under way, which has not answered yet). A notice or a steered note after the
+ * answer is not the turn's end — the clock at the end of the thread says its
+ * time. `-1` when no turn is under way.
+ */
+function liveAnswer(groups: Group[], turn: TurnState): number {
+  if (turn.status !== "running" && turn.status !== "awaitingApproval") return -1;
+  for (let i = groups.length - 1; i >= 0; i--) {
+    if (groups[i].blocks.some((block) => block.kind === "user")) return -1;
+    if (groups[i].role === "agent") return i;
+  }
+  return -1;
 }
 
 type Tool = Extract<Block, { kind: "tool" }>;
@@ -1156,6 +1172,9 @@ export function Transcript({
   // The answers a turn ends with: "Worked for" is said under each of them,
   // once, whatever a note or a notice after it did (`workedFooter`).
   const answers = lastAnswers(groups);
+  // The answer the turn under way is still on: the clock says its time, not a
+  // "Worked for" line, even with a notice after the answer (`liveAnswer`).
+  const live = liveAnswer(groups, turn);
   // The cut falls between groups, never inside one: a run folded in a group
   // would count only the calls the window kept ("Edited 299 files" for 400),
   // and its key — its first block — would move as the window moves, rebuilding
@@ -1278,8 +1297,8 @@ export function Transcript({
       {workedFooter(
         groups,
         index + shift,
-        turn,
         answers.has(index + shift),
+        live === index + shift,
         index === visible.length - 1 && (
           <>
             <Speed rate={averageSpeed(turn)} prefix="avg " />

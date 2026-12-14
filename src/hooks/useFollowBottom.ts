@@ -47,9 +47,12 @@ export type FollowBottom = {
  * anchoring is off (`anchor`, below).
  *
  * `scrollRef` goes on the scrolling box, `contentRef` on the one child that
- * holds everything inside it. The content is what is observed, never the box:
- * the box's own height changes whenever a line is typed into the message box,
- * and sticking on that shoves what is being read up by a line per line typed.
+ * holds everything inside it. The content's growth is what the following
+ * chases. The box's own height is watched too (`measureSpace`): it is the one
+ * move no observer on the content sees — a line typed into the message box, a
+ * panel opening under the thread — and then a follower keeps the end (the
+ * newest line stays in view) while a reader keeps the line they read
+ * (`docs/81-thread-notes-and-fit.md`, TL-3).
  *
  * The growth is chased by the library's spring, not snapped to: an instant
  * pin lands a frame after the ResizeObserver that saw the growth, so every

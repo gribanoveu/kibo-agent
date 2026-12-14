@@ -60,14 +60,14 @@ function open(query: string, ready: string) {
 }
 
 /** The Markdown of the answers lands a moment after the page's first frame: the
- *  bench waits for the thread's height to stop moving. */
+ *  bench waits for the thread's scroll height to stop moving. */
 async function settleHeight() {
   let last = -1;
   for (let i = 0; i < 40; i++) {
     await sleep(150);
-    const { height } = measure().box;
-    if (height === last) return;
-    last = height;
+    const { scrollHeight } = measure().box;
+    if (scrollHeight === last) return;
+    last = scrollHeight;
   }
 }
 

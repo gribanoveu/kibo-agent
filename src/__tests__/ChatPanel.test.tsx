@@ -715,6 +715,33 @@ describe("how long the agent worked", () => {
     expect(screen.queryByText(/Worked for/)).toBeNull();
   });
 
+  /// A notice after the answer of a turn still running is the app saying what
+  /// it did, not the turn's end: the clock at the thread's end says the time,
+  /// and no "Worked for" line stands under the answer beside it.
+  test("a running turn's answer says no Worked for though a notice follows it", () => {
+    const noticed: Block[] = [
+      { kind: "user", id: "u0", text: "fix it", workedMs: 83_000 },
+      { kind: "message", id: "m1", round: 1, text: "the answer" },
+      { kind: "notice", id: "n1", text: "the cache missed, read again" },
+    ];
+    panel(state(noticed, { status: "running", runningSince: Date.now() - 5_000 }));
+    expect(screen.getByRole("timer")).toBeTruthy();
+    expect(screen.queryByText(/Worked for/)).toBeNull();
+  });
+
+  /// The finished turn before a running one is not the live answer: its
+  /// "Worked for" stays, though no answer follows it yet.
+  test("the finished turn before a running one keeps its Worked for", () => {
+    const two: Block[] = [
+      { kind: "user", id: "u0", text: "first", workedMs: 5_000 },
+      { kind: "message", id: "m0", round: 0, text: "done" },
+      { kind: "user", id: "u1", text: "second" },
+    ];
+    panel(state(two, { status: "running", runningSince: Date.now() - 5_000 }));
+    expect(screen.getByText("Worked for 5s")).toBeTruthy();
+    expect(screen.getByRole("timer")).toBeTruthy();
+  });
+
   /// The last turn's line takes the ticking clock's box: the two swap the
   /// moment the turn ends, and the thread pinned to its end would pull the
   /// answer down by the difference. An earlier turn's line keeps its own size.
