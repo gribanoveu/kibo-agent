@@ -401,19 +401,20 @@
 .kafka-record-value-head .copy-action {
   margin-left: 0;
 }
+/* The facts as a compact pair of columns: the label hugs its own word and the
+   value stands right after it — no fixed column of air between them. */
 .kafka-record-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 24px;
+  row-gap: 6px;
   margin: 0;
-  border-top: 1px solid var(--border-soft);
-}
-.kafka-record-fact {
-  display: flex;
-  gap: 12px;
-  padding: 7px 0;
-  border-bottom: 1px solid var(--border-soft);
   font-size: var(--fs-sm);
 }
+.kafka-record-fact {
+  display: contents;
+}
 .kafka-record-fact dt {
-  flex: 0 0 160px;
   color: var(--text-faint);
 }
 .kafka-record-fact dd {
