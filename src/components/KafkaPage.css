@@ -257,6 +257,14 @@
 
 /* ---- the form */
 
+/* The form's own buttons, at the end of its sheet: a sheet has no foot of its
+   own, and what confirms a form stands under its fields. */
+.kafka-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
 .kafka-form {
   display: flex;
   flex-direction: column;
@@ -381,15 +389,16 @@
   flex-direction: column;
   gap: 12px;
 }
-.kafka-record-head {
+/* The label of the value's block, with the copy of it on the right. */
+.kafka-record-value-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: var(--fs-sm);
+  margin-bottom: -4px;
 }
 /* The copy button carries the chat footer's own left pull; in this row it
-   stands beside the time on its own. */
-.kafka-record-head .copy-action {
+   stands beside the label on its own. */
+.kafka-record-value-head .copy-action {
   margin-left: 0;
 }
 .kafka-record-facts {

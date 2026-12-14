@@ -1543,6 +1543,7 @@
   "ui.kafka.topics.count_other": "{count} topics",
   "ui.kafka.username": "Username",
   "ui.kafka.value": "Value",
+  "ui.kafka.value_kind": "Value kind",
   "ui.kafka.value_label": "Value — text, sent as UTF-8",
   "ui.kube.add": "Add kubeconfig",
   "ui.kube.browse": "Browse",

@@ -472,39 +472,50 @@ function Messages({ messages, topic, readOnly }: { messages: ReturnType<typeof u
   );
 }
 
-/** One message opened: its key, headers and value, as its bytes were read. */
+/**
+ * One message in its sheet: the kind and time, the key and headers it carries,
+ * and the whole of its value. The sheet is the card — its own scroll carries a
+ * long value, so the value is not a boxed scroll of its own.
+ */
 function MessageBody({ message }: { message: MessageView }) {
   const t = useT();
   const view = message.value;
   const text = valueText(view);
   const key = valueText(message.key);
   return (
-    <div className="kafka-message">
-      <div className="kafka-message-head">
-        <span className="kafka-tag">{view.kind}</span>
-        <span className="kafka-quiet" title={new Date(message.timestamp).toLocaleString()}>
-          {stamp(message.timestamp)}
-        </span>
+    <div className="kafka-record">
+      {/* What the record is, each fact under its own name: the kind of its
+          value, when it was written, its key and its headers. */}
+      <dl className="kafka-record-facts">
+        <div className="kafka-record-fact">
+          <dt>{t("ui.kafka.value_kind")}</dt>
+          <dd>
+            <span className="kafka-tag">{view.kind}</span>
+          </dd>
+        </div>
+        <div className="kafka-record-fact">
+          <dt>{t("ui.kafka.time")}</dt>
+          <dd className="kafka-mono" title={new Date(message.timestamp).toLocaleString()}>
+            {stamp(message.timestamp)}
+          </dd>
+        </div>
+        <div className="kafka-record-fact">
+          <dt>{t("ui.kafka.key")}</dt>
+          <dd className="kafka-mono">{key || "—"}</dd>
+        </div>
+        {message.headers.map((header, index) => (
+          <div key={`${header.name}/${index}`} className="kafka-record-fact">
+            <dt className="kafka-mono">{header.name}</dt>
+            <dd className="kafka-mono">{header.value ?? "—"}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="kafka-record-value-head">
+        <span className="kafka-field-label">{t("ui.kafka.value")}</span>
         <span className="kafka-spacer" />
         {text !== "" && <CopyAction text={text} />}
       </div>
-      {/* The key and the headers annotate the value beside it; they are not
-          fields of a form, and a record without them says nothing there. */}
-      {(key !== "" || message.headers.length > 0) && (
-        <div className="kafka-message-meta">
-          <span className="kafka-meta">
-            <span className="kafka-meta-name">{t("ui.kafka.key")}</span>
-            <span className="kafka-mono">{key || "—"}</span>
-          </span>
-          {message.headers.map((header, index) => (
-            <span key={`${header.name}/${index}`} className="kafka-meta">
-              <span className="kafka-meta-name">{header.name}</span>
-              <span className="kafka-mono">{header.value ?? "—"}</span>
-            </span>
-          ))}
-        </div>
-      )}
-      <pre className="kafka-value">{view.kind === "empty" ? t("ui.kafka.no_value") : text}</pre>
+      <pre className="kafka-record-value">{view.kind === "empty" ? t("ui.kafka.no_value") : text}</pre>
       {(view.kind === "json" || view.kind === "text" || view.kind === "protobuf" || view.kind === "hex") && view.truncated && (
         <p className="kafka-quiet">
           {t("ui.kafka.cut", { where: view.kind === "hex" ? t("ui.kafka.bytes_seen", { size: view.size }) : t("ui.kafka.page_limit") })}
@@ -575,24 +586,18 @@ function SendForm({
     setBusy(false);
   };
 
+  // The record's own sheet, as the record's reading sheet is: a form about
+  // this topic opens beside the list it belongs to, not over the window.
+  if (!open) return null;
   return (
-    <Modal
+    <PageSheet
+      icon={Send}
       title={t("ui.kafka.send_to", { topic })}
-      open={open}
+      label={t("ui.kafka.send_to", { topic })}
       onClose={() => {
         // The answer is on its way: closing now would hide where it landed.
         if (!busy) onClose();
       }}
-      footer={
-        <>
-          <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>
-            {t("ui.common.cancel")}
-          </button>
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void send()}>
-            {t("ui.kafka.send")}
-          </button>
-        </>
-      }
     >
       <div className="kafka-form">
         <label className="kafka-field">
@@ -637,8 +642,16 @@ function SendForm({
 
         {fault && <p className="kafka-error" role="alert">{fault}</p>}
         <p className="kafka-quiet">{t("ui.kafka.empty_value")}</p>
+        <div className="kafka-form-actions">
+          <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>
+            {t("ui.common.cancel")}
+          </button>
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void send()}>
+            {t("ui.kafka.send")}
+          </button>
+        </div>
       </div>
-    </Modal>
+    </PageSheet>
   );
 }
 

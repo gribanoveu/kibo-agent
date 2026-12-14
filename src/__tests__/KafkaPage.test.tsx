@@ -245,6 +245,13 @@ describe("the Kafka page", () => {
     expect(within(sheet).getByRole("button", { name: "Copy" })).toBeTruthy();
     expect(within(sheet).getByText("A-3")).toBeTruthy();
     expect(within(sheet).getByText("source")).toBeTruthy();
+    // Laid out for the sheet: every fact stands under its own name — the kind
+    // of the value, the time, the key, the header — and the value is the
+    // record's own block under its own label.
+    expect(sheet.querySelector(".kafka-record .kafka-record-value")?.tagName).toBe("PRE");
+    expect(within(sheet).getByText("Value")).toBeTruthy();
+    const facts = sheet.querySelectorAll(".kafka-record-facts .kafka-record-fact");
+    expect(Array.from(facts, (fact) => fact.querySelector("dt")?.textContent)).toEqual(["Value kind", "Time", "Key", "source"]);
     expect(offset.getAttribute("aria-expanded")).toBe("true");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.querySelector(".kafka-message-detail")).toBeNull();
@@ -259,11 +266,13 @@ describe("the Kafka page", () => {
     fireEvent.click(offset);
     expect(screen.queryByRole("complementary")).toBeNull();
 
-    // ...and the next row opens its own record, a bare one with nothing about a key.
+    // ...and the next row opens its own record: no key and no headers still
+    // say so, under their own names.
     fireEvent.click(screen.getByLabelText("Message 0/3"));
     const bare = await screen.findByRole("complementary", { name: "Message 0/3" });
     expect(bare.textContent).toContain("the whole value is not sent");
-    expect(bare.querySelector(".kafka-record-facts")).toBeNull();
+    expect(Array.from(bare.querySelectorAll(".kafka-record-fact"), (fact) => fact.querySelector("dt")?.textContent)).toEqual(["Value kind", "Time", "Key"]);
+    expect(bare.querySelector(".kafka-record-fact:nth-child(3) dd")?.textContent).toBe("—");
   });
 
   test("how many to read is a menu, and the count chosen is the one asked for", async () => {
@@ -363,22 +372,24 @@ describe("the Kafka page", () => {
       spec: { topic: "orders", partition: 0, key: "K-1", headers: [["source", "page"]], value: "hello" },
     });
     expect(await screen.findByText(/Sent to partition 0 at offset 812/)).toBeTruthy();
-    // The dialog is done, and the window it wrote into was read again.
+    // The sheet is done, and the window it wrote into was read again.
     expect(screen.queryByLabelText("Value")).toBeNull();
     await waitFor(() => expect(sent("kafka_messages").length).toBeGreaterThan(1));
   });
 
-  test("an empty value is a record, and a refused send keeps the dialog with the broker's words", async () => {
+  test("an empty value is a record, and a refused send keeps the sheet with the broker's words", async () => {
     refuseProduce = true;
     render(<KafkaPage />);
     fireEvent.click(await screen.findByText("orders"));
 
     fireEvent.click(await screen.findByRole("button", { name: /Send…/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    // The form opens in a side sheet of its own, named with the topic it sends to.
+    const sheet = await screen.findByRole("complementary", { name: "Send to orders" });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Send" }));
 
-    expect(await screen.findByText(/Topic orders not found/)).toBeTruthy();
+    expect(await within(sheet).findByText(/Topic orders not found/)).toBeTruthy();
     expect(sent("kafka_produce")[0].args.spec).toEqual({ topic: "orders", partition: null, key: null, headers: [], value: "" });
-    expect((screen.getByLabelText("Value") as HTMLTextAreaElement).value).toBe("", "the dialog is still there");
+    expect((within(sheet).getByLabelText("Value") as HTMLTextAreaElement).value).toBe("", "the sheet is still there");
   });
 
   test("a read-only connection offers no send", async () => {

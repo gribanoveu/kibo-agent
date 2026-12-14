@@ -1571,6 +1571,7 @@
   "ui.kafka.topics.count_other": "{count} топика",
   "ui.kafka.username": "Пользователь",
   "ui.kafka.value": "Значение",
+  "ui.kafka.value_kind": "Вид значения",
   "ui.kafka.value_label": "Значение — текст, отправляется как UTF-8",
   "ui.kube.add": "Добавить kubeconfig",
   "ui.kube.browse": "Выбрать",
