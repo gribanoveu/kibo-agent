@@ -7,6 +7,7 @@
 //! the desktop app and a server.
 
 use crate::domain::background::{Ended, ProcessEnded};
+use crate::domain::kafka::{WaitEnded, WaitOutcome};
 
 /// How a helper's run ended, as far as waking its chat goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,6 +83,44 @@ impl ProcessEnded {
     }
 }
 
+impl WaitEnded {
+    /// What the chat's next turn is told about the wait that ended: where the
+    /// record that arrived is, or that nothing came — which is an answer, not
+    /// an error.
+    pub fn note(&self) -> String {
+        let what = match &self.key {
+            Some(key) => format!("a message with key `{key}` in topic `{}`", self.topic),
+            None => format!("a message in topic `{}`", self.topic),
+        };
+        let where_ = self
+            .starting
+            .iter()
+            .map(|(partition, offset)| format!("partition {partition} from offset {offset}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        match &self.outcome {
+            WaitOutcome::Arrived { partition, offset, key } => {
+                let with = match key {
+                    Some(key) => format!(", key `{key}`"),
+                    None => String::new(),
+                };
+                format!(
+                    "A Kafka message you were waiting for has arrived: {what} — partition {partition}, offset {offset}{with}. Read it with the kafka tool: op `read`, topic `{}`, from {offset}, partitions [{partition}].\n\nWait #{} followed {where_} and has ended.",
+                    self.topic, self.id
+                )
+            }
+            WaitOutcome::TimedOut => format!(
+                "The Kafka wait on {what} has ended: nothing arrived in {} s on {where_}. That is an answer, not an error — nothing is wrong with the cluster. Tell the user nothing came, or ask again with a longer wait if they still want it.\n\nWait #{}.",
+                self.seconds, self.id
+            ),
+            WaitOutcome::Failed { reason } => format!(
+                "The Kafka wait on {what} has ended with an error: {reason}. Decide whether to ask again or to tell the user the cluster did not answer.\n\nWait #{} followed {where_}.",
+                self.id
+            ),
+        }
+    }
+}
+
 /// The last `n` lines of `text`, without the newline that ends the last one.
 fn last_lines(text: &str, n: usize) -> &str {
     let text = text.trim_end_matches(['\n', '\r']);
@@ -94,6 +133,7 @@ fn last_lines(text: &str, n: usize) -> &str {
 pub enum Woken {
     Helper(Finished),
     Process(ProcessEnded),
+    Wait(WaitEnded),
 }
 
 impl Woken {
@@ -103,6 +143,7 @@ impl Woken {
         match self {
             Woken::Helper(helper) => helper.note(),
             Woken::Process(process) => Some(process.note()),
+            Woken::Wait(wait) => Some(wait.note()),
         }
     }
 }
@@ -114,6 +155,7 @@ impl Woken {
 pub enum Subject {
     Helpers,
     Processes,
+    Waits,
     Both,
 }
 
@@ -123,6 +165,7 @@ impl Subject {
         match self {
             Subject::Helpers => "ui.chat.woken",
             Subject::Processes => "ui.chat.wokenProcess",
+            Subject::Waits => "ui.chat.wokenWait",
             Subject::Both => "ui.chat.wokenMixed",
         }
     }
@@ -139,6 +182,9 @@ pub struct Notice {
     /// each under the notice, as the plaque and the Terminal tab draw them.
     /// Empty when only helpers ended.
     pub processes: Vec<crate::domain::background::ProcessInfo>,
+    /// The Kafka waits that ended, oldest first: one card of each, as for a
+    /// process. Empty when none ended.
+    pub waits: Vec<WaitEnded>,
 }
 
 impl Notice {
@@ -150,15 +196,25 @@ impl Notice {
             .iter()
             .filter_map(|woken| match woken {
                 Woken::Process(ended) => Some(ended.info.clone()),
-                Woken::Helper(_) => None,
+                Woken::Helper(_) | Woken::Wait(_) => None,
             })
             .collect();
-        let subject = match (helps, processes.len()) {
-            (_, 0) => Subject::Helpers,
-            (0, _) => Subject::Processes,
+        let waits: Vec<WaitEnded> = woken
+            .iter()
+            .filter_map(|woken| match woken {
+                Woken::Wait(ended) => Some(ended.clone()),
+                Woken::Helper(_) | Woken::Process(_) => None,
+            })
+            .collect();
+        let kinds = usize::from(helps > 0) + usize::from(!processes.is_empty()) + usize::from(!waits.is_empty());
+        let subject = match (kinds, helps > 0, processes.is_empty(), waits.is_empty()) {
+            (1, true, _, _) => Subject::Helpers,
+            (1, false, false, true) => Subject::Processes,
+            (1, false, true, false) => Subject::Waits,
+            (0, _, _, _) => Subject::Helpers,
             _ => Subject::Both,
         };
-        Notice { subject, count: (helps + processes.len()) as u32, processes }
+        Notice { subject, count: (helps + processes.len() + waits.len()) as u32, processes, waits }
     }
 }
 
@@ -300,6 +356,40 @@ mod tests {
         assert!(note.contains("Its output is in /home/me/.kibo/command-output/process-1.log — read it with readOutput #3, or grep, head or tail that path."), "{note}");
     }
 
+    /// One ended wait, with the outcome the test names.
+    fn waited(outcome: WaitOutcome) -> WaitEnded {
+        WaitEnded { chat: "c1".into(), id: "w-1".into(), topic: "orders".into(), key: Some("user-1".into()), seconds: 30, starting: vec![(0, 10), (1, 20)], outcome }
+    }
+
+    #[test]
+    fn a_wait_that_arrived_says_where_the_record_is_and_a_timeout_is_an_answer() {
+        let arrived = waited(WaitOutcome::Arrived { partition: 3, offset: 812, key: Some("user-1".into()) }).note();
+        assert!(arrived.contains("a message with key `user-1` in topic `orders`"), "{arrived}");
+        assert!(arrived.contains("partition 3, offset 812, key `user-1`"), "{arrived}");
+        assert!(arrived.contains("op `read`, topic `orders`, from 812, partitions [3]"), "{arrived}");
+        assert!(arrived.contains("partition 0 from offset 10, partition 1 from offset 20"), "{arrived}");
+
+        let any = WaitEnded { key: None, ..waited(WaitOutcome::Arrived { partition: 0, offset: 5, key: None }) }.note();
+        assert!(any.contains("a message in topic `orders`"), "{any}");
+        assert!(!any.contains("with key"), "no key was asked for: {any}");
+
+        let timed_out = waited(WaitOutcome::TimedOut).note();
+        assert!(timed_out.contains("nothing arrived in 30 s"), "{timed_out}");
+        assert!(timed_out.contains("partition 0 from offset 10, partition 1 from offset 20"), "{timed_out}");
+        assert!(timed_out.contains("not an error"), "{timed_out}");
+
+        let failed = waited(WaitOutcome::Failed { reason: "connection refused".into() }).note();
+        assert!(failed.contains("ended with an error: connection refused"), "{failed}");
+    }
+
+    #[test]
+    fn a_wait_alone_names_waits_and_mixed_with_others_is_both() {
+        let wait = Woken::Wait(waited(WaitOutcome::TimedOut));
+        let answer = Woken::Helper(helper(Outcome::Answered("x".into())));
+        assert_eq!(Notice::of(&[wait.clone()]), Notice { subject: Subject::Waits, count: 1, processes: Vec::new(), waits: vec![waited(WaitOutcome::TimedOut)] });
+        assert_eq!(Notice::of(&[answer, wait]) .subject, Subject::Both);
+    }
+
     #[test]
     fn the_notice_names_helpers_processes_or_both() {
         let answer = Woken::Helper(helper(Outcome::Answered("x".into())));
@@ -307,20 +397,23 @@ mod tests {
         let info = |id| crate::domain::background::ProcessInfo { id, ..ended_process_info() };
         assert_eq!(
             Notice::of(&[answer.clone(), answer.clone()]),
-            Notice { subject: Subject::Helpers, count: 2, processes: Vec::new() }
+            Notice { subject: Subject::Helpers, count: 2, processes: Vec::new(), waits: Vec::new() }
         );
         // The process itself goes with the notice: the transcript draws its card.
-        assert_eq!(Notice::of(&[ended.clone()]), Notice { subject: Subject::Processes, count: 1, processes: vec![info(3)] });
+        assert_eq!(Notice::of(&[ended.clone()]), Notice { subject: Subject::Processes, count: 1, processes: vec![info(3)], waits: Vec::new() });
         let other = Woken::Process(with_id(process(Ended::Exited(Some(0)), "", None), 4));
         assert_eq!(
             Notice::of(&[ended.clone(), other]),
-            Notice { subject: Subject::Processes, count: 2, processes: vec![info(3), info(4)] }
+            Notice { subject: Subject::Processes, count: 2, processes: vec![info(3), info(4)], waits: Vec::new() }
         );
-        assert_eq!(Notice::of(&[answer.clone(), ended]), Notice { subject: Subject::Both, count: 2, processes: vec![info(3)] });
+        assert_eq!(Notice::of(&[answer.clone(), ended]), Notice { subject: Subject::Both, count: 2, processes: vec![info(3)], waits: Vec::new() });
         // A helper stopped from the tab has nothing to tell, and is not
         // counted: "2 have finished" about one is not true.
         let stopped = Woken::Helper(helper(Outcome::Stopped));
-        assert_eq!(Notice::of(&[stopped, answer]), Notice { subject: Subject::Helpers, count: 1, processes: Vec::new() });
-        assert_eq!((Subject::Helpers.code(), Subject::Processes.code(), Subject::Both.code()), ("ui.chat.woken", "ui.chat.wokenProcess", "ui.chat.wokenMixed"));
+        assert_eq!(Notice::of(&[stopped, answer]), Notice { subject: Subject::Helpers, count: 1, processes: Vec::new(), waits: Vec::new() });
+        assert_eq!(
+            (Subject::Helpers.code(), Subject::Processes.code(), Subject::Waits.code(), Subject::Both.code()),
+            ("ui.chat.woken", "ui.chat.wokenProcess", "ui.chat.wokenWait", "ui.chat.wokenMixed")
+        );
     }
 }

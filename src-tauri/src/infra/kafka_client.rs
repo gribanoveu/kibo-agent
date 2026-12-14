@@ -21,8 +21,7 @@ use krafka::Kafka;
 use crate::sync::lock;
 use crate::domain::kafka::{
     fresh, key_is, live_tick, quota, reached_end, scan_over, scan_time, starting, ConfigView, Connection, KafkaError, LiveBatch, LiveSink, LiveSpec, Message,
-    MessagePage, PartitionView, ProduceSpec, Produced, ReadPage, ReadSpec, SaslMechanism, ScanPage, ScanSpec, TopicView, LIVE_PER_TICK, LIVE_TICK, MAX_READ_COUNT, MAX_READ_PARTITIONS,
-};
+    MessagePage, PartitionView, ProduceSpec, Produced, ReadPage, ReadSpec, SaslMechanism, ScanPage, ScanSpec, TopicView, LIVE_PER_TICK, LIVE_TICK, MAX_READ_COUNT, MAX_READ_PARTITIONS, WaitSpec};
 
 /// How long a broker may take to be found: a wrong host says so in seconds.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(6);
@@ -571,6 +570,60 @@ pub fn live(clients: &KafkaClients, connection: &Connection, spec: &LiveSpec, st
         let _ = sink(LiveBatch { messages: Vec::new(), more: 0, failed: Some(failure.to_string()) });
     }
 }
+/// Where a wait begins: the partitions it follows (as a read follows them)
+/// and where each one ends right now — the first offset the wait can see.
+///
+/// Asked before the runtime is entered: both steps may connect, and each
+/// blocks on the runtime itself (`read_partitions`).
+pub fn starting_offsets(clients: &KafkaClients, connection: &Connection, topic: &str, asked: &[i32]) -> Result<(Vec<i32>, Vec<(i32, i64)>), KafkaError> {
+    let partitions = read_partitions(clients, connection, topic, asked)?;
+    let kafka = clients.kafka(connection)?;
+    let logs = watermarks(&kafka, topic, &partitions)?;
+    let starts: Vec<(i32, i64)> = logs.iter().map(|(partition, _, latest)| (*partition, *latest)).collect();
+    Ok((partitions, starts))
+}
+
+/// Waits on a topic for a record with `key` — any record, without one — that
+/// lands after `from`, up to `seconds`, or until `stop` is set. `assign`,
+/// never `subscribe`: a wait leaves nothing behind in the cluster. `Ok(None)`
+/// is the wait's time running out, or its stop flag: an answer, not an error.
+pub fn wait(
+    clients: &KafkaClients,
+    connection: &Connection,
+    spec: &WaitSpec,
+    from: &[(i32, i64)],
+    seconds: u32,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> Result<Option<Message>, KafkaError> {
+    let kafka = clients.kafka(connection)?;
+    let starts: Vec<(i32, Option<i64>)> = from.iter().map(|(partition, offset)| (*partition, Some(*offset))).collect();
+    let ends_at = std::time::Instant::now() + Duration::from_secs(u64::from(seconds));
+    tauri::async_runtime::block_on(async {
+        // Every step is bounded: a broker that takes the socket and says
+        // nothing must not hold the thread where a stop is not read.
+        let consumer = deadline("the Kafka wait", REQUEST_TIMEOUT, assigned(&kafka, &spec.topic, &starts)).await?;
+        loop {
+            if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                return Ok(None);
+            }
+            let left = ends_at.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                return Ok(None);
+            }
+            let records = deadline("the Kafka wait", REQUEST_TIMEOUT, consumer.poll(LIVE_TICK.min(left))).await?;
+            for record in records {
+                let wanted = match spec.key.as_deref() {
+                    Some(key) => key_is(record.key.as_deref(), key),
+                    None => true,
+                };
+                if wanted {
+                    return Ok(Some(message(record)));
+                }
+            }
+        }
+    })
+}
+
 /// Sends one record, and answers where it landed. The only write this module
 /// has: nothing else about a cluster is ever changed from here.
 pub fn produce(clients: &KafkaClients, connection: &Connection, spec: &ProduceSpec) -> Result<Produced, KafkaError> {

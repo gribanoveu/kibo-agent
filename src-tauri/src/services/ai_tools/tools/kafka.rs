@@ -16,7 +16,9 @@ use chrono::DateTime;
 use serde_json::{json, Value};
 
 use crate::domain::kube_view::{redact_text, REDACTED};
-use crate::domain::kafka::{self, ConnectionView, KafkaError, KafkaServers, Message, MessagePage, ReadSpec, ScanPage, ScanSpec, TopicDetail, ValueView};
+use crate::domain::kafka::{
+    self, ConnectionView, KafkaError, KafkaServers, Message, MessagePage, ReadSpec, ScanPage, ScanSpec, TopicDetail, ValueView, WaitOutcome, WaitSeen, WaitSpec, WaitStarted,
+};
 use crate::domain::llm::LlmToolDefinition;
 use crate::domain::tools::{KafkaArgs, KafkaOp, ToolDeps, ToolError, ToolResult};
 
@@ -28,6 +30,8 @@ const READ_DEFAULT: u32 = 20;
 const MOST: u32 = 50;
 /// The longest a value is shown to the model; past it, cut and said.
 const VALUE_CHARS: usize = 4000;
+/// How often `op: waited` looks at its wait, and at the turn's stop and notes.
+const WAITED_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 
 pub fn kafka(args: &KafkaArgs, deps: &ToolDeps) -> Result<ToolResult, ToolError> {
     let servers = deps.kafka.as_deref().ok_or(KafkaError::NoneOpen)?;
@@ -38,6 +42,8 @@ pub fn kafka(args: &KafkaArgs, deps: &ToolDeps) -> Result<ToolResult, ToolError>
     let (text, summary) = match args.op {
         KafkaOp::Topic => topics(servers, &open, args)?,
         KafkaOp::Read => read(servers, &open, args)?,
+        KafkaOp::Wait => wait(&open, args, deps)?,
+        KafkaOp::Waited => waited(args, deps)?,
     };
     Ok(ToolResult::Kafka { text, summary })
 }
@@ -50,6 +56,8 @@ fn op_name(op: KafkaOp) -> &'static str {
     match op {
         KafkaOp::Topic => "topic",
         KafkaOp::Read => "read",
+        KafkaOp::Wait => "wait",
+        KafkaOp::Waited => "waited",
     }
 }
 
@@ -394,6 +402,149 @@ fn next(messages: &[Message]) -> String {
     last.iter().map(|(partition, offset)| format!("partition {partition}: {}", offset + 1)).collect::<Vec<_>>().join(", ")
 }
 
+/// The offsets a wait watches from, as the model reads them.
+fn offsets(listing: &[(i32, i64)]) -> String {
+    listing.iter().map(|(partition, offset)| format!("partition {partition} from offset {offset}")).collect::<Vec<_>>().join(", ")
+}
+
+/// How a wait was asked for, in a phrase: any record, or one with a key.
+fn wait_what(key: Option<&str>) -> String {
+    match key {
+        Some(key) => format!("a message with key `{key}`"),
+        None => "any message".to_string(),
+    }
+}
+
+/// Starts a background wait (`docs/80-kafka.md`, K-10): a record landing
+/// after now — any, or one with `key` — up to `seconds`. Answers at once;
+/// the chat is woken in a later turn when the wait ends.
+fn wait(open: &[ConnectionView], args: &KafkaArgs, deps: &ToolDeps) -> Result<(String, String), ToolError> {
+    let connection = connection(open, args.connection.as_deref(), args.op)?;
+    let topic = args.topic.as_deref().map(str::trim).filter(|t| !t.is_empty()).ok_or_else(|| missing(args.op, "topic"))?;
+    let waits = deps.kafka_waits.as_deref().ok_or(KafkaError::WaitNone)?;
+    let chat = deps.chat.ok_or(KafkaError::WaitNone)?;
+    let key = args.key.as_deref().map(str::trim).filter(|k| !k.is_empty()).map(str::to_string);
+    let spec = WaitSpec { topic: topic.to_string(), partitions: args.partitions.clone().unwrap_or_default(), key };
+    let started = waits.start(chat, &connection.id, spec, kafka::wait_seconds(args.seconds))?;
+    let text = format!(
+        "Waiting on topic `{}` in {} as wait #{}: {}, on {}; up to {} s. The wait follows the log from there as it stands now, without a consumer group. Carry on with other work: you will be woken in a later turn when it ends, or read it with op `waited` and id \"{}\".",
+        started.topic,
+        connection.name,
+        started.id,
+        wait_what(started.key.as_deref()),
+        offsets(&started.starting),
+        started.seconds,
+        started.id
+    );
+    Ok((text, format!("waiting up to {} s", started.seconds)))
+}
+
+/// Reads a wait: with `id` its outcome, waiting up to `waitSeconds` for it to
+/// end — ending early when the user writes or the turn is stopped, as
+/// `readOutput` does; without `id`, what is waiting.
+fn waited(args: &KafkaArgs, deps: &ToolDeps) -> Result<(String, String), ToolError> {
+    let waits = deps.kafka_waits.as_deref().ok_or(KafkaError::WaitNone)?;
+    let chat = deps.chat.ok_or(KafkaError::WaitNone)?;
+    let Some(id) = args.id.as_deref().map(str::trim).filter(|id| !id.is_empty()) else {
+        return Ok(listed(&waits.list(chat)));
+    };
+    let mut seen = waits.waited(chat, id)?;
+    let asked = kafka::waited_seconds(args.wait_seconds);
+    if seen.outcome.is_none() && asked > 0 {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(u64::from(asked));
+        // A note typed before this call does not end the wait — only one typed
+        // while it runs does, as `readOutput` counts them.
+        let typed = deps.notes_typed.map(|count| (count, count()));
+        while std::time::Instant::now() < deadline {
+            if deps.cancelled.is_some_and(|stop| stop()) || typed.is_some_and(|(count, at)| count() != at) {
+                break;
+            }
+            std::thread::sleep(WAITED_POLL);
+            seen = waits.waited(chat, id)?;
+            if seen.outcome.is_some() {
+                break;
+            }
+        }
+    }
+    match &seen.outcome {
+        Some(outcome) => {
+            // The model read the end itself: the wake would tell it what it
+            // already knows.
+            waits.read(chat, id);
+            Ok(ended(&seen.start, outcome))
+        }
+        None => Ok((
+            format!(
+                "Wait #{} is still waiting: topic `{}`, {} on {}; nothing has arrived yet. The turn goes on — you will be woken when it ends, or ask again with op `waited` and id \"{}\".",
+                seen.start.id,
+                seen.start.topic,
+                wait_what(seen.start.key.as_deref()),
+                offsets(&seen.start.starting),
+                seen.start.id
+            ),
+            "still waiting".to_string(),
+        )),
+    }
+}
+
+/// The answer of a wait that ended: where the record is, or that nothing
+/// came — which is an answer, not an error.
+fn ended(start: &WaitStarted, outcome: &WaitOutcome) -> (String, String) {
+    match outcome {
+        WaitOutcome::Arrived { partition, offset, key } => {
+            let with = match key {
+                Some(key) => format!(", key `{key}`"),
+                None => String::new(),
+            };
+            (
+                format!(
+                    "A record arrived for wait #{}: topic `{}`, partition {partition}, offset {offset}{with}. Read it with op `read`: topic `{}`, from {offset}, partitions [{partition}].",
+                    start.id, start.topic, start.topic
+                ),
+                "arrived".to_string(),
+            )
+        }
+        WaitOutcome::TimedOut => (
+            format!(
+                "Wait #{} ended with nothing: no message arrived in topic `{}` within {} s ({}). That is an answer, not an error — say so, or ask again with a longer time.",
+                start.id,
+                start.topic,
+                start.seconds,
+                offsets(&start.starting)
+            ),
+            "nothing arrived".to_string(),
+        ),
+        WaitOutcome::Failed { reason } => (format!("Wait #{} ended with an error: {reason}.", start.id), "wait failed".to_string()),
+    }
+}
+
+/// What is waiting, or has waited, with no id asked for.
+fn listed(all: &[WaitSeen]) -> (String, String) {
+    if all.is_empty() {
+        return (
+            "No Kafka wait is known yet — start one with op `wait`: `topic`, and optionally `partitions`, `key` and `seconds` (30 by default, at most 120).".to_string(),
+            "0 waits".to_string(),
+        );
+    }
+    let mut text = format!("Kafka waits ({}):", all.len());
+    for seen in all {
+        let state = match &seen.outcome {
+            None => format!("still waiting, up to {} s", seen.start.seconds),
+            Some(WaitOutcome::Arrived { partition, offset, .. }) => format!("arrived: partition {partition}, offset {offset}"),
+            Some(WaitOutcome::TimedOut) => "nothing arrived".to_string(),
+            Some(WaitOutcome::Failed { reason }) => format!("failed: {reason}"),
+        };
+        text.push_str(&format!(
+            "\n- #{} topic `{}` — {}; started on {}; {state}",
+            seen.start.id,
+            seen.start.topic,
+            wait_what(seen.start.key.as_deref()),
+            offsets(&seen.start.starting)
+        ));
+    }
+    (text, format!("{} waits", all.len()))
+}
+
 pub(super) fn definition() -> LlmToolDefinition {
     LlmToolDefinition {
         name: "kafka".to_string(),
@@ -407,19 +558,28 @@ pub(super) fn definition() -> LlmToolDefinition {
             a read with `key` is a scan of the log, bounded to 20 000 records, 8 MiB of values or 5 s per partition (30 s in all), and \
             the answer says what it looked at. A value comes as JSON, as a raw protobuf dump by field number (no schema, \
             so no field names), as text, or as hex. When more follow, the answer names the offset each partition continues \
-            from; read one partition at a time to continue exactly."
+            from; read one partition at a time to continue exactly. Waiting: op `wait` with `topic` (and `partitions`, \
+            `key` to watch one key, `seconds` 30 by default and at most 120) starts watching for a record that lands after \
+            now — assigned, no group — and answers at once with a wait id and the offsets it watches from; carry on with \
+            other work, because you are woken in a later turn when the wait ends. op `waited` with `id` reads a wait's \
+            outcome, waiting up to `waitSeconds` (at most 600) for it to end; the wait ends early when the user writes to \
+            you or the turn is stopped. Without `id`, op `waited` lists the waits. A timeout is an answer, not an error: \
+            say nothing came, or wait again with a longer time."
             .to_string(),
         parameters: json!({
             "type": "object",
             "properties": {
-                "op": { "type": "string", "enum": ["topic", "read"] },
+                "op": { "type": "string", "enum": ["topic", "read", "wait", "waited"] },
                 "connection": { "type": ["string", "null"], "description": "The connection's name, as the user gave it. May be left out when only one is open to you." },
                 "name": { "type": ["string", "null"], "description": "Only for `topic`: a topic's name, or part of one, any case. Absent lists every topic." },
-                "topic": { "type": ["string", "null"], "description": "Only for `read`: the topic to read." },
-                "partitions": { "type": ["array", "null"], "items": { "type": "integer" }, "description": "Only for `read`: which partitions of the topic. Empty or absent is all of them, up to 20." },
+                "topic": { "type": ["string", "null"], "description": "For `read` or `wait`: the topic to read, or to wait on." },
+                "partitions": { "type": ["array", "null"], "items": { "type": "integer" }, "description": "For `read` or `wait`: which partitions of the topic. Empty or absent is all of them, up to 20." },
                 "from": { "type": ["integer", "null"], "description": "Only for `read`: the offset to start at. Absent reads the last `count` records." },
                 "count": { "type": ["integer", "null"], "description": "Only for `read`: how many records, up to 50; 20 by default." },
-                "key": { "type": ["string", "null"], "description": "Only for `read`: only records whose key is this text. A scan of the log, not a lookup." }
+                "key": { "type": ["string", "null"], "description": "Only for `read` or `wait`: only records whose key is this text. In `read` a scan of the log, not a lookup; in `wait` the key that ends the wait." },
+                "seconds": { "type": ["integer", "null"], "description": "Only for `wait`: how long to wait, in seconds; 30 by default, at most 120." },
+                "id": { "type": ["string", "null"], "description": "Only for `waited`: the wait's id, as op `wait` answered it. Absent lists the waits." },
+                "waitSeconds": { "type": ["integer", "null"], "description": "Only for `waited`: how long to wait for the wait to end before answering, up to 600; ends early when the user writes to you." }
             },
             "required": ["op"],
             "additionalProperties": false
@@ -430,7 +590,7 @@ pub(super) fn definition() -> LlmToolDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::kafka::{ConfigView, PartitionView, TopicList, TopicView};
+    use crate::domain::kafka::{ConfigView, KafkaWaiters, PartitionView, TopicList, TopicView};
     use std::sync::{Arc, Mutex};
 
     /// How many topics one page of the search carries: wider than the page's
@@ -879,6 +1039,199 @@ mod tests {
         let text = said(run(fake, json!({ "op": "read", "topic": "orders" })).0);
         assert!(text.contains(", hex value, "), "{text}");
         assert!(text.contains("… (cut: the value is longer than this)"), "{text}");
+    }
+
+    /// A wait service the tool is tested against: what it was asked, and the
+    /// answers the test sets.
+    #[derive(Default)]
+    struct WaitsFake {
+        started: Mutex<Vec<(String, String, WaitSpec, u32)>>,
+        seen: Mutex<Vec<(String, WaitSeen)>>,
+        read: Mutex<Vec<(String, String)>>,
+        /// How many `waited` calls still answer "waiting"; after that the
+        /// outcome in `ends` is given.
+        pending: Mutex<usize>,
+        ends: Mutex<Option<WaitOutcome>>,
+        polls: std::sync::atomic::AtomicUsize,
+    }
+
+    impl KafkaWaiters for WaitsFake {
+        fn start(&self, chat: &str, connection: &str, spec: WaitSpec, seconds: u32) -> Result<WaitStarted, KafkaError> {
+            self.started.lock().unwrap().push((chat.to_string(), connection.to_string(), spec.clone(), seconds));
+            let started = WaitStarted {
+                id: "w-1".into(),
+                topic: spec.topic.clone(),
+                key: spec.key.clone(),
+                partitions: vec![0, 1],
+                starting: vec![(0, 10), (1, 20)],
+                seconds,
+            };
+            self.seen.lock().unwrap().push((chat.to_string(), WaitSeen { start: started.clone(), outcome: None }));
+            Ok(started)
+        }
+        fn waited(&self, chat: &str, id: &str) -> Result<WaitSeen, KafkaError> {
+            self.polls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let mut pending = self.pending.lock().unwrap();
+            if *pending > 0 {
+                *pending -= 1;
+            } else if let Some(outcome) = self.ends.lock().unwrap().clone() {
+                if let Some((_, seen)) = self.seen.lock().unwrap().iter_mut().find(|(owner, seen)| owner == chat && seen.start.id == id) {
+                    seen.outcome = Some(outcome);
+                }
+            }
+            let seen = self.seen.lock().unwrap();
+            seen.iter()
+                .find(|(owner, seen)| owner == chat && seen.start.id == id)
+                .map(|(_, seen)| seen.clone())
+                .ok_or_else(|| KafkaError::WaitUnknown(id.to_string()))
+        }
+        fn list(&self, chat: &str) -> Vec<WaitSeen> {
+            self.seen.lock().unwrap().iter().filter(|(owner, _)| owner == chat).map(|(_, seen)| seen.clone()).collect()
+        }
+        fn read(&self, chat: &str, id: &str) {
+            self.read.lock().unwrap().push((chat.to_string(), id.to_string()));
+        }
+    }
+
+    fn with_waits(waits: Arc<WaitsFake>, args: Value) -> Result<ToolResult, ToolError> {
+        let fake = Arc::new(servers());
+        let deps = ToolDeps { kafka: Some(fake), kafka_waits: Some(waits), chat: Some("c1"), ..ToolDeps::default() };
+        kafka(&serde_json::from_value(args).unwrap(), &deps)
+    }
+
+    #[test]
+    fn a_wait_answers_at_once_with_its_id_and_the_offsets_it_watches_from() {
+        let waits = Arc::new(WaitsFake::default());
+        let text = said(with_waits(waits.clone(), json!({ "op": "wait", "topic": "orders", "key": "user-1" })));
+        assert!(text.contains("Waiting on topic `orders` in Local as wait #w-1"), "{text}");
+        assert!(text.contains("a message with key `user-1`"), "{text}");
+        assert!(text.contains("partition 0 from offset 10, partition 1 from offset 20"), "{text}");
+        assert!(text.contains("up to 30 s") && text.contains("op `waited`"), "{text}");
+        let started = waits.started.lock().unwrap().clone();
+        assert_eq!(started.len(), 1);
+        assert_eq!(started[0].0, "c1", "the chat that will be woken");
+        assert_eq!(started[0].1, "c1", "the connection's id");
+        assert_eq!(started[0].2, WaitSpec { topic: "orders".into(), partitions: vec![], key: Some("user-1".into()) });
+        assert_eq!(started[0].3, 30, "thirty seconds by default");
+
+        // Out of range is cut, not refused: none is zero, and the ceiling is 120.
+        said(with_waits(waits.clone(), json!({ "op": "wait", "topic": "orders", "seconds": 0 })));
+        said(with_waits(waits.clone(), json!({ "op": "wait", "topic": "orders", "seconds": 9999 })));
+        let started = waits.started.lock().unwrap().clone();
+        assert_eq!((started[1].3, started[2].3), (1, kafka::WAIT_SECONDS_MOST), "a timeout out of range is cut");
+    }
+
+    #[test]
+    fn a_wait_needs_a_topic_and_a_waiter() {
+        let waits = Arc::new(WaitsFake::default());
+        let error = with_waits(waits.clone(), json!({ "op": "wait" })).unwrap_err().to_string();
+        assert!(error.contains("op \"wait\" needs `topic`"), "{error}");
+        assert!(waits.started.lock().unwrap().is_empty(), "nothing was started");
+
+        // No wait service in this turn: said, not a broker call.
+        let deps = ToolDeps { kafka: Some(Arc::new(servers())), ..ToolDeps::default() };
+        let error = kafka(&serde_json::from_value(json!({ "op": "wait", "topic": "orders" })).unwrap(), &deps).unwrap_err().to_string();
+        assert!(error.contains("not available in this turn"), "{error}");
+    }
+
+    #[test]
+    fn waited_reads_the_end_and_tells_the_wake_it_was_read() {
+        let waits = Arc::new(WaitsFake::default());
+        said(with_waits(waits.clone(), json!({ "op": "wait", "topic": "orders" })));
+        *waits.ends.lock().unwrap() = Some(WaitOutcome::Arrived { partition: 3, offset: 812, key: Some("user-1".into()) });
+        let text = said(with_waits(waits.clone(), json!({ "op": "waited", "id": "w-1" })));
+        assert!(text.contains("partition 3, offset 812") && text.contains("key `user-1`"), "{text}");
+        assert!(text.contains("op `read`: topic `orders`, from 812, partitions [3]"), "{text}");
+        assert_eq!(&waits.read.lock().unwrap()[..], &[("c1".to_string(), "w-1".to_string())], "the model read it: no wake for it");
+    }
+
+    #[test]
+    fn a_wait_that_ran_out_is_an_answer_and_not_an_error() {
+        let waits = Arc::new(WaitsFake::default());
+        said(with_waits(waits.clone(), json!({ "op": "wait", "topic": "orders" })));
+        *waits.ends.lock().unwrap() = Some(WaitOutcome::TimedOut);
+        let text = said(with_waits(waits.clone(), json!({ "op": "waited", "id": "w-1" })));
+        assert!(text.contains("ended with nothing") && text.contains("not an error"), "{text}");
+        assert!(text.contains("partition 0 from offset 10, partition 1 from offset 20"), "{text}");
+
+        *waits.ends.lock().unwrap() = Some(WaitOutcome::Failed { reason: "connection refused".into() });
+        let text = said(with_waits(waits.clone(), json!({ "op": "waited", "id": "w-1" })));
+        assert!(text.contains("ended with an error: connection refused"), "{text}");
+    }
+
+    #[test]
+    fn waited_without_an_id_lists_the_waits() {
+        let waits = Arc::new(WaitsFake::default());
+        let empty = said(with_waits(waits.clone(), json!({ "op": "waited" })));
+        assert!(empty.contains("No Kafka wait is known yet"), "{empty}");
+        said(with_waits(waits.clone(), json!({ "op": "wait", "topic": "orders", "key": "user-1" })));
+        let text = said(with_waits(waits.clone(), json!({ "op": "waited" })));
+        assert!(text.contains("Kafka waits (1):") && text.contains("#w-1 topic `orders`"), "{text}");
+        assert!(text.contains("still waiting, up to 30 s"), "{text}");
+    }
+
+    #[test]
+    fn waited_that_is_still_waiting_after_its_limit_goes_on() {
+        let waits = Arc::new(WaitsFake::default());
+        said(with_waits(waits.clone(), json!({ "op": "wait", "topic": "orders" })));
+        let text = said(with_waits(waits.clone(), json!({ "op": "waited", "id": "w-1", "waitSeconds": 0 })));
+        assert!(text.contains("Wait #w-1 is still waiting"), "{text}");
+        assert!(text.contains("you will be woken when it ends"), "{text}");
+        assert!(waits.read.lock().unwrap().is_empty(), "not read: the end has not come");
+    }
+
+    /// `waitSeconds` holds the turn until the wait ends — and not past what
+    /// the user typed or the turn's stop button, as `readOutput` does not.
+    #[test]
+    fn waited_stops_waiting_at_its_limit_a_note_or_a_stop() {
+        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+        let started = std::time::Instant::now();
+        let waits = Arc::new(WaitsFake::default());
+        said(with_waits(waits.clone(), json!({ "op": "wait", "topic": "orders" })));
+
+        // A wait that ends while the tool looks at it: the answer is the end.
+        *waits.pending.lock().unwrap() = 3;
+        *waits.ends.lock().unwrap() = Some(WaitOutcome::TimedOut);
+        let text = said(with_waits(waits.clone(), json!({ "op": "waited", "id": "w-1", "waitSeconds": 10 })));
+        assert!(text.contains("ended with nothing"), "{text}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "it ended long before its limit");
+
+        // The next waits do not end of themselves: a note typed while the
+        // tool waits ends one at once.
+        *waits.ends.lock().unwrap() = None;
+        for (_, seen) in waits.seen.lock().unwrap().iter_mut() {
+            seen.outcome = None;
+        }
+        let typed = Arc::new(AtomicU64::new(0));
+        let marker = Arc::clone(&typed);
+        let typist = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            marker.fetch_add(1, Ordering::SeqCst);
+        });
+        let counter = Arc::clone(&typed);
+        let notes_typed: &dyn Fn() -> u64 = &move || counter.load(Ordering::SeqCst);
+        let fake = Arc::new(servers());
+        let deps = ToolDeps { kafka: Some(fake), kafka_waits: Some(waits.clone()), chat: Some("c1"), notes_typed: Some(notes_typed), ..ToolDeps::default() };
+        let began = std::time::Instant::now();
+        let text = said(kafka(&serde_json::from_value(json!({ "op": "waited", "id": "w-1", "waitSeconds": 20 })).unwrap(), &deps));
+        typist.join().unwrap();
+        assert!(text.contains("still waiting"), "{text}");
+        assert!(began.elapsed() < std::time::Duration::from_secs(5), "the note ended the wait: {:?}", began.elapsed());
+
+        // And the turn's stop button does the same.
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&stop);
+        let stopper = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            flag.store(true, Ordering::SeqCst);
+        });
+        let cancelled: &dyn Fn() -> bool = &move || stop.load(Ordering::SeqCst);
+        let deps = ToolDeps { kafka: Some(Arc::new(servers())), kafka_waits: Some(waits.clone()), chat: Some("c1"), cancelled: Some(cancelled), ..ToolDeps::default() };
+        let began = std::time::Instant::now();
+        let text = said(kafka(&serde_json::from_value(json!({ "op": "waited", "id": "w-1", "waitSeconds": 20 })).unwrap(), &deps));
+        stopper.join().unwrap();
+        assert!(text.contains("still waiting"), "{text}");
+        assert!(began.elapsed() < std::time::Duration::from_secs(5), "the stop ended the wait: {:?}", began.elapsed());
     }
 
     /// A cluster refuses a read by its own rights, and what the broker said is

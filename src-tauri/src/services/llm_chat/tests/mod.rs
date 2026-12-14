@@ -327,6 +327,8 @@ impl Harness {
         };
         let turn = Turn {
             events: &self.events,
+            chat_id: "c1",
+            kafka_waits: None,
             session: &self.session,
             place: match self.chat {
                 Some(role) => Place::Chat { role, kube: &self.kube, cluster: None, changes: None, runbooks: &[], web: None, scope: None },
@@ -394,7 +396,7 @@ fn payloads(events: &[ChatTurnEvent]) -> Vec<String> {
             ChatEventPayload::WrapUpReminded { rounds, .. } => format!("wrap-up:{rounds}"),
             ChatEventPayload::McpQuestion { call, .. } => format!("question:{call}"),
             ChatEventPayload::McpQuestionClosed { action, .. } => format!("questionClosed:{action}"),
-            ChatEventPayload::TurnStarted { chat_id, subject, count, processes } => format!("turnStarted:{chat_id}:{subject:?}:{count}:{}", processes.len()),
+            ChatEventPayload::TurnStarted { chat_id, subject, count, processes, waits: _ } => format!("turnStarted:{chat_id}:{subject:?}:{count}:{}", processes.len()),
         })
         .collect()
 }

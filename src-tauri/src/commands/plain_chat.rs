@@ -181,12 +181,13 @@ where
     let embeddings = app.state::<Arc<crate::services::workspace_index::WorkspaceIndex>>().embeddings();
     let mongo = super::chat::mongo_servers_of(&app);
     let kafka = super::chat::kafka_servers_of(&app);
+    let kafka_waits = super::chat::kafka_waits_of(&app);
     let http = Some(super::chat::http_stands_of(&app, &chat_id));
     let approval = state.approval.lock().map_err(|_| UiError::internal("approval lock poisoned"))?.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _running = running;
         let cancelled = || session.cancel.load(Ordering::SeqCst);
-        let chat = ChatTurnInput { chat_id, turn_id, role, kube, clusters, board, mongo, kafka, http, embeddings, approval, events: &events, cancelled: &cancelled };
+        let chat = ChatTurnInput { chat_id, turn_id, role, kube, clusters, board, mongo, kafka, kafka_waits, http, embeddings, approval, events: &events, cancelled: &cancelled };
         let outcome = turn_setup::run_in_chat(chat, run).map_err(UiError::from)?;
         session.paused.store(matches!(&outcome, ChatStreamOutcome::PendingApproval(_)), Ordering::SeqCst);
         Ok(outcome)

@@ -307,6 +307,8 @@ pub(super) fn execute_call(
         board: turn.board.clone(),
         mongo: turn.mongo.clone(),
         kafka: turn.kafka.clone(),
+        kafka_waits: turn.kafka_waits.clone(),
+        chat: Some(turn.chat_id),
         http: turn.http.clone(),
         pull_requests: turn.pull_requests.clone(),
         parallel: match turn.place {

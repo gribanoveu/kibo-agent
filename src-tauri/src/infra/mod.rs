@@ -74,6 +74,7 @@ pub mod voices_store;
 pub mod mongo_store;
 pub mod kafka_store;
 pub mod kafka_client;
+pub mod kafka_waiters;
 pub mod code_host_store;
 pub mod bitbucket_client;
 pub mod mongo_client;

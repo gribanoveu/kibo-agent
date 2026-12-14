@@ -399,6 +399,8 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         plan: None,
         worktree_of: None,
         chat_head: None,
+        chat_id: "bench",
+        kafka_waits: None,
         mcp: &mcp,
         hooks: &hooks,
         processes: None,

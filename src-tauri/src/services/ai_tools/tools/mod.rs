@@ -752,6 +752,9 @@ mod definition_tests {
                     from: Some(812),
                     count: Some(20),
                     key: Some("user-1".into()),
+                    seconds: Some(30),
+                    id: Some("w-1".into()),
+                    wait_seconds: Some(5),
                 })],
             ),
             ToolName::ToolSearch => (

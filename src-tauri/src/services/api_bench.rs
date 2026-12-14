@@ -334,6 +334,8 @@ fn run_task(session: &LlmSession, task: &Task, limit: Duration) -> Run {
     let cancelled = || started.elapsed() > limit;
     let approval = ApprovalPolicy { skip_all: true, ..ApprovalPolicy::default() };
     let chat = ChatTurn {
+        chat_id: "api-bench",
+        kafka_waits: None,
         session,
         role: ChatRole::Api,
         kube: &KubeSetup::NotSet,

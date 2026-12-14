@@ -242,6 +242,8 @@ fn run_task(session: &LlmSession, clusters: &Arc<Clusters>, task: &Task, run: us
     let runbooks = crate::domain::runbooks::merged(Vec::new());
 
     let chat = ChatTurn {
+        chat_id: "kube-bench",
+        kafka_waits: None,
         session,
         role: ChatRole::Kubernetes,
         kube: &kube,

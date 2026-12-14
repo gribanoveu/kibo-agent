@@ -18,7 +18,7 @@ use crate::domain::board::TaskBoard;
 use crate::domain::code_host::AgentPullRequests;
 use crate::domain::http_client::HttpStands;
 use crate::domain::mongo::MongoServers;
-use crate::domain::kafka::KafkaServers;
+use crate::domain::kafka::{KafkaServers, KafkaWaiters};
 use crate::domain::chat_role::ChatRole;
 use crate::domain::conversation_mode::{self, ConversationMode};
 use crate::domain::embeddings::EmbeddingProvider;
@@ -124,6 +124,7 @@ pub struct FolderHandles {
     pub board: Option<Arc<dyn TaskBoard>>,
     pub mongo: Option<Arc<dyn MongoServers>>,
     pub kafka: Option<Arc<dyn KafkaServers>>,
+    pub kafka_waits: Option<Arc<dyn KafkaWaiters>>,
     pub http: Option<Arc<dyn HttpStands>>,
     pub pull_requests: Option<Arc<dyn AgentPullRequests>>,
     /// The chat's request markers: its previous fingerprint in memory and
@@ -207,6 +208,7 @@ pub fn run_in_folder(
     let board = app.board.filter(|_| features.is_on(Feature::Board));
     let mongo = app.mongo.filter(|_| features.is_on(Feature::Mongodb));
     let kafka = app.kafka.filter(|_| features.is_on(Feature::Kafka));
+    let kafka_waits = app.kafka_waits.filter(|_| features.is_on(Feature::Kafka));
     let http = app.http.filter(|_| features.is_on(Feature::HttpClient));
     let pull_requests = app.pull_requests.filter(|_| features.is_on(Feature::PullRequests));
     let deepseek = app.embeddings.as_ref().and_then(|model| web_search::deepseek_for(&features, model));
@@ -215,6 +217,7 @@ pub fn run_in_folder(
 
     let turn = Turn {
         events: folder.events,
+        chat_id: folder.chat_id,
         session: &session,
         place: Place::Folder {
             scope: &scope,
@@ -250,6 +253,7 @@ pub fn run_in_folder(
         board,
         mongo,
         kafka,
+        kafka_waits,
         http,
         pull_requests,
         deepseek,
@@ -337,6 +341,8 @@ pub struct ChatTurnInput<'a> {
     pub mongo: Option<Arc<dyn MongoServers>>,
     /// The Kafka connections; `None` where the app has none.
     pub kafka: Option<Arc<dyn KafkaServers>>,
+    /// The Kafka waits; `None` where the app has none.
+    pub kafka_waits: Option<Arc<dyn KafkaWaiters>>,
     pub http: Option<Arc<dyn HttpStands>>,
     pub embeddings: Arc<dyn EmbeddingProvider>,
     pub approval: ApprovalPolicy,
@@ -387,9 +393,11 @@ pub fn run_in_chat(
     let board = Some(chat.board).filter(|_| features.is_on(Feature::Board));
     let mongo = chat.mongo.filter(|_| features.is_on(Feature::Mongodb));
     let kafka = chat.kafka.filter(|_| features.is_on(Feature::Kafka));
+    let kafka_waits = chat.kafka_waits.filter(|_| features.is_on(Feature::Kafka));
     let http = chat.http.filter(|_| features.is_on(Feature::HttpClient));
     let deepseek = web_search::deepseek_for(&features, &chat.embeddings);
     let turn = plain_chat::ChatTurn {
+        chat_id: &chat.chat_id,
         session: &session,
         role: chat.role,
         kube: &kube,
@@ -405,6 +413,7 @@ pub fn run_in_chat(
         board,
         mongo,
         kafka,
+        kafka_waits,
         http,
         deepseek,
         features,
@@ -490,6 +499,7 @@ mod tests {
                     board: Arc::new(crate::infra::board_store::Board::new(None, Arc::new(|_| {}))),
                     mongo: Some(Arc::new(crate::services::mongo::Servers(Arc::default()))),
                     kafka: Some(Arc::new(crate::services::kafka::Servers(Arc::default()))),
+                    kafka_waits: None,
                     http: Some(Arc::new(crate::services::http_client::Stands { changed: Arc::new(|_| {}), chat: "board-chat".into() })),
                     embeddings: Arc::new(NoModel),
                     approval: ApprovalPolicy::default(),
@@ -552,6 +562,7 @@ mod tests {
                     board: Arc::new(crate::infra::board_store::Board::new(None, Arc::new(|_| {}))),
                     mongo: None,
                     kafka: None,
+                    kafka_waits: None,
                     http: None,
                     embeddings: Arc::new(NoModel),
                     approval: ApprovalPolicy::default(),
@@ -700,6 +711,7 @@ mod tests {
                 board: Arc::new(crate::infra::board_store::Board::new(None, Arc::new(|_| {}))),
                 mongo: None,
                 kafka: None,
+                kafka_waits: None,
                 http: None,
                 embeddings: Arc::new(NoModel),
                 approval: ApprovalPolicy::default(),

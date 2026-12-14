@@ -8,15 +8,18 @@ use std::sync::Arc;
 use tauri::State;
 
 use crate::domain::ui_error::UiError;
-use crate::domain::kafka::{Connection, ConnectionView, LiveBatch, LiveSink, LiveSpec, ProduceSpec, Produced, ReadPage, ReadSpec, TopicDetail, TopicList};
+use crate::domain::kafka::{Connection, ConnectionView, LiveBatch, LiveSink, LiveSpec, ProduceSpec, Produced, ReadPage, ReadSpec, TopicDetail, TopicList, WaitEvent, WaitEventSink};
 use crate::infra::kafka_client::KafkaClients;
+use crate::infra::kafka_waiters::Waits;
 use crate::services::kafka;
 use crate::services::kafka::KafkaLive;
+use crate::services::wake::Wake;
 
 use super::blocking;
 
 type Clients<'a> = State<'a, Arc<KafkaClients>>;
 type Live<'a> = State<'a, Arc<KafkaLive>>;
+type WaitsState<'a> = State<'a, Arc<Waits>>;
 
 #[tauri::command]
 pub async fn kafka_connections() -> Result<Vec<ConnectionView>, UiError> {
@@ -24,20 +27,31 @@ pub async fn kafka_connections() -> Result<Vec<ConnectionView>, UiError> {
 }
 
 #[tauri::command]
-pub async fn kafka_connection_save(connection: Connection, clients: Clients<'_>, live: Live<'_>) -> Result<Vec<ConnectionView>, UiError> {
+pub async fn kafka_connection_save(connection: Connection, clients: Clients<'_>, live: Live<'_>, waits: WaitsState<'_>) -> Result<Vec<ConnectionView>, UiError> {
     let clients = clients.inner().clone();
     // Reads of the old settings would keep reporting the old cluster under the
     // new ones: they end with the change.
     live.stop_all();
+    waits.stop_all();
     blocking(move || kafka::save(&clients, connection)).await
 }
 
+/// Where a wait reports: its end wakes the chat that started it; an end the
+/// model read itself wakes nobody.
+pub fn kafka_wait_sink(wake: Arc<Wake>) -> WaitEventSink {
+    Arc::new(move |event: WaitEvent| match event {
+        WaitEvent::Ended(ended) => wake.wait(ended),
+        WaitEvent::Read(read) => wake.forget_wait(&read.chat, &read.id),
+    })
+}
+
 #[tauri::command]
-pub async fn kafka_connection_delete(id: String, clients: Clients<'_>, live: Live<'_>) -> Result<Vec<ConnectionView>, UiError> {
+pub async fn kafka_connection_delete(id: String, clients: Clients<'_>, live: Live<'_>, waits: WaitsState<'_>) -> Result<Vec<ConnectionView>, UiError> {
     let clients = clients.inner().clone();
     // Its reads end with it: a consumer holding a cluster the user just deleted
     // from this computer is not something to leave behind.
     live.stop_all();
+    waits.stop_all();
     blocking(move || kafka::delete(&clients, &id)).await
 }
 

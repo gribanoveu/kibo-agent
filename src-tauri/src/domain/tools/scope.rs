@@ -159,6 +159,11 @@ pub struct ToolDeps<'a> {
     pub mongo: Option<std::sync::Arc<dyn crate::domain::mongo::MongoServers>>,
     /// The Kafka connections `kafka` reads; `None` while the feature is off.
     pub kafka: Option<std::sync::Arc<dyn crate::domain::kafka::KafkaServers>>,
+    /// The Kafka waits `kafka`'s `op: wait` starts and `op: waited` reads;
+    /// `None` while the feature is off.
+    pub kafka_waits: Option<std::sync::Arc<dyn crate::domain::kafka::KafkaWaiters>>,
+    /// The chat this turn is of: a wait started here wakes it when it ends.
+    pub chat: Option<&'a str>,
     /// The environments the HTTP tools reach; `None` while the feature is off.
     pub http: Option<std::sync::Arc<dyn crate::domain::http_client::HttpStands>>,
     /// The pull requests `pullRequestStatus` reads and `pullRequestCreate` opens; `None` while the feature is off.

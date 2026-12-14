@@ -153,9 +153,20 @@ pub struct KafkaArgs {
     #[serde(default, deserialize_with = "crate::domain::flexible_args::opt_u32")]
     pub count: Option<u32>,
     /// For `read`: only records with this key. Kafka indexes nothing by key,
-    /// so this is a scan, bounded by the tool's ceilings.
+    /// so this is a scan, bounded by the tool's ceilings. For `wait`: only a
+    /// record with this key ends the wait; absent is any record.
     #[serde(default, deserialize_with = "crate::domain::flexible_args::opt_text")]
     pub key: Option<String>,
+    /// For `wait`: how long to wait, in seconds — 30 by default, at most 120.
+    #[serde(default, deserialize_with = "crate::domain::flexible_args::opt_u32")]
+    pub seconds: Option<u32>,
+    /// For `waited`: the wait's id; absent lists the waits.
+    #[serde(default, deserialize_with = "crate::domain::flexible_args::opt_text")]
+    pub id: Option<String>,
+    /// For `waited`: how long to wait for the wait to end before answering,
+    /// up to 600 s; the wait ends early when the user writes to you.
+    #[serde(default, deserialize_with = "crate::domain::flexible_args::opt_u32")]
+    pub wait_seconds: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -164,6 +175,8 @@ pub enum KafkaOp {
     #[default]
     Topic,
     Read,
+    Wait,
+    Waited,
 }
 
 /// `httpEnvironment`: which environment to describe.

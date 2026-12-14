@@ -3393,6 +3393,8 @@ mod tests {
         let cancelled = || started.elapsed() > Duration::from_secs(300);
         let approval = ApprovalPolicy::default();
         let chat = ChatTurn {
+        chat_id: "http-bench",
+        kafka_waits: None,
             session,
             role: ChatRole::Api,
             kube: &KubeSetup::NotSet,

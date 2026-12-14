@@ -176,6 +176,10 @@ pub enum KafkaError {
     NotOpen { name: String, open: String },
     #[error("{count} connections open to the agent are named \"{name}\" — ask the user to rename one on the Kafka page")]
     SameName { name: String, count: usize },
+    #[error("no Kafka wait \"{0}\" — the id is the one op `wait` answered; op `waited` without `id` lists the waits")]
+    WaitUnknown(String),
+    #[error("waiting on Kafka is not available in this turn")]
+    WaitNone,
 }
 
 impl UiText for KafkaError {
@@ -188,6 +192,8 @@ impl UiText for KafkaError {
             Self::NoneOpen => "kafka.none_open",
             Self::NotOpen { .. } => "kafka.not_open",
             Self::SameName { .. } => "kafka.same_name",
+            Self::WaitUnknown(_) => "kafka.wait_unknown",
+            Self::WaitNone => "kafka.wait_none",
         }
     }
 
@@ -198,7 +204,8 @@ impl UiText for KafkaError {
             Self::Store(reason) | Self::Broker(reason) => vec![("reason", reason.clone())],
             Self::NotOpen { name, open } => vec![("name", name.clone()), ("open", open.clone())],
             Self::SameName { name, count } => vec![("name", name.clone()), ("count", count.to_string())],
-            Self::NoneOpen => Vec::new(),
+            Self::WaitUnknown(id) => vec![("id", id.clone())],
+            Self::NoneOpen | Self::WaitNone => Vec::new(),
         }
     }
 }
@@ -216,6 +223,8 @@ impl KafkaError {
             Self::NoneOpen,
             Self::NotOpen { name: "Local".into(), open: "Local, Staging".into() },
             Self::SameName { name: "Local".into(), count: 2 },
+            Self::WaitUnknown("w-1".into()),
+            Self::WaitNone,
         ]
     }
 }
@@ -878,6 +887,134 @@ fn render_fields(fields: &[ProtoField], depth: usize, out: &mut String) {
                 out.push_str(&format!("{indent}}}\n"));
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------- waiting
+
+/// A wait on a topic: a message with this key — or any, without one — landing
+/// after the wait began, or the wait's time running out (`docs/80-kafka.md`,
+/// K-10). Assigned, never subscribed: a wait leaves nothing in the cluster.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaitSpec {
+    pub topic: String,
+    /// Empty is every partition of the topic, up to [`MAX_READ_PARTITIONS`].
+    pub partitions: Vec<i32>,
+    /// Only a record with this key; `None` is any record.
+    pub key: Option<String>,
+}
+
+/// How long a wait lasts when the model does not say, and the longest it may.
+pub const WAIT_SECONDS: u32 = 30;
+pub const WAIT_SECONDS_MOST: u32 = 120;
+/// How long `op: waited` may hold a turn for a wait to end, at most.
+pub const WAITED_SECONDS_MOST: u32 = 600;
+
+/// The wait's own time: a timeout out of range is cut, not refused.
+pub fn wait_seconds(asked: Option<u32>) -> u32 {
+    asked.unwrap_or(WAIT_SECONDS).clamp(1, WAIT_SECONDS_MOST)
+}
+
+/// How long `op: waited` waits for a wait to end: none by default, at most
+/// [`WAITED_SECONDS_MOST`].
+pub fn waited_seconds(asked: Option<u32>) -> u32 {
+    asked.unwrap_or(0).min(WAITED_SECONDS_MOST)
+}
+
+/// A wait that has started: what the model is told at once, and what the
+/// transcript's card names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitStarted {
+    pub id: String,
+    pub topic: String,
+    pub key: Option<String>,
+    pub partitions: Vec<i32>,
+    /// Where each partition was when the wait began: `(partition, offset)` —
+    /// the first offset the wait can see.
+    pub starting: Vec<(i32, i64)>,
+    pub seconds: u32,
+}
+
+/// How a wait ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum WaitOutcome {
+    /// A record arrived: where it is, and the key it came with.
+    Arrived { partition: i32, offset: i64, key: Option<String> },
+    /// The time ran out and nothing came — an answer, not an error.
+    TimedOut,
+    /// The wait ended in a failure: the broker refused, the connection went.
+    Failed { reason: String },
+}
+
+/// A wait that ended, as the wake tells the chat and the record draws it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitEnded {
+    pub chat: String,
+    pub id: String,
+    pub topic: String,
+    pub key: Option<String>,
+    pub seconds: u32,
+    pub starting: Vec<(i32, i64)>,
+    pub outcome: WaitOutcome,
+}
+
+/// A wait as `op: waited` sees it: how it was started, and whether it ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaitSeen {
+    pub start: WaitStarted,
+    pub outcome: Option<WaitOutcome>,
+}
+
+/// The model read this wait's end itself (`op: waited`): nothing is to wake
+/// the chat about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaitRead {
+    pub chat: String,
+    pub id: String,
+}
+
+/// What a wait reports, as a background process does: its end, and the
+/// model's own reading of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WaitEvent {
+    Ended(WaitEnded),
+    Read(WaitRead),
+}
+
+/// Where a wait reports: the app, adapted in `commands/`.
+pub type WaitEventSink = std::sync::Arc<dyn Fn(WaitEvent) + Send + Sync>;
+
+/// The waits a chat started with `op: wait`. A trait, so the tool is tested
+/// without a broker or a thread.
+pub trait KafkaWaiters: Send + Sync {
+    /// Starts waiting on `connection` (a saved connection's id) and answers at
+    /// once, with the id and the offsets the wait can see from.
+    fn start(&self, chat: &str, connection: &str, spec: WaitSpec, seconds: u32) -> Result<WaitStarted, KafkaError>;
+    /// A wait of `chat` by id: how it was started, and its outcome once it
+    /// ended. Another chat's wait is not this chat's to see.
+    fn waited(&self, chat: &str, id: &str) -> Result<WaitSeen, KafkaError>;
+    /// Every wait `chat` started, oldest first.
+    fn list(&self, chat: &str) -> Vec<WaitSeen>;
+    /// The model read the end itself: no wake for it.
+    fn read(&self, chat: &str, id: &str);
+}
+
+#[cfg(test)]
+mod waiting_tests {
+    use super::*;
+
+    #[test]
+    fn a_wait_time_is_never_none_and_never_forever() {
+        assert_eq!(wait_seconds(None), WAIT_SECONDS);
+        assert_eq!(wait_seconds(Some(0)), 1, "none is zero seconds");
+        assert_eq!(wait_seconds(Some(5)), 5);
+        assert_eq!(wait_seconds(Some(9999)), WAIT_SECONDS_MOST, "the longest is the ceiling");
+        assert_eq!(waited_seconds(None), 0, "waited does not wait unless asked");
+        assert_eq!(waited_seconds(Some(9999)), WAITED_SECONDS_MOST);
+        assert_eq!(waited_seconds(Some(30)), 30);
     }
 }
 

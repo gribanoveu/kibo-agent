@@ -216,6 +216,13 @@ pub fn run() {
                 commands::processes::process_event_sink(app.handle(), std::sync::Arc::clone(&wake)),
                 runs,
             )));
+            // Kafka waits the agent started (`op: wait`): their end wakes the
+            // chat that started them, and stops with the feature or the app.
+            let kafka_clients = app.state::<std::sync::Arc<infra::kafka_client::KafkaClients>>().inner().clone();
+            app.manage(std::sync::Arc::new(infra::kafka_waiters::Waits::new(
+                kafka_clients,
+                commands::kafka::kafka_wait_sink(std::sync::Arc::clone(&wake)),
+            )));
             app.manage(wake);
             app.manage(offers);
             // The Assistant's board, for its `board` tool and the Board page.
