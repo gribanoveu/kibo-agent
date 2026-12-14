@@ -14,6 +14,12 @@
 .chat-empty .kibo-brand {
   height: calc(var(--fs-lg) * 2.6);
 }
+/* Puff dressed takes the wordmark's place at the wordmark's own size: its body is 40 of
+   the 56 units its box holds — the wardrobe needs the rest — so the box is 2.6 * 56 / 40. */
+.chat-empty .kibo-puff {
+  height: calc(var(--fs-lg) * 3.64);
+  width: auto;
+}
 /* The hour's greeting under the mark, as Chat mode's empty chat has it. */
 .chat-empty h2 {
   font-size: var(--fs-lg);

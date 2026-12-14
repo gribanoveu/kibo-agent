@@ -7,6 +7,9 @@ import { ContextMeter } from "./ContextMeter";
 import { ProviderBalance } from "./ProviderBalance";
 import { Transcript } from "./ChatPanel";
 import { KiboBrand } from "./KiboBrand";
+import { KiboPuff } from "./KiboPuff";
+import { usePet } from "../lib/pet";
+import { useGaze, watchCaret } from "../lib/petGaze";
 import { matches } from "../lib/shortcuts";
 import { greetingsAt, pickSuggestions } from "../lib/chatSuggestions";
 import type { ChatRoleId } from "../lib/plainChat";
@@ -118,6 +121,11 @@ export function PlainChat({
   // `key` is what keeps one chat's attached pictures off the next one's.
   const attachments = useAttachments(boxTakesPictures(imagesEnabled, chat.role), draftKey);
   const input = useRef<HTMLTextAreaElement>(null);
+  // The pet on the new chat screen looks where this box's caret is (`lib/petGaze`).
+  useEffect(() => {
+    const field = input.current;
+    return field ? watchCaret(field) : undefined;
+  }, []);
   /** The role chips, so an arrow can put the focus on the one it picked. */
   const rolesRef = useRef<HTMLDivElement>(null);
   // The box measures itself on every change of the text, so there is nothing to tell it.
@@ -180,6 +188,8 @@ export function PlainChat({
     if (pointed) input.current?.focus();
   }, [pointed]);
   useT();
+  const pet = usePet();
+  const gaze = useGaze();
   const role = chat.roles.find((r) => r.id === chat.role);
   const speaker = role ? roleName(role.id, role.name) : t("ui.plain.assistant");
   // The box fits what is in it, wherever it came from.
@@ -347,7 +357,7 @@ export function PlainChat({
           empty={
             empty ? (
               <div className="plain-welcome">
-                <KiboBrand />
+                {pet.on ? <KiboPuff size={120} look={pet.look} gaze={gaze} /> : <KiboBrand />}
                 <h2>{t(greeting)}</h2>
               </div>
             ) : undefined
