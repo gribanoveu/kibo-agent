@@ -34,10 +34,11 @@
 .plain-welcome .kibo-brand {
   height: calc(var(--fs-lg) * 2.6);
 }
-/* Puff dressed takes the wordmark's place at the wordmark's own size: its body is 40 of
-   the 56 units its box holds — the wardrobe needs the rest — so the box is 2.6 * 56 / 40. */
+/* Puff dressed takes the wordmark's place and stands bigger than it: the puff is 40 of
+   the 56 units its box holds — the wardrobe needs the rest — so a box of 5 × fs-lg
+   draws it about 3.6 × fs-lg tall, half again the wordmark's own 2.6. */
 .plain-welcome .kibo-puff {
-  height: calc(var(--fs-lg) * 3.64);
+  height: calc(var(--fs-lg) * 5);
   width: auto;
 }
 /* As in the agent's empty chat: the logo, then the greeting. */
