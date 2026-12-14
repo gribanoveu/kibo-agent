@@ -40,7 +40,6 @@ describe("the pet's page", () => {
     // The other drawers' pieces are put away.
     expect(screen.queryByRole("button", { name: "Smile" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Ears" })).toBeNull();
-    expect(screen.getByText("9 days with Kibo")).toBeTruthy();
   });
 
   test("another drawer opens on a click and shows its own pieces, with the days they open", () => {
@@ -157,10 +156,10 @@ describe("the pet's page", () => {
     }
   });
 
-  test("the days line takes Russian's own forms", () => {
+  test("the days take Russian's own forms in a locked tile's hint", () => {
     applyLanguage("russian");
     const { unmount } = render(<PetPage />);
-    expect(screen.getByText("9 дней с Kibo")).toBeTruthy();
+    expect(chip("Lilac").title).toBe("Откроется на 14-й день · 9 дней с Kibo");
     unmount();
     applyLanguage("auto", "en-US");
   });

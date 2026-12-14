@@ -36,10 +36,10 @@ const inDrawer = (drawer: Drawer): Piece[] =>
 
 /**
  * The pet's page (`docs/81-pet-poof.md`), in the spirit of a mobile game's
- * wardrobe: the stage on top with Puff, the days, the Original and the switch,
- * and under it a drawer row of the wardrobe — one drawer open at a time as
- * tiles, each a tap that picks it or a lock with the day it opens. A piece the
- * days have not opened is still shown, dimmed, and a click on it changes nothing.
+ * wardrobe: the stage on top with Puff and the Original beside the switch, and
+ * under it a drawer row of the wardrobe — one drawer open at a time as tiles,
+ * each a tap that picks it or a lock with the day it opens. A piece the days
+ * have not opened is still shown, dimmed, and a click on it changes nothing.
  */
 export function PetPage() {
   useT();
@@ -109,10 +109,7 @@ export function PetPage() {
   return (
     <Page title={t("ui.pet.title")}>
       <div className="pet-page">
-        <h2 className="pet-heading">{t("ui.pet.heading")}</h2>
-
         <section className="pet-stage">
-          <span className="pet-days-badge">{t("ui.pet.days" as PluralBase, { count: days ?? 0 })}</span>
           <KiboPuff size={210} look={pet.look} className="pet-portrait" />
           <div className="pet-stage-controls">
             <label className="pet-toggle">
