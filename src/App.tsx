@@ -22,7 +22,7 @@ import { McpConfigDialog } from "./components/McpConfigDialog";
 import { HooksConfigDialog } from "./components/HooksConfigDialog";
 import { PanelResizeHandle } from "./components/PanelResizeHandle";
 import { Columns } from "./components/Columns";
-import { pagesShown, type PageDef } from "./components/pages";
+import { pagesOpenable, pagesShown, type PageDef } from "./components/pages";
 import { useFeatures } from "./hooks/useFeatures";
 import { usePages } from "./hooks/usePages";
 import { useDocks } from "./hooks/useDocks";
@@ -112,8 +112,9 @@ export default function App() {
   const ide = agentMode && ideLayout;
   // A sidebar page in the chat's place; picking a mode or a chat leaves it.
   const features = useFeatures();
+  // Listed in the sidebar's row of pages; the menu's own items open hidden ones (the pet's) by id.
   const pages = pagesShown(features.isOn);
-  const { onPage, pageItem, keptPages, openPage, leavePage } = usePages(ide, pages);
+  const { onPage, pageItem, keptPages, openPage, leavePage } = usePages(ide, pagesOpenable(features.isOn));
   // Before Chat mode: a new chat starts at the kubeconfig picked last.
   const kube = useKubeconfigs();
   const llm = useLlmSettings();

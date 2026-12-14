@@ -5,7 +5,7 @@ mock.module("@tauri-apps/plugin-opener", () => ({ openUrl: async (url: string) =
 mock.module("@tauri-apps/api/app", () => ({ getVersion: async () => "9.9.9-1" }));
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { Sidebar, type UpdateAbout } from "../components/Sidebar";
-import { PAGES, pagesShown } from "../components/pages";
+import { PAGES, pagesOpenable, pagesShown } from "../components/pages";
 import type { ChatGroup, ChatSummary } from "../lib/savedChats";
 import { IS_MAC } from "../lib/shortcuts";
 import type { ChatActivity } from "../types";
@@ -617,7 +617,7 @@ describe("pages", () => {
 
   test("sit under the modes, and the open one is lit instead of the mode", () => {
     const { unmount } = views(null);
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Agent", "Chat", "Catalog", "Artifacts", "Puff the pet"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Agent", "Chat", "Catalog", "Artifacts"]);
     expect(selected()).toEqual(["Agent"]);
     unmount();
     views("catalog");
@@ -626,7 +626,7 @@ describe("pages", () => {
 
   test("a feature's page is listed only while the feature is on", () => {
     views(null, {}, true);
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Agent", "Chat", "Catalog", "Board", "Artifacts", "Puff the pet"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Agent", "Chat", "Catalog", "Board", "Artifacts"]);
   });
 
   test("open by id, and a mode is still picked from one", () => {
@@ -635,6 +635,14 @@ describe("pages", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Catalog" }));
     fireEvent.click(screen.getByRole("tab", { name: "Agent" }));
     expect(calls).toEqual(["catalog", "agent"]);
+  });
+
+  test("Puff's page is not in the row of pages — the user menu's item opens it by id", () => {
+    expect(pagesShown(() => true).some((page) => page.id === "pet")).toBe(false);
+    // Still openable, hidden or not, by the page's own id.
+    expect(pagesOpenable(() => true).some((page) => page.id === "pet")).toBe(true);
+    // And a hidden page is not a feature's: turning features off leaves it openable.
+    expect(pagesOpenable(() => false).some((page) => page.id === "pet")).toBe(true);
   });
 
   /// A page changes what is right of the sidebar, not the sidebar.
