@@ -27,6 +27,7 @@ tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
+html-escape = "0.2.15"
 ignore = "0.4.33"
 regex = "1.13.1"
 globset = "0.4.20"

@@ -3308,6 +3308,7 @@ dependencies = [
  "futures-util",
  "git2",
  "globset",
+ "html-escape",
  "http",
  "ignore",
  "image",
