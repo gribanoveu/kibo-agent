@@ -183,7 +183,7 @@ impl Kind {
 
 // Use URL separators on every OS. Reject escapes rather than risk interpreting
 // the same specifier differently in the graph and in the browser.
-fn relative_module(path: &str, specifier: &str) -> Option<String> {
+pub(crate) fn relative_module(path: &str, specifier: &str) -> Option<String> {
     if !specifier.starts_with("./") && !specifier.starts_with("../") {
         return None;
     }

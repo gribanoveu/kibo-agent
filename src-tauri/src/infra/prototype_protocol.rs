@@ -7,6 +7,7 @@
 //! /lib/<file>                          the bundled libraries
 //! /<chat id>/files/<path>              the chat's working folder
 //! /<chat id>/versions/<n>/<path>       a presented version
+//! A virtual `.kibo-frame-<id>` beside canvas.json mounts that frame.
 //! ```
 //!
 //! What a page served here may do is [`CSP`], sent with every response, and
@@ -19,6 +20,8 @@ use std::path::{Path, PathBuf};
 use percent_encoding::percent_decode_str;
 use tauri::http::Response;
 
+use crate::domain::prototype::canvas::{relative_module, Canvas, Kind, Source};
+use crate::infra::jsx_modules::{self, Target};
 use crate::infra::prototype_store;
 
 pub const SCHEME: &str = "artifact";
@@ -57,14 +60,125 @@ const LIBS: &str = "prototype-libs";
 
 /// The response to a request for `path`, the URI's path as it came.
 pub fn respond(roots: &Roots, path: &str) -> Response<Vec<u8>> {
-    match resolve(roots, path).and_then(|file| fs::read(&file).ok().map(|bytes| (file, bytes))) {
-        Some((file, bytes)) => {
-            let mime = mime(&file);
-            let bytes = if mime.starts_with("text/html") { with_panel_scripts(bytes) } else { bytes };
-            response(200, mime, bytes)
+    segments(path)
+        .and_then(|parts| serve(roots, &parts))
+        .unwrap_or_else(|| response(404, "text/plain; charset=utf-8", b"not found".to_vec()))
+}
+
+const JS: &str = "text/javascript; charset=utf-8";
+
+fn serve(roots: &Roots, parts: &[String]) -> Option<Response<Vec<u8>>> {
+    let (root, relative) = split_root(roots, parts)?;
+    let chat = parts.first()?.as_str() != "lib";
+    if chat {
+        if let [name] = relative {
+            if let Some(id) = name.strip_prefix(".kibo-frame-").filter(|id| !id.contains('.')) {
+                return frame_page(&root, id);
+            }
+            if let Some(id) = name.strip_prefix(".kibo-error-").filter(|id| !id.contains('.')) {
+                let (_, module) = frame_module(&root, id)?;
+                let reason = serde_json::Value::from(import_error(&root, module));
+                return Some(response(200, JS, format!("export default {reason};").into_bytes()));
+            }
         }
-        None => response(404, "text/plain; charset=utf-8", b"not found".to_vec()),
     }
+
+    let file = inside(&root, relative)?;
+    let bytes = fs::read(&file).ok()?;
+    if chat && relative.last()?.ends_with(".jsx") {
+        let path = relative.join("/");
+        let js = match std::str::from_utf8(&bytes) {
+            Ok(source) => jsx_modules::prepare(&path, source, Target::Preview)
+                .and_then(|module| module.translate(&path, source))
+                .unwrap_or_else(|error| error_module(&error.to_string())),
+            Err(_) => error_module(&format!("{path}: invalid UTF-8")),
+        };
+        return Some(response(200, JS, js.into_bytes()));
+    }
+    let mime = mime(&file);
+    let bytes = if mime.starts_with("text/html") { with_panel_scripts(bytes) } else { bytes };
+    Some(response(200, mime, bytes))
+}
+
+// Keep the default binding so the entry import links before evaluation throws.
+fn error_module(message: &str) -> String {
+    format!("throw new Error({});\nexport default null;", serde_json::Value::from(message))
+}
+
+// A broken named import fails during module linking, before the throwing
+// module can run. Only on a failed load, recover its original JSX diagnostic.
+fn import_error(root: &Path, entry: String) -> Option<String> {
+    let mut pending = vec![entry];
+    let mut seen = std::collections::HashSet::new();
+    while let Some(path) = pending.pop() {
+        if !seen.insert(path.clone()) {
+            continue;
+        }
+        let Some(file) = inside(root, &segments(&path)?) else {
+            return Some(format!("{path}: module not found"));
+        };
+        let Ok(source) = fs::read_to_string(file) else {
+            return Some(format!("{path}: cannot read JSX module as UTF-8"));
+        };
+        let prepared = match jsx_modules::prepare(&path, &source, Target::Preview) {
+            Ok(module) => module,
+            Err(error) => return Some(error.to_string()),
+        };
+        if let Err(error) = prepared.translate(&path, &source) {
+            return Some(error.to_string());
+        }
+        pending.extend(prepared.links.imports.iter().filter_map(|s| relative_module(&path, s)));
+    }
+    None
+}
+
+fn frame_module(root: &Path, id: &str) -> Option<(Kind, String)> {
+    let json = fs::read_to_string(inside(root, &["canvas.json".into()])?).ok()?;
+    let canvas = Canvas::read(Some(&json), None).ok()??;
+    let frame = canvas.frames.into_iter().find(|frame| frame.id == id)?;
+    let Source::Module(module) = frame.source else { return None };
+    // Only the path derived from the validated frame id goes into the import.
+    if !inside(root, &segments(&module)?)?.is_file() {
+        return None;
+    }
+    Some((canvas.kind, module))
+}
+
+fn frame_page(root: &Path, id: &str) -> Option<Response<Vec<u8>>> {
+    let (kind, module) = frame_module(root, id)?;
+    let theme = inside(root, &["theme.css".into()])
+        .and_then(|file| fs::read_to_string(file).ok())
+        .unwrap_or_default();
+    // CSS is data, even when it contains a closing style or script tag.
+    let theme = serde_json::Value::from(theme).to_string().replace('<', "\\u003c");
+    let (top, bottom) = if kind == Kind::Mobile { (47, 34) } else { (0, 0) };
+    let deck = kind == Kind::Deck;
+    let events = include_str!("prototype_frame.js");
+    let page = format!(r#"<!doctype html><html><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script type="importmap">{{"imports":{{
+  "react":"/lib/react.js","react-dom/client":"/lib/react-dom-client.js",
+  "react/jsx-runtime":"/lib/react-jsx-runtime.js","lucide-react":"/lib/lucide-react.js"
+}}}}</script>
+<style>:root{{--safe-top:{top}px;--safe-bottom:{bottom}px}}html,body,#root{{height:100%;margin:0}}</style>
+<style id="theme" type="text/tailwindcss"></style>
+<script>document.getElementById("theme").textContent={theme};</script>
+<script src="/lib/tailwind.js"></script>
+</head><body><div id="root"></div>
+<script type="module">
+import {{ createElement }} from "react";
+import {{ createRoot }} from "react-dom/client";
+{events}
+const onUncaughtError = connectFrame(window, {deck});
+import("./{module}").then(({{default: Frame}}) => {{
+  createRoot(document.getElementById("root"), {{ onUncaughtError }}).render(createElement(Frame));
+}}, async error => {{
+  const reason = await import("./.kibo-error-{id}").then(m => m.default, () => null);
+  onUncaughtError(reason || error);
+}});
+</script></body></html>"#);
+    Some(response(200, "text/html; charset=utf-8", with_panel_scripts(page.into_bytes())))
 }
 
 /// What the Preview panel adds to a page, both talking only to the window the
@@ -127,28 +241,43 @@ pub(crate) fn resolve(roots: &Roots, path: &str) -> Option<PathBuf> {
 /// The file the decoded `segments` of a path name, if it is one under its
 /// root: `["lib", name…]` or `[chat id, "files" | "versions", n, name…]`.
 pub(crate) fn file(roots: &Roots, segments: &[String]) -> Option<PathBuf> {
-    let (first, rest) = segments.split_first()?;
-    let (root, rest) = if first == "lib" {
-        (roots.libs.clone()?, rest)
-    } else {
-        let chat = prototype_store::chat_dir(roots.app_dir.as_deref()?, first)?;
-        match rest.split_first()? {
-            (kind, rest) if kind == "files" => (chat.join("files"), rest),
-            (kind, rest) if kind == "versions" => {
-                let (n, rest) = rest.split_first()?;
-                (chat.join("versions").join(n), rest)
+    let (root, rest) = split_root(roots, segments)?;
+    inside(&root, rest)
+}
+
+fn split_root<'a>(roots: &Roots, parts: &'a [String]) -> Option<(PathBuf, &'a [String])> {
+    let (first, rest) = parts.split_first()?;
+    if first == "lib" {
+        return Some((roots.libs.as_ref()?.canonicalize().ok()?, rest));
+    }
+    let app = roots.app_dir.as_deref()?.canonicalize().ok()?;
+    let chat = prototype_store::chat_dir(&app, first)?;
+    let (root, rest) = match rest.split_first()? {
+        (kind, rest) if kind == "files" => (chat.join("files"), rest),
+        (kind, rest) if kind == "versions" => {
+            let (n, rest) = rest.split_first()?;
+            if !n.bytes().all(|b| b.is_ascii_digit()) || n.parse::<u32>().ok()? == 0 {
+                return None;
             }
-            _ => return None,
+            (chat.join("versions").join(n), rest)
         }
+        _ => return None,
     };
-    // The one check that keeps a path in its root, canonical on both sides:
-    // `..` in any spelling — `%2e%2e`, `..%2f`, a backslash on Windows — and a
-    // symlink pointing out all resolve out of it, and are refused. What stays
-    // inside is the chat's own; a directory or a name that is not there fails
-    // to read.
-    let root = root.canonicalize().ok()?;
-    let file = rest.iter().fold(root.clone(), |path, segment| path.join(segment)).canonicalize().ok()?;
-    file.starts_with(&root).then_some(file)
+    // A symlink replacing the folder itself must not redefine the allowed root.
+    (root.canonicalize().ok()? == root).then_some((root, rest))
+}
+
+fn inside(root: &Path, rest: &[String]) -> Option<PathBuf> {
+    // Both chat and library roots have already been canonicalized by split_root.
+    let mut path = root.to_path_buf();
+    for part in rest {
+        if matches!(part.as_str(), "" | "." | "..") || part.contains(['/', '\\']) {
+            return None;
+        }
+        path.push(part);
+    }
+    let file = path.canonicalize().ok()?;
+    file.starts_with(root).then_some(file)
 }
 
 /// The path's segments, percent-decoded: a page names `my page.html` as
@@ -163,7 +292,7 @@ fn segments(path: &str) -> Option<Vec<String>> {
 pub(crate) fn mime(file: &Path) -> &'static str {
     match file.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
         Some("html" | "htm") => "text/html; charset=utf-8",
-        Some("js" | "mjs") => "text/javascript; charset=utf-8",
+        Some("js" | "mjs") => JS,
         Some("css") => "text/css; charset=utf-8",
         Some("json" | "map") => "application/json",
         Some("txt" | "md") => "text/plain; charset=utf-8",
@@ -383,5 +512,181 @@ mod tests {
                  and once its report holds, set PROBED here and the versions in docs/31-prototype-role.md"
             );
         }
+    }
+
+    fn canvas(root: &Path, kind: &str, id: &str) {
+        fs::create_dir_all(root.join("frames")).unwrap();
+        fs::write(root.join("canvas.json"), serde_json::json!({
+            "kind":kind, "frames":[{"id":id, "title":"Test"}]
+        }).to_string()).unwrap();
+        fs::write(root.join("frames").join(format!("{id}.jsx")),
+            format!("export default () => <div>{id}</div>")).unwrap();
+    }
+
+    #[test]
+    fn frame_shell_and_imports_stay_with_the_requested_version() {
+        let (roots, base) = roots("frame-version");
+        let chat = base.join("prototypes").join(ID);
+        canvas(&chat.join("files"), "mobile", "now");
+        canvas(&chat.join("versions/1"), "deck", "then");
+        fs::write(chat.join("files/theme.css"), "@theme { --color-now: red; }").unwrap();
+        fs::write(chat.join("versions/1/theme.css"), "@theme { --color-then: blue; }").unwrap();
+
+        for (dir, id, other, top, bottom, deck) in [
+            ("files", "now", "then", 47, 34, false),
+            ("versions/1", "then", "now", 0, 0, true),
+        ] {
+            let at = |name: &str| respond(&roots, &format!("/{ID}/{dir}/{name}"));
+            let shell = at(&format!(".kibo-frame-{id}"));
+            assert_eq!(shell.status(), 200);
+            assert_eq!(shell.headers()["Content-Type"], "text/html; charset=utf-8");
+            let html = body(&shell);
+            assert!(html.starts_with(&format!("<!doctype html><html><head>{PANEL_SCRIPTS}")));
+            assert!(html.contains(&format!("import(\"./frames/{id}.jsx\")")));
+            assert!(html.contains(&format!("--safe-top:{top}px;--safe-bottom:{bottom}px")));
+            assert!(html.contains(&format!("connectFrame(window, {deck})")));
+            assert!(html.contains("onUncaughtError") && html.contains("createElement(Frame)"));
+            assert!(html.contains(&format!("--color-{id}")) && !html.contains(&format!("--color-{other}")));
+            assert!(html.contains("/lib/tailwind.js") && !html.contains("babel"));
+            let map = html.split_once("<script type=\"importmap\">").unwrap().1.split_once("</script>").unwrap().0;
+            let map: serde_json::Value = serde_json::from_str(map).unwrap();
+            assert_eq!(map["imports"]["react/jsx-runtime"], "/lib/react-jsx-runtime.js");
+            assert_eq!(map["imports"]["react-dom/client"], "/lib/react-dom-client.js");
+            assert_eq!(map["imports"]["lucide-react"], "/lib/lucide-react.js");
+            assert_eq!(map["imports"]["react"], "/lib/react.js");
+            assert_eq!(at(&format!(".kibo-frame-{other}")).status(), 404);
+
+            let module = at(&format!("frames/{id}.jsx"));
+            assert_eq!(module.status(), 200);
+            assert_eq!(module.headers()["Content-Type"], "text/javascript; charset=utf-8");
+            assert!(body(&module).contains("react/jsx-runtime"));
+            assert!(body(&module).contains(&format!("frames/{id}.jsx:1:22")));
+            assert!(!body(&module).contains("<div>"));
+            for response in [&shell, &module] {
+                assert_eq!(response.headers()["Content-Security-Policy"], CSP);
+                assert_eq!(response.headers()["Access-Control-Allow-Origin"], "*");
+                assert_eq!(response.headers()["X-Content-Type-Options"], "nosniff");
+                assert_eq!(response.headers()["Cache-Control"], "no-store");
+            }
+        }
+    }
+
+    #[test]
+    fn frame_needs_a_declared_module_and_treats_the_theme_as_data() {
+        let (roots, base) = roots("frame-theme");
+        let files = base.join("prototypes").join(ID).join("files");
+        let at = |id: &str| respond(&roots, &format!("/{ID}/files/.kibo-frame-{id}"));
+        assert_eq!(at("home").status(), 404);
+        canvas(&files, "web", "home");
+        assert_eq!(at("home").status(), 200);
+        fs::write(files.join("theme.css"), "/* </script><script>unexpected()</script> */").unwrap();
+        let shell = at("home");
+        assert_eq!(shell.status(), 200);
+        assert!(body(&shell).contains("unexpected()"));
+        assert!(!body(&shell).contains("<script>unexpected()"));
+        fs::write(files.join("frames/other.jsx"), "export default 0").unwrap();
+        assert_eq!(at("other").status(), 404);
+        fs::remove_file(files.join("frames/home.jsx")).unwrap();
+        assert_eq!(at("home").status(), 404);
+        fs::write(files.join("canvas.json"), "{").unwrap();
+        assert_eq!(at("other").status(), 404);
+    }
+
+    #[test]
+    fn a_bad_component_is_a_throwing_module_with_a_relative_diagnostic() {
+        let (roots, base) = roots("frame-error");
+        let files = base.join("prototypes").join(ID).join("files");
+        fs::create_dir(files.join("components")).unwrap();
+        let component = files.join("components/card.jsx");
+        let get = || respond(&roots, &format!("/{ID}/files/components/card.jsx"));
+        for bad in ["const a = ;", "const a = 1; const a = 2;"] {
+            fs::write(&component, bad).unwrap();
+            let module = get();
+            assert_eq!(module.status(), 200);
+            assert_eq!(module.headers()["Content-Type"], JS);
+            let message = body(&module).strip_prefix("throw new Error(").unwrap()
+                .strip_suffix(");\nexport default null;").unwrap();
+            let message: String = serde_json::from_str(message).unwrap();
+            assert!(message.starts_with("components/card.jsx:1:"), "{message}");
+        }
+        fs::write(&component, [0xff]).unwrap();
+        assert!(body(&get()).contains("invalid UTF-8"));
+        fs::write(&component, "export const Card = () => <article/>").unwrap();
+        assert!(body(&get()).contains("components/card.jsx:1:"));
+        assert!(body(&get()).contains("data-kibo-src"));
+        assert!(!body(&get()).contains("throw new Error"));
+    }
+
+    #[test]
+    fn jsx_and_virtual_frames_cannot_change_roots() {
+        let (roots, base) = roots("frame-paths");
+        let chat = base.join("prototypes").join(ID);
+        canvas(&chat.join("files"), "web", "home");
+        canvas(&chat.join("versions/1"), "web", "old");
+        for name in ["0", "latest", "+1", "4294967296"] {
+            canvas(&chat.join("versions").join(name), "web", "old");
+            let path = format!("/{ID}/versions/{name}/.kibo-frame-old");
+            assert_eq!(respond(&roots, &path).status(), 404, "{path}");
+        }
+        fs::write(chat.join("secret.jsx"), "export default 1").unwrap();
+        for path in [
+            "files/../secret.jsx", "files/%2e%2e%2fsecret.jsx", "files/frames/../frames/home.jsx",
+            "versions/1/../../secret.jsx", "versions/%2e%2e/secret.jsx",
+            "versions/..%2ffiles/.kibo-frame-home", "versions/1/.kibo-frame-..%2fhome",
+            "files/.kibo-frame-home%22", "files/.kibo-frame-home/extra",
+        ] {
+            assert_eq!(respond(&roots, &format!("/{ID}/{path}")).status(), 404, "{path}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_cannot_supply_a_frame_or_its_module_from_outside() {
+        use std::os::unix::fs::symlink;
+        let (roots, base) = roots("frame-links");
+        let chat = base.join("prototypes").join(ID);
+        canvas(&chat.join("files"), "web", "home");
+        canvas(&chat.join("versions/1"), "web", "home");
+        let at = |path: &str| respond(&roots, &format!("/{ID}/{path}"));
+        fs::remove_file(chat.join("files/frames/home.jsx")).unwrap();
+        symlink(chat.join("versions/1/frames/home.jsx"), chat.join("files/frames/home.jsx")).unwrap();
+        assert_eq!(at("files/frames/home.jsx").status(), 404);
+        assert_eq!(at("files/.kibo-frame-home").status(), 404);
+        symlink(chat.join("versions/1"), chat.join("versions/2")).unwrap();
+        assert_eq!(at("versions/2/frames/home.jsx").status(), 404);
+        assert_eq!(at("versions/2/.kibo-frame-home").status(), 404);
+    }
+
+    #[test]
+    fn legacy_html_with_the_frame_prefix_is_still_a_page() {
+        let (roots, base) = roots("frame-legacy");
+        let files = base.join("prototypes").join(ID).join("files");
+        for name in [".kibo-frame-home.html", ".kibo-error-home.htm"] {
+            fs::write(files.join(name), "old").unwrap();
+            assert_eq!(served(&respond(&roots, &format!("/{ID}/files/{name}"))), "old");
+        }
+    }
+
+    #[test]
+    fn a_named_import_failure_reports_the_original_component_error() {
+        let (roots, base) = roots("frame-named-error");
+        let files = base.join("prototypes").join(ID).join("files");
+        canvas(&files, "web", "home");
+        fs::create_dir(files.join("components")).unwrap();
+        fs::write(files.join("frames/home.jsx"),
+            "import { Card } from '../components/ui.jsx'; export default () => <Card/>;").unwrap();
+        fs::write(files.join("components/ui.jsx"), "export {Card} from './card.jsx';").unwrap();
+        let card = files.join("components/card.jsx");
+        fs::write(&card, "export const Card = ;").unwrap();
+        let shell = respond(&roots, &format!("/{ID}/files/.kibo-frame-home"));
+        assert!(body(&shell).contains("import(\"./.kibo-error-home\")"));
+        let error = || respond(&roots, &format!("/{ID}/files/.kibo-error-home"));
+        assert!(body(&error()).contains("components/card.jsx:1:"));
+        fs::write(&card, "const x=1; const x=2;").unwrap();
+        assert!(body(&error()).contains("components/card.jsx:1:"));
+        fs::remove_file(&card).unwrap();
+        assert!(body(&error()).contains("components/card.jsx: module not found"));
+        fs::write(&card, "import './ui.jsx'; export const Card = () => <b/>").unwrap();
+        assert_eq!(body(&error()), "export default null;");
     }
 }
