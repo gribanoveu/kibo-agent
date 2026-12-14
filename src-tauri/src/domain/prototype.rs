@@ -2,6 +2,8 @@
 //! did, the pictures the user put in it, what it says about itself, and what
 //! can go wrong with it.
 
+pub mod canvas;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
