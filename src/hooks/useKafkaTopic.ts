@@ -64,17 +64,18 @@ export function useKafkaTopic({ connection, topic }: { connection: string; topic
   }, [connection, topic.name, count]);
 
   // A live read ends with the tab: nothing is left looking at a cluster the
-  // window no longer shows. The flag is cleared on every mount: `StrictMode`
-  // mounts, cleans up and mounts again, and a flag left set would answer
-  // "the tab went" over a tab that is right here — the start's own answer
-  // stops the read the moment it arrives.
-  useEffect(() => {
-    gone.current = false;
-    return () => {
+  // window no longer shows. The flag is set here and consulted once, when a
+  // start comes home; `live` clears it before asking, so a flag left over
+  // from an earlier mount — `StrictMode` mounts, cleans up and mounts again,
+  // and a hot update re-renders without mounting at all — cannot answer
+  // "the tab went" over a tab that is right here.
+  useEffect(
+    () => () => {
       gone.current = true;
       if (liveId.current) void kafkaLiveStop(liveId.current);
-    };
-  }, []);
+    },
+    [],
+  );
 
   /** Ends the live read, if one runs: its window goes with it. */
   const stopLive = useCallback(async () => {
@@ -92,6 +93,8 @@ export function useKafkaTopic({ connection, topic }: { connection: string; topic
    */
   const live = async () => {
     if (living || starting) return;
+    // This mount is here and asking: what an earlier cleanup said is not about it.
+    gone.current = false;
     setSent(null);
     setError(null);
     setOpened(null);
