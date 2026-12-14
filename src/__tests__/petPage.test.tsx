@@ -159,7 +159,7 @@ describe("the pet's page", () => {
   test("the days take Russian's own forms in a locked tile's hint", () => {
     applyLanguage("russian");
     const { unmount } = render(<PetPage />);
-    expect(chip("Lilac").title).toBe("Откроется на 14-й день · 9 дней с Kibo");
+    expect(chip("Сирень").title).toBe("Откроется на 14-й день · 9 дней с Kibo");
     unmount();
     applyLanguage("auto", "en-US");
   });
