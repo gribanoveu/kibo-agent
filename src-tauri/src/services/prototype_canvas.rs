@@ -49,12 +49,11 @@ fn view(files: &Path, version: Option<u32>, legacy: Option<Legacy>) -> Result<Vi
     let mut view = match inspect(&root)? {
         Some(view) => view,
         None => {
-            // Historical pages come from the transcript. The manifest is
-            // overwritten on every present, including after a migration.
-            let canvas = if version.is_some() {
-                legacy.map(|page| Canvas::html(page.path, page.title))
-            } else {
-                store::manifest(files)?.map(|m| Canvas::html(m.page, m.title))
+            // A restore replaces files but leaves the last present in the manifest.
+            let canvas = match legacy {
+                Some(page) => Some(Canvas::html(page.path, page.title)),
+                None if version.is_none() => store::manifest(files)?.map(|m| Canvas::html(m.page, m.title)),
+                None => None,
             };
             let Some(canvas) = canvas else {
                 return Ok(View::default());
@@ -147,6 +146,8 @@ pub(crate) fn inspect(root: &Path) -> Result<Option<View>, PrototypeError> {
         }
     }
     let Some(canvas) = canvas else {
+        let (_, imports) = crate::domain::prototype::canvas::import_graph(&modules, None);
+        errors.extend(imports.into_iter().map(|e| e.to_string()));
         return Ok(Some(View {
             errors,
             ..View::default()
@@ -221,6 +222,13 @@ mod tests {
         let saved = view(&files, Some(1), Some(page)).unwrap();
         assert_eq!(saved.frames[0].path, "old.html");
         assert_eq!(saved.frames[0].title, "Old");
+        fs::write(files.join("canvas.json"), "{}").unwrap();
+        store::write_manifest(&files, &Manifest::presented(None, "Canvas", ".kibo-frame-a", 2, "now")).unwrap();
+        crate::services::prototype_versions::restore(&files, 1).unwrap();
+        let old = || Legacy { title: "Old".into(), path: "old.html".into() };
+        assert_eq!(view(&files, None, Some(old())).unwrap().frames[0].path, "old.html");
+        fs::remove_file(files.with_file_name("prototype.json")).unwrap();
+        assert_eq!(view(&files, None, Some(old())).unwrap().frames[0].path, "old.html");
     }
 
     #[cfg(unix)]
@@ -240,5 +248,19 @@ mod tests {
         symlink(base.join("outside"), files.with_file_name("layout.json")).unwrap();
         assert!(store::save_layout(&files, &Layout::new()).is_err());
         assert!(store::layout(&files).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn prototype_a_lossy_name_never_resolves_to_another_file() {
+        use std::os::unix::{ffi::OsStrExt, fs::symlink};
+        let base = crate::testing::temp_dir("lossy");
+        let files = base.join("prototypes/chat/files");
+        fs::create_dir_all(&files).unwrap();
+        fs::write(files.join("canvas.json"), "{}").unwrap();
+        fs::write(files.join(std::ffi::OsStr::from_bytes(b"\xff.jsx")), "").unwrap();
+        fs::write(base.join("outside"), "const = ;").unwrap();
+        symlink(base.join("outside"), files.join("\u{fffd}.jsx")).unwrap();
+        assert!(matches!(view(&files, None, None), Err(PrototypeError::Io { .. })));
     }
 }

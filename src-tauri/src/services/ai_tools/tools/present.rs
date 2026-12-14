@@ -178,7 +178,7 @@ mod tests {
         let (scope, files) = chat("canvas-errors");
         fs::create_dir(files.join("frames")).unwrap();
         fs::write(files.join("canvas.json"), r#"{"kind":"web","frames":[{"id":"a","title":"A"},{"id":"b","title":"B"}]}"#).unwrap();
-        fs::write(files.join("frames/a.jsx"), "import './gone.jsx'; export const A = <a data-goto='oops'/>").unwrap();
+        fs::write(files.join("frames/a.jsx"), "import 'vue'; import './gone.jsx'; export const A = <a data-goto='oops'/>").unwrap();
         fs::write(files.join("unused.jsx"), "const a=1; const a=2;").unwrap();
         fs::write(files.join("bad.jsx"), "const = ;").unwrap();
         let call = PresentArgs { title: "Site".into(), id: Some("absent".into()), ..Default::default() };
@@ -189,6 +189,7 @@ mod tests {
         fs::write(files.join("canvas.json"), "{").unwrap();
         let reason = present(&scope, &args("index.html", "Site")).unwrap_err().to_string();
         assert!(reason.contains("canvas.json") && reason.contains("bad.jsx:1:"), "{reason}");
+        assert!(reason.contains("vue") && reason.contains("gone.jsx"), "{reason}");
         assert_eq!(prototype_store::latest(&files).unwrap(), None);
         assert!(prototype_store::manifest(&files).unwrap().is_none());
     }

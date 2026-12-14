@@ -207,6 +207,37 @@ pub(crate) fn relative_module(path: &str, specifier: &str) -> Option<String> {
     specifier.ends_with(".jsx").then_some(resolved)
 }
 
+/// Import validation does not depend on a readable canvas.json.
+pub(crate) fn import_graph<'a>(
+    modules: &'a BTreeMap<String, Module>,
+    style: Option<&str>,
+) -> (BTreeMap<&'a String, Vec<String>>, Vec<LinkError>) {
+    let mut errors = Vec::new();
+    let mut graph = BTreeMap::new();
+    for (path, module) in modules {
+        let mut imports = Vec::new();
+        for specifier in &module.imports {
+            if matches!(specifier.as_str(), "react" | "lucide-react")
+                || Some(specifier.as_str()) == style
+            {
+                continue;
+            }
+            match relative_module(path, specifier) {
+                Some(target) if modules.contains_key(&target) => imports.push(target),
+                Some(target) => {
+                    errors.push(LinkError::MissingModule { path: path.clone(), target })
+                }
+                None => errors.push(LinkError::InvalidImport {
+                    path: path.clone(),
+                    specifier: specifier.clone(),
+                }),
+            }
+        }
+        graph.insert(path, imports);
+    }
+    (graph, errors)
+}
+
 impl Canvas {
     /// Resolve every import once, including unused components. A shared
     /// component contributes its links independently to each importing frame.
@@ -216,27 +247,8 @@ impl Canvas {
         style: Option<&str>,
     ) -> Result<BTreeSet<Edge>, Vec<LinkError>> {
         let ids: HashSet<_> = self.frames.iter().map(|f| f.id.as_str()).collect();
-        let mut errors = Vec::new();
-        let mut graph = BTreeMap::new();
+        let (graph, mut errors) = import_graph(modules, style);
         for (path, module) in modules {
-            let mut imports = Vec::new();
-            for specifier in &module.imports {
-                if matches!(specifier.as_str(), "react" | "lucide-react")
-                    || Some(specifier.as_str()) == style
-                {
-                    continue;
-                }
-                match relative_module(path, specifier) {
-                    Some(target) if modules.contains_key(&target) => imports.push(target),
-                    Some(target) => {
-                        errors.push(LinkError::MissingModule { path: path.clone(), target })
-                    }
-                    None => errors.push(LinkError::InvalidImport {
-                        path: path.clone(),
-                        specifier: specifier.clone(),
-                    }),
-                }
-            }
             if self.kind != Kind::Deck {
                 for target in &module.gotos {
                     if !ids.contains(target.as_str()) {
@@ -247,7 +259,6 @@ impl Canvas {
                     }
                 }
             }
-            graph.insert(path, imports);
         }
 
         let mut edges = BTreeSet::new();

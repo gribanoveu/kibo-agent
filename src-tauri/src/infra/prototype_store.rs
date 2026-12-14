@@ -243,7 +243,9 @@ pub fn listing(files: &Path) -> Result<Vec<(String, u64)>, PrototypeError> {
             let entry = entry.map_err(|source| io(dir, source))?;
             let path = entry.path();
             let kind = entry.file_type().map_err(|source| io(&path, source))?;
-            let name = entry.file_name().to_string_lossy().into_owned();
+            let name = entry.file_name().into_string().map_err(|_| {
+                io(&path, std::io::Error::new(std::io::ErrorKind::InvalidData, "file name is not UTF-8"))
+            })?;
             let inside = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
             if kind.is_dir() {
                 walk(&path, &inside, out)?;

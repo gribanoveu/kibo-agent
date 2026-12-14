@@ -520,11 +520,13 @@ test("canvas reads the working copy or the historical page and saves chat-wide p
   const page = { path: "old.html", title: "Old" };
   const layout = { menu: { x: -40.5, y: 120 } };
   await prototypeCanvas("chat");
-  await prototypeCanvas("chat", { ...page, version: 3 });
+  await prototypeCanvas("chat", 3, page);
+  await prototypeCanvas("chat", null, page);
   await savePrototypeLayout("chat", layout);
   expect(canvasCalls).toEqual([
     { command: "prototype_canvas", args: { chatId: "chat", version: null, legacy: null } },
     { command: "prototype_canvas", args: { chatId: "chat", version: 3, legacy: page } },
+    { command: "prototype_canvas", args: { chatId: "chat", version: null, legacy: page } },
     { command: "prototype_layout_save", args: { chatId: "chat", layout } },
   ]);
   const result = { result: "presented", version: 4, title: "Site", path: ".kibo-frame-menu", focus: "menu" };

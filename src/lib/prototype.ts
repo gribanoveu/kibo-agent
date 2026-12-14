@@ -27,11 +27,11 @@ export type PrototypeCanvas = {
   errors: string[];
 };
 
-/** A saved HTML version gets its original page from the transcript. */
-export function prototypeCanvas(chatId: string, saved?: Presented): Promise<PrototypeCanvas> {
+/** The transcript also identifies the working page after a restore. */
+export function prototypeCanvas(chatId: string, version: number | null = null, page?: Pick<Presented, "path" | "title">): Promise<PrototypeCanvas> {
   requireBackend();
-  const legacy = saved ? { path: saved.path, title: saved.title } : null;
-  return invoke<PrototypeCanvas>("prototype_canvas", { chatId, version: saved?.version ?? null, legacy });
+  const legacy = page ? { path: page.path, title: page.title } : null;
+  return invoke<PrototypeCanvas>("prototype_canvas", { chatId, version, legacy });
 }
 
 export function savePrototypeLayout(chatId: string, layout: CanvasLayout): Promise<void> {
