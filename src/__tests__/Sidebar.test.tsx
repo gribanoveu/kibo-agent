@@ -25,6 +25,7 @@ type Handlers = {
   remove?: (id: string) => void;
   select?: (id: string) => void;
   toggleTheme?: () => void;
+  page?: (id: string) => void;
 };
 
 const sidebar = (
@@ -41,7 +42,7 @@ const sidebar = (
       onMode={() => {}}
       pages={PAGES}
       page={null}
-      onPage={() => {}}
+      onPage={(id) => on.page?.(id)}
       sections={[{ path: null, chats: rows }]}
       groups={groups}
       activeChat={null}
@@ -564,6 +565,18 @@ describe("about", () => {
   });
 });
 
+/// Puff lives on its own page (`docs/81-pet-poof.md`): the menu's item beside About
+/// opens it, the same page the list of pages opens.
+describe("Puff the pet", () => {
+  test("the user menu's item opens the pet page", () => {
+    const pages: string[] = [];
+    sidebar({ page: (id) => pages.push(id) });
+    fireEvent.click(screen.getByRole("button", { name: /Kibo Agent/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Puff the pet" }));
+    expect(pages).toEqual(["pet"]);
+  });
+});
+
 describe("pages", () => {
   const views = (page: "catalog" | null, on: { mode?: (m: string) => void; page?: (p: string) => void } = {}, board = false) =>
     render(
@@ -593,7 +606,7 @@ describe("pages", () => {
 
   test("sit under the modes, and the open one is lit instead of the mode", () => {
     const { unmount } = views(null);
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Agent", "Chat", "Catalog", "Artifacts"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Agent", "Chat", "Catalog", "Artifacts", "Puff the pet"]);
     expect(selected()).toEqual(["Agent"]);
     unmount();
     views("catalog");
@@ -602,7 +615,7 @@ describe("pages", () => {
 
   test("a feature's page is listed only while the feature is on", () => {
     views(null, {}, true);
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Agent", "Chat", "Catalog", "Board", "Artifacts"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Agent", "Chat", "Catalog", "Board", "Artifacts", "Puff the pet"]);
   });
 
   test("open by id, and a mode is still picked from one", () => {

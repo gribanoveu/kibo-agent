@@ -1,0 +1,81 @@
+/* The pet's page: the portrait beside its words, the wardrobe under them. */
+.pet-page {
+  max-width: 640px;
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.pet-hero {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+.pet-portrait {
+  flex: none;
+  width: 168px;
+  height: 168px;
+}
+.pet-hero-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.pet-hero h2 {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.pet-days {
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+}
+.pet-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fs-md);
+}
+.pet-group h3 {
+  margin-bottom: 8px;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--text-dim);
+}
+.pet-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pet-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel-soft);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-md);
+  cursor: pointer;
+}
+.pet-chip:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+.pet-chip.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.pet-chip:disabled {
+  cursor: default;
+  color: var(--text-faint);
+  opacity: 0.55;
+}
+.pet-swatch {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}

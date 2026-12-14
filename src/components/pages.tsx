@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
-import { AudioLines, Database, FolderOpen, Globe, SquareKanban, Store } from "lucide-react";
+import { AudioLines, Database, FolderOpen, Globe, PawPrint, SquareKanban, Store } from "lucide-react";
 import { ArtifactsPage } from "./ArtifactsPage";
 import { BoardPage } from "./BoardPage";
 import { CatalogPage } from "./CatalogPage";
 import { HttpPage } from "./HttpPage";
 import { MeetingsPage } from "./MeetingsPage";
 import { MongoPage } from "./MongoPage";
+import { PetPage } from "./PetPage";
 import type { AsideTab } from "../types";
 import type { MessageKey } from "../lib/i18n";
 import "./pages.css";
@@ -56,6 +57,9 @@ export const PAGES = [
   { id: "http", label: "ui.page.http", title: "ui.page.http.title", icon: Globe, dock: false, feature: "http-client", Component: HttpPage },
   { id: "mongodb", label: "ui.page.mongodb", title: "ui.page.mongodb.title", icon: Database, dock: false, feature: "mongodb", keep: true, Component: MongoPage },
   { id: "artifacts", label: "ui.page.artifacts", title: "ui.page.artifacts.title", icon: FolderOpen, dock: false, Component: ArtifactsPage },
+  /* Puff's page is no feature's: it is always there, on from the first launch and absent from the
+     Catalog — the pet itself has its switch on the page (`docs/81-pet-poof.md`). */
+  { id: "pet", label: "ui.page.pet", title: "ui.page.pet.title", icon: PawPrint, dock: false, Component: PetPage },
 ] as const satisfies readonly PageDef[];
 
 export type PageId = (typeof PAGES)[number]["id"];

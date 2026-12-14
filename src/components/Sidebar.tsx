@@ -22,6 +22,7 @@ import {
   MessageSquare,
   MessagesSquare,
   Moon,
+  PawPrint,
   Pencil,
   Pin,
   PinOff,
@@ -775,6 +776,20 @@ export function Sidebar({
                   <Keyboard size={14} />
                 </span>
                 {t("ui.shell.shortcuts")}
+              </button>
+              <button
+                className="user-menu-item"
+                role="menuitem"
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onPage("pet");
+                }}
+              >
+                <span className="ico">
+                  <PawPrint size={14} />
+                </span>
+                {t("ui.shell.pet")}
               </button>
               <button
                 className="user-menu-item"
