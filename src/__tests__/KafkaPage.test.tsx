@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { useKafka } from "../hooks/useKafka";
 import { useKafkaTopic } from "../hooks/useKafkaTopic";
 import { KafkaPage } from "../components/KafkaPage";
@@ -43,8 +43,6 @@ let calls: Call[] = [];
 let refuseList = false;
 let refuseTopics = false;
 let refuseSave = false;
-let refuseCheck = false;
-let refuseGroups = false;
 const liveChannels: { onmessage: ((batch: unknown) => void) | null }[] = [];
 let refuseProduce = false;
 let producePartition = 0;
@@ -70,27 +68,12 @@ mock.module("@tauri-apps/api/core", () => ({
         return refuseList ? Promise.reject("could not read kafka_connections.enc") : Promise.resolve(connections);
       case "kafka_connection_save":
         return refuseSave ? Promise.reject("kafka_connections.enc could not be sealed") : Promise.resolve(connections);
-      case "kafka_groups":
-        if (refuseGroups) return Promise.reject("the groups: broker refused");
-        return Promise.resolve({
-          total: 21,
-          unreadBrokers: 1,
-          groups: [
-            { name: "probe-group", state: "Stable", members: 2, lagsRead: true, totalLag: 12, lags: [
-              { group: "probe-group", topic: "orders", partition: 0, committed: 88, latest: 100, lag: 12 },
-              { group: "probe-group", topic: "orders", partition: 1, committed: null, latest: 40, lag: null },
-            ] },
-            { name: "late-group", state: "Empty", members: 0, lagsRead: false, totalLag: null, lags: [] },
-          ],
-        });
       case "kafka_live_start":
         return holdLiveStart ? new Promise<string>((resolve) => heldLive.push(resolve)) : Promise.resolve("live-1");
       case "kafka_live_stop":
         return Promise.resolve(null);
       case "kafka_connection_delete":
         return Promise.resolve([]);
-      case "kafka_connection_check":
-        return refuseCheck ? Promise.reject("the check: broker refused") : Promise.resolve("broker-1:9092 · Kafka 4.4.0");
       case "kafka_topics":
         return refuseTopics ? Promise.reject("the topics: no answer in 15s") : Promise.resolve({ topics: [topic], total: 240 });
       case "kafka_topic":
@@ -136,8 +119,6 @@ afterEach(() => {
   refuseList = false;
   refuseTopics = false;
   refuseSave = false;
-  refuseCheck = false;
-  refuseGroups = false;
   refuseProduce = false;
   producePartition = 0;
   liveChannels.length = 0;
@@ -148,12 +129,6 @@ afterEach(() => {
 });
 
 const sent = (command: string) => calls.filter((call) => call.command === command);
-
-/** Picks an item from a connection's own "⋮" menu in the tree. */
-const pick = (connection: string, item: string) => {
-  fireEvent.click(within(screen.getByRole("group", { name: connection })).getByRole("button", { name: "Connection actions" }));
-  fireEvent.click(screen.getByRole("option", { name: item }));
-};
 
 describe("the Kafka page", () => {
   test("lists the saved connections and the topics of the open one", async () => {
@@ -167,7 +142,7 @@ describe("the Kafka page", () => {
     render(<KafkaPage />);
     await screen.findByRole("heading", { name: "prod" });
 
-    fireEvent.click(screen.getByRole("button", { name: "New connection" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connection" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: " stage " } });
     fireEvent.change(screen.getByLabelText("Brokers"), { target: { value: " stage-1:9092 " } });
     fireEvent.click(screen.getByLabelText("Read-only"));
@@ -196,7 +171,7 @@ describe("the Kafka page", () => {
     render(<KafkaPage />);
     await screen.findByRole("heading", { name: "prod" });
 
-    fireEvent.click(screen.getByRole("button", { name: "New connection" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connection" }));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "stage" } });
     fireEvent.change(screen.getByLabelText("Brokers"), { target: { value: "stage-1:9092" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -210,7 +185,7 @@ describe("the Kafka page", () => {
     render(<KafkaPage />);
     await screen.findByRole("heading", { name: "prod" });
 
-    fireEvent.click(screen.getByRole("button", { name: "New connection" }));
+    fireEvent.click(screen.getByRole("button", { name: "Connection" }));
     const save = () => screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
     expect(save().disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "stage" } });
@@ -273,7 +248,7 @@ describe("the Kafka page", () => {
     expect(screen.getByLabelText("Message 0/2")).toBeTruthy();
   });
 
-  test("the topics turn a page at a time, and the pager says where they are", async () => {
+  test("the topics turn a page at a time, and the buttons say where they are", async () => {
     render(<KafkaPage />);
     await screen.findByText("orders");
     expect(screen.getByText(/240 topics — 1–1 shown/)).toBeTruthy();
@@ -390,11 +365,10 @@ describe("the Kafka page", () => {
     const { result } = renderHook(() => useKafka());
     await waitFor(() => expect(result.current.selected).toBe("c1"));
     await act(() => result.current.openTopic("orders"));
-    expect(result.current.opened.map((detail) => detail.topic.name)).toEqual(["orders"]);
-    expect(result.current.active).toBe("orders");
+    expect(result.current.detail?.topic.name).toBe("orders");
     await act(() => result.current.remove("c2"));
     expect(result.current.selected).toBe("c1");
-    expect(result.current.active).toBe("orders");
+    expect(result.current.detail?.topic.name).toBe("orders");
   });
 
   test("a tick lands in the table, and a read that ends says why and lets go", async () => {
@@ -418,25 +392,6 @@ describe("the Kafka page", () => {
     expect((screen.getByRole("button", { name: "Live" }) as HTMLButtonElement).getAttribute("aria-pressed")).toBe("false");
   });
 
-  test("a cluster's groups show their lag, and say when it was not read", async () => {
-    render(<KafkaPage />);
-    await screen.findByText("orders");
-    fireEvent.click(screen.getByRole("tab", { name: "Consumer groups" }));
-    expect(screen.getByRole("tab", { name: "Consumer groups" }).getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByRole("tab", { name: "Topics" }).getAttribute("aria-selected")).toBe("false");
-
-    expect(await screen.findByText("probe-group")).toBeTruthy();
-    expect(sent("kafka_groups")[0].args.connection).toBe("c1");
-    expect(screen.getByText(/1 broker did not answer/)).toBeTruthy();
-    expect(screen.getByText("not read")).toBeTruthy();
-
-    fireEvent.click(screen.getByText("probe-group"));
-    // The opened group: the committed end of a partition, and the one without
-    // a commit shown as such rather than as zero.
-    expect(await screen.findByText("88")).toBeTruthy();
-    expect(screen.getByText("no commit")).toBeTruthy();
-  });
-
   test("the refresh asks the broker once, and the next read keeps the cache", async () => {
     render(<KafkaPage />);
     await screen.findByText("orders");
@@ -448,20 +403,17 @@ describe("the Kafka page", () => {
     await waitFor(() => expect(sent("kafka_topics").some((call) => call.args.name === "or" && call.args.refresh === false)).toBe(true));
   });
 
-  test("saving an edited connection asks the cluster again and closes its topics", async () => {
+  test("saving an edited connection asks the cluster again", async () => {
     render(<KafkaPage />);
-    fireEvent.click(await screen.findByText("orders"));
-    expect(await screen.findByRole("tab", { name: "orders" })).toBeTruthy();
+    await screen.findByRole("heading", { name: "prod" });
     const before = sent("kafka_topics").length;
 
-    pick("prod", "Edit");
+    fireEvent.click(screen.getByTitle("Change this connection"));
     fireEvent.change(screen.getByLabelText("Brokers"), { target: { value: "broker-9:9092" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    // Other brokers are another cluster: the list on screen and the tabs of
-    // its topics are not its.
+    // Other brokers are another cluster: the list on screen is not its.
     await waitFor(() => expect(sent("kafka_topics").length).toBeGreaterThan(before));
-    expect(screen.queryByRole("tab", { name: "orders" })).toBeNull();
   });
 
   test("a record sent where this window cannot show it says so", async () => {
@@ -544,165 +496,6 @@ describe("the Kafka page", () => {
     expect(kept[kept.length - 1].offset).toBe(599);
   });
 
-  /// The connections stand in the side column, one row each: the one open is
-  /// marked, and everything about a connection is on its own row.
-  test("the connections stand in a list, and the one clicked is the one open", async () => {
-    render(<KafkaPage />);
-    await screen.findByRole("group", { name: "prod" });
-    const rowFor = (name: string) => within(screen.getByRole("group", { name })).getByRole("button", { name });
-    expect(rowFor("prod").getAttribute("aria-current")).toBe("true");
-
-    fireEvent.click(rowFor("reports"));
-    expect(await screen.findByRole("heading", { name: "reports" })).toBeTruthy();
-    await waitFor(() => expect(sent("kafka_topics").some((call) => call.args.connection === "c2")).toBe(true));
-    expect(rowFor("reports").getAttribute("aria-current")).toBe("true");
-    expect(rowFor("prod").getAttribute("aria-current")).toBeNull();
-    // The topics on the right are the new connection's, from its first page.
-    expect(sent("kafka_topics").at(-1)?.args.connection).toBe("c2");
-    expect(sent("kafka_topics").at(-1)?.args.page).toBe(0);
-  });
-
-  /// Another cluster: the topic opened on the first is not its tab, and the
-  /// page turned on the first is not where the second one starts.
-  test("another connection closes the opened topics and starts the list over", async () => {
-    render(<KafkaPage />);
-    fireEvent.click(await screen.findByText("orders"));
-    expect(await screen.findByRole("tab", { name: "orders" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: "Topics" }));
-    fireEvent.click(screen.getByRole("button", { name: "Next ›" }));
-    await waitFor(() => expect(sent("kafka_topics").some((call) => call.args.page === 1)).toBe(true));
-
-    fireEvent.click(within(screen.getByRole("group", { name: "reports" })).getByRole("button", { name: "reports" }));
-    await waitFor(() => expect(sent("kafka_topics").at(-1)?.args.connection).toBe("c2"));
-    expect(screen.queryByRole("tab", { name: "orders" })).toBeNull();
-    expect(sent("kafka_topics").at(-1)?.args.page).toBe(0);
-  });
-
-  /// A row's menu acts on that row's connection: the open one is another.
-  test("another connection's menu acts on it, not on the one open", async () => {
-    render(<KafkaPage />);
-    await screen.findByRole("group", { name: "reports" });
-
-    pick("reports", "Test");
-    await waitFor(() => expect(sent("kafka_connection_check")[0].args.id).toBe("c2"));
-    expect(within(screen.getByRole("group", { name: "reports" })).getByRole("status").textContent).toContain("Kafka 4.4.0");
-
-    pick("reports", "Edit");
-    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("reports");
-    expect((screen.getByLabelText("Brokers") as HTMLInputElement).value).toBe("broker-2:9092");
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-
-    pick("reports", "Delete");
-    expect(screen.getByText(/and the password saved with it/).textContent).toContain("reports");
-  });
-
-  test("the menu's Test asks the broker, and its answer stands under the row", async () => {
-    render(<KafkaPage />);
-    await screen.findByRole("group", { name: "prod" });
-
-    pick("prod", "Test");
-    expect(await screen.findByText(/Kafka 4\.4\.0/)).toBeTruthy();
-    expect(sent("kafka_connection_check")[0].args.id).toBe("c1");
-    const prod = screen.getByRole("group", { name: "prod" });
-    expect(within(prod).getByRole("status").textContent).toContain("Kafka 4.4.0");
-    // Another row's answer does not stand under this one.
-    expect(within(screen.getByRole("group", { name: "reports" })).queryByRole("status")).toBeNull();
-  });
-
-  test("a broker that does not answer is a failure under its row, not a status", async () => {
-    refuseCheck = true;
-    render(<KafkaPage />);
-    await screen.findByRole("group", { name: "prod" });
-
-    pick("prod", "Test");
-    const answered = await within(screen.getByRole("group", { name: "prod" })).findByRole("alert");
-    expect(answered.textContent).toContain("broker refused");
-  });
-
-  test("the menu's Delete asks first, and an emptied page says there is nothing left", async () => {
-    render(<KafkaPage />);
-    await screen.findByRole("group", { name: "prod" });
-
-    pick("prod", "Delete");
-    expect(screen.getByText("Delete this connection?")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(sent("kafka_connection_delete")).toHaveLength(0);
-
-    pick("prod", "Delete");
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(sent("kafka_connection_delete")[0].args.id).toBe("c1"));
-    expect(await screen.findByText(/No connections yet/)).toBeTruthy();
-  });
-
-  test("an opened topic is a tab beside the connection's views, and closing it comes back", async () => {
-    render(<KafkaPage />);
-    fireEvent.click(await screen.findByText("orders"));
-
-    const tab = (name: string) => screen.getByRole("tab", { name });
-    expect(await screen.findByRole("tab", { name: "orders" })).toBeTruthy();
-    expect(tab("orders").getAttribute("aria-selected")).toBe("true");
-    expect(tab("Topics").getAttribute("aria-selected")).toBe("false");
-
-    // The connection's own view comes in front without closing the topic, and
-    // the topic's panel goes out of sight with its own tabs.
-    expect(screen.getByRole("tab", { name: /Messages/ })).toBeTruthy();
-    fireEvent.click(tab("Topics"));
-    expect(tab("Topics").getAttribute("aria-selected")).toBe("true");
-    expect(tab("orders").getAttribute("aria-selected")).toBe("false");
-    expect(screen.queryByRole("tab", { name: /Messages/ })).toBeNull();
-
-    fireEvent.click(tab("orders"));
-    expect(screen.getByRole("tab", { name: /Messages/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Close orders" }));
-    expect(screen.queryByRole("tab", { name: "orders" })).toBeNull();
-    expect(tab("Topics").getAttribute("aria-selected")).toBe("true");
-
-    // Opened again it is one tab; opened once more while it is already a tab,
-    // still one — it comes to the front of its own.
-    fireEvent.click(await screen.findByRole("button", { name: "orders" }));
-    expect(await screen.findByRole("tab", { name: "orders" })).toBeTruthy();
-    fireEvent.click(tab("Topics"));
-    const reads = sent("kafka_topic").length;
-    fireEvent.click(screen.getByRole("button", { name: "orders" }));
-    await waitFor(() => expect(tab("orders").getAttribute("aria-selected")).toBe("true"));
-    expect(screen.getAllByRole("tab", { name: "orders" })).toHaveLength(1);
-    // The open tab comes to the front; the broker is not asked for it again.
-    expect(sent("kafka_topic")).toHaveLength(reads);
-  });
-
-  /// The row of the connection already open is not a new selection: a click
-  /// that lands on it leaves its tabs and its search where they are.
-  test("clicking the open connection's row again keeps its tabs and its search", async () => {
-    render(<KafkaPage />);
-    fireEvent.click(await screen.findByText("orders"));
-    expect(await screen.findByRole("tab", { name: "orders" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: "Topics" }));
-    fireEvent.change(screen.getByLabelText("Find a topic"), { target: { value: "ord" } });
-
-    const before = sent("kafka_topics").length;
-    fireEvent.click(within(screen.getByRole("group", { name: "prod" })).getByRole("button", { name: "prod" }));
-    expect(screen.getByRole("tab", { name: "orders" })).toBeTruthy();
-    expect((screen.getByLabelText("Find a topic") as HTMLInputElement).value).toBe("ord");
-    // And the list is not asked for again under the same name.
-    expect(sent("kafka_topics").some((call) => call.args.name === null && call.args.page === 0 && sent("kafka_topics").indexOf(call) >= before)).toBe(false);
-  });
-
-  /// Groups that could not be read are said, not shown as an empty cluster —
-  /// and they can be read again from the view they live in.
-  test("a broker that will not answer for the groups says so, and they can be read again", async () => {
-    refuseGroups = true;
-    render(<KafkaPage />);
-    await screen.findByText("orders");
-    fireEvent.click(screen.getByRole("tab", { name: "Consumer groups" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("the groups: broker refused");
-    expect(screen.queryByText("probe-group")).toBeNull();
-
-    refuseGroups = false;
-    fireEvent.click(screen.getByRole("button", { name: "Read the groups again" }));
-    expect(await screen.findByText("probe-group")).toBeTruthy();
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
-
   test("a broker that answers nothing is an error, not an empty cluster", async () => {
     refuseTopics = true;
     render(<KafkaPage />);
@@ -714,7 +507,7 @@ describe("the Kafka page", () => {
     render(<KafkaPage />);
     await screen.findByRole("heading", { name: "prod" });
 
-    pick("prod", "Edit");
+    fireEvent.click(screen.getByTitle("Change this connection"));
     fireEvent.click(screen.getByLabelText("TLS"));
     fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(sent("kafka_connection_save")).toHaveLength(1));
@@ -727,7 +520,7 @@ describe("the Kafka page", () => {
     render(<KafkaPage />);
     await screen.findByRole("heading", { name: "prod" });
 
-    pick("prod", "Edit");
+    fireEvent.click(screen.getByTitle("Change this connection"));
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("prod");
     fireEvent.change(screen.getByLabelText("CA file"), { target: { value: "  " } });
     fireEvent.click(screen.getByText("Save"));

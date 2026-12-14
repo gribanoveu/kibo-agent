@@ -2,10 +2,9 @@
 
 ## Unreleased
 
-- 2026-12-13 The Kafka page reads in the window's language: every text of the page is in the catalog, with a count's forms — a topic's partitions, records and the cluster's groups — and a failure arrives as a code the window translates, a broker's own words kept as the value they are. The Catalog card's name, line and description come from the catalog by the feature's id too, as every other feature's do
+- 2026-12-13 The Kafka page reads in the window's language: every text of the page is in the catalog, with a count's forms — a topic's partitions and records — and a failure arrives as a code the window translates, a broker's own words kept as the value they are. The Catalog card's name, line and description come from the catalog by the feature's id too, as every other feature's do
 - 2026-12-13 The Kafka feature sits where the tool surface and the window's texts have moved since it was written: its tool lives in `domain/tools/` with the rest and its commands answer with `UiError` carrying `KafkaError`'s own codes, while the plan is `docs/80-kafka.md` — the number `54` belongs to another document now
 - 2026-11-11 Kafka: an edited connection asks the cluster again, a refresh asks the broker once, and a failed save says why where you pressed Save
-- 2026-11-11 See a Kafka cluster's consumer groups with their lag, partition by partition, and what a group has not committed
 - 2026-11-11 Follow a Kafka topic live: the messages that arrive land in the table as they happen, without a consumer group
 - 2026-11-11 Refresh a Kafka cluster's topic list by hand, so a topic made a moment ago appears now instead of at the end of the cache's two minutes
 - 2026-11-11 Send a message to a Kafka topic from its page: a key, headers and a text value, at a partition of your choice or wherever the producer puts it, with the partition and offset it landed at

@@ -20,7 +20,7 @@ use krafka::Kafka;
 
 use crate::sync::lock;
 use crate::domain::kafka::{
-    fresh, is_consumer_group, key_is, live_tick, quota, reached_end, scan_over, scan_time, starting, ConfigView, Connection, GroupList, GroupView, KafkaError, LagView, LiveBatch, LiveSink, LiveSpec, Message,
+    fresh, key_is, live_tick, quota, reached_end, scan_over, scan_time, starting, ConfigView, Connection, KafkaError, LiveBatch, LiveSink, LiveSpec, Message,
     MessagePage, PartitionView, ProduceSpec, Produced, ReadPage, ReadSpec, SaslMechanism, ScanPage, ScanSpec, TopicView, LIVE_PER_TICK, LIVE_TICK, MAX_READ_COUNT, MAX_READ_PARTITIONS,
 };
 
@@ -529,72 +529,6 @@ fn message(record: krafka::consumer::ConsumerRecord) -> Message {
 fn broke(e: krafka::error::KrafkaError) -> KafkaError {
     KafkaError::Broker(e.to_string())
 }
-/// How many groups one answer lists, and how many of them get their lag read:
-/// a group's lag is two calls of its own, and a cluster with hundreds of them
-/// is not something one page waits for.
-pub const MAX_GROUPS: usize = 100;
-pub const MAX_LAG_GROUPS: usize = 20;
-
-/// The consumer groups of a cluster, with their state, members and lag. A group
-/// past [`MAX_LAG_GROUPS`] keeps its state and members and says nothing about
-/// lag — which is not the same as having none.
-pub fn groups(clients: &KafkaClients, connection: &Connection) -> Result<GroupList, KafkaError> {
-    let kafka = clients.kafka(connection)?;
-    let admin = kafka.admin();
-    let listed = within("the groups", admin.list_consumer_groups(Default::default()))?;
-
-    // One answer per broker. A broker that did not answer takes its groups with
-    // it, so how many did is part of the answer rather than a silence.
-    let mut unread_brokers = 0usize;
-    let mut names: Vec<String> = Vec::new();
-    for (_, listed) in listed {
-        match listed {
-            Ok(listed) => names.extend(listed.into_iter().filter(|group| is_consumer_group(&group.protocol_type)).map(|group| group.group_id)),
-            Err(_) => unread_brokers += 1,
-        }
-    }
-    names.sort();
-    names.dedup();
-    let total = names.len();
-    names.truncate(MAX_GROUPS);
-    // The alphabet picks which groups get a lag: it is the only order a list
-    // read from several brokers has, and a page shows the first page of it.
-    let with_lag = names.len().min(MAX_LAG_GROUPS);
-
-    let described = within("the groups", admin.describe_consumer_groups(names.clone(), Default::default()))?;
-    let mut views: Vec<GroupView> = Vec::new();
-    for (at, name) in names.iter().enumerate() {
-        let description = described.get(name).and_then(|described| described.as_ref().ok());
-        let state = description.map(|description| description.state.clone()).unwrap_or_else(|| "Unknown".into());
-        let members = description.map_or(0, |description| description.members.len());
-
-        // A group whose lag the broker would not give keeps its state and
-        // members: one coordinator in a rebalance is not the other groups' fault.
-        let (lags_read, lags) = if at >= with_lag {
-            (false, Vec::new())
-        } else {
-            match within("the lag", admin.consumer_group_lag(name.clone(), Default::default())) {
-                Ok(answered) => {
-                    let mut lags: Vec<LagView> = answered
-                        .into_iter()
-                        // A partition the broker would not answer for is left
-                        // out: `latest: 0` would read as an empty partition,
-                        // which is a different thing from no data.
-                        .filter_map(|(partition, answered)| {
-                            answered.ok().map(|lag| LagView::new(name, &partition.topic, partition.partition, lag.committed_offset, lag.end_offset))
-                        })
-                        .collect();
-                    lags.sort_by(|a, b| (a.topic.as_str(), a.partition).cmp(&(b.topic.as_str(), b.partition)));
-                    (true, lags)
-                }
-                Err(_) => (false, Vec::new()),
-            }
-        };
-        views.push(GroupView::new(name.clone(), state, members, lags_read, lags));
-    }
-    Ok(GroupList { groups: views, total, unread_brokers })
-}
-
 /// Reads a topic live, without a group: `assign` on the chosen partitions,
 /// seeked to the end or to `from`, and a batch per tick for as long as `stop`
 /// is false.
@@ -830,12 +764,6 @@ mod tests {
         // topic, so an offset can be asked for without a partition list. The run
         // leaves that record behind — the topic is the fixture's, not the test's.
         let listed = names(&clients, &connection).unwrap();
-        if listed.iter().any(|name| name == "orders") {
-            let views = groups(&clients, &connection).unwrap();
-            let probe = views.groups.iter().find(|group| group.name == "probe-group").expect("the fixture's group is listed");
-            assert!(probe.lags_read && probe.lags.iter().any(|lag| lag.committed.is_some()), "the fixture's group committed: {probe:?}");
-            assert_eq!(views.total, views.groups.len());
-        }
         if !listed.iter().any(|name| name == "payments") {
             eprintln!("the live half of kafka_client is skipped: no payments topic to write to");
             return;

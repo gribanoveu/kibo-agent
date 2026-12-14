@@ -3,7 +3,7 @@
 //! `infra::kafka_client`; the store is `infra::kafka_store`. What is decided
 //! here is how much one answer carries and in what order.
 
-use crate::domain::kafka::{page, Connection, ConnectionView, GroupList, KafkaError, KafkaServers, LiveSink, LiveSpec, MessagePage, ProduceSpec, Produced, ReadPage, ReadSpec, ScanPage, ScanSpec, TopicDetail, TopicList, TopicView};
+use crate::domain::kafka::{page, Connection, ConnectionView, KafkaError, KafkaServers, LiveSink, LiveSpec, MessagePage, ProduceSpec, Produced, ReadPage, ReadSpec, ScanPage, ScanSpec, TopicDetail, TopicList, TopicView};
 use crate::infra::kafka_client::{self, KafkaClients};
 use crate::infra::kafka_store;
 use crate::sync::lock;
@@ -137,12 +137,6 @@ impl KafkaLive {
     fn flag(&self, id: &str) -> Option<Arc<AtomicBool>> {
         lock(&self.running).get(id).cloned()
     }
-}
-
-/// The cluster's consumer groups, with their lag.
-pub fn groups(clients: &KafkaClients, id: &str) -> Result<GroupList, KafkaError> {
-    let connection = kafka_store::get(id)?;
-    kafka_client::groups(clients, &connection)
 }
 
 /// A live read started from the window: the connection is read here, so the

@@ -507,81 +507,6 @@ pub struct ReadPage {
     pub more: bool,
 }
 
-/// One partition's share of a group's lag.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LagView {
-    pub group: String,
-    pub topic: String,
-    pub partition: i32,
-    /// The group's committed offset; `None` when it never committed here.
-    pub committed: Option<i64>,
-    pub latest: i64,
-    /// `latest - committed`, never negative. Kafka's own lag is the same
-    /// number; a partition without a commit has no lag to speak of, and shows
-    /// as no data rather than as zero.
-    pub lag: Option<i64>,
-}
-
-/// Whether a listed group is one this page shows: a consumer group, or one
-/// with no protocol of its own — an offset-only group looks like that, and its
-/// lag is real. A `connect` or a `transactional` group has no lag to speak of.
-pub fn is_consumer_group(protocol_type: &str) -> bool {
-    protocol_type.is_empty() || protocol_type == "consumer"
-}
-
-/// A cluster's groups as one answer carries them: what was read, how many
-/// there are in all, and how many brokers would not answer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GroupList {
-    pub groups: Vec<GroupView>,
-    /// Groups the cluster listed, before the answer's ceiling.
-    pub total: usize,
-    /// Brokers that did not answer: their groups are missing from this list,
-    /// not absent from the cluster.
-    pub unread_brokers: usize,
-}
-
-/// A consumer group as one answer carries it: its state, how many members hold
-/// it, and the lag of every partition it committed on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GroupView {
-    pub name: String,
-    /// `Stable`, `Empty`, `PreparingRebalance`, … as the broker words it.
-    pub state: String,
-    pub members: usize,
-    /// Whether the lag was read for this group: past the page's ceiling it is
-    /// not, and `total_lag: None` then means "not asked", not "no commits".
-    pub lags_read: bool,
-    pub lags: Vec<LagView>,
-    /// The lag over the partitions that have one; `None` when none does — a
-    /// group that never committed has no lag to speak of, and a zero here would
-    /// read as "caught up".
-    pub total_lag: Option<i64>,
-}
-
-impl GroupView {
-    pub fn new(name: String, state: String, members: usize, lags_read: bool, lags: Vec<LagView>) -> Self {
-        let total_lag = lags.iter().filter_map(|lag| lag.lag).reduce(|sum, lag| sum + lag);
-        Self { name, state, members, lags_read, lags, total_lag }
-    }
-}
-
-impl LagView {
-    pub fn new(group: &str, topic: &str, partition: i32, committed: Option<i64>, latest: i64) -> Self {
-        Self {
-            group: group.to_string(),
-            topic: topic.to_string(),
-            partition,
-            committed,
-            latest,
-            lag: committed.map(|committed| (latest - committed).max(0)),
-        }
-    }
-}
-
 // ------------------------------------------------------------------ messages
 
 /// One record, as the client hands it over: bytes, nothing interpreted.
@@ -1457,16 +1382,6 @@ mod tests {
     }
 
     #[test]
-    fn lag_is_the_difference_and_is_unknown_without_a_commit() {
-        let row = LagView::new("g", "orders", 0, Some(2), 5);
-        assert_eq!(row.lag, Some(3));
-        let behind = LagView::new("g", "orders", 1, Some(9), 4);
-        assert_eq!(behind.lag, Some(0), "a commit past the end is not negative lag");
-        let never = LagView::new("g", "orders", 2, None, 7);
-        assert_eq!(never.lag, None, "no commit is no data, not zero");
-    }
-
-    #[test]
     fn the_last_n_stops_at_the_earliest_offset_still_stored() {
         let partition = PartitionView { partition: 0, leader: Some(1), replicas: vec![1], in_sync: vec![1], earliest: 90, latest: 100 };
         assert_eq!(starting(None, partition.earliest, partition.latest, 20), 90);
@@ -1676,34 +1591,6 @@ mod tests {
         assert_eq!(quota(20, 20), 1);
         assert_eq!(quota(20, 0), 20, "no partition named means no one to share with");
         assert_eq!(quota(1, 20), 1, "never zero: a read asks for at least one message");
-    }
-
-    #[test]
-    fn a_group_without_a_commit_has_no_lag_rather_than_none_at_all() {
-        let never = GroupView::new("g".into(), "Empty".into(), 0, true, vec![LagView::new("g", "t", 0, None, 500)]);
-        assert_eq!(never.total_lag, None, "no commit is no data, not caught up");
-
-        let some = GroupView::new(
-            "g".into(),
-            "Stable".into(),
-            2,
-            true,
-            vec![
-                LagView::new("g", "t", 0, Some(90), 100),
-                LagView::new("g", "t", 1, Some(30), 100),
-                LagView::new("g", "t", 2, Some(900), 100),
-            ],
-        );
-        assert_eq!(some.total_lag, Some(10 + 70), "a commit past the end is no negative lag");
-        assert_eq!(some.lags[2].lag, Some(0));
-        assert_eq!(some.members, 2);
-
-        // Not asked is not "no commits": the two say different things.
-        let unread = GroupView::new("g".into(), "Stable".into(), 2, false, vec![]);
-        assert_eq!((unread.lags_read, unread.total_lag), (false, None));
-
-        assert!(is_consumer_group("") && is_consumer_group("consumer"));
-        assert!(!is_consumer_group("connect") && !is_consumer_group("transactional"));
     }
 
     #[test]

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use tauri::State;
 
 use crate::domain::ui_error::UiError;
-use crate::domain::kafka::{Connection, ConnectionView, GroupList, LiveBatch, LiveSink, LiveSpec, ProduceSpec, Produced, ReadPage, ReadSpec, TopicDetail, TopicList};
+use crate::domain::kafka::{Connection, ConnectionView, LiveBatch, LiveSink, LiveSpec, ProduceSpec, Produced, ReadPage, ReadSpec, TopicDetail, TopicList};
 use crate::infra::kafka_client::KafkaClients;
 use crate::services::kafka;
 use crate::services::kafka::KafkaLive;
@@ -54,13 +54,6 @@ pub async fn kafka_connection_check(id: String, clients: Clients<'_>) -> Result<
 pub async fn kafka_topics(connection: String, name: Option<String>, page: Option<usize>, refresh: Option<bool>, clients: Clients<'_>) -> Result<TopicList, UiError> {
     let clients = clients.inner().clone();
     blocking(move || kafka::topics(&clients, &connection, name.as_deref(), page.unwrap_or(0), refresh.unwrap_or(false))).await
-}
-
-/// The cluster's consumer groups: state, members and lag per partition.
-#[tauri::command]
-pub async fn kafka_groups(connection: String, clients: Clients<'_>) -> Result<GroupList, UiError> {
-    let clients = clients.inner().clone();
-    blocking(move || kafka::groups(&clients, &connection)).await
 }
 
 /// A page of a topic's messages — `spec` names the partitions, the offset and

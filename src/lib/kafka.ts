@@ -127,20 +127,6 @@ export async function kafkaProduce(connection: string, spec: ProduceSpec): Promi
   return invoke<Produced>("kafka_produce", { connection, spec });
 }
 
-/** Mirrors `domain::kafka::LagView`; `committed`/`lag` are null when the group never committed here. */
-export type LagView = { group: string; topic: string; partition: number; committed: number | null; latest: number; lag: number | null };
-
-/** Mirrors `domain::kafka::GroupView`; `lagsRead: false` is "not asked", not "no commits". */
-export type GroupView = { name: string; state: string; members: number; lagsRead: boolean; lags: LagView[]; totalLag: number | null };
-
-/** Mirrors `domain::kafka::GroupList`: the page, the whole, and brokers that did not answer. */
-export type GroupList = { groups: GroupView[]; total: number; unreadBrokers: number };
-
-/** The cluster's consumer groups, with their lag. */
-export async function kafkaGroups(connection: string): Promise<GroupList> {
-  return invoke<GroupList>("kafka_groups", { connection });
-}
-
 /** What a live read watches (mirrors `domain::kafka::LiveSpec`): from the end when `from` is null. */
 export type LiveSpec = { topic: string; partitions: number[]; from: number | null };
 

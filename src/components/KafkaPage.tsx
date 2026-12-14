@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Check, Database, MoreHorizontal, Plus, RefreshCw, Search, Send, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowLeft, Check, Database, Pencil, Plus, Radio, RefreshCw, Search, Send } from "lucide-react";
 import "./KafkaPage.css";
 import { Modal } from "./Modal";
 import { KafkaIcon } from "./KafkaIcon";
@@ -7,9 +7,9 @@ import { Page, PageEmpty } from "./Page";
 import { Switch } from "./Switch";
 import { Tabs } from "./Tabs";
 import { Dropdown } from "./Dropdown";
-import { useKafka, type KafkaView } from "../hooks/useKafka";
+import { useKafka } from "../hooks/useKafka";
 import { COUNTS, LIVE_PARTITIONS, useKafkaTopic } from "../hooks/useKafkaTopic";
-import { valueText, TOPIC_PAGE, type Connection, type ConnectionView, type GroupList, type MessageView, type ProduceSpec, type SaslMechanism, type TopicDetail, type TopicView } from "../lib/kafka";
+import { valueText, TOPIC_PAGE, type Connection, type ConnectionView, type MessageView, type ProduceSpec, type SaslMechanism, type TopicDetail, type TopicView } from "../lib/kafka";
 import { useT, type MessageKey, type PluralBase } from "../lib/i18n";
 
 /** A connection as the form edits it: the password apart, so an empty one can mean "keep". */
@@ -75,26 +75,11 @@ const toConnection = (draft: Draft): Connection => ({
   agent: draft.agent,
 });
 
-const VIEWS: { id: KafkaView; label: MessageKey }[] = [
-  { id: "topics", label: "ui.kafka.page_topics" },
-  { id: "groups", label: "ui.kafka.groups" },
-];
-
 export function KafkaPage() {
   const t = useT();
   const kafka = useKafka();
   const [editing, setEditing] = useState<Draft | null>(null);
   const [dropping, setDropping] = useState<ConnectionView | null>(null);
-  // What the broker said about a connection, under its own row in the tree:
-  // the answer belongs where the question was asked.
-  const [note, setNote] = useState<{ connection: string; text: string; ok: boolean } | null>(null);
-  const noteTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(noteTimer.current), []);
-  const say = (connection: string, text: string, ok: boolean) => {
-    clearTimeout(noteTimer.current);
-    setNote({ connection, text, ok });
-    noteTimer.current = setTimeout(() => setNote(null), 4000);
-  };
   const open = kafka.open;
 
   return (
@@ -102,81 +87,59 @@ export function KafkaPage() {
       title={t("ui.page.kafka")}
       bar={
         kafka.connections.length > 0 && (
-          <button type="button" className="btn btn-ghost" onClick={() => setEditing(blank())}>
-            <Plus size={14} />
-            {t("ui.kafka.new_connection")}
-          </button>
+          <>
+            <Dropdown
+              label={
+                <span className="kafka-connection-label">
+                  <Radio size={14} />
+                  {open?.name ?? t("ui.kafka.connection")}
+                </span>
+              }
+              title={open?.brokers}
+              heading={t("ui.kafka.connection")}
+              options={kafka.connections.map((connection) => ({ value: connection.id, label: connection.name, hint: connection.brokers }))}
+              value={kafka.selected ?? ""}
+              onPick={kafka.select}
+              below
+            />
+            {open && (
+              <button type="button" className="btn btn-ghost" title={t("ui.kafka.change_connection")} onClick={() => setEditing(fromSaved(open))}>
+                <Pencil size={13} /> {t("ui.kafka.edit")}
+              </button>
+            )}
+            <button type="button" className="btn btn-ghost" title={t("ui.kafka.new_connection")} onClick={() => setEditing(blank())}>
+              <Plus size={14} />
+              {t("ui.kafka.connection")}
+            </button>
+
+          </>
         )
       }
     >
-      {/* A save's refusal belongs in the form that asked; the body says the
-          rest — a read, a list — and not under a modal's overlay. */}
-      {kafka.error && !editing && (
-        <p className="kafka-error" role="alert">
-          {kafka.error}
-        </p>
-      )}
+      <div className="kafka-body">
+        {/* A save's refusal belongs in the form that asked; the body says the
+            rest — a read, a list — and not under a modal's overlay. */}
+        {kafka.error && !editing && (
+          <p className="kafka-error" role="alert">
+            {kafka.error}
+          </p>
+        )}
 
-      {!open ? (
-        <PageEmpty
-          icon={KafkaIcon}
-          action={
-            <button type="button" className="btn btn-primary" onClick={() => setEditing(blank())}>
-              <Plus size={14} /> {t("ui.kafka.add_connection")}
-            </button>
-          }
-        >
-          {t("ui.kafka.no_connections")}
-        </PageEmpty>
-      ) : (
-        <div className="kafka-layout">
-          <div className="kafka-side">
-            {/* The connections are few and each one is a whole cluster: a row
-                each in the side column, its actions on the row itself. */}
-            <nav className="kafka-tree" aria-label={t("ui.kafka.connections")}>
-              {kafka.connections.map((connection) => {
-                const on = connection.id === open.id;
-                return (
-                  <div key={connection.id} className="kafka-conn-block" role="group" aria-label={connection.name}>
-                    <div className="kafka-conn">
-                      <button
-                        type="button"
-                        className="kafka-conn-toggle"
-                        aria-current={on ? "true" : undefined}
-                        title={connection.brokers}
-                        onClick={() => kafka.select(connection.id)}
-                      >
-                        <span className="kafka-conn-name">{connection.name}</span>
-                      </button>
-                      <Dropdown
-                        label={<MoreHorizontal size={14} aria-label={t("ui.kafka.connection_actions")} />}
-                        title={t("ui.kafka.connection_actions")}
-                        options={[
-                          { value: "test", label: t("ui.kafka.test") },
-                          { value: "edit", label: t("ui.kafka.edit") },
-                          { value: "delete", label: t("ui.common.delete") },
-                        ]}
-                        value=""
-                        onPick={(what) => {
-                          if (what === "test") void kafka.probe(connection.id).then((answer) => say(connection.id, answer.text, answer.ok));
-                          else if (what === "edit") setEditing(fromSaved(connection));
-                          else setDropping(connection);
-                        }}
-                        below
-                      />
-                    </div>
-                    {note?.connection === connection.id && (
-                      <p className={`kafka-conn-note ${note.ok ? "kafka-ok" : "kafka-error"}`} role={note.ok ? "status" : "alert"}>
-                        {note.text}
-                      </p>
-                    )}
-                  </div>
-                );
-              })}
-            </nav>
-          </div>
+        {!open && (
+          <PageEmpty
+            icon={KafkaIcon}
+            action={
+              <button type="button" className="btn btn-primary" onClick={() => setEditing(blank())}>
+                <Plus size={14} /> {t("ui.kafka.add_connection")}
+              </button>
+            }
+          >
+            {t("ui.kafka.no_connections")}
+          </PageEmpty>
+        )}
 
-          <section className="kafka-main" aria-label={open.name}>
+        {open && (
+          <>
             <header className="kafka-main-head">
               <h2 className="kafka-title" title={open.brokers}>
                 {open.name}
@@ -190,42 +153,9 @@ export function KafkaPage() {
               </span>
             </header>
 
-            {/* The connection's own views first, then the topics opened as tabs:
-                a topic is a place to work in, the way a collection is on the
-                MongoDB page, and closing one goes back to where it was opened from. */}
-            <div className="kafka-tabs" role="tablist" aria-label={t("ui.kafka.page_tabs")}>
-              {VIEWS.map(({ id, label }) => {
-                const shown = kafka.active === null && kafka.view === id;
-                return (
-                  <div key={id} className={`kafka-tab${shown ? " active" : ""}`}>
-                    <button type="button" role="tab" aria-selected={shown} className="kafka-tab-name" onClick={() => kafka.showView(id)}>
-                      {t(label)}
-                    </button>
-                  </div>
-                );
-              })}
-              {kafka.opened.map(({ topic }) => {
-                const shown = kafka.active === topic.name;
-                return (
-                  <div key={topic.name} className={`kafka-tab${shown ? " active" : ""}`} title={topic.name}>
-                    <button type="button" role="tab" aria-selected={shown} className="kafka-tab-name" onClick={() => kafka.showTopic(topic.name)}>
-                      {topic.name}
-                    </button>
-                    <button
-                      type="button"
-                      className="kafka-tab-close"
-                      title={t("ui.kafka.close_topic", { topic: topic.name })}
-                      aria-label={t("ui.kafka.close_topic", { topic: topic.name })}
-                      onClick={() => kafka.closeTopic(topic.name)}
-                    >
-                      <X size={12} />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-
-            {kafka.active === null && kafka.view === "topics" && (
+            {kafka.detail ? (
+              <Topic detail={kafka.detail} connection={open.id} readOnly={open.readOnly} onBack={kafka.closeTopic} />
+            ) : (
               <>
                 <div className="kafka-search">
                   <Search size={13} />
@@ -285,6 +215,7 @@ export function KafkaPage() {
                   )}
 
                   {kafka.topics.length === 0 && kafka.total > 0 && <p className="kafka-quiet">{t("ui.kafka.empty_page")}</p>}
+
                 </div>
 
                 {kafka.total > TOPIC_PAGE && (
@@ -307,46 +238,9 @@ export function KafkaPage() {
                 )}
               </>
             )}
-
-            {kafka.active === null && kafka.view === "groups" && (
-              <div className="kafka-topics">
-                <div className="kafka-groups-bar">
-                  <span className="kafka-spacer" />
-                  <button
-                    type="button"
-                    className="kafka-icon-button"
-                    title={t("ui.kafka.refresh_groups")}
-                    aria-label={t("ui.kafka.refresh_groups")}
-                    disabled={kafka.reading}
-                    onClick={() => kafka.refresh()}
-                  >
-                    <RefreshCw size={13} />
-                  </button>
-                </div>
-                {kafka.groupsError ? (
-                  <p className="kafka-error" role="alert">
-                    {kafka.groupsError}
-                  </p>
-                ) : kafka.groups ? (
-                  <Groups list={kafka.groups} open={kafka.group} onOpen={kafka.openGroup} />
-                ) : (
-                  <p className="kafka-quiet" role="status">
-                    {t("ui.kafka.reading")}
-                  </p>
-                )}
-              </div>
-            )}
-
-            {/* Every opened topic stays mounted, so its window and its live read
-                are there when it comes back to the front. */}
-            {kafka.opened.map((detail) => (
-              <div key={detail.topic.name} className="kafka-topic-pane" hidden={kafka.active !== detail.topic.name}>
-                <Topic detail={detail} connection={open.id} readOnly={open.readOnly} />
-              </div>
-            ))}
-          </section>
-        </div>
-      )}
+          </>
+        )}
+      </div>
 
       <ConnectionForm
         draft={editing}
@@ -391,76 +285,8 @@ export function KafkaPage() {
   );
 }
 
-/** The cluster's consumer groups, and the lag of the one opened. */
-function Groups({ list, open, onOpen }: { list: GroupList; open: string | null; onOpen: (name: string | null) => void }) {
-  const t = useT();
-  const shown = list.groups.find((group) => group.name === open) ?? null;
-  return (
-    <section className="kafka-groups" aria-label={t("ui.kafka.groups")}>
-      {list.groups.length === 0 && <p className="kafka-quiet">{t("ui.kafka.no_groups")}</p>}
-      {list.total > list.groups.length && <p className="kafka-quiet">{t("ui.kafka.groups_shown", { shown: list.groups.length, total: list.total })}</p>}
-      {list.unreadBrokers > 0 && <p className="kafka-warn">{t("ui.kafka.unread_brokers.count" as PluralBase, { count: list.unreadBrokers })}</p>}
-
-      {list.groups.length > 0 && (
-        <table className="kafka-table">
-          <thead>
-            <tr>
-              <th scope="col">{t("ui.kafka.group")}</th>
-              <th scope="col">{t("ui.kafka.state")}</th>
-              <th scope="col">{t("ui.kafka.members")}</th>
-              <th scope="col">{t("ui.kafka.lag")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.groups.map((group) => (
-              <tr key={group.name} className={group.name === open ? "on" : undefined}>
-                <td>
-                  <button type="button" className="kafka-topic" onClick={() => onOpen(group.name === open ? null : group.name)}>
-                    {group.name}
-                  </button>
-                </td>
-                <td>{group.state}</td>
-                <td>{group.members}</td>
-                <td className={group.totalLag === null ? "kafka-quiet" : undefined}>
-                  {group.totalLag !== null ? group.totalLag : group.lagsRead ? t("ui.kafka.no_commits") : t("ui.kafka.not_read")}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-
-      {shown && shown.lagsRead && shown.lags.length > 0 && (
-        <table className="kafka-table">
-          <thead>
-            <tr>
-              <th scope="col">{t("ui.kafka.topic")}</th>
-              <th scope="col">{t("ui.kafka.partition")}</th>
-              <th scope="col">{t("ui.kafka.committed")}</th>
-              <th scope="col">{t("ui.kafka.end")}</th>
-              <th scope="col">{t("ui.kafka.lag")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.lags.map((lag) => (
-              <tr key={`${lag.topic}/${lag.partition}`}>
-                <td className="kafka-mono">{lag.topic}</td>
-                <td>{lag.partition}</td>
-                <td>{lag.committed ?? "—"}</td>
-                <td>{lag.latest}</td>
-                <td className={lag.lag === null ? "kafka-quiet" : lag.lag > 0 ? "kafka-warn" : undefined}>{lag.lag ?? t("ui.kafka.no_commit")}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {shown && !shown.lagsRead && <p className="kafka-quiet">{t("ui.kafka.lag_not_read")}</p>}
-    </section>
-  );
-}
-
 /** One topic opened: its partitions, its messages and its configs, a tab each. */
-function Topic({ detail, connection, readOnly }: { detail: TopicDetail; connection: string; readOnly: boolean }) {
+function Topic({ detail, connection, readOnly, onBack }: { detail: TopicDetail; connection: string; readOnly: boolean; onBack: () => void }) {
   const t = useT();
   const [view, setView] = useState<"partitions" | "messages" | "configs">("messages");
   const total = detail.topic.partitions.reduce((sum, partition) => sum + Math.max(0, partition.latest - partition.earliest), 0);
@@ -468,6 +294,9 @@ function Topic({ detail, connection, readOnly }: { detail: TopicDetail; connecti
   return (
     <div className="kafka-topic-panel">
       <div className="kafka-topic-head">
+        <button type="button" className="kafka-icon-button" title={t("ui.kafka.back_to_topics")} aria-label={t("ui.kafka.back_to_topics")} onClick={onBack}>
+          <ArrowLeft size={14} />
+        </button>
         <h3 className="kafka-topic-name">{detail.topic.name}</h3>
         <span className="kafka-quiet">
           {`${t("ui.kafka.partitions.count" as PluralBase, { count: detail.topic.partitions.length })}, ${t("ui.kafka.records.count" as PluralBase, { count: total })}`}
