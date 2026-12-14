@@ -116,3 +116,28 @@ export function openDay(piece: Piece): number {
   }
   return 0;
 }
+
+/**
+ * What the days have next to earn: the first threshold after `days` and the
+ * pieces it hands out — `null` once the whole wardrobe is open.
+ */
+export function nextUnlock(days: number): { day: number; pieces: Piece[] } | null {
+  const rule = [...UNLOCKS].sort((a, b) => a.days - b.days).find((one) => one.days > days);
+  if (!rule) return null;
+  return {
+    day: rule.days,
+    pieces: [
+      ...(rule.palettes ?? []).map((id) => ({ kind: "palette" as const, id })),
+      ...(rule.eyes ?? []).map((id) => ({ kind: "eye" as const, id })),
+      ...(rule.accessories ?? []).map((id) => ({ kind: "accessory" as const, id })),
+    ],
+  };
+}
+
+/** How far `days` stand from the last threshold toward the next: 0 until it, 1 once all is open. */
+export function unlockProgress(days: number): number {
+  const next = nextUnlock(days);
+  if (!next) return 1;
+  const from = Math.max(0, ...UNLOCKS.map((rule) => rule.days).filter((day) => day <= days));
+  return Math.max(0, Math.min(1, (days - from) / (next.day - from)));
+}

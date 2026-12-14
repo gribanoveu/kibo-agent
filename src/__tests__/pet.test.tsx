@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { act, render } from "@testing-library/react";
 import { ACCESSORIES, EYES, ORIGINAL, PALETTES, UNLOCKS, type AccessoryId, type EyeId, type PaletteId, type PetLook } from "../lib/petConfig";
-import { DEFAULT_PET, allowedAt, openDay, parsePet, pet, setPet, subscribePet, unlockedAt, usePet, type Piece, type Unlocked } from "../lib/pet";
+import { DEFAULT_PET, allowedAt, nextUnlock, openDay, parsePet, pet, setPet, subscribePet, unlockProgress, unlockedAt, usePet, type Piece, type Unlocked } from "../lib/pet";
 
 const KEY = "kibo-pet";
 
@@ -135,5 +135,37 @@ describe("what the day opens", () => {
     expect(allowedAt(worn, 9)).toEqual({ palette: "sky", eyes: "classic", accessories: ["ears"] });
     expect(allowedAt(look({ palette: "lilac", eyes: "happy", accessories: ["wings"] }), 14)).toEqual({ palette: "lilac", eyes: "happy", accessories: ["wings"] });
     expect(allowedAt(worn, 60)).toEqual(worn);
+  });
+
+  test("what comes next is the first threshold after the days, with the pieces it hands out", () => {
+    // Nine days: the seventh day's threshold is behind, the fourteenth day's is next.
+    expect(nextUnlock(9)).toEqual({
+      day: 14,
+      pieces: [
+        { kind: "palette", id: "lilac" },
+        { kind: "accessory", id: "wings" },
+      ],
+    });
+    expect(nextUnlock(0)).toEqual({
+      day: 1,
+      pieces: [
+        { kind: "palette", id: "peach" },
+        { kind: "accessory", id: "ears" },
+      ],
+    });
+    // The day of a threshold has already crossed it.
+    expect(nextUnlock(14)?.day).toBe(30);
+    // Sixty days in, the whole wardrobe is open: nothing is next.
+    expect(nextUnlock(60)).toBeNull();
+  });
+
+  test("the progress runs from the last threshold to the next, and stands full once all is open", () => {
+    // Nine days: seven behind, fourteen ahead — two of seven.
+    expect(unlockProgress(9)).toBeCloseTo(2 / 7, 6);
+    expect(unlockProgress(7)).toBe(0);
+    expect(unlockProgress(0)).toBe(0);
+    // Past the last threshold there is nothing next: full, not a division by nothing.
+    expect(unlockProgress(60)).toBe(1);
+    expect(unlockProgress(999)).toBe(1);
   });
 });

@@ -2032,6 +2032,7 @@
   "ui.pet.eye.shine": "Glints",
   "ui.pet.heading": "Puff lives on the new chat screen",
   "ui.pet.locked": "Opens on day {day}",
+  "ui.pet.next": "Next unlock: {name} on day {day}",
   "ui.pet.original": "Original",
   "ui.pet.palette.honey": "Honey",
   "ui.pet.palette.lilac": "Lilac",
