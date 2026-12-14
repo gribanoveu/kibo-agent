@@ -15,10 +15,10 @@
   height: calc(var(--fs-lg) * 2.6);
 }
 /* Puff dressed takes the wordmark's place and stands bigger than it: the puff is 40 of
-   the 56 units its box holds — the wardrobe needs the rest — so a box of 5 × fs-lg
-   draws it about 3.6 × fs-lg tall, half again the wordmark's own 2.6. */
+   the 56 units its box holds — the wardrobe needs the rest — so a box of 7.5 × fs-lg
+   draws it about 5.4 × fs-lg tall, twice the wordmark's own 2.6. */
 .chat-empty .kibo-puff {
-  height: calc(var(--fs-lg) * 5);
+  height: calc(var(--fs-lg) * 7.5);
   width: auto;
 }
 /* The hour's greeting under the mark, as Chat mode's empty chat has it. */
