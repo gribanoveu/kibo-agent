@@ -316,10 +316,11 @@ impl SteeringQueue {
 
     /// Removes the note with this id, if it is still queued.
     ///
-    /// `false` means it is already gone — a round picked it up while the user
-    /// was reaching for cancel. What has been said to the model cannot be
-    /// unsaid, and the answer is what lets the caller tell "withdrawn" from
-    /// "too late".
+    /// `false` means it is no longer queued: a round picked it up while the
+    /// user was reaching for cancel — or a turn starting dropped a note of
+    /// another turn ([`Self::retain_turn`]). What has been said to the model
+    /// cannot be unsaid; the window gives a note back before a turn of its own
+    /// starts, so for the turn that typed it `false` means a round took it.
     pub fn cancel(&self, id: &str) -> bool {
         let mut notes = self.notes.lock().unwrap_or_else(|e| e.into_inner());
         let before = notes.len();

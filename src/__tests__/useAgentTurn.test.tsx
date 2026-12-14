@@ -1828,6 +1828,89 @@ describe("the queue", () => {
     expect(result.current.steered).toEqual([]);
   });
 
+  /// A note an ended turn never read belongs to that turn: before a turn the
+  /// backend starts in that chat, it goes back to the chat's draft — the
+  /// backend drops it when the new turn starts, and a row still shown would be
+  /// taken for one of the running turn, whose take-back would lose it.
+  test("a note left by an ended turn goes back before a turn the backend starts", async () => {
+    const record = { schemaVersion: 1, id: "kept", workspace: "/repo", title: "t", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] };
+    results.chat_load = { record };
+    let end: (status: string) => void = () => {};
+    results.chat_start = (args: Record<string, unknown>) =>
+      new Promise((resolve) => {
+        end = (status) => resolve({ ...done("first")(args), status });
+      });
+    results.chat_steer = "note-1";
+    results.chat_adopt_turn = () => new Promise(() => {});
+    const given: string[] = [];
+    const { result } = renderHook(() => useAgentTurn({ onGiveBack: (text) => given.push(text) }));
+
+    await act(async () => {
+      await result.current.open("kept");
+    });
+    act(() => void result.current.send("fix it"));
+    await waitFor(() => expect(result.current.turn.status).toBe("running"));
+    await act(async () => {
+      await result.current.send("use the helper");
+    });
+    expect(result.current.steered).toEqual([{ id: "note-1", text: "use the helper" }]);
+
+    // The window moves on, and the turn ends in the background with the note
+    // still unread.
+    act(() => {
+      result.current.reset();
+    });
+    await act(async () => end("done"));
+
+    // The backend starts a turn of its own in that chat.
+    await act(async () => {
+      emit({ turnId: "kept/wake-1", seq: 0, round: 0, type: "turnStarted", payload: { chatId: "kept", subject: "helpers", count: 1, processes: [] } });
+    });
+    expect(given).toEqual([]);
+
+    await act(async () => {
+      await result.current.open("kept");
+    });
+    expect(result.current.turn.status).toBe("running");
+    expect(result.current.steered).toEqual([]);
+    expect(result.current.draft?.text).toBe("use the helper");
+  });
+
+  /// The same note, when the user starts the next turn in that chat instead:
+  /// the box gets it back, and the new turn carries none of the old one's notes.
+  test("a note left by an ended turn goes back to the box before the next message", async () => {
+    const record = { schemaVersion: 1, id: "kept", workspace: "/repo", title: "t", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] };
+    results.chat_load = { record };
+    let end: (status: string) => void = () => {};
+    results.chat_start = (args: Record<string, unknown>) =>
+      new Promise((resolve) => {
+        end = (status) => resolve({ ...done("first")(args), status });
+      });
+    results.chat_steer = "note-1";
+    const given: string[] = [];
+    const { result } = renderHook(() => useAgentTurn({ onGiveBack: (text) => given.push(text) }));
+
+    await act(async () => {
+      await result.current.open("kept");
+    });
+    act(() => void result.current.send("fix it"));
+    await waitFor(() => expect(result.current.turn.status).toBe("running"));
+    await act(async () => {
+      await result.current.send("use the helper");
+    });
+    act(() => {
+      result.current.reset();
+    });
+    await act(async () => end("done"));
+
+    act(() => {
+      void result.current.open("kept");
+      void result.current.send("and now the next one");
+    });
+    await waitFor(() => expect(given).toEqual(["use the helper"]));
+    expect(result.current.steered).toEqual([]);
+  });
+
   /// A note the backend refused never reached the turn: the message goes back
   /// to the box, whole, the thread says why, and the turn goes on.
   test("a note the backend refused comes back to the box, and the turn goes on", async () => {

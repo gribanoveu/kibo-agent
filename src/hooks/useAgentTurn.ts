@@ -263,6 +263,18 @@ export function useAgentTurn({
     const pictures = [...(draft?.images ?? []), ...images];
     session.draft = { text: joined, seq: (draft?.seq ?? 0) + 1, ...(pictures.length > 0 && { images: pictures }) };
   }, []);
+  /** Notes of a turn that is over go back to their chat before a new turn takes
+      its place: the backend drops them when that turn starts, so a row still
+      listed would be taken for one of the new turn — and a take-back would
+      be answered `false` and lose the message. */
+  const handBackEnded = useCallback(
+    (session: Session) => {
+      for (const note of session.sentNotes) handBack(session, note.text, note.images ?? []);
+      session.sentNotes = [];
+      session.withdrawing.clear();
+    },
+    [handBack],
+  );
   const trackWrite = useCallback((session: Session, write: (snapshot: Session) => Promise<unknown>) => {
     const snapshot = { ...session };
     const queued = session.writes.size === 0 ? write(snapshot) : session.writeTail.then(() => write(snapshot));
@@ -601,6 +613,9 @@ export function useAgentTurn({
         return;
       }
 
+      // A note the last turn never read is that turn's: it goes back to the
+      // chat before this one takes the queue.
+      handBackEnded(session);
       session.error = null;
       session.turnFailed = false;
       const answered = session.journaled;
@@ -632,7 +647,7 @@ export function useAgentTurn({
         fail(session, asTurnFailure(e));
       }
     },
-    [setTurn, mint, listen, finish, fail, changed],
+    [setTurn, mint, listen, finish, fail, changed, handBackEnded],
   );
 
   // A finished turn sends its queue. Text that has to come back waits while
@@ -728,6 +743,9 @@ export function useAgentTurn({
       }
       // Busy since the offer — the user wrote, or the turn is already ours.
       if (session.turn.status === "running" || session.turn.status === "awaitingApproval") return;
+      // A note the chat's last turn never read is that turn's, and the backend
+      // drops it when this turn starts: it goes back to the chat first.
+      handBackEnded(session);
       const before = session.turn;
       // What the window still owes the record, should the backend refuse.
       const was = { unsaved: session.unsaved, lastTurn: session.lastTurn, error: session.error, turnStart: session.turnStart, pausedTurnId: session.pausedTurnId, currentTurn: session.currentTurn, turnFailed: session.turnFailed };
@@ -775,7 +793,7 @@ export function useAgentTurn({
         changed(session, true);
       }
     },
-    [setTurn, listen, finish, fail, stop, changed],
+    [setTurn, listen, finish, fail, stop, changed, handBackEnded],
   );
 
   useEffect(() => {

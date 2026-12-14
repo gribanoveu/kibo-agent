@@ -484,8 +484,9 @@ pub fn chat_steer(
     id
 }
 
-/// `false` means the note is already gone — a round picked it up while the
-/// user was reaching for cancel.
+/// `false` means the note is no longer in the queue — a round picked it up
+/// while the user was reaching for cancel, or a turn starting dropped a note
+/// of another turn.
 #[tauri::command]
 pub fn chat_cancel_steer(id: String, chat_id: String, state: State<'_, Arc<AgentState>>) -> bool {
     state.session(&chat_id).steering.cancel(&id)
