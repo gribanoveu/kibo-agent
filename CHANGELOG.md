@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-14 Chat keeps your reading position while replies stream and shows each mid-turn instruction in place as the agent picks it up.
+
 ## v0.18.0 — 2026-12-13
 
 - 2026-12-13 The HTTP page is in the app at last: import Postman collections and environments, send a request and read its answer and the history, and run the collection's pre-request and test scripts once you trust them — the page the changelog has described since v0.14.0 was written while its work still waited on a branch — and the API role beside it in Chat, listed while the HTTP client is on

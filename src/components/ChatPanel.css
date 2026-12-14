@@ -381,18 +381,28 @@
   padding: 0;
 }
 
-.turn {
-  margin-bottom: 18px;
+.turn-group {
+  display: flow-root;
+  min-width: 0;
 }
-.turn:last-child {
-  margin-bottom: 0;
-}
-/* A turn is one element of its own (`ChatPanel.tsx`, `Transcript`), so the space
-   between two of them is the elements' and not the last group's below: with it
-   the last group's `:last-child` zeroed the gap, and a finished turn's «Работал
-   13s» sat flush against the next «Вы». */
 .turn-group + .turn-group {
-  margin-top: 18px;
+  margin-top: 24px;
+}
+.turn + .turn {
+  margin-top: 14px;
+}
+.turn-user {
+  text-align: right;
+}
+.user-msg {
+  max-width: min(88%, 44em);
+  margin-left: auto;
+  text-align: right;
+}
+.user-msg .bubble-foot {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-right: 4px;
 }
 
 /* How long the agent worked: ticking while it does, a quiet line after. */
@@ -525,13 +535,30 @@ button.turn-processes:hover {
   margin-bottom: 7px;
 }
 .role.agent {
-  color: var(--accent);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-dim);
+  font-weight: 500;
+}
+.role.agent::before {
+  content: "";
+  width: 0.55em;
+  height: 0.55em;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.turn-user .role {
+  margin-right: 5px;
 }
 .bubble {
+  width: fit-content;
+  max-width: 100%;
+  margin-left: auto;
+  text-align: start;
   background: var(--bg-bubble);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius);
-  padding: 11px 13px;
+  border-radius: 1.1em 1.1em 0.35em 1.1em;
+  padding: 0.65em 1em;
   font-size: var(--fs-md);
   line-height: 1.55;
   color: var(--text);
@@ -990,14 +1017,20 @@ button.turn-processes:hover {
 .bubble-foot:focus-within {
   opacity: 1;
 }
-/* Not a detail for the hover: it is what the note is waiting for. */
-.bubble-foot.unread {
+.bubble-foot.steering {
   opacity: 1;
+  flex-wrap: nowrap;
 }
-/* The words say what the note is waiting for; the way to take it back sits at the
-   far side of the row, out of the way of the text. */
-.bubble-foot.unread > .bubble-action {
-  margin-left: auto;
+.steering > [role="status"] {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bubble-foot.unread {
+  color: var(--text-dim);
+}
+.steering > .bubble-action {
+  flex: none;
 }
 .bubble-action {
   display: inline-flex;

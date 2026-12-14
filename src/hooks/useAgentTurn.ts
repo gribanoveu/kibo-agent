@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
+import type { SteeredNote } from "../lib/transcript";
 import { dropOpen, writtenChecklist, writtenPlan } from "../lib/plan";
 import { branchAt, branchPoints } from "../lib/branch";
 import { changesFrom, rewoundNotice } from "../lib/rewind";
@@ -58,7 +59,7 @@ import { errorText, isUiError } from "../lib/i18n";
 export type Queued = { id: number; text: string; images?: ImagePart[] };
 
 /** A note typed into the running turn, until a round of it reads the note. */
-export type Steered = { id: string; text: string; images?: ImagePart[] };
+export type Steered = SteeredNote;
 
 type Session = {
   key: string;
@@ -199,6 +200,7 @@ export function useAgentTurn({
   folder = null,
   onSaved,
   onGiveBack,
+  onSteeringError,
   spentShown = false,
 }: {
   /** The folder the window shows — where a new chat's message is typed. */
@@ -209,6 +211,8 @@ export function useAgentTurn({
   /** Each provider's own model pin (auto resolved), for the cache-miss hint. */
   providerModels?: Record<string, string | null>;
   onSaved?: () => void;
+  /** A failed note must not mark the running turn failed or drain its queue. */
+  onSteeringError?: (message: string) => void;
   /** Queued text that will not be sent after all, for the composer to take back —
       and the pictures a withdrawn note carried, which go back with it. */
   onGiveBack?: (text: string, images?: ImagePart[]) => void;
@@ -536,6 +540,18 @@ export function useAgentTurn({
     [mint, setTurn, refreshContext, changed],
   );
 
+  // A steering request can resolve after a chat switch. Only the active
+  // composer receives a quote. Otherwise keep it with the original draft.
+  const returnNote = useCallback((session: Session, note: Pick<Steered, "text" | "images">, previous: number) => {
+    if (session === active.current) {
+      giveBackRef.current?.(note.text, note.images);
+      return;
+    }
+    const text = [session.draft?.text, note.text].filter(Boolean).join("\n\n");
+    const images = [...(session.draft?.images ?? []), ...(note.images ?? [])];
+    session.draft = { text, seq: (session.draft?.seq ?? previous) + 1, ...(images.length > 0 && { images }) };
+  }, []);
+
   const sendSession = useCallback(
     async (session: Session, text: string, sent?: string, images: ImagePart[] = [], keepChecklist = false) => {
       const trimmed = text.trim();
@@ -553,9 +569,15 @@ export function useAgentTurn({
       if (session.compacting) return;
 
       if (session.turn.status === "running") {
-        const id = await steerCommand(content, content === trimmed ? undefined : trimmed, session.key, images);
-        const pictures = images.length > 0 ? { images } : {};
-        session.sentNotes = [...session.sentNotes, { id, text: trimmed, ...pictures }];
+        const previous = session.draft?.seq ?? 0;
+        const note = { text: trimmed, ...(images.length > 0 && { images }) };
+        try {
+          const id = await steerCommand(content, content === trimmed ? undefined : trimmed, session.key, images);
+          session.sentNotes = [...session.sentNotes, { id, ...note }];
+        } catch (e) {
+          returnNote(session, note, previous);
+          onSteeringError?.(errorText(e));
+        }
         changed(session);
         return;
       }
@@ -596,7 +618,7 @@ export function useAgentTurn({
         fail(session, asTurnFailure(e));
       }
     },
-    [setTurn, mint, listen, finish, fail, changed],
+    [setTurn, mint, listen, finish, fail, changed, returnNote, onSteeringError],
   );
 
   // A finished turn sends its queue. Text that has to come back waits while
@@ -606,6 +628,9 @@ export function useAgentTurn({
       if (session.turn.status !== "done" && session.turn.status !== "cancelled") continue;
       if (session !== active.current) continue;
       if (session.queued.length === 0 && session.sentNotes.length === 0) continue;
+      // Wait until cancelSteer determines who took the note. Otherwise
+      // completion and withdrawal can both give it back.
+      if (session.sentNotes.some((note) => note.withdrawing)) continue;
       const read = new Set(session.turn.blocks.flatMap((block) => (block.kind === "steer" ? [block.id] : [])));
       const unread = session.sentNotes.filter((note) => !read.has(`steer:${note.id}`));
       session.sentNotes = [];
@@ -805,26 +830,22 @@ export function useAgentTurn({
     async (id: string) => {
       const session = active.current;
       const note = session.sentNotes.find((n) => n.id === id);
-      if (!note) return;
+      if (!note || note.withdrawing) return;
       const previous = session.draft?.seq ?? 0;
-      session.sentNotes = session.sentNotes.filter((n) => n.id !== id);
+      const pending = { ...note, withdrawing: true };
+      session.sentNotes = session.sentNotes.map((n) => n === note ? pending : n);
       changed(session);
       try {
-        if (await cancelSteer(id, session.key)) {
-          if (session === active.current) giveBackRef.current?.(note.text, note.images);
-          else {
-            const text = session.draft ? `${session.draft.text}\n\n${note.text}` : note.text;
-            const images = [...(session.draft?.images ?? []), ...(note.images ?? [])];
-            session.draft = { text, seq: (session.draft?.seq ?? previous) + 1, ...(images.length > 0 && { images }) };
-          }
-          changed(session);
-        }
+        const cancelled = await cancelSteer(id, session.key);
+        session.sentNotes = session.sentNotes.filter((n) => n !== pending);
+        if (cancelled) returnNote(session, note, previous);
       } catch (e) {
-        session.error = errorText(e);
-        changed(session);
+        session.sentNotes = session.sentNotes.map((n) => n === pending ? note : n);
+        onSteeringError?.(errorText(e));
       }
+      changed(session);
     },
-    [changed],
+    [changed, returnNote, onSteeringError],
   );
 
   const decide = useCallback(

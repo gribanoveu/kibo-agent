@@ -227,6 +227,7 @@ export default function App() {
     folder: workspace.path,
     onSaved: history.refresh,
     onGiveBack: giveBack,
+    onSteeringError: toast.show,
     spentShown: agentMode && shown("overview"),
   });
   // The chip shows the open chat's own model; a new chat shows the global

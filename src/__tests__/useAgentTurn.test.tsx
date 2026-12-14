@@ -1680,6 +1680,30 @@ describe("the queue", () => {
     expect(result.current.steered).toEqual([]);
   });
 
+  test("a failed withdrawal leaves the note available for another attempt", async () => {
+    const given: string[] = [];
+    const { result } = await steeredTurn(given);
+    results.chat_cancel_steer = new Error("offline");
+    await act(() => result.current.withdraw("note-1"));
+    expect(result.current.steered).toEqual([{ id: "note-1", text: "use the helper" }]);
+    results.chat_cancel_steer = true;
+    await act(() => result.current.withdraw("note-1"));
+    expect(given).toEqual(["use the helper"]);
+  });
+
+  test("an unsuccessful steer returns the original draft with its pictures", async () => {
+    const given: unknown[] = [];
+    heldTurn();
+    results.chat_steer = new Error("offline");
+    const { result } = renderHook(() => useAgentTurn({ onGiveBack: (text, images) => given.push({ text, images }) }));
+    act(() => void result.current.send("fix it"));
+    await waitFor(() => expect(result.current.turn.status).toBe("running"));
+    const picture = { mediaType: "image/png" as const, data: "PNG", width: 2, height: 2 };
+    await act(() => result.current.send("look here", undefined, [picture]));
+    expect(given).toEqual([{ text: "look here", images: [picture] }]);
+    expect(result.current.steered).toEqual([]);
+  });
+
   /// One hand-back, not two: the composer keeps only the last text it is given.
   test("a stopped turn gives back the unread note together with the queue", async () => {
     const given: string[] = [];

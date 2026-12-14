@@ -1442,15 +1442,44 @@ describe("a message with pictures", () => {
     expect(note.closest(".user-msg")?.textContent).toContain("Not read yet");
     expect(screen.getByAltText("Image 1, 30×20")).toBeTruthy();
 
-    // The words start the line and the take-back ends it: the row is pushed
-    // apart by the action's own `margin-left` (`ChatPanel.css`), so the order
-    // of the two is what puts each at its edge.
     const foot = note.closest(".user-msg")?.querySelector(".bubble-foot.unread") as HTMLElement;
     expect(foot.textContent).toMatch(/^Not read yet/);
     expect(foot.lastElementChild).toBe(screen.getByTitle("Take back to the message box"));
 
     fireEvent.click(screen.getByTitle("Take back to the message box"));
     expect(withdrawn).toEqual(["n1"]);
+  });
+
+  test("a batch of steering acknowledgements preserves each bubble and the current tail", () => {
+    const notes = [{ id: "n1", text: "keep the API" }, { id: "n2", text: "add tests" }];
+    const blocks: Block[] = [
+      { kind: "user", id: "u", text: "go", workedMs: 5000 },
+      { kind: "message", id: "m", text: "ready", round: 1 },
+    ];
+    const applied = notes.map((note): Block => ({ ...note, kind: "steer", id: `steer:${note.id}` }));
+    const view = (count: number) => (
+      <Transcript
+        turn={state([...blocks, ...applied.slice(0, count)], { status: "running" })}
+        onDecide={() => {}}
+        steered={notes.slice(count)}
+      />
+    );
+    const { rerender } = render(view(0));
+    const first = screen.getByText(notes[0].text);
+    const second = screen.getByText(notes[1].text);
+    const tail = second.closest(".turn-tail");
+    expect(tail).toBeTruthy();
+    for (const count of [1, 2]) {
+      rerender(view(count));
+      expect(screen.getByText(notes[0].text)).toBe(first);
+      expect(screen.getByText(notes[1].text)).toBe(second);
+      expect(second.closest(".turn-tail")).toBe(tail);
+      expect(screen.queryAllByText("Not read yet")).toHaveLength(2 - count);
+      expect(screen.queryByText(/Worked for/)).toBeNull();
+    }
+    const final: Block = { kind: "message", id: "end", text: "finished", round: 2 };
+    rerender(<Transcript turn={state([...blocks, ...applied, final], { status: "done" })} onDecide={() => {}} />);
+    expect(screen.getByText("Worked for 5s").closest(".turn-tail")).toBe(tail);
   });
 
   /// Read, it is an ordinary `steer` block: nothing says it is waiting.

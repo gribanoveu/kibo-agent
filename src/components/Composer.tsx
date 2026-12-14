@@ -595,9 +595,18 @@ export function Composer({
           {/* Last, where the hand already is: the microphone stands beside the
               button that sends, and the state chips sit to their left. */}
           {dictate && <DictateButton dictation={dictation} />}
-          {/* One button, two jobs: while a turn runs the only thing worth doing
-              with it is stopping — and a send button that does nothing during a
-              turn is worse than no button. */}
+          {running && (
+            <button
+              className="send steer"
+              type="button"
+              title={t("ui.composer.steer")}
+              aria-label={t("ui.composer.steer")}
+              disabled={blocked || dictation.active || (!text.trim() && !attachments.images.length && !attachments.preparing)}
+              onClick={send}
+            >
+              <SendHorizontal size={16} />
+            </button>
+          )}
           {running ? (
             <button className="send stop" type="button" title={t("ui.composer.stop")} onClick={onStop}>
               <Square size={14} />

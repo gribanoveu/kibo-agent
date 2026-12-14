@@ -1367,6 +1367,16 @@ describe("the queue", () => {
     expect(heldPictures).toEqual([[picture]]);
   });
 
+  test("the steering button sends into the current turn and leaves Stop available", () => {
+    const { sent, held, box, container } = queueing(true);
+    fireEvent.change(box, { target: { value: "keep the public API" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send to the running agent" }));
+    expect(sent).toEqual(["keep the public API"]);
+    expect(held).toEqual([]);
+    expect(box.value).toBe("");
+    expect(container.querySelector(".send.stop")).toBeTruthy();
+  });
+
   test("Alt+Enter during a turn holds the message instead of steering with it", () => {
     const { sent, held, box, altEnter } = queueing(true);
     altEnter("then update the docs");

@@ -48,7 +48,6 @@
     "react-dom": "^19.3.1",
     "shiki": "^4.6.0",
     "streamdown": "^2.8.0",
-    "use-stick-to-bottom": "^1.1.6",
     "xml-formatter": "^3.7.0"
   },
   "devDependencies": {

@@ -94,8 +94,12 @@
   cursor: default;
 }
 
-/* The send button while a turn runs. Same place, same size — only stopping is
-   worth doing there, and a send button that does nothing is worse than none. */
+.composer .steer:not(:disabled) {
+  color: var(--accent);
+}
+.composer-bar > .steer + .stop {
+  margin-left: 0;
+}
 .composer .send.stop {
   background: var(--bg-active);
   color: var(--text);

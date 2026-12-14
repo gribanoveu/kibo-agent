@@ -2,21 +2,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { act, fireEvent, render } from "@testing-library/react";
 import { FollowThread } from "../components/FollowThread";
 
-// The chat thread stays at its end while the answer grows, and lets go of it
-// the moment the user scrolls up to read. The hook delegates to
-// use-stick-to-bottom, which writes the scroll in animation frames and reads
-// the direction of every scroll it did not write — so these tests let the
-// frames run before reading the box, and the end is the library's own
-// (scrollHeight - 1 - clientHeight).
-
-// One entry per observed node, carrying the height the test last gave it:
-// the library reads contentRect.height from the record, not the element.
+// Drive the viewport and its content independently, as the browser does.
 let resized: { target: Element; cb: ResizeObserverCallback; height: number }[] = [];
 const RealObserver = globalThis.ResizeObserver;
 beforeEach(() => {
   resized = [];
   painted = 0;
-  pending.length = 0;
+  pending.clear();
   globalThis.ResizeObserver = class {
     constructor(private cb: ResizeObserverCallback) {}
     observe(target: Element) {
@@ -34,59 +26,58 @@ afterEach(() => {
  *  the button, and `painted` counts how often the panel around it renders —
  *  a scroll must not repaint the conversation. */
 let painted = 0;
-function Page({ open = "chat", sent = "0", note }: { open?: string; sent?: string; note?: string }) {
+function Page({ open = "chat", sent = "0", notes }: { open?: string; sent?: string; notes?: string[] }) {
   painted += 1;
   return (
-    <FollowThread className="thread" open={open} sent={sent} note={note}>
+    <FollowThread className="thread" open={open} sent={sent} notes={notes}>
       <div data-testid="content" />
     </FollowThread>
   );
 }
 
-// The frames are the test's, not the machine's: the library writes the scroll in
+// The frames are the test's, not the machine's: the follower writes the scroll in
 // `requestAnimationFrame` and measures each step by `performance.now`, so both are
 // stubbed here and the frames are stepped by hand. A loaded runner no longer
 // changes what these tests see — and the file runs in seconds instead of a minute.
 let clock = 0;
-const pending: FrameRequestCallback[] = [];
+const pending = new Map<number, FrameRequestCallback>();
+let nextFrame = 0;
+const realCancel = globalThis.cancelAnimationFrame;
 const realRaf = globalThis.requestAnimationFrame;
 const realNow = globalThis.performance.now;
 beforeAll(() => {
+  globalThis.cancelAnimationFrame = (id) => { pending.delete(id); };
   globalThis.requestAnimationFrame = ((callback: FrameRequestCallback) => {
-    pending.push(callback);
-    return pending.length;
+    pending.set(++nextFrame, callback);
+    return nextFrame;
   }) as typeof globalThis.requestAnimationFrame;
   Object.defineProperty(globalThis.performance, "now", { value: () => clock, configurable: true, writable: true });
 });
 afterAll(() => {
+  globalThis.cancelAnimationFrame = realCancel;
   globalThis.requestAnimationFrame = realRaf;
   Object.defineProperty(globalThis.performance, "now", { value: realNow, configurable: true, writable: true });
 });
 
-/** One frame of the browser's clock, and the real timers that follow it — the library's 1ms scroll reads, React's own work. */
 const frame = async () => {
   clock += 1000 / 60;
-  const due = pending.splice(0, pending.length);
+  const due = [...pending.values()];
+  pending.clear();
   await act(async () => {
     for (const callback of due) callback(clock);
-    await new Promise((resolve) => setTimeout(resolve, 0));
   });
 };
 
-/** Let the library's frames and its 1ms scroll reads run: `ms` of the browser's clock, a frame at a time. */
 const settle = async (ms = 80) => {
   for (let waited = 0; waited < Math.max(1, ms); waited += 1000 / 60) await frame();
 };
-/** Let the spring catch up: from far up it approaches the end over ~1.5s. */
+/** Let the glide catch up: from far up it approaches the end over ~1.5s. */
 const glide = () => settle(1600);
 
 function setup(start = 1000) {
   const view = render(<Page />);
   const box = view.container.querySelector(".thread") as HTMLElement;
   const content = view.container.querySelector(".thread-content") as HTMLElement;
-  // As the real thread: overflow-y auto with overflow-x hidden, so the computed
-  // overflow shorthand is not a bare "auto" — the library's own wheel path
-  // walks past it, and the hook's own listener must let go.
   box.style.overflowY = "auto";
   box.style.overflowX = "hidden";
   let height = start;
@@ -129,7 +120,7 @@ function setup(start = 1000) {
   };
   // A hand on the scrollbar: reads in a row, which is what tells a drag of the
   // reader's from the browser moving the box once. The first read is where the
-  // box already stood — the browser reported the spring's last write — and the
+  // box already stood — the browser reported the glide's last write — and the
   // rest are the drag itself.
   const dragTo = async (...tops: number[]) => {
     act(() => {
@@ -157,8 +148,7 @@ function setup(start = 1000) {
     });
     await settle();
   };
-  // The library's end: a pixel above the very bottom.
-  const end = () => height - 1 - shown;
+  const end = () => Math.max(0, height - shown);
   // A preview or a diff inside the thread, scrolling inside its own box.
   const nested = (top: number) => {
     const inner = document.createElement("div");
@@ -182,7 +172,7 @@ function setup(start = 1000) {
   };
   // The reader sends a message, or steers a note (`note`); a note a round has
   // read is the same call with it left out.
-  const show = async (next: { open?: string; sent?: string; note?: string }, ms = 80) => {
+  const show = async (next: { open?: string; sent?: string; notes?: string[] }, ms = 80) => {
     view.rerender(<Page {...next} />);
     await settle(ms);
   };
@@ -214,7 +204,7 @@ describe("following the end of the thread", () => {
     const { box, grow, end } = setup();
     await grow(200); // the first growth takes the initial animation: instant
     expect(box.scrollTop).toBe(end());
-    await grow(400); // the next takes the resize spring: mid-glide, not snapped
+    await grow(400); // the next takes the resize glide: mid-glide, not snapped
     expect(box.scrollTop).toBeGreaterThan(end() - 400);
     expect(box.scrollTop).toBeLessThan(end());
     await glide();
@@ -352,7 +342,7 @@ describe("following the end of the thread", () => {
   test("a lone step back nobody asked for does not let go", async () => {
     const { box, grow, userScrollsTo, end } = setup();
     await grow(0);
-    await userScrollsTo(end()); // a read at the end, as the spring leaves constantly
+    await userScrollsTo(end()); // a read at the end, as the glide leaves constantly
     await userScrollsTo(400); // one step back, unasked
     await grow(200);
     await glide();
@@ -419,7 +409,7 @@ describe("following the end of the thread", () => {
   test("a note the round has read does not drag the reader down", async () => {
     const { box, grow, userScrollsTo, wheelUp, show, end } = setup();
     await grow(200);
-    await show({ sent: "u1", note: "n1" }); // steered: the reader is looking at it
+    await show({ sent: "u1", notes: ["n1"] }); // steered: the reader is looking at it
     await settle();
     expect(box.scrollTop).toBeCloseTo(end(), 0);
     await wheelUp();
@@ -436,14 +426,37 @@ describe("following the end of the thread", () => {
     await grow(200);
     await wheelUp();
     await userScrollsTo(300);
-    await show({ sent: "u1", note: "n1" });
+    await show({ sent: "u1", notes: ["n1"] });
     await glide();
     expect(box.scrollTop).toBeCloseTo(end(), 0);
   });
 
+  test("withdrawing the newest note does not re-send the older one", async () => {
+    const { box, grow, wheelUp, userScrollsTo, show } = setup();
+    await grow(0);
+    await show({ notes: ["one", "two"] });
+    await wheelUp();
+    await userScrollsTo(180);
+    await show({ notes: ["one"] });
+    await grow(100);
+    expect(box.scrollTop).toBe(180);
+  });
+
+  test("a wheel cancels an active glide before its next frame", async () => {
+    const { box, grow, wheelUp, userScrollsTo } = setup();
+    await grow(0);
+    await grow(800);
+    const before = box.scrollTop;
+    await wheelUp();
+    expect(box.scrollTop).toBe(before);
+    await userScrollsTo(before - 30);
+    await grow(300);
+    expect(box.scrollTop).toBe(before - 30);
+  });
+
   /// WebKit's scroll anchoring moved the box on its own when the pending note
   /// became a `steer` block — 459px up, with nobody asking — so the box carries
-  /// no anchor while the thread follows: the spring writes the position, and
+  /// no anchor while the thread follows: the glide writes the position, and
   /// the browser's move under a replaced block is the bounce at the moment a
   /// round reads the note (`docs/65-stick-to-bottom.md`, SB-1f). Away from the
   /// end nothing writes, and there the anchor is what keeps the text the reader
@@ -484,7 +497,7 @@ describe("following the end of the thread", () => {
 
   /// The composer shrank after a send: the box got taller, and the browser
   /// clamped `scrollTop` back with the content unchanged. Not the reader
-  /// scrolling up — the library observes the content alone and would read the
+  /// scrolling up — the follower observes the content alone and would read the
   /// step as one, stopping the following with the thread still at its end.
   test("a box grown under the reader does not let go of the end", async () => {
     const { box, grow, boxGrowsTo, end } = setup();
@@ -497,13 +510,13 @@ describe("following the end of the thread", () => {
   });
 
   /// WebKit hands the position over late: a read can report a position the
-  /// spring left a frame or two ago. One of ours, not the reader's — the
+  /// glide left a frame or two ago. One of ours, not the reader's — the
   /// library would take the step back for scrolling up and let go.
   test("a commit of our own write a frame late does not let go", async () => {
     const { box, grow, end } = setup();
     await grow(200);
     await settle();
-    await grow(400); // the spring is on its way to the new end
+    await grow(400); // the glide is on its way to the new end
     const written = box.scrollTop;
     await settle(20); // a frame or two more of writes
     box.scrollTop = written; // the event reads the earlier commit
@@ -516,14 +529,14 @@ describe("following the end of the thread", () => {
     expect(box.scrollTop).toBeCloseTo(end(), 0);
   });
 
-  /// The spring writes every frame and the browser reports each write, so a
+  /// The glide writes every frame and the browser reports each write, so a
   /// read of ours is the frame before, not the whole stream behind it. A drag
-  /// that lands where the spring passed must still let go.
-  test("a drag inside the ground the spring covered lets go", async () => {
+  /// that lands where the glide passed must still let go.
+  test("a drag inside the ground the glide covered lets go", async () => {
     const { box, grow, dragTo } = setup();
     for (let i = 0; i < 20; i += 1) {
       await grow(30); // a word of the answer, over and over
-      // The browser reports each write of the spring; this read stands in.
+      // The browser reports each write of the glide; this read stands in.
       act(() => {
         box.dispatchEvent(new Event("scroll"));
       });
@@ -531,9 +544,6 @@ describe("following the end of the thread", () => {
     }
     const put = box.scrollTop;
     await dragTo(put - 100, put - 110); // a throw up through it
-    // The library writes its own scroll once more on the way out — the value it had in
-    // hand — so the reader's place is taken after that frame: what the growth must not
-    // move is where the drag left them, not the last read of the drag itself.
     const left = box.scrollTop;
     expect(left).toBeLessThan(put);
     await grow(30);
@@ -547,7 +557,7 @@ describe("following the end of the thread", () => {
     const { box, grow, end } = setup();
     await grow(200);
     await settle();
-    await grow(600); // the spring is on its way
+    await grow(600); // the glide is on its way
     const first = box.scrollTop;
     await settle(20);
     const second = box.scrollTop;
@@ -584,12 +594,6 @@ describe("following the end of the thread", () => {
     expect(resized.some((r) => r.target === box)).toBe(true);
   });
 
-  /// The hook's ref returns a cleanup, so React never calls it with null:
-  /// the listeners the hook added must be removed by that cleanup, or a
-  /// closed chat keeps answering the wheel and the keys. The library's own
-  /// scroll/wheel stay on the detached element — its useRefCallback nulls
-  /// current before removing, so its unmount removes nothing either; they
-  /// ride off with the element's garbage, inert against a null current.
   test("unmount removes the hook's own listeners from the box", () => {
     const ops: { target: EventTarget; type: string; delta: number }[] = [];
     // The method lives on happy-dom's internal EventTarget prototype, which
@@ -617,11 +621,7 @@ describe("following the end of the thread", () => {
         if (op.target !== rendered.box) continue;
         balance.set(op.type, (balance.get(op.type) ?? 0) + op.delta);
       }
-      // The hook's wheel, keydown and pointer listeners are removed by its
-      // cleanup. The library's scroll/wheel physically stay on the detached
-      // element (its unmount removes nothing), but its attach removes from the
-      // just-set current first, so those phantom removals balance to zero.
-      expect([...balance.keys()].sort()).toEqual(["keydown", "pointerdown", "pointermove", "scroll", "wheel"]);
+      expect([...balance.keys()].sort()).toEqual(["keydown", "pointerdown", "scroll", "wheel"]);
       expect([...balance.values()].every((n) => n === 0)).toBe(true);
     } finally {
       proto.addEventListener = realAdd;
@@ -647,9 +647,9 @@ describe("the back-to-bottom button", () => {
     await userScrollsTo(400);
     fireEvent.click(getByTitle("Back to the end of the conversation"));
     // The reader has asked for the end: the button goes at once, not when the
-    // spring arrives.
+    // glide arrives.
     expect(queryByTitle("Back to the end of the conversation")).toBeNull();
-    // Mid-glide: the spring is on its way, not snapped to the end.
+    // Mid-glide: the glide is on its way, not snapped to the end.
     await settle();
     expect(box.scrollTop).toBeGreaterThan(0);
     expect(box.scrollTop).toBeLessThan(end());

@@ -70,7 +70,7 @@ import { useAgents } from "../hooks/useAgents";
 import { FollowThread } from "./FollowThread";
 import { useSteadyValue } from "../hooks/useSteadyValue";
 import { liveSpeed, type Block, type TurnState } from "../lib/chatTurnReducer";
-import type { ImagePart } from "../lib/images";
+import { transcript, type Group, type SteeredNote } from "../lib/transcript";
 import { type FileDiffStats, type PendingToolCall, previewCalls, type Task, type ToolCallDecision, type ToolPreview } from "../lib/chat";
 import type { McpAnswer } from "../lib/mcp";
 import { type ProcessInfo, processStatus } from "../lib/processes";
@@ -668,39 +668,6 @@ const emptyTool = {
   output: "",
 };
 
-/**
- * The flat block stream, grouped the way the prototype draws it: a user bubble
- * opens a turn, and everything until the next one belongs to the agent.
- */
-type Group = { role: "user" | "agent" | "notice"; blocks: Block[]; start: number };
-
-function group(blocks: Block[]): Group[] {
-  const groups: Group[] = [];
-  // Where the next group would begin. Counted rather than summed from the
-  // groups so far: the thread is regrouped twice per frame, and a sum there is
-  // a square of the chat's length in the path this work exists to keep cheap.
-  let at = 0;
-  for (const block of blocks) {
-    // A notice is nobody's turn — it is the app saying what it did — so it
-    // stands alone rather than appearing under "Agent" as something said. A
-    // process that ended is news of the same kind.
-    const role =
-      block.kind === "notice" || block.kind === "processEnded" || block.kind === "compaction"
-        ? "notice"
-        : block.kind === "user" || block.kind === "steer"
-          ? "user"
-          : "agent";
-    const last = groups[groups.length - 1];
-    if (!last || last.role !== role || block.kind === "user" || role === "notice") {
-      groups.push({ role, blocks: [block], start: at });
-    } else {
-      last.blocks.push(block);
-    }
-    at += 1;
-  }
-  return groups;
-}
-
 /** 12s, 1m 23s, 1h 5m — the way Claude Code says how long it worked. */
 export function formatDuration(ms: number): string {
   const s = Math.floor(ms / 1000);
@@ -813,29 +780,13 @@ function Loader() {
   );
 }
 
-/** The message that started the turn a group belongs to. */
-function turnMessage(groups: Group[], index: number) {
-  for (let i = index; i >= 0; i--) {
-    const found = groups[i].blocks.find((b) => b.kind === "user");
-    if (found?.kind === "user") return found;
-  }
-  return undefined;
-}
-
-/**
- * "Worked for 1m 23s" under the last group of a finished turn's answer. The
- * turn under way shows its ticking clock at the end of the thread instead.
- */
-function workedFooter(groups: Group[], index: number, turn: TurnState, extra?: ReactNode) {
-  const next = groups[index + 1];
-  if (groups[index].role !== "agent" || (next && next.role !== "user")) return null;
-  const live = !next && (turn.status === "running" || turn.status === "awaitingApproval");
-  const worked = turnMessage(groups, index)?.workedMs;
-  if (live || !worked) return null;
+function workedFooter(group: Group, turn: TurnState, extra?: ReactNode) {
+  const live = group.currentAnswer && (turn.status === "running" || turn.status === "awaitingApproval");
+  if (live || !group.workedMs) return null;
   return (
-    <div className={`turn-clock${next ? "" : " tail"}`}>
-      <span>{t("ui.chat.worked_for", { duration: formatDuration(worked) })}</span>
-      {extra}
+    <div className={`turn-clock${group.currentAnswer ? " tail" : ""}`}>
+      <span>{t("ui.chat.worked_for", { duration: formatDuration(group.workedMs) })}</span>
+      {group.currentAnswer && extra}
     </div>
   );
 }
@@ -1015,7 +966,7 @@ type Props = {
   headSlot?: HTMLElement | null;
 };
 
-type SteeredNote = { id: string; text: string; images?: ImagePart[] };
+
 
 type TranscriptProps = Pick<
   Props,
@@ -1054,32 +1005,31 @@ type TranscriptProps = Pick<
 
 type PreviewCalls = (calls: PendingToolCall[]) => Promise<ToolPreview[]>;
 
-/**
- * The conversation as turns — the user's bubbles, the answers, the calls and
- * their cards. The agent's chat draws it, and Chat mode draws its own with it,
- * so a role's tool calls and approval cards look as the agent's do.
- */
-/**
- * A note sent into the running turn that no round has read yet. It stands at
- * the end of the thread, where it will be when it is read: then it is a `steer`
- * block in the same place, and this is gone. Taken back, it goes to the box.
- */
-function UnreadNote({ note, onWithdraw }: { note: SteeredNote; onWithdraw?: (id: string) => void }) {
+function SteeringBubble({ block, pending, onWithdraw }: {
+  block: Extract<Block, { kind: "steer" }>;
+  pending?: SteeredNote;
+  onWithdraw?: (id: string) => void;
+}) {
   return (
     <div className="user-msg">
-      <ImageThumbs images={note.images ?? []} align="end" />
-      {note.text && <div className="bubble">{note.text}</div>}
-      <div className="bubble-foot unread">
-        {t("ui.chat.not_read")}
-        <button
-          type="button"
-          className="bubble-action"
-          title={t("ui.chat.take_back")}
-          onClick={() => onWithdraw?.(note.id)}
-        >
-          <Undo2 size={12} />
-          {t("ui.chat.take_back.short")}
-        </button>
+      <ImageThumbs images={block.images ?? []} align="end" />
+      {block.text && <div className="bubble">{block.text}</div>}
+      <div className={`bubble-foot steering${pending ? " unread" : ""}`}>
+        <span role="status">{pending ? t("ui.chat.not_read") : t("ui.chat.sent_while_working")}</span>
+        {pending ? (
+          onWithdraw && (
+            <button
+              type="button"
+              className="bubble-action"
+              title={t("ui.chat.take_back")}
+              disabled={pending.withdrawing}
+              onClick={() => onWithdraw(pending.id)}
+            >
+              <Undo2 size={12} />
+              {t("ui.chat.take_back.short")}
+            </button>
+          )
+        ) : block.text && <CopyAction text={block.text} />}
       </div>
     </div>
   );
@@ -1124,30 +1074,10 @@ export function Transcript({
     setAnchoredTo(chatId ?? null);
     setAsked(Math.max(0, turn.blocks.length - WINDOW_BLOCKS));
   }
-  // The whole thread is grouped anyway: the clock and the "Worked for" line
-  // read the turn's own start, which may sit above the window.
-  const groups = group(turn.blocks);
-  // The cut falls between groups, never inside one: a run folded in a group
-  // would count only the calls the window kept ("Edited 299 files" for 400),
-  // and its key — its first block — would move as the window moves, rebuilding
-  // an open run shut on every block of a streaming turn.
-  //
-  // `asked` moves only when the chat opens and when "earlier" is asked for. A
-  // cut counted back from the end would slide forward with every block of a
-  // streaming turn, unmounting the groups above whoever scrolled up to read —
-  // a thread must not pull its reader to the end (`docs/65-stick-to-bottom.md`,
-  // SB-1f). The cost of holding it still: what an open chat draws only grows.
-  // ponytail: an open chat's window grows for as long as it stays open; re-anchor
-  // to the tail once the thread is idle and at its end, when that growth is felt.
-  const cut = groups.find((group_) => group_.start + group_.blocks.length > asked);
-  const from = cut?.start ?? 0;
-  const visible = from > 0 ? group(turn.blocks.slice(from)) : groups;
-  // Where the window begins among the groups: `workedFooter` reads both
-  // neighbours of a group, and only the full list knows the one above.
-  const shift = groups.length - visible.length;
+  const { segments, from, workedMs, lastAsked } = transcript(turn.blocks, steered, asked);
+  const lastTurn = segments.length - 1;
   // Under a finished answer only, gathered from the whole last turn — a notice
   // after the answer does not hide them — and gone once the user says more.
-  const lastAsked = turn.blocks.map((block) => block.kind).lastIndexOf("user");
   const offers = onOffer && turn.status === "done" ? offersOf(turn.blocks.slice(lastAsked + 1)) : [];
   // The one answer still arriving: the last block of a running turn.
   const streamingId = turn.status === "running" ? turn.blocks[turn.blocks.length - 1]?.id : undefined;
@@ -1158,33 +1088,7 @@ export function Transcript({
     () => (subagents.length === 0 ? noHelpers : helperAgents(turn.blocks, subagents)),
     [turn.blocks, subagents],
   );
-  // A turn is the unit the thread's end is anchored to: the groups from the
-  // message that began it, or the note steered into it, to the clock. Each turn
-  // is one element of its own, keyed by its first block, so a send — a new turn
-  // starting — does not move the previous one to another parent: its open runs
-  // stay open and its Markdown is not built again
-  // (`docs/75-top-anchored-turn.md`).
-  const turns: { at: number; groups: Group[] }[] = [];
-  visible.forEach((turnGroup, at) => {
-    if (turns.length === 0 || turnGroup.role === "user") turns.push({ at, groups: [turnGroup] });
-    else turns[turns.length - 1].groups.push(turnGroup);
-  });
-  const lastTurn = turns.length - 1;
-  // While the turn fits on one screen its top is the thread's end, so a send puts
-  // the message at the top of what is read and the answer fills the space below
-  // it. The space stays after the turn has ended: taken away, it clamps the
-  // thread back by what is left of a screen, and the exchange jumped down the
-  // moment it finished (seen in the running app on 2026-12-10).
-  //
-  // The newest note steered into the turn is where the reader's eye is now: the
-  // space is asked for by the note then, not by the message that began the run.
-  const tailOnEnd = steered.length > 0;
-  // What the last turn keeps under its groups: the cards under a finished
-  // answer, the notes waiting on a round, the clock of the run. Absent when
-  // there is nothing, so the thread's end is the last group itself, with the
-  // margins a finished turn has always had.
   const hasEnd =
-    steered.length > 0 ||
     (onOffer !== undefined && offers.length > 0) ||
     (prTasks !== null && onPrTask !== undefined && turn.status === "done") ||
     (turn.status === "running" && turn.runningSince !== null) ||
@@ -1193,8 +1097,8 @@ export function Transcript({
   // Keyed by the group's first block, not by its place: the window moves, and an
   // index would make React rebuild every group on each step — the cost the
   // window is here to remove.
-  const groupView = (turnGroup: Group, index: number) => (
-    <div className="turn" key={turnGroup.blocks[0].id}>
+  const groupView = (turnGroup: Group) => (
+    <div className={`turn turn-${turnGroup.role}`} key={turnGroup.blocks[0].id}>
       {turnGroup.role !== "notice" && (
         <div className={`role${turnGroup.role === "agent" ? " agent" : ""}`}>
           {turnGroup.role === "agent" ? (speaker ?? t("ui.chat.speaker.agent")) : t("ui.chat.speaker.you")}
@@ -1207,10 +1111,12 @@ export function Transcript({
             run={block}
             // Only the work at the very end is under way; a run the
             // agent has already written past is finished.
-            live={turn.status === "running" && index === visible.length - 1 && at === items.length - 1}
+            live={turn.status === "running" && turnGroup.lastBlock === true && at === items.length - 1}
             onOpenProcess={onOpenProcess}
             onOpenAgent={onOpenAgent}
           />
+        ) : block.kind === "steer" ? (
+          <SteeringBubble key={block.id} block={block} pending={turnGroup.pending} onWithdraw={onWithdraw} />
         ) : block.kind === "user" ? (
           <UserBubble key={block.id} block={block} branchable={branchable} onBranch={onBranch} onRewind={onRewind} />
         ) : (
@@ -1233,10 +1139,9 @@ export function Transcript({
         ),
       )}
       {workedFooter(
-        groups,
-        index + shift,
+        turnGroup,
         turn,
-        index === visible.length - 1 && (
+        turnGroup.currentAnswer && (
           <>
             <Speed rate={averageSpeed(turn)} prefix="avg " />
             <RunningProcesses ids={runningProcesses} onOpen={onOpenProcess} />
@@ -1253,28 +1158,17 @@ export function Transcript({
           {t("ui.chat.show_earlier")}
         </button>
       )}
-      {turns.map((oneTurn, i) => (
-        <div className={`turn-group${!tailOnEnd && i === lastTurn ? " turn-tail" : ""}`} key={oneTurn.groups[0].blocks[0].id}>
-          {oneTurn.groups.map((turnGroup, at) => groupView(turnGroup, oneTurn.at + at))}
-          {/* The tail carries the space: it is never shorter than the thread, so
-              the thread's end is the turn's own start until the answer has
-              filled the screen (`docs/75-top-anchored-turn.md`). */}
+      {segments.map((segment, i) => (
+        <div className={`turn-group${i === lastTurn ? " turn-tail" : ""}`} key={segment.id}>
+          {segment.groups.map(groupView)}
           {i === lastTurn && hasEnd && (
-            <div className={`turn-end${tailOnEnd ? " turn-tail" : ""}`}>
+            <div className="turn-end">
               {onOffer && <OfferCards offers={offers} onPick={onOffer} />}
               {prTasks && onPrTask && turn.status === "done" && <PrTaskCards tasks={prTasks} onTask={onPrTask} />}
-              {steered.length > 0 && (
-                <div className="turn">
-                  <div className="role">{t("ui.chat.you")}</div>
-                  {steered.map((note) => (
-                    <UnreadNote key={note.id} note={note} onWithdraw={onWithdraw} />
-                  ))}
-                </div>
-              )}
               {turn.status === "running" && turn.runningSince !== null && (
                 <>
                   <TaskTicker checklist={checklist} />
-                  <WorkingClock since={turn.runningSince} before={turnMessage(groups, groups.length - 1)?.workedMs ?? 0} turn={turn}>
+                  <WorkingClock since={turn.runningSince} before={workedMs ?? 0} turn={turn}>
                     <RunningProcesses ids={runningProcesses} onOpen={onOpenProcess} />
                   </WorkingClock>
                 </>
@@ -1321,7 +1215,7 @@ export function ChatPanel({
   onWithdraw,
   headSlot = null,
 }: Props) {
-  const groups = group(turn.blocks);
+  const empty = turn.blocks.length === 0 && steered.length === 0;
   // The subagents' live meter, read only while a turn runs: the line is the
   // running ones', and a turn at rest has none.
   const { agents: subagents } = useAgents(turn.status === "running", chatId);
@@ -1329,8 +1223,12 @@ export function ChatPanel({
   // read; scrolling back to the end picks it up again. A new message, or
   // another chat, is where the user is looking now — follow it even if they
   // had scrolled away.
-  const lastUserId = turn.blocks.filter((block) => block.kind === "user").pop()?.id;
-  const lastNoteId = steered[steered.length - 1]?.id;
+  let lastUserId: string | undefined;
+  for (let i = turn.blocks.length - 1; i >= 0; i--) {
+    if (turn.blocks[i].kind !== "user") continue;
+    lastUserId = turn.blocks[i].id;
+    break;
+  }
 
   // The side panels first — they are what the menu is opened for — then what
   // can be done to the conversation itself.
@@ -1428,14 +1326,14 @@ export function ChatPanel({
       {headSlot ? createPortal(head, headSlot) : head}
 
       <FollowThread
-        className={`thread chat-text${groups.length === 0 ? " thread-empty" : ""}`}
-        empty={groups.length === 0 ? <ChatEmptyState chatId={chatId} /> : undefined}
+        className={`thread chat-text${empty ? " thread-empty" : ""}`}
+        empty={empty ? <ChatEmptyState chatId={chatId} /> : undefined}
         open={chatId}
         // Either is where the reader is looking now: what they sent, or the
         // note they steered into the running turn. A note a round has read
         // leaves the list, and that is the round's doing, not the reader's.
         sent={lastUserId}
-        note={lastNoteId}
+        notes={steered.map((note) => note.id)}
       >
         <Transcript
           turn={turn}
@@ -1550,26 +1448,9 @@ function renderBlock(
 ) {
   switch (block.kind) {
     case "user":
-      return (
-        <div className="bubble" key={block.id}>
-          {block.text}
-        </div>
-      );
     case "steer":
-      // Looks like any message; what sets it apart is said on hover, in room
-      // kept for it so nothing moves.
-      return (
-        <div className="user-msg" key={block.id}>
-          <ImageThumbs images={block.images ?? []} align="end" />
-          {/* A picture sent alone has no words to put in a bubble. */}
-          {block.text && <div className="bubble">{block.text}</div>}
-          <div className="bubble-foot">
-            {/* A picture sent alone has no words to copy. */}
-            {block.text && <CopyAction text={block.text} />}
-            {t("ui.chat.sent_while_working")}
-          </div>
-        </div>
-      );
+      // Rendered directly by the transcript with the actions for this chat.
+      return null;
     case "notice":
       // A coded notice is said in the window's language with its plural form;
       // one the backend wrote out whole — a record from before the codes — is
