@@ -743,6 +743,22 @@ export function Sidebar({
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
+                  onPage("pet");
+                }}
+              >
+                <span className="ico">
+                  <PawPrint size={14} />
+                </span>
+                {t("ui.shell.pet")}
+              </button>
+              {/* Puff stands apart, over the line, above the app's own settings. */}
+              <div className="user-menu-sep" role="separator" />
+              <button
+                className="user-menu-item"
+                role="menuitem"
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
                   onToggleTheme();
                 }}
               >
@@ -776,20 +792,6 @@ export function Sidebar({
                   <Keyboard size={14} />
                 </span>
                 {t("ui.shell.shortcuts")}
-              </button>
-              <button
-                className="user-menu-item"
-                role="menuitem"
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onPage("pet");
-                }}
-              >
-                <span className="ico">
-                  <PawPrint size={14} />
-                </span>
-                {t("ui.shell.pet")}
               </button>
               <button
                 className="user-menu-item"

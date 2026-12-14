@@ -761,6 +761,11 @@
   bottom: 0;
   width: 196px;
 }
+.user-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
 .user-menu-item {
   display: flex;
   align-items: center;

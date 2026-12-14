@@ -575,6 +575,17 @@ describe("Puff the pet", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Puff the pet" }));
     expect(pages).toEqual(["pet"]);
   });
+
+  test("its item stands first in the menu, apart from the rest by a line", () => {
+    sidebar();
+    fireEvent.click(screen.getByRole("button", { name: /Kibo Agent/ }));
+    const menu = screen.getByRole("menu");
+    expect(menu.children[0].getAttribute("role")).toBe("menuitem");
+    expect(menu.children[0].textContent).toBe("Puff the pet");
+    expect(menu.children[1].getAttribute("role")).toBe("separator");
+    // And what the menu was for comes right under the line.
+    expect(menu.children[2].textContent).toBe("Light theme");
+  });
 });
 
 describe("pages", () => {
