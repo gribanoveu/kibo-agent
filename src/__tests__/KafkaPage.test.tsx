@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { useKafka } from "../hooks/useKafka";
 import { useKafkaTopic } from "../hooks/useKafkaTopic";
 import { KafkaPage } from "../components/KafkaPage";
@@ -194,22 +194,42 @@ describe("the Kafka page", () => {
     expect(save().disabled).toBe(false);
   });
 
-  test("a topic's messages are listed, and one opens as the bytes it turned out to be", async () => {
+  test("a topic's messages show their values in the list, and a row unfolds its record", async () => {
     render(<KafkaPage />);
     await screen.findByText("orders");
     fireEvent.click(screen.getByText("orders"));
     // The messages are a tab of the topic, beside its partitions and configs.
     fireEvent.click(await screen.findByRole("tab", { name: /Messages/ }));
 
-    expect(await screen.findByText("A-3")).toBeTruthy();
+    const offset = await screen.findByLabelText("Message 0/2");
+    const row = offset.closest("tr") as HTMLElement;
+    // The value stands in the row itself, one line of it — no click needed to know what a record holds.
+    expect(within(row).getByText('1: "PAY-1" 5: 30')).toBeTruthy();
+    expect(within(screen.getByLabelText("Message 0/3").closest("tr") as HTMLElement).getByText("cut")).toBeTruthy();
     expect(sent("kafka_messages")[0].args.spec).toEqual({ topic: "orders", partitions: [], from: null, count: 20 });
+    expect(row.nextElementSibling?.className ?? "").not.toContain("kafka-message-detail");
 
-    fireEvent.click(screen.getByLabelText("Message 0/2"));
-    const value = await screen.findByText(/PAY-1/);
-    expect(value.tagName).toBe("PRE");
-    expect(screen.getByText("protobuf")).toBeTruthy();
+    // A click on the row unfolds the record right under it — no dialog, and
+    // nothing below the whole list.
+    fireEvent.click(offset);
+    const detail = row.nextElementSibling as HTMLElement;
+    expect(detail.className).toContain("kafka-message-detail");
+    expect(detail.textContent).toContain('1: "PAY-1"');
+    expect(detail.textContent).toContain("5: 30");
+    expect(within(detail).getByText(/PAY-1/).tagName).toBe("PRE");
+    expect(within(detail).getByText("protobuf")).toBeTruthy();
+    expect(within(detail).getByText("A-3")).toBeTruthy();
+    expect(within(detail).getByText("source")).toBeTruthy();
+    expect(offset.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // The same row folds it again; the next row unfolds its own under itself.
+    fireEvent.click(offset);
+    expect(row.nextElementSibling?.className ?? "").not.toContain("kafka-message-detail");
     fireEvent.click(screen.getByLabelText("Message 0/3"));
-    expect(await screen.findByText(/the whole value is not sent/)).toBeTruthy();
+    const other = screen.getByLabelText("Message 0/3").closest("tr") as HTMLElement;
+    expect(other.nextElementSibling?.className).toContain("kafka-message-detail");
+    expect((other.nextElementSibling as HTMLElement).textContent).toContain("the whole value is not sent");
   });
 
   test("an offset that is not a number is refused before the broker is asked", async () => {

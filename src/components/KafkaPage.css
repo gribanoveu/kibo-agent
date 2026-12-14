@@ -379,14 +379,33 @@
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
 }
-.kafka-table tr.on td {
-  background: var(--bg-active);
-}
 .kafka-key {
   max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.kafka-table tbody tr.on td {
+  background: var(--bg-active);
+}
+/* An opened record unfolds under its own row, where the click landed. */
+.kafka-message-detail td {
+  padding: 0 0 8px;
+}
+.kafka-message-detail .kafka-message {
+  margin-top: 4px;
+}
+/* The value stands in the list itself, one clipped line; the whole of it opens
+   in a dialog. A click anywhere on the row opens the record. */
+.kafka-preview {
+  max-width: 380px;
+  color: var(--text-dim);
+}
+.kafka-table tbody tr.kafka-row {
+  cursor: pointer;
+}
+.kafka-table tbody tr.kafka-row:hover td {
+  background: var(--bg-hover);
 }
 .kafka-message {
   display: flex;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { ArrowLeft, Check, Database, Pencil, Plus, Radio, RefreshCw, Search, Send } from "lucide-react";
 import "./KafkaPage.css";
 import { Modal } from "./Modal";
@@ -469,30 +469,45 @@ function Messages({ connection, topic, readOnly }: { connection: string; topic: 
               <th scope="col">{t("ui.kafka.partition")}</th>
               <th scope="col">{t("ui.kafka.offset")}</th>
               <th scope="col">{t("ui.kafka.key")}</th>
+              <th scope="col">{t("ui.kafka.value")}</th>
               <th scope="col">{t("ui.kafka.bytes")}</th>
               <th scope="col">{t("ui.kafka.time")}</th>
             </tr>
           </thead>
           <tbody>
+            {/* The whole row is the button: where the click lands is where the
+                record unfolds — under its own row, not below the list. The
+                offset's button is the row's name for a keyboard, and it says
+                whether the record is open. */}
             {messages.page.messages.map((message) => {
               const on = messages.opened?.partition === message.partition && messages.opened.offset === message.offset;
               return (
-                <tr key={`${message.partition}/${message.offset}`} className={on ? "on" : undefined}>
-                  <td>{message.partition}</td>
-                  <td>
-                    <button
-                      type="button"
-                      className="kafka-topic"
-                      aria-label={t("ui.kafka.message_at", { partition: message.partition, offset: message.offset })}
-                      onClick={() => messages.open(on ? null : message)}
-                    >
-                      {message.offset}
-                    </button>
-                  </td>
-                  <td className="kafka-mono kafka-key">{valueText(message.key) || "—"}</td>
-                  <td>{message.size}</td>
-                  <td>{new Date(message.timestamp).toLocaleString()}</td>
-                </tr>
+                <Fragment key={`${message.partition}/${message.offset}`}>
+                  <tr className={`kafka-row${on ? " on" : ""}`} onClick={() => messages.open(on ? null : message)}>
+                    <td>{message.partition}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className="kafka-topic"
+                        aria-expanded={on}
+                        aria-label={t("ui.kafka.message_at", { partition: message.partition, offset: message.offset })}
+                      >
+                        {message.offset}
+                      </button>
+                    </td>
+                    <td className="kafka-mono kafka-key">{valueText(message.key) || "—"}</td>
+                    <td className="kafka-mono kafka-key kafka-preview">{valueText(message.value) || "—"}</td>
+                    <td>{message.size}</td>
+                    <td>{new Date(message.timestamp).toLocaleString()}</td>
+                  </tr>
+                  {on && (
+                    <tr className="kafka-message-detail">
+                      <td colSpan={6}>
+                        <MessageBody message={message} />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               );
             })}
           </tbody>
@@ -500,7 +515,6 @@ function Messages({ connection, topic, readOnly }: { connection: string; topic: 
       )}
       {messages.page?.more && <p className="kafka-quiet">{t("ui.kafka.count_ran_out")}</p>}
 
-      {messages.opened && <MessageBody message={messages.opened} />}
 
       <SendForm
         open={messages.writing}
@@ -520,22 +534,21 @@ function MessageBody({ message }: { message: MessageView }) {
   return (
     <div className="kafka-message">
       <div className="kafka-message-head">
-        <span className="kafka-mono">
-          {message.partition}/{message.offset}
-        </span>
         <span className="kafka-tag">{view.kind}</span>
         <span className="kafka-quiet">{new Date(message.timestamp).toLocaleString()}</span>
       </div>
-      {message.headers.length > 0 && (
-        <dl className="kafka-configs">
-          {message.headers.map((header, index) => (
-            <div key={`${header.name}/${index}`} className="kafka-config">
-              <dt>{header.name}</dt>
-              <dd className="kafka-mono">{header.value ?? "—"}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
+      <dl className="kafka-configs">
+        <div className="kafka-config">
+          <dt>{t("ui.kafka.key")}</dt>
+          <dd className="kafka-mono">{valueText(message.key) || "—"}</dd>
+        </div>
+        {message.headers.map((header, index) => (
+          <div key={`${header.name}/${index}`} className="kafka-config">
+            <dt>{header.name}</dt>
+            <dd className="kafka-mono">{header.value ?? "—"}</dd>
+          </div>
+        ))}
+      </dl>
       <pre className={`kafka-value${view.kind === "hex" ? " kafka-mono" : ""}`}>{view.kind === "empty" ? t("ui.kafka.no_value") : valueText(view)}</pre>
       {(view.kind === "json" || view.kind === "text" || view.kind === "protobuf" || view.kind === "hex") && view.truncated && (
         <p className="kafka-quiet">
