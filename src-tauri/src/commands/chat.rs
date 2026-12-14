@@ -459,7 +459,9 @@ pub fn chat_cancel(chat_id: String, state: State<'_, Arc<AgentState>>) {
 /// back so the same note can be withdrawn before a round takes it. `shown`
 /// is what the transcript shows in place of `text` — a `/` command — and
 /// `images` are the pictures attached to it, sent to the model with the note
-/// and drawn on its bubble.
+/// and drawn on its bubble. `turn_id` is the turn the user typed it into: a
+/// turn starting keeps the notes addressed to it — a note typed while it was
+/// still being set up reaches its first round — and drops the others.
 ///
 /// A ponytail: the pictures ride as this command's arguments, up to ten of
 /// them at a megabyte each, and it is one of the few commands left synchronous
@@ -473,9 +475,10 @@ pub fn chat_steer(
     shown: Option<String>,
     images: Option<Vec<ImagePart>>,
     chat_id: String,
+    turn_id: Option<String>,
     state: State<'_, Arc<AgentState>>,
 ) -> String {
-    let note = SteeringNote { shown, images: images.unwrap_or_default(), ..SteeringNote::user(text) };
+    let note = SteeringNote { shown, images: images.unwrap_or_default(), turn_id, ..SteeringNote::user(text) };
     let id = note.id.clone();
     state.session(&chat_id).steering.push(note);
     id
@@ -619,6 +622,7 @@ where
         let cancelled = || session.cancel.load(Ordering::SeqCst);
         let take_steering = || session.steering.take();
         let notes_typed = || session.steering.typed();
+        let keep_steering = || session.steering.retain_turn(&turn_id);
         let parallel = || state.parallel_chats(&chat_id, &workspace);
         let folder = FolderTurn {
             chat_id: &chat_id,
@@ -631,6 +635,7 @@ where
             cancelled: &cancelled,
             take_steering: &take_steering,
             notes_typed: &notes_typed,
+            keep_steering: &keep_steering,
             parallel: &parallel,
             worktree_base: worktree_base.as_deref(),
         };
@@ -963,11 +968,31 @@ mod tests {
         assert!(!state.session("c1").is_paused(), "stop releases a chat whose card was lost");
         assert!(!state.session("c2").cancel.load(Ordering::SeqCst), "the other chat's turn runs on");
 
-        let id = chat_steer("use the helper".into(), None, None, "c2".into(), app.state());
+        let id = chat_steer("use the helper".into(), None, None, "c2".into(), Some("t1".into()), app.state());
         assert!(state.session("c1").steering.take().is_empty(), "not the other chat's note");
         assert!(!chat_cancel_steer(id.clone(), "c1".into(), app.state()), "the note is not the one chat's");
         assert!(chat_cancel_steer(id, "c2".into(), app.state()));
         assert!(state.session("c2").steering.take().is_empty());
+    }
+
+    /// The note remembers the turn it was typed into: a turn starting keeps
+    /// its own and drops the rest — a note that reaches the queue before the
+    /// loop starts still belongs to its turn.
+    #[test]
+    fn a_note_remembers_its_turn() {
+        let state = state();
+        let app = tauri::test::mock_app();
+        app.manage(Arc::clone(&state));
+
+        chat_steer("show the plan first".into(), None, None, "c1".into(), Some("c1/turn-2".into()), app.state());
+        chat_steer("from the turn before".into(), None, None, "c1".into(), Some("c1/turn-1".into()), app.state());
+        chat_steer("of no turn".into(), None, None, "c1".into(), None, app.state());
+        state.session("c1").steering.retain_turn("c1/turn-2");
+        let kept = state.session("c1").steering.take();
+
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].text, "show the plan first");
+        assert_eq!(kept[0].turn_id.as_deref(), Some("c1/turn-2"));
     }
 
     /// A picture attached to the note rides on the note itself: the round that
@@ -984,7 +1009,7 @@ mod tests {
             height: 4,
         };
 
-        chat_steer(String::new(), None, Some(vec![picture.clone()]), "c1".into(), app.state());
+        chat_steer(String::new(), None, Some(vec![picture.clone()]), "c1".into(), Some("c1/turn-1".into()), app.state());
         let taken = state.session("c1").steering.take();
 
         assert_eq!(taken.len(), 1);

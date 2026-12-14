@@ -94,7 +94,7 @@ describe("command wrappers", () => {
     const picture = { mediaType: "image/png" as const, data: "AA", width: 3, height: 4 };
     await chat.cancelChat("c1");
     await chat.steer("use the helper", undefined, "c1");
-    await chat.steer("", undefined, "c1", [picture]);
+    await chat.steer("", undefined, "c1", [picture], "c1/turn-3");
     await chat.cancelSteer("note-1", "c1");
     await chat.alwaysAllow("writeFile", "c1");
     await chat.setApprovalMode("full");
@@ -111,8 +111,8 @@ describe("command wrappers", () => {
       "workspace_add",
       "workspaces_restore",
     ]);
-    expect(calls[1]?.args).toEqual({ text: "use the helper", shown: null, images: [], chatId: "c1" });
-    expect(calls[2]?.args).toEqual({ text: "", shown: null, images: [picture], chatId: "c1" });
+    expect(calls[1]?.args).toEqual({ text: "use the helper", shown: null, images: [], chatId: "c1", turnId: null });
+    expect(calls[2]?.args).toEqual({ text: "", shown: null, images: [picture], chatId: "c1", turnId: "c1/turn-3" });
     expect(calls[4]?.args).toEqual({ tool: "writeFile", chatId: "c1" });
     expect(calls[5]?.args).toEqual({ mode: "full", chatId: null });
     expect(calls[6]?.args).toEqual({ path: "/tmp/project" });

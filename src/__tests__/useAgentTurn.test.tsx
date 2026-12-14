@@ -150,10 +150,11 @@ describe("making room before a turn", () => {
       await result.current.send("and b.rs");
     });
 
-    const chatId = calls.find((call) => call.command === "chat_start")?.args.chatId;
+    const started = calls.find((call) => call.command === "chat_start");
+    const { chatId, turnId } = started?.args ?? {};
     expect(calls.filter((call) => call.command === "chat_steer").map((call) => call.args)).toEqual([
-      { text: "Review a.rs line by line", shown: "/review a.rs", images: [], chatId },
-      { text: "and b.rs", shown: null, images: [], chatId },
+      { text: "Review a.rs line by line", shown: "/review a.rs", images: [], chatId, turnId },
+      { text: "and b.rs", shown: null, images: [], chatId, turnId },
     ]);
   });
 
@@ -612,6 +613,39 @@ describe("saving", () => {
     await waitFor(() => expect(saved()).toHaveLength(1));
     expect(saved()[0].args.turnId).toBe("kept/turn-3");
     expect((saved()[0].args.blocks as Block[]).some((block) => block.kind === "tool")).toBe(true);
+  });
+
+  /// A note typed into a card's turn after it is resumed is addressed to that
+  /// turn — the backend's, left for this window to continue.
+  test("a note typed into a kept card's turn is addressed to its id", async () => {
+    const checkpoint = {
+      history: [],
+      round: 1,
+      budgetUsed: 1,
+      eventSeq: 3,
+      calls: [{ id: "w1", name: "writeFile", arguments: "{}", requiresConfirmation: true }],
+      todos: [],
+      reads: {},
+    };
+    results.chat_load = {
+      record: { schemaVersion: 1, id: "kept", workspace: "/repo", title: "t", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] },
+      paused: { turnId: "kept/turn-3", from: 0, checkpoint },
+    };
+    results.chat_resume = () => new Promise(() => {});
+    results.chat_steer = "note-1";
+    const { result } = renderHook(() => useAgentTurn());
+    await act(async () => {
+      await result.current.open("kept");
+    });
+    act(() => {
+      void result.current.decide([{ id: "w1", approved: true }]);
+    });
+    await waitFor(() => expect(result.current.turn.status).toBe("running"));
+
+    await act(async () => {
+      await result.current.send("keep the tests green");
+    });
+    expect(calls.find((call) => call.command === "chat_steer")?.args).toMatchObject({ text: "keep the tests green", turnId: "kept/turn-3" });
   });
 
   /// The record may hold a card from an older turn, which the window drops:
@@ -1721,6 +1755,37 @@ describe("the queue", () => {
     expect(given).toEqual([]);
   });
 
+  /// A note typed into a resumed turn is addressed to that turn — the one the
+  /// card's resume continues under, not a fresh one.
+  test("a note typed into a resumed turn carries the turn's own id", async () => {
+    const checkpoint = {
+      history: [],
+      round: 1,
+      budgetUsed: 1,
+      eventSeq: 3,
+      calls: [{ id: "w1", name: "writeFile", arguments: "{}", requiresConfirmation: true }],
+      todos: [],
+      reads: {},
+    };
+    results.chat_start = { status: "pendingApproval", value: checkpoint };
+    results.chat_resume = () => new Promise(() => {});
+    results.chat_steer = "note-1";
+    const { result } = renderHook(() => useAgentTurn());
+    await act(async () => {
+      await result.current.send("write it");
+    });
+    act(() => {
+      void result.current.decide([{ id: "w1", approved: true }]);
+    });
+    await waitFor(() => expect(result.current.turn.status).toBe("running"));
+
+    await act(async () => {
+      await result.current.send("keep the tests green");
+    });
+    const turnId = calls.find((call) => call.command === "chat_start")?.args.turnId;
+    expect(calls.find((call) => call.command === "chat_steer")?.args).toMatchObject({ text: "keep the tests green", turnId });
+  });
+
   /// A new chat gets an empty queue; the running chat keeps its own, ready
   /// when it is opened again.
   test("a new chat leaves the running turn and its queue in their own session", async () => {
@@ -2514,6 +2579,26 @@ describe("a turn the app started on its own", () => {
       await result.current.cancel();
     });
     expect(calls.find((call) => call.command === "chat_cancel")?.args).toEqual({ chatId: "kept" });
+  });
+
+  /// A note typed into a turn this window took over is addressed to the
+  /// backend's turn — the id its events come under.
+  test("a note typed into it is addressed to the backend's turn", async () => {
+    results.chat_load = { record };
+    results.chat_adopt_turn = () => new Promise(() => {});
+    results.chat_steer = "note-1";
+    const { result } = renderHook(() => useAgentTurn());
+    await act(async () => {
+      await result.current.open("kept");
+    });
+    await act(async () => {
+      offered();
+    });
+
+    await act(async () => {
+      await result.current.send("keep going");
+    });
+    expect(calls.find((call) => call.command === "chat_steer")?.args).toMatchObject({ text: "keep going", turnId: "kept/wake-1" });
   });
 
   test("pauses on its card and resumes under the backend's turn", async () => {

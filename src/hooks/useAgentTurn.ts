@@ -74,6 +74,9 @@ type Session = {
   turnStart: number;
   unsaved: boolean;
   turnId: number;
+  /** The id of the turn running now — what a note typed into it is addressed
+      to; `null` between turns. An adopted turn goes under the backend's id. */
+  currentTurn: string | null;
   branchedFrom: string | null;
   draft: { text: string; seq: number; images?: ImagePart[] } | null;
   compacting: boolean;
@@ -137,6 +140,7 @@ const fresh = (key: string = crypto.randomUUID()): Session => ({
   turnStart: 0,
   unsaved: false,
   turnId: 0,
+  currentTurn: null,
   branchedFrom: null,
   draft: null,
   compacting: false,
@@ -353,6 +357,7 @@ export function useAgentTurn({
       flush(session);
       setTurn(session, (state) => acceptOutcome(state, outcome));
       if (outcome.status !== "pendingApproval") {
+        session.currentTurn = null;
         session.todos = outcome.value.todos;
         // The turn's own history, calls and results included: the next
         // message is sent with what the model read, not only what it answered.
@@ -374,6 +379,7 @@ export function useAgentTurn({
         if (failure.recovery.plan !== null) session.plan = failure.recovery.plan;
       }
       session.error = errorText(failure.message);
+      session.currentTurn = null;
       stop(session);
       setTurn(session, (state) => appendNotice(endTurn(state), { code: "ui.chat.turn_failed", params: { reason: errorText(failure.message) } }));
     },
@@ -553,7 +559,7 @@ export function useAgentTurn({
       if (session.compacting) return;
 
       if (session.turn.status === "running") {
-        const id = await steerCommand(content, content === trimmed ? undefined : trimmed, session.key, images);
+        const id = await steerCommand(content, content === trimmed ? undefined : trimmed, session.key, images, session.currentTurn);
         const pictures = images.length > 0 ? { images } : {};
         session.sentNotes = [...session.sentNotes, { id, text: trimmed, ...pictures }];
         changed(session);
@@ -578,6 +584,7 @@ export function useAgentTurn({
       if (!keepChecklist) session.todos = dropOpen(session.todos);
 
       const id = mint(session, "turn");
+      session.currentTurn = id;
       session.lastTurn = { id, user: trimmed };
       // Where a new chat is typed is where it lives (F-8): taken now, with the
       // window still on that folder.
@@ -694,13 +701,14 @@ export function useAgentTurn({
       if (session.turn.status === "running" || session.turn.status === "awaitingApproval") return;
       const before = session.turn;
       // What the window still owes the record, should the backend refuse.
-      const was = { unsaved: session.unsaved, lastTurn: session.lastTurn, error: session.error, turnStart: session.turnStart, pausedTurnId: session.pausedTurnId };
+      const was = { unsaved: session.unsaved, lastTurn: session.lastTurn, error: session.error, turnStart: session.turnStart, pausedTurnId: session.pausedTurnId, currentTurn: session.currentTurn };
       session.error = null;
       session.unsaved = true;
       session.turnStart = before.blocks.length;
       // The turn's id is the backend's: its events come under it, and the
       // save that ends it folds that turn's journal.
       session.pausedTurnId = id;
+      session.currentTurn = id;
       session.lastTurn = null;
       setTurn(session, (state) => beginAdopted(state, notice));
       changed(session, true);
@@ -727,6 +735,7 @@ export function useAgentTurn({
         session.error = was.error;
         session.turnStart = was.turnStart;
         session.pausedTurnId = was.pausedTurnId;
+        session.currentTurn = was.currentTurn;
         // A window that has not seen what the chat went on with without it
         // is told so: the chat is read afresh when it is next opened or
         // taken over.
@@ -839,6 +848,7 @@ export function useAgentTurn({
       // that turn, and the window that listened to it went away with the card
       // — this one subscribes before asking, as a new turn does.
       const id = session.pausedTurnId ?? `${session.key}/turn-${session.turnId}`;
+      session.currentTurn = id;
       try {
         await listen(session, id);
         for (const tool of always) await alwaysAllow(tool, session.key);

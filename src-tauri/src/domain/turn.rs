@@ -312,6 +312,13 @@ pub struct SteeringNote {
     /// the round it reaches, and the transcript draws them on its bubble.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<ImagePart>,
+    /// The turn the note was typed into. A turn starting keeps the notes
+    /// addressed to it and drops the rest: what the user typed while the turn
+    /// was still being set up reaches its first round, and what an earlier
+    /// turn left behind does not. `None` is a note of no turn — tests and the
+    /// bench push those — and is dropped by any turn's start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_id: Option<String>,
 }
 
 impl SteeringNote {
@@ -321,6 +328,7 @@ impl SteeringNote {
             text: text.into(),
             shown: None,
             images: Vec::new(),
+            turn_id: None,
         }
     }
 

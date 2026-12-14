@@ -109,6 +109,9 @@ pub struct Turn<'a> {
     /// leave the queue in the same step, or a round that is retried or
     /// interrupted can deliver it twice.
     pub take_steering: &'a (dyn Fn() -> Vec<SteeringNote> + Sync),
+    /// Drops the notes of other turns as this one starts: what it keeps is
+    /// what a round of this turn takes ([`SteeringQueue::retain_turn`]).
+    pub keep_steering: &'a (dyn Fn() + Sync),
     /// [`SteeringQueue::typed`]: a command waited on steps aside to the
     /// background when it changes, so a note is not left waiting behind it.
     pub notes_typed: &'a (dyn Fn() -> u64 + Sync),
@@ -295,6 +298,16 @@ impl SteeringQueue {
         std::mem::take(&mut *self.notes.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
+    /// Keeps only the notes addressed to `turn_id`: a note of another turn, or
+    /// of no turn at all, is dropped. Called as a turn starts — what the user
+    /// typed while it was still being set up stays for its first round, and
+    /// what an earlier turn left behind (or a window that saw the end late)
+    /// does not reach the model twice.
+    pub fn retain_turn(&self, turn_id: &str) {
+        let mut notes = self.notes.lock().unwrap_or_else(|e| e.into_inner());
+        notes.retain(|note| note.turn_id.as_deref() == Some(turn_id));
+    }
+
     /// How many notes were ever pushed — a count that only grows, so a
     /// wait can tell a note typed during it from one already waiting.
     pub fn typed(&self) -> u64 {
@@ -427,10 +440,12 @@ pub fn stream(
     messages: Vec<LlmMessage>,
     todos: Vec<Task>,
 ) -> Result<ChatStreamOutcome, TurnError> {
-    // A note queued after the previous turn ended is not part of this one:
-    // the user typed it at a conversation that had already finished, and it
-    // reaches the model as their next message instead.
-    let _ = (turn.take_steering)();
+    // A note addressed to another turn — or to none — is not part of this
+    // one: the user typed it at a conversation that had already finished, and
+    // it reaches the model as their next message instead. A note addressed to
+    // this turn was typed while the turn was still being set up, and the
+    // first round takes it before its request, as any other round would.
+    (turn.keep_steering)();
     let state = State {
         history: messages,
         round: 0,
@@ -461,6 +476,11 @@ pub fn resume(
     decisions: Vec<ToolCallDecision>,
 ) -> Result<ChatStreamOutcome, TurnError> {
     checkpoint.check_decisions(&decisions)?;
+
+    // A resume keeps its turn's id: the notes typed while it was being set up
+    // and during the pause are this turn's; another turn's are dropped, as a
+    // start drops them.
+    (turn.keep_steering)();
 
     // The history has to still end with the assistant's tool-call turn: the
     // resumed round appends this round's tool results, and results with no

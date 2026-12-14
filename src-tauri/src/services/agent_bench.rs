@@ -369,6 +369,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
     let steering = SteeringQueue::default();
     let take_steering = || steering.take();
     let notes_typed = || steering.typed();
+    let keep_steering = || {};
     let shell = Shell::default();
     let shell_described = describe_shell(&shell.program, probe_shell(&shell).as_ref());
     let approval = ApprovalPolicy { skip_all: true, ..ApprovalPolicy::default() };
@@ -391,6 +392,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         shell_described: &shell_described,
         take_steering: &take_steering,
         notes_typed: &notes_typed,
+        keep_steering: &keep_steering,
         search: Some(search),
         skills: &[],
         rules: &rules,
