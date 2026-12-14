@@ -1,5 +1,5 @@
-/* The pet's page, in the spirit of a mobile game's wardrobe: the stage up top with Puff,
-   the bar to the next unlock under it, then the drawer row and the open drawer's tiles. */
+/* The pet's page, in the spirit of a mobile game's wardrobe: Puff up top, then the
+   drawer row and the open drawer's tiles. */
 .pet-page {
   width: 100%;
   max-width: 760px;
@@ -72,33 +72,6 @@
   background: color-mix(in srgb, var(--bg-panel) 55%, transparent);
   font-size: var(--fs-md);
   cursor: pointer;
-}
-.pet-next {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-}
-.pet-next-track {
-  width: 100%;
-  max-width: 420px;
-  height: 6px;
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--bg-active) 70%, transparent);
-  overflow: hidden;
-}
-.pet-next-track span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 70%, transparent), var(--accent));
-  transition: width 0.25s ease;
-}
-.pet-next-text {
-  font-size: var(--fs-xs);
-  color: var(--text-dim);
-  text-align: center;
 }
 .pet-tabs {
   align-self: center;
@@ -251,8 +224,5 @@
   }
   .pet-tile:hover:not(:disabled) {
     transform: none;
-  }
-  .pet-next-track span {
-    transition: none;
   }
 }

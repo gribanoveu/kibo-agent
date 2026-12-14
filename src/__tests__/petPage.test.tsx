@@ -41,9 +41,6 @@ describe("the pet's page", () => {
     expect(screen.queryByRole("button", { name: "Smile" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Ears" })).toBeNull();
     expect(screen.getByText("9 days with Kibo")).toBeTruthy();
-    // And the bar toward what comes next: Lilac and Wings on day 14, two of seven days past day 7.
-    expect(screen.getByText("Next unlock: Lilac, Wings on day 14")).toBeTruthy();
-    expect(document.querySelector<HTMLElement>(".pet-next-track span")?.style.width).toBe("29%");
   });
 
   test("another drawer opens on a click and shows its own pieces, with the days they open", () => {
@@ -127,7 +124,7 @@ describe("the pet's page", () => {
     expect(JSON.parse(localStorage.getItem(KEY)!).look).toEqual(ORIGINAL);
   });
 
-  test("sixty days in, the whole wardrobe is open and the bar has nothing left to promise", () => {
+  test("sixty days in, the whole wardrobe is open", () => {
     days = 60;
     render(<PetPage />);
     for (const name of ["Lilac", "Mint"]) expect(chip(name).disabled, name).toBe(false);
@@ -139,7 +136,6 @@ describe("the pet's page", () => {
     for (const name of ["Wings", "Halo", "Glasses"]) expect(chip(name).disabled, name).toBe(false);
     expect(chip("Glasses").title).toBe("");
     expect(tab("Accessories").textContent).toBe("Accessories4/4");
-    expect(document.querySelector(".pet-next")).toBeNull();
   });
 
   test("every piece the wardrobe names has its word in the catalog", () => {
@@ -165,7 +161,6 @@ describe("the pet's page", () => {
     applyLanguage("russian");
     const { unmount } = render(<PetPage />);
     expect(screen.getByText("9 дней с Kibo")).toBeTruthy();
-    expect(screen.getByText("Следующее открытие — Сирень, Крылья, 14-й день")).toBeTruthy();
     unmount();
     applyLanguage("auto", "en-US");
   });

@@ -2,7 +2,7 @@ import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { Cat, Check, CircleDot, Feather, Glasses as GlassesIcon, Lock, RotateCcw } from "lucide-react";
 import { usePetDays } from "../hooks/usePetDays";
 import { t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
-import { allowedAt, nextUnlock, openDay, setPet, unlockProgress, unlockedAt, usePet, type Piece } from "../lib/pet";
+import { allowedAt, openDay, setPet, unlockedAt, usePet, type Piece } from "../lib/pet";
 import { ACCESSORIES, EYES, ORIGINAL, PALETTES, type AccessoryId, type EyeId, type PaletteId, type PetLook } from "../lib/petConfig";
 import { KiboPuff } from "./KiboPuff";
 import { Page } from "./Page";
@@ -36,11 +36,10 @@ const inDrawer = (drawer: Drawer): Piece[] =>
 
 /**
  * The pet's page (`docs/81-pet-poof.md`), in the spirit of a mobile game's
- * wardrobe: the stage on top with Puff in its glow, the days, the Original and
- * the switch, and under it a drawer row of the wardrobe — one drawer open at a
- * time as tiles, each a tap that picks it or a lock with the day it opens —
- * and the bar toward the next thing the days unlock. A piece the days have not
- * opened is still shown, dimmed, and a click on it changes nothing.
+ * wardrobe: the stage on top with Puff, the days, the Original and the switch,
+ * and under it a drawer row of the wardrobe — one drawer open at a time as
+ * tiles, each a tap that picks it or a lock with the day it opens. A piece the
+ * days have not opened is still shown, dimmed, and a click on it changes nothing.
  */
 export function PetPage() {
   useT();
@@ -67,8 +66,6 @@ export function PetPage() {
   }, [days, pet]);
   /** The face's own light for the eye tiles: the palette Puff wears right now. */
   const [top, middle, bottom] = PALETTE_STOPS[pet.look.palette];
-  const next = nextUnlock(days ?? 0);
-  const progress = unlockProgress(days ?? 0);
 
   const tile = (piece: Piece, pressed: boolean, onPick: () => void, art: ReactNode) => {
     const key = `${piece.kind}.${piece.id}`;
@@ -133,19 +130,6 @@ export function PetPage() {
             {t("ui.pet.enable")}
             <Switch label={t("ui.pet.enable")} on={pet.on} onChange={(on) => setPet({ ...pet, on })} />
           </label>
-          {next && (
-            <div className="pet-next">
-              <div className="pet-next-track" aria-hidden="true">
-                <span style={{ width: `${Math.round(progress * 100)}%` }} />
-              </div>
-              <p className="pet-next-text">
-                {t("ui.pet.next", {
-                  day: next.day,
-                  name: next.pieces.map((piece) => t(`ui.pet.${piece.kind}.${piece.id}` as MessageKey)).join(", "),
-                })}
-              </p>
-            </div>
-          )}
         </section>
 
         <div className="pet-tabs" role="tablist" aria-label={t("ui.pet.section.outfit")}>
