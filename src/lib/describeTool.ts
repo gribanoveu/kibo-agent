@@ -387,7 +387,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
     // A topic found or read: `read orders on Local key "user-1"`.
     case "kafka": {
       const topic = str(args.topic) ?? str(args.name);
-      const where = [topic, str(args.connection) && `on ${str(args.connection)}`, str(args.key) && `key "${str(args.key)}"`].filter(Boolean).join(" ");
+      const where = [topic, str(args.id) && `#${str(args.id)}`, str(args.connection) && `on ${str(args.connection)}`, str(args.key) && `key "${str(args.key)}"`].filter(Boolean).join(" ");
       return {
         name,
         arg: [str(args.op) ?? "topic", where, num(args.from) !== undefined && `from ${num(args.from)}`].filter(Boolean).join(" "),

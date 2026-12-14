@@ -720,6 +720,32 @@ describe("a turn the app started on its own", () => {
     expect(beginAdopted(emptyTurn(), { subject: "helpers", count: 1 }, 0).blocks).toHaveLength(1);
   });
 
+  /// A Kafka wait that ended says so in a notice of its own, and what it was
+  /// watching stands under that notice as a card — beside any process's card.
+  test("each ended Kafka wait is a card under the notice", () => {
+    const wait = (id: string) => ({ chat: "c1", id, topic: "orders", key: "user-1", seconds: 30, starting: [[0, 10]] as [number, number][], outcome: { kind: "timedOut" as const } });
+    const one = beginAdopted(emptyTurn(), { subject: "waits", count: 1, waits: [wait("w-1")] }, 0);
+    expect(one.blocks).toEqual([
+      expect.objectContaining({ kind: "notice", code: "ui.chat.wokenWait", count: 1 }),
+      { kind: "waitEnded", id: "waited:1", wait: wait("w-1") },
+    ]);
+    // The notice of a wait names the catalog's own entry, as the others do.
+    expect(wokenCode("waits")).toBe("ui.chat.wokenWait");
+
+    // A wait and a process that ended together: the notice names the mix, and
+    // each keeps its own card.
+    const both = beginAdopted(
+      emptyTurn(),
+      { subject: "both", count: 2, processes: [{ id: 7, command: "cmd", cwd: ".", state: { state: "exited", code: 0 } }], waits: [wait("w-1")] },
+      0,
+    );
+    expect(both.blocks).toEqual([
+      expect.objectContaining({ kind: "notice", code: "ui.chat.wokenMixed", count: 2 }),
+      expect.objectContaining({ kind: "processEnded", id: "ended:1" }),
+      { kind: "waitEnded", id: "waited:2", wait: wait("w-1") },
+    ]);
+  });
+
   /// No question opens it, so the answer must not join the paragraph the
   /// turn before left — nor the one the turn after it writes.
   test("keeps its own paragraph between two turns of the user's", () => {

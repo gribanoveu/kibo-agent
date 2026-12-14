@@ -45,6 +45,8 @@ export type Block =
       started on its own, in the window's transcript (`beginAdopted`) and in
       the record the backend saves when no window took the turn. */
   | { kind: "processEnded"; id: string; process: ProcessInfo }
+  /** A Kafka wait ended — the same card, under the same notice. */
+  | { kind: "waitEnded"; id: string; wait: WaitEndedView }
   /** A Prototype chat's folder put back to version `from`, now kept as `version`;
       `before` is the version the folder was kept as first, when it had changed. */
   | { kind: "restored"; id: string; from: number; version: number; before: number | null }
@@ -153,8 +155,25 @@ export function liveSpeed(state: TurnState, now: number): number | null {
  */
 export const WOKEN = "ui.chat.woken";
 
+/** How a Kafka wait ended. Mirrors `domain::kafka::WaitOutcome`. */
+export type WaitOutcomeView =
+  | { kind: "arrived"; partition: number; offset: number; key: string | null }
+  | { kind: "timedOut" }
+  | { kind: "failed"; reason: string };
+
+/** A Kafka wait that ended. Mirrors `domain::kafka::WaitEnded`. */
+export type WaitEndedView = {
+  chat: string;
+  id: string;
+  topic: string;
+  key: string | null;
+  seconds: number;
+  starting: [number, number][];
+  outcome: WaitOutcomeView;
+};
+
 /** What finished, as the backend names it in the offer of a turn. */
-export type WokenSubject = "helpers" | "processes" | "both";
+export type WokenSubject = "helpers" | "processes" | "waits" | "both";
 
 /** What a turn nobody asked for says it was woken by. */
 export type WokenNotice = {
@@ -162,6 +181,8 @@ export type WokenNotice = {
   count: number;
   /** The processes that ended: a card of each goes under the notice. */
   processes?: ProcessInfo[];
+  /** The Kafka waits that ended: a card of each goes under the notice too. */
+  waits?: WaitEndedView[];
 };
 
 /**
@@ -172,6 +193,8 @@ export function wokenCode(subject: WokenSubject): MessageKey | PluralBase {
   switch (subject) {
     case "processes":
       return "ui.chat.wokenProcess";
+    case "waits":
+      return "ui.chat.wokenWait";
     case "both":
       return "ui.chat.wokenMixed";
     default:
@@ -185,7 +208,7 @@ function opensTurn(block: Block): boolean {
 }
 
 /** Every notice a turn nobody asked for may open with. */
-const WOKEN_NOTICES: (MessageKey | PluralBase)[] = [WOKEN, "ui.chat.wokenProcess", "ui.chat.wokenMixed"];
+const WOKEN_NOTICES: (MessageKey | PluralBase)[] = [WOKEN, "ui.chat.wokenProcess", "ui.chat.wokenWait", "ui.chat.wokenMixed"];
 
 /**
  * Stops the clock: the time since `runningSince` is added to the message that
@@ -243,9 +266,14 @@ export function beginAdopted(state: TurnState, notice: WokenNotice = { subject: 
   );
   // What the turn was told about, under the line that says why it spoke.
   const from = opened.blocks.length;
+  const waits = notice.waits ?? [];
   return {
     ...opened,
-    blocks: [...opened.blocks, ...processes.map((process, at) => ({ kind: "processEnded" as const, id: `ended:${from + at}`, process }))],
+    blocks: [
+      ...opened.blocks,
+      ...processes.map((process, at) => ({ kind: "processEnded" as const, id: `ended:${from + at}`, process })),
+      ...waits.map((wait, at) => ({ kind: "waitEnded" as const, id: `waited:${from + processes.length + at}`, wait })),
+    ],
   };
 }
 

@@ -1229,6 +1229,34 @@ describe("a background process that ended", () => {
     expect(opened).toEqual([4]);
   });
 
+  test("a Kafka wait that arrived says where the record is, with its key under it", () => {
+    const wait = {
+      kind: "waitEnded",
+      id: "waited:0",
+      wait: { chat: "c1", id: "w-1", topic: "orders", key: "user-1", seconds: 30, starting: [[0, 10]], outcome: { kind: "arrived", partition: 3, offset: 812, key: "user-1" } },
+    } as Block;
+    const { container } = render(<ChatPanel turn={state([wait])} onDecide={() => {}} />);
+    expect(screen.getByText("Kafka wait")).toBeTruthy();
+    expect(screen.getByText("A record arrived — partition 3, offset 812, key user-1")).toBeTruthy();
+    expect(screen.getByText("orders")).toBeTruthy();
+    expect(screen.getByText("user-1")).toBeTruthy();
+    // News from the app, not something the agent said: no "Agent" heading.
+    expect(container.querySelector(".role")).toBeNull();
+  });
+
+  test("a Kafka wait whose time ran out says how long it waited, and a failed one why", () => {
+    const waited = (outcome: unknown): Block =>
+      ({ kind: "waitEnded", id: "waited:0", wait: { chat: "c1", id: "w-1", topic: "orders", key: null, seconds: 30, starting: [[0, 10]], outcome } }) as Block;
+    const { unmount } = render(<ChatPanel turn={state([waited({ kind: "timedOut" })])} onDecide={() => {}} />);
+    expect(screen.getByText("Nothing arrived in 30 s")).toBeTruthy();
+    // Nothing asked for a key: no key is drawn.
+    expect(screen.queryByText("user-1")).toBeNull();
+    unmount();
+    render(<ChatPanel turn={state([waited({ kind: "failed", reason: "connection refused" })])} onDecide={() => {}} />);
+    const card = screen.getByText("The wait failed: connection refused");
+    expect(card.closest(".process-ended")?.className).toContain("failed");
+  });
+
   test("with a description, the description leads and the command sits under it", () => {
     const { container } = render(
       <ChatPanel
