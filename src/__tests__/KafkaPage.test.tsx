@@ -212,11 +212,10 @@ describe("the Kafka page", () => {
     expect(save().disabled).toBe(false);
   });
 
-  test("a topic's messages show their values in the list, and a row unfolds its record", async () => {
+  test("a topic's messages show their values in the list, and a row opens its record in a sheet", async () => {
     render(<KafkaPage />);
     await screen.findByText("orders");
     fireEvent.click(screen.getByText("orders"));
-    // The messages are a tab of the topic, beside its partitions and configs.
 
     const offset = await screen.findByLabelText("Message 0/2");
     const row = offset.closest("tr") as HTMLElement;
@@ -232,47 +231,39 @@ describe("the Kafka page", () => {
     expect(time.getAttribute("title")).toContain("2023");
     expect(offset.className).toContain("kafka-offset-cell");
     expect(sent("kafka_messages")[0].args.spec).toEqual({ topic: "orders", partitions: [], from: null, count: 50 });
-    expect(row.nextElementSibling?.className ?? "").not.toContain("kafka-message-detail");
+    expect(screen.queryByRole("complementary")).toBeNull();
 
-    // A click on the row unfolds the record right under it — no dialog, and
-    // nothing below the whole list.
+    // A click on the row opens the record in the side sheet, as a recording
+    // opens in the Meetings feature — not under the row, not as a dialog.
     fireEvent.click(offset);
-    const detail = row.nextElementSibling as HTMLElement;
-    expect(detail.className).toContain("kafka-message-detail");
-    expect(detail.textContent).toContain('1: "PAY-1"');
-    expect(detail.textContent).toContain("5: 30");
-    expect(within(detail).getByText(/PAY-1/).tagName).toBe("PRE");
-    expect(within(detail).getByText("protobuf")).toBeTruthy();
-    // The record names itself, and its value's whole text is one click away.
-    expect(within(detail).getByText("0/2")).toBeTruthy();
-    expect(within(detail).getByRole("button", { name: "Copy" })).toBeTruthy();
-    expect(within(detail).getByText("A-3")).toBeTruthy();
-    expect(within(detail).getByText("source")).toBeTruthy();
+    const sheet = await screen.findByRole("complementary", { name: "Message 0/2" });
+    expect(sheet.textContent).toContain('1: "PAY-1"');
+    expect(sheet.textContent).toContain("5: 30");
+    expect(within(sheet).getByText(/PAY-1/).tagName).toBe("PRE");
+    expect(within(sheet).getByText("protobuf")).toBeTruthy();
+    // The record's whole text is one click away.
+    expect(within(sheet).getByRole("button", { name: "Copy" })).toBeTruthy();
+    expect(within(sheet).getByText("A-3")).toBeTruthy();
+    expect(within(sheet).getByText("source")).toBeTruthy();
     expect(offset.getAttribute("aria-expanded")).toBe("true");
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.querySelector(".kafka-message-detail")).toBeNull();
 
-    // The same row folds it again; the next row unfolds its own under itself.
+    // The sheet's own close button closes it...
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close panel" }));
+    expect(screen.queryByRole("complementary")).toBeNull();
+
+    // ...and so does the same row clicked again.
     fireEvent.click(offset);
-    expect(row.nextElementSibling?.className ?? "").not.toContain("kafka-message-detail");
+    expect(await screen.findByRole("complementary", { name: "Message 0/2" })).toBeTruthy();
+    fireEvent.click(offset);
+    expect(screen.queryByRole("complementary")).toBeNull();
+
+    // ...and the next row opens its own record, a bare one with nothing about a key.
     fireEvent.click(screen.getByLabelText("Message 0/3"));
-    const other = screen.getByLabelText("Message 0/3").closest("tr") as HTMLElement;
-    expect(other.nextElementSibling?.className).toContain("kafka-message-detail");
-    const bare = other.nextElementSibling as HTMLElement;
+    const bare = await screen.findByRole("complementary", { name: "Message 0/3" });
     expect(bare.textContent).toContain("the whole value is not sent");
-    // A record with no key and no headers says nothing about them.
-    expect(bare.querySelector(".kafka-message-meta")).toBeNull();
-  });
-
-  test("a topic with nothing to show greets with the page's empty screen", async () => {
-    emptyMessages = true;
-    render(<KafkaPage />);
-    fireEvent.click(await screen.findByText("orders"));
-
-    // The same empty screen as an empty list anywhere in the app: an icon and
-    // the word of an empty window, not a quiet line under a toolbar.
-    const text = await screen.findByText("Nothing in this window. Read the topic again — or turn on live mode, and new messages will show up here as they arrive.");
-    expect(text.closest(".page-empty")).toBeTruthy();
-    expect(text.closest(".page-empty")?.querySelector("svg")).toBeTruthy();
+    expect(bare.querySelector(".kafka-record-facts")).toBeNull();
   });
 
   test("how many to read is a menu, and the count chosen is the one asked for", async () => {

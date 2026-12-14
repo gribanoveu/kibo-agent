@@ -1,10 +1,10 @@
-import { Fragment, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowLeft, Check, Database, MessagesSquare, Plus, Radio, RefreshCw, Search, Send, Settings2 } from "lucide-react";
 import "./KafkaPage.css";
 import { Modal } from "./Modal";
 import { CopyAction } from "./CopyAction";
 import { KafkaIcon } from "./KafkaIcon";
-import { Page, PageEmpty } from "./Page";
+import { Page, PageEmpty, PageSheet } from "./Page";
 import { Switch } from "./Switch";
 import { Dropdown } from "./Dropdown";
 import { useKafka } from "../hooks/useKafka";
@@ -419,45 +419,46 @@ function Messages({ messages, topic, readOnly }: { messages: ReturnType<typeof u
             </tr>
           </thead>
           <tbody>
-            {/* The whole row is the button: where the click lands is where the
-                record unfolds — under its own row, not below the list. The
-                offset's button is the row's name for a keyboard, and it says
-                whether the record is open. */}
+            {/* The whole row opens the record — in the side sheet, as a
+                recording opens in the Meetings feature. The offset's button is
+                the row's name for a keyboard, and it says whether it is open. */}
             {messages.page.messages.map((message) => {
               const on = messages.opened?.partition === message.partition && messages.opened.offset === message.offset;
               return (
-                <Fragment key={`${message.partition}/${message.offset}`}>
-                  <tr className={`kafka-row${on ? " on" : ""}`} onClick={() => messages.open(on ? null : message)}>
-                    <td className="kafka-num">{message.partition}</td>
-                    <td className="kafka-num">
-                      <button
-                        type="button"
-                        className="kafka-offset-cell"
-                        aria-expanded={on}
-                        aria-label={t("ui.kafka.message_at", { partition: message.partition, offset: message.offset })}
-                      >
-                        {message.offset}
-                      </button>
-                    </td>
-                    <td className="kafka-mono kafka-key">{valueText(message.key) || "—"}</td>
-                    <td className="kafka-mono kafka-key kafka-preview">{valueText(message.value) || "—"}</td>
-                    <td className="kafka-num">{message.size}</td>
-                    <td className="kafka-time" title={new Date(message.timestamp).toLocaleString()}>
-                      {stamp(message.timestamp)}
-                    </td>
-                  </tr>
-                  {on && (
-                    <tr className="kafka-message-detail">
-                      <td colSpan={6}>
-                        <MessageBody message={message} />
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
+                <tr key={`${message.partition}/${message.offset}`} className={`kafka-row${on ? " on" : ""}`} data-sheet-opener onClick={() => messages.open(on ? null : message)}>
+                  <td className="kafka-num">{message.partition}</td>
+                  <td className="kafka-num">
+                    <button
+                      type="button"
+                      className="kafka-offset-cell"
+                      aria-expanded={on}
+                      aria-label={t("ui.kafka.message_at", { partition: message.partition, offset: message.offset })}
+                    >
+                      {message.offset}
+                    </button>
+                  </td>
+                  <td className="kafka-mono kafka-key">{valueText(message.key) || "—"}</td>
+                  <td className="kafka-mono kafka-key kafka-preview">{valueText(message.value) || "—"}</td>
+                  <td className="kafka-num">{message.size}</td>
+                  <td className="kafka-time" title={new Date(message.timestamp).toLocaleString()}>
+                    {stamp(message.timestamp)}
+                  </td>
+                </tr>
               );
             })}
           </tbody>
         </table>
+      )}
+
+      {messages.opened && (
+        <PageSheet
+          icon={MessagesSquare}
+          title={t("ui.kafka.message_at", { partition: messages.opened.partition, offset: messages.opened.offset })}
+          label={t("ui.kafka.message_at", { partition: messages.opened.partition, offset: messages.opened.offset })}
+          onClose={() => messages.open(null)}
+        >
+          <MessageBody message={messages.opened} />
+        </PageSheet>
       )}
 
       <SendForm
@@ -480,9 +481,6 @@ function MessageBody({ message }: { message: MessageView }) {
   return (
     <div className="kafka-message">
       <div className="kafka-message-head">
-        <span className="kafka-mono kafka-message-id">
-          {message.partition}/{message.offset}
-        </span>
         <span className="kafka-tag">{view.kind}</span>
         <span className="kafka-quiet" title={new Date(message.timestamp).toLocaleString()}>
           {stamp(message.timestamp)}
