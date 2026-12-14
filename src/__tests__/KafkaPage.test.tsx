@@ -243,6 +243,9 @@ describe("the Kafka page", () => {
     expect(detail.textContent).toContain("5: 30");
     expect(within(detail).getByText(/PAY-1/).tagName).toBe("PRE");
     expect(within(detail).getByText("protobuf")).toBeTruthy();
+    // The record names itself, and its value's whole text is one click away.
+    expect(within(detail).getByText("0/2")).toBeTruthy();
+    expect(within(detail).getByRole("button", { name: "Copy" })).toBeTruthy();
     expect(within(detail).getByText("A-3")).toBeTruthy();
     expect(within(detail).getByText("source")).toBeTruthy();
     expect(offset.getAttribute("aria-expanded")).toBe("true");
@@ -254,7 +257,10 @@ describe("the Kafka page", () => {
     fireEvent.click(screen.getByLabelText("Message 0/3"));
     const other = screen.getByLabelText("Message 0/3").closest("tr") as HTMLElement;
     expect(other.nextElementSibling?.className).toContain("kafka-message-detail");
-    expect((other.nextElementSibling as HTMLElement).textContent).toContain("the whole value is not sent");
+    const bare = other.nextElementSibling as HTMLElement;
+    expect(bare.textContent).toContain("the whole value is not sent");
+    // A record with no key and no headers says nothing about them.
+    expect(bare.querySelector(".kafka-message-meta")).toBeNull();
   });
 
   test("a topic with nothing to show greets with the page's empty screen", async () => {

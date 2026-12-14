@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from "react";
 import { ArrowLeft, Check, Database, MessagesSquare, Plus, Radio, RefreshCw, Search, Send, Settings2 } from "lucide-react";
 import "./KafkaPage.css";
 import { Modal } from "./Modal";
+import { CopyAction } from "./CopyAction";
 import { KafkaIcon } from "./KafkaIcon";
 import { Page, PageEmpty } from "./Page";
 import { Switch } from "./Switch";
@@ -470,31 +471,42 @@ function Messages({ messages, topic, readOnly }: { messages: ReturnType<typeof u
   );
 }
 
-/** One message opened: its headers and its value, as its bytes were read. */
+/** One message opened: its key, headers and value, as its bytes were read. */
 function MessageBody({ message }: { message: MessageView }) {
   const t = useT();
   const view = message.value;
+  const text = valueText(view);
+  const key = valueText(message.key);
   return (
     <div className="kafka-message">
       <div className="kafka-message-head">
+        <span className="kafka-mono kafka-message-id">
+          {message.partition}/{message.offset}
+        </span>
         <span className="kafka-tag">{view.kind}</span>
         <span className="kafka-quiet" title={new Date(message.timestamp).toLocaleString()}>
           {stamp(message.timestamp)}
         </span>
+        <span className="kafka-spacer" />
+        {text !== "" && <CopyAction text={text} />}
       </div>
-      <dl className="kafka-configs">
-        <div className="kafka-config">
-          <dt>{t("ui.kafka.key")}</dt>
-          <dd className="kafka-mono">{valueText(message.key) || "—"}</dd>
+      {/* The key and the headers annotate the value beside it; they are not
+          fields of a form, and a record without them says nothing there. */}
+      {(key !== "" || message.headers.length > 0) && (
+        <div className="kafka-message-meta">
+          <span className="kafka-meta">
+            <span className="kafka-meta-name">{t("ui.kafka.key")}</span>
+            <span className="kafka-mono">{key || "—"}</span>
+          </span>
+          {message.headers.map((header, index) => (
+            <span key={`${header.name}/${index}`} className="kafka-meta">
+              <span className="kafka-meta-name">{header.name}</span>
+              <span className="kafka-mono">{header.value ?? "—"}</span>
+            </span>
+          ))}
         </div>
-        {message.headers.map((header, index) => (
-          <div key={`${header.name}/${index}`} className="kafka-config">
-            <dt>{header.name}</dt>
-            <dd className="kafka-mono">{header.value ?? "—"}</dd>
-          </div>
-        ))}
-      </dl>
-      <pre className={`kafka-value${view.kind === "hex" ? " kafka-mono" : ""}`}>{view.kind === "empty" ? t("ui.kafka.no_value") : valueText(view)}</pre>
+      )}
+      <pre className="kafka-value">{view.kind === "empty" ? t("ui.kafka.no_value") : text}</pre>
       {(view.kind === "json" || view.kind === "text" || view.kind === "protobuf" || view.kind === "hex") && view.truncated && (
         <p className="kafka-quiet">
           {t("ui.kafka.cut", { where: view.kind === "hex" ? t("ui.kafka.bytes_seen", { size: view.size }) : t("ui.kafka.page_limit") })}

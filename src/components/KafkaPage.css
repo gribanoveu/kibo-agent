@@ -254,27 +254,6 @@
   text-transform: uppercase;
   color: var(--text-faint);
 }
-.kafka-configs {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-}
-.kafka-config {
-  display: flex;
-  gap: 12px;
-  padding: 3px 0;
-  border-bottom: 1px solid var(--border-soft);
-  font-size: var(--fs-sm);
-}
-.kafka-config dt {
-  flex: 0 0 200px;
-  color: var(--text-faint);
-}
-.kafka-config dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
 
 /* ---- the form */
 
@@ -403,10 +382,10 @@
 .kafka-message {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px;
+  gap: 10px;
+  padding: 12px 14px;
   border: 1px solid var(--border-soft);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: var(--bg-panel-soft);
 }
 .kafka-message-head {
@@ -415,22 +394,53 @@
   gap: 8px;
   font-size: var(--fs-sm);
 }
+.kafka-message-id {
+  color: var(--text);
+}
+/* The copy button carries the chat footer's own left pull; in this row it
+   stands beside the time on its own. */
+.kafka-message .copy-action {
+  margin-left: 0;
+}
+/* The key and the headers, as chips beside one another. */
+.kafka-message-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.kafka-meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 9px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill);
+  background: var(--bg-field);
+  font-size: var(--fs-xs);
+}
+.kafka-meta-name {
+  color: var(--text-faint);
+}
+.kafka-meta .kafka-mono {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .kafka-value {
   margin: 0;
-  max-height: 320px;
+  max-height: 360px;
   overflow: auto;
-  padding: 8px;
+  padding: 10px 12px;
   border: 1px solid var(--border-soft);
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-sm);
   background: var(--bg-field);
   color: var(--text);
-  font-size: var(--fs-xs);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.kafka-value.kafka-mono {
-  font-family: var(--font-mono);
 }
 .kafka-spacer {
   flex: 1;
