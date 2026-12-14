@@ -489,9 +489,7 @@ function MessageBody({ message }: { message: MessageView }) {
       <dl className="kafka-record-facts">
         <div className="kafka-record-fact">
           <dt>{t("ui.kafka.value_kind")}</dt>
-          <dd>
-            <span className="kafka-tag">{view.kind}</span>
-          </dd>
+          <dd className="kafka-mono">{view.kind}</dd>
         </div>
         <div className="kafka-record-fact">
           <dt>{t("ui.kafka.time")}</dt>
