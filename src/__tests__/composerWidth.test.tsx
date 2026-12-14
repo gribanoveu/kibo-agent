@@ -78,6 +78,7 @@ const agentBox = (stacked = false) => (
 /** Only what the chat on screen reads: a conversation that has not started. */
 const chatState = (chatId: string, started = false) => ({
   chatId,
+  sessionKey: chatId,
   role: "assistant" as const,
   roles: [{ id: "assistant" as const, name: "Assistant", description: "Answers in text" }],
   turn: { ...emptyTurn(), blocks: started ? [{ kind: "user" as const, id: "u0", text: "hi" }] : [], status: "done" as const },

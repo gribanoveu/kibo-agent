@@ -113,6 +113,26 @@ export function PlainChat({
   // waits here while another chat is open, and comes back with this one.
   const draftKey = chatDraftKey("chat", chat.chatId);
   const [draft, setDraft, take] = useChatDraft(draftKey);
+  /** The box generation whose Enter is waiting for a picture to be read: a second
+      Enter on the same box is the same message, not a copy of it, and another
+      chat's Enter does not wait for this one's picture. */
+  const waiting = useRef<number | null>(null);
+  /** The box belongs to the session running it, not to the draft's name alone: a
+      new chat shares the draft key with the chat it replaces
+      (`docs/80-steering-delivery.md`, SD-1). */
+  const owner = chat.sessionKey;
+  /** How many times the box has changed hands — another session, another draft. A
+      message is pressed in one box: it goes out only while that box is still the
+      one on screen, even if the same chat came back in between. */
+  const hand = useRef(0);
+  const hands = useRef({ owner, draftKey });
+  if (hands.current.owner !== owner || hands.current.draftKey !== draftKey) {
+    hands.current = { owner, draftKey };
+    hand.current += 1;
+  }
+  /** The text as the box shows it now: what is sent is what the box held at the press. */
+  const typedNow = useRef(draft);
+  typedNow.current = draft;
   // One rule for both boxes, in `boxTakesPictures`: the hook's `enabled` is
   // what the button, the paste, the drop and the give-back all follow. Its
   // `key` is what keeps one chat's attached pictures off the next one's.
@@ -131,8 +151,6 @@ export function PlainChat({
     switchLayout: switchLayoutAfterFix,
     onError: onLayoutCorrectionError,
   });
-  /** A send waiting for a picture to be read: a second Enter is the same message, not a copy of it. */
-  const waiting = useRef(false);
   const running = chat.turn.status === "running";
   const empty = chat.turn.blocks.length === 0;
   // A greeting per empty chat, not per render: it must not change while the user types.
@@ -154,24 +172,30 @@ export function PlainChat({
   const sent = chat.turn.blocks.filter((b) => b.kind === "user").length;
 
   const send = async () => {
-    if (chat.busy || waiting.current || dictation.active) return;
+    const mine = hand.current;
+    if (chat.busy || waiting.current === mine || dictation.active) return;
     if (!draft.trim() && attachments.images.length === 0 && attachments.preparing === 0) return;
     // What is sent is what was in the box at the keystroke; a picture still
     // being read is waited for, so it does not end up in the next message.
     const message = draft;
-    waiting.current = true;
+    waiting.current = mine;
     try {
-      if (attachments.preparing > 0) await attachments.settle();
-      const attached = attachments.takeNamed();
+      const claim = attachments.claim();
+      if (attachments.preparing > 0) await claim.done;
+      // Another chat's box is on screen now: nothing is taken, sent or cleared —
+      // the message stays in the draft of the chat it was typed in.
+      if (hand.current !== mine) return;
+      const attached = attachments.takeNamed(claim.slots);
       if (!message.trim() && attached.length === 0) return;
       if (attached.length > 0) pages?.onShowAssets();
       void chat.send(message, attached, pages?.pointed ?? null, imagesEnabled);
       pages?.onUnpoint();
-      // The chat gets its id as the message goes: the draft to clear is this one,
-      // not the one the box is about to show.
-      take();
+      // What was typed after the press is not what was sent: the box keeps it.
+      // The chat gets its id as the message goes: the draft to clear is this
+      // one, not the one the box is about to show.
+      if (typedNow.current === message) take();
     } finally {
-      waiting.current = false;
+      if (waiting.current === mine) waiting.current = null;
     }
   };
   // Pointed at in the preview: the message box is where the request about it is written.

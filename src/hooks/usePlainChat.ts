@@ -735,6 +735,9 @@ export function usePlainChat(
     preview,
     chats,
     chatId: current.chatId,
+    /** The session the box on screen belongs to: a new chat shares the draft key
+        with the chat it replaces, this stays its own (`docs/80`, SD-1). */
+    sessionKey: current.key,
     chatActivity,
     turn: current.turn,
     busy,

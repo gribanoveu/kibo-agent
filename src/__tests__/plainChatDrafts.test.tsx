@@ -44,6 +44,7 @@ afterEach(() => {
 /** Only what the chat on screen reads: a conversation that has not started. */
 const state = (chatId: string | null, send: (text: string) => void = () => {}, role: "assistant" | "prototype" = "assistant") => ({
   chatId,
+  sessionKey: chatId ?? "new",
   role,
   roles: [{ id: "assistant" as const, name: "Assistant", description: "Answers in text" }],
   turn: { blocks: [], status: "done" as const, usage: null },
