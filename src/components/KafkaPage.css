@@ -389,12 +389,15 @@
   flex-direction: column;
   gap: 12px;
 }
-/* The label of the value's block, with the copy of it on the right. */
+/* The label of the value's block, with the copy of it on the right. The row
+   keeps the label's own size: the sheet scales its text, and the copy would
+   stand out beside the label, inheriting the sheet's larger one. */
 .kafka-record-value-head {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-bottom: -4px;
+  font-size: var(--fs-sm);
 }
 /* The copy button carries the chat footer's own left pull; in this row it
    stands beside the label on its own. */
