@@ -64,14 +64,17 @@ export function useKafkaTopic({ connection, topic }: { connection: string; topic
   }, [connection, topic.name, count]);
 
   // A live read ends with the tab: nothing is left looking at a cluster the
-  // window no longer shows.
-  useEffect(
-    () => () => {
+  // window no longer shows. The flag is cleared on every mount: `StrictMode`
+  // mounts, cleans up and mounts again, and a flag left set would answer
+  // "the tab went" over a tab that is right here — the start's own answer
+  // stops the read the moment it arrives.
+  useEffect(() => {
+    gone.current = false;
+    return () => {
       gone.current = true;
       if (liveId.current) void kafkaLiveStop(liveId.current);
-    },
-    [],
-  );
+    };
+  }, []);
 
   /** Ends the live read, if one runs: its window goes with it. */
   const stopLive = useCallback(async () => {

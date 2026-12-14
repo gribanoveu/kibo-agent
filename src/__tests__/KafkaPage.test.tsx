@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
+import { StrictMode } from "react";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { useKafka } from "../hooks/useKafka";
 import { useKafkaTopic } from "../hooks/useKafkaTopic";
@@ -392,6 +393,26 @@ describe("the Kafka page", () => {
 
     expect(await screen.findByText(/a partition is a whole number/)).toBeTruthy();
     expect(sent("kafka_produce")).toHaveLength(0);
+  });
+
+  /// The window stays in the development build too: `main.tsx` renders under
+  /// `StrictMode`, which mounts, cleans up and mounts again — the "the tab is
+  /// gone" flag must not survive that and stop the read it just started.
+  test("live mode starts under StrictMode", async () => {
+    const { unmount } = render(
+      <StrictMode>
+        <KafkaPage />
+      </StrictMode>,
+    );
+    fireEvent.click(await screen.findByText("orders"));
+    await pickWindow("Live");
+
+    await waitFor(() => expect(sent("kafka_live_start")).toHaveLength(1));
+    expect(await screen.findByRole("button", { name: "Live" })).toBeTruthy();
+    expect(sent("kafka_live_stop")).toHaveLength(0);
+    // The wrapper goes here, so its read ends in this test: the unmount would
+    // otherwise land in the next one's calls.
+    unmount();
   });
 
   test("live mode empties the list, follows the topic, and a count leaves it", async () => {
