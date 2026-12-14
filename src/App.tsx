@@ -631,6 +631,7 @@ export default function App() {
             onLayoutCorrectionError={toast.show}
             // The box is this chat's: what was typed in another one waits there.
             draftKey={chatDraftKey("agent", agent.chatId)}
+            owner={agent.sessionKey}
             onStop={agent.cancel}
             running={agent.turn.status === "running"}
             blocked={agent.compacting}

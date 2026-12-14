@@ -1015,7 +1015,7 @@ type Props = {
   headSlot?: HTMLElement | null;
 };
 
-type SteeredNote = { id: string; text: string; images?: ImagePart[] };
+type SteeredNote = { id: string; text: string; images?: ImagePart[]; withdrawing?: boolean };
 
 type TranscriptProps = Pick<
   Props,
@@ -1075,6 +1075,7 @@ function UnreadNote({ note, onWithdraw }: { note: SteeredNote; onWithdraw?: (id:
           type="button"
           className="bubble-action"
           title={t("ui.chat.take_back")}
+          disabled={note.withdrawing}
           onClick={() => onWithdraw?.(note.id)}
         >
           <Undo2 size={12} />

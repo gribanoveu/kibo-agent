@@ -1460,6 +1460,24 @@ describe("a message with pictures", () => {
     expect(screen.queryByTitle("Take back to the message box")).toBeNull();
   });
 
+  /// While the take-back is on its way the button waits: pressing it again is
+  /// not a second withdrawal.
+  test("a note being taken back cannot be asked for again", () => {
+    const withdrawn: string[] = [];
+    render(
+      <Transcript
+        turn={state([{ kind: "user", id: "u0", text: "go" }])}
+        onDecide={() => {}}
+        steered={[{ id: "n1", text: "use the helper", withdrawing: true }]}
+        onWithdraw={(id) => withdrawn.push(id)}
+      />,
+    );
+    const button = screen.getByTitle("Take back to the message box") as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(withdrawn).toEqual([]);
+  });
+
   /// It waits under what the agent has said so far, above the clock: where the
   /// next round will read it.
   test("a note not read yet stands after the agent's words and before the clock", () => {

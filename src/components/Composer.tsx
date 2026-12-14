@@ -97,6 +97,11 @@ type Props = {
   /** Where this chat's unsent message is kept: the box belongs to a chat, not
       to the window, so it comes back to the one it was typed in. */
   draftKey: string;
+  /** Which chat the box belongs to, as a name that changes when the chat does
+      — the window's session key. A press is bound to the box it was made in: the
+      draft key alone cannot tell two unsaved chats apart, nor a return to the
+      chat the message was typed in. Left out, the draft key stands in. */
+  owner?: string;
   /** Whether Voice input is on: its button, its key. */
   dictate?: boolean;
   /** Whether the wrong-layout hint is on. Corrections are never automatic. */
@@ -140,6 +145,7 @@ export function Composer({
   focus = 0,
   placeholder,
   draftKey,
+  owner = draftKey,
   dictate = false,
   layoutCorrection = false,
   switchLayoutAfterFix = false,
@@ -148,8 +154,22 @@ export function Composer({
   const [text, setText, take] = useChatDraft(draftKey);
   /** The queued row shown whole; the rest are a line each. */
   const [openRow, setOpenRow] = useState<number | null>(null);
-  /** A send waiting for a picture to be read: a second Enter is the same message, not a copy of it. */
-  const waiting = useRef(false);
+  /** The box generation whose Enter is waiting for a picture to be read: a second
+      Enter on the same box is the same message, not a copy of it, and another chat's
+      Enter does not wait for this one's picture. */
+  const waiting = useRef<number | null>(null);
+  /** How many times the box has changed hands — another chat, another draft. A
+      message is pressed in one box: it goes out only while that box is still the one
+      on screen, even if the same chat came back in between. */
+  const hand = useRef(0);
+  const hands = useRef({ owner, draftKey });
+  if (hands.current.owner !== owner || hands.current.draftKey !== draftKey) {
+    hands.current = { owner, draftKey };
+    hand.current += 1;
+  }
+  /** The text as the box shows it now: what is sent is what the box held at the press. */
+  const typedNow = useRef(text);
+  typedNow.current = text;
   /** `blocked` as of the latest render: a message already being assembled must
       not go out under a pass that began while it waited for a picture. */
   const folding = useRef(blocked);
@@ -312,6 +332,15 @@ export function Composer({
     clear();
   };
 
+  /** What a press takes out of the box once its pictures are read: the slots that were
+      in the box at the press, or `null` when nothing is to go out — a pass folding the
+      history began in the wait, or the box changed hands and the message stays where it
+      was typed, in that chat's draft. */
+  const takePressed = (mine: number, slots: readonly number[]) => {
+    if (folding.current || hand.current !== mine) return null;
+    return attachments.take(slots);
+  };
+
   const send = async () => {
     // What is said goes in the box first; Stop, then Send, as with anything typed.
     // A pass folding the history takes the box for as long as it runs: refused
@@ -319,24 +348,25 @@ export function Composer({
     if (dictation.active || blocked) return;
     const typed = commandFor(commands, text);
     if (typed) return run(typed.command, typed.args);
-    if (waiting.current) return;
+    const mine = hand.current;
+    if (waiting.current === mine) return;
     if (!text.trim() && attachments.images.length === 0 && attachments.preparing === 0) return;
     // What is said is what was in the box at the keystroke. A picture still
     // being read is part of it: the box waits for the picture rather than
     // sending the words alone and leaving it to ride with the next message.
     const message = text;
-    waiting.current = true;
+    waiting.current = mine;
     try {
-      if (attachments.preparing > 0) await attachments.settle();
-      // The press was made before that wait: a pass may have begun in it, and
-      // then nothing is taken out of the box.
-      if (folding.current) return;
-      const pictures = attachments.take();
+      const claim = attachments.claim();
+      if (attachments.preparing > 0) await claim.done;
+      const pictures = takePressed(mine, claim.slots);
+      if (!pictures) return;
       if (!message.trim() && pictures.length === 0) return;
       onSend(message, pictures);
-      clear();
+      // What was typed after the press is not what was sent: the box keeps it.
+      if (typedNow.current === message) clear();
     } finally {
-      waiting.current = false;
+      if (waiting.current === mine) waiting.current = null;
     }
   };
 
@@ -345,20 +375,23 @@ export function Composer({
   const queue = async () => {
     if (dictation.active) return;
     if (!running || !onQueue || commandFor(commands, text)) return send();
-    if (waiting.current) return;
+    const mine = hand.current;
+    if (waiting.current === mine) return;
     if (!text.trim() && attachments.images.length === 0 && attachments.preparing === 0) return;
     // A held message takes its pictures too — a picture still being read is
     // waited for, never left in the box to ride with the next message.
     const message = text;
-    waiting.current = true;
+    waiting.current = mine;
     try {
-      if (attachments.preparing > 0) await attachments.settle();
-      const pictures = attachments.take();
+      const claim = attachments.claim();
+      if (attachments.preparing > 0) await claim.done;
+      const pictures = takePressed(mine, claim.slots);
+      if (!pictures) return;
       if (!message.trim() && pictures.length === 0) return;
       onQueue(message, pictures);
-      clear();
+      if (typedNow.current === message) clear();
     } finally {
-      waiting.current = false;
+      if (waiting.current === mine) waiting.current = null;
     }
   };
 
