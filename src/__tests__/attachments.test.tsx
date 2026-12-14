@@ -15,7 +15,8 @@ const dropped: string[] = [];
 /** Pictures whose sanitizing waits for `release()`, instead of a timer. */
 let manual = false;
 const waiting: (() => void)[] = [];
-const release = () => waiting.shift()?.();
+/** Lets one picture land — the first handed over unless another is named. */
+const release = (at = 0) => waiting.splice(at, 1)[0]?.();
 
 mock.module("@tauri-apps/api/core", () => ({
   invoke: (command: string, args: unknown) => {
@@ -65,6 +66,7 @@ mock.module("@tauri-apps/plugin-dialog", () => ({
 
 const { Composer } = await import("../components/Composer");
 const { MAX_IMAGES } = await import("../hooks/useAttachments");
+const { readChatDraft } = await import("../hooks/useChatDraft");
 
 afterEach(() => {
   prepared.length = 0;
@@ -84,15 +86,16 @@ const picture = (n: number, type = "image/png") => new File([new Uint8Array([n])
 
 type Sent = { text: string; images: ImagePart[] };
 
-function box({ imagesEnabled = true, running = false, draftKey = "draft", blocked = false } = {}) {
+function box({ imagesEnabled = true, running = false, draftKey = "draft", blocked = false, owner }: { imagesEnabled?: boolean; running?: boolean; draftKey?: string; blocked?: boolean; owner?: string } = {}) {
   const sent: Sent[] = [];
   const queued: Sent[] = [];
   // The box's whole state, so a test can open another chat — the key is what
-  // decides whose pictures the box is holding — and a pass can begin between
-  // two renders of it.
-  const build = (key = draftKey, folding = blocked) => (
+  // decides whose pictures the box is holding, the owner whose chat it is — and
+  // a pass can begin between two renders of it.
+  const build = (key = draftKey, folding = blocked, whose = owner ?? key) => (
     <Composer
       draftKey={key}
+      owner={whose}
       onSend={(text, images) => sent.push({ text, images })}
       onQueue={(text, images) => queued.push({ text, images })}
       imagesEnabled={imagesEnabled}
@@ -407,6 +410,163 @@ describe("whose pictures the box holds", () => {
     await act(async () => release());
     await waitFor(() => expect(thumbs()).toHaveLength(0));
     expect(screen.queryAllByLabelText(/Preparing a picture/)).toHaveLength(0);
+  });
+});
+
+describe("a message pressed in one chat", () => {
+  /// Another chat took the box while the picture was still being read: the
+  /// message goes nowhere — it waits in the draft of the chat it was typed in,
+  /// and the chat now on screen keeps its empty box.
+  test("is not sent once another chat took the box, and stays in its own draft", async () => {
+    manual = true;
+    const { sent, paste, type, enter, rerender, build } = box({ draftKey: "chat-a" });
+    paste([picture(7)]);
+    type("for the first chat");
+    enter();
+
+    rerender(build("chat-b"));
+    await act(async () => release());
+    await waitFor(() => expect(screen.queryAllByLabelText(/Preparing a picture/)).toHaveLength(0));
+    expect(sent).toEqual([]);
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("");
+    expect(readChatDraft("chat-a")).toBe("for the first chat");
+    expect(readChatDraft("chat-b")).toBe("");
+  });
+
+  /// Alt+Enter holds the message for after the turn — in the chat it was typed
+  /// in, not in the one that took the box meanwhile.
+  test("is not queued into the chat now on screen", async () => {
+    manual = true;
+    const { queued, sent, paste, type, altEnter, rerender, build } = box({ draftKey: "chat-a", running: true });
+    paste([picture(8)]);
+    type("after this turn");
+    altEnter();
+
+    rerender(build("chat-b"));
+    await act(async () => release());
+    await waitFor(() => expect(screen.queryAllByLabelText(/Preparing a picture/)).toHaveLength(0));
+    expect(queued).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(readChatDraft("chat-a")).toBe("after this turn");
+  });
+
+  /// The chat not saved yet keeps one draft slot, and «New chat» gives the next
+  /// chat the same key: the owner is what tells the two apart.
+  test("is not sent into a new chat that shares the draft key", async () => {
+    manual = true;
+    const { sent, paste, type, enter, rerender, build } = box({ draftKey: "chat-draft.agent.new", owner: "session-a" });
+    paste([picture(9)]);
+    type("typed in the chat before");
+    enter();
+
+    rerender(build("chat-draft.agent.new", false, "session-b"));
+    await waitFor(() => expect(prepared).toHaveLength(1));
+    await act(async () => release());
+    await waitFor(() => expect(screen.queryAllByLabelText(/Preparing a picture/)).toHaveLength(0));
+    expect(sent).toEqual([]);
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("typed in the chat before");
+  });
+
+  /// Going to another chat and back before the picture lands does not send: the
+  /// press was made in a box that is gone, and the picture read for it is not in
+  /// the box that came back. The words wait in its draft for the next Enter.
+  test("is not sent after leaving the chat and coming back", async () => {
+    manual = true;
+    const { sent, paste, type, enter, rerender, build } = box({ draftKey: "chat-a", owner: "session-a" });
+    paste([picture(11)]);
+    type("still here?");
+    enter();
+
+    rerender(build("chat-b", false, "session-b"));
+    rerender(build("chat-a", false, "session-a"));
+    await act(async () => release());
+    await waitFor(() => expect(screen.queryAllByLabelText(/Preparing a picture/)).toHaveLength(0));
+    expect(sent).toEqual([]);
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("still here?");
+    expect(thumbs()).toHaveLength(0);
+  });
+
+  /// The other chat's Enter does not wait for the picture this one is still
+  /// reading: its own message goes out at once.
+  test("another chat's Enter does not wait for a picture read here", async () => {
+    manual = true;
+    const { sent, paste, type, enter, rerender, build } = box({ draftKey: "chat-a" });
+    paste([picture(12)]);
+    type("here");
+    enter();
+
+    rerender(build("chat-b"));
+    type("there");
+    enter();
+    await waitFor(() => expect(sent).toEqual([{ text: "there", images: [] }]));
+    expect(readChatDraft("chat-b")).toBe("");
+    expect(readChatDraft("chat-a")).toBe("here");
+
+    await act(async () => release());
+    expect(sent).toHaveLength(1);
+  });
+
+  /// The box's draft moved for the same chat while the picture was read: the
+  /// box is not the one the press was made in — its pictures went with the old
+  /// key — so the words wait in its draft instead of going without the picture.
+  test("is not sent when the box's draft key moved while the picture was read", async () => {
+    manual = true;
+    const { sent, paste, type, enter, rerender, build } = box({ draftKey: "chat-a", owner: "session-a" });
+    paste([picture(13)]);
+    type("with the picture");
+    enter();
+
+    rerender(build("chat-a-saved", false, "session-a"));
+    await waitFor(() => expect(prepared).toHaveLength(1));
+    await act(async () => release());
+    await waitFor(() => expect(screen.queryAllByLabelText(/Preparing a picture/)).toHaveLength(0));
+    expect(sent).toEqual([]);
+    expect(readChatDraft("chat-a")).toBe("with the picture");
+  });
+
+  /// A picture attached after the press that lands before the one being waited
+  /// for is not taken with the message: it was not in the box at the keystroke.
+  test("a picture attached after the press stays in the box even when it lands first", async () => {
+    manual = true;
+    const { sent, paste, type, enter } = box();
+    paste([picture(14)]);
+    type("look");
+    enter();
+    paste([picture(15)]);
+
+    await waitFor(() => expect(prepared).toHaveLength(2));
+    // The second lands first — the smaller file of the two, as it can be.
+    await act(async () => release(1));
+    await waitFor(() => expect(thumbs()).toHaveLength(1));
+    expect(sent).toEqual([]);
+
+    await act(async () => release(0));
+    await waitFor(() => expect(sent).toEqual([{ text: "look", images: [part(14)] }]));
+    expect(thumbs()).toHaveLength(1);
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("");
+  });
+
+  /// What was in the box at the keystroke is what goes out: text typed and a
+  /// picture pasted while the first picture is still being read stay in the box.
+  test("takes what was in the box at the press, and leaves what came after", async () => {
+    manual = true;
+    const { sent, paste, type, enter } = box();
+    paste([picture(1)]);
+    type("first");
+    enter();
+    paste([picture(2)]);
+    type("first, and more");
+
+    await waitFor(() => expect(prepared).toHaveLength(2));
+    await act(async () => release());
+    await waitFor(() => expect(sent).toEqual([{ text: "first", images: [part(1)] }]));
+    expect(thumbs()).toHaveLength(0);
+    expect(screen.getAllByLabelText(/Preparing a picture/)).toHaveLength(1);
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("first, and more");
+
+    await act(async () => release());
+    await waitFor(() => expect(thumbs()).toHaveLength(1));
+    expect(sent).toHaveLength(1);
   });
 });
 
