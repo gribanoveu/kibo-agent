@@ -1,7 +1,16 @@
-//! Prepare a canvas module for JSX translation. All locations refer to the
-//! original file, including those after another element on the same line.
+//! Prepare a canvas module and translate its JSX to JavaScript. All locations
+//! refer to the original file, including those after another element on the
+//! same line and after preview marks have been added.
 use std::borrow::Cow;
+use std::path::Path;
 
+use oxc::allocator::Allocator;
+use oxc::codegen::Codegen;
+use oxc::diagnostics::OxcDiagnostic;
+use oxc::parser::Parser as JsParser;
+use oxc::semantic::SemanticBuilder;
+use oxc::span::SourceType;
+use oxc::transformer::{JsxOptions, TransformOptions, Transformer};
 use thiserror::Error;
 use tree_sitter::{Node, Parser};
 
@@ -12,6 +21,9 @@ pub struct Prepared<'a> {
     pub jsx: Cow<'a, str>,
     pub links: Module,
     pub has_default: bool,
+    /// Preview marks written into `jsx`: where each starts and how long it is.
+    /// Diagnostics from `jsx` are mapped back through them to the source.
+    inserts: Vec<(usize, usize)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,8 +40,77 @@ pub enum ModuleError {
     Stopped { path: String },
     #[error("{path}:{line}:{column}: {reason}")]
     Invalid { path: String, line: usize, column: usize, reason: &'static str },
+    #[error("{path}:{line}:{column}: {message}")]
+    Translation { path: String, line: usize, column: usize, message: String },
     #[error("could not encode the source location: {0}")]
     Location(#[from] serde_json::Error),
+}
+
+/// Line and column of a byte offset, both starting at 1; columns count characters.
+fn locate(source: &str, offset: usize) -> (usize, usize) {
+    let mut offset = offset.min(source.len());
+    while !source.is_char_boundary(offset) {
+        offset -= 1;
+    }
+    let prefix = &source[..offset];
+    let line = prefix.bytes().filter(|b| *b == b'\n').count() + 1;
+    let column = prefix.rsplit('\n').next().unwrap_or_default().chars().count() + 1;
+    (line, column)
+}
+
+impl Prepared<'_> {
+    /// The offset in the original source of a byte offset in `self.jsx`.
+    fn source_offset(&self, offset: usize) -> usize {
+        let mut removed = 0;
+        for &(at, len) in &self.inserts {
+            if offset <= at {
+                break;
+            }
+            if offset < at + len {
+                return at - removed;
+            }
+            removed += len;
+        }
+        offset.saturating_sub(removed)
+    }
+
+    fn rejection(&self, source: &str, path: &str, error: &OxcDiagnostic) -> ModuleError {
+        // A JSX tag mismatch marks the closing tag primary and the opening one
+        // secondary; a redeclaration has two secondary labels, the declaration
+        // first and the duplicate last — the model needs the duplicate.
+        let label = error.labels.iter().find(|label| label.primary()).or_else(|| error.labels.last());
+        let offset = label.map_or(0, |label| label.offset() as usize);
+        let (line, column) = locate(source, self.source_offset(offset));
+        ModuleError::Translation {
+            path: path.into(),
+            line,
+            column,
+            message: error.message.to_string(),
+        }
+    }
+
+    /// Translate the prepared JSX, preview marks included, into a JavaScript
+    /// module that imports `react/jsx-runtime`. Errors point into `source`.
+    pub fn translate(&self, path: &str, source: &str) -> Result<String, ModuleError> {
+        let allocator = Allocator::default();
+        let parsed = JsParser::new(&allocator, &self.jsx, SourceType::jsx()).parse();
+        if let Some(error) = parsed.diagnostics.first() {
+            return Err(self.rejection(source, path, error));
+        }
+        let mut program = parsed.program;
+        let checked = SemanticBuilder::new_compiler().with_check_syntax_error(true).build(&program);
+        if let Some(error) = checked.diagnostics.first() {
+            return Err(self.rejection(source, path, error));
+        }
+        let options = TransformOptions { jsx: JsxOptions::enable(), ..Default::default() };
+        let scoping = checked.semantic.into_scoping();
+        let result = Transformer::new(&allocator, Path::new(path), &options)
+            .build_with_scoping(scoping, &mut program);
+        if let Some(error) = result.diagnostics.first() {
+            return Err(self.rejection(source, path, error));
+        }
+        Ok(Codegen::new().build(&program).code)
+    }
 }
 
 fn position(node: Node<'_>, source: &str) -> (usize, usize) {
@@ -166,6 +247,7 @@ pub fn prepare<'a>(
         }
     }
 
+    let mut inserts = Vec::new();
     let jsx = if markers.is_empty() {
         Cow::Borrowed(source)
     } else {
@@ -175,15 +257,17 @@ pub fn prepare<'a>(
         let mut start = 0;
         for (end, label) in markers {
             output.push_str(&source[start..end]);
+            let at = output.len();
             output.push_str(" data-kibo-src={");
             output.push_str(&label);
             output.push('}');
+            inserts.push((at, output.len() - at));
             start = end;
         }
         output.push_str(&source[start..]);
         Cow::Owned(output)
     };
-    Ok(Prepared { jsx, links, has_default })
+    Ok(Prepared { jsx, links, has_default, inserts })
 }
 
 #[cfg(test)]
@@ -300,5 +384,103 @@ mod tests {
         ] {
             assert!(prepare("x.jsx", bad, Target::Export).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn jsx_is_translated_to_the_bundled_runtime() {
+        let source = r#"export default () => <><button data-goto="home">Go</button></>"#;
+        let preview = preview(source).translate("frames/a.jsx", source).unwrap();
+        assert!(preview.contains("from \"react/jsx-runtime\""), "{preview}");
+        assert!(preview.contains("Fragment"), "{preview}");
+        assert!(preview.contains("data-goto"), "{preview}");
+        assert!(preview.contains("data-kibo-src"), "{preview}");
+        assert!(!preview.contains("<button"), "{preview}");
+
+        let exported = prepare("frames/a.jsx", source, Target::Export)
+            .unwrap()
+            .translate("frames/a.jsx", source)
+            .unwrap();
+        assert!(exported.contains("from \"react/jsx-runtime\""), "{exported}");
+        assert!(!exported.contains("data-kibo-src"), "{exported}");
+    }
+
+    #[test]
+    fn translation_errors_point_into_the_source_after_preview_marks() {
+        let plain = "const a=1; const a=2;";
+        let err = preview(plain).translate("frames/a.jsx", plain).unwrap_err();
+        assert!(matches!(&err, ModuleError::Translation { line: 1, column: 18, .. }), "{err}");
+        assert_eq!(err.to_string(), "frames/a.jsx:1:18: Identifier `a` has already been declared");
+
+        // Marks before the error on the same line, and a character wider than
+        // one byte: neither may change the reported column in characters.
+        let marked = "const j = <><i/><i/></>; const s='🦊'; const a=1; const a=2;";
+        let err = preview(marked).translate("frames/a.jsx", marked).unwrap_err();
+        assert!(
+            matches!(&err, ModuleError::Translation { line: 1, column: 56, .. }),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn the_parser_and_semantic_checks_reject_bad_modules() {
+        for (source, expected) in [
+            (
+                "const x = 08;",
+                "frames/a.jsx:1:11: Decimals with leading zeros are not allowed in strict mode",
+            ),
+            (
+                "return 1;",
+                "frames/a.jsx:1:1: A 'return' statement can only be used within a function body.",
+            ),
+            (
+                "const a = 1;\nconst a = 2;",
+                "frames/a.jsx:2:7: Identifier `a` has already been declared",
+            ),
+            (
+                "const x = 1;\nwith (x) {}",
+                "frames/a.jsx:2:1: 'with' statements are not allowed",
+            ),
+        ] {
+            let err = preview(source).translate("frames/a.jsx", source).unwrap_err();
+            assert_eq!(err.to_string(), expected, "{source}");
+        }
+        // Raised by the transformer, not the parser or the semantic checks.
+        let err = preview("const x = <a:b/>;").translate("frames/a.jsx", "const x = <a:b/>;").unwrap_err();
+        assert!(
+            err.to_string().starts_with("frames/a.jsx:1:12: Namespace tags are not supported"),
+            "{err}"
+        );
+        // A primary label wins over a later secondary one.
+        let mismatched = Prepared {
+            jsx: Cow::Borrowed("const x = <div><span></div>;"),
+            links: Module::default(),
+            has_default: false,
+            inserts: vec![],
+        };
+        let source = "const x = <div><span></div>;";
+        let err = mismatched.translate("frames/a.jsx", source).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "frames/a.jsx:1:24: Expected corresponding JSX closing tag for 'span'."
+        );
+    }
+
+    #[test]
+    fn preview_marks_map_marked_offsets_back_to_the_source() {
+        let prepared = Prepared {
+            jsx: Cow::Borrowed("0123456789abcdefghij"),
+            links: Module::default(),
+            has_default: false,
+            inserts: vec![(5, 4), (15, 4)],
+        };
+        assert_eq!(prepared.source_offset(4), 4);
+        assert_eq!(prepared.source_offset(5), 5);
+        assert_eq!(prepared.source_offset(7), 5, "inside the first mark");
+        assert_eq!(prepared.source_offset(9), 5, "at the end of the first mark");
+        assert_eq!(prepared.source_offset(10), 6);
+        assert_eq!(prepared.source_offset(15), 11, "at the start of the second mark");
+        assert_eq!(prepared.source_offset(16), 11, "inside the second mark");
+        assert_eq!(prepared.source_offset(19), 11);
+        assert_eq!(prepared.source_offset(20), 12);
     }
 }
