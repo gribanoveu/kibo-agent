@@ -46,6 +46,7 @@ let refuseTopics = false;
 let refuseSave = false;
 const liveChannels: { onmessage: ((batch: unknown) => void) | null }[] = [];
 let refuseProduce = false;
+let emptyMessages = false;
 let producePartition = 0;
 /** Answers held back, so two reads can come home out of order. */
 let holdMessages = false;
@@ -84,6 +85,7 @@ mock.module("@tauri-apps/api/core", () => ({
         return Promise.resolve({ partition: producePartition, offset: 812 });
       case "kafka_messages":
         if (holdMessages) return new Promise((resolve) => held.push(resolve));
+        if (emptyMessages) return Promise.resolve({ partitions: [], more: false, messages: [] });
         return Promise.resolve({
           partitions: [0],
           more: true,
@@ -121,6 +123,7 @@ afterEach(() => {
   refuseTopics = false;
   refuseSave = false;
   refuseProduce = false;
+  emptyMessages = false;
   producePartition = 0;
   liveChannels.length = 0;
   holdMessages = false;
@@ -252,6 +255,18 @@ describe("the Kafka page", () => {
     const other = screen.getByLabelText("Message 0/3").closest("tr") as HTMLElement;
     expect(other.nextElementSibling?.className).toContain("kafka-message-detail");
     expect((other.nextElementSibling as HTMLElement).textContent).toContain("the whole value is not sent");
+  });
+
+  test("a topic with nothing to show greets with the page's empty screen", async () => {
+    emptyMessages = true;
+    render(<KafkaPage />);
+    fireEvent.click(await screen.findByText("orders"));
+
+    // The same empty screen as an empty list anywhere in the app: an icon and
+    // the word of an empty window, not a quiet line under a toolbar.
+    const text = await screen.findByText("Nothing in this window. Read the topic again — or turn on live mode, and new messages will show up here as they arrive.");
+    expect(text.closest(".page-empty")).toBeTruthy();
+    expect(text.closest(".page-empty")?.querySelector("svg")).toBeTruthy();
   });
 
   test("how many to read is a menu, and the count chosen is the one asked for", async () => {
@@ -425,8 +440,10 @@ describe("the Kafka page", () => {
     await pickWindow("Live");
     await waitFor(() => expect(sent("kafka_live_start")).toHaveLength(1));
     expect(sent("kafka_live_start")[0].args).toMatchObject({ connection: "c1", spec: { topic: "orders", partitions: [], from: null } });
-    // The window empties: what came before the mode is not what it shows.
+    // The window empties: what came before the mode is not what it shows, and
+    // the empty screen says the mode is waiting for what arrives.
     expect(screen.queryByLabelText("Message 0/2")).toBeNull();
+    expect(screen.getByText("Live mode is on, and nothing has arrived yet. As soon as the topic gets a message, it will show up here.")).toBeTruthy();
     // The menu wears the mode, and the read beside the name waits for it to end.
     expect(screen.getByRole("button", { name: "Live" })).toBeTruthy();
     expect((screen.getByRole("button", { name: "Read" }) as HTMLButtonElement).disabled).toBe(true);

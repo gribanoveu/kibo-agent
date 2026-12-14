@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
-import { ArrowLeft, Check, Database, Plus, Radio, RefreshCw, Search, Send, Settings2 } from "lucide-react";
+import { ArrowLeft, Check, Database, MessagesSquare, Plus, Radio, RefreshCw, Search, Send, Settings2 } from "lucide-react";
 import "./KafkaPage.css";
 import { Modal } from "./Modal";
 import { KafkaIcon } from "./KafkaIcon";
@@ -389,8 +389,10 @@ function Messages({ messages, topic, readOnly }: { messages: ReturnType<typeof u
       {readOnly && <p className="kafka-quiet">{t("ui.kafka.read_only_send")}.</p>}
       {messages.reading && <p className="kafka-quiet" role="status">{t("ui.kafka.reading")}</p>}
 
+      {/* Nothing to list: the page's own empty screen, with the word of the
+          window that is empty — a live mode has not seen anything yet. */}
       {messages.page && !messages.reading && !messages.error && messages.page.messages.length === 0 && (
-        <p className="kafka-quiet">{t("ui.kafka.nothing_at_offset")}</p>
+        <PageEmpty icon={MessagesSquare}>{messages.living ? t("ui.kafka.live_waiting") : t("ui.kafka.nothing_in_window")}</PageEmpty>
       )}
 
       {/* Fixed columns, and the value takes what is left: a long JSON clips in
