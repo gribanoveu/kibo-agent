@@ -158,6 +158,10 @@ pub fn tools(mode: ConversationMode) -> HashSet<ToolName> {
                 ToolName::Remember,
                 // While the user has the feature on (`domain::features`).
                 ToolName::Board,
+                // A record into a cluster the user opened to the agent, through
+                // the approval card; the reads are in `base_tools`, and Analyst
+                // gets nothing that writes.
+                ToolName::KafkaProduce,
                 // Here and not in `base_tools`: with HC-8 it writes, and Analyst gets nothing that does.
                 ToolName::HttpEnvironment,
                 ToolName::HttpSend,

@@ -48,8 +48,14 @@ pub fn kafka(args: &KafkaArgs, deps: &ToolDeps) -> Result<ToolResult, ToolError>
     Ok(ToolResult::Kafka { text, summary })
 }
 
-fn missing(op: KafkaOp, field: &str) -> ToolError {
-    ToolError::InvalidArguments { tool: "kafka".into(), reason: format!("op \"{}\" needs `{field}`", op_name(op)) }
+/// A field an op cannot do without: said as the tool's own refusal, before
+/// the broker hears of the call.
+pub(super) fn missing(who: &str, tool: &str, field: &str) -> ToolError {
+    ToolError::InvalidArguments { tool: tool.into(), reason: format!("{who} needs `{field}`") }
+}
+
+fn missing_op(op: KafkaOp, field: &str) -> ToolError {
+    missing(&format!("op \"{}\"", op_name(op)), "kafka", field)
 }
 
 fn op_name(op: KafkaOp) -> &'static str {
@@ -61,18 +67,19 @@ fn op_name(op: KafkaOp) -> &'static str {
     }
 }
 
-fn names(open: &[ConnectionView]) -> String {
+pub(super) fn names(open: &[ConnectionView]) -> String {
     open.iter().map(|c| format!("\"{}\"", c.name)).collect::<Vec<_>>().join(", ")
 }
 
 /// The connection by its name, any case; with none named, the only one open.
-fn connection<'a>(open: &'a [ConnectionView], name: Option<&str>, op: KafkaOp) -> Result<&'a ConnectionView, ToolError> {
+/// `who` names the asker in the refusal — `op "read"`, or `kafkaProduce`.
+pub(super) fn pick_connection<'a>(open: &'a [ConnectionView], name: Option<&str>, tool: &str, who: &str) -> Result<&'a ConnectionView, ToolError> {
     let Some(name) = name.map(str::trim).filter(|n| !n.is_empty()) else {
         return match open {
             [only] => Ok(only),
             _ => Err(ToolError::InvalidArguments {
-                tool: "kafka".into(),
-                reason: format!("op \"{}\" needs `connection`, one of {}", op_name(op), names(open)),
+                tool: tool.into(),
+                reason: format!("{who} needs `connection`, one of {}", names(open)),
             }),
         };
     };
@@ -82,6 +89,10 @@ fn connection<'a>(open: &'a [ConnectionView], name: Option<&str>, op: KafkaOp) -
         [] => Err(KafkaError::NotOpen { name: name.into(), open: names(open) }.into()),
         _ => Err(KafkaError::SameName { name: name.into(), count: named.len() }.into()),
     }
+}
+
+fn connection<'a>(open: &'a [ConnectionView], name: Option<&str>, op: KafkaOp) -> Result<&'a ConnectionView, ToolError> {
+    pick_connection(open, name, "kafka", &format!("op \"{}\"", op_name(op)))
 }
 
 /// Without `name` every topic; with it, those whose name has it in them, any
@@ -168,7 +179,7 @@ fn numbers(list: &[i32]) -> String {
 
 fn read(servers: &dyn KafkaServers, open: &[ConnectionView], args: &KafkaArgs) -> Result<(String, String), ToolError> {
     let connection = connection(open, args.connection.as_deref(), args.op)?;
-    let topic = args.topic.as_deref().map(str::trim).filter(|t| !t.is_empty()).ok_or_else(|| missing(args.op, "topic"))?;
+    let topic = args.topic.as_deref().map(str::trim).filter(|t| !t.is_empty()).ok_or_else(|| missing_op(args.op, "topic"))?;
     let count = args.count.unwrap_or(READ_DEFAULT).clamp(1, MOST) as usize;
     let partitions = args.partitions.clone().unwrap_or_default();
     match args.key.as_deref().map(str::trim).filter(|key| !key.is_empty()) {
@@ -420,7 +431,7 @@ fn wait_what(key: Option<&str>) -> String {
 /// the chat is woken in a later turn when the wait ends.
 fn wait(open: &[ConnectionView], args: &KafkaArgs, deps: &ToolDeps) -> Result<(String, String), ToolError> {
     let connection = connection(open, args.connection.as_deref(), args.op)?;
-    let topic = args.topic.as_deref().map(str::trim).filter(|t| !t.is_empty()).ok_or_else(|| missing(args.op, "topic"))?;
+    let topic = args.topic.as_deref().map(str::trim).filter(|t| !t.is_empty()).ok_or_else(|| missing_op(args.op, "topic"))?;
     let waits = deps.kafka_waits.as_deref().ok_or(KafkaError::WaitNone)?;
     let chat = deps.chat.ok_or(KafkaError::WaitNone)?;
     let key = args.key.as_deref().map(str::trim).filter(|k| !k.is_empty()).map(str::to_string);
@@ -679,6 +690,9 @@ mod tests {
                 false => clamped.partitions,
             };
             Ok(MessagePage { messages: self.messages.clone(), partitions, more: self.more })
+        }
+        fn produce(&self, _: &str, _: crate::domain::kafka::ProduceSpec) -> Result<crate::domain::kafka::Produced, KafkaError> {
+            unreachable!("the read tool sends nothing")
         }
         fn scan(&self, connection: &str, spec: ScanSpec) -> Result<ScanPage, KafkaError> {
             self.ask(format!("scan {connection} {} partitions {:?} from {:?} key {}", spec.topic, spec.partitions, spec.from, spec.key));

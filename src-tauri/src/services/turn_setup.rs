@@ -498,7 +498,7 @@ mod tests {
                     clusters: Arc::new(Clusters::default()),
                     board: Arc::new(crate::infra::board_store::Board::new(None, Arc::new(|_| {}))),
                     mongo: Some(Arc::new(crate::services::mongo::Servers(Arc::default()))),
-                    kafka: Some(Arc::new(crate::services::kafka::Servers(Arc::default()))),
+                    kafka: Some(Arc::new(crate::services::kafka::Servers::new(Arc::default(), None))),
                     kafka_waits: None,
                     http: Some(Arc::new(crate::services::http_client::Stands { changed: Arc::new(|_| {}), chat: "board-chat".into() })),
                     embeddings: Arc::new(NoModel),

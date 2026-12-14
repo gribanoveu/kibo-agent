@@ -131,6 +131,9 @@ impl ChatRole {
                 ToolName::Mongo,
                 // Reads, while the user has Kafka on.
                 ToolName::Kafka,
+                // Its one change (decided 2026-11-10): one record into a topic
+                // the user opened to it, through the approval card.
+                ToolName::KafkaProduce,
                 // No HTTP tools: offered here, the model sent web pages through them in
                 // place of webFetch. The stands are the API role's.
             ],
@@ -461,10 +464,12 @@ mod tests {
                 ToolName::DeepseekFetch,
                 ToolName::Board,
                 ToolName::Mongo,
-                ToolName::Kafka
+                ToolName::Kafka,
+                ToolName::KafkaProduce
             ]
         );
-        assert!(ChatRole::Assistant.tools().iter().all(|tool| !tool.is_mutating()), "nothing changes from the assistant");
+        let changing: Vec<&ToolName> = ChatRole::Assistant.tools().iter().filter(|tool| tool.is_mutating()).collect();
+        assert_eq!(changing, [&ToolName::KafkaProduce], "nothing changes from the assistant but one Kafka record, through the card");
         let tools = ChatRole::Kubernetes.tools();
         assert_eq!(tools.len(), 19);
         assert!(

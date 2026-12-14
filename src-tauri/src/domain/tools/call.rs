@@ -61,6 +61,7 @@ pub enum ToolCall {
     Board(BoardArgs),
     Mongo(MongoArgs),
     Kafka(KafkaArgs),
+    KafkaProduce(KafkaProduceArgs),
     HttpEnvironment(HttpEnvironmentArgs),
     HttpSend(HttpSendArgs),
     HttpReadRequest(HttpReadRequestArgs),
@@ -124,6 +125,7 @@ impl ToolCall {
             ToolCall::Board(_) => ToolName::Board,
             ToolCall::Mongo(_) => ToolName::Mongo,
             ToolCall::Kafka(_) => ToolName::Kafka,
+            ToolCall::KafkaProduce(_) => ToolName::KafkaProduce,
             ToolCall::HttpEnvironment(_) => ToolName::HttpEnvironment,
             ToolCall::HttpSend(_) => ToolName::HttpSend,
             ToolCall::HttpReadRequest(_) => ToolName::HttpReadRequest,
@@ -417,6 +419,9 @@ pub enum ToolResult {
     /// `kafka`: what was read — a topic's card, or a window of messages —
     /// already shaped for the model, and a few words for the row.
     Kafka { text: String, summary: String },
+    /// `kafkaProduce`: where the record landed, and its partition and offset
+    /// for the row.
+    KafkaProduce { text: String, summary: String },
     /// `httpEnvironment`: the environment as the model reads it, and its name.
     HttpEnvironment { text: String, summary: String },
     /// `httpSend`: the response and the scripts' report, already shaped for the

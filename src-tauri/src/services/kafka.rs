@@ -3,7 +3,7 @@
 //! `infra::kafka_client`; the store is `infra::kafka_store`. What is decided
 //! here is how much one answer carries and in what order.
 
-use crate::domain::kafka::{page, Connection, ConnectionView, KafkaError, KafkaServers, LiveSink, LiveSpec, MessagePage, ProduceSpec, Produced, ReadPage, ReadSpec, ScanPage, ScanSpec, TopicDetail, TopicList, TopicView};
+use crate::domain::kafka::{page, Connection, ConnectionView, KafkaChangeSink, KafkaChanged, KafkaError, KafkaServers, LiveSink, LiveSpec, MessagePage, ProduceSpec, Produced, ReadPage, ReadSpec, ScanPage, ScanSpec, TopicDetail, TopicList, TopicView};
 use crate::infra::kafka_client::{self, KafkaClients};
 use crate::infra::kafka_store;
 use crate::sync::lock;
@@ -146,9 +146,20 @@ pub fn live_start(live: &KafkaLive, clients: &Arc<KafkaClients>, id: &str, spec:
     Ok(live.start(clients.clone(), connection, spec, sink))
 }
 
-/// The page's clients, as the agent's `kafka` tool reads through them. The
-/// scenarios are this module's own: the tool decides what to ask, not how.
-pub struct Servers(pub Arc<KafkaClients>);
+/// The page's clients, as the agent's `kafka` tools read and write through
+/// them. The scenarios are this module's own: the tool decides what to ask,
+/// not how. `changed` is the window's signal that a record was sent from a
+/// turn — a topic's messages changed outside the page.
+pub struct Servers {
+    clients: Arc<KafkaClients>,
+    changed: Option<KafkaChangeSink>,
+}
+
+impl Servers {
+    pub fn new(clients: Arc<KafkaClients>, changed: Option<KafkaChangeSink>) -> Self {
+        Self { clients, changed }
+    }
+}
 
 impl KafkaServers for Servers {
     fn connections(&self) -> Result<Vec<ConnectionView>, KafkaError> {
@@ -156,21 +167,30 @@ impl KafkaServers for Servers {
     }
 
     fn topics(&self, connection: &str, part: Option<&str>, page: usize) -> Result<TopicList, KafkaError> {
-        topics(&self.0, connection, part, page, false)
+        topics(&self.clients, connection, part, page, false)
     }
 
     fn topic(&self, connection: &str, name: &str) -> Result<TopicDetail, KafkaError> {
-        topic(&self.0, connection, name)
+        topic(&self.clients, connection, name)
     }
 
     fn messages(&self, connection: &str, spec: ReadSpec) -> Result<MessagePage, KafkaError> {
         let saved = kafka_store::get(connection)?;
-        kafka_client::records(&self.0, &saved, &spec)
+        kafka_client::records(&self.clients, &saved, &spec)
     }
 
     fn scan(&self, connection: &str, spec: ScanSpec) -> Result<ScanPage, KafkaError> {
         let saved = kafka_store::get(connection)?;
-        kafka_client::scan(&self.0, &saved, &spec)
+        kafka_client::scan(&self.clients, &saved, &spec)
+    }
+
+    fn produce(&self, connection: &str, spec: ProduceSpec) -> Result<Produced, KafkaError> {
+        let written = send(&self.clients, connection, spec)?;
+        // Told after it landed: a refused send changed nothing to re-read.
+        if let Some(changed) = &self.changed {
+            changed(KafkaChanged { connection: connection.to_string() });
+        }
+        Ok(written)
     }
 }
 

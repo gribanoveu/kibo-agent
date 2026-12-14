@@ -518,7 +518,10 @@ pub(super) fn mongo_servers_of<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<dyn
 /// The Kafka page's clients, as the agent's `kafka` tool reads through them.
 pub(super) fn kafka_servers_of<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<dyn crate::domain::kafka::KafkaServers>> {
     let clients = app.try_state::<Arc<crate::infra::kafka_client::KafkaClients>>()?;
-    Some(Arc::new(crate::services::kafka::Servers(Arc::clone(&clients))))
+    Some(Arc::new(crate::services::kafka::Servers::new(
+        Arc::clone(&clients),
+        Some(super::kafka::kafka_event_sink(app)),
+    )))
 }
 
 /// The Kafka waits the agent's `kafka` tool starts (`op: wait`).

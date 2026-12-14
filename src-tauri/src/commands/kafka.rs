@@ -1,11 +1,10 @@
-//! The Kafka page (`docs/80-kafka.md`), through `services::kafka`. No channel
-//! of its own yet: only the page changes what it shows, and each change
-//! answers with what it changed — the list of connections after a save, the
-//! topics after a search.
+//! The Kafka page (`docs/80-kafka.md`), through `services::kafka`. Each command
+//! answers with what it changed; [`KAFKA_EVENT`] is for what changes the page
+//! did not do itself — a record the model sent from a turn.
 
 use std::sync::Arc;
 
-use tauri::State;
+use tauri::{AppHandle, Emitter, Runtime, State};
 
 use crate::domain::ui_error::UiError;
 use crate::domain::kafka::{Connection, ConnectionView, LiveBatch, LiveSink, LiveSpec, ProduceSpec, Produced, ReadPage, ReadSpec, TopicDetail, TopicList, WaitEvent, WaitEventSink};
@@ -16,6 +15,17 @@ use crate::services::kafka::KafkaLive;
 use crate::services::wake::Wake;
 
 use super::blocking;
+
+/// A record the model sent: what the page re-reads its topics and messages for.
+pub const KAFKA_EVENT: &str = "kafka:changed";
+
+/// Where a produced record is reported to the window.
+pub fn kafka_event_sink<R: Runtime>(app: &AppHandle<R>) -> crate::domain::kafka::KafkaChangeSink {
+    let app = app.clone();
+    Arc::new(move |changed| {
+        let _ = app.emit(KAFKA_EVENT, changed);
+    })
+}
 
 type Clients<'a> = State<'a, Arc<KafkaClients>>;
 type Live<'a> = State<'a, Arc<KafkaLive>>;
@@ -118,4 +128,15 @@ pub async fn kafka_produce(connection: String, spec: ProduceSpec, clients: Clien
 pub async fn kafka_topic(connection: String, topic: String, clients: Clients<'_>) -> Result<TopicDetail, UiError> {
     let clients = clients.inner().clone();
     blocking(move || kafka::topic(&clients, &connection, &topic)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::KAFKA_EVENT;
+
+    /// `src/lib/kafka.ts` listens on this name.
+    #[test]
+    fn the_channel_name_is_pinned() {
+        assert_eq!(KAFKA_EVENT, "kafka:changed");
+    }
 }

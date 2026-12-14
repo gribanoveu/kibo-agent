@@ -134,9 +134,11 @@ impl Feature {
                 description: "A Kafka page in the spirit of Kafka UI: your clusters' topics with their partitions, replicas, \
                     in-sync copies, watermarks and the configs that matter. Connection passwords are sealed on this \
                     computer as the API keys are, and the window never sees one. The agent reads the connections you \
-                    open to it — finds a topic by part of its name, reads its messages — and writes nothing.",
+                    open to it — finds a topic by part of its name, reads its messages, waits for a new one — and \
+                    sends a single UTF-8 record through the approval card; a connection marked read-only refuses it, \
+                    and it creates or deletes no topics.",
                 enabled_by_default: false,
-                tools: &[ToolName::Kafka],
+                tools: &[ToolName::Kafka, ToolName::KafkaProduce],
                 data: Some("kafka_connections.enc"),
             },
             Feature::HttpClient => Manifest {

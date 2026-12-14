@@ -1040,7 +1040,22 @@ pub trait KafkaServers: Send + Sync {
     /// A window looked through for one key — a scan, since Kafka indexes
     /// nothing by key.
     fn scan(&self, connection: &str, spec: ScanSpec) -> Result<ScanPage, KafkaError>;
+    /// One record into a topic — text, UTF-8. A connection marked read-only
+    /// refuses here, before the broker is asked (`docs/80-kafka.md`, K-11).
+    fn produce(&self, connection: &str, spec: ProduceSpec) -> Result<Produced, KafkaError>;
 }
+
+/// The window's signal that a topic's records changed outside the page — the
+/// model sent one. A signal to re-read, not the new state (`AGENTS.md`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KafkaChanged {
+    /// The saved connection whose cluster changed.
+    pub connection: String,
+}
+
+/// Where a produced record is reported: the app, adapted in `commands/`.
+pub type KafkaChangeSink = std::sync::Arc<dyn Fn(KafkaChanged) + Send + Sync>;
 
 /// A window of records as the tool reads them: bytes, and how many there were.
 #[derive(Debug, Clone, PartialEq, Eq)]

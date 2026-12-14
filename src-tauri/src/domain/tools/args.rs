@@ -169,6 +169,32 @@ pub struct KafkaArgs {
     pub wait_seconds: Option<u32>,
 }
 
+/// `kafkaProduce`: one record sent into a topic. Flat and closed: a field the
+/// tool does not know — an `op`, a topic to delete, a config to change — is
+/// refused before the broker ever hears of it, as `$out` is refused by `mongo`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct KafkaProduceArgs {
+    /// The connection's name, as the user named it on the Kafka page.
+    #[serde(default, deserialize_with = "crate::domain::flexible_args::opt_text")]
+    pub connection: Option<String>,
+    /// The topic to send into.
+    #[serde(default, deserialize_with = "crate::domain::flexible_args::opt_text")]
+    pub topic: Option<String>,
+    /// Which partition; absent lets the producer's partitioner choose.
+    #[serde(default)]
+    pub partition: Option<i32>,
+    /// The record's key, as text; absent is a record with no key.
+    #[serde(default, deserialize_with = "crate::domain::flexible_args::opt_text")]
+    pub key: Option<String>,
+    /// The record's value, as UTF-8 text — the only kind sent (decision 2).
+    #[serde(default, deserialize_with = "crate::domain::flexible_args::opt_text")]
+    pub value: Option<String>,
+    /// Headers, as `[name, value]` pairs.
+    #[serde(default)]
+    pub headers: Option<Vec<(String, String)>>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum KafkaOp {

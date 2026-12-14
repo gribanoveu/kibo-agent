@@ -129,6 +129,9 @@ pub enum ToolName {
     /// The Kafka connections the user opened to the agent, read: topics and a
     /// window of their records (`docs/80-kafka.md`, K-9).
     Kafka,
+    /// One record sent into a topic of a Kafka connection the user opened to
+    /// the agent — text, UTF-8 (`docs/80-kafka.md`, K-11).
+    KafkaProduce,
     /// An HTTP environment the user opened to the agent, described: its hosts,
     /// variables and the collections' requests (`docs/45-http-client.md`, HC-10c).
     HttpEnvironment,
@@ -219,6 +222,7 @@ impl ToolName {
         ToolName::Board,
         ToolName::Mongo,
         ToolName::Kafka,
+        ToolName::KafkaProduce,
         ToolName::HttpEnvironment,
         ToolName::HttpSend,
         ToolName::HttpReadRequest,
@@ -283,6 +287,7 @@ impl ToolName {
             ToolName::Board => "board",
             ToolName::Mongo => "mongo",
             ToolName::Kafka => "kafka",
+            ToolName::KafkaProduce => "kafkaProduce",
             ToolName::HttpEnvironment => "httpEnvironment",
             ToolName::HttpSend => "httpSend",
             ToolName::HttpReadRequest => "httpReadRequest",
@@ -398,6 +403,8 @@ impl ToolName {
             | ToolName::KubeRolloutUndo
             | ToolName::KubeApply
             | ToolName::KubeDelete
+            // A record into the user's cluster: the one change Kafka allows the model.
+            | ToolName::KafkaProduce
             // POST, PUT, DELETE to a stand; a read asks nobody (`ToolCall::is_risky`).
             | ToolName::HttpSend
             // A request added to the user's collections; the card always shows.
@@ -491,8 +498,10 @@ impl ToolName {
             | ToolName::HttpReadRequest => true,
             // Reads; Approve, Merge and Create are the user's buttons.
             | ToolName::PullRequestStatus => true,
+            // The user's cluster, written: one record at a time, as a stand is.
+            ToolName::KafkaProduce
             // One at a time: these write, and a stand is the user's to load.
-            ToolName::HttpSend
+            | ToolName::HttpSend
             // The user's collection file, written.
             | ToolName::HttpSaveRequest
             // The drafts' file, written.
@@ -596,6 +605,8 @@ impl ToolName {
             ToolName::RunCommand | ToolName::Mcp => false,
             // The folder's memory file, which stays.
             ToolName::Remember => false,
+            // A cluster the folder's rewind does not reach: a record sent stays sent.
+            ToolName::KafkaProduce => false,
             // A stand, which a rewind does not reach: a write there stays.
             ToolName::HttpSend => false,
             // The user's collections, which a rewind does not reach: the case stays.
@@ -721,6 +732,8 @@ impl ToolName {
             ToolName::Mongo => 2,
             // A request or two to a broker; a key scan is all of them.
             ToolName::Kafka => 2,
+            // One record; the broker answers once with where it landed.
+            ToolName::KafkaProduce => 2,
             // One request; a slow stand holds it for up to 30 s.
             ToolName::HttpSend => 2,
             // The collections and environments, small files of the app's.

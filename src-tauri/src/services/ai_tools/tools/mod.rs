@@ -40,6 +40,7 @@ pub mod http_draft_script;
 pub mod http_send;
 pub mod mongo;
 pub mod kafka;
+pub mod kafka_produce;
 pub mod pull_request_create;
 pub mod pull_request_status;
 pub mod cluster;
@@ -130,6 +131,7 @@ const DEFINITIONS: &[ToolDefinitionRow] = &[
     (ToolName::Board, board::definition),
     (ToolName::Mongo, mongo::definition),
     (ToolName::Kafka, kafka::definition),
+    (ToolName::KafkaProduce, kafka_produce::definition),
     (ToolName::HttpEnvironment, http_environment::definition),
     (ToolName::HttpSend, http_send::definition),
     (ToolName::HttpReadRequest, http_read_request::definition),
@@ -247,6 +249,7 @@ pub fn dispatch(
         ToolCall::Board(args) => board::board(args, deps),
         ToolCall::Mongo(args) => mongo::mongo(args, deps),
         ToolCall::Kafka(args) => kafka::kafka(args, deps),
+        ToolCall::KafkaProduce(args) => kafka_produce::kafka_produce(args, deps),
         ToolCall::HttpEnvironment(args) => http_environment::http_environment(args, deps),
         ToolCall::HttpSend(args) => http_send::http_send(args, deps),
         ToolCall::HttpReadRequest(args) => http_read_request::http_read_request(args, deps),
@@ -755,6 +758,17 @@ mod definition_tests {
                     seconds: Some(30),
                     id: Some("w-1".into()),
                     wait_seconds: Some(5),
+                })],
+            ),
+            ToolName::KafkaProduce => (
+                r#"{"topic":"orders"}"#,
+                vec![ToolCall::KafkaProduce(crate::domain::tools::KafkaProduceArgs {
+                    connection: Some("Local".into()),
+                    topic: Some("orders".into()),
+                    partition: Some(1),
+                    key: Some("user-1".into()),
+                    value: Some("hello".into()),
+                    headers: Some(vec![("source".into(), "agent".into())]),
                 })],
             ),
             ToolName::ToolSearch => (
