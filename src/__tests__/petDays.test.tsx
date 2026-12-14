@@ -42,14 +42,17 @@ afterAll(() => {
 describe("the pet's days", () => {
   test("a day counts once something was spent on it, and a day with nothing does not", async () => {
     rows = [
+      // Older than a week: the sum is over all days, not a range.
+      { day: day(40), metric: "promptTokens", key: "", value: 1 },
       { day: day(5), metric: "promptTokens", key: "", value: 100 },
       { day: day(5), metric: "completionTokens", key: "", value: 5 },
       // A day with rows but nothing spent is not a day of the streak, and not a day here.
       { day: day(4), metric: "promptTokens", key: "", value: 0 },
+      // A prompt alone still counts: both counters are asked for.
       { day: day(2), metric: "completionTokens", key: "", value: 7 },
     ];
     render(<Days />);
-    expect(await screen.findByText("2")).toBeTruthy();
+    expect(await screen.findByText("3")).toBeTruthy();
     expect(asked).toEqual({ metrics: ["promptTokens", "completionTokens"] });
   });
 

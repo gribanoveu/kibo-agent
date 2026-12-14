@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-14 Puff the pet lives on the new chat screen: the «Puff the pet» item in the user menu opens its page, where you turn it on and dress it — the Original, five palettes, four pairs of eyes and four accessories, each opening by the number of days you have spent tokens with Kibo (1, 3, 7, 14, 30 and 60, in `src/lib/petConfig.ts`). With the pet on it stands where the Kibo wordmark was, on both new-chat screens, sized to it, and its face follows the caret of the message box, resting a moment after the last key or when the box is left
+
 - 2026-12-14 A message typed while a picture is still being read no longer goes to another chat when you switch chats before it lands — it stays in the draft of the chat it was typed in, with what was attached or typed after the press still in the box; a note the backend refused, or a take-back that failed, comes back to its own chat with the reason said in the thread instead of vanishing, a take-back waits for its answer before the note leaves the list, and a note typed while a turn is still starting now reaches that turn's first round
 
 ## v0.18.0 — 2026-12-13

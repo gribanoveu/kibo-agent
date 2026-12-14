@@ -49,6 +49,8 @@ describe("the pet's page", () => {
     expect(pet().look).toEqual(ORIGINAL);
     fireEvent.click(chip("Smile"));
     expect(pet().look.eyes).toBe("happy");
+    // A look is not the switch: picking one leaves Puff off if it was off.
+    expect(pet().on).toBe(false);
     expect(JSON.parse(localStorage.getItem(KEY)!).look.eyes).toBe("happy");
     // The portrait draws what was picked: the Smile eyes' arcs are on it.
     const drawn = Array.from(document.querySelectorAll(".pet-portrait path")).map((path) => path.getAttribute("d"));
@@ -72,7 +74,7 @@ describe("the pet's page", () => {
     expect(chip("Original").getAttribute("aria-pressed")).toBe("true");
   });
 
-  test("the switch turns Puff on for the new chat screen", () => {
+  test("the switch turns Puff on for the new chat screen, and off again", () => {
     render(<PetPage />);
     const toggle = screen.getByRole("switch", { name: "Show Puff on the new chat screen" });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
@@ -80,6 +82,10 @@ describe("the pet's page", () => {
     expect(pet().on).toBe(true);
     expect(JSON.parse(localStorage.getItem(KEY)!).on).toBe(true);
     expect(toggle.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(toggle);
+    expect(pet().on).toBe(false);
+    expect(JSON.parse(localStorage.getItem(KEY)!).on).toBe(false);
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
   });
 
   test("sixty days in, the whole wardrobe is open", () => {
