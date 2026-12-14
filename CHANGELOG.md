@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-14 A message typed while a picture is still being read no longer goes to another chat when you switch chats before it lands — it stays in the draft of the chat it was typed in, with what was attached or typed after the press still in the box; a note the backend refused, or a take-back that failed, comes back to its own chat with the reason said in the thread instead of vanishing, a take-back waits for its answer before the note leaves the list, and a note typed while a turn is still starting now reaches that turn's first round
+
 ## v0.18.0 — 2026-12-13
 
 - 2026-12-13 The HTTP page is in the app at last: import Postman collections and environments, send a request and read its answer and the history, and run the collection's pre-request and test scripts once you trust them — the page the changelog has described since v0.14.0 was written while its work still waited on a branch — and the API role beside it in Chat, listed while the HTTP client is on
