@@ -21,9 +21,13 @@ const SEARCH_PAUSE = 300;
 /** A failure as the window reads it: the backend's code in the interface's language. */
 const said = (error: unknown) => errorText(error);
 
+/** The connection's own views, beside the topics opened as tabs. */
+export type KafkaView = "topics" | "groups";
+
 /**
- * The Kafka page's state: the connections, the open one, its topics and the
- * one topic opened. No channel: only this page changes what it shows, and each
+ * The Kafka page's state: the connections on the left, the selected one's
+ * topics, the views and the topics opened as tabs on the right, and the
+ * cluster's groups. No channel: only this page changes what it shows, and each
  * change answers with the list after it or reads again.
  *
  * Every answer says which request it answers, and an answer to a request the
@@ -35,15 +39,22 @@ export function useKafka() {
   const [selected, setSelected] = useState<string | null>(null);
   const [topics, setTopics] = useState<TopicView[]>([]);
   const [total, setTotal] = useState(0);
+  const [pageAt, setPageAt] = useState(0);
   const [groups, setGroups] = useState<GroupList | null>(null);
+  /** Why the groups could not be read, if they could not. */
+  const [groupsError, setGroupsError] = useState<string | null>(null);
   const [group, setGroup] = useState<string | null>(null);
   /** Bumped by the refresh button: the same question, asked again of the broker. */
   const [again, setAgain] = useState(0);
   /** The one read the refresh button asked for to go past the shape cache. */
   const fresh = useRef(false);
-  const [pageAt, setPageAt] = useState(0);
   const [search, setSearch] = useState("");
-  const [detail, setDetail] = useState<TopicDetail | null>(null);
+  /** The connection's own view on the right, while no topic tab is in front. */
+  const [view, setView] = useState<KafkaView>("topics");
+  /** The topics opened as tabs, in the order they were opened. */
+  const [opened, setOpened] = useState<TopicDetail[]>([]);
+  /** The topic tab in front; `null` is the connection's own view. */
+  const [active, setActive] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
@@ -51,7 +62,7 @@ export function useKafka() {
   const open = connections.find((connection) => connection.id === selected) ?? null;
 
   // Which connection the answers from now on are for, and which topic request
-  // the panel is waiting for.
+  // the pane is waiting for.
   const looking = useRef<string | null>(null);
   looking.current = selected;
   const opening = useRef(0);
@@ -77,6 +88,7 @@ export function useKafka() {
   useEffect(() => {
     if (!selected) {
       setGroups(null);
+      setGroupsError(null);
       return;
     }
     let mine = true;
@@ -84,20 +96,25 @@ export function useKafka() {
       .then((list) => {
         if (!mine) return;
         setGroups(list);
+        setGroupsError(null);
         setGroup((current) => (current && list.groups.some((group) => group.name === current) ? current : null));
       })
-      .catch(() => mine && setGroups(null));
+      .catch((failure) => {
+        if (!mine) return;
+        setGroups(null);
+        setGroupsError(said(failure));
+      });
     return () => {
       mine = false;
     };
   }, [selected, again]);
 
   // The topics of the open connection, searched — after the typing stops.
+  // Another connection's topics are not this one's: they go as soon as the
+  // connection does, not when its successor answers.
   const asked = useRef(0);
   useEffect(() => {
     const mine = ++asked.current;
-    // Another connection's topics are not this one's: they go as soon as the
-    // connection does, not when its successor answers.
     setTopics([]);
     setTotal(0);
     setReading(false);
@@ -133,10 +150,11 @@ export function useKafka() {
       const list = await kafkaConnectionSave(connection);
       setConnections(list);
       setSelected(connection.id);
-      setDetail(null);
+      setOpened([]);
+      setActive(null);
       setError(null);
-      // Saved settings under the same id are another cluster: the topics and
-      // the groups of the old one are not this connection's any more.
+      // Saved settings under the same id are another cluster: the topics, the
+      // groups and the opened tabs of the old one are not this connection's any more.
       setAgain((asked) => asked + 1);
       return true;
     } catch (failure) {
@@ -156,7 +174,8 @@ export function useKafka() {
       // connection deleted leaves the open one as it was.
       if (looking.current === id) {
         setSelected(list[0]?.id ?? null);
-        setDetail(null);
+        setOpened([]);
+        setActive(null);
       }
       setError(null);
     } catch (failure) {
@@ -168,7 +187,7 @@ export function useKafka() {
 
   /**
    * Asks the broker about a saved connection and hands the answer back: it is
-   * the form that shows it, under the fields it belongs to.
+   * the row in the list that shows it, under the connection it is about.
    */
   const probe = useCallback(async (id: string): Promise<{ ok: boolean; text: string }> => {
     try {
@@ -178,16 +197,24 @@ export function useKafka() {
     }
   }, []);
 
+  /** Opens a topic as a tab — the one already open comes to the front. */
   const openTopic = useCallback(
     async (name: string) => {
       const forConnection = selected;
       if (!forConnection) return;
+      // Already a tab: it comes to the front, and the broker is not asked
+      // again — a second read in flight is what would reopen a closed tab.
+      if (opened.some((detail) => detail.topic.name === name)) {
+        setActive(name);
+        return;
+      }
       const mine = ++opening.current;
       setBusy(true);
       try {
         const answer = await kafkaTopic(forConnection, name);
         if (mine !== opening.current || forConnection !== looking.current) return;
-        setDetail(answer);
+        setOpened((now) => (now.some((detail) => detail.topic.name === answer.topic.name) ? now.map((detail) => (detail.topic.name === answer.topic.name ? answer : detail)) : [...now, answer]));
+        setActive(answer.topic.name);
         setError(null);
       } catch (failure) {
         if (mine === opening.current && forConnection === looking.current) setError(said(failure));
@@ -195,7 +222,7 @@ export function useKafka() {
         setBusy(false);
       }
     },
-    [selected],
+    [selected, opened],
   );
 
   return {
@@ -204,20 +231,27 @@ export function useKafka() {
     open,
     topics,
     total,
+    pageAt,
     groups,
+    groupsError,
     group,
     openGroup: (name: string | null) => setGroup(name),
-    pageAt,
     search,
-    detail,
     error,
     busy,
     reading,
+    view,
+    opened,
+    active,
     select: (id: string) => {
+      // The row of the connection already open: nothing to change, and its
+      // tabs and its search stay.
+      if (id === selected) return;
       setSelected(id);
       setSearch("");
       setPageAt(0);
-      setDetail(null);
+      setOpened([]);
+      setActive(null);
       setError(null);
     },
     setSearch: (text: string) => {
@@ -226,6 +260,13 @@ export function useKafka() {
       setPageAt(0);
     },
     setPage: setPageAt,
+    /** One of the connection's own views in front; an open topic steps aside. */
+    showView: (next: KafkaView) => {
+      setView(next);
+      setActive(null);
+    },
+    /** An opened topic brought to the front again. */
+    showTopic: (name: string) => setActive(name),
     refresh: () => {
       fresh.current = true;
       setAgain((asked) => asked + 1);
@@ -234,10 +275,9 @@ export function useKafka() {
     remove,
     probe,
     openTopic,
-    closeTopic: () => {
-      // Back means back: an answer still on its way must not reopen the panel.
-      opening.current += 1;
-      setDetail(null);
+    closeTopic: (name: string) => {
+      setOpened((now) => now.filter((detail) => detail.topic.name !== name));
+      setActive((now) => (now === name ? null : now));
     },
     reload: load,
   };

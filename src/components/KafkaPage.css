@@ -1,22 +1,179 @@
-/* The Kafka page (KafkaPage.tsx): the connection in the bar, its topics under
-   it, and one topic's messages. Its own styles throughout — none borrowed. */
+/* The Kafka page (KafkaPage.tsx): the connections in a tree on the left, the
+   open one's topics — or one topic's panel — on the right, the MongoDB page's
+   shape. Its own styles throughout — none borrowed. */
 
-/* The page's body, one column under its bar: the head and the search stay
-   where they are, and only what lists under them scrolls — the same shape as
-   the MongoDB page, where the tree and the documents move under a fixed head. */
-.kafka-body {
+/* The body's own height, split in two and never taller: a row track of
+   `minmax(0, 1fr)` is what lets both panes scroll inside the page instead of
+   growing it. */
+.kafka-layout {
+  display: grid;
+  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 16px;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  /* Whatever a row grows into, a pane never scrolls sideways under it. */
+  overflow-x: hidden;
+}
+
+/* The left column: the search over the list, the list under it. As tall as its
+   content, so a short tree is not a page-high empty frame. */
+.kafka-side {
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  max-height: 100%;
+}
+.kafka-tree {
+  min-height: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 0 8px 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel-soft);
+}
+.kafka-conn-block:first-child {
+  padding-top: 8px;
+}
+.kafka-conn-block + .kafka-conn-block {
+  margin-top: 10px;
+}
+.kafka-conn {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: var(--control-sm);
+  padding: 0 2px;
+}
+.kafka-conn-toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.kafka-conn-toggle:hover {
+  background: var(--bg-hover);
+}
+.kafka-conn-toggle[aria-current="true"] {
+  background: var(--bg-active);
+}
+.kafka-conn-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The row's "⋯" as the icon button it is: the chip's own chevron would stand
+   as a second opener beside the connection's. */
+.kafka-conn > .dropdown-wrap > .chip {
+  width: var(--control-sm);
+  height: var(--control-sm);
+  padding: 0;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+}
+.kafka-conn .chip-chev {
+  display: none;
+}
+
+/* The right column: the head and the tab strip stay, and what stands under
+   them scrolls — the topics, the groups, or one opened topic's panel. */
+.kafka-main {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  height: 100%;
+  min-width: 0;
   min-height: 0;
+  height: 100%;
   overflow: hidden;
 }
 .kafka-main-head,
+.kafka-tabs,
 .kafka-search,
 .kafka-ok,
 .kafka-error {
   flex: none;
+}
+
+/* The connection's own views, then the topics opened as tabs — the MongoDB
+   page's strip of open collections. */
+.kafka-tabs {
+  display: flex;
+  gap: 2px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.kafka-tab {
+  flex: none;
+  display: flex;
+  align-items: center;
+  max-width: 220px;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  color: var(--text-faint);
+}
+.kafka-tab:hover {
+  background: var(--bg-hover);
+  color: var(--text-dim);
+}
+.kafka-tab.active {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.kafka-tab-name {
+  min-width: 0;
+  padding: 6px 4px 6px 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.kafka-tab:not(:has(.kafka-tab-close)) .kafka-tab-name {
+  padding-right: 10px;
+}
+.kafka-tab-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 5px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0;
+}
+.kafka-tab:hover .kafka-tab-close,
+.kafka-tab.active .kafka-tab-close,
+.kafka-tab-close:focus-visible {
+  opacity: 1;
+}
+.kafka-tab-close:hover {
+  background: var(--bg-hover);
+  color: var(--text);
 }
 
 /* Turned pages under the list: their own row, never scrolled away with it. */
@@ -28,7 +185,7 @@
   justify-content: flex-end;
 }
 
-/* The topics, the only part of that column that moves. */
+/* The topics, the only part of the column that moves. */
 .kafka-topics {
   display: flex;
   flex: 1;
@@ -36,6 +193,17 @@
   gap: 8px;
   min-height: 0;
   overflow-y: auto;
+}
+
+/* One opened topic's tab: as tall as the column, and its own panel inside. */
+.kafka-topic-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.kafka-topic-pane[hidden] {
+  display: none;
 }
 
 /* As the MongoDB page's head: the name, its address beside it, then what the
@@ -46,11 +214,6 @@
   flex-wrap: wrap;
   gap: 8px 12px;
 }
-.kafka-connection-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
 /* The name as a head: one line, the address fading out after it. */
 .kafka-title {
   margin: 0;
@@ -60,25 +223,6 @@
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* The Kafka page (KafkaPage.tsx): the connections on the left, the topics of
-   the open one on the right. Its own styles throughout — none borrowed. */
-
-/* The body's own height, split in two and never taller: a row track of
-   `minmax(0, 1fr)` is what lets both panes scroll inside the page instead of
-   growing it, which is what a page looked like with the row left `auto`. */
-.kafka-page {
-  display: grid;
-  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  gap: 16px;
-  height: 100%;
-  min-height: 0;
-  min-width: 0;
-  /* Whatever a row grows into, a pane never scrolls sideways under it: that
-     shift is what the connections looked like when one did. */
-  overflow-x: hidden;
 }
 
 .kafka-quiet,
@@ -95,6 +239,12 @@
 .kafka-ok {
   margin: 8px 0;
   color: var(--green);
+}
+/* What the broker said about the row's connection, under it. */
+.kafka-conn-note {
+  margin: 0 0 4px;
+  padding: 0 4px;
+  font-size: var(--fs-sm);
 }
 .kafka-quiet {
   color: var(--text-faint);
@@ -424,8 +574,6 @@
   flex: 1;
 }
 
-/* A window too narrow for two panes: the connections go over the topics. */
-
 /* Deleting a connection sits in its settings, away from Save, in the colour of
    what it does. */
 .kafka-delete {
@@ -473,6 +621,13 @@
 
 /* ---- groups */
 
+/* The groups' own row over the list: reading them again belongs to the view
+   they are in, as the topics' refresh belongs to theirs. */
+.kafka-groups-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 .kafka-groups {
   display: flex;
   flex-direction: column;
