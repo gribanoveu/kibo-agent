@@ -40,6 +40,7 @@ import {
   TerminalSquare,
   Trash2,
   RotateCcw,
+  Send,
   Undo2,
   MousePointerClick,
 } from "lucide-react";
@@ -107,6 +108,7 @@ const TOOL_ICON: Record<string, typeof FileText> = {
   Board: SquareKanban,
   MongoDB: Database,
   Kafka: Layers,
+  "Send a Kafka message": Send,
   HTTP: Globe,
   "HTTP request": Globe,
   "HTTP environment": Globe,

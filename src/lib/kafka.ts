@@ -1,4 +1,6 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { inTauri } from "./backend";
 
 // The Kafka page's IPC, one wrapper per command in `src-tauri/src/commands/kafka.rs`.
 
@@ -148,4 +150,18 @@ export async function kafkaLiveStop(id: string): Promise<void> {
 /** A page of messages, read without a consumer group. */
 export async function kafkaMessages(connection: string, spec: ReadSpec): Promise<ReadPage> {
   return invoke<ReadPage>("kafka_messages", { connection, spec });
+}
+
+/**
+ * The agent sent a record from a turn: a topic's messages changed outside the
+ * page. A signal to re-read, not the new state — the payload names the
+ * connection only (the backend's copy of this name is `KAFKA_EVENT` in
+ * `commands/kafka.rs`).
+ */
+export const KAFKA_EVENT = "kafka:changed";
+
+/** Subscribes to a topic's messages changing outside the page. */
+export async function onKafkaChanged(handler: (connection: string) => void): Promise<UnlistenFn> {
+  if (!inTauri()) return () => {};
+  return listen<{ connection: string }>(KAFKA_EVENT, ({ payload }) => handler(payload.connection));
 }

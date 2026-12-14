@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, Database, MessagesSquare, Plus, Radio, RefreshCw, Search, Send, Settings2 } from "lucide-react";
 import "./KafkaPage.css";
 import { Modal } from "./Modal";
@@ -156,7 +156,7 @@ export function KafkaPage() {
         {open && (
           <>
             {kafka.detail ? (
-              <Topic detail={kafka.detail} connection={open.id} readOnly={open.readOnly} onBack={kafka.closeTopic} />
+              <Topic detail={kafka.detail} connection={open.id} readOnly={open.readOnly} nudge={kafka.changed} onBack={kafka.closeTopic} />
             ) : (
               <>
                 {/* The connection's name is the bar's: what is worth a line
@@ -300,10 +300,24 @@ export function KafkaPage() {
 }
 
 /** One topic opened: its name and counts, and the messages read from it. */
-function Topic({ detail, connection, readOnly, onBack }: { detail: TopicDetail; connection: string; readOnly: boolean; onBack: () => void }) {
+function Topic({ detail, connection, readOnly, nudge, onBack }: { detail: TopicDetail; connection: string; readOnly: boolean; nudge: number; onBack: () => void }) {
   const t = useT();
   const messages = useKafkaTopic({ connection, topic: detail.topic });
   const total = detail.topic.partitions.reduce((sum, partition) => sum + Math.max(0, partition.latest - partition.earliest), 0);
+  // The model sent a record into this topic: the window reads its messages
+  // again, as the read button beside the name would.
+  const was = useRef(nudge);
+  useEffect(() => {
+    if (nudge === was.current) return;
+    was.current = nudge;
+    // A live window holds what arrived while the mode is on: the record comes
+    // to it on the live channel, and history must not replace it (the read
+    // button beside the name waits for the same reason).
+    if (messages.living) return;
+    void messages.reload();
+    // `messages` is rebuilt every render; the nudge is what says when to read.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nudge]);
 
   return (
     <div className="kafka-topic-panel">

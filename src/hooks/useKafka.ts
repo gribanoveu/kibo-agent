@@ -6,6 +6,7 @@ import {
   kafkaConnections,
   kafkaTopic,
   kafkaTopics,
+  onKafkaChanged,
   type Connection,
   type ConnectionView,
   type TopicDetail,
@@ -43,6 +44,8 @@ export function useKafka() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
+  /** Bumped when the model sent a record into the open connection's cluster. */
+  const [changed, setChanged] = useState(0);
 
   const open = connections.find((connection) => connection.id === selected) ?? null;
 
@@ -67,6 +70,23 @@ export function useKafka() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // The model sent a record from a turn: the open connection's topics are read
+  // again — the page shows what the record changed.
+  useEffect(() => {
+    let off: (() => void) | null = null;
+    let live = true;
+    void onKafkaChanged((connection) => {
+      if (connection === looking.current) setChanged((n) => n + 1);
+    }).then((un) => {
+      if (live) off = un;
+      else un();
+    });
+    return () => {
+      live = false;
+      off?.();
+    };
+  }, []);
 
   // The topics of the open connection, searched — after the typing stops.
   const asked = useRef(0);
@@ -100,7 +120,7 @@ export function useKafka() {
       search === "" ? 0 : SEARCH_PAUSE,
     );
     return () => window.clearTimeout(timer);
-  }, [selected, search, pageAt, again]);
+  }, [selected, search, pageAt, again, changed]);
 
   /** Saves, and says whether it landed: the form closes only on a yes. */
   const save = useCallback(async (connection: Connection): Promise<boolean> => {
@@ -186,6 +206,8 @@ export function useKafka() {
     error,
     busy,
     reading,
+    /** How many times the model sent a record while this connection was open. */
+    changed,
     select: (id: string) => {
       setSelected(id);
       setSearch("");

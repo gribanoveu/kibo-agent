@@ -55,6 +55,17 @@ const held: ((answer: unknown) => void)[] = [];
 let holdLiveStart = false;
 const heldLive: ((id: string) => void)[] = [];
 
+/** The window's listeners on `kafka:changed`, as the page subscribes to them. */
+const kafkaListeners = new Set<(event: { payload: unknown }) => void>();
+mock.module("@tauri-apps/api/event", () => ({
+  listen: (_name: string, listener: (event: { payload: unknown }) => void) => {
+    kafkaListeners.add(listener);
+    return Promise.resolve(() => kafkaListeners.delete(listener));
+  },
+}));
+// The page listens to the backend's signal: a test window has one.
+(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+
 mock.module("@tauri-apps/api/core", () => ({
   /** The wrapper hands a channel to the command; the test pushes a tick into it. */
   Channel: class {
@@ -130,6 +141,7 @@ afterEach(() => {
   held.length = 0;
   holdLiveStart = false;
   heldLive.length = 0;
+  kafkaListeners.clear();
 });
 
 const sent = (command: string) => calls.filter((call) => call.command === command);
@@ -509,6 +521,46 @@ describe("the Kafka page", () => {
     expect(await screen.findByText(/broker went quiet/)).toBeTruthy();
     // The mode ends with the read: the menu wears the count again.
     await waitFor(() => expect(screen.getByRole("button", { name: "Last 50" })).toBeTruthy());
+  });
+
+  /// The model sent a record from a turn: the backend says so on `kafka:changed`,
+  /// and the page reads its topics and the open topic's messages again — a
+  /// signal to re-read, not the state.
+  test("a record the model sent makes the page read its topics again", async () => {
+    render(<KafkaPage />);
+    fireEvent.click(await screen.findByText("orders"));
+    await screen.findByLabelText("Message 0/2");
+    await waitFor(() => expect(kafkaListeners.size).toBe(1));
+    const before = sent("kafka_topics").length;
+    act(() => {
+      for (const listener of kafkaListeners) listener({ payload: { connection: "c1" } });
+    });
+    await waitFor(() => expect(sent("kafka_topics").length).toBeGreaterThan(before));
+
+    // A live window holds what arrived while the mode is on: the record comes
+    // to it on the live channel, and history does not replace the window.
+    await pickWindow("Live");
+    await waitFor(() => expect(sent("kafka_live_start")).toHaveLength(1));
+    const liveMessages = sent("kafka_messages").length;
+    act(() => {
+      for (const listener of kafkaListeners) listener({ payload: { connection: "c1" } });
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(sent("kafka_messages").length).toBe(liveMessages, "the live window was not replaced by history");
+
+    // A record in another connection's cluster is not this page's to re-read.
+    const afterTopics = sent("kafka_topics").length;
+    const afterMessages = sent("kafka_messages").length;
+    act(() => {
+      for (const listener of kafkaListeners) listener({ payload: { connection: "c2" } });
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(sent("kafka_topics").length).toBe(afterTopics);
+    expect(sent("kafka_messages").length).toBe(afterMessages);
   });
 
   test("the refresh asks the broker once, and the next read keeps the cache", async () => {
