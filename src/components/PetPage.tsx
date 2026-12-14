@@ -112,8 +112,13 @@ export function PetPage() {
         <h2 className="pet-heading">{t("ui.pet.heading")}</h2>
 
         <section className="pet-stage">
-          <div className="pet-stage-bar">
-            <span className="pet-days-badge">{t("ui.pet.days" as PluralBase, { count: days ?? 0 })}</span>
+          <span className="pet-days-badge">{t("ui.pet.days" as PluralBase, { count: days ?? 0 })}</span>
+          <KiboPuff size={210} look={pet.look} className="pet-portrait" />
+          <div className="pet-stage-controls">
+            <label className="pet-toggle">
+              {t("ui.pet.enable")}
+              <Switch label={t("ui.pet.enable")} on={pet.on} onChange={(on) => setPet({ ...pet, on })} />
+            </label>
             <button
               type="button"
               className={`pet-reset${original ? " on" : ""}`}
@@ -125,11 +130,6 @@ export function PetPage() {
               {t("ui.pet.original")}
             </button>
           </div>
-          <KiboPuff size={210} look={pet.look} className="pet-portrait" />
-          <label className="pet-toggle">
-            {t("ui.pet.enable")}
-            <Switch label={t("ui.pet.enable")} on={pet.on} onChange={(on) => setPet({ ...pet, on })} />
-          </label>
         </section>
 
         <div className="pet-tabs" role="tablist" aria-label={t("ui.pet.section.outfit")}>
