@@ -47,9 +47,12 @@ export type FollowBottom = {
  * anchoring is off (`anchor`, below).
  *
  * `scrollRef` goes on the scrolling box, `contentRef` on the one child that
- * holds everything inside it. The content is what is observed, never the box:
- * the box's own height changes whenever a line is typed into the message box,
- * and sticking on that shoves what is being read up by a line per line typed.
+ * holds everything inside it. The content's growth is what the following
+ * chases. The box's own height is watched too (`measureSpace`): it is the one
+ * move no observer on the content sees — a line typed into the message box, a
+ * panel opening under the thread — and then a follower keeps the end (the
+ * newest line stays in view) while a reader keeps the line they read
+ * (`docs/81-thread-notes-and-fit.md`, TL-3).
  *
  * The growth is chased by the library's spring, not snapped to: an instant
  * pin lands a frame after the ResizeObserver that saw the growth, so every
@@ -213,6 +216,13 @@ export function useFollowBottom(): FollowBottom {
       // its height from them. Not a percentage either: that needs a box pinned
       // to the thread's height, and a pinned box stops the growth this hook
       // follows. One write per resize of the box costs nothing.
+      //
+      // The box's own height changing is the one move no observer on the content
+      // sees: the window, the composer, a panel docked beside the thread. A
+      // follower keeps the end (a long answer's end would stay below the edge),
+      // a reader keeps the top of what they read and the button reads the box as
+      // it is now (`docs/81-thread-notes-and-fit.md`, TL-3).
+      let boxHeight: number | null = null;
       const measureSpace = () => {
         const style = getComputedStyle(el);
         const px = (value: string) => {
@@ -221,6 +231,16 @@ export function useFollowBottom(): FollowBottom {
         };
         const height = el.clientHeight - px(style.paddingTop) - px(style.paddingBottom);
         el.style.setProperty("--thread-space", `${Math.max(0, Math.round(height))}px`);
+        const now = el.clientHeight;
+        const before = boxHeight;
+        boxHeight = now;
+        if (before === null || before === now) return;
+        if (state.isAtBottom) {
+          void stick("instant");
+          startSampling();
+        } else {
+          announce();
+        }
       };
       const spaceObserver = new ResizeObserver(measureSpace);
       spaceObserver.observe(el);
@@ -336,7 +356,7 @@ export function useFollowBottom(): FollowBottom {
         sampling.current = 0;
       };
     },
-    [stickRef, stopScroll, state, ours, setAtBottom, anchor, startSampling],
+    [stickRef, stopScroll, state, ours, setAtBottom, anchor, startSampling, stick, announce],
   );
 
   const contentRef = useCallback(

@@ -33,6 +33,7 @@ const ROLES = [
 const screenWith = (started: boolean, picked: string[] = []) => {
   const chat = {
     chatId: "c1",
+    sessionKey: "c1",
     role: "assistant" as const,
     roles: ROLES,
     turn: { ...emptyTurn(), status: "done" as const, blocks: started ? [{ kind: "user" as const, id: "u0", text: "hi" }] : [] },

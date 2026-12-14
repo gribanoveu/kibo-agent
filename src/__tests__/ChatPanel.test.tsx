@@ -654,6 +654,94 @@ describe("how long the agent worked", () => {
     expect(screen.getByText("Worked for 1m 23s")).toBeTruthy();
   });
 
+  /// The report's table: one turn with a note steered into it says the time
+  /// once, under the last answer — not under the answer the note interrupted.
+  test("is said once, under the last answer, when a note came between the answers", () => {
+    const noted: Block[] = [
+      { kind: "user", id: "u0", text: "fix it", workedMs: 83_000 },
+      { kind: "message", id: "m1", round: 1, text: "first answer" },
+      { kind: "steer", id: "steer:n1", text: "also check the parser" },
+      { kind: "message", id: "m2", round: 2, text: "second answer" },
+    ];
+    panel(state(noted, { status: "done" }));
+    expect(screen.getAllByText("Worked for 1m 23s")).toHaveLength(1);
+    expect(screen.getByText("first answer").closest(".turn")?.textContent).not.toContain("Worked for");
+    expect(screen.getByText("second answer").closest(".turn")?.textContent).toContain("Worked for 1m 23s");
+  });
+
+  /// A notice after the answer is the app saying what it did, not the end of
+  /// the turn: the time stays under the answer, before the notice.
+  test("is said under the answer when a notice follows it", () => {
+    const noticed: Block[] = [
+      { kind: "user", id: "u0", text: "fix it", workedMs: 83_000 },
+      { kind: "message", id: "m1", round: 1, text: "the answer" },
+      { kind: "notice", id: "n1", text: "earlier news" },
+    ];
+    panel(state(noticed, { status: "done" }));
+    expect(screen.getAllByText("Worked for 1m 23s")).toHaveLength(1);
+    expect(screen.getByText("the answer").closest(".turn")?.textContent).toContain("Worked for 1m 23s");
+    const line = screen.getByText("Worked for 1m 23s").closest(".turn-clock") as Node;
+    expect(line.compareDocumentPosition(screen.getByText("earlier news")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  test("with two notes steered into the turn the time is still said once", () => {
+    const noted: Block[] = [
+      { kind: "user", id: "u0", text: "fix it", workedMs: 83_000 },
+      { kind: "message", id: "m1", round: 1, text: "first answer" },
+      { kind: "steer", id: "steer:a", text: "first note" },
+      { kind: "message", id: "m2", round: 2, text: "second answer" },
+      { kind: "steer", id: "steer:b", text: "second note" },
+      { kind: "message", id: "m3", round: 3, text: "third answer" },
+    ];
+    panel(state(noted, { status: "done" }));
+    expect(screen.getAllByText("Worked for 1m 23s")).toHaveLength(1);
+    expect(screen.getByText("third answer").closest(".turn")?.textContent).toContain("Worked for 1m 23s");
+  });
+
+  /// A turn that paused for an approval already has time on its message, and
+  /// after the answer the thread runs on: while it runs, the clock says the
+  /// time, not the finished line.
+  test("a turn running again after a pause says its time with the clock, not the line", () => {
+    panel(
+      state(
+        [
+          { kind: "user", id: "u0", text: "fix it", workedMs: 83_000 },
+          { kind: "message", id: "m1", round: 1, text: "so far" },
+        ],
+        { status: "running", runningSince: Date.now() - 5_000 },
+      ),
+    );
+    expect(screen.getByRole("timer")).toBeTruthy();
+    expect(screen.queryByText(/Worked for/)).toBeNull();
+  });
+
+  /// A notice after the answer of a turn still running is the app saying what
+  /// it did, not the turn's end: the clock at the thread's end says the time,
+  /// and no "Worked for" line stands under the answer beside it.
+  test("a running turn's answer says no Worked for though a notice follows it", () => {
+    const noticed: Block[] = [
+      { kind: "user", id: "u0", text: "fix it", workedMs: 83_000 },
+      { kind: "message", id: "m1", round: 1, text: "the answer" },
+      { kind: "notice", id: "n1", text: "the cache missed, read again" },
+    ];
+    panel(state(noticed, { status: "running", runningSince: Date.now() - 5_000 }));
+    expect(screen.getByRole("timer")).toBeTruthy();
+    expect(screen.queryByText(/Worked for/)).toBeNull();
+  });
+
+  /// The finished turn before a running one is not the live answer: its
+  /// "Worked for" stays, though no answer follows it yet.
+  test("the finished turn before a running one keeps its Worked for", () => {
+    const two: Block[] = [
+      { kind: "user", id: "u0", text: "first", workedMs: 5_000 },
+      { kind: "message", id: "m0", round: 0, text: "done" },
+      { kind: "user", id: "u1", text: "second" },
+    ];
+    panel(state(two, { status: "running", runningSince: Date.now() - 5_000 }));
+    expect(screen.getByText("Worked for 5s")).toBeTruthy();
+    expect(screen.getByRole("timer")).toBeTruthy();
+  });
+
   /// The last turn's line takes the ticking clock's box: the two swap the
   /// moment the turn ends, and the thread pinned to its end would pull the
   /// answer down by the difference. An earlier turn's line keeps its own size.
@@ -1743,6 +1831,84 @@ describe("the turn under way is the thread's tail", () => {
     expect(inTail(screen.getByText("also check the parser"))).toBe(true);
     expect(inTail(screen.getByText("the question"))).toBe(false);
     expect(inTail(screen.getByText("underway"))).toBe(false);
+  });
+
+  /// Two notes waiting: each is a turn of its own, and the spacer is under the
+  /// newest — B at the top of what is read, not the note steered before it.
+  test("each waiting note is its own turn, and the spacer is under the newest", () => {
+    const { container } = render(
+      <Transcript
+        turn={state([said("u0", "the question"), answer("m1", "underway")], live)}
+        onDecide={() => {}}
+        steered={[
+          { id: "a", text: "first note" },
+          { id: "b", text: "second note" },
+        ]}
+      />,
+    );
+    const a = screen.getByText("first note").closest(".turn-group") as Element;
+    const b = screen.getByText("second note").closest(".turn-group") as Element;
+    expect(a).not.toBe(b);
+    expect(a.classList.contains("turn-tail")).toBe(false);
+    expect(b.classList.contains("turn-tail")).toBe(true);
+    expect(tail()).toBe(b);
+    // The clock stays under the notes, inside the newest note's own turn end.
+    const clock = container.querySelector(".turn-clock.live") as Node;
+    expect(screen.getByText("second note").compareDocumentPosition(clock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  /// A round reading the first of two notes replaces what the first note's
+  /// element holds — the element stays, and so do the second note's wrapper
+  /// and the spacer under it.
+  test("a round reading one note leaves the other note's element and spacer in place", () => {
+    const base = [said("u0", "the question"), answer("m1", "underway")];
+    const view = render(
+      <Transcript
+        turn={state(base, live)}
+        chatId={null}
+        onDecide={() => {}}
+        steered={[
+          { id: "a", text: "first note" },
+          { id: "b", text: "second note" },
+        ]}
+      />,
+    );
+    const a = screen.getByText("first note").closest(".turn-group") as Element;
+    const b = screen.getByText("second note").closest(".turn-group") as Element;
+
+    view.rerender(
+      <Transcript
+        turn={state([...base, { kind: "steer", id: "steer:a", text: "first note" }], live)}
+        chatId={null}
+        onDecide={() => {}}
+        steered={[{ id: "b", text: "second note" }]}
+      />,
+    );
+    expect(screen.getByText("first note").closest(".turn-group")).toBe(a);
+    expect(screen.getByText("second note").closest(".turn-group")).toBe(b);
+    expect(tail()).toBe(b);
+  });
+
+  /// Both notes read in one round: each is still its own turn, and the spacer
+  /// is under the second — the newest note keeps the top of what is read.
+  test("two notes read together keep their own turns, the spacer under the second", () => {
+    panel(
+      state(
+        [
+          said("u0", "q"),
+          { kind: "steer", id: "steer:a", text: "first note" },
+          { kind: "steer", id: "steer:b", text: "second note" },
+          answer("m1", "underway"),
+        ],
+        live,
+      ),
+    );
+    const a = screen.getByText("first note").closest(".turn-group") as Element;
+    const b = screen.getByText("second note").closest(".turn-group") as Element;
+    expect(a).not.toBe(b);
+    expect(a.classList.contains("turn-tail")).toBe(false);
+    expect(b.classList.contains("turn-tail")).toBe(true);
+    expect(inTail(screen.getByText("underway"))).toBe(true);
   });
 
   /// The way to the earlier blocks is the thread's, not the tail's: under the

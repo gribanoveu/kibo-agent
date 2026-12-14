@@ -27,6 +27,7 @@ const CONTEXT = { instructions: 1_000, tools: 3_000, conversation: 0, total: 4_0
 const screenWith = (started: boolean) => {
   const chat = {
     chatId: "c1",
+    sessionKey: "c1",
     role: "assistant" as const,
     roles: [{ id: "assistant" as const, name: "Assistant", description: "Answers in text" }],
     turn: { ...emptyTurn(), status: "done" as const, blocks: started ? [{ kind: "user" as const, id: "u0", text: "hi" }] : [] },

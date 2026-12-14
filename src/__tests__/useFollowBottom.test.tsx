@@ -34,10 +34,10 @@ afterEach(() => {
  *  the button, and `painted` counts how often the panel around it renders —
  *  a scroll must not repaint the conversation. */
 let painted = 0;
-function Page({ open = "chat", sent = "0", note }: { open?: string; sent?: string; note?: string }) {
+function Page({ open = "chat", sent = "0", notes }: { open?: string; sent?: string; notes?: readonly string[] }) {
   painted += 1;
   return (
-    <FollowThread className="thread" open={open} sent={sent} note={note}>
+    <FollowThread className="thread" open={open} sent={sent} notes={notes}>
       <div data-testid="content" />
     </FollowThread>
   );
@@ -151,6 +151,13 @@ function setup(start = 1000) {
     });
     await settle();
   };
+  const boxShrinksTo = async (next: number) => {
+    shown = next;
+    act(() => {
+      fire(box);
+    });
+    await settle();
+  };
   const wheelUp = async () => {
     act(() => {
       box.dispatchEvent(new WheelEvent("wheel", { deltaY: -40 }));
@@ -180,9 +187,9 @@ function setup(start = 1000) {
     view.rerender(<Page open={name} />);
     await settle(ms);
   };
-  // The reader sends a message, or steers a note (`note`); a note a round has
-  // read is the same call with it left out.
-  const show = async (next: { open?: string; sent?: string; note?: string }, ms = 80) => {
+  // The reader sends a message, or steers a note (`notes`); a note a round has
+  // read, or one taken back, is the same call without it.
+  const show = async (next: { open?: string; sent?: string; notes?: readonly string[] }, ms = 80) => {
     view.rerender(<Page {...next} />);
     await settle(ms);
   };
@@ -194,6 +201,7 @@ function setup(start = 1000) {
     fire,
     userScrollsTo,
     boxGrowsTo,
+    boxShrinksTo,
     wheelUp,
     wheelOn,
     nested,
@@ -419,14 +427,43 @@ describe("following the end of the thread", () => {
   test("a note the round has read does not drag the reader down", async () => {
     const { box, grow, userScrollsTo, wheelUp, show, end } = setup();
     await grow(200);
-    await show({ sent: "u1", note: "n1" }); // steered: the reader is looking at it
+    await show({ sent: "u1", notes: ["n1"] }); // steered: the reader is looking at it
     await settle();
     expect(box.scrollTop).toBeCloseTo(end(), 0);
     await wheelUp();
     await userScrollsTo(300); // up to read the answer the note interrupted
-    await show({ sent: "u1" }); // the round reads the note
+    await show({ sent: "u1", notes: [] }); // the round reads the note
     await settle(400);
     expect(box.scrollTop).toBe(300);
+  });
+
+  /// Two notes waiting, the newer one taken back: the list still has a note in
+  /// it, and what is left is the older one — not something the reader sent.
+  test("taking the newer note back does not drag the reader down", async () => {
+    const { box, grow, userScrollsTo, wheelUp, show, end } = setup();
+    await grow(200);
+    await show({ sent: "u1", notes: ["n1", "n2"] });
+    await settle();
+    expect(box.scrollTop).toBeCloseTo(end(), 0);
+    await wheelUp();
+    await userScrollsTo(300);
+    await show({ sent: "u1", notes: ["n1"] }); // n2 taken back
+    await settle(400);
+    expect(box.scrollTop).toBe(300);
+  });
+
+  /// A note steered while an older one still waits is a new note, wherever in
+  /// the list it lands: the thread follows it.
+  test("a note steered while another waits is followed again", async () => {
+    const { box, grow, userScrollsTo, wheelUp, show, end } = setup();
+    await grow(200);
+    await show({ sent: "u1", notes: ["n1"] });
+    await settle();
+    await wheelUp();
+    await userScrollsTo(300);
+    await show({ sent: "u1", notes: ["n1", "n2"] });
+    await glide();
+    expect(box.scrollTop).toBeCloseTo(end(), 0);
   });
 
   /// A note the reader steers is where they are looking, as a message they
@@ -436,9 +473,44 @@ describe("following the end of the thread", () => {
     await grow(200);
     await wheelUp();
     await userScrollsTo(300);
-    await show({ sent: "u1", note: "n1" });
+    await show({ sent: "u1", notes: ["n1"] });
     await glide();
     expect(box.scrollTop).toBeCloseTo(end(), 0);
+  });
+
+  /// The window shrank: nothing in the content changed for the library to
+  /// see, and a follower's long answer must not lose its end behind the edge
+  /// (`docs/81-thread-notes-and-fit.md`, TL-3).
+  test("a box shrunk under a follower keeps the end of the answer in view", async () => {
+    const { box, grow, boxShrinksTo, end } = setup();
+    await grow(0);
+    expect(box.scrollTop).toBe(end());
+    await boxShrinksTo(200);
+    expect(box.scrollTop).toBeCloseTo(end(), 0);
+  });
+
+  /// A reader up the thread: the box shrinking leaves the top of what they
+  /// read where it is.
+  test("a box shrunk under a reader leaves the top of what is read in place", async () => {
+    const { box, grow, userScrollsTo, wheelUp, boxShrinksTo } = setup();
+    await grow(0);
+    await wheelUp();
+    await userScrollsTo(300);
+    await boxShrinksTo(200);
+    expect(box.scrollTop).toBe(300);
+  });
+
+  /// A reader a few pixels from the end — inside the button's zone, though not
+  /// following: the box shrinks away from them, and the button must say so by
+  /// the box as it is now.
+  test("a reader near the end sees the button once the box shrinks away from it", async () => {
+    const { grow, userScrollsTo, wheelUp, boxShrinksTo, end, queryByTitle } = setup();
+    await grow(0);
+    await wheelUp();
+    await userScrollsTo(end() - 40);
+    expect(queryByTitle("Back to the end of the conversation")).toBeNull();
+    await boxShrinksTo(200);
+    expect(queryByTitle("Back to the end of the conversation")).not.toBeNull();
   });
 
   /// WebKit's scroll anchoring moved the box on its own when the pending note

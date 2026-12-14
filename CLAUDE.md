@@ -50,6 +50,23 @@ Run it after touching ranking in `services/code_search.rs`:
 cd src-tauri && cargo test --release search_bench -- --ignored --nocapture
 ```
 
+The thread's layout has a bench of its own: the app's own `FollowThread`,
+`Transcript` and CSS in a page inside a fixed-size window (`bench/thread/`),
+with the backend stood in for by its state. `scripts/thread-bench.ts` drives it
+through `agent-browser` (Chrome over CDP): two notes typed into a textarea with
+real keystrokes and Enter, a round reading them, a real wheel, the box changing
+height — and prints the metrics and 23 checks (geometry of the newest note, the
+end of a long answer, the button, "Worked for"). It starts Vite itself on
+1427. Needs `npm i -g agent-browser && agent-browser install`; WebKit's
+WKWebView cannot be driven here (safaridriver wants Remote Automation enabled
+by hand), so the engine is Chromium. Run it after touching `FollowThread`,
+`Transcript`, `useFollowBottom` or the thread's CSS
+(`docs/81-thread-notes-and-fit.md`):
+
+```bash
+bun scripts/thread-bench.ts
+```
+
 The agent as a whole has one too: small broken repositories in `src-tauri/bench/agent-tasks/`,
 a real model working on each, a hidden check of the result, and pass rate, rounds, tool
 errors and tokens per run. Run it after touching the loop, the prompt or a tool, with

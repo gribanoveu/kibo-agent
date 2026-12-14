@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-14 In the agent's thread a note steered into a running turn keeps its place when a round reads the one steered before it, "Worked for …" is said once under the turn's last answer (a note or a notice after an answer no longer doubles or hides it), a window made shorter keeps the end of a long answer in view while you follow it and leaves the line you are reading where it was, and taking the newest note back no longer pulls the thread to the bottom
+- 2026-12-14 In Chat mode a message typed while a picture is still being read stays in the chat it was typed in if you switch chats before it lands, and what you typed or attached after pressing Enter stays in the box
 - 2026-12-14 A message typed while a picture is still being read no longer goes to another chat when you switch chats before it lands — it stays in the draft of the chat it was typed in, with what was attached or typed after the press still in the box; a note the backend refused, or a take-back that failed, comes back to its own chat with the reason said in the thread instead of vanishing, a take-back waits for its answer before the note leaves the list, and a note typed while a turn is still starting now reaches that turn's first round
 
 ## v0.18.0 — 2026-12-13

@@ -691,7 +691,10 @@ function group(blocks: Block[]): Group[] {
           ? "user"
           : "agent";
     const last = groups[groups.length - 1];
-    if (!last || last.role !== role || block.kind === "user" || role === "notice") {
+    // A note is a message of its own: a steer block starts a group even right
+    // after another steer, so each note keeps an element of its own
+    // (`Transcript`, `docs/81-thread-notes-and-fit.md`).
+    if (!last || last.role !== role || block.kind === "user" || block.kind === "steer" || role === "notice") {
       groups.push({ role, blocks: [block], start: at });
     } else {
       last.blocks.push(block);
@@ -823,21 +826,59 @@ function turnMessage(groups: Group[], index: number) {
 }
 
 /**
- * "Worked for 1m 23s" under the last group of a finished turn's answer. The
- * turn under way shows its ticking clock at the end of the thread instead.
+ * "Worked for 1m 23s" under the last group of a finished turn's answer — the
+ * turn's own, `last` being what [`lastAnswers`] says of it, and not the answer
+ * the thread's running turn is still on (`live`, [`liveAnswer`]): that one
+ * shows its ticking clock at the end of the thread instead, whatever notice
+ * followed it.
  */
-function workedFooter(groups: Group[], index: number, turn: TurnState, extra?: ReactNode) {
-  const next = groups[index + 1];
-  if (groups[index].role !== "agent" || (next && next.role !== "user")) return null;
-  const live = !next && (turn.status === "running" || turn.status === "awaitingApproval");
+function workedFooter(groups: Group[], index: number, last: boolean, live: boolean, extra?: ReactNode) {
+  if (!last || live) return null;
   const worked = turnMessage(groups, index)?.workedMs;
-  if (live || !worked) return null;
+  if (!worked) return null;
   return (
-    <div className={`turn-clock${next ? "" : " tail"}`}>
+    <div className={`turn-clock${index === groups.length - 1 ? " tail" : ""}`}>
       <span>{t("ui.chat.worked_for", { duration: formatDuration(worked) })}</span>
       {extra}
     </div>
   );
+}
+
+/**
+ * Which groups carry "Worked for": the last answer of their turn — no group
+ * of the agent between it and the next message (a group with a `user` block,
+ * which starts the next turn). A note steered into the turn (`steer`) and a
+ * notice after it are not another answer and do not close the turn
+ * (`docs/81-thread-notes-and-fit.md`). One pass from the end.
+ */
+function lastAnswers(groups: Group[]): Set<number> {
+  const last = new Set<number>();
+  let open = true;
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const group = groups[i];
+    if (group.blocks.some((block) => block.kind === "user")) open = true;
+    else if (group.role === "agent" && open) {
+      last.add(i);
+      open = false;
+    }
+  }
+  return last;
+}
+
+/**
+ * The answer the thread's running turn is still on: the last group of the
+ * agent, with no message after it (a group with a `user` block began the turn
+ * under way, which has not answered yet). A notice or a steered note after the
+ * answer is not the turn's end — the clock at the end of the thread says its
+ * time. `-1` when no turn is under way.
+ */
+function liveAnswer(groups: Group[], turn: TurnState): number {
+  if (turn.status !== "running" && turn.status !== "awaitingApproval") return -1;
+  for (let i = groups.length - 1; i >= 0; i--) {
+    if (groups[i].blocks.some((block) => block.kind === "user")) return -1;
+    if (groups[i].role === "agent") return i;
+  }
+  return -1;
 }
 
 type Tool = Extract<Block, { kind: "tool" }>;
@@ -1128,6 +1169,12 @@ export function Transcript({
   // The whole thread is grouped anyway: the clock and the "Worked for" line
   // read the turn's own start, which may sit above the window.
   const groups = group(turn.blocks);
+  // The answers a turn ends with: "Worked for" is said under each of them,
+  // once, whatever a note or a notice after it did (`workedFooter`).
+  const answers = lastAnswers(groups);
+  // The answer the turn under way is still on: the clock says its time, not a
+  // "Worked for" line, even with a notice after the answer (`liveAnswer`).
+  const live = liveAnswer(groups, turn);
   // The cut falls between groups, never inside one: a run folded in a group
   // would count only the calls the window kept ("Edited 299 files" for 400),
   // and its key — its first block — would move as the window moves, rebuilding
@@ -1143,8 +1190,8 @@ export function Transcript({
   const cut = groups.find((group_) => group_.start + group_.blocks.length > asked);
   const from = cut?.start ?? 0;
   const visible = from > 0 ? group(turn.blocks.slice(from)) : groups;
-  // Where the window begins among the groups: `workedFooter` reads both
-  // neighbours of a group, and only the full list knows the one above.
+  // Where the window begins among the groups: `workedFooter` reads the full
+  // list — the turn's start, its last answer — and the window has only a suffix.
   const shift = groups.length - visible.length;
   // Under a finished answer only, gathered from the whole last turn — a notice
   // after the answer does not hide them — and gone once the user says more.
@@ -1170,26 +1217,40 @@ export function Transcript({
     if (turns.length === 0 || turnGroup.role === "user") turns.push({ at, groups: [turnGroup] });
     else turns[turns.length - 1].groups.push(turnGroup);
   });
-  const lastTurn = turns.length - 1;
   // While the turn fits on one screen its top is the thread's end, so a send puts
   // the message at the top of what is read and the answer fills the space below
   // it. The space stays after the turn has ended: taken away, it clamps the
   // thread back by what is left of a screen, and the exchange jumped down the
   // moment it finished (seen in the running app on 2026-12-10).
   //
-  // The newest note steered into the turn is where the reader's eye is now: the
-  // space is asked for by the note then, not by the message that began the run.
-  const tailOnEnd = steered.length > 0;
-  // What the last turn keeps under its groups: the cards under a finished
-  // answer, the notes waiting on a round, the clock of the run. Absent when
-  // there is nothing, so the thread's end is the last group itself, with the
-  // margins a finished turn has always had.
+  // The spacer rides the last element of the list: the newest note steered into
+  // the turn while one is waiting — its own element, so a second note and a
+  // round reading one of them leave it where it is — and the last turn
+  // otherwise (`docs/75-top-anchored-turn.md` §4, `docs/81-thread-notes-and-fit.md`).
+  // What the last element keeps under its groups: the cards under a finished
+  // answer, the clock of the run, what the caller put under the turn. Absent
+  // when there is nothing, so the thread's end is the last group itself, with
+  // the margins a finished turn has always had.
   const hasEnd =
-    steered.length > 0 ||
     (onOffer !== undefined && offers.length > 0) ||
     (prTasks !== null && onPrTask !== undefined && turn.status === "done") ||
     (turn.status === "running" && turn.runningSince !== null) ||
     Boolean(children);
+  const end = (
+    <>
+      {onOffer && <OfferCards offers={offers} onPick={onOffer} />}
+      {prTasks && onPrTask && turn.status === "done" && <PrTaskCards tasks={prTasks} onTask={onPrTask} />}
+      {turn.status === "running" && turn.runningSince !== null && (
+        <>
+          <TaskTicker checklist={checklist} />
+          <WorkingClock since={turn.runningSince} before={turnMessage(groups, groups.length - 1)?.workedMs ?? 0} turn={turn}>
+            <RunningProcesses ids={runningProcesses} onOpen={onOpenProcess} />
+          </WorkingClock>
+        </>
+      )}
+      {children}
+    </>
+  );
 
   // Keyed by the group's first block, not by its place: the window moves, and an
   // index would make React rebuild every group on each step — the cost the
@@ -1236,7 +1297,8 @@ export function Transcript({
       {workedFooter(
         groups,
         index + shift,
-        turn,
+        answers.has(index + shift),
+        live === index + shift,
         index === visible.length - 1 && (
           <>
             <Speed rate={averageSpeed(turn)} prefix="avg " />
@@ -1247,6 +1309,19 @@ export function Transcript({
     </div>
   );
 
+  // The turns and the notes still waiting on a round, in one list: a note is a
+  // turn of its own, under the key its block will carry once it is read
+  // (`steer:<id>`), so the round replaces what the element holds, not which
+  // element it is — and the spacer under the newest note (B, not the note
+  // steered before it) stays where it is (`docs/81-thread-notes-and-fit.md`).
+  const rows: (
+    | { kind: "turn"; groups: Group[]; at: number; key: string }
+    | { kind: "note"; note: SteeredNote; key: string }
+  )[] = [
+    ...turns.map((oneTurn) => ({ kind: "turn" as const, groups: oneTurn.groups, at: oneTurn.at, key: oneTurn.groups[0].blocks[0].id })),
+    ...steered.map((note) => ({ kind: "note" as const, note, key: `steer:${note.id}` })),
+  ];
+
   return (
     <>
       {from > 0 && (
@@ -1254,37 +1329,25 @@ export function Transcript({
           {t("ui.chat.show_earlier")}
         </button>
       )}
-      {turns.map((oneTurn, i) => (
-        <div className={`turn-group${!tailOnEnd && i === lastTurn ? " turn-tail" : ""}`} key={oneTurn.groups[0].blocks[0].id}>
-          {oneTurn.groups.map((turnGroup, at) => groupView(turnGroup, oneTurn.at + at))}
-          {/* The tail carries the space: it is never shorter than the thread, so
-              the thread's end is the turn's own start until the answer has
-              filled the screen (`docs/75-top-anchored-turn.md`). */}
-          {i === lastTurn && hasEnd && (
-            <div className={`turn-end${tailOnEnd ? " turn-tail" : ""}`}>
-              {onOffer && <OfferCards offers={offers} onPick={onOffer} />}
-              {prTasks && onPrTask && turn.status === "done" && <PrTaskCards tasks={prTasks} onTask={onPrTask} />}
-              {steered.length > 0 && (
-                <div className="turn">
-                  <div className="role">{t("ui.chat.you")}</div>
-                  {steered.map((note) => (
-                    <UnreadNote key={note.id} note={note} onWithdraw={onWithdraw} />
-                  ))}
-                </div>
-              )}
-              {turn.status === "running" && turn.runningSince !== null && (
-                <>
-                  <TaskTicker checklist={checklist} />
-                  <WorkingClock since={turn.runningSince} before={turnMessage(groups, groups.length - 1)?.workedMs ?? 0} turn={turn}>
-                    <RunningProcesses ids={runningProcesses} onOpen={onOpenProcess} />
-                  </WorkingClock>
-                </>
-              )}
-              {children}
-            </div>
-          )}
-        </div>
-      ))}
+      {rows.map((row, i) => {
+        const last = i === rows.length - 1;
+        return (
+          <div className={`turn-group${last ? " turn-tail" : ""}`} key={row.key}>
+            {row.kind === "turn" ? (
+              row.groups.map((turnGroup, at) => groupView(turnGroup, row.at + at))
+            ) : (
+              <div className="turn">
+                <div className="role">{t("ui.chat.speaker.you")}</div>
+                <UnreadNote note={row.note} onWithdraw={onWithdraw} />
+              </div>
+            )}
+            {/* The tail carries the space: it is never shorter than the thread,
+                so the thread's end is the tail's own start until the answer has
+                filled the screen (`docs/75-top-anchored-turn.md`). */}
+            {last && hasEnd && <div className="turn-end">{end}</div>}
+          </div>
+        );
+      })}
     </>
   );
 }
@@ -1331,7 +1394,6 @@ export function ChatPanel({
   // another chat, is where the user is looking now — follow it even if they
   // had scrolled away.
   const lastUserId = turn.blocks.filter((block) => block.kind === "user").pop()?.id;
-  const lastNoteId = steered[steered.length - 1]?.id;
 
   // The side panels first — they are what the menu is opened for — then what
   // can be done to the conversation itself.
@@ -1432,11 +1494,11 @@ export function ChatPanel({
         className={`thread chat-text${groups.length === 0 ? " thread-empty" : ""}`}
         empty={groups.length === 0 ? <ChatEmptyState chatId={chatId} /> : undefined}
         open={chatId}
-        // Either is where the reader is looking now: what they sent, or the
-        // note they steered into the running turn. A note a round has read
-        // leaves the list, and that is the round's doing, not the reader's.
+        // Either is where the reader is looking now: what they sent, or a note
+        // they just steered into the running turn. A note a round has read, or
+        // the one taken back, is not a send: the ids are compared as a set.
         sent={lastUserId}
-        note={lastNoteId}
+        notes={steered.map((note) => note.id)}
       >
         <Transcript
           turn={turn}
