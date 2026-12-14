@@ -1745,6 +1745,84 @@ describe("the turn under way is the thread's tail", () => {
     expect(inTail(screen.getByText("underway"))).toBe(false);
   });
 
+  /// Two notes waiting: each is a turn of its own, and the spacer is under the
+  /// newest — B at the top of what is read, not the note steered before it.
+  test("each waiting note is its own turn, and the spacer is under the newest", () => {
+    const { container } = render(
+      <Transcript
+        turn={state([said("u0", "the question"), answer("m1", "underway")], live)}
+        onDecide={() => {}}
+        steered={[
+          { id: "a", text: "first note" },
+          { id: "b", text: "second note" },
+        ]}
+      />,
+    );
+    const a = screen.getByText("first note").closest(".turn-group") as Element;
+    const b = screen.getByText("second note").closest(".turn-group") as Element;
+    expect(a).not.toBe(b);
+    expect(a.classList.contains("turn-tail")).toBe(false);
+    expect(b.classList.contains("turn-tail")).toBe(true);
+    expect(tail()).toBe(b);
+    // The clock stays under the notes, inside the newest note's own turn end.
+    const clock = container.querySelector(".turn-clock.live") as Node;
+    expect(screen.getByText("second note").compareDocumentPosition(clock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  /// A round reading the first of two notes replaces what the first note's
+  /// element holds — the element stays, and so do the second note's wrapper
+  /// and the spacer under it.
+  test("a round reading one note leaves the other note's element and spacer in place", () => {
+    const base = [said("u0", "the question"), answer("m1", "underway")];
+    const view = render(
+      <Transcript
+        turn={state(base, live)}
+        chatId={null}
+        onDecide={() => {}}
+        steered={[
+          { id: "a", text: "first note" },
+          { id: "b", text: "second note" },
+        ]}
+      />,
+    );
+    const a = screen.getByText("first note").closest(".turn-group") as Element;
+    const b = screen.getByText("second note").closest(".turn-group") as Element;
+
+    view.rerender(
+      <Transcript
+        turn={state([...base, { kind: "steer", id: "steer:a", text: "first note" }], live)}
+        chatId={null}
+        onDecide={() => {}}
+        steered={[{ id: "b", text: "second note" }]}
+      />,
+    );
+    expect(screen.getByText("first note").closest(".turn-group")).toBe(a);
+    expect(screen.getByText("second note").closest(".turn-group")).toBe(b);
+    expect(tail()).toBe(b);
+  });
+
+  /// Both notes read in one round: each is still its own turn, and the spacer
+  /// is under the second — the newest note keeps the top of what is read.
+  test("two notes read together keep their own turns, the spacer under the second", () => {
+    panel(
+      state(
+        [
+          said("u0", "q"),
+          { kind: "steer", id: "steer:a", text: "first note" },
+          { kind: "steer", id: "steer:b", text: "second note" },
+          answer("m1", "underway"),
+        ],
+        live,
+      ),
+    );
+    const a = screen.getByText("first note").closest(".turn-group") as Element;
+    const b = screen.getByText("second note").closest(".turn-group") as Element;
+    expect(a).not.toBe(b);
+    expect(a.classList.contains("turn-tail")).toBe(false);
+    expect(b.classList.contains("turn-tail")).toBe(true);
+    expect(inTail(screen.getByText("underway"))).toBe(true);
+  });
+
   /// The way to the earlier blocks is the thread's, not the tail's: under the
   /// spacer it would be out of the frame while a run works.
   test("the line to earlier messages stays out of it", () => {

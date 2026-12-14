@@ -726,7 +726,6 @@
   "ui.chat.worked_for": "Worked for {duration}",
   "ui.chat.working": "Working…",
   "ui.chat.worktree_unknown": "The main checkout of this worktree is unknown — open it in the folder list and remove the worktree there",
-  "ui.chat.you": "You",
   "ui.columns.empty": "Pick a file in the tree to read it here.",
   "ui.columns.resize.aside": "Resize the side panel",
   "ui.columns.resize.chat": "Resize the chat",

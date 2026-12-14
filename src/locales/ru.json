@@ -728,7 +728,6 @@
   "ui.chat.worked_for": "Работал {duration}",
   "ui.chat.working": "Работает…",
   "ui.chat.worktree_unknown": "Основной чекаут этого worktree неизвестен — откройте его в списке папок и удалите worktree там",
-  "ui.chat.you": "Вы",
   "ui.columns.empty": "Выберите файл в дереве, чтобы прочитать его здесь.",
   "ui.columns.resize.aside": "Изменить ширину боковой панели",
   "ui.columns.resize.chat": "Изменить ширину чата",

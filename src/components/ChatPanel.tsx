@@ -691,7 +691,10 @@ function group(blocks: Block[]): Group[] {
           ? "user"
           : "agent";
     const last = groups[groups.length - 1];
-    if (!last || last.role !== role || block.kind === "user" || role === "notice") {
+    // A note is a message of its own: a steer block starts a group even right
+    // after another steer, so each note keeps an element of its own
+    // (`Transcript`, `docs/81-thread-notes-and-fit.md`).
+    if (!last || last.role !== role || block.kind === "user" || block.kind === "steer" || role === "notice") {
       groups.push({ role, blocks: [block], start: at });
     } else {
       last.blocks.push(block);
@@ -1170,26 +1173,40 @@ export function Transcript({
     if (turns.length === 0 || turnGroup.role === "user") turns.push({ at, groups: [turnGroup] });
     else turns[turns.length - 1].groups.push(turnGroup);
   });
-  const lastTurn = turns.length - 1;
   // While the turn fits on one screen its top is the thread's end, so a send puts
   // the message at the top of what is read and the answer fills the space below
   // it. The space stays after the turn has ended: taken away, it clamps the
   // thread back by what is left of a screen, and the exchange jumped down the
   // moment it finished (seen in the running app on 2026-12-10).
   //
-  // The newest note steered into the turn is where the reader's eye is now: the
-  // space is asked for by the note then, not by the message that began the run.
-  const tailOnEnd = steered.length > 0;
-  // What the last turn keeps under its groups: the cards under a finished
-  // answer, the notes waiting on a round, the clock of the run. Absent when
-  // there is nothing, so the thread's end is the last group itself, with the
-  // margins a finished turn has always had.
+  // The spacer rides the last element of the list: the newest note steered into
+  // the turn while one is waiting — its own element, so a second note and a
+  // round reading one of them leave it where it is — and the last turn
+  // otherwise (`docs/75-top-anchored-turn.md` §4, `docs/81-thread-notes-and-fit.md`).
+  // What the last element keeps under its groups: the cards under a finished
+  // answer, the clock of the run, what the caller put under the turn. Absent
+  // when there is nothing, so the thread's end is the last group itself, with
+  // the margins a finished turn has always had.
   const hasEnd =
-    steered.length > 0 ||
     (onOffer !== undefined && offers.length > 0) ||
     (prTasks !== null && onPrTask !== undefined && turn.status === "done") ||
     (turn.status === "running" && turn.runningSince !== null) ||
     Boolean(children);
+  const end = (
+    <>
+      {onOffer && <OfferCards offers={offers} onPick={onOffer} />}
+      {prTasks && onPrTask && turn.status === "done" && <PrTaskCards tasks={prTasks} onTask={onPrTask} />}
+      {turn.status === "running" && turn.runningSince !== null && (
+        <>
+          <TaskTicker checklist={checklist} />
+          <WorkingClock since={turn.runningSince} before={turnMessage(groups, groups.length - 1)?.workedMs ?? 0} turn={turn}>
+            <RunningProcesses ids={runningProcesses} onOpen={onOpenProcess} />
+          </WorkingClock>
+        </>
+      )}
+      {children}
+    </>
+  );
 
   // Keyed by the group's first block, not by its place: the window moves, and an
   // index would make React rebuild every group on each step — the cost the
@@ -1247,6 +1264,19 @@ export function Transcript({
     </div>
   );
 
+  // The turns and the notes still waiting on a round, in one list: a note is a
+  // turn of its own, under the key its block will carry once it is read
+  // (`steer:<id>`), so the round replaces what the element holds, not which
+  // element it is — and the spacer under the newest note (B, not the note
+  // steered before it) stays where it is (`docs/81-thread-notes-and-fit.md`).
+  const rows: (
+    | { kind: "turn"; groups: Group[]; at: number; key: string }
+    | { kind: "note"; note: SteeredNote; key: string }
+  )[] = [
+    ...turns.map((oneTurn) => ({ kind: "turn" as const, groups: oneTurn.groups, at: oneTurn.at, key: oneTurn.groups[0].blocks[0].id })),
+    ...steered.map((note) => ({ kind: "note" as const, note, key: `steer:${note.id}` })),
+  ];
+
   return (
     <>
       {from > 0 && (
@@ -1254,37 +1284,25 @@ export function Transcript({
           {t("ui.chat.show_earlier")}
         </button>
       )}
-      {turns.map((oneTurn, i) => (
-        <div className={`turn-group${!tailOnEnd && i === lastTurn ? " turn-tail" : ""}`} key={oneTurn.groups[0].blocks[0].id}>
-          {oneTurn.groups.map((turnGroup, at) => groupView(turnGroup, oneTurn.at + at))}
-          {/* The tail carries the space: it is never shorter than the thread, so
-              the thread's end is the turn's own start until the answer has
-              filled the screen (`docs/75-top-anchored-turn.md`). */}
-          {i === lastTurn && hasEnd && (
-            <div className={`turn-end${tailOnEnd ? " turn-tail" : ""}`}>
-              {onOffer && <OfferCards offers={offers} onPick={onOffer} />}
-              {prTasks && onPrTask && turn.status === "done" && <PrTaskCards tasks={prTasks} onTask={onPrTask} />}
-              {steered.length > 0 && (
-                <div className="turn">
-                  <div className="role">{t("ui.chat.you")}</div>
-                  {steered.map((note) => (
-                    <UnreadNote key={note.id} note={note} onWithdraw={onWithdraw} />
-                  ))}
-                </div>
-              )}
-              {turn.status === "running" && turn.runningSince !== null && (
-                <>
-                  <TaskTicker checklist={checklist} />
-                  <WorkingClock since={turn.runningSince} before={turnMessage(groups, groups.length - 1)?.workedMs ?? 0} turn={turn}>
-                    <RunningProcesses ids={runningProcesses} onOpen={onOpenProcess} />
-                  </WorkingClock>
-                </>
-              )}
-              {children}
-            </div>
-          )}
-        </div>
-      ))}
+      {rows.map((row, i) => {
+        const last = i === rows.length - 1;
+        return (
+          <div className={`turn-group${last ? " turn-tail" : ""}`} key={row.key}>
+            {row.kind === "turn" ? (
+              row.groups.map((turnGroup, at) => groupView(turnGroup, row.at + at))
+            ) : (
+              <div className="turn">
+                <div className="role">{t("ui.chat.speaker.you")}</div>
+                <UnreadNote note={row.note} onWithdraw={onWithdraw} />
+              </div>
+            )}
+            {/* The tail carries the space: it is never shorter than the thread,
+                so the thread's end is the tail's own start until the answer has
+                filled the screen (`docs/75-top-anchored-turn.md`). */}
+            {last && hasEnd && <div className="turn-end">{end}</div>}
+          </div>
+        );
+      })}
     </>
   );
 }
@@ -1331,7 +1349,6 @@ export function ChatPanel({
   // another chat, is where the user is looking now — follow it even if they
   // had scrolled away.
   const lastUserId = turn.blocks.filter((block) => block.kind === "user").pop()?.id;
-  const lastNoteId = steered[steered.length - 1]?.id;
 
   // The side panels first — they are what the menu is opened for — then what
   // can be done to the conversation itself.
@@ -1432,11 +1449,11 @@ export function ChatPanel({
         className={`thread chat-text${groups.length === 0 ? " thread-empty" : ""}`}
         empty={groups.length === 0 ? <ChatEmptyState chatId={chatId} /> : undefined}
         open={chatId}
-        // Either is where the reader is looking now: what they sent, or the
-        // note they steered into the running turn. A note a round has read
-        // leaves the list, and that is the round's doing, not the reader's.
+        // Either is where the reader is looking now: what they sent, or a note
+        // they just steered into the running turn. A note a round has read, or
+        // the one taken back, is not a send: the ids are compared as a set.
         sent={lastUserId}
-        note={lastNoteId}
+        notes={steered.map((note) => note.id)}
       >
         <Transcript
           turn={turn}

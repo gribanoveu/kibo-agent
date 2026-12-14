@@ -778,8 +778,10 @@
   margin: 0 auto;
 }
 
-/* The tail of the thread: the last turn, from the message that started it (or
-   the note steered into it) to the clock. Never shorter than the thread, so the
+/* The tail of the thread: the last element of its list — the last turn, from the
+   message that started it (or the note steered into it) to the clock, and the
+   newest waiting note while one is waiting (it is a turn of its own,
+   `docs/81-thread-notes-and-fit.md`). Never shorter than the thread, so the
    thread's end is the turn's own start while the answer still fits on a screen:
    a send puts the message at the top of what is read and the answer fills the
    space below it, and the following pins only once it has filled the screen
