@@ -231,7 +231,7 @@ describe("the Kafka page", () => {
     expect(time.textContent).not.toContain("\n");
     expect(time.getAttribute("title")).toContain("2023");
     expect(offset.className).toContain("kafka-offset-cell");
-    expect(sent("kafka_messages")[0].args.spec).toEqual({ topic: "orders", partitions: [], from: null, count: 20 });
+    expect(sent("kafka_messages")[0].args.spec).toEqual({ topic: "orders", partitions: [], from: null, count: 50 });
     expect(row.nextElementSibling?.className ?? "").not.toContain("kafka-message-detail");
 
     // A click on the row unfolds the record right under it — no dialog, and
@@ -274,14 +274,16 @@ describe("the Kafka page", () => {
     fireEvent.click(await screen.findByText("orders"));
     await screen.findByLabelText("Message 0/2");
 
-    fireEvent.click(screen.getByRole("button", { name: "Last 20" }));
-    fireEvent.click(await screen.findByRole("option", { name: "Last 50" }));
-
-    await waitFor(() => expect(sent("kafka_messages").at(-1)?.args.spec).toMatchObject({ count: 50, partitions: [] }));
-    // The trigger wears the choice it made, and the menu marks it.
-    expect(screen.getByRole("button", { name: "Last 50" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Last 50" }));
-    expect(screen.getByRole("option", { name: "Last 50" }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(await screen.findByRole("option", { name: "Last 100" }));
+
+    await waitFor(() => expect(sent("kafka_messages").at(-1)?.args.spec).toMatchObject({ count: 100, partitions: [] }));
+    // The trigger wears the choice it made, and the menu marks it.
+    expect(screen.getByRole("button", { name: "Last 100" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Last 100" }));
+    expect(screen.getByRole("option", { name: "Last 100" }).getAttribute("aria-selected")).toBe("true");
+    // The counts the menu offers are these two, and live beside them.
+    expect(screen.queryByRole("option", { name: "Last 20" })).toBeNull();
   });
 
   test("Read asks the broker for the window again", async () => {
@@ -292,7 +294,7 @@ describe("the Kafka page", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Read" }));
     await waitFor(() => expect(sent("kafka_messages")).toHaveLength(before + 1));
-    expect(sent("kafka_messages").at(-1)?.args.spec).toEqual({ topic: "orders", partitions: [], from: null, count: 20 });
+    expect(sent("kafka_messages").at(-1)?.args.spec).toEqual({ topic: "orders", partitions: [], from: null, count: 50 });
   });
 
   test("a read asked for last does not lose to one asked for before it", async () => {
@@ -498,7 +500,7 @@ describe("the Kafka page", () => {
     act(() => liveChannels[0].onmessage?.({ messages: [], more: 0, failed: "the live read: broker went quiet" }));
     expect(await screen.findByText(/broker went quiet/)).toBeTruthy();
     // The mode ends with the read: the menu wears the count again.
-    await waitFor(() => expect(screen.getByRole("button", { name: "Last 20" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Last 50" })).toBeTruthy());
   });
 
   test("the refresh asks the broker once, and the next read keeps the cache", async () => {
@@ -539,7 +541,7 @@ describe("the Kafka page", () => {
     // the handle it handed back is stopped rather than kept.
     await waitFor(() => expect(sent("kafka_live_stop")).toHaveLength(1));
     expect(sent("kafka_live_stop")[0].args.id).toBe("live-1");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Last 20" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Last 50" })).toBeTruthy());
   });
 
   test("leaving the topic ends its live read", async () => {
@@ -585,9 +587,9 @@ describe("the Kafka page", () => {
     }
 
     const kept = result.current.page?.messages ?? [];
-    // A hundred of the newest, and not one of the first to leave.
-    expect(kept).toHaveLength(100);
-    expect(kept[0].offset).toBe(500);
+    // Fifty of the newest, and not one of the first to leave.
+    expect(kept).toHaveLength(50);
+    expect(kept[0].offset).toBe(550);
     expect(kept.some((message) => message.offset === 0)).toBe(false);
     expect(kept[kept.length - 1].offset).toBe(599);
   });

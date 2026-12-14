@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { kafkaLiveStart, kafkaLiveStop, kafkaMessages, kafkaProduce, type LiveBatch, type MessageView, type ProduceSpec, type ReadPage, type TopicView } from "../lib/kafka";
 import { errorText, t } from "../lib/i18n";
 
-/** How many messages one answer carries, as the buttons offer them. */
-export const COUNTS = [20, 50, 100];
+/** How many messages one answer carries, as the menu offers them. */
+export const COUNTS = [50, 100];
 /** `MAX_READ_PARTITIONS` in `domain::kafka`: what one live read follows. */
 export const LIVE_PARTITIONS = 20;
 /** The window keeps this many messages of a live read; a tick appends to it. */
-const KEPT = 100;
+const KEPT = 50;
 
 /**
  * One topic's messages as the application sees them: the last how many of
@@ -17,7 +17,7 @@ const KEPT = 100;
  * draws what this says and calls nothing of its own.
  */
 export function useKafkaTopic({ connection, topic }: { connection: string; topic: TopicView }) {
-  const [count, setCountState] = useState(20);
+  const [count, setCountState] = useState(50);
   const [page, setPage] = useState<ReadPage | null>(null);
   const [opened, setOpened] = useState<MessageView | null>(null);
   const [reading, setReading] = useState(false);
