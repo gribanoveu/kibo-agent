@@ -88,9 +88,10 @@ describe("Puff dressed", () => {
     expect(drawn("happy").paths).toEqual(["M-2.7 1Q0 -4.8 2.7 1", "M-2.7 1Q0 -4.8 2.7 1"]);
     expect(drawn("shine")).toMatchObject({ ellipses: 2, glints: 4 });
     expect(drawn("playful")).toMatchObject({ paths: ["M-1.8 -2.6L1.7 0L-1.8 2.6", "M-1.8 -2.6L1.7 0L-1.8 2.6"], mirrored: true });
-    // The wink keeps one eye open as Classic and shuts the other in Smile's arc, mirrored.
-    expect(drawn("wink")).toMatchObject({ rects: 1, paths: ["M-2.7 1Q0 -4.8 2.7 1"], mirrored: true });
     expect(drawn("sleepy").paths).toEqual(["M-2.8 -0.8Q0 3.2 2.8 -0.8", "M-2.8 -0.8Q0 3.2 2.8 -0.8"]);
+    // Grumpy leans both brows down toward the middle; Amazed is wide with a glint.
+    expect(drawn("angry")).toMatchObject({ paths: ["M-2.6 -1.8L2.2 1.6", "M-2.6 -1.8L2.2 1.6"], mirrored: true });
+    expect(drawn("wow")).toMatchObject({ glints: 2 });
   });
 
   test("with glasses the eyes go to the artwork's second group and the frame is the palette's", () => {
@@ -118,19 +119,6 @@ describe("Puff dressed", () => {
     expect(Array.from(bare.container.querySelectorAll("path")).filter((path) => path.getAttribute("fill") === "#96d6ff")).toEqual([]);
     expect(bare.container.querySelector("ellipse[stroke='#ffcb64']")).toBeNull();
     expect(bare.container.querySelector("g[fill='#fff']")).toBeNull();
-  });
-
-  test("the bow, the antenna and the flower are drawn with their own sways", () => {
-    const { container } = render(<KiboPuff look={look({ palette: "sky", accessories: ["bow", "antenna", "flower"] })} />);
-    // Swell, lean and blink; then the bow, the antenna and the flower, each on its own clock.
-    expect(container.querySelectorAll("animateTransform").length).toBe(6);
-    const durs = Array.from(container.querySelectorAll("animateTransform")).map((turn) => turn.getAttribute("dur"));
-    expect(durs).toContain("4.2s");
-    expect(durs).toContain("3.2s");
-    expect(durs).toContain("3.8s");
-    // The body, the bow's four wing paths, the antenna's stalk; the bow's knot and its glint, the antenna's ball and glint, the flower's five petals and heart.
-    expect(container.querySelectorAll("path").length).toBe(6);
-    expect(container.querySelectorAll("circle").length).toBe(10);
   });
 
   test("the sunset palette has its own three stops", () => {

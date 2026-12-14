@@ -1,5 +1,5 @@
 import { useEffect, type ComponentType, type CSSProperties, type ReactNode } from "react";
-import { Cat, Check, CircleDot, Feather, Flower2, Glasses as GlassesIcon, Lock, RadioTower, Ribbon, RotateCcw } from "lucide-react";
+import { Cat, Check, CircleDot, Feather, Glasses as GlassesIcon, Lock, RotateCcw } from "lucide-react";
 import { usePetDays } from "../hooks/usePetDays";
 import { t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
 import { allowedAt, openDay, setPet, unlockedAt, usePet, type Piece } from "../lib/pet";
@@ -16,9 +16,6 @@ const ACCESSORY_ICONS: Record<AccessoryId, ComponentType<{ size?: number }>> = {
   wings: Feather,
   halo: CircleDot,
   glasses: GlassesIcon,
-  bow: Ribbon,
-  antenna: RadioTower,
-  flower: Flower2,
 };
 
 /**

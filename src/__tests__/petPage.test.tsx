@@ -45,13 +45,13 @@ describe("the pet's page", () => {
     expect(ring("Glasses")).toBe("15");
     expect(ring("Honey")).toBeNull();
     expect(ring("Smile")).toBeNull();
-    // The new pieces answer to the same rule: Wink and Sleepy open by day 9, Sunset and Antenna wait for 30, Flower for 60.
-    expect(ring("Wink")).toBeNull();
+    // The new eyes and palettes answer to the same rule: Sleepy, Grumpy, Amazed and Cherry open by day 9; Sunset and Night wait for 30.
     expect(ring("Sleepy")).toBeNull();
+    expect(ring("Grumpy")).toBeNull();
+    expect(ring("Amazed")).toBeNull();
+    expect(ring("Cherry")).toBeNull();
     expect(ring("Sunset")).toBe("30");
-    expect(ring("Bow")).toBe("64");
-    expect(ring("Antenna")).toBe("30");
-    expect(ring("Flower")).toBe("15");
+    expect(ring("Night")).toBe("30");
     // Every kind is a card with the same state: a locked accessory carries the ring, the lock and its day too.
     expect(ring("Wings")).toBe("64");
     expect(ring("Ears")).toBeNull();

@@ -6,14 +6,14 @@
  * else names a day.
  */
 
-export type PaletteId = "sky" | "peach" | "honey" | "lilac" | "mint" | "sunset";
-export const PALETTES: readonly PaletteId[] = ["sky", "peach", "honey", "lilac", "mint", "sunset"];
+export type PaletteId = "sky" | "peach" | "honey" | "lilac" | "mint" | "sunset" | "night" | "cherry";
+export const PALETTES: readonly PaletteId[] = ["sky", "peach", "honey", "lilac", "mint", "sunset", "night", "cherry"];
 
-export type EyeId = "classic" | "happy" | "wink" | "shine" | "sleepy" | "playful";
-export const EYES: readonly EyeId[] = ["classic", "happy", "wink", "shine", "sleepy", "playful"];
+export type EyeId = "classic" | "happy" | "shine" | "sleepy" | "playful" | "angry" | "wow";
+export const EYES: readonly EyeId[] = ["classic", "happy", "shine", "sleepy", "playful", "angry", "wow"];
 
-export type AccessoryId = "ears" | "wings" | "halo" | "glasses" | "bow" | "antenna" | "flower";
-export const ACCESSORIES: readonly AccessoryId[] = ["ears", "wings", "halo", "glasses", "bow", "antenna", "flower"];
+export type AccessoryId = "ears" | "wings" | "halo" | "glasses";
+export const ACCESSORIES: readonly AccessoryId[] = ["ears", "wings", "halo", "glasses"];
 
 /** What Puff wears: the three of them, as the page picks them. */
 export type PetLook = { palette: PaletteId; eyes: EyeId; accessories: readonly AccessoryId[] };
@@ -32,9 +32,9 @@ export type UnlockRule = {
 export const UNLOCKS: readonly UnlockRule[] = [
   { days: 0, palettes: ["sky"], eyes: ["classic"] },
   { days: 1, palettes: ["peach"], accessories: ["ears"] },
-  { days: 3, eyes: ["happy", "wink"] },
-  { days: 7, palettes: ["honey"], eyes: ["shine", "sleepy"] },
-  { days: 14, palettes: ["lilac"], accessories: ["wings", "bow"] },
-  { days: 30, palettes: ["mint", "sunset"], eyes: ["playful"], accessories: ["halo", "antenna"] },
-  { days: 60, accessories: ["glasses", "flower"] },
+  { days: 3, eyes: ["happy", "angry"] },
+  { days: 7, palettes: ["honey", "cherry"], eyes: ["shine", "sleepy", "wow"] },
+  { days: 14, palettes: ["lilac"], accessories: ["wings"] },
+  { days: 30, palettes: ["mint", "sunset", "night"], eyes: ["playful"], accessories: ["halo"] },
+  { days: 60, accessories: ["glasses"] },
 ];

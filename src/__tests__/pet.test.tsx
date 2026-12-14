@@ -104,18 +104,18 @@ describe("what the day opens", () => {
 
   test("nine days in: everything up to the seventh day, nothing of the fourteenth", () => {
     const nine = unlockedAt(9);
-    expect([...nine.palettes].sort()).toEqual(["honey", "peach", "sky"]);
-    expect([...nine.eyes].sort()).toEqual(["classic", "happy", "shine", "sleepy", "wink"]);
+    expect([...nine.palettes].sort()).toEqual(["cherry", "honey", "peach", "sky"]);
+    expect([...nine.eyes].sort()).toEqual(["angry", "classic", "happy", "shine", "sleepy", "wow"]);
     expect([...nine.accessories]).toEqual(["ears"]);
     // The day before each of those thresholds has one fewer.
     expect([...unlockedAt(2).eyes]).toEqual(["classic"]);
-    expect([...unlockedAt(3).eyes].sort()).toEqual(["classic", "happy", "wink"]);
+    expect([...unlockedAt(3).eyes].sort()).toEqual(["angry", "classic", "happy"]);
     expect([...unlockedAt(6).accessories]).toEqual(["ears"]);
-    expect([...unlockedAt(14).accessories].sort()).toEqual(["bow", "ears", "wings"]);
-    expect([...unlockedAt(29).palettes].sort()).toEqual(["honey", "lilac", "peach", "sky"]);
-    expect([...unlockedAt(30).palettes].sort()).toEqual(["honey", "lilac", "mint", "peach", "sky", "sunset"]);
-    expect([...unlockedAt(59).accessories].sort()).toEqual(["antenna", "bow", "ears", "halo", "wings"]);
-    expect([...unlockedAt(60).accessories].sort()).toEqual(["antenna", "bow", "ears", "flower", "glasses", "halo", "wings"]);
+    expect([...unlockedAt(14).accessories].sort()).toEqual(["ears", "wings"]);
+    expect([...unlockedAt(29).palettes].sort()).toEqual(["cherry", "honey", "lilac", "peach", "sky"]);
+    expect([...unlockedAt(30).palettes].sort()).toEqual(["cherry", "honey", "lilac", "mint", "night", "peach", "sky", "sunset"]);
+    expect([...unlockedAt(59).accessories].sort()).toEqual(["ears", "halo", "wings"]);
+    expect([...unlockedAt(60).accessories].sort()).toEqual(["ears", "glasses", "halo", "wings"]);
   });
 
   test("sixty days in wears the whole wardrobe", () => {

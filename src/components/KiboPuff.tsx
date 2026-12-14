@@ -1,7 +1,7 @@
 import { useId } from "react";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import type { AccessoryId, PetLook } from "../lib/petConfig";
-import { Antenna, Bow, Ears, Eyes, Flower, Glasses, GLASSES_STROKE, Halo, PALETTE_STOPS, Wings } from "./pet/artwork";
+import { Ears, Eyes, Glasses, GLASSES_STROKE, Halo, PALETTE_STOPS, Wings } from "./pet/artwork";
 import "./KiboPuff.css";
 
 /**
@@ -130,9 +130,6 @@ export function KiboPuff({ size = 26, look, gaze, className }: { size?: number; 
                 {moving && <animate attributeName="d" dur="12s" repeatCount="indefinite" calcMode="spline" keySplines={splines(BODY_TURNS.keyTimes)} {...BODY_TURNS} />}
               </path>
               {wears("halo") && <Halo moving={moving} />}
-              {stops && wears("bow") && <Bow stops={stops} moving={moving} />}
-              {stops && wears("antenna") && <Antenna stops={stops} moving={moving} />}
-              {stops && wears("flower") && <Flower stops={stops} moving={moving} />}
               {look ? (
                 // The pet's face goes by gaze, not by the hop: the message box's caret.
                 <g
