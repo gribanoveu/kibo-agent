@@ -56,22 +56,46 @@ export function caretAlong(field: HTMLTextAreaElement): number {
   const room = field.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
   if (!(room > 0)) return 0;
   const upTo = field.value.slice(0, field.selectionStart ?? field.value.length);
-  // No canvas to measure with (a test, an odd engine): the letters are the nearest guess.
-  const typed = measure(upTo, style) ?? upTo.length * 7;
+  const typed = lastLineWidth(upTo, widthOf(style), room);
   return Math.max(0, Math.min(1, (typed - field.scrollLeft) / room));
+}
+
+/**
+ * How far along its last line the text reaches as the box wraps it. The message
+ * box is soft-wrapped and grows upward (`scrollLeft` stays 0), so the whole
+ * prefix measured on one line would run past the room and pin the face to the
+ * right edge after the first wrap. Letters wrap one by one — a letter off from
+ * whole-word wrapping, which is nothing to a face sliding three units.
+ */
+export function lastLineWidth(text: string, widthOf: (text: string) => number, room: number): number {
+  let line = 0;
+  for (const ch of text) {
+    if (ch === "\n") {
+      line = 0;
+      continue;
+    }
+    const w = widthOf(ch);
+    if (line > 0 && line + w > room) line = 0;
+    line = Math.min(line + w, room);
+  }
+  return line;
 }
 
 let canvas: HTMLCanvasElement | null = null;
 
-function measure(text: string, style: CSSStyleDeclaration): number | null {
+/** The width of a piece of text in the box's own font; seven pixels a letter where no canvas measures. */
+function widthOf(style: CSSStyleDeclaration): (text: string) => number {
   try {
     canvas ??= document.createElement("canvas");
     const context = canvas.getContext("2d");
-    if (!context) return null;
+    if (!context) return () => 7;
     context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-    return context.measureText(text).width;
+    return (text) => {
+      context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      return context.measureText(text).width;
+    };
   } catch {
-    return null;
+    return () => 7;
   }
 }
 

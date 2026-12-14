@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { act, render } from "@testing-library/react";
 import { ACCESSORIES, EYES, ORIGINAL, PALETTES, UNLOCKS, type AccessoryId, type EyeId, type PaletteId, type PetLook } from "../lib/petConfig";
-import { DEFAULT_PET, openDay, parsePet, pet, setPet, subscribePet, unlockedAt, usePet, type Piece, type Unlocked } from "../lib/pet";
+import { DEFAULT_PET, allowedAt, openDay, parsePet, pet, setPet, subscribePet, unlockedAt, usePet, type Piece, type Unlocked } from "../lib/pet";
 
 const KEY = "kibo-pet";
 
@@ -127,5 +127,13 @@ describe("what the day opens", () => {
 
   test("a piece no rule scheduled is the Original's, open from the first day", () => {
     expect(openDay({ kind: "accessory", id: "crown" })).toBe(0);
+  });
+
+  test("what the days allow keeps the open pieces and takes the rest off to the Original", () => {
+    const worn = look({ palette: "mint", eyes: "playful", accessories: ["ears", "glasses"] });
+    // Nine days: Honey, Smile, Glints and Ears are open; Mint, Eager and Glasses are not.
+    expect(allowedAt(worn, 9)).toEqual({ palette: "sky", eyes: "classic", accessories: ["ears"] });
+    expect(allowedAt(look({ palette: "lilac", eyes: "happy", accessories: ["wings"] }), 14)).toEqual({ palette: "lilac", eyes: "happy", accessories: ["wings"] });
+    expect(allowedAt(worn, 60)).toEqual(worn);
   });
 });

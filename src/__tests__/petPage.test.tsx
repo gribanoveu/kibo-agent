@@ -30,14 +30,14 @@ describe("the pet's page", () => {
     for (const name of ["Original", "Sky", "Peach", "Honey", "Classic", "Smile", "Glints", "Ears"]) expect(chip(name).disabled, name).toBe(false);
     // Locked, with the day each opens: Lilac, Eager, Wings, Halo, Glasses.
     expect(chip("Lilac").disabled).toBe(true);
-    expect(chip("Lilac").title).toBe("Opens on day 14");
+    expect(chip("Lilac").title).toBe("Opens on day 14 · 9 days with Kibo");
     expect(chip("Eager").disabled).toBe(true);
-    expect(chip("Eager").title).toBe("Opens on day 30");
+    expect(chip("Eager").title).toBe("Opens on day 30 · 9 days with Kibo");
     expect(chip("Wings").disabled).toBe(true);
-    expect(chip("Wings").title).toBe("Opens on day 14");
+    expect(chip("Wings").title).toBe("Opens on day 14 · 9 days with Kibo");
     expect(chip("Halo").disabled).toBe(true);
     expect(chip("Glasses").disabled).toBe(true);
-    expect(chip("Glasses").title).toBe("Opens on day 60");
+    expect(chip("Glasses").title).toBe("Opens on day 60 · 9 days with Kibo");
     expect(chip("Sky").getAttribute("aria-pressed")).toBe("true");
     expect(chip("Classic").getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText("9 days with Kibo")).toBeTruthy();
@@ -86,6 +86,17 @@ describe("the pet's page", () => {
     expect(pet().on).toBe(false);
     expect(JSON.parse(localStorage.getItem(KEY)!).on).toBe(false);
     expect(toggle.getAttribute("aria-checked")).toBe("false");
+  });
+
+  test("a look the days no longer open comes off the pet, not only under a locked chip", () => {
+    days = 0;
+    setPet({ on: true, look: { palette: "mint", eyes: "playful", accessories: ["ears"] } });
+    render(<PetPage />);
+    expect(pet().look).toEqual(ORIGINAL);
+    expect(chip("Mint").disabled).toBe(true);
+    expect(chip("Mint").getAttribute("aria-pressed")).toBe("false");
+    expect(chip("Original").getAttribute("aria-pressed")).toBe("true");
+    expect(JSON.parse(localStorage.getItem(KEY)!).look).toEqual(ORIGINAL);
   });
 
   test("sixty days in, the whole wardrobe is open", () => {

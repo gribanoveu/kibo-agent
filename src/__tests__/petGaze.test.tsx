@@ -40,6 +40,25 @@ describe("where the pet looks", () => {
     }
   });
 
+  test("a wrapped box counts the caret's own line, so the face does not run to the right edge", () => {
+    const field = box(220);
+    try {
+      field.value = "a".repeat(100);
+      // 220px at 7px a letter: 31 letters a line; the caret is the ninth letter of the second line.
+      field.selectionStart = 40;
+      expect(caretAlong(field)).toBeCloseTo((9 * 7) / 220, 5);
+      // The first line still runs from its left edge towards its right.
+      field.selectionStart = 10;
+      expect(caretAlong(field)).toBeCloseTo((10 * 7) / 220, 5);
+      // A newline starts the line over at the box's left edge.
+      field.value = "first line\nab";
+      field.selectionStart = field.value.length;
+      expect(caretAlong(field)).toBeCloseTo(14 / 220, 5);
+    } finally {
+      field.remove();
+    }
+  });
+
   test("the face looks where the typing is while the box has focus, and rests when it is left", () => {
     const field = box();
     const stop = watchCaret(field, 5000);

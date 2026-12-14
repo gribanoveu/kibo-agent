@@ -1,7 +1,8 @@
+import { useEffect } from "react";
 import { Lock } from "lucide-react";
 import { usePetDays } from "../hooks/usePetDays";
 import { t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
-import { openDay, setPet, unlockedAt, usePet, type Piece } from "../lib/pet";
+import { allowedAt, openDay, setPet, unlockedAt, usePet, type Piece } from "../lib/pet";
 import { ACCESSORIES, EYES, ORIGINAL, PALETTES, type AccessoryId, type EyeId, type PaletteId, type PetLook } from "../lib/petConfig";
 import { KiboPuff } from "./KiboPuff";
 import { Page } from "./Page";
@@ -28,18 +29,29 @@ export function PetPage() {
         : unlocked.accessories.has(piece.id as AccessoryId);
   const wear = (look: PetLook) => setPet({ ...pet, look });
   const original = pet.look.palette === ORIGINAL.palette && pet.look.eyes === ORIGINAL.eyes && pet.look.accessories.length === 0;
+  // A piece the days no longer open — a look kept from before, a reset metrics file, another
+  // app dir — comes off: what is worn is what the days allow.
+  useEffect(() => {
+    if (days === null) return;
+    const allowed = allowedAt(pet.look, days);
+    if (allowed.palette !== pet.look.palette || allowed.eyes !== pet.look.eyes || allowed.accessories.length !== pet.look.accessories.length) {
+      setPet({ ...pet, look: allowed });
+    }
+  }, [days, pet]);
 
   const chip = (piece: Piece, pressed: boolean, onPick: () => void, swatch?: string) => {
     const key = `${piece.kind}.${piece.id}`;
     const opened = open(piece);
+    // Worn only while open: a piece the days no longer open is not pressed under a locked chip.
+    const worn = pressed && opened;
     return (
       <button
         key={key}
         type="button"
-        className={`pet-chip${pressed ? " on" : ""}`}
-        aria-pressed={pressed}
+        className={`pet-chip${worn ? " on" : ""}`}
+        aria-pressed={worn}
         disabled={!opened}
-        title={opened ? undefined : t("ui.pet.locked", { day: openDay(piece) })}
+        title={opened ? undefined : `${t("ui.pet.locked", { day: openDay(piece) })} · ${t("ui.pet.days" as PluralBase, { count: days ?? 0 })}`}
         onClick={onPick}
       >
         {swatch && <i className="pet-swatch" style={{ background: swatch }} aria-hidden="true" />}

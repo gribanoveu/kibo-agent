@@ -98,6 +98,16 @@ export function unlockedAt(days: number): Unlocked {
 /** A piece of the wardrobe as the page names one. */
 export type Piece = { kind: "palette" | "eye" | "accessory"; id: string };
 
+/** What of `look` the days allow: a piece no longer open is taken off, back to the Original's. */
+export function allowedAt(look: PetLook, days: number): PetLook {
+  const unlocked = unlockedAt(days);
+  return {
+    palette: unlocked.palettes.has(look.palette) ? look.palette : ORIGINAL.palette,
+    eyes: unlocked.eyes.has(look.eyes) ? look.eyes : ORIGINAL.eyes,
+    accessories: look.accessories.filter((piece) => unlocked.accessories.has(piece)),
+  };
+}
+
 /** The day a piece opens; a piece in no rule is the Original's, open from day 0. */
 export function openDay(piece: Piece): number {
   for (const rule of UNLOCKS) {
