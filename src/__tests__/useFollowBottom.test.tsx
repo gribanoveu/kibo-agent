@@ -151,6 +151,13 @@ function setup(start = 1000) {
     });
     await settle();
   };
+  const boxShrinksTo = async (next: number) => {
+    shown = next;
+    act(() => {
+      fire(box);
+    });
+    await settle();
+  };
   const wheelUp = async () => {
     act(() => {
       box.dispatchEvent(new WheelEvent("wheel", { deltaY: -40 }));
@@ -194,6 +201,7 @@ function setup(start = 1000) {
     fire,
     userScrollsTo,
     boxGrowsTo,
+    boxShrinksTo,
     wheelUp,
     wheelOn,
     nested,
@@ -468,6 +476,41 @@ describe("following the end of the thread", () => {
     await show({ sent: "u1", notes: ["n1"] });
     await glide();
     expect(box.scrollTop).toBeCloseTo(end(), 0);
+  });
+
+  /// The window shrank: nothing in the content changed for the library to
+  /// see, and a follower's long answer must not lose its end behind the edge
+  /// (`docs/81-thread-notes-and-fit.md`, TL-3).
+  test("a box shrunk under a follower keeps the end of the answer in view", async () => {
+    const { box, grow, boxShrinksTo, end } = setup();
+    await grow(0);
+    expect(box.scrollTop).toBe(end());
+    await boxShrinksTo(200);
+    expect(box.scrollTop).toBeCloseTo(end(), 0);
+  });
+
+  /// A reader up the thread: the box shrinking leaves the top of what they
+  /// read where it is.
+  test("a box shrunk under a reader leaves the top of what is read in place", async () => {
+    const { box, grow, userScrollsTo, wheelUp, boxShrinksTo } = setup();
+    await grow(0);
+    await wheelUp();
+    await userScrollsTo(300);
+    await boxShrinksTo(200);
+    expect(box.scrollTop).toBe(300);
+  });
+
+  /// A reader a few pixels from the end — inside the button's zone, though not
+  /// following: the box shrinks away from them, and the button must say so by
+  /// the box as it is now.
+  test("a reader near the end sees the button once the box shrinks away from it", async () => {
+    const { grow, userScrollsTo, wheelUp, boxShrinksTo, end, queryByTitle } = setup();
+    await grow(0);
+    await wheelUp();
+    await userScrollsTo(end() - 40);
+    expect(queryByTitle("Back to the end of the conversation")).toBeNull();
+    await boxShrinksTo(200);
+    expect(queryByTitle("Back to the end of the conversation")).not.toBeNull();
   });
 
   /// WebKit's scroll anchoring moved the box on its own when the pending note

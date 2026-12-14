@@ -213,6 +213,13 @@ export function useFollowBottom(): FollowBottom {
       // its height from them. Not a percentage either: that needs a box pinned
       // to the thread's height, and a pinned box stops the growth this hook
       // follows. One write per resize of the box costs nothing.
+      //
+      // The box's own height changing is the one move no observer on the content
+      // sees: the window, the composer, a panel docked beside the thread. A
+      // follower keeps the end (a long answer's end would stay below the edge),
+      // a reader keeps the top of what they read and the button reads the box as
+      // it is now (`docs/81-thread-notes-and-fit.md`, TL-3).
+      let boxHeight: number | null = null;
       const measureSpace = () => {
         const style = getComputedStyle(el);
         const px = (value: string) => {
@@ -221,6 +228,16 @@ export function useFollowBottom(): FollowBottom {
         };
         const height = el.clientHeight - px(style.paddingTop) - px(style.paddingBottom);
         el.style.setProperty("--thread-space", `${Math.max(0, Math.round(height))}px`);
+        const now = el.clientHeight;
+        const before = boxHeight;
+        boxHeight = now;
+        if (before === null || before === now) return;
+        if (state.isAtBottom) {
+          void stick("instant");
+          startSampling();
+        } else {
+          announce();
+        }
       };
       const spaceObserver = new ResizeObserver(measureSpace);
       spaceObserver.observe(el);
@@ -336,7 +353,7 @@ export function useFollowBottom(): FollowBottom {
         sampling.current = 0;
       };
     },
-    [stickRef, stopScroll, state, ours, setAtBottom, anchor, startSampling],
+    [stickRef, stopScroll, state, ours, setAtBottom, anchor, startSampling, stick, announce],
   );
 
   const contentRef = useCallback(
