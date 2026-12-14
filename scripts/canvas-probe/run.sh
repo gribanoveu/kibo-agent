@@ -15,6 +15,8 @@ cp "$here/card.js" "$files/"
 echo '{"private":true}' > package.json
 bun add --ignore-scripts @xyflow/react@12.12.1 react@19.3.1 react-dom@19.3.1
 cp node_modules/@xyflow/react/dist/base.css base.txt
-bun build parent.jsx --target browser --format iife --minify --outfile parent.js
+# The bundle is evaluated as a classic script in the window: a dep's `import.meta`
+# left in it is a SyntaxError there, and the window reports nothing of it.
+bun build parent.jsx --target browser --format iife --minify --outfile parent.js --define 'import.meta.env={}'
 echo "Report: $probe/report.jsonl"
 KIBO_APP_DIR="$probe/data" KIBO_PROTOTYPE_PROBE="$probe" "$binary"
