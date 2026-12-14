@@ -333,23 +333,6 @@
   align-items: center;
   gap: 6px;
 }
-.kafka-chip {
-  padding: 2px 8px;
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--text-faint);
-  font-size: var(--fs-xs);
-  cursor: pointer;
-}
-.kafka-chip:hover:not(:disabled) {
-  border-color: var(--border-field);
-  color: var(--text);
-}
-.kafka-chip.on {
-  border-color: var(--accent);
-  color: var(--accent);
-}
 .kafka-key {
   overflow: hidden;
   text-overflow: ellipsis;

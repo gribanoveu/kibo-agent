@@ -17,7 +17,7 @@ const KEPT = 500;
  * draws what this says and calls nothing of its own.
  */
 export function useKafkaTopic({ connection, topic }: { connection: string; topic: TopicView }) {
-  const [count, setCount] = useState(20);
+  const [count, setCountState] = useState(20);
   const [page, setPage] = useState<ReadPage | null>(null);
   const [opened, setOpened] = useState<MessageView | null>(null);
   const [reading, setReading] = useState(false);
@@ -73,19 +73,30 @@ export function useKafkaTopic({ connection, topic }: { connection: string; topic
     [],
   );
 
-  const toggleLive = async () => {
-    if (living) {
-      const id = liveId.current;
-      liveId.current = null;
-      setLiving(false);
-      if (id) await kafkaLiveStop(id);
-      return;
-    }
+  /** Ends the live read, if one runs: its window goes with it. */
+  const stopLive = useCallback(async () => {
+    const id = liveId.current;
+    liveId.current = null;
+    setLiving(false);
+    setWaiting(0);
+    if (id) await kafkaLiveStop(id);
+  }, []);
+
+  /**
+   * Live mode, as Kafka UI has it: the window empties, and what arrives while
+   * the mode is on is all it shows. It reads until the topic is closed or the
+   * app goes — nothing here ends it on its own.
+   */
+  const live = async () => {
+    if (living || starting) return;
     setSent(null);
     setError(null);
+    setOpened(null);
+    setWaiting(0);
+    setPage({ messages: [], partitions: [], more: false });
     setStarting(true);
     // A refusal can reach the channel before the start answers — a closed port
-    // answers at once: the chip must not come up over a read that is over.
+    // answers at once: the mode must not come up over a read that is over.
     let endedEarly = false;
     try {
       const id = await kafkaLiveStart(connection, { topic: topic.name, partitions: [], from: null }, (batch: LiveBatch) => {
@@ -97,8 +108,8 @@ export function useKafkaTopic({ connection, topic }: { connection: string; topic
           setError(batch.failed);
           return;
         }
-        // A tick appends to what is on screen: the window keeps the last few
-        // hundred, and says how much is still on its way.
+        // A tick appends to what has arrived since the mode is on: the window
+        // keeps the last few hundred, and says how much is still on its way.
         setWaiting(batch.more);
         setPage((current) => ({
           messages: [...(current?.messages ?? []), ...batch.messages].slice(-KEPT),
@@ -140,7 +151,17 @@ export function useKafkaTopic({ connection, topic }: { connection: string; topic
 
   return {
     count,
-    setCount,
+    /** Picking how many leaves the live mode; the same count is read again. */
+    setCount: (howMany: number) => {
+      if (!living) {
+        setCountState(howMany);
+        return;
+      }
+      void stopLive();
+      setSent(null);
+      if (howMany === count) void read(howMany);
+      else setCountState(howMany);
+    },
     /** The last N again: the messages that arrived since the window was read. */
     reload: () => {
       setSent(null);
@@ -158,7 +179,8 @@ export function useKafkaTopic({ connection, topic }: { connection: string; topic
     living,
     starting,
     waiting,
-    toggleLive,
+    /** The mode itself: the window empties, and what arrives is what it shows. */
+    live,
     send,
   };
 }

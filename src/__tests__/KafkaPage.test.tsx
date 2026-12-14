@@ -130,6 +130,12 @@ afterEach(() => {
 
 const sent = (command: string) => calls.filter((call) => call.command === command);
 
+/** The count's menu, and the window picked in it — a count or live. */
+const pickWindow = async (choice: string) => {
+  fireEvent.click(await screen.findByRole("button", { name: /^(Last \d+|Live)$/ }));
+  fireEvent.click(screen.getByRole("option", { name: choice }));
+};
+
 /** The bar's connection menu opened, and the row in it that starts a new one. */
 const newConnection = () => {
   fireEvent.click(screen.getByRole("button", { name: "prod" }));
@@ -388,22 +394,42 @@ describe("the Kafka page", () => {
     expect(sent("kafka_produce")).toHaveLength(0);
   });
 
-  test("a live read is started over every partition and stopped by the toggle", async () => {
+  test("live mode empties the list, follows the topic, and a count leaves it", async () => {
     render(<KafkaPage />);
     fireEvent.click(await screen.findByText("orders"));
+    await screen.findByLabelText("Message 0/2");
+    const before = sent("kafka_messages").length;
 
-    fireEvent.click(await screen.findByRole("button", { name: "Live" }));
+    // Live is the menu's own choice, beside the counts.
+    await pickWindow("Live");
     await waitFor(() => expect(sent("kafka_live_start")).toHaveLength(1));
     expect(sent("kafka_live_start")[0].args).toMatchObject({ connection: "c1", spec: { topic: "orders", partitions: [], from: null } });
-    // The window it follows is held while it runs: another read under it would
-    // be overwritten by its next tick, so the count's menu does not open.
-    await waitFor(() => expect(screen.getByRole("button", { name: "Last 20" }).getAttribute("aria-disabled")).toBe("true"));
+    // The window empties: what came before the mode is not what it shows.
+    expect(screen.queryByLabelText("Message 0/2")).toBeNull();
+    // The menu wears the mode, and the read beside the name waits for it to end.
+    expect(screen.getByRole("button", { name: "Live" })).toBeTruthy();
     expect((screen.getByRole("button", { name: "Read" }) as HTMLButtonElement).disabled).toBe(true);
 
-    fireEvent.click(screen.getByRole("button", { name: "Live" }));
+    // What arrives while the mode is on is what the list holds.
+    act(() =>
+      liveChannels[0].onmessage?.({
+        more: 0,
+        failed: null,
+        messages: [{ partition: 0, offset: 40, timestamp: 1, key: null, value: { kind: "text", text: "live", truncated: false }, size: 4, headers: [] }],
+      }),
+    );
+    expect(await screen.findByLabelText("Message 0/40")).toBeTruthy();
+    expect(screen.queryByLabelText("Message 0/2")).toBeNull();
+
+    // A count picked leaves the mode and reads that window again.
+    await pickWindow("Last 50");
     await waitFor(() => expect(sent("kafka_live_stop")).toHaveLength(1));
     expect(sent("kafka_live_stop")[0].args.id).toBe("live-1");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Last 20" }).getAttribute("aria-disabled")).toBeNull());
+    await waitFor(() => expect(sent("kafka_messages").length).toBeGreaterThan(before));
+    expect(sent("kafka_messages").at(-1)?.args.spec).toMatchObject({ count: 50, partitions: [] });
+    // The live record goes with its window.
+    expect(await screen.findByLabelText("Message 0/2")).toBeTruthy();
+    expect(screen.queryByLabelText("Message 0/40")).toBeNull();
   });
 
   test("deleting another connection leaves the open topic open", async () => {
@@ -419,7 +445,7 @@ describe("the Kafka page", () => {
   test("a tick lands in the table, and a read that ends says why and lets go", async () => {
     render(<KafkaPage />);
     fireEvent.click(await screen.findByText("orders"));
-    fireEvent.click(await screen.findByRole("button", { name: "Live" }));
+    await pickWindow("Live");
     await waitFor(() => expect(liveChannels).toHaveLength(1));
 
     const tick = {
@@ -433,7 +459,8 @@ describe("the Kafka page", () => {
 
     act(() => liveChannels[0].onmessage?.({ messages: [], more: 0, failed: "the live read: broker went quiet" }));
     expect(await screen.findByText(/broker went quiet/)).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Live" }) as HTMLButtonElement).getAttribute("aria-pressed")).toBe("false");
+    // The mode ends with the read: the menu wears the count again.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Last 20" })).toBeTruthy());
   });
 
   test("the refresh asks the broker once, and the next read keeps the cache", async () => {
@@ -464,7 +491,7 @@ describe("the Kafka page", () => {
     holdLiveStart = true;
     render(<KafkaPage />);
     fireEvent.click(await screen.findByText("orders"));
-    fireEvent.click(await screen.findByRole("button", { name: "Live" }));
+    await pickWindow("Live");
     await waitFor(() => expect(liveChannels).toHaveLength(1));
     // A closed port refuses at once: the channel speaks before invoke answers.
     act(() => liveChannels[0].onmessage?.({ messages: [], more: 0, failed: "the live read: broker went quiet" }));
@@ -474,13 +501,13 @@ describe("the Kafka page", () => {
     // the handle it handed back is stopped rather than kept.
     await waitFor(() => expect(sent("kafka_live_stop")).toHaveLength(1));
     expect(sent("kafka_live_stop")[0].args.id).toBe("live-1");
-    expect((screen.getByRole("button", { name: "Live" }) as HTMLButtonElement).getAttribute("aria-pressed")).toBe("false");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Last 20" })).toBeTruthy());
   });
 
   test("leaving the topic ends its live read", async () => {
     const { unmount } = render(<KafkaPage />);
     fireEvent.click(await screen.findByText("orders"));
-    fireEvent.click(await screen.findByRole("button", { name: "Live" }));
+    await pickWindow("Live");
     await waitFor(() => expect(sent("kafka_live_start")).toHaveLength(1));
 
     unmount();
@@ -496,7 +523,7 @@ describe("the Kafka page", () => {
     await waitFor(() => expect(sent("kafka_messages")).toHaveLength(1));
 
     act(() => {
-      void result.current.toggleLive();
+      void result.current.live();
     });
     await waitFor(() => expect(liveChannels).toHaveLength(1));
 

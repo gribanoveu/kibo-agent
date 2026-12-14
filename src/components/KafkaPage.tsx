@@ -301,6 +301,7 @@ export function KafkaPage() {
 /** One topic opened: its name and counts, and the messages read from it. */
 function Topic({ detail, connection, readOnly, onBack }: { detail: TopicDetail; connection: string; readOnly: boolean; onBack: () => void }) {
   const t = useT();
+  const messages = useKafkaTopic({ connection, topic: detail.topic });
   const total = detail.topic.partitions.reduce((sum, partition) => sum + Math.max(0, partition.latest - partition.earliest), 0);
 
   return (
@@ -313,10 +314,22 @@ function Topic({ detail, connection, readOnly, onBack }: { detail: TopicDetail; 
         <span className="kafka-quiet">
           {`${t("ui.kafka.partitions.count" as PluralBase, { count: detail.topic.partitions.length })}, ${t("ui.kafka.records.count" as PluralBase, { count: total })}`}
         </span>
+        <span className="kafka-spacer" />
+        {/* Reading the window again belongs beside the topic it reads. */}
+        <button
+          type="button"
+          className="kafka-icon-button"
+          title={t("ui.kafka.read")}
+          aria-label={t("ui.kafka.read")}
+          disabled={messages.reading || messages.living}
+          onClick={() => void messages.reload()}
+        >
+          <RefreshCw size={13} />
+        </button>
       </div>
 
       <div className="kafka-topic-body">
-        <Messages connection={connection} topic={detail.topic} readOnly={readOnly} />
+        <Messages messages={messages} topic={detail.topic} readOnly={readOnly} />
       </div>
     </div>
   );
@@ -327,44 +340,32 @@ function Topic({ detail, connection, readOnly, onBack }: { detail: TopicDetail; 
  * one message opened — its key, headers and value in whichever view its bytes
  * turned out to be. What it does lives in `useKafkaTopic`.
  */
-function Messages({ connection, topic, readOnly }: { connection: string; topic: TopicView; readOnly: boolean }) {
+function Messages({ messages, topic, readOnly }: { messages: ReturnType<typeof useKafkaTopic>; topic: TopicView; readOnly: boolean }) {
   const t = useT();
-  const messages = useKafkaTopic({ connection, topic });
-  // A live read follows the partitions it started with: another window chosen
-  // under it would be overwritten by its next tick.
-  const held = messages.living || messages.starting;
 
   return (
     <section className="kafka-messages" aria-label={t("ui.kafka.messages_of", { topic: topic.name })}>
       <div className="kafka-message-bar">
         <span className="kafka-section-title">{t("ui.kafka.messages")}</span>
         <span className="kafka-spacer" />
-        <button
-          type="button"
-          className={`kafka-chip${messages.living ? " on" : ""}`}
-          aria-pressed={messages.living}
-          disabled={messages.starting}
-          title={messages.living ? t("ui.kafka.live_stop_title") : t("ui.kafka.live_start_title")}
-          onClick={() => void messages.toggleLive()}
-        >
-          {t("ui.kafka.live")}
-        </button>
-        {/* How many, as a menu of its own: three chips said the same thing
-            three times over a toolbar that has enough in it. Locked while a
-            live read runs, whose window another read would replace. */}
+        {/* What window the list is: the last N, or live — the same question,
+            so the same menu. Picking a count leaves the live read and reads
+            again; picking live empties the list and follows the topic. */}
         <Dropdown
-          label={t("ui.kafka.last_count", { count: messages.count })}
-          title={held ? t("ui.kafka.read_count_locked") : t("ui.kafka.read_count")}
+          label={messages.living ? t("ui.kafka.live") : t("ui.kafka.last_count", { count: messages.count })}
+          title={t("ui.kafka.read_count")}
           heading={t("ui.kafka.read_count")}
-          options={COUNTS.map((howMany) => ({ value: String(howMany), label: t("ui.kafka.last_count", { count: howMany }) }))}
-          value={String(messages.count)}
-          onPick={(howMany) => messages.setCount(Number(howMany))}
-          locked={held}
+          options={[
+            ...COUNTS.map((howMany) => ({ value: String(howMany), label: t("ui.kafka.last_count", { count: howMany }) })),
+            { value: "live", label: t("ui.kafka.live") },
+          ]}
+          value={messages.living ? "live" : String(messages.count)}
+          onPick={(what) => {
+            if (what === "live") void messages.live();
+            else messages.setCount(Number(what));
+          }}
           below
         />
-        <button type="button" className="btn btn-ghost" disabled={messages.reading || held} onClick={() => void messages.reload()}>
-          {t("ui.kafka.read")}
-        </button>
         <button
           type="button"
           className="btn btn-ghost"
@@ -455,8 +456,6 @@ function Messages({ connection, topic, readOnly }: { connection: string; topic: 
           </tbody>
         </table>
       )}
-      {messages.page?.more && <p className="kafka-quiet">{t("ui.kafka.count_ran_out")}</p>}
-
 
       <SendForm
         open={messages.writing}
