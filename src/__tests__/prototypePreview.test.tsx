@@ -572,6 +572,79 @@ describe("prototype canvas", () => {
     expect(local).toContain("frames/home.jsx:1:5");
   });
 
+  test("canvas comments on the overview pick either frame without entering it", async () => {
+    canvasReply = annotated;
+    const { result } = renderHook(() => usePrototypePreview("c", [page], false));
+    const { container } = render(<PrototypePreview preview={result.current} chatId="c" onNotify={() => {}} />);
+    const home = await screen.findByTitle("home") as HTMLIFrameElement;
+    const menu = screen.getByTitle("menu") as HTMLIFrameElement;
+    const button = container.querySelector<HTMLButtonElement>(".canvas-pointer")!;
+    const editor = () => container.querySelector<HTMLInputElement>(".canvas-comment input");
+    const say = (source: Window) => fireEvent(window, new MessageEvent("message", { source, data: pick }));
+    const messages = [home, menu].map(frame => {
+      const sent: string[] = [];
+      frame.contentWindow!.postMessage = ((data: { kibo: string }) => sent.push(data.kibo)) as typeof window.postMessage;
+      return sent;
+    });
+    const covered = () => {
+      expect(container.querySelectorAll(".canvas-cover").length).toBe(2);
+      expect(container.querySelectorAll("iframe[inert]").length).toBe(2);
+      expect(button.getAttribute("aria-pressed")).toBe("false");
+    };
+    button.focus();
+    fireEvent.click(button);
+    expect(document.activeElement === button).toBe(true);
+    expect(container.querySelectorAll(".canvas-cover, iframe[inert]").length).toBe(0);
+    expect(messages).toEqual([["pick"], ["pick"]]);
+    say(window);
+    expect(!!editor()).toBe(false);
+    say(menu.contentWindow!);
+    expect(messages).toEqual([["pick", "pick-stop"], ["pick", "pick-stop"]]);
+    covered();
+    fireEvent.change(editor()!, { target: { value: "Bigger" } });
+    fireEvent.keyDown(editor()!, { code: "Enter" });
+    expect(result.current.pointed[0]).toMatchObject({ frame: "menu", comment: "Bigger" });
+    fireEvent.click(button);
+    say(home.contentWindow!);
+    fireEvent.keyDown(editor()!, { code: "Escape" });
+    expect(!!editor()).toBe(false);
+    fireEvent.click(button);
+    fireEvent.keyDown(window, { code: "Escape" });
+    covered();
+    fireEvent.click(button);
+    fireEvent.pointerDown(container.querySelector(".react-flow__pane")!);
+    covered();
+    say(home.contentWindow!);
+    expect(!!editor()).toBe(false);
+  });
+
+  test("canvas comments on the overview close when the picked frame changes", async () => {
+    canvasReply = annotated;
+    const { container, rerender } = render(<Panel blocks={[page]} />);
+    const home = await screen.findByTitle("home") as HTMLIFrameElement;
+    fireEvent.click(container.querySelector(".canvas-pointer")!);
+    fireEvent(window, new MessageEvent("message", { source: home.contentWindow, data: pick }));
+    expect(!!container.querySelector(".canvas-comment")).toBe(true);
+    canvasReply = { ...annotated, frames: [{ ...annotated.frames[0], revision: "2" }, annotated.frames[1]] };
+    rerender(<Panel blocks={[page, presented("next", 2, ".kibo-frame-home")]} />);
+    await waitFor(() => expect(screen.getByTitle("home") !== home).toBe(true));
+    expect(!!container.querySelector(".canvas-comment")).toBe(false);
+  });
+
+  test("canvas wheel scrolls the open screen and zooms on the surrounding pane", async () => {
+    canvasReply = mobile;
+    const { container } = render(<Panel blocks={[page]} />);
+    const home = await screen.findByTitle("home");
+    const pane = container.querySelector(".react-flow__pane")!;
+    const wheel = (target: Element) => fireEvent.wheel(target, { deltaY: 1, clientX: 10, clientY: 20, cancelable: true });
+    fireEvent.doubleClick(home.parentElement!.querySelector(".canvas-cover")!);
+    expect(wheel(home)).toBe(true);
+    expect(!!pane.closest(".nowheel")).toBe(false);
+    fireEvent.keyDown(window, { code: "Escape" });
+    expect(!!home.closest(".nowheel")).toBe(false);
+    expect(wheel(pane)).toBe(false);
+  });
+
   test("canvas comments attach on Enter, number across frames and clear only sent markers", async () => {
     canvasReply = annotated;
     const { result } = renderHook(() => usePrototypePreview("c", [page], false));
@@ -596,7 +669,7 @@ describe("prototype canvas", () => {
       fireEvent.change(editor(), { target: { value } });
       fireEvent.keyDown(editor(), { code: "Enter" });
     };
-    expect(button().disabled).toBe(true);
+    expect(button().disabled).toBe(false);
     enter(home);
     say(home);
     expect(!!editor()).toBe(false);

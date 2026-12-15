@@ -17,7 +17,7 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
   const [failure, setFailure] = useState<string>();
   const [inside, enter] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
-  const [draft, setDraft] = useState<{ point: Pointed; left: number; top: number }>();
+  const [draft, setDraft] = useState<{ point: Pointed; left: number; top: number; revision: string }>();
   const [selected, select] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [moved, setMoved] = useState<CanvasLayout>({});
@@ -39,6 +39,8 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
         const view = await prototypeCanvas(chatId, shown, path && title ? { path, title } : undefined);
         if (!current) return;
         setCanvas(view);
+        setDraft(old => old && view.frames.some(frame =>
+          frame.id === old.point.frame && frame.revision === old.revision) ? old : undefined);
         setMissing(undefined);
         setFailure(undefined);
         enter(id => view.frames.some(frame => frame.id === id) ? id : null);
@@ -53,7 +55,7 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
   useEffect(() => {
     setPicking(false);
     setDraft(undefined);
-  }, [inside, redraw, revision]);
+  }, [inside, redraw, revision, player.active]);
 
   const navigate = useCallback((id: string) => {
     setMissing(undefined);
@@ -71,18 +73,19 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
       const [id] = sender;
       const data = event.data;
       const live = id === inside && !player.active;
-      if (live && picking && canvas && shown === null && data?.kibo !== "page-error") {
+      if (picking && (inside === null || id === inside) && !player.active && canvas && shown === null && data?.kibo !== "page-error") {
         if (data?.kibo === "pick-cancelled") setPicking(false);
         if (data?.kibo !== "picked") return;
         const point = canvasPoint(data, canvas, id);
         const frame = sender[1];
         const area = frame.closest(".prototype-canvas")?.getBoundingClientRect();
-        if (!point || !area || !Number.isFinite(data.x) || !Number.isFinite(data.y)) return;
+        const version = revisions.get(id);
+        if (!point || version === undefined || !area || !Number.isFinite(data.x) || !Number.isFinite(data.y)) return;
         const rect = frame.getBoundingClientRect();
         const left = rect.left - area.left + data.x * rect.width / (frame.clientWidth || 1);
         const top = rect.top - area.top + data.y * rect.height / (frame.clientHeight || 1);
         setPicking(false);
-        setDraft({ point, left, top });
+        setDraft({ point, left, top, revision: version });
         return;
       }
       if (live && canvas?.kind === "deck" && data?.kibo === "slide-key") {
@@ -108,7 +111,7 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
       }
     };
     const close = (e: KeyboardEvent) => {
-      if (inside && matches(e, "close")) {
+      if ((inside || picking || draft) && matches(e, "close")) {
         e.preventDefault();
         e.stopPropagation();
         if (draft) setDraft(undefined);
@@ -118,6 +121,8 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
     };
     const outside = (e: PointerEvent) => {
       if (e.target instanceof Element && e.target.closest(".canvas-comment, .canvas-pointer")) return;
+      setPicking(false);
+      setDraft(undefined);
       enter(null);
     };
     window.addEventListener("message", heard);

@@ -165,7 +165,7 @@ fn frame_page(root: &Path, id: &str) -> Option<Response<Vec<u8>>> {
   "react":"/lib/react.js","react-dom/client":"/lib/react-dom-client.js",
   "react/jsx-runtime":"/lib/react-jsx-runtime.js","lucide-react":"/lib/lucide-react.js"
 }}}}</script>
-<style>:root{{--safe-top:{top}px;--safe-bottom:{bottom}px}}html,body,#root{{height:100%;margin:0}}</style>
+<style>:root{{--safe-top:{top}px;--safe-bottom:{bottom}px}}html{{overscroll-behavior:contain}}html,body,#root{{height:100%;margin:0}}</style>
 <style id="theme" type="text/tailwindcss"></style>
 <script>document.getElementById("theme").textContent={theme};</script>
 <script src="/lib/tailwind.js"></script>
@@ -540,6 +540,7 @@ mod tests {
             assert!(html.starts_with(&format!("<!doctype html><html><head>{PANEL_SCRIPTS}")));
             assert!(html.contains(&format!("import(\"./frames/{id}.jsx\")")));
             assert!(html.contains(&format!("--safe-top:{top}px;--safe-bottom:{bottom}px")));
+            assert!(html.contains("html{overscroll-behavior:contain}"));
             assert!(html.contains(&format!("connectFrame(window, {deck})")));
             assert!(html.contains("onUncaughtError") && html.contains("createElement(Frame)"));
             assert!(html.contains(&format!("--color-{id}")) && !html.contains(&format!("--color-{other}")));

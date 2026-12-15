@@ -156,8 +156,8 @@ function PreviewPanel({ preview, chatId, onNotify, onRestore, canvas }: Props & 
           <button
             type="button"
             className={`iconbtn canvas-pointer${picking ? " on" : ""}`}
-            disabled={!!canvas && !canvas.inside}
-            title={canvas && !canvas.inside ? t("ui.proto.canvas.enter") : picking ? t("ui.proto.point.stop") : t("ui.proto.point.start")}
+            disabled={!!canvas && !canvas.canvas?.frames.length}
+            title={picking ? t("ui.proto.point.stop") : t("ui.proto.point.start")}
             aria-pressed={picking}
             onClick={pointer}
           >

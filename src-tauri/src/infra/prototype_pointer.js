@@ -20,8 +20,15 @@
   }
   function move(event) {
     if (!(event.target instanceof Element)) return;
+    box.hidden = false;
     const rect = event.target.getBoundingClientRect();
     for (const key of ["left", "top", "width", "height"]) box.style[key] = rect[key] + "px";
+  }
+  function hide() {
+    box.hidden = true;
+  }
+  function leave(event) {
+    if (!event.relatedTarget) hide();
   }
   function block(event) {
     event.preventDefault();
@@ -48,7 +55,7 @@
     stop();
     parent.postMessage({ kibo: "pick-cancelled" }, "*");
   }
-  const events = { mousemove: move, pointerdown: block, mousedown: block, pointerup: block, mouseup: block, click, keydown: key };
+  const events = { mousemove: move, mouseout: leave, scroll: hide, pointerdown: block, mousedown: block, pointerup: block, mouseup: block, click, keydown: key };
   function stop() {
     if (!box) return;
     box.remove();

@@ -44,19 +44,19 @@ function Screen({ id, data, positionAbsoluteX, positionAbsoluteY }: NodeProps<Fr
   useEffect(() => {
     if (live && kind === "deck") board.frames.current.get(id)?.focus({ preventScroll: true });
   }, [live, kind, id, redraw, board.frames]);
-  const picking = live && board.picking;
+  const picking = board.picking && (board.inside === null || live);
   useEffect(() => {
     const frame = board.frames.current.get(id);
     if (!frame || !picking) return;
     const start = () => frame.contentWindow?.postMessage({ kibo: "pick" }, "*");
     start();
     frame.addEventListener("load", start);
-    frame.focus({ preventScroll: true });
+    if (live) frame.focus({ preventScroll: true });
     return () => {
       frame.removeEventListener("load", start);
       frame.contentWindow?.postMessage({ kibo: "pick-stop" }, "*");
     };
-  }, [board.frames, id, redraw, picking]);
+  }, [board.frames, id, redraw, picking, live]);
   useEffect(() => {
     const frame = board.frames.current.get(id);
     if (!frame || !board.pointed) return;
@@ -95,7 +95,7 @@ function Screen({ id, data, positionAbsoluteX, positionAbsoluteY }: NodeProps<Fr
     board.move(id, { x, y }, drop);
   };
   return (
-    <div className={["canvas-device", kind, live && "live", working && "working", board.selected === id && "chosen"].filter(Boolean).join(" ")}>
+    <div className={["canvas-device", kind, live && "live", (live || picking) && "nowheel", working && "working", board.selected === id && "chosen"].filter(Boolean).join(" ")}>
       <div className="canvas-grip nopan" title={t("ui.proto.canvas.move")}
         onPointerDown={start} onPointerMove={e => dragTo(e)} onPointerUp={e => dragTo(e, true)}
         onPointerCancel={cancel} onLostPointerCapture={cancel}>
@@ -114,9 +114,9 @@ function Screen({ id, data, positionAbsoluteX, positionAbsoluteY }: NodeProps<Fr
           </button>
         )}
       </div>
-      <Device kind={kind} frame={frame} url={url} redraw={redraw} live={live}
+      <Device kind={kind} frame={frame} url={url} redraw={redraw} live={live || picking}
         frameRef={el => { if (el) board.frames.current.set(id, el); else board.frames.current.delete(id); }}>
-        {!live && <div className="canvas-cover" title={t("ui.proto.canvas.enter")}
+        {!live && !picking && <div className="canvas-cover" title={t("ui.proto.canvas.enter")}
           onClick={() => board.select(id)}
           onDoubleClick={() => { board.select(id); board.enter(id); }} />}
       </Device>

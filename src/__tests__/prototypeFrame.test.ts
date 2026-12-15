@@ -137,6 +137,14 @@ test("canvas comments read the nearest JSX source and the actual click from the 
   arm(null);
   expect(click()).toBe(true);
   arm(parent);
+  const box = document.documentElement.lastElementChild as HTMLElement;
+  icon.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+  icon.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
+  expect(box.hidden).toBe(true);
+  icon.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+  expect(box.hidden).toBe(false);
+  icon.dispatchEvent(new Event("scroll"));
+  expect(box.hidden).toBe(true);
   expect(click()).toBe(false);
   expect(click()).toBe(true);
   expect(messages).toEqual([{
