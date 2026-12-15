@@ -365,7 +365,7 @@ describe("the known providers", () => {
     search("alfa");
     fireEvent.click(screen.getByRole("radio", { name: /^AlfaGen/ }));
 
-    expect(field("Base URL").value).toBe("https://alfagen.moscow.alfaintra.net/continue-dev/v1");
+    expect(field("Base URL").value).toBe("https://alfagen.moscow.alfaintra.net/evc-api");
     expect(protocol()).toBe("OpenAI-compatible");
     expect(screen.getByText(/the one AlfaGen comes with/)).toBeTruthy();
 
