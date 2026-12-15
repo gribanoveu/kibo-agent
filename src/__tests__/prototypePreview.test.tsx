@@ -678,4 +678,143 @@ describe("prototype canvas", () => {
     await screen.findByTitle("home");
     expect(!!screen.queryByTitle("menu")).toBe(true);
   });
+
+  const playTitle = "Play full screen — Escape to come back";
+  function send(source: Window | null, id: unknown, kibo = "goto") {
+    fireEvent(window, new MessageEvent("message", { source, data: { kibo, id } }));
+  }
+
+  test("transitions draw arrows and only the entered frame can navigate to a known screen", async () => {
+    canvasReply = { ...mobile, edges: [{ from: "home", to: "menu" }, { from: "menu", to: "home" }] };
+    const { container } = render(<Panel blocks={[page]} />);
+    const home = await screen.findByTitle("home") as HTMLIFrameElement;
+    const menu = await screen.findByTitle("menu") as HTMLIFrameElement;
+    await waitFor(() => expect(container.querySelectorAll(".react-flow__edge-path").length).toBe(2));
+    const paths = [...container.querySelectorAll(".react-flow__edge-path")];
+    expect(paths.every(path => path.getAttribute("marker-end")?.includes("url("))).toBe(true);
+    expect(paths[0].getAttribute("d")).not.toBe(paths[1].getAttribute("d"));
+    send(home.contentWindow, "menu");
+    expect(container.querySelectorAll(".canvas-cover").length).toBe(2);
+    fireEvent.doubleClick(home.parentElement!.querySelector(".canvas-cover")!);
+    send(menu.contentWindow, "menu");
+    expect(home.hasAttribute("inert")).toBe(false);
+    send(home.contentWindow, { id: "menu" });
+    expect(!!container.querySelector(".prototype-preview-error")).toBe(false);
+    send(home.contentWindow, "absent");
+    expect(!!screen.queryByText("Frame “absent” was not found.")).toBe(true);
+    expect(home.hasAttribute("inert")).toBe(false);
+    send(home.contentWindow, "menu");
+    expect(!!screen.queryByText("Frame “absent” was not found.")).toBe(false);
+    expect(menu.hasAttribute("inert")).toBe(false);
+    expect(home.hasAttribute("inert")).toBe(true);
+  });
+
+  test("transitions bring an offscreen destination into view", async () => {
+    canvasReply = { ...mobile, frames: [frames[0], { ...frames[1], position: { x: 3100, y: 0 } }] };
+    const focused = tool("p", "present", { result: { result: "presented", version: 1, path: ".kibo-frame-home", focus: "home" } });
+    render(<Panel blocks={[focused]} />);
+    const home = await screen.findByTitle("home") as HTMLIFrameElement;
+    await waitFor(() => expect(!!screen.queryByTitle("menu")).toBe(false));
+    fireEvent.doubleClick(home.parentElement!.querySelector(".canvas-cover")!);
+    send(home.contentWindow, "menu");
+    await waitFor(() => expect(screen.queryByTitle("menu")?.hasAttribute("inert")).toBe(false));
+  });
+
+  // happy-dom has no native full screen. Keep the actual canvas, iframe
+  // windows, navigation and keyboard handlers and replace only that API.
+  async function fullscreen(host: HTMLElement, run: (leave: () => void) => Promise<void>) {
+    const descriptors = ["fullscreenElement", "exitFullscreen"].map(key => [key, Object.getOwnPropertyDescriptor(document, key)] as const);
+    let active: Element | null = null;
+    const leave = () => {
+      active = null;
+      fireEvent(document, new Event("fullscreenchange"));
+    };
+    Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => active });
+    Object.defineProperty(document, "exitFullscreen", { configurable: true, value: async () => leave() });
+    host.requestFullscreen = async () => { active = host; };
+    try {
+      await run(leave);
+    } finally {
+      for (const [key, descriptor] of descriptors) {
+        if (descriptor) Object.defineProperty(document, key, descriptor);
+        else Reflect.deleteProperty(document, key);
+      }
+    }
+  }
+
+  test("the player starts from the first or chosen screen, validates the sender, goes back and exits", async () => {
+    canvasReply = mobile;
+    const { result } = renderHook(() => usePrototypePreview("c", [page], false));
+    act(() => result.current.show(1));
+    const { container } = render(<PrototypePreview preview={result.current} chatId="c" onNotify={() => {}} />);
+    const host = container.querySelector(".canvas-player") as HTMLElement;
+    const current = () => host.querySelector("iframe")!;
+    const back = () => host.querySelector("[title=Back]") as HTMLButtonElement;
+    const menu = await screen.findByTitle("Play from menu");
+    const outsider = (screen.getByTitle("home") as HTMLIFrameElement).contentWindow;
+    await fullscreen(host, async leave => {
+      await act(async () => fireEvent.click(screen.getByTitle(playTitle)));
+      expect(current().title).toBe("home");
+      expect(current().src).toContain("/versions/1/.kibo-frame-home");
+      expect(!!host.querySelector(".canvas-status.light")).toBe(true);
+      expect(back().disabled).toBe(true);
+      send(outsider, "menu");
+      expect(current().title).toBe("home");
+      send(current().contentWindow, ["menu"]);
+      expect(!!host.querySelector("[role=alert]")).toBe(false);
+      fireEvent(window, new MessageEvent("message", { source: current().contentWindow, data: { kibo: "page-error", message: "runtime" } }));
+      expect(host.querySelector("[role=alert]")?.textContent).toBe("runtime");
+      send(current().contentWindow, "missing");
+      expect(host.querySelector("[role=alert]")?.textContent).toContain("missing");
+      expect(current().title).toBe("home");
+      send(current().contentWindow, "home");
+      expect(back().disabled).toBe(true);
+      send(current().contentWindow, "menu");
+      expect(current().title).toBe("menu");
+      expect(!host.querySelector("[role=alert]")).toBe(true);
+      expect(back().disabled).toBe(false);
+      fireEvent.click(back());
+      expect(current().title).toBe("home");
+      expect(back().disabled).toBe(true);
+      send(current().contentWindow, null, "frame-escape");
+      await waitFor(() => expect(!!current()).toBe(false));
+      await act(async () => fireEvent.click(menu));
+      expect(current().title).toBe("menu");
+      expect(back().disabled).toBe(true);
+      leave();
+      expect(!!current()).toBe(false);
+      await act(async () => fireEvent.click(menu));
+      fireEvent.keyDown(window, { code: "Escape" });
+      await waitFor(() => expect(!!current()).toBe(false));
+    });
+  });
+
+  test("web playback keeps the address bar and reports a refused request, slides have no screen navigation", async () => {
+    canvasReply = { ...mobile, kind: "web" };
+    const { result } = renderHook(() => usePrototypePreview("c", [page], false));
+    const notices: string[] = [];
+    const panel = () => <PrototypePreview preview={result.current} chatId="c" onNotify={message => notices.push(message)} />;
+    const { container, rerender } = render(panel());
+    const host = container.querySelector(".canvas-player") as HTMLElement;
+    await screen.findByTitle("Play from home");
+    host.requestFullscreen = () => Promise.reject(new Error("denied"));
+    await act(async () => fireEvent.click(screen.getByTitle(playTitle)));
+    expect(notices).toEqual(["Full screen was refused: denied"]);
+    expect(!!host.querySelector("iframe")).toBe(false);
+    await fullscreen(host, async () => {
+      await act(async () => fireEvent.click(screen.getByTitle(playTitle)));
+      expect(host.querySelector(".canvas-address")?.textContent).toBe("home");
+      await act(async () => fireEvent.click(screen.getByTitle("Exit full screen")));
+      expect(!!host.querySelector("iframe")).toBe(false);
+    });
+    canvasReply = { ...mobile, kind: "deck" };
+    act(() => result.current.refresh());
+    rerender(panel());
+    await waitFor(() => expect((screen.getByTitle(playTitle) as HTMLButtonElement).disabled).toBe(true));
+    expect(!!screen.queryByTitle("Play from home")).toBe(false);
+    const home = screen.getByTitle("home") as HTMLIFrameElement;
+    fireEvent.doubleClick(home.parentElement!.querySelector(".canvas-cover")!);
+    send(home.contentWindow, "menu");
+    expect(home.hasAttribute("inert")).toBe(false);
+  });
 });

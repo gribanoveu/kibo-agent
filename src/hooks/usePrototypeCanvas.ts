@@ -1,5 +1,6 @@
+import { usePrototypePlayer } from "./usePrototypePlayer";
 import { useEffect, useRef, useState } from "react";
-import { errorText } from "../lib/i18n";
+import { errorText, t } from "../lib/i18n";
 import { prototypeCanvas, savePrototypeLayout, type CanvasLayout, type PrototypeCanvas } from "../lib/prototype";
 import type { PrototypePreview } from "./usePrototypePreview";
 import { matches } from "../lib/shortcuts";
@@ -11,6 +12,9 @@ let saved = Promise.resolve();
 /** Mounted per chat and version. Keep the viewport while a new edit is inspected. */
 export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, onNotify: (message: string) => void) {
   const [canvas, setCanvas] = useState<PrototypeCanvas>();
+  const player = usePrototypePlayer(canvas, onNotify);
+  const [missing, setMissing] = useState<string>();
+  const [navigation, setNavigation] = useState<{ id: string }>();
   const [failure, setFailure] = useState<string>();
   const [inside, enter] = useState<string | null>(null);
   const [selected, select] = useState<string | null>(null);
@@ -33,6 +37,7 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
         const view = await prototypeCanvas(chatId, shown, path && title ? { path, title } : undefined);
         if (!current) return;
         setCanvas(view);
+        setMissing(undefined);
         setFailure(undefined);
         enter(id => view.frames.some(frame => frame.id === id) ? id : null);
       } catch (e) {
@@ -50,6 +55,16 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
       if (!sender) return;
       const [id] = sender;
       const data = event.data;
+      if (data?.kibo === "goto" && id === inside && !player.active && player.first && typeof data.id === "string") {
+        if (!revisions.has(data.id)) {
+          setMissing(t("ui.proto.play.missing", { id: data.id.slice(0, 251) }));
+          return;
+        }
+        setMissing(undefined);
+        select(data.id);
+        setNavigation({ id: data.id });
+        enter(data.id);
+      }
       if (data?.kibo === "frame-escape" && id === inside) enter(null);
       if (data?.kibo === "page-error" && typeof data.message === "string") {
         const message = id + " · " + data.message.slice(0, 500);
@@ -75,7 +90,7 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
       window.removeEventListener("keydown", close, true);
       window.removeEventListener("pointerdown", outside, true);
     };
-  }, [inside, canvas]);
+  }, [inside, canvas, player.active, player.first]);
 
   useEffect(() => setRuntime([]), [redraw]);
 
@@ -100,7 +115,7 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
   };
 
   return {
-    canvas, redraw, frames, inside, enter, selected, select, dragging, setDragging, moved, move,
-    errors: [...(failure ? [failure] : []), ...(canvas?.errors ?? []), ...runtime.map(error => error.message)],
+    canvas, player, navigation, redraw, frames, inside, enter, selected, select, dragging, setDragging, moved, move,
+    errors: [...(missing ? [missing] : []), ...(failure ? [failure] : []), ...(canvas?.errors ?? []), ...runtime.map(error => error.message)],
   };
 }

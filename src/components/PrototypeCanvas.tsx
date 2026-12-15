@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { Background, MiniMap, Panel, ReactFlow, useReactFlow, type Node, type NodeProps, type ReactFlowInstance } from "@xyflow/react";
-import { BatteryFull, GripHorizontal, Minus, Plus, Scan, Signal, Wifi, Wrench } from "lucide-react";
-import { usePrototypeCanvas } from "../hooks/usePrototypeCanvas";
+import { useEffect, useRef, useState, type PointerEvent, type Ref, type ReactNode } from "react";
+import { Background, MarkerType, Position, type Edge, MiniMap, Panel, ReactFlow, useReactFlow, type Node, type NodeProps, type ReactFlowInstance } from "@xyflow/react";
+import { ArrowLeft, Play, X, BatteryFull, GripHorizontal, Minus, Plus, Scan, Signal, Wifi, Wrench } from "lucide-react";
+import type { usePrototypeCanvas } from "../hooks/usePrototypeCanvas";
 import type { PrototypePreview } from "../hooks/usePrototypePreview";
 import { pageUrl, type PrototypeCanvas as Canvas } from "../lib/prototype";
 import { t } from "../lib/i18n";
@@ -60,45 +60,149 @@ function Screen({ id, data, positionAbsoluteX, positionAbsoluteY }: NodeProps<Fr
         <GripHorizontal size={16} />
         {kind === "deck" && <b>{index + 1}</b>}
         <span>{frame.title}</span>
+        {board.player.first && (
+          <button type="button" className="iconbtn" title={t("ui.proto.play.from", { title: frame.title })}
+            onPointerDown={e => e.stopPropagation()}
+            onClick={() => { board.enter(null); void board.player.start(id); }}>
+            <Play size={16} />
+          </button>
+        )}
       </div>
+      <Device kind={kind} frame={frame} url={url} redraw={redraw} live={live}
+        frameRef={el => { if (el) board.frames.current.set(id, el); else board.frames.current.delete(id); }}>
+        {!live && <div className="canvas-cover" title={t("ui.proto.canvas.enter")}
+          onClick={() => board.select(id)}
+          onDoubleClick={() => { board.select(id); board.enter(id); }} />}
+      </Device>
+    </div>
+  );
+}
+
+function Device({ kind, frame, url, redraw, live, frameRef, children }: {
+  kind: keyof typeof sizes;
+  frame: Canvas["frames"][number];
+  url: string;
+  redraw: string;
+  live: boolean;
+  frameRef: Ref<HTMLIFrameElement>;
+  children?: ReactNode;
+}) {
+  return (
+    <>
       {kind === "web" && <div className="canvas-address"><i /><i /><i /><span>{frame.title}</span></div>}
       <div className="canvas-screen">
-        <PrototypeFrame key={redraw} title={frame.title} src={url} inert={!live}
-          ref={el => { if (el) board.frames.current.set(id, el); else board.frames.current.delete(id); }} />
+        <PrototypeFrame key={redraw} title={frame.title} src={url} inert={!live} ref={frameRef} />
         {kind === "mobile" && (
           <div className={"canvas-status " + (frame.statusBar ?? "dark")} aria-hidden>
             <b>9:41</b><Signal size={17} /><Wifi size={18} /><BatteryFull size={24} />
             <i />
           </div>
         )}
-        {!live && <div className="canvas-cover" title={t("ui.proto.canvas.enter")}
-          onClick={() => board.select(id)}
-          onDoubleClick={() => { board.select(id); board.enter(id); }} />}
+        {children}
       </div>
+    </>
+  );
+}
+
+function dimensions(kind: keyof typeof sizes) {
+  const [width, height] = sizes[kind];
+  return { width, height: height + (kind === "web" ? 36 : 0) };
+}
+
+function Player({ chatId, board, preview }: Props) {
+  const { player, canvas } = board;
+  const { current, warning } = player;
+  const kind = canvas?.kind;
+  const stage = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+  useEffect(() => {
+    const area = stage.current;
+    if (!area || !kind || !current) return;
+    const { width, height } = dimensions(kind);
+    const fit = () => setScale(Math.min(area.clientWidth / width, area.clientHeight / height));
+    const observer = new ResizeObserver(fit);
+    observer.observe(area);
+    fit();
+    player.frame.current?.focus();
+    return () => observer.disconnect();
+  }, [kind, current, player.frame]);
+
+  return (
+    <div className="canvas-player" ref={player.host}>
+      {kind && current && (
+        <>
+          <div className="canvas-player-head">
+            <button type="button" className="iconbtn" title={t("ui.proto.play.back")} disabled={!player.canGoBack} onClick={player.back}>
+              <ArrowLeft size={16} />
+            </button>
+            <span>{current.title}</span>
+            <button type="button" className="iconbtn" title={t("ui.proto.play.exit")} onClick={player.stop}>
+              <X size={16} />
+            </button>
+          </div>
+          <div className="canvas-stage" ref={stage}>
+            <div className={"canvas-device " + kind} style={{ ...dimensions(kind), transform: "scale(" + scale + ")" }}>
+              <Device kind={kind} frame={current} frameRef={player.frame} live
+                url={pageUrl(chatId, preview.shown, current.path)}
+                redraw={[board.redraw, current.id, current.revision].join("/")} />
+            </div>
+          </div>
+          {warning && <div role="alert" className="prototype-preview-error">{warning}</div>}
+        </>
+      )}
     </div>
   );
+}
+
+// Offset incoming and outgoing arrows so both directions remain visible.
+function anchors(width: number, height: number): FrameNode["handles"] {
+  return (["source", "target"] as const).flatMap(type => {
+    const offset = type === "source" ? -18 : 18;
+    return [
+      { type, id: "left", position: Position.Left, x: 0, y: height / 2 - offset },
+      { type, id: "right", position: Position.Right, x: width, y: height / 2 + offset },
+      { type, id: "top", position: Position.Top, x: width / 2 - offset, y: 0 },
+      { type, id: "bottom", position: Position.Bottom, x: width / 2 + offset, y: height },
+    ];
+  });
+}
+
+function transitions(nodes: FrameNode[], edges: Canvas["edges"]): Edge[] {
+  const positions = new Map(nodes.map(node => [node.id, node.position]));
+  return edges.flatMap(({ from, to }) => {
+    const a = positions.get(from);
+    const b = positions.get(to);
+    if (!a || !b) return [];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const [sourceHandle, targetHandle] = from === to ? ["right", "right"]
+      : Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? ["right", "left"] : ["left", "right"])
+      : dy > 0 ? ["bottom", "top"] : ["top", "bottom"];
+    return [{
+      id: from + ":" + to, source: from, target: to, sourceHandle, targetHandle,
+      type: "smoothstep", markerEnd: { type: MarkerType.ArrowClosed, color: "var(--accent)" },
+    }];
+  });
 }
 
 const nodeTypes = { frame: Screen };
 const fit = { padding: 0.18, maxZoom: 1 };
 
-type Props = { chatId: string; preview: PrototypePreview; onNotify: (message: string) => void };
+type Props = { chatId: string; preview: PrototypePreview; board: Board };
 
-export function PrototypeCanvas({ chatId, preview, onNotify }: Props) {
-  const board = usePrototypeCanvas(chatId, preview, onNotify);
+export function PrototypeCanvas({ chatId, preview, board }: Props) {
   const { canvas, errors, inside } = board;
   const [flow, setFlow] = useState<ReactFlowInstance<FrameNode>>();
   const { shown, activity, page } = preview;
   const kind = canvas?.kind;
   const focus = page?.focus;
   const nodes: FrameNode[] = kind && canvas ? canvas.frames.map((frame, index) => {
-    const [width, viewportHeight] = sizes[kind];
-    const height = viewportHeight + (kind === "web" ? 36 : 0);
+    const { width, height } = dimensions(kind);
     const working = shown === null && frame.modules.some(path => activity.working.has(path));
     return {
       id: frame.id, type: "frame", width, height,
       // Known bounds let React Flow cull offscreen iframes without mounting them to measure.
-      measured: { width, height }, handles: [],
+      measured: { width, height }, handles: anchors(width, height),
       dragging: board.dragging === frame.id,
       position: Object.prototype.hasOwnProperty.call(board.moved, frame.id) ? board.moved[frame.id] : frame.position,
       data: {
@@ -108,19 +212,25 @@ export function PrototypeCanvas({ chatId, preview, onNotify }: Props) {
       },
     };
   }) : [];
+  const playerEdges = board.player.first ? transitions(nodes, canvas?.edges ?? []) : [];
   const group = JSON.stringify(nodes.map(n => n.id));
   useEffect(() => {
     if (!flow || !kind) return;
     const target = focus && flow.getNode(focus);
     void flow.fitView({ ...fit, nodes: target ? [target] : undefined });
   }, [flow, group, kind, focus, page?.version]);
+  useEffect(() => {
+    if (!flow || !board.navigation) return;
+    void flow.fitView({ ...fit, nodes: [board.navigation] });
+  }, [flow, board.navigation]);
 
   return (
     <>
+      <Player board={board} chatId={chatId} preview={preview} />
       <div className="prototype-canvas">
         {!canvas && !errors.length && <p className="prototype-preview-empty">{t("ui.proto.canvas.loading")}</p>}
         {nodes.length > 0 && (
-          <ReactFlow<FrameNode> nodes={nodes} nodeTypes={nodeTypes} onInit={setFlow}
+          <ReactFlow<FrameNode> nodes={nodes} edges={playerEdges} edgesFocusable={false} nodeTypes={nodeTypes} onInit={setFlow}
             fitView fitViewOptions={fit} minZoom={0.01} maxZoom={3} onlyRenderVisibleElements
             nodesDraggable={false} nodesConnectable={false} nodesFocusable={false} elementsSelectable={false}
             zoomOnDoubleClick={false} deleteKeyCode={null} panActivationKeyCode={null}

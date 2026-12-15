@@ -4,6 +4,7 @@ import { Dropdown } from "./Dropdown";
 import { PrototypeAssets } from "./PrototypeAssets";
 import { PrototypeFrame } from "./PrototypeFrame";
 import { PrototypeCanvas } from "./PrototypeCanvas";
+import { usePrototypeCanvas } from "../hooks/usePrototypeCanvas";
 import type { PrototypePreview as Preview } from "../hooks/usePrototypePreview";
 import { pickSavePath } from "../lib/dialog";
 import { exportPrototype, pointedOf, revealPrototype } from "../lib/prototype";
@@ -27,8 +28,20 @@ const NOW = "now";
  * What goes wrong on the page arrives as a message (`prototype_protocol`'s
  * reporter) and is listed under it, to hand to the model.
  */
-export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props) {
-  const canvas = /^\.kibo-frame-[a-zA-Z0-9_-]+$/.test(preview.page?.path ?? "");
+export function PrototypePreview(props: Props) {
+  const { preview, chatId } = props;
+  if (/^\.kibo-frame-[a-zA-Z0-9_-]+$/.test(preview.page?.path ?? "")) {
+    return <CanvasPanel key={JSON.stringify([chatId, preview.shown])} {...props} />;
+  }
+  return <PreviewPanel {...props} />;
+}
+
+function CanvasPanel(props: Props) {
+  const canvas = usePrototypeCanvas(props.chatId, props.preview, props.onNotify);
+  return <PreviewPanel {...props} canvas={canvas} />;
+}
+
+function PreviewPanel({ preview, chatId, onNotify, onRestore, canvas }: Props & { canvas?: ReturnType<typeof usePrototypeCanvas> }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [errors, setErrors] = useState<string[]>([]);
   // The pointer is on in the page: the next click there names an element.
@@ -40,6 +53,7 @@ export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props
   // Each drawing of the page reports its own; a frame drawn anew starts clean,
   // its pointer off.
   useEffect(() => {
+    if (canvas) return;
     setErrors([]);
     setPicking(false);
     const heard = (e: MessageEvent) => {
@@ -81,6 +95,11 @@ export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props
   // frame itself goes full screen — the page's origin is not the panel's to
   // reach — and is focused, so the deck's keys turn its slides; Escape ends it.
   const play = () => {
+    if (canvas) {
+      canvas.enter(null);
+      void canvas.player.start();
+      return;
+    }
     const page = frame.current;
     page?.requestFullscreen().then(
       () => page.focus(),
@@ -152,13 +171,13 @@ export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props
           <Images size={13} />
           {(preview.assets?.assets.length ?? 0) > 0 && <span>{preview.assets?.assets.length}</span>}
         </button>
-        <button type="button" className="iconbtn" title={t("ui.proto.play")} disabled={!preview.url || canvas} onClick={play}>
+        <button type="button" className="iconbtn" title={t("ui.proto.play")} disabled={canvas ? !canvas.player.first : !preview.url} onClick={play}>
           <Play size={13} />
         </button>
         <button type="button" className="iconbtn" title={t("ui.proto.reload")} onClick={preview.refresh}>
           <RotateCw size={13} />
         </button>
-        <button type="button" className="iconbtn" title={t("ui.proto.save")} disabled={canvas} onClick={saveAs}>
+        <button type="button" className="iconbtn" title={t("ui.proto.save")} disabled={!!canvas} onClick={saveAs}>
           <Download size={13} />
         </button>
         <button
@@ -184,7 +203,7 @@ export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props
       </div>
       {!preview.url && <p className="prototype-preview-empty">{t("ui.proto.empty")}</p>}
       {canvas ? (
-        <PrototypeCanvas key={JSON.stringify([chatId, preview.shown])} preview={preview} chatId={chatId} onNotify={onNotify} />
+        <PrototypeCanvas board={canvas} preview={preview} chatId={chatId} />
       ) : preview.url && (
         <PrototypeFrame key={preview.key} ref={frame} className="prototype-preview-frame" title={t("ui.proto.frame")} src={preview.url} />
       )}

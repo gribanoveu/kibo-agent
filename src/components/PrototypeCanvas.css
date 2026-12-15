@@ -125,3 +125,49 @@
   font-size: var(--fs-sm);
   cursor: pointer;
 }
+
+.prototype-canvas .react-flow {
+  --xy-edge-stroke: var(--accent);
+  --xy-edge-stroke-width: 2;
+}
+.canvas-grip .iconbtn {
+  margin-left: auto;
+  color: var(--accent);
+}
+.canvas-player { position: absolute; width: 0; height: 0; overflow: hidden; }
+.canvas-player:fullscreen {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  padding: 12px;
+  background: var(--bg-window);
+  color: var(--text);
+}
+.canvas-player-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  font-size: var(--fs-lg);
+}
+.canvas-player-head span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.canvas-stage {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.canvas-stage .canvas-device { flex: none; }
+.canvas-player .prototype-preview-error {
+  max-height: 20%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
