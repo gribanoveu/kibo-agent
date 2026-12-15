@@ -37,7 +37,7 @@ test("a slide forwards navigation keys, leaving fields and shortcuts alone", () 
   });
   frame.querySelector("input")!.dispatchEvent(key("ArrowLeft"));
   frame.querySelector("button")!.dispatchEvent(key(" "));
-  for (const modifier of ["metaKey", "altKey", "ctrlKey"]) {
+  for (const modifier of ["metaKey", "altKey", "ctrlKey", "shiftKey"]) {
     frame.dispatchEvent(key("ArrowRight", { [modifier]: true }));
   }
   const handled = key("Escape");

@@ -9,7 +9,7 @@ export function connectFrame(frame, deck) {
       send({ kibo: "frame-escape" });
       return;
     }
-    if (!deck || event.target.isContentEditable ||
+    if (!deck || event.shiftKey || event.target.isContentEditable ||
         event.target.closest?.("input,textarea,select,button")) return;
     if (["ArrowLeft", "ArrowRight", " "].includes(event.key)) {
       event.preventDefault();

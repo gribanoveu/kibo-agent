@@ -847,10 +847,12 @@ describe("prototype canvas", () => {
     expect(menu.hasAttribute("inert")).toBe(true);
     fireEvent.click(buttons("Next slide")[0]);
     expect(menu.hasAttribute("inert")).toBe(false);
+    expect(document.activeElement === menu).toBe(true);
     expect(menu.closest(".chosen") !== null).toBe(true);
     slide(menu.contentWindow, " ");
     expect(menu.hasAttribute("inert")).toBe(false);
     slide(menu.contentWindow, "ArrowLeft");
+    expect(document.activeElement === home).toBe(true);
     expect(home.hasAttribute("inert")).toBe(false);
     slide(home.contentWindow, ["ArrowRight"]);
     expect(home.hasAttribute("inert")).toBe(false);
@@ -893,6 +895,7 @@ describe("prototype canvas", () => {
       slide(old, "ArrowLeft");
       expect(!!host.querySelector("[role=alert]")).toBe(false);
       expect(current().title).toBe("home");
+      expect(document.activeElement === current()).toBe(true);
       expect(prev().disabled).toBe(true);
       slide(old, " ");
       slide(current().contentWindow, "Enter");
