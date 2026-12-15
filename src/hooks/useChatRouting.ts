@@ -177,7 +177,7 @@ export function useChatRouting({
     const id = agent.chatId;
     if (!id) return;
     try {
-      const path = await moveChatToWorktree(id);
+      const path = await moveChatToWorktree(id, offer.base);
       setPendingChat({ id, path });
       // The worktree opens beside the folder: the neighbouring chat keeps its
       // running processes, terminals and checkout.

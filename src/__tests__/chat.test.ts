@@ -185,10 +185,14 @@ describe("saved chats", () => {
     expect(summary.title).toBe("fix the parser");
   });
 
-  test("a chat moves to its worktree by id", async () => {
+  test("a chat moves to its worktree by id, from the base named or from its own branch", async () => {
     invokeResult = "/tmp/worktree";
     await savedChats.moveChatToWorktree("c1");
-    expect(calls).toEqual([{ command: "chat_move_to_worktree", args: { id: "c1" } }]);
+    await savedChats.moveChatToWorktree("c1", "main");
+    expect(calls).toEqual([
+      { command: "chat_move_to_worktree", args: { id: "c1", base: null } },
+      { command: "chat_move_to_worktree", args: { id: "c1", base: "main" } },
+    ]);
   });
 
   test("a chat is loaded by id", async () => {

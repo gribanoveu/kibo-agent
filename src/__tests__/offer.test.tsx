@@ -32,6 +32,16 @@ describe("an offer is an offer call the backend accepted", () => {
     expect(offerOf(offer("review", " the lock "))).toEqual({ kind: "review", reason: "the lock" });
   });
 
+  /// A worktree offer may name the branch the new worktree starts from;
+  /// without one (or with a blank) the move starts from the chat's branch.
+  test("a worktree offer carries the base it starts from", () => {
+    const withBase: Tool = { ...offer("worktree", "own place"), arguments: JSON.stringify({ kind: "worktree", reason: "own place", base: " main ", text: "" }) };
+    expect(offerOf(withBase)).toEqual({ kind: "worktree", reason: "own place", base: "main" });
+    expect(offerOf(offer("worktree", "own place"))).toEqual({ kind: "worktree", reason: "own place" });
+    const blank: Tool = { ...offer("worktree", "own place"), arguments: JSON.stringify({ kind: "worktree", reason: "own place", base: "  " }) };
+    expect(offerOf(blank)).toEqual({ kind: "worktree", reason: "own place" });
+  });
+
   /// Refused, unfinished, or another tool: a step of the work, not a button.
   test("a refused, unfinished or other call is none", () => {
     expect(offerOf(offer("commit", "x", { status: "failed", result: undefined, error: "nothing to commit" }))).toBeNull();

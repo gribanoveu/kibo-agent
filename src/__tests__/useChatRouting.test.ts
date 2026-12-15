@@ -10,13 +10,14 @@ import { STAY } from "../hooks/useSidebarActions";
 // its bindings in place.
 const realSavedChats = { ...(await import("../lib/savedChats")) };
 const realDialog = { ...(await import("../lib/dialog")) };
-const moved = { path: "/repo-wt", fail: null as string | null };
+const moved = { path: "/repo-wt", fail: null as string | null, calls: [] as [string, string | undefined][] };
 const exported: [string, string][] = [];
 const exportFail = { value: null as string | null };
 const savePath = { value: "/tmp/chat.md" as string | null };
 mock.module("../lib/savedChats", () => ({
   ...realSavedChats,
-  moveChatToWorktree: async (_id: string) => {
+  moveChatToWorktree: async (id: string, base?: string) => {
+    moved.calls.push([id, base]);
     if (moved.fail) throw new Error(moved.fail);
     return moved.path;
   },
@@ -314,6 +315,11 @@ describe("the offers after an answer", () => {
     const { result } = setup();
     await act(async () => result.current.pickOffer({ kind: "worktree", reason: "why" }));
     expect(result.current.pendingChat).toEqual({ id: "c1", path: "/repo-wt" });
+    expect(moved.calls).toEqual([["c1", undefined]]);
+    // The base the offer named goes with the press: the move starts there.
+    const fromMain = setup();
+    await act(async () => fromMain.result.current.pickOffer({ kind: "worktree", reason: "why", base: "main" }));
+    expect(moved.calls.at(-1)).toEqual(["c1", "main"]);
     const refused = setup({ openAnswer: false });
     await act(async () => refused.result.current.pickOffer({ kind: "worktree", reason: "why" }));
     expect(refused.result.current.pendingChat).toBeNull();
