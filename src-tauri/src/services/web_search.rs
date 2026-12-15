@@ -71,7 +71,7 @@ pub fn web_for(place: WebSearchPlace, embeddings: &Arc<dyn EmbeddingProvider>) -
 /// tools then tell the model where the user adds one. Apart from `web_for`:
 /// Settings → Web search does not decide it.
 pub fn deepseek_for(features: &Features, embeddings: &Arc<dyn EmbeddingProvider>) -> Option<Web> {
-    if !features.is_on(Feature::DeepseekSearch) {
+    if !features.is_on(Feature::DeepseekApi) {
         return None;
     }
     let settings = settings_store::load().ok()?.llm;
@@ -150,7 +150,7 @@ mod tests {
             })
             .unwrap();
             llm_credentials_store::save_api_key("gateway", "sk-gateway").unwrap();
-            let on = Features::from_settings(&[("deepseek-search".to_string(), true)].into());
+            let on = Features::from_settings(&[("deepseek-api".to_string(), true)].into());
 
             assert!(deepseek_for(&on, &model).is_none(), "the gateway's key is not DeepSeek's");
             llm_credentials_store::save_api_key("deepseek", "sk-ds").unwrap();

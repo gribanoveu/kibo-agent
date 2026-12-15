@@ -18,8 +18,7 @@ use super::tools::ToolName;
 #[serde(rename_all = "camelCase")]
 pub enum Feature {
     Board,
-    ProviderBalance,
-    DeepseekSearch,
+    DeepseekApi,
     MeetingNotes,
     VoiceMemory,
     Mongodb,
@@ -51,10 +50,16 @@ pub struct Manifest {
     pub tools: &'static [ToolName],
     /// Its file or folder under the app directory, which "Delete data" removes.
     pub data: Option<&'static str>,
+    /// Id of the feature whose panel carries this one as a switch: not a
+    /// card of its own in the Catalog. `None` for a feature of its own.
+    pub within: Option<&'static str>,
+    /// Ids this feature had or absorbed before: when its own id is not chosen,
+    /// a `true` under one of these turns it on — a choice survives a merge.
+    pub legacy_ids: &'static [&'static str],
 }
 
 impl Feature {
-    pub const ALL: &'static [Feature] = &[Feature::Board, Feature::ProviderBalance, Feature::DeepseekSearch, Feature::MeetingNotes, Feature::VoiceMemory, Feature::Mongodb, Feature::HttpClient, Feature::VoiceInput, Feature::LayoutCorrection, Feature::PullRequests];
+    pub const ALL: &'static [Feature] = &[Feature::Board, Feature::DeepseekApi, Feature::MeetingNotes, Feature::VoiceMemory, Feature::Mongodb, Feature::HttpClient, Feature::VoiceInput, Feature::LayoutCorrection, Feature::PullRequests];
 
     pub fn manifest(self) -> Manifest {
         match self {
@@ -67,26 +72,22 @@ impl Feature {
                 enabled_by_default: true,
                 tools: &[ToolName::Board],
                 data: Some("board.db"),
+                within: None,
+                legacy_ids: &[],
             },
-            Feature::ProviderBalance => Manifest {
-                id: "provider-balance",
-                name: "Provider balance",
-                summary: "What is left on the DeepSeek account, beside the model under the message box.",
-                description: "What is left on the account, beside the model under the message box — for DeepSeek, \
-                    known by its address api.deepseek.com. Read again after each answer.",
-                enabled_by_default: false,
-                tools: &[],
-                data: None,
-            },
-            Feature::DeepseekSearch => Manifest {
-                id: "deepseek-search",
-                name: "DeepSeek search",
-                summary: "DeepSeek's own web search and page reader, as two tools for the model.",
-                description: "Two tools for the model, deepseekSearch and deepseekFetch: DeepSeek's own web search and page reader, \
-                    paid from the DeepSeek account set up in Settings → Models. Apart from the web search chosen in Settings.",
+            Feature::DeepseekApi => Manifest {
+                id: "deepseek-api",
+                name: "DeepSeek API",
+                summary: "What is left on the DeepSeek account, and DeepSeek's own web search and page reader.",
+                description: "For the provider on api.deepseek.com: what is left on the account, beside the model under the message box, \
+                    read again after each answer — and two tools for the model, deepseekSearch and deepseekFetch, DeepSeek's own \
+                    web search and page reader, paid from the DeepSeek account set up in Settings → Models. Apart from the web \
+                    search chosen in Settings.",
                 enabled_by_default: false,
                 tools: &[ToolName::DeepseekSearch, ToolName::DeepseekFetch],
                 data: None,
+                within: None,
+                legacy_ids: &["provider-balance", "deepseek-search"],
             },
             Feature::MeetingNotes => Manifest {
                 id: "meeting-notes",
@@ -99,18 +100,22 @@ impl Feature {
                 enabled_by_default: false,
                 tools: &[],
                 data: Some("meetings"),
+                within: None,
+                legacy_ids: &[],
             },
             Feature::VoiceMemory => Manifest {
                 id: "voice-memory",
-                name: "Voice memory",
+                name: "Remember voices",
                 summary: "A speaker you name once is named by voice in the next meeting.",
-                description: "With Meeting notes: a speaker you name on the Meetings page is named by voice in the next meeting. \
+                description: "A speaker you name on the Meetings page is named by voice in the next meeting. \
                     It keeps a voice print of each speaker who said 20 seconds and 20 words or more in phrases in a meeting — \
                     biometric data about the people on your calls, so have their consent. Kept on this computer only; \
                     Delete data removes every print.",
                 enabled_by_default: false,
                 tools: &[],
                 data: Some("voices.json"),
+                within: Some("meeting-notes"),
+                legacy_ids: &[],
             },
             Feature::Mongodb => Manifest {
                 id: "mongodb",
@@ -125,6 +130,8 @@ impl Feature {
                 enabled_by_default: false,
                 tools: &[ToolName::Mongo],
                 data: Some("mongo_connections.enc"),
+                within: None,
+                legacy_ids: &[],
             },
             Feature::HttpClient => Manifest {
                 id: "http-client",
@@ -138,6 +145,8 @@ impl Feature {
                 enabled_by_default: false,
                 tools: &[ToolName::HttpEnvironment, ToolName::HttpSend, ToolName::HttpReadRequest, ToolName::HttpSaveRequest, ToolName::HttpDraftScript],
                 data: Some("http"),
+                within: None,
+                legacy_ids: &[],
             },
             Feature::VoiceInput => Manifest {
                 id: "voice-input",
@@ -148,6 +157,8 @@ impl Feature {
                 enabled_by_default: false,
                 tools: &[],
                 data: None,
+                within: None,
+                legacy_ids: &[],
             },
             Feature::LayoutCorrection => Manifest {
                 id: "layout-correction",
@@ -158,6 +169,8 @@ impl Feature {
                 enabled_by_default: true,
                 tools: &[],
                 data: None,
+                within: None,
+                legacy_ids: &[],
             },
             Feature::PullRequests => Manifest {
                 id: "pull-requests",
@@ -173,6 +186,8 @@ impl Feature {
                 enabled_by_default: true,
                 tools: &[ToolName::PullRequestStatus, ToolName::PullRequestCreate],
                 data: Some("code_hosts.enc"),
+                within: None,
+                legacy_ids: &[],
             },
         }
     }
@@ -205,7 +220,10 @@ impl Features {
             .copied()
             .filter(|f| {
                 let manifest = f.manifest();
-                chosen.get(manifest.id).copied().unwrap_or(manifest.enabled_by_default)
+                chosen.get(manifest.id).copied().unwrap_or_else(|| {
+                    // A choice made under an id the feature used to have still counts.
+                    manifest.legacy_ids.iter().any(|id| chosen.get(*id) == Some(&true)) || manifest.enabled_by_default
+                })
             })
             .collect();
         Self { on, tools_off: Vec::new() }
@@ -252,7 +270,21 @@ mod tests {
     #[test]
     fn the_ids_are_the_ones_the_window_knows() {
         let ids: Vec<&str> = Feature::ALL.iter().map(|f| f.manifest().id).collect();
-        assert_eq!(ids, ["board", "provider-balance", "deepseek-search", "meeting-notes", "voice-memory", "mongodb", "http-client", "voice-input", "layout-correction", "pull-requests"]);
+        assert_eq!(ids, ["board", "deepseek-api", "meeting-notes", "voice-memory", "mongodb", "http-client", "voice-input", "layout-correction", "pull-requests"]);
+    }
+
+    /// A feature that is a setting of another names one that is a card itself.
+    #[test]
+    fn a_nested_feature_names_a_top_level_feature() {
+        for &feature in Feature::ALL {
+            let m = feature.manifest();
+            if let Some(parent) = m.within {
+                let parent = Feature::from_id(parent).unwrap_or_else(|| panic!("{}: no feature {parent}", m.id)).manifest();
+                assert!(parent.within.is_none(), "{}: {} is nested itself", m.id, parent.id);
+            }
+        }
+        assert_eq!(Feature::VoiceMemory.manifest().within, Some("meeting-notes"));
+        assert_eq!(Feature::MeetingNotes.manifest().within, None);
     }
 
     #[test]
@@ -280,8 +312,7 @@ mod tests {
         let chosen = |pairs: &[(&str, bool)]| pairs.iter().map(|(k, v)| (k.to_string(), *v)).collect::<BTreeMap<_, _>>();
         // On until the user says otherwise, decided 2026-11-24.
         assert!(Features::from_settings(&chosen(&[])).is_on(Feature::Board), "the board is on until chosen");
-        assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::ProviderBalance), "a live call per answer, off until chosen");
-        assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::DeepseekSearch), "paid per call, off until chosen");
+        assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::DeepseekApi), "a live call and paid search, off until chosen");
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::MeetingNotes), "experimental, off until chosen");
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::VoiceMemory), "voice prints, off until chosen");
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::Mongodb), "a network client, off until chosen");
@@ -293,6 +324,18 @@ mod tests {
         assert!(!Features::from_settings(&chosen(&[("pull-requests", false)])).is_on(Feature::PullRequests));
         // An id from another build changes nothing here: no more than no choice at all.
         assert_eq!(Features::from_settings(&chosen(&[("timer", true)])), Features::from_settings(&chosen(&[])));
+    }
+
+    /// DeepSeek's two features became one: a choice made under either old id
+    /// turns it on, and a choice made under the new one wins over both.
+    #[test]
+    fn a_choice_under_a_retired_id_still_counts() {
+        let chosen = |pairs: &[(&str, bool)]| pairs.iter().map(|(k, v)| (k.to_string(), *v)).collect::<BTreeMap<_, _>>();
+        for old in ["provider-balance", "deepseek-search"] {
+            assert!(Features::from_settings(&chosen(&[(old, true)])).is_on(Feature::DeepseekApi), "{old}");
+        }
+        assert!(!Features::from_settings(&chosen(&[("provider-balance", false), ("deepseek-search", false)])).is_on(Feature::DeepseekApi));
+        assert!(!Features::from_settings(&chosen(&[("deepseek-search", true), ("deepseek-api", false)])).is_on(Feature::DeepseekApi), "the new choice wins");
     }
 
     #[test]

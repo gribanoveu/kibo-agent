@@ -2,7 +2,7 @@ import { useState, type ComponentType, type KeyboardEvent } from "react";
 import { DeepSeekIcon } from "./DeepSeekIcon";
 import { MongoIcon } from "./MongoIcon";
 import { Steps } from "./Steps";
-import { ArrowRight, AudioLines, BookOpen, Check, GitPullRequest, Keyboard, Loader2, Mic, Plug, Plus, Puzzle, RefreshCw, Search, Sparkles, SquareKanban, SquareSlash, Store, Users, Webhook, X, type LucideIcon } from "lucide-react";
+import { ArrowRight, AudioLines, BookOpen, Check, GitPullRequest, Keyboard, Loader2, Mic, Plug, Plus, Puzzle, RefreshCw, Search, Sparkles, SquareKanban, SquareSlash, Store, Webhook, X, type LucideIcon } from "lucide-react";
 import { Markdown } from "./Markdown";
 import { DiffView } from "./DiffView";
 import { Modal } from "./Modal";
@@ -43,10 +43,8 @@ const SHEET_TABS = [
 /** A feature's icon, by its id; one without its own gets the generic piece. */
 const FEATURE_ICONS: Record<string, ComponentType<{ size?: number }>> = {
   board: SquareKanban,
-  "provider-balance": DeepSeekIcon,
-  "deepseek-search": DeepSeekIcon,
+  "deepseek-api": DeepSeekIcon,
   "meeting-notes": AudioLines,
-  "voice-memory": Users,
   mongodb: MongoIcon,
   "voice-input": Mic,
   "layout-correction": Keyboard,
@@ -365,6 +363,7 @@ function FeatureCard({ feature, selected, onOpen, onTurnOn }: { feature: Feature
 /** What turning a feature on gives the model and the window, and where its data is. */
 function FeatureDetails({
   feature,
+  children = [],
   error,
   onSet,
   onSetTools,
@@ -373,14 +372,17 @@ function FeatureDetails({
   onClose,
 }: {
   feature: FeatureView;
+  /** The features that are settings of this one (`within`): their switches live here. */
+  children?: FeatureView[];
   error: string | null;
-  onSet: (on: boolean) => void;
+  onSet: (id: string, on: boolean) => void;
   onSetTools: (on: boolean) => void;
   onSetLayoutSwitch: (on: boolean) => void;
-  onDeleteData: () => void;
+  onDeleteData: (id: string) => void;
   onClose: () => void;
 }) {
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const confirmingFeature = [feature, ...children].find((one) => one.id === confirming) ?? null;
   const words = featureText(feature);
   // Settings first: turning a feature on is what most openings are about.
   const [tab, setTab] = useState<(typeof SHEET_TABS)[number]["value"]>("settings");
@@ -414,7 +416,7 @@ function FeatureDetails({
               named for the opposite of the state made the reader work out which it was. */}
           <label className="catalog-detail-switch">
             <span>{t("ui.feature.enabled")}</span>
-            <Switch label={t("ui.feature.enabled.aria", { name: words.name })} on={feature.on} onChange={onSet} />
+            <Switch label={t("ui.feature.enabled.aria", { name: words.name })} on={feature.on} onChange={(on) => onSet(feature.id, on)} />
           </label>
           {feature.tools.length > 0 && (
             <p className="catalog-detail-note">
@@ -430,9 +432,29 @@ function FeatureDetails({
                   : t("ui.feature.on.no_tools")}
             </p>
           )}
+          {/* A setting of the feature: a switch here rather than a card of its own in the Catalog. */}
+          {children.map((child) => {
+            const childWords = featureText(child);
+            return (
+              <div key={child.id}>
+                <label className="catalog-detail-switch">
+                  <span>{childWords.name}</span>
+                  <Switch label={childWords.name} on={child.on} onChange={(on) => onSet(child.id, on)} />
+                </label>
+                <p className="catalog-detail-note">{childWords.description}</p>
+                {!child.on && child.hasData && (
+                  <div className="catalog-detail-actions">
+                    <button type="button" className="btn btn-ghost" onClick={() => setConfirming(child.id)}>
+                      {t("ui.feature.delete_data.named", { name: childWords.name })}
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
           {!feature.on && feature.hasData && (
             <div className="catalog-detail-actions">
-              <button type="button" className="btn btn-ghost" onClick={() => setConfirming(true)}>
+              <button type="button" className="btn btn-ghost" onClick={() => setConfirming(feature.id)}>
                 {t("ui.feature.delete_data")}
               </button>
             </div>
@@ -495,20 +517,21 @@ function FeatureDetails({
       )}
 
       <Modal
-        title={t("ui.feature.delete_data.confirm", { name: words.name })}
-        open={confirming}
-        onClose={() => setConfirming(false)}
+        title={t("ui.feature.delete_data.confirm", { name: confirmingFeature ? featureText(confirmingFeature).name : "" })}
+        open={confirmingFeature !== null}
+        onClose={() => setConfirming(null)}
         footer={
           <>
-            <button type="button" className="btn btn-ghost" onClick={() => setConfirming(false)}>
+            <button type="button" className="btn btn-ghost" onClick={() => setConfirming(null)}>
               {t("ui.catalog.cancel")}
             </button>
             <button
               type="button"
               className="btn btn-primary"
               onClick={() => {
-                setConfirming(false);
-                onDeleteData();
+                const id = confirming;
+                setConfirming(null);
+                if (id !== null) onDeleteData(id);
               }}
             >
               {t("ui.feature.delete")}
@@ -517,7 +540,7 @@ function FeatureDetails({
         }
       >
         <p className="catalog-detail-confirm">
-          {t("ui.feature.delete_data.note", { data: feature.data ?? "" })}
+          {t("ui.feature.delete_data.note", { data: confirmingFeature?.data ?? "" })}
         </p>
       </Modal>
     </PageSheet>
@@ -790,7 +813,8 @@ export function CatalogPage() {
 
   const entries: Entry[] = (sources ?? []).flatMap((source) => source.items.map((item) => ({ item, source: source.url })));
   const found = entries.filter((entry) => matches(entry, query));
-  const featuresFound = tab === "all" || tab === "features" ? features.features.filter((f) => featureMatches(f, query)) : [];
+  // A feature with `within` is a switch in another feature's panel, not a card of its own.
+  const featuresFound = tab === "all" || tab === "features" ? features.features.filter((f) => !f.within && featureMatches(f, query)) : [];
   const shownFeature = features.features.find((f) => f.id === openFeature) ?? null;
   const sections = KINDS.filter(({ kind }) => tab === "all" || tab === kind)
     .map((k) => ({ ...k, entries: found.filter(({ item }) => item.kind === k.kind) }))
@@ -836,11 +860,12 @@ export function CatalogPage() {
           <FeatureDetails
             key={shownFeature.id}
             feature={shownFeature}
+            children={features.features.filter((f) => f.within === shownFeature.id)}
             error={features.error}
-            onSet={(on) => void features.set(shownFeature.id, on)}
+            onSet={(id, on) => void features.set(id, on)}
             onSetTools={(on) => void features.setTools(shownFeature.id, on)}
             onSetLayoutSwitch={(on) => void features.setLayoutSwitch(on)}
-            onDeleteData={() => void features.deleteData(shownFeature.id)}
+            onDeleteData={(id) => void features.deleteData(id)}
             onClose={() => setOpenFeature(null)}
           />
         ) : (

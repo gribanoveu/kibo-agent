@@ -20,7 +20,7 @@ const settings = (providers: ProviderView[] = []): LlmSettings => ({
   keyStore: "file",
 });
 
-const feature = (id: string, name: string, on: boolean, defaultOn: boolean): FeatureView => ({
+const feature = (id: string, name: string, on: boolean, defaultOn: boolean, within: string | null = null): FeatureView => ({
   id,
   name,
   description: `${name} in a sentence or two`,
@@ -34,14 +34,15 @@ const feature = (id: string, name: string, on: boolean, defaultOn: boolean): Fea
   places: [],
   data: null,
   hasData: false,
+  within,
 });
 
 const extras = (over: Partial<Parameters<typeof Onboarding>[0]["features"]> = {}) => ({
   list: [
-    feature("provider-balance", "Provider balance", false, false),
-    feature("deepseek-search", "DeepSeek search", false, false),
+    feature("deepseek-api", "DeepSeek API", false, false),
     feature("meeting-notes", "Meeting notes", false, false),
-    feature("voice-memory", "Voice memory", false, false),
+    // A setting inside Meeting notes (`within`), not a card of its own.
+    feature("voice-memory", "Remember voices", false, false, "meeting-notes"),
     feature("mongodb", "MongoDB", false, false),
     feature("voice-input", "Voice input", false, false),
     // On by default: the app's normal surface, not an extra to ask about.
@@ -659,20 +660,19 @@ describe("the extras", () => {
     expect(screen.queryByText("Meeting notes in one line")).toBeNull();
     // Board is on by default: the app's normal surface, not an extra to ask about.
     expect(screen.queryByRole("button", { name: /Board/ })).toBeNull();
-    // Voice prints of other people are consented to in the Catalog, not here.
-    expect(screen.queryByRole("button", { name: /Voice memory/ })).toBeNull();
+    // Voice prints of other people are consented to in the Catalog, inside Meeting notes, not here.
+    expect(screen.queryByRole("button", { name: /Remember voices/ })).toBeNull();
     // The connection page is kept for the way back, not drawn over this one.
     expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
   });
 
-  test("a provider that is not DeepSeek is not offered DeepSeek's two", async () => {
+  test("a provider that is not DeepSeek is not offered DeepSeek API", async () => {
     await atExtrasStep();
-    expect(screen.queryByRole("button", { name: /Provider balance/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /DeepSeek search/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /DeepSeek API/ })).toBeNull();
     expect(screen.getByRole("button", { name: /Voice input/ })).toBeTruthy();
   });
 
-  test("a DeepSeek provider is offered the two that are its own", async () => {
+  test("a DeepSeek provider is offered DeepSeek API", async () => {
     atProviderStep();
     fireEvent.click(card(/DeepSeek/));
     fireEvent.click(button("Continue"));
@@ -680,8 +680,7 @@ describe("the extras", () => {
     fireEvent.click(button("Connect"));
     await waitFor(() => expect(screen.getByText("Additional features")).toBeTruthy());
 
-    expect(screen.getByRole("button", { name: /Provider balance/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /DeepSeek search/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /DeepSeek API/ })).toBeTruthy();
   });
 
   test("a card turns one on, and says which", async () => {

@@ -1,5 +1,5 @@
 //! `deepseekSearch` and `deepseekFetch` — `webSearch` and `webFetch` through
-//! DeepSeek's own search and page reader (`Feature::DeepseekSearch`,
+//! DeepSeek's own search and page reader (`Feature::DeepseekApi`,
 //! `infra::deepseek_web`). The checking, the address rule and the results are
 //! theirs; only the web and the schema differ.
 
