@@ -39,6 +39,8 @@ pub enum PrototypeError {
     /// "Save as" named a page that is not in the folder or the version.
     #[error("there is no page {0} to save")]
     NoPage(String),
+    #[error("could not export the canvas: {0}")]
+    Export(String),
     /// A turn or a restore already works in the chat's folder: one at a time,
     /// or a restore swaps the folder out from under a write.
     #[error("the chat's folder is in use — wait for the turn or the restore under way to finish")]
@@ -63,6 +65,7 @@ impl UiText for PrototypeError {
             Self::TooBig { .. } => "prototype.too_big",
             Self::NoVersion(_) => "prototype.no_version",
             Self::NoPage(_) => "prototype.no_page",
+            Self::Export(_) => "prototype.export",
             Self::Busy => "prototype.busy",
             Self::NotAnAsset(_) => "prototype.not_an_asset",
             Self::NotAPicture => "prototype.not_a_picture",
@@ -72,7 +75,7 @@ impl UiText for PrototypeError {
     fn params(&self) -> Vec<(&'static str, String)> {
         match self {
             Self::NotAChatId(id) => vec![("id", format!("{id:?}"))],
-            Self::AppDir(reason) => vec![("reason", reason.clone())],
+            Self::AppDir(reason) | Self::Export(reason) => vec![("reason", reason.clone())],
             Self::NoAppDir(e) => e.params(),
             Self::Io { path, source } => vec![("path", path.clone()), ("reason", source.to_string())],
             Self::Chat(e) => e.params(),
@@ -103,6 +106,7 @@ impl PrototypeError {
             Self::TooBig { limit: 64 * 1024 * 1024 },
             Self::NoVersion(3),
             Self::NoPage("index.html".into()),
+            Self::Export("canvas.json".into()),
             Self::Busy,
             Self::NotAnAsset("a.png".into()),
             Self::NotAPicture,

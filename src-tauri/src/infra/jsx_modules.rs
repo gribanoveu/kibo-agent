@@ -14,7 +14,7 @@ use oxc::transformer::{JsxOptions, TransformOptions, Transformer};
 use thiserror::Error;
 use tree_sitter::{Node, Parser};
 
-use crate::domain::prototype::canvas::Module;
+use crate::domain::prototype::canvas::{relative_module, Module};
 
 #[derive(Debug)]
 pub struct Prepared<'a> {
@@ -172,6 +172,7 @@ pub fn prepare<'a>(
     let mut links = Module::default();
     let mut has_default = false;
     let mut markers = Vec::new();
+    let mut imports = Vec::new();
     let mut cursor = tree.walk();
     'walk: loop {
         let node = cursor.node();
@@ -202,6 +203,13 @@ pub fn prepare<'a>(
                 if let Some(name) = node.child_by_field_name("source") {
                     let specifier =
                         literal(name, source).ok_or_else(|| invalid("expected a module path"))?;
+                    if target == Target::Export {
+                        // A data: module has no base URL for resolving relative imports.
+                        if let Some(resolved) = relative_module(path, specifier) {
+                            let key = serde_json::to_string(&format!("kibo/{resolved}"))?;
+                            imports.push((name.byte_range(), key));
+                        }
+                    }
                     links.imports.push(specifier.into());
                 }
             }
@@ -248,7 +256,17 @@ pub fn prepare<'a>(
     }
 
     let mut inserts = Vec::new();
-    let jsx = if markers.is_empty() {
+    let jsx = if !imports.is_empty() {
+        let mut output = String::new();
+        let mut start = 0;
+        for (range, key) in imports {
+            output.push_str(&source[start..range.start]);
+            output.push_str(&key);
+            start = range.end;
+        }
+        output.push_str(&source[start..]);
+        Cow::Owned(output)
+    } else if markers.is_empty() {
         Cow::Borrowed(source)
     } else {
         // JSX inside a prop can end before the enclosing opening tag.

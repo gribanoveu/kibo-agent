@@ -144,6 +144,10 @@ fn frame_module(root: &Path, id: &str) -> Option<(Kind, String)> {
     Some((canvas.kind, module))
 }
 
+pub(super) fn safe_insets(kind: Kind) -> (usize, usize) {
+    if kind == Kind::Mobile { (47, 34) } else { (0, 0) }
+}
+
 fn frame_page(root: &Path, id: &str) -> Option<Response<Vec<u8>>> {
     let (kind, module) = frame_module(root, id)?;
     let theme = inside(root, &["theme.css".into()])
@@ -151,7 +155,7 @@ fn frame_page(root: &Path, id: &str) -> Option<Response<Vec<u8>>> {
         .unwrap_or_default();
     // CSS is data, even when it contains a closing style or script tag.
     let theme = serde_json::Value::from(theme).to_string().replace('<', "\\u003c");
-    let (top, bottom) = if kind == Kind::Mobile { (47, 34) } else { (0, 0) };
+    let (top, bottom) = safe_insets(kind);
     let deck = kind == Kind::Deck;
     let events = include_str!("prototype_frame.js");
     let page = format!(r#"<!doctype html><html><head>

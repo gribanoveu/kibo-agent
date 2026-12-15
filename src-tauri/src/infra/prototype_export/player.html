@@ -1,0 +1,33 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{CSP}}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title></title>
+<style>
+* { box-sizing:border-box }
+body { margin:0; height:100vh; height:100dvh; display:flex; flex-direction:column; background:#141519; color:#f5f6fa; font:15px system-ui }
+main { position:relative; flex:1; min-height:0; overflow:hidden }
+#stage { position:absolute; top:50%; left:50%; overflow:hidden; background:white }
+.mobile { border-radius:44px }
+iframe { display:block; border:0; width:100%; height:100% }
+#status { pointer-events:none; position:absolute; inset:0; color:#111; font:bold 16px system-ui }
+#status b { position:absolute; top:14px; left:30px }
+#status svg { position:absolute; top:14px; right:30px; fill:currentColor }
+#status i { position:absolute; bottom:8px; left:128px; width:134px; height:5px; background:currentColor; border-radius:4px }
+nav { display:flex; align-items:center; justify-content:center; gap:12px; padding:8px; font-variant-numeric:tabular-nums }
+button { border:0; border-radius:8px; color:inherit; background:#30333c; cursor:pointer; padding:6px 16px; font-size:18px }
+button:disabled { opacity:.4; cursor:default }
+[hidden] { display:none }
+aside { padding:8px; overflow:auto; max-height:25vh; color:#ffb3af }
+</style></head>
+<body>
+<main><div id="stage"><div id="status" hidden>
+<b>9:41</b>
+<svg width="70" height="18" viewBox="0 0 70 18"><path d="M1 15v-4h3v4zm5 0V8h3v7zm5 0V5h3v10zm5 0V2h3v13zM23 6q9-8 18 0l-2 2q-7-6-14 0zm4 4q5-5 10 0l-2 2q-3-3-6 0zm3 3q2-2 4 0l-2 3z"/><rect x="45" y="3" width="21" height="12" rx="3" fill="none" stroke="currentColor"/><rect x="47" y="5" width="17" height="8" rx="1"/><rect x="68" y="7" width="2" height="4" rx="1"/></svg>
+<i></i></div></div></main>
+<aside role="alert" hidden></aside>
+<nav hidden>
+<button id="prev" aria-label="Previous">◀</button><span id="count"></span>
+<button id="next" aria-label="Next">▶</button>
+<button id="full" aria-label="Full screen">⛶</button>
+</nav>
