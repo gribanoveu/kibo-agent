@@ -2233,6 +2233,8 @@
   "ui.proto.fullscreen.refused": "Full screen was refused: {reason}",
   "ui.proto.play": "Play full screen — Escape to come back",
   "ui.proto.play.from": "Play from {title}",
+  "ui.proto.slide.prev": "Previous slide",
+  "ui.proto.slide.next": "Next slide",
   "ui.proto.play.back": "Back",
   "ui.proto.play.exit": "Exit full screen",
   "ui.proto.play.missing": "Frame “{id}” was not found.",

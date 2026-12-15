@@ -13,6 +13,13 @@ import { windowsFrame } from "./window";
 /** One `present` call that kept a version. */
 export type Presented = { version: number; path: string; title: string; focus?: string };
 
+/** Only the three keys forwarded by the slide sandbox can change the page. */
+export function slideStep(key: unknown) {
+  if (key === "ArrowLeft") return -1;
+  if (key === "ArrowRight" || key === " ") return 1;
+  return 0;
+}
+
 export type CanvasLayout = Record<string, { x: number; y: number }>;
 export type PrototypeCanvas = {
   kind: "mobile" | "web" | "deck" | null;

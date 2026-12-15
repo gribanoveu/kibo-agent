@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { errorText, t } from "../lib/i18n";
-import type { PrototypeCanvas } from "../lib/prototype";
+import { slideStep, type PrototypeCanvas } from "../lib/prototype";
 import { matches } from "../lib/shortcuts";
 
 /** The device stays full screen as its sandboxed page changes. */
@@ -9,12 +9,20 @@ export function usePrototypePlayer(canvas: PrototypeCanvas | undefined, redraw: 
   const frame = useRef<HTMLIFrameElement>(null);
   const [history, setHistory] = useState<string[]>([]);
   const [warning, setWarning] = useState("");
-  const playable = canvas?.kind === "web" || canvas?.kind === "mobile";
-  const first = playable ? canvas.frames[0]?.id : undefined;
+  const first = canvas?.kind ? canvas.frames[0]?.id : undefined;
   const active = history.length > 0;
-  const current = playable ? canvas.frames.find(item => item.id === history[history.length - 1]) : undefined;
+  const current = canvas?.kind ? canvas.frames.find(item => item.id === history[history.length - 1]) : undefined;
 
-  useLayoutEffect(() => setWarning(""), [redraw, current?.revision]);
+  useLayoutEffect(() => setWarning(""), [redraw, current?.id, current?.revision]);
+
+  const step = useCallback((direction: number) => {
+    if (canvas?.kind !== "deck" || !direction) return;
+    setHistory(old => {
+      const index = canvas.frames.findIndex(item => item.id === old[old.length - 1]);
+      const target = index >= 0 && canvas.frames[index + direction];
+      return target ? [target.id] : old;
+    });
+  }, [canvas]);
 
   const start = async (id = first) => {
     const element = host.current;
@@ -52,8 +60,18 @@ export function usePrototypePlayer(canvas: PrototypeCanvas | undefined, redraw: 
       // A video inside the device can temporarily own the top fullscreen layer.
       if (!host.current?.contains(document.fullscreenElement)) setHistory([]);
     };
-    const close = (e: KeyboardEvent) => {
-      if (document.fullscreenElement !== host.current || !matches(e, "close")) return;
+    const keydown = (e: KeyboardEvent) => {
+      if (document.fullscreenElement !== host.current || e.defaultPrevented) return;
+      if (!matches(e, "close")) {
+        if (canvas?.kind !== "deck") return;
+        if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest("input,textarea,select,button"))) return;
+        const direction = matches(e, "slidePrev") ? -1 : matches(e, "slideNext") ? 1 : 0;
+        if (!direction) return;
+        e.preventDefault();
+        e.stopPropagation();
+        step(direction);
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       void stop();
@@ -63,6 +81,10 @@ export function usePrototypePlayer(canvas: PrototypeCanvas | undefined, redraw: 
       const data = event.data;
       if (data?.kibo === "frame-escape" && document.fullscreenElement === host.current) void stop();
       if (data?.kibo === "page-error" && typeof data.message === "string") setWarning(data.message.slice(0, 500));
+      if (canvas?.kind === "deck") {
+        if (data?.kibo === "slide-key" && document.fullscreenElement === host.current) step(slideStep(data.key));
+        return;
+      }
       if (data?.kibo !== "goto" || typeof data.id !== "string") return;
       if (!canvas?.frames.some(item => item.id === data.id)) {
         setWarning(t("ui.proto.play.missing", { id: data.id.slice(0, 251) }));
@@ -72,14 +94,14 @@ export function usePrototypePlayer(canvas: PrototypeCanvas | undefined, redraw: 
       setHistory(old => old[old.length - 1] === data.id ? old : [...old, data.id]);
     };
     document.addEventListener("fullscreenchange", changed);
-    window.addEventListener("keydown", close, true);
+    window.addEventListener("keydown", keydown, true);
     window.addEventListener("message", heard);
     return () => {
       document.removeEventListener("fullscreenchange", changed);
-      window.removeEventListener("keydown", close, true);
+      window.removeEventListener("keydown", keydown, true);
       window.removeEventListener("message", heard);
     };
-  }, [active, current, canvas, stop]);
+  }, [active, current, canvas, stop, step]);
 
   const previous = history.slice(0, -1).filter(id => canvas?.frames.some(item => item.id === id));
   const back = () => {
@@ -88,5 +110,5 @@ export function usePrototypePlayer(canvas: PrototypeCanvas | undefined, redraw: 
       setWarning("");
     }
   };
-  return { host, frame, first, active, current, start, stop, warning, back, canGoBack: previous.length > 0 };
+  return { host, frame, first, active, current, start, stop, step, warning, back, canGoBack: previous.length > 0 };
 }

@@ -1,7 +1,7 @@
 import { usePrototypePlayer } from "./usePrototypePlayer";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText, t } from "../lib/i18n";
-import { prototypeCanvas, savePrototypeLayout, type CanvasLayout, type PrototypeCanvas } from "../lib/prototype";
+import { prototypeCanvas, savePrototypeLayout, slideStep, type CanvasLayout, type PrototypeCanvas } from "../lib/prototype";
 import type { PrototypePreview } from "./usePrototypePreview";
 import { matches } from "../lib/shortcuts";
 
@@ -47,6 +47,13 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
     return () => { current = false; };
   }, [chatId, shown, key, path, title, page?.version]);
 
+  const navigate = useCallback((id: string) => {
+    setMissing(undefined);
+    select(id);
+    setNavigation({ id });
+    enter(id);
+  }, []);
+
   useEffect(() => {
     const revisions = new Map(canvas?.frames.map(frame => [frame.id, frame.revision]));
     setRuntime(old => old.filter(error => revisions.get(error.id) === error.revision));
@@ -55,15 +62,19 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
       if (!sender) return;
       const [id] = sender;
       const data = event.data;
-      if (data?.kibo === "goto" && id === inside && !player.active && player.first && typeof data.id === "string") {
+      const live = id === inside && !player.active;
+      if (live && canvas?.kind === "deck" && data?.kibo === "slide-key") {
+        const direction = slideStep(data.key);
+        const index = canvas.frames.findIndex(frame => frame.id === id);
+        const target = direction && canvas.frames[index + direction];
+        if (target) navigate(target.id);
+      }
+      if (live && canvas?.kind !== "deck" && player.first && data?.kibo === "goto" && typeof data.id === "string") {
         if (!revisions.has(data.id)) {
           setMissing(t("ui.proto.play.missing", { id: data.id.slice(0, 251) }));
           return;
         }
-        setMissing(undefined);
-        select(data.id);
-        setNavigation({ id: data.id });
-        enter(data.id);
+        navigate(data.id);
       }
       if (data?.kibo === "frame-escape" && id === inside) enter(null);
       if (data?.kibo === "page-error" && typeof data.message === "string") {
@@ -90,7 +101,7 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
       window.removeEventListener("keydown", close, true);
       window.removeEventListener("pointerdown", outside, true);
     };
-  }, [inside, canvas, player.active, player.first]);
+  }, [inside, canvas, player.active, player.first, navigate]);
 
   useEffect(() => setRuntime([]), [redraw]);
 
@@ -115,7 +126,7 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
   };
 
   return {
-    canvas, player, navigation, redraw, frames, inside, enter, selected, select, dragging, setDragging, moved, move,
+    canvas, player, navigation, navigate, redraw, frames, inside, enter, selected, select, dragging, setDragging, moved, move,
     errors: [...(missing ? [missing] : []), ...(failure ? [failure] : []), ...(canvas?.errors ?? []), ...runtime.map(error => error.message)],
   };
 }

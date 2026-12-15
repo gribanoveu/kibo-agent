@@ -808,6 +808,8 @@ describe("prototype canvas", () => {
     expect(!!host.querySelector("iframe")).toBe(false);
     await fullscreen(host, async () => {
       await act(async () => fireEvent.click(screen.getByTitle(playTitle)));
+      slide(host.querySelector("iframe")!.contentWindow, "ArrowRight");
+      fireEvent.keyDown(window, { code: "ArrowRight" });
       expect(host.querySelector(".canvas-address")?.textContent).toBe("home");
       await act(async () => fireEvent.click(screen.getByTitle("Exit full screen")));
       expect(!!host.querySelector("iframe")).toBe(false);
@@ -815,12 +817,106 @@ describe("prototype canvas", () => {
     canvasReply = { ...mobile, kind: "deck" };
     act(() => result.current.refresh());
     rerender(panel());
-    await waitFor(() => expect((screen.getByTitle(playTitle) as HTMLButtonElement).disabled).toBe(true));
-    expect(!!screen.queryByTitle("Play from home")).toBe(false);
+    await screen.findAllByTitle("Next slide");
+    expect((screen.getByTitle(playTitle) as HTMLButtonElement).disabled).toBe(false);
     const home = screen.getByTitle("home") as HTMLIFrameElement;
     fireEvent.doubleClick(home.parentElement!.querySelector(".canvas-cover")!);
     send(home.contentWindow, "menu");
     expect(home.hasAttribute("inert")).toBe(false);
+  });
+
+  function slide(source: Window | null, key: unknown) {
+    fireEvent(window, new MessageEvent("message", { source, data: { kibo: "slide-key", key } }));
+  }
+
+  const deck = {
+    ...mobile, kind: "deck", edges: [{ from: "home", to: "menu" }],
+    frames: frames.map((frame, i) => ({ ...frame, position: { x: 1960 * (1 - i), y: 0 } })),
+  };
+
+  test("slides follow manifest order on the board and only accept keys from the entered slide", async () => {
+    canvasReply = deck;
+    const { container } = render(<Panel blocks={[page]} />);
+    const home = await screen.findByTitle("home") as HTMLIFrameElement;
+    const menu = screen.getByTitle("menu") as HTMLIFrameElement;
+    const buttons = (title: string) => screen.getAllByTitle(title) as HTMLButtonElement[];
+    expect(container.querySelectorAll(".react-flow__edge-path").length).toBe(0);
+    expect(buttons("Previous slide")[0].disabled).toBe(true);
+    expect(buttons("Next slide")[1].disabled).toBe(true);
+    slide(home.contentWindow, "ArrowRight");
+    expect(menu.hasAttribute("inert")).toBe(true);
+    fireEvent.click(buttons("Next slide")[0]);
+    expect(menu.hasAttribute("inert")).toBe(false);
+    expect(menu.closest(".chosen") !== null).toBe(true);
+    slide(menu.contentWindow, " ");
+    expect(menu.hasAttribute("inert")).toBe(false);
+    slide(menu.contentWindow, "ArrowLeft");
+    expect(home.hasAttribute("inert")).toBe(false);
+    slide(home.contentWindow, ["ArrowRight"]);
+    expect(home.hasAttribute("inert")).toBe(false);
+    slide(home.contentWindow, " ");
+    expect(menu.hasAttribute("inert")).toBe(false);
+    fireEvent.click(buttons("Previous slide")[1]);
+    expect(home.hasAttribute("inert")).toBe(false);
+    slide(home.contentWindow, "ArrowRight");
+    expect(menu.hasAttribute("inert")).toBe(false);
+  });
+
+  test("deck playback starts at the chosen slide, isolates keyboard events and stops at both ends", async () => {
+    canvasReply = deck;
+    const { container } = render(<Panel blocks={[page]} />);
+    const host = container.querySelector(".canvas-player") as HTMLElement;
+    const current = () => host.querySelector("iframe")!;
+    const counter = () => host.querySelector(".canvas-slides span")?.textContent;
+    const next = () => host.querySelector<HTMLButtonElement>('[title="Next slide"]')!;
+    const prev = () => host.querySelector<HTMLButtonElement>('[title="Previous slide"]')!;
+    const chosen = await screen.findByTitle("Play from menu");
+    const outsider = (screen.getByTitle("menu") as HTMLIFrameElement).contentWindow;
+    await fullscreen(host, async change => {
+      await act(async () => fireEvent.click(chosen));
+      expect(current().title).toBe("menu");
+      expect(counter()).toBe("2 / 2");
+      expect(next().disabled).toBe(true);
+      expect(!!host.querySelector("[title=Back]")).toBe(false);
+      const old = current().contentWindow;
+      send(old, "home");
+      slide(outsider, "ArrowLeft");
+      slide(old, "ArrowRight");
+      expect(current().title).toBe("menu");
+      change(current());
+      slide(old, "ArrowLeft");
+      fireEvent.keyDown(window, { code: "ArrowLeft" });
+      expect(current().title).toBe("menu");
+      change(host);
+      fireEvent(window, new MessageEvent("message", { source: old, data: { kibo: "page-error", message: "broken" } }));
+      expect(host.querySelector("[role=alert]")?.textContent).toBe("broken");
+      slide(old, "ArrowLeft");
+      expect(!!host.querySelector("[role=alert]")).toBe(false);
+      expect(current().title).toBe("home");
+      expect(prev().disabled).toBe(true);
+      slide(old, " ");
+      slide(current().contentWindow, "Enter");
+      fireEvent.keyDown(window, { code: "ArrowLeft" });
+      fireEvent.keyDown(window, { code: "Space", ctrlKey: true });
+      fireEvent.keyDown(next(), { code: "Space" });
+      expect(counter()).toBe("1 / 2");
+      slide(current().contentWindow, " ");
+      expect(current().title).toBe("menu");
+      fireEvent.keyDown(window, { code: "ArrowLeft" });
+      expect(current().title).toBe("home");
+      fireEvent.keyDown(window, { code: "ArrowRight" });
+      expect(current().title).toBe("menu");
+      fireEvent.click(prev());
+      expect(current().title).toBe("home");
+      fireEvent.click(next());
+      expect(current().title).toBe("menu");
+      fireEvent.keyDown(window, { code: "Escape" });
+      await waitFor(() => expect(!!current()).toBe(false));
+      await act(async () => fireEvent.click(screen.getByTitle(playTitle)));
+      expect(current().title).toBe("home");
+      fireEvent.keyDown(window, { code: "Space" });
+      expect(current().title).toBe("menu");
+    });
   });
 
   test("the player clears errors only when the displayed page is redrawn", async () => {

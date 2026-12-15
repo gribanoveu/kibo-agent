@@ -76,6 +76,8 @@ export const SHORTCUTS = {
   textLarger: { label: "ui.shortcut.textLarger", group: "ui.shortcut.group.markdown", combos: [{ code: "Equal", mod: true }] },
   textSmaller: { label: "ui.shortcut.textSmaller", group: "ui.shortcut.group.markdown", combos: [{ code: "Minus", mod: true }] },
   textReset: { label: "ui.shortcut.textReset", group: "ui.shortcut.group.markdown", combos: [{ code: "Digit0", mod: true }] },
+  slidePrev: { label: "ui.proto.slide.prev", group: "ui.shortcut.group.artifacts", combos: [{ code: "ArrowLeft" }] },
+  slideNext: { label: "ui.proto.slide.next", group: "ui.shortcut.group.artifacts", combos: [{ code: "ArrowRight" }, { code: "Space" }] },
   cardDrag: { label: "ui.shortcut.cardDrag", group: "ui.shortcut.group.board", combos: [{ code: "Space" }, { code: "Enter" }] },
   // Up, down, left, right — the board's keyboard drag takes them in this order.
   cardDragMove: { label: "ui.shortcut.cardDragMove", group: "ui.shortcut.group.board", combos: [{ code: "ArrowUp" }, { code: "ArrowDown" }, { code: "ArrowLeft" }, { code: "ArrowRight" }] },

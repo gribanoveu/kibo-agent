@@ -171,3 +171,21 @@
   overflow: auto;
   overflow-wrap: anywhere;
 }
+.canvas-slides {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  gap: 12px;
+  padding: 6px;
+  color: var(--text);
+  background: var(--bg-panel);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-lg);
+  font-variant-numeric: tabular-nums;
+}
+.canvas-device > .canvas-slides {
+  position: absolute;
+  top: calc(100% + 12px);
+  transform: scale(2);
+  transform-origin: top center;
+}

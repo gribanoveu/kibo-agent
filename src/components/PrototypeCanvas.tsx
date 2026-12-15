@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent, type Ref, type ReactNode } from "react";
 import { Background, MarkerType, Position, type Edge, MiniMap, Panel, ReactFlow, useReactFlow, type Node, type NodeProps, type ReactFlowInstance } from "@xyflow/react";
-import { ArrowLeft, Play, X, BatteryFull, GripHorizontal, Minus, Plus, Scan, Signal, Wifi, Wrench } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Play, X, BatteryFull, GripHorizontal, Minus, Plus, Scan, Signal, Wifi, Wrench } from "lucide-react";
 import type { usePrototypeCanvas } from "../hooks/usePrototypeCanvas";
 import type { PrototypePreview } from "../hooks/usePrototypePreview";
 import { pageUrl, type PrototypeCanvas as Canvas } from "../lib/prototype";
@@ -21,10 +21,27 @@ type FrameNode = Node<{
   board: Board;
 }, "frame">;
 
+function SlideControls({ index, count, step }: { index: number; count: number; step: (direction: number) => void }) {
+  return (
+    <div className="canvas-slides nopan">
+      <button type="button" className="iconbtn" title={t("ui.proto.slide.prev")} disabled={index === 0} onClick={() => step(-1)}>
+        <ChevronLeft size={20} />
+      </button>
+      <span>{index + 1} / {count}</span>
+      <button type="button" className="iconbtn" title={t("ui.proto.slide.next")} disabled={index === count - 1} onClick={() => step(1)}>
+        <ChevronRight size={20} />
+      </button>
+    </div>
+  );
+}
+
 function Screen({ id, data, positionAbsoluteX, positionAbsoluteY }: NodeProps<FrameNode>) {
   const { frame, kind, index, url, redraw, working, board } = data;
   const live = board.inside === id;
   const flow = useReactFlow();
+  useEffect(() => {
+    if (live && kind === "deck") board.frames.current.get(id)?.focus({ preventScroll: true });
+  }, [live, kind, id, redraw, board.frames]);
   const drag = useRef<{ x: number; y: number; left: number; top: number; pointer: number } | null>(null);
   const start = (e: PointerEvent) => {
     if (e.button !== 0 || !e.isPrimary) return;
@@ -74,6 +91,12 @@ function Screen({ id, data, positionAbsoluteX, positionAbsoluteY }: NodeProps<Fr
           onClick={() => board.select(id)}
           onDoubleClick={() => { board.select(id); board.enter(id); }} />}
       </Device>
+      {kind === "deck" && board.canvas && (
+        <SlideControls index={index} count={board.canvas.frames.length} step={direction => {
+          const target = board.canvas?.frames[index + direction];
+          if (target) board.navigate(target.id);
+        }} />
+      )}
     </div>
   );
 }
@@ -132,9 +155,11 @@ function Player({ chatId, board, preview }: Props) {
       {kind && current && (
         <>
           <div className="canvas-player-head">
-            <button type="button" className="iconbtn" title={t("ui.proto.play.back")} disabled={!player.canGoBack} onClick={player.back}>
-              <ArrowLeft size={16} />
-            </button>
+            {kind !== "deck" && (
+              <button type="button" className="iconbtn" title={t("ui.proto.play.back")} disabled={!player.canGoBack} onClick={player.back}>
+                <ArrowLeft size={16} />
+              </button>
+            )}
             <span>{current.title}</span>
             <button type="button" className="iconbtn" title={t("ui.proto.play.exit")} onClick={player.stop}>
               <X size={16} />
@@ -147,6 +172,7 @@ function Player({ chatId, board, preview }: Props) {
                 redraw={[board.redraw, current.id, current.revision].join("/")} />
             </div>
           </div>
+          {kind === "deck" && <SlideControls index={canvas.frames.indexOf(current)} count={canvas.frames.length} step={player.step} />}
           {warning && <div role="alert" className="prototype-preview-error">{warning}</div>}
         </>
       )}
@@ -212,7 +238,7 @@ export function PrototypeCanvas({ chatId, preview, board }: Props) {
       },
     };
   }) : [];
-  const playerEdges = board.player.first ? transitions(nodes, canvas?.edges ?? []) : [];
+  const playerEdges = kind !== "deck" && board.player.first ? transitions(nodes, canvas?.edges ?? []) : [];
   const group = JSON.stringify(nodes.map(n => n.id));
   useEffect(() => {
     if (!flow || !kind) return;
