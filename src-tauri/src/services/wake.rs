@@ -56,6 +56,18 @@ impl Shared {
         }
         self.signal.notify_all();
     }
+
+    /// What waited behind a move goes back into `pending` once the move's
+    /// turn is on its way — in front of what came later.
+    fn behind(&self, chat: String, rest: Vec<Woken>) {
+        if rest.is_empty() {
+            return;
+        }
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.pending.entry(chat).or_default().splice(0..0, rest);
+        drop(state);
+        self.signal.notify_all();
+    }
 }
 
 /// The executor: one thread, every chat's pending wakes.
@@ -214,11 +226,15 @@ fn deliver(shared: &Arc<Shared>, chat: &str, tick: Duration, settle: Duration, o
         // A move is told in a turn of its own: it is news about the chat, not
         // one of the things that finished, and the merged line about those
         // would be said about it too. The rest waits for the turn after — it
-        // goes back into `pending` once this turn is on its way, so a refused
-        // offer takes it along and does not offer it again and again.
+        // goes back into `pending` only once this turn is on its way (the
+        // window running it, or `start` taken), so a refused offer takes it
+        // along and the next look of the executor does not race the move.
         let rest = if taken.iter().any(|woken| matches!(woken, Woken::Moved(_))) {
-            let (moves, rest): (Vec<Woken>, Vec<Woken>) = taken.into_iter().partition(|woken| matches!(woken, Woken::Moved(_)));
-            taken = moves;
+            let (mut moves, rest): (Vec<Woken>, Vec<Woken>) = taken.into_iter().partition(|woken| matches!(woken, Woken::Moved(_)));
+            // The last move is where the chat is now: an earlier one still in
+            // the queue — a refused offer put it back, or a press came while
+            // this one was on its way — is not told.
+            taken = moves.pop().into_iter().collect();
             rest
         } else {
             Vec::new()
@@ -237,14 +253,7 @@ fn deliver(shared: &Arc<Shared>, chat: &str, tick: Duration, settle: Duration, o
     // A window is offered the turn first: it draws the turn and saves it as
     // it saves its own.
     let turn_id = match shared.port.offer(chat, &note, notice.clone()) {
-        Ok(turn_id) => {
-            // What waited behind the move stays waited for, after this turn.
-            if !rest.is_empty() {
-                let mut state = shared.state.lock().unwrap_or_else(PoisonError::into_inner);
-                state.pending.entry(chat.to_string()).or_default().splice(0..0, rest);
-            }
-            turn_id
-        }
+        Ok(turn_id) => turn_id,
         Err(error) => {
             let mut all = rest;
             all.extend(taken);
@@ -273,13 +282,17 @@ fn deliver(shared: &Arc<Shared>, chat: &str, tick: Duration, settle: Duration, o
         adopted = true;
     }
     if adopted {
-        // The window runs it, and answers for it.
+        // The window runs it, and answers for it; its admission has taken
+        // the chat. What waited behind the move goes on waiting.
+        shared.behind(chat.to_string(), rest);
         return true;
     }
     // Nobody took it, and a turn of the user's came in the meantime: the
     // wake waits for the next gap.
     if shared.port.busy(chat) {
-        shared.refused(chat.to_string(), taken, WakeError::Busy);
+        let mut all = rest;
+        all.extend(taken);
+        shared.refused(chat.to_string(), all, WakeError::Busy);
         return false;
     }
     // The turn runs on a thread of its own: it lasts minutes, and another
@@ -288,15 +301,23 @@ fn deliver(shared: &Arc<Shared>, chat: &str, tick: Duration, settle: Duration, o
     let reporter = Arc::clone(shared);
     let for_chat = chat.to_string();
     let kept = taken.clone();
-    let spawned = std::thread::Builder::new().name(format!("wake-{chat}")).spawn(move || {
-        if let Err(error) = port.start(&for_chat, &note, notice) {
-            reporter.refused(for_chat, taken, error);
+    let kept_rest = rest.clone();
+    let spawned = std::thread::Builder::new().name(format!("wake-{chat}")).spawn(move || match port.start(&for_chat, &note, notice) {
+        // The turn is done and the chat is free again: what waited behind
+        // the move goes on waiting, in front of what came later.
+        Ok(()) => reporter.behind(for_chat, rest),
+        Err(error) => {
+            let mut all = rest;
+            all.extend(taken);
+            reporter.refused(for_chat, all, error);
         }
     });
     if spawned.is_err() {
         // No thread to run it on: the wake is dropped rather than asked for
         // again and again.
-        shared.refused(chat.to_string(), kept, WakeError::Refused("no thread for the turn".to_string()));
+        let mut all = kept_rest;
+        all.extend(kept);
+        shared.refused(chat.to_string(), all, WakeError::Refused("no thread for the turn".to_string()));
     }
     true
 }
@@ -316,6 +337,8 @@ mod tests {
         refuse: AtomicBool,
         /// Answer `Busy` to a start, though nothing said the chat was busy.
         start_busy: AtomicBool,
+        /// Hold `start` inside the turn, so a test can look while it runs.
+        hold_start: AtomicBool,
         /// A window takes every offer at once.
         takes: AtomicBool,
         /// Answer `Busy` to an offer, though nothing said the chat was busy.
@@ -359,6 +382,9 @@ mod tests {
         }
         fn start(&self, chat: &str, note: &str, notice: Notice) -> Result<(), WakeError> {
             self.asked.fetch_add(1, Ordering::SeqCst);
+            while self.hold_start.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(2));
+            }
             if self.busy.load(Ordering::SeqCst) || self.start_busy.load(Ordering::SeqCst) {
                 return Err(WakeError::Busy);
             }
@@ -514,6 +540,68 @@ mod tests {
         wake.finished(answered(3));
         pause();
         assert_eq!(started(&fake).len(), MAX_WOKEN_TURNS as usize, "the next one is held: {:?}", started(&fake));
+    }
+
+    /// What ended while the chat was busy waits for the turn after the move —
+    /// and is not offered before the move's own turn has started: without a
+    /// window the executor only knows it asked for it.
+    #[test]
+    fn what_waits_behind_a_move_is_offered_only_once_the_moves_turn_is_on_its_way() {
+        let fake = Arc::new(Fake::default());
+        fake.busy.store(true, Ordering::SeqCst);
+        let wake = executor(&fake);
+        wake.finished(answered(1));
+        wake.moved(moved());
+        pause();
+        fake.hold_start.store(true, Ordering::SeqCst);
+        fake.busy.store(false, Ordering::SeqCst);
+        assert!(until(|| fake.asked.load(Ordering::SeqCst) == 1), "the move's turn is starting");
+        pause();
+        assert_eq!(
+            fake.offered.lock().unwrap().len(),
+            1,
+            "nothing behind the move is offered while its turn is only starting: {:?}",
+            fake.offered.lock().unwrap()
+        );
+        assert!(started(&fake).is_empty(), "the move's turn has not begun");
+        fake.hold_start.store(false, Ordering::SeqCst);
+        assert!(until(|| started(&fake).len() == 2), "{:?}", started(&fake));
+        pause();
+        let notes: Vec<String> = started(&fake).into_iter().map(|(_, note)| note).collect();
+        assert_eq!(notes.len(), 2, "{notes:?}");
+        assert!(notes[0].contains("moved to a clean worktree"), "{notes:?}");
+        assert!(notes[1].contains("Helper #1"), "{notes:?}");
+    }
+
+    /// Two moves in the queue — an older one a refused offer put back, and a
+    /// newer press — are told as one: the latest, where the chat is now.
+    #[test]
+    fn of_two_moves_in_the_queue_the_latest_is_the_one_told() {
+        let fake = Arc::new(Fake::default());
+        let shared = Arc::new(Shared {
+            port: fake.clone(),
+            state: Mutex::new(State::default()),
+            signal: Condvar::new(),
+            stop: AtomicBool::new(false),
+        });
+        {
+            let mut state = shared.state.lock().unwrap();
+            state.pending.insert(
+                "c1".into(),
+                vec![
+                    Woken::Moved(Moved { chat: "c1".into(), worktree: "/w/first".into(), base: "main".into() }),
+                    Woken::Moved(moved()),
+                ],
+            );
+        }
+        assert!(deliver(&shared, "c1", Duration::from_millis(1), Duration::from_millis(1), Duration::from_millis(5)));
+        assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
+        pause();
+        let turns = started(&fake);
+        assert_eq!(turns.len(), 1, "one turn, {turns:?}");
+        assert!(turns[0].1.contains("/w/main-1215-1328") && !turns[0].1.contains("/w/first"), "the latest move: {:?}", turns[0].1);
+        assert_eq!(fake.noticed.lock().unwrap().last(), Some(&Notice { subject: Subject::Moved, count: 1, processes: Vec::new() }));
+        assert!(!shared.state.lock().unwrap().pending.contains_key("c1"), "the earlier move is gone, not told later");
     }
 
     /// An offer refused while the chat is busy keeps both the move and what
