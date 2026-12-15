@@ -74,6 +74,12 @@ pub fn offer(scope: &ToolScope, args: &OfferArgs, deps: &ToolDeps) -> Result<Too
             if crate::infra::git_head::current_branch(scope.root()).is_none() {
                 return Err(ToolError::Command("a worktree is offered only from a folder on a git branch".into()));
             }
+            // By the record too: a chat whose record says it already moved is
+            // one the move refuses, wherever its folder is now — a button
+            // that can only refuse is not offered.
+            if deps.worktree_base.is_some() {
+                return Err(ToolError::Command("this chat is already in a worktree".into()));
+            }
             // By the folder, not by the chat's record: a worktree opened as a
             // folder (from the branch menu) holds chats of another checkout.
             if git_branches::in_worktree(scope.root()).map_err(|e| ToolError::Command(e.to_string()))? {
@@ -298,6 +304,12 @@ mod tests {
         let outside = ToolScope::new(&temp_dir("offer-worktree-outside-git")).unwrap();
         let refused = offer(&outside, &args(OfferKind::Worktree, "separate the edits"), &ToolDeps::default()).unwrap_err();
         assert!(refused.to_string().contains("git branch"), "{refused}");
+
+        // A record that says the chat already moved refuses the move even
+        // where the folder is not a worktree: the press could only fail.
+        let stale = ToolDeps { worktree_base: Some(base.as_str()), ..ToolDeps::default() };
+        let refused = offer(&scope, &args(OfferKind::Worktree, "again"), &stale).unwrap_err();
+        assert!(refused.to_string().contains("already in a worktree"), "{refused}");
     }
 
     /// The base the offer names is the base the move starts from: a local

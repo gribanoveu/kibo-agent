@@ -215,7 +215,6 @@ pub async fn chat_save(
 /// left exactly where they are.
 #[tauri::command]
 pub async fn chat_move_to_worktree(id: String, base: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<String, UiError> {
-    state.ensure_chat_movable(&id)?;
     let state = Arc::clone(&state);
     blocking(move || crate::services::chat_move::move_to_worktree(&id, base.as_deref(), &|chat| state.ensure_chat_movable(chat))).await
 }
@@ -331,7 +330,9 @@ pub async fn chat_delete(
 fn cleanup_worktree(id: &str, state: &AgentState) -> Result<(), UiError> {
     let record = chat_store::load(id).map_err(UiError::from)?;
     if record.role.is_none() {
-        state.ensure_chat_idle(id)?;
+        // A chat paused on a card is held as a running one is: its journal
+        // belongs to the folder it is leaving.
+        state.ensure_chat_movable(id)?;
     }
     if record.worktree_base.is_none() {
         return Ok(());
@@ -544,9 +545,45 @@ mod tests {
             state.session("paused").set_paused(Some(paused()));
             let refused = move_to_worktree("paused", None, &state).unwrap_err();
             assert!(refused.message.contains("running or waiting for an answer"), "{}", refused.message);
+            let refused = cleanup_worktree("paused", &state).unwrap_err();
+            assert!(refused.message.contains("running or waiting for an answer"), "{}", refused.message);
             let record = chat_store::load("paused").unwrap();
             assert_eq!(record.worktree_base, None);
             assert_eq!(crate::infra::paths::canonicalize_plain(Path::new(&record.workspace)).unwrap(), crate::infra::paths::canonicalize_plain(&root).unwrap());
+        });
+    }
+
+    /// A chat with a turn of its own running is not moved either.
+    #[test]
+    fn a_chat_with_a_running_turn_is_not_moved() {
+        crate::testing::with_app_dir("chat-move-running", || {
+            let (root, _) = git_repo("chat-move-running-repo");
+            let state = AgentState::default();
+            save_agent("busy", &root);
+            let turn = state.begin_running("busy", 4, &root).expect("the chat takes its turn");
+            let refused = move_to_worktree("busy", None, &state).unwrap_err();
+            assert!(refused.message.contains("running or waiting for an answer"), "{}", refused.message);
+            drop(turn);
+            assert!(move_to_worktree("busy", None, &state).is_ok(), "free again, it moves");
+        });
+    }
+
+    /// The command refuses a chat that a card holds, as the service does.
+    #[test]
+    fn the_move_command_refuses_a_chat_paused_on_a_card() {
+        crate::testing::with_app_dir("chat-move-command-paused", || {
+            let (root, _) = git_repo("chat-move-command-paused-repo");
+            save_agent("paused", &root);
+            let state = Arc::new(AgentState::default());
+            state.session("paused").set_paused(Some(paused()));
+            let app = tauri::test::mock_builder()
+                .manage(Arc::clone(&state))
+                .build(tauri::test::mock_context(tauri::test::noop_assets()))
+                .unwrap();
+            use tauri::Manager;
+            let refused = tauri::async_runtime::block_on(chat_move_to_worktree("paused".into(), None, app.state())).unwrap_err();
+            assert!(refused.message.contains("running or waiting for an answer"), "{}", refused.message);
+            assert_eq!(chat_store::load("paused").unwrap().worktree_base, None);
         });
     }
 

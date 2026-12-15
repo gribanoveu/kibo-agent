@@ -76,8 +76,9 @@ export function useChatRouting({
     pendingNow.current = pendingChat;
   });
   // A press twice over one move is one move: while a move of a chat is on
-  // its way, another press on it does nothing.
-  const moving = useRef<string | null>(null);
+  // its way, another press on it does nothing. One entry per chat: a move of
+  // one chat ending must not free another's.
+  const moving = useRef(new Set<string>());
   // Only the wait that was asked to open is this call's to clear and, if the
   // press was a move's, to go on with — the object itself, not the id: a chat
   // picked since waits as an object of its own, even the same chat, and keeps
@@ -99,9 +100,10 @@ export function useChatRouting({
     leavePage();
     if (agentMode && folder && folder !== workspace.path) {
       return void folderSwitch.guard(() => {
-        setPendingChat({ id, path: folder });
-        // A failed open drops only its own chat, not one picked since.
-        void workspace.open(folder).then((opened) => opened || setPendingChat((pending) => (pending?.id === id ? null : pending)));
+        const placed: PendingChat = { id, path: folder };
+        setPendingChat(placed);
+        // A failed open drops only its own wait, not one picked since.
+        void workspace.open(folder).then((opened) => opened || setPendingChat((pending) => (pending === placed ? null : pending)));
       });
     }
     // A chat of another folder still on its way is not opened over this one,
@@ -206,8 +208,8 @@ export function useChatRouting({
     if (kind === "plan") return openPlan();
     const id = agent.chatId;
     if (!id) return;
-    if (moving.current === id) return;
-    moving.current = id;
+    if (moving.current.has(id)) return;
+    moving.current.add(id);
     try {
       const path = await moveChatToWorktree(id, offer.base);
       // The press is the user's go-ahead: once the chat is open in the new
@@ -224,7 +226,7 @@ export function useChatRouting({
       // A move that failed leaves whatever waited before it alone.
       notify(errorText(e));
     } finally {
-      moving.current = null;
+      moving.current.delete(id);
     }
   };
 

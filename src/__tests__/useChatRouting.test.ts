@@ -75,8 +75,11 @@ function setup(over: Over = {}) {
   let focused = 0;
   let left = 0;
   const opens: ((opened: boolean) => void)[] = [];
+  const chat = { id: over.chatId === undefined ? "c1" : over.chatId };
   const agent = {
-    chatId: over.chatId === undefined ? "c1" : over.chatId,
+    get chatId() {
+      return chat.id;
+    },
     turn: { status: over.status ?? "idle", blocks: [] },
     open: async (id: string) => {
       calls.push(`agent.open:${id}`);
@@ -167,7 +170,7 @@ function setup(over: Over = {}) {
       for (const land of opens.splice(0, count)) land(opened);
     });
   };
-  return { ...view, calls, said, sent, back, asked, guarded, focused: () => focused, left: () => left, landOpens };
+  return { ...view, chat, calls, said, sent, back, asked, guarded, focused: () => focused, left: () => left, landOpens };
 }
 
 describe("picking a chat", () => {
@@ -414,6 +417,20 @@ describe("the offers after an answer", () => {
     await unopened.landOpens(false, 1);
     expect(unopened.result.current.pendingChat).toBe(chosen);
 
+    // A folder that failed to open drops only its own wait: a move of the
+    // same chat pressed meanwhile keeps waiting for its worktree.
+    const skipped = setup({ holdOpens: true, c1Folder: "/elsewhere" });
+    act(() => skipped.result.current.selectChat("c1"));
+    expect(skipped.result.current.pendingChat).toEqual({ id: "c1", path: "/elsewhere" });
+    await act(async () => {
+      void skipped.result.current.pickOffer({ kind: "worktree", reason: "why" });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const movedWait = skipped.result.current.pendingChat!;
+    expect(movedWait).toEqual({ id: "c1", path: "/repo-wt", continue: true });
+    await skipped.landOpens(false, 1);
+    expect(skipped.result.current.pendingChat).toBe(movedWait);
+
     // A new chat drops what was waiting for its folder.
     const fresh = setup({ holdOpens: true });
     await act(async () => {
@@ -463,8 +480,50 @@ describe("the offers after an answer", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
     expect(twice.result.current.pendingChat).toEqual({ id: "c1", path: "/repo-wt", continue: true });
-    // Once it landed, a later press is a move of its own again.
-    expect(moved.lands).toEqual([]);
+    // Once it landed, a later press is a move of its own again (the backend
+    // then refuses a chat already in a worktree).
+    await act(async () => twice.result.current.pickOffer({ kind: "worktree", reason: "why" }));
+    expect(moved.calls).toEqual([["c1", undefined], ["c1", undefined]]);
+  });
+
+  /// One ref cannot guard two chats: a move of another chat ending must not
+  /// let a second press of the first through.
+  test("a move of another chat does not free the first one's guard", async () => {
+    moved.calls.length = 0;
+    moved.lands.length = 0;
+    moved.hold = true;
+    const two = setup();
+    act(() => {
+      void two.result.current.pickOffer({ kind: "worktree", reason: "why" });
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    two.chat.id = "c2";
+    act(() => {
+      void two.result.current.pickOffer({ kind: "worktree", reason: "why" });
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(moved.calls).toEqual([["c1", undefined], ["c2", undefined]]);
+    // The first lands: the second is still on its way and stays guarded.
+    await act(async () => {
+      moved.lands.shift()!();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    act(() => {
+      void two.result.current.pickOffer({ kind: "worktree", reason: "why" });
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(moved.calls).toEqual([["c1", undefined], ["c2", undefined]], "one move per chat on its way");
+    moved.hold = false;
+    await act(async () => {
+      for (const land of moved.lands.splice(0)) land();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
   });
 
   test("cleanup asks the folder guard first, then opens the main checkout, closes the worktree, and asks the removal dialog", async () => {
