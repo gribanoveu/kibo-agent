@@ -4,6 +4,7 @@ import { prepareImageFile } from "../lib/images";
 import { errorText } from "../lib/i18n";
 import {
   addPrototypeAsset,
+  canvasActivity,
   edits,
   pageUrl,
   prototypeAssets,
@@ -28,6 +29,7 @@ import {
 export function usePrototypePreview(chatId: string | null, blocks: Block[] | null, running: boolean) {
   const versions = useMemo(() => (blocks ? versionsOf(blocks) : []), [blocks]);
   const changed = useMemo(() => (blocks ? edits(blocks) : 0), [blocks]);
+  const activity = useMemo(() => canvasActivity(blocks ?? []), [blocks]);
   const [open, setOpen] = useState(false);
   // `null`: the working folder. A number: that version, as it was kept.
   const [shown, setShown] = useState<number | null>(null);
@@ -58,10 +60,10 @@ export function usePrototypePreview(chatId: string | null, blocks: Block[] | nul
   // A version presented in the turn under way opens the panel on the page as
   // it now is. Another chat starts closed: opening a saved one is for reading
   // it, and its cards open what they kept.
-  const seen = useRef({ chatId, count: versions.length });
+  const seen = useRef({ chatId, count: activity.presentations });
   useEffect(() => {
     const before = seen.current;
-    seen.current = { chatId, count: versions.length };
+    seen.current = { chatId, count: activity.presentations };
     // A new chat getting its id with its first message is the same chat.
     if (before.chatId !== chatId && before.chatId !== null) {
       setOpen(false);
@@ -69,11 +71,11 @@ export function usePrototypePreview(chatId: string | null, blocks: Block[] | nul
       setExpanded(false);
       setPointed(null);
       setAssetsOpen(false);
-    } else if (running && versions.length > before.count) {
+    } else if (running && activity.presentations > before.count) {
       setOpen(true);
       setShown(null);
     }
-  }, [chatId, versions.length, running]);
+  }, [chatId, activity.presentations, running]);
 
   const latest: Presented | undefined = versions[versions.length - 1];
   const page = shown === null ? latest : versions.find((v) => v.version === shown);
@@ -100,6 +102,8 @@ export function usePrototypePreview(chatId: string | null, blocks: Block[] | nul
     page,
     url,
     key,
+    activity,
+    refreshed,
     /** Opens the panel on a version, or on the working folder with `null`. */
     // Steady across renders: a row of a Prototype chat is memoised by its props,
     // and `App` renders again on every delta of a turn.

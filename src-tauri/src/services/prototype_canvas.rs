@@ -1,6 +1,7 @@
 //! One inspection for the panel and for present, before keeping a version.
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use serde::{Deserialize, Serialize};
 
@@ -30,11 +31,22 @@ pub struct Frame {
     status_bar: Option<StatusBar>,
     pub path: String,
     position: Position,
+    modules: BTreeSet<String>,
+    revision: String,
 }
 
 pub fn save(chat_id: &str, layout: &Layout) -> Result<(), PrototypeError> {
     let files = store::existing_files_dir(chat_id)?.ok_or_else(|| PrototypeError::NotAChatFolder(chat_id.into()))?;
-    store::save_layout(&files, layout)
+    merge_layout(&files, layout)
+}
+
+/// Drags arrive one at a time and may come from different versions.
+fn merge_layout(files: &Path, changes: &Layout) -> Result<(), PrototypeError> {
+    static WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = WRITER.lock().map_err(|_| PrototypeError::Busy)?;
+    let mut saved = store::layout(files)?;
+    saved.extend(changes.clone());
+    store::save_layout(files, &saved)
 }
 
 pub fn read(chat_id: &str, version: Option<u32>, legacy: Option<Legacy>) -> Result<View, PrototypeError> {
@@ -87,6 +99,8 @@ impl View {
                     id: frame.id,
                     title: frame.title,
                     status_bar: frame.status_bar,
+                    modules: BTreeSet::new(),
+                    revision: String::new(),
                     position: Position {
                         x: x as f64,
                         y: y as f64,
@@ -122,6 +136,7 @@ pub(crate) fn inspect(root: &Path) -> Result<Option<View>, PrototypeError> {
     };
     let mut modules = BTreeMap::new();
     let mut without_default = BTreeSet::new();
+    let mut revisions = BTreeMap::new();
     for (path, text) in sources {
         // A broken module exists. Avoid a second, misleading "no module".
         let links = modules.entry(path.clone()).or_default();
@@ -132,6 +147,9 @@ pub(crate) fn inspect(root: &Path) -> Result<Option<View>, PrototypeError> {
                 continue;
             }
         };
+        let mut hash = DefaultHasher::new();
+        source.hash(&mut hash);
+        revisions.insert(path.clone(), hash.finish());
         match jsx_modules::prepare(&path, &source, jsx_modules::Target::Preview) {
             Err(e) => errors.push(e.to_string()),
             Ok(module) => {
@@ -160,16 +178,23 @@ pub(crate) fn inspect(root: &Path) -> Result<Option<View>, PrototypeError> {
             }
         }
     }
-    let mut edges = BTreeSet::new();
-    match canvas.edges(&modules, None) {
-        Ok(found) => edges = found,
+    let mut links = canvas.links(&modules, None);
+    let mut view = View::from_canvas(canvas);
+    match links.edges {
+        Ok(found) => view.edges = found,
         Err(links) => errors.extend(links.into_iter().map(|e| e.to_string())),
     }
-    Ok(Some(View {
-        errors,
-        edges,
-        ..View::from_canvas(canvas)
-    }))
+    view.errors = errors;
+    for frame in &mut view.frames {
+        frame.modules = links.dependencies.remove(&frame.id).unwrap_or_default();
+        let mut hash = DefaultHasher::new();
+        for path in &frame.modules {
+            path.hash(&mut hash);
+            revisions.get(path).hash(&mut hash);
+        }
+        frame.revision = format!("{:x}", hash.finish());
+    }
+    Ok(Some(view))
 }
 
 #[cfg(test)]
@@ -262,5 +287,28 @@ mod tests {
         fs::write(base.join("outside"), "const = ;").unwrap();
         symlink(base.join("outside"), files.join("\u{fffd}.jsx")).unwrap();
         assert!(matches!(view(&files, None, None), Err(PrototypeError::Io { .. })));
+    }
+
+    #[test]
+    fn prototype_deck_reloads_only_transitive_importers_and_keeps_other_positions() {
+        let files = crate::testing::temp_dir("deps").join("prototypes/chat/files");
+        fs::create_dir_all(files.join("frames")).unwrap();
+        fs::write(files.join("canvas.json"), r#"{"kind":"deck","frames":[{"id":"a","title":"A"},{"id":"b","title":"B"}]}"#).unwrap();
+        fs::write(files.join("frames/a.jsx"), "import '../menu.jsx'; export default () => null").unwrap();
+        fs::write(files.join("menu.jsx"), "import './item.jsx'").unwrap();
+        fs::write(files.join("item.jsx"), "import './menu.jsx'").unwrap();
+        fs::write(files.join("frames/b.jsx"), "export default () => null").unwrap();
+        let before = view(&files, None, None).unwrap();
+        assert_eq!(before.frames[0].modules, BTreeSet::from(["frames/a.jsx".into(), "menu.jsx".into(), "item.jsx".into()]));
+        fs::write(files.join("item.jsx"), "import './menu.jsx'; export const label = 'new'").unwrap();
+        for (id, x) in [("a", 9.), ("b", 20.), ("a", 15.)] {
+            merge_layout(&files, &Layout::from([(id.into(), Position { x, y: 1. })])).unwrap();
+        }
+        let after = view(&files, None, None).unwrap();
+        assert!(after.errors.is_empty());
+        assert_ne!(before.frames[0].revision, after.frames[0].revision);
+        assert_eq!(before.frames[1].revision, after.frames[1].revision);
+        assert_eq!(after.frames[0].position.x, 15.);
+        assert_eq!(after.frames[1].position.x, 20.);
     }
 }

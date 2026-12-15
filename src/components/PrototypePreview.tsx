@@ -3,6 +3,7 @@ import { AppWindow, Download, FolderOpen, Images, Maximize2, Minimize2, MousePoi
 import { Dropdown } from "./Dropdown";
 import { PrototypeAssets } from "./PrototypeAssets";
 import { PrototypeFrame } from "./PrototypeFrame";
+import { PrototypeCanvas } from "./PrototypeCanvas";
 import type { PrototypePreview as Preview } from "../hooks/usePrototypePreview";
 import { pickSavePath } from "../lib/dialog";
 import { exportPrototype, pointedOf, revealPrototype } from "../lib/prototype";
@@ -27,6 +28,7 @@ const NOW = "now";
  * reporter) and is listed under it, to hand to the model.
  */
 export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props) {
+  const canvas = /^\.kibo-frame-[a-zA-Z0-9_-]+$/.test(preview.page?.path ?? "");
   const frame = useRef<HTMLIFrameElement>(null);
   const [errors, setErrors] = useState<string[]>([]);
   // The pointer is on in the page: the next click there names an element.
@@ -129,7 +131,7 @@ export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props
             <span className="prototype-preview-restore-label">{t("ui.proto.restore")}</span>
           </button>
         )}
-        {preview.shown === null && (
+        {!canvas && preview.shown === null && (
           <button
             type="button"
             className={`iconbtn${picking ? " on" : ""}`}
@@ -150,13 +152,13 @@ export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props
           <Images size={13} />
           {(preview.assets?.assets.length ?? 0) > 0 && <span>{preview.assets?.assets.length}</span>}
         </button>
-        <button type="button" className="iconbtn" title={t("ui.proto.play")} disabled={!preview.url} onClick={play}>
+        <button type="button" className="iconbtn" title={t("ui.proto.play")} disabled={!preview.url || canvas} onClick={play}>
           <Play size={13} />
         </button>
         <button type="button" className="iconbtn" title={t("ui.proto.reload")} onClick={preview.refresh}>
           <RotateCw size={13} />
         </button>
-        <button type="button" className="iconbtn" title={t("ui.proto.save")} onClick={saveAs}>
+        <button type="button" className="iconbtn" title={t("ui.proto.save")} disabled={canvas} onClick={saveAs}>
           <Download size={13} />
         </button>
         <button
@@ -181,7 +183,9 @@ export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props
         </button>
       </div>
       {!preview.url && <p className="prototype-preview-empty">{t("ui.proto.empty")}</p>}
-      {preview.url && (
+      {canvas ? (
+        <PrototypeCanvas key={JSON.stringify([chatId, preview.shown])} preview={preview} chatId={chatId} onNotify={onNotify} />
+      ) : preview.url && (
         <PrototypeFrame key={preview.key} ref={frame} className="prototype-preview-frame" title={t("ui.proto.frame")} src={preview.url} />
       )}
       {errors.length > 0 && (

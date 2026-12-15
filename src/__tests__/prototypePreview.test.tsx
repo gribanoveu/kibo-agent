@@ -6,6 +6,7 @@ import { emptyTurn, type Block } from "../lib/chatTurnReducer";
 // presented is read off the transcript, and the panel follows the turn.
 
 const canvasCalls: unknown[] = [];
+let canvasReply: unknown = null;
 const revealed: string[] = [];
 const exported: unknown[] = [];
 let exportFails = false;
@@ -16,6 +17,7 @@ const picture = { mediaType: "image/png", data: "PNG", width: 2, height: 2 };
 mock.module("@tauri-apps/api/core", () => ({
   invoke: (command: string, args: { chatId: string }) => {
     if (command === "prototype_canvas" || command === "prototype_layout_save") canvasCalls.push({ command, args });
+    if (command === "prototype_canvas") return Promise.resolve(canvasReply);
     if (command === "prototype_assets") {
       assetCalls.push({ command, args });
       return Promise.resolve(listed);
@@ -531,4 +533,107 @@ test("canvas reads the working copy or the historical page and saves chat-wide p
   ]);
   const result = { result: "presented", version: 4, title: "Site", path: ".kibo-frame-menu", focus: "menu" };
   expect(presentedOf(tool("id", "present", { status: "done", result }))?.focus).toBe("menu");
+});
+
+describe("prototype canvas", () => {
+  const page = presented("p", 1, ".kibo-frame-home");
+  const frames = ["home", "menu"].map((id, i) => ({
+    id, title: id, path: ".kibo-frame-" + id, position: { x: 430 * i, y: 0 },
+    modules: ["frames/" + id + ".jsx"], revision: "1", statusBar: "light",
+  }));
+  const mobile = { kind: "mobile", frames, edges: [], errors: [] };
+  const Panel = ({ blocks }: { blocks: Block[] }) => {
+    const preview = usePrototypePreview("c", blocks, true);
+    return <PrototypePreview preview={preview} chatId="c" onNotify={() => {}} />;
+  };
+
+  test("enter on double click, leave from the active window or outside, keep unrelated frames alive", async () => {
+    canvasReply = mobile;
+    const running = tool("e", "editFile", { status: "running", arguments: '{"path":"./frames/home.jsx"}' });
+    const { container, rerender } = render(<Panel blocks={[page, running]} />);
+    const home = await screen.findByTitle("home") as HTMLIFrameElement;
+    const menu = await screen.findByTitle("menu") as HTMLIFrameElement;
+    const device = home.closest(".canvas-device")!;
+    expect(device.classList.contains("working")).toBe(true);
+    expect(device.querySelector(".canvas-status.light")).toBeTruthy();
+    expect(home.getAttribute("sandbox")).toBe("allow-scripts allow-modals allow-forms");
+    expect(home.getAttribute("src")).toBe("artifact://localhost/c/files/.kibo-frame-home");
+    const cover = () => device.querySelector(".canvas-cover")!;
+    fireEvent.doubleClick(cover());
+    expect(cover() === null).toBe(true);
+    const escape = (frame: HTMLIFrameElement) => fireEvent(window, new MessageEvent("message", {
+      source: frame.contentWindow, data: { kibo: "frame-escape" },
+    }));
+    escape(menu);
+    expect(cover() === null).toBe(true);
+    escape(home);
+    expect(cover()).toBeTruthy();
+    fireEvent.doubleClick(cover());
+    fireEvent.keyDown(window, { code: "Escape" });
+    expect(cover()).toBeTruthy();
+    fireEvent.doubleClick(cover());
+    fireEvent.pointerDown(container.querySelector(".react-flow__pane")!);
+    expect(cover()).toBeTruthy();
+    canvasReply = { ...mobile, frames: [{ ...frames[0], revision: "2" }, frames[1]] };
+    rerender(<Panel blocks={[page, { ...running, status: "done" }]} />);
+    await waitFor(() => expect(screen.getByTitle("home") !== home).toBe(true));
+    expect(screen.getByTitle("menu") === menu).toBe(true);
+    expect(container.querySelector(".working")).toBeNull();
+  });
+
+  test("dragging at the current zoom writes one position on drop, and saved pages stay isolated", async () => {
+    canvasCalls.length = 0;
+    canvasReply = mobile;
+    const { result } = renderHook(() => usePrototypePreview("c", [page], false));
+    act(() => result.current.show(1));
+    const { container } = render(<PrototypePreview preview={result.current} chatId="c" onNotify={() => {}} />);
+    const home = await screen.findByTitle("home");
+    expect(home.getAttribute("src")).toContain("/versions/1/");
+    const handle = home.closest(".canvas-device")!.querySelector(".canvas-grip") as HTMLElement;
+    handle.setPointerCapture = () => {};
+    const viewport = container.querySelector(".react-flow__viewport") as HTMLElement;
+    await waitFor(() => {
+      expect((screen.getByTitle("Zoom out") as HTMLButtonElement).disabled).toBe(false);
+    });
+    fireEvent.click(screen.getByTitle("Zoom out"));
+    await waitFor(() => expect(viewport.style.transform).not.toContain("scale(1)"));
+    const pointer = { button: 0, isPrimary: true, pointerId: 1, clientX: 20, clientY: 10 };
+    fireEvent.pointerDown(handle, pointer);
+    fireEvent.pointerMove(handle, { ...pointer, clientX: 50 });
+    expect(canvasCalls.length).toBe(1);
+    const transform = viewport.style.transform;
+    const zoom = Number(transform.match(/scale\(([^)]+)\)/)?.[1]);
+    expect(zoom).toBeGreaterThan(0);
+    fireEvent.pointerUp(handle, { ...pointer, clientX: 70, clientY: 5 });
+    await waitFor(() => expect(canvasCalls.length).toBe(2));
+    expect(canvasCalls[1]).toEqual({
+      command: "prototype_layout_save", args: { chatId: "c", layout: { home: { x: 50 / zoom, y: -5 / zoom } } },
+    });
+  });
+
+  test("an old read cannot replace new frame types and diagnostics", async () => {
+    let finish!: (value: unknown) => void;
+    canvasReply = new Promise(resolve => { finish = resolve; });
+    canvasCalls.length = 0;
+    const { container, rerender } = render(<Panel blocks={[page]} />);
+    await waitFor(() => expect(canvasCalls.length).toBe(1));
+    canvasReply = { ...mobile, kind: "web", errors: ["broken import"] };
+    rerender(<Panel blocks={[page, edit("change")]} />);
+    await screen.findByText("broken import");
+    await act(async () => finish(mobile));
+    expect(container.querySelector(".canvas-address")).toBeTruthy();
+    expect(container.querySelector(".canvas-status")).toBeNull();
+    expect(screen.getByText("broken import")).toBeTruthy();
+    canvasReply = { ...mobile, kind: "deck" };
+    rerender(<Panel blocks={[page, edit("change"), edit("again")]} />);
+    await waitFor(() => expect(container.querySelector(".deck .canvas-grip b")?.textContent).toBe("1"));
+  });
+
+  test("presenting the same version with a new focus reopens the working canvas", () => {
+    const { result, rerender } = renderHook((blocks: Block[]) => usePrototypePreview("c", blocks, true), { initialProps: [page] });
+    act(() => result.current.show(1));
+    rerender([page, tool("focus", "present", { result: { result: "presented", version: 1, path: ".kibo-frame-menu", focus: "menu" } })]);
+    expect(result.current.shown).toBeNull();
+    expect(result.current.page?.focus).toBe("menu");
+  });
 });

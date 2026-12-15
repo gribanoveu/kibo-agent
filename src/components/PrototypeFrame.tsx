@@ -7,6 +7,7 @@ type Props = {
   /** Where the frame sits: its size and place are the caller's. */
   className?: string;
   ref?: Ref<HTMLIFrameElement>;
+  inert?: boolean;
 };
 
 /**
@@ -15,10 +16,11 @@ type Props = {
  * reaching the window; no leaving the frame; no windows of its own. The one
  * place these rules are written, for every frame that shows such a page.
  */
-export function PrototypeFrame({ src, title, className, ref }: Props) {
+export function PrototypeFrame({ src, title, className, ref, inert }: Props) {
   return (
     <iframe
       ref={ref}
+      inert={inert}
       className={`prototype-frame${className ? ` ${className}` : ""}`}
       title={title}
       src={src}

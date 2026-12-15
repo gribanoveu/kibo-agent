@@ -66,7 +66,7 @@ fn only_absence_falls_back_to_the_last_page() {
     assert_eq!(canvas.frames[0].title, "Old");
     assert_eq!(canvas.frames[0].status_bar, None);
     assert_eq!(canvas.frames[0].source, Source::Html(last.page.clone()));
-    assert!(canvas.edges(&BTreeMap::new(), None).unwrap().is_empty());
+    assert!(canvas.links(&BTreeMap::new(), None).edges.unwrap().is_empty());
     assert!(matches!(Canvas::read(Some("{"), Some(&last)), Err(CanvasError::Json(_))));
 }
 
@@ -92,10 +92,10 @@ fn shared_links_are_transitive_deduplicated_and_cycle_safe() {
         ("components/menu.jsx".into(), module(&["./items.jsx", "react"], &[])),
         ("components/items.jsx".into(), module(&["./menu.jsx", "lucide-react", "core-ds"], &["c"])),
     ]);
-    let edges = canvas.edges(&modules, Some("core-ds")).unwrap();
+    let edges = canvas.links(&modules, Some("core-ds")).edges.unwrap();
     let pairs: Vec<_> = edges.iter().map(|e| (e.from.as_str(), e.to.as_str())).collect();
     assert_eq!(pairs, [("a", "b"), ("a", "c"), ("b", "c")]);
-    assert!(matches!(canvas.edges(&modules, None).unwrap_err().as_slice(),
+    assert!(matches!(canvas.links(&modules, None).edges.unwrap_err().as_slice(),
         [LinkError::InvalidImport { specifier, .. }] if specifier == "core-ds"));
 }
 
@@ -131,7 +131,7 @@ fn all_bad_references_are_reported_with_their_sources() {
     let path = "components/unused.jsx".to_string();
     let modules = BTreeMap::from([(path.clone(), module(&["./ui.jsx", "fs"], &["A"]))]);
     assert_eq!(
-        canvas.edges(&modules, None).unwrap_err(),
+        canvas.links(&modules, None).edges.unwrap_err(),
         [
             LinkError::MissingModule { path: path.clone(), target: "components/ui.jsx".into() },
             LinkError::InvalidImport { path: path.clone(), specifier: "fs".into() },
@@ -145,14 +145,14 @@ fn all_bad_references_are_reported_with_their_sources() {
 fn slides_ignore_gotos_but_still_validate_imports() {
     let canvas = read(r#"{"kind":"deck","frames":[{"id":"a","title":"A"}]}"#).unwrap();
     assert_eq!(
-        canvas.edges(&BTreeMap::new(), None).unwrap_err(),
+        canvas.links(&BTreeMap::new(), None).edges.unwrap_err(),
         [LinkError::MissingModule { path: "canvas.json".into(), target: "frames/a.jsx".into() }]
     );
     let mut modules = BTreeMap::from([("frames/a.jsx".into(), module(&[], &["unknown"]))]);
-    assert!(canvas.edges(&modules, None).unwrap().is_empty());
+    assert!(canvas.links(&modules, None).edges.unwrap().is_empty());
     modules.insert("frames/a.jsx".into(), module(&["missing"], &[]));
     assert!(matches!(
-        canvas.edges(&modules, None).unwrap_err().as_slice(),
+        canvas.links(&modules, None).edges.unwrap_err().as_slice(),
         [LinkError::InvalidImport { .. }]
     ));
 }

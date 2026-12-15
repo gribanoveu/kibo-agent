@@ -238,14 +238,20 @@ pub(crate) fn import_graph<'a>(
     (graph, errors)
 }
 
+#[derive(Debug)]
+pub struct Links {
+    pub dependencies: BTreeMap<String, BTreeSet<String>>,
+    pub edges: Result<BTreeSet<Edge>, Vec<LinkError>>,
+}
+
 impl Canvas {
     /// Resolve every import once, including unused components. A shared
     /// component contributes its links independently to each importing frame.
-    pub fn edges(
+    pub fn links(
         &self,
         modules: &BTreeMap<String, Module>,
         style: Option<&str>,
-    ) -> Result<BTreeSet<Edge>, Vec<LinkError>> {
+    ) -> Links {
         let ids: HashSet<_> = self.frames.iter().map(|f| f.id.as_str()).collect();
         let (graph, mut errors) = import_graph(modules, style);
         for (path, module) in modules {
@@ -262,8 +268,10 @@ impl Canvas {
         }
 
         let mut edges = BTreeSet::new();
+        let mut dependencies = BTreeMap::new();
         for frame in &self.frames {
             let Source::Module(root) = &frame.source else { continue };
+            let seen = dependencies.entry(frame.id.clone()).or_insert_with(BTreeSet::new);
             if !modules.contains_key(root) {
                 errors.push(LinkError::MissingModule {
                     path: "canvas.json".into(),
@@ -271,26 +279,21 @@ impl Canvas {
                 });
                 continue;
             }
-            if self.kind == Kind::Deck {
-                continue;
-            }
-            let mut seen = HashSet::new();
             let mut pending = vec![root];
             while let Some(path) = pending.pop() {
-                if !seen.insert(path) {
+                if !seen.insert(path.clone()) {
+                    continue;
+                }
+                pending.extend(&graph[path]);
+                if self.kind == Kind::Deck {
                     continue;
                 }
                 for target in &modules[path].gotos {
                     edges.insert(Edge { from: frame.id.clone(), to: target.clone() });
                 }
-                pending.extend(&graph[path]);
             }
         }
-        if errors.is_empty() {
-            Ok(edges)
-        } else {
-            Err(errors)
-        }
+        Links { dependencies, edges: if errors.is_empty() { Ok(edges) } else { Err(errors) } }
     }
 }
 

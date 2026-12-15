@@ -525,6 +525,7 @@
   /* Under a page in the Prototype preview: white, as a browser's canvas is, in
      every theme — a page that sets no background is drawn as it would be there. */
   --bg-page: #ffffff;
+  --prototype-status-dark: #111111;
   /* A shade off the page: the window round it (title bar, the columns beside it)
      and the message box at rest, which is the page itself with a touch of the
      accent round it while it is being written in. */

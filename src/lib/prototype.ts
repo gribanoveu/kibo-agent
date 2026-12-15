@@ -20,6 +20,8 @@ export type PrototypeCanvas = {
     id: string;
     title: string;
     statusBar: "light" | "dark" | null;
+    modules: string[];
+    revision: string;
     path: string;
     position: CanvasLayout[string];
   }[];
@@ -200,4 +202,40 @@ export function sizeLabel(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(bytes > 0 ? 1 : 0, Math.round(bytes / 1024))} KB`;
   if (bytes < 1024 ** 3) return `${(bytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, "")} MB`;
   return `${(bytes / 1024 ** 3).toFixed(1).replace(/\.0$/, "")} GB`;
+}
+
+/** Tool arguments can still be streaming. Only complete file names are useful. */
+export function canvasActivity(blocks: Block[]) {
+  const working = new Set<string>();
+  let shared = 0;
+  let presentations = 0;
+  for (const block of blocks) {
+    if (block.kind !== "tool") continue;
+    if (presentedOf(block)) presentations++;
+    if (!CHANGES_FILES.has(block.name) && block.name !== "readFile") continue;
+    if (block.status === "failed" || (block.name === "readFile" && block.status === "done")) continue;
+    // A JSX change has its own per-frame revision. Theme and asset changes
+    // affect every shell, even when no module source changed.
+    if (block.status === "done") {
+      if (!/\.jsx$/i.test((block.changes?.[0]?.path ?? "") || filePath(block.arguments))) shared++;
+      continue;
+    }
+    try {
+      const args = JSON.parse(block.arguments);
+      const paths = [args.path, ...(Array.isArray(args.paths) ? args.paths : [args.paths])];
+      for (const path of paths) {
+        if (typeof path === "string") working.add(path.replace(/\\/g, "/").replace(/^\.\//, ""));
+      }
+    } catch { /* Partial arguments. */ }
+  }
+  return { working, shared, presentations };
+}
+
+function filePath(raw: string): string {
+  try {
+    const path = JSON.parse(raw)?.path;
+    return typeof path === "string" ? path : "";
+  } catch {
+    return "";
+  }
 }

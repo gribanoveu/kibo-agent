@@ -1,0 +1,91 @@
+import { useEffect, useRef, useState } from "react";
+import { errorText } from "../lib/i18n";
+import { prototypeCanvas, savePrototypeLayout, type CanvasLayout, type PrototypeCanvas } from "../lib/prototype";
+import type { PrototypePreview } from "./usePrototypePreview";
+import { matches } from "../lib/shortcuts";
+
+// A fast second drag must reach the store after the first, even if the user
+// switches versions in between. Reads wait for earlier drops as well.
+let saved = Promise.resolve();
+
+/** Mounted per chat and version. Keep the viewport while a new edit is inspected. */
+export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, onNotify: (message: string) => void) {
+  const [canvas, setCanvas] = useState<PrototypeCanvas>();
+  const [failure, setFailure] = useState<string>();
+  const [inside, enter] = useState<string | null>(null);
+  const [selected, select] = useState<string | null>(null);
+  const [moved, setMoved] = useState<CanvasLayout>({});
+  const { shown, key, page } = preview;
+  const path = page?.path;
+  const title = page?.title;
+  const frames = useRef(new Map<string, HTMLIFrameElement>());
+  const [runtime, setRuntime] = useState<string[]>([]);
+
+  useEffect(() => {
+    let current = true;
+    setRuntime([]);
+    saved.then(async () => {
+      if (!current) return;
+      try {
+        const view = await prototypeCanvas(chatId, shown, path && title ? { path, title } : undefined);
+        if (!current) return;
+        setCanvas(view);
+        setFailure(undefined);
+        enter(id => view.frames.some(frame => frame.id === id) ? id : null);
+      } catch (e) {
+        if (current) setFailure(errorText(e));
+      }
+    });
+    return () => { current = false; };
+  }, [chatId, shown, key, path, title, page?.version]);
+
+  useEffect(() => {
+    const heard = (event: MessageEvent) => {
+      const sender = [...frames.current].find(([, frame]) => event.source && event.source === frame.contentWindow);
+      if (!sender) return;
+      const [id] = sender;
+      const data = event.data;
+      if (data?.kibo === "frame-escape" && id === inside) enter(null);
+      if (data?.kibo === "page-error" && typeof data.message === "string") {
+        const message = id + " · " + data.message.slice(0, 500);
+        setRuntime(old => old.includes(message) ? old : [...old, message].slice(-3));
+      }
+    };
+    const close = (e: KeyboardEvent) => {
+      if (inside && matches(e, "close")) {
+        e.preventDefault();
+        e.stopPropagation();
+        enter(null);
+      }
+    };
+    const outside = () => enter(null);
+    window.addEventListener("message", heard);
+    window.addEventListener("keydown", close, true);
+    window.addEventListener("pointerdown", outside, true);
+    return () => {
+      window.removeEventListener("message", heard);
+      window.removeEventListener("keydown", close, true);
+      window.removeEventListener("pointerdown", outside, true);
+    };
+  }, [inside]);
+
+  const move = (id: string, position: CanvasLayout[string], drop: boolean) => {
+    setMoved(old => ({ ...old, [id]: position }));
+    if (drop) {
+      saved = saved.then(() => savePrototypeLayout(chatId, { [id]: position })).catch(e => {
+        setMoved(old => {
+          if (old[id] !== position) return old;
+          const next = { ...old };
+          delete next[id];
+          return next;
+        });
+        onNotify(errorText(e));
+      });
+    }
+  };
+
+  return {
+    canvas, frames, inside, enter, selected, select, moved, move,
+    errors: [...(failure ? [failure] : []), ...(canvas?.errors ?? []), ...runtime],
+  };
+}

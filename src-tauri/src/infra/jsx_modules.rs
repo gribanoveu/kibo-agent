@@ -341,7 +341,7 @@ mod tests {
             ("frames/b.jsx".into(), Module::default()),
             ("components/nav.jsx".into(), menu.links),
         ]);
-        let edges = canvas.edges(&modules, None).unwrap();
+        let edges = canvas.links(&modules, None).edges.unwrap();
         assert_eq!(edges.len(), 1);
         assert_eq!(edges.first().unwrap().to, "b");
     }
