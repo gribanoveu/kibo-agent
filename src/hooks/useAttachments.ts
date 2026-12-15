@@ -10,8 +10,9 @@ export const MAX_IMAGES = 10;
 /** Something to attach: a name to blame it by, and how to get it sanitized. */
 type Source = { name: string; prepare: () => Promise<ImagePart> };
 
-/** A picture held, with the name of the file it came from — a Prototype chat keeps it by that name. */
-export type Attached = { image: ImagePart; name: string };
+/** A picture held, with the name of the file it came from — a Prototype chat keeps it by that name —
+    and the number of the slot it was attached in: the message takes the slots it was pressed with. */
+export type Attached = { slot: number; image: ImagePart; name: string };
 
 /**
  * The pictures attached to the message being written, each sanitized by the
@@ -29,7 +30,9 @@ export function useAttachments(enabled: boolean, key?: string) {
   const [error, setError] = useState<string | null>(null);
   /** Pictures being read and sanitized: one placeholder each, where they land. */
   const [preparing, setPreparing] = useState<number[]>([]);
-  const preparingSeq = useRef(0);
+  /** Numbers for pictures: a placeholder takes one when the file is handed over, and the
+      picture keeps it when it lands. */
+  const slotSeq = useRef(0);
   /** Files are being held over the window: the box says it takes them. */
   const [dragging, setDragging] = useState(false);
   // The list as of now, for the checks between awaits: state seen from inside
@@ -68,7 +71,7 @@ export function useAttachments(enabled: boolean, key?: string) {
     setError(null);
     // A placeholder per file from the first moment: the backend reads and
     // sanitizes each, and a big screenshot takes a moment to come back.
-    const placeholders = sources.map(() => ++preparingSeq.current);
+    const placeholders = sources.map(() => ++slotSeq.current);
     setPreparing((ids) => [...ids, ...placeholders]);
     const mine = epoch.current;
     try {
@@ -87,7 +90,7 @@ export function useAttachments(enabled: boolean, key?: string) {
             setError(`Up to ${MAX_IMAGES} images in one message.`);
             break;
           }
-          hold([...held.current, { image: part, name: source.name }]);
+          hold([...held.current, { slot: placeholders[at], image: part, name: source.name }]);
         } catch (e) {
           setError(`${source.name}: ${errorText(e)}`);
         } finally {
@@ -160,14 +163,27 @@ export function useAttachments(enabled: boolean, key?: string) {
     setError(null);
   };
 
-  /** Empties the box, giving back what it held, with their names — for the message being sent. */
-  const takeNamed = () => {
-    const taken = held.current;
-    hold([]);
+  /** Empties the box, giving back what it held, with their names — for the message being sent.
+      With `slots`, only those: a picture attached after the press stays in the box. */
+  const takeNamed = (slots?: readonly number[]) => {
+    const taken = slots ? held.current.filter((one) => slots.includes(one.slot)) : held.current;
+    hold(slots ? held.current.filter((one) => !slots.includes(one.slot)) : []);
     setError(null);
     return taken;
   };
-  const take = () => takeNamed().map((one) => one.image);
+  const take = (slots?: readonly number[]) => takeNamed(slots).map((one) => one.image);
+
+  /**
+   * What is in the box at a press: the numbers of the pictures in it and of
+   * those still being read, and the promise that the reading ones settle.
+   * Whatever is attached after the press is not part of it — the message is
+   * what was in the box at the keystroke.
+   */
+  const claim = () => {
+    const slots = [...held.current.map((one) => one.slot), ...preparing];
+    const reading = [...inFlight.current];
+    return { slots, done: reading.length > 0 ? Promise.all(reading).then(() => undefined) : Promise.resolve() };
+  };
 
   /** Waits for every picture being read: a message goes whole, never with the half of it that landed. */
   const settle = async () => {
@@ -191,7 +207,7 @@ export function useAttachments(enabled: boolean, key?: string) {
       return;
     }
     const room = replace ? MAX_IMAGES : MAX_IMAGES - held.current.length;
-    const put = images.slice(0, Math.max(room, 0)).map((image) => ({ image, name: t("ui.attach.image_name") }));
+    const put = images.slice(0, Math.max(room, 0)).map((image) => ({ slot: ++slotSeq.current, image, name: t("ui.attach.image_name") }));
     const dropped = images.length - put.length;
     if (dropped > 0) setError(t("ui.attach.did_not_fit" as PluralBase, { count: dropped, max: MAX_IMAGES }));
     else setError(null);
@@ -210,6 +226,7 @@ export function useAttachments(enabled: boolean, key?: string) {
     preparing: preparing.length,
     paste,
     remove,
+    claim,
     take,
     takeNamed,
     restore,

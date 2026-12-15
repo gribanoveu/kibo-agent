@@ -119,6 +119,7 @@ fn in_place<T>(chat: &ChatTurn, run: impl FnOnce(&Turn) -> T) -> T {
     // ponytail: no steering — the chat's box is disabled while a turn runs;
     // the agent's queue when a role's turns get long enough to want it.
     let take_steering = Vec::<SteeringNote>::new;
+    let no_keep = || {};
     let shell = Shell::default();
     let mcp = McpTools::default();
     let hooks = Hooks::default();
@@ -141,6 +142,7 @@ fn in_place<T>(chat: &ChatTurn, run: impl FnOnce(&Turn) -> T) -> T {
         shell_described: "",
         take_steering: &take_steering,
         notes_typed: &|| 0,
+        keep_steering: &no_keep,
         search: None,
         skills: &[],
         rules: &[],

@@ -500,7 +500,7 @@ pub(super) fn apply_steering(
             continue;
         }
         let prefixed = note.prefixed();
-        let SteeringNote { id, text, shown, images } = note;
+        let SteeringNote { id, text, shown, images, .. } = note;
         // The pictures ride with the words: a note made of a screenshot alone
         // is what the model is meant to look at this round.
         history.push(LlmMessage::user_with_images(prefixed, images.clone()));

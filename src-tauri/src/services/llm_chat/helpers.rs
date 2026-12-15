@@ -212,6 +212,7 @@ fn drive(
     // A helper inside a turn stops with it; one left running stops only from the tab.
     let stopped = || live.is_some_and(|live| (live.cancelled)()) || agents.stop_asked(id);
     let no_steering = Vec::new;
+    let no_keep = || {};
     let no_parallel = Vec::new;
     let own_sleep = |d: Duration| std::thread::sleep(d);
     let parallel: &(dyn Fn() -> Vec<String> + Sync) = match live {
@@ -246,6 +247,7 @@ fn drive(
         shell_described: &kit.shell_described,
         take_steering: &no_steering,
         notes_typed: &|| 0,
+        keep_steering: &no_keep,
         search: kit.search.clone(),
         skills: &kit.skills,
         rules: &kit.rules,

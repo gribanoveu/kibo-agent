@@ -310,16 +310,19 @@ export async function cancelChat(chatId: string): Promise<void> {
 /**
  * Queues a mid-turn note and returns its id, which is what withdraws it.
  * `shown` is what the transcript shows in place of `text` — a `/` command —
- * and `images` are the pictures attached to it.
+ * and `images` are the pictures attached to it. `turnId` is the turn the note
+ * was typed into: a turn starting keeps the notes addressed to it and drops
+ * the rest.
  */
 export async function steer(
   text: string,
   shown: string | undefined,
   chatId: string,
   images: ImagePart[] = [],
+  turnId: string | null = null,
 ): Promise<string> {
   requireBackend();
-  return invoke<string>("chat_steer", { text, shown: shown ?? null, images, chatId });
+  return invoke<string>("chat_steer", { text, shown: shown ?? null, images, chatId, turnId });
 }
 
 /** `false` means a round already took it — what is said to the model cannot be unsaid. */

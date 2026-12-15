@@ -149,6 +149,9 @@ pub struct FolderTurn<'a> {
     pub cancelled: &'a (dyn Fn() -> bool + Sync),
     pub take_steering: &'a (dyn Fn() -> Vec<SteeringNote> + Sync),
     pub notes_typed: &'a (dyn Fn() -> u64 + Sync),
+    /// Drops the notes of other turns as this one starts —
+    /// `services::llm_chat::SteeringQueue::retain_turn`.
+    pub keep_steering: &'a (dyn Fn() + Sync),
     /// The other chats running beside this one in the folder, asked live.
     pub parallel: &'a (dyn Fn() -> Vec<String> + Sync),
     /// Recorded when this chat moved to its worktree; the PR offer reads it.
@@ -225,6 +228,7 @@ pub fn run_in_folder(
         sleep: &sleep,
         take_steering: folder.take_steering,
         notes_typed: folder.notes_typed,
+        keep_steering: folder.keep_steering,
         shell: &shell,
         shell_described: &shell_described,
         search: app.search,
@@ -581,7 +585,7 @@ mod tests {
         crate::testing::with_app_dir("turn-setup-log-ids", || {
             crate::testing::spending_provider("ok", 10, 2);
             let events: ChatEventSink = Arc::new(|_| {});
-            let (no, none, zero) = (|| false, Vec::new, || 0);
+            let (no, none, zero, keep) = (|| false, Vec::new, || 0, || {});
             let dir = temp_dir("turn-setup-log-ids-root");
             let folder = FolderTurn {
                 chat_id: "c9",
@@ -594,6 +598,7 @@ mod tests {
                 cancelled: &no,
                 take_steering: &none,
                 notes_typed: &zero,
+                keep_steering: &keep,
                 parallel: &Vec::<String>::new,
                 worktree_base: None,
             };
@@ -649,7 +654,7 @@ mod tests {
                 }))
             };
             let events: ChatEventSink = Arc::new(|_| {});
-            let (no, none, zero) = (|| false, Vec::new, || 0);
+            let (no, none, zero, keep) = (|| false, Vec::new, || 0, || {});
             let dir = temp_dir("turn-setup-spent-root");
             let folder = FolderTurn {
                 chat_id: "folder-chat",
@@ -662,6 +667,7 @@ mod tests {
                 cancelled: &no,
                 take_steering: &none,
                 notes_typed: &zero,
+                keep_steering: &keep,
                 parallel: &Vec::<String>::new,
                 worktree_base: None,
             };
@@ -749,7 +755,7 @@ mod tests {
             }
 
             let events: ChatEventSink = Arc::new(|_| {});
-            let (no, none, zero) = (|| false, Vec::new, || 0);
+            let (no, none, zero, keep) = (|| false, Vec::new, || 0, || {});
             let mut seen = Vec::new();
             for chat in ["marked", "unmarked"] {
                 let folder = FolderTurn {
@@ -763,6 +769,7 @@ mod tests {
                     cancelled: &no,
                     take_steering: &none,
                     notes_typed: &zero,
+                    keep_steering: &keep,
                     parallel: &Vec::<String>::new,
                     worktree_base: None,
                 };
@@ -801,7 +808,7 @@ mod tests {
             git2::Repository::init(&dir).unwrap().config().unwrap().set_str("alias.pf", "push --force").unwrap();
 
             let events: ChatEventSink = Arc::new(|_| {});
-            let (no, none, zero) = (|| false, Vec::new, || 0);
+            let (no, none, zero, keep) = (|| false, Vec::new, || 0, || {});
             let turn = |on: bool| {
                 let mut settings = crate::infra::settings_store::load().unwrap();
                 settings.features.insert("board".into(), on);
@@ -820,6 +827,7 @@ mod tests {
                     cancelled: &no,
                     take_steering: &none,
                     notes_typed: &zero,
+                    keep_steering: &keep,
                     parallel: &Vec::<String>::new,
                     worktree_base: None,
                 };
