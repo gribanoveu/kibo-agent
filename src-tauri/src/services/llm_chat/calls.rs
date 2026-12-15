@@ -308,10 +308,6 @@ pub(super) fn execute_call(
         mongo: turn.mongo.clone(),
         http: turn.http.clone(),
         pull_requests: turn.pull_requests.clone(),
-        parallel: match turn.place {
-            Place::Folder { parallel, .. } => Some(parallel),
-            Place::Chat { .. } => None,
-        },
         worktree_base: turn.place.worktree_base(),
         chat_head: turn.chat_head,
         waiting: match turn.place {

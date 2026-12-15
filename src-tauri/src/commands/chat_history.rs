@@ -210,16 +210,17 @@ pub async fn chat_save(
     .await
 }
 
-/// Moves one saved agent chat to a clean worktree from its current branch.
-/// The source checkout and every other chat are left exactly where they are.
+/// Moves one saved agent chat to a clean worktree from its current branch,
+/// or from `base` when given. The source checkout and every other chat are
+/// left exactly where they are.
 #[tauri::command]
-pub async fn chat_move_to_worktree(id: String, state: State<'_, Arc<AgentState>>) -> Result<String, UiError> {
+pub async fn chat_move_to_worktree(id: String, base: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<String, UiError> {
     state.ensure_chat_idle(&id)?;
     let state = Arc::clone(&state);
-    blocking(move || move_to_worktree(&id, &state)).await
+    blocking(move || move_to_worktree(&id, base.as_deref(), &state)).await
 }
 
-fn move_to_worktree(id: &str, state: &AgentState) -> Result<String, UiError> {
+fn move_to_worktree(id: &str, base: Option<&str>, state: &AgentState) -> Result<String, UiError> {
     let record = chat_store::load(id).map_err(UiError::from)?;
     if record.role.is_some() {
         return Err(crate::domain::git_branches::WorktreeError::NeedsAgent.into());
@@ -229,8 +230,20 @@ fn move_to_worktree(id: &str, state: &AgentState) -> Result<String, UiError> {
     }
     state.ensure_chat_idle(id)?;
     let root = std::path::Path::new(&record.workspace).canonicalize().map_err(UiError::from)?;
-    let base = crate::infra::git_head::current_branch(&root)
-        .ok_or(crate::domain::git_branches::WorktreeError::NoBranch)?;
+    // By the folder too: a worktree opened as a folder (from the branch
+    // menu) holds chats whose record never recorded a base.
+    if crate::infra::git_branches::in_worktree(&root).map_err(UiError::from)? {
+        return Err(crate::domain::git_branches::WorktreeError::AlreadyInOne.into());
+    }
+    // The base the chat's record keeps: the local branch, made from the
+    // remote one when only the remote has it — the name the worktree offer
+    // checked before the button was shown, and the one the PR target and
+    // the base sync resolve later.
+    let base = match base.map(str::trim).filter(|base| !base.is_empty()) {
+        Some(named) => crate::infra::git_branches::base_branch(&root, named).map_err(UiError::from)?,
+        None => crate::infra::git_head::current_branch(&root)
+            .ok_or(crate::domain::git_branches::WorktreeError::NoBranch)?,
+    };
     let worktrees = crate::infra::app_dir::ensure()?.join("worktrees");
     let path = crate::infra::git_branches::add_agent_worktree(&root, &base, id, &worktrees).map_err(UiError::from)?;
     // Store the plain spelling `chat_workspace`, cleanup and later turns
@@ -403,7 +416,7 @@ mod tests {
 
     fn moved(id: &str, root: &Path, state: &AgentState) -> PathBuf {
         save_agent(id, root);
-        PathBuf::from(move_to_worktree(id, state).unwrap())
+        PathBuf::from(move_to_worktree(id, None, state).unwrap())
     }
 
     #[test]
@@ -419,7 +432,135 @@ mod tests {
             assert_eq!(record.worktree_base.as_deref(), Some(base.as_str()));
             assert_eq!(std::fs::read_to_string(root.join("a.rs")).unwrap(), "dirty source\n");
             assert_eq!(std::fs::read_to_string(path.join("a.rs")).unwrap(), "one\n");
-            assert!(move_to_worktree("move-me", &state).unwrap_err().message.contains("already"));
+            assert!(move_to_worktree("move-me", None, &state).unwrap_err().message.contains("already"));
+        });
+    }
+
+    /// The base names the branch the worktree starts from — not whatever the
+    /// chat's folder happens to be on — and is what the chat's record keeps
+    /// for the PR and the base sync that come later.
+    #[test]
+    fn a_chat_moves_to_a_worktree_started_from_the_named_base() {
+        crate::testing::with_app_dir("chat-move-base", || {
+            let (root, branch) = git_repo("chat-move-base-repo");
+            let first = crate::infra::git_head::current_commit(&root).unwrap();
+            let repo = git2::Repository::open(&root).unwrap();
+            repo.branch("base-branch", &repo.find_commit(first.parse().unwrap()).unwrap(), false).unwrap();
+            std::fs::write(root.join("b.rs"), "two\n").unwrap();
+            crate::infra::git_changes::stage(&root, &["b.rs".into()]).unwrap();
+            crate::infra::git_changes::commit(&root, "second").unwrap();
+            assert_ne!(crate::infra::git_head::current_commit(&root).unwrap(), first, "the chat's branch went on: {branch}");
+
+            let state = AgentState::default();
+            save_agent("from-base", &root);
+            let path = PathBuf::from(move_to_worktree("from-base", Some("base-branch"), &state).unwrap());
+            let record = chat_store::load("from-base").unwrap();
+            assert_eq!(record.worktree_base.as_deref(), Some("base-branch"));
+            assert_eq!(crate::infra::git_head::current_commit(&path).unwrap(), first, "the base's commit, not the branch's");
+            assert!(!path.join("b.rs").exists());
+        });
+    }
+
+    /// The base is recorded under the local branch it names: `origin/trunk`
+    /// starts from, and is recorded as, a local `trunk` made on the remote's
+    /// commit — one the PR target and the base sync resolve later.
+    #[test]
+    fn a_remote_base_is_recorded_as_the_local_branch_it_starts() {
+        crate::testing::with_app_dir("chat-move-base-name", || {
+            let (root, _) = git_repo("chat-move-base-name-repo");
+            let first = crate::infra::git_head::current_commit(&root).unwrap();
+            let repo = git2::Repository::open(&root).unwrap();
+            repo.remote("origin", "https://example.invalid/r.git").unwrap();
+            repo.reference("refs/remotes/origin/trunk", first.parse().unwrap(), false, "").unwrap();
+            assert!(repo.find_branch("trunk", git2::BranchType::Local).is_err(), "only the remote has it yet");
+            let state = AgentState::default();
+
+            save_agent("remote-base", &root);
+            let path = PathBuf::from(move_to_worktree("remote-base", Some("origin/trunk"), &state).unwrap());
+            assert_eq!(chat_store::load("remote-base").unwrap().worktree_base.as_deref(), Some("trunk"));
+            assert_eq!(crate::infra::git_head::current_commit(&path).unwrap(), first);
+            let made = repo.find_branch("trunk", git2::BranchType::Local).unwrap();
+            assert_eq!(made.upstream().unwrap().name().unwrap(), Some("origin/trunk"));
+
+            // A local `trunk` now exists: a second chat naming it either way
+            // starts from that branch and is recorded under its own name.
+            for named in ["trunk", "origin/trunk"] {
+                let id = format!("again-{}", named.replace('/', "-"));
+                save_agent(&id, &root);
+                move_to_worktree(&id, Some(named), &state).unwrap();
+                assert_eq!(chat_store::load(&id).unwrap().worktree_base.as_deref(), Some("trunk"), "{named}");
+            }
+        });
+    }
+
+    #[test]
+    fn an_unknown_base_refuses_the_move_and_leaves_the_chat_where_it_was() {
+        crate::testing::with_app_dir("chat-move-unknown-base", || {
+            let (root, _) = git_repo("chat-move-unknown-base-repo");
+            let state = AgentState::default();
+            save_agent("stay", &root);
+            let refused = move_to_worktree("stay", Some("no-such-branch"), &state).unwrap_err();
+            assert!(refused.message.contains("no branch named no-such-branch"), "{}", refused.message);
+            let record = chat_store::load("stay").unwrap();
+            assert_eq!(record.worktree_base, None);
+            assert_eq!(crate::infra::paths::canonicalize_plain(Path::new(&record.workspace)).unwrap(), crate::infra::paths::canonicalize_plain(&root).unwrap());
+
+            // A blank base is no base: the chat starts from the branch it is on.
+            let (root2, branch) = git_repo("chat-move-blank-base-repo");
+            save_agent("blank", &root2);
+            move_to_worktree("blank", Some("  "), &state).unwrap();
+            assert_eq!(chat_store::load("blank").unwrap().worktree_base.as_deref(), Some(branch.as_str()));
+        });
+    }
+
+    /// A chat already in a worktree — its own record, or a worktree opened
+    /// as a folder, whose chats recorded no base — is not moved into another.
+    #[test]
+    fn a_chat_in_a_worktree_is_not_moved_again() {
+        crate::testing::with_app_dir("chat-move-again", || {
+            let (root, _) = git_repo("chat-move-again-repo");
+            let state = AgentState::default();
+            save_agent("again", &root);
+            let path = PathBuf::from(move_to_worktree("again", None, &state).unwrap());
+            let refused = move_to_worktree("again", None, &state).unwrap_err();
+            assert!(refused.message.contains("already in its own worktree"), "{}", refused.message);
+
+            // A chat of the worktree itself, moved by no record of its own.
+            save_agent("inside", &path);
+            let refused = move_to_worktree("inside", None, &state).unwrap_err();
+            assert!(refused.message.contains("already in its own worktree"), "{}", refused.message);
+            assert_eq!(chat_store::load("inside").unwrap().worktree_base, None);
+        });
+    }
+
+    /// The command takes the base the window sends with the press, and
+    /// starts the chat's branch where it was when none is sent.
+    #[test]
+    fn the_move_command_starts_from_the_base_the_window_sends() {
+        crate::testing::with_app_dir("chat-move-command-base", || {
+            let (root, branch) = git_repo("chat-move-command-base-repo");
+            let first = crate::infra::git_head::current_commit(&root).unwrap();
+            let repo = git2::Repository::open(&root).unwrap();
+            repo.branch("base-branch", &repo.find_commit(first.parse().unwrap()).unwrap(), false).unwrap();
+            std::fs::write(root.join("b.rs"), "two\n").unwrap();
+            crate::infra::git_changes::stage(&root, &["b.rs".into()]).unwrap();
+            crate::infra::git_changes::commit(&root, "second").unwrap();
+            save_agent("cmd-base", &root);
+            save_agent("cmd-branch", &root);
+
+            let app = tauri::test::mock_builder()
+                .manage(Arc::new(AgentState::default()))
+                .build(tauri::test::mock_context(tauri::test::noop_assets()))
+                .unwrap();
+            use tauri::Manager;
+            tauri::async_runtime::block_on(chat_move_to_worktree("cmd-base".into(), Some("base-branch".into()), app.state()))
+                .expect("the move command answered");
+            let named = chat_store::load("cmd-base").unwrap();
+            assert_eq!(named.worktree_base.as_deref(), Some("base-branch"));
+            assert_eq!(crate::infra::git_head::current_commit(Path::new(&named.workspace)).unwrap(), first, "the base's commit, not {branch}'s");
+
+            tauri::async_runtime::block_on(chat_move_to_worktree("cmd-branch".into(), None, app.state())).unwrap();
+            assert_eq!(chat_store::load("cmd-branch").unwrap().worktree_base.as_deref(), Some(branch.as_str()));
         });
     }
 

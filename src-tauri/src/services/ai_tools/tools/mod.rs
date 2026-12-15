@@ -464,6 +464,7 @@ mod definition_tests {
                     kind: crate::domain::tools::OfferKind::Commit,
                     reason: "the counter".to_string(),
                     text: String::new(),
+                    base: None,
                 })],
             ),
             ToolName::Explore => (
