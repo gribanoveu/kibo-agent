@@ -85,6 +85,65 @@ fn merged_reads_count_as_reads_made_in_turn() {
     assert_eq!(round.check("c.rs", "new\n", true), Err(WriteBlocked::ReadInPart), "changed since");
 }
 
+/// What a turn inherits from the history: the whole reads the model still
+/// has in front of it, and nothing of a write, a slice, a read of many files
+/// at once, a cleared result or an outline.
+#[test]
+fn whole_reads_are_the_reads_the_history_still_holds() {
+    use crate::domain::llm::{LlmMessage, LlmRole, LlmToolCall};
+
+    let call = |id: &str, name: &str, arguments: &str| LlmToolCall {
+        id: id.to_string(),
+        name: name.to_string(),
+        arguments: arguments.to_string(),
+    };
+    let asked = |calls: Vec<LlmToolCall>| LlmMessage {
+        role: LlmRole::Assistant,
+        content: None,
+        tool_call_id: None,
+        tool_calls: calls,
+        native_content: None,
+        images: Vec::new(),
+    };
+    let history = vec![
+        LlmMessage::user("go"),
+        asked(vec![call("w1", "writeFile", r#"{"path":"written.rs","content":"x"}"#)]),
+        LlmMessage::tool_result("w1", "All 3 lines:\nwritten\nby\nhand\n"),
+        asked(vec![
+            call("r1", "readFile", r#"{"path":"a.rs"}"#),
+            call("r2", "readFile", r#"{"path":"big.rs","startLine":1,"endLine":10}"#),
+            call("r3", "readFile", r#"{"paths":["c.rs","d.rs"]}"#),
+            call("r4", "readFile", r#"{"path":"empty.rs"}"#),
+            call("r5", "callTool", r#"{"name":"readFile","arguments":{"path":"wrapped.rs"}}"#),
+        ]),
+        // The content has a `:\n` of its own — YAML, a label, a switch — and
+        // only the one that ends the header separates the two.
+        LlmMessage::tool_result("r1", "All 3 lines:\nkey:\n  value\n"),
+        LlmMessage::tool_result("r2", "Lines 1-10 of 100:\n…\n"),
+        LlmMessage::tool_result("r3", "==> c.rs (all 1 lines) <==\nc\n"),
+        LlmMessage::tool_result("r4", "The file is empty."),
+        LlmMessage::tool_result("r5", "All 1 lines:\nw\n"),
+        asked(vec![call("r6", "readFile", r#"{"path":"cleared.rs"}"#)]),
+        LlmMessage::tool_result(
+            "r6",
+            "[Result cleared to save context: readFile {\"path\":\"cleared.rs\"} returned about 1200 tokens here, several rounds ago.]",
+        ),
+        asked(vec![call("o1", "readFile", r#"{"path":"out.rs","outline":true}"#)]),
+        LlmMessage::tool_result("o1", "Outline of out.rs (10 lines), start-end:\n1-10  A.run"),
+    ];
+
+    let reads: Vec<(String, String)> = whole_reads(&history).into_iter().map(|r| (r.path, r.content)).collect();
+
+    assert_eq!(
+        reads,
+        [
+            ("a.rs".to_string(), "key:\n  value\n".to_string()),
+            ("empty.rs".to_string(), String::new()),
+            ("wrapped.rs".to_string(), "w\n".to_string()),
+        ]
+    );
+}
+
 /// What runs beside another call only reads: nothing that writes, or
 /// asks before it does, is ever in a batch.
 #[test]

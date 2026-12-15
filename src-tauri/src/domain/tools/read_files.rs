@@ -2,6 +2,8 @@
 
 use super::*;
 
+use crate::domain::llm::{LlmMessage, LlmRole};
+
 /// What the agent has read, and what the file looked like when it did.
 ///
 /// One registry answers two questions that would otherwise be separate
@@ -124,6 +126,67 @@ impl ReadFiles {
             }
         }
     }
+}
+
+/// A file the history shows read whole: the path as the model named it, and
+/// the text that read handed over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WholeRead {
+    pub path: String,
+    pub content: String,
+}
+
+/// Every whole-file read the conversation still carries, oldest first.
+///
+/// A turn starts its registry from these, so a file read in the turn before
+/// counts — the text is still in the history the model sends back, and asking
+/// for it again costs a round and teaches it nothing. Only what the model can
+/// still see: a result cleared to a stub, folded into a summary or dropped by
+/// a rewind is not in the history, and the read it was is not here either.
+/// `callTool` unfolds to the call inside it, as everywhere the history is
+/// read. What a `paths` read and a read with a range hand over is not the
+/// file byte for byte — a slice joins its lines and adds a newline the file
+/// may not have, a block of several starts under its own header — while the
+/// hash a write is checked against is of the whole file as it was on disk;
+/// their text does not open with the count of the whole file, so they are
+/// left out by that as much as by name.
+pub fn whole_reads(history: &[LlmMessage]) -> Vec<WholeRead> {
+    let mut out = Vec::new();
+    for (index, message) in history.iter().enumerate() {
+        if message.role != LlmRole::Tool {
+            continue;
+        }
+        let Some(text) = message.content.as_deref() else { continue };
+        let Some(content) = whole_content(text) else { continue };
+        let Some(id) = message.tool_call_id.as_deref() else { continue };
+        let Some(call) = history[..index].iter().rev().flat_map(|m| &m.tool_calls).find(|c| c.id == id) else {
+            continue;
+        };
+        let call = crate::domain::call_tool::resolved(call);
+        if call.name != "readFile" {
+            continue;
+        }
+        let Ok(args) = serde_json::from_str::<serde_json::Value>(&call.arguments) else { continue };
+        let Some(path) = args.get("path").and_then(serde_json::Value::as_str).filter(|p| !p.is_empty()) else { continue };
+        out.push(WholeRead { path: path.to_string(), content });
+    }
+    out
+}
+
+/// The file itself, where the text of a read handed over every line of it:
+/// `All N lines:\n<content>`, or the note an empty file leaves. A slice, a
+/// read stopped at the limit, an outline, an error and a cleared result all
+/// say so in their first line and are not the file.
+fn whole_content(text: &str) -> Option<String> {
+    if text == "The file is empty." {
+        return Some(String::new());
+    }
+    let (head, body) = text.split_once(":\n")?;
+    let count = head.strip_prefix("All ")?.strip_suffix(" lines")?;
+    if count.is_empty() || !count.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some(body.to_string())
 }
 
 /// Not persisted anywhere, so a non-cryptographic hash with no stability
