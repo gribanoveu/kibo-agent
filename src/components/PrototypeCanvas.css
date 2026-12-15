@@ -189,3 +189,25 @@
   transform: scale(2);
   transform-origin: top center;
 }
+.canvas-comment {
+  position: absolute;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  width: min(300px, 100%);
+  padding: 6px;
+  gap: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-popover);
+}
+.canvas-comment input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  background: var(--bg-field);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+}

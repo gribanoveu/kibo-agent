@@ -357,7 +357,7 @@ describe("room in the window", () => {
       const { result } = renderHook(() => usePlainChat());
       act(() => void result.current.setRole("prototype"));
       await act(async () => {
-        await result.current.send("put it in the header", [{ image: picture, name: "Our Logo.png" }], null, sees);
+        await result.current.send("put it in the header", [{ image: picture, name: "Our Logo.png" }], [], sees);
       });
       const added = called("prototype_asset_add");
       expect(added.map((c) => c.args)).toEqual([{ chatId: result.current.chatId, name: "Our Logo.png", image: picture }]);
@@ -639,6 +639,36 @@ describe("a Prototype chat's folder put back", () => {
     expect(lastSent()).toBe("and the footer");
   });
 
+  test("canvas comments alone send one note per frame and clear after acceptance", async () => {
+    results.plain_chat_send = done;
+    const { result } = renderHook(() => usePlainChat());
+    act(() => void result.current.setRole("prototype"));
+    const first = { page: "a", frame: "home", source: "components/nav.jsx:4:5", sharedWith: ["menu"], comment: "Wider", selector: "nav", html: "<nav/>", text: "" };
+    const second = { page: "b", frame: "menu", comment: "Bold", selector: "h1", html: "<h1/>", text: "" };
+    const points = [first, second];
+    const accepted: unknown[] = [];
+    const acknowledge = (sent: unknown) => accepted.push(sent);
+    results.prototype_asset_add = new Error("disk full");
+    const picture = { mediaType: "image/png" as const, data: "PNG", width: 2, height: 2 };
+    await act(async () => result.current.send("", [{ image: picture, name: "x.png" }], points, true, acknowledge));
+    expect(accepted).toEqual([]);
+    expect(called("plain_chat_send")).toHaveLength(0);
+    await act(async () => result.current.send("", [], points, true, acknowledge));
+    expect(accepted).toEqual([points]);
+    const sent = lastSent()!;
+    expect(sent.match(/Comment #/g)).toHaveLength(2);
+    expect(sent).toContain("Comment #1 on frame home, element nav");
+    expect(sent).toContain("Source: components/nav.jsx:4:5");
+    expect(sent).toContain("Shared component: edits may also affect frames menu");
+    expect(sent).toContain("<nav/>");
+    expect(sent).toContain("User comment: Wider");
+    expect(sent).toContain("Comment #2 on frame menu, element h1");
+    expect(sent).toContain("<h1/>");
+    expect(sent).toContain("User comment: Bold");
+    expect(sent).not.toContain("undefined");
+    expect(result.current.turn.blocks[0]).toMatchObject({ text: "#1 home · Wider\n#2 menu · Bold", element: "nav, h1" });
+  });
+
   test("an element pointed at goes to the model with the message, and shows on the bubble by its selector", async () => {
     results.plain_chat_send = done;
     results.prototype_restore = { from: 1, version: 3, before: null };
@@ -652,7 +682,7 @@ describe("a Prototype chat's folder put back", () => {
     });
     const pointed = { page: "index.html", selector: "main > h1", html: "<h1>Coffee</h1>", text: "Coffee" };
     await act(async () => {
-      await result.current.send("make it bigger", [], pointed);
+      await result.current.send("make it bigger", [], [pointed]);
     });
     // What was typed, the element, then the restore — each said once.
     const sent = lastSent();

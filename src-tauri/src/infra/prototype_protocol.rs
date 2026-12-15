@@ -200,7 +200,7 @@ const PANEL_SCRIPTS: &str = concat!(
     r##"const path=(el)=>{const parts=[];for(;el&&el.nodeType===1&&el!==document.body&&el!==document.documentElement;el=el.parentElement){if(el.id){parts.unshift("#"+esc(el.id));break}let p=el.tagName.toLowerCase();const c=[...el.classList].slice(0,3).map(esc);if(c.length)p+="."+c.join(".");const same=el.parentElement?[...el.parentElement.children].filter((x)=>x.tagName===el.tagName):[];if(same.length>1)p+=":nth-of-type("+(same.indexOf(el)+1)+")";parts.unshift(p)}return parts.join(" > ")||"body"};"##,
     r#"const move=(e)=>{if(!(e.target instanceof Element))return;at=e.target;const r=at.getBoundingClientRect();Object.assign(box.style,{left:r.left+"px",top:r.top+"px",width:r.width+"px",height:r.height+"px"})};"#,
     r#"const block=(e)=>{e.preventDefault();e.stopPropagation()};"#,
-    r#"const click=(e)=>{block(e);const el=at||e.target;stop();parent.postMessage({kibo:"picked",selector:path(el),html:el.outerHTML.slice(0,2000),text:(el.innerText||"").trim().slice(0,300)},"*")};"#,
+    r#"const click=(e)=>{block(e);const el=e.target;stop();parent.postMessage({kibo:"picked",source:el.closest("[data-kibo-src]")?.getAttribute("data-kibo-src"),x:e.clientX,y:e.clientY,selector:path(el),html:el.outerHTML.slice(0,2000),text:(el.innerText||"").trim().slice(0,300)},"*")};"#,
     r#"const key=(e)=>{if(e.key!=="Escape")return;block(e);stop();parent.postMessage({kibo:"pick-cancelled"},"*")};"#,
     r#"const events=[["mousemove",move],["pointerdown",block],["mousedown",block],["pointerup",block],["mouseup",block],["click",click],["keydown",key]];"#,
     r#"function stop(){if(!on)return;on=false;box.remove();at=null;for(const [t,f] of events)removeEventListener(t,f,true)}"#,

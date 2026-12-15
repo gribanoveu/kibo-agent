@@ -712,7 +712,7 @@ export default function App() {
                   onOpenVersion: prototypePreview.show,
                   fix: prototypePreview.fix,
                   pointed: prototypePreview.pointed,
-                  onUnpoint: () => prototypePreview.point(null),
+                  onUnpoint: prototypePreview.unpoint,
                   onShowAssets: prototypePreview.showAssets,
                 }
               : undefined

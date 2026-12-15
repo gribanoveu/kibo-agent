@@ -50,7 +50,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { prototypeCanvas, savePrototypeLayout, assetsNote, edits, pageUrl, pointedOf, pointNote, presentedOf, restoreNote, sizeLabel, versionsOf } = await import("../lib/prototype");
+const { canvasPoint, prototypeCanvas, savePrototypeLayout, assetsNote, edits, pageUrl, pointedOf, pointNote, presentedOf, restoreNote, sizeLabel, versionsOf } = await import("../lib/prototype");
 const { usePrototypePreview } = await import("../hooks/usePrototypePreview");
 const { PrototypePreview } = await import("../components/PrototypePreview");
 const { Transcript } = await import("../components/ChatPanel");
@@ -386,9 +386,9 @@ describe("the panel", () => {
       initialProps: { chatId: "c1" },
     });
     act(() => result.current.point({ page: "index.html", selector: "h1", html: "<h1/>", text: "" }));
-    expect(result.current.pointed?.selector).toBe("h1");
+    expect(result.current.pointed[0]?.selector).toBe("h1");
     rerender({ chatId: "c2" });
-    expect(result.current.pointed).toBeNull();
+    expect(result.current.pointed).toEqual([]);
   });
 
   test("shows the chat's folder when asked", () => {
@@ -548,6 +548,109 @@ describe("prototype canvas", () => {
     const preview = usePrototypePreview("c", blocks, true);
     return <PrototypePreview preview={preview} chatId="c" onNotify={() => {}} />;
   };
+
+  const shared = "components/nav.jsx";
+  const annotated = { ...mobile, kind: "mobile" as const, frames: frames.map(frame => ({
+    ...frame, modules: [...frame.modules, shared], statusBar: "light" as const,
+  })) };
+  const pick = { kibo: "picked", selector: "#buy", html: "<button>Buy</button>", text: "Buy", source: shared + ":12:5", x: 50, y: 80 };
+
+  test("canvas comments accept source locations from the sending frame's own modules", () => {
+    const point = (source: unknown) => canvasPoint({ ...pick, source }, annotated, "home");
+    expect(point(pick.source)).toMatchObject({ frame: "home", source: pick.source, sharedWith: ["menu"] });
+    expect(point("frames/home.jsx:1:5")).toMatchObject({ source: "frames/home.jsx:1:5", sharedWith: [] });
+    for (const source of ["frames/menu.jsx:1:2", shared + ":0:2", shared + ":2:", null, { path: shared }]) {
+      expect(point(source)?.source).toBeUndefined();
+    }
+    const long = canvasPoint({ ...pick, selector: "a".repeat(5000) }, annotated, "menu");
+    expect(long?.anchor?.length).toBe(4096);
+    expect(long?.selector.length).toBe(300);
+    expect(canvasPoint(pick, annotated, "missing")).toBeNull();
+    expect(canvasPoint({ ...pick, html: null }, annotated, "menu")).toBeNull();
+    const local = pointNote({ ...point("frames/home.jsx:1:5")!, comment: "Edit" });
+    expect(local).not.toContain("Shared component");
+    expect(local).toContain("frames/home.jsx:1:5");
+  });
+
+  test("canvas comments attach on Enter, number across frames and clear only sent markers", async () => {
+    canvasReply = annotated;
+    const { result } = renderHook(() => usePrototypePreview("c", [page], false));
+    const panel = () => <PrototypePreview preview={result.current} chatId="c" onNotify={() => {}} />;
+    const { container, rerender } = render(panel());
+    const home = await screen.findByTitle("home") as HTMLIFrameElement;
+    const menu = screen.getByTitle("menu") as HTMLIFrameElement;
+    const sent = (frame: HTMLIFrameElement) => {
+      const messages: unknown[] = [];
+      frame.contentWindow!.postMessage = ((message: unknown) => messages.push(message)) as typeof window.postMessage;
+      return messages;
+    };
+    const a = sent(home);
+    const b = sent(menu);
+    const button = () => container.querySelector<HTMLButtonElement>(".canvas-pointer")!;
+    const editor = () => container.querySelector<HTMLInputElement>(".canvas-comment input")!;
+    const say = (frame: HTMLIFrameElement, data: unknown = pick) =>
+      fireEvent(window, new MessageEvent("message", { source: frame.contentWindow, data }));
+    const enter = (frame: HTMLIFrameElement) => fireEvent.doubleClick(frame.parentElement!.querySelector(".canvas-cover")!);
+    const start = () => { fireEvent.pointerDown(button()); fireEvent.click(button()); };
+    const submit = (value: string) => {
+      fireEvent.change(editor(), { target: { value } });
+      fireEvent.keyDown(editor(), { code: "Enter" });
+    };
+    expect(button().disabled).toBe(true);
+    enter(home);
+    say(home);
+    expect(!!editor()).toBe(false);
+    start();
+    expect(a.at(-1)).toEqual({ kibo: "pick" });
+    say(menu);
+    say(home, { kibo: "page-error", message: "runtime" });
+    expect(screen.getByText("home · runtime")).toBeTruthy();
+    say(home, { ...pick, x: Infinity });
+    say(home, { ...pick, y: "0" });
+    expect(!!editor()).toBe(false);
+    say(home);
+    expect(a.at(-1)).toEqual({ kibo: "pick-stop" });
+    expect(document.activeElement === editor()).toBe(true);
+    fireEvent.pointerDown(editor());
+    submit("  ");
+    expect(result.current.pointed).toEqual([]);
+    submit("  Change price  ");
+    expect(result.current.pointed[0]).toMatchObject({ frame: "home", comment: "Change price", sharedWith: ["menu"] });
+    expect(!!editor()).toBe(false);
+    rerender(panel());
+    expect(a.at(-1)).toEqual({ kibo: "markers", items: [{ selector: "#buy", number: 1 }] });
+    const first = result.current.pointed;
+    enter(menu);
+    start();
+    say(menu);
+    fireEvent.keyDown(editor(), { code: "Escape" });
+    expect(!!editor()).toBe(false);
+    expect(button().disabled).toBe(false);
+    start();
+    say(menu, { kibo: "pick-cancelled" });
+    say(menu);
+    expect(!!editor()).toBe(false);
+    start();
+    say(menu, { ...pick, selector: "#cart" });
+    submit("Move up");
+    rerender(panel());
+    expect(result.current.pointed.map(p => p.frame)).toEqual(["home", "menu"]);
+    expect(b.at(-1)).toEqual({ kibo: "markers", items: [{ selector: "#cart", number: 2 }] });
+    act(() => result.current.unpoint(first));
+    rerender(panel());
+    expect(a.at(-1)).toEqual({ kibo: "markers", items: [] });
+    expect(b.at(-1)).toEqual({ kibo: "markers", items: [{ selector: "#cart", number: 1 }] });
+    b.length = 0;
+    fireEvent.load(menu);
+    expect(b.at(-1)).toEqual({ kibo: "markers", items: [{ selector: "#cart", number: 1 }] });
+    act(() => result.current.unpoint(result.current.pointed));
+    rerender(panel());
+    expect(b.at(-1)).toEqual({ kibo: "markers", items: [] });
+    act(() => result.current.show(1));
+    rerender(panel());
+    await screen.findByTitle("home");
+    expect(!!button()).toBe(false);
+  });
 
   test("enter on double click, leave from the active window or outside, keep unrelated frames alive", async () => {
     canvasReply = mobile;

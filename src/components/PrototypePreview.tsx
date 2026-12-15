@@ -45,7 +45,8 @@ function PreviewPanel({ preview, chatId, onNotify, onRestore, canvas }: Props & 
   const frame = useRef<HTMLIFrameElement>(null);
   const [errors, setErrors] = useState<string[]>([]);
   // The pointer is on in the page: the next click there names an element.
-  const [picking, setPicking] = useState(false);
+  const [legacyPicking, setPicking] = useState(false);
+  const picking = canvas?.picking ?? legacyPicking;
   // What the listener below reads as it is now, not as it was when the frame was drawn.
   const now = useRef({ picking, page: preview.page?.path, point: preview.point });
   now.current = { picking, page: preview.page?.path, point: preview.point };
@@ -87,6 +88,7 @@ function PreviewPanel({ preview, chatId, onNotify, onRestore, canvas }: Props & 
 
   // On the folder as it is only: an element of an older version may be gone from it.
   const pointer = () => {
+    if (canvas) return canvas.togglePointer();
     frame.current?.contentWindow?.postMessage({ kibo: picking ? "pick-stop" : "pick" }, "*");
     setPicking(!picking);
   };
@@ -150,11 +152,12 @@ function PreviewPanel({ preview, chatId, onNotify, onRestore, canvas }: Props & 
             <span className="prototype-preview-restore-label">{t("ui.proto.restore")}</span>
           </button>
         )}
-        {!canvas && preview.shown === null && (
+        {preview.shown === null && (
           <button
             type="button"
-            className={`iconbtn${picking ? " on" : ""}`}
-            title={picking ? t("ui.proto.point.stop") : t("ui.proto.point.start")}
+            className={`iconbtn canvas-pointer${picking ? " on" : ""}`}
+            disabled={!!canvas && !canvas.inside}
+            title={canvas && !canvas.inside ? t("ui.proto.canvas.enter") : picking ? t("ui.proto.point.stop") : t("ui.proto.point.start")}
             aria-pressed={picking}
             onClick={pointer}
           >

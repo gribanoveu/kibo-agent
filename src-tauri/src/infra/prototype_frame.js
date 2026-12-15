@@ -1,6 +1,9 @@
 // Included in the frame's module script. The panel checks the sending window
 // and decides whether a target exists or the current slide can change.
 export function connectFrame(frame, deck) {
+  frame.addEventListener("message", event => {
+    if (event.source === frame.parent && event.data?.kibo === "markers") showMarkers(frame, event.data.items);
+  });
   const send = data => frame.parent.postMessage(data, "*");
   frame.addEventListener("keydown", event => {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
@@ -26,4 +29,55 @@ export function connectFrame(frame, deck) {
     });
   }
   return error => send({ kibo: "page-error", message: String(error).slice(0, 500) });
+}
+
+// Keep markers outside the React tree. A slide can scroll or move an element
+// without resizing it. Only marked pages need a position update on paint.
+let clearMarkers;
+function showMarkers(frame, items) {
+  clearMarkers?.();
+  clearMarkers = undefined;
+  if (!items.length) return;
+  const doc = frame.document;
+  const marks = items.map(({ selector, number }) => {
+    const badge = doc.createElement("span");
+    badge.setAttribute("aria-hidden", "true");
+    badge.textContent = String(number);
+    badge.style.cssText = "all:initial;position:fixed;pointer-events:none;z-index:2147483647;border-radius:50%;background:#2563eb;color:white;font:bold 16px/28px system-ui;text-align:center;min-width:28px;box-shadow:0 0 0 2px white";
+    doc.documentElement.appendChild(badge);
+    badge.style.display = "none";
+    return { badge, selector };
+  });
+  let animation;
+  const update = () => {
+    const stacked = new Map();
+    for (const mark of marks) {
+      const { badge, selector } = mark;
+      if (!mark.target?.isConnected) {
+        try {
+          mark.target = doc.querySelector(selector);
+        } catch {
+          // A long selector can be truncated by the panel.
+          continue;
+        }
+      }
+      const rect = mark.target?.getBoundingClientRect();
+      const visible = rect && rect.bottom >= 0 && rect.right >= 0 && rect.top <= frame.innerHeight && rect.left <= frame.innerWidth;
+      const display = visible ? "block" : "none";
+      if (badge.style.display !== display) badge.style.display = display;
+      if (!visible) continue;
+      const offset = stacked.get(selector) || 0;
+      stacked.set(selector, offset + 32);
+      const left = Math.max(2, Math.min(rect.right - 28, frame.innerWidth - 30) - offset) + "px";
+      const top = Math.max(2, Math.min(rect.top - 12, frame.innerHeight - 30)) + "px";
+      if (badge.style.left !== left) badge.style.left = left;
+      if (badge.style.top !== top) badge.style.top = top;
+    }
+    animation = frame.requestAnimationFrame(update);
+  };
+  update();
+  clearMarkers = () => {
+    frame.cancelAnimationFrame(animation);
+    for (const { badge } of marks) badge.remove();
+  };
 }

@@ -37,8 +37,7 @@ export function usePrototypePreview(chatId: string | null, blocks: Block[] | nul
   const [refreshed, setRefreshed] = useState(0);
   // Over the chat's place too, as wide as the window allows.
   const [expanded, setExpanded] = useState(false);
-  // The element the user pointed at, waiting over the message box to be sent with the next message.
-  const [pointed, setPointed] = useState<Pointed | null>(null);
+  const [pointed, setPointed] = useState<Pointed[]>([]);
   // A page's error the user handed to the composer; a new object each ask.
   const [fix, setFix] = useState<{ text: string } | null>(null);
   // The pictures in `assets/`, and whether the drawer under the page is open.
@@ -69,7 +68,7 @@ export function usePrototypePreview(chatId: string | null, blocks: Block[] | nul
       setOpen(false);
       setShown(null);
       setExpanded(false);
-      setPointed(null);
+      setPointed([]);
       setAssetsOpen(false);
     } else if (running && activity.presentations > before.count) {
       setOpen(true);
@@ -118,8 +117,9 @@ export function usePrototypePreview(chatId: string | null, blocks: Block[] | nul
     },
     toggleExpanded: () => setExpanded((was) => !was),
     pointed,
-    /** The element picked on the page, for the next message; `null` drops it. */
-    point: setPointed,
+    point: (point: Pointed) => setPointed(old => [...old, point]),
+    // A picture may be saving while the user adds another comment.
+    unpoint: (removed: Pointed[]) => setPointed(old => old.filter(point => !removed.includes(point))),
     refresh: () => setRefreshed((n) => n + 1),
     fix,
     /** Puts `text` into the message being written, after what is there. */

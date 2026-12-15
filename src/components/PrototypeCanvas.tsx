@@ -5,6 +5,7 @@ import type { usePrototypeCanvas } from "../hooks/usePrototypeCanvas";
 import type { PrototypePreview } from "../hooks/usePrototypePreview";
 import { pageUrl, type PrototypeCanvas as Canvas } from "../lib/prototype";
 import { t } from "../lib/i18n";
+import { matches } from "../lib/shortcuts";
 import { PrototypeFrame } from "./PrototypeFrame";
 import "@xyflow/react/dist/base.css";
 import "./PrototypeCanvas.css";
@@ -42,6 +43,29 @@ function Screen({ id, data, positionAbsoluteX, positionAbsoluteY }: NodeProps<Fr
   useEffect(() => {
     if (live && kind === "deck") board.frames.current.get(id)?.focus({ preventScroll: true });
   }, [live, kind, id, redraw, board.frames]);
+  const picking = live && board.picking;
+  useEffect(() => {
+    const frame = board.frames.current.get(id);
+    if (!frame || !picking) return;
+    const start = () => frame.contentWindow?.postMessage({ kibo: "pick" }, "*");
+    start();
+    frame.addEventListener("load", start);
+    frame.focus({ preventScroll: true });
+    return () => {
+      frame.removeEventListener("load", start);
+      frame.contentWindow?.postMessage({ kibo: "pick-stop" }, "*");
+    };
+  }, [board.frames, id, redraw, picking]);
+  useEffect(() => {
+    const frame = board.frames.current.get(id);
+    if (!frame || !board.pointed) return;
+    const items = board.pointed.flatMap((point, index) =>
+      point.frame === id ? [{ selector: point.anchor ?? point.selector, number: index + 1 }] : []);
+    const sync = () => frame.contentWindow?.postMessage({ kibo: "markers", items }, "*");
+    sync();
+    frame.addEventListener("load", sync);
+    return () => frame.removeEventListener("load", sync);
+  }, [board.frames, board.pointed, id, redraw]);
   const drag = useRef<{ x: number; y: number; left: number; top: number; pointer: number } | null>(null);
   const start = (e: PointerEvent) => {
     if (e.button !== 0 || !e.isPrimary) return;
@@ -216,6 +240,28 @@ const fit = { padding: 0.18, maxZoom: 1 };
 
 type Props = { chatId: string; preview: PrototypePreview; board: Board };
 
+function Comment({ board, preview }: Pick<Props, "board" | "preview">) {
+  const draft = board.draft;
+  if (!draft) return null;
+  return (
+    <div className="canvas-comment" style={{ left: `clamp(0px, ${draft.left}px, 100% - 300px)`, top: `clamp(0px, ${draft.top}px, 100% - 48px)` }}>
+      <input autoFocus placeholder={t("ui.proto.comment")} maxLength={2000}
+        onKeyDown={e => {
+          if (!matches(e, "accept")) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const comment = e.currentTarget.value.trim();
+          if (!comment) return;
+          preview.point({ ...draft.point, comment });
+          board.setDraft(undefined);
+        }} />
+      <button className="iconbtn" title={t("ui.common.cancel")} onClick={() => board.setDraft(undefined)}>
+        <X size={14} />
+      </button>
+    </div>
+  );
+}
+
 export function PrototypeCanvas({ chatId, preview, board }: Props) {
   const { canvas, errors, inside } = board;
   const [flow, setFlow] = useState<ReactFlowInstance<FrameNode>>();
@@ -271,6 +317,7 @@ export function PrototypeCanvas({ chatId, preview, board }: Props) {
             </Panel>
           </ReactFlow>
         )}
+        {board.draft && <Comment board={board} preview={preview} />}
       </div>
       {!!errors.length && <div className="prototype-preview-errors">
         {errors.map((message, index) => <div key={index} className="prototype-preview-error">

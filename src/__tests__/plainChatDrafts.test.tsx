@@ -95,6 +95,31 @@ const box = () => screen.getByRole("textbox") as HTMLTextAreaElement;
 const type = (text: string) => fireEvent.change(box(), { target: { value: text } });
 
 describe("Chat mode's box", () => {
+  test("canvas comments can be removed separately and sent without a draft", () => {
+    const first = { frame: "home", page: "a", selector: "nav", text: "", html: "<nav/>", comment: "Wider" };
+    const second = { ...first, frame: "menu", comment: "Bold" };
+    const drops: unknown[] = [];
+    const submit = mock((..._args: unknown[]) => {});
+    const base = chatScreen("a", submit, false, "prototype");
+    const view = (pointed: typeof first[]) => (
+      <PlainChat {...base.props} pages={{
+        available: true, open: true, fix: null, pointed, onUnpoint: (removed: unknown) => drops.push(removed),
+        onToggle() {}, onOpenVersion() {}, onShowAssets() {},
+      }} />
+    );
+    const { rerender } = render(view([first, second]));
+    expect(screen.getByText("#2 menu · Bold")).toBeTruthy();
+    fireEvent.click(screen.getAllByTitle("Don't send the element")[0]);
+    expect(drops).toEqual([[first]]);
+    rerender(view([second]));
+    expect(screen.getByText("#1 menu · Bold")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(submit.mock.calls[0]?.[2]).toEqual([second]);
+    expect(drops).toEqual([[first]]);
+    (submit.mock.calls[0][4] as (points: unknown) => void)([second]);
+    expect(drops).toEqual([[first], [second]]);
+  });
+
   test("offers and applies a wrong-layout correction", async () => {
     render(chatScreen("a", undefined, false, "assistant", () => false, null, true));
     type("ghbdtn");

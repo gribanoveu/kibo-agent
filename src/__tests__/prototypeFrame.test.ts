@@ -66,3 +66,48 @@ test("Escape exits either kind of frame unless the pointer or a control consumed
     expect(messages).toEqual([{ kibo: "frame-escape" }]);
   }
 });
+
+test("canvas comments follow the target, survive remount and remove badges on send", () => {
+  const events = document.createElement("section");
+  const parent = window;
+  let paint = () => {};
+  let cancelled = 0;
+  connectFrame({
+    document, parent, innerWidth: 390, innerHeight: 844,
+    addEventListener: events.addEventListener.bind(events),
+    requestAnimationFrame: (fn: () => void) => { paint = fn; return 3; },
+    cancelAnimationFrame: (id: number) => { cancelled = id; },
+  }, false);
+  const items = [1, 2].map(number => ({ number, selector: "#buy" }));
+  const sync = (source: Window | null, list = items) => events.dispatchEvent(
+    new MessageEvent("message", { source, data: { kibo: "markers", items: list } }));
+  const badges = () => [...document.documentElement.querySelectorAll<HTMLElement>(":scope > span[aria-hidden]")];
+  const target = document.createElement("button");
+  target.id = "buy";
+  let top = 100;
+  target.getBoundingClientRect = () => new DOMRect(30, top, 150, 40);
+  try {
+    sync(null);
+    expect(badges()).toHaveLength(0);
+    sync(parent);
+    expect(badges().map(el => el.textContent)).toEqual(["1", "2"]);
+    expect(badges()[0].style.display).toBe("none");
+    document.body.appendChild(target);
+    paint();
+    expect(badges()[0].style.display).toBe("block");
+    expect(badges().map(el => el.style.left)).toEqual(["152px", "120px"]);
+    expect(badges()[0].style.top).toBe("88px");
+    top = 40;
+    paint();
+    expect(badges()[0].style.top).toBe("28px");
+    top = -90;
+    paint();
+    expect(badges()[0].style.display).toBe("none");
+    sync(parent, []);
+    expect(badges()).toHaveLength(0);
+    expect(cancelled).toBe(3);
+  } finally {
+    sync(parent, []);
+    target.remove();
+  }
+});

@@ -461,11 +461,12 @@ export function usePlainChat(
     );
   };
 
-  const send = async (text: string, attached: Attached[] = [], pointed: Pointed | null = null, sees = true) => {
+  const send = async (text: string, attached: Attached[] = [], pointed: Pointed[] = [], sees = true, onAccepted?: (sent: Pointed[]) => void) => {
     const session = active.current;
     const trimmed = text.trim();
     const images = attached.map((one) => one.image);
-    if (session.turn.status === "running" || session.turn.status === "awaitingApproval" || session.compacting || (!trimmed && images.length === 0)) return;
+    const comments = pointed.flatMap((point, index) => point.comment ? [`#${index + 1} ${point.frame} · ${point.comment}`] : []);
+    if (session.turn.status === "running" || session.turn.status === "awaitingApproval" || session.compacting || (!trimmed && !comments.length && images.length === 0)) return;
     const id = session.key;
     const isNew = session.chatId === null;
     const role = session.role;
@@ -482,9 +483,11 @@ export function usePlainChat(
       }
     }
     if (sessions.current.get(id) !== session) return;
-    const notes = [pointed && pointNote(pointed), restoreNote(before.blocks), assetsNote(kept)].filter((note): note is string => !!note);
+    const notes = [...pointed.map(pointNote), restoreNote(before.blocks), assetsNote(kept)].filter((note): note is string => !!note);
     const sent = notes.length > 0 ? [trimmed, ...notes].filter(Boolean).join("\n\n") : undefined;
-    const asked = appendUserMessage(before, trimmed, Date.now(), sent, images, pointed?.selector);
+    const visible = [trimmed, ...comments].filter(Boolean).join("\n");
+    const selectors = pointed.map(point => point.selector).join(", ");
+    const asked = appendUserMessage(before, visible, Date.now(), sent, images, selectors);
     const seen = role === "prototype" && !sees ? [] : images;
     session.history = [...session.history, { role: "user", content: sent ?? trimmed, ...(seen.length > 0 && { images: seen }) }];
     session.unsaved = true;
@@ -499,6 +502,7 @@ export function usePlainChat(
     session.stopRequested = false;
     setOpenId(id);
     setTurn(session, () => asked);
+    if (pointed.length) onAccepted?.(pointed);
     session.turnId = mint(session, "turn");
     try {
       await listen(session, session.turnId);

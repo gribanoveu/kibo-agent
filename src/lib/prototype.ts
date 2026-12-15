@@ -139,7 +139,17 @@ export async function exportPrototype(chatId: string, version: number | null, pa
 }
 
 /** An element the user pointed at on a page in the preview, to ask for a change to it alone. */
-export type Pointed = { page: string; selector: string; html: string; text: string };
+export type Pointed = {
+  page: string;
+  selector: string;
+  html: string;
+  text: string;
+  frame?: string;
+  anchor?: string;
+  source?: string;
+  sharedWith?: string[];
+  comment?: string;
+};
 
 /** The most of the element's HTML the model is sent: enough to find it, not the page. */
 const POINTED_HTML = 800;
@@ -157,8 +167,40 @@ export function pointedOf(data: unknown, page: string): Pointed | null {
   return { page, selector, html, text: d.text.trim().slice(0, 200) };
 }
 
+/** A frame may only name a source in its own dependency graph. */
+export function canvasPoint(data: unknown, canvas: PrototypeCanvas, id: string): Pointed | null {
+  const frame = canvas.frames.find(item => item.id === id);
+  if (!frame) return null;
+  const point = pointedOf(data, frame.path);
+  if (!point) return null;
+  point.frame = id;
+  // The model receives a short label. Preserve the full CSS path for markers.
+  const selector = (data as { selector: string }).selector.trim();
+  if (selector.length > point.selector.length) point.anchor = selector.slice(0, 4096);
+  const { source } = data as { source?: unknown };
+  if (typeof source !== "string") return point;
+  const path = /^([^\r\n]+):[1-9]\d*:[1-9]\d*$/.exec(source)?.[1];
+  if (path && frame.modules.includes(path)) {
+    point.source = source;
+    point.sharedWith = canvas.frames.filter(item => item.id !== id && item.modules.includes(path)).map(item => item.id);
+  }
+  return point;
+}
+
 /** What the model is told with the message, after what the user typed, about the element it is about. */
-export function pointNote(pointed: Pointed): string {
+export function pointNote(pointed: Pointed, index = 0): string {
+  if (pointed.frame) {
+    return [
+      `[Comment #${index + 1} on frame ${pointed.frame}, element ${pointed.selector}`,
+      pointed.source && `Source: ${pointed.source}`,
+      pointed.sharedWith?.length && `Shared component: edits may also affect frames ${pointed.sharedWith.join(", ")}. Tell the user about this.`,
+      "Rendered HTML:",
+      "```html",
+      pointed.html,
+      "```",
+      `User comment: ${pointed.comment}]`,
+    ].filter(Boolean).join("\n");
+  }
   return [
     `[The user pointed at an element on the page ${pointed.page}: \`${pointed.selector}\`. As the browser drew it:`,
     "```html",
