@@ -275,7 +275,9 @@ mod tests {
         assert!(store::layout(&files).is_err());
     }
 
-    #[cfg(unix)]
+    // macOS refuses a file name that is not UTF-8 (EILSEQ), so the folder this
+    // test needs cannot exist there.
+    #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn prototype_a_lossy_name_never_resolves_to_another_file() {
         use std::os::unix::{ffi::OsStrExt, fs::symlink};
