@@ -722,18 +722,18 @@ describe("prototype canvas", () => {
 
   // happy-dom has no native full screen. Keep the actual canvas, iframe
   // windows, navigation and keyboard handlers and replace only that API.
-  async function fullscreen(host: HTMLElement, run: (leave: () => void) => Promise<void>) {
+  async function fullscreen(host: HTMLElement, run: (change: (element?: Element) => void) => Promise<void>) {
     const descriptors = ["fullscreenElement", "exitFullscreen"].map(key => [key, Object.getOwnPropertyDescriptor(document, key)] as const);
     let active: Element | null = null;
-    const leave = () => {
-      active = null;
+    const change = (element: Element | null = null) => {
+      active = element;
       fireEvent(document, new Event("fullscreenchange"));
     };
     Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => active });
-    Object.defineProperty(document, "exitFullscreen", { configurable: true, value: async () => leave() });
+    Object.defineProperty(document, "exitFullscreen", { configurable: true, value: async () => change() });
     host.requestFullscreen = async () => { active = host; };
     try {
-      await run(leave);
+      await run(change);
     } finally {
       for (const [key, descriptor] of descriptors) {
         if (descriptor) Object.defineProperty(document, key, descriptor);
@@ -752,7 +752,7 @@ describe("prototype canvas", () => {
     const back = () => host.querySelector("[title=Back]") as HTMLButtonElement;
     const menu = await screen.findByTitle("Play from menu");
     const outsider = (screen.getByTitle("home") as HTMLIFrameElement).contentWindow;
-    await fullscreen(host, async leave => {
+    await fullscreen(host, async change => {
       await act(async () => fireEvent.click(screen.getByTitle(playTitle)));
       expect(current().title).toBe("home");
       expect(current().src).toContain("/versions/1/.kibo-frame-home");
@@ -773,6 +773,11 @@ describe("prototype canvas", () => {
       expect(current().title).toBe("menu");
       expect(!host.querySelector("[role=alert]")).toBe(true);
       expect(back().disabled).toBe(false);
+      change(current());
+      send(current().contentWindow, null, "frame-escape");
+      change(host);
+      expect(current()?.title).toBe("menu");
+      expect(back().disabled).toBe(false);
       fireEvent.click(back());
       expect(current().title).toBe("home");
       expect(back().disabled).toBe(true);
@@ -781,7 +786,7 @@ describe("prototype canvas", () => {
       await act(async () => fireEvent.click(menu));
       expect(current().title).toBe("menu");
       expect(back().disabled).toBe(true);
-      leave();
+      change();
       expect(!!current()).toBe(false);
       await act(async () => fireEvent.click(menu));
       fireEvent.keyDown(window, { code: "Escape" });
@@ -816,5 +821,26 @@ describe("prototype canvas", () => {
     fireEvent.doubleClick(home.parentElement!.querySelector(".canvas-cover")!);
     send(home.contentWindow, "menu");
     expect(home.hasAttribute("inert")).toBe(false);
+  });
+
+  test("the player clears errors only when the displayed page is redrawn", async () => {
+    canvasReply = mobile;
+    const { container, rerender } = render(<Panel blocks={[page]} />);
+    const host = container.querySelector(".canvas-player") as HTMLElement;
+    await screen.findByTitle("Play from home");
+    await fullscreen(host, async () => {
+      await act(async () => fireEvent.click(screen.getByTitle(playTitle)));
+      const source = host.querySelector("iframe")!.contentWindow;
+      fireEvent(window, new MessageEvent("message", { source, data: { kibo: "page-error", message: "old error" } }));
+      const change = tool("edit", "editFile", { arguments: '{"path":"frames/menu.jsx"}' });
+      canvasReply = { ...mobile, frames: frames.map(frame => ({ ...frame })), errors: ["new diagnostic"] };
+      await act(async () => rerender(<Panel blocks={[page, change]} />));
+      await screen.findByText("new diagnostic");
+      expect(host.querySelector("[role=alert]")?.textContent).toBe("old error");
+      canvasReply = { ...mobile, frames: [{ ...frames[0], revision: "fixed" }, frames[1]] };
+      await act(async () => rerender(<Panel blocks={[page, change, tool("fix", "editFile", { arguments: '{"path":"frames/home.jsx"}' })]} />));
+      await waitFor(() => expect(host.querySelector("iframe")?.contentWindow !== source).toBe(true));
+      expect(!!host.querySelector("[role=alert]")).toBe(false);
+    });
   });
 });

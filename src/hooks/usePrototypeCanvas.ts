@@ -12,7 +12,6 @@ let saved = Promise.resolve();
 /** Mounted per chat and version. Keep the viewport while a new edit is inspected. */
 export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, onNotify: (message: string) => void) {
   const [canvas, setCanvas] = useState<PrototypeCanvas>();
-  const player = usePrototypePlayer(canvas, onNotify);
   const [missing, setMissing] = useState<string>();
   const [navigation, setNavigation] = useState<{ id: string }>();
   const [failure, setFailure] = useState<string>();
@@ -28,6 +27,7 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
   const [runtime, setRuntime] = useState<{ id: string; revision: string; message: string }[]>([]);
   const shared = shown === null ? preview.activity.shared : 0;
   const redraw = [canvas?.kind, preview.refreshed, shared].join("/");
+  const player = usePrototypePlayer(canvas, redraw, onNotify);
 
   useEffect(() => {
     let current = true;

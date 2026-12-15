@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { errorText, t } from "../lib/i18n";
 import type { PrototypeCanvas } from "../lib/prototype";
 import { matches } from "../lib/shortcuts";
 
 /** The device stays full screen as its sandboxed page changes. */
-export function usePrototypePlayer(canvas: PrototypeCanvas | undefined, onNotify: (message: string) => void) {
+export function usePrototypePlayer(canvas: PrototypeCanvas | undefined, redraw: string, onNotify: (message: string) => void) {
   const host = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [history, setHistory] = useState<string[]>([]);
@@ -13,6 +13,8 @@ export function usePrototypePlayer(canvas: PrototypeCanvas | undefined, onNotify
   const first = playable ? canvas.frames[0]?.id : undefined;
   const active = history.length > 0;
   const current = playable ? canvas.frames.find(item => item.id === history[history.length - 1]) : undefined;
+
+  useLayoutEffect(() => setWarning(""), [redraw, current?.revision]);
 
   const start = async (id = first) => {
     const element = host.current;
@@ -47,10 +49,11 @@ export function usePrototypePlayer(canvas: PrototypeCanvas | undefined, onNotify
       return;
     }
     const changed = () => {
-      if (document.fullscreenElement !== host.current) setHistory([]);
+      // A video inside the device can temporarily own the top fullscreen layer.
+      if (!host.current?.contains(document.fullscreenElement)) setHistory([]);
     };
     const close = (e: KeyboardEvent) => {
-      if (!matches(e, "close")) return;
+      if (document.fullscreenElement !== host.current || !matches(e, "close")) return;
       e.preventDefault();
       e.stopPropagation();
       void stop();
@@ -58,7 +61,7 @@ export function usePrototypePlayer(canvas: PrototypeCanvas | undefined, onNotify
     const heard = (event: MessageEvent) => {
       if (!event.source || event.source !== frame.current?.contentWindow) return;
       const data = event.data;
-      if (data?.kibo === "frame-escape") void stop();
+      if (data?.kibo === "frame-escape" && document.fullscreenElement === host.current) void stop();
       if (data?.kibo === "page-error" && typeof data.message === "string") setWarning(data.message.slice(0, 500));
       if (data?.kibo !== "goto" || typeof data.id !== "string") return;
       if (!canvas?.frames.some(item => item.id === data.id)) {
