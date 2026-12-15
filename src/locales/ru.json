@@ -2388,7 +2388,7 @@
   "ui.role.kubernetes": "Kubernetes",
   "ui.role.kubernetes.detail": "Эксперт по Kubernetes: кластеры, манифесты, Helm, падающие поды",
   "ui.role.prototype": "Прототип",
-  "ui.role.prototype.detail": "Собирает страницы — сайт, React-приложение, HTML-презентацию — в отдельной папке",
+  "ui.role.prototype.detail": "Создаёт сайты, экраны приложений и презентации на канвасе",
   "ui.role.api": "API",
   "ui.role.api.detail": "Проверяет API по его спецификации в HTTP-окружениях, открытых агенту",
   "ui.scroll.bottom": "К концу разговора",

@@ -148,6 +148,48 @@ mod tests {
         assert!(!files.parent().unwrap().join("versions").exists());
     }
 
+    /// Exercise the files and calls the model actually sees. A sample with
+    /// broken imports, an unknown destination or a missing default fails here.
+    #[test]
+    fn prototype_prompt_example_presents_both_screens_and_keeps_legacy_html() {
+        use crate::domain::chat_role::ChatRole;
+        let prompt = ChatRole::Prototype.prompt();
+        let (scope, files) = chat("prototype-prompt");
+        let calls: Vec<PresentArgs> = prompt.split('`')
+            .filter(|text| text.starts_with('{') && text.ends_with('}'))
+            .map(|text| serde_json::from_str(text).unwrap())
+            .collect();
+        let [whole, focus, legacy] = calls.as_slice() else { panic!("expected three present examples") };
+        assert_eq!(legacy.id, None);
+        assert!(matches!(present(&scope, legacy).unwrap(), ToolResult::Presented { path, .. } if path == "index.html"));
+        for path in ["canvas.json", "components/Screen.jsx", "frames/menu.jsx", "frames/cart.jsx"] {
+            let (_, rest) = prompt.split_once(&format!("`{path}`\n```")).expect(path);
+            let (_, code) = rest.split_once('\n').unwrap();
+            let (source, _) = code.split_once("\n```").unwrap();
+            if path == "components/Screen.jsx" {
+                assert!(source.contains(r#"paddingTop: "var(--safe-top)""#));
+                assert!(source.contains(r#"paddingBottom: "var(--safe-bottom)""#));
+            }
+            let file = files.join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, source).unwrap();
+        }
+        assert_eq!(whole.id, None);
+        assert_eq!(focus.id.as_deref(), Some("cart"));
+        for call in [whole, focus] {
+            assert!(matches!(present(&scope, call).unwrap(), ToolResult::Presented { focus, .. } if focus == call.id));
+        }
+        let view = crate::services::prototype_canvas::inspect(&files).unwrap().unwrap();
+        let view = serde_json::to_value(view).unwrap();
+        assert_eq!(view["kind"], "mobile");
+        assert_eq!(view["edges"], serde_json::json!([
+            {"from": "cart", "to": "menu"}, {"from": "menu", "to": "cart"}
+        ]));
+        for frame in view["frames"].as_array().unwrap() {
+            assert!(frame["modules"].as_array().unwrap().iter().any(|name| name == "components/Screen.jsx"));
+        }
+    }
+
     #[test]
     fn prototype_canvas_selects_a_frame_only_when_requested() {
         let (scope, files) = chat("canvas-present");

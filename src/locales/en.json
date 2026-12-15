@@ -2358,7 +2358,7 @@
   "ui.role.kubernetes": "Kubernetes",
   "ui.role.kubernetes.detail": "A Kubernetes expert: clusters, manifests, Helm, failing pods",
   "ui.role.prototype": "Prototype",
-  "ui.role.prototype.detail": "Builds pages — a site, a React app, an HTML deck — in a folder of its own",
+  "ui.role.prototype.detail": "Builds websites, app screens and presentations on a canvas",
   "ui.role.api": "API",
   "ui.role.api.detail": "Tests an API against its spec, on the HTTP environments you opened to the agent",
   "ui.scroll.bottom": "Back to the end of the conversation",
