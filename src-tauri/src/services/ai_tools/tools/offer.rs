@@ -127,10 +127,10 @@ pub fn offer(scope: &ToolScope, args: &OfferArgs, deps: &ToolDeps) -> Result<Too
 pub(super) fn definition() -> LlmToolDefinition {
     LlmToolDefinition {
         name: "offer".to_string(),
-        description: "Offer the user a next step as a button shown after your answer; nothing runs now, and pressing it sends the step as the user's next message. \
+        description: "Offer the user a next step as a button shown after your answer; nothing runs now, and pressing it puts that step into motion — a message to you, a tab, or the app's own next turn, as the kind says. \
 review: once, at the end of a task whose change is not trivial — several files, logic, concurrency, security, error handling; not for typos, docs or renames. Pressed, it runs a review helper that reads the change with a context of its own, and its findings come back to you to fix or dismiss. \
 commit: when the task is done and checked, and the user has not said they commit themselves. \
-worktree: when the user asks for a worktree, or while another chat is running in this checkout and this task needs file changes; pressing it moves only this chat to a clean worktree — from the current branch, or from the branch `base` names. \
+worktree: when the user asks for a worktree or for a clean base like `main` to work from, or while another chat is running in this checkout and this task needs file changes; not in a folder that is already a worktree. Pressing it moves only this chat to a clean worktree — from the current branch, or from the branch `base` names — and the app then goes on with this work there by itself, in a new turn of yours. So offer the move and end your answer: nothing has moved yet, do not wait for it and do not go on as if it had. \
 pullRequest: after committing this chat's worktree changes, when the branch is ahead of and not behind its recorded base; pressing it asks you to push and create the PR with confirmed commands. \
 syncBase: when this chat's worktree is behind its recorded base — the step a refused pullRequest names; pressing it asks you to bring the branch up to date from the base with confirmed commands. \
 cleanup: when this chat's worktree is no longer needed — its PR merged or the attempt abandoned — and nothing would be lost: a clean tree, every commit on another branch. Pressing it steps into the main checkout and opens the removal dialog, which removes the worktree with its chats. \
@@ -447,6 +447,17 @@ mod tests {
             offer(&scope, &args(OfferKind::Plan, "the parser"), &deps).unwrap(),
             ToolResult::Offered { kind: OfferKind::Plan }
         );
+    }
+
+    /// The description says what the press does — the move goes on by itself,
+    /// from the base it names — and that nothing moves before the press.
+    #[test]
+    fn the_worktree_description_says_the_move_goes_on_by_itself_from_the_named_base() {
+        let text = definition().description;
+        assert!(text.contains("goes on with this work there by itself"), "{text}");
+        assert!(text.contains("when the user asks for a worktree or for a clean base like `main`"), "{text}");
+        assert!(text.contains("not in a folder that is already a worktree"), "{text}");
+        assert!(text.contains("offer the move and end your answer"), "{text}");
     }
 
     /// A kind left out of the schema is one the model is never told it can use.

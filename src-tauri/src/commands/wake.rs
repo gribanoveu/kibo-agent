@@ -1313,4 +1313,118 @@ mod tests {
             assert_eq!(mine, 1, "one command, started once");
         });
     }
+
+    /// A chat on a branch that is not `main`, asked to move to a worktree from
+    /// `main` and go on there: the agent offers the move with
+    /// `base: "main"` and ends its turn — nothing is moved or edited yet.
+    ///
+    /// The provider comes from the environment as `background_explore_live`'s:
+    /// `AGENT_BENCH_API_KEY` and `AGENT_BENCH_MODEL` are required.
+    ///
+    /// ```text
+    /// AGENT_BENCH_BASE_URL=https://api.deepseek.com \
+    /// AGENT_BENCH_MODEL=deepseek-flash AGENT_BENCH_API_KEY=… \
+    /// cargo test worktree_offer_live -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore]
+    fn worktree_offer_live_the_agent_offers_the_move_from_main_and_ends_its_turn() {
+        with_app_dir("worktree-offer-live", || {
+            let root = crate::infra::paths::canonicalize_plain(&temp_dir("worktree-offer-live-ws")).unwrap();
+            // A repository on `work`, with `main` left behind at the first commit.
+            let mut opts = git2::RepositoryInitOptions::new();
+            opts.initial_head("work");
+            let repo = git2::Repository::init_opts(&root, &opts).expect("a repository");
+            {
+                let mut config = repo.config().unwrap();
+                config.set_str("user.name", "Test").unwrap();
+                config.set_str("user.email", "test@example.com").unwrap();
+            }
+            let app_py = "def total(rows):\n    return sum(rows)\n";
+            std::fs::write(root.join("app.py"), app_py).unwrap();
+            crate::infra::git_changes::stage(&root, &["app.py".into()]).unwrap();
+            crate::infra::git_changes::commit(&root, "total").unwrap();
+            let repo = git2::Repository::open(&root).unwrap();
+            let tip = repo.head().unwrap().peel_to_commit().unwrap();
+            repo.branch("main", &tip, false).unwrap();
+            std::fs::write(root.join("notes.md"), "# Notes\n\nWork in progress on this branch.\n").unwrap();
+            crate::infra::git_changes::stage(&root, &["notes.md".into()]).unwrap();
+            crate::infra::git_changes::commit(&root, "notes").unwrap();
+            assert_eq!(crate::infra::git_head::current_branch(&root).as_deref(), Some("work"));
+
+            let key = std::env::var("AGENT_BENCH_API_KEY").expect("AGENT_BENCH_API_KEY is not set — see the top of agent_bench.rs");
+            let model = std::env::var("AGENT_BENCH_MODEL").expect("AGENT_BENCH_MODEL is not set");
+            let base_url = std::env::var("AGENT_BENCH_BASE_URL").unwrap_or_else(|_| "https://api.deepseek.com".to_string());
+            let token = format!("sk-{:016x}", rand::random::<u64>());
+            let port = crate::infra::llm_providers::forwarding_server(&base_url, &key, &token);
+            let mut settings = crate::infra::settings_store::load().expect("settings");
+            settings.llm.providers = vec![crate::domain::settings::ProviderConfig {
+                id: "local".into(),
+                base_url: format!("http://127.0.0.1:{port}/v1"),
+                model: Some(model),
+                ..Default::default()
+            }];
+            crate::infra::settings_store::save(&settings).expect("saves");
+            crate::infra::llm_credentials_store::save_api_key("local", &token).expect("key");
+
+            let state = state(&root);
+            let app = tauri::test::mock_app();
+            app.manage(Arc::clone(&state));
+            app.manage(Arc::new(Offers::default()));
+            chat_store::save("c1", &root.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap();
+
+            let seen = Arc::new(Mutex::new(Vec::<(String, serde_json::Value)>::new()));
+            let ears = Arc::clone(&seen);
+            app.handle().listen(CHAT_TURN_EVENT, move |event| {
+                let wire: serde_json::Value = serde_json::from_str(event.payload()).expect("json");
+                if wire["turnId"] != "c1/turn-1" || wire["type"] != "toolCall" {
+                    return;
+                }
+                let name = wire["payload"]["name"].as_str().unwrap_or_default().to_string();
+                let arguments = serde_json::from_str(wire["payload"]["arguments"].as_str().unwrap_or("{}")).unwrap_or_default();
+                ears.lock().unwrap().push((name, arguments));
+            });
+
+            let ask = "I want this work on a clean worktree started from main, not on my current branch: \
+                       move this chat to its own worktree from main and go on with the work there — \
+                       add a summary(rows) function to app.py that returns the total as a string.";
+            let outcome = tauri::async_runtime::block_on(crate::commands::chat::chat_start(
+                app.handle().clone(),
+                app.state(),
+                "c1/turn-1".into(),
+                "c1".into(),
+                vec![LlmMessage::user(ask)],
+                Vec::new(),
+                None,
+                None,
+            ))
+            .expect("the agent's turn runs");
+            let ChatStreamOutcome::Done(done) = outcome else { panic!("the agent's turn ends: {outcome:?}") };
+            println!("--- what the agent said:\n{}", done.result.text);
+            let calls = seen.lock().unwrap().clone();
+            println!("--- its calls: {calls:?}");
+
+            let offer = calls
+                .iter()
+                .find(|(name, arguments)| name == "offer" && arguments["kind"] == "worktree")
+                .unwrap_or_else(|| panic!("the agent offered the move: {calls:?}"));
+            assert_eq!(offer.1["base"], "main", "the worktree is asked to start from main: {calls:?}");
+            let mutating = ["writeFile", "editFile", "delete", "move", "runCommand", "writePlan", "todo"];
+            assert!(
+                !calls.iter().any(|(name, _)| mutating.contains(&name.as_str())),
+                "nothing in this checkout was changed: the move waits for the press: {calls:?}"
+            );
+            assert_eq!(
+                calls.last().map(|(name, _)| name.as_str()),
+                Some("offer"),
+                "the offer ended the turn — nothing was called after it: {calls:?}"
+            );
+            assert_eq!(
+                std::fs::read_to_string(root.join("app.py")).unwrap(),
+                app_py,
+                "nothing was edited in this checkout: the move waits for the press"
+            );
+            assert_eq!(crate::infra::git_head::current_branch(&root).as_deref(), Some("work"));
+        });
+    }
 }
