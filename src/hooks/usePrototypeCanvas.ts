@@ -14,16 +14,19 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
   const [failure, setFailure] = useState<string>();
   const [inside, enter] = useState<string | null>(null);
   const [selected, select] = useState<string | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
   const [moved, setMoved] = useState<CanvasLayout>({});
+  const confirmed = useRef(new Map<string, CanvasLayout[string]>());
   const { shown, key, page } = preview;
   const path = page?.path;
   const title = page?.title;
   const frames = useRef(new Map<string, HTMLIFrameElement>());
-  const [runtime, setRuntime] = useState<string[]>([]);
+  const [runtime, setRuntime] = useState<{ id: string; revision: string; message: string }[]>([]);
+  const shared = shown === null ? preview.activity.shared : 0;
+  const redraw = [canvas?.kind, preview.refreshed, shared].join("/");
 
   useEffect(() => {
     let current = true;
-    setRuntime([]);
     saved.then(async () => {
       if (!current) return;
       try {
@@ -40,6 +43,8 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
   }, [chatId, shown, key, path, title, page?.version]);
 
   useEffect(() => {
+    const revisions = new Map(canvas?.frames.map(frame => [frame.id, frame.revision]));
+    setRuntime(old => old.filter(error => revisions.get(error.id) === error.revision));
     const heard = (event: MessageEvent) => {
       const sender = [...frames.current].find(([, frame]) => event.source && event.source === frame.contentWindow);
       if (!sender) return;
@@ -48,7 +53,10 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
       if (data?.kibo === "frame-escape" && id === inside) enter(null);
       if (data?.kibo === "page-error" && typeof data.message === "string") {
         const message = id + " · " + data.message.slice(0, 500);
-        setRuntime(old => old.includes(message) ? old : [...old, message].slice(-3));
+        const revision = revisions.get(id);
+        if (revision !== undefined) {
+          setRuntime(old => old.some(error => error.message === message) ? old : [...old, { id, revision, message }].slice(-3));
+        }
       }
     };
     const close = (e: KeyboardEvent) => {
@@ -67,14 +75,21 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
       window.removeEventListener("keydown", close, true);
       window.removeEventListener("pointerdown", outside, true);
     };
-  }, [inside]);
+  }, [inside, canvas]);
+
+  useEffect(() => setRuntime([]), [redraw]);
 
   const move = (id: string, position: CanvasLayout[string], drop: boolean) => {
     setMoved(old => ({ ...old, [id]: position }));
     if (drop) {
-      saved = saved.then(() => savePrototypeLayout(chatId, { [id]: position })).catch(e => {
+      saved = saved.then(async () => {
+        await savePrototypeLayout(chatId, { [id]: position });
+        confirmed.current.set(id, position);
+      }).catch(e => {
         setMoved(old => {
           if (old[id] !== position) return old;
+          const last = confirmed.current.get(id);
+          if (last) return { ...old, [id]: last };
           const next = { ...old };
           delete next[id];
           return next;
@@ -85,7 +100,7 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
   };
 
   return {
-    canvas, frames, inside, enter, selected, select, moved, move,
-    errors: [...(failure ? [failure] : []), ...(canvas?.errors ?? []), ...runtime],
+    canvas, redraw, frames, inside, enter, selected, select, dragging, setDragging, moved, move,
+    errors: [...(failure ? [failure] : []), ...(canvas?.errors ?? []), ...runtime.map(error => error.message)],
   };
 }

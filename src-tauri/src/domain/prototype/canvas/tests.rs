@@ -163,7 +163,8 @@ fn positions_preserve_slide_order_and_wrap_screens_after_four() {
     assert_eq!(Kind::Deck.position(5), (9800, 0));
     assert_eq!(Kind::Mobile.position(0), (0, 0));
     assert_eq!(Kind::Mobile.position(5), (430, 884));
-    assert_eq!(Kind::Web.position(11), (4440, 1880));
+    assert_eq!(Kind::Web.position(4).1 - 36, 900 + 40);
+    assert_eq!(Kind::Web.position(11), (4440, 1952));
 }
 
 #[test]

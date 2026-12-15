@@ -176,7 +176,9 @@ impl Kind {
             Self::Deck => (index, 0),
             Self::Mobile | Self::Web => (index % 4, index / 4),
         };
-        (col * (width + 40), row * (height + 40))
+        // The browser bar sits above the 900px page, outside its viewport.
+        let bar = if self == Self::Web { 36 } else { 0 };
+        (col * (width + 40), row * (height + bar + 40))
     }
 }
 

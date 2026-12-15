@@ -7,6 +7,7 @@ import { emptyTurn, type Block } from "../lib/chatTurnReducer";
 
 const canvasCalls: unknown[] = [];
 let canvasReply: unknown = null;
+let failDrop = false;
 const revealed: string[] = [];
 const exported: unknown[] = [];
 let exportFails = false;
@@ -17,6 +18,7 @@ const picture = { mediaType: "image/png", data: "PNG", width: 2, height: 2 };
 mock.module("@tauri-apps/api/core", () => ({
   invoke: (command: string, args: { chatId: string }) => {
     if (command === "prototype_canvas" || command === "prototype_layout_save") canvasCalls.push({ command, args });
+    if (command === "prototype_layout_save" && failDrop) return Promise.reject("disk full");
     if (command === "prototype_canvas") return Promise.resolve(canvasReply);
     if (command === "prototype_assets") {
       assetCalls.push({ command, args });
@@ -574,10 +576,16 @@ describe("prototype canvas", () => {
     fireEvent.doubleClick(cover());
     fireEvent.pointerDown(container.querySelector(".react-flow__pane")!);
     expect(cover()).toBeTruthy();
+    for (const [source, message] of [[home.contentWindow, "home failure"], [menu.contentWindow, "menu failure"]]) {
+      fireEvent(window, new MessageEvent("message", { source, data: { kibo: "page-error", message } }));
+    }
+    expect(!!screen.queryByText("home · home failure")).toBe(true);
     canvasReply = { ...mobile, frames: [{ ...frames[0], revision: "2" }, frames[1]] };
     rerender(<Panel blocks={[page, { ...running, status: "done" }]} />);
     await waitFor(() => expect(screen.getByTitle("home") !== home).toBe(true));
     expect(screen.getByTitle("menu") === menu).toBe(true);
+    expect(!!screen.queryByText("home · home failure")).toBe(false);
+    expect(!!screen.queryByText("menu · menu failure")).toBe(true);
     expect(container.querySelector(".working")).toBeNull();
   });
 
@@ -586,7 +594,8 @@ describe("prototype canvas", () => {
     canvasReply = mobile;
     const { result } = renderHook(() => usePrototypePreview("c", [page], false));
     act(() => result.current.show(1));
-    const { container } = render(<PrototypePreview preview={result.current} chatId="c" onNotify={() => {}} />);
+    const notices: string[] = [];
+    const { container } = render(<PrototypePreview preview={result.current} chatId="c" onNotify={message => notices.push(message)} />);
     const home = await screen.findByTitle("home");
     expect(home.getAttribute("src")).toContain("/versions/1/");
     const handle = home.closest(".canvas-device")!.querySelector(".canvas-grip") as HTMLElement;
@@ -599,6 +608,11 @@ describe("prototype canvas", () => {
     await waitFor(() => expect(viewport.style.transform).not.toContain("scale(1)"));
     const pointer = { button: 0, isPrimary: true, pointerId: 1, clientX: 20, clientY: 10 };
     fireEvent.pointerDown(handle, pointer);
+    fireEvent.pointerMove(handle, { ...pointer, clientY: 4000 });
+    expect(handle.isConnected).toBe(true);
+    fireEvent.pointerCancel(handle, pointer);
+    expect(handle.isConnected).toBe(true);
+    fireEvent.pointerDown(handle, pointer);
     fireEvent.pointerMove(handle, { ...pointer, clientX: 50 });
     expect(canvasCalls.length).toBe(1);
     const transform = viewport.style.transform;
@@ -609,6 +623,17 @@ describe("prototype canvas", () => {
     expect(canvasCalls[1]).toEqual({
       command: "prototype_layout_save", args: { chatId: "c", layout: { home: { x: 50 / zoom, y: -5 / zoom } } },
     });
+    const node = handle.closest(".react-flow__node") as HTMLElement;
+    const saved = node.style.transform;
+    failDrop = true;
+    try {
+      fireEvent.pointerDown(handle, pointer);
+      fireEvent.pointerUp(handle, { ...pointer, clientX: 90 });
+      await waitFor(() => expect(notices.length).toBe(1));
+      expect(node.style.transform).toBe(saved);
+    } finally {
+      failDrop = false;
+    }
   });
 
   test("an old read cannot replace new frame types and diagnostics", async () => {
@@ -635,5 +660,22 @@ describe("prototype canvas", () => {
     rerender([page, tool("focus", "present", { result: { result: "presented", version: 1, path: ".kibo-frame-menu", focus: "menu" } })]);
     expect(result.current.shown).toBeNull();
     expect(result.current.page?.focus).toBe("menu");
+  });
+
+  test("focus keeps offscreen frames unmounted through a chat update, fit brings them back", async () => {
+    const focused = tool("focus", "present", {
+      result: { result: "presented", version: 1, title: "Phone", path: ".kibo-frame-menu", focus: "menu" },
+    });
+    canvasReply = { ...mobile, frames: [frames[0], { ...frames[1], position: { x: 3000, y: 0 } }] };
+    const { rerender } = render(<Panel blocks={[focused]} />);
+    await waitFor(() => {
+      expect(!!screen.queryByTitle("menu")).toBe(true);
+      expect(!!screen.queryByTitle("home")).toBe(false);
+    });
+    rerender(<Panel blocks={[focused, tool("read", "readFile", { status: "running", arguments: '{"path":"frames/menu.jsx"}' })]} />);
+    expect(!!screen.queryByTitle("home")).toBe(false);
+    fireEvent.click(screen.getByTitle("Fit all frames"));
+    await screen.findByTitle("home");
+    expect(!!screen.queryByTitle("menu")).toBe(true);
   });
 });

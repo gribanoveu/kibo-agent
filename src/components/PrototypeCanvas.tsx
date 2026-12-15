@@ -25,27 +25,38 @@ function Screen({ id, data, positionAbsoluteX, positionAbsoluteY }: NodeProps<Fr
   const { frame, kind, index, url, redraw, working, board } = data;
   const live = board.inside === id;
   const flow = useReactFlow();
-  const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  const drag = useRef<{ x: number; y: number; left: number; top: number; pointer: number } | null>(null);
   const start = (e: PointerEvent) => {
     if (e.button !== 0 || !e.isPrimary) return;
     board.select(id);
     e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { x: e.clientX, y: e.clientY, left: positionAbsoluteX, top: positionAbsoluteY };
+    board.setDragging(id);
+    drag.current = { pointer: e.pointerId, x: e.clientX, y: e.clientY, left: positionAbsoluteX, top: positionAbsoluteY };
+  };
+  const cancel = (e: PointerEvent) => {
+    const from = drag.current;
+    if (!from || e.pointerId !== from.pointer) return;
+    drag.current = null;
+    board.setDragging(null);
+    board.move(id, { x: from.left, y: from.top }, false);
   };
   const dragTo = (e: PointerEvent, drop = false) => {
     const from = drag.current;
-    if (!from) return;
+    if (!from || e.pointerId !== from.pointer) return;
     const zoom = flow.getZoom();
     const x = from.left + (e.clientX - from.x) / zoom;
     const y = from.top + (e.clientY - from.y) / zoom;
-    if (drop) drag.current = null;
+    if (drop) {
+      drag.current = null;
+      board.setDragging(null);
+    }
     board.move(id, { x, y }, drop);
   };
   return (
     <div className={["canvas-device", kind, live && "live", working && "working", board.selected === id && "chosen"].filter(Boolean).join(" ")}>
       <div className="canvas-grip nopan" title={t("ui.proto.canvas.move")}
         onPointerDown={start} onPointerMove={e => dragTo(e)} onPointerUp={e => dragTo(e, true)}
-        onPointerCancel={() => { drag.current = null; board.move(id, { x: positionAbsoluteX, y: positionAbsoluteY }, true); }}>
+        onPointerCancel={cancel} onLostPointerCapture={cancel}>
         <GripHorizontal size={16} />
         {kind === "deck" && <b>{index + 1}</b>}
         <span>{frame.title}</span>
@@ -81,15 +92,19 @@ export function PrototypeCanvas({ chatId, preview, onNotify }: Props) {
   const kind = canvas?.kind;
   const focus = page?.focus;
   const nodes: FrameNode[] = kind && canvas ? canvas.frames.map((frame, index) => {
-    const [width, height] = sizes[kind];
+    const [width, viewportHeight] = sizes[kind];
+    const height = viewportHeight + (kind === "web" ? 36 : 0);
     const working = shown === null && frame.modules.some(path => activity.working.has(path));
     return {
-      id: frame.id, type: "frame", width, height: height + (kind === "web" ? 36 : 0),
+      id: frame.id, type: "frame", width, height,
+      // Known bounds let React Flow cull offscreen iframes without mounting them to measure.
+      measured: { width, height }, handles: [],
+      dragging: board.dragging === frame.id,
       position: Object.prototype.hasOwnProperty.call(board.moved, frame.id) ? board.moved[frame.id] : frame.position,
       data: {
         frame, index, kind, working, board,
         url: pageUrl(chatId, shown, frame.path),
-        redraw: [kind, frame.revision, preview.refreshed, shown === null ? activity.shared : 0].join("/"),
+        redraw: [board.redraw, frame.revision].join("/"),
       },
     };
   }) : [];
