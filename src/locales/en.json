@@ -1943,7 +1943,7 @@
   "ui.offer.pullRequest": "Create a pull request",
   "ui.offer.review": "Run a subagent for review",
   "ui.offer.syncBase": "Update from the base branch",
-  "ui.offer.worktree": "Move this chat to a worktree",
+  "ui.offer.worktree": "Move to a worktree and continue",
   "ui.onb.kind.anthropic": "Anthropic",
   "ui.onb.kind.openai": "OpenAI-compatible",
   "ui.onboarding.back": "Back",

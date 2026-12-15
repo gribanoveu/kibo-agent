@@ -11,6 +11,7 @@ import { STAY } from "../hooks/useSidebarActions";
 const realSavedChats = { ...(await import("../lib/savedChats")) };
 const realDialog = { ...(await import("../lib/dialog")) };
 const moved = { path: "/repo-wt", fail: null as string | null, calls: [] as [string, string | undefined][] };
+const continued = { fail: null as string | null, calls: [] as string[] };
 const exported: [string, string][] = [];
 const exportFail = { value: null as string | null };
 const savePath = { value: "/tmp/chat.md" as string | null };
@@ -20,6 +21,10 @@ mock.module("../lib/savedChats", () => ({
     moved.calls.push([id, base]);
     if (moved.fail) throw new Error(moved.fail);
     return moved.path;
+  },
+  continueInWorktree: async (id: string) => {
+    continued.calls.push(id);
+    if (continued.fail) throw new Error(continued.fail);
   },
   exportChat: async (id: string, path: string) => {
     exported.push([id, path]);
@@ -164,15 +169,17 @@ function setup(over: Over = {}) {
 }
 
 describe("picking a chat", () => {
-  test("a chat of this folder opens directly; a refusal says to stop the turn", async () => {
+  test("a chat of this folder opens directly; one that did not open says nothing of its own", async () => {
     const { result, calls, said, left } = setup();
     await act(async () => result.current.selectChat("c1"));
     expect(calls).toEqual(["agent.open:c1"]);
     expect(left()).toBe(1);
     expect(said).toEqual([]);
+    // A chat that did not open shows its error in its place: no toast about
+    // a running turn that is not it.
     const refused = setup({ openAnswer: false });
     await act(async () => refused.result.current.selectChat("c1"));
-    expect(refused.said).toEqual([STAY()]);
+    expect(refused.said).toEqual([]);
     const chat = setup({ agentMode: false });
     await act(async () => chat.result.current.selectChat("c1"));
     expect(chat.calls).toEqual(["plain.open:c1"]);
@@ -314,7 +321,7 @@ describe("the offers after an answer", () => {
   test("worktree moves the chat and opens its folder beside this one; a failure drops the pending chat", async () => {
     const { result } = setup();
     await act(async () => result.current.pickOffer({ kind: "worktree", reason: "why" }));
-    expect(result.current.pendingChat).toEqual({ id: "c1", path: "/repo-wt" });
+    expect(result.current.pendingChat).toEqual({ id: "c1", path: "/repo-wt", continue: true });
     expect(moved.calls).toEqual([["c1", undefined]]);
     // The base the offer named goes with the press: the move starts there.
     const fromMain = setup();
@@ -332,6 +339,71 @@ describe("the offers after an answer", () => {
     const noChat = setup({ chatId: null });
     await act(async () => noChat.result.current.pickOffer({ kind: "worktree", reason: "why" }));
     expect(noChat.calls).toEqual([]);
+  });
+
+  test("the pressed move goes on once its chat is open; a chat picked in the sidebar does not", async () => {
+    continued.calls.length = 0;
+    const pressed = setup();
+    await act(async () => pressed.result.current.pickOffer({ kind: "worktree", reason: "why" }));
+    await act(async () => pressed.result.current.pendingChatOpened(true, "c1"));
+    expect(continued.calls).toEqual(["c1"]);
+    expect(pressed.result.current.pendingChat).toBeNull();
+
+    // A chat that did not open is not asked to go on.
+    const failed = setup();
+    await act(async () => failed.result.current.pickOffer({ kind: "worktree", reason: "why" }));
+    continued.calls.length = 0;
+    await act(async () => failed.result.current.pendingChatOpened(false, "c1"));
+    expect(continued.calls).toEqual([]);
+    expect(failed.result.current.pendingChat).toBeNull();
+
+    // A chat of another folder picked in the sidebar opens in its place: no
+    // move is behind it, so nothing goes on.
+    const picked = setup({ holdOpens: true });
+    act(() => picked.result.current.selectChat("c2"));
+    expect(picked.result.current.pendingChat).toEqual({ id: "c2", path: "/other" });
+    await act(async () => picked.result.current.pendingChatOpened(true, "c2"));
+    expect(continued.calls).toEqual([]);
+
+    // A move whose chat is still loading loses to a chat picked since: the
+    // picked one stays waiting and the moved one is not asked to go on.
+    const overtaken = setup({ holdOpens: true });
+    await act(async () => {
+      void overtaken.result.current.pickOffer({ kind: "worktree", reason: "why" });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(overtaken.result.current.pendingChat).toEqual({ id: "c1", path: "/repo-wt", continue: true });
+    act(() => overtaken.result.current.selectChat("c2"));
+    expect(overtaken.result.current.pendingChat).toEqual({ id: "c2", path: "/other" });
+    await act(async () => overtaken.result.current.pendingChatOpened(true, "c1"));
+    expect(continued.calls).toEqual([]);
+    expect(overtaken.result.current.pendingChat).toEqual({ id: "c2", path: "/other" });
+
+    // A new chat drops what was waiting for its folder.
+    const fresh = setup({ holdOpens: true });
+    await act(async () => {
+      void fresh.result.current.pickOffer({ kind: "worktree", reason: "why" });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    act(() => fresh.result.current.newChat());
+    expect(fresh.result.current.pendingChat).toBeNull();
+
+    // A move that failed leaves the chat picked since waiting for its folder.
+    moved.fail = "boom";
+    const failedMove = setup({ holdOpens: true });
+    act(() => failedMove.result.current.selectChat("c2"));
+    await act(async () => failedMove.result.current.pickOffer({ kind: "worktree", reason: "why" }));
+    expect(failedMove.result.current.pendingChat).toEqual({ id: "c2", path: "/other" });
+    expect(failedMove.said).toEqual(["boom"]);
+    moved.fail = null;
+
+    // A wake that fails says why instead of going quiet.
+    continued.fail = "no wake";
+    const failedWake = setup();
+    await act(async () => failedWake.result.current.pickOffer({ kind: "worktree", reason: "why" }));
+    await act(async () => failedWake.result.current.pendingChatOpened(true, "c1"));
+    expect(failedWake.said).toEqual(["no wake"]);
+    continued.fail = null;
   });
 
   test("cleanup asks the folder guard first, then opens the main checkout, closes the worktree, and asks the removal dialog", async () => {

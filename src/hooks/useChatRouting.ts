@@ -1,7 +1,7 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ImagePart } from "../lib/images";
 import { COMMIT_REQUEST, type Offer, PULL_REQUEST, PULL_REQUEST_ON_SERVER, REVIEW_REQUEST, SYNC_BASE } from "../lib/offer";
-import { exportChat, moveChatToWorktree } from "../lib/savedChats";
+import { continueInWorktree, exportChat, moveChatToWorktree } from "../lib/savedChats";
 import { pickSavePath } from "../lib/dialog";
 import { withLanguageReminder, type ReplyLanguage } from "../lib/settings";
 import type { ConversationMode } from "../lib/chat";
@@ -63,8 +63,28 @@ export function useChatRouting({
   // A chat to open once its folder is the active one: one moved to its
   // worktree, or one of another folder picked in the sidebar. Opened only
   // then, or the folder change's reset of the thread would close it again.
-  const [pendingChat, setPendingChat] = useState<{ id: string; path: string } | null>(null);
-  const pendingChatOpened = useCallback(() => setPendingChat(null), []);
+  // `continue` is the user's press on the worktree offer: the chat goes on
+  // with its work in the new worktree once it is on screen.
+  const [pendingChat, setPendingChat] = useState<{ id: string; path: string; continue?: boolean } | null>(null);
+  // What is waiting now, read when the open lands: by then it may already be
+  // another chat's.
+  const pendingNow = useRef(pendingChat);
+  useEffect(() => {
+    pendingNow.current = pendingChat;
+  });
+  // Only the chat that waited for its folder is this call's to clear and, if
+  // the press was a move's, to ask to go on — another chat picked since keeps
+  // waiting for its own folder.
+  const pendingChatOpened = useCallback(
+    (opened: boolean, id: string) => {
+      const pending = pendingNow.current;
+      setPendingChat((waiting) => (waiting?.id === id ? null : waiting));
+      if (opened && pending?.continue) {
+        void continueInWorktree(id).catch((e) => notify(errorText(e)));
+      }
+    },
+    [notify],
+  );
 
   // A chat of another folder makes that folder the active one first (F-8.6):
   // the right panel and the next new chat follow the chat on screen.
@@ -80,13 +100,16 @@ export function useChatRouting({
     // A chat of another folder still on its way is not opened over this one,
     // picked since.
     setPendingChat(null);
-    void (agentMode ? agent.open(id) : plain.open(id)).then((opened) => opened || notify(STAY()));
+    // A chat that did not open shows its error in its place; there is no
+    // refusal of the open's own to announce.
+    void (agentMode ? agent.open(id) : plain.open(id));
   };
 
   // The conversation just left is already on disk and stays in the sidebar;
   // this only stops pointing at it.
   const newChat = () => {
     leavePage();
+    setPendingChat(null);
     if (!agentMode) {
       if (!plain.newChat()) return notify(STAY());
       return focusComposer();
@@ -178,15 +201,17 @@ export function useChatRouting({
     if (!id) return;
     try {
       const path = await moveChatToWorktree(id, offer.base);
-      setPendingChat({ id, path });
+      // The press is the user's go-ahead: once the chat is open in the new
+      // worktree, the app asks for the turn that goes on with its work there.
+      setPendingChat({ id, path, continue: true });
       // The worktree opens beside the folder: the neighbouring chat keeps its
       // running processes, terminals and checkout.
       if (!(await workspace.open(path))) {
-        setPendingChat(null);
+        setPendingChat((waiting) => (waiting?.id === id ? null : waiting));
       }
       // The lists re-read as the worktree joins the open folders.
     } catch (e) {
-      setPendingChat(null);
+      setPendingChat((waiting) => (waiting?.id === id ? null : waiting));
       notify(errorText(e));
     }
   };

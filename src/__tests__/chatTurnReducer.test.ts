@@ -761,6 +761,24 @@ describe("a turn the app started on its own", () => {
     expect(after.runningSince).toBeNull();
   });
 
+  /// The move's turn and the helper's turn that follows it are two turns,
+  /// each opened by its own notice — not one turn of two notes, and neither
+  /// answer joins the other's paragraph.
+  test("a moved turn and a helper's turn after it stay two turns", () => {
+    let state = acceptOutcome(
+      said(beginAdopted(appendUserMessage(emptyTurn(), "go", 0), { subject: "moved", count: 1 }, 1_000), "going on", 1_000),
+      ended("going on"),
+      4_000,
+    );
+    state = acceptOutcome(said(beginAdopted(state, { subject: "helpers", count: 1 }, 5_000), "helper done", 5_000), ended("helper done"), 6_000);
+    expect(kinds(state)).toEqual(["user", "notice", "message", "notice", "message"]);
+    const notices = state.blocks.filter((b) => b.kind === "notice") as { code: string }[];
+    expect(notices.map((n) => n.code)).toEqual(["ui.chat.wokenWorktree", "ui.chat.woken"]);
+    expect(text(state, "message")).toEqual(["going on", "helper done"]);
+    expect((state.blocks[0] as { workedMs?: number }).workedMs).toBeUndefined();
+    expect(state.runningSince).toBeNull();
+  });
+
   /// The notice is saved with the chat, so a reopened one still counts it.
   test("is counted again when the chat is reopened", () => {
     const saved: Block[] = [
