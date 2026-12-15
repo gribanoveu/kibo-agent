@@ -231,7 +231,8 @@ describe("what each call shows", () => {
   /// one, and the reason the card also shows.
   test("an offer shows its kind, the base when it names one, and its reason", () => {
     const offer = (args: string) => describeTool(tool({ name: "offer", arguments: args, result: { result: "offered", kind: "worktree" } }));
-    expect(offer('{"kind":"worktree","reason":"own place","base":"main"}')).toMatchObject({ name: "Offer", arg: "worktree", meta: "main", detail: "own place" });
+    expect(offer('{"kind":"worktree","reason":"own place","base":" main "}')).toMatchObject({ name: "Offer", arg: "worktree", meta: "main", detail: "own place" });
+    expect(offer('{"kind":"worktree","reason":"own place","base":"   "}')).toMatchObject({ meta: undefined });
     expect(offer('{"kind":"review","reason":"the lock"}')).toMatchObject({ arg: "review", meta: undefined, detail: "the lock" });
   });
 

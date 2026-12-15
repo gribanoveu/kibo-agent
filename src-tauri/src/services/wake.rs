@@ -489,8 +489,14 @@ mod tests {
         pause();
         assert_eq!(started(&fake).len(), MAX_WOKEN_TURNS as usize, "the cap held the next one");
         wake.moved(moved());
-        assert!(until(|| started(&fake).len() == MAX_WOKEN_TURNS as usize + 1), "{:?}", started(&fake));
-        assert!(started(&fake).last().unwrap().1.contains("moved to a clean worktree"), "{:?}", started(&fake));
+        assert!(
+            until(|| started(&fake).len() >= MAX_WOKEN_TURNS as usize + 1),
+            "{:?}",
+            started(&fake)
+        );
+        // The helper the cap held starts right after the move: the move's
+        // turn is its own slot, not whatever is last.
+        assert!(started(&fake)[MAX_WOKEN_TURNS as usize].1.contains("moved to a clean worktree"), "{:?}", started(&fake));
     }
 
     /// A move is told in a turn of its own: a helper that ended while the

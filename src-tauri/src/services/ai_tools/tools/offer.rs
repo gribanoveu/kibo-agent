@@ -71,25 +71,31 @@ pub fn offer(scope: &ToolScope, args: &OfferArgs, deps: &ToolDeps) -> Result<Too
             }
         }
         OfferKind::Worktree => {
-            if crate::infra::git_head::current_branch(scope.root()).is_none() {
-                return Err(ToolError::Command("a worktree is offered only from a folder on a git branch".into()));
-            }
             // By the record too: a chat whose record says it already moved is
             // one the move refuses, wherever its folder is now — a button
             // that can only refuse is not offered.
             if deps.worktree_base.is_some() {
                 return Err(ToolError::Command("this chat is already in a worktree".into()));
             }
+            // From the branch the move starts from: the current one when no
+            // base names another — a detached HEAD has none — or the named
+            // base, resolved as the move resolves it: a base this repository
+            // does not have is the model's to read now, not the user's on
+            // press.
+            match base {
+                Some(base) => {
+                    git_branches::resolve_base(scope.root(), base).map_err(|e| ToolError::Command(e.to_string()))?;
+                }
+                None => {
+                    if crate::infra::git_head::checked_out_branch(scope.root()).is_none() {
+                        return Err(ToolError::Command("a worktree is offered only from a folder on a git branch".into()));
+                    }
+                }
+            }
             // By the folder, not by the chat's record: a worktree opened as a
             // folder (from the branch menu) holds chats of another checkout.
             if git_branches::in_worktree(scope.root()).map_err(|e| ToolError::Command(e.to_string()))? {
                 return Err(ToolError::Command("this chat is already in a worktree".into()));
-            }
-            if let Some(base) = base {
-                // The move resolves the same name: a base this repository
-                // does not have is the model's to read now, not the user's
-                // on press.
-                git_branches::resolve_base(scope.root(), base).map_err(|e| ToolError::Command(e.to_string()))?;
             }
         }
         OfferKind::PullRequest => {
@@ -345,6 +351,18 @@ mod tests {
             offer(&scope, &args, &ToolDeps::default()).unwrap(),
             ToolResult::Offered { kind: OfferKind::Worktree }
         );
+        // A detached HEAD has no current branch, but a named base gives the
+        // move its branch all the same.
+        repo.set_head_detached(first.parse().unwrap()).unwrap();
+        let mut named = args.clone();
+        named.base = Some("base-branch".into());
+        assert_eq!(
+            offer(&scope, &named, &ToolDeps::default()).unwrap(),
+            ToolResult::Offered { kind: OfferKind::Worktree }
+        );
+        named.base = None;
+        let refused = offer(&scope, &named, &ToolDeps::default()).unwrap_err();
+        assert!(refused.to_string().contains("git branch"), "{refused}");
     }
 
     /// `base` belongs to kind worktree, as `text` belongs to message: on a

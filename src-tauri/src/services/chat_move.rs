@@ -35,10 +35,14 @@ pub fn move_to_worktree(id: &str, base: Option<&str>, chat_idle: &dyn Fn(&str) -
     // the base sync resolve later.
     let base = match base.map(str::trim).filter(|base| !base.is_empty()) {
         Some(named) => git_branches::base_branch(&root, named).map_err(UiError::from)?,
-        None => git_head::current_branch(&root).ok_or(WorktreeError::NoBranch)?,
+        // Only a branch: a detached HEAD has no base to start from or to keep.
+        None => git_head::checked_out_branch(&root).ok_or(WorktreeError::NoBranch)?,
     };
     let worktrees = app_dir::ensure()?.join("worktrees");
     let path = git_branches::add_agent_worktree(&root, &base, id, &worktrees).map_err(UiError::from)?;
+    // A wake of the chat may have taken it while the worktree was being made:
+    // the record must not move under a turn that started in the checkout.
+    chat_idle(id)?;
     // Store the plain spelling `chat_workspace`, cleanup and later turns
     // read it back under (no `\\?\` on Windows).
     let shown = paths::canonicalize_plain(&path).map_err(UiError::from)?.display().to_string();
@@ -50,12 +54,15 @@ pub fn move_to_worktree(id: &str, base: Option<&str>, chat_idle: &dyn Fn(&str) -
 /// that moved it was the user's, so the next turn starts at once, opening
 /// with the note saying where the chat is now; a window takes it over as it
 /// takes any woken turn, and the executor runs it without one when nobody
-/// does. A chat that is not in a worktree has nothing to go on with.
-pub fn continue_in_worktree(id: &str, wake: &Wake) -> Result<(), UiError> {
+/// does. A chat that is not in a worktree has nothing to go on with, and
+/// `chat_idle` refuses one a turn of its own already holds — its wake waits
+/// in the queue instead.
+pub fn continue_in_worktree(id: &str, wake: &Wake, chat_idle: &dyn Fn(&str) -> Result<(), UiError>) -> Result<(), UiError> {
     let record = chat_store::load(id).map_err(UiError::from)?;
     let Some(base) = record.worktree_base else {
         return Err(WorktreeError::NotInWorktree.into());
     };
+    chat_idle(id)?;
     wake.moved(Moved { chat: id.to_string(), worktree: record.workspace, base });
     Ok(())
 }
