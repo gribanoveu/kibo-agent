@@ -32,6 +32,16 @@ describe("an offer is an offer call the backend accepted", () => {
     expect(offerOf(offer("review", " the lock "))).toEqual({ kind: "review", reason: "the lock" });
   });
 
+  /// A worktree offer may name the branch the new worktree starts from;
+  /// without one (or with a blank) the move starts from the chat's branch.
+  test("a worktree offer carries the base it starts from", () => {
+    const withBase: Tool = { ...offer("worktree", "own place"), arguments: JSON.stringify({ kind: "worktree", reason: "own place", base: " main ", text: "" }) };
+    expect(offerOf(withBase)).toEqual({ kind: "worktree", reason: "own place", base: "main" });
+    expect(offerOf(offer("worktree", "own place"))).toEqual({ kind: "worktree", reason: "own place" });
+    const blank: Tool = { ...offer("worktree", "own place"), arguments: JSON.stringify({ kind: "worktree", reason: "own place", base: "  " }) };
+    expect(offerOf(blank)).toEqual({ kind: "worktree", reason: "own place" });
+  });
+
   /// Refused, unfinished, or another tool: a step of the work, not a button.
   test("a refused, unfinished or other call is none", () => {
     expect(offerOf(offer("commit", "x", { status: "failed", result: undefined, error: "nothing to commit" }))).toBeNull();
@@ -125,6 +135,19 @@ describe("offers in the transcript", () => {
     expect(screen.getByText("the PR is merged")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Remove the worktree/ }));
     expect(picked).toEqual(["cleanup"]);
+  });
+
+  /// The button says where the new worktree starts when the offer names a
+  /// branch: the user sees the base before pressing it.
+  test("a worktree offer names the branch it starts from", () => {
+    const picked: Offer[] = [];
+    const base = offer("worktree", "keep this checkout clean");
+    base.arguments = JSON.stringify({ kind: "worktree", reason: "keep this checkout clean", base: "main" });
+    const blocks: Block[] = [turn[0], base, turn[2]];
+    render(<Transcript turn={state(blocks)} onDecide={() => {}} onOffer={(o) => picked.push(o)} />);
+    expect(screen.getByText("from main")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Move to a worktree and continue/ }));
+    expect(picked).toEqual([{ kind: "worktree", reason: "keep this checkout clean", base: "main" }]);
   });
 
   /// A notice after the answer — a hook, a cache miss — is not the end of the turn's offers.

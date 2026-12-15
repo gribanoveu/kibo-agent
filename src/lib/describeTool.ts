@@ -712,7 +712,7 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
 
     // Likewise an offer: a refused one shows here, a kept one under the answer.
     case "offer":
-      return { name, arg: str(args.kind) ?? "", detail: str(args.reason) ?? "" };
+      return { name, arg: str(args.kind) ?? "", meta: str(args.base)?.trim() || undefined, detail: str(args.reason) ?? "" };
 
     case "skill": {
       // A skill's files are listed after its instructions, as the model got them.

@@ -45,6 +45,26 @@ impl Finished {
     }
 }
 
+/// A chat moved to a worktree of its own, and the work goes on there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Moved {
+    pub chat: String,
+    /// The worktree's folder, as the chat's record keeps it.
+    pub worktree: String,
+    /// The branch the worktree started from.
+    pub base: String,
+}
+
+impl Moved {
+    /// What the chat's next turn is told about the move.
+    pub fn note(&self) -> String {
+        format!(
+            "This chat has been moved to a clean worktree at {}, started from {}. The previous folder is left as it was, and uncommitted changes there did not come with you. Continue the work you were doing, in this folder.",
+            self.worktree, self.base
+        )
+    }
+}
+
 /// How many lines of a finished process's output its note carries.
 pub const NOTE_TAIL_LINES: usize = 10;
 
@@ -94,6 +114,7 @@ fn last_lines(text: &str, n: usize) -> &str {
 pub enum Woken {
     Helper(Finished),
     Process(ProcessEnded),
+    Moved(Moved),
 }
 
 impl Woken {
@@ -103,6 +124,7 @@ impl Woken {
         match self {
             Woken::Helper(helper) => helper.note(),
             Woken::Process(process) => Some(process.note()),
+            Woken::Moved(moved) => Some(moved.note()),
         }
     }
 }
@@ -115,6 +137,8 @@ pub enum Subject {
     Helpers,
     Processes,
     Both,
+    /// The chat moved to a worktree of its own.
+    Moved,
 }
 
 impl Subject {
@@ -124,6 +148,7 @@ impl Subject {
             Subject::Helpers => "ui.chat.woken",
             Subject::Processes => "ui.chat.wokenProcess",
             Subject::Both => "ui.chat.wokenMixed",
+            Subject::Moved => "ui.chat.wokenWorktree",
         }
     }
 }
@@ -146,19 +171,23 @@ impl Notice {
     /// something to tell: a helper stopped from the tab has not.
     pub fn of(woken: &[Woken]) -> Self {
         let helps = woken.iter().filter(|w| matches!(w, Woken::Helper(helper) if helper.note().is_some())).count();
+        let moves = woken.iter().filter(|w| matches!(w, Woken::Moved(_))).count();
         let processes: Vec<crate::domain::background::ProcessInfo> = woken
             .iter()
             .filter_map(|woken| match woken {
                 Woken::Process(ended) => Some(ended.info.clone()),
-                Woken::Helper(_) => None,
+                Woken::Helper(_) | Woken::Moved(_) => None,
             })
             .collect();
-        let subject = match (helps, processes.len()) {
-            (_, 0) => Subject::Helpers,
-            (0, _) => Subject::Processes,
+        let subject = match (moves, helps, processes.len()) {
+            // A move is told in a turn of its own (`services::wake` keeps it
+            // apart); with anything else, the move is what opens the turn.
+            (moves, _, _) if moves > 0 => Subject::Moved,
+            (_, _, 0) => Subject::Helpers,
+            (_, 0, _) => Subject::Processes,
             _ => Subject::Both,
         };
-        Notice { subject, count: (helps + processes.len()) as u32, processes }
+        Notice { subject, count: (moves + helps + processes.len()) as u32, processes }
     }
 }
 
@@ -224,6 +253,10 @@ mod tests {
         Finished { chat: "c1".into(), agent: 7, task: "where is X".into(), outcome }
     }
 
+    fn moved() -> Moved {
+        Moved { chat: "c1".into(), worktree: "/home/me/.kibo/worktrees/kibo/main-1215-1328".into(), base: "main".into() }
+    }
+
     /// The same ended process, numbered `id`.
     fn with_id(mut ended: ProcessEnded, id: u32) -> ProcessEnded {
         ended.info.id = id;
@@ -263,6 +296,26 @@ mod tests {
     #[test]
     fn a_helper_stopped_from_the_tab_says_nothing() {
         assert_eq!(helper(Outcome::Stopped).note(), None);
+    }
+
+    #[test]
+    fn a_move_tells_the_chat_where_it_is_and_what_stayed_behind() {
+        let note = moved().note();
+        assert!(note.contains("moved to a clean worktree at /home/me/.kibo/worktrees/kibo/main-1215-1328"), "{note}");
+        assert!(note.contains("started from main"), "{note}");
+        assert!(note.contains("uncommitted changes there did not come with you"), "{note}");
+        assert!(note.contains("Continue the work you were doing, in this folder"), "{note}");
+        assert_eq!(Woken::Moved(moved()).note(), Some(note));
+    }
+
+    #[test]
+    fn a_move_opens_its_turn_as_a_move_and_counts_itself() {
+        assert_eq!(Notice::of(&[Woken::Moved(moved())]), Notice { subject: Subject::Moved, count: 1, processes: Vec::new() });
+        assert_eq!(Subject::Moved.code(), "ui.chat.wokenWorktree");
+        // A helper stopped from the tab tells nothing, so a move told with it
+        // is still one notice of one thing.
+        let with_stopped = Notice::of(&[Woken::Moved(moved()), Woken::Helper(helper(Outcome::Stopped))]);
+        assert_eq!((with_stopped.subject, with_stopped.count), (Subject::Moved, 1));
     }
 
     #[test]

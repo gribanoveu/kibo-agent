@@ -6,7 +6,7 @@ import type { Block } from "./chatTurnReducer";
 
 export type OfferKind = "review" | "commit" | "worktree" | "pullRequest" | "syncBase" | "cleanup" | "plan" | "message";
 
-export type Offer = { kind: OfferKind; reason: string; text?: string };
+export type Offer = { kind: OfferKind; reason: string; text?: string; base?: string };
 
 /** What pressing a commit offer sends. */
 export const COMMIT_REQUEST = "Commit the changes.";
@@ -53,6 +53,11 @@ export function offerOf(block: Block): Offer | null {
     // The suggestion is its text; without it there is nothing to send.
     const text = typeof args.text === "string" ? args.text.trim() : "";
     return text ? { kind, reason, text } : null;
+  }
+  if (kind === "worktree") {
+    // The branch the new worktree starts from; without it, the chat's own.
+    const base = typeof args.base === "string" ? args.base.trim() : "";
+    return base ? { kind, reason, base } : { kind, reason };
   }
   return { kind, reason };
 }

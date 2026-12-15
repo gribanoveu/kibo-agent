@@ -83,7 +83,7 @@ pub enum ChatError {
     #[error("could not name the chat: {0}")]
     Naming(#[from] LlmError),
     /// A move or delete asked of a chat whose turn is still running.
-    #[error("this chat's turn is running — wait for it to finish before moving or deleting it")]
+    #[error("this chat has a turn running or waiting for an answer — finish or stop it before moving or deleting it")]
     TurnRunning,
 }
 

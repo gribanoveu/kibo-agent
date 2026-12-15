@@ -289,8 +289,10 @@ pub fn parallel_block(chats: &[String], mode: ConversationMode) -> Option<String
     let move_it = match conversation_mode::offers(mode, ToolName::Offer) {
         true => " If your task is likely to touch the same files, put a move of this chat to a separate worktree \
                  to the user with `offer`, kind `worktree` — a button after your answer, not a question written in \
-                 it. Until they press it, keep working in this folder; the move has not happened yet, so do not go \
-                 on as if it had.",
+                 it; a folder that is already a worktree is not offered another. Until they press it, keep working \
+                 in this folder; the move has not happened yet, so do not go on as if it had. Pressed, the app moves \
+                 this chat to a clean worktree and goes on with your work there by itself, in a new turn — so offer \
+                 it and end your answer.",
         false => "",
     };
     Some(format!(
@@ -576,6 +578,9 @@ mod tests {
         assert!(block.contains("do not run git checkout") && block.contains("reset") && block.contains("merge"), "{block}");
         assert!(block.contains("`offer`, kind `worktree`"), "{block}");
         assert!(block.contains("not a question written in it"), "{block}");
+        assert!(block.contains("goes on with your work there by itself"), "{block}");
+        assert!(block.contains("offer it and end your answer"), "{block}");
+        assert!(block.contains("already a worktree is not offered another"), "{block}");
         let workspace = PathBuf::from("/tmp/p");
         let parallel = Some(block.as_str());
         assert!(context_block(&TurnContext { parallel, ..ctx(&workspace) }).contains(&block));

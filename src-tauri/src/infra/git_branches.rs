@@ -103,6 +103,37 @@ pub fn add_agent_worktree(root: &Path, base: &str, stamp: &str, worktrees: &Path
     add_with_prefix(root, base, stamp, worktrees, AGENT_WORKTREE_BRANCH_PREFIX)
 }
 
+/// The local branch a worktree started from `base` is recorded under:
+/// `main` for `main` or for `origin/main`. Read-only — the worktree offer
+/// checks a base before the button is shown, and showing it must not touch
+/// the repository. Errors when there is no such branch.
+pub fn resolve_base(root: &Path, base: &str) -> Result<String, GitBranchError> {
+    let repo = open(root)?;
+    let local = resolve(&repo, base)?.local;
+    Ok(local)
+}
+
+/// The local branch a worktree starts from, made when only the remote has
+/// it: `origin/main` becomes a local `main` on that commit with the remote
+/// as its upstream, as checking it out would make it. The chat's record
+/// keeps this name — the PR target and the base sync resolve it later.
+pub fn base_branch(root: &Path, base: &str) -> Result<String, GitBranchError> {
+    let repo = open(root)?;
+    let start = resolve(&repo, base)?;
+    if let Some(upstream) = &start.upstream {
+        let mut branch = repo.branch(&start.local, &start.commit, false).map_err(git)?;
+        branch.set_upstream(Some(upstream)).map_err(git)?;
+    }
+    let local = start.local;
+    Ok(local)
+}
+
+/// Whether the folder is a linked worktree rather than the user's own
+/// checkout: a chat inside one has nowhere to move.
+pub fn in_worktree(root: &Path) -> Result<bool, GitBranchError> {
+    Ok(open(root)?.is_worktree())
+}
+
 fn add_with_prefix(root: &Path, base: &str, stamp: &str, worktrees: &Path, prefix: &str) -> Result<PathBuf, GitBranchError> {
     let repo = open(root)?;
     let start = resolve(&repo, base)?;
@@ -545,6 +576,41 @@ mod tests {
 
         fs::write(path.join("c.txt"), "dirty\n").unwrap();
         assert!(base_behind(&path, "main").unwrap_err().to_string().contains("commit"));
+    }
+
+    #[test]
+    fn a_base_is_named_by_its_local_branch_and_asking_never_makes_it() {
+        let (dir, repo) = two_branches("branches-base-name");
+        let other = repo.refname_to_id("refs/heads/other").unwrap();
+        let main = repo.refname_to_id("refs/heads/main").unwrap();
+        repo.remote("origin", "https://example.com/r.git").unwrap();
+        repo.reference("refs/remotes/origin/trunk", other, false, "").unwrap();
+        repo.reference("refs/remotes/origin/main", main, false, "").unwrap();
+
+        assert_eq!(resolve_base(&dir, "main").unwrap(), "main");
+        // Only the remote has it: the name is the local one to be, and asking
+        // makes nothing — a button that shows a name does not touch the repo.
+        assert_eq!(resolve_base(&dir, "origin/trunk").unwrap(), "trunk");
+        assert!(repo.find_branch("trunk", BranchType::Local).is_err());
+        assert!(matches!(resolve_base(&dir, "nope"), Err(GitBranchError::NoSuchBranch(_))));
+        // A local branch of the name that the remote also has is that branch.
+        assert_eq!(resolve_base(&dir, "origin/main").unwrap(), "main");
+
+        // The move's side: the local branch is made at the remote's commit,
+        // tracking it, once.
+        assert_eq!(base_branch(&dir, "origin/trunk").unwrap(), "trunk");
+        let made = repo.find_branch("trunk", BranchType::Local).unwrap();
+        assert_eq!(made.get().peel_to_commit().unwrap().id(), other);
+        assert_eq!(made.upstream().unwrap().name().unwrap(), Some("origin/trunk"));
+        assert_eq!(base_branch(&dir, "origin/trunk").unwrap(), "trunk");
+    }
+
+    #[test]
+    fn a_worktree_folder_says_so() {
+        let (dir, _repo, path, _linked) = worktree("branches-in-worktree");
+        assert!(!in_worktree(&dir).unwrap());
+        assert!(in_worktree(&path).unwrap());
+        assert!(matches!(in_worktree(&temp_dir("branches-in-worktree-plain")), Err(GitBranchError::NotARepository)));
     }
 
     #[test]

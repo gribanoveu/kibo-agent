@@ -689,10 +689,11 @@ describe("a turn the app started on its own", () => {
   /// What finished is said, and a name this build does not know is still a
   /// notice — a helper's — rather than none at all.
   test("the notice names what finished", () => {
-    const opens = (subject: "helpers" | "processes" | "both") => beginAdopted(emptyTurn(), { subject, count: 1 }, 0).blocks[0];
+    const opens = (subject: "helpers" | "processes" | "both" | "moved") => beginAdopted(emptyTurn(), { subject, count: 1 }, 0).blocks[0];
     expect(opens("helpers")).toMatchObject({ code: "ui.chat.woken", count: 1 });
     expect(opens("processes")).toMatchObject({ code: "ui.chat.wokenProcess", count: 1 });
     expect(opens("both")).toMatchObject({ code: "ui.chat.wokenMixed", count: 1 });
+    expect(opens("moved")).toMatchObject({ code: "ui.chat.wokenWorktree", count: 1 });
     expect(wokenCode("nonsense" as "helpers")).toBe("ui.chat.woken");
   });
 
@@ -747,6 +748,34 @@ describe("a turn the app started on its own", () => {
     const before = state.blocks.filter((b) => b.kind === "user").at(-1);
     state = acceptOutcome(said(beginAdopted(state, { subject: "processes", count: 1 }, 20_000), "fourth", 20_000), ended("fourth"), 25_000);
     expect(state.blocks.filter((b) => b.kind === "user").at(-1)).toEqual(before);
+    expect(state.runningSince).toBeNull();
+  });
+
+  /// A chat that moved to its worktree opens its turn on the move's own
+  /// notice, as a woken turn does: with no other notice before it in the
+  /// transcript, its time goes on no question all the same.
+  test("a move's own notice is what opens its turn", () => {
+    const state = beginAdopted(appendUserMessage(emptyTurn(), "go", 0), { subject: "moved", count: 1 }, 1_000);
+    const after = acceptOutcome(said(state, "done", 1_000), ended("done"), 6_000);
+    expect((after.blocks[0] as { workedMs?: number }).workedMs).toBeUndefined();
+    expect(after.runningSince).toBeNull();
+  });
+
+  /// The move's turn and the helper's turn that follows it are two turns,
+  /// each opened by its own notice — not one turn of two notes, and neither
+  /// answer joins the other's paragraph.
+  test("a moved turn and a helper's turn after it stay two turns", () => {
+    let state = acceptOutcome(
+      said(beginAdopted(appendUserMessage(emptyTurn(), "go", 0), { subject: "moved", count: 1 }, 1_000), "going on", 1_000),
+      ended("going on"),
+      4_000,
+    );
+    state = acceptOutcome(said(beginAdopted(state, { subject: "helpers", count: 1 }, 5_000), "helper done", 5_000), ended("helper done"), 6_000);
+    expect(kinds(state)).toEqual(["user", "notice", "message", "notice", "message"]);
+    const notices = state.blocks.filter((b) => b.kind === "notice") as { code: string }[];
+    expect(notices.map((n) => n.code)).toEqual(["ui.chat.wokenWorktree", "ui.chat.woken"]);
+    expect(text(state, "message")).toEqual(["going on", "helper done"]);
+    expect((state.blocks[0] as { workedMs?: number }).workedMs).toBeUndefined();
     expect(state.runningSince).toBeNull();
   });
 
