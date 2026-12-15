@@ -104,6 +104,7 @@ type Session = {
   context: ContextUsage | null;
   contextSeq: number;
   compacting: boolean;
+  savingAssets: boolean;
   unsaved: boolean;
   stopRequested: boolean;
   turnId: string;
@@ -133,6 +134,7 @@ const fresh = (key: string = crypto.randomUUID(), role: ChatRoleId = "assistant"
   context: null,
   contextSeq: 0,
   compacting: false,
+  savingAssets: false,
   unsaved: false,
   stopRequested: false,
   turnId: "",
@@ -318,7 +320,7 @@ export function usePlainChat(
   );
 
   const current = active.current;
-  const busy = current.turn.status === "running" || current.turn.status === "awaitingApproval" || current.compacting;
+  const busy = current.turn.status === "running" || current.turn.status === "awaitingApproval" || current.compacting || current.savingAssets;
   const kube = kubeFor(current, lastKubeconfig);
   const spent = useChatTokens(current.chatId, shown, current.turn.usage, current.turn.status, spentTick);
 
@@ -466,20 +468,24 @@ export function usePlainChat(
     const trimmed = text.trim();
     const images = attached.map((one) => one.image);
     const comments = pointed.flatMap((point, index) => point.comment ? [`#${index + 1} ${point.frame} · ${point.comment}`] : []);
-    if (session.turn.status === "running" || session.turn.status === "awaitingApproval" || session.compacting || (!trimmed && !comments.length && images.length === 0)) return;
+    if (session.turn.status === "running" || session.turn.status === "awaitingApproval" || session.compacting || session.savingAssets || (!trimmed && !comments.length && images.length === 0)) return;
     const id = session.key;
     const isNew = session.chatId === null;
     const role = session.role;
     const pinned = kubeFor(session, lastKubeconfig);
     const before = session.turn;
     const kept: Asset[] = [];
-    if (role === "prototype") {
+    if (role === "prototype" && attached.length) {
+      session.savingAssets = true;
+      changed(session);
       try {
         for (const one of attached) kept.push(await addPrototypeAsset(id, one.name, one.image));
       } catch (e) {
         session.error = t("ui.chat.pictures_failed", { reason: errorText(e) });
-        changed(session);
         return;
+      } finally {
+        session.savingAssets = false;
+        changed(session);
       }
     }
     if (sessions.current.get(id) !== session) return;
@@ -500,7 +506,7 @@ export function usePlainChat(
     session.pinned = pinned;
     session.error = null;
     session.stopRequested = false;
-    setOpenId(id);
+    if (session === active.current) setOpenId(id);
     setTurn(session, () => asked);
     if (pointed.length) onAccepted?.(pointed);
     session.turnId = mint(session, "turn");
@@ -676,10 +682,10 @@ export function usePlainChat(
     openLoads.current.delete(id);
     const session = sessions.current.get(id);
     const isBusy = () => session?.turn.status === "running" || session?.turn.status === "awaitingApproval";
-    if (isBusy()) return false;
+    if (isBusy() || session?.savingAssets) return false;
     if (session) {
       while (session.writes.size > 0) await Promise.all([...session.writes]);
-      if (isBusy() || session.unsaved) return false;
+      if (isBusy() || session.savingAssets || session.unsaved) return false;
       stopListening(session);
       sessions.current.delete(id);
       if (session === active.current) newChat();

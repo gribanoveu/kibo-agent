@@ -85,7 +85,8 @@ test("canvas comments follow the target, survive remount and remove badges on se
   const target = document.createElement("button");
   target.id = "buy";
   let top = 100;
-  target.getBoundingClientRect = () => new DOMRect(30, top, 150, 40);
+  let rect: DOMRect | undefined;
+  target.getBoundingClientRect = () => rect ?? new DOMRect(30, top, 150, 40);
   try {
     sync(null);
     expect(badges()).toHaveLength(0);
@@ -103,6 +104,15 @@ test("canvas comments follow the target, survive remount and remove badges on se
     top = -90;
     paint();
     expect(badges()[0].style.display).toBe("none");
+    rect = new DOMRect(8, 50, 20, 20);
+    paint();
+    expect(badges().map(el => el.style.left)).toEqual(["34px", "2px"]);
+    rect = new DOMRect(8, 50, 0, 0);
+    paint();
+    expect(badges()[0].style.display).toBe("none");
+    rect = new DOMRect(0, 0, 0, 0);
+    paint();
+    expect(badges()[0].style.display).toBe("none");
     sync(parent, []);
     expect(badges()).toHaveLength(0);
     expect(cancelled).toBe(3);
@@ -110,4 +120,27 @@ test("canvas comments follow the target, survive remount and remove badges on se
     sync(parent, []);
     target.remove();
   }
+});
+
+test("canvas comments read the nearest JSX source and the actual click from the injected pointer", async () => {
+  const script = await Bun.file(import.meta.dir + "/../../src-tauri/src/infra/prototype_pointer.js").text();
+  const messages: unknown[] = [];
+  const parent = { postMessage: (data: unknown) => messages.push(data) };
+  const page = document.createElement("section");
+  page.innerHTML = '<button data-kibo-src="components/nav.jsx:4:5"><span>Buy</span></button>';
+  const icon = page.querySelector("span")!;
+  // Run the same classic script as the protocol, with listeners scoped to this page.
+  new Function("parent", "addEventListener", "removeEventListener", script)(
+    parent, page.addEventListener.bind(page), page.removeEventListener.bind(page));
+  const arm = (source: unknown) => page.dispatchEvent(new MessageEvent("message", { source, data: { kibo: "pick" } }));
+  const click = () => icon.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: 120, clientY: 75 }));
+  arm(null);
+  expect(click()).toBe(true);
+  arm(parent);
+  expect(click()).toBe(false);
+  expect(click()).toBe(true);
+  expect(messages).toEqual([{
+    kibo: "picked", source: "components/nav.jsx:4:5", x: 120, y: 75,
+    selector: "section > button > span", html: "<span>Buy</span>", text: "Buy",
+  }]);
 });

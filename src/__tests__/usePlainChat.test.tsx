@@ -639,6 +639,27 @@ describe("a Prototype chat's folder put back", () => {
     expect(lastSent()).toBe("and the footer");
   });
 
+  test("canvas comments cannot be sent twice during asset storage", async () => {
+    results.plain_chat_send = done;
+    let finish!: () => void;
+    results.prototype_asset_add = new Promise(resolve => {
+      finish = () => resolve({ name: "shot.png", bytes: 3, width: 2, height: 2 });
+    });
+    const { result } = renderHook(() => usePlainChat());
+    act(() => void result.current.setRole("prototype"));
+    const points = [{ frame: "home", page: "a", selector: "nav", text: "", html: "<nav/>", comment: "Edit" }];
+    const image = { mediaType: "image/png" as const, data: "PNG", width: 2, height: 2 };
+    let pending!: Promise<void>;
+    act(() => { pending = result.current.send("", [{ image, name: "shot.png" }], points); });
+    expect(result.current.busy).toBe(true);
+    await act(async () => result.current.send("", [], points));
+    expect(called("plain_chat_send")).toHaveLength(0);
+    await act(async () => { finish(); await pending; });
+    expect(called("plain_chat_send")).toHaveLength(1);
+    expect(lastSent()).toContain("User comment: Edit");
+    expect(lastSent()).toContain("shot.png");
+  });
+
   test("canvas comments alone send one note per frame and clear after acceptance", async () => {
     results.plain_chat_send = done;
     const { result } = renderHook(() => usePlainChat());

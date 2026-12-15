@@ -39,6 +39,8 @@ function showMarkers(frame, items) {
   clearMarkers = undefined;
   if (!items.length) return;
   const doc = frame.document;
+  const counts = new Map();
+  for (const { selector } of items) counts.set(selector, (counts.get(selector) || 0) + 1);
   const marks = items.map(({ selector, number }) => {
     const badge = doc.createElement("span");
     badge.setAttribute("aria-hidden", "true");
@@ -62,14 +64,19 @@ function showMarkers(frame, items) {
         }
       }
       const rect = mark.target?.getBoundingClientRect();
-      const visible = rect && rect.bottom >= 0 && rect.right >= 0 && rect.top <= frame.innerHeight && rect.left <= frame.innerWidth;
+      const visible = rect && rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.right > 0 && rect.top < frame.innerHeight && rect.left < frame.innerWidth;
       const display = visible ? "block" : "none";
       if (badge.style.display !== display) badge.style.display = display;
       if (!visible) continue;
       const offset = stacked.get(selector) || 0;
-      stacked.set(selector, offset + 32);
-      const left = Math.max(2, Math.min(rect.right - 28, frame.innerWidth - 30) - offset) + "px";
-      const top = Math.max(2, Math.min(rect.top - 12, frame.innerHeight - 30)) + "px";
+      stacked.set(selector, offset + 1);
+      const columns = Math.max(1, Math.floor(frame.innerWidth / 32));
+      const span = (Math.min(counts.get(selector), columns) - 1) * 32;
+      const right = Math.min(Math.max(rect.right - 28, span + 2), frame.innerWidth - 30);
+      const left = Math.max(2, right - (offset % columns) * 32) + "px";
+      const row = Math.floor(offset / columns);
+      const rows = Math.ceil(counts.get(selector) / columns);
+      const top = Math.max(2, Math.min(rect.top - 12, frame.innerHeight - rows * 32 + 2)) + row * 32 + "px";
       if (badge.style.left !== left) badge.style.left = left;
       if (badge.style.top !== top) badge.style.top = top;
     }

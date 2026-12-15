@@ -191,21 +191,13 @@ import("./{module}").then(({{default: Frame}}) => {{
 ///
 /// The second is the pointer: asked by the panel (`pick`), it outlines the
 /// element under the mouse, and a click names that one — a selector, its HTML
-/// and its text — instead of reaching the page, so the user can ask for a
+/// and its text, source and click position, so the user can ask for a
 /// change to it alone. Escape, or `pick-stop` from the panel, ends it.
 const PANEL_SCRIPTS: &str = concat!(
     r#"<script>(()=>{const say=(m)=>parent.postMessage({kibo:"page-error",message:String(m).slice(0,500)},"*");addEventListener("error",(e)=>say(e.error&&e.error.message||e.message));addEventListener("unhandledrejection",(e)=>say(e.reason&&e.reason.message||e.reason));})()</script>"#,
-    r#"<script>(()=>{let on=false,box=null,at=null;"#,
-    r#"const esc=(s)=>window.CSS&&CSS.escape?CSS.escape(s):s;"#,
-    r##"const path=(el)=>{const parts=[];for(;el&&el.nodeType===1&&el!==document.body&&el!==document.documentElement;el=el.parentElement){if(el.id){parts.unshift("#"+esc(el.id));break}let p=el.tagName.toLowerCase();const c=[...el.classList].slice(0,3).map(esc);if(c.length)p+="."+c.join(".");const same=el.parentElement?[...el.parentElement.children].filter((x)=>x.tagName===el.tagName):[];if(same.length>1)p+=":nth-of-type("+(same.indexOf(el)+1)+")";parts.unshift(p)}return parts.join(" > ")||"body"};"##,
-    r#"const move=(e)=>{if(!(e.target instanceof Element))return;at=e.target;const r=at.getBoundingClientRect();Object.assign(box.style,{left:r.left+"px",top:r.top+"px",width:r.width+"px",height:r.height+"px"})};"#,
-    r#"const block=(e)=>{e.preventDefault();e.stopPropagation()};"#,
-    r#"const click=(e)=>{block(e);const el=e.target;stop();parent.postMessage({kibo:"picked",source:el.closest("[data-kibo-src]")?.getAttribute("data-kibo-src"),x:e.clientX,y:e.clientY,selector:path(el),html:el.outerHTML.slice(0,2000),text:(el.innerText||"").trim().slice(0,300)},"*")};"#,
-    r#"const key=(e)=>{if(e.key!=="Escape")return;block(e);stop();parent.postMessage({kibo:"pick-cancelled"},"*")};"#,
-    r#"const events=[["mousemove",move],["pointerdown",block],["mousedown",block],["pointerup",block],["mouseup",block],["click",click],["keydown",key]];"#,
-    r#"function stop(){if(!on)return;on=false;box.remove();at=null;for(const [t,f] of events)removeEventListener(t,f,true)}"#,
-    r#"const start=()=>{if(on)return;on=true;box=document.createElement("div");box.style.cssText="position:fixed;pointer-events:none;z-index:2147483647;outline:2px solid #3b82f6;background:rgba(59,130,246,.12);border-radius:2px;left:0;top:0;width:0;height:0";document.documentElement.appendChild(box);for(const [t,f] of events)addEventListener(t,f,true)};"#,
-    r#"addEventListener("message",(e)=>{if(e.source!==parent||!e.data)return;if(e.data.kibo==="pick")start();if(e.data.kibo==="pick-stop")stop()});})()</script>"#,
+    "<script>",
+    include_str!("prototype_pointer.js"),
+    "</script>",
 );
 
 /// The page with [`PANEL_SCRIPTS`] first in its head, before anything that could
@@ -398,7 +390,7 @@ mod tests {
         assert_eq!(put("<header>t</header><head>"), format!("<header>t</header><head>{PANEL_SCRIPTS}"));
         // Only to the frame's own window, and only from it.
         assert!(PANEL_SCRIPTS.contains("parent.postMessage") && !PANEL_SCRIPTS.contains("top."));
-        assert!(PANEL_SCRIPTS.contains("e.source!==parent"), "the pointer answers the panel alone");
+        assert!(PANEL_SCRIPTS.contains("event.source !== parent"), "the pointer answers the panel alone");
     }
 
     /// Every response carries the preview's rules — a 404 too, so nothing the

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AppWindow, Globe, MessagesSquare, MousePointerClick, SendHorizontal, ShipWheel, Square, X, type LucideIcon } from "lucide-react";
 import { AttachImagesButton } from "./AttachImagesButton";
 import { ComposerSettings } from "./ComposerSettings";
@@ -131,7 +131,10 @@ export function PlainChat({
     onError: onLayoutCorrectionError,
   });
   /** A send waiting for a picture to be read: a second Enter is the same message, not a copy of it. */
-  const waiting = useRef(false);
+  const waiting = useRef<object | null>(null);
+  useLayoutEffect(() => () => { waiting.current = null; }, [draftKey, chat.role]);
+  const typedNow = useRef(draft);
+  typedNow.current = draft;
   const running = chat.turn.status === "running";
   const empty = chat.turn.blocks.length === 0;
   // A greeting per empty chat, not per render: it must not change while the user types.
@@ -161,18 +164,20 @@ export function PlainChat({
     // What is sent is what was in the box at the keystroke; a picture still
     // being read is waited for, so it does not end up in the next message.
     const message = draft;
-    waiting.current = true;
+    const claim = attachments.claim();
+    waiting.current = claim;
     try {
-      if (attachments.preparing > 0) await attachments.settle();
-      const attached = attachments.takeNamed();
+      if (attachments.preparing > 0) await claim.done;
+      if (waiting.current !== claim) return;
+      const attached = attachments.takeNamed(claim.slots);
       if (!message.trim() && !hasComment && attached.length === 0) return;
       if (attached.length > 0) pages?.onShowAssets();
       void chat.send(message, attached, pointed, imagesEnabled, pages?.onUnpoint);
       // The chat gets its id as the message goes: the draft to clear is this one,
       // not the one the box is about to show.
-      take();
+      if (typedNow.current === message) take();
     } finally {
-      waiting.current = false;
+      if (waiting.current === claim) waiting.current = null;
     }
   };
   // Pointed at in the preview: the message box is where the request about it is written.
