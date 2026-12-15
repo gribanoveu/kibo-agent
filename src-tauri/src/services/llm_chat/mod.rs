@@ -447,12 +447,19 @@ pub fn stream(
     // this turn was typed while the turn was still being set up, and the
     // first round takes it before its request, as any other round would.
     (turn.keep_steering)();
+    // A file read in an earlier turn is still in front of the model: the
+    // registry starts from those reads, and the history decides which they
+    // are — a cleared or folded result is not one of them.
+    let reads = match turn.place.scope() {
+        Some(scope) => crate::services::ai_tools::seed::reads_from_history(scope, &messages),
+        None => ReadFiles::default(),
+    };
     let state = State {
         history: messages,
         round: 0,
         budget_used: 0,
         todos,
-        reads: ReadFiles::default(),
+        reads,
         written_plan: None,
         repairs: HashMap::new(),
     };

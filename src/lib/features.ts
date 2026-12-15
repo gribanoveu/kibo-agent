@@ -28,6 +28,8 @@ export type FeatureView = {
   /** Its file, `~/.kibo/…`; null for a feature with none. */
   data: string | null;
   hasData: boolean;
+  /** The feature whose panel carries this one as a switch; null for a card of its own. */
+  within: string | null;
 };
 
 /**

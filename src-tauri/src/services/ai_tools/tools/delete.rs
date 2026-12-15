@@ -48,7 +48,7 @@ pub fn delete(scope: &ToolScope, args: &DeleteArgs, reads: &mut ReadFiles) -> Re
 pub(super) fn definition() -> LlmToolDefinition {
     LlmToolDefinition {
         name: "delete".to_string(),
-        description: "Delete a file, or a directory. A file is refused unless this turn has read it whole — deleting what you have not seen is how work disappears unnoticed — and the result carries the diff of what was removed. A directory with contents is refused without `recursive`, so a path broader than you meant costs one refusal instead of a tree."
+        description: "Delete a file, or a directory. A file is refused unless this conversation has read it whole — deleting what you have not seen is how work disappears unnoticed — and the result carries the diff of what was removed. A directory with contents is refused without `recursive`, so a path broader than you meant costs one refusal instead of a tree."
             .to_string(),
         parameters: serde_json::json!({
             "type": "object",

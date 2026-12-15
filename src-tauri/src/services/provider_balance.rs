@@ -9,7 +9,7 @@ use crate::infra::{llm_credentials_store, llm_providers, settings_store};
 use crate::services::features;
 
 pub fn balance(provider_id: &str) -> Result<Option<ProviderBalance>, LlmError> {
-    if !features::enabled().is_on(Feature::ProviderBalance) {
+    if !features::enabled().is_on(Feature::DeepseekApi) {
         return Ok(None);
     }
     let settings = settings_store::load().map_err(|e| LlmError::Message(e.to_string()))?.llm;
@@ -39,7 +39,7 @@ mod tests {
             },
             ..Default::default()
         };
-        settings.features.insert("provider-balance".into(), on);
+        settings.features.insert("deepseek-api".into(), on);
         settings_store::save(&settings).unwrap();
     }
 

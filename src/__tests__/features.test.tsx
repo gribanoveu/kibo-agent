@@ -7,6 +7,8 @@ import type { FeatureView } from "../lib/features";
 // while off and only after asking.
 
 let board: FeatureView;
+/** A feature that is a setting of another (`within`), when a test has one. */
+let nested: FeatureView | null = null;
 let calls: { command: string; args?: Record<string, unknown> }[] = [];
 /** What a switch refuses with, as a rejected write does. */
 let switchFails: string | null = null;
@@ -16,10 +18,11 @@ mock.module("@tauri-apps/api/core", () => ({
     calls.push({ command, args });
     if (command === "catalog_list") return Promise.resolve([]);
     if (command === "code_hosts") return Promise.resolve([]);
-    if (command === "features_list") return Promise.resolve([structuredClone(board)]);
+    if (command === "features_list") return Promise.resolve(list());
     if (command === "features_set") {
-      board = { ...board, on: args!.on as boolean };
-      return Promise.resolve([structuredClone(board)]);
+      if (nested && args!.id === nested.id) nested = { ...nested, on: args!.on as boolean };
+      else board = { ...board, on: args!.on as boolean };
+      return Promise.resolve(list());
     }
     if (command === "features_set_tools") {
       if (switchFails) return Promise.reject(switchFails);
@@ -31,13 +34,16 @@ mock.module("@tauri-apps/api/core", () => ({
       return Promise.resolve([structuredClone(board)]);
     }
     if (command === "features_delete_data") {
-      board = { ...board, hasData: false };
-      return Promise.resolve([structuredClone(board)]);
+      if (nested && args!.id === nested.id) nested = { ...nested, hasData: false };
+      else board = { ...board, hasData: false };
+      return Promise.resolve(list());
     }
     return Promise.resolve(null);
   },
   transformCallback: (callback: unknown) => callback,
 }));
+
+const list = () => [structuredClone(board), ...(nested ? [structuredClone(nested)] : [])];
 
 const listeners = new Set<() => void>();
 mock.module("@tauri-apps/api/event", () => ({
@@ -60,6 +66,7 @@ const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 beforeEach(() => {
   calls = [];
   switchFails = null;
+  nested = null;
   board = {
     id: "board",
     name: "Board",
@@ -74,6 +81,7 @@ beforeEach(() => {
     places: ["Assistant chat", "Agent", "Analyst"],
     data: "~/.kibo/board.db",
     hasData: true,
+    within: null,
   };
 });
 
@@ -120,10 +128,10 @@ describe("features on the catalog page", () => {
   });
 
   test("a feature with no tools says so on its Tools tab, and one with a page says what it adds", async () => {
-    board = { ...board, id: "provider-balance", name: "Provider balance", tools: [], places: [], data: null, hasData: false };
+    board = { ...board, id: "voice-input", name: "Voice input", tools: [], places: [], data: null, hasData: false };
     render(<CatalogPage openPane={() => {}} />);
     await settle();
-    fireEvent.click(screen.getByRole("button", { name: "Provider balance" }));
+    fireEvent.click(screen.getByRole("button", { name: "Voice input" }));
     fireEvent.click(screen.getByRole("tab", { name: "Tools" }));
     expect(screen.getByText("No tools for the model: everything this feature adds is for you in the window.")).toBeTruthy();
     // The tab stays, with that line instead of an empty list.
@@ -278,6 +286,46 @@ describe("features on the catalog page", () => {
     await settle();
     expect(calls.at(-1)).toEqual({ command: "features_delete_data", args: { id: "board" } });
     expect(screen.queryByRole("button", { name: "Delete data" })).toBeNull();
+  });
+
+  test("a setting inside a feature is a switch in its panel, not a card of its own", async () => {
+    board = { ...board, id: "meeting-notes", name: "Meeting notes", data: "~/.kibo/meetings", hasData: false };
+    nested = {
+      ...board,
+      id: "voice-memory",
+      name: "Remember voices",
+      summary: "A speaker you name once is named by voice in the next meeting.",
+      description: "Voice prints of the people on a call.",
+      data: "~/.kibo/voices.json",
+      hasData: true,
+      within: "meeting-notes",
+    };
+    render(<CatalogPage openPane={() => {}} />);
+    await settle();
+    const section = within(screen.getByRole("region", { name: "Features" }));
+    expect(section.getByRole("button", { name: "Meeting notes" })).toBeTruthy();
+    expect(section.queryByRole("button", { name: "Remember voices" })).toBeNull();
+
+    fireEvent.click(section.getByRole("button", { name: "Meeting notes" }));
+    const panel = within(screen.getByRole("complementary", { name: "Meeting notes details" }));
+    // The words are the catalog's, by the setting's id — the manifest's are the backend's.
+    expect(panel.getByText(/A speaker you name on the Meetings page is named by voice/)).toBeTruthy();
+    const toggle = () => panel.getByRole("switch", { name: "Remember voices" });
+    expect(toggle().getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(toggle());
+    await settle();
+    expect(calls.at(-1)).toEqual({ command: "features_set", args: { id: "voice-memory", on: true } });
+    expect(toggle().getAttribute("aria-checked")).toBe("true");
+
+    // Its data is deleted from here too, only while it is off, and only after asking.
+    fireEvent.click(toggle());
+    await settle();
+    expect(panel.queryByRole("button", { name: "Delete data" })).toBeNull();
+    fireEvent.click(panel.getByRole("button", { name: "Delete Remember voices's data" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await settle();
+    expect(calls.at(-1)).toEqual({ command: "features_delete_data", args: { id: "voice-memory" } });
+    expect(panel.queryByRole("button", { name: "Delete Remember voices's data" })).toBeNull();
   });
 
   test("search finds a word the card shows, even when the long text lacks it", async () => {

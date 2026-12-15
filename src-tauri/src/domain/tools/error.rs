@@ -36,6 +36,16 @@ pub enum ToolError {
         "the tool `{0}` is not available in this chat — its role has no such tool, and there is no folder to work in. Answer from what you have, or say what the user could do."
     )]
     NotOfferedInChat(String),
+    /// `toolSearch` or `callTool` where the request does not declare them:
+    /// every tool the turn offers is declared by its own name, or the mode
+    /// has no search. Run, the call would put a name into the history the
+    /// provider was never shown, and counted as a search it would rewrite
+    /// the tools on the next round (`docs/69-tool-call-wrapper.md`, decisions
+    /// 2 and 4).
+    #[error(
+        "the tool `{0}` is not offered in this conversation — every tool you can call here is declared to you by its own name. Call the tool directly; there is nothing to wrap or search for."
+    )]
+    WrapperNotOffered(String),
     /// A tool that works in the open folder, called where there is none. The
     /// chat's preflight refuses these first; this is the dispatcher's own
     /// answer, so a tool never has to be handed a folder that does not exist.

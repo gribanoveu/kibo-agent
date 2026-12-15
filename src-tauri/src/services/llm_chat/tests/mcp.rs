@@ -385,6 +385,68 @@ fn an_unknown_name_is_told_about_the_search_beside_a_declared_set() {
     assert!(said.contains("find it with `toolSearch` first"), "{said}");
 }
 
+/// A small deferred server beside one past the per-server ceiling: the small
+/// one's tools are declared up front, the big one's wait for `toolSearch`
+/// whatever the mode (`docs/72-tool-count-cap.md`, decision 4).
+pub(super) fn big_and_small() -> McpTools {
+    use crate::domain::mcp::{ConnectedServer, Exposure, McpServerConfig, McpTool};
+    let tools = |prefix: &str, count: usize| -> Vec<McpTool> {
+        (0..count)
+            .map(|i| McpTool {
+                name: format!("{prefix}{i}"),
+                description: "Does a thing.".into(),
+                input_schema: serde_json::json!({"type": "object"}),
+                ..Default::default()
+            })
+            .collect()
+    };
+    let server = |name: &str, exposure: Exposure, tools: Vec<McpTool>| ConnectedServer {
+        name: name.into(),
+        config: McpServerConfig { exposure: Some(exposure), ..Default::default() },
+        client: Arc::new(Echo),
+        tools,
+        instructions: None,
+    };
+    McpTools::new(vec![
+        server("small", Exposure::Deferred, tools("s", 3)),
+        server("big", Exposure::Direct, tools("b", 11)),
+    ])
+}
+
+/// A search beside a declared set changes nothing: a server whose tools wait
+/// for the search whatever the mode brings `toolSearch` and `callTool` into
+/// the request beside the waiting set, and a search there is ordinary work —
+/// the tools stay as they are through the search and the `callTool` after it
+/// (`docs/72-tool-count-cap.md`, decision 4; `docs/69-tool-call-wrapper.md`,
+/// decisions 8 and 9).
+#[test]
+fn a_search_beside_a_search_only_server_keeps_the_declared_set() {
+    let mut h = harness(
+        "mcp-big-server-search",
+        vec![
+            asks(vec![wants("s1", "toolSearch", r#"{"query":"b0"}"#)]),
+            asks(vec![wants("c1", "callTool", r#"{"name":"mcp__big__b0","arguments":{}}"#)]),
+            text("done"),
+        ],
+    );
+    h.mcp = big_and_small();
+    h.session.context_limit = Some(200_000);
+
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+
+    let requests = h.provider.requests();
+    let names = tool_names(&requests[0]);
+    assert!(names.contains(&"mcp__small__s0".to_string()), "the small one is declared: {names:?}");
+    assert!(names.contains(&"toolSearch".to_string()) && names.contains(&"callTool".to_string()), "{names:?}");
+    assert!(names.iter().all(|name| !name.starts_with("mcp__big__")), "{names:?}");
+    for request in &requests {
+        assert_eq!(tool_names(request), names, "the tools changed after a search beside the declared set");
+    }
+    let ran = requests[2].messages.iter().find(|m| m.tool_call_id.as_deref() == Some("c1")).expect("the result");
+    let said = ran.content.as_deref().unwrap_or_default();
+    assert!(said.contains("got") && !said.starts_with(crate::domain::tools::TOOL_ERROR_PREFIX), "{said}");
+}
+
 /// A big server does not push the rest of the waiting set out of the
 /// declaration: its schemas are not part of what the share and the count
 /// are asked about — they are the search's either way
