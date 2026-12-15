@@ -103,6 +103,37 @@ fn a_change_since_the_read_in_the_turn_before_is_still_refused() {
     );
 }
 
+/// The agent's own write in the turn before is not a stranger's change: the
+/// text it read is from before that write, so it is not carried — and the
+/// edit it makes now goes in without being called stale.
+#[test]
+fn a_file_the_agent_edited_in_the_turn_before_is_not_called_stale() {
+    let h = harness(
+        "carried-edited",
+        vec![
+            asks(vec![wants("e1", "editFile", r#"{"path":"a.txt","edits":[{"old":"one","new":"ONE"}]}"#)]),
+            text("done"),
+        ],
+    );
+    std::fs::write(h.root.join("a.txt"), "one\nTWO\n").unwrap();
+    let mut history = after_a_whole_read("a.txt", "All 2 lines:\none\ntwo\n");
+    history.push(LlmMessage {
+        role: LlmRole::Assistant,
+        content: None,
+        tool_call_id: None,
+        tool_calls: vec![wants("e0", "editFile", r#"{"path":"a.txt","edits":[{"old":"two","new":"TWO"}]}"#)],
+        native_content: None,
+        images: Vec::new(),
+    });
+    history.push(LlmMessage::tool_result("e0", "Edited a.txt (+1 -1 lines)"));
+
+    h.run(|turn| stream(turn, history, vec![])).expect("finishes");
+
+    let told = tool_contents(h.provider.requests().last().unwrap());
+    assert!(!told[1].contains("changed on disk"), "{}", told[1]);
+    assert_eq!(std::fs::read_to_string(h.root.join("a.txt")).unwrap(), "ONE\nTWO\n");
+}
+
 /// A read that was only of part of the file unlocks nothing wholesale, in
 /// the turn after as in the one that made it.
 #[test]

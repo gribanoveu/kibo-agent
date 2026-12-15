@@ -112,17 +112,23 @@ fn whole_reads_are_the_reads_the_history_still_holds() {
         asked(vec![
             call("r1", "readFile", r#"{"path":"a.rs"}"#),
             call("r2", "readFile", r#"{"path":"big.rs","startLine":1,"endLine":10}"#),
+            // A range that covered every line: the text still came out of a
+            // join, and a file without its last newline would hash differently.
+            call("r2b", "readFile", r#"{"path":"ranged.rs","startLine":1,"endLine":2}"#),
             call("r3", "readFile", r#"{"paths":["c.rs","d.rs"]}"#),
             call("r4", "readFile", r#"{"path":"empty.rs"}"#),
             call("r5", "callTool", r#"{"name":"readFile","arguments":{"path":"wrapped.rs"}}"#),
+            call("r9", "readFile", r#"{"path":"yaml.rs"}"#),
         ]),
         // The content has a `:\n` of its own — YAML, a label, a switch — and
         // only the one that ends the header separates the two.
         LlmMessage::tool_result("r1", "All 3 lines:\nkey:\n  value\n"),
         LlmMessage::tool_result("r2", "Lines 1-10 of 100:\n…\n"),
+        LlmMessage::tool_result("r2b", "All 2 lines:\none\ntwo\n"),
         LlmMessage::tool_result("r3", "==> c.rs (all 1 lines) <==\nc\n"),
         LlmMessage::tool_result("r4", "The file is empty."),
         LlmMessage::tool_result("r5", "All 1 lines:\nw\n"),
+        LlmMessage::tool_result("r9", "All 2 lines:\nkey:\n  value\n"),
         asked(vec![call("r6", "readFile", r#"{"path":"cleared.rs"}"#)]),
         LlmMessage::tool_result(
             "r6",
@@ -130,6 +136,27 @@ fn whole_reads_are_the_reads_the_history_still_holds() {
         ),
         asked(vec![call("o1", "readFile", r#"{"path":"out.rs","outline":true}"#)]),
         LlmMessage::tool_result("o1", "Outline of out.rs (10 lines), start-end:\n1-10  A.run"),
+        // The agent's own write takes the read back: the text it holds is the
+        // one from before the write, and it is no stranger's change.
+        asked(vec![call("e1", "editFile", r#"{"path":"a.rs","edits":[]}"#)]),
+        LlmMessage::tool_result("e1", "Edited a.rs (+1 -1 lines)"),
+        // A move takes the file with it.
+        asked(vec![call("m1", "move", r#"{"path":"empty.rs","newPath":"moved.rs"}"#)]),
+        LlmMessage::tool_result("m1", "Moved empty.rs to moved.rs"),
+        // A write that never went in left the file as it was read.
+        asked(vec![call("w2", "writeFile", r#"{"path":"wrapped.rs","content":"x"}"#)]),
+        LlmMessage::tool_result("w2", "Error: read wrapped.rs before writing to it"),
+        // Read again after the edit: this is the text it has now.
+        asked(vec![call("r7", "readFile", r#"{"path":"a.rs"}"#)]),
+        LlmMessage::tool_result("r7", "All 1 lines:\nedited\n"),
+        // A delete takes the read with the file, whatever turns up at that
+        // path later.
+        asked(vec![
+            call("r8", "readFile", r#"{"path":"gone.rs"}"#),
+            call("d1", "delete", r#"{"path":"gone.rs"}"#),
+        ]),
+        LlmMessage::tool_result("r8", "All 1 lines:\ng\n"),
+        LlmMessage::tool_result("d1", "Deleted gone.rs"),
     ];
 
     let reads: Vec<(String, String)> = whole_reads(&history).into_iter().map(|r| (r.path, r.content)).collect();
@@ -137,9 +164,9 @@ fn whole_reads_are_the_reads_the_history_still_holds() {
     assert_eq!(
         reads,
         [
-            ("a.rs".to_string(), "key:\n  value\n".to_string()),
-            ("empty.rs".to_string(), String::new()),
             ("wrapped.rs".to_string(), "w\n".to_string()),
+            ("yaml.rs".to_string(), "key:\n  value\n".to_string()),
+            ("a.rs".to_string(), "edited\n".to_string()),
         ]
     );
 }

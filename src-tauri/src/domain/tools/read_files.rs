@@ -136,41 +136,81 @@ pub struct WholeRead {
     pub content: String,
 }
 
-/// Every whole-file read the conversation still carries, oldest first.
+/// Every whole-file read the conversation still carries, oldest first: the
+/// last read of each path, where nothing has changed the file since.
 ///
 /// A turn starts its registry from these, so a file read in the turn before
 /// counts — the text is still in the history the model sends back, and asking
 /// for it again costs a round and teaches it nothing. Only what the model can
 /// still see: a result cleared to a stub, folded into a summary or dropped by
 /// a rewind is not in the history, and the read it was is not here either.
-/// `callTool` unfolds to the call inside it, as everywhere the history is
-/// read. What a `paths` read and a read with a range hand over is not the
-/// file byte for byte — a slice joins its lines and adds a newline the file
-/// may not have, a block of several starts under its own header — while the
-/// hash a write is checked against is of the whole file as it was on disk;
-/// their text does not open with the count of the whole file, so they are
-/// left out by that as much as by name.
+///
+/// A read is the file byte for byte only where it was asked for whole: one
+/// with `startLine`/`endLine` — even one that came back with every line — is
+/// rejoined from lines with a newline added, and a `paths` block sits under
+/// its own header then, while the hash a write is checked against is of the
+/// file on disk. Those are left out.
+///
+/// A change the agent itself wrote after the read takes it back: the history
+/// holds the text from before that change, and its own successful write is
+/// not somebody else's edit to warn about. A write that did nothing — an
+/// error, a refusal — left the file as it was read. `callTool` unfolds to
+/// the call inside it, as everywhere the history is read.
 pub fn whole_reads(history: &[LlmMessage]) -> Vec<WholeRead> {
-    let mut out = Vec::new();
+    let mut out: Vec<WholeRead> = Vec::new();
     for (index, message) in history.iter().enumerate() {
         if message.role != LlmRole::Tool {
             continue;
         }
         let Some(text) = message.content.as_deref() else { continue };
-        let Some(content) = whole_content(text) else { continue };
         let Some(id) = message.tool_call_id.as_deref() else { continue };
         let Some(call) = history[..index].iter().rev().flat_map(|m| &m.tool_calls).find(|c| c.id == id) else {
             continue;
         };
         let call = crate::domain::call_tool::resolved(call);
-        if call.name != "readFile" {
+        let args = serde_json::from_str::<serde_json::Value>(&call.arguments).unwrap_or(serde_json::Value::Null);
+        let changed = changed_paths(&call.name, &args);
+        if !changed.is_empty() {
+            if !did_nothing(text) {
+                out.retain(|read| !changed.contains(&read.path));
+            }
             continue;
         }
-        let Ok(args) = serde_json::from_str::<serde_json::Value>(&call.arguments) else { continue };
+        if call.name != "readFile" || range_asked(&args) {
+            continue;
+        }
+        let Some(content) = whole_content(text) else { continue };
         let Some(path) = args.get("path").and_then(serde_json::Value::as_str).filter(|p| !p.is_empty()) else { continue };
+        out.retain(|read| read.path != path);
         out.push(WholeRead { path: path.to_string(), content });
     }
     out
+}
+
+/// The paths a call changed, as its arguments name them: `writeFile` and
+/// `editFile` replace text, `delete` removes the file, `move` takes it to
+/// another path. Anything else changes nothing a read could vouch for.
+fn changed_paths(tool: &str, args: &serde_json::Value) -> Vec<String> {
+    let named = |key: &str| args.get(key).and_then(serde_json::Value::as_str).map(str::to_string);
+    match tool {
+        "writeFile" | "editFile" | "delete" => named("path").into_iter().collect(),
+        "move" => named("path").into_iter().chain(named("newPath")).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether the call did nothing at all: it failed, the user refused it, or
+/// the turn stopped before it ran.
+fn did_nothing(result: &str) -> bool {
+    [TOOL_ERROR_PREFIX, TOOL_DENIED_PREFIX, TOOL_NOT_RUN_PREFIX]
+        .iter()
+        .any(|prefix| result.starts_with(prefix))
+}
+
+/// Whether the read asked for a range: its text is what is between them,
+/// never the file as it is.
+fn range_asked(args: &serde_json::Value) -> bool {
+    ["startLine", "endLine"].iter().any(|key| args.get(*key).is_some_and(|value| !value.is_null()))
 }
 
 /// The file itself, where the text of a read handed over every line of it:
