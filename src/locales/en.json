@@ -723,6 +723,7 @@
   "ui.chat.wokenProcess_many": "{count} background processes have finished — the agent goes on with its work",
   "ui.chat.wokenProcess_one": "Background process #{process} has finished — the agent goes on with its work",
   "ui.chat.wokenProcess_other": "{count} background processes have finished — the agent goes on with its work",
+  "ui.chat.wokenWorktree": "The chat moved to a worktree — the agent goes on with its work",
   "ui.chat.worked_for": "Worked for {duration}",
   "ui.chat.working": "Working…",
   "ui.chat.worktree_unknown": "The main checkout of this worktree is unknown — open it in the folder list and remove the worktree there",
@@ -2974,6 +2975,7 @@
   "worktree.already_in_one": "this chat is already in its own worktree",
   "worktree.needs_agent": "only an agent chat can move to a worktree",
   "worktree.no_branch": "the chat's folder is not on a git branch",
+  "worktree.not_in_one": "this chat is not in a worktree",
   "worktree.not_opened": "{path} is not a folder Kibo has opened",
   "worktree.still_open": "this worktree is an open folder — close it to remove it"
 }

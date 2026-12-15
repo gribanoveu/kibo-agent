@@ -195,6 +195,11 @@ describe("saved chats", () => {
     ]);
   });
 
+  test("a chat moved to its worktree is asked to go on there", async () => {
+    await savedChats.continueInWorktree("c1");
+    expect(calls).toEqual([{ command: "chat_continue_in_worktree", args: { id: "c1" } }]);
+  });
+
   test("a chat is loaded by id", async () => {
     invokeResult = { id: "c1", messages: [], blocks: [], todos: [] };
     await savedChats.loadChat("c1");

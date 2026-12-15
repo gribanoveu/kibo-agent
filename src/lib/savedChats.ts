@@ -177,6 +177,12 @@ export async function moveChatToWorktree(id: string, base?: string): Promise<str
   return invoke<string>("chat_move_to_worktree", { id, base: base ?? null });
 }
 
+/** Asks the app to go on with this chat's work in the worktree it was just moved to. */
+export async function continueInWorktree(id: string): Promise<void> {
+  requireBackend();
+  await invoke<void>("chat_continue_in_worktree", { id });
+}
+
 export async function setChatArchived(id: string, archived: boolean): Promise<void> {
   requireBackend();
   return invoke("chat_set_archived", { id, archived });

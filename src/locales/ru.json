@@ -725,6 +725,7 @@
   "ui.chat.wokenProcess_many": "{count} фоновых процессов завершились — агент продолжает работу",
   "ui.chat.wokenProcess_one": "Фоновый процесс #{process} завершился — агент продолжает работу",
   "ui.chat.wokenProcess_other": "{count} фоновых процессов завершились — агент продолжает работу",
+  "ui.chat.wokenWorktree": "Чат переехал в ворктри — агент продолжает работу",
   "ui.chat.worked_for": "Работал {duration}",
   "ui.chat.working": "Работает…",
   "ui.chat.worktree_unknown": "Основной чекаут этого worktree неизвестен — откройте его в списке папок и удалите worktree там",
@@ -3064,6 +3065,7 @@
   "worktree.already_in_one": "этот чат уже в своём worktree",
   "worktree.needs_agent": "в worktree может переехать только чат агента",
   "worktree.no_branch": "папка этого чата не на ветке git",
+  "worktree.not_in_one": "этот чат не в worktree",
   "worktree.not_opened": "{path} — не папка, которую открывал Kibo",
   "worktree.still_open": "этот worktree — открытая папка: закройте её, чтобы удалить"
 }

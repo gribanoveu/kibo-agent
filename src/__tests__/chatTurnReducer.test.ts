@@ -689,10 +689,11 @@ describe("a turn the app started on its own", () => {
   /// What finished is said, and a name this build does not know is still a
   /// notice — a helper's — rather than none at all.
   test("the notice names what finished", () => {
-    const opens = (subject: "helpers" | "processes" | "both") => beginAdopted(emptyTurn(), { subject, count: 1 }, 0).blocks[0];
+    const opens = (subject: "helpers" | "processes" | "both" | "moved") => beginAdopted(emptyTurn(), { subject, count: 1 }, 0).blocks[0];
     expect(opens("helpers")).toMatchObject({ code: "ui.chat.woken", count: 1 });
     expect(opens("processes")).toMatchObject({ code: "ui.chat.wokenProcess", count: 1 });
     expect(opens("both")).toMatchObject({ code: "ui.chat.wokenMixed", count: 1 });
+    expect(opens("moved")).toMatchObject({ code: "ui.chat.wokenWorktree", count: 1 });
     expect(wokenCode("nonsense" as "helpers")).toBe("ui.chat.woken");
   });
 
@@ -748,6 +749,16 @@ describe("a turn the app started on its own", () => {
     state = acceptOutcome(said(beginAdopted(state, { subject: "processes", count: 1 }, 20_000), "fourth", 20_000), ended("fourth"), 25_000);
     expect(state.blocks.filter((b) => b.kind === "user").at(-1)).toEqual(before);
     expect(state.runningSince).toBeNull();
+  });
+
+  /// A chat that moved to its worktree opens its turn on the move's own
+  /// notice, as a woken turn does: with no other notice before it in the
+  /// transcript, its time goes on no question all the same.
+  test("a move's own notice is what opens its turn", () => {
+    const state = beginAdopted(appendUserMessage(emptyTurn(), "go", 0), { subject: "moved", count: 1 }, 1_000);
+    const after = acceptOutcome(said(state, "done", 1_000), ended("done"), 6_000);
+    expect((after.blocks[0] as { workedMs?: number }).workedMs).toBeUndefined();
+    expect(after.runningSince).toBeNull();
   });
 
   /// The notice is saved with the chat, so a reopened one still counts it.
