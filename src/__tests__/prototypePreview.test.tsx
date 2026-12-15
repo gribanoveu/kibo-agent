@@ -652,6 +652,33 @@ describe("prototype canvas", () => {
     expect(!!button()).toBe(false);
   });
 
+  test("canvas export sends the whole manifest or just the chosen frame of the displayed version", async () => {
+    canvasReply = mobile;
+    const { result } = renderHook(() => usePrototypePreview("c", [page], false));
+    const told: string[] = [];
+    const panel = () => <PrototypePreview preview={result.current} chatId="c" onNotify={message => told.push(message)} />;
+    const { rerender } = render(panel());
+    const all = () => screen.getByTitle("Save as one HTML file, for any browser");
+    await screen.findByTitle("Save menu as a single frame");
+    exported.length = 0;
+    savePath = null;
+    await act(async () => fireEvent.click(all()));
+    expect(exported).toEqual([]);
+    savePath = "/tmp/all.html";
+    await act(async () => fireEvent.click(all()));
+    expect(exported).toEqual([{ chatId: "c", version: null, page: "canvas.json", path: savePath }]);
+    act(() => result.current.show(1));
+    rerender(panel());
+    const single = await screen.findByTitle("Save menu as a single frame");
+    savePath = "/tmp/one.html";
+    await act(async () => fireEvent.click(single));
+    expect(exported.at(-1)).toEqual({ chatId: "c", version: 1, page: ".kibo-frame-menu", path: savePath });
+    expect(told).toEqual(["Saved to all.html", "Saved to one.html"]);
+    await act(async () => fireEvent.click(all()));
+    expect(exported.at(-1)).toEqual({ chatId: "c", version: 1, page: "canvas.json", path: savePath });
+    savePath = null;
+  });
+
   test("enter on double click, leave from the active window or outside, keep unrelated frames alive", async () => {
     canvasReply = mobile;
     const running = tool("e", "editFile", { status: "running", arguments: '{"path":"./frames/home.jsx"}' });

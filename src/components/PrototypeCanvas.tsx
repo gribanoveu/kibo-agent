@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent, type Ref, type ReactNode } from "react";
 import { Background, MarkerType, Position, type Edge, MiniMap, Panel, ReactFlow, useReactFlow, type Node, type NodeProps, type ReactFlowInstance } from "@xyflow/react";
-import { ArrowLeft, ChevronLeft, ChevronRight, Play, X, BatteryFull, GripHorizontal, Minus, Plus, Scan, Signal, Wifi, Wrench } from "lucide-react";
+import { ArrowLeft, Download, ChevronLeft, ChevronRight, Play, X, BatteryFull, GripHorizontal, Minus, Plus, Scan, Signal, Wifi, Wrench } from "lucide-react";
 import type { usePrototypeCanvas } from "../hooks/usePrototypeCanvas";
 import type { PrototypePreview } from "../hooks/usePrototypePreview";
 import { pageUrl, type PrototypeCanvas as Canvas } from "../lib/prototype";
@@ -20,6 +20,7 @@ type FrameNode = Node<{
   redraw: string;
   working: boolean;
   board: Board;
+  saveFrame: Props["saveFrame"];
 }, "frame">;
 
 function SlideControls({ index, count, step }: { index: number; count: number; step: (direction: number) => void }) {
@@ -101,6 +102,10 @@ function Screen({ id, data, positionAbsoluteX, positionAbsoluteY }: NodeProps<Fr
         <GripHorizontal size={16} />
         {kind === "deck" && <b>{index + 1}</b>}
         <span>{frame.title}</span>
+        <button type="button" className="iconbtn" title={t("ui.proto.save.frame", { title: frame.title })}
+          onPointerDown={e => e.stopPropagation()} onClick={() => data.saveFrame(frame)}>
+          <Download size={16} />
+        </button>
         {board.player.first && (
           <button type="button" className="iconbtn" title={t("ui.proto.play.from", { title: frame.title })}
             onPointerDown={e => e.stopPropagation()}
@@ -156,7 +161,7 @@ function dimensions(kind: keyof typeof sizes) {
   return { width, height: height + (kind === "web" ? 36 : 0) };
 }
 
-function Player({ chatId, board, preview }: Props) {
+function Player({ chatId, board, preview }: Omit<Props, "saveFrame">) {
   const { player, canvas } = board;
   const { current, warning } = player;
   const kind = canvas?.kind;
@@ -238,7 +243,12 @@ function transitions(nodes: FrameNode[], edges: Canvas["edges"]): Edge[] {
 const nodeTypes = { frame: Screen };
 const fit = { padding: 0.18, maxZoom: 1 };
 
-type Props = { chatId: string; preview: PrototypePreview; board: Board };
+type Props = {
+  chatId: string;
+  preview: PrototypePreview;
+  board: Board;
+  saveFrame: (frame: Canvas["frames"][number]) => void;
+};
 
 function Comment({ board, preview }: Pick<Props, "board" | "preview">) {
   const draft = board.draft;
@@ -262,7 +272,7 @@ function Comment({ board, preview }: Pick<Props, "board" | "preview">) {
   );
 }
 
-export function PrototypeCanvas({ chatId, preview, board }: Props) {
+export function PrototypeCanvas({ chatId, preview, board, saveFrame }: Props) {
   const { canvas, errors, inside } = board;
   const [flow, setFlow] = useState<ReactFlowInstance<FrameNode>>();
   const { shown, activity, page } = preview;
@@ -278,7 +288,7 @@ export function PrototypeCanvas({ chatId, preview, board }: Props) {
       dragging: board.dragging === frame.id,
       position: Object.prototype.hasOwnProperty.call(board.moved, frame.id) ? board.moved[frame.id] : frame.position,
       data: {
-        frame, index, kind, working, board,
+        frame, index, kind, working, board, saveFrame,
         url: pageUrl(chatId, shown, frame.path),
         redraw: [board.redraw, frame.revision].join("/"),
       },

@@ -110,14 +110,14 @@ function PreviewPanel({ preview, chatId, onNotify, onRestore, canvas }: Props & 
   };
 
   // One file, the libraries in it, of what the panel shows now.
-  const saveAs = async () => {
-    const page = preview.page;
+  const saveAs = async (frame?: { title: string; path: string }) => {
+    const page = frame ?? preview.page;
     if (!page) return;
-    const path = await pickSavePath(page.title, "html");
-    if (!path) return;
     try {
-      await exportPrototype(chatId, preview.shown, page.path, path);
-      onNotify(`Saved to ${path.split(/[\\/]/).pop()}`);
+      const path = await pickSavePath(page.title, "html");
+      if (!path) return;
+      await exportPrototype(chatId, preview.shown, canvas && !frame ? "canvas.json" : page.path, path);
+      onNotify(t("ui.proto.saved", { name: path.split(/[\\/]/).pop() ?? path }));
     } catch (e) {
       onNotify(errorText(e));
     }
@@ -180,7 +180,7 @@ function PreviewPanel({ preview, chatId, onNotify, onRestore, canvas }: Props & 
         <button type="button" className="iconbtn" title={t("ui.proto.reload")} onClick={preview.refresh}>
           <RotateCw size={13} />
         </button>
-        <button type="button" className="iconbtn" title={t("ui.proto.save")} disabled={!!canvas} onClick={saveAs}>
+        <button type="button" className="iconbtn" title={t("ui.proto.save")} disabled={canvas ? !canvas.player.first : !preview.page} onClick={() => void saveAs()}>
           <Download size={13} />
         </button>
         <button
@@ -206,7 +206,7 @@ function PreviewPanel({ preview, chatId, onNotify, onRestore, canvas }: Props & 
       </div>
       {!preview.url && <p className="prototype-preview-empty">{t("ui.proto.empty")}</p>}
       {canvas ? (
-        <PrototypeCanvas board={canvas} preview={preview} chatId={chatId} />
+        <PrototypeCanvas saveFrame={saveAs} board={canvas} preview={preview} chatId={chatId} />
       ) : preview.url && (
         <PrototypeFrame key={preview.key} ref={frame} className="prototype-preview-frame" title={t("ui.proto.frame")} src={preview.url} />
       )}

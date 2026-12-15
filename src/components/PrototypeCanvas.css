@@ -130,8 +130,8 @@
   --xy-edge-stroke: var(--accent);
   --xy-edge-stroke-width: 2;
 }
+.canvas-grip span + .iconbtn { margin-left: auto; }
 .canvas-grip .iconbtn {
-  margin-left: auto;
   color: var(--accent);
 }
 .canvas-player { position: absolute; width: 0; height: 0; overflow: hidden; }
