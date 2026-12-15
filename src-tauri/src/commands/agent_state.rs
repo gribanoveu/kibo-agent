@@ -290,6 +290,18 @@ impl AgentState {
         }
     }
 
+    /// A chat is moved only when no turn of its own holds it — running, or
+    /// paused on a card: a paused turn's journal was written in the folder
+    /// the chat is leaving.
+    pub(crate) fn ensure_chat_movable(&self, chat_id: &str) -> Result<(), UiError> {
+        let session = self.session(chat_id);
+        if session.is_running() || session.is_paused() {
+            Err(crate::domain::chat_record::ChatError::TurnRunning.into())
+        } else {
+            Ok(())
+        }
+    }
+
     /// The helpers left running after their turn ended, told once at startup.
     pub(crate) fn attach_helpers(&self, helpers: Arc<crate::services::llm_chat::background_helpers::BackgroundHelpers>) {
         let _ = self.helpers.set(helpers);

@@ -215,42 +215,9 @@ pub async fn chat_save(
 /// left exactly where they are.
 #[tauri::command]
 pub async fn chat_move_to_worktree(id: String, base: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<String, UiError> {
-    state.ensure_chat_idle(&id)?;
+    state.ensure_chat_movable(&id)?;
     let state = Arc::clone(&state);
-    blocking(move || move_to_worktree(&id, base.as_deref(), &state)).await
-}
-
-fn move_to_worktree(id: &str, base: Option<&str>, state: &AgentState) -> Result<String, UiError> {
-    let record = chat_store::load(id).map_err(UiError::from)?;
-    if record.role.is_some() {
-        return Err(crate::domain::git_branches::WorktreeError::NeedsAgent.into());
-    }
-    if record.worktree_base.is_some() {
-        return Err(crate::domain::git_branches::WorktreeError::AlreadyInOne.into());
-    }
-    state.ensure_chat_idle(id)?;
-    let root = std::path::Path::new(&record.workspace).canonicalize().map_err(UiError::from)?;
-    // By the folder too: a worktree opened as a folder (from the branch
-    // menu) holds chats whose record never recorded a base.
-    if crate::infra::git_branches::in_worktree(&root).map_err(UiError::from)? {
-        return Err(crate::domain::git_branches::WorktreeError::AlreadyInOne.into());
-    }
-    // The base the chat's record keeps: the local branch, made from the
-    // remote one when only the remote has it — the name the worktree offer
-    // checked before the button was shown, and the one the PR target and
-    // the base sync resolve later.
-    let base = match base.map(str::trim).filter(|base| !base.is_empty()) {
-        Some(named) => crate::infra::git_branches::base_branch(&root, named).map_err(UiError::from)?,
-        None => crate::infra::git_head::current_branch(&root)
-            .ok_or(crate::domain::git_branches::WorktreeError::NoBranch)?,
-    };
-    let worktrees = crate::infra::app_dir::ensure()?.join("worktrees");
-    let path = crate::infra::git_branches::add_agent_worktree(&root, &base, id, &worktrees).map_err(UiError::from)?;
-    // Store the plain spelling `chat_workspace`, cleanup and later turns
-    // read it back under (no `\\?\` on Windows).
-    let shown = crate::infra::paths::canonicalize_plain(&path).map_err(UiError::from)?.display().to_string();
-    chat_store::relocate(id, &shown, &base).map_err(UiError::from)?;
-    Ok(shown)
+    blocking(move || crate::services::chat_move::move_to_worktree(&id, base.as_deref(), &|chat| state.ensure_chat_movable(chat))).await
 }
 
 /// Asks the app to go on with the work in the chat's new worktree. The press
@@ -260,22 +227,14 @@ fn move_to_worktree(id: &str, base: Option<&str>, state: &AgentState) -> Result<
 /// does.
 #[tauri::command]
 pub async fn chat_continue_in_worktree<R: tauri::Runtime>(app: tauri::AppHandle<R>, id: String) -> Result<(), UiError> {
-    // Off the loop: the record is a store file, and what it says is what the
-    // turn is told. A chat that is not in a worktree has nothing to go on
-    // with.
-    let record = {
-        let id = id.clone();
-        blocking(move || chat_store::load(&id)).await?
-    };
-    let Some(base) = record.worktree_base else {
-        return Err(crate::domain::git_branches::WorktreeError::NotInWorktree.into());
-    };
     use tauri::Manager;
     let Some(wake) = app.try_state::<Arc<crate::services::wake::Wake>>() else {
         return Err(UiError::internal("the wake executor is not running"));
     };
-    wake.moved(crate::domain::wake::Moved { chat: id, worktree: record.workspace, base });
-    Ok(())
+    let wake = Arc::clone(&wake);
+    // Off the loop: the record is a store file, and what it says is what the
+    // turn is told.
+    blocking(move || crate::services::chat_move::continue_in_worktree(&id, &wake)).await
 }
 
 /// Names a new chat with the active provider's model, from its first message.
@@ -425,6 +384,12 @@ mod tests {
         chat_store::save(id, &shown.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
     }
 
+    /// The move as the command runs it: the service with this state's idle
+    /// check.
+    fn move_to_worktree(id: &str, base: Option<&str>, state: &AgentState) -> Result<String, UiError> {
+        crate::services::chat_move::move_to_worktree(id, base, &|chat| state.ensure_chat_movable(chat))
+    }
+
     fn git_repo(label: &str) -> (PathBuf, String) {
         let root = temp_dir(label);
         let repo = git2::Repository::init(&root).unwrap();
@@ -555,6 +520,33 @@ mod tests {
             let refused = move_to_worktree("inside", None, &state).unwrap_err();
             assert!(refused.message.contains("already in its own worktree"), "{}", refused.message);
             assert_eq!(chat_store::load("inside").unwrap().worktree_base, None);
+
+            // A record that says the chat is in a worktree though its folder is
+            // no longer one: refused by the record, before the folder is read.
+            let (plain_root, _) = git_repo("chat-move-again-plain-repo");
+            save_agent("stale-base", &plain_root);
+            let shown = crate::infra::paths::canonicalize_plain(&plain_root).unwrap().display().to_string();
+            chat_store::relocate("stale-base", &shown, "main").unwrap();
+            let refused = move_to_worktree("stale-base", None, &state).unwrap_err();
+            assert!(refused.message.contains("already in its own worktree"), "{}", refused.message);
+            assert_eq!(chat_store::load("stale-base").unwrap().workspace, shown, "left where it was");
+        });
+    }
+
+    /// A chat paused on a permission card is not moved: the journal of its
+    /// turn was written in the folder it would be leaving.
+    #[test]
+    fn a_chat_paused_on_a_card_is_not_moved() {
+        crate::testing::with_app_dir("chat-move-paused", || {
+            let (root, _) = git_repo("chat-move-paused-repo");
+            let state = AgentState::default();
+            save_agent("paused", &root);
+            state.session("paused").set_paused(Some(paused()));
+            let refused = move_to_worktree("paused", None, &state).unwrap_err();
+            assert!(refused.message.contains("running or waiting for an answer"), "{}", refused.message);
+            let record = chat_store::load("paused").unwrap();
+            assert_eq!(record.worktree_base, None);
+            assert_eq!(crate::infra::paths::canonicalize_plain(Path::new(&record.workspace)).unwrap(), crate::infra::paths::canonicalize_plain(&root).unwrap());
         });
     }
 
