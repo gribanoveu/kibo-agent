@@ -253,6 +253,31 @@ fn move_to_worktree(id: &str, base: Option<&str>, state: &AgentState) -> Result<
     Ok(shown)
 }
 
+/// Asks the app to go on with the work in the chat's new worktree. The press
+/// that moved it was the user's, so the next turn starts at once, opening
+/// with the note saying where the chat is now; a window takes it over as it
+/// takes any woken turn, and the executor runs it without one when nobody
+/// does.
+#[tauri::command]
+pub async fn chat_continue_in_worktree<R: tauri::Runtime>(app: tauri::AppHandle<R>, id: String) -> Result<(), UiError> {
+    // Off the loop: the record is a store file, and what it says is what the
+    // turn is told. A chat that is not in a worktree has nothing to go on
+    // with.
+    let record = {
+        let id = id.clone();
+        blocking(move || chat_store::load(&id)).await?
+    };
+    let Some(base) = record.worktree_base else {
+        return Err(crate::domain::git_branches::WorktreeError::NotInWorktree.into());
+    };
+    use tauri::Manager;
+    let Some(wake) = app.try_state::<Arc<crate::services::wake::Wake>>() else {
+        return Err(UiError::internal("the wake executor is not running"));
+    };
+    wake.moved(crate::domain::wake::Moved { chat: id, worktree: record.workspace, base });
+    Ok(())
+}
+
 /// Names a new chat with the active provider's model, from its first message.
 /// Called once that message is saved, beside the turn; the window re-reads the
 /// list when it returns. A failure is only reported: the chat keeps the name it
@@ -561,6 +586,74 @@ mod tests {
 
             tauri::async_runtime::block_on(chat_move_to_worktree("cmd-branch".into(), None, app.state())).unwrap();
             assert_eq!(chat_store::load("cmd-branch").unwrap().worktree_base.as_deref(), Some(branch.as_str()));
+        });
+    }
+
+    /// A port that records what the executor is asked to offer and takes
+    /// every offer at once, so no turn is ever started by it.
+    #[derive(Default)]
+    struct RecordingPort {
+        offered: std::sync::Mutex<Vec<(String, String, crate::domain::wake::Notice)>>,
+    }
+
+    impl crate::domain::wake::WakePort for RecordingPort {
+        fn busy(&self, _: &str) -> bool {
+            false
+        }
+        fn unsettled(&self, _: &str) -> bool {
+            false
+        }
+        fn offer(&self, chat: &str, note: &str, notice: crate::domain::wake::Notice) -> Result<String, crate::domain::wake::WakeError> {
+            self.offered.lock().unwrap().push((chat.to_string(), note.to_string(), notice));
+            Ok(format!("{chat}/wake-1"))
+        }
+        fn taken(&self, _: &str) -> bool {
+            true
+        }
+        fn withdraw(&self, _: &str) -> bool {
+            false
+        }
+        fn start(&self, _: &str, _: &str, _: crate::domain::wake::Notice) -> Result<(), crate::domain::wake::WakeError> {
+            Ok(())
+        }
+    }
+
+    /// The continue command wakes the chat that moved: the note names the
+    /// worktree and its base, and the notice is the move's own. A chat that
+    /// did not move, or is not there, is refused and wakes nothing.
+    #[test]
+    fn the_continue_command_wakes_only_the_chat_that_moved() {
+        crate::testing::with_app_dir("chat-continue-cmd", || {
+            let (root, _) = git_repo("chat-continue-cmd-repo");
+            save_agent("stayed", &root);
+            let port = Arc::new(RecordingPort::default());
+            let wake = Arc::new(
+                crate::services::wake::Wake::new(Arc::clone(&port) as Arc<dyn crate::domain::wake::WakePort>).expect("the executor starts"),
+            );
+            let app = tauri::test::mock_builder()
+                .manage(Arc::clone(&wake))
+                .build(tauri::test::mock_context(tauri::test::noop_assets()))
+                .unwrap();
+
+            let refused = tauri::async_runtime::block_on(chat_continue_in_worktree(app.handle().clone(), "stayed".into())).unwrap_err();
+            assert_eq!(refused.code, "worktree.not_in_one", "{}", refused.message);
+            assert!(tauri::async_runtime::block_on(chat_continue_in_worktree(app.handle().clone(), "no-such-chat".into())).is_err());
+            assert!(port.offered.lock().unwrap().is_empty(), "a refused chat wakes nothing");
+
+            save_agent("moved", &root);
+            chat_store::relocate("moved", &root.display().to_string(), "main").unwrap();
+            tauri::async_runtime::block_on(chat_continue_in_worktree(app.handle().clone(), "moved".into())).unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while port.offered.lock().unwrap().is_empty() && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            let offered = port.offered.lock().unwrap().clone();
+            assert_eq!(offered.len(), 1, "one wake for the moved chat");
+            let (chat, note, notice) = &offered[0];
+            assert_eq!(chat, "moved");
+            assert!(note.contains(&root.display().to_string()) && note.contains("started from main"), "{note}");
+            assert_eq!((notice.subject, notice.count), (crate::domain::wake::Subject::Moved, 1));
+            assert!(notice.processes.is_empty());
         });
     }
 

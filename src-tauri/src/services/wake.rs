@@ -7,7 +7,7 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::domain::background::ProcessEnded;
-use crate::domain::wake::{self, Finished, Notice, WakeError, WakePort, Woken, MAX_WOKEN_TURNS, OFFER_TIMEOUT};
+use crate::domain::wake::{self, Finished, Moved, Notice, WakeError, WakePort, Woken, MAX_WOKEN_TURNS, OFFER_TIMEOUT};
 
 /// How often a chat that is busy or unsettled is looked at again. A chat's
 /// freedom is only observable by asking — nothing signals it.
@@ -127,6 +127,22 @@ impl Wake {
         self.shared.signal.notify_all();
     }
 
+    /// A chat moved to a worktree and goes on there: its next turn opens
+    /// with the note saying where it is. The press was the user's, so the
+    /// turns the chat started on its own count from zero again, and what
+    /// the cap held goes out.
+    pub fn moved(&self, moved: Moved) {
+        let mut state = self.shared.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.woken.remove(&moved.chat);
+        // A press twice over one move is one move: the chat goes on the
+        // same way, and the note is not told twice.
+        let pending = state.pending.entry(moved.chat.clone()).or_default();
+        pending.retain(|woken| !matches!(woken, Woken::Moved(_)));
+        pending.push(Woken::Moved(moved));
+        drop(state);
+        self.shared.signal.notify_all();
+    }
+
     /// The user wrote to `chat`: turns it starts on its own count from zero
     /// again, and what the cap held goes out.
     pub fn user_turn(&self, chat: &str) {
@@ -171,7 +187,7 @@ fn work(shared: &Arc<Shared>, tick: Duration, settle: Duration, offer: Duration)
 /// Offers `chat`'s turn to a window, waits for one to take it over, and
 /// starts it without a window when none does; says whether a turn started.
 fn deliver(shared: &Arc<Shared>, chat: &str, tick: Duration, settle: Duration, offer: Duration) -> bool {
-    let (taken, note, notice) = {
+    let (taken, rest, note, notice) = {
         let mut state = shared.state.lock().unwrap_or_else(PoisonError::into_inner);
         if !state.pending.contains_key(chat) {
             return false;
@@ -194,7 +210,19 @@ fn deliver(shared: &Arc<Shared>, chat: &str, tick: Duration, settle: Duration, o
             }
         }
         state.settling.remove(chat);
-        let taken = state.pending.remove(chat).unwrap_or_default();
+        let mut taken = state.pending.remove(chat).unwrap_or_default();
+        // A move is told in a turn of its own: it is news about the chat, not
+        // one of the things that finished, and the merged line about those
+        // would be said about it too. The rest waits for the turn after — it
+        // goes back into `pending` once this turn is on its way, so a refused
+        // offer takes it along and does not offer it again and again.
+        let rest = if taken.iter().any(|woken| matches!(woken, Woken::Moved(_))) {
+            let (moves, rest): (Vec<Woken>, Vec<Woken>) = taken.into_iter().partition(|woken| matches!(woken, Woken::Moved(_)));
+            taken = moves;
+            rest
+        } else {
+            Vec::new()
+        };
         // Only helpers stopped from the tab: nothing to tell, and nothing is kept.
         let notes: Vec<String> = taken.iter().filter_map(Woken::note).collect();
         if notes.is_empty() {
@@ -204,14 +232,23 @@ fn deliver(shared: &Arc<Shared>, chat: &str, tick: Duration, settle: Duration, o
         // not leave the cap behind for this chat's next wake.
         *state.woken.entry(chat.to_string()).or_default() += 1;
         let notice = Notice::of(&taken);
-        (taken, wake::merged(&notes), notice)
+        (taken, rest, wake::merged(&notes), notice)
     };
     // A window is offered the turn first: it draws the turn and saves it as
     // it saves its own.
     let turn_id = match shared.port.offer(chat, &note, notice.clone()) {
-        Ok(turn_id) => turn_id,
+        Ok(turn_id) => {
+            // What waited behind the move stays waited for, after this turn.
+            if !rest.is_empty() {
+                let mut state = shared.state.lock().unwrap_or_else(PoisonError::into_inner);
+                state.pending.entry(chat.to_string()).or_default().splice(0..0, rest);
+            }
+            turn_id
+        }
         Err(error) => {
-            shared.refused(chat.to_string(), taken, error);
+            let mut all = rest;
+            all.extend(taken);
+            shared.refused(chat.to_string(), all, error);
             return false;
         }
     };
@@ -268,7 +305,7 @@ fn deliver(shared: &Arc<Shared>, chat: &str, tick: Duration, settle: Duration, o
 mod tests {
     use super::*;
     use crate::domain::background::{Ended, ProcessInfo, ProcessState};
-    use crate::domain::wake::{Outcome, Subject};
+    use crate::domain::wake::{Moved, Outcome, Subject};
     use std::sync::atomic::AtomicUsize;
 
     /// A port whose answers the test sets.
@@ -381,6 +418,123 @@ mod tests {
     /// A few looks of the executor, for what must not happen.
     fn pause() {
         std::thread::sleep(Duration::from_millis(80));
+    }
+
+    fn moved() -> Moved {
+        Moved { chat: "c1".into(), worktree: "/w/main-1215-1328".into(), base: "main".into() }
+    }
+
+    /// A moved chat goes on in its new worktree: one turn opens with the
+    /// note saying where it is, and the transcript says the chat moved.
+    #[test]
+    fn a_move_starts_one_turn_with_the_note_of_where_the_chat_is() {
+        let fake = Arc::new(Fake::default());
+        let wake = executor(&fake);
+        wake.moved(moved());
+        assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
+        pause();
+        assert_eq!(started(&fake).len(), 1, "once: {:?}", started(&fake));
+        let (chat, note) = started(&fake).remove(0);
+        assert_eq!(chat, "c1");
+        assert!(note.contains("/w/main-1215-1328") && note.contains("started from main"), "{note}");
+        assert_eq!(fake.noticed.lock().unwrap().last(), Some(&Notice { subject: Subject::Moved, count: 1, processes: Vec::new() }));
+    }
+
+    /// The press that moved the chat was the user's: the move is told even
+    /// after the turns the chat started on its own used up the cap.
+    #[test]
+    fn a_move_goes_out_with_the_cap_spent() {
+        let fake = Arc::new(Fake::default());
+        let wake = executor(&fake);
+        for n in 0..MAX_WOKEN_TURNS {
+            wake.finished(answered(n));
+            // One turn each: three at once would be merged into one.
+            assert!(until(|| started(&fake).len() == n as usize + 1), "{:?}", started(&fake));
+        }
+        pause();
+        assert_eq!(started(&fake).len(), MAX_WOKEN_TURNS as usize, "the cap held the next one");
+        wake.moved(moved());
+        assert!(until(|| started(&fake).len() == MAX_WOKEN_TURNS as usize + 1), "{:?}", started(&fake));
+        assert!(started(&fake).last().unwrap().1.contains("moved to a clean worktree"), "{:?}", started(&fake));
+    }
+
+    /// A move is told in a turn of its own: a helper that ended while the
+    /// chat was busy waits for the turn after it, not merged into the move.
+    #[test]
+    fn a_move_and_an_ended_helper_are_told_in_separate_turns() {
+        let fake = Arc::new(Fake::default());
+        fake.busy.store(true, Ordering::SeqCst);
+        let wake = executor(&fake);
+        wake.finished(answered(1));
+        wake.moved(moved());
+        pause();
+        assert_eq!(started(&fake).len(), 0, "busy: nothing went out");
+        fake.busy.store(false, Ordering::SeqCst);
+        assert!(until(|| started(&fake).len() == 2), "{:?}", started(&fake));
+        pause();
+        let notes: Vec<String> = started(&fake).into_iter().map(|(_, note)| note).collect();
+        assert_eq!(notes.len(), 2, "{notes:?}");
+        assert_eq!(notes.iter().filter(|n| n.contains("moved to a clean worktree")).count(), 1, "{notes:?}");
+        assert_eq!(notes.iter().filter(|n| n.contains("Helper #1")).count(), 1, "{notes:?}");
+        assert!(notes.iter().all(|n| n.contains("moved to a clean worktree") != n.contains("Helper #1")), "one note each: {notes:?}");
+    }
+
+    /// One move pressed twice over is one move: the turn goes out once, with
+    /// the note of where the chat ended up.
+    #[test]
+    fn a_move_asked_twice_is_told_once() {
+        let fake = Arc::new(Fake::default());
+        fake.busy.store(true, Ordering::SeqCst);
+        let wake = executor(&fake);
+        wake.moved(Moved { chat: "c1".into(), worktree: "/w/first".into(), base: "main".into() });
+        wake.moved(moved());
+        pause();
+        assert!(started(&fake).is_empty(), "a busy chat is not woken");
+        fake.busy.store(false, Ordering::SeqCst);
+        assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
+        pause();
+        let turns = started(&fake);
+        assert_eq!(turns.len(), 1, "{turns:?}");
+        assert!(turns[0].1.contains("/w/main-1215-1328") && !turns[0].1.contains("/w/first"), "{:?}", turns[0].1);
+        assert_eq!(fake.noticed.lock().unwrap().last(), Some(&Notice { subject: Subject::Moved, count: 1, processes: Vec::new() }));
+    }
+
+    /// The move's turn is one of the chat's three: after it two more wakes go
+    /// out and the next is held, as for any turn the chat started itself.
+    #[test]
+    fn a_moves_turn_counts_toward_the_cap() {
+        let fake = Arc::new(Fake::default());
+        let wake = executor(&fake);
+        wake.moved(moved());
+        assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
+        for agent in [1u32, 2] {
+            wake.finished(answered(agent));
+            assert!(until(|| started(&fake).len() == agent as usize + 1), "{:?}", started(&fake));
+        }
+        wake.finished(answered(3));
+        pause();
+        assert_eq!(started(&fake).len(), MAX_WOKEN_TURNS as usize, "the next one is held: {:?}", started(&fake));
+    }
+
+    /// An offer refused while the chat is busy keeps both the move and what
+    /// ended: the move goes out, the helper after it, each once.
+    #[test]
+    fn a_move_and_an_ended_helper_survive_an_offer_refused_as_busy() {
+        let fake = Arc::new(Fake::default());
+        fake.offer_busy.store(true, Ordering::SeqCst);
+        let wake = executor(&fake);
+        wake.finished(answered(1));
+        wake.moved(moved());
+        pause();
+        assert!(fake.offered.lock().unwrap().is_empty(), "nothing offered while it is refused");
+        fake.offer_busy.store(false, Ordering::SeqCst);
+        assert!(until(|| started(&fake).len() == 2), "{:?}", started(&fake));
+        pause();
+        let notes: Vec<String> = started(&fake).into_iter().map(|(_, note)| note).collect();
+        assert_eq!(notes.len(), 2, "{notes:?}");
+        assert_eq!(notes.iter().filter(|n| n.contains("moved to a clean worktree")).count(), 1, "{notes:?}");
+        assert_eq!(notes.iter().filter(|n| n.contains("Helper #1")).count(), 1, "{notes:?}");
+        assert!(notes.iter().all(|n| n.contains("moved to a clean worktree") != n.contains("Helper #1")), "one note each: {notes:?}");
     }
 
     #[test]

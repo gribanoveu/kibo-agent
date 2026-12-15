@@ -122,6 +122,7 @@ fn woken_text(notice: &Notice) -> String {
         Subject::Helpers => ("A background helper has finished", "background helpers have finished"),
         Subject::Processes => ("A background process has finished", "background processes have finished"),
         Subject::Both => return "Background helpers and processes have finished — the agent goes on with its work".to_string(),
+        Subject::Moved => return "The chat moved to a worktree — the agent goes on with its work".to_string(),
     };
     match (notice.count, notice.processes.as_slice()) {
         // The one process that ended is named by its number, as the plaque
@@ -589,6 +590,36 @@ mod tests {
         });
     }
 
+    /// A move told without a window leaves the line saying the chat moved
+    /// with its own code in the record the window reads later.
+    #[test]
+    fn the_record_of_a_moves_wake_says_the_chat_moved() {
+        with_app_dir("wake-move-record", || {
+            let root = crate::infra::paths::canonicalize_plain(&temp_dir("wake-move-record-ws")).unwrap();
+            let port = crate::infra::llm_providers::stub_server(crate::testing::spending_reply("going on", 10, 2));
+            crate::testing::spending_provider_on(port);
+            let state = state(&root);
+            let app = tauri::test::mock_app();
+            let wake = AppWake::new(app.handle().clone(), Arc::clone(&state), Arc::new(Offers::default()));
+            chat_store::save("c1", &root.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
+            chat_store::relocate("c1", &root.display().to_string(), "main").unwrap();
+
+            let moved = crate::domain::wake::Moved { chat: "c1".into(), worktree: root.display().to_string(), base: "main".into() };
+            let notice = Notice { subject: Subject::Moved, count: 1, processes: Vec::new() };
+            wake.start("c1", &moved.note(), notice).expect("the turn runs");
+
+            let record = chat_store::load("c1").unwrap();
+            assert_eq!(record.worktree_base.as_deref(), Some("main"), "the move is the chat's to keep");
+            let blocks = record.blocks;
+            let blocks = blocks.as_array().unwrap();
+            assert_eq!(blocks.len(), 2, "the notice and the answer: {blocks:?}");
+            assert_eq!((blocks[0]["kind"].as_str(), blocks[0]["code"].as_str()), (Some("notice"), Some("ui.chat.wokenWorktree")));
+            assert_eq!(blocks[0]["text"], "The chat moved to a worktree — the agent goes on with its work");
+            assert!(blocks[0].get("params").is_none(), "{blocks:?}");
+            assert_eq!(blocks[1]["text"], "going on");
+        });
+    }
+
     /// A chat with no folder open to run in is refused, and nothing is left running.
     #[test]
     fn a_chat_whose_folder_is_closed_is_refused() {
@@ -728,6 +759,28 @@ mod tests {
         });
     }
 
+    /// A move's offer says `moved` on the wire: a window that does not know
+    /// the word draws it as a helper's notice.
+    #[test]
+    fn a_moves_offer_says_moved_on_the_wire() {
+        let app = tauri::test::mock_app();
+        let state = Arc::new(AgentState::default());
+        let wake = AppWake::new(app.handle().clone(), Arc::clone(&state), Arc::new(Offers::default()));
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let ears = Arc::clone(&heard);
+        app.handle().listen(CHAT_TURN_EVENT, move |event| ears.lock().unwrap().push(event.payload().to_string()));
+
+        let notice = Notice { subject: Subject::Moved, count: 1, processes: Vec::new() };
+        let turn_id = wake.offer("c1", "the move's note", notice).expect("the turn is offered");
+        let heard = heard.lock().unwrap();
+        let wire: serde_json::Value = serde_json::from_str(&heard[0]).unwrap();
+        assert_eq!(wire["payload"]["subject"], "moved");
+        assert_eq!(wire["payload"]["count"], 1);
+        assert_eq!(wire["payload"]["processes"], serde_json::json!([]));
+        drop(heard);
+        assert!(wake.withdraw(&turn_id), "the offer is taken back");
+    }
+
     /// The text a record holds for the notice is the catalog's own English:
     /// a window draws the code in its language, and the record's must not say
     /// something else.
@@ -739,6 +792,7 @@ mod tests {
         assert_eq!(catalog["ui.chat.wokenProcess_one"].replace("{process}", "4"), woken_text(&Notice { processes: vec![ended_info(4)], ..processes(1) }));
         assert_eq!(catalog["ui.chat.wokenProcess_other"].replace("{count}", "3"), woken_text(&processes(3)));
         assert_eq!(catalog["ui.chat.wokenMixed"], woken_text(&Notice { subject: Subject::Both, count: 2, processes: Vec::new() }));
+        assert_eq!(catalog["ui.chat.wokenWorktree"], woken_text(&Notice { subject: Subject::Moved, count: 1, processes: Vec::new() }));
     }
 
     /// A window that hears the offer takes the turn over: it runs it as it
