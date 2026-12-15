@@ -10,7 +10,7 @@ import { STAY } from "../hooks/useSidebarActions";
 // its bindings in place.
 const realSavedChats = { ...(await import("../lib/savedChats")) };
 const realDialog = { ...(await import("../lib/dialog")) };
-const moved = { path: "/repo-wt", fail: null as string | null, calls: [] as [string, string | undefined][] };
+const moved = { path: "/repo-wt", fail: null as string | null, hold: false, lands: [] as (() => void)[], calls: [] as [string, string | undefined][] };
 const continued = { fail: null as string | null, calls: [] as string[] };
 const exported: [string, string][] = [];
 const exportFail = { value: null as string | null };
@@ -19,6 +19,7 @@ mock.module("../lib/savedChats", () => ({
   ...realSavedChats,
   moveChatToWorktree: async (id: string, base?: string) => {
     moved.calls.push([id, base]);
+    if (moved.hold) await new Promise<void>((resolve) => moved.lands.push(resolve));
     if (moved.fail) throw new Error(moved.fail);
     return moved.path;
   },
@@ -60,6 +61,7 @@ type Over = Partial<{
   replyLanguage: "auto" | "english" | "russian";
   holdOpens: boolean;
   guardBlocks: boolean;
+  c1Folder: string;
 }>;
 
 /** The stores as recording doubles; the guard lets everything through unless `guardBlocks`. */
@@ -105,7 +107,7 @@ function setup(over: Over = {}) {
   };
   const history = {
     chats: [{ id: "c1", title: "My chat", archived: false }],
-    folderOf: (id: string) => (id === "c2" ? "/other" : "/repo"),
+    folderOf: (id: string) => (id === "c2" ? "/other" : (over.c1Folder ?? "/repo")),
   };
   const workspace = {
     path: over.path === undefined ? "/repo" : over.path,
@@ -345,15 +347,17 @@ describe("the offers after an answer", () => {
     continued.calls.length = 0;
     const pressed = setup();
     await act(async () => pressed.result.current.pickOffer({ kind: "worktree", reason: "why" }));
-    await act(async () => pressed.result.current.pendingChatOpened(true, "c1"));
+    const placed = pressed.result.current.pendingChat!;
+    await act(async () => pressed.result.current.pendingChatOpened(true, placed));
     expect(continued.calls).toEqual(["c1"]);
     expect(pressed.result.current.pendingChat).toBeNull();
 
     // A chat that did not open is not asked to go on.
     const failed = setup();
     await act(async () => failed.result.current.pickOffer({ kind: "worktree", reason: "why" }));
+    const notOpened = failed.result.current.pendingChat!;
     continued.calls.length = 0;
-    await act(async () => failed.result.current.pendingChatOpened(false, "c1"));
+    await act(async () => failed.result.current.pendingChatOpened(false, notOpened));
     expect(continued.calls).toEqual([]);
     expect(failed.result.current.pendingChat).toBeNull();
 
@@ -361,9 +365,11 @@ describe("the offers after an answer", () => {
     // move is behind it, so nothing goes on.
     const picked = setup({ holdOpens: true });
     act(() => picked.result.current.selectChat("c2"));
-    expect(picked.result.current.pendingChat).toEqual({ id: "c2", path: "/other" });
-    await act(async () => picked.result.current.pendingChatOpened(true, "c2"));
+    const sidebar = picked.result.current.pendingChat!;
+    expect(sidebar).toEqual({ id: "c2", path: "/other" });
+    await act(async () => picked.result.current.pendingChatOpened(true, sidebar));
     expect(continued.calls).toEqual([]);
+    expect(picked.result.current.pendingChat).toBeNull();
 
     // A move whose chat is still loading loses to a chat picked since: the
     // picked one stays waiting and the moved one is not asked to go on.
@@ -372,12 +378,41 @@ describe("the offers after an answer", () => {
       void overtaken.result.current.pickOffer({ kind: "worktree", reason: "why" });
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    expect(overtaken.result.current.pendingChat).toEqual({ id: "c1", path: "/repo-wt", continue: true });
+    const moving = overtaken.result.current.pendingChat!;
+    expect(moving).toEqual({ id: "c1", path: "/repo-wt", continue: true });
     act(() => overtaken.result.current.selectChat("c2"));
     expect(overtaken.result.current.pendingChat).toEqual({ id: "c2", path: "/other" });
-    await act(async () => overtaken.result.current.pendingChatOpened(true, "c1"));
+    await act(async () => overtaken.result.current.pendingChatOpened(true, moving));
     expect(continued.calls).toEqual([]);
     expect(overtaken.result.current.pendingChat).toEqual({ id: "c2", path: "/other" });
+
+    // The same for a wait on the very same chat: the object asked to open is
+    // cleared, another wait for that chat picked since keeps waiting.
+    const same = setup({ holdOpens: true, c1Folder: "/elsewhere" });
+    await act(async () => {
+      void same.result.current.pickOffer({ kind: "worktree", reason: "why" });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const first = same.result.current.pendingChat!;
+    act(() => same.result.current.selectChat("c1"));
+    const later = same.result.current.pendingChat!;
+    expect(later).toEqual({ id: "c1", path: "/elsewhere" });
+    await act(async () => same.result.current.pendingChatOpened(true, first));
+    expect(continued.calls).toEqual([]);
+    expect(same.result.current.pendingChat).toBe(later);
+
+    // A worktree that failed to open drops only its own wait, not one picked
+    // while the folder was opening.
+    const unopened = setup({ holdOpens: true });
+    await act(async () => {
+      void unopened.result.current.pickOffer({ kind: "worktree", reason: "why" });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    act(() => unopened.result.current.selectChat("c2"));
+    const chosen = unopened.result.current.pendingChat!;
+    expect(chosen).toEqual({ id: "c2", path: "/other" });
+    await unopened.landOpens(false, 1);
+    expect(unopened.result.current.pendingChat).toBe(chosen);
 
     // A new chat drops what was waiting for its folder.
     const fresh = setup({ holdOpens: true });
@@ -401,9 +436,35 @@ describe("the offers after an answer", () => {
     continued.fail = "no wake";
     const failedWake = setup();
     await act(async () => failedWake.result.current.pickOffer({ kind: "worktree", reason: "why" }));
-    await act(async () => failedWake.result.current.pendingChatOpened(true, "c1"));
+    const wakePlaced = failedWake.result.current.pendingChat!;
+    await act(async () => failedWake.result.current.pendingChatOpened(true, wakePlaced));
     expect(failedWake.said).toEqual(["no wake"]);
     continued.fail = null;
+  });
+
+  /// A card pressed again while its move is on its way sends one move: a
+  /// second would make a second worktree and could wipe the first's wait.
+  test("a press twice over one move sends one move", async () => {
+    moved.calls.length = 0;
+    moved.hold = true;
+    const twice = setup();
+    act(() => {
+      void twice.result.current.pickOffer({ kind: "worktree", reason: "why" });
+      void twice.result.current.pickOffer({ kind: "worktree", reason: "why" });
+      void twice.result.current.pickOffer({ kind: "worktree", reason: "why" });
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(moved.calls).toEqual([["c1", undefined]]);
+    moved.hold = false;
+    await act(async () => {
+      for (const land of moved.lands.splice(0)) land();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(twice.result.current.pendingChat).toEqual({ id: "c1", path: "/repo-wt", continue: true });
+    // Once it landed, a later press is a move of its own again.
+    expect(moved.lands).toEqual([]);
   });
 
   test("cleanup asks the folder guard first, then opens the main checkout, closes the worktree, and asks the removal dialog", async () => {

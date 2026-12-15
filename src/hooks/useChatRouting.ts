@@ -16,6 +16,9 @@ import { errorText, t } from "../lib/i18n";
 /** What "Implement in Agent mode" says on the user's behalf. Shown in the transcript like anything they type. */
 const IMPLEMENT_PLAN = "Implement the plan above. Work through the checklist in order.";
 
+/** A chat to open once its folder is the active one; `continue` is the press on the worktree offer. */
+export type PendingChat = { id: string; path: string; continue?: boolean };
+
 /**
  * Getting a chat on screen and a message out of the box: picking a chat (of
  * another folder too), starting a new one, sending, the offers after an
@@ -65,22 +68,26 @@ export function useChatRouting({
   // then, or the folder change's reset of the thread would close it again.
   // `continue` is the user's press on the worktree offer: the chat goes on
   // with its work in the new worktree once it is on screen.
-  const [pendingChat, setPendingChat] = useState<{ id: string; path: string; continue?: boolean } | null>(null);
+  const [pendingChat, setPendingChat] = useState<PendingChat | null>(null);
   // What is waiting now, read when the open lands: by then it may already be
   // another chat's.
   const pendingNow = useRef(pendingChat);
   useEffect(() => {
     pendingNow.current = pendingChat;
   });
-  // Only the chat that waited for its folder is this call's to clear and, if
-  // the press was a move's, to ask to go on — another chat picked since keeps
-  // waiting for its own folder.
+  // A press twice over one move is one move: while a move of a chat is on
+  // its way, another press on it does nothing.
+  const moving = useRef<string | null>(null);
+  // Only the wait that was asked to open is this call's to clear and, if the
+  // press was a move's, to go on with — the object itself, not the id: a chat
+  // picked since waits as an object of its own, even the same chat, and keeps
+  // waiting.
   const pendingChatOpened = useCallback(
-    (opened: boolean, id: string) => {
-      const pending = pendingNow.current;
-      setPendingChat((waiting) => (waiting?.id === id ? null : waiting));
-      if (opened && pending?.continue) {
-        void continueInWorktree(id).catch((e) => notify(errorText(e)));
+    (opened: boolean, moved: PendingChat) => {
+      const still = pendingNow.current === moved;
+      setPendingChat((waiting) => (waiting === moved ? null : waiting));
+      if (opened && still && moved.continue) {
+        void continueInWorktree(moved.id).catch((e) => notify(errorText(e)));
       }
     },
     [notify],
@@ -199,20 +206,25 @@ export function useChatRouting({
     if (kind === "plan") return openPlan();
     const id = agent.chatId;
     if (!id) return;
+    if (moving.current === id) return;
+    moving.current = id;
     try {
       const path = await moveChatToWorktree(id, offer.base);
       // The press is the user's go-ahead: once the chat is open in the new
       // worktree, the app asks for the turn that goes on with its work there.
-      setPendingChat({ id, path, continue: true });
+      const placed: PendingChat = { id, path, continue: true };
+      setPendingChat(placed);
       // The worktree opens beside the folder: the neighbouring chat keeps its
       // running processes, terminals and checkout.
       if (!(await workspace.open(path))) {
-        setPendingChat((waiting) => (waiting?.id === id ? null : waiting));
+        setPendingChat((waiting) => (waiting === placed ? null : waiting));
       }
       // The lists re-read as the worktree joins the open folders.
     } catch (e) {
-      setPendingChat((waiting) => (waiting?.id === id ? null : waiting));
+      // A move that failed leaves whatever waited before it alone.
       notify(errorText(e));
+    } finally {
+      moving.current = null;
     }
   };
 

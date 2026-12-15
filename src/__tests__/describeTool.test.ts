@@ -227,6 +227,14 @@ describe("what each call shows", () => {
     expect(describeTool(tool({ name: "remember", arguments: args, result: { result: "remembered", already: true } })).meta).toBe("already saved");
   });
 
+  /// An offer names its kind, the branch a worktree starts from when it names
+  /// one, and the reason the card also shows.
+  test("an offer shows its kind, the base when it names one, and its reason", () => {
+    const offer = (args: string) => describeTool(tool({ name: "offer", arguments: args, result: { result: "offered", kind: "worktree" } }));
+    expect(offer('{"kind":"worktree","reason":"own place","base":"main"}')).toMatchObject({ name: "Offer", arg: "worktree", meta: "main", detail: "own place" });
+    expect(offer('{"kind":"review","reason":"the lock"}')).toMatchObject({ arg: "review", meta: undefined, detail: "the lock" });
+  });
+
   test("the user's terminal: which one and what it showed; a typed line and where it went", () => {
     const read = describeTool(
       tool({

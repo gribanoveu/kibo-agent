@@ -6,6 +6,9 @@ type Agent = {
   reset: () => void;
 };
 
+/** The chat a press moved to its worktree: the object is what tells one wait from another. */
+type MovedChat = { id: string; path: string; continue?: boolean };
+
 /**
  * Which conversation the thread shows as the folder changes.
  *
@@ -22,8 +25,8 @@ export function useFolderConversation(
   resumed: boolean,
   latest: string | undefined,
   agent: Agent,
-  moved?: { id: string; path: string } | null,
-  onMoved?: (opened: boolean, id: string) => void,
+  moved?: MovedChat | null,
+  onMoved?: (opened: boolean, moved: MovedChat) => void,
 ) {
   const reopened = useRef(false);
   useEffect(() => {
@@ -33,7 +36,7 @@ export function useFolderConversation(
   }, [resumed, latest, agent]);
 
   const shown = useRef(path);
-  const movedOpened = useRef<{ id: string; path: string } | null>(null);
+  const movedOpened = useRef<MovedChat | null>(null);
   // Read when the move lands, not from the render that started it: by then
   // another chat may have been picked, and with it a newer callback.
   const openNow = useRef(agent.open);
@@ -53,15 +56,15 @@ export function useFolderConversation(
     // A moved chat is reopened only once its worktree is actually open; doing
     // it after the invoke alone would race the folder-change reset above. It
     // opens once, however many times a render looks at it, and the caller is
-    // told whether it did.
+    // told whether it did — and of which wait, by the object it was handed.
     if (moved && moved.path === path && movedOpened.current !== moved) {
       movedOpened.current = moved;
-      const id = moved.id;
+      const landed = moved;
       void Promise.resolve()
-        .then(() => openNow.current(id))
+        .then(() => openNow.current(landed.id))
         .then(
-          (opened) => onMovedNow.current?.(Boolean(opened), id),
-          () => onMovedNow.current?.(false, id),
+          (opened) => onMovedNow.current?.(Boolean(opened), landed),
+          () => onMovedNow.current?.(false, landed),
         );
     }
   }, [path, agent, moved]);

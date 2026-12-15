@@ -137,6 +137,19 @@ describe("offers in the transcript", () => {
     expect(picked).toEqual(["cleanup"]);
   });
 
+  /// The button says where the new worktree starts when the offer names a
+  /// branch: the user sees the base before pressing it.
+  test("a worktree offer names the branch it starts from", () => {
+    const picked: Offer[] = [];
+    const base = offer("worktree", "keep this checkout clean");
+    base.arguments = JSON.stringify({ kind: "worktree", reason: "keep this checkout clean", base: "main" });
+    const blocks: Block[] = [turn[0], base, turn[2]];
+    render(<Transcript turn={state(blocks)} onDecide={() => {}} onOffer={(o) => picked.push(o)} />);
+    expect(screen.getByText("from main")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Move to a worktree and continue/ }));
+    expect(picked).toEqual([{ kind: "worktree", reason: "keep this checkout clean", base: "main" }]);
+  });
+
   /// A notice after the answer — a hook, a cache miss — is not the end of the turn's offers.
   test("still there after a notice that follows the answer", () => {
     render(<Transcript turn={state([...turn, { kind: "notice", id: "n1", text: "Cache missed" }])} onDecide={() => {}} onOffer={() => {}} />);

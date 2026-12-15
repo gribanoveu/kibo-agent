@@ -44,6 +44,9 @@ export function OfferCards({
             </span>
             <span className="offer-card-text">
               <span className="offer-card-label">{title}</span>
+              {offer.kind === "worktree" && offer.base && (
+                <span className="offer-card-base">{t("ui.offer.base", { base: offer.base })}</span>
+              )}
               {offer.reason && <span className="offer-card-reason">{offer.reason}</span>}
             </span>
             <CornerDownLeft size={13} className="offer-card-send" aria-hidden="true" />

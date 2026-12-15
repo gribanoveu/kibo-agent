@@ -74,11 +74,12 @@ describe("switching folders", () => {
 
 describe("a chat moved to another folder", () => {
   type Outcome = boolean | "reject" | "hold";
-  type Props = { path: string | null; moved?: { id: string; path: string } | null; outcome?: Outcome };
+  type Move = { id: string; path: string; continue?: boolean };
+  type Props = { path: string | null; moved?: Move | null; outcome?: Outcome };
 
   function movedSetup(initial: Props) {
     const opened: string[] = [];
-    const told: [boolean, string, number][] = [];
+    const told: [boolean, Move, number][] = [];
     let land: (opened: boolean) => void = () => {};
     let renders = 0;
     const hook = renderHook(
@@ -99,7 +100,7 @@ describe("a chat moved to another folder", () => {
             reset: () => {},
           },
           p.moved,
-          (done, id) => told.push([done, id, version]),
+          (done, moved) => told.push([done, moved, version]),
         );
       },
       { initialProps: initial },
@@ -110,9 +111,12 @@ describe("a chat moved to another folder", () => {
   test("opens once its folder is the active one, and says it did", async () => {
     const h = movedSetup({ path: "/a" });
     expect(h.opened).toEqual([]);
-    await act(async () => h.rerender({ path: "/b", moved: { id: "c1", path: "/b" } }));
+    const move = { id: "c1", path: "/b" };
+    await act(async () => h.rerender({ path: "/b", moved: move }));
     expect(h.opened).toEqual(["c1"]);
-    expect(h.told.map(([opened, id]) => [opened, id])).toEqual([[true, "c1"]]);
+    expect(h.told.map(([opened, moved]) => [opened, moved.id])).toEqual([[true, "c1"]]);
+    // The wait itself, by identity: that is what tells it from a later one.
+    expect(h.told[0][1]).toBe(move);
   });
 
   test("once, through re-renders of the same move, and not before its folder", async () => {
@@ -133,14 +137,14 @@ describe("a chat moved to another folder", () => {
     const h = movedSetup({ path: "/a" });
     await act(async () => h.rerender({ path: "/b", moved: { id: "c1", path: "/b" }, outcome: false }));
     expect(h.opened).toEqual(["c1"]);
-    expect(h.told.map(([opened, id]) => [opened, id])).toEqual([[false, "c1"]]);
+    expect(h.told.map(([opened, moved]) => [opened, moved.id])).toEqual([[false, "c1"]]);
   });
 
   test("an open that throws says it did not open", async () => {
     const h = movedSetup({ path: "/a" });
     await act(async () => h.rerender({ path: "/b", moved: { id: "c1", path: "/b" }, outcome: "reject" }));
     expect(h.opened).toEqual(["c1"]);
-    expect(h.told.map(([opened, id]) => [opened, id])).toEqual([[false, "c1"]]);
+    expect(h.told.map(([opened, moved]) => [opened, moved.id])).toEqual([[false, "c1"]]);
   });
 
   test("a move that lands late reports to the newest callback", async () => {
@@ -156,8 +160,8 @@ describe("a chat moved to another folder", () => {
     });
     expect(h.opened).toEqual(["c1"], "the move opened once, from its first render");
     expect(h.told).toHaveLength(1);
-    const [opened, id, version] = h.told[0];
-    expect([opened, id]).toEqual([true, "c1"]);
+    const [opened, landed, version] = h.told[0];
+    expect([opened, landed.id]).toEqual([true, "c1"]);
     expect(version).toBe(h.renders(), "the callback of the latest render, not the one that started it");
   });
 });
