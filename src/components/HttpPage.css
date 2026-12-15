@@ -966,15 +966,6 @@
   gap: 8px;
   padding-top: 4px;
 }
-/* A row the collection's set writes: its value is read-only here, and the chip says where it lives. */
-.http-pairs td input.http-set-row {
-  color: var(--text-dim);
-}
-/* A row a set writes, tinted: what comes from the collection is told from the request's own at a
-   glance, not only by the ✕ in its last cell. */
-.http-pairs tr.in-set td {
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
-}
 
 /* The set's own sheet: its rows are the collection's variables. */
 .http-set {
