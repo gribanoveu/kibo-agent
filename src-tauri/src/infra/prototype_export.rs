@@ -100,15 +100,15 @@ fn inline(page: &str, lib: impl Fn(&str) -> Option<Vec<u8>>) -> String {
 /// for is left as written.
 fn with_assets(page: &str, asset: impl Fn(&str) -> Option<String>) -> String {
     const PREFIX: &str = "assets/";
-    let opens = |c: Option<char>| matches!(c, Some('"' | '\'' | '(' | '`'));
+    let opens = |prefix: &str| prefix.ends_with(['"', '\'', '`']) || prefix.trim_end().ends_with('(');
     let mut out = String::with_capacity(page.len());
     let mut rest = page;
     while let Some(at) = rest.find(PREFIX) {
         let before = &rest[..at];
-        let start = if before.ends_with("./") && opens(before[..before.len() - 2].chars().last()) {
+        let start = if before.ends_with("./") && opens(&before[..before.len() - 2]) {
             Some(at - 2)
         } else {
-            opens(before.chars().last()).then_some(at)
+            opens(before).then_some(at)
         };
         let name_at = at + PREFIX.len();
         let name_end = rest[name_at..].find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))).map_or(rest.len(), |n| name_at + n);
@@ -337,6 +337,48 @@ mod tests {
     fn config(html: &str) -> serde_json::Value {
         let (_, tail) = html.rsplit_once("play(window, ").unwrap();
         serde_json::from_str(tail.strip_suffix(");\n</script></body></html>").unwrap()).unwrap()
+    }
+
+    #[test]
+    fn canvas_export_css_urls_allow_spaces_in_the_parentheses() {
+        let (roots, base, files) = canvas_fixture("canvas-export-css", None);
+        fs::write(files.join("theme.css"), "p{background:url( assets/logo.png )} div{background:url(\t./assets/logo.png\n)}").unwrap();
+        let data = config(&exported(&roots, &base, None, "canvas.json").unwrap());
+        let doc = data["document"].as_str().unwrap();
+        assert_eq!(doc.matches("data:image/png;base64,UE5H").count(), 2);
+    }
+
+    /// Requires the bundled libraries and a local Chromium executable.
+    #[test]
+    #[ignore = "set KIBO_CHROMIUM to the browser executable"]
+    fn canvas_export_loads_from_disk_in_chromium() {
+        let (mut roots, base, files) = canvas_fixture("canvas-browser", None);
+        roots.libs = Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("prototype-libs"));
+        fs::write(files.join("components/Go.jsx"), r#"
+          import { useEffect, useRef } from "react";
+          export default function Go() {
+            const ref = useRef(null);
+            useEffect(() => { ref.current.click() }, []);
+            return <button ref={ref} data-goto="cart">Cart</button>;
+          }"#).unwrap();
+        fs::write(files.join("frames/home.jsx"), "export {default} from '../components/Go.jsx'").unwrap();
+        fs::write(files.join("frames/cart.jsx"), r#"
+          import { useEffect } from "react";
+          export default function Cart() {
+            useEffect(() => parent.postMessage({ kibo: "page-error", message: "cart mounted" }, "*"), []);
+            return <h1>Cart</h1>;
+          }"#).unwrap();
+        let path = base.join("out.html");
+        export(&roots, ID, None, "canvas.json", &path).unwrap();
+        fs::remove_dir_all(files).unwrap();
+        let output = std::process::Command::new(std::env::var_os("KIBO_CHROMIUM").expect("KIBO_CHROMIUM"))
+            .args(["--headless", "--no-first-run", "--disable-background-networking", "--virtual-time-budget=5000", "--dump-dom"])
+            .arg(format!("--user-data-dir={}", base.join("profile").display()))
+            .arg(path)
+            .output().unwrap();
+        let html = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success() && html.contains("<title>Cart</title>") && html.contains(">cart mounted</aside>"),
+            "the offline frame did not mount: {}", String::from_utf8_lossy(&output.stderr));
     }
 
     #[test]

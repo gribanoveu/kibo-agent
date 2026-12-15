@@ -2,6 +2,7 @@
 //! refer to the original file, including those after another element on the
 //! same line and after preview marks have been added.
 use std::borrow::Cow;
+use std::ops::Range;
 use std::path::Path;
 
 use oxc::allocator::Allocator;
@@ -21,9 +22,8 @@ pub struct Prepared<'a> {
     pub jsx: Cow<'a, str>,
     pub links: Module,
     pub has_default: bool,
-    /// Preview marks written into `jsx`: where each starts and how long it is.
-    /// Diagnostics from `jsx` are mapped back through them to the source.
-    inserts: Vec<(usize, usize)>,
+    /// Ranges in the generated JSX paired with the original source ranges.
+    edits: Vec<(Range<usize>, Range<usize>)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,17 +61,15 @@ fn locate(source: &str, offset: usize) -> (usize, usize) {
 impl Prepared<'_> {
     /// The offset in the original source of a byte offset in `self.jsx`.
     fn source_offset(&self, offset: usize) -> usize {
-        let mut removed = 0;
-        for &(at, len) in &self.inserts {
-            if offset <= at {
-                break;
+        for (generated, original) in self.edits.iter().rev() {
+            if offset >= generated.end {
+                return original.end + (offset - generated.end);
             }
-            if offset < at + len {
-                return at - removed;
+            if offset >= generated.start {
+                return original.start;
             }
-            removed += len;
         }
-        offset.saturating_sub(removed)
+        offset
     }
 
     fn rejection(&self, source: &str, path: &str, error: &OxcDiagnostic) -> ModuleError {
@@ -171,8 +169,7 @@ pub fn prepare<'a>(
         parser.parse(source, None).ok_or_else(|| ModuleError::Stopped { path: path.into() })?;
     let mut links = Module::default();
     let mut has_default = false;
-    let mut markers = Vec::new();
-    let mut imports = Vec::new();
+    let mut replacements = Vec::new();
     let mut cursor = tree.walk();
     'walk: loop {
         let node = cursor.node();
@@ -207,7 +204,7 @@ pub fn prepare<'a>(
                         // A data: module has no base URL for resolving relative imports.
                         if let Some(resolved) = relative_module(path, specifier) {
                             let key = serde_json::to_string(&format!("kibo/{resolved}"))?;
-                            imports.push((name.byte_range(), key));
+                            replacements.push((name.byte_range(), key));
                         }
                     }
                     links.imports.push(specifier.into());
@@ -241,7 +238,7 @@ pub fn prepare<'a>(
                 // Last, so a preceding {...props} cannot replace the location.
                 let end =
                     node.end_byte() - if node.kind() == "jsx_self_closing_element" { 2 } else { 1 };
-                markers.push((end, label));
+                replacements.push((end..end, format!(" data-kibo-src={{{label}}}")));
             }
             _ => {}
         }
@@ -255,37 +252,25 @@ pub fn prepare<'a>(
         }
     }
 
-    let mut inserts = Vec::new();
-    let jsx = if !imports.is_empty() {
-        let mut output = String::new();
-        let mut start = 0;
-        for (range, key) in imports {
-            output.push_str(&source[start..range.start]);
-            output.push_str(&key);
-            start = range.end;
-        }
-        output.push_str(&source[start..]);
-        Cow::Owned(output)
-    } else if markers.is_empty() {
+    let mut edits = Vec::new();
+    let jsx = if replacements.is_empty() {
         Cow::Borrowed(source)
     } else {
         // JSX inside a prop can end before the enclosing opening tag.
-        markers.sort_unstable_by_key(|(end, _)| *end);
+        replacements.sort_unstable_by_key(|(range, _)| range.start);
         let mut output = String::new();
         let mut start = 0;
-        for (end, label) in markers {
-            output.push_str(&source[start..end]);
+        for (range, replacement) in replacements {
+            output.push_str(&source[start..range.start]);
             let at = output.len();
-            output.push_str(" data-kibo-src={");
-            output.push_str(&label);
-            output.push('}');
-            inserts.push((at, output.len() - at));
-            start = end;
+            output.push_str(&replacement);
+            start = range.end;
+            edits.push((at..output.len(), range));
         }
         output.push_str(&source[start..]);
         Cow::Owned(output)
     };
-    Ok(Prepared { jsx, links, has_default, inserts })
+    Ok(Prepared { jsx, links, has_default, edits })
 }
 
 #[cfg(test)]
@@ -423,6 +408,16 @@ mod tests {
     }
 
     #[test]
+    fn canvas_export_reports_original_columns_after_longer_and_shorter_imports() {
+        let path = "frames/home.jsx";
+        for prefix in ["import './x.jsx'; ", "import './verylongname/../x.jsx'; ", "import './verylongname/../x.jsx'; import './y.jsx'; "] {
+            let source = format!("{prefix}const a=1; const a=2;");
+            let error = prepare(path, &source, Target::Export).unwrap().translate(path, &source).unwrap_err();
+            assert!(matches!(error, ModuleError::Translation { line: 1, column, .. } if column == prefix.len() + 18), "{error}");
+        }
+    }
+
+    #[test]
     fn translation_errors_point_into_the_source_after_preview_marks() {
         let plain = "const a=1; const a=2;";
         let err = preview(plain).translate("frames/a.jsx", plain).unwrap_err();
@@ -473,7 +468,7 @@ mod tests {
             jsx: Cow::Borrowed("const x = <div><span></div>;"),
             links: Module::default(),
             has_default: false,
-            inserts: vec![],
+            edits: vec![],
         };
         let source = "const x = <div><span></div>;";
         let err = mismatched.translate("frames/a.jsx", source).unwrap_err();
@@ -489,7 +484,7 @@ mod tests {
             jsx: Cow::Borrowed("0123456789abcdefghij"),
             links: Module::default(),
             has_default: false,
-            inserts: vec![(5, 4), (15, 4)],
+            edits: vec![(5..9, 5..5), (15..19, 11..11)],
         };
         assert_eq!(prepared.source_offset(4), 4);
         assert_eq!(prepared.source_offset(5), 5);
