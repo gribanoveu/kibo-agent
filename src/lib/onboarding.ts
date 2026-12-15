@@ -48,25 +48,23 @@ export function isDeepSeek(baseUrl: string): boolean {
 }
 
 /**
- * The features that ask DeepSeek for something — a balance, a search — so with
- * any other provider they are a switch that changes nothing. Off the wizard's
- * list for that reason alone; the Catalog still offers them.
+ * The feature that asks DeepSeek for something — a balance, a search — so with
+ * any other provider it is a switch that changes nothing. Off the wizard's
+ * list for that reason alone; the Catalog still offers it.
  */
-const DEEPSEEK_ONLY = ["provider-balance", "deepseek-search"];
+const DEEPSEEK_ONLY = ["deepseek-api"];
 
 /**
- * Never asked on a first run: Voice memory keeps a voice print of the people on
- * a call — biometric data about someone else, which is consented to by opening
- * it in the Catalog deliberately, not by a press on a welcome screen.
+ * What the last step offers: the features the build leaves off that are cards of
+ * their own. A setting inside another feature (Meeting notes' Remember voices —
+ * a voice print of the people on a call, biometric data consented to in the
+ * Catalog deliberately) is turned on there, not by a press on a welcome screen.
  */
-const CATALOG_ONLY = ["voice-memory"];
-
-/** What the last step offers: the features the build leaves off, less those it must not ask about. */
 export function extrasFor(features: FeatureView[], deepseek: boolean): FeatureView[] {
   return features.filter(
     (one) =>
       !one.defaultOn &&
-      !CATALOG_ONLY.includes(one.id) &&
+      !one.within &&
       (deepseek || !DEEPSEEK_ONLY.includes(one.id)),
   );
 }

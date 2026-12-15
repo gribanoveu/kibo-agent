@@ -492,7 +492,7 @@ pub fn chat_system_messages(
     }
     let deepseek = crate::domain::tools::ToolName::DeepseekSearch;
     // Off is Settings → Web search, not the absence of any search: with
-    // `Feature::DeepseekSearch` on, a role that lists its tools has
+    // `Feature::DeepseekApi` on, a role that lists its tools has
     // `deepseekSearch`, and this note would contradict the request's own
     // tools. Told only a role that is left no way to the web.
     if !web && !(role.tools().contains(&deepseek) && features.offers(deepseek)) {
@@ -992,7 +992,7 @@ mod tests {
         );
         // The Catalog's switch that keeps DeepSeek's tools from the model leaves
         // nothing to search with, so the note comes back.
-        let kept = crate::domain::settings::OptOut { disabled: vec!["deepseek-search".to_string()] };
+        let kept = crate::domain::settings::OptOut { disabled: vec!["deepseek-api".to_string()] };
         let held = Features::all().without_tools_of(&kept);
         assert_eq!(
             texts(chat_system_messages(ChatRole::Assistant, &kube, &books, None, false, &held, day)),

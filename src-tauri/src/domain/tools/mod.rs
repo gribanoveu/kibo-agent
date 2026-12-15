@@ -117,7 +117,7 @@ pub enum ToolName {
     /// A chat's read of one page the search found or the user named.
     WebFetch,
     /// The same two through DeepSeek's own search and page reader, with the
-    /// DeepSeek provider's key (`Feature::DeepseekSearch`).
+    /// DeepSeek provider's key (`Feature::DeepseekApi`).
     DeepseekSearch,
     DeepseekFetch,
     /// The Assistant's board: cards kept for later, which the user sees on

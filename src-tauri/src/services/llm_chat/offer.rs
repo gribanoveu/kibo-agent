@@ -64,31 +64,23 @@ pub(crate) fn tool_definitions_for(
     definitions
 }
 
-/// Whether this conversation declares its waiting set up front — the app's
-/// own waiting tools and every deferred server's (`docs/69-tool-call-wrapper.md`,
-/// decision 9): nothing found yet, and the schemas together fit the window's
-/// share. All or nothing, and fixed once the conversation has searched.
-pub(crate) fn up_front(
-    mode: ConversationMode,
-    mcp: &McpTools,
-    web: bool,
-    features: &Features,
-    history: &[LlmMessage],
-    context_limit: Option<u32>,
-) -> bool {
-    // Calls that ran, not the ones the model merely wrote: `with_calls` puts
-    // the answer into the history before the gates, so a `callTool` of a name
-    // no tool has — refused, denied at the card, or stopped — sits there with
-    // an error for a result. Counting it would flip a conversation that
-    // declared its waiting set up front into search mode, hiding the tools it
-    // just declared and rewriting the prompt cache for no gain (decisions 8
-    // and 9).
+/// Whether `name` is one of the two wrappers a request declares beside the
+/// waiting set it leaves behind the search (`docs/69-tool-call-wrapper.md`).
+pub(crate) fn is_wrapper(name: &str) -> bool {
+    name == crate::domain::mcp::TOOL_SEARCH || name == crate::domain::call_tool::CALL_TOOL
+}
+
+/// Whether the transcript shows a search: a wrapper call that ran, or a
+/// summary that carries the discoveries snapshot. Calls that ran, not the
+/// ones the model merely wrote: `with_calls` puts the answer into the history
+/// before the gates, so a `callTool` of a name no tool has — refused, denied
+/// at the card, or stopped — sits there with an error for a result; nor can a
+/// wrapper the request did not declare run at all, since `with_calls` refuses
+/// it (so a wrapper in `ran` was one the request offered).
+fn searched(history: &[LlmMessage]) -> bool {
     let ran = compaction::calls_that_ran(history);
-    let searching = history.iter().any(|message| {
-        message.tool_calls.iter().any(|call| {
-            (call.name == crate::domain::mcp::TOOL_SEARCH || call.name == crate::domain::call_tool::CALL_TOOL)
-                && ran.contains(call.id.as_str())
-        })
+    history.iter().any(|message| {
+        message.tool_calls.iter().any(|call| is_wrapper(&call.name) && ran.contains(call.id.as_str()))
             // A compacted conversation keeps its discoveries in the summary
             // (decision 10): that section is the search's mark as well, and
             // the mode must not flip back under the folded history. Only a
@@ -100,9 +92,36 @@ pub(crate) fn up_front(
                     .as_deref()
                     .and_then(|text| text.strip_prefix(compaction::SUMMARY_PREFIX))
                     .is_some_and(|text| text.contains(compaction::DISCOVERED_TOOLS)))
-    });
+    })
+}
+
+/// Whether this conversation declares its waiting set up front — the app's
+/// own waiting tools and every deferred server's (`docs/69-tool-call-wrapper.md`,
+/// decision 9): the schemas together fit the window's share, and the
+/// conversation has not been in search mode before. All or nothing, and fixed
+/// once the conversation has searched where the search was the only way in.
+pub(crate) fn up_front(
+    mode: ConversationMode,
+    mcp: &McpTools,
+    web: bool,
+    features: &Features,
+    history: &[LlmMessage],
+    context_limit: Option<u32>,
+) -> bool {
     let mut waiting = waiting_tools(mode, web, features);
     waiting.extend(mcp.deferred_definitions());
+    // Beside a server whose tools wait for the search whatever the mode
+    // (`docs/72-tool-count-cap.md`, decision 4) the wrappers are declared with
+    // the waiting set too, so a search there is ordinary work and says nothing
+    // of the mode: counting it would hide the set it was just declared with
+    // and rewrite the prompt cache for nothing (decisions 8 and 9). Without
+    // such a server a wrapper could only have been offered in search mode — or
+    // while a search-only server was still there, and its history keeps the
+    // wrappers' names: losing the server leaves the ratchet in force, because
+    // the request has to keep declaring what the history calls (decision 4).
+    // The transcript cannot tell the two apart, and the provider's side is
+    // not the place to find out.
+    let searching = !mcp.has_search_only() && searched(history);
     !searching
         && compaction::declares_up_front(
             &waiting,

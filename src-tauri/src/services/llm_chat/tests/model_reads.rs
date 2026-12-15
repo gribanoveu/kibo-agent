@@ -421,6 +421,63 @@ fn a_small_waiting_set_is_declared_from_the_first_request() {
     assert!(!tools.contains(&"callTool".to_string()), "{tools:?}");
 }
 
+/// A wrapper that ran is the mode's mark whether it was `toolSearch` or the
+/// `callTool` after it: the history names the wrapper, and the request has to
+/// keep declaring it (`docs/69-tool-call-wrapper.md`, decisions 4 and 9).
+#[test]
+fn a_call_tool_that_ran_keeps_the_search_mode() {
+    let mut first = harness(
+        "threshold-ratchet-call",
+        vec![
+            asks(vec![wants("c1", "callTool", r#"{"name":"readFile","arguments":{"path":"a.txt"}}"#)]),
+            text("done"),
+        ],
+    );
+    std::fs::write(first.root.join("a.txt"), "hello").expect("a file to read");
+    first.session.context_limit = Some(1_000);
+    let outcome = first.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+    let ChatStreamOutcome::Done(done) = outcome else { panic!("{outcome:?}") };
+    let ran = done.history.iter().find(|m| m.tool_call_id.as_deref() == Some("c1")).and_then(|m| m.content.clone()).unwrap_or_default();
+    assert!(ran.contains("hello"), "the wrapped read did not run: {ran}");
+
+    let mut next = harness("threshold-ratchet-call-next", vec![text("again")]);
+    next.session.context_limit = Some(200_000);
+    next.run(|turn| stream(turn, done.history, vec![])).expect("finishes");
+
+    let tools = tool_names(&next.provider.requests()[0]);
+    assert!(tools.contains(&"callTool".to_string()), "the mode flipped back: {tools:?}");
+    assert!(!tools.contains(&"gitBlame".to_string()), "{tools:?}");
+}
+
+/// A conversation that searched beside a search-only server and lost it —
+/// the server went away, or its tools no longer exceed the per-server
+/// ceiling — moves to search mode: its history names the wrappers, so the
+/// request has to declare them (`docs/69-tool-call-wrapper.md`, decision 4),
+/// and that is the one thing the transcript can say about the mode.
+#[test]
+fn losing_a_search_only_server_keeps_the_wrappers_declared() {
+    let history = vec![
+        LlmMessage::user("go"),
+        LlmMessage {
+            role: LlmRole::Assistant,
+            content: None,
+            tool_call_id: None,
+            tool_calls: vec![LlmToolCall { id: "s1".into(), name: "toolSearch".into(), arguments: r#"{"query":"b0"}"#.into() }],
+            native_content: None,
+            images: Vec::new(),
+        },
+        LlmMessage::tool_result("s1", "Found. Call one with `callTool`: …"),
+    ];
+    let mut h = harness("ratchet-server-gone", vec![text("hi")]);
+    h.session.context_limit = Some(200_000);
+
+    h.run(|turn| stream(turn, history, vec![])).expect("finishes");
+
+    let tools = tool_names(&h.provider.requests()[0]);
+    assert!(tools.contains(&"toolSearch".to_string()) && tools.contains(&"callTool".to_string()), "the history names the wrappers: {tools:?}");
+    assert!(!tools.contains(&"gitBlame".to_string()), "the waiting set waits for the search: {tools:?}");
+}
+
 /// A summary that marks the search keeps the mode even with no tool listed:
 /// the mark is the mode's, not the blocks' (decision 9).
 #[test]
@@ -465,6 +522,29 @@ fn a_quoted_header_in_a_tool_result_is_not_search_mode() {
     let tools = tool_names(&h.provider.requests()[0]);
     assert!(tools.contains(&"gitBlame".to_string()), "the mode flipped: {tools:?}");
     assert!(!tools.contains(&"toolSearch".to_string()), "{tools:?}");
+}
+
+/// The summary's mark is no search-mode evidence either beside a search-only
+/// server: the conversation that declared its waiting set keeps declaring it
+/// after compaction, with the wrappers beside it
+/// (`docs/72-tool-count-cap.md`, decision 4).
+#[test]
+fn a_search_mark_beside_a_search_only_server_keeps_the_declared_set() {
+    let summary = format!(
+        "they were fixing the parser\n\n{}\n\nNo tool is listed here — the search found none, or the tools were called by name.",
+        crate::domain::compaction::DISCOVERED_TOOLS
+    );
+    let history = vec![LlmMessage::user("go"), crate::domain::compaction::summary_message(&summary)];
+    let mut h = harness("ratchet-mark-big", vec![text("hi")]);
+    h.session.context_limit = Some(200_000);
+    h.mcp = super::mcp::big_and_small();
+
+    h.run(|turn| stream(turn, history, vec![])).expect("finishes");
+
+    let tools = tool_names(&h.provider.requests()[0]);
+    assert!(tools.contains(&"gitBlame".to_string()), "the waiting set stays declared: {tools:?}");
+    assert!(tools.contains(&"toolSearch".to_string()) && tools.contains(&"callTool".to_string()), "{tools:?}");
+    assert!(tools.iter().all(|name| !name.starts_with("mcp__big__")), "{tools:?}");
 }
 
 /// The mode is fixed for the conversation: once a search is in the history,

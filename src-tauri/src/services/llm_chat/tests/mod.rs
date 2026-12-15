@@ -457,6 +457,7 @@ mod stage;
 mod explore;
 mod parallel;
 mod schema;
+mod carried_reads;
 
 use approval::*;
 use explore::*;

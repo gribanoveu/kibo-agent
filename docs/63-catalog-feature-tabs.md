@@ -81,7 +81,7 @@ CSS бандлится глобально, и общий класс сломае
 
 Текст — по тому, что функция добавляет кроме тулов: «This feature gives the model no tools —
 it only adds its page» (у `board`, `meeting-notes`, `mongodb` есть страница), «…only its
-settings» (у `voice-input`, `provider-balance`, `layout-correction`). Вкладка при этом не
+settings» (у `voice-input`, `layout-correction`). Вкладка при этом не
 прячется: отсутствие тулов — факт о функции, а спрятанная вкладка заставляет гадать, есть
 ли они и не сломалось ли что-то.
 
@@ -142,7 +142,7 @@ the model» и инструменты в Tools, пустое состояние 
 в `pull_request_status`), в `docs/62` ссылка исправлена на «Catalog → Bitbucket».
 
 Повторное ревью всего изменения (после CF-4): 1 low — заметка в Settings обещала страницу в
-боковой панели всем функциям с инструментами, а страницы нет у Bitbucket и DeepSeek search;
+боковой панели всем функциям с инструментами, а страницы нет у Bitbucket и DeepSeek API;
 часть про страницу теперь по `hasPage` (тест на Bitbucket, мутация на безусловное обещание
 поймана).
 
