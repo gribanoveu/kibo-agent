@@ -2060,6 +2060,8 @@
   "ui.page.http.title": "API — запросы в коллекциях Postman",
   "ui.page.mongodb": "MongoDB",
   "ui.page.mongodb.title": "MongoDB — базы, коллекции и документы ваших серверов",
+  "ui.page.tools": "Инструменты",
+  "ui.page.tools.title": "Инструменты — API, MongoDB и артефакты",
   "ui.pane.back": "Назад к обзору",
   "ui.pane.changes": "Изменения",
   "ui.pane.files": "Файлы",
