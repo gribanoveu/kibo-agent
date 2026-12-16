@@ -137,7 +137,7 @@
 .kube-page-layout {
   display: grid;
   flex: 1;
-  grid-template-columns: clamp(240px, 32%, 340px) minmax(0, 1fr);
+  grid-template-columns: var(--page-tree-width) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   gap: 16px;
   min-height: 0;
@@ -648,26 +648,6 @@
 .kube-page-about,
 .kube-page-logbar {
   overflow-wrap: anywhere;
-}
-@container (max-width: 680px) {
-  .kube-page-layout {
-    grid-template-columns: max(136px, 33%) minmax(0, 1fr);
-    gap: 10px;
-  }
-  .kube-page-side {
-    padding: 5px;
-  }
-  .kube-page-side-head {
-    flex-wrap: wrap;
-  }
-  .kube-page-sublist {
-    margin-left: 4px;
-    padding-left: 3px;
-  }
-  .kube-page-deployment {
-    padding-inline: 5px;
-    font-size: var(--fs-sm);
-  }
 }
 
 .kube-page-yaml[hidden] {

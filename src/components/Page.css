@@ -2,6 +2,7 @@
    never narrower than it (`.main` in App.css, CHAT_MIN), so the columns beside
    it give way by the same rule. */
 .page {
+  --page-tree-width: minmax(200px, 260px);
   position: relative;
   flex: 1;
   min-width: 400px;

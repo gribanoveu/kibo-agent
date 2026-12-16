@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-16 MongoDB and Kubernetes now use the same navigation tree width as the API client.
 - 2026-12-16 Pod logs open at the latest line, separate entries visually and keep your place when you scroll up.
 - 2026-12-16 Scale Kubernetes deployments from their overview, preview the change and review autoscaler warnings before confirming.
 - 2026-12-16 Kubernetes deployments open with rollout details and links to pod logs. Open YAML on demand and switch back to the overview without losing edits.
