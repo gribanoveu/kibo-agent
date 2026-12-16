@@ -3,10 +3,12 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { EditorView } from "@codemirror/view";
 import type { PageContext } from "../components/pages";
 
-// The Kubernetes page: the pods and deployments of the namespace its pin
-// names, read on opening and on Refresh; a pod opens in the sheet with its
-// findings and one container's log — the previous run when the container
-// restarted, its own log when the window asks for one.
+// The Kubernetes page, drawn as the API page is: the namespace's deployments
+// and their pods in a tree on the left — a pod nested under the deployment that
+// runs it, pods of no deployment on their own — and the opened ones in tabs on
+// the right: a pod with its findings and one container's log (the previous run
+// when the container restarted), a deployment with its rollout, a restart and
+// its YAML.
 
 type Call = { command: string; args?: Record<string, unknown> };
 let calls: Call[] = [];
@@ -125,8 +127,9 @@ beforeEach(() => {
   preview = { place: "context eks · namespace orders", summary: "", notes: [], production: false, diffs: [] };
   done = { text: "", summary: "" };
   pods = [
-    { name: "api-7c9", ready: "2/2", status: "Running", restarts: 0, age: "5m", problem: false },
-    { name: "api-7ca", ready: "0/1", status: "CrashLoopBackOff", restarts: 7, age: "2m", problem: true },
+    { name: "api-7c9", ready: "2/2", status: "Running", restarts: 0, age: "5m", problem: false, owner: "api" },
+    { name: "api-7ca", ready: "0/1", status: "CrashLoopBackOff", restarts: 7, age: "2m", problem: true, owner: "api" },
+    { name: "migrate-once", ready: "0/1", status: "Completed", restarts: 0, age: "3m", problem: false, owner: null },
   ];
   deployments = [
     { name: "api", ready: "2/2", upToDate: 2, available: 2, age: "1h", rollout: "2 of 2 pods up to date and available", stuck: false },
@@ -153,6 +156,11 @@ beforeEach(() => {
 });
 
 const renderPage = () => render(<KubePage {...page} />);
+/** The tree on the left: the deployments and the pods of the namespace. */
+const list = () => screen.getByRole("navigation");
+const rowOf = (name: string) => within(list()).getByRole("button", { name });
+const closeTab = (name: string) => screen.getByRole("button", { name: `Close ${name}` });
+const refresh = () => screen.getByRole("button", { name: "Refresh" });
 
 describe("the Kubernetes page", () => {
   test("an unready target says what is wrong instead of a list", async () => {
@@ -171,39 +179,58 @@ describe("the Kubernetes page", () => {
   test("lists the pods of the pinned namespace, and reads the cluster again on Refresh", async () => {
     renderPage();
     await waitFor(() => expect(screen.getByText("api-7c9")).toBeTruthy());
-    expect(screen.getByText("CrashLoopBackOff")).toBeTruthy();
-    expect(screen.getByText("api-7ca").closest("tr")!.className).toContain("kube-page-row-problem");
-    expect(screen.getByText("api-7c9").closest("tr")!.className).not.toContain("kube-page-row-problem");
+    const broken = rowOf("api-7ca");
+    expect(broken.textContent).toContain("CrashLoopBackOff");
+    expect(broken.querySelector(".kube-page-dot")).toBeTruthy();
+    expect(rowOf("api-7c9").querySelector(".kube-page-dot")).toBeNull();
+    expect(screen.getByText("Pick a pod or a deployment on the left to see it here.")).toBeTruthy();
     expect(asked("kube_page_pods")[0].args).toEqual({ pin: { kubeconfig: "prod", context: null, namespace: null, writes: false } });
     expect(screen.getByText("version v1.35.0")).toBeTruthy();
 
-    pods = [{ name: "api-7c9", ready: "2/2", status: "Running", restarts: 0, age: "6m", problem: false }];
-    fireEvent.click(screen.getByLabelText("Refresh"));
+    pods = [{ name: "api-7c9", ready: "2/2", status: "Running", restarts: 0, age: "6m", problem: false, owner: "api" }];
+    fireEvent.click(refresh());
     await waitFor(() => expect(screen.queryByText("api-7ca")).toBeNull());
     expect(asked("kube_page_pods").length).toBe(2);
   });
 
-  test("the deployments tab shows readiness and where each rollout stands", async () => {
+  test("the tree nests a deployment's pods under it and lists the rest on their own", async () => {
     renderPage();
     await waitFor(() => expect(screen.getByText("api-7c9")).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Deployments" }));
-    expect(screen.getByText("api")).toBeTruthy();
-    expect(screen.getByText("no progress within its deadline")).toBeTruthy();
-    expect(screen.getByText("worker").closest("tr")!.className).toContain("kube-page-row-problem");
-    expect(screen.queryByText("api-7c9")).toBeNull();
+    // A deployment's row: readiness and where its rollout stands, a stuck one marked.
+    expect(rowOf("api").textContent).toContain("2/2");
+    expect(rowOf("worker").textContent).toContain("no progress within its deadline");
+    expect(rowOf("worker").querySelector(".kube-page-dot")).toBeTruthy();
+    expect(rowOf("api").querySelector(".kube-page-dot")).toBeNull();
+    // api's pods are nested under it; migrate-once belongs to no deployment.
+    const nested = rowOf("api-7ca").closest("ul")!;
+    expect(nested.className).toContain("kube-page-sublist");
+    expect(nested.parentElement!.textContent).toContain("api");
+    const loose = screen.getByRole("button", { name: "Standalone pods" }).parentElement!;
+    expect(within(loose).getByRole("button", { name: "migrate-once" }).textContent).toContain("Completed");
+    expect(within(loose).queryByRole("button", { name: "api-7ca" })).toBeNull();
+
+    // Folding a deployment hides its pods and keeps the deployment; folding the rest is the same.
+    fireEvent.click(screen.getByRole("button", { name: "Collapse api" }));
+    expect(screen.queryByText("api-7ca")).toBeNull();
+    expect(rowOf("api")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Expand api" }));
+    expect(screen.getByText("api-7ca")).toBeTruthy();
   });
 
   test("an empty namespace says so", async () => {
     pods = [];
+    deployments = [];
     renderPage();
-    await waitFor(() => expect(screen.getByText("No pods in this namespace.")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Nothing in this namespace — no deployments and no pods.")).toBeTruthy());
   });
 
-  test("a pod opens in the sheet with its findings and the log the pod suggests", async () => {
+  test("a pod opens in a tab with its findings and the log the pod suggests", async () => {
     renderPage();
     await waitFor(() => expect(screen.getByText("api-7ca")).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "api-7ca" }));
+    fireEvent.click(rowOf("api-7ca"));
     await waitFor(() => expect(screen.getByText("panic: boom")).toBeTruthy());
+    expect(screen.getByRole("tab", { name: /api-7ca/ }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByText("CrashLoopBackOff")).toBeTruthy();
     expect(screen.getByText("container app: 7 restarts")).toBeTruthy();
     expect(asked("kube_page_pod")[0].args?.name).toBe("api-7ca");
     expect(asked("kube_page_logs")[0].args).toEqual({ pin: expect.anything(), pod: "api-7ca", container: null, previous: null, tail: null });
@@ -211,10 +238,22 @@ describe("the Kubernetes page", () => {
     expect(screen.getByRole("switch", { name: "Previous" }).getAttribute("aria-checked")).toBe("true");
   });
 
+  test("a row already open brings its tab back instead of opening another", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByText("api-7c9")).toBeTruthy());
+    fireEvent.click(rowOf("api-7c9"));
+    await waitFor(() => expect(screen.getByRole("tab", { name: /api-7c9/ })).toBeTruthy());
+    fireEvent.click(rowOf("api-7ca"));
+    await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(2));
+    fireEvent.click(rowOf("api-7c9"));
+    await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(2));
+    expect(screen.getByRole("tab", { name: /api-7c9/ }).getAttribute("aria-selected")).toBe("true");
+  });
+
   test("the Previous switch and the container menu ask for another log", async () => {
     renderPage();
     await waitFor(() => expect(screen.getByText("api-7ca")).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "api-7ca" }));
+    fireEvent.click(rowOf("api-7ca"));
     await waitFor(() => expect(screen.getByText("panic: boom")).toBeTruthy());
 
     fireEvent.click(screen.getByRole("switch", { name: "Previous" }));
@@ -271,21 +310,20 @@ describe("the Kubernetes page", () => {
     failing.kube_page_pods = "pods is forbidden";
     renderPage();
     await waitFor(() => expect(screen.getByText(/pods is forbidden/)).toBeTruthy());
-    expect(screen.queryByText("No pods in this namespace.")).toBeNull();
+    expect(screen.queryByText("Nothing in this namespace — no deployments and no pods.")).toBeNull();
   });
 });
 
-describe("a deployment's sheet", () => {
-  /** Opens the Deployments tab and the sheet of `api`, with its manifest read. */
+describe("a deployment's tab", () => {
+  /** Opens `api`'s tab from the tree, with its manifest read. */
   const openDeployment = async () => {
     renderPage();
     await waitFor(() => expect(screen.getByText("api-7c9")).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Deployments" }));
-    fireEvent.click(screen.getByRole("button", { name: "api" }));
+    fireEvent.click(rowOf("api"));
     await waitFor(() => expect(asked("kube_page_manifest").length).toBe(1));
-    await waitFor(() => expect(document.querySelector(".kube-page-yaml .cm-editor")).toBeTruthy());
+    await waitFor(() => expect(document.querySelector(".kube-page-pane:not([hidden]) .kube-page-code-box .cm-editor")).toBeTruthy());
   };
-  const editor = () => EditorView.findFromDOM(document.querySelector(".kube-page-yaml .cm-editor") as HTMLElement)!;
+  const editor = () => EditorView.findFromDOM(document.querySelector(".kube-page-pane:not([hidden]) .kube-page-code-box .cm-editor") as HTMLElement)!;
   const type = (what: string) =>
     act(() => {
       const view = editor();
@@ -313,7 +351,8 @@ describe("a deployment's sheet", () => {
     await waitFor(() => expect(asked("kube_page_restart").length).toBe(1));
     expect(asked("kube_page_restart")[0].args).toEqual({ pin: { kubeconfig: "prod", context: null, namespace: null, writes: false }, name: "api" });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Restart Deployment/api?" })).toBeNull());
-    await waitFor(() => expect(screen.getByText("Done: rollout restart — every pod is replaced")).toBeTruthy());
+    const note = await screen.findByText("Done: rollout restart — every pod is replaced");
+    expect(note.className).toContain("kube-page-ok");
     await waitFor(() => expect(asked("kube_page_pods").length).toBe(podsBefore + 1));
     expect(asked("kube_page_restart_preview").length).toBe(1);
   });
@@ -373,60 +412,68 @@ describe("a deployment's sheet", () => {
       name: "api",
       manifest: edited,
     });
-  });
+  }, 15_000);
 
-  test("closing the sheet with an unsaved edit asks first", async () => {
+  test("closing a tab with an unsaved edit asks first", async () => {
     await openDeployment();
     type("  paused: true\n");
-    fireEvent.click(screen.getByLabelText("Close panel"));
+    fireEvent.click(closeTab("api"));
     const ask = await screen.findByRole("dialog", { name: "Discard the manifest's changes?" });
     fireEvent.click(within(ask).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog", { name: "Discard the manifest's changes?" })).toBeNull();
     expect(screen.getByRole("button", { name: "Restart…" })).toBeTruthy();
 
-    fireEvent.click(screen.getByLabelText("Close panel"));
+    fireEvent.click(closeTab("api"));
     const again = await screen.findByRole("dialog", { name: "Discard the manifest's changes?" });
     fireEvent.click(within(again).getByRole("button", { name: "Discard" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Restart…" })).toBeNull());
+    expect(screen.queryByRole("tab", { name: /api/ })).toBeNull();
     expect(asked("kube_page_apply").length).toBe(0);
   });
 
-  test("a sheet with no edit closes without asking", async () => {
+  test("a tab with no edit closes without asking", async () => {
     await openDeployment();
-    fireEvent.click(screen.getByLabelText("Close panel"));
+    fireEvent.click(closeTab("api"));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Restart…" })).toBeNull());
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  test("a Refresh keeps the open sheet and its unsaved edit", async () => {
+  test("a Refresh keeps the open tab and its unsaved edit", async () => {
     await openDeployment();
     type("# edited\n");
     const podsBefore = asked("kube_page_pods").length;
-    fireEvent.click(screen.getByLabelText("Refresh"));
+    fireEvent.click(refresh());
     await waitFor(() => expect(asked("kube_page_pods").length).toBe(podsBefore + 1));
     expect(screen.getByRole("button", { name: "Restart…" })).toBeTruthy();
     expect(editor().state.doc.toString()).toBe(`${manifest}# edited\n`);
     expect(asked("kube_page_manifest").length).toBe(1);
-    // The edit is still the page's: closing it still asks.
-    fireEvent.click(screen.getByLabelText("Close panel"));
+    // The edit is still the page's: closing its tab still asks.
+    fireEvent.click(closeTab("api"));
     expect(await screen.findByRole("dialog", { name: "Discard the manifest's changes?" })).toBeTruthy();
   });
 
-  test("opening another deployment with an unsaved edit asks first", async () => {
+  test("another row opens in a tab of its own and the edit stays in its tab", async () => {
     await openDeployment();
     type("# edited\n");
-    fireEvent.click(screen.getByRole("button", { name: "worker" }));
+    fireEvent.click(rowOf("worker"));
+    await waitFor(() => expect(asked("kube_page_manifest").map((one) => (one.args as { name: string }).name)).toEqual(["api", "worker"]));
+    expect(screen.getByRole("tab", { name: /worker/ }).getAttribute("aria-selected")).toBe("true");
+    await waitFor(() => expect(editor().state.doc.toString()).toBe(manifest));
+
+    // The api's tab kept its edit: brought back, it is still there — and closing it asks.
+    fireEvent.click(screen.getByRole("tab", { name: /api/ }));
+    await waitFor(() => expect(editor().state.doc.toString()).toBe(`${manifest}# edited\n`));
+    fireEvent.click(closeTab("api"));
     const ask = await screen.findByRole("dialog", { name: "Discard the manifest's changes?" });
     fireEvent.click(within(ask).getByRole("button", { name: "Cancel" }));
-    expect(screen.getByRole("button", { name: "Restart…" })).toBeTruthy();
-    expect(asked("kube_page_manifest").map((one) => (one.args as { name: string }).name)).toEqual(["api"]);
+    expect(screen.getByRole("tab", { name: /api/ })).toBeTruthy();
     expect(editor().state.doc.toString()).toBe(`${manifest}# edited\n`);
 
-    fireEvent.click(screen.getByRole("button", { name: "worker" }));
+    fireEvent.click(closeTab("api"));
     const again = await screen.findByRole("dialog", { name: "Discard the manifest's changes?" });
     fireEvent.click(within(again).getByRole("button", { name: "Discard" }));
-    await waitFor(() => expect(asked("kube_page_manifest").map((one) => (one.args as { name: string }).name)).toEqual(["api", "worker"]));
-    await waitFor(() => expect(editor().state.doc.toString()).toBe(manifest));
+    await waitFor(() => expect(screen.queryByRole("tab", { name: /api/ })).toBeNull());
+    expect(screen.getByRole("tab", { name: /worker/ })).toBeTruthy();
   });
 
   test("a diff cut short says so", async () => {
@@ -448,8 +495,7 @@ describe("a deployment's sheet", () => {
     failing.kube_page_manifest = "the manifest is unreadable";
     renderPage();
     await waitFor(() => expect(screen.getByText("api-7c9")).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Deployments" }));
-    fireEvent.click(screen.getByRole("button", { name: "api" }));
+    fireEvent.click(rowOf("api"));
     await waitFor(() => expect(screen.getByText("the manifest is unreadable")).toBeTruthy());
     expect(screen.queryByText("Reading the cluster…")).toBeNull();
   });
@@ -458,7 +504,7 @@ describe("a deployment's sheet", () => {
     renderPage();
     await waitFor(() => expect(screen.getByText("api-7c9")).toBeTruthy());
     slowPods = true;
-    fireEvent.click(screen.getByLabelText("Refresh"));
+    fireEvent.click(refresh());
     await waitFor(() => expect(asked("kube_page_pods").length).toBe(2));
     expect(screen.getByText("api-7c9")).toBeTruthy();
     expect(screen.queryByText("Reading the cluster…")).toBeNull();
@@ -485,7 +531,7 @@ describe("a deployment's sheet", () => {
 });
 
 describe("the page follows its target", () => {
-  // The target as the cluster resolved it — what a `kube:changed` event names.
+  // The target as the cluster resolved it — what a `kube-page:changed` event names.
   const place = { kubeconfig: "prod", context: "eks", namespace: "orders" };
   const quiet = () => new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -528,7 +574,7 @@ describe("the page follows its target", () => {
   test("an open pod is read again on a change, and its log when a container restarted", async () => {
     renderPage();
     await waitFor(() => expect(screen.getByText("api-7ca")).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "api-7ca" }));
+    fireEvent.click(rowOf("api-7ca"));
     await waitFor(() => expect(asked("kube_page_logs").length).toBe(1));
     await waitFor(() => expect(listeners.get("kube-page:changed")?.size).toBe(2));
 

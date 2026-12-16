@@ -1,10 +1,11 @@
-import type { ReactNode } from "react";
-import { AudioLines, Database, FolderOpen, Globe, ShipWheel, SquareKanban, Store } from "lucide-react";
+import type { ComponentType, ReactNode } from "react";
+import { AudioLines, Database, FolderOpen, Globe, SquareKanban, Store } from "lucide-react";
 import { ArtifactsPage } from "./ArtifactsPage";
 import { BoardPage } from "./BoardPage";
 import { CatalogPage } from "./CatalogPage";
 import { HttpPage } from "./HttpPage";
 import { KubePage } from "./KubePage";
+import { KubernetesIcon } from "./KubernetesIcon";
 import { MeetingsPage } from "./MeetingsPage";
 import { MongoPage } from "./MongoPage";
 import type { AsideTab } from "../types";
@@ -32,7 +33,7 @@ export type PageDef = {
   label: MessageKey;
   /** The row's tooltip, read on the rail where the label is hidden. */
   title: MessageKey;
-  icon: typeof Store;
+  icon: ComponentType<{ size?: number }>;
   /** The panes' column stays beside the page (MCP, Skills…), in either mode;
       without it the page takes everything right of the sidebar. */
   dock: boolean;
@@ -56,7 +57,7 @@ export const PAGES = [
   { id: "meetings", label: "ui.page.meetings", title: "ui.page.meetings.title", icon: AudioLines, dock: false, feature: "meeting-notes", Component: MeetingsPage },
   { id: "http", label: "ui.page.http", title: "ui.page.http.title", icon: Globe, dock: false, feature: "http-client", Component: HttpPage },
   { id: "mongodb", label: "ui.page.mongodb", title: "ui.page.mongodb.title", icon: Database, dock: false, feature: "mongodb", keep: true, Component: MongoPage },
-  { id: "kubernetes", label: "ui.page.kubernetes", title: "ui.page.kubernetes.title", icon: ShipWheel, dock: false, feature: "kubernetes", Component: KubePage },
+  { id: "kubernetes", label: "ui.page.kubernetes", title: "ui.page.kubernetes.title", icon: KubernetesIcon, dock: false, feature: "kubernetes", Component: KubePage },
   { id: "artifacts", label: "ui.page.artifacts", title: "ui.page.artifacts.title", icon: FolderOpen, dock: false, Component: ArtifactsPage },
 ] as const satisfies readonly PageDef[];
 

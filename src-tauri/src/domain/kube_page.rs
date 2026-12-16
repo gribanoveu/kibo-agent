@@ -28,6 +28,9 @@ pub struct PodRow {
     pub age: String,
     /// Something is wrong with it, as `pod_findings` sees it — the row is marked.
     pub problem: bool,
+    /// The Deployment that runs it, when a ReplicaSet of one does: the page nests the
+    /// pod under it. A pod of its own (a bare pod, a Job's, a StatefulSet's) has none.
+    pub owner: Option<String>,
 }
 
 /// One row of the deployment list.
@@ -53,7 +56,15 @@ pub struct DeploymentRow {
 pub fn fingerprint(pods: &[PodRow], deployments: &[DeploymentRow]) -> String {
     let mut out = String::new();
     for pod in pods {
-        out.push_str(&format!("p:{}|{}|{}|{}|{}\n", pod.name, pod.ready, pod.status, pod.restarts, pod.problem));
+        out.push_str(&format!(
+            "p:{}|{}|{}|{}|{}|{}\n",
+            pod.name,
+            pod.ready,
+            pod.status,
+            pod.restarts,
+            pod.problem,
+            pod.owner.as_deref().unwrap_or("")
+        ));
     }
     for one in deployments {
         out.push_str(&format!(
@@ -334,7 +345,24 @@ pub fn pod_row(pod: &Value, now: DateTime<Utc>) -> PodRow {
         restarts: kube_view::pod_restarts(pod),
         age: created(pod, now),
         problem: !kube_view::pod_findings(pod, now).is_empty(),
+        owner: owner_of(pod),
     }
+}
+
+/// The Deployment whose ReplicaSet runs the pod, when one does: a Deployment's
+/// ReplicaSet is named `<deployment>-<pod-template-hash>`, and the pod carries
+/// that hash as a label. A pod of its own — a bare pod, or one of a Job, a
+/// StatefulSet, a bare ReplicaSet — has no Deployment to nest it under.
+fn owner_of(pod: &Value) -> Option<String> {
+    let owner = pod
+        .pointer("/metadata/ownerReferences")
+        .and_then(Value::as_array)?
+        .iter()
+        .find(|one| one.pointer("/kind").and_then(Value::as_str) == Some("ReplicaSet"))?;
+    let name = owner.pointer("/name").and_then(Value::as_str)?;
+    let hash = pod.pointer("/metadata/labels/pod-template-hash").and_then(Value::as_str)?;
+    let deployment = name.strip_suffix(&format!("-{hash}"))?;
+    (!deployment.is_empty()).then(|| deployment.to_string())
 }
 
 /// The deployment as a row of the list.
@@ -577,7 +605,7 @@ mod tests {
         ]));
         assert_eq!(
             pod_row(&running, now()),
-            PodRow { name: "api-7c9".into(), ready: "1/2".into(), status: "Running".into(), restarts: 3, age: "5m".into(), problem: true }
+            PodRow { name: "api-7c9".into(), ready: "1/2".into(), status: "Running".into(), restarts: 3, age: "5m".into(), problem: true, owner: None }
         );
 
         let crashing = pod("api-7ca", "Running", json!([{"name": "app"}]), json!([
@@ -595,6 +623,29 @@ mod tests {
         ]));
         let row = pod_row(&done, now());
         assert_eq!((row.status.as_str(), row.problem), ("Succeeded", false), "a job that ended well is not a problem");
+    }
+
+    #[test]
+    fn a_pod_of_a_deployment_knows_the_deployment_it_belongs_to() {
+        let mut owned = pod("api-7c9", "Running", json!([{"name": "app"}]), json!([]));
+        owned["metadata"]["labels"] = json!({"pod-template-hash": "7c9d5f"});
+        owned["metadata"]["ownerReferences"] = json!([{"kind": "ReplicaSet", "name": "api-7c9d5f"}]);
+        assert_eq!(pod_row(&owned, now()).owner.as_deref(), Some("api"), "the ReplicaSet's name less the pod's hash");
+
+        let bare = pod("migrate-once", "Succeeded", json!([{"name": "app"}]), json!([]));
+        assert_eq!(pod_row(&bare, now()).owner, None, "a pod of its own nests under no deployment");
+
+        let mut job = pod("migrate-once-abc", "Succeeded", json!([{"name": "app"}]), json!([]));
+        job["metadata"]["ownerReferences"] = json!([{"kind": "Job", "name": "migrate-once"}]);
+        assert_eq!(pod_row(&job, now()).owner, None, "a Job's pod is no deployment's");
+
+        let mut stateless = pod("web-0", "Running", json!([{"name": "app"}]), json!([]));
+        stateless["metadata"]["ownerReferences"] = json!([{"kind": "StatefulSet", "name": "web"}]);
+        assert_eq!(pod_row(&stateless, now()).owner, None, "a StatefulSet's pod is no deployment's");
+
+        let mut hashed = pod("api-7c9", "Running", json!([{"name": "app"}]), json!([]));
+        hashed["metadata"]["ownerReferences"] = json!([{"kind": "ReplicaSet", "name": "api-7c9d5f"}]);
+        assert_eq!(pod_row(&hashed, now()).owner, None, "a ReplicaSet's name without the label's hash names no deployment");
     }
 
     #[test]
@@ -835,7 +886,7 @@ mod tests {
 
     #[test]
     fn the_fingerprint_moves_with_the_lists_and_not_with_time() {
-        let pods = [PodRow { name: "api-1".into(), ready: "1/1".into(), status: "Running".into(), restarts: 0, age: "5m".into(), problem: false }];
+        let pods = [PodRow { name: "api-1".into(), ready: "1/1".into(), status: "Running".into(), restarts: 0, age: "5m".into(), problem: false, owner: Some("api".into()) }];
         let deployments = [DeploymentRow {
             name: "api".into(),
             ready: "1/1".into(),
@@ -862,5 +913,10 @@ mod tests {
         );
         assert_ne!(fingerprint(&pods, &[DeploymentRow { up_to_date: 2, ..deployments[0].clone() }]), base, "a revision is");
         assert_ne!(fingerprint(&pods, &[DeploymentRow { stuck: true, ..deployments[0].clone() }]), base, "a stuck rollout is");
+        assert_ne!(
+            fingerprint(&[PodRow { owner: None, ..pods[0].clone() }], &deployments),
+            base,
+            "a pod that left its deployment is another group on the page"
+        );
     }
 }

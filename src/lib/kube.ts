@@ -145,6 +145,8 @@ export type KubePodRow = {
   age: string;
   /** Something is wrong with it, as `pod_findings` sees it. */
   problem: boolean;
+  /** The Deployment that runs it, when a ReplicaSet of one does — the page nests it there. */
+  owner?: string | null;
 };
 
 /** One row of the page's deployment list — `domain::kube_page::DeploymentRow`. */

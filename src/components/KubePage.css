@@ -1,3 +1,42 @@
+/* The Kubernetes page (KubePage.tsx), drawn as the HTTP page is: the namespace's
+   pods or deployments in the panel on the left, the opened ones in tabs on the
+   right. Its own styles throughout — none borrowed. */
+
+.kube-page-quiet {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+}
+.kube-page-error {
+  margin: 0;
+  color: var(--red);
+  font-size: var(--fs-sm);
+  white-space: pre-wrap;
+}
+.kube-page-ok {
+  margin: 0;
+  color: var(--green);
+  font-size: var(--fs-sm);
+}
+.kube-page-note {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+}
+.kube-page-spacer {
+  flex: 1;
+}
+.kube-page-empty {
+  padding: 24px 4px;
+}
+.kube-page-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--amber);
+}
+
 .kube-page-bar {
   display: flex;
   align-items: center;
@@ -27,136 +66,316 @@
 .kube-page-unreachable {
   color: var(--red);
 }
-.kube-page-kinds {
+
+.kube-page-bar-button {
   display: inline-flex;
-  margin-left: auto;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  overflow: hidden;
-}
-.kube-page-kind {
-  padding: 3px 10px;
-  border: none;
   background: none;
   color: var(--text-dim);
   font-family: inherit;
   font-size: var(--fs-sm);
   cursor: pointer;
 }
-.kube-page-kind + .kube-page-kind {
-  border-left: 1px solid var(--border);
-}
-.kube-page-kind:hover {
+.kube-page-bar-button:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--text);
 }
-.kube-page-kind-on {
-  background: var(--bg-active);
-  color: var(--text);
+.kube-page-bar-button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
-.kube-page-refresh {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 4px;
+.kube-page-icon-button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  padding: 0;
   border: none;
   border-radius: var(--radius-sm);
   background: none;
-  color: var(--text-dim);
+  color: var(--text-faint);
   cursor: pointer;
 }
-.kube-page-refresh:hover:not(:disabled) {
+.kube-page-icon-button:hover {
   background: var(--bg-hover);
   color: var(--text);
 }
-.kube-page-refresh:disabled {
-  opacity: 0.4;
+.kube-page-send {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.kube-page-send:disabled {
+  opacity: 0.6;
   cursor: default;
 }
+
+/* The list beside the open resources, each scrolling on its own. */
 .kube-page-body {
   display: flex;
   flex-direction: column;
-  padding: 0 18px 24px;
+  height: 100%;
+  min-height: 0;
 }
-.kube-page-error {
-  margin: 12px 0 0;
-  color: var(--red);
-  font-size: var(--fs-sm);
-  white-space: pre-wrap;
+.kube-page-body > .kube-page-error {
+  margin-bottom: 12px;
 }
-.kube-page-note {
-  margin: 16px 0 0;
+.kube-page-layout {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 16px;
+  min-height: 0;
+}
+.kube-page-side {
+  align-self: stretch;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel-soft);
+}
+.kube-page-side-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px 6px 6px;
   color: var(--text-faint);
-  font-size: var(--fs-md);
-}
-.kube-page-table {
-  width: 100%;
-  margin-top: 12px;
-  border-collapse: collapse;
-  font-size: var(--fs-md);
-}
-.kube-page-table th {
-  padding: 6px 10px 6px 0;
-  color: var(--text-faint);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  text-align: left;
+  font-size: var(--fs-xs);
+  font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
-.kube-page-table td {
-  padding: 6px 10px 6px 0;
-  border-top: 1px solid var(--border-soft);
-  color: var(--text);
-  white-space: nowrap;
+.kube-page-side-head span {
+  flex: 1;
 }
-.kube-page-row-problem td,
-.kube-page-row-problem .kube-page-open {
-  color: var(--amber);
+.kube-page-side-quiet {
+  padding: 2px 6px 4px;
 }
-.kube-page-row-open td {
-  background: var(--bg-hover);
+.kube-page-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
-.kube-page-open {
-  max-width: 320px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* A node of the tree: the fold at its left and the row beside it; a group's
+   pods are nested under it. */
+.kube-page-node {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+}
+.kube-page-node > .kube-page-row {
+  flex: 1;
+}
+.kube-page-chevron {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 22px;
+  flex: none;
   padding: 0;
   border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.kube-page-chevron:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.kube-page-sublist {
+  margin: 0;
+  padding: 0 0 2px 16px;
+  list-style: none;
+}
+/* The pods no deployment runs: a group of their own, folded as a deployment is. */
+.kube-page-group-row {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+.kube-page-group-row svg {
+  flex: none;
+  color: var(--text-faint);
+}
+/* A row and its two lines: the name, then what the columns said of it. */
+.kube-page-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
   background: none;
   color: var(--text);
   font-family: inherit;
-  font-size: inherit;
+  font-size: var(--fs-md);
   text-align: left;
   cursor: pointer;
 }
-.kube-page-open:hover {
-  color: var(--accent);
+.kube-page-row:hover {
+  background: var(--bg-hover);
 }
-.kube-page-rollout {
-  max-width: 360px;
+.kube-page-row.on {
+  background: var(--bg-active);
+}
+.kube-page-row-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.kube-page-row-name {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--text-dim);
+  white-space: nowrap;
 }
-.kube-page-sheet {
+.kube-page-row-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+}
+
+/* The open resources: their tabs, then the one on screen. */
+.kube-page-main {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  min-width: 0;
+  min-height: 0;
 }
+.kube-page-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  box-shadow: inset 0 -1px 0 var(--border-soft);
+}
+.kube-page-tab {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.kube-page-tab.on {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.kube-page-tab-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 4px 7px 10px;
+  border: none;
+  background: none;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.kube-page-tab.on .kube-page-tab-name,
+.kube-page-tab-name:hover {
+  color: var(--text);
+}
+.kube-page-tab-close {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 4px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.kube-page-tab-close:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.kube-page-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.kube-page-pane[hidden] {
+  display: none;
+}
+.kube-page-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding-top: 12px;
+}
+.kube-page-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 30px;
+}
+.kube-page-title {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.kube-page-status {
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-panel-soft);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.kube-page-status-warn {
+  color: var(--amber);
+}
+
 .kube-page-facts {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 4px 12px;
+  gap: 4px 16px;
   margin: 0;
-  font-size: var(--fs-md);
+  font-size: var(--fs-sm);
 }
 .kube-page-facts dt {
-  color: var(--text-faint);
+  color: var(--text-dim);
 }
 .kube-page-facts dd {
+  min-width: 0;
   margin: 0;
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 .kube-page-findings {
   margin: 0;
@@ -170,6 +389,7 @@
 .kube-page-logbar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .kube-page-previous {
@@ -181,12 +401,12 @@
   cursor: pointer;
 }
 .kube-page-log {
-  min-height: 200px;
-  max-height: 60vh;
+  flex: 1;
+  min-height: 160px;
   margin: 0;
   padding: 10px 12px;
   overflow: auto;
-  border: 1px solid var(--border-soft);
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg-panel-soft);
   color: var(--text);
@@ -196,24 +416,41 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
-.kube-page-actions {
+
+/* The manifest fills what is left, as the API page's body editor does. */
+.kube-page-yaml {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 200px;
+}
+.kube-page-yaml-head {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.kube-page-yaml {
+.kube-page-yaml-label {
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+.kube-page-code-box {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  height: 340px;
-  min-height: 200px;
-  border: 1px solid var(--border-soft);
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg-panel-soft);
-  overflow: hidden;
 }
-.kube-page-yaml .kube-page-note {
+.kube-page-code-box:focus-within {
+  border-color: var(--accent);
+}
+.kube-page-code-box > .kube-page-note {
   margin: 12px;
 }
+
 .kube-page-preview {
   display: flex;
   flex-direction: column;
@@ -236,6 +473,7 @@
   font-size: var(--fs-sm);
 }
 .kube-page-diff .kube-page-log {
+  flex: none;
   min-height: 120px;
   max-height: 40vh;
 }
