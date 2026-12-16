@@ -2,7 +2,7 @@
 
 14 декабря 2026 · [План PR #95](../81-prototype-canvas.md#нарезка) · **CV-0 выполнен**
 
-[Сводный отчёт CV-0…CV-16](prototype-canvas.md)
+[Сводный отчёт CV-0…CV-17](prototype-canvas.md)
 
 [Сценарий проверки](../../scripts/canvas-probe/README.md) прогнан на macOS в собранном
 отладочном приложении Tauri (WebKit/WKWebView) на 12 фреймах React Flow. Ответы получены,
