@@ -686,6 +686,11 @@ describe("a Prototype chat's folder put back", () => {
     expect(sent).toContain("Comment #2 on frame menu, element h1");
     expect(sent).toContain("<h1/>");
     expect(sent).toContain("User comment: Bold");
+    expect(sent).toContain("separate line");
+    expect(result.current.turn.blocks[0]).toMatchObject({ canvasComments: [
+      { number: 1, selector: "nav", frame: "home", comment: "Wider" },
+      { number: 2, selector: "h1", frame: "menu", comment: "Bold" },
+    ] });
     expect(sent).not.toContain("undefined");
     expect(result.current.turn.blocks[0]).toMatchObject({ text: "#1 home · Wider\n#2 menu · Bold", element: "nav, h1" });
   });

@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { CHAT_MIN, PANEL_LIMITS, usePanelSizes } from "../hooks/usePanelSizes";
-import { emptyTurn, type Block } from "../lib/chatTurnReducer";
+import { acceptOutcome, emptyTurn, restoredTurn, type Block } from "../lib/chatTurnReducer";
 
 // A Prototype chat's Preview panel (docs/31-prototype-role.md, P-5): what was
 // presented is read off the transcript, and the panel follows the turn.
@@ -51,7 +51,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { canvasPoint, prototypeCanvas, savePrototypeLayout, assetsNote, edits, pageUrl, pointedOf, pointNote, presentedOf, restoreNote, sizeLabel, versionsOf } = await import("../lib/prototype");
+const { canvasDiscussions, canvasPoint, prototypeCanvas, savePrototypeLayout, assetsNote, edits, pageUrl, pointedOf, pointNote, presentedOf, restoreNote, sizeLabel, versionsOf } = await import("../lib/prototype");
 const { usePrototypePreview } = await import("../hooks/usePrototypePreview");
 const { PrototypePreview } = await import("../components/PrototypePreview");
 const { Transcript } = await import("../components/ChatPanel");
@@ -597,6 +597,99 @@ describe("prototype canvas", () => {
   })) };
   const pick = { kibo: "picked", selector: "#buy", html: "<button>Buy</button>", text: "Buy", source: shared + ":12:5", x: 50, y: 80 };
 
+  test("canvas comments use the working copy from the latest card and a trusted snapshot on older cards", async () => {
+    canvasReply = annotated;
+    const blocks = [page, presented("next", 2, ".kibo-frame-menu")];
+    const { result } = renderHook(() => usePrototypePreview("c", blocks, false));
+    act(() => result.current.openCard(1));
+    expect(result.current.shown).toBe(1);
+    const panel = () => <PrototypePreview preview={result.current} chatId="c" onNotify={() => {}} />;
+    const { container, rerender } = render(panel());
+    const home = await screen.findByTitle("home") as HTMLIFrameElement;
+    const cover = () => home.parentElement!.querySelector(".canvas-cover");
+    fireEvent.click(cover()!);
+    expect(cover()).toBeTruthy();
+    fireEvent.doubleClick(cover()!);
+    expect(cover()).toBeNull();
+    fireEvent.click(container.querySelector(".canvas-pointer")!);
+    fireEvent(window, new MessageEvent("message", { source: home.contentWindow, data: { ...pick, version: 99 } }));
+    const editor = container.querySelector("input")!;
+    fireEvent.change(editor, { target: { value: "New price" } });
+    fireEvent.keyDown(editor, { code: "Enter" });
+    const [point] = result.current.pointed;
+    expect(point.version).toBe(1);
+    expect(pointNote(point)).toContain("saved version 1");
+    expect(pointNote(point)).toContain("only to the working version");
+    rerender(panel());
+    expect(container.querySelector(".canvas-notes")).toBeTruthy();
+    act(() => result.current.openCard(2));
+    expect(result.current.shown).toBeNull();
+    rerender(panel());
+    await screen.findByTitle("home");
+    expect(container.querySelector(".canvas-notes")).toBeNull();
+    act(() => result.current.show(2));
+    expect(result.current.shown).toBe(2);
+  });
+
+  test("canvas comments link only a completed final answer after reloading the saved blocks", () => {
+    const pin = { number: 1, frame: "home", selector: "#buy", comment: "Edit" };
+    const user: Block = { kind: "user", id: "a", text: "", canvasComments: [pin] };
+    const message: Block = { kind: "message", id: "b", round: 1, text: "Checking" };
+    const state = { ...emptyTurn(), blocks: [user, message] };
+    const value = { text: "Checking", truncated: false, todos: [], history: [] };
+    const reply = (turn: { blocks: Block[] }) =>
+      canvasDiscussions(restoredTurn(JSON.parse(JSON.stringify(turn.blocks))).blocks, false)[0].reply;
+    expect(reply(acceptOutcome(state, { status: "done", value }))).toBe("Checking");
+    expect(reply(acceptOutcome(state, { status: "cancelled", value }))).toBeUndefined();
+    expect(reply(acceptOutcome(state, { status: "done", value: { ...value, limitReached: 3 } }))).toBeUndefined();
+    expect(reply(acceptOutcome({ ...state, blocks: [user, message, tool("t", "editFile")] }, { status: "done", value }))).toBeUndefined();
+    expect(reply({ blocks: [user, message, { kind: "notice", id: "f", text: "", code: "ui.chat.turn_failed" }] })).toBeUndefined();
+  });
+
+  test("canvas comments only show real replies from the same turn and distinguish shared answers", () => {
+    const pin = { number: 1, frame: "home", selector: "#buy", comment: "Edit" };
+    const user: Block = { kind: "user", id: "a", text: "", canvasReplyId: "b", canvasComments: [pin, { ...pin, number: 2 }] };
+    const answer: Block = { kind: "message", id: "b", round: 1, text: "#2 — Blue\n#1: Larger" };
+    const later: Block = { kind: "user", id: "c", text: "Next" };
+    expect(canvasDiscussions([user, answer, later], true).map(n => n.reply)).toEqual(["Larger", "Blue"]);
+    const wake: Block = { kind: "notice", id: "wake", code: "ui.chat.wokenProcess", text: "" };
+    expect(canvasDiscussions([user, answer, wake, { ...answer, text: "Other" }], false)[0].reply).toBe("Larger");
+    expect(canvasDiscussions([user, later, answer], false)[0].reply).toBeUndefined();
+    expect(canvasDiscussions([user, answer], true)[0]).toMatchObject({ status: "running", reply: undefined });
+    expect(canvasDiscussions([user, { ...answer, text: "Both done" }], false)[1]).toMatchObject({ shared: true, reply: "Both done" });
+    expect(canvasDiscussions([user, { ...answer, text: "#1 — Done" }], false)[1].reply).toBeUndefined();
+  });
+
+  test("canvas comments open from a trusted pin or the list without entering the frame", async () => {
+    canvasReply = annotated;
+    const pin = { number: 1, frame: "home", selector: "#buy", comment: "Edit" };
+    const blocks: Block[] = [page, { kind: "user", id: "a", text: "", canvasReplyId: "b", canvasComments: [pin] },
+      { kind: "message", id: "b", round: 1, text: "Done" }];
+    const { result } = renderHook(() => usePrototypePreview("c", blocks, false));
+    const { container } = render(<PrototypePreview preview={result.current} chatId="c" onNotify={() => {}} />);
+    const home = await screen.findByTitle("home") as HTMLIFrameElement;
+    const locate = (source: Window, x: number) => fireEvent(window, new MessageEvent("message", {
+      source, data: { kibo: "marker-positions", items: [{ number: 1, x, y: 30 }] },
+    }));
+    locate(window, 20);
+    expect(container.querySelector(".canvas-pin")).toBeNull();
+    locate(home.contentWindow!, Infinity);
+    expect(container.querySelector(".canvas-pin")).toBeNull();
+    locate(home.contentWindow!, 20);
+    const badge = container.querySelector<HTMLElement>(".canvas-pin")!;
+    expect(badge.style.left).toBe("20px");
+    fireEvent.click(badge);
+    expect(screen.getByText("Done")).toBeTruthy();
+    expect(screen.getByText("Edit")).toBeTruthy();
+    expect(container.querySelectorAll(".canvas-cover").length).toBe(2);
+    fireEvent.keyDown(window, { code: "Escape" });
+    expect(screen.queryByText("Done")).toBeNull();
+    fireEvent.click(container.querySelector(".canvas-notes")!);
+    fireEvent.click(container.querySelector(".canvas-pin-toggle")!);
+    expect(container.querySelector(".canvas-pin")).toBeNull();
+    expect(screen.getByText("Done")).toBeTruthy();
+  });
+
   test("canvas comments accept source locations from the sending frame's own modules", () => {
     const point = (source: unknown) => canvasPoint({ ...pick, source }, annotated, "home");
     expect(point(pick.source)).toMatchObject({ frame: "home", source: pick.source, sharedWith: ["menu"] });
@@ -649,7 +742,7 @@ describe("prototype canvas", () => {
     fireEvent.change(editor()!, { target: { value: "Bigger" } });
     fireEvent.keyDown(editor()!, { code: "Enter" });
     expect(result.current.pointed[0]).toMatchObject({ frame: "menu", comment: "Bigger" });
-    fireEvent.click(button);
+    expect(button.getAttribute("aria-pressed")).toBe("true");
     say(home.contentWindow!);
     fireEvent.keyDown(editor()!, { code: "Escape" });
     expect(!!editor()).toBe(false);
@@ -682,7 +775,7 @@ describe("prototype canvas", () => {
     const home = await screen.findByTitle("home");
     const pane = container.querySelector(".react-flow__pane")!;
     const wheel = (target: Element) => fireEvent.wheel(target, { deltaY: 1, clientX: 10, clientY: 20, cancelable: true });
-    fireEvent.click(home.parentElement!.querySelector(".canvas-cover")!);
+    fireEvent.doubleClick(home.parentElement!.querySelector(".canvas-cover")!);
     expect(wheel(home)).toBe(true);
     expect(!!pane.closest(".nowheel")).toBe(false);
     fireEvent.keyDown(window, { code: "Escape" });
@@ -708,7 +801,7 @@ describe("prototype canvas", () => {
     const editor = () => container.querySelector<HTMLInputElement>(".canvas-comment input")!;
     const say = (frame: HTMLIFrameElement, data: unknown = pick) =>
       fireEvent(window, new MessageEvent("message", { source: frame.contentWindow, data }));
-    const enter = (frame: HTMLIFrameElement) => fireEvent.click(frame.parentElement!.querySelector(".canvas-cover")!);
+    const enter = (frame: HTMLIFrameElement) => fireEvent.doubleClick(frame.parentElement!.querySelector(".canvas-cover")!);
     const start = () => { fireEvent.pointerDown(button()); fireEvent.click(button()); };
     const submit = (value: string) => {
       fireEvent.change(editor(), { target: { value } });
@@ -767,7 +860,7 @@ describe("prototype canvas", () => {
     act(() => result.current.show(1));
     rerender(panel());
     await screen.findByTitle("home");
-    expect(!!button()).toBe(false);
+    expect(!!button()).toBe(true);
   });
 
   test("canvas export sends the whole manifest or just the chosen frame of the displayed version", async () => {
@@ -810,6 +903,8 @@ describe("prototype canvas", () => {
     expect(home.getAttribute("src")).toBe("artifact://localhost/c/files/.kibo-frame-home");
     const cover = () => device.querySelector(".canvas-cover")!;
     fireEvent.click(cover());
+    expect(cover()).toBeTruthy();
+    fireEvent.doubleClick(cover());
     expect(cover() === null).toBe(true);
     const escape = (frame: HTMLIFrameElement) => fireEvent(window, new MessageEvent("message", {
       source: frame.contentWindow, data: { kibo: "frame-escape" },
@@ -818,10 +913,10 @@ describe("prototype canvas", () => {
     expect(cover() === null).toBe(true);
     escape(home);
     expect(cover()).toBeTruthy();
-    fireEvent.click(cover());
+    fireEvent.doubleClick(cover());
     fireEvent.keyDown(window, { code: "Escape" });
     expect(cover()).toBeTruthy();
-    fireEvent.click(cover());
+    fireEvent.doubleClick(cover());
     fireEvent.pointerDown(container.querySelector(".react-flow__pane")!);
     expect(cover()).toBeTruthy();
   });
@@ -831,11 +926,11 @@ describe("prototype canvas", () => {
     const { container } = render(<Panel blocks={[page]} />);
     const home = await screen.findByTitle("home") as HTMLIFrameElement;
     await screen.findByTitle("menu");
-    fireEvent.click(home.parentElement!.querySelector(".canvas-cover")!);
+    fireEvent.doubleClick(home.parentElement!.querySelector(".canvas-cover")!);
     await waitFor(() => expect(!!screen.queryByTitle("menu")).toBe(false));
     fireEvent(window, new MessageEvent("message", { source: home.contentWindow, data: { kibo: "frame-escape" } }));
     await waitFor(() => expect(container.querySelectorAll(".canvas-cover").length).toBe(2));
-    fireEvent.click(home.parentElement!.querySelector(".canvas-cover")!);
+    fireEvent.doubleClick(home.parentElement!.querySelector(".canvas-cover")!);
     await waitFor(() => expect(!!screen.queryByTitle("menu")).toBe(false));
     const exit = screen.getByText("Back to canvas (Esc)");
     fireEvent.pointerDown(exit);
@@ -855,7 +950,7 @@ describe("prototype canvas", () => {
       source: frame.contentWindow, data: { kibo: "canvas-pan", active },
     }));
     const overlay = () => container.querySelector(".canvas-pan");
-    fireEvent.click(home.parentElement!.querySelector(".canvas-cover")!);
+    fireEvent.doubleClick(home.parentElement!.querySelector(".canvas-cover")!);
     expect(document.activeElement === home).toBe(true);
     expect(commands.at(-1)).toEqual({ kibo: "canvas-space", enabled: true });
     pan(menu, true);
@@ -1012,7 +1107,7 @@ describe("prototype canvas", () => {
     expect(paths[0].getAttribute("d")).not.toBe(paths[1].getAttribute("d"));
     send(home.contentWindow, "menu");
     expect(container.querySelectorAll(".canvas-cover").length).toBe(2);
-    fireEvent.click(home.parentElement!.querySelector(".canvas-cover")!);
+    fireEvent.doubleClick(home.parentElement!.querySelector(".canvas-cover")!);
     send(menu.contentWindow, "menu");
     expect(home.hasAttribute("inert")).toBe(false);
     send(home.contentWindow, { id: "menu" });
@@ -1032,7 +1127,7 @@ describe("prototype canvas", () => {
     render(<Panel blocks={[focused]} />);
     const home = await screen.findByTitle("home") as HTMLIFrameElement;
     await waitFor(() => expect(!!screen.queryByTitle("menu")).toBe(false));
-    fireEvent.click(home.parentElement!.querySelector(".canvas-cover")!);
+    fireEvent.doubleClick(home.parentElement!.querySelector(".canvas-cover")!);
     send(home.contentWindow, "menu");
     await waitFor(() => expect(screen.queryByTitle("menu")?.hasAttribute("inert")).toBe(false));
   });
@@ -1137,7 +1232,7 @@ describe("prototype canvas", () => {
     await screen.findAllByTitle("Next slide");
     expect((screen.getByTitle(playTitle) as HTMLButtonElement).disabled).toBe(false);
     const home = screen.getByTitle("home") as HTMLIFrameElement;
-    fireEvent.click(home.parentElement!.querySelector(".canvas-cover")!);
+    fireEvent.doubleClick(home.parentElement!.querySelector(".canvas-cover")!);
     send(home.contentWindow, "menu");
     expect(home.hasAttribute("inert")).toBe(false);
   });
@@ -1270,7 +1365,7 @@ describe("prototype canvas", () => {
     canvasReply = deck;
     const { container, rerender } = render(<Panel blocks={[page]} />);
     const home = await screen.findByTitle("home");
-    fireEvent.click(home.parentElement!.querySelector(".canvas-cover")!);
+    fireEvent.doubleClick(home.parentElement!.querySelector(".canvas-cover")!);
     const focused = tool("new", "present", { result: { result: "presented", version: 2,
       path: ".kibo-frame-menu", title: "Menu", focus: "menu" } });
     rerender(<Panel blocks={[page, focused]} />);
@@ -1285,7 +1380,7 @@ describe("prototype canvas", () => {
     const { container } = render(<Panel blocks={[page]} />);
     const host = container.querySelector(".canvas-player") as HTMLElement;
     const menu = await screen.findByTitle("menu") as HTMLIFrameElement;
-    fireEvent.click(menu.parentElement!.querySelector(".canvas-cover")!);
+    fireEvent.doubleClick(menu.parentElement!.querySelector(".canvas-cover")!);
     expect(document.activeElement === menu).toBe(true);
     expect(container.querySelector(".canvas-toolbar .canvas-slides span")?.textContent).toBe("2 / 2");
     await fullscreen(host, async () => {

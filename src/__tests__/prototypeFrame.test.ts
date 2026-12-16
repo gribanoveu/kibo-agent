@@ -122,9 +122,15 @@ test("Escape exits either kind of frame unless the pointer or a control consumed
   }
 });
 
-test("canvas comments follow the target, survive remount and remove badges on send", () => {
+test("canvas comments follow the target, survive remount and stop reporting when cleared", () => {
   const events = document.createElement("section");
-  const parent = window;
+  let locations: { number: number; x: number; y: number }[] = [];
+  let reports = 0;
+  const parent = { postMessage: (data: { kibo: string; items: typeof locations }) => {
+    expect(data.kibo).toBe("marker-positions");
+    locations = data.items;
+    reports++;
+  } } as unknown as Window;
   let paint = () => {};
   let cancelled = 0;
   connectFrame({
@@ -136,7 +142,6 @@ test("canvas comments follow the target, survive remount and remove badges on se
   const items = [1, 2].map(number => ({ number, selector: "#buy" }));
   const sync = (source: Window | null, list = items) => events.dispatchEvent(
     new MessageEvent("message", { source, data: { kibo: "markers", items: list } }));
-  const badges = () => [...document.documentElement.querySelectorAll<HTMLElement>(":scope > span[aria-hidden]")];
   const target = document.createElement("button");
   target.id = "buy";
   let top = 100;
@@ -144,32 +149,30 @@ test("canvas comments follow the target, survive remount and remove badges on se
   target.getBoundingClientRect = () => rect ?? new DOMRect(30, top, 150, 40);
   try {
     sync(null);
-    expect(badges()).toHaveLength(0);
+    expect(reports).toBe(0);
     sync(parent);
-    expect(badges().map(el => el.textContent)).toEqual(["1", "2"]);
-    expect(badges()[0].style.display).toBe("none");
+    expect(locations).toEqual([]);
     document.body.appendChild(target);
     paint();
-    expect(badges()[0].style.display).toBe("block");
-    expect(badges().map(el => el.style.left)).toEqual(["152px", "120px"]);
-    expect(badges()[0].style.top).toBe("88px");
+    expect(locations).toEqual([{ number: 1, x: 152, y: 88 }, { number: 2, x: 120, y: 88 }]);
+    paint();
+    expect(reports).toBe(2);
     top = 40;
     paint();
-    expect(badges()[0].style.top).toBe("28px");
+    expect(locations[0].y).toBe(28);
     top = -90;
     paint();
-    expect(badges()[0].style.display).toBe("none");
+    expect(locations).toEqual([]);
     rect = new DOMRect(8, 50, 20, 20);
     paint();
-    expect(badges().map(el => el.style.left)).toEqual(["34px", "2px"]);
+    expect(locations.map(el => el.x)).toEqual([34, 2]);
     rect = new DOMRect(8, 50, 0, 0);
     paint();
-    expect(badges()[0].style.display).toBe("none");
+    expect(locations).toEqual([]);
     rect = new DOMRect(0, 0, 0, 0);
     paint();
-    expect(badges()[0].style.display).toBe("none");
+    expect(locations).toEqual([]);
     sync(parent, []);
-    expect(badges()).toHaveLength(0);
     expect(cancelled).toBe(3);
   } finally {
     sync(parent, []);

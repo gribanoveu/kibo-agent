@@ -467,7 +467,7 @@ export function usePlainChat(
     const session = active.current;
     const trimmed = text.trim();
     const images = attached.map((one) => one.image);
-    const comments = pointed.flatMap((point, index) => point.comment ? [`#${index + 1} ${point.frame} · ${point.comment}`] : []);
+    const comments = pointed.flatMap((point, index) => point.comment ? [`#${index + 1} ${point.frame}${point.version ? ` (${t("ui.proto.version.n", { version: point.version })})` : ""} · ${point.comment}`] : []);
     if (session.turn.status === "running" || session.turn.status === "awaitingApproval" || session.compacting || session.savingAssets || (!trimmed && !comments.length && images.length === 0)) return;
     const id = session.key;
     const isNew = session.chatId === null;
@@ -490,10 +490,15 @@ export function usePlainChat(
     }
     if (sessions.current.get(id) !== session) return;
     const notes = [...pointed.map(pointNote), restoreNote(before.blocks), assetsNote(kept)].filter((note): note is string => !!note);
+    const pins = pointed.flatMap((point, index) => point.frame && point.comment ? [{
+      frame: point.frame, selector: point.anchor ?? point.selector, version: point.version,
+      comment: point.comment, number: index + 1,
+    }] : []);
+    if (pins.length) notes.push("For each numbered canvas comment, include a separate line in your final answer starting with #N — followed by what you changed or why you could not.");
     const sent = notes.length > 0 ? [trimmed, ...notes].filter(Boolean).join("\n\n") : undefined;
     const visible = [trimmed, ...comments].filter(Boolean).join("\n");
     const selectors = pointed.map(point => point.selector).join(", ");
-    const asked = appendUserMessage(before, visible, Date.now(), sent, images, selectors);
+    const asked = appendUserMessage(before, visible, Date.now(), sent, images, selectors, pins);
     const seen = role === "prototype" && !sees ? [] : images;
     session.history = [...session.history, { role: "user", content: sent ?? trimmed, ...(seen.length > 0 && { images: seen }) }];
     session.unsaved = true;

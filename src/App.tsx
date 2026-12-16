@@ -136,7 +136,8 @@ export default function App() {
   // The global choice goes to the chat hooks: its pair is what a new chat's
   // first save stamps.
   const plain = usePlainChat(kube.active?.name ?? null, llm.models.current, !agentMode && !onPage, providerModels, features.isOn);
-  const prototypePreview = usePrototypePreview(plain.chatId, plain.role === "prototype" ? plain.turn.blocks : null, plain.turn.status === "running");
+  const prototypePreview = usePrototypePreview(plain.chatId, plain.role === "prototype" ? plain.turn.blocks : null,
+    plain.turn.status === "running" || plain.turn.status === "awaitingApproval");
   // Held here, not in the Changes pane: closing the pane, or moving it to the
   // other dock, would otherwise throw away a message half written. A different
   // folder is a different repository, and starts empty.
@@ -710,7 +711,7 @@ export default function App() {
                   available: prototypePreview.available,
                   open: previewShown,
                   onToggle: prototypePreview.toggle,
-                  onOpenVersion: prototypePreview.show,
+                  onOpenVersion: prototypePreview.openCard,
                   fix: prototypePreview.fix,
                   pointed: prototypePreview.pointed,
                   onUnpoint: prototypePreview.unpoint,

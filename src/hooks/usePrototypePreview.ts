@@ -5,6 +5,7 @@ import { errorText } from "../lib/i18n";
 import {
   addPrototypeAsset,
   canvasActivity,
+  canvasDiscussions,
   edits,
   pageUrl,
   prototypeAssets,
@@ -28,6 +29,7 @@ import {
  */
 export function usePrototypePreview(chatId: string | null, blocks: Block[] | null, running: boolean) {
   const versions = useMemo(() => (blocks ? versionsOf(blocks) : []), [blocks]);
+  const discussions = useMemo(() => canvasDiscussions(blocks ?? [], running), [blocks, running]);
   const changed = useMemo(() => (blocks ? edits(blocks) : 0), [blocks]);
   const activity = useMemo(() => canvasActivity(blocks ?? []), [blocks]);
   const [open, setOpen] = useState(false);
@@ -109,6 +111,11 @@ export function usePrototypePreview(chatId: string | null, blocks: Block[] | nul
     // Steady across renders: a row of a Prototype chat is memoised by its props,
     // and `App` renders again on every delta of a turn.
     show: showVersion,
+    discussions,
+    openCard: useCallback((version: number) => {
+      const current = version === latest?.version && /^\.kibo-frame-[a-zA-Z0-9_-]+$/.test(latest.path);
+      showVersion(current ? null : version);
+    }, [latest?.version, latest?.path, showVersion]),
     close: () => {
       setOpen(false);
       setExpanded(false);

@@ -1,7 +1,7 @@
 import { bindSlide } from "../../src-tauri/src/infra/prototype_export/player.js";
 import { useEffect, useRef, useState, type PointerEvent, type Ref, type RefObject, type ReactNode } from "react";
 import { Background, MarkerType, Position, type Edge, MiniMap, Panel, ReactFlow, useReactFlow, type Node, type NodeProps, type ReactFlowInstance } from "@xyflow/react";
-import { ArrowLeft, Download, ChevronLeft, ChevronRight, Play, X, BatteryFull, GripHorizontal, Minus, Plus, Scan, Signal, Wifi, Wrench } from "lucide-react";
+import { ArrowLeft, Download, ChevronLeft, ChevronRight, Play, X, BatteryFull, GripHorizontal, MessagesSquare, Minus, Plus, Scan, Signal, Wifi, Wrench } from "lucide-react";
 import type { usePrototypeCanvas } from "../hooks/usePrototypeCanvas";
 import type { PrototypePreview } from "../hooks/usePrototypePreview";
 import { pageUrl, type PrototypeCanvas as Canvas } from "../lib/prototype";
@@ -121,16 +121,33 @@ function Screen({ id, data, positionAbsoluteX, positionAbsoluteY }: NodeProps<Fr
       frame.contentWindow?.postMessage({ kibo: "pick-stop" }, "*");
     };
   }, [board.frames, id, redraw, picking, live]);
+  // Only geometry crosses back from the sandbox. Keep comments and replies in the host.
+  const notes = board.hidePins ? [] : board.notes;
+  const markers = JSON.stringify(notes.flatMap(({ frame, selector }, index) => frame === id ? [{ selector, number: index + 1 }] : []));
+  const [positions, setPositions] = useState<{ number: number; x: number; y: number }[]>([]);
   useEffect(() => {
     const frame = board.frames.current.get(id);
-    if (!frame || !board.pointed) return;
-    const items = board.pointed.flatMap((point, index) =>
-      point.frame === id ? [{ selector: point.anchor ?? point.selector, number: index + 1 }] : []);
-    const sync = () => frame.contentWindow?.postMessage({ kibo: "markers", items }, "*");
+    if (!frame) return;
+    const items = JSON.parse(markers);
+    const sync = () => {
+      setPositions([]);
+      frame.contentWindow?.postMessage({ kibo: "markers", items }, "*");
+    };
+    const locate = (event: MessageEvent) => {
+      if (!event.source || event.source !== frame.contentWindow || event.data?.kibo !== "marker-positions") return;
+      const coords = event.data.items;
+      if (!Array.isArray(coords) || coords.length > items.length) return;
+      setPositions(coords.filter(p => Number.isInteger(p?.number) && p.number > 0 && items.some((item: { number: number }) => item.number === p.number) &&
+        Number.isFinite(p.x) && Number.isFinite(p.y)));
+    };
+    window.addEventListener("message", locate);
     sync();
     frame.addEventListener("load", sync);
-    return () => frame.removeEventListener("load", sync);
-  }, [board.frames, board.pointed, id, redraw]);
+    return () => {
+      window.removeEventListener("message", locate);
+      frame.removeEventListener("load", sync);
+    };
+  }, [board.frames, markers, id, redraw]);
   const drag = useRef<{ x: number; y: number; left: number; top: number; pointer: number } | null>(null);
   const start = (e: PointerEvent) => {
     if (e.button !== 0 || !e.isPrimary) return;
@@ -181,8 +198,17 @@ function Screen({ id, data, positionAbsoluteX, positionAbsoluteY }: NodeProps<Fr
       <Device kind={kind} frame={frame} url={url} redraw={redraw} live={live || picking}
         frameRef={el => { if (el) board.frames.current.set(id, el); else board.frames.current.delete(id); }}>
         {!live && !picking && <div className="canvas-cover" title={t("ui.proto.canvas.enter")}
-          onClick={() => board.navigate(id)} />}
+          onClick={() => board.select(id)} onDoubleClick={() => board.navigate(id)} />}
         {live && board.pan && <div className="canvas-cover canvas-pan" onMouseDownCapture={e => e.preventDefault()} />}
+        {!board.pan && positions.map(({ number, x, y }) => {
+          const note = notes[number - 1];
+          return note && <button className="canvas-pin nopan" key={note.id} title={note.comment}
+            style={{ left: x, top: y }} onClick={e => {
+              const area = e.currentTarget.closest(".prototype-canvas")!.getBoundingClientRect();
+              const pin = e.currentTarget.getBoundingClientRect();
+              board.showNotes({ id: note.id, left: pin.right - area.left + 6, top: pin.top - area.top });
+            }}>{note.number}</button>;
+        })}
       </Device>
     </div>
   );
@@ -361,7 +387,7 @@ function Comment({ board, preview }: Pick<Props, "board" | "preview">) {
           const comment = e.currentTarget.value.trim();
           if (!comment) return;
           preview.point({ ...draft.point, comment });
-          board.setDraft(undefined);
+          board.togglePointer();
         }} />
       <button className="iconbtn" title={t("ui.common.cancel")} onClick={() => board.setDraft(undefined)}>
         <X size={14} />
@@ -427,6 +453,10 @@ export function PrototypeCanvas({ chatId, preview, board, saveFrame, pointerButt
               <button className="iconbtn" disabled={!flow} title={t("ui.diagram.zoom_in")} onClick={() => flow?.zoomIn()}><Plus size={14} /></button>
               <button className="iconbtn" disabled={!flow} title={t("ui.proto.canvas.fit")} onClick={board.overview}><Scan size={14} /></button>
               {pointerButton}
+              {!!board.notes.length && <button className="iconbtn canvas-notes" title={t("ui.proto.notes")}
+                onClick={() => board.showNotes(board.opened ? undefined : { left: 12, top: 12 })}>
+                <MessagesSquare size={14} />
+              </button>}
               {kind === "deck" && canvas ? (
                 <>
                   <SlideControls index={board.slideIndex} count={nodes.length} step={direction => {
@@ -441,6 +471,24 @@ export function PrototypeCanvas({ chatId, preview, board, saveFrame, pointerButt
             </Panel>
           </ReactFlow>
         )}
+        {board.opened && <div className="canvas-comment canvas-discussion"
+          style={{ left: `clamp(0px, ${board.opened.left}px, 100% - 300px)`, top: `clamp(0px, ${board.opened.top}px, 100% - min(280px, 100%))` }}>
+          <button className="iconbtn" title={t("ui.common.cancel")} onClick={() => board.showNotes()}><X size={14} /></button>
+          <button className="canvas-pin-toggle" onClick={() => board.setHidePins(!board.hidePins)}>
+            {board.hidePins ? t("ui.proto.notes.show") : t("ui.proto.notes.hide")}
+          </button>
+          {board.notes.filter(note => !board.opened?.id || note.id === board.opened.id).map(note => (
+            <article key={note.id}>
+              <b>#{note.number} {note.frame}</b>
+              <p>{note.comment}</p>
+              {note.reply ? <>
+                <b>{note.shared ? t("ui.proto.notes.shared") : t("ui.proto.notes.reply")}</b>
+                <p>{note.reply}</p>
+              </> : <small>{note.status === "running" ? t("ui.proto.notes.running") :
+                note.status === "draft" ? t("ui.proto.notes.draft") : t("ui.proto.notes.sent")}</small>}
+            </article>
+          ))}
+        </div>}
         {board.draft && <Comment board={board} preview={preview} />}
       </div>
       {kind === "deck" && nodes.length > 1 && <SlideStrip nodes={nodes} index={board.slideIndex} />}

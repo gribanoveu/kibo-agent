@@ -1,7 +1,7 @@
 import { t } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { requireBackend } from "./backend";
-import type { Block } from "./chatTurnReducer";
+import { opensTurn, type Block, type CanvasComment } from "./chatTurnReducer";
 import type { ImagePart } from "./images";
 import { windowsFrame } from "./window";
 
@@ -139,12 +139,51 @@ export async function exportPrototype(chatId: string, version: number | null, pa
 }
 
 /** An element the user pointed at on a page in the preview, to ask for a change to it alone. */
+export type Discussion = CanvasComment & {
+  id: string;
+  status: "draft" | "running" | "sent";
+  reply?: string;
+  shared?: boolean;
+};
+
+// Walk one turn at a time. Never attach a later turn's answer to an older pin.
+export function canvasDiscussions(blocks: Block[], running: boolean): Discussion[] {
+  const result: Discussion[] = [];
+  let message: Extract<Block, { kind: "message" }> | undefined;
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const block = blocks[i];
+    if (block.kind === "message" && !message && !running) message = block;
+    if (!opensTurn(block)) continue;
+    const pins = block.kind === "user" ? block.canvasComments ?? [] : [];
+    if (block.kind === "user" && pins.length) {
+      const answer = message && block.canvasReplyId === message.id ? message.text.trim() : "";
+      const replies = new Map<number, string>();
+      for (const line of answer.split("\n")) {
+        const match = /^\s*#(\d+)\s*(?:—|:|-)\s*(.+)/.exec(line);
+        if (match) replies.set(Number(match[1]), match[2]);
+      }
+      for (const pin of pins) {
+        const specific = replies.get(pin.number);
+        result.push({
+          ...pin, id: block.id + "/" + pin.number, status: running ? "running" : "sent",
+          reply: specific ?? (replies.size ? undefined : answer || undefined),
+          shared: !replies.size && pins.length > 1,
+        });
+      }
+    }
+    running = false;
+    message = undefined;
+  }
+  return result;
+}
+
 export type Pointed = {
   page: string;
   selector: string;
   html: string;
   text: string;
   frame?: string;
+  version?: number;
   anchor?: string;
   source?: string;
   sharedWith?: string[];
@@ -192,6 +231,7 @@ export function pointNote(pointed: Pointed, index = 0): string {
   if (pointed.frame) {
     return [
       `[Comment #${index + 1} on frame ${pointed.frame}, element ${pointed.selector}`,
+      pointed.version && `Reference from saved version ${pointed.version}. Source and selector are historical. Inspect the current files and apply the requested change only to the working version. Do not restore or edit the snapshot.`,
       pointed.source && `Source: ${pointed.source}`,
       pointed.sharedWith?.length && `Shared component: edits may also affect frames ${pointed.sharedWith.join(", ")}. Tell the user about this.`,
       "Rendered HTML:",

@@ -86,14 +86,14 @@ function PreviewPanel({ preview, chatId, onNotify, onRestore, canvas }: Props & 
   ];
   const value = preview.shown === null ? NOW : `${preview.shown}`;
 
-  // On the folder as it is only: an element of an older version may be gone from it.
+  // Legacy HTML supports picking only in the working folder. Canvas snapshots carry their version.
   const pointer = () => {
     if (canvas) return canvas.togglePointer();
     frame.current?.contentWindow?.postMessage({ kibo: picking ? "pick-stop" : "pick" }, "*");
     setPicking(!picking);
   };
 
-  const pointerButton = preview.shown === null && (
+  const pointerButton = (canvas || preview.shown === null) && (
     <button
       type="button"
       className={`iconbtn canvas-pointer${picking ? " on" : ""}`}

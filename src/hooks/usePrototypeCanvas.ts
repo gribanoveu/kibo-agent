@@ -1,7 +1,7 @@
 import { usePrototypePlayer } from "./usePrototypePlayer";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorText, t } from "../lib/i18n";
-import { canvasPoint, type Pointed, prototypeCanvas, savePrototypeLayout, slideStep, type CanvasLayout, type PrototypeCanvas } from "../lib/prototype";
+import { canvasPoint, type Discussion, type Pointed, prototypeCanvas, savePrototypeLayout, slideStep, type CanvasLayout, type PrototypeCanvas } from "../lib/prototype";
 import type { PrototypePreview } from "./usePrototypePreview";
 import { matches } from "../lib/shortcuts";
 
@@ -24,6 +24,18 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
   const [moved, setMoved] = useState<CanvasLayout>({});
   const confirmed = useRef(new Map<string, CanvasLayout[string]>());
   const { shown, key, page } = preview;
+  const [hidePins, setHidePins] = useState(false);
+  const [opened, openNote] = useState<{ id?: string; left: number; top: number }>();
+  const notes = useMemo(() => {
+    const drafts: Discussion[] = preview.pointed.flatMap((point, index) => point.frame && point.comment ? [{
+      id: "draft/" + index, number: index + 1, status: "draft" as const, frame: point.frame,
+      selector: point.anchor ?? point.selector, comment: point.comment, version: point.version,
+    }] : []);
+    return [...drafts, ...preview.discussions].filter(note => (note.version ?? null) === shown);
+  }, [preview.pointed, preview.discussions, shown]);
+  useEffect(() => {
+    openNote(old => old?.id?.startsWith("draft/") ? undefined : old);
+  }, [preview.pointed]);
   const path = page?.path;
   const title = page?.title;
   const frames = useRef(new Map<string, HTMLIFrameElement>());
@@ -63,6 +75,7 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
   useEffect(() => {
     setPicking(false);
     setPan(false);
+    openNote(undefined);
     setDraft(undefined);
   }, [inside, redraw, revision, player.active]);
 
@@ -87,7 +100,7 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
       const [id] = sender;
       const data = event.data;
       const live = id === inside && !player.active;
-      if (picking && (inside === null || id === inside) && !player.active && canvas && shown === null && data?.kibo !== "page-error") {
+      if (picking && (inside === null || id === inside) && !player.active && canvas && data?.kibo !== "page-error") {
         if (data?.kibo === "pick-cancelled") setPicking(false);
         if (data?.kibo !== "picked") return;
         const point = canvasPoint(data, canvas, id);
@@ -99,6 +112,7 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
         const left = rect.left - area.left + data.x * rect.width / (frame.clientWidth || 1);
         const top = rect.top - area.top + data.y * rect.height / (frame.clientHeight || 1);
         setPicking(false);
+        if (shown !== null) point.version = shown;
         setDraft({ point, left, top, revision: version });
         return;
       }
@@ -128,10 +142,11 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
       }
     };
     const close = (e: KeyboardEvent) => {
-      if ((inside || picking || draft) && matches(e, "close")) {
+      if ((inside || picking || draft || opened) && matches(e, "close")) {
         e.preventDefault();
         e.stopPropagation();
-        if (draft) setDraft(undefined);
+        if (opened) openNote(undefined);
+        else if (draft) setDraft(undefined);
         else if (picking) setPicking(false);
         else overview();
       }
@@ -141,9 +156,10 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
     };
     const blur = () => setPan(false);
     const outside = (e: PointerEvent) => {
-      if (e.target instanceof Element && e.target.closest(".canvas-comment, .canvas-pointer, .canvas-pan")) return;
+      if (e.target instanceof Element && e.target.closest(".canvas-comment, .canvas-pointer, .canvas-pan, .canvas-pin, .canvas-notes")) return;
       setPicking(false);
       setDraft(undefined);
+      openNote(undefined);
       // Keep the exit button mounted until its click can fit all frames.
       if (!(e.target instanceof Element && e.target.closest(".canvas-exit"))) enter(null);
     };
@@ -159,7 +175,7 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
       window.removeEventListener("keydown", close, true);
       window.removeEventListener("pointerdown", outside, true);
     };
-  }, [inside, canvas, player.active, player.first, navigate, overview, picking, draft, shown]);
+  }, [inside, canvas, player.active, player.first, navigate, overview, picking, draft, shown, opened]);
 
   useEffect(() => setRuntime([]), [redraw]);
 
@@ -186,8 +202,13 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
   const slideIndex = canvas?.kind === "deck"
     ? Math.max(0, canvas.frames.findIndex(frame => frame.id === (inside ?? selected ?? page?.focus))) : 0;
   return {
-    slideIndex, overview, pan, picking, draft, setDraft, pointed: shown === null ? preview.pointed : undefined,
-    togglePointer: () => { setDraft(undefined); setPicking(!picking); },
+    slideIndex, overview, pan, picking, draft, setDraft, notes, opened, hidePins, setHidePins,
+    showNotes: (location?: typeof opened) => {
+      setPicking(false);
+      setDraft(undefined);
+      openNote(location);
+    },
+    togglePointer: () => { openNote(undefined); setDraft(undefined); setPicking(!picking); },
     canvas, player, navigation, navigate, redraw, frames, inside, enter, selected, select, dragging, setDragging, moved, move,
     errors: [...(missing ? [missing] : []), ...(failure ? [failure] : []), ...(canvas?.errors ?? []), ...runtime.map(error => error.message)],
   };

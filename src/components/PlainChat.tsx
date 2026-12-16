@@ -182,7 +182,7 @@ export function PlainChat({
   };
   // Pointed at in the preview: the message box is where the request about it is written.
   useEffect(() => {
-    if (pointed?.length) input.current?.focus();
+    if (pointed?.length && !pointed[pointed.length - 1].frame) input.current?.focus();
   }, [pointed]);
   useT();
   const role = chat.roles.find((r) => r.id === chat.role);
@@ -394,7 +394,7 @@ export function PlainChat({
               <div key={index} className="plain-pointed" title={point.comment || point.text || point.selector}>
                 <MousePointerClick size={12} />
                 <code className="plain-pointed-selector">
-                  {point.frame ? `#${index + 1} ${point.frame} · ${point.comment}` : point.selector}
+                  {point.frame ? `#${index + 1} ${point.frame}${point.version ? ` (${t("ui.proto.version.n", { version: point.version })})` : ""} · ${point.comment}` : point.selector}
                 </code>
                 <button type="button" className="plain-pointed-drop" title={t("ui.plain.element.drop")} onClick={() => pages?.onUnpoint([point])}>
                   <X size={12} />

@@ -95,20 +95,14 @@ function showMarkers(frame, items) {
   const doc = frame.document;
   const counts = new Map();
   for (const { selector } of items) counts.set(selector, (counts.get(selector) || 0) + 1);
-  const marks = items.map(({ selector, number }) => {
-    const badge = doc.createElement("span");
-    badge.setAttribute("aria-hidden", "true");
-    badge.textContent = String(number);
-    badge.style.cssText = "all:initial;position:fixed;pointer-events:none;z-index:2147483647;border-radius:50%;background:#2563eb;color:white;font:bold 16px/28px system-ui;text-align:center;min-width:28px;box-shadow:0 0 0 2px white";
-    doc.documentElement.appendChild(badge);
-    badge.style.display = "none";
-    return { badge, selector };
-  });
+  const marks = items.map(item => ({ ...item }));
+  let previous;
   let animation;
   const update = () => {
+    const locations = [];
     const stacked = new Map();
     for (const mark of marks) {
-      const { badge, selector } = mark;
+      const { number, selector } = mark;
       if (!mark.target?.isConnected) {
         try {
           mark.target = doc.querySelector(selector);
@@ -119,26 +113,27 @@ function showMarkers(frame, items) {
       }
       const rect = mark.target?.getBoundingClientRect();
       const visible = rect && rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.right > 0 && rect.top < frame.innerHeight && rect.left < frame.innerWidth;
-      const display = visible ? "block" : "none";
-      if (badge.style.display !== display) badge.style.display = display;
       if (!visible) continue;
       const offset = stacked.get(selector) || 0;
       stacked.set(selector, offset + 1);
       const columns = Math.max(1, Math.floor(frame.innerWidth / 32));
       const span = (Math.min(counts.get(selector), columns) - 1) * 32;
       const right = Math.min(Math.max(rect.right - 28, span + 2), frame.innerWidth - 30);
-      const left = Math.max(2, right - (offset % columns) * 32) + "px";
+      const left = Math.max(2, right - (offset % columns) * 32);
       const row = Math.floor(offset / columns);
       const rows = Math.ceil(counts.get(selector) / columns);
-      const top = Math.max(2, Math.min(rect.top - 12, frame.innerHeight - rows * 32 + 2)) + row * 32 + "px";
-      if (badge.style.left !== left) badge.style.left = left;
-      if (badge.style.top !== top) badge.style.top = top;
+      const top = Math.max(2, Math.min(rect.top - 12, frame.innerHeight - rows * 32 + 2)) + row * 32;
+      locations.push({ number, x: left, y: top });
+    }
+    const signature = JSON.stringify(locations);
+    if (signature !== previous) {
+      previous = signature;
+      frame.parent.postMessage({ kibo: "marker-positions", items: locations }, "*");
     }
     animation = frame.requestAnimationFrame(update);
   };
   update();
   clearMarkers = () => {
     frame.cancelAnimationFrame(animation);
-    for (const { badge } of marks) badge.remove();
   };
 }
