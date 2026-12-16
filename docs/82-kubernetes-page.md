@@ -1,6 +1,6 @@
 # Страница Kubernetes: поды, деплойменты, логи, перезапуск и правка YAML
 
-План, предложен 2026-12-16. Страница в окне для того, что в Kubernetes нужно каждый день:
+План, KP-1 сделан (2026-12-16). Страница в окне для того, что в Kubernetes нужно каждый день:
 посмотреть поды и деплойменты в выбранном namespace, открыть логи пода, перезапустить
 деплоймент, поправить его YAML и сохранить так, чтобы он передеплоился. Строится целиком
 на инфраструктуре режима Kubernetes (`docs/21-kubernetes-mode.md`): клиент, чтение, запись
@@ -166,18 +166,27 @@ of its own: only the page changes what it shows»). Список подов пр
 Каждый этап — отдельный коммит с тестами и мутационной проверкой
 ([11-mutation-testing.md](11-mutation-testing.md)).
 
-**KP-1. Бэкенд чтения: цель, списки, под, манифест, логи.** `KubeSettings.page` и
-`page_pin`/`pick_page`; `domain/kube_page.rs` (строки подов и деплойментов, «какой
-контейнер открыть по умолчанию» — `problem_container`, иначе первый из
-`spec.containers`); `services/kube_page.rs` (`place`, `setup`, `pods`, `deployments`,
-`pod`, `manifest`, `logs`); `commands/kube_page.rs` + обёртки в `src/lib/kube.ts`; `pub`
-у `pod_status` в `kube_view`. Тесты: строки на фикстурах (Pending, CrashLoopBackOff,
-Completed, 0/0 у деплоймента, `Rollout::Stuck`); цель: пустой pin → тот же kubeconfig,
-что у нового чата; `writes` в сохранённом pin ничего не решает; логи: контейнер по
-умолчанию, `previous`, хвост; манифест: без `status`/`managedFields`, с `apiVersion` и
-`kind`, YAML разбирается обратно в тот же объект; `kubeconfigs::setup` для страницы —
-`NotSet`/`Missing`/`Unreachable` доходят до окна. Не проверяется здесь: живой кластер
-(`live_cluster…` — `#[ignore]`, нужен OrbStack).
+**KP-1. Бэкенд чтения: цель, списки, под, манифест, логи — сделано.** `KubeSettings.page`
+и `page_pin`/`pick_page` (пока на странице ничего не выбрано — kubeconfig нового чата;
+`writes`, присланный окном, не сохраняется); `domain/kube_page.rs` (строки подов и
+деплойментов, лист пода, `chosen_log` — контейнер и `previous` по `problem_container`
+или первый контейнер, `manifest_yaml`, `PageSetup`, `KubePageError` с кодами
+`kube_page.*` — ещё 6 ключей в `en.json`/`ru.json`); `services/kube_page.rs` (`place`,
+`setup`, `pods`, `deployments`, `pod`, `manifest`, `logs`); `commands/kube_page.rs` +
+обёртки в `src/lib/kube.ts`; `pub` у `pod_status`, `pod_ready`, `pod_restarts` в
+`kube_view`; `declared` переехал в `domain::kube`. Решения по ходу: `kubeconfigs::resolve`
+— разрешение pin по файлам без пробы (иначе каждое чтение платило бы `/version` и
+`SelfSubjectRulesReview`, а на недоступном кластере ждало бы 10 с пробы), `setup` теперь
+над ним; ошибки страницы получили свои коды вместо `raw` — переводу в русском интерфейсе
+и проверке каталога подлежат все; `previous` не теряется: под с `lastState.terminated`
+открывается на логе до рестарта, а присланное окном слово сильнее. Мутационная проверка:
+21 мутант, все пойманы (15 первого прогона + 6 по правкам ревью: предыдущий лог для
+перезапущенного контейнера, подсказка `previous` для всех контейнеров, `NoContext` как
+`Missing`, чужой код у `NotSet`, пропавший kubeconfig по умолчанию, сохранённый
+`writes`). Ревью в чистом контексте нашло четыре medium (лишняя проба в каждом чтении,
+потерянный `previous`, коды `raw`, пустой pin без kubeconfig нового чата) и одно low
+(`writes` в pin) — все пять исправлены в том же этапе. Не проверено: живой кластер
+(`live_cluster…` — `#[ignore]`, нужен OrbStack), окна ещё нет.
 
 **KP-2. Бэкенд изменений: перезапуск и сохранение YAML.** `preview_restart`/`restart`,
 `preview_apply`/`apply` в `services/kube_page.rs` поверх `cluster::preview`/`cluster::change`;
