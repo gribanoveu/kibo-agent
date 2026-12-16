@@ -25,6 +25,7 @@ pub mod artifacts;
 pub mod kube;
 pub mod kube_probe;
 pub mod kube_view;
+pub mod kube_page;
 pub mod web_search;
 pub mod embeddings;
 pub mod prompt;

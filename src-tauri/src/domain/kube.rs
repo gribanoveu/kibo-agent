@@ -313,6 +313,21 @@ pub fn merge_diff(from: &serde_json::Value, to: &serde_json::Value) -> Option<se
     (!patch.is_empty()).then_some(Value::Object(patch))
 }
 
+/// An object as a manifest says it, for a diff, for putting back and for the
+/// page's YAML editor: without what the server writes itself — its ids,
+/// counters, timestamps and status.
+pub fn declared(mut object: serde_json::Value) -> serde_json::Value {
+    if let Some(top) = object.as_object_mut() {
+        top.shift_remove("status");
+    }
+    if let Some(metadata) = object.get_mut("metadata").and_then(serde_json::Value::as_object_mut) {
+        for written in ["uid", "resourceVersion", "generation", "creationTimestamp", "managedFields", "selfLink", "deletionTimestamp", "deletionGracePeriodSeconds"] {
+            metadata.shift_remove(written);
+        }
+    }
+    object
+}
+
 /// Whether the change `id` is the one to undo now, by the audit — `history`,
 /// oldest first: it happened, and nothing of the app's changed its object
 /// after it. Changes of one object come off last to first, as file edits do;

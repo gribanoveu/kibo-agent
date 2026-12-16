@@ -1,0 +1,576 @@
+//! The Kubernetes page's view of a cluster (`docs/82-kubernetes-page.md`):
+//! rows of pods and deployments, one pod's containers and findings, and the
+//! YAML a deployment is edited as. Pure: `services::kube_page` fetches, this
+//! shapes — with the words the role's tables already use (`kube_view`), so
+//! the page and a chat call the same pod `CrashLoopBackOff`.
+
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+use serde_json::Value;
+
+use super::kube::{declared, KubeError, KubeSetup, Reach};
+use super::kube_view::{self, Rollout};
+use super::settings::SettingsError;
+use super::ui_text::UiText;
+
+/// One row of the pod list: what `kubectl get pods` says, as data.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PodRow {
+    pub name: String,
+    /// `ready/total` containers.
+    pub ready: String,
+    pub status: String,
+    pub restarts: i64,
+    pub age: String,
+    /// Something is wrong with it, as `pod_findings` sees it — the row is marked.
+    pub problem: bool,
+}
+
+/// One row of the deployment list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeploymentRow {
+    pub name: String,
+    /// `ready/desired` replicas.
+    pub ready: String,
+    pub up_to_date: i64,
+    pub available: i64,
+    pub age: String,
+    /// Where its rollout stands, in `kube_view::rollout`'s words.
+    pub rollout: String,
+    /// The controller gave up (`Rollout::Stuck`): waiting longer changes nothing.
+    pub stuck: bool,
+}
+
+/// A pod as its sheet shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PodDetail {
+    pub name: String,
+    pub status: String,
+    pub ready: String,
+    pub restarts: i64,
+    pub age: String,
+    pub node: String,
+    /// What is wrong with it, one line per fact — none for a healthy pod.
+    pub findings: Vec<String>,
+    pub containers: Vec<String>,
+    /// The container whose log the panel opens on, when it has any — and
+    /// whether the log before its last restart is the one to read.
+    pub container: Option<String>,
+    pub previous: bool,
+}
+
+/// One container's log, and the containers the panel offers beside it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PodLogs {
+    pub containers: Vec<String>,
+    pub container: String,
+    pub previous: bool,
+    pub text: String,
+}
+
+/// What the page says about its target: the chat's `KubeSetup` as data for
+/// the window.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum PageSetup {
+    /// No kubeconfig is picked yet.
+    NotSet,
+    /// Picked, but its file is gone.
+    Missing { kubeconfig: String },
+    /// The file is not a kubeconfig this client can read.
+    Unreadable { kubeconfig: String, reason: String },
+    /// The context the page is pinned to is not in the file.
+    NoContext { kubeconfig: String, context: String },
+    /// A cluster: where, and what it answered when asked.
+    Pinned {
+        kubeconfig: String,
+        /// The user marked this kubeconfig's clusters as production.
+        production: bool,
+        context: String,
+        cluster: String,
+        namespace: String,
+        /// The API server's version, when it answered.
+        version: Option<String>,
+        /// Why it did not answer, when it did not.
+        unreachable: Option<String>,
+    },
+}
+
+/// Why the page's read or change did not happen.
+#[derive(Debug, thiserror::Error)]
+pub enum KubePageError {
+    /// No kubeconfig is picked for the page yet.
+    #[error("no kubeconfig is picked for the Kubernetes page")]
+    NotSet,
+    /// Picked, but its file is gone.
+    #[error("the kubeconfig \"{name}\" is not on disk: {path}")]
+    Missing { name: String, path: String },
+    /// The file is not a kubeconfig this client can read.
+    #[error("the kubeconfig \"{name}\" could not be read: {reason}")]
+    Unreadable { name: String, reason: String },
+    /// The context the page is pinned to is not in the file.
+    #[error("the context {context} is not in the kubeconfig \"{name}\"")]
+    NoContext { name: String, context: String },
+    /// A container this pod does not have — a menu left over from another pod.
+    #[error("{pod} has no container {asked}: its containers are {has}")]
+    NoContainer { pod: String, asked: String, has: String },
+    /// A pod that has no container yet.
+    #[error("{pod} has no container yet")]
+    NoContainers { pod: String },
+    #[error(transparent)]
+    Kube(#[from] KubeError),
+    #[error(transparent)]
+    Settings(#[from] SettingsError),
+}
+
+impl UiText for KubePageError {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::NotSet => "kube_page.not_set",
+            Self::Missing { .. } => "kube_page.missing",
+            Self::Unreadable { .. } => "kube_page.unreadable",
+            Self::NoContext { .. } => "kube_page.no_context",
+            Self::NoContainer { .. } => "kube_page.no_container",
+            Self::NoContainers { .. } => "kube_page.no_containers",
+            Self::Kube(error) => error.code(),
+            Self::Settings(error) => error.code(),
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::NotSet => Vec::new(),
+            Self::Missing { name, path } => vec![("name", name.clone()), ("path", path.clone())],
+            Self::Unreadable { name, reason } => vec![("name", name.clone()), ("reason", reason.clone())],
+            Self::NoContext { name, context } => vec![("context", context.clone()), ("name", name.clone())],
+            Self::NoContainer { pod, asked, has } => vec![("pod", pod.clone()), ("asked", asked.clone()), ("has", has.clone())],
+            Self::NoContainers { pod } => vec![("pod", pod.clone())],
+            Self::Kube(error) => error.params(),
+            Self::Settings(error) => error.params(),
+        }
+    }
+}
+
+fn text(object: &Value, pointer: &str) -> String {
+    object.pointer(pointer).and_then(Value::as_str).unwrap_or(kube_view::ABSENT).to_string()
+}
+
+fn name_of(object: &Value) -> String {
+    text(object, "/metadata/name")
+}
+
+fn created(object: &Value, now: DateTime<Utc>) -> String {
+    kube_view::age(object.pointer("/metadata/creationTimestamp").and_then(Value::as_str), now)
+}
+
+/// The pod as a row of the list.
+pub fn pod_row(pod: &Value, now: DateTime<Utc>) -> PodRow {
+    PodRow {
+        name: name_of(pod),
+        ready: kube_view::pod_ready(pod),
+        status: kube_view::pod_status(pod),
+        restarts: kube_view::pod_restarts(pod),
+        age: created(pod, now),
+        problem: !kube_view::pod_findings(pod, now).is_empty(),
+    }
+}
+
+/// The deployment as a row of the list.
+pub fn deployment_row(object: &Value, now: DateTime<Utc>) -> DeploymentRow {
+    let count = |pointer: &str| object.pointer(pointer).and_then(Value::as_i64).unwrap_or(0);
+    let (rollout, stuck) = match kube_view::rollout("Deployment", object) {
+        Rollout::Done(words) | Rollout::Going(words) => (words, false),
+        Rollout::Stuck(words) => (words, true),
+    };
+    DeploymentRow {
+        name: name_of(object),
+        ready: format!("{}/{}", count("/status/readyReplicas"), count("/spec/replicas")),
+        up_to_date: count("/status/updatedReplicas"),
+        available: count("/status/availableReplicas"),
+        age: created(object, now),
+        rollout,
+        stuck,
+    }
+}
+
+/// The pod as its sheet shows it.
+pub fn pod_detail(pod: &Value, now: DateTime<Utc>) -> PodDetail {
+    let (container, previous) = default_log(pod).map_or((None, false), |(name, previous)| (Some(name), previous));
+    PodDetail {
+        name: name_of(pod),
+        status: kube_view::pod_status(pod),
+        ready: kube_view::pod_ready(pod),
+        restarts: kube_view::pod_restarts(pod),
+        age: created(pod, now),
+        node: text(pod, "/spec/nodeName"),
+        findings: kube_view::pod_findings(pod, now),
+        containers: containers(pod),
+        container,
+        previous,
+    }
+}
+
+/// The pod's containers, init containers first: a pod stuck in `Init:` is
+/// explained by one of them.
+pub fn containers(pod: &Value) -> Vec<String> {
+    let named = |pointer: &str| -> Vec<String> {
+        pod.pointer(pointer)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|c| c.get("name").and_then(Value::as_str).map(str::to_string))
+            .collect()
+    };
+    let mut all = named("/spec/initContainers");
+    all.extend(named("/spec/containers"));
+    all
+}
+
+/// The container whose log opens first, and whether that is the log before
+/// its last restart: the pair `kube_view::problem_container` names when the
+/// pod has a problem — a container in CrashLoopBackOff is explained by its
+/// previous run — else the pod's first container and its own log.
+pub fn default_log(pod: &Value) -> Option<(String, bool)> {
+    let all = containers(pod);
+    let problem = kube_view::problem_container(pod).filter(|(name, _)| all.contains(name));
+    let first = || {
+        pod.pointer("/spec/containers")
+            .and_then(Value::as_array)
+            .and_then(|list| list.first())
+            .and_then(|c| c.get("name"))
+            .and_then(Value::as_str)
+            .map(|name| (name.to_string(), false))
+    };
+    problem.or_else(first).or_else(|| all.into_iter().next().map(|name| (name, false)))
+}
+
+/// Whether the log before a container's last restart is the one that explains
+/// it — what `problem_container` says of that container.
+fn suggested_previous(pod: &Value, container: &str) -> bool {
+    kube_view::problem_container(pod).is_some_and(|(name, previous)| name == container && previous)
+}
+
+/// The container and the `previous` a log request means: `asked` names a
+/// container the pod has — its init containers included — and `previous`,
+/// when given, is the caller's word over what the pod suggests.
+pub fn chosen_log(pod: &Value, asked: Option<&str>, previous: Option<bool>) -> Result<(String, bool), KubePageError> {
+    let name = name_of(pod);
+    let has = containers(pod);
+    if has.is_empty() {
+        return Err(KubePageError::NoContainers { pod: name });
+    }
+    let container = match asked {
+        Some(asked) if has.iter().any(|c| c == asked) => asked.to_string(),
+        Some(asked) => return Err(KubePageError::NoContainer { pod: name, asked: asked.to_string(), has: has.join(", ") }),
+        None => default_log(pod).unwrap_or_else(|| (has[0].clone(), false)).0,
+    };
+    let suggested = suggested_previous(pod, &container);
+    Ok((container.clone(), previous.unwrap_or(suggested)))
+}
+
+/// A deployment as the manifest the page edits: what was declared, without
+/// what the server writes itself and without the last applied copy kubectl
+/// leaves in an annotation, `apiVersion` and `kind` kept. YAML — the parser
+/// that reads it back on save is the one `kubeApply` uses.
+pub fn manifest_yaml(object: &Value) -> String {
+    let mut manifest = declared(object.clone());
+    kube_view::tidy(&mut manifest);
+    yaml_serde::to_string(&manifest).unwrap_or_else(|e| format!("(could not render: {e})"))
+}
+
+/// The page's target, from `kubeconfigs::setup`'s answer.
+pub fn page_setup(setup: &KubeSetup) -> PageSetup {
+    match setup {
+        KubeSetup::NotSet => PageSetup::NotSet,
+        KubeSetup::Missing(config) => PageSetup::Missing { kubeconfig: config.name.clone() },
+        KubeSetup::Unreadable { config, reason } => PageSetup::Unreadable { kubeconfig: config.name.clone(), reason: reason.clone() },
+        KubeSetup::NoContext { config, context } => PageSetup::NoContext { kubeconfig: config.name.clone(), context: context.clone() },
+        KubeSetup::Pinned(target) => PageSetup::Pinned {
+            kubeconfig: target.config.name.clone(),
+            production: target.config.production,
+            context: target.context.clone(),
+            cluster: target.cluster.clone(),
+            namespace: target.namespace.clone(),
+            version: match &target.reach {
+                Reach::Answered { version, .. } => Some(version.clone()),
+                Reach::Unreachable(_) => None,
+            },
+            unreachable: match &target.reach {
+                Reach::Unreachable(why) => Some(why.clone()),
+                Reach::Answered { .. } => None,
+            },
+        },
+    }
+}
+
+/// Why a setup state that is not `Pinned` stops a read: `None` for a cluster
+/// that is there, and the error that says which part is missing otherwise.
+pub fn unready(setup: &KubeSetup) -> Option<KubePageError> {
+    Some(match setup {
+        KubeSetup::NotSet => KubePageError::NotSet,
+        KubeSetup::Missing(config) => KubePageError::Missing { name: config.name.clone(), path: config.path.clone() },
+        KubeSetup::Unreadable { config, reason } => KubePageError::Unreadable { name: config.name.clone(), reason: reason.clone() },
+        KubeSetup::NoContext { config, context } => KubePageError::NoContext { name: config.name.clone(), context: context.clone() },
+        KubeSetup::Pinned(_) => return None,
+    })
+}
+
+#[cfg(test)]
+impl KubePageError {
+    /// One per variant — the catalog test checks each, `architecture.rs`
+    /// holds the list complete.
+    pub fn ui_samples() -> Vec<Self> {
+        vec![
+            Self::NotSet,
+            Self::Missing { name: "prod".into(), path: "/home/me/.kube/prod".into() },
+            Self::Unreadable { name: "prod".into(), reason: "not: [yaml".into() },
+            Self::NoContext { name: "prod".into(), context: "old".into() },
+            Self::NoContainer { pod: "api-7c9".into(), asked: "sidecar".into(), has: "app, proxy".into() },
+            Self::NoContainers { pod: "api-0".into() },
+            Self::Kube(KubeError::Forbidden("pods is forbidden".into())),
+            Self::Settings(SettingsError::KubeconfigNeedsName),
+        ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::kube::{Access, KubeTarget};
+    use crate::domain::settings::Kubeconfig;
+    use serde_json::json;
+
+    fn now() -> DateTime<Utc> {
+        "2026-12-16T12:00:00Z".parse().unwrap()
+    }
+
+    fn pod(name: &str, phase: &str, containers: Value, statuses: Value) -> Value {
+        json!({
+            "metadata": {"name": name, "namespace": "orders", "creationTimestamp": "2026-12-16T11:55:00Z"},
+            "spec": {"nodeName": "node-1", "containers": containers},
+            "status": {"phase": phase, "containerStatuses": statuses}
+        })
+    }
+
+    #[test]
+    fn a_pod_row_is_what_kubectl_get_pods_says() {
+        let running = pod("api-7c9", "Running", json!([{"name": "app"}, {"name": "proxy"}]), json!([
+            {"name": "app", "ready": true, "restartCount": 2},
+            {"name": "proxy", "ready": false, "restartCount": 1}
+        ]));
+        assert_eq!(
+            pod_row(&running, now()),
+            PodRow { name: "api-7c9".into(), ready: "1/2".into(), status: "Running".into(), restarts: 3, age: "5m".into(), problem: true }
+        );
+
+        let crashing = pod("api-7ca", "Running", json!([{"name": "app"}]), json!([
+            {"name": "app", "ready": false, "restartCount": 7, "state": {"waiting": {"reason": "CrashLoopBackOff"}}}
+        ]));
+        let row = pod_row(&crashing, now());
+        assert_eq!((row.status.as_str(), row.restarts, row.problem), ("CrashLoopBackOff", 7, true));
+
+        let pending = pod("api-0", "Pending", json!([{"name": "app"}]), json!([]));
+        let row = pod_row(&pending, now());
+        assert_eq!((row.ready.as_str(), row.status.as_str(), row.problem), ("0/1", "Pending", false));
+
+        let done = pod("job-1", "Succeeded", json!([{"name": "app"}]), json!([
+            {"name": "app", "ready": false, "restartCount": 0, "state": {"terminated": {"reason": "Completed", "exitCode": 0}}}
+        ]));
+        let row = pod_row(&done, now());
+        assert_eq!((row.status.as_str(), row.problem), ("Succeeded", false), "a job that ended well is not a problem");
+    }
+
+    #[test]
+    fn a_deployment_row_says_where_its_rollout_stands() {
+        let ready = json!({
+            "metadata": {"name": "api", "creationTimestamp": "2026-12-16T11:00:00Z", "generation": 4},
+            "spec": {"replicas": 3},
+            "status": {"observedGeneration": 4, "replicas": 3, "updatedReplicas": 3, "availableReplicas": 3, "readyReplicas": 3}
+        });
+        let row = deployment_row(&ready, now());
+        assert_eq!((row.ready.as_str(), row.up_to_date, row.available, row.stuck), ("3/3", 3, 3, false));
+        assert_eq!((row.age.as_str(), row.rollout.as_str()), ("1h", "3 of 3 pods up to date and available"));
+
+        let going = json!({
+            "metadata": {"name": "api", "generation": 5},
+            "spec": {"replicas": 3},
+            "status": {"observedGeneration": 5, "readyReplicas": 2, "replicas": 4, "updatedReplicas": 2, "availableReplicas": 2}
+        });
+        let row = deployment_row(&going, now());
+        assert_eq!((row.ready.as_str(), row.stuck, row.rollout.as_str()), ("2/3", false, "2 of 3 pods up to date"));
+
+        let stuck = json!({
+            "metadata": {"name": "api", "generation": 5},
+            "spec": {"replicas": 1},
+            "status": {"observedGeneration": 5, "readyReplicas": 0, "replicas": 1, "updatedReplicas": 1, "availableReplicas": 0,
+                "conditions": [{"type": "Progressing", "status": "False", "reason": "ProgressDeadlineExceeded", "message": "ReplicaSet \"api-x\" has timed out progressing."}]}
+        });
+        let row = deployment_row(&stuck, now());
+        assert!(row.stuck, "{row:?}");
+        assert!(row.rollout.contains("ProgressDeadlineExceeded"), "{}", row.rollout);
+    }
+
+    #[test]
+    fn the_pod_sheet_opens_on_the_container_that_explains_it() {
+        let crashing = pod("api-7ca", "Running", json!([{"name": "app"}, {"name": "proxy"}]), json!([
+            {"name": "app", "ready": true, "restartCount": 0},
+            {"name": "proxy", "ready": false, "restartCount": 3, "state": {"running": {}}, "lastState": {"terminated": {"reason": "Error", "exitCode": 1}}}
+        ]));
+        let detail = pod_detail(&crashing, now());
+        assert_eq!(detail.containers, ["app", "proxy"], "init containers first, when there are any");
+        assert_eq!(detail.container.as_deref(), Some("proxy"), "the container that restarts is the one to read");
+        assert!(detail.previous, "what explains a restarting container is the log before the restart");
+        assert_eq!((detail.node.as_str(), detail.age.as_str()), ("node-1", "5m"));
+        assert!(detail.findings.iter().any(|f| f.contains("3 restarts")), "{:?}", detail.findings);
+
+        let healthy = pod("api-7c9", "Running", json!([{"name": "app"}, {"name": "proxy"}]), json!([
+            {"name": "app", "ready": true, "restartCount": 0},
+            {"name": "proxy", "ready": true, "restartCount": 0}
+        ]));
+        let detail = pod_detail(&healthy, now());
+        assert_eq!(detail.container.as_deref(), Some("app"), "a healthy pod opens on its first container");
+        assert!(!detail.previous, "a container that never restarted has no earlier log");
+        assert!(detail.findings.is_empty(), "{:?}", detail.findings);
+    }
+
+    #[test]
+    fn an_init_container_that_never_ends_is_the_one_to_read() {
+        let mut stuck = pod("api-1", "Pending", json!([{"name": "app"}]), json!([]));
+        stuck["spec"]["initContainers"] = json!([{"name": "migrate"}]);
+        stuck["status"]["initContainerStatuses"] = json!([
+            {"name": "migrate", "ready": false, "restartCount": 2, "state": {"waiting": {"reason": "CrashLoopBackOff"}},
+             "lastState": {"terminated": {"reason": "Error", "exitCode": 1}}}
+        ]);
+        let detail = pod_detail(&stuck, now());
+        assert_eq!(detail.containers, ["migrate", "app"]);
+        assert_eq!(detail.container.as_deref(), Some("migrate"));
+        assert!(detail.previous);
+        assert_eq!(detail.status, "Init:CrashLoopBackOff");
+    }
+
+    #[test]
+    fn a_log_request_names_a_container_the_pod_has_or_the_default_one() {
+        let two = pod("api-7c9", "Running", json!([{"name": "app"}, {"name": "proxy"}]), json!([]));
+        assert_eq!(chosen_log(&two, None, None).unwrap(), ("app".to_string(), false));
+        assert_eq!(chosen_log(&two, Some("proxy"), None).unwrap(), ("proxy".to_string(), false));
+        let unknown = chosen_log(&two, Some("sidecar"), None).unwrap_err();
+        assert_eq!(unknown.to_string(), "api-7c9 has no container sidecar: its containers are app, proxy");
+        assert_eq!(unknown.code(), "kube_page.no_container");
+        let bare = pod("api-0", "Pending", json!([]), json!([]));
+        assert_eq!(chosen_log(&bare, None, None).unwrap_err().to_string(), "api-0 has no container yet");
+        assert_eq!(chosen_log(&bare, Some("app"), None).unwrap_err().to_string(), "api-0 has no container yet");
+    }
+
+    /// The pod says when its previous log is the one to read; the window's
+    /// own toggle, when it sends one, wins.
+    #[test]
+    fn the_previous_log_is_asked_for_the_container_that_restarted() {
+        let restarted = pod("api-7ca", "Running", json!([{"name": "app"}, {"name": "proxy"}]), json!([
+            {"name": "app", "ready": true, "restartCount": 0},
+            {"name": "proxy", "ready": false, "restartCount": 3, "state": {"running": {}}, "lastState": {"terminated": {"reason": "Error", "exitCode": 1}}}
+        ]));
+        assert_eq!(chosen_log(&restarted, None, None).unwrap(), ("proxy".to_string(), true));
+        assert_eq!(chosen_log(&restarted, Some("proxy"), None).unwrap(), ("proxy".to_string(), true));
+        assert_eq!(chosen_log(&restarted, Some("proxy"), Some(false)).unwrap(), ("proxy".to_string(), false), "the toggle won");
+        assert_eq!(chosen_log(&restarted, Some("app"), None).unwrap(), ("app".to_string(), false), "another container's own log");
+    }
+
+    /// What the editor shows is a manifest: ids and counters the server wrote
+    /// are gone, the last applied copy too, and the text parses back into the
+    /// object it was rendered from.
+    #[test]
+    fn the_manifest_is_what_was_declared_and_reads_back_as_it() {
+        let live = json!({
+            "apiVersion": "apps/v1",
+            "kind": "Deployment",
+            "metadata": {
+                "name": "api",
+                "namespace": "orders",
+                "uid": "6f1c",
+                "resourceVersion": "81234",
+                "generation": 4,
+                "creationTimestamp": "2026-12-16T11:00:00Z",
+                "managedFields": [{"manager": "kubectl"}],
+                "annotations": {"kubectl.kubernetes.io/last-applied-configuration": "{}", "deploy/ref": "main"}
+            },
+            "spec": {"replicas": 3, "template": {"spec": {"containers": [{"name": "app", "image": "api:1.4"}]}}},
+            "status": {"replicas": 3}
+        });
+        let yaml = manifest_yaml(&live);
+        assert!(!yaml.contains("resourceVersion") && !yaml.contains("status:") && !yaml.contains("managedFields"), "{yaml}");
+        assert!(!yaml.contains("last-applied-configuration"), "{yaml}");
+        let read_back: Value = yaml_serde::from_str(&yaml).unwrap();
+        assert_eq!(
+            read_back,
+            json!({
+                "apiVersion": "apps/v1",
+                "kind": "Deployment",
+                "metadata": {"name": "api", "namespace": "orders", "annotations": {"deploy/ref": "main"}},
+                "spec": {"replicas": 3, "template": {"spec": {"containers": [{"name": "app", "image": "api:1.4"}]}}}
+            })
+        );
+    }
+
+    fn target(reach: Reach, production: bool) -> KubeSetup {
+        KubeSetup::Pinned(KubeTarget {
+            config: Kubeconfig { name: "prod".into(), path: "/home/me/.kube/prod".into(), production },
+            context: "eks".into(),
+            cluster: "orders-cluster".into(),
+            namespace: "orders".into(),
+            reach,
+            writes: false,
+        })
+    }
+
+    #[test]
+    fn the_pages_target_says_which_state_it_is_in() {
+        let config = Kubeconfig { name: "prod".into(), path: "/home/me/.kube/prod".into(), production: false };
+        assert_eq!(page_setup(&KubeSetup::NotSet), PageSetup::NotSet);
+        assert_eq!(page_setup(&KubeSetup::Missing(config.clone())), PageSetup::Missing { kubeconfig: "prod".into() });
+        assert_eq!(
+            page_setup(&KubeSetup::Unreadable { config: config.clone(), reason: "not: [yaml".into() }),
+            PageSetup::Unreadable { kubeconfig: "prod".into(), reason: "not: [yaml".into() }
+        );
+        assert_eq!(
+            page_setup(&KubeSetup::NoContext { config, context: "old".into() }),
+            PageSetup::NoContext { kubeconfig: "prod".into(), context: "old".into() }
+        );
+
+        let answered = page_setup(&target(Reach::Answered { version: "v1.35.0".into(), access: Access::Changes }, true));
+        assert_eq!(
+            answered,
+            PageSetup::Pinned {
+                kubeconfig: "prod".into(),
+                production: true,
+                context: "eks".into(),
+                cluster: "orders-cluster".into(),
+                namespace: "orders".into(),
+                version: Some("v1.35.0".into()),
+                unreachable: None
+            }
+        );
+        let silent = page_setup(&target(Reach::Unreachable("no route to host".into()), false));
+        let PageSetup::Pinned { version, unreachable, .. } = silent else { panic!("not pinned") };
+        assert_eq!((version, unreachable.as_deref()), (None, Some("no route to host")));
+    }
+
+    #[test]
+    fn a_cluster_that_is_not_set_up_says_which_part_is_missing() {
+        let config = Kubeconfig { name: "prod".into(), path: "/home/me/.kube/prod".into(), production: false };
+        assert_eq!(unready(&KubeSetup::NotSet).unwrap().to_string(), "no kubeconfig is picked for the Kubernetes page");
+        assert_eq!(
+            unready(&KubeSetup::Missing(config.clone())).unwrap().to_string(),
+            "the kubeconfig \"prod\" is not on disk: /home/me/.kube/prod"
+        );
+        assert!(unready(&KubeSetup::Unreadable { config: config.clone(), reason: "not: [yaml".into() }).unwrap().to_string().contains("not: [yaml"));
+        assert_eq!(
+            unready(&KubeSetup::NoContext { config, context: "old".into() }).unwrap().to_string(),
+            "the context old is not in the kubeconfig \"prod\""
+        );
+        assert!(unready(&target(Reach::Unreachable("no route to host".into()), false)).is_none(), "a pinned cluster is not unready");
+    }
+}

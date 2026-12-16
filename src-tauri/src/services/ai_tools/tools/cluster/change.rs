@@ -98,20 +98,6 @@ pub(super) fn found(cluster: &PinnedCluster, kind: &KubeKind, name: &str) -> Res
     }
 }
 
-/// An object as a manifest says it, for a diff and for putting back: without
-/// what the server writes itself — its ids, counters, timestamps and status.
-pub(super) fn declared(mut object: Value) -> Value {
-    if let Some(top) = object.as_object_mut() {
-        top.shift_remove("status");
-    }
-    if let Some(metadata) = object.get_mut("metadata").and_then(Value::as_object_mut) {
-        for written in ["uid", "resourceVersion", "generation", "creationTimestamp", "managedFields", "selfLink", "deletionTimestamp", "deletionGracePeriodSeconds"] {
-            metadata.shift_remove(written);
-        }
-    }
-    object
-}
-
 /// What the card shows of an object: declared, and with a Secret's values
 /// and credentials in `env` taken out, as everywhere else.
 pub(super) fn shown(kind: &KubeKind, object: &Value) -> String {

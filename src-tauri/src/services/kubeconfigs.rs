@@ -29,6 +29,22 @@ pub fn pick(name: Option<String>) -> Result<(), SettingsError> {
     update(|kube| kube.active = name)
 }
 
+/// Where the Kubernetes page looks, as it was left there: its own pin, not a
+/// chat's (`docs/82-kubernetes-page.md`). Until anything is picked there, the
+/// kubeconfig a new chat would start with; `None` when none is set up.
+pub fn page_pin() -> Result<Option<KubePin>, SettingsError> {
+    let settings = list()?;
+    Ok(settings.page.clone().or_else(|| {
+        settings.active().map(|config| KubePin { kubeconfig: config.name.clone(), context: None, namespace: None, writes: false })
+    }))
+}
+
+/// Keeps where the page looks. A `writes` on it is dropped: the page's
+/// changes are confirmed one by one, not allowed by a flag.
+pub fn pick_page(pin: KubePin) -> Result<(), SettingsError> {
+    update(|kube| kube.page = Some(KubePin { writes: false, ..pin }))
+}
+
 /// A namespace typed in a chat's panel, offered again for that kubeconfig.
 /// Marks a kubeconfig as production, or takes the mark off.
 pub fn set_production(name: &str, production: bool) -> Result<(), SettingsError> {
@@ -78,35 +94,68 @@ pub fn namespaces(pin: &KubePin, clusters: &Clusters) -> Result<Namespaces, Stri
     Ok(Namespaces { kubeconfig, typed, cluster, cluster_error })
 }
 
+/// A pin resolved from the files alone — no cluster asked: the kubeconfig as
+/// it is on disk, the context chosen and the namespace it works in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Resolved {
+    pub config: Kubeconfig,
+    pub context: String,
+    pub cluster: String,
+    pub namespace: String,
+}
+
+/// What a pin resolves to without a probe: a place, or the state it stopped
+/// in — one of `KubeSetup`'s, without `Pinned`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Resolution {
+    Ready(Resolved),
+    Unready(KubeSetup),
+}
+
+/// The pin resolved as far as the files go. `setup` adds the probe to this;
+/// a read that has no use for the probe goes straight here.
+pub fn resolve(pin: Option<&KubePin>) -> Result<Resolution, SettingsError> {
+    let Some(pin) = pin else { return Ok(Resolution::Unready(KubeSetup::NotSet)) };
+    // A kubeconfig removed from Settings since the page was pinned to it.
+    let Some(config) = configured(&pin.kubeconfig)? else { return Ok(Resolution::Unready(KubeSetup::NotSet)) };
+    let path = Path::new(&config.path);
+    if !path.is_file() {
+        return Ok(Resolution::Unready(KubeSetup::Missing(config)));
+    }
+    let contexts = match kube_client::contexts(path) {
+        Ok(contexts) => contexts,
+        Err(e) => return Ok(Resolution::Unready(KubeSetup::Unreadable { config, reason: e.to_string() })),
+    };
+    let Some(context) = contexts.chosen(pin) else {
+        let context = pin.context.clone().unwrap_or_else(|| "its current context".to_string());
+        return Ok(Resolution::Unready(KubeSetup::NoContext { config, context }));
+    };
+    Ok(Resolution::Ready(Resolved {
+        context: context.name.clone(),
+        cluster: context.cluster.clone(),
+        namespace: context.namespace_for(pin),
+        config,
+    }))
+}
+
 /// What the role is told for `pin`: the file checked now rather than trusted
 /// from when it was saved, and the cluster asked what it runs and what this
 /// identity may do there.
 pub fn setup(pin: Option<&KubePin>, clusters: &Clusters) -> Result<KubeSetup, SettingsError> {
-    let Some(pin) = pin else { return Ok(KubeSetup::NotSet) };
-    // A kubeconfig removed from Settings since the chat was pinned to it.
-    let Some(config) = configured(&pin.kubeconfig)? else { return Ok(KubeSetup::NotSet) };
-    let path = Path::new(&config.path);
-    if !path.is_file() {
-        return Ok(KubeSetup::Missing(config));
+    match resolve(pin)? {
+        Resolution::Unready(state) => Ok(state),
+        Resolution::Ready(place) => {
+            let reach = clusters.probe(Path::new(&place.config.path), &place.context, &place.namespace);
+            Ok(KubeSetup::Pinned(KubeTarget {
+                config: place.config,
+                context: place.context,
+                cluster: place.cluster,
+                namespace: place.namespace,
+                reach,
+                writes: pin.is_some_and(|pin| pin.writes),
+            }))
+        }
     }
-    let contexts = match kube_client::contexts(path) {
-        Ok(contexts) => contexts,
-        Err(e) => return Ok(KubeSetup::Unreadable { config, reason: e.to_string() }),
-    };
-    let Some(context) = contexts.chosen(pin) else {
-        let context = pin.context.clone().unwrap_or_else(|| "its current context".to_string());
-        return Ok(KubeSetup::NoContext { config, context });
-    };
-    let namespace = context.namespace_for(pin);
-    let reach = clusters.probe(path, &context.name, &namespace);
-    Ok(KubeSetup::Pinned(KubeTarget {
-        config: config.clone(),
-        context: context.name.clone(),
-        cluster: context.cluster.clone(),
-        namespace,
-        reach,
-        writes: pin.writes,
-    }))
 }
 
 fn configured(name: &str) -> Result<Option<Kubeconfig>, SettingsError> {
@@ -122,6 +171,49 @@ mod tests {
     use super::*;
     use crate::domain::kube::Reach;
     use crate::testing::with_app_dir;
+
+    /// The page's place is its own: before anything is picked there it is what
+    /// a new chat starts with, picking there moves no chat's default, a
+    /// kubeconfig picked for chats moves nothing on the page, and `writes` is
+    /// never kept from the window.
+    #[test]
+    fn the_pages_place_is_kept_apart_from_the_chats_pick() {
+        with_app_dir("kubeconfigs-page", || {
+            let pin = |name: &str| KubePin { kubeconfig: name.into(), context: None, namespace: None, writes: false };
+            assert_eq!(page_pin().unwrap(), None, "no kubeconfig is set up yet");
+            for name in ["prod", "staging"] {
+                save(Kubeconfig { name: name.to_string(), path: format!("/k/{name}"), production: false }).unwrap();
+            }
+            assert_eq!(page_pin().unwrap(), Some(pin("prod")), "the page starts at a new chat's kubeconfig");
+            let at_staging = KubePin { kubeconfig: "staging".into(), context: Some("eks".into()), namespace: Some("orders".into()), writes: true };
+            pick_page(at_staging.clone()).unwrap();
+            assert_eq!(page_pin().unwrap(), Some(KubePin { writes: false, ..at_staging.clone() }), "a writes the window sent was kept");
+            pick(Some("prod".to_string())).unwrap();
+            assert_eq!(page_pin().unwrap().unwrap().kubeconfig, "staging", "a chat's pick moved the page");
+            pick_page(at_staging).unwrap();
+            assert_eq!(list().unwrap().active().map(|c| c.name.as_str()), Some("prod"), "the page's pick moved the chats");
+        });
+    }
+
+    /// Resolving a pin asks no cluster: the file, the context in it, its
+    /// namespace — the same states `setup` stops in, without the probe.
+    #[test]
+    fn resolving_reads_the_files_alone() {
+        with_app_dir("kubeconfigs-resolve", || {
+            assert_eq!(resolve(None).unwrap(), Resolution::Unready(KubeSetup::NotSet));
+            let (config, file) = added("resolve");
+            let prod = pin(None, None);
+            assert_eq!(resolve(Some(&prod)).unwrap(), Resolution::Unready(KubeSetup::Missing(config.clone())));
+            std::fs::write(&file, CONFIG).unwrap();
+            let Resolution::Ready(place) = resolve(Some(&prod)).unwrap() else { panic!("not resolved") };
+            assert_eq!((place.context.as_str(), place.cluster.as_str(), place.namespace.as_str()), ("prod", "eks", "payments"));
+            assert_eq!(place.config, config);
+            let chosen = pin(Some("stg"), Some("orders"));
+            let Resolution::Ready(place) = resolve(Some(&chosen)).unwrap() else { panic!("not resolved") };
+            assert_eq!((place.context.as_str(), place.namespace.as_str()), ("stg", "orders"));
+            assert_eq!(resolve(Some(&pin(Some("old"), None))).unwrap(), Resolution::Unready(KubeSetup::NoContext { config, context: "old".into() }));
+        });
+    }
 
     /// Nothing listens on port 1, so a probe says "unreachable" at once.
     const CONFIG: &str = r#"
