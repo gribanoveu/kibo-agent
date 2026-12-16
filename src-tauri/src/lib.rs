@@ -442,6 +442,8 @@ pub fn run() {
             commands::kube_page::kube_page_pod,
             commands::kube_page::kube_page_logs,
             commands::kube_page::kube_page_manifest,
+            commands::kube_page::kube_page_scale_preview,
+            commands::kube_page::kube_page_scale,
             commands::kube_page::kube_page_restart_preview,
             commands::kube_page::kube_page_restart,
             commands::kube_page::kube_page_apply_preview,

@@ -40,6 +40,7 @@ pub struct DeploymentRow {
     pub name: String,
     /// `ready/desired` replicas.
     pub ready: String,
+    pub replicas: i64,
     pub up_to_date: i64,
     pub available: i64,
     pub age: String,
@@ -372,9 +373,11 @@ pub fn deployment_row(object: &Value, now: DateTime<Utc>) -> DeploymentRow {
         Rollout::Done(words) | Rollout::Going(words) => (words, false),
         Rollout::Stuck(words) => (words, true),
     };
+    let replicas = object.pointer("/spec/replicas").and_then(Value::as_i64).unwrap_or(1);
     DeploymentRow {
         name: name_of(object),
-        ready: format!("{}/{}", count("/status/readyReplicas"), count("/spec/replicas")),
+        ready: format!("{}/{replicas}", count("/status/readyReplicas")),
+        replicas,
         up_to_date: count("/status/updatedReplicas"),
         available: count("/status/availableReplicas"),
         age: created(object, now),
@@ -890,6 +893,7 @@ mod tests {
         let deployments = [DeploymentRow {
             name: "api".into(),
             ready: "1/1".into(),
+            replicas: 1,
             up_to_date: 1,
             available: 1,
             age: "1h".into(),

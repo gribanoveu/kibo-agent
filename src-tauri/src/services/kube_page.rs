@@ -18,7 +18,7 @@ use crate::domain::kube_page::{
     chosen_log, containers, deployment_row, fingerprint, manifest_yaml, page_setup, pod_detail, pod_row, save_target, unready, ChangeDone, ChangePreview, DeploymentRow, KubePageChanged,
     KubePageError, KubePageEventSink, Look, PageSetup, PodDetail, PodLogs, PodRow,
 };
-use crate::domain::tools::{KubeApplyArgs, KubeRolloutRestartArgs, ToolCall, ToolError, ToolResult};
+use crate::domain::tools::{KubeApplyArgs, KubeRolloutRestartArgs, KubeScaleArgs, ToolCall, ToolError, ToolResult};
 use crate::domain::ui_text::UiText;
 use crate::infra::kube_changes::ChangeStore;
 use crate::infra::kube_client::{ClusterApi, Clusters};
@@ -312,6 +312,10 @@ fn restart_call(name: &str) -> ToolCall {
     ToolCall::KubeRolloutRestart(KubeRolloutRestartArgs { kind: "Deployment".into(), name: name.to_string() })
 }
 
+fn scale_call(name: &str, replicas: u32) -> ToolCall {
+    ToolCall::KubeScale(KubeScaleArgs { kind: "Deployment".into(), name: name.into(), replicas: Some(replicas), ..Default::default() })
+}
+
 fn apply_call(manifest: &str) -> ToolCall {
     ToolCall::KubeApply(KubeApplyArgs { manifest: manifest.to_string() })
 }
@@ -376,6 +380,26 @@ pub fn apply_of(api: &dyn KubeApi, place: &Resolved, name: &str, manifest: &str,
     save_check(api, place, name, manifest)?;
     let done = cluster::change(Some(pinned(api, place, changes)), &apply_call(manifest)).map_err(change_error)?;
     change_done(done)
+}
+
+fn scale_preview_of(api: &dyn KubeApi, place: &Resolved, name: &str, replicas: u32, changes: &dyn KubeChanges) -> Result<ChangePreview, KubePageError> {
+    let preview = cluster::preview_of(Some(pinned(api, place, changes)), &scale_call(name, replicas)).map_err(change_error)?;
+    ChangePreview::of(preview).ok_or(KubePageError::NotAChange)
+}
+
+fn scale_of(api: &dyn KubeApi, place: &Resolved, name: &str, replicas: u32, changes: &dyn KubeChanges) -> Result<ChangeDone, KubePageError> {
+    let done = cluster::change(Some(pinned(api, place, changes)), &scale_call(name, replicas)).map_err(change_error)?;
+    change_done(done)
+}
+
+pub fn scale_preview(pin: Option<&KubePin>, clusters: &Arc<Clusters>, name: &str, replicas: u32) -> Result<ChangePreview, KubePageError> {
+    let found = place(pin, clusters)?;
+    scale_preview_of(&found.api, &found.place, name, replicas, &ChangeStore)
+}
+
+pub fn scale(pin: Option<&KubePin>, clusters: &Arc<Clusters>, name: &str, replicas: u32) -> Result<ChangeDone, KubePageError> {
+    let found = place(pin, clusters)?;
+    scale_of(&found.api, &found.place, name, replicas, &ChangeStore)
 }
 
 /// What restarting one of the page's deployments would do.
@@ -704,6 +728,24 @@ mod tests {
         fn history(&self) -> Result<Vec<crate::domain::kube::KubeChange>, String> {
             Ok(Vec::new())
         }
+    }
+
+    #[test]
+    fn scaling_only_changes_replicas_after_preview_and_records_the_change() {
+        crate::testing::with_app_dir("kube-page-scale", || {
+            let fake = cluster();
+            let place = resolved();
+            let preview = scale_preview_of(&fake, &place, "api", 0, &ChangeStore).unwrap();
+            assert_eq!(preview.summary, "Deployment/api: 2 → 0 replicas");
+            assert_eq!(fake.stored("deployments", "api")["spec"]["replicas"], 2);
+            assert!(crate::services::kube_changes::list().unwrap().is_empty());
+
+            scale_of(&fake, &place, "api", 0, &ChangeStore).unwrap();
+            assert_eq!(fake.stored("deployments", "api")["spec"]["replicas"], 0);
+            let history = crate::services::kube_changes::list().unwrap();
+            assert_eq!(history.len(), 1);
+            assert_eq!(history[0].tool, "kubeScale");
+        });
     }
 
     #[test]

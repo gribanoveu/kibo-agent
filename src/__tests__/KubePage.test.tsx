@@ -3,12 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { EditorView } from "@codemirror/view";
 import type { PageContext } from "../components/pages";
 
-// The Kubernetes page, drawn as the API page is: the namespace's deployments
-// and their pods in a tree on the left — a pod nested under the deployment that
-// runs it, pods of no deployment on their own — and the opened ones in tabs on
-// the right: a pod with its findings and one container's log (the previous run
-// when the container restarted), a deployment with its rollout, a restart and
-// its YAML.
+// Only standalone pods have sidebar rows. Open a deployment to see its pods.
 
 type Call = { command: string; args?: Record<string, unknown> };
 let calls: Call[] = [];
@@ -75,9 +70,11 @@ mock.module("@tauri-apps/api/core", () => ({
         return Promise.resolve(logsFor(args ?? {}));
       case "kube_page_manifest":
         return Promise.resolve(manifest);
+      case "kube_page_scale_preview":
       case "kube_page_restart_preview":
       case "kube_page_apply_preview":
         return Promise.resolve(preview);
+      case "kube_page_scale":
       case "kube_page_restart":
       case "kube_page_apply":
         return Promise.resolve(done);
@@ -132,8 +129,8 @@ beforeEach(() => {
     { name: "migrate-once", ready: "0/1", status: "Completed", restarts: 0, age: "3m", problem: false, owner: null },
   ];
   deployments = [
-    { name: "api", ready: "2/2", upToDate: 2, available: 2, age: "1h", rollout: "2 of 2 pods up to date and available", stuck: false },
-    { name: "worker", ready: "0/1", upToDate: 1, available: 0, age: "1h", rollout: "no progress within its deadline", stuck: true },
+    { name: "api", ready: "2/2", replicas: 2, upToDate: 2, available: 2, age: "1h", rollout: "2 of 2 pods up to date and available", stuck: false },
+    { name: "worker", ready: "0/1", replicas: 1, upToDate: 1, available: 0, age: "1h", rollout: "no progress within its deadline", stuck: true },
   ];
   pod = {
     name: "api-7ca",
@@ -178,43 +175,61 @@ describe("the Kubernetes page", () => {
 
   test("lists the pods of the pinned namespace, and reads the cluster again on Refresh", async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByText("api-7c9")).toBeTruthy());
-    const broken = rowOf("api-7ca");
-    expect(broken.textContent).toContain("CrashLoopBackOff");
-    expect(broken.querySelector(".kube-page-dot")).toBeTruthy();
-    expect(rowOf("api-7c9").querySelector(".kube-page-dot")).toBeNull();
+    await screen.findByRole("button", { name: "api" });
+    expect(rowOf("api").querySelector(".kube-page-dot")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Pod api-7ca/ }).textContent).toContain("CrashLoopBackOff");
     expect(screen.getByText("Pick a pod or a deployment on the left to see it here.")).toBeTruthy();
     expect(asked("kube_page_pods")[0].args).toEqual({ pin: { kubeconfig: "prod", context: null, namespace: null, writes: false } });
     expect(screen.getByText("version v1.35.0")).toBeTruthy();
 
     pods = [{ name: "api-7c9", ready: "2/2", status: "Running", restarts: 0, age: "6m", problem: false, owner: "api" }];
     fireEvent.click(refresh());
-    await waitFor(() => expect(screen.queryByText("api-7ca")).toBeNull());
+    await waitFor(() => expect(rowOf("api").querySelectorAll(".kube-page-dot").length).toBe(0));
     expect(asked("kube_page_pods").length).toBe(2);
   });
 
-  test("the tree nests a deployment's pods under it and lists the rest on their own", async () => {
+  test("the sidebar shows deployments and standalone pods, leaving owned pods in the deployment", async () => {
+    pods.push({ name: "starting", ready: "1/2", status: "Running", restarts: 0, owner: null, problem: false });
     renderPage();
-    await waitFor(() => expect(screen.getByText("api-7c9")).toBeTruthy());
-    // A deployment's row: readiness and where its rollout stands, a stuck one marked.
+    await screen.findByRole("button", { name: "api" });
     expect(rowOf("api").textContent).toContain("2/2");
+    expect(rowOf("api").querySelector(".kube-page-row-meta")).toBeNull();
     expect(rowOf("worker").textContent).toContain("no progress within its deadline");
-    expect(rowOf("worker").querySelector(".kube-page-dot")).toBeTruthy();
-    expect(rowOf("api").querySelector(".kube-page-dot")).toBeNull();
-    // api's pods are nested under it; migrate-once belongs to no deployment.
-    const nested = rowOf("api-7ca").closest("ul")!;
-    expect(nested.className).toContain("kube-page-sublist");
-    expect(nested.parentElement!.textContent).toContain("api");
-    const loose = screen.getByRole("button", { name: "Standalone pods" }).parentElement!;
-    expect(within(loose).getByRole("button", { name: "migrate-once" }).textContent).toContain("Completed");
-    expect(within(loose).queryByRole("button", { name: "api-7ca" })).toBeNull();
+    expect(within(list()).queryByText("api-7c9")).toBeNull();
+    expect(within(list()).queryByText("api-7ca")).toBeNull();
+    expect(rowOf("starting").textContent).toContain("Running · 1/2");
+    expect(rowOf("migrate-once").textContent).toContain("Completed");
+    fireEvent.click(rowOf("Standalone pods"));
+    expect(within(list()).queryByText("migrate-once")).toBeNull();
+    fireEvent.click(rowOf("Standalone pods"));
+    expect(rowOf("migrate-once")).toBeTruthy();
+  });
 
-    // Folding a deployment hides its pods and keeps the deployment; folding the rest is the same.
-    fireEvent.click(screen.getByRole("button", { name: "Collapse api" }));
-    expect(screen.queryByText("api-7ca")).toBeNull();
+  test("search by pod name and problem filtering surface the parent deployment", async () => {
+    renderPage();
+    await screen.findByRole("button", { name: "api" });
+    const search = screen.getByRole("textbox", { name: "Find a resource" });
+    fireEvent.change(search, { target: { value: "7CA" } });
     expect(rowOf("api")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Expand api" }));
-    expect(screen.getByText("api-7ca")).toBeTruthy();
+    expect(within(list()).queryByText("worker")).toBeNull();
+    expect(within(list()).queryByText("api-7ca")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show only problems" }));
+    expect(rowOf("worker")).toBeTruthy();
+    expect(rowOf("api")).toBeTruthy();
+    expect(within(list()).queryByText("migrate-once")).toBeNull();
+    expect(asked("kube_page_pods")).toHaveLength(1);
+  });
+
+  test("the overview links to a problem pod and returning keeps its tab", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Pod api-7ca/ }));
+    await screen.findByText("panic: boom");
+    fireEvent.click(screen.getByRole("button", { name: "Namespace overview" }));
+    expect(screen.getByRole("tab", { name: /api-7ca/ }).getAttribute("aria-selected")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: /Pod api-7ca/ }));
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+    expect(asked("kube_page_logs")).toHaveLength(1);
   });
 
   test("an empty namespace says so", async () => {
@@ -226,8 +241,7 @@ describe("the Kubernetes page", () => {
 
   test("a pod opens in a tab with its findings and the log the pod suggests", async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByText("api-7ca")).toBeTruthy());
-    fireEvent.click(rowOf("api-7ca"));
+    fireEvent.click(await screen.findByRole("button", { name: /Pod api-7ca/ }));
     await waitFor(() => expect(screen.getByText("panic: boom")).toBeTruthy());
     expect(screen.getByRole("tab", { name: /api-7ca/ }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByText("CrashLoopBackOff")).toBeTruthy();
@@ -238,22 +252,27 @@ describe("the Kubernetes page", () => {
     expect(screen.getByRole("switch", { name: "Previous" }).getAttribute("aria-checked")).toBe("true");
   });
 
+  test("pod log rows preserve indentation and blank lines without adding a trailing row", async () => {
+    logsFor = () => ({ containers: ["app"], container: "app", previous: false, text: "first\r\n\r\n  last\r\n" });
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Pod api-7ca/ }));
+    const log = await screen.findByLabelText("Logs");
+    expect(Array.from(log.querySelectorAll(".kube-page-log-line"), (line) => line.textContent)).toEqual(["first", "", "  last"]);
+  });
+
   test("a row already open brings its tab back instead of opening another", async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByText("api-7c9")).toBeTruthy());
-    fireEvent.click(rowOf("api-7c9"));
-    await waitFor(() => expect(screen.getByRole("tab", { name: /api-7c9/ })).toBeTruthy());
-    fireEvent.click(rowOf("api-7ca"));
-    await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(2));
-    fireEvent.click(rowOf("api-7c9"));
-    await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(2));
+    fireEvent.click(await screen.findByRole("button", { name: "api" }));
+    fireEvent.click(screen.getByRole("button", { name: /api-7c9.*Logs/ }));
+    fireEvent.click(rowOf("api"));
+    fireEvent.click(screen.getByRole("button", { name: /api-7c9.*Logs/ }));
+    expect(screen.getAllByRole("tab")).toHaveLength(2);
     expect(screen.getByRole("tab", { name: /api-7c9/ }).getAttribute("aria-selected")).toBe("true");
   });
 
   test("the Previous switch and the container menu ask for another log", async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByText("api-7ca")).toBeTruthy());
-    fireEvent.click(rowOf("api-7ca"));
+    fireEvent.click(await screen.findByRole("button", { name: /Pod api-7ca/ }));
     await waitFor(() => expect(screen.getByText("panic: boom")).toBeTruthy());
 
     fireEvent.click(screen.getByRole("switch", { name: "Previous" }));
@@ -270,7 +289,7 @@ describe("the Kubernetes page", () => {
 
   test("picking another namespace keeps the page's own pin and reads again", async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByText("api-7c9")).toBeTruthy());
+    await screen.findByRole("button", { name: "api" });
     namespaces = ["orders", "billing"];
     fireEvent.click(chip("The namespace this page lists"));
     fireEvent.click(await screen.findByRole("option", { name: /billing/ }));
@@ -285,7 +304,7 @@ describe("the Kubernetes page", () => {
   test("picking another kubeconfig there is the page's own pin, never a chat's", async () => {
     pinValue = { kubeconfig: "prod", context: "eks", namespace: "orders", writes: false };
     renderPage();
-    await waitFor(() => expect(screen.getByText("api-7c9")).toBeTruthy());
+    await screen.findByRole("button", { name: "api" });
     fireEvent.click(chip("The kubeconfig this page looks at"));
     fireEvent.click(screen.getByRole("option", { name: /staging/ }));
     // The context and namespace picked belonged to the other kubeconfig: they go with it.
@@ -318,8 +337,9 @@ describe("a deployment's tab", () => {
   /** Opens `api`'s tab from the tree, with its manifest read. */
   const openDeployment = async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByText("api-7c9")).toBeTruthy());
+    await screen.findByRole("button", { name: "api" });
     fireEvent.click(rowOf("api"));
+    fireEvent.click(screen.getByRole("button", { name: "YAML" }));
     await waitFor(() => expect(asked("kube_page_manifest").length).toBe(1));
     await waitFor(() => expect(document.querySelector(".kube-page-pane:not([hidden]) .kube-page-code-box .cm-editor")).toBeTruthy());
   };
@@ -330,6 +350,76 @@ describe("a deployment's tab", () => {
       view.dispatch({ changes: { from: view.state.doc.length, insert: what } });
     });
 
+  test("the overview opens related pods even when the tree is filtered, without reading YAML", async () => {
+    renderPage();
+    await screen.findByRole("button", { name: "api" });
+    fireEvent.click(screen.getByRole("button", { name: "Show only problems" }));
+    fireEvent.click(rowOf("api"));
+    const panel = within(screen.getByRole("tabpanel"));
+    expect(panel.getByText("2 of 2").title).toBe("2 of 2 pods up to date and available");
+    expect(panel.getByText("api-7c9")).toBeTruthy();
+    expect(panel.queryByText("migrate-once")).toBeNull();
+    expect(panel.queryByRole("button", { name: "Save…" })).toBeNull();
+    fireEvent.click(panel.getByRole("button", { name: /api-7ca.*Logs/ }));
+    await screen.findByText("panic: boom");
+    expect(asked("kube_page_manifest")).toHaveLength(0);
+  });
+
+  test("the overview keeps the draft and returning to YAML reuses the editor", async () => {
+    await openDeployment();
+    type("# draft\n");
+    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    expect(screen.queryByRole("button", { name: "Save…" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Increase replicas" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /YAML/ }));
+    expect(editor().state.doc.toString()).toBe(`${manifest}# draft\n`);
+    expect(asked("kube_page_manifest")).toHaveLength(1);
+  });
+
+  test("scaling previews the requested replica count and refreshes the list only after confirmation", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "api" }));
+    const count = screen.getByRole("textbox", { name: "Desired replicas" }) as HTMLInputElement;
+    const scale = screen.getByRole("button", { name: "Scale…" }) as HTMLButtonElement;
+    expect(count.value).toBe("2");
+    expect(scale.disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Increase replicas" }));
+    expect(count.value).toBe("3");
+    preview = { ...preview as object, summary: "Deployment/api: 2 → 3 replicas", notes: ["HorizontalPodAutoscaler/api"] };
+    fireEvent.click(scale);
+    const dialog = await screen.findByRole("dialog", { name: "Scale Deployment/api?" });
+    expect(within(dialog).getByText("HorizontalPodAutoscaler/api")).toBeTruthy();
+    expect(asked("kube_page_scale_preview")[0].args).toMatchObject({ name: "api", replicas: 3 });
+    expect(asked("kube_page_scale")).toHaveLength(0);
+    deployments = [{ ...deployments[0] as object, ready: "2/3", replicas: 3 }];
+    fireEvent.click(within(dialog).getByRole("button", { name: "Scale" }));
+    await waitFor(() => expect(rowOf("api").textContent).toContain("2/3"));
+    expect(asked("kube_page_scale")).toHaveLength(1);
+    expect(asked("kube_page_scale")[0].args).toEqual(asked("kube_page_scale_preview")[0].args);
+    expect(asked("kube_page_manifest")).toHaveLength(0);
+  });
+
+  test("invalid counts cannot be previewed, zero warns and cancelling leaves the deployment alone", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "api" }));
+    const count = screen.getByRole("textbox", { name: "Desired replicas" });
+    const scale = screen.getByRole("button", { name: "Scale…" }) as HTMLButtonElement;
+    for (const value of ["", "-1", "1.5", "2147483648"]) {
+      fireEvent.change(count, { target: { value } });
+      expect(scale.disabled).toBe(true);
+    }
+    fireEvent.change(count, { target: { value: "1" } });
+    const less = screen.getByRole("button", { name: "Decrease replicas" }) as HTMLButtonElement;
+    fireEvent.click(less);
+    expect(less.disabled).toBe(true);
+    fireEvent.click(scale);
+    const dialog = await screen.findByRole("dialog", { name: "Scale Deployment/api?" });
+    expect(within(dialog).getByText("This will stop all pods in this deployment.")).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(asked("kube_page_scale_preview")[0].args?.replicas).toBe(0);
+    expect(asked("kube_page_scale")).toHaveLength(0);
+  });
+
   test("a restart is asked about first, and only the dialog's button restarts", async () => {
     preview = {
       place: "context eks · namespace orders",
@@ -339,7 +429,8 @@ describe("a deployment's tab", () => {
       diffs: [],
     };
     done = { text: "Deployment/api in namespace orders: rollout restart — every pod is replaced. Change id kc-1.", summary: "rollout restart — every pod is replaced" };
-    await openDeployment();
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "api" }));
     fireEvent.click(screen.getByRole("button", { name: "Restart…" }));
     const dialog = await screen.findByRole("dialog", { name: "Restart Deployment/api?" });
     expect(within(dialog).getByText("Deployment/api: rollout restart — every pod is replaced")).toBeTruthy();
@@ -399,7 +490,7 @@ describe("a deployment's tab", () => {
     manifest = normalized;
     const podsBefore = asked("kube_page_pods").length;
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Save Deployment/api?" })).toBeNull());
+    await waitFor(() => expect(screen.queryAllByRole("dialog", { name: "Save Deployment/api?" }).length).toBe(0));
     await waitFor(() => expect(screen.getByText("Done: update (+1 −0 lines)")).toBeTruthy());
     await waitFor(() => expect(asked("kube_page_manifest").length).toBe(2));
     await waitFor(() => expect(asked("kube_page_pods").length).toBe(podsBefore + 1));
@@ -456,6 +547,7 @@ describe("a deployment's tab", () => {
     await openDeployment();
     type("# edited\n");
     fireEvent.click(rowOf("worker"));
+    fireEvent.click(screen.getByRole("button", { name: "YAML" }));
     await waitFor(() => expect(asked("kube_page_manifest").map((one) => (one.args as { name: string }).name)).toEqual(["api", "worker"]));
     expect(screen.getByRole("tab", { name: /worker/ }).getAttribute("aria-selected")).toBe("true");
     await waitFor(() => expect(editor().state.doc.toString()).toBe(manifest));
@@ -494,19 +586,20 @@ describe("a deployment's tab", () => {
   test("a manifest that cannot be read says so instead of reading forever", async () => {
     failing.kube_page_manifest = "the manifest is unreadable";
     renderPage();
-    await waitFor(() => expect(screen.getByText("api-7c9")).toBeTruthy());
+    await screen.findByRole("button", { name: "api" });
     fireEvent.click(rowOf("api"));
+    fireEvent.click(screen.getByRole("button", { name: "YAML" }));
     await waitFor(() => expect(screen.getByText("the manifest is unreadable")).toBeTruthy());
     expect(screen.queryByText("Reading the cluster…")).toBeNull();
   });
 
   test("a Refresh keeps the rows on screen while it reads", async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByText("api-7c9")).toBeTruthy());
+    await screen.findByRole("button", { name: "api" });
     slowPods = true;
     fireEvent.click(refresh());
     await waitFor(() => expect(asked("kube_page_pods").length).toBe(2));
-    expect(screen.getByText("api-7c9")).toBeTruthy();
+    expect(rowOf("api")).toBeTruthy();
     expect(screen.queryByText("Reading the cluster…")).toBeNull();
   });
 
@@ -521,12 +614,13 @@ describe("a deployment's tab", () => {
     expect(screen.getByRole("button", { name: "Restart…" })).toBeTruthy();
     expect(editor().state.doc.toString()).toBe(`${manifest}# edited\n`);
 
-    // Another namespace again: the pin moved once already, and moving again still asks.
+    expect(asked("kube_page_pin_set")).toHaveLength(0);
     fireEvent.click(chip("The namespace this page lists"));
-    fireEvent.click(await screen.findByRole("option", { name: /orders/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /billing/ }));
     const again = await screen.findByRole("dialog", { name: "Discard the manifest's changes?" });
     fireEvent.click(within(again).getByRole("button", { name: "Discard" }));
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Restart…" })).toBeNull());
+    await waitFor(() => expect(screen.queryAllByRole("button", { name: "Restart…" }).length).toBe(0));
+    expect(asked("kube_page_pin_set").at(-1)?.args).toMatchObject({ pin: { namespace: "billing" } });
   });
 });
 
@@ -573,8 +667,7 @@ describe("the page follows its target", () => {
 
   test("an open pod is read again on a change, and its log when a container restarted", async () => {
     renderPage();
-    await waitFor(() => expect(screen.getByText("api-7ca")).toBeTruthy());
-    fireEvent.click(rowOf("api-7ca"));
+    fireEvent.click(await screen.findByRole("button", { name: /Pod api-7ca/ }));
     await waitFor(() => expect(asked("kube_page_logs").length).toBe(1));
     await waitFor(() => expect(listeners.get("kube-page:changed")?.size).toBe(2));
 

@@ -145,7 +145,7 @@ export type KubePodRow = {
   age: string;
   /** Something is wrong with it, as `pod_findings` sees it. */
   problem: boolean;
-  /** The Deployment that runs it, when a ReplicaSet of one does — the page nests it there. */
+  /** The Deployment that runs it, when a ReplicaSet of one does — its overview lists this pod. */
   owner?: string | null;
 };
 
@@ -153,6 +153,7 @@ export type KubePodRow = {
 export type KubeDeploymentRow = {
   name: string;
   ready: string;
+  replicas: number;
   upToDate: number;
   available: number;
   age: string;
@@ -251,6 +252,14 @@ export async function kubePageLogs(pin: KubePin | null, pod: string, container: 
 /** A deployment of the page's namespace as YAML to edit. */
 export async function kubePageManifest(pin: KubePin | null, name: string): Promise<string> {
   return invoke<string>("kube_page_manifest", { pin, name });
+}
+
+export async function kubePageScalePreview(pin: KubePin | null, name: string, replicas: number): Promise<KubeChangePreview> {
+  return invoke<KubeChangePreview>("kube_page_scale_preview", { pin, name, replicas });
+}
+
+export async function kubePageScale(pin: KubePin | null, name: string, replicas: number): Promise<KubeChangeDone> {
+  return invoke<KubeChangeDone>("kube_page_scale", { pin, name, replicas });
 }
 
 /** What restarting a deployment would do, for the dialog that asks first. */

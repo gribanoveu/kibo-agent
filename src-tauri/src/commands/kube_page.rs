@@ -121,6 +121,18 @@ pub async fn kube_page_restart(pin: Option<KubePin>, name: String, clusters: Sta
     blocking(move || kube_page::restart(pin.as_ref(), &clusters, &name)).await
 }
 
+#[tauri::command]
+pub async fn kube_page_scale_preview(pin: Option<KubePin>, name: String, replicas: u32, clusters: State<'_, Arc<Clusters>>) -> Result<ChangePreview, UiError> {
+    let clusters = clusters.inner().clone();
+    blocking(move || kube_page::scale_preview(pin.as_ref(), &clusters, &name, replicas)).await
+}
+
+#[tauri::command]
+pub async fn kube_page_scale(pin: Option<KubePin>, name: String, replicas: u32, clusters: State<'_, Arc<Clusters>>) -> Result<ChangeDone, UiError> {
+    let clusters = clusters.inner().clone();
+    blocking(move || kube_page::scale(pin.as_ref(), &clusters, &name, replicas)).await
+}
+
 /// What saving a deployment's manifest would do, for the dialog that asks
 /// first: place, summary, the diff of each object, production mark.
 #[tauri::command]
