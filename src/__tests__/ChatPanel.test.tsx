@@ -99,9 +99,11 @@ describe("grouping", () => {
       ]),
     );
 
-    // One "You" and one "Agent" label: the tool call did not open a third turn.
-    expect(screen.getAllByText("You")).toHaveLength(1);
+    // One user bubble and one "Agent" label: the tool call did not open a
+    // third turn. The user is not named — the bubble's side says it.
+    expect(document.querySelectorAll(".user-msg")).toHaveLength(1);
     expect(screen.getAllByText("Agent")).toHaveLength(1);
+    expect(screen.queryByText("You")).toBeNull();
   });
 
   test("a second question opens a second turn", () => {
@@ -113,7 +115,7 @@ describe("grouping", () => {
       ]),
     );
 
-    expect(screen.getAllByText("You")).toHaveLength(2);
+    expect(document.querySelectorAll(".user-msg")).toHaveLength(2);
   });
 
   test("with nothing said yet the empty state fills the thread", () => {
