@@ -186,7 +186,7 @@ pub(super) fn plan_apply(cluster: &PinnedCluster, args: &KubeApplyArgs) -> Resul
         plans.push(plan);
     }
     if plans.is_empty() {
-        return Err(invalid(tool, "the cluster already has these objects exactly as the manifest says — there is nothing to change"));
+        return Err(ToolError::NothingToChange);
     }
     Ok(plans)
 }
@@ -590,15 +590,14 @@ pub(super) fn titled(plan: &Plan) -> String {
 
 /// What a change would do, for its approval card: where — the first thing
 /// to read before agreeing — what becomes of what, and whether it can be
-/// undone.
-pub fn preview(kube: Option<PinnedCluster>, call: &ToolCall) -> ToolPreview {
+/// undone. The refusal is still a `ToolError` for a caller that words it its
+/// own way — the Kubernetes page, whose screen is not the model's.
+pub fn preview_of(kube: Option<PinnedCluster>, call: &ToolCall) -> Result<ToolPreview, ToolError> {
     if !changes(call) {
-        return ToolPreview::Nothing;
+        return Ok(ToolPreview::Nothing);
     }
-    let (cluster, plans, undoes) = match cluster(kube).and_then(|cluster| planned(&cluster, call).map(|(plans, undoes)| (cluster, plans, undoes))) {
-        Ok(found) => found,
-        Err(e) => return ToolPreview::Failed { reason: e.to_string() },
-    };
+    let cluster = cluster(kube)?;
+    let (plans, undoes) = planned(&cluster, call)?;
     let what: Vec<String> = plans.iter().map(|plan| format!("{}: {}", titled(plan), plan.summary)).collect();
     let what = match what.as_slice() {
         [one] => one.clone(),
@@ -611,12 +610,21 @@ pub fn preview(kube: Option<PinnedCluster>, call: &ToolCall) -> ToolPreview {
     };
     let mut notes: Vec<String> = plans.iter().flat_map(|plan| plan.warnings.iter().map(|warning| named(&plans, plan, warning))).collect();
     notes.push(way_back.to_string());
-    ToolPreview::Change {
+    Ok(ToolPreview::Change {
         place: format!("context {} · namespace {}", cluster.context, cluster.namespace),
         summary: undoes.map_or(what.clone(), |id| format!("Undo {id} — {what}")),
         notes,
         production: cluster.production,
         diffs: plans.iter().filter_map(|plan| Some(ChangeDiff { title: titled(plan), diff: plan.diff.clone()? })).collect(),
+    })
+}
+
+/// The same preview for the model's approval card: a refusal is the card's
+/// own sentence, never an error to the dispatcher.
+pub fn preview(kube: Option<PinnedCluster>, call: &ToolCall) -> ToolPreview {
+    match preview_of(kube, call) {
+        Ok(preview) => preview,
+        Err(e) => ToolPreview::Failed { reason: e.to_string() },
     }
 }
 

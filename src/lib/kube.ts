@@ -177,6 +177,23 @@ export type KubePodDetail = {
 /** One container's log — `domain::kube_page::PodLogs`. */
 export type KubePodLogs = { containers: string[]; container: string; previous: boolean; text: string };
 
+/** One object's difference, as the confirmation dialog shows it — `domain::kube_page::PreviewDiff`. */
+export type KubePreviewDiff = { title: string; linesAdded: number; linesRemoved: number; unified: string; truncated: boolean };
+
+/** What a change from the page would do — `domain::kube_page::ChangePreview`. */
+export type KubeChangePreview = {
+  /** `context eks · namespace orders` — read before agreeing. */
+  place: string;
+  summary: string;
+  /** Whether it can be undone, what would put it back. */
+  notes: string[];
+  production: boolean;
+  diffs: KubePreviewDiff[];
+};
+
+/** What a change from the page did, in the words of its audit line — `domain::kube_page::ChangeDone`. */
+export type KubeChangeDone = { text: string; summary: string };
+
 /** Where the Kubernetes page looks, as it was left there: its own pin, `null` until set. */
 export async function kubePagePin(): Promise<KubePin | null> {
   return invoke<KubePin | null>("kube_page_pin");
@@ -215,4 +232,24 @@ export async function kubePageLogs(pin: KubePin | null, pod: string, container: 
 /** A deployment of the page's namespace as YAML to edit. */
 export async function kubePageManifest(pin: KubePin | null, name: string): Promise<string> {
   return invoke<string>("kube_page_manifest", { pin, name });
+}
+
+/** What restarting a deployment would do, for the dialog that asks first. */
+export async function kubePageRestartPreview(pin: KubePin | null, name: string): Promise<KubeChangePreview> {
+  return invoke<KubeChangePreview>("kube_page_restart_preview", { pin, name });
+}
+
+/** Restarts a deployment of the page's namespace. */
+export async function kubePageRestart(pin: KubePin | null, name: string): Promise<KubeChangeDone> {
+  return invoke<KubeChangeDone>("kube_page_restart", { pin, name });
+}
+
+/** What saving a deployment's manifest would do, for the dialog that asks first. */
+export async function kubePageApplyPreview(pin: KubePin | null, name: string, manifest: string): Promise<KubeChangePreview> {
+  return invoke<KubeChangePreview>("kube_page_apply_preview", { pin, name, manifest });
+}
+
+/** Saves a deployment's manifest of the page's namespace. */
+export async function kubePageApply(pin: KubePin | null, name: string, manifest: string): Promise<KubeChangeDone> {
+  return invoke<KubeChangeDone>("kube_page_apply", { pin, name, manifest });
 }

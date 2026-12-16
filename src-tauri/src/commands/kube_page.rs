@@ -9,7 +9,7 @@ use std::sync::Arc;
 use tauri::State;
 
 use crate::domain::kube::KubePin;
-use crate::domain::kube_page::{DeploymentRow, PageSetup, PodDetail, PodLogs, PodRow};
+use crate::domain::kube_page::{ChangeDone, ChangePreview, DeploymentRow, PageSetup, PodDetail, PodLogs, PodRow};
 use crate::domain::ui_error::UiError;
 use crate::infra::kube_client::Clusters;
 use crate::services::{kube_page, kubeconfigs};
@@ -78,4 +78,35 @@ pub async fn kube_page_logs(
 pub async fn kube_page_manifest(pin: Option<KubePin>, name: String, clusters: State<'_, Arc<Clusters>>) -> Result<String, UiError> {
     let clusters = clusters.inner().clone();
     blocking(move || kube_page::manifest(pin.as_ref(), &clusters, &name)).await
+}
+
+/// What restarting a deployment would do, for the dialog that asks first:
+/// the role's own dry run — place, summary, warnings, production mark.
+#[tauri::command]
+pub async fn kube_page_restart_preview(pin: Option<KubePin>, name: String, clusters: State<'_, Arc<Clusters>>) -> Result<ChangePreview, UiError> {
+    let clusters = clusters.inner().clone();
+    blocking(move || kube_page::restart_preview(pin.as_ref(), &clusters, &name)).await
+}
+
+/// Restarts a deployment: backup, `restartedAt`, audit — then the lists are
+/// read again by the window.
+#[tauri::command]
+pub async fn kube_page_restart(pin: Option<KubePin>, name: String, clusters: State<'_, Arc<Clusters>>) -> Result<ChangeDone, UiError> {
+    let clusters = clusters.inner().clone();
+    blocking(move || kube_page::restart(pin.as_ref(), &clusters, &name)).await
+}
+
+/// What saving a deployment's manifest would do, for the dialog that asks
+/// first: place, summary, the diff of each object, production mark.
+#[tauri::command]
+pub async fn kube_page_apply_preview(pin: Option<KubePin>, name: String, manifest: String, clusters: State<'_, Arc<Clusters>>) -> Result<ChangePreview, UiError> {
+    let clusters = clusters.inner().clone();
+    blocking(move || kube_page::apply_preview(pin.as_ref(), &clusters, &name, &manifest)).await
+}
+
+/// Saves a deployment's manifest: backup, server-side apply, audit.
+#[tauri::command]
+pub async fn kube_page_apply(pin: Option<KubePin>, name: String, manifest: String, clusters: State<'_, Arc<Clusters>>) -> Result<ChangeDone, UiError> {
+    let clusters = clusters.inner().clone();
+    blocking(move || kube_page::apply(pin.as_ref(), &clusters, &name, &manifest)).await
 }

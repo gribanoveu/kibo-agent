@@ -5,12 +5,13 @@
 //! the page and a chat call the same pod `CrashLoopBackOff`.
 
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::kube::{declared, KubeError, KubeSetup, Reach};
 use super::kube_view::{self, Rollout};
 use super::settings::SettingsError;
+use super::tools::ToolPreview;
 use super::ui_text::UiText;
 
 /// One row of the pod list: what `kubectl get pods` says, as data.
@@ -72,6 +73,68 @@ pub struct PodLogs {
     pub text: String,
 }
 
+/// What a change from the page would do, for the dialog that asks first:
+/// the role's own plan — dry run and all — as data.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangePreview {
+    /// `context eks · namespace orders` — the first thing read before agreeing.
+    pub place: String,
+    /// `Deployment/api: rollout restart — every pod is replaced`.
+    pub summary: String,
+    /// What else to know first: whether it can be undone, what would put it back.
+    pub notes: Vec<String>,
+    /// The user marked this kubeconfig as production.
+    pub production: bool,
+    /// The line-by-line difference of each object, where the words do not say it all.
+    pub diffs: Vec<PreviewDiff>,
+}
+
+/// One object's difference, as the dialog shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewDiff {
+    /// `Deployment/api`.
+    pub title: String,
+    pub lines_added: u32,
+    pub lines_removed: u32,
+    /// The unified diff itself.
+    pub unified: String,
+    pub truncated: bool,
+}
+
+/// What a change from the page did, in the words the audit line was made of.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangeDone {
+    pub text: String,
+    pub summary: String,
+}
+
+impl ChangePreview {
+    /// The role's preview as the dialog draws it; `None` for a call that is
+    /// no change at all.
+    pub fn of(preview: ToolPreview) -> Option<ChangePreview> {
+        let ToolPreview::Change { place, summary, notes, production, diffs } = preview else { return None };
+        Some(ChangePreview {
+            place,
+            summary,
+            notes,
+            production,
+            diffs: diffs
+                .into_iter()
+                .map(|one| PreviewDiff {
+                    title: one.title,
+                    lines_added: one.diff.lines_added,
+                    lines_removed: one.diff.lines_removed,
+                    unified: one.diff.unified_diff,
+                    truncated: one.diff.truncated,
+                })
+                .collect(),
+        })
+    }
+}
+
 /// What the page says about its target: the chat's `KubeSetup` as data for
 /// the window.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -125,6 +188,34 @@ pub enum KubePageError {
     /// A pod that has no container yet.
     #[error("{pod} has no container yet")]
     NoContainers { pod: String },
+    /// The manifest a save sent is not YAML this client can read.
+    #[error("the manifest is not YAML: {reason}")]
+    BadManifest { reason: String },
+    /// The manifest is not the one Deployment the page edits.
+    #[error("the page saves only Deployment/{name}, and this manifest is {found}")]
+    NotTheDeployment { name: String, found: String },
+    /// The manifest lacks the fields every object of it needs.
+    #[error("every object needs apiVersion, kind and metadata.name")]
+    MissingFields,
+    /// The manifest says the object is another API version than the cluster serves.
+    #[error("the cluster serves Deployment as apiVersion {served}, and the manifest says {asked}")]
+    OtherVersion { served: String, asked: String },
+    /// The manifest puts its object into another namespace.
+    #[error("this manifest names namespace {other}, and the page saves only into {namespace}")]
+    OtherNamespace { other: String, namespace: String },
+    /// The manifest carries the placeholder a hidden value is shown as.
+    #[error("this manifest has `{placeholder}` in place of a value — that is what the model is shown, not a value: write the real one, or leave the field out")]
+    Placeholder { placeholder: String },
+    /// The change's own plan refused it, in the plan's words.
+    #[error("{reason}")]
+    Refused { reason: String },
+    /// The backup that makes a change undoable could not be written.
+    #[error("nothing was changed: the change could not be recorded — {reason}")]
+    Backup { reason: String },
+    /// A call that turned out to change nothing at all — the cluster already
+    /// has the object the manifest describes.
+    #[error("nothing to change: the cluster already has this deployment as the manifest says")]
+    NotAChange,
     #[error(transparent)]
     Kube(#[from] KubeError),
     #[error(transparent)]
@@ -141,6 +232,15 @@ impl UiText for KubePageError {
             Self::NoCurrentContext { .. } => "kube_page.no_current_context",
             Self::NoContainer { .. } => "kube_page.no_container",
             Self::NoContainers { .. } => "kube_page.no_containers",
+            Self::BadManifest { .. } => "kube_page.bad_manifest",
+            Self::NotTheDeployment { .. } => "kube_page.not_the_deployment",
+            Self::MissingFields => "kube_page.missing_fields",
+            Self::OtherVersion { .. } => "kube_page.other_version",
+            Self::OtherNamespace { .. } => "kube_page.other_namespace",
+            Self::Placeholder { .. } => "kube_page.placeholder",
+            Self::Refused { .. } => "kube_page.refused",
+            Self::Backup { .. } => "kube_page.backup",
+            Self::NotAChange => "kube_page.not_a_change",
             Self::Kube(error) => error.code(),
             Self::Settings(error) => error.code(),
         }
@@ -155,6 +255,15 @@ impl UiText for KubePageError {
             Self::NoCurrentContext { name } => vec![("name", name.clone())],
             Self::NoContainer { pod, asked, has } => vec![("pod", pod.clone()), ("asked", asked.clone()), ("has", has.clone())],
             Self::NoContainers { pod } => vec![("pod", pod.clone())],
+            Self::BadManifest { reason } => vec![("reason", reason.clone())],
+            Self::NotTheDeployment { name, found } => vec![("name", name.clone()), ("found", found.clone())],
+            Self::MissingFields => Vec::new(),
+            Self::OtherVersion { served, asked } => vec![("served", served.clone()), ("asked", asked.clone())],
+            Self::OtherNamespace { other, namespace } => vec![("other", other.clone()), ("namespace", namespace.clone())],
+            Self::Placeholder { placeholder } => vec![("placeholder", placeholder.clone())],
+            Self::Refused { reason } => vec![("reason", reason.clone())],
+            Self::Backup { reason } => vec![("reason", reason.clone())],
+            Self::NotAChange => Vec::new(),
             Self::Kube(error) => error.params(),
             Self::Settings(error) => error.params(),
         }
@@ -326,6 +435,50 @@ pub fn unready(setup: &KubeSetup) -> Option<KubePageError> {
     })
 }
 
+/// The manifest a save carries: one object, the Deployment the page opened,
+/// in its namespace, with no placeholder. Anything else is refused before
+/// the cluster is asked and before a backup is written; the `apiVersion` it
+/// says is handed back for the caller to check against what the cluster serves.
+pub fn save_target(manifest: &str, name: &str, namespace: &str) -> Result<String, KubePageError> {
+    if manifest.contains(kube_view::REDACTED) {
+        return Err(KubePageError::Placeholder { placeholder: kube_view::REDACTED.to_string() });
+    }
+    let mut objects = Vec::new();
+    for document in yaml_serde::Deserializer::from_str(manifest) {
+        let object = Value::deserialize(document).map_err(|e| KubePageError::BadManifest { reason: e.to_string() })?;
+        if !object.is_null() {
+            objects.push(object);
+        }
+    }
+    let wrong = |found: String| KubePageError::NotTheDeployment { name: name.to_string(), found };
+    let object = match objects.as_slice() {
+        [] => return Err(wrong("empty".to_string())),
+        [one] => one,
+        many => return Err(wrong(format!("{} objects", many.len()))),
+    };
+    let kind = object.pointer("/kind").and_then(Value::as_str);
+    let named = object.pointer("/metadata/name").and_then(Value::as_str);
+    if kind != Some("Deployment") || named != Some(name) {
+        let found = match (kind, named) {
+            (Some(kind), Some(named)) => format!("{kind}/{named}"),
+            (Some(kind), None) => format!("a {kind} with no metadata.name"),
+            _ => "an object with no kind".to_string(),
+        };
+        return Err(wrong(found));
+    }
+    match object.pointer("/metadata/namespace").and_then(Value::as_str) {
+        Some(other) if other != namespace => {
+            return Err(KubePageError::OtherNamespace { other: other.to_string(), namespace: namespace.to_string() });
+        }
+        _ => {}
+    }
+    object
+        .pointer("/apiVersion")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .ok_or(KubePageError::MissingFields)
+}
+
 #[cfg(test)]
 impl KubePageError {
     /// One per variant — the catalog test checks each, `architecture.rs`
@@ -339,6 +492,15 @@ impl KubePageError {
             Self::NoCurrentContext { name: "prod".into() },
             Self::NoContainer { pod: "api-7c9".into(), asked: "sidecar".into(), has: "app, proxy".into() },
             Self::NoContainers { pod: "api-0".into() },
+            Self::BadManifest { reason: "did not find expected key".into() },
+            Self::NotTheDeployment { name: "api".into(), found: "ConfigMap/other".into() },
+            Self::MissingFields,
+            Self::OtherVersion { served: "apps/v1".into(), asked: "apps/v1beta1".into() },
+            Self::OtherNamespace { other: "billing".into(), namespace: "orders".into() },
+            Self::Placeholder { placeholder: kube_view::REDACTED.to_string() },
+            Self::Refused { reason: "the cluster already has this object exactly as the manifest says".into() },
+            Self::Backup { reason: "no space left".into() },
+            Self::NotAChange,
             Self::Kube(KubeError::Forbidden("pods is forbidden".into())),
             Self::Settings(SettingsError::KubeconfigNeedsName),
         ]
@@ -588,5 +750,43 @@ mod tests {
             "the kubeconfig \"prod\" names no current context"
         );
         assert!(unready(&target(Reach::Unreachable("no route to host".into()), false)).is_none(), "a pinned cluster is not unready");
+    }
+
+    #[test]
+    fn a_saved_manifest_is_the_one_deployment_in_its_namespace() {
+        let ok = "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: api, namespace: orders}\nspec: {replicas: 3}\n";
+        assert_eq!(save_target(ok, "api", "orders").unwrap(), "apps/v1");
+        assert_eq!(
+            save_target("apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: api}\nspec: {replicas: 3}\n", "api", "orders").unwrap(),
+            "apps/v1",
+            "no namespace named: the pin's"
+        );
+
+        let other = save_target("apiVersion: v1\nkind: ConfigMap\nmetadata: {name: api}\n", "api", "orders").unwrap_err();
+        assert_eq!(other.to_string(), "the page saves only Deployment/api, and this manifest is ConfigMap/api");
+        assert_eq!(other.code(), "kube_page.not_the_deployment");
+        let clusterwide = save_target("apiVersion: v1\nkind: Namespace\nmetadata: {name: kube-system}\n", "api", "orders").unwrap_err();
+        assert!(clusterwide.to_string().ends_with("this manifest is Namespace/kube-system"), "{clusterwide}");
+        let renamed = save_target(&ok.replace("name: api", "name: other"), "api", "orders").unwrap_err();
+        assert!(renamed.to_string().ends_with("this manifest is Deployment/other"), "{renamed}");
+        let nameless = save_target("apiVersion: apps/v1\nkind: Deployment\nspec: {}\n", "api", "orders").unwrap_err();
+        assert!(nameless.to_string().ends_with("a Deployment with no metadata.name"), "{nameless}");
+        let kindless = save_target("apiVersion: v1\nmetadata: {name: api}\n", "api", "orders").unwrap_err();
+        assert!(kindless.to_string().ends_with("an object with no kind"), "{kindless}");
+        let two = save_target(&format!("{ok}---\n{ok}"), "api", "orders").unwrap_err();
+        assert!(two.to_string().ends_with("this manifest is 2 objects"), "{two}");
+        let empty = save_target("", "api", "orders").unwrap_err();
+        assert!(empty.to_string().ends_with("this manifest is empty"), "{empty}");
+        let foreign = save_target(&ok.replace("namespace: orders", "namespace: billing"), "api", "orders").unwrap_err();
+        assert_eq!(foreign.to_string(), "this manifest names namespace billing, and the page saves only into orders");
+        assert_eq!(foreign.code(), "kube_page.other_namespace");
+        let hidden = save_target(&ok.replace("replicas: 3", "replicas: <redacted>"), "api", "orders").unwrap_err();
+        assert_eq!(hidden.code(), "kube_page.placeholder");
+        assert!(hidden.to_string().contains("`<redacted>` in place of a value"), "{hidden}");
+        let garbage = save_target("apiVersion: [unclosed", "api", "orders").unwrap_err();
+        assert_eq!(garbage.code(), "kube_page.bad_manifest");
+        assert!(garbage.to_string().starts_with("the manifest is not YAML: "), "{garbage}");
+        let versionless = save_target("kind: Deployment\nmetadata: {name: api}\nspec: {}\n", "api", "orders").unwrap_err();
+        assert_eq!(versionless.code(), "kube_page.missing_fields");
     }
 }

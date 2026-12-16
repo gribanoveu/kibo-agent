@@ -285,6 +285,7 @@ pub(super) fn last_patch(fake: &Fake) -> String {
 pub(super) fn invalid_reason(result: Result<ToolResult, ToolError>) -> String {
     match result {
         Err(ToolError::InvalidArguments { reason, .. }) => reason,
+        Err(ToolError::NothingToChange) => ToolError::NothingToChange.to_string(),
         other => panic!("{other:?}"),
     }
 }
