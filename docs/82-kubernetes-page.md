@@ -1,6 +1,6 @@
 # Страница Kubernetes: поды, деплойменты, логи, перезапуск и правка YAML
 
-План, KP-1 сделан (2026-12-16). Страница в окне для того, что в Kubernetes нужно каждый день:
+План, KP-1 и KP-3 сделаны (2026-12-16). Страница в окне для того, что в Kubernetes нужно каждый день:
 посмотреть поды и деплойменты в выбранном namespace, открыть логи пода, перезапустить
 деплоймент, поправить его YAML и сохранить так, чтобы он передеплоился. Строится целиком
 на инфраструктуре режима Kubernetes (`docs/21-kubernetes-mode.md`): клиент, чтение, запись
@@ -197,14 +197,7 @@ of its own: only the page changes what it shows»). Список подов пр
 `<redacted>` и с мусором вместо YAML отказан до бэкапа; сохранение без изменений —
 «ничего не меняется»; production-метка из kubeconfig'а доезжает до предпросмотра.
 
-**KP-3. Страница: цель, списки, под с логами.** `Feature::Kubernetes` (`kubernetes`,
-выключена по умолчанию, `tools: &[]`), пункт в `PAGES`, `KubePage.tsx` + `.css`,
-`useKubePage.ts`: три меню цели (переиспользуют `useKubeTarget`, `namespaceOptions`,
-`Dropdown`), переключатель Pods | Deployments, таблица с выделением проблемных строк,
-`PageSheet` пода: находки `pod_findings`, выбор контейнера, «previous», хвост лога,
-обновить. Тесты: список и пустое состояние; открытие пода зовёт `kube_page_logs` с
-выбранным контейнером; смена namespace перечитывает; переключение функции в Catalog
-прячет страницу; переводы (ратчет `interfaceLanguage.test.ts`).
+**KP-3. Страница: цель, списки, под с логами — сделано** (сделан раньше KP-2: чтения странице хватает KP-1, а перезапуск и YAML — KP-4). `Feature::Kubernetes` (`kubernetes`, выключена по умолчанию, `tools: &[]`), пункт `kubernetes` в `PAGES` (иконка `ShipWheel`), `KubePage.tsx` + `.css`, `useKubePage.ts` (`useKubePage`, `useKubePod`): три меню цели (переиспользуют `useKubeTarget`, `namespaceOptions`, `Dropdown`; выбор пишется только в pin страницы, `kubeconfig_pick` не зовётся), переключатель Pods | Deployments, Refresh, таблицы с выделением проблемных строк (`problem`, `stuck`), `PageSheet` пода: находки `pod_findings`, выбор контейнера, переключатель «Previous», лог, обновить. Обе таблицы читаются разом (`Promise.all`), вкладка только выбирает, что показать. Попутно в KP-1-бэкенде: `KubeSetup::NoContext { context: Option<String> }` — вместо сторожа «its current context» пустой контекст стал своим состоянием с кодом `kube_page.no_current_context` и своей строкой у страницы (и своя фраза у модели в `setup_role`); ключи `en.json`/`ru.json` для страницы, фичи и китайской ошибки; `KubePageSetup` в TS — `context: string | null`. Мутационная проверка: 13 мутантов, все пойманы (7 фронта: чтение списков при неготовой цели, метка проблемной строки, `writes: true` в pin, выбор контейнера, `previous`, сброс context/namespace при смене kubeconfig, Refresh; 3 бэкенда: `NoContext` с/без имени; 3 правок ревью: «Reading…» пока проба идёт, «No pods» поверх ошибки, безымянный контекст). Ревью в чистом контексте нашло 2 medium (пока проба идёт до 10 с — пустая страница вместо «Reading…»; после ошибки чтения страница говорила «No pods in this namespace») и 3 low (английское «Settings» в русском тексте; «the context its current context» из сторожа `kubeconfigs::resolve`; карточка фичи обещает перезапуск и YAML, которых на странице пока нет — оставлено нарочно: карточка описывает фичу целиком, KP-4 её доводит в этой же ветке). Не проверено: живой кластер (`live_cluster…` — `#[ignore]`, нужен OrbStack), окно запущенное вручную.
 
 **KP-4. Деплоймент: перезапуск и правка YAML.** `PageSheet` деплоймента: строка rollout,
 кнопка Restart… → `Modal` с предпросмотром → `kube_page_restart`; вкладка/секция YAML —
