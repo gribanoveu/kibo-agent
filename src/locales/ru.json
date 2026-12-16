@@ -2264,6 +2264,8 @@
   "ui.proto.fullscreen.refused": "Полный экран не разрешён: {reason}",
   "ui.proto.play": "Во весь экран — Escape, чтобы вернуться",
   "ui.proto.play.from": "Начать с экрана «{title}»",
+  "ui.proto.slide.strip": "Миниатюры слайдов",
+  "ui.proto.slide.open": "Открыть слайд {number} — {title}",
   "ui.proto.slide.show": "Показ",
   "ui.proto.slide.prev": "Предыдущий слайд",
   "ui.proto.slide.next": "Следующий слайд",

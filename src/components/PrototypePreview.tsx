@@ -30,7 +30,7 @@ const NOW = "now";
  */
 export function PrototypePreview(props: Props) {
   const { preview, chatId } = props;
-  if (/^\.kibo-frame-[a-zA-Z0-9_-]+$/.test(preview.page?.path ?? "")) {
+  if (preview.canvasKey !== null) {
     return <CanvasPanel key={JSON.stringify([chatId, preview.shown])} {...props} />;
   }
   return <PreviewPanel {...props} />;
@@ -93,6 +93,18 @@ function PreviewPanel({ preview, chatId, onNotify, onRestore, canvas }: Props & 
     setPicking(!picking);
   };
 
+  const pointerButton = preview.shown === null && (
+    <button
+      type="button"
+      className={`iconbtn canvas-pointer${picking ? " on" : ""}`}
+      title={picking ? t("ui.proto.point.stop") : t("ui.proto.point.start")}
+      aria-pressed={picking}
+      onClick={pointer}
+    >
+      <MousePointerClick size={14} />
+    </button>
+  );
+
   // The page over the whole screen, as a deck's own F does from inside it. The
   // frame itself goes full screen — the page's origin is not the panel's to
   // reach — and is focused, so the deck's keys turn its slides; Escape ends it.
@@ -152,18 +164,7 @@ function PreviewPanel({ preview, chatId, onNotify, onRestore, canvas }: Props & 
             <span className="prototype-preview-restore-label">{t("ui.proto.restore")}</span>
           </button>
         )}
-        {preview.shown === null && (
-          <button
-            type="button"
-            className={`iconbtn canvas-pointer${picking ? " on" : ""}`}
-            disabled={!!canvas && !canvas.canvas?.frames.length}
-            title={picking ? t("ui.proto.point.stop") : t("ui.proto.point.start")}
-            aria-pressed={picking}
-            onClick={pointer}
-          >
-            <MousePointerClick size={13} />
-          </button>
-        )}
+        {!canvas && pointerButton}
         <button
           type="button"
           className={`iconbtn prototype-preview-assets${preview.assetsOpen ? " on" : ""}`}
@@ -206,7 +207,7 @@ function PreviewPanel({ preview, chatId, onNotify, onRestore, canvas }: Props & 
       </div>
       {!preview.url && <p className="prototype-preview-empty">{t("ui.proto.empty")}</p>}
       {canvas ? (
-        <PrototypeCanvas saveFrame={saveAs} board={canvas} preview={preview} chatId={chatId} />
+        <PrototypeCanvas pointerButton={pointerButton} saveFrame={saveAs} board={canvas} preview={preview} chatId={chatId} />
       ) : preview.url && (
         <PrototypeFrame key={preview.key} ref={frame} className="prototype-preview-frame" title={t("ui.proto.frame")} src={preview.url} />
       )}

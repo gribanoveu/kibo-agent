@@ -2234,6 +2234,8 @@
   "ui.proto.fullscreen.refused": "Full screen was refused: {reason}",
   "ui.proto.play": "Play full screen — Escape to come back",
   "ui.proto.play.from": "Play from {title}",
+  "ui.proto.slide.strip": "Slide thumbnails",
+  "ui.proto.slide.open": "Open slide {number} — {title}",
   "ui.proto.slide.show": "Present",
   "ui.proto.slide.prev": "Previous slide",
   "ui.proto.slide.next": "Next slide",

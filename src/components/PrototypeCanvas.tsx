@@ -23,6 +23,58 @@ type FrameNode = Node<{
   saveFrame: Props["saveFrame"];
 }, "frame">;
 
+// A thumbnail has its own sandbox, never registered as an interactive canvas frame.
+// Keep the full set of buttons, but only run slides near the visible part of the strip.
+function SlideThumbnail({ node, current }: { node: FrameNode; current: boolean }) {
+  const item = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  const { frame, index, url, redraw, board } = node.data;
+  const label = t("ui.proto.slide.open", { number: index + 1, title: frame.title });
+  useEffect(() => {
+    const element = item.current;
+    if (!element) return;
+    const observer = new IntersectionObserver(entries => {
+      setVisible(entries[entries.length - 1].isIntersecting);
+    }, { root: element.parentElement, rootMargin: "0px 128px" });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    if (current) item.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [current, index]);
+  return (
+    <div ref={item} className="canvas-thumbnail">
+      {(visible || current) && <div aria-hidden className="canvas-miniature">
+        <PrototypeFrame key={redraw} title={label} src={url} thumbnail />
+      </div>}
+      <button type="button" aria-label={label} aria-current={current ? "true" : undefined}
+        onClick={() => board.navigate(frame.id)}>
+        <b>{index + 1}</b><span>{frame.title}</span>
+      </button>
+    </div>
+  );
+}
+
+function SlideStrip({ nodes, index }: { nodes: FrameNode[]; index: number }) {
+  const strip = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const row = strip.current;
+    if (!row) return;
+    const wheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.shiftKey || event.deltaX || !event.deltaY || row.scrollWidth <= row.clientWidth) return;
+      event.preventDefault();
+      row.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? row.clientWidth : 1);
+    };
+    row.addEventListener("wheel", wheel, { passive: false });
+    return () => row.removeEventListener("wheel", wheel);
+  }, []);
+  return (
+    <nav ref={strip} className="canvas-strip" aria-label={t("ui.proto.slide.strip")}>
+      {nodes.map((node, i) => <SlideThumbnail key={node.id} node={node} current={i === index} />)}
+    </nav>
+  );
+}
+
 function SlideControls({ index, count, step }: { index: number; count: number; step: (direction: number) => void }) {
   return (
     <div className="canvas-slides nopan">
@@ -166,7 +218,7 @@ function dimensions(kind: keyof typeof sizes) {
   return { width, height: height + (kind === "web" ? 36 : 0) };
 }
 
-function Player({ chatId, board, preview }: Omit<Props, "saveFrame">) {
+function Player({ chatId, board, preview }: Omit<Props, "saveFrame" | "pointerButton">) {
   const { player, canvas } = board;
   const { current, warning } = player;
   const kind = canvas?.kind;
@@ -252,6 +304,7 @@ type Props = {
   chatId: string;
   preview: PrototypePreview;
   board: Board;
+  pointerButton: ReactNode;
   saveFrame: (frame: Canvas["frames"][number]) => void;
 };
 
@@ -277,7 +330,7 @@ function Comment({ board, preview }: Pick<Props, "board" | "preview">) {
   );
 }
 
-export function PrototypeCanvas({ chatId, preview, board, saveFrame }: Props) {
+export function PrototypeCanvas({ chatId, preview, board, saveFrame, pointerButton }: Props) {
   const { canvas, errors, inside } = board;
   const area = useRef<HTMLDivElement>(null);
   const [flow, setFlow] = useState<ReactFlowInstance<FrameNode>>();
@@ -333,6 +386,7 @@ export function PrototypeCanvas({ chatId, preview, board, saveFrame }: Props) {
               <button className="iconbtn" disabled={!flow} title={t("ui.diagram.zoom_out")} onClick={() => flow?.zoomOut()}><Minus size={14} /></button>
               <button className="iconbtn" disabled={!flow} title={t("ui.diagram.zoom_in")} onClick={() => flow?.zoomIn()}><Plus size={14} /></button>
               <button className="iconbtn" disabled={!flow} title={t("ui.proto.canvas.fit")} onClick={board.overview}><Scan size={14} /></button>
+              {pointerButton}
               {kind === "deck" && canvas ? (
                 <>
                   <SlideControls index={board.slideIndex} count={nodes.length} step={direction => {
@@ -349,6 +403,7 @@ export function PrototypeCanvas({ chatId, preview, board, saveFrame }: Props) {
         )}
         {board.draft && <Comment board={board} preview={preview} />}
       </div>
+      {kind === "deck" && nodes.length > 1 && <SlideStrip nodes={nodes} index={board.slideIndex} />}
       {!!errors.length && <div className="prototype-preview-errors">
         {errors.map((message, index) => <div key={index} className="prototype-preview-error">
           <span className="prototype-preview-error-text">{message}</span>

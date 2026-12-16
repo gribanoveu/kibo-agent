@@ -99,6 +99,8 @@ export function usePrototypePreview(chatId: string | null, blocks: Block[] | nul
     shown,
     /** The page shown: its path and title. */
     page,
+    // Count successful presentations, not the version the user browses.
+    canvasKey: /^\.kibo-frame-[a-zA-Z0-9_-]+$/.test(page?.path ?? "") ? `${chatId}/${activity.presentations}` : null,
     url,
     key,
     activity,

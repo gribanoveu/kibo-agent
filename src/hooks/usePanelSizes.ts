@@ -1,4 +1,4 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useStoredState } from "./useStoredState";
 
 type PanelKey = "sidebar" | "aside" | "bottom" | "viewer" | "chat";
@@ -85,7 +85,12 @@ const clamp = (key: PanelKey, width: number) =>
  * drag-to-collapse gesture from docflow's usePanelLayout, plus the way back.
  * A panel without a control only stops at its minimum.
  */
-export function usePanelSizes(controls: Partial<Record<PanelKey, PanelControl>>) {
+export function usePanelSizes(controls: Partial<Record<PanelKey, PanelControl>>, canvasKey: string | null = null) {
+  // A canvas takes all the spare room on each open. Keep this split out of the
+  // saved file viewer and IDE widths. Start drags at the actual edge after a window resize.
+  const chatRef = useRef<HTMLElement>(null);
+  const [canvasWidth, setCanvasWidth] = useState(CHAT_MIN);
+  useLayoutEffect(() => setCanvasWidth(CHAT_MIN), [canvasKey]);
   const [stored, setWidths] = useStoredState<Partial<Record<PanelKey, number>>>("atlas-panel-widths", INITIAL, isWidths);
   const widths: Record<PanelKey, number> = { ...INITIAL, ...stored };
   const widthsRef = useRef(widths);
@@ -162,11 +167,20 @@ export function usePanelSizes(controls: Partial<Record<PanelKey, PanelControl>>)
   );
 
   return {
-    widths,
+    chatRef,
+    widths: canvasKey === null ? widths : { ...widths, chat: canvasWidth },
     resizeSidebarBy: useCallback((delta: number) => resize("sidebar", delta), [resize]),
     resizeAsideBy: useCallback((delta: number) => resize("aside", delta), [resize]),
     resizeBottomBy: useCallback((delta: number) => resize("bottom", delta), [resize]),
-    resizeViewerBy: useCallback((delta: number) => resize("viewer", delta), [resize]),
+    resizeViewerBy: useCallback((delta: number) => {
+      if (canvasKey === null) return resize("viewer", delta);
+      const measured = chatRef.current?.offsetWidth;
+      // Several moves can share one render. Only the first starts at the measured edge.
+      setCanvasWidth(width => {
+        const start = width === canvasWidth && measured ? measured : width;
+        return clamp("chat", start - delta);
+      });
+    }, [resize, canvasKey, canvasWidth]),
     resizeChatBy: useCallback((delta: number) => resize("chat", delta), [resize]),
     /**
      * The drag is over. `size` is how large the panel came out: when the
@@ -178,10 +192,11 @@ export function usePanelSizes(controls: Partial<Record<PanelKey, PanelControl>>)
       (key?: PanelKey, size?: number) => {
         overshoot.current = zeros();
         catchUp.current = zeros();
+        if (key === "viewer" && canvasKey !== null) return;
         if (!key || size === undefined || controlsRef.current[key]?.collapsed) return;
         if (size < widthsRef.current[key] - 0.5) apply(key, Math.round(size));
       },
-      [apply],
+      [apply, canvasKey],
     ),
   };
 }

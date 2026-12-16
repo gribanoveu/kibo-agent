@@ -313,13 +313,14 @@ export default function App() {
   const serverPrompts = useMcpPrompts(workspace.path, agent.turn.status);
   const theme = useTheme();
   const fontSize = useChatFontSize();
+  const canvasKey = !agentMode && prototypePreview.open ? prototypePreview.canvasKey : null;
   const panels = usePanelSizes({
     sidebar: {
       collapsed: rail,
       collapse: () => setCollapsed(true),
       expand: () => setCollapsed(false),
     },
-  });
+  }, canvasKey);
 
   // The window's own keys; a pane's key lives in `useDocks`. The first-run
   // screen has the window to itself: nothing behind it answers a key, so the
@@ -539,7 +540,7 @@ export default function App() {
   ) : null;
 
   const chat = (
-    <main key="chat" className={`main${startScreen && !onPage ? " chat-new" : ""}`}>
+    <main key="chat" ref={panels.chatRef} className={`main${startScreen && !onPage ? " chat-new" : ""}`}>
       {updateStrip}
       {startScreen && !onPage && <StartBackdrop />}
       {agentMode ? (
@@ -779,7 +780,7 @@ export default function App() {
 
   return (
     <div
-      className={`window${nativeFrame ? " native-frame" : ""}${windowsFrame ? " windows-frame" : ""}${rail ? " collapsed" : ""}${dockShown ? "" : " aside-hidden"}${ide ? " ide" : ""}${onPage ? " on-page" : ""}${previewShown && prototypePreview.expanded ? " preview-expanded" : ""}`}
+      className={`window${nativeFrame ? " native-frame" : ""}${windowsFrame ? " windows-frame" : ""}${rail ? " collapsed" : ""}${dockShown ? "" : " aside-hidden"}${ide ? " ide" : ""}${onPage ? " on-page" : ""}${previewShown && canvasKey !== null ? " canvas-open" : ""}${previewShown && prototypePreview.expanded ? " preview-expanded" : ""}`}
       style={
         {
           "--sidebar-width": `${panels.widths.sidebar}px`,

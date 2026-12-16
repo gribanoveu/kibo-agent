@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { CHAT_MIN, PANEL_LIMITS, usePanelSizes } from "../hooks/usePanelSizes";
 import { emptyTurn, type Block } from "../lib/chatTurnReducer";
 
 // A Prototype chat's Preview panel (docs/31-prototype-role.md, P-5): what was
@@ -158,6 +159,47 @@ describe("the panel follows the turn", () => {
     expect(result.current.open).toBe(true);
     expect(result.current.shown).toBeNull();
     expect(result.current.url).toBe("artifact://localhost/c1/files/index.html");
+  });
+
+  test("canvas split starts narrow on agent present and manual reopen, but survives edits and browsing", () => {
+    const { result, rerender } = renderHook(({ blocks }: { blocks: Block[] }) => {
+      const preview = usePrototypePreview("c", blocks, true);
+      const panels = usePanelSizes({}, preview.open ? preview.canvasKey : null);
+      return { preview, panels };
+    }, { initialProps: { blocks: [] as Block[] } });
+    const panels = () => result.current.panels;
+    act(() => { panels().resizeChatBy(90); panels().resizeViewerBy(175); });
+    const saved = panels().widths;
+    expect(saved.chat).toBe(PANEL_LIMITS.chat.initial + 90);
+    expect(saved.viewer).toBe(PANEL_LIMITS.viewer.initial + 175);
+    const first = presented("p1", 1, ".kibo-frame-menu");
+    const next = presented("p2", 2, ".kibo-frame-menu");
+    rerender({ blocks: [first] });
+    expect(result.current.preview.open).toBe(true);
+    expect(panels().widths.chat).toBe(CHAT_MIN);
+    act(() => { panels().resizeViewerBy(-125); panels().endResize("viewer", 445); });
+    expect(panels().widths.chat).toBe(CHAT_MIN + 125);
+    rerender({ blocks: [first, edit("change")] });
+    expect(panels().widths.chat).toBe(CHAT_MIN + 125);
+    rerender({ blocks: [first, next] });
+    expect(panels().widths.chat).toBe(CHAT_MIN);
+    act(() => panels().resizeViewerBy(-60));
+    act(() => result.current.preview.show(1));
+    expect(panels().widths.chat).toBe(CHAT_MIN + 60);
+    const chat = document.createElement("main");
+    Object.defineProperty(chat, "offsetWidth", { value: CHAT_MIN + 25 });
+    panels().chatRef.current = chat;
+    act(() => { panels().resizeViewerBy(-10); panels().resizeViewerBy(-10); });
+    expect(panels().widths.chat).toBe(CHAT_MIN + 45);
+    panels().chatRef.current = null;
+    act(() => result.current.preview.close());
+    expect(panels().widths).toEqual(saved);
+    act(() => result.current.preview.toggle());
+    expect(panels().widths.chat).toBe(CHAT_MIN);
+    act(() => panels().resizeViewerBy(100));
+    expect(panels().widths.chat).toBe(CHAT_MIN);
+    rerender({ blocks: [first, next, presented("legacy", 3)] });
+    expect(panels().widths).toEqual(saved);
   });
 
   test("a saved chat opens closed, its versions there to pick", () => {
@@ -591,8 +633,11 @@ describe("prototype canvas", () => {
       expect(container.querySelectorAll("iframe[inert]").length).toBe(2);
       expect(button.getAttribute("aria-pressed")).toBe("false");
     };
+    expect(!!button.closest(".canvas-toolbar")).toBe(true);
+    expect(!!container.querySelector(".prototype-preview-head .canvas-pointer")).toBe(false);
     button.focus();
     fireEvent.click(button);
+    expect(button.getAttribute("aria-pressed")).toBe("true");
     expect(document.activeElement === button).toBe(true);
     expect(container.querySelectorAll(".canvas-cover, iframe[inert]").length).toBe(0);
     expect(messages).toEqual([["pick"], ["pick"]]);
@@ -1105,6 +1150,87 @@ describe("prototype canvas", () => {
     ...mobile, kind: "deck", edges: [{ from: "home", to: "menu" }],
     frames: frames.map((frame, i) => ({ ...frame, position: { x: 1960 * (1 - i), y: 0 } })),
   };
+
+  test("canvas thumbnails follow manifest order, pick slides and ignore thumbnail messages", async () => {
+    canvasReply = deck;
+    const { container } = render(<Panel blocks={[page]} />);
+    const strip = await screen.findByRole("navigation", { name: "Slide thumbnails" });
+    expect(container.querySelectorAll(".canvas-toolbar .canvas-pointer").length).toBe(1);
+    expect(!!container.querySelector(".prototype-preview-head .canvas-pointer")).toBe(false);
+    const buttons = strip.querySelectorAll("button");
+    expect([...buttons].map(button => button.textContent)).toEqual(["1home", "2menu"]);
+    expect(buttons[0].getAttribute("aria-current")).toBe("true");
+    const mini = strip.querySelector("iframe")!;
+    expect(mini.getAttribute("src")).toContain("/files/.kibo-frame-home");
+    expect(mini.getAttribute("sandbox")).toBe("allow-scripts");
+    expect(mini.hasAttribute("inert")).toBe(true);
+    expect(mini.hasAttribute("allow")).toBe(false);
+    fireEvent(window, new MessageEvent("message", {
+      source: mini.contentWindow, data: { kibo: "page-error", message: "thumbnail failure" },
+    }));
+    expect(container.textContent).not.toContain("thumbnail failure");
+    const scrolled: Element[] = [];
+    const second = buttons[1].parentElement!;
+    second.scrollIntoView = () => { scrolled.push(second); };
+    fireEvent.click(buttons[1]);
+    expect(buttons[0].hasAttribute("aria-current")).toBe(false);
+    expect(buttons[1].getAttribute("aria-current")).toBe("true");
+    expect(scrolled.length).toBe(1);
+    expect(container.querySelector(".canvas-toolbar .canvas-slides span")?.textContent).toBe("2 / 2");
+    const menu = screen.getByTitle("menu") as HTMLIFrameElement;
+    expect(document.activeElement === menu).toBe(true);
+    slide(menu.contentWindow, "ArrowLeft");
+    expect(buttons[0].getAttribute("aria-current")).toBe("true");
+    Object.defineProperties(strip, { clientWidth: { value: 200 }, scrollWidth: { value: 500 } });
+    expect(fireEvent.wheel(strip, { deltaY: 40, cancelable: true })).toBe(false);
+    expect(strip.scrollLeft).toBe(40);
+    fireEvent.wheel(strip, { deltaY: 15, deltaX: 2 });
+    const pinch = new WheelEvent("wheel", { deltaY: 10 });
+    Object.defineProperty(pinch, "ctrlKey", { value: true });
+    fireEvent(strip, pinch);
+    expect(strip.scrollLeft).toBe(40);
+  });
+
+  test("canvas thumbnails mount nearby slides and release offscreen previews", async () => {
+    const original = globalThis.IntersectionObserver;
+    const watched = new Map<Element, (visible: boolean) => void>();
+    globalThis.IntersectionObserver = class {
+      constructor(private callback: (entries: { isIntersecting: boolean }[]) => void) {}
+      observe(element: Element) {
+        watched.set(element, visible => this.callback([{ isIntersecting: visible }]));
+      }
+      disconnect() {}
+    } as unknown as typeof IntersectionObserver;
+    try {
+      canvasReply = deck;
+      const { container } = render(<Panel blocks={[page]} />);
+      await screen.findByTitle("home");
+      const items = container.querySelectorAll(".canvas-thumbnail");
+      expect(items.length).toBe(2);
+      expect(!!items[1].querySelector("iframe")).toBe(false);
+      act(() => watched.get(items[1])!(true));
+      expect(items[1].querySelector("iframe")?.getAttribute("src")).toContain("/files/.kibo-frame-menu");
+      act(() => watched.get(items[1])!(false));
+      expect(!!items[1].querySelector("iframe")).toBe(false);
+    } finally {
+      globalThis.IntersectionObserver = original;
+    }
+  });
+
+  test("canvas thumbnails use the displayed version and stay out of mobile projects", async () => {
+    canvasReply = deck;
+    const { result } = renderHook(() => usePrototypePreview("c", [page], false));
+    act(() => result.current.show(1));
+    const panel = () => <PrototypePreview preview={result.current} chatId="c" onNotify={() => {}} />;
+    const { container, rerender } = render(panel());
+    await screen.findByTitle("home");
+    expect(container.querySelector(".canvas-strip iframe")?.getAttribute("src")).toContain("/versions/1/");
+    canvasReply = mobile;
+    act(() => result.current.show(null));
+    rerender(panel());
+    await screen.findByTitle("home");
+    expect(!!container.querySelector(".canvas-strip")).toBe(false);
+  });
 
   test("slides follow manifest order on the board and only accept keys from the entered slide", async () => {
     canvasReply = deck;
