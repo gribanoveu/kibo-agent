@@ -496,8 +496,9 @@ pub enum KubeSetup {
     Missing(Kubeconfig),
     /// The file is there and is not a kubeconfig this client can read.
     Unreadable { config: Kubeconfig, reason: String },
-    /// The file is there; the context the chat is pinned to is not in it.
-    NoContext { config: Kubeconfig, context: String },
+    /// The file is there; the context works with is not in it — or the pin
+    /// names none and the file has no current context either.
+    NoContext { config: Kubeconfig, context: Option<String> },
     Pinned(KubeTarget),
 }
 

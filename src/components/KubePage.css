@@ -1,0 +1,203 @@
+.kube-page-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+.kube-page-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kube-page-production {
+  color: var(--red);
+}
+.kube-page-about {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+}
+.kube-page-unreachable {
+  color: var(--red);
+}
+.kube-page-kinds {
+  display: inline-flex;
+  margin-left: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.kube-page-kind {
+  padding: 3px 10px;
+  border: none;
+  background: none;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.kube-page-kind + .kube-page-kind {
+  border-left: 1px solid var(--border);
+}
+.kube-page-kind:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.kube-page-kind-on {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.kube-page-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.kube-page-refresh:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.kube-page-refresh:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.kube-page-body {
+  display: flex;
+  flex-direction: column;
+  padding: 0 18px 24px;
+}
+.kube-page-error {
+  margin: 12px 0 0;
+  color: var(--red);
+  font-size: var(--fs-sm);
+  white-space: pre-wrap;
+}
+.kube-page-note {
+  margin: 16px 0 0;
+  color: var(--text-faint);
+  font-size: var(--fs-md);
+}
+.kube-page-table {
+  width: 100%;
+  margin-top: 12px;
+  border-collapse: collapse;
+  font-size: var(--fs-md);
+}
+.kube-page-table th {
+  padding: 6px 10px 6px 0;
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.kube-page-table td {
+  padding: 6px 10px 6px 0;
+  border-top: 1px solid var(--border-soft);
+  color: var(--text);
+  white-space: nowrap;
+}
+.kube-page-row-problem td,
+.kube-page-row-problem .kube-page-open {
+  color: var(--amber);
+}
+.kube-page-row-open td {
+  background: var(--bg-hover);
+}
+.kube-page-open {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.kube-page-open:hover {
+  color: var(--accent);
+}
+.kube-page-name {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kube-page-rollout {
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-dim);
+}
+.kube-page-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.kube-page-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: var(--fs-md);
+}
+.kube-page-facts dt {
+  color: var(--text-faint);
+}
+.kube-page-facts dd {
+  margin: 0;
+  color: var(--text);
+}
+.kube-page-findings {
+  margin: 0;
+  padding: 8px 12px 8px 28px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel-soft);
+  color: var(--amber);
+  font-size: var(--fs-sm);
+}
+.kube-page-logbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.kube-page-previous {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.kube-page-log {
+  min-height: 200px;
+  max-height: 60vh;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel-soft);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

@@ -127,8 +127,7 @@ pub fn resolve(pin: Option<&KubePin>) -> Result<Resolution, SettingsError> {
         Err(e) => return Ok(Resolution::Unready(KubeSetup::Unreadable { config, reason: e.to_string() })),
     };
     let Some(context) = contexts.chosen(pin) else {
-        let context = pin.context.clone().unwrap_or_else(|| "its current context".to_string());
-        return Ok(Resolution::Unready(KubeSetup::NoContext { config, context }));
+        return Ok(Resolution::Unready(KubeSetup::NoContext { config, context: pin.context.clone() }));
     };
     Ok(Resolution::Ready(Resolved {
         context: context.name.clone(),
@@ -211,7 +210,13 @@ mod tests {
             let chosen = pin(Some("stg"), Some("orders"));
             let Resolution::Ready(place) = resolve(Some(&chosen)).unwrap() else { panic!("not resolved") };
             assert_eq!((place.context.as_str(), place.namespace.as_str()), ("stg", "orders"));
-            assert_eq!(resolve(Some(&pin(Some("old"), None))).unwrap(), Resolution::Unready(KubeSetup::NoContext { config, context: "old".into() }));
+            assert_eq!(
+                resolve(Some(&pin(Some("old"), None))).unwrap(),
+                Resolution::Unready(KubeSetup::NoContext { config: config.clone(), context: Some("old".into()) })
+            );
+            // No context pinned and the file has no current one: there is none to talk to.
+            std::fs::write(&file, CONFIG.replace("current-context: prod\n", "")).unwrap();
+            assert_eq!(resolve(Some(&pin(None, None))).unwrap(), Resolution::Unready(KubeSetup::NoContext { config, context: None }));
         });
     }
 
@@ -259,7 +264,7 @@ users:
 
             std::fs::write(&file, CONFIG).unwrap();
             let gone = setup(Some(&pin(Some("old"), None)), &clusters).unwrap();
-            assert_eq!(gone, KubeSetup::NoContext { config: config.clone(), context: "old".into() });
+            assert_eq!(gone, KubeSetup::NoContext { config: config.clone(), context: Some("old".into()) });
 
             let KubeSetup::Pinned(target) = setup(Some(&pin(None, None)), &clusters).unwrap() else { panic!("not pinned") };
             assert_eq!((target.context.as_str(), target.namespace.as_str(), target.cluster.as_str()), ("prod", "payments", "eks"));

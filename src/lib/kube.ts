@@ -120,7 +120,7 @@ export type KubePageSetup =
   | { state: "notSet" }
   | { state: "missing"; kubeconfig: string }
   | { state: "unreadable"; kubeconfig: string; reason: string }
-  | { state: "noContext"; kubeconfig: string; context: string }
+  | { state: "noContext"; kubeconfig: string; context: string | null }
   | {
       state: "pinned";
       kubeconfig: string;

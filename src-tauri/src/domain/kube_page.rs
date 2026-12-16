@@ -83,8 +83,9 @@ pub enum PageSetup {
     Missing { kubeconfig: String },
     /// The file is not a kubeconfig this client can read.
     Unreadable { kubeconfig: String, reason: String },
-    /// The context the page is pinned to is not in the file.
-    NoContext { kubeconfig: String, context: String },
+    /// The context the page is pinned to is not in the file — `None` when it
+    /// names none and the file has no current context either.
+    NoContext { kubeconfig: String, context: Option<String> },
     /// A cluster: where, and what it answered when asked.
     Pinned {
         kubeconfig: String,
@@ -115,6 +116,9 @@ pub enum KubePageError {
     /// The context the page is pinned to is not in the file.
     #[error("the context {context} is not in the kubeconfig \"{name}\"")]
     NoContext { name: String, context: String },
+    /// No context is named and the file has no current one.
+    #[error("the kubeconfig \"{name}\" names no current context")]
+    NoCurrentContext { name: String },
     /// A container this pod does not have — a menu left over from another pod.
     #[error("{pod} has no container {asked}: its containers are {has}")]
     NoContainer { pod: String, asked: String, has: String },
@@ -134,6 +138,7 @@ impl UiText for KubePageError {
             Self::Missing { .. } => "kube_page.missing",
             Self::Unreadable { .. } => "kube_page.unreadable",
             Self::NoContext { .. } => "kube_page.no_context",
+            Self::NoCurrentContext { .. } => "kube_page.no_current_context",
             Self::NoContainer { .. } => "kube_page.no_container",
             Self::NoContainers { .. } => "kube_page.no_containers",
             Self::Kube(error) => error.code(),
@@ -147,6 +152,7 @@ impl UiText for KubePageError {
             Self::Missing { name, path } => vec![("name", name.clone()), ("path", path.clone())],
             Self::Unreadable { name, reason } => vec![("name", name.clone()), ("reason", reason.clone())],
             Self::NoContext { name, context } => vec![("context", context.clone()), ("name", name.clone())],
+            Self::NoCurrentContext { name } => vec![("name", name.clone())],
             Self::NoContainer { pod, asked, has } => vec![("pod", pod.clone()), ("asked", asked.clone()), ("has", has.clone())],
             Self::NoContainers { pod } => vec![("pod", pod.clone())],
             Self::Kube(error) => error.params(),
@@ -314,7 +320,8 @@ pub fn unready(setup: &KubeSetup) -> Option<KubePageError> {
         KubeSetup::NotSet => KubePageError::NotSet,
         KubeSetup::Missing(config) => KubePageError::Missing { name: config.name.clone(), path: config.path.clone() },
         KubeSetup::Unreadable { config, reason } => KubePageError::Unreadable { name: config.name.clone(), reason: reason.clone() },
-        KubeSetup::NoContext { config, context } => KubePageError::NoContext { name: config.name.clone(), context: context.clone() },
+        KubeSetup::NoContext { config, context: Some(context) } => KubePageError::NoContext { name: config.name.clone(), context: context.clone() },
+        KubeSetup::NoContext { config, context: None } => KubePageError::NoCurrentContext { name: config.name.clone() },
         KubeSetup::Pinned(_) => return None,
     })
 }
@@ -329,6 +336,7 @@ impl KubePageError {
             Self::Missing { name: "prod".into(), path: "/home/me/.kube/prod".into() },
             Self::Unreadable { name: "prod".into(), reason: "not: [yaml".into() },
             Self::NoContext { name: "prod".into(), context: "old".into() },
+            Self::NoCurrentContext { name: "prod".into() },
             Self::NoContainer { pod: "api-7c9".into(), asked: "sidecar".into(), has: "app, proxy".into() },
             Self::NoContainers { pod: "api-0".into() },
             Self::Kube(KubeError::Forbidden("pods is forbidden".into())),
@@ -536,8 +544,12 @@ mod tests {
             PageSetup::Unreadable { kubeconfig: "prod".into(), reason: "not: [yaml".into() }
         );
         assert_eq!(
-            page_setup(&KubeSetup::NoContext { config, context: "old".into() }),
-            PageSetup::NoContext { kubeconfig: "prod".into(), context: "old".into() }
+            page_setup(&KubeSetup::NoContext { config: config.clone(), context: Some("old".into()) }),
+            PageSetup::NoContext { kubeconfig: "prod".into(), context: Some("old".into()) }
+        );
+        assert_eq!(
+            page_setup(&KubeSetup::NoContext { config: config.clone(), context: None }),
+            PageSetup::NoContext { kubeconfig: "prod".into(), context: None }
         );
 
         let answered = page_setup(&target(Reach::Answered { version: "v1.35.0".into(), access: Access::Changes }, true));
@@ -568,8 +580,12 @@ mod tests {
         );
         assert!(unready(&KubeSetup::Unreadable { config: config.clone(), reason: "not: [yaml".into() }).unwrap().to_string().contains("not: [yaml"));
         assert_eq!(
-            unready(&KubeSetup::NoContext { config, context: "old".into() }).unwrap().to_string(),
+            unready(&KubeSetup::NoContext { config: config.clone(), context: Some("old".into()) }).unwrap().to_string(),
             "the context old is not in the kubeconfig \"prod\""
+        );
+        assert_eq!(
+            unready(&KubeSetup::NoContext { config, context: None }).unwrap().to_string(),
+            "the kubeconfig \"prod\" names no current context"
         );
         assert!(unready(&target(Reach::Unreachable("no route to host".into()), false)).is_none(), "a pinned cluster is not unready");
     }
