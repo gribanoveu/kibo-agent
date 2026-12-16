@@ -4,6 +4,8 @@
 //! shapes — with the words the role's tables already use (`kube_view`), so
 //! the page and a chat call the same pod `CrashLoopBackOff`.
 
+use std::sync::Arc;
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -42,6 +44,47 @@ pub struct DeploymentRow {
     pub rollout: String,
     /// The controller gave up (`Rollout::Stuck`): waiting longer changes nothing.
     pub stuck: bool,
+}
+
+/// What the page's lists would show, as one text: two reads with the same
+/// text draw the same lists. Ages are left out — a minute passing is not
+/// news, and the rows the window holds grow no younger from it. The order is
+/// the server's, which is by name.
+pub fn fingerprint(pods: &[PodRow], deployments: &[DeploymentRow]) -> String {
+    let mut out = String::new();
+    for pod in pods {
+        out.push_str(&format!("p:{}|{}|{}|{}|{}\n", pod.name, pod.ready, pod.status, pod.restarts, pod.problem));
+    }
+    for one in deployments {
+        out.push_str(&format!(
+            "d:{}|{}|{}|{}|{}|{}\n",
+            one.name, one.ready, one.up_to_date, one.available, one.rollout, one.stuck
+        ));
+    }
+    out
+}
+
+/// The page's lists would differ from what the window drew: read them again.
+/// It names the target it is about — the kubeconfig by name, the context and
+/// namespace as they resolved — since an event outlives the page that asked
+/// for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KubePageChanged {
+    pub kubeconfig: String,
+    pub context: String,
+    pub namespace: String,
+}
+
+pub type KubePageEventSink = Arc<dyn Fn(KubePageChanged) + Send + Sync>;
+
+/// What a look of the page's watcher gave: the fingerprint of what the lists
+/// would show, or why it could not look. Two looks that differ either way
+/// are news to the window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Look {
+    Seen(String),
+    /// Not read: the page error's code and sentence.
+    Missed { code: String, reason: String },
 }
 
 /// A pod as its sheet shows it.
@@ -788,5 +831,36 @@ mod tests {
         assert!(garbage.to_string().starts_with("the manifest is not YAML: "), "{garbage}");
         let versionless = save_target("kind: Deployment\nmetadata: {name: api}\nspec: {}\n", "api", "orders").unwrap_err();
         assert_eq!(versionless.code(), "kube_page.missing_fields");
+    }
+
+    #[test]
+    fn the_fingerprint_moves_with_the_lists_and_not_with_time() {
+        let pods = [PodRow { name: "api-1".into(), ready: "1/1".into(), status: "Running".into(), restarts: 0, age: "5m".into(), problem: false }];
+        let deployments = [DeploymentRow {
+            name: "api".into(),
+            ready: "1/1".into(),
+            up_to_date: 1,
+            available: 1,
+            age: "1h".into(),
+            rollout: "done".into(),
+            stuck: false,
+        }];
+        let base = fingerprint(&pods, &deployments);
+        let older = [PodRow { age: "6m".into(), ..pods[0].clone() }];
+        let older_deployment = [DeploymentRow { age: "2h".into(), ..deployments[0].clone() }];
+        assert_eq!(fingerprint(&older, &older_deployment), base, "an age ticking is no news");
+        assert_ne!(fingerprint(&[PodRow { restarts: 1, ..pods[0].clone() }], &deployments), base, "a restart is");
+        assert_ne!(fingerprint(&[PodRow { status: "CrashLoopBackOff".into(), ..pods[0].clone() }], &deployments), base, "a status is");
+        assert_ne!(fingerprint(&[PodRow { ready: "0/1".into(), ..pods[0].clone() }], &deployments), base, "a ready count is");
+        assert_ne!(fingerprint(&[PodRow { problem: true, ..pods[0].clone() }], &deployments), base, "a finding is");
+        assert_ne!(fingerprint(&[], &deployments), base, "a pod gone is");
+        assert_ne!(fingerprint(&pods, &[]), base, "a deployment gone is");
+        assert_ne!(
+            fingerprint(&pods, &[DeploymentRow { ready: "0/1".into(), available: 0, stuck: true, ..deployments[0].clone() }]),
+            base,
+            "a rollout is"
+        );
+        assert_ne!(fingerprint(&pods, &[DeploymentRow { up_to_date: 2, ..deployments[0].clone() }]), base, "a revision is");
+        assert_ne!(fingerprint(&pods, &[DeploymentRow { stuck: true, ..deployments[0].clone() }]), base, "a stuck rollout is");
     }
 }

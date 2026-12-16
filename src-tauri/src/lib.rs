@@ -101,9 +101,12 @@ pub fn run() {
             return;
         }
         // Its message box is gone, and a viewer can keep the app alive: the
-        // microphone would stay open with nobody to tell and no Stop to press.
+        // microphone would stay open with nobody to tell and no Stop to press,
+        // and the Kubernetes page's watch would keep asking the cluster with
+        // no page to show it in.
         if matches!(event, tauri::WindowEvent::Destroyed) {
             window.state::<std::sync::Arc<services::dictation::Dictation>>().cancel();
+            window.state::<std::sync::Arc<services::kube_page::Following>>().stop();
         }
         if matches!(event, tauri::WindowEvent::Focused(false) | tauri::WindowEvent::CloseRequested { .. }) {
             if let Err(e) = window.app_handle().save_window_state(window_state()) {
@@ -186,6 +189,14 @@ pub fn run() {
             app.manage(std::sync::Arc::new(services::pull_requests::PullRequests::new(
                 std::sync::Arc::new(infra::bitbucket_client::Bitbucket),
                 commands::pull_requests::pull_request_event_sink(app.handle()),
+            )));
+            // The Kubernetes page's watcher: while the page is on screen it
+            // polls its target's lists and says so when they would differ —
+            // here because that goes out through the app.
+            let clusters = app.state::<std::sync::Arc<infra::kube_client::Clusters>>().inner().clone();
+            app.manage(std::sync::Arc::new(services::kube_page::Following::new(
+                clusters,
+                commands::kube_page::kube_page_event_sink(app.handle()),
             )));
             // Every `explore` run, for the Agents tab; the record outlives the run.
             app.manage(std::sync::Arc::new(domain::agents::Agents::with_log(
@@ -435,6 +446,8 @@ pub fn run() {
             commands::kube_page::kube_page_restart,
             commands::kube_page::kube_page_apply_preview,
             commands::kube_page::kube_page_apply,
+            commands::kube_page::kube_page_follow,
+            commands::kube_page::kube_page_unfollow,
             commands::settings::llm_models_list,
             commands::settings::llm_models_probe,
             commands::settings::provider_balance,

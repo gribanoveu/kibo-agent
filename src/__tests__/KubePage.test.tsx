@@ -86,8 +86,14 @@ mock.module("@tauri-apps/api/core", () => ({
   transformCallback: (callback: unknown) => callback,
 }));
 
+const listeners = new Map<string, Set<(message: { payload: unknown }) => void>>();
+const emit = (channel: string, payload: unknown) => listeners.get(channel)?.forEach((handler) => handler({ payload }));
 mock.module("@tauri-apps/api/event", () => ({
-  listen: () => Promise.resolve(() => {}),
+  listen: (channel: string, handler: (message: { payload: unknown }) => void) => {
+    if (!listeners.has(channel)) listeners.set(channel, new Set());
+    listeners.get(channel)!.add(handler);
+    return Promise.resolve(() => listeners.get(channel)!.delete(handler));
+  },
 }));
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
@@ -109,6 +115,7 @@ const asked = (command: string) => calls.filter((call) => call.command === comma
 
 beforeEach(() => {
   calls = [];
+  listeners.clear();
   failing = {};
   slowPods = false;
   setupAnswer = null;
@@ -474,5 +481,67 @@ describe("a deployment's sheet", () => {
     const again = await screen.findByRole("dialog", { name: "Discard the manifest's changes?" });
     fireEvent.click(within(again).getByRole("button", { name: "Discard" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Restart…" })).toBeNull());
+  });
+});
+
+describe("the page follows its target", () => {
+  // The target as the cluster resolved it — what a `kube:changed` event names.
+  const place = { kubeconfig: "prod", context: "eks", namespace: "orders" };
+  const quiet = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  test("it follows the target while open and unfollows on leaving", async () => {
+    const { unmount } = renderPage();
+    await waitFor(() => expect(asked("kube_page_follow").length).toBe(1));
+    expect(asked("kube_page_follow")[0].args).toEqual({ pin: { kubeconfig: "prod", context: null, namespace: null, writes: false } });
+    await waitFor(() => expect(listeners.get("kube-page:changed")?.size).toBe(1));
+    unmount();
+    await waitFor(() => expect(asked("kube_page_unfollow").length).toBe(1));
+    expect(asked("kube_page_unfollow")[0].args).toEqual({ pin: { kubeconfig: "prod", context: null, namespace: null, writes: false } });
+  });
+
+  test("a change of its target reads the lists again, another kubeconfig's change does not", async () => {
+    renderPage();
+    await waitFor(() => expect(asked("kube_page_pods").length).toBe(1));
+    await waitFor(() => expect(listeners.get("kube-page:changed")?.size).toBe(1));
+    act(() => emit("kube-page:changed", { ...place, kubeconfig: "staging" }));
+    await quiet();
+    expect(asked("kube_page_pods").length).toBe(1);
+    expect(asked("kube_page_deployments").length).toBe(1);
+
+    act(() => emit("kube-page:changed", place));
+    await waitFor(() => expect(asked("kube_page_pods").length).toBe(2));
+    await waitFor(() => expect(asked("kube_page_deployments").length).toBe(2));
+  });
+
+  test("a context the kubeconfig now resolves to differently is read with the lists", async () => {
+    // The page's pin names no context: the watcher resolves the kubeconfig's
+    // current one every tick, and the file may have moved under it.
+    renderPage();
+    await waitFor(() => expect(asked("kube_page_pods").length).toBe(1));
+    await waitFor(() => expect(listeners.get("kube-page:changed")?.size).toBe(1));
+    const setups = asked("kube_page_setup").length;
+    act(() => emit("kube-page:changed", { ...place, context: "other-context", namespace: "other-namespace" }));
+    await waitFor(() => expect(asked("kube_page_setup").length).toBe(setups + 1));
+    await waitFor(() => expect(asked("kube_page_pods").length).toBe(2));
+  });
+
+  test("an open pod is read again on a change, and its log when a container restarted", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByText("api-7ca")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "api-7ca" }));
+    await waitFor(() => expect(asked("kube_page_logs").length).toBe(1));
+    await waitFor(() => expect(listeners.get("kube-page:changed")?.size).toBe(2));
+
+    // The pod changed in no way that restarted anything: the log stays.
+    const before = asked("kube_page_pod").length;
+    act(() => emit("kube-page:changed", place));
+    await waitFor(() => expect(asked("kube_page_pod").length).toBe(before + 1));
+    expect(asked("kube_page_logs").length).toBe(1);
+
+    // A container restarted: the log before the restart is what explains it now.
+    pod = { ...(pod as Record<string, unknown>), restarts: 8, findings: ["container app: 8 restarts"] };
+    act(() => emit("kube-page:changed", place));
+    await waitFor(() => expect(asked("kube_page_logs").length).toBe(2));
+    await waitFor(() => expect(screen.getByText("container app: 8 restarts")).toBeTruthy());
   });
 });

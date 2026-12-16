@@ -6,17 +6,20 @@
 //! `kubeconfigs::setup` found it in, said as `NotReady`.
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
 use crate::domain::kube::{resolve_kind, KubeApi, KubeChanges, KubeError, KubePin, ListQuery, LogQuery, PinnedCluster};
 use crate::domain::kube_page::{
-    chosen_log, containers, deployment_row, manifest_yaml, page_setup, pod_detail, pod_row, save_target, unready, ChangeDone, ChangePreview, DeploymentRow, KubePageError, PageSetup,
-    PodDetail, PodLogs, PodRow,
+    chosen_log, containers, deployment_row, fingerprint, manifest_yaml, page_setup, pod_detail, pod_row, save_target, unready, ChangeDone, ChangePreview, DeploymentRow, KubePageChanged,
+    KubePageError, KubePageEventSink, Look, PageSetup, PodDetail, PodLogs, PodRow,
 };
 use crate::domain::tools::{KubeApplyArgs, KubeRolloutRestartArgs, ToolCall, ToolError, ToolResult};
+use crate::domain::ui_text::UiText;
 use crate::infra::kube_changes::ChangeStore;
 use crate::infra::kube_client::{ClusterApi, Clusters};
 use crate::services::ai_tools::tools::cluster;
@@ -130,6 +133,163 @@ pub fn logs(pin: Option<&KubePin>, clusters: &Arc<Clusters>, pod: &str, containe
 pub fn manifest(pin: Option<&KubePin>, clusters: &Arc<Clusters>, name: &str) -> Result<String, KubePageError> {
     let place = place(pin, clusters)?;
     manifest_of(&place.api, &place.place.namespace, name)
+}
+
+/// How often the page's watcher asks the cluster while the page is on screen.
+pub const POLL: Duration = Duration::from_secs(5);
+
+/// Where the page looks, resolved: the names the change event carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Target {
+    pub kubeconfig: String,
+    pub context: String,
+    pub namespace: String,
+}
+
+/// What the page's watcher reads: the target it watches, and what a look
+/// gave — the fingerprint of what its lists would show now, or why it could
+/// not look. The real one is the pin resolved and its client; a test hands its own.
+pub trait PageRead: Send + Sync {
+    fn look(&self) -> (Target, Look);
+}
+
+/// The page's watcher: while the page is on screen it asks its target every
+/// [`POLL`] and says so only when the lists would differ from what it last
+/// saw — a signal to read again, never the rows. One watch at a time: the
+/// page looks at one target.
+///
+/// ponytail: polled — the cluster has no way to push to a desktop app without
+/// a `watch` stream per kind and a reconnect dance; the ceiling is one watch
+/// per open window on a big namespace, past it a shared informer in the app.
+pub struct Following {
+    /// The reader of the watched pin: the page's target may be another next time.
+    open: Arc<dyn Fn(&KubePin) -> Arc<dyn PageRead> + Send + Sync>,
+    changed: KubePageEventSink,
+    every: Duration,
+    watching: Mutex<Option<Watching>>,
+}
+
+/// The one target being watched. Dropping it — another watch, an unfollow —
+/// closes the channel its thread waits on, and the thread ends; the sender
+/// is kept for nothing but that drop.
+struct Watching {
+    pin: KubePin,
+    _stop: Sender<()>,
+}
+
+/// What the watcher last saw: the target, and the look itself.
+type Last = (Target, Look);
+
+impl Following {
+    /// The page's watcher over the real clusters: each watch resolves its pin
+    /// and reads through `Clusters`.
+    pub fn new(clusters: Arc<Clusters>, changed: KubePageEventSink) -> Self {
+        Self::with(
+            Arc::new(move |pin: &KubePin| Arc::new(ClusterPages { pin: pin.clone(), clusters: Arc::clone(&clusters) }) as Arc<dyn PageRead>),
+            changed,
+            POLL,
+        )
+    }
+
+    fn with(open: Arc<dyn Fn(&KubePin) -> Arc<dyn PageRead> + Send + Sync>, changed: KubePageEventSink, every: Duration) -> Self {
+        Self { open, changed, every, watching: Mutex::default() }
+    }
+
+    /// Watches `pin`'s target while the page is on screen. Watching the same
+    /// target again changes nothing. The first look stands for the read the
+    /// page makes of its own lists after the follow, so nobody is told of it.
+    pub fn watch(self: &Arc<Self>, pin: KubePin) {
+        let mut watching = lock(&self.watching);
+        if watching.as_ref().is_some_and(|watching| same_target(&watching.pin, &pin)) {
+            return;
+        }
+        let (stop, stopped) = mpsc::channel();
+        let reader = (self.open)(&pin);
+        *watching = Some(Watching { pin, _stop: stop });
+        drop(watching);
+        let this = Arc::clone(self);
+        std::thread::spawn(move || this.watched(reader, &stopped));
+    }
+
+    /// Stops watching `pin`'s target. Another target's watch is left alone:
+    /// an unfollow from the page just moved may arrive after the next follow.
+    pub fn unwatch(&self, pin: &KubePin) {
+        let mut watching = lock(&self.watching);
+        if watching.as_ref().is_some_and(|watching| same_target(&watching.pin, pin)) {
+            *watching = None;
+        }
+    }
+
+    /// Stops whatever is watched: the page's window is gone, so nobody is
+    /// there to tell.
+    pub fn stop(&self) {
+        *lock(&self.watching) = None;
+    }
+
+    fn watched(&self, reader: Arc<dyn PageRead>, stopped: &Receiver<()>) {
+        let mut last: Option<Last> = None;
+        loop {
+            if last.is_some() {
+                match stopped.recv_timeout(self.every) {
+                    Err(RecvTimeoutError::Timeout) => {}
+                    // Never sent: only the drop of the sender ends the watch.
+                    Ok(()) => continue,
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+            }
+            let look = reader.look();
+            let news = last.as_ref().is_some_and(|(_, was)| *was != look.1);
+            last = Some(look.clone());
+            if news {
+                let (target, _) = look;
+                (self.changed)(KubePageChanged { kubeconfig: target.kubeconfig, context: target.context, namespace: target.namespace });
+            }
+        }
+    }
+}
+
+/// The same place of the page, whatever its `writes` says — the page's own
+/// pin carries no such word.
+fn same_target(a: &KubePin, b: &KubePin) -> bool {
+    a.kubeconfig == b.kubeconfig && a.context == b.context && a.namespace == b.namespace
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The real reader: the pin resolved from the files and the client of its context.
+struct ClusterPages {
+    pin: KubePin,
+    clusters: Arc<Clusters>,
+}
+
+impl PageRead for ClusterPages {
+    fn look(&self) -> (Target, Look) {
+        let missed = |error: KubePageError| Look::Missed { code: error.code().to_string(), reason: error.to_string() };
+        let place = match place(Some(&self.pin), &self.clusters) {
+            Ok(place) => place,
+            Err(error) => {
+                // A pin that does not resolve names what it said, so an event
+                // about it carries the kubeconfig the window has.
+                let named = Target {
+                    kubeconfig: self.pin.kubeconfig.clone(),
+                    context: self.pin.context.clone().unwrap_or_default(),
+                    namespace: self.pin.namespace.clone().unwrap_or_default(),
+                };
+                return (named, missed(error));
+            }
+        };
+        let target = Target { kubeconfig: place.place.config.name.clone(), context: place.place.context.clone(), namespace: place.place.namespace.clone() };
+        let now = Utc::now();
+        let read = pods_of(&place.api, &place.place.namespace, now)
+            .and_then(|pods| Ok(fingerprint(&pods, &deployments_of(&place.api, &place.place.namespace, now)?)));
+        let look = match read {
+            Ok(fingerprint) => Look::Seen(fingerprint),
+            Err(error) => missed(KubePageError::Kube(error)),
+        };
+        (target, look)
+    }
 }
 
 /// What the page changes with: the cluster the pin resolved to, as the role's
@@ -674,5 +834,168 @@ mod tests {
         assert!(refused.to_string().contains("no space left"), "{refused}");
         assert!(!fake.asked().iter().any(|one| one.starts_with("patch") && !one.ends_with("dry")), "{:?}", fake.asked());
         assert!(fake.stored("deployments", "api")["spec"]["template"].is_null(), "the restart happened without a backup");
+    }
+
+    // ---------------------------------------------------------------- watching
+
+    fn eventually(limit: Duration, done: impl Fn() -> bool) -> bool {
+        let deadline = std::time::Instant::now() + limit;
+        while std::time::Instant::now() < deadline {
+            if done() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        done()
+    }
+
+    /// The page's lists as the watcher reads them: whatever the test last put here.
+    #[derive(Clone)]
+    struct Reading {
+        state: Arc<Mutex<(Target, Look)>>,
+        asked: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl PageRead for Reading {
+        fn look(&self) -> (Target, Look) {
+            self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let (target, look) = &*self.state.lock().unwrap();
+            (target.clone(), look.clone())
+        }
+    }
+
+    impl Reading {
+        fn asked(&self) -> usize {
+            self.asked.load(std::sync::atomic::Ordering::SeqCst)
+        }
+        fn seen(&self, look: Look) {
+            self.state.lock().unwrap().1 = look;
+        }
+    }
+
+    fn seen(fingerprint: &str) -> Look {
+        Look::Seen(fingerprint.to_string())
+    }
+
+    fn missed() -> Look {
+        Look::Missed { code: "kube.unreachable".into(), reason: "the cluster did not answer".into() }
+    }
+
+    fn watched_pin() -> KubePin {
+        KubePin { kubeconfig: "prod".into(), context: Some("eks".into()), namespace: Some("orders".into()), writes: false }
+    }
+
+    /// A watcher over a reader the test steers, and what it told the window.
+    fn following() -> (Arc<Following>, Reading, Arc<Mutex<Vec<KubePageChanged>>>) {
+        let target = Target { kubeconfig: "prod".into(), context: "eks".into(), namespace: "orders".into() };
+        let reading = Reading { state: Arc::new(Mutex::new((target, seen("a")))), asked: Arc::new(std::sync::atomic::AtomicUsize::new(0)) };
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let events = Arc::clone(&heard);
+        let sink: KubePageEventSink = Arc::new(move |event| heard.lock().unwrap().push(event));
+        let reader = reading.clone();
+        let following = Following::with(Arc::new(move |_| Arc::new(reader.clone()) as Arc<dyn PageRead>), sink, Duration::from_millis(10));
+        (Arc::new(following), reading, events)
+    }
+
+    #[test]
+    fn the_watcher_speaks_only_of_a_change_and_stops_when_told() {
+        let (following, reading, events) = following();
+        following.watch(watched_pin());
+        assert!(eventually(Duration::from_secs(5), || reading.asked() >= 3), "it looks");
+        assert!(events.lock().unwrap().is_empty(), "an unchanged target says nothing: {:?}", events.lock().unwrap());
+        reading.seen(seen("b"));
+        assert!(eventually(Duration::from_secs(5), || events.lock().unwrap().len() == 1), "a change is said once");
+        let said = events.lock().unwrap()[0].clone();
+        assert_eq!((said.kubeconfig.as_str(), said.context.as_str(), said.namespace.as_str()), ("prod", "eks", "orders"));
+        let ticks = reading.asked();
+        assert!(eventually(Duration::from_secs(5), || reading.asked() >= ticks + 2), "it looks again");
+        assert_eq!(events.lock().unwrap().len(), 1, "the same picture is said once, not every tick");
+
+        following.unwatch(&watched_pin());
+        std::thread::sleep(Duration::from_millis(40));
+        let after = reading.asked();
+        std::thread::sleep(Duration::from_millis(80));
+        assert_eq!(reading.asked(), after, "an unfollowed watch asks nothing more");
+    }
+
+    #[test]
+    fn watching_the_same_target_again_changes_nothing_and_another_replaces_the_watch() {
+        let (following, reading, events) = following();
+        following.watch(watched_pin());
+        assert!(eventually(Duration::from_secs(5), || reading.asked() >= 2), "it looks");
+        let ticks = reading.asked();
+        following.watch(watched_pin());
+        assert!(eventually(Duration::from_secs(5), || reading.asked() >= ticks + 2), "the same target keeps ticking");
+        reading.seen(seen("b"));
+        assert!(eventually(Duration::from_secs(5), || events.lock().unwrap().len() == 1), "said once");
+        std::thread::sleep(Duration::from_millis(60));
+        assert_eq!(events.lock().unwrap().len(), 1, "not twice for the same target");
+        // Followed again while the page redraws: the running watch keeps its
+        // last look, so a change right then is still news.
+        reading.seen(seen("c"));
+        following.watch(watched_pin());
+        assert!(eventually(Duration::from_secs(5), || events.lock().unwrap().len() == 2), "a watched change is not lost to a repeated follow");
+
+        let other = KubePin { namespace: Some("billing".into()), ..watched_pin() };
+        *reading.state.lock().unwrap() = (Target { kubeconfig: "prod".into(), context: "eks".into(), namespace: "billing".into() }, seen("c"));
+        following.watch(other.clone());
+        let ticks = reading.asked();
+        assert!(eventually(Duration::from_secs(5), || reading.asked() >= ticks + 3), "the other target is watched");
+        assert_eq!(events.lock().unwrap().len(), 2, "the first look of another watch is the page's own read");
+        reading.seen(seen("d"));
+        assert!(eventually(Duration::from_secs(5), || events.lock().unwrap().len() == 3), "a change there is said");
+        assert_eq!(events.lock().unwrap()[2].namespace, "billing");
+        following.unwatch(&other);
+    }
+
+    #[test]
+    fn an_unfollow_of_another_target_leaves_this_watch_alone() {
+        let (following, reading, events) = following();
+        following.watch(watched_pin());
+        assert!(eventually(Duration::from_secs(5), || reading.asked() >= 2), "it looks");
+        following.unwatch(&KubePin { namespace: Some("billing".into()), ..watched_pin() });
+        reading.seen(seen("b"));
+        assert!(eventually(Duration::from_secs(5), || events.lock().unwrap().len() == 1), "still watching");
+        following.unwatch(&watched_pin());
+    }
+
+    #[test]
+    fn a_look_that_cannot_be_read_is_news_once_and_then_silent() {
+        let (following, reading, events) = following();
+        following.watch(watched_pin());
+        assert!(eventually(Duration::from_secs(5), || reading.asked() >= 2), "it looks");
+        reading.seen(missed());
+        assert!(eventually(Duration::from_secs(5), || events.lock().unwrap().len() == 1), "a failed look is said — the window may show it");
+        let ticks = reading.asked();
+        assert!(eventually(Duration::from_secs(5), || reading.asked() >= ticks + 3));
+        assert_eq!(events.lock().unwrap().len(), 1, "the same failure every tick is no news");
+        reading.seen(seen("a"));
+        assert!(eventually(Duration::from_secs(5), || events.lock().unwrap().len() == 2), "the answer coming back is news too");
+        following.unwatch(&watched_pin());
+    }
+
+    #[test]
+    fn a_stop_ends_the_watch_whatever_it_is_of() {
+        let (following, reading, _) = following();
+        following.watch(watched_pin());
+        assert!(eventually(Duration::from_secs(5), || reading.asked() >= 2), "it looks");
+        following.stop();
+        std::thread::sleep(Duration::from_millis(40));
+        let after = reading.asked();
+        std::thread::sleep(Duration::from_millis(80));
+        assert_eq!(reading.asked(), after, "a stopped watch asks nothing more");
+    }
+
+    #[test]
+    fn the_readers_first_look_is_the_page_s_own_and_a_pin_that_does_not_resolve_is_named() {
+        crate::testing::with_app_dir("kube-page-watch-unresolved", || {
+            let reader = ClusterPages {
+                pin: KubePin { kubeconfig: "gone".into(), context: None, namespace: Some("orders".into()), writes: false },
+                clusters: Arc::new(Clusters::default()),
+            };
+            let (target, look) = reader.look();
+            assert_eq!(target, Target { kubeconfig: "gone".into(), context: String::new(), namespace: "orders".into() });
+            assert!(matches!(look, Look::Missed { .. }), "a kubeconfig not on disk does not look: {look:?}");
+        });
     }
 }

@@ -17,6 +17,7 @@ import {
   type KubeDeploymentRow,
   type KubePageSetup,
   type KubePin,
+  type KubePlace,
   type KubePodRow,
 } from "../lib/kube";
 import { errorText, t, useT, type MessageKey } from "../lib/i18n";
@@ -92,7 +93,7 @@ export function KubePage(_: PageContext) {
       bar={<KubeBar page={page} kind={kind} onKind={setKind} />}
       sheet={
         open?.kind === "pod" ? (
-          <PodSheet pin={page.pin} name={open.name} onClose={() => guard(null)} />
+          <PodSheet key={open.name} pin={page.pin} name={open.name} place={page.place} onClose={() => guard(null)} />
         ) : open?.kind === "deployment" && row ? (
           <DeploymentSheet
             key={open.name}
@@ -340,8 +341,8 @@ function DeploymentList({ rows, open, onOpen }: { rows: KubeDeploymentRow[]; ope
 }
 
 /** A pod's sheet: what is wrong with it, its containers, and one container's log. */
-function PodSheet({ pin, name, onClose }: { pin: KubePin | null; name: string; onClose: () => void }) {
-  const pod = useKubePod(pin, name);
+function PodSheet({ pin, name, place, onClose }: { pin: KubePin | null; name: string; place: KubePlace | null; onClose: () => void }) {
+  const pod = useKubePod(pin, name, place);
   const detail = pod.detail;
   const containers = detail?.containers ?? [];
   return (

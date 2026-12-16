@@ -6,15 +6,40 @@
 
 use std::sync::Arc;
 
-use tauri::State;
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Runtime, State};
 
 use crate::domain::kube::KubePin;
-use crate::domain::kube_page::{ChangeDone, ChangePreview, DeploymentRow, PageSetup, PodDetail, PodLogs, PodRow};
+use crate::domain::kube_page::{ChangeDone, ChangePreview, DeploymentRow, KubePageChanged, KubePageEventSink, PageSetup, PodDetail, PodLogs, PodRow};
 use crate::domain::ui_error::UiError;
 use crate::infra::kube_client::Clusters;
-use crate::services::{kube_page, kubeconfigs};
+use crate::services::kube_page::{self, Following};
+use crate::services::kubeconfigs;
 
 use super::blocking;
+
+/// The page's target changed in the cluster: the window reads both lists
+/// again. Names the kubeconfig, context and namespace it is about — an event
+/// outlives the page that asked for it. The name is the page's own: the
+/// Kubernetes role's call cards plan a `kube:changed` of their own shape.
+pub const KUBE_PAGE_EVENT: &str = "kube-page:changed";
+
+#[derive(Clone, Serialize)]
+struct Changed {
+    kubeconfig: String,
+    context: String,
+    namespace: String,
+}
+
+pub fn kube_page_event_sink<R: Runtime>(app: &AppHandle<R>) -> KubePageEventSink {
+    let app = app.clone();
+    Arc::new(move |changed: KubePageChanged| {
+        let _ = app.emit(
+            KUBE_PAGE_EVENT,
+            Changed { kubeconfig: changed.kubeconfig, context: changed.context, namespace: changed.namespace },
+        );
+    })
+}
 
 /// Where the page looks, as it was left there: its own pin, `None` until it
 /// is pointed at a cluster.
@@ -109,4 +134,53 @@ pub async fn kube_page_apply_preview(pin: Option<KubePin>, name: String, manifes
 pub async fn kube_page_apply(pin: Option<KubePin>, name: String, manifest: String, clusters: State<'_, Arc<Clusters>>) -> Result<ChangeDone, UiError> {
     let clusters = clusters.inner().clone();
     blocking(move || kube_page::apply(pin.as_ref(), &clusters, &name, &manifest)).await
+}
+
+/// The page is on screen for `pin`'s target: its lists are polled until
+/// `kube_page_unfollow`. Starts a thread and asks nothing yet, so it stays
+/// on the main thread.
+#[tauri::command]
+pub fn kube_page_follow(pin: KubePin, following: State<'_, Arc<Following>>) {
+    following.watch(pin);
+}
+
+/// The page stopped looking at `pin`'s target, which may no longer be the
+/// one it looks at now.
+#[tauri::command]
+pub fn kube_page_unfollow(pin: KubePin, following: State<'_, Arc<Following>>) {
+    following.unwatch(&pin);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::Duration;
+    use tauri::Listener;
+
+    #[test]
+    fn the_channel_name_is_pinned() {
+        assert_eq!(KUBE_PAGE_EVENT, "kube-page:changed");
+    }
+
+    /// The event names its target, in the fields the window's listener reads.
+    #[test]
+    fn the_event_carries_its_target() {
+        let changed = Changed { kubeconfig: "prod".into(), context: "eks".into(), namespace: "orders".into() };
+        assert_eq!(serde_json::to_string(&changed).unwrap(), r#"{"kubeconfig":"prod","context":"eks","namespace":"orders"}"#);
+    }
+
+    #[test]
+    fn a_change_reaches_the_window_as_the_event() {
+        let app = tauri::test::mock_app();
+        let (tx, rx) = mpsc::channel();
+        app.handle().listen(KUBE_PAGE_EVENT, move |event| {
+            let _ = tx.send(event.payload().to_string());
+        });
+        kube_page_event_sink(app.handle())(KubePageChanged { kubeconfig: "prod".into(), context: "eks".into(), namespace: "orders".into() });
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+            r#"{"kubeconfig":"prod","context":"eks","namespace":"orders"}"#
+        );
+    }
 }

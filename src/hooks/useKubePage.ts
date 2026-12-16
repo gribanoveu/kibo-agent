@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   kubePageDeployments,
+  kubePageFollow,
   kubePageLogs,
   kubePageManifest,
   kubePagePin,
   kubePagePod,
   kubePagePods,
   kubePageSetup,
+  kubePageUnfollow,
+  onKubeChanged,
   setKubePagePin,
   type KubeDeploymentRow,
   type KubePageSetup,
   type KubePin,
+  type KubePlace,
   type KubePodDetail,
   type KubePodLogs,
   type KubePodRow,
@@ -20,6 +24,17 @@ import { useKubeconfigs } from "./useKubeconfigs";
 
 /** Which list the page shows. */
 export type KubeKind = "pods" | "deployments";
+
+/**
+ * Whether an event is the page's own watch speaking: the kubeconfig it watches
+ * is the page's. It is the only watch the page has. The context and namespace
+ * in the event are as the watcher resolved them just now — the kubeconfig's
+ * current context may have moved since the page resolved its own, and that
+ * move is news as well: reading the lists again re-reads the setup too.
+ */
+export function isOurWatch(changed: KubePlace, place: KubePlace | null): boolean {
+  return place !== null && changed.kubeconfig === place.kubeconfig;
+}
 
 /**
  * The Kubernetes page's state: its own pin — read once, saved on every pick —
@@ -117,10 +132,39 @@ export function useKubePage() {
     }
   }, []);
 
+  // While the page is on screen its target is watched in the backend: the
+  // watch says only that the lists would differ, and the page reads them again.
+  // It is the page's own target as the cluster resolved it — the pin may name
+  // no context or namespace and still be pinned.
+  const place: KubePlace | null = setup?.state === "pinned" ? { kubeconfig: setup.kubeconfig, context: setup.context, namespace: setup.namespace } : null;
+  const placeKey = place ? `${place.kubeconfig}|${place.context}|${place.namespace}` : "";
+  const followed = useRef<KubePin | null>(null);
+  useEffect(() => {
+    if (!place || !pin || !pin.kubeconfig) return;
+    let live = true;
+    let off: (() => void) | undefined;
+    followed.current = pin;
+    const stops = onKubeChanged((changed) => {
+      // A refresh reads the setup too: a context or namespace the kubeconfig
+      // now resolves to differently is put on the page with the lists.
+      if (isOurWatch(changed, place)) setRefresh((n) => n + 1);
+    });
+    void stops.then((fn) => (live ? (off = fn) : fn()));
+    void kubePageFollow(pin).catch(() => {});
+    return () => {
+      live = false;
+      off?.();
+      const was = followed.current;
+      followed.current = null;
+      if (was) void kubePageUnfollow(was).catch(() => {});
+    };
+  }, [placeKey]);
+
   return {
     configs: kube.configs,
     pin,
     setup,
+    place,
     pods,
     deployments,
     reading,
@@ -135,16 +179,20 @@ export function useKubePage() {
  * for the container or for `previous` is the pod's own word — the container
  * that explains it and whether the log before its last restart is the one.
  */
-export function useKubePod(pin: KubePin | null, name: string | null) {
+export function useKubePod(pin: KubePin | null, name: string | null, place: KubePlace | null) {
   const [detail, setDetail] = useState<KubePodDetail | null>(null);
   const [logs, setLogs] = useState<KubePodLogs | null>(null);
   const [container, setContainer] = useState<string | null>(null);
   const [previous, setPrevious] = useState<boolean | null>(null);
   const [refresh, setRefresh] = useState(0);
+  const [logRefresh, setLogRefresh] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const kubeconfig = pin?.kubeconfig ?? "";
   const context = pin?.context ?? null;
   const namespace = pin?.namespace ?? null;
+  // What the sheet shows now, for the live read to compare a container's restarts against.
+  const shown = useRef<KubePodDetail | null>(null);
+  shown.current = detail;
 
   useEffect(() => {
     setDetail(null);
@@ -180,7 +228,35 @@ export function useKubePod(pin: KubePin | null, name: string | null) {
     return () => {
       live = false;
     };
-  }, [kubeconfig, context, namespace, name, container, previous, refresh]);
+  }, [kubeconfig, context, namespace, name, container, previous, refresh, logRefresh]);
+
+  // While the sheet is open the watcher says when the pod's cluster changed:
+  // the pod is read again, and its log when a container restarted — the log
+  // before the restart is then what explains it. An answer landing after the
+  // sheet moved on to another pod is not that pod's.
+  useEffect(() => {
+    if (!name || !kubeconfig || !place) return;
+    let live = true;
+    let off: (() => void) | undefined;
+    const stops = onKubeChanged((changed) => {
+      if (!isOurWatch(changed, place)) return;
+      kubePagePod(pin, name).then(
+        (next) => {
+          if (!live) return;
+          const before = shown.current;
+          setDetail(next);
+          setError(null);
+          if (before && next.restarts !== before.restarts) setLogRefresh((n) => n + 1);
+        },
+        (e) => live && setError(errorText(e)),
+      );
+    });
+    void stops.then((fn) => (live ? (off = fn) : fn()));
+    return () => {
+      live = false;
+      off?.();
+    };
+  }, [kubeconfig, context, namespace, name, place?.kubeconfig]);
 
   return {
     detail,
