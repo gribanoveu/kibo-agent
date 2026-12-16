@@ -702,9 +702,6 @@ export default function App() {
           pages={
             plain.role === "prototype"
               ? {
-                  available: prototypePreview.available,
-                  open: previewShown,
-                  onToggle: prototypePreview.toggle,
                   onOpenVersion: prototypePreview.show,
                   fix: prototypePreview.fix,
                   pointed: prototypePreview.pointed,
