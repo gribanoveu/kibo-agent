@@ -77,6 +77,17 @@
      list — reads at it too, as the chat's does. */
   font-size: calc(16px * var(--font-scale));
 }
+/* What a sheet says over its document when something is wrong with it — a
+   cut, a parse refusal: a shade of the trouble's own colour. */
+.sheet-note {
+  margin: 0 0 8px;
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+  color: var(--amber);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
 
 /* A panel over the page rather than beside it (PageSheet): flush with the
    page's right edge, as the panes are, its left still in view. */

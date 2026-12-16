@@ -527,11 +527,24 @@ button.turn-processes:hover {
 .role.agent {
   color: var(--accent);
 }
+/* The user's side of the thread, as a messenger draws it: own messages on
+   the right, the agent's answers stay the full-width column on the left. */
+.user-msg {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
 .bubble {
+  max-width: 85%;
+  /* Even without the .user-msg wrapper (a quoted user block) the bubble
+     keeps to the right edge. */
+  margin-left: auto;
   background: var(--bg-bubble);
   border: 1px solid var(--border-soft);
-  border-radius: var(--radius);
-  padding: 11px 13px;
+  /* Rounder than a panel, with the tail corner: smaller at the bottom
+     right, where the sender stands. */
+  border-radius: 16px 16px 6px 16px;
+  padding: 9px 12px;
   font-size: var(--fs-md);
   line-height: 1.55;
   color: var(--text);
@@ -539,6 +552,10 @@ button.turn-processes:hover {
      anywhere rather than running past the edge of the window. */
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+/* The actions under the bubble follow it to the right. */
+.user-msg .bubble-foot {
+  margin: 2px 2px 0 0;
 }
 .msg {
   min-width: 0;

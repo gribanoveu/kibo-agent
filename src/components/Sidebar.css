@@ -193,6 +193,37 @@
 .sidebar-pages .mode-opt.active svg {
   color: var(--accent);
 }
+/* A group of pages: a head that folds, its pages indented under it. */
+.sidebar-pages-group,
+.sidebar-pages-children {
+  display: flex;
+  flex-direction: column;
+  /* The same 2px the tray puts between its own rows. */
+  gap: 2px;
+}
+/* The author display rule would beat the UA's [hidden]; shut means shut. */
+.sidebar-pages-children[hidden] {
+  display: none;
+}
+.sidebar-pages-group-chev {
+  margin-left: auto;
+  transition: transform 0.15s;
+}
+.sidebar-pages-group-chev.open {
+  transform: rotate(90deg);
+}
+/* Under the head's icon and gap: 8px padding + 15px icon + 9px gap. */
+.sidebar-pages-children .mode-opt {
+  padding-left: 32px;
+}
+/* On the rail there are no words to fold: the head goes and the pages stand
+   as icons, shut or not — a folded group must not swallow them. */
+.window.collapsed .sidebar-pages-group-head {
+  display: none;
+}
+.window.collapsed .sidebar-pages-children[hidden] {
+  display: flex;
+}
 .mode-tile {
   flex: none;
   display: grid;

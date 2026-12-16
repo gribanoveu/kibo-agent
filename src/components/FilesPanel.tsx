@@ -136,7 +136,9 @@ function FolderRow({ entry, depth, tree }: { entry: TreeEntry; depth: number; tr
 export function FilesPanel({ active, blocks, workspace, openFile, onOpenFile, ide = false }: Props) {
   useT();
   const shown = openFile?.side === "worktree" ? openFile.path : null;
-  const [view, setView] = useState<"chat" | "folder">(ide ? "folder" : "chat");
+  // The folder's tree is what the pane opens on; the chat's own files are the
+  // other view. With no folder open there is no tree, so the chat's is all.
+  const [view, setView] = useState<"chat" | "folder">(workspace ? "folder" : "chat");
   useEffect(() => {
     if (ide) setView("folder");
   }, [ide]);
@@ -154,8 +156,8 @@ export function FilesPanel({ active, blocks, workspace, openFile, onOpenFile, id
         value={view}
         onChange={setView}
         tabs={[
-          { id: "chat", label: t("ui.files.in_chat"), count: files.length },
           { id: "folder", label: t("ui.files.all"), title: workspace ?? undefined, disabled: !workspace },
+          { id: "chat", label: t("ui.files.in_chat"), count: files.length },
         ]}
       />
 

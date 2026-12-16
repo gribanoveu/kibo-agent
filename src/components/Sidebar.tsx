@@ -37,7 +37,7 @@ import {
 import { ChangingText } from "./ChangingText";
 import { ChatMenu } from "./ChatMenu";
 import { Dropdown } from "./Dropdown";
-import { type PAGES, type PageId } from "./pages";
+import { PAGE_GROUPS, type PAGES, type PageDef, type PageGroup, type PageId } from "./pages";
 import { Modal } from "./Modal";
 import { useShortcuts } from "../hooks/useShortcuts";
 import { isBoolean, useStoredState } from "../hooks/useStoredState";
@@ -413,6 +413,34 @@ export function Sidebar({
     }
   };
 
+  /** One page row, as the list under the modes draws it. */
+  const pageRow = ({ id, label, title, icon: Icon }: (typeof PAGES)[number]) => (
+    <button
+      key={id}
+      type="button"
+      role="tab"
+      aria-selected={page === id}
+      className={`mode-opt${page === id ? " active" : ""}`}
+      title={t(title)}
+      // The tour rings this row before it opens what is behind it.
+      data-tour={id === "catalog" ? "catalog-tab" : undefined}
+      onClick={() => onPage(id)}
+    >
+      <Icon size={15} />
+      <span className="mode-label">{t(label)}</span>
+    </button>
+  );
+
+  // Consecutive pages of one group stand together; a group with a single page
+  // on screen keeps it a plain row — the menu is for choosing between several.
+  const runs: { group: PageGroup | null; pages: (typeof PAGES)[number][] }[] = [];
+  for (const p of pages) {
+    const group = (p as PageDef).group ?? null;
+    const last = runs[runs.length - 1];
+    if (group !== null && last?.group === group) last.pages.push(p);
+    else runs.push({ group, pages: [p] });
+  }
+
   return (
     <nav className="sidebar">
       <div className="sidebar-top">
@@ -464,23 +492,16 @@ export function Sidebar({
           )}
         </div>
         {pages.length > 0 && <div className="sidebar-pages-head">{t("ui.shell.workspace")}</div>}
-        <div className="mode-switch sidebar-pages" role="tablist" aria-label={t("ui.shell.pages")}>
-          {pages.map(({ id, label, title, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={page === id}
-              className={`mode-opt${page === id ? " active" : ""}`}
-              title={t(title)}
-              // The tour rings this row before it opens what is behind it.
-              data-tour={id === "catalog" ? "catalog-tab" : undefined}
-              onClick={() => onPage(id)}
-            >
-              <Icon size={15} />
-              <span className="mode-label">{t(label)}</span>
-            </button>
-          ))}
+        {/* A group's head is a disclosure button, not a tab: the tablist is
+            the pages themselves, here and under each group's head. */}
+        <div className="mode-switch sidebar-pages" role="group" aria-label={t("ui.shell.pages")}>
+          {runs.map((run) =>
+            run.group !== null && run.pages.length > 1 ? (
+              <PagesGroup key={run.group} group={run.group} pages={run.pages} page={page} row={pageRow} />
+            ) : (
+              run.pages.map(pageRow)
+            ),
+          )}
         </div>
       </div>
 
@@ -833,6 +854,44 @@ function rowsOf({ chats }: ChatSection, groups: ChatGroup[], filter: Filter, wan
     foldered: listed.filter(foldered),
     rest: listed.filter((chat) => !chat.pinned && !foldered(chat)),
   };
+}
+
+type PageGroupProps = {
+  group: PageGroup;
+  pages: readonly (typeof PAGES)[number][];
+  page: PageId | null;
+  row: (page: (typeof PAGES)[number]) => React.ReactNode;
+};
+
+/** Several pages of one group under a folding head (`PAGE_GROUPS`); the fold
+ * is about the view, so it lives in window storage. On the rail the head goes
+ * and the pages stand as icons, folded or not (Sidebar.css). */
+function PagesGroup({ group, pages, page, row }: PageGroupProps) {
+  const [folded, setFolded] = useStoredState(`kibo-pages-group-${group}`, false, isBoolean);
+  const { label, title, icon: Icon } = PAGE_GROUPS[group];
+  // Shut over the open page, the head is what says where the window is.
+  const holds = pages.some((p) => p.id === page);
+  return (
+    <div className="sidebar-pages-group">
+      <button
+        type="button"
+        className={`mode-opt sidebar-pages-group-head${folded && holds ? " active" : ""}`}
+        aria-expanded={!folded}
+        // Shut over the open page, the head is the only row that can say so.
+        aria-current={folded && holds ? "page" : undefined}
+        title={t(title)}
+        onClick={() => setFolded(!folded)}
+      >
+        <Icon size={15} />
+        <span className="mode-label">{t(label)}</span>
+        <ChevronRight size={12} className={`sidebar-pages-group-chev${folded ? "" : " open"}`} aria-hidden />
+      </button>
+      {/* Always in the DOM, hidden while shut: the rail shows the pages flat. */}
+      <div className="sidebar-pages-children" role="tablist" aria-label={t(label)} hidden={folded}>
+        {pages.map(row)}
+      </div>
+    </div>
+  );
 }
 
 type FoldersProps = {

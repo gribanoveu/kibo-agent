@@ -1185,11 +1185,10 @@ export function Transcript({
   // window is here to remove.
   const groupView = (turnGroup: Group, index: number) => (
     <div className="turn" key={turnGroup.blocks[0].id}>
-      {turnGroup.role !== "notice" && (
-        <div className={`role${turnGroup.role === "agent" ? " agent" : ""}`}>
-          {turnGroup.role === "agent" ? (speaker ?? t("ui.chat.speaker.agent")) : t("ui.chat.speaker.you")}
-        </div>
-      )}
+      {/* Only the agent is named: the user's side is said by the bubbles'
+          alignment, as a messenger draws it — a "You" over every own message
+          repeats what the eye already knows. */}
+      {turnGroup.role === "agent" && <div className="role agent">{speaker ?? t("ui.chat.speaker.agent")}</div>}
       {fold(turnGroup.blocks).map((block, at, items) =>
         block.kind === "run" ? (
           <ToolRun
@@ -1254,7 +1253,6 @@ export function Transcript({
               {onOffer && <OfferCards offers={offers} onPick={onOffer} />}
               {steered.length > 0 && (
                 <div className="turn">
-                  <div className="role">{t("ui.chat.you")}</div>
                   {steered.map((note) => (
                     <UnreadNote key={note.id} note={note} onWithdraw={onWithdraw} />
                   ))}
