@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   kubePageDeployments,
   kubePageLogs,
+  kubePageManifest,
   kubePagePin,
   kubePagePod,
   kubePagePods,
@@ -55,13 +56,22 @@ export function useKubePage() {
     };
   }, []);
 
+  // The lists stay while the same target is read again — a refresh must not
+  // blank the page or close a sheet that is open on a row; another target
+  // starts with nothing.
+  const pinKey = `${pin?.kubeconfig ?? ""}|${pin?.context ?? ""}|${pin?.namespace ?? ""}`;
+  const shownPin = useRef<string | null>(null);
   useEffect(() => {
     if (!pinRead) return;
     let live = true;
+    const anotherTarget = shownPin.current !== pinKey;
+    shownPin.current = pinKey;
     setError(null);
-    setSetup(null);
-    setPods([]);
-    setDeployments([]);
+    if (anotherTarget) {
+      setSetup(null);
+      setPods([]);
+      setDeployments([]);
+    }
     setReading(true);
     kubePageSetup(pin).then(
       (next) => {
@@ -186,4 +196,40 @@ export function useKubePod(pin: KubePin | null, name: string | null) {
     refresh: () => setRefresh((n) => n + 1),
     error,
   };
+}
+
+/**
+ * One deployment's manifest as the editor edits it: read when the sheet opens,
+ * and again after a save — the editor then shows what the cluster has.
+ */
+export function useKubeManifest(pin: KubePin | null, name: string | null) {
+  const [manifest, setManifest] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const kubeconfig = pin?.kubeconfig ?? "";
+  const context = pin?.context ?? null;
+  const namespace = pin?.namespace ?? null;
+
+  useEffect(() => {
+    setManifest(null);
+    setError(null);
+  }, [kubeconfig, context, namespace, name]);
+
+  useEffect(() => {
+    if (!name || !kubeconfig) return;
+    let live = true;
+    kubePageManifest(pin, name).then(
+      (text) => {
+        if (!live) return;
+        setManifest(text);
+        setError(null);
+      },
+      (e) => live && setError(errorText(e)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [kubeconfig, context, namespace, name, refresh]);
+
+  return { manifest, error, reload: () => setRefresh((n) => n + 1) };
 }

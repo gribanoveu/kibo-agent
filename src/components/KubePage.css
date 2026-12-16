@@ -133,11 +133,6 @@
 .kube-page-open:hover {
   color: var(--accent);
 }
-.kube-page-name {
-  max-width: 320px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .kube-page-rollout {
   max-width: 360px;
   overflow: hidden;
@@ -200,4 +195,47 @@
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
+}
+.kube-page-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.kube-page-yaml {
+  display: flex;
+  flex-direction: column;
+  height: 340px;
+  min-height: 200px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel-soft);
+  overflow: hidden;
+}
+.kube-page-yaml .kube-page-note {
+  margin: 12px;
+}
+.kube-page-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.kube-page-preview-place {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+.kube-page-preview-summary {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 500;
+}
+.kube-page-diff-title {
+  margin: 8px 0 4px;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+.kube-page-diff .kube-page-log {
+  min-height: 120px;
+  max-height: 40vh;
 }
