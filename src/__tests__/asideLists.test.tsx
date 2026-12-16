@@ -40,6 +40,13 @@ mock.module("@tauri-apps/api/core", () => ({
   transformCallback: (callback: unknown) => callback,
 }));
 
+// The panes' hooks subscribe to the backend's signals (processes, agents);
+// nothing emits here, and the subscription must not reach the real event
+// plugin — its unlisten would fail on the mocked core at cleanup.
+mock.module("@tauri-apps/api/event", () => ({
+  listen: async () => () => {},
+}));
+
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
 afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
@@ -242,7 +249,7 @@ describe("the side panel", () => {
   });
 
   // The window moves the dock when asked, so each step here is a rerender on the tab it asked for.
-  test("a pane Overview led to goes back to it instead of closing, and only then", () => {
+  test("a pane Overview led to goes back to it instead of closing, and only then", async () => {
     const opened: string[] = [];
     let closed = 0;
     const base = ctx(true);
@@ -257,22 +264,26 @@ describe("the side panel", () => {
     const panel = (tab: "overview" | "rules" | "files") => <AsidePanel tab={tab} dock="right" ctx={panes} onClose={() => closed++} />;
 
     const { rerender } = render(panel("overview"));
+    await settle();
     fireEvent.click(screen.getByRole("button", { name: "Instructions and rules" }));
     expect(opened).toEqual(["rules"]);
 
     rerender(panel("rules"));
+    await settle();
     expect(screen.queryByTitle("Close panel")).toBeNull();
     fireEvent.click(screen.getByTitle("Back to Overview"));
     expect(opened).toEqual(["rules", "overview"]);
     expect(closed).toBe(0);
 
     rerender(panel("overview"));
+    await settle();
     rerender(panel("rules"));
+    await settle();
     expect(screen.queryByTitle("Back to Overview")).toBeNull();
     expect(screen.getByTitle("Close panel")).toBeTruthy();
   });
 
-  test("leaving a pane for another forgets that Overview led to it", () => {
+  test("leaving a pane for another forgets that Overview led to it", async () => {
     const base = ctx(true);
     const panes = {
       ...base,
@@ -281,10 +292,13 @@ describe("the side panel", () => {
     const panel = (tab: "overview" | "rules" | "files") => <AsidePanel tab={tab} dock="right" ctx={panes} onClose={() => {}} />;
 
     const { rerender } = render(panel("overview"));
+    await settle();
     fireEvent.click(screen.getByRole("button", { name: "Instructions and rules" }));
     rerender(panel("rules"));
+    await settle();
     rerender(panel("files"));
     rerender(panel("rules"));
+    await settle();
     expect(screen.getByTitle("Close panel")).toBeTruthy();
   });
 
