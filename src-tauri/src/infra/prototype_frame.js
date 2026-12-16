@@ -1,9 +1,14 @@
 // Included in the frame's module script. The panel checks the sending window
 // and decides whether a target exists or the current slide can change.
 export function connectFrame(frame, deck) {
+  let watching = false;
   let canvasSpace = false;
   let panning = false;
   frame.addEventListener("message", event => {
+    if (deck && !watching && event.source === frame.parent && event.data?.kibo === "watch-slide") {
+      watching = true;
+      watchSlide(frame, send);
+    }
     if (event.source === frame.parent && event.data?.kibo === "canvas-space") {
       canvasSpace = event.data.enabled === true;
       if (!canvasSpace) panning = false;
@@ -53,6 +58,31 @@ export function connectFrame(frame, deck) {
     });
   }
   return error => send({ kibo: "page-error", message: String(error).slice(0, 500) });
+}
+
+// The iframe load event can precede both the JSX import and React's first commit.
+// Only the player asks for these events. Canvas previews and thumbnails stay quiet.
+function watchSlide(frame, send) {
+  const root = frame.document.getElementById("root");
+  const painted = () => frame.requestAnimationFrame(() =>
+    frame.requestAnimationFrame(() => send({ kibo: "slide-ready" })));
+  if (root.hasChildNodes()) painted();
+  else {
+    const observer = new frame.MutationObserver(() => {
+      if (!root.hasChildNodes()) return;
+      observer.disconnect();
+      painted();
+    });
+    observer.observe(root, { childList: true });
+  }
+  let last = -Infinity;
+  const wake = event => {
+    if (event.type === "pointermove" && event.timeStamp - last < 150) return;
+    last = event.timeStamp;
+    send({ kibo: "slide-pointer" });
+  };
+  frame.addEventListener("pointermove", wake, true);
+  frame.addEventListener("pointerdown", wake, true);
 }
 
 // Keep markers outside the React tree. A slide can scroll or move an element

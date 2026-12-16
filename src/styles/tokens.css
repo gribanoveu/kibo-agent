@@ -17,6 +17,14 @@
  * dim or low-contrast monitors.
  */
 
+:root {
+  /* Presentation chrome stays neutral across light and dark application themes. */
+  --slide-stage: #090a0d;
+  --slide-paper: #fff;
+  --slide-controls: rgb(18 20 26 / 72%);
+  --slide-control-hover: rgb(255 255 255 / 18%);
+}
+
 :root,
 [data-theme="ember"] {
   /* Ember. Built on Apple's dark-mode system colours. The surfaces are its

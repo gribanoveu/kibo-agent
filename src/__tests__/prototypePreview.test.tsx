@@ -1300,6 +1300,46 @@ describe("prototype canvas", () => {
     await waitFor(() => expect(container.querySelectorAll(".canvas-cover").length).toBe(2));
   });
 
+  test("slideshow overlay keeps the painted slide until the current frame is ready", async () => {
+    canvasReply = deck;
+    const { container } = render(<Panel blocks={[page]} />);
+    const host = container.querySelector(".canvas-player") as HTMLElement;
+    await screen.findByTitle("Play from home");
+    const current = () => host.querySelector("iframe")!;
+    const ready = (source: Window | null) => send(source, null, "slide-ready");
+    await fullscreen(host, async () => {
+      await act(async () => fireEvent.click(screen.getByTitle(playTitle)));
+      expect(host.classList.contains("slideshow")).toBe(true);
+      expect(!!host.querySelector(".canvas-player-head")).toBe(false);
+      const bar = host.querySelector(".canvas-playback-controls")!;
+      expect(!!bar.querySelector('[title="Exit full screen"]')).toBe(true);
+      const home = current();
+      expect(home.classList.contains("pending")).toBe(true);
+      expect(document.activeElement === home.parentElement).toBe(true);
+      ready(home.contentWindow);
+      expect(document.activeElement === home).toBe(true);
+      expect(home.classList.contains("pending")).toBe(false);
+      fireEvent.click(bar.querySelector('[title="Next slide"]')!);
+      const menu = current();
+      expect(menu.title).toBe("menu");
+      expect(menu.classList.contains("pending")).toBe(true);
+      expect(home.isConnected).toBe(true);
+      expect(home.hasAttribute("inert")).toBe(true);
+      ready(home.contentWindow);
+      expect(menu.classList.contains("pending")).toBe(true);
+      fireEvent.click(bar.querySelector('[title="Previous slide"]')!);
+      expect(current() === home).toBe(true);
+      expect(home.hasAttribute("inert")).toBe(false);
+      expect(menu.isConnected).toBe(false);
+      slide(home.contentWindow, "ArrowRight");
+      ready(current().contentWindow);
+      expect(current().classList.contains("pending")).toBe(false);
+      expect(home.isConnected).toBe(false);
+      await act(async () => fireEvent.click(bar.querySelector('[title="Exit full screen"]')!));
+      expect(!!host.querySelector("iframe")).toBe(false);
+    });
+  });
+
   test("deck playback starts at the chosen slide, isolates keyboard events and stops at both ends", async () => {
     canvasReply = deck;
     const { container } = render(<Panel blocks={[page]} />);
@@ -1331,6 +1371,8 @@ describe("prototype canvas", () => {
       slide(old, "ArrowLeft");
       expect(!!host.querySelector("[role=alert]")).toBe(false);
       expect(current().title).toBe("home");
+      expect(document.activeElement === current().parentElement).toBe(true);
+      send(current().contentWindow, null, "slide-ready");
       expect(document.activeElement === current()).toBe(true);
       expect(prev().disabled).toBe(true);
       slide(old, " ");

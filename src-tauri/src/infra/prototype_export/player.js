@@ -1,3 +1,47 @@
+// Shared by the desktop and standalone players. Listen only to the incoming
+// slide, even while the previous slide remains visible behind it.
+export function bindSlide(host, frame, controls, ready) {
+  let idle;
+  const wake = () => {
+    controls.removeAttribute("data-idle");
+    host.clearTimeout(idle);
+    idle = host.setTimeout(() => controls.setAttribute("data-idle", ""), 2200);
+  };
+  const watch = () => frame.contentWindow?.postMessage({ kibo: "watch-slide" }, "*");
+  // Until the slide can handle its own keys, keep them in the player.
+  const stage = frame.parentElement;
+  const waiting = frame.classList.contains("pending");
+  if (waiting) stage.focus({ preventScroll: true });
+  else frame.focus({ preventScroll: true });
+  // An overdue slide may still be importing its module. Never expose a blank page on a timer.
+  const delay = waiting ? host.setTimeout(() => controls.setAttribute("data-waiting", ""), 1500) : undefined;
+  const heard = event => {
+    if (!event.source || event.source !== frame.contentWindow) return;
+    if (event.data?.kibo === "slide-pointer") wake();
+    if (event.data?.kibo === "slide-ready") {
+      host.clearTimeout(delay);
+      controls.removeAttribute("data-waiting");
+      ready();
+      if (host.document.activeElement === stage) frame.focus({ preventScroll: true });
+    }
+  };
+  host.addEventListener("message", heard);
+  host.addEventListener("pointermove", wake);
+  host.addEventListener("pointerdown", wake);
+  frame.addEventListener("load", watch);
+  wake();
+  watch();
+  return () => {
+    host.clearTimeout(idle);
+    host.clearTimeout(delay);
+    controls.removeAttribute("data-waiting");
+    frame.removeEventListener("load", watch);
+    host.removeEventListener("message", heard);
+    host.removeEventListener("pointermove", wake);
+    host.removeEventListener("pointerdown", wake);
+  };
+}
+
 // Runs from disk. Give every screen a fresh sandbox and its own viewport.
 export function play(host, view) {
   const doc = host.document;
@@ -14,6 +58,12 @@ export function play(host, view) {
   const history = [];
   let current = -1;
   let page;
+  let painted;
+  let unbind;
+  if (deck) {
+    doc.body.classList.add("slideshow");
+    stage.tabIndex = -1;
+  }
   stage.className = kind;
   stage.style.width = width + "px";
   stage.style.height = height + "px";
@@ -41,14 +91,24 @@ export function play(host, view) {
     prev.disabled = deck ? index === 0 : !history.length;
     next.disabled = index === frames.length - 1;
     get("#count").textContent = deck ? (index + 1) + " / " + frames.length : frame.title;
-    page?.remove();
+    unbind?.();
+    if (page !== painted) page?.remove();
+    if (painted) painted.setAttribute("inert", "");
     page = doc.createElement("iframe");
     page.title = frame.title;
     page.setAttribute("sandbox", "allow-scripts allow-modals allow-forms");
     page.setAttribute("allow", "fullscreen *");
     page.srcdoc = '<!doctype html><html data-entry="kibo/frames/' + frame.id + '.jsx">' + view.document;
+    if (deck) page.className = "pending";
     stage.prepend(page);
-    page.focus();
+    if (deck) {
+      unbind = bindSlide(host, page, get("nav"), () => {
+        if (painted === page) return;
+        painted?.remove();
+        painted = page;
+        page.className = "";
+      });
+    } else page.focus();
   }
   prev.onclick = () => show(deck ? current - 1 : history.pop());
   next.onclick = () => show(current + 1);
@@ -56,7 +116,7 @@ export function play(host, view) {
     try {
       if (doc.fullscreenElement) await doc.exitFullscreen();
       else await doc.documentElement.requestFullscreen();
-      page.focus();
+      (page.classList.contains("pending") ? stage : page).focus();
     } catch (e) { error(e); }
   };
   function step(key) {

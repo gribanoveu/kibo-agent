@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type PointerEvent, type Ref, type ReactNode } from "react";
+import { bindSlide } from "../../src-tauri/src/infra/prototype_export/player.js";
+import { useEffect, useRef, useState, type PointerEvent, type Ref, type RefObject, type ReactNode } from "react";
 import { Background, MarkerType, Position, type Edge, MiniMap, Panel, ReactFlow, useReactFlow, type Node, type NodeProps, type ReactFlowInstance } from "@xyflow/react";
 import { ArrowLeft, Download, ChevronLeft, ChevronRight, Play, X, BatteryFull, GripHorizontal, Minus, Plus, Scan, Signal, Wifi, Wrench } from "lucide-react";
 import type { usePrototypeCanvas } from "../hooks/usePrototypeCanvas";
@@ -218,11 +219,38 @@ function dimensions(kind: keyof typeof sizes) {
   return { width, height: height + (kind === "web" ? 36 : 0) };
 }
 
+// Retain the last painted iframe in place until the incoming sandbox has
+// rendered. Moving an existing iframe between containers would reload it.
+function PlayingSlide({ player, slide, controls }: {
+  player: Board["player"];
+  slide: { redraw: string; url: string; title: string };
+  controls: RefObject<HTMLDivElement | null>;
+}) {
+  const [painted, setPainted] = useState<typeof slide>();
+  const { redraw, url, title } = slide;
+  useEffect(() => {
+    const frame = player.frame.current;
+    const bar = controls.current;
+    if (!frame || !bar) return;
+    return bindSlide(window, frame, bar, () => setPainted({ redraw, url, title }));
+  }, [redraw, url, title, player.frame, controls]);
+  return (
+    <div className="canvas-screen" tabIndex={-1}>
+      {[slide, painted?.redraw !== redraw && painted].map(item => item && (
+        <PrototypeFrame key={item.redraw} title={item.title} src={item.url}
+          ref={item === slide ? player.frame : undefined} inert={item !== slide}
+          className={item === slide && painted?.redraw !== redraw ? "pending" : undefined} />
+      ))}
+    </div>
+  );
+}
+
 function Player({ chatId, board, preview }: Omit<Props, "saveFrame" | "pointerButton">) {
   const { player, canvas } = board;
   const { current, warning } = player;
   const kind = canvas?.kind;
   const stage = useRef<HTMLDivElement>(null);
+  const controls = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
   useEffect(() => {
     const area = stage.current;
@@ -232,33 +260,45 @@ function Player({ chatId, board, preview }: Omit<Props, "saveFrame" | "pointerBu
     const observer = new ResizeObserver(fit);
     observer.observe(area);
     fit();
-    player.frame.current?.focus();
+    if (kind !== "deck") player.frame.current?.focus();
     return () => observer.disconnect();
-  }, [kind, current, player.frame]);
+  }, [kind, current, player.frame, board.redraw]);
+
+  const exit = (
+    <button type="button" className="iconbtn" title={t("ui.proto.play.exit")} onClick={player.stop}>
+      <X size={16} />
+    </button>
+  );
 
   return (
-    <div className="canvas-player" ref={player.host}>
+    <div className={kind === "deck" ? "canvas-player slideshow" : "canvas-player"} ref={player.host}>
       {kind && current && (
         <>
-          <div className="canvas-player-head">
-            {kind !== "deck" && (
-              <button type="button" className="iconbtn" title={t("ui.proto.play.back")} disabled={!player.canGoBack} onClick={player.back}>
-                <ArrowLeft size={16} />
-              </button>
-            )}
-            <span>{current.title}</span>
-            <button type="button" className="iconbtn" title={t("ui.proto.play.exit")} onClick={player.stop}>
-              <X size={16} />
+          {kind !== "deck" && <div className="canvas-player-head">
+            <button type="button" className="iconbtn" title={t("ui.proto.play.back")} disabled={!player.canGoBack} onClick={player.back}>
+              <ArrowLeft size={16} />
             </button>
-          </div>
+            <span>{current.title}</span>
+            {exit}
+          </div>}
           <div className="canvas-stage" ref={stage}>
             <div className={"canvas-device " + kind} style={{ ...dimensions(kind), transform: "scale(" + scale + ")" }}>
-              <Device kind={kind} frame={current} frameRef={player.frame} live
-                url={pageUrl(chatId, preview.shown, current.path)}
-                redraw={[board.redraw, current.id, current.revision].join("/")} />
+              {kind === "deck" ? (
+                <PlayingSlide player={player} controls={controls} slide={{
+                  redraw: [board.redraw, current.id, current.revision].join("/"),
+                  url: pageUrl(chatId, preview.shown, current.path), title: current.title,
+                }} />
+              ) : (
+                <Device kind={kind} frame={current} frameRef={player.frame} live
+                  url={pageUrl(chatId, preview.shown, current.path)}
+                  redraw={[board.redraw, current.id, current.revision].join("/")} />
+              )}
             </div>
           </div>
-          {kind === "deck" && <SlideControls index={canvas.frames.indexOf(current)} count={canvas.frames.length} step={player.step} />}
+          {kind === "deck" && <div ref={controls} className="canvas-playback-controls" data-loading={t("ui.proto.slide.loading")}>
+            <SlideControls index={canvas.frames.indexOf(current)} count={canvas.frames.length} step={player.step} />
+            {exit}
+          </div>}
           {warning && <div role="alert" className="prototype-preview-error">{warning}</div>}
         </>
       )}

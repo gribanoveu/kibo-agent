@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { waitFor } from "@testing-library/react";
 import { connectFrame } from "../../src-tauri/src/infra/prototype_frame.js";
 
 function mount(deck: boolean) {
@@ -50,6 +51,37 @@ test("canvas navigation reserves Space for panning only when enabled by the pare
   enable(parentForTest, false);
   expect(space(frame)).toBe(true);
   expect(messages).toEqual([true, false, true, false].map(active => ({ kibo: "canvas-pan", active })));
+});
+
+test("slideshow overlay waits for content and two animation frames before revealing the slide", async () => {
+  const events = document.createElement("section");
+  const messages: unknown[] = [];
+  const parent = { postMessage: (data: unknown) => messages.push(data) };
+  const root = document.createElement("div");
+  const ticks: (() => void)[] = [];
+  connectFrame({
+    parent, document: { getElementById: () => root }, MutationObserver,
+    requestAnimationFrame: (fn: () => void) => ticks.push(fn),
+    addEventListener: events.addEventListener.bind(events),
+  }, true);
+  const watch = (source: unknown) => events.dispatchEvent(
+    new MessageEvent("message", { source, data: { kibo: "watch-slide" } }));
+  watch(window);
+  events.dispatchEvent(new Event("pointerdown"));
+  expect(messages).toEqual([]);
+  watch(parent);
+  watch(parent);
+  expect(ticks.length).toBe(0);
+  root.textContent = "Slide";
+  await waitFor(() => expect(ticks.length).toBe(1));
+  ticks.shift()!();
+  expect(messages).toEqual([]);
+  ticks.shift()!();
+  expect(messages).toEqual([{ kibo: "slide-ready" }]);
+  events.dispatchEvent(new Event("pointermove"));
+  events.dispatchEvent(new Event("pointermove"));
+  events.dispatchEvent(new Event("pointerdown"));
+  expect(messages.slice(1)).toEqual([{ kibo: "slide-pointer" }, { kibo: "slide-pointer" }]);
 });
 
 test("a slide forwards navigation keys, leaving fields and shortcuts alone", () => {

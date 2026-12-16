@@ -17,6 +17,21 @@ iframe { display:block; border:0; width:100%; height:100% }
 nav { display:flex; align-items:center; justify-content:center; gap:12px; padding:8px; font-variant-numeric:tabular-nums }
 button { border:0; border-radius:8px; color:inherit; background:#30333c; cursor:pointer; padding:6px 16px; font-size:18px }
 button:disabled { opacity:.4; cursor:default }
+.slideshow { background:#090a0d }
+.slideshow #stage { background:transparent; outline:none }
+.slideshow iframe { position:absolute; inset:0; background:white }
+.slideshow .pending { opacity:0; pointer-events:none }
+.slideshow nav {
+  position:absolute; left:50%; bottom:max(16px, calc(50% - 28.125vw + 16px));
+  transform:translateX(-50%); background:rgb(18 20 26 / 72%); color:white;
+  border:1px solid rgb(255 255 255 / 16%); border-radius:24px;
+  backdrop-filter:blur(14px); gap:6px; padding:4px; transition:opacity .18s;
+}
+.slideshow button { background:transparent; padding:0; width:36px; height:36px; border-radius:50% }
+.slideshow button:enabled:hover { background:rgb(255 255 255 / 18%) }
+.slideshow nav[data-waiting]::before { content:"Waiting for slide…"; padding-left:10px; white-space:nowrap }
+.slideshow nav[data-idle]:not([data-waiting]):not(:hover):not(:focus-within) { opacity:0; pointer-events:none }
+@media (prefers-reduced-motion: reduce) { .slideshow nav { transition:none } }
 [hidden] { display:none }
 aside { padding:8px; overflow:auto; max-height:25vh; color:#ffb3af }
 </style></head>
