@@ -1,0 +1,237 @@
+# Страница Kubernetes: поды, деплойменты, логи, перезапуск и правка YAML
+
+План, предложен 2026-12-16. Страница в окне для того, что в Kubernetes нужно каждый день:
+посмотреть поды и деплойменты в выбранном namespace, открыть логи пода, перезапустить
+деплоймент, поправить его YAML и сохранить так, чтобы он передеплоился. Строится целиком
+на инфраструктуре режима Kubernetes (`docs/21-kubernetes-mode.md`): клиент, чтение, запись
+с бэкапом и откатом уже есть и проверены живыми тестами — у страницы нет своего пути к
+кластеру.
+
+Кода в документе нет — только решения.
+
+## Что уже есть
+
+- `infra/kube_client.rs` — `Clusters` (клиент на kubeconfig и контекст, discovery с кэшем,
+  проба, `namespaces`) и `ClusterApi` на трейте `domain::kube::KubeApi`: `kinds`, `list`,
+  `get`, `logs`, `patch`, `apply` (server-side, `force`, менеджер `kibo`, `dry_run`),
+  `delete`, `watch`, `exec`. В `lib.rs` зарегистрирован `Arc<Clusters>` — состояние для
+  команд уже есть.
+- `domain::kube` — `KubePin` (kubeconfig, контекст, namespace, `writes`), `KubeKind`,
+  `resolve_kind` (по имени, короткому имени, с группой), `ListQuery`, `LogQuery`,
+  `PinnedCluster`, `KubeChanges`, `undoable`.
+- `domain/kube_view.rs` — то, что роль уже показывает: `pod_status`, `age`, `rollout`
+  (`Done`/`Going`/`Stuck`), `pod_findings`, `problem_container`, `redact`, `object_yaml`,
+  `table`.
+- `services/ai_tools/tools/cluster/` — `read.rs` (`kube_logs`, `kube_list`, `kube_get`),
+  `change.rs`: `preview(kube, call) -> ToolPreview` (место, сводка, предупреждения
+  «кто вернёт обратно», diff) и `change(kube, call)` — dry-run, бэкап, запись, строка
+  аудита; `Act::Apply` для `kubeApply` (`plan_apply`: разбор YAML через `yaml_serde`,
+  `addressed`, отказ на `<redacted>`, diff), `plan_restart` (`restartedAt` на шаблоне
+  пода — то же, что `kubectl rollout restart`), `ROLLOUT_RESTART` — единственное
+  изменение, которое не откатывается.
+- `infra/kube_changes.rs` — `ChangeStore`: бэкап `kube-backups/<id>.bin`, аудит
+  `kube-audit.jsonl`; `services/kube_changes.rs` — список для Settings → Kubernetes.
+- `services/kubeconfigs.rs` — `list/save/remove/pick`, `contexts`, `namespaces(pin,
+  clusters)`, `setup(pin, clusters) -> KubeSetup` (проба, версия, права).
+- Команды: только kubeconfig'и и мелочи (`kube_settings_get`, `kube_contexts`,
+  `kube_namespaces`, `kube_changes`, `kube_runbooks` в `commands/settings.rs`). Ни одной
+  команды чтения или записи кластера нет.
+- Фронт: `components/KubePanel.tsx` (три меню: kubeconfig → контекст → namespace),
+  `hooks/useKubeTarget.ts` (`chosenContext`, `chosenNamespace`, `namespaceOptions`,
+  загрузка контекстов и namespace'ов), `hooks/useKubeconfigs.ts`, `lib/kube.ts` (обёртки и
+  типы `KubePin`, `KubeContexts`, `KubeNamespaces`, `KubeChange`), `hooks/useKubeChanges.ts`.
+- Страницы: `components/pages.tsx` (`PAGES`, `feature`, `Page`, `PageSheet`), примеры —
+  `MongoPage.tsx` (лист объекта справа от списка) и `BoardPage.tsx`; фича в Catalog —
+  `domain/features.rs` (вариант, строка манифеста, `feature: "<id>"` на странице,
+  `tools` — её инструменты, `data` — её файлы).
+- `components/CodeEditor.tsx` — CodeMirror с языком по имени; YAML приезжает из
+  `@codemirror/language-data` (legacy-режим), новой зависимости не нужно.
+- `components/Modal.tsx`, `components/Dropdown.tsx`, `lib/shortcuts.ts`, `lib/i18n.ts`,
+  `locales/{en,ru}.json`.
+
+## Решения
+
+### 1. Страница — карточка функции `kubernetes` в Catalog; инструменты остаются у роли
+
+Пункт `PAGES` с `feature: "kubernetes"` и `enabled_by_default: false` в манифесте, как у
+MongoDB и API client: страница ходит в чужой кластер, и пока её не включили, в сайдбаре её
+нет. `tools: &[]`, `data: None`: инструменты `kube*` принадлежат роли Kubernetes в Chat
+(`ChatRole::Kubernetes`) и остаются её при выключенной карточке — иначе выключение
+страницы молча обезоруживало бы роль, которая работает сегодня без всякой карточки.
+Отвергнуто: отдать инструменты фиче (`Feature::owning` тогда гасит их у роли) — это
+меняет поведение существующих чатов ради новой страницы.
+
+### 2. У страницы своя цель — в `settings.json`, а не в чате
+
+Закрепление чата (`ChatRecord.kube`) принадлежит чату; странице оно не годится. Её
+kubeconfig, контекст и namespace лежат в `KubeSettings.page` (`Option<KubePin>`): цель
+переживает перезапуск, а чаты её не двигают. Поле `writes` по `KubePin` в этом месте не
+значит ничего — правило с тестом: страница всегда вправе предложить изменение, и
+разрешает его не флаг, а подтверждение (решение 5). Отвергнуто: `localStorage` — выбор
+кластера и так живёт в настройках, и второй источник для той же тройки полей разошёлся бы
+с `KubeSettings` при удалении kubeconfig'а.
+
+### 3. Списки — DTO, а не текстовые таблицы роли
+
+`kubeList` отдаёт модельному контексту текст, свёрстанный под 8 000 символов; странице из
+него не получить ни сортировки, ни клика. Чтение для страницы возвращает объекты как JSON,
+а строки списка собирает чистая функция в `domain/kube_page.rs`: у пода — имя, `ready`
+(`2/2`), статус, рестарты, возраст, `problems` (есть ли находки `pod_findings`); у
+деплоймента — имя, `ready`, `upToDate`, `available`, возраст, строка `rollout`
+(`Done`/`Going`/`Stuck` — то же, на что смотрит `kubeWaitRollout`). Слова статусов — те же,
+что в таблице роли: `pod_status` в `kube_view` становится `pub`, `columns` зовёт его же;
+второго определения «как назвать статус пода» не заводится. Возраст считается на сервере в
+момент чтения — страница между чтениями его не пересчитывает.
+
+Читается весь namespace одним `list` без `limit`: пода и деплойменты одного namespace — это
+сотни объектов, а не тысячи, и листание страниц в UI ради них — лишний код. Отвергнуто:
+`limit` с кнопкой «ещё» — вернёмся, если на живом кластере придёт большой namespace.
+
+### 4. Манифест для редактора рендерит бэкенд; сохранение идёт через `kubeApply`
+
+Деплоймент отдаётся странице как YAML-текст: живой объект, из которого выкинуто то, что
+пишет сервер (`declared`: `status`, `uid`, `resourceVersion`, `generation`, `managedFields`,
+времена), — то есть ровно манифест, `apiVersion` и `kind` на месте. Рендерит его
+`yaml_serde` на бэкенде: окно не учится второму сериализатору, и то, что показано, и то,
+что потом применяется, — один и тот же текст. Отвергнуто: отдать JSON и превращать в YAML
+на фронте (`js-yaml` в зависимостях нет, а второй сериализатор — это второй формат
+отступов и булевых значений).
+
+Правленные значения показываются пользователю как есть: `kube_view::redact` вырезает
+литеральные `env`, чтобы они не попали в контекст модели, а здесь это его собственный
+кластер и его собственный файл. Сохранение отправляет текст как единственный документ
+манифеста в тот же `plan_apply`, что у `kubeApply`: разбор YAML, сверка вида и namespace,
+отказ на `<redacted>`, server-side apply с `dry_run` и diff «как было / как станет».
+Своего разбора YAML и своей записи у страницы нет.
+
+### 5. Изменения страницы — тем же путём, что у инструментов; разрешает подтверждение
+
+Перезапуск и сохранение YAML собираются в `services/kube_page.rs` в `PinnedCluster` с
+`writes: true` и `changes: Some(&ChangeStore)` и зовут `cluster::preview` и
+`cluster::change` с `ToolCall::KubeRolloutRestart` / `ToolCall::KubeApply`. Значит, у
+изменения со страницы тот же путь (dry-run → предпросмотр → бэкап → запись → строка
+аудита), та же карточка-предпросмотр (место, сводка, что вернёт объект обратно, diff,
+пометка production) и та же запись в Settings → Kubernetes.
+
+Переключателя «Read only / Changes», как в чате, на странице нет: там он нужен потому, что
+решение принимает модель, а здесь нажимает человек, и перед каждым изменением стоит
+диалог — `Modal` с данными предпросмотра и кнопкой подтверждения. Перезапуск при этом
+честно говорит, что не откатывается (`ROLLOUT_RESTART`: поды уже заменены), сохранение
+YAML — что откатывается и что откат живёт в Settings → Kubernetes (и у модели через
+`kubeUndo`). Отвергнуто: свой путь записи на странице без бэкапа и аудита — правило
+K-5a «мутаций без записанного пути назад не бывает» не делает исключения для UI.
+
+### 6. Канала событий в первых этапах нет; живое обновление — отдельным этапом
+
+Изменения вносит только сама страница, и каждое отвечает результатом — она перечитывает
+списки после ответа, как MongoDB-страница (комментарий в `commands/mongo.rs`: «No channel
+of its own: only the page changes what it shows»). Список подов при этом меняется и без
+неё — кластер крутит реплики сам, — поэтому живое обновление вынесено в отдельный этап
+(KP-5): опрос в бэкенде, пока страница открыта и функция включена, с секундным шагом, и
+`kube:changed` только когда список изменился (образец — свежесть Bitbucket PR в `docs/62`).
+Таймер во фронтенде, перечитывающий списки, отвергнут по AGENTS.md.
+
+### 7. Что страница не делает
+
+Ничего вне выбранного namespace, никаких Secrets (их значения не показываются и не
+редактируются: страница редактирует только Deployment), никакого удаления подов и
+ресурсов, никакого exec. Перезапуск — у деплоймента; удаление пода «чтобы контроллер
+сделал новый» — та же мутация без пути назад и отдельным решением.
+
+## Слои
+
+- `domain/kube_page.rs` — чистое: DTO строк и объектов (`PodRow`, `DeploymentRow`,
+  `Manifest`), правила «какой контейнер открыть по умолчанию», ошибки — `KubeError`
+  как есть. Модуль назван `kube_page`, не `kube`: `kube::` в пути роняет `data_policy`
+  (как `tools/cluster` в K-3).
+- `services/kube_page.rs` — сценарий: цель из `KubeSettings.page` и `Clusters` →
+  `PinnedCluster`; `setup`, `pods`, `deployments`, `manifest`, `logs`; `preview_restart`,
+  `restart`, `preview_apply`, `apply` поверх `cluster::preview`/`cluster::change`.
+- `services/kubeconfigs.rs` — `page_pin()` и `pick_page(pin)` рядом с `pick`.
+- `domain/settings.rs` — `KubeSettings.page`.
+- `commands/kube_page.rs` — тонкие команды, `async` через `commands::blocking` (проба,
+  список, манифест, логи, изменения — все ходят в сеть); команды самой цели — `pub fn`,
+  как `kubeconfig_pick`. Регистрация в `generate_handler![]`, обёртки — в `src/lib/kube.ts`.
+  Канал `kube:changed` — в KP-5, `pub const` с тестом.
+- Фронт: `src/lib/kube.ts` (типы, обёртки, `onKubeChanged` в KP-5), `src/hooks/useKubePage.ts`,
+  `src/components/KubePage.tsx` + `KubePage.css`, запись в `PAGES` с `feature: "kubernetes"`,
+  `Feature::Kubernetes` в `domain/features.rs`, тексты в `locales/{en,ru}.json`
+  (`ui.page.kubernetes.*`, `ui.kube.page.*`, `ui.feature.kubernetes.*`).
+- Тесты: `domain/kube_page.rs` — модульные на JSON-фикстурах; `services/kube_page.rs` — с
+  дублем `KubeApi` (тестовый двойник из `services/ai_tools/tools/cluster/tests`) и
+  `ChangeStore` под `with_app_dir`; фронт — `src/__tests__/KubePage.test.tsx`.
+
+## Нарезка
+
+Каждый этап — отдельный коммит с тестами и мутационной проверкой
+([11-mutation-testing.md](11-mutation-testing.md)).
+
+**KP-1. Бэкенд чтения: цель, списки, под, манифест, логи.** `KubeSettings.page` и
+`page_pin`/`pick_page`; `domain/kube_page.rs` (строки подов и деплойментов, «какой
+контейнер открыть по умолчанию» — `problem_container`, иначе первый из
+`spec.containers`); `services/kube_page.rs` (`place`, `setup`, `pods`, `deployments`,
+`pod`, `manifest`, `logs`); `commands/kube_page.rs` + обёртки в `src/lib/kube.ts`; `pub`
+у `pod_status` в `kube_view`. Тесты: строки на фикстурах (Pending, CrashLoopBackOff,
+Completed, 0/0 у деплоймента, `Rollout::Stuck`); цель: пустой pin → тот же kubeconfig,
+что у нового чата; `writes` в сохранённом pin ничего не решает; логи: контейнер по
+умолчанию, `previous`, хвост; манифест: без `status`/`managedFields`, с `apiVersion` и
+`kind`, YAML разбирается обратно в тот же объект; `kubeconfigs::setup` для страницы —
+`NotSet`/`Missing`/`Unreachable` доходят до окна. Не проверяется здесь: живой кластер
+(`live_cluster…` — `#[ignore]`, нужен OrbStack).
+
+**KP-2. Бэкенд изменений: перезапуск и сохранение YAML.** `preview_restart`/`restart`,
+`preview_apply`/`apply` в `services/kube_page.rs` поверх `cluster::preview`/`cluster::change`;
+команды `kube_page_restart_preview`, `kube_page_restart`, `kube_page_apply_preview`,
+`kube_page_apply`; обёртки. Тесты: рестарт пишет `restartedAt`, кладёт бэкап и строку
+аудита, изменение находится в `kube_changes::list()`; предпросмотр — «Нельзя отменить» у
+рестарта и diff у apply; apply с YAML из чужого namespace, с cluster-scoped видом, с
+`<redacted>` и с мусором вместо YAML отказан до бэкапа; сохранение без изменений —
+«ничего не меняется»; production-метка из kubeconfig'а доезжает до предпросмотра.
+
+**KP-3. Страница: цель, списки, под с логами.** `Feature::Kubernetes` (`kubernetes`,
+выключена по умолчанию, `tools: &[]`), пункт в `PAGES`, `KubePage.tsx` + `.css`,
+`useKubePage.ts`: три меню цели (переиспользуют `useKubeTarget`, `namespaceOptions`,
+`Dropdown`), переключатель Pods | Deployments, таблица с выделением проблемных строк,
+`PageSheet` пода: находки `pod_findings`, выбор контейнера, «previous», хвост лога,
+обновить. Тесты: список и пустое состояние; открытие пода зовёт `kube_page_logs` с
+выбранным контейнером; смена namespace перечитывает; переключение функции в Catalog
+прячет страницу; переводы (ратчет `interfaceLanguage.test.ts`).
+
+**KP-4. Деплоймент: перезапуск и правка YAML.** `PageSheet` деплоймента: строка rollout,
+кнопка Restart… → `Modal` с предпросмотром → `kube_page_restart`; вкладка/секция YAML —
+`CodeEditor` (`language: "yaml"`) с текстом `kube_page_manifest`, Save → `kube_page_apply_preview`
+(diff в `Modal`, пометка production) → `kube_page_apply` → списки перечитаны, ошибка
+применения показана в диалоге и не теряет текст правки. Тесты: подтверждение обязательно
+(без нажатия изменения не зовутся); отказ бэкенда показывается; после изменения списки
+читаются заново; несохранённая правка при закрытии листа спрашивает.
+
+**KP-5. Живое обновление списков.** Опрос пар «поды + деплойменты» в бэкенде, пока
+страница открыта (`kube_page_follow_start`/`stop` с целью, или один эндпойнт на окно —
+решается по числу открытых страниц), `kube:changed` только при изменении отпечатка,
+троттлинг у источника. Фронт: `onKubeChanged`, перечитывание списков. Тесты: отпечаток не
+меняется — события нет; сменился — одно; остановка гасит опрос.
+
+**KP-6. Документы.** Строка в `docs/README.md`, `CHANGELOG.md` под `## Unreleased`,
+строка в `docs/21-kubernetes-mode.md` со ссылкой на этот план; `docs/08-data-policy.md`
+не меняется — страница ходит в те же кластеры, что и роль (kube-rs уже в `NETWORK_ALLOWED`).
+
+## Вне плана
+
+- Удаление пода и ресурсов, exec в под, масштабирование со страницы — появятся, если
+  ручного перезапуска и правки YAML не хватит.
+- Откат изменения кнопкой на странице: откат пока в Settings → Kubernetes и у модели
+  (`kubeUndo`).
+- События пода и «describe» на странице — при первой же нехватке причины сбоя; пока
+  находки `pod_findings` и логи.
+- Другие виды (StatefulSet, DaemonSet, Job, Service, Ingress) — по потребности.
+- Логи из агрегатора (Loki/ELK) — открытый вопрос 7 плана 21.
+
+## Открытые вопросы
+
+1. **Карточка функции `kubernetes` — по умолчанию выключена?** Предложено: да, как
+   MongoDB и API client. Если включённой — страница видна сразу, но карточка всё равно
+   нужна, чтобы её можно было спрятать.
+2. **Живое обновление (KP-5) — в этой работе или позже?** Если да, шаг опроса — 5 секунд?
+3. **Логи у деплоймента:** только по поду (лист деплоймента открывает под) или сразу
+   склеенный лог всех его подов? Предложено: по поду — склейка уже есть у модели
+   (`kubeLogs`), а странице нужен конкретный под.
