@@ -42,7 +42,18 @@ function Screen({ id, data, positionAbsoluteX, positionAbsoluteY }: NodeProps<Fr
   const live = board.inside === id;
   const flow = useReactFlow();
   useEffect(() => {
-    if (live && kind === "deck") board.frames.current.get(id)?.focus({ preventScroll: true });
+    const frame = board.frames.current.get(id);
+    if (!live || !frame) return;
+    frame.focus({ preventScroll: true });
+    if (kind === "deck") return;
+    // Only the canvas handles Space-drag. Keep native Space in the full-screen player.
+    const enable = () => frame.contentWindow?.postMessage({ kibo: "canvas-space", enabled: true }, "*");
+    enable();
+    frame.addEventListener("load", enable);
+    return () => {
+      frame.removeEventListener("load", enable);
+      frame.contentWindow?.postMessage({ kibo: "canvas-space", enabled: false }, "*");
+    };
   }, [live, kind, id, redraw, board.frames]);
   const picking = board.picking && (board.inside === null || live);
   useEffect(() => {
@@ -117,15 +128,9 @@ function Screen({ id, data, positionAbsoluteX, positionAbsoluteY }: NodeProps<Fr
       <Device kind={kind} frame={frame} url={url} redraw={redraw} live={live || picking}
         frameRef={el => { if (el) board.frames.current.set(id, el); else board.frames.current.delete(id); }}>
         {!live && !picking && <div className="canvas-cover" title={t("ui.proto.canvas.enter")}
-          onClick={() => board.select(id)}
-          onDoubleClick={() => { board.select(id); board.enter(id); }} />}
+          onClick={() => board.navigate(id)} />}
+        {live && board.pan && <div className="canvas-cover canvas-pan" onMouseDownCapture={e => e.preventDefault()} />}
       </Device>
-      {kind === "deck" && board.canvas && (
-        <SlideControls index={index} count={board.canvas.frames.length} step={direction => {
-          const target = board.canvas?.frames[index + direction];
-          if (target) board.navigate(target.id);
-        }} />
-      )}
     </div>
   );
 }
@@ -274,6 +279,7 @@ function Comment({ board, preview }: Pick<Props, "board" | "preview">) {
 
 export function PrototypeCanvas({ chatId, preview, board, saveFrame }: Props) {
   const { canvas, errors, inside } = board;
+  const area = useRef<HTMLDivElement>(null);
   const [flow, setFlow] = useState<ReactFlowInstance<FrameNode>>();
   const { shown, activity, page } = preview;
   const kind = canvas?.kind;
@@ -303,13 +309,17 @@ export function PrototypeCanvas({ chatId, preview, board, saveFrame }: Props) {
   }, [flow, group, kind, focus, page?.version]);
   useEffect(() => {
     if (!flow || !board.navigation) return;
-    void flow.fitView({ ...fit, nodes: [board.navigation] });
+    const id = board.navigation.id;
+    // D3 cannot interpolate zoom across an empty viewport (e.g. a hidden pane).
+    const visible = area.current?.clientWidth && area.current.clientHeight;
+    const duration = visible && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 200 : 0;
+    void flow.fitView({ ...fit, duration, nodes: id ? [{ id }] : undefined });
   }, [flow, board.navigation]);
 
   return (
     <>
       <Player board={board} chatId={chatId} preview={preview} />
-      <div className="prototype-canvas">
+      <div ref={area} className="prototype-canvas">
         {!canvas && !errors.length && <p className="prototype-preview-empty">{t("ui.proto.canvas.loading")}</p>}
         {nodes.length > 0 && (
           <ReactFlow<FrameNode> nodes={nodes} edges={playerEdges} edgesFocusable={false} nodeTypes={nodeTypes} onInit={setFlow}
@@ -318,12 +328,22 @@ export function PrototypeCanvas({ chatId, preview, board, saveFrame }: Props) {
             zoomOnDoubleClick={false} deleteKeyCode={null} panActivationKeyCode={null}
             onPaneClick={() => board.select(null)}>
             <Background gap={24} size={1.5} color="var(--border)" />
-            {nodes.length > 1 && <MiniMap style={{ width: 124, height: 88 }} pannable zoomable nodeColor="var(--text-faint)" maskColor="color-mix(in srgb, var(--bg-window) 64%, transparent)" />}
-            <Panel position="bottom-left" className="canvas-toolbar">
+            {nodes.length > 1 && <MiniMap position={kind === "deck" ? "top-right" : "bottom-right"} style={{ width: 124, height: 88 }} pannable zoomable nodeColor="var(--text-faint)" maskColor="color-mix(in srgb, var(--bg-window) 64%, transparent)" />}
+            <Panel position={kind === "deck" ? "bottom-center" : "bottom-left"} className="canvas-toolbar">
               <button className="iconbtn" disabled={!flow} title={t("ui.diagram.zoom_out")} onClick={() => flow?.zoomOut()}><Minus size={14} /></button>
               <button className="iconbtn" disabled={!flow} title={t("ui.diagram.zoom_in")} onClick={() => flow?.zoomIn()}><Plus size={14} /></button>
-              <button className="iconbtn" disabled={!flow} title={t("ui.proto.canvas.fit")} onClick={() => flow?.fitView(fit)}><Scan size={14} /></button>
-              {inside && <button className="canvas-exit" onClick={() => board.enter(null)}>{t("ui.proto.canvas.leave")}</button>}
+              <button className="iconbtn" disabled={!flow} title={t("ui.proto.canvas.fit")} onClick={board.overview}><Scan size={14} /></button>
+              {kind === "deck" && canvas ? (
+                <>
+                  <SlideControls index={board.slideIndex} count={nodes.length} step={direction => {
+                    const target = nodes[board.slideIndex + direction];
+                    if (target) board.navigate(target.id);
+                  }} />
+                  <button type="button" className="canvas-show" onClick={() => { board.enter(null); void board.player.start(nodes[board.slideIndex].id); }}>
+                    <Play size={14} />{t("ui.proto.slide.show")}
+                  </button>
+                </>
+              ) : inside && <button className="canvas-exit" onClick={board.overview}>{t("ui.proto.canvas.leave")}</button>}
             </Panel>
           </ReactFlow>
         )}

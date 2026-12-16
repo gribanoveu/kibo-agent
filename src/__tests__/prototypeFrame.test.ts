@@ -4,12 +4,13 @@ import { connectFrame } from "../../src-tauri/src/infra/prototype_frame.js";
 function mount(deck: boolean) {
   const frame = document.createElement("section");
   const messages: unknown[] = [];
+  const parentForTest = { postMessage: (data: unknown) => messages.push(data) };
   const report = connectFrame({
     addEventListener: frame.addEventListener.bind(frame),
-    parent: { postMessage: (data: unknown) => messages.push(data) },
+    parent: parentForTest,
   }, deck);
   frame.innerHTML = '<button data-goto="cart"><span>Go</span></button><input>';
-  return { frame, messages, report };
+  return { frame, messages, report, parentForTest };
 }
 
 test("a click inside a link navigates once unless the pointer or the page took it", () => {
@@ -27,6 +28,28 @@ test("a click inside a link navigates once unless the pointer or the page took i
   expect(messages).toEqual([{ kibo: "goto", id: "cart" }]);
   report("x".repeat(600));
   expect(messages[1]).toEqual({ kibo: "page-error", message: "x".repeat(500) });
+});
+
+test("canvas navigation reserves Space for panning only when enabled by the parent", () => {
+  const { frame, messages, parentForTest } = mount(false);
+  const space = (target: Element, extra = {}) => target.dispatchEvent(
+    new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true, ...extra }));
+  const enable = (source: unknown, enabled: boolean) => frame.dispatchEvent(
+    new MessageEvent("message", { source, data: { kibo: "canvas-space", enabled } }));
+  enable(null, true);
+  expect(space(frame)).toBe(true);
+  enable(parentForTest, true);
+  expect(space(frame.querySelector("input")!)).toBe(true);
+  expect(space(frame.querySelector("button")!)).toBe(true);
+  expect(space(frame, { shiftKey: true })).toBe(true);
+  expect(space(frame)).toBe(false);
+  expect(space(frame, { repeat: true })).toBe(false);
+  frame.dispatchEvent(new KeyboardEvent("keyup", { key: " " }));
+  space(frame);
+  frame.dispatchEvent(new Event("blur"));
+  enable(parentForTest, false);
+  expect(space(frame)).toBe(true);
+  expect(messages).toEqual([true, false, true, false].map(active => ({ kibo: "canvas-pan", active })));
 });
 
 test("a slide forwards navigation keys, leaving fields and shortcuts alone", () => {

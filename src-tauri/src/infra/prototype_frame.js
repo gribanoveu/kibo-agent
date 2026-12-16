@@ -1,7 +1,13 @@
 // Included in the frame's module script. The panel checks the sending window
 // and decides whether a target exists or the current slide can change.
 export function connectFrame(frame, deck) {
+  let canvasSpace = false;
+  let panning = false;
   frame.addEventListener("message", event => {
+    if (event.source === frame.parent && event.data?.kibo === "canvas-space") {
+      canvasSpace = event.data.enabled === true;
+      if (!canvasSpace) panning = false;
+    }
     if (event.source === frame.parent && event.data?.kibo === "markers") showMarkers(frame, event.data.items);
   });
   const send = data => frame.parent.postMessage(data, "*");
@@ -12,14 +18,32 @@ export function connectFrame(frame, deck) {
       send({ kibo: "frame-escape" });
       return;
     }
-    if (!deck || event.shiftKey || event.target.isContentEditable ||
-        event.target.closest?.("input,textarea,select,button")) return;
+    if (event.shiftKey || event.target.isContentEditable ||
+        event.target.closest?.("input,textarea,select,button,[role=button],a[href]")) return;
+    if (!deck) {
+      if (canvasSpace && event.key === " ") {
+        event.preventDefault();
+        if (!event.repeat) {
+          panning = true;
+          send({ kibo: "canvas-pan", active: true });
+        }
+      }
+      return;
+    }
     if (["ArrowLeft", "ArrowRight", " "].includes(event.key)) {
       event.preventDefault();
       send({ kibo: "slide-key", key: event.key });
     }
   });
   if (!deck) {
+    const release = () => {
+      if (panning) send({ kibo: "canvas-pan", active: false });
+      panning = false;
+    };
+    frame.addEventListener("keyup", event => {
+      if (event.key === " ") release();
+    });
+    frame.addEventListener("blur", release);
     frame.addEventListener("click", event => {
       const id = event.target.closest?.("[data-goto]")?.getAttribute("data-goto");
       if (id && !event.defaultPrevented) {

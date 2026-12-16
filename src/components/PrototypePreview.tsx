@@ -99,7 +99,7 @@ function PreviewPanel({ preview, chatId, onNotify, onRestore, canvas }: Props & 
   const play = () => {
     if (canvas) {
       canvas.enter(null);
-      void canvas.player.start();
+      void canvas.player.start(canvas.canvas?.kind === "deck" ? canvas.canvas.frames[canvas.slideIndex]?.id : undefined);
       return;
     }
     const page = frame.current;

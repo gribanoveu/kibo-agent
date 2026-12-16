@@ -637,7 +637,7 @@ describe("prototype canvas", () => {
     const home = await screen.findByTitle("home");
     const pane = container.querySelector(".react-flow__pane")!;
     const wheel = (target: Element) => fireEvent.wheel(target, { deltaY: 1, clientX: 10, clientY: 20, cancelable: true });
-    fireEvent.doubleClick(home.parentElement!.querySelector(".canvas-cover")!);
+    fireEvent.click(home.parentElement!.querySelector(".canvas-cover")!);
     expect(wheel(home)).toBe(true);
     expect(!!pane.closest(".nowheel")).toBe(false);
     fireEvent.keyDown(window, { code: "Escape" });
@@ -663,7 +663,7 @@ describe("prototype canvas", () => {
     const editor = () => container.querySelector<HTMLInputElement>(".canvas-comment input")!;
     const say = (frame: HTMLIFrameElement, data: unknown = pick) =>
       fireEvent(window, new MessageEvent("message", { source: frame.contentWindow, data }));
-    const enter = (frame: HTMLIFrameElement) => fireEvent.doubleClick(frame.parentElement!.querySelector(".canvas-cover")!);
+    const enter = (frame: HTMLIFrameElement) => fireEvent.click(frame.parentElement!.querySelector(".canvas-cover")!);
     const start = () => { fireEvent.pointerDown(button()); fireEvent.click(button()); };
     const submit = (value: string) => {
       fireEvent.change(editor(), { target: { value } });
@@ -752,10 +752,10 @@ describe("prototype canvas", () => {
     savePath = null;
   });
 
-  test("enter on double click, leave from the active window or outside, keep unrelated frames alive", async () => {
+  test("enter on a single click, leave from the active window or outside", async () => {
     canvasReply = mobile;
     const running = tool("e", "editFile", { status: "running", arguments: '{"path":"./frames/home.jsx"}' });
-    const { container, rerender } = render(<Panel blocks={[page, running]} />);
+    const { container } = render(<Panel blocks={[page, running]} />);
     const home = await screen.findByTitle("home") as HTMLIFrameElement;
     const menu = await screen.findByTitle("menu") as HTMLIFrameElement;
     const device = home.closest(".canvas-device")!;
@@ -764,7 +764,7 @@ describe("prototype canvas", () => {
     expect(home.getAttribute("sandbox")).toBe("allow-scripts allow-modals allow-forms");
     expect(home.getAttribute("src")).toBe("artifact://localhost/c/files/.kibo-frame-home");
     const cover = () => device.querySelector(".canvas-cover")!;
-    fireEvent.doubleClick(cover());
+    fireEvent.click(cover());
     expect(cover() === null).toBe(true);
     const escape = (frame: HTMLIFrameElement) => fireEvent(window, new MessageEvent("message", {
       source: frame.contentWindow, data: { kibo: "frame-escape" },
@@ -773,12 +773,81 @@ describe("prototype canvas", () => {
     expect(cover() === null).toBe(true);
     escape(home);
     expect(cover()).toBeTruthy();
-    fireEvent.doubleClick(cover());
+    fireEvent.click(cover());
     fireEvent.keyDown(window, { code: "Escape" });
     expect(cover()).toBeTruthy();
-    fireEvent.doubleClick(cover());
+    fireEvent.click(cover());
     fireEvent.pointerDown(container.querySelector(".react-flow__pane")!);
     expect(cover()).toBeTruthy();
+  });
+
+  test("canvas navigation centers the clicked screen and Escape fits the whole canvas again", async () => {
+    canvasReply = { ...mobile, frames: [frames[0], { ...frames[1], position: { x: 3100, y: 0 } }] };
+    const { container } = render(<Panel blocks={[page]} />);
+    const home = await screen.findByTitle("home") as HTMLIFrameElement;
+    await screen.findByTitle("menu");
+    fireEvent.click(home.parentElement!.querySelector(".canvas-cover")!);
+    await waitFor(() => expect(!!screen.queryByTitle("menu")).toBe(false));
+    fireEvent(window, new MessageEvent("message", { source: home.contentWindow, data: { kibo: "frame-escape" } }));
+    await waitFor(() => expect(container.querySelectorAll(".canvas-cover").length).toBe(2));
+    fireEvent.click(home.parentElement!.querySelector(".canvas-cover")!);
+    await waitFor(() => expect(!!screen.queryByTitle("menu")).toBe(false));
+    const exit = screen.getByText("Back to canvas (Esc)");
+    fireEvent.pointerDown(exit);
+    expect(exit.isConnected).toBe(true);
+    fireEvent.click(exit);
+    await waitFor(() => expect(container.querySelectorAll(".canvas-cover").length).toBe(2));
+  });
+
+  test("canvas navigation enables Space drag only on the open screen and releases it", async () => {
+    canvasReply = mobile;
+    const { container } = render(<Panel blocks={[page]} />);
+    const home = await screen.findByTitle("home") as HTMLIFrameElement;
+    const menu = await screen.findByTitle("menu") as HTMLIFrameElement;
+    const commands: unknown[] = [];
+    home.contentWindow!.postMessage = ((message: unknown) => commands.push(message)) as typeof window.postMessage;
+    const pan = (frame: HTMLIFrameElement, active: unknown) => fireEvent(window, new MessageEvent("message", {
+      source: frame.contentWindow, data: { kibo: "canvas-pan", active },
+    }));
+    const overlay = () => container.querySelector(".canvas-pan");
+    fireEvent.click(home.parentElement!.querySelector(".canvas-cover")!);
+    expect(document.activeElement === home).toBe(true);
+    expect(commands.at(-1)).toEqual({ kibo: "canvas-space", enabled: true });
+    pan(menu, true);
+    expect(!!overlay()).toBe(false);
+    pan(home, "yes");
+    expect(!!overlay()).toBe(false);
+    pan(home, true);
+    fireEvent.pointerDown(overlay()!);
+    const mouse = { view: window, button: 0, cancelable: true, clientX: 20, clientY: 40 };
+    const viewport = container.querySelector<HTMLElement>(".react-flow__viewport")!;
+    const before = viewport.style.transform;
+    const accepted = fireEvent.mouseDown(overlay()!, mouse);
+    fireEvent.mouseMove(window, { ...mouse, clientX: 55 });
+    fireEvent.mouseUp(window, { ...mouse, clientX: 55 });
+    expect(accepted).toBe(false);
+    expect(viewport.style.transform).not.toBe(before);
+    expect(home.hasAttribute("inert")).toBe(false);
+    pan(home, false);
+    expect(!!overlay()).toBe(false);
+    pan(home, true);
+    fireEvent.keyUp(window, { code: "Space" });
+    expect(!!overlay()).toBe(false);
+    pan(home, true);
+    fireEvent(window, new Event("blur"));
+    expect(!!overlay()).toBe(false);
+    fireEvent.keyDown(window, { code: "Escape" });
+    expect(commands.at(-1)).toEqual({ kibo: "canvas-space", enabled: false });
+    pan(home, true);
+    expect(!!overlay()).toBe(false);
+  });
+
+  test("a revision keeps unrelated visible frames alive", async () => {
+    canvasReply = mobile;
+    const running = tool("e", "editFile", { status: "running", arguments: '{"path":"./frames/home.jsx"}' });
+    const { container, rerender } = render(<Panel blocks={[page, running]} />);
+    const home = await screen.findByTitle("home") as HTMLIFrameElement;
+    const menu = await screen.findByTitle("menu") as HTMLIFrameElement;
     for (const [source, message] of [[home.contentWindow, "home failure"], [menu.contentWindow, "menu failure"]]) {
       fireEvent(window, new MessageEvent("message", { source, data: { kibo: "page-error", message } }));
     }
@@ -898,7 +967,7 @@ describe("prototype canvas", () => {
     expect(paths[0].getAttribute("d")).not.toBe(paths[1].getAttribute("d"));
     send(home.contentWindow, "menu");
     expect(container.querySelectorAll(".canvas-cover").length).toBe(2);
-    fireEvent.doubleClick(home.parentElement!.querySelector(".canvas-cover")!);
+    fireEvent.click(home.parentElement!.querySelector(".canvas-cover")!);
     send(menu.contentWindow, "menu");
     expect(home.hasAttribute("inert")).toBe(false);
     send(home.contentWindow, { id: "menu" });
@@ -918,7 +987,7 @@ describe("prototype canvas", () => {
     render(<Panel blocks={[focused]} />);
     const home = await screen.findByTitle("home") as HTMLIFrameElement;
     await waitFor(() => expect(!!screen.queryByTitle("menu")).toBe(false));
-    fireEvent.doubleClick(home.parentElement!.querySelector(".canvas-cover")!);
+    fireEvent.click(home.parentElement!.querySelector(".canvas-cover")!);
     send(home.contentWindow, "menu");
     await waitFor(() => expect(screen.queryByTitle("menu")?.hasAttribute("inert")).toBe(false));
   });
@@ -1023,7 +1092,7 @@ describe("prototype canvas", () => {
     await screen.findAllByTitle("Next slide");
     expect((screen.getByTitle(playTitle) as HTMLButtonElement).disabled).toBe(false);
     const home = screen.getByTitle("home") as HTMLIFrameElement;
-    fireEvent.doubleClick(home.parentElement!.querySelector(".canvas-cover")!);
+    fireEvent.click(home.parentElement!.querySelector(".canvas-cover")!);
     send(home.contentWindow, "menu");
     expect(home.hasAttribute("inert")).toBe(false);
   });
@@ -1045,7 +1114,9 @@ describe("prototype canvas", () => {
     const buttons = (title: string) => screen.getAllByTitle(title) as HTMLButtonElement[];
     expect(container.querySelectorAll(".react-flow__edge-path").length).toBe(0);
     expect(buttons("Previous slide")[0].disabled).toBe(true);
-    expect(buttons("Next slide")[1].disabled).toBe(true);
+    expect(buttons("Next slide").length).toBe(1);
+    expect(container.querySelector(".canvas-toolbar .canvas-slides span")?.textContent).toBe("1 / 2");
+    expect(buttons("Next slide")[0].disabled).toBe(false);
     slide(home.contentWindow, "ArrowRight");
     expect(menu.hasAttribute("inert")).toBe(true);
     fireEvent.click(buttons("Next slide")[0]);
@@ -1061,10 +1132,46 @@ describe("prototype canvas", () => {
     expect(home.hasAttribute("inert")).toBe(false);
     slide(home.contentWindow, " ");
     expect(menu.hasAttribute("inert")).toBe(false);
-    fireEvent.click(buttons("Previous slide")[1]);
+    expect(buttons("Next slide")[0].disabled).toBe(true);
+    expect(container.querySelector(".canvas-toolbar .canvas-slides span")?.textContent).toBe("2 / 2");
+    fireEvent.click(buttons("Previous slide")[0]);
     expect(home.hasAttribute("inert")).toBe(false);
     slide(home.contentWindow, "ArrowRight");
     expect(menu.hasAttribute("inert")).toBe(false);
+  });
+
+  test("canvas navigation follows the next presented focus after a manual selection", async () => {
+    canvasReply = deck;
+    const { container, rerender } = render(<Panel blocks={[page]} />);
+    const home = await screen.findByTitle("home");
+    fireEvent.click(home.parentElement!.querySelector(".canvas-cover")!);
+    const focused = tool("new", "present", { result: { result: "presented", version: 2,
+      path: ".kibo-frame-menu", title: "Menu", focus: "menu" } });
+    rerender(<Panel blocks={[page, focused]} />);
+    await waitFor(() => expect(container.querySelector(".canvas-toolbar .canvas-slides span")?.textContent).toBe("2 / 2"));
+    expect(home.hasAttribute("inert")).toBe(true);
+    expect(screen.getByTitle("menu").closest(".chosen") !== null).toBe(true);
+    expect((screen.getByTitle("Next slide") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test("canvas navigation presents the clicked slide from either toolbar and returns to the overview", async () => {
+    canvasReply = deck;
+    const { container } = render(<Panel blocks={[page]} />);
+    const host = container.querySelector(".canvas-player") as HTMLElement;
+    const menu = await screen.findByTitle("menu") as HTMLIFrameElement;
+    fireEvent.click(menu.parentElement!.querySelector(".canvas-cover")!);
+    expect(document.activeElement === menu).toBe(true);
+    expect(container.querySelector(".canvas-toolbar .canvas-slides span")?.textContent).toBe("2 / 2");
+    await fullscreen(host, async () => {
+      for (const button of [screen.getByText("Present"), screen.getByTitle(playTitle)]) {
+        fireEvent.pointerDown(button);
+        await act(async () => fireEvent.click(button));
+        expect(host.querySelector("iframe")?.title).toBe("menu");
+        await act(async () => fireEvent.click(screen.getByTitle("Exit full screen")));
+      }
+    });
+    fireEvent.click(screen.getByTitle("Fit all frames"));
+    await waitFor(() => expect(container.querySelectorAll(".canvas-cover").length).toBe(2));
   });
 
   test("deck playback starts at the chosen slide, isolates keyboard events and stops at both ends", async () => {
