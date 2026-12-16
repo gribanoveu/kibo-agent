@@ -4,6 +4,8 @@ import { ChatPanel } from "./components/ChatPanel";
 import { UpdateNotice } from "./components/UpdateNotice";
 import { AgentSheet } from "./components/AgentSheet";
 import { PlanSheet } from "./components/PlanSheet";
+import { RuleSheet } from "./components/RuleSheet";
+import { SkillSheet } from "./components/SkillSheet";
 import { Composer } from "./components/Composer";
 import { UsageGlance } from "./components/UsageGlance";
 import { ProviderBalance } from "./components/ProviderBalance";
@@ -80,6 +82,7 @@ import type { TurnState } from "./lib/chatTurnReducer";
 import { isAppMode, type AppMode } from "./types";
 import { turnsIn, useFolderSwitch } from "./hooks/useFolderSwitch";
 import { fileLink, useOpenFiles } from "./hooks/useOpenFiles";
+import type { RuleListItem, SkillListItem } from "./lib/skills";
 import { FolderSwitchDialog } from "./components/FolderSwitchDialog";
 import { FolderTrustDialog } from "./components/FolderTrustDialog";
 import { useFolderTrust } from "./hooks/useFolderTrust";
@@ -149,6 +152,10 @@ export default function App() {
   // another chat's sheet is not drawn over this one.
   const [agentShown, setAgentShown] = useState<{ run: AgentFocus; chatId: string | null } | null>(null);
   const closeAgent = useCallback(() => setAgentShown(null), []);
+  // The instruction file opened from the Rules list, read over the chat.
+  const [ruleShown, setRuleShown] = useState<RuleListItem | null>(null);
+  // The skill opened from the Skills list, its text read over the chat.
+  const [skillShown, setSkillShown] = useState<SkillListItem | null>(null);
   // A shell block an answer asked to put in a shell, until the Terminal tab
   // takes it. Kept only till then: an ask still held when the tab is drawn
   // again would be pasted again. `pasteInTerminal` is stable, so the answers'
@@ -447,6 +454,8 @@ export default function App() {
     processFocus,
     chatId: agent.chatId,
     onOpenAgent: openAgent,
+    onOpenRule: setRuleShown,
+    onOpenSkill: setSkillShown,
     onFocusTaken: focusTaken,
     terminalPaste,
     onTerminalPasted: terminalPasted,
@@ -673,6 +682,8 @@ export default function App() {
             <AgentSheet chatId={agent.chatId} run={agentShown.run} onClose={closeAgent} onOpenFile={workspace.path ? openFileLink : undefined} />
           )}
           {planSheet && <PlanSheet plan={panes.plan} onClose={hideAside} />}
+          {ruleShown && <RuleSheet rule={ruleShown} onClose={() => setRuleShown(null)} onOpenFile={workspace.path ? openFileLink : undefined} />}
+          {skillShown && <SkillSheet skill={skillShown} workspace={workspace.path} onClose={() => setSkillShown(null)} />}
         </>
       ) : (
         <PlainChat

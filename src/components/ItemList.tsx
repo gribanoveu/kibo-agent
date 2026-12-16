@@ -13,11 +13,13 @@ type ItemProps = {
   onToggle?: (id: string, enabled: boolean) => void;
   onToggleRow?: (id: string, row: string, enabled: boolean) => void;
   onOpen?: (id: string) => void;
+  /** The row opens a sheet over the chat instead of expanding in place. */
+  opensSheet?: boolean;
   onEdit?: (id: string) => void;
   onRemove?: (id: string) => void;
 };
 
-function Item({ item, onToggle, onToggleRow, onOpen, onEdit, onRemove }: ItemProps) {
+function Item({ item, onToggle, onToggleRow, onOpen, opensSheet, onEdit, onRemove }: ItemProps) {
   const [open, setOpen] = useState(false);
   // Removing asks once more, in the row itself: it rewrites the user's file.
   const [confirming, setConfirming] = useState(false);
@@ -28,6 +30,10 @@ function Item({ item, onToggle, onToggleRow, onOpen, onEdit, onRemove }: ItemPro
       <div
         className="item-head"
         onClick={() => {
+          if (opensSheet) {
+            onOpen?.(item.id);
+            return;
+          }
           if (!open) onOpen?.(item.id);
           setOpen((v) => !v);
         }}
@@ -148,6 +154,8 @@ type Props = {
   onToggleRow?: (id: string, row: string, enabled: boolean) => void;
   /** Called when a row is expanded, for details that are fetched rather than held. */
   onOpen?: (id: string) => void;
+  /** Rows open a sheet over the chat (`onOpen`) instead of expanding in place. */
+  opensSheet?: boolean;
   /** Per-row actions in the expanded row. Remove asks to confirm first. */
   onEdit?: (id: string) => void;
   onRemove?: (id: string) => void;
@@ -165,6 +173,7 @@ export function ItemList({
   onToggle,
   onToggleRow,
   onOpen,
+  opensSheet,
   onEdit,
   onRemove,
   onEditFile,
@@ -212,6 +221,7 @@ export function ItemList({
           onToggle={onToggle}
           onToggleRow={onToggleRow}
           onOpen={onOpen}
+          opensSheet={opensSheet}
           onEdit={onEdit}
           onRemove={onRemove}
         />
