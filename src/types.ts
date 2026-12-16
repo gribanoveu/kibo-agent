@@ -20,7 +20,8 @@ export type PanelItem = {
   badge: string;
   kind: "mcp" | "hook" | "skill" | "rule";
   title: string;
-  status?: { label: string; tone: "ok" | "warn" | "off" };
+  /** `count` is the bare number beside the dot when the state is ok (tools). */
+  status?: { label: string; tone: "ok" | "warn" | "off"; count?: number };
   desc: string;
   meta?: string;
   tags?: string[];

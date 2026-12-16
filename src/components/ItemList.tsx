@@ -1,8 +1,12 @@
 import { useState } from "react";
-import { ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import type { PanelItem } from "../types";
 import "./ItemList.css";
 import { t, useT } from "../lib/i18n";
+import { matches } from "../lib/shortcuts";
+
+/** A list short enough to see whole needs no field over it. */
+const SEARCH_FROM = 6;
 
 type ItemProps = {
   item: PanelItem;
@@ -33,12 +37,19 @@ function Item({ item, onToggle, onToggleRow, onOpen, onEdit, onRemove }: ItemPro
           <div className="item-title">
             {item.title}
             {item.status && (
-              <span className={`badge-pill ${item.status.tone}`}>{item.status.label}</span>
+              <span className={`item-status ${item.status.tone}`} title={item.status.label}>
+                <span className="item-dot" role="img" aria-label={item.status.label} />
+                {(item.status.tone !== "ok" || item.status.count !== undefined) && (
+                  <span className="item-status-text">
+                    {item.status.tone === "ok" ? item.status.count : item.status.label}
+                  </span>
+                )}
+              </span>
             )}
           </div>
-          <div className="item-desc">{item.desc}</div>
+          <div className="item-desc" title={item.desc}>{item.desc}</div>
           {(item.meta || item.tags) && (
-            <div className="item-meta">
+            <div className="item-meta" title={item.meta}>
               {item.meta}
               {item.tags?.map((tag) => (
                 <span className="skill-tag" key={tag}>
@@ -159,6 +170,11 @@ export function ItemList({
   onEditFile,
 }: Props) {
   useT();
+  const [query, setQuery] = useState("");
+  const wanted = query.trim().toLowerCase();
+  // The name is what the list is scanned by; the command or description finds
+  // a server by its package too.
+  const shown = wanted ? items.filter((item) => `${item.title} ${item.desc}`.toLowerCase().includes(wanted)) : items;
   return (
     <div className="panel-section">
       <div className="section-label">
@@ -172,8 +188,24 @@ export function ItemList({
           <span className="count">{count}</span>
         </span>
       </div>
+      {items.length > SEARCH_FROM && (
+        <label className="item-search">
+          <Search size={13} />
+          <input
+            type="text"
+            value={query}
+            placeholder={t("ui.itemlist.search")}
+            aria-label={t("ui.itemlist.search")}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (matches(e, "close")) setQuery("");
+            }}
+          />
+        </label>
+      )}
       {items.length === 0 && <div className="empty">{emptyLabel}</div>}
-      {items.map((item) => (
+      {items.length > 0 && shown.length === 0 && <div className="empty">{t("ui.itemlist.none")}</div>}
+      {shown.map((item) => (
         <Item
           key={item.id}
           item={item}

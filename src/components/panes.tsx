@@ -164,7 +164,7 @@ function mcpState(state: McpServerState, warning: string | null): Partial<PanelI
       return { status: { label: t("ui.pane.mcp.starting"), tone: "off" }, meta: t("ui.pane.mcp.asking") };
     case "running":
       return {
-        status: { label: toolCount(state.tools), tone: "ok" },
+        status: { label: toolCount(state.tools), tone: "ok", count: state.tools.length },
         rows: state.tools.map((tool) => ({
           id: tool.name,
           // The server's word about its own tool, said as such by where it stands: beside the name.
