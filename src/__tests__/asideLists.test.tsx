@@ -18,6 +18,7 @@ mock.module("@tauri-apps/api/core", () => ({
     calls.push(command);
     if (command === "skills_list") return Promise.resolve(structuredClone(disk));
     if (command === "rules_list") return Promise.resolve(structuredClone(ruleFiles));
+    if (command === "workspace_list") return Promise.resolve({ entries: [], more: 0 });
     if (command === "rules_set_enabled") {
       const { path, enabled } = args as unknown as { path: string; enabled: boolean };
       ruleFiles = ruleFiles.map((r) => (r.path === path ? { ...r, enabled } : r));
