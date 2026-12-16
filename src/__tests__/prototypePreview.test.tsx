@@ -1206,6 +1206,83 @@ describe("prototype canvas", () => {
     });
   });
 
+  test("web height expands the sending page once, moves the next row and resets on revision", async () => {
+    canvasCalls.length = 0;
+    const web = { ...mobile, kind: "web", frames: [frames[0], { ...frames[1], position: { x: 0, y: 976 } }] };
+    canvasReply = web;
+    const { result } = renderHook(() => usePrototypePreview("c", [page], false));
+    const panel = () => <PrototypePreview preview={result.current} chatId="c" onNotify={() => {}} />;
+    const { rerender } = render(panel());
+    const home = await screen.findByTitle("home") as HTMLIFrameElement;
+    const menu = await screen.findByTitle("menu") as HTMLIFrameElement;
+    const node = (el: HTMLElement) => el.closest<HTMLElement>(".react-flow__node")!;
+    const commands: unknown[] = [];
+    home.contentWindow!.postMessage = ((message: unknown) => commands.push(message)) as typeof window.postMessage;
+    fireEvent.load(home);
+    expect(commands).toContainEqual({ kibo: "measure-web" });
+    const report = (source: Window, height: unknown) => fireEvent(window,
+      new MessageEvent("message", { source, data: { kibo: "web-height", height, id: "menu" } }));
+    report(window, 1550);
+    report(home.contentWindow!, "1700");
+    report(home.contentWindow!, Infinity);
+    report(home.contentWindow!, 600);
+    expect(node(home).style.height).toBe("936px");
+    report(home.contentWindow!, 1800);
+    expect(node(home).style.height).toBe("1836px");
+    expect(node(menu).style.height).toBe("936px");
+    expect(node(menu).style.transform).toContain("1876px");
+    report(home.contentWindow!, 2800);
+    expect(node(home).style.height).toBe("1836px");
+    const handle = menu.closest(".canvas-device")!.querySelector<HTMLElement>(".canvas-grip")!;
+    handle.setPointerCapture = () => {};
+    const pointer = { button: 0, isPrimary: true, pointerId: 1, clientX: 20, clientY: 10 };
+    fireEvent.pointerDown(handle, pointer);
+    expect(node(menu).style.transform).toContain("1876px");
+    fireEvent.pointerUp(handle, pointer);
+    fireEvent.pointerDown(handle, pointer);
+    fireEvent.pointerMove(handle, { ...pointer, clientY: 22 });
+    fireEvent.pointerCancel(handle, pointer);
+    expect(node(menu).style.transform).toContain("1876px");
+    await act(async () => {});
+    report(menu.contentWindow!, 999999);
+    expect(node(menu).style.height).toBe("16420px");
+    expect(canvasCalls.some(call => (call as { command: string }).command === "prototype_layout_save")).toBe(false);
+    canvasReply = { ...web, frames: [{ ...web.frames[0], revision: "2" }, web.frames[1]] };
+    act(() => result.current.refresh());
+    rerender(panel());
+    await waitFor(() => expect(node(screen.getByTitle("home")).style.height).toBe("936px"));
+    expect(node(screen.getByTitle("menu")).style.transform).toContain("976px");
+  });
+
+  test("web height respects toolbar zoom while waiting for the measurement", async () => {
+    canvasReply = { ...mobile, kind: "web", frames: [frames[0]] };
+    const { container } = render(<Panel blocks={[page]} />);
+    const home = await screen.findByTitle("home") as HTMLIFrameElement;
+    const viewport = container.querySelector<HTMLElement>(".react-flow__viewport")!;
+    await waitFor(() => expect((screen.getByTitle("Zoom out") as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByTitle("Zoom out"));
+    await waitFor(() => expect(viewport.style.transform).not.toContain("scale(1)"));
+    const zoom = viewport.style.transform;
+    fireEvent(window, new MessageEvent("message", { source: home.contentWindow, data: { kibo: "web-height", height: 9000 } }));
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
+    expect(viewport.style.transform).toBe(zoom);
+  });
+
+  test("web height leaves mobile and slide viewports unchanged", async () => {
+    for (const kind of ["mobile", "deck"]) {
+      canvasReply = { ...mobile, kind };
+      const { unmount } = render(<Panel blocks={[page]} />);
+      const home = await screen.findByTitle("home") as HTMLIFrameElement;
+      const commands: unknown[] = [];
+      home.contentWindow!.postMessage = ((message: unknown) => commands.push(message)) as typeof window.postMessage;
+      fireEvent.load(home);
+      expect(commands).not.toContainEqual({ kibo: "measure-web" });
+      fireEvent(window, new MessageEvent("message", { source: home.contentWindow, data: { kibo: "web-height", height: 3000 } }));
+      expect(home.closest<HTMLElement>(".react-flow__node")!.style.height).toBe(kind === "deck" ? "1080px" : "844px");
+      unmount();
+    }
+  });
+
   test("web playback keeps the address bar and reports a refused request, slides have no screen navigation", async () => {
     canvasReply = { ...mobile, kind: "web" };
     const { result } = renderHook(() => usePrototypePreview("c", [page], false));

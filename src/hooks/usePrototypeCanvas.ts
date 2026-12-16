@@ -12,6 +12,7 @@ let saved = Promise.resolve();
 /** Mounted per chat and version. Keep the viewport while a new edit is inspected. */
 export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, onNotify: (message: string) => void) {
   const [canvas, setCanvas] = useState<PrototypeCanvas>();
+  const [webHeights, setWebHeights] = useState(new Map<string, { revision: string; height: number }>());
   const [missing, setMissing] = useState<string>();
   const [navigation, setNavigation] = useState<{ id?: string }>();
   const [pan, setPan] = useState(false);
@@ -20,7 +21,7 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
   const [picking, setPicking] = useState(false);
   const [draft, setDraft] = useState<{ point: Pointed; left: number; top: number; revision: string }>();
   const [selected, select] = useState<string | null>(null);
-  const [dragging, setDragging] = useState<string | null>(null);
+  const [dragging, setDragging] = useState<{ id: string; position: CanvasLayout[string] } | null>(null);
   const [moved, setMoved] = useState<CanvasLayout>({});
   const confirmed = useRef(new Map<string, CanvasLayout[string]>());
   const { shown, key, page } = preview;
@@ -99,6 +100,14 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
       if (!sender) return;
       const [id] = sender;
       const data = event.data;
+      if (data?.kibo === "web-height" && canvas?.kind === "web") {
+        const version = revisions.get(id);
+        if (version === undefined || !Number.isFinite(data.height) || data.height <= 900) return;
+        const revision = [redraw, version].join("/");
+        const height = Math.min(16384, Math.ceil(data.height));
+        setWebHeights(old => old.get(id)?.revision === revision ? old : new Map(old).set(id, { revision, height }));
+        return;
+      }
       const live = id === inside && !player.active;
       if (picking && (inside === null || id === inside) && !player.active && canvas && data?.kibo !== "page-error") {
         if (data?.kibo === "pick-cancelled") setPicking(false);
@@ -175,28 +184,26 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
       window.removeEventListener("keydown", close, true);
       window.removeEventListener("pointerdown", outside, true);
     };
-  }, [inside, canvas, player.active, player.first, navigate, overview, picking, draft, shown, opened]);
+  }, [inside, canvas, player.active, player.first, navigate, overview, picking, draft, shown, opened, redraw]);
 
   useEffect(() => setRuntime([]), [redraw]);
 
-  const move = (id: string, position: CanvasLayout[string], drop: boolean) => {
+  const move = (id: string, position: CanvasLayout[string]) => {
     setMoved(old => ({ ...old, [id]: position }));
-    if (drop) {
-      saved = saved.then(async () => {
-        await savePrototypeLayout(chatId, { [id]: position });
-        confirmed.current.set(id, position);
-      }).catch(e => {
-        setMoved(old => {
-          if (old[id] !== position) return old;
-          const last = confirmed.current.get(id);
-          if (last) return { ...old, [id]: last };
-          const next = { ...old };
-          delete next[id];
-          return next;
-        });
-        onNotify(errorText(e));
+    saved = saved.then(async () => {
+      await savePrototypeLayout(chatId, { [id]: position });
+      confirmed.current.set(id, position);
+    }).catch(e => {
+      setMoved(old => {
+        if (old[id] !== position) return old;
+        const last = confirmed.current.get(id);
+        if (last) return { ...old, [id]: last };
+        const next = { ...old };
+        delete next[id];
+        return next;
       });
-    }
+      onNotify(errorText(e));
+    });
   };
 
   const slideIndex = canvas?.kind === "deck"
@@ -209,7 +216,7 @@ export function usePrototypeCanvas(chatId: string, preview: PrototypePreview, on
       openNote(location);
     },
     togglePointer: () => { openNote(undefined); setDraft(undefined); setPicking(!picking); },
-    canvas, player, navigation, navigate, redraw, frames, inside, enter, selected, select, dragging, setDragging, moved, move,
+    canvas, webHeights, player, navigation, navigate, redraw, frames, inside, enter, selected, select, dragging, setDragging, moved, move,
     errors: [...(missing ? [missing] : []), ...(failure ? [failure] : []), ...(canvas?.errors ?? []), ...runtime.map(error => error.message)],
   };
 }

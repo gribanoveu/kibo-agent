@@ -210,3 +210,44 @@ test("canvas comments read the nearest JSX source and the actual click from the 
     selector: "section > button > span", html: "<span>Buy</span>", text: "Buy",
   }]);
 });
+
+test("web height waits for React, styles and images, then stops measuring before the host resizes", async () => {
+  const events = document.createElement("section");
+  const messages: unknown[] = [];
+  const parent = { postMessage: (data: unknown) => messages.push(data) };
+  const root = document.createElement("div");
+  let height = 900;
+  const ticks: (() => Promise<void>)[] = [];
+  connectFrame({
+    parent, innerHeight: 900, MutationObserver, setTimeout, clearTimeout,
+    document: { getElementById: () => root, body: { scrollHeight: 900 }, documentElement: { get scrollHeight() { return height; } } },
+    requestAnimationFrame: (fn: () => Promise<void>) => ticks.push(fn),
+    addEventListener: events.addEventListener.bind(events),
+  }, false);
+  const measure = (source: unknown) => events.dispatchEvent(
+    new MessageEvent("message", { source, data: { kibo: "measure-web" } }));
+  root.textContent = "Intro";
+  measure(window);
+  expect(ticks.length).toBe(0);
+  root.textContent = "";
+  measure(parent);
+  measure(parent);
+  expect(ticks.length).toBe(0);
+  root.textContent = "Intro";
+  await waitFor(() => expect(ticks.length).toBe(1));
+  ticks.shift()!();
+  await ticks.shift()!();
+  expect(messages).toEqual([]);
+  const image = document.createElement("img");
+  image.loading = "lazy";
+  image.decode = async () => { height = 2400; };
+  root.appendChild(image);
+  await waitFor(() => expect(ticks.length).toBe(1));
+  ticks.shift()!();
+  await ticks.shift()!();
+  expect(image.loading).toBe("eager");
+  expect(messages).toEqual([{ kibo: "web-height", height: 2400 }]);
+  root.textContent = "More";
+  await new Promise(resolve => setTimeout(resolve, 10));
+  expect(ticks.length).toBe(0);
+});

@@ -2,9 +2,14 @@
 // and decides whether a target exists or the current slide can change.
 export function connectFrame(frame, deck) {
   let watching = false;
+  let measuring = false;
   let canvasSpace = false;
   let panning = false;
   frame.addEventListener("message", event => {
+    if (!deck && !measuring && event.source === frame.parent && event.data?.kibo === "measure-web") {
+      measuring = true;
+      measureWeb(frame, send);
+    }
     if (deck && !watching && event.source === frame.parent && event.data?.kibo === "watch-slide") {
       watching = true;
       watchSlide(frame, send);
@@ -58,6 +63,35 @@ export function connectFrame(frame, deck) {
     });
   }
   return error => send({ kibo: "page-error", message: String(error).slice(0, 500) });
+}
+
+// Measure at the original browser size only. Repeating this after expansion
+// would grow a 100vh hero plus a footer indefinitely.
+function measureWeb(frame, send) {
+  const doc = frame.document;
+  const root = doc.getElementById("root");
+  let pending = false;
+  const measure = () => {
+    if (pending || !root.hasChildNodes()) return;
+    pending = true;
+    frame.requestAnimationFrame(() => frame.requestAnimationFrame(async () => {
+      // The module can mount after load. Let styles, fonts and initial images settle.
+      const images = Array.from(root.querySelectorAll("img"));
+      for (const image of images) if (image.loading === "lazy") image.loading = "eager";
+      let timer;
+      const settled = Promise.allSettled([doc.fonts?.ready, ...images.map(image => image.decode())]);
+      await Promise.race([settled, new Promise(resolve => { timer = frame.setTimeout(resolve, 1500); })]);
+      frame.clearTimeout(timer);
+      pending = false;
+      const height = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight, root.scrollHeight);
+      if (height <= frame.innerHeight) return;
+      observer.disconnect();
+      send({ kibo: "web-height", height });
+    }));
+  };
+  const observer = new frame.MutationObserver(measure);
+  observer.observe(root, { childList: true, subtree: true, characterData: true });
+  measure();
 }
 
 // The iframe load event can precede both the JSX import and React's first commit.

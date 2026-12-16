@@ -108,6 +108,14 @@ function Screen({ id, data, positionAbsoluteX, positionAbsoluteY }: NodeProps<Fr
       frame.contentWindow?.postMessage({ kibo: "canvas-space", enabled: false }, "*");
     };
   }, [live, kind, id, redraw, board.frames]);
+  useEffect(() => {
+    const frame = board.frames.current.get(id);
+    if (!frame || kind !== "web") return;
+    const measure = () => frame.contentWindow?.postMessage({ kibo: "measure-web" }, "*");
+    frame.addEventListener("load", measure);
+    measure();
+    return () => frame.removeEventListener("load", measure);
+  }, [board.frames, id, redraw, kind]);
   const picking = board.picking && (board.inside === null || live);
   useEffect(() => {
     const frame = board.frames.current.get(id);
@@ -153,7 +161,7 @@ function Screen({ id, data, positionAbsoluteX, positionAbsoluteY }: NodeProps<Fr
     if (e.button !== 0 || !e.isPrimary) return;
     board.select(id);
     e.currentTarget.setPointerCapture(e.pointerId);
-    board.setDragging(id);
+    board.setDragging({ id, position: { x: positionAbsoluteX, y: positionAbsoluteY } });
     drag.current = { pointer: e.pointerId, x: e.clientX, y: e.clientY, left: positionAbsoluteX, top: positionAbsoluteY };
   };
   const cancel = (e: PointerEvent) => {
@@ -161,7 +169,6 @@ function Screen({ id, data, positionAbsoluteX, positionAbsoluteY }: NodeProps<Fr
     if (!from || e.pointerId !== from.pointer) return;
     drag.current = null;
     board.setDragging(null);
-    board.move(id, { x: from.left, y: from.top }, false);
   };
   const dragTo = (e: PointerEvent, drop = false) => {
     const from = drag.current;
@@ -172,8 +179,10 @@ function Screen({ id, data, positionAbsoluteX, positionAbsoluteY }: NodeProps<Fr
     if (drop) {
       drag.current = null;
       board.setDragging(null);
+      if (x !== from.left || y !== from.top) board.move(id, { x, y });
+    } else {
+      board.setDragging({ id, position: { x, y } });
     }
-    board.move(id, { x, y }, drop);
   };
   return (
     <div className={["canvas-device", kind, live && "live", (live || picking) && "nowheel", working && "working", board.selected === id && "chosen"].filter(Boolean).join(" ")}>
@@ -240,9 +249,9 @@ function Device({ kind, frame, url, redraw, live, frameRef, children }: {
   );
 }
 
-function dimensions(kind: keyof typeof sizes) {
+function dimensions(kind: keyof typeof sizes, webHeight?: number) {
   const [width, height] = sizes[kind];
-  return { width, height: height + (kind === "web" ? 36 : 0) };
+  return { width, height: kind === "web" ? (webHeight ?? height) + 36 : height };
 }
 
 // Retain the last painted iframe in place until the incoming sandbox has
@@ -345,6 +354,25 @@ function anchors(width: number, height: number): FrameNode["handles"] {
   });
 }
 
+// Only push down pages which were below the original browser window.
+// Never write these derived offsets to the saved layout.
+function spaceWebPages(nodes: FrameNode[]) {
+  const base = dimensions("web").height;
+  const ordered = [...nodes].sort((a, b) => a.position.y - b.position.y);
+  const placed: { x: number; y: number; bottom: number }[] = [];
+  for (const node of ordered) {
+    const { x, y } = node.position;
+    let top = y;
+    for (const above of placed) {
+      if (y >= above.y + base && Math.abs(x - above.x) < sizes.web[0]) {
+        top = Math.max(top, above.bottom + Math.min(40, y - above.y - base));
+      }
+    }
+    if (top !== y && !node.dragging) node.position = { x, y: top };
+    placed.push({ x, y, bottom: node.position.y + (node.height ?? base) });
+  }
+}
+
 function transitions(nodes: FrameNode[], edges: Canvas["edges"]): Edge[] {
   const positions = new Map(nodes.map(node => [node.id, node.position]));
   return edges.flatMap(({ from, to }) => {
@@ -404,30 +432,43 @@ export function PrototypeCanvas({ chatId, preview, board, saveFrame, pointerButt
   const kind = canvas?.kind;
   const focus = page?.focus;
   const nodes: FrameNode[] = kind && canvas ? canvas.frames.map((frame, index) => {
-    const { width, height } = dimensions(kind);
+    const redraw = [board.redraw, frame.revision].join("/");
+    const measured = board.webHeights.get(frame.id);
+    const { width, height } = dimensions(kind, measured?.revision === redraw ? measured.height : undefined);
     const working = shown === null && frame.modules.some(path => activity.working.has(path));
     return {
       id: frame.id, type: "frame", width, height,
       // Known bounds let React Flow cull offscreen iframes without mounting them to measure.
       measured: { width, height }, handles: anchors(width, height),
-      dragging: board.dragging === frame.id,
-      position: Object.prototype.hasOwnProperty.call(board.moved, frame.id) ? board.moved[frame.id] : frame.position,
+      dragging: board.dragging?.id === frame.id,
+      position: board.dragging?.id === frame.id ? board.dragging.position :
+        Object.prototype.hasOwnProperty.call(board.moved, frame.id) ? board.moved[frame.id] : frame.position,
       data: {
         frame, index, kind, working, board, saveFrame,
         url: pageUrl(chatId, shown, frame.path),
-        redraw: [board.redraw, frame.revision].join("/"),
+        redraw,
       },
     };
   }) : [];
+  if (kind === "web") spaceWebPages(nodes);
   const playerEdges = kind !== "deck" && board.player.first ? transitions(nodes, canvas?.edges ?? []) : [];
   const group = JSON.stringify(nodes.map(n => n.id));
+  const heights = JSON.stringify(nodes.map(n => n.height));
+  const manual = useRef(false);
   useEffect(() => {
     if (!flow || !kind) return;
+    manual.current = false;
     const target = focus && flow.getNode(focus);
     void flow.fitView({ ...fit, nodes: target ? [target] : undefined });
   }, [flow, group, kind, focus, page?.version]);
   useEffect(() => {
+    if (!flow || kind !== "web" || manual.current || board.dragging || board.picking || board.draft) return;
+    const id = board.navigation ? board.navigation.id : focus;
+    void flow.fitView({ ...fit, nodes: id ? [{ id }] : undefined });
+  }, [heights]);
+  useEffect(() => {
     if (!flow || !board.navigation) return;
+    manual.current = false;
     const id = board.navigation.id;
     // D3 cannot interpolate zoom across an empty viewport (e.g. a hidden pane).
     const visible = area.current?.clientWidth && area.current.clientHeight;
@@ -445,12 +486,13 @@ export function PrototypeCanvas({ chatId, preview, board, saveFrame, pointerButt
             fitView fitViewOptions={fit} minZoom={0.01} maxZoom={3} onlyRenderVisibleElements
             nodesDraggable={false} nodesConnectable={false} nodesFocusable={false} elementsSelectable={false}
             zoomOnDoubleClick={false} deleteKeyCode={null} panActivationKeyCode={null}
+            onMoveStart={event => { if (event) manual.current = true; }}
             onPaneClick={() => board.select(null)}>
             <Background gap={24} size={1.5} color="var(--border)" />
             {nodes.length > 1 && <MiniMap position={kind === "deck" ? "top-right" : "bottom-right"} style={{ width: 124, height: 88 }} pannable zoomable nodeColor="var(--text-faint)" maskColor="color-mix(in srgb, var(--bg-window) 64%, transparent)" />}
             <Panel position={kind === "deck" ? "bottom-center" : "bottom-left"} className="canvas-toolbar">
-              <button className="iconbtn" disabled={!flow} title={t("ui.diagram.zoom_out")} onClick={() => flow?.zoomOut()}><Minus size={14} /></button>
-              <button className="iconbtn" disabled={!flow} title={t("ui.diagram.zoom_in")} onClick={() => flow?.zoomIn()}><Plus size={14} /></button>
+              <button className="iconbtn" disabled={!flow} title={t("ui.diagram.zoom_out")} onClick={() => { manual.current = true; void flow?.zoomOut(); }}><Minus size={14} /></button>
+              <button className="iconbtn" disabled={!flow} title={t("ui.diagram.zoom_in")} onClick={() => { manual.current = true; void flow?.zoomIn(); }}><Plus size={14} /></button>
               <button className="iconbtn" disabled={!flow} title={t("ui.proto.canvas.fit")} onClick={board.overview}><Scan size={14} /></button>
               {pointerButton}
               {!!board.notes.length && <button className="iconbtn canvas-notes" title={t("ui.proto.notes")}
