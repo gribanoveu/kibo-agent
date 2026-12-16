@@ -87,7 +87,6 @@ import { useBranchPicker } from "./hooks/useBranchPicker";
 import { BranchConflictDialog } from "./components/BranchConflictDialog";
 import { useWorktreeRemoval } from "./hooks/useWorktreeRemoval";
 import { usePullRequest } from "./hooks/usePullRequest";
-import { prTasksOf } from "./lib/pullRequestView";
 import { WorktreeRemoveDialog } from "./components/WorktreeRemoveDialog";
 import { RewindDialog } from "./components/RewindDialog";
 import { useRewind } from "./hooks/useRewind";
@@ -242,8 +241,7 @@ export default function App() {
   const branch = useGitBranch(workspace.path, agent.turn.status);
   const worktreeOf = useWorktreeOf(workspace.path);
   const changeTotals = useChangeTotals(workspace.path);
-  // The branch's pull request, read once for the whole window: Overview's strip
-  // and the task buttons under the agent's answer draw the same read (BB-8).
+  // The branch's pull request, read once for the whole window (BB-8).
   const pr = usePullRequest(features.isOn("pull-requests"), workspace.path);
   // A turn keeps its own folder while the window moves (F-8.7): only closing
   // that folder, or switching its branch, waits for it.
@@ -579,8 +577,6 @@ export default function App() {
             onRewind={rewindTo}
             onFix={giveBack}
             onOffer={conversation.value === "agent" ? (offer) => void pickOffer(offer) : undefined}
-            prTasks={conversation.value === "agent" ? prTasksOf(pr.strip) : null}
-            onPrTask={giveBack}
             steered={agent.steered}
             onWithdraw={agent.withdraw}
           />

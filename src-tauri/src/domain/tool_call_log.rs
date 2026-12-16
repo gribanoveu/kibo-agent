@@ -314,7 +314,7 @@ mod tests {
             // stays. The suggestion's text is content by field name — the
             // audit log redacts it as grep's matches; the transcript keeps it.
             ToolName::Offer => (
-                Some(ToolCall::Offer(crate::domain::tools::OfferArgs { kind: crate::domain::tools::OfferKind::Message, reason: "the lock".into(), text: LEAK.into() })),
+                Some(ToolCall::Offer(crate::domain::tools::OfferArgs { kind: crate::domain::tools::OfferKind::Message, reason: "the lock".into(), text: LEAK.into(), base: None })),
                 ToolResult::Offered { kind: crate::domain::tools::OfferKind::Message },
             ),
             ToolName::ReportFinding => (

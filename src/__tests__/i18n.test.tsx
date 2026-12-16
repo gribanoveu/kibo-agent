@@ -258,6 +258,7 @@ describe("the catalogs", () => {
       "ui.shell.account": "the product's name",
       "ui.tool.pullRequestStatus": "the tool's name, as the model calls it",
       "ui.http.auth_oauth2": "the grant's own name, as OAuth calls it",
+      "ui.feature.deepseek-api.name": "the product's own name, the same in both",
     };
     const same = Object.keys(source)
       .filter((key) => source[key] === translated[key])

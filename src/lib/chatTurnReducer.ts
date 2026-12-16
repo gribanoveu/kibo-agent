@@ -165,7 +165,7 @@ export function liveSpeed(state: TurnState, now: number): number | null {
 export const WOKEN = "ui.chat.woken";
 
 /** What finished, as the backend names it in the offer of a turn. */
-export type WokenSubject = "helpers" | "processes" | "both";
+export type WokenSubject = "helpers" | "processes" | "both" | "moved";
 
 /** What a turn nobody asked for says it was woken by. */
 export type WokenNotice = {
@@ -185,6 +185,8 @@ export function wokenCode(subject: WokenSubject): MessageKey | PluralBase {
       return "ui.chat.wokenProcess";
     case "both":
       return "ui.chat.wokenMixed";
+    case "moved":
+      return "ui.chat.wokenWorktree";
     default:
       return WOKEN;
   }
@@ -196,7 +198,7 @@ export function opensTurn(block: Block): boolean {
 }
 
 /** Every notice a turn nobody asked for may open with. */
-const WOKEN_NOTICES: (MessageKey | PluralBase)[] = [WOKEN, "ui.chat.wokenProcess", "ui.chat.wokenMixed"];
+const WOKEN_NOTICES: (MessageKey | PluralBase)[] = [WOKEN, "ui.chat.wokenProcess", "ui.chat.wokenMixed", "ui.chat.wokenWorktree"];
 
 /**
  * Stops the clock: the time since `runningSince` is added to the message that

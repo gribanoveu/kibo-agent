@@ -62,6 +62,72 @@ afterEach(() => {
 
 const saved = () => calls.filter((call) => call.command === "chat_save");
 
+describe("opening a chat says whether it is the one on screen", () => {
+  const record = (id: string) => ({ id, title: "t", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] });
+
+  test("a chat that opened is true; one whose record failed to load is false", async () => {
+    results.chat_load = { record: record("a") };
+    const { result } = renderHook(() => useAgentTurn());
+    let opened: boolean | undefined;
+    await act(async () => {
+      opened = await result.current.open("a");
+    });
+    expect(opened).toBe(true);
+    expect(result.current.chatId).toBe("a");
+
+    results.chat_load = new Error("the record is gone");
+    await act(async () => {
+      opened = await result.current.open("b");
+    });
+    expect(opened).toBe(false);
+  });
+
+  test("a newer open takes over: the chat it replaced says false", async () => {
+    let land: (answer: unknown) => void = () => {};
+    results.chat_load = (args: Record<string, unknown>) => {
+      if (args.id === "b") return new Promise((resolve) => (land = resolve));
+      return { record: record(String(args.id)) };
+    };
+    const { result } = renderHook(() => useAgentTurn());
+    let first: boolean | undefined;
+    let loading: Promise<void> = Promise.resolve();
+    await act(async () => {
+      loading = result.current.open("b").then((opened) => {
+        first = opened;
+      });
+      await result.current.open("c");
+    });
+    await act(async () => {
+      land({ record: record("b") });
+      await loading;
+    });
+    expect(first).toBe(false);
+    expect(result.current.chatId).toBe("c");
+
+    // The same when the record it replaced fails to load: not this chat either.
+    let failLand: (error: Error) => void = () => {};
+    results.chat_load = (args: Record<string, unknown>) => {
+      if (args.id === "b") return new Promise((_, reject) => (failLand = reject));
+      return { record: record(String(args.id)) };
+    };
+    const other = renderHook(() => useAgentTurn());
+    let replaced: boolean | undefined;
+    let failing: Promise<void> = Promise.resolve();
+    await act(async () => {
+      failing = other.result.current.open("b").then((opened) => {
+        replaced = opened;
+      });
+      await other.result.current.open("c");
+    });
+    await act(async () => {
+      failLand(new Error("the record is gone"));
+      await failing;
+    });
+    expect(replaced).toBe(false);
+    expect(other.result.current.chatId).toBe("c");
+  });
+});
+
 describe("making room before a turn", () => {
   /// Room in the window is the turn's to make, round by round: nothing is
   /// folded on the way to it, and what the turn hands back — folded or not —

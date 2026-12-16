@@ -104,6 +104,42 @@ fn a_conversation_keeps_its_tools_so_the_marker_never_names_them() {
     assert_ne!(rows[1].cause, Some(MissCause::Tools), "the tools did not change");
 }
 
+/// A search beside a search-only server leaves the request as it was — a
+/// wrapper call is ordinary work there, and the marker never names the
+/// tools (`docs/72-tool-count-cap.md`, decision 4).
+#[test]
+fn a_search_beside_a_search_only_server_never_names_the_tools() {
+    let mut h = harness(
+        "loop-markers-big",
+        vec![
+            Step::Reply(ChatStreamResult {
+                tool_calls: vec![wants("s1", "toolSearch", r#"{"query":"b0"}"#)],
+                usage: Some(usage(1000, 900, 10)),
+                ..Default::default()
+            }),
+            Step::Reply(ChatStreamResult {
+                tool_calls: vec![wants("c1", "callTool", r#"{"name":"mcp__big__b0","arguments":{}}"#)],
+                usage: Some(usage(1100, 1000, 10)),
+                ..Default::default()
+            }),
+            Step::Reply(ChatStreamResult { text: "done".into(), usage: Some(usage(1200, 1100, 5)), ..Default::default() }),
+        ],
+    );
+    h.mcp = super::mcp::big_and_small();
+    h.session.context_limit = Some(200_000);
+    let markers = with_markers(&mut h);
+
+    let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![]));
+    assert!(matches!(outcome, Ok(ChatStreamOutcome::Done(_))), "{outcome:?}");
+
+    let rows = markers.0.lock().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].fingerprint.tools, rows[1].fingerprint.tools, "a search beside a declared set declares nothing");
+    assert_eq!(rows[1].fingerprint.tools, rows[2].fingerprint.tools, "and the callTool after it changes nothing either");
+    assert_eq!(rows[1].cause, Some(MissCause::Unchanged));
+    assert_eq!(rows[2].cause, Some(MissCause::Unchanged));
+}
+
 /// A refusal that folds the history: two requests of one round, two rows —
 /// the second compares with the first and names the fold as the change.
 #[test]

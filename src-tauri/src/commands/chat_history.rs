@@ -210,34 +210,35 @@ pub async fn chat_save(
     .await
 }
 
-/// Moves one saved agent chat to a clean worktree from its current branch.
-/// The source checkout and every other chat are left exactly where they are.
+/// Moves one saved agent chat to a clean worktree from its current branch,
+/// or from `base` when given. The source checkout and every other chat are
+/// left exactly where they are.
 #[tauri::command]
-pub async fn chat_move_to_worktree(id: String, state: State<'_, Arc<AgentState>>) -> Result<String, UiError> {
-    state.ensure_chat_idle(&id)?;
+pub async fn chat_move_to_worktree(id: String, base: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<String, UiError> {
     let state = Arc::clone(&state);
-    blocking(move || move_to_worktree(&id, &state)).await
+    blocking(move || crate::services::chat_move::move_to_worktree(&id, base.as_deref(), &|chat| state.ensure_chat_movable(chat))).await
 }
 
-fn move_to_worktree(id: &str, state: &AgentState) -> Result<String, UiError> {
-    let record = chat_store::load(id).map_err(UiError::from)?;
-    if record.role.is_some() {
-        return Err(crate::domain::git_branches::WorktreeError::NeedsAgent.into());
-    }
-    if record.worktree_base.is_some() {
-        return Err(crate::domain::git_branches::WorktreeError::AlreadyInOne.into());
-    }
-    state.ensure_chat_idle(id)?;
-    let root = std::path::Path::new(&record.workspace).canonicalize().map_err(UiError::from)?;
-    let base = crate::infra::git_head::current_branch(&root)
-        .ok_or(crate::domain::git_branches::WorktreeError::NoBranch)?;
-    let worktrees = crate::infra::app_dir::ensure()?.join("worktrees");
-    let path = crate::infra::git_branches::add_agent_worktree(&root, &base, id, &worktrees).map_err(UiError::from)?;
-    // Store the plain spelling `chat_workspace`, cleanup and later turns
-    // read it back under (no `\\?\` on Windows).
-    let shown = crate::infra::paths::canonicalize_plain(&path).map_err(UiError::from)?.display().to_string();
-    chat_store::relocate(id, &shown, &base).map_err(UiError::from)?;
-    Ok(shown)
+/// Asks the app to go on with the work in the chat's new worktree. The press
+/// that moved it was the user's, so the next turn starts at once, opening
+/// with the note saying where the chat is now; a window takes it over as it
+/// takes any woken turn, and the executor runs it without one when nobody
+/// does.
+#[tauri::command]
+pub async fn chat_continue_in_worktree<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    id: String,
+    state: State<'_, Arc<AgentState>>,
+) -> Result<(), UiError> {
+    use tauri::Manager;
+    let Some(wake) = app.try_state::<Arc<crate::services::wake::Wake>>() else {
+        return Err(UiError::internal("the wake executor is not running"));
+    };
+    let wake = Arc::clone(&wake);
+    let state = Arc::clone(&state);
+    // Off the loop: the record is a store file, and says whether a turn
+    // already holds the chat.
+    blocking(move || crate::services::chat_move::continue_in_worktree(&id, &wake, &|chat| state.ensure_chat_movable(chat))).await
 }
 
 /// Names a new chat with the active provider's model, from its first message.
@@ -334,7 +335,9 @@ pub async fn chat_delete(
 fn cleanup_worktree(id: &str, state: &AgentState) -> Result<(), UiError> {
     let record = chat_store::load(id).map_err(UiError::from)?;
     if record.role.is_none() {
-        state.ensure_chat_idle(id)?;
+        // A chat paused on a card is held as a running one is: its journal
+        // belongs to the folder it is leaving.
+        state.ensure_chat_movable(id)?;
     }
     if record.worktree_base.is_none() {
         return Ok(());
@@ -387,6 +390,12 @@ mod tests {
         chat_store::save(id, &shown.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
     }
 
+    /// The move as the command runs it: the service with this state's idle
+    /// check.
+    fn move_to_worktree(id: &str, base: Option<&str>, state: &AgentState) -> Result<String, UiError> {
+        crate::services::chat_move::move_to_worktree(id, base, &|chat| state.ensure_chat_movable(chat))
+    }
+
     fn git_repo(label: &str) -> (PathBuf, String) {
         let root = temp_dir(label);
         let repo = git2::Repository::init(&root).unwrap();
@@ -403,7 +412,7 @@ mod tests {
 
     fn moved(id: &str, root: &Path, state: &AgentState) -> PathBuf {
         save_agent(id, root);
-        PathBuf::from(move_to_worktree(id, state).unwrap())
+        PathBuf::from(move_to_worktree(id, None, state).unwrap())
     }
 
     #[test]
@@ -419,7 +428,331 @@ mod tests {
             assert_eq!(record.worktree_base.as_deref(), Some(base.as_str()));
             assert_eq!(std::fs::read_to_string(root.join("a.rs")).unwrap(), "dirty source\n");
             assert_eq!(std::fs::read_to_string(path.join("a.rs")).unwrap(), "one\n");
-            assert!(move_to_worktree("move-me", &state).unwrap_err().message.contains("already"));
+            assert!(move_to_worktree("move-me", None, &state).unwrap_err().message.contains("already"));
+        });
+    }
+
+    /// The base names the branch the worktree starts from — not whatever the
+    /// chat's folder happens to be on — and is what the chat's record keeps
+    /// for the PR and the base sync that come later.
+    #[test]
+    fn a_chat_moves_to_a_worktree_started_from_the_named_base() {
+        crate::testing::with_app_dir("chat-move-base", || {
+            let (root, branch) = git_repo("chat-move-base-repo");
+            let first = crate::infra::git_head::current_commit(&root).unwrap();
+            let repo = git2::Repository::open(&root).unwrap();
+            repo.branch("base-branch", &repo.find_commit(first.parse().unwrap()).unwrap(), false).unwrap();
+            std::fs::write(root.join("b.rs"), "two\n").unwrap();
+            crate::infra::git_changes::stage(&root, &["b.rs".into()]).unwrap();
+            crate::infra::git_changes::commit(&root, "second").unwrap();
+            assert_ne!(crate::infra::git_head::current_commit(&root).unwrap(), first, "the chat's branch went on: {branch}");
+
+            let state = AgentState::default();
+            save_agent("from-base", &root);
+            let path = PathBuf::from(move_to_worktree("from-base", Some("base-branch"), &state).unwrap());
+            let record = chat_store::load("from-base").unwrap();
+            assert_eq!(record.worktree_base.as_deref(), Some("base-branch"));
+            assert_eq!(crate::infra::git_head::current_commit(&path).unwrap(), first, "the base's commit, not the branch's");
+            assert!(!path.join("b.rs").exists());
+        });
+    }
+
+    /// The base is recorded under the local branch it names: `origin/trunk`
+    /// starts from, and is recorded as, a local `trunk` made on the remote's
+    /// commit — one the PR target and the base sync resolve later.
+    #[test]
+    fn a_remote_base_is_recorded_as_the_local_branch_it_starts() {
+        crate::testing::with_app_dir("chat-move-base-name", || {
+            let (root, _) = git_repo("chat-move-base-name-repo");
+            let first = crate::infra::git_head::current_commit(&root).unwrap();
+            let repo = git2::Repository::open(&root).unwrap();
+            repo.remote("origin", "https://example.invalid/r.git").unwrap();
+            repo.reference("refs/remotes/origin/trunk", first.parse().unwrap(), false, "").unwrap();
+            assert!(repo.find_branch("trunk", git2::BranchType::Local).is_err(), "only the remote has it yet");
+            let state = AgentState::default();
+
+            save_agent("remote-base", &root);
+            let path = PathBuf::from(move_to_worktree("remote-base", Some("origin/trunk"), &state).unwrap());
+            assert_eq!(chat_store::load("remote-base").unwrap().worktree_base.as_deref(), Some("trunk"));
+            assert_eq!(crate::infra::git_head::current_commit(&path).unwrap(), first);
+            let made = repo.find_branch("trunk", git2::BranchType::Local).unwrap();
+            assert_eq!(made.upstream().unwrap().name().unwrap(), Some("origin/trunk"));
+
+            // A local `trunk` now exists: a second chat naming it either way
+            // starts from that branch and is recorded under its own name.
+            for named in ["trunk", "origin/trunk"] {
+                let id = format!("again-{}", named.replace('/', "-"));
+                save_agent(&id, &root);
+                move_to_worktree(&id, Some(named), &state).unwrap();
+                assert_eq!(chat_store::load(&id).unwrap().worktree_base.as_deref(), Some("trunk"), "{named}");
+            }
+        });
+    }
+
+    #[test]
+    fn an_unknown_base_refuses_the_move_and_leaves_the_chat_where_it_was() {
+        crate::testing::with_app_dir("chat-move-unknown-base", || {
+            let (root, _) = git_repo("chat-move-unknown-base-repo");
+            let state = AgentState::default();
+            save_agent("stay", &root);
+            let refused = move_to_worktree("stay", Some("no-such-branch"), &state).unwrap_err();
+            assert!(refused.message.contains("no branch named no-such-branch"), "{}", refused.message);
+            let record = chat_store::load("stay").unwrap();
+            assert_eq!(record.worktree_base, None);
+            assert_eq!(crate::infra::paths::canonicalize_plain(Path::new(&record.workspace)).unwrap(), crate::infra::paths::canonicalize_plain(&root).unwrap());
+
+            // A blank base is no base: the chat starts from the branch it is on.
+            let (root2, branch) = git_repo("chat-move-blank-base-repo");
+            save_agent("blank", &root2);
+            move_to_worktree("blank", Some("  "), &state).unwrap();
+            assert_eq!(chat_store::load("blank").unwrap().worktree_base.as_deref(), Some(branch.as_str()));
+        });
+    }
+
+    /// A chat already in a worktree — its own record, or a worktree opened
+    /// as a folder, whose chats recorded no base — is not moved into another.
+    #[test]
+    fn a_chat_in_a_worktree_is_not_moved_again() {
+        crate::testing::with_app_dir("chat-move-again", || {
+            let (root, _) = git_repo("chat-move-again-repo");
+            let state = AgentState::default();
+            save_agent("again", &root);
+            let path = PathBuf::from(move_to_worktree("again", None, &state).unwrap());
+            let refused = move_to_worktree("again", None, &state).unwrap_err();
+            assert!(refused.message.contains("already in its own worktree"), "{}", refused.message);
+
+            // A chat of the worktree itself, moved by no record of its own.
+            save_agent("inside", &path);
+            let refused = move_to_worktree("inside", None, &state).unwrap_err();
+            assert!(refused.message.contains("already in its own worktree"), "{}", refused.message);
+            assert_eq!(chat_store::load("inside").unwrap().worktree_base, None);
+
+            // A record that says the chat is in a worktree though its folder is
+            // no longer one: refused by the record, before the folder is read.
+            let (plain_root, _) = git_repo("chat-move-again-plain-repo");
+            save_agent("stale-base", &plain_root);
+            let shown = crate::infra::paths::canonicalize_plain(&plain_root).unwrap().display().to_string();
+            chat_store::relocate("stale-base", &shown, "main").unwrap();
+            let refused = move_to_worktree("stale-base", None, &state).unwrap_err();
+            assert!(refused.message.contains("already in its own worktree"), "{}", refused.message);
+            assert_eq!(chat_store::load("stale-base").unwrap().workspace, shown, "left where it was");
+        });
+    }
+
+    /// A chat paused on a permission card is not moved: the journal of its
+    /// turn was written in the folder it would be leaving.
+    #[test]
+    fn a_chat_paused_on_a_card_is_not_moved() {
+        crate::testing::with_app_dir("chat-move-paused", || {
+            let (root, _) = git_repo("chat-move-paused-repo");
+            let state = AgentState::default();
+            save_agent("paused", &root);
+            state.session("paused").set_paused(Some(paused()));
+            let refused = move_to_worktree("paused", None, &state).unwrap_err();
+            assert!(refused.message.contains("running or waiting for an answer"), "{}", refused.message);
+            let refused = cleanup_worktree("paused", &state).unwrap_err();
+            assert!(refused.message.contains("running or waiting for an answer"), "{}", refused.message);
+            let record = chat_store::load("paused").unwrap();
+            assert_eq!(record.worktree_base, None);
+            assert_eq!(crate::infra::paths::canonicalize_plain(Path::new(&record.workspace)).unwrap(), crate::infra::paths::canonicalize_plain(&root).unwrap());
+        });
+    }
+
+    /// A chat with a turn of its own running is not moved either.
+    #[test]
+    fn a_chat_with_a_running_turn_is_not_moved() {
+        crate::testing::with_app_dir("chat-move-running", || {
+            let (root, _) = git_repo("chat-move-running-repo");
+            let state = AgentState::default();
+            save_agent("busy", &root);
+            let turn = state.begin_running("busy", 4, &root).expect("the chat takes its turn");
+            let refused = move_to_worktree("busy", None, &state).unwrap_err();
+            assert!(refused.message.contains("running or waiting for an answer"), "{}", refused.message);
+            drop(turn);
+            assert!(move_to_worktree("busy", None, &state).is_ok(), "free again, it moves");
+        });
+    }
+
+    /// The command refuses a chat that a card holds, as the service does.
+    #[test]
+    fn the_move_command_refuses_a_chat_paused_on_a_card() {
+        crate::testing::with_app_dir("chat-move-command-paused", || {
+            let (root, _) = git_repo("chat-move-command-paused-repo");
+            save_agent("paused", &root);
+            let state = Arc::new(AgentState::default());
+            state.session("paused").set_paused(Some(paused()));
+            let app = tauri::test::mock_builder()
+                .manage(Arc::clone(&state))
+                .build(tauri::test::mock_context(tauri::test::noop_assets()))
+                .unwrap();
+            use tauri::Manager;
+            let refused = tauri::async_runtime::block_on(chat_move_to_worktree("paused".into(), None, app.state())).unwrap_err();
+            assert!(refused.message.contains("running or waiting for an answer"), "{}", refused.message);
+            assert_eq!(chat_store::load("paused").unwrap().worktree_base, None);
+        });
+    }
+
+    /// A chat taken by a wake while its worktree is being made is not moved:
+    /// the record stays in the folder the running turn reads it from.
+    #[test]
+    fn a_chat_taken_while_its_worktree_is_made_is_not_moved() {
+        crate::testing::with_app_dir("chat-move-taken-midway", || {
+            let (root, _) = git_repo("chat-move-taken-midway-repo");
+            save_agent("taken", &root);
+            let shown = crate::infra::paths::canonicalize_plain(&root).unwrap().display().to_string();
+            let asked = std::cell::Cell::new(0u32);
+            let refused = crate::services::chat_move::move_to_worktree("taken", None, &|_| {
+                asked.set(asked.get() + 1);
+                if asked.get() == 1 {
+                    Ok(())
+                } else {
+                    Err(crate::domain::chat_record::ChatError::TurnRunning.into())
+                }
+            })
+            .unwrap_err();
+            assert!(refused.message.contains("running or waiting for an answer"), "{}", refused.message);
+            assert_eq!(asked.get(), 2, "asked again before the record moved");
+            let record = chat_store::load("taken").unwrap();
+            assert_eq!(record.worktree_base, None);
+            assert_eq!(record.workspace, shown, "the record stays in the checkout");
+        });
+    }
+
+    /// A detached HEAD keeps no branch name to start from or to record: the
+    /// move needs a named base, and takes it.
+    #[test]
+    fn a_chat_in_a_detached_checkout_moves_only_from_a_named_base() {
+        crate::testing::with_app_dir("chat-move-detached", || {
+            let (root, branch) = git_repo("chat-move-detached-repo");
+            let repo = git2::Repository::open(&root).unwrap();
+            let head = repo.head().unwrap().target().unwrap().to_string();
+            repo.set_head_detached(head.parse().unwrap()).unwrap();
+            let state = AgentState::default();
+            save_agent("detached", &root);
+            let refused = move_to_worktree("detached", None, &state).unwrap_err();
+            assert!(refused.message.contains("not on a git branch"), "{}", refused.message);
+            assert_eq!(chat_store::load("detached").unwrap().worktree_base, None);
+
+            let moved = move_to_worktree("detached", Some(&branch), &state).unwrap();
+            assert!(Path::new(&moved).is_dir(), "{moved}");
+            assert_eq!(chat_store::load("detached").unwrap().worktree_base.as_deref(), Some(branch.as_str()));
+        });
+    }
+
+    /// The command takes the base the window sends with the press, and
+    /// starts the chat's branch where it was when none is sent.
+    #[test]
+    fn the_move_command_starts_from_the_base_the_window_sends() {
+        crate::testing::with_app_dir("chat-move-command-base", || {
+            let (root, branch) = git_repo("chat-move-command-base-repo");
+            let first = crate::infra::git_head::current_commit(&root).unwrap();
+            let repo = git2::Repository::open(&root).unwrap();
+            repo.branch("base-branch", &repo.find_commit(first.parse().unwrap()).unwrap(), false).unwrap();
+            std::fs::write(root.join("b.rs"), "two\n").unwrap();
+            crate::infra::git_changes::stage(&root, &["b.rs".into()]).unwrap();
+            crate::infra::git_changes::commit(&root, "second").unwrap();
+            save_agent("cmd-base", &root);
+            save_agent("cmd-branch", &root);
+
+            let app = tauri::test::mock_builder()
+                .manage(Arc::new(AgentState::default()))
+                .build(tauri::test::mock_context(tauri::test::noop_assets()))
+                .unwrap();
+            use tauri::Manager;
+            tauri::async_runtime::block_on(chat_move_to_worktree("cmd-base".into(), Some("base-branch".into()), app.state()))
+                .expect("the move command answered");
+            let named = chat_store::load("cmd-base").unwrap();
+            assert_eq!(named.worktree_base.as_deref(), Some("base-branch"));
+            assert_eq!(crate::infra::git_head::current_commit(Path::new(&named.workspace)).unwrap(), first, "the base's commit, not {branch}'s");
+
+            tauri::async_runtime::block_on(chat_move_to_worktree("cmd-branch".into(), None, app.state())).unwrap();
+            assert_eq!(chat_store::load("cmd-branch").unwrap().worktree_base.as_deref(), Some(branch.as_str()));
+        });
+    }
+
+    /// A port that records what the executor is asked to offer and takes
+    /// every offer at once, so no turn is ever started by it.
+    #[derive(Default)]
+    struct RecordingPort {
+        offered: std::sync::Mutex<Vec<(String, String, crate::domain::wake::Notice)>>,
+    }
+
+    impl crate::domain::wake::WakePort for RecordingPort {
+        fn busy(&self, _: &str) -> bool {
+            false
+        }
+        fn unsettled(&self, _: &str) -> bool {
+            false
+        }
+        fn offer(&self, chat: &str, note: &str, notice: crate::domain::wake::Notice) -> Result<String, crate::domain::wake::WakeError> {
+            self.offered.lock().unwrap().push((chat.to_string(), note.to_string(), notice));
+            Ok(format!("{chat}/wake-1"))
+        }
+        fn taken(&self, _: &str) -> bool {
+            true
+        }
+        fn withdraw(&self, _: &str) -> bool {
+            false
+        }
+        fn start(&self, _: &str, _: &str, _: crate::domain::wake::Notice) -> Result<(), crate::domain::wake::WakeError> {
+            Ok(())
+        }
+    }
+
+    /// The continue command wakes the chat that moved: the note names the
+    /// worktree and its base, and the notice is the move's own. A chat that
+    /// did not move, or is not there, is refused and wakes nothing.
+    #[test]
+    fn the_continue_command_wakes_only_the_chat_that_moved() {
+        use tauri::Manager;
+        crate::testing::with_app_dir("chat-continue-cmd", || {
+            let (root, _) = git_repo("chat-continue-cmd-repo");
+            save_agent("stayed", &root);
+            let port = Arc::new(RecordingPort::default());
+            let wake = Arc::new(
+                crate::services::wake::Wake::new(Arc::clone(&port) as Arc<dyn crate::domain::wake::WakePort>).expect("the executor starts"),
+            );
+            let app = tauri::test::mock_builder()
+                .manage(Arc::clone(&wake))
+                .manage(Arc::new(AgentState::default()))
+                .build(tauri::test::mock_context(tauri::test::noop_assets()))
+                .unwrap();
+
+            let refused = tauri::async_runtime::block_on(chat_continue_in_worktree(app.handle().clone(), "stayed".into(), app.state())).unwrap_err();
+            assert_eq!(refused.code, "worktree.not_in_one", "{}", refused.message);
+            assert!(tauri::async_runtime::block_on(chat_continue_in_worktree(app.handle().clone(), "no-such-chat".into(), app.state())).is_err());
+            assert!(port.offered.lock().unwrap().is_empty(), "a refused chat wakes nothing");
+
+            save_agent("moved", &root);
+            chat_store::relocate("moved", &root.display().to_string(), "main").unwrap();
+            tauri::async_runtime::block_on(chat_continue_in_worktree(app.handle().clone(), "moved".into(), app.state())).unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while port.offered.lock().unwrap().is_empty() && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            let offered = port.offered.lock().unwrap().clone();
+            assert_eq!(offered.len(), 1, "one wake for the moved chat");
+            let (chat, note, notice) = &offered[0];
+            assert_eq!(chat, "moved");
+            assert!(note.contains(&root.display().to_string()) && note.contains("started from main"), "{note}");
+            assert_eq!((notice.subject, notice.count), (crate::domain::wake::Subject::Moved, 1));
+            assert!(notice.processes.is_empty());
+
+            // A chat a card holds, or with a turn of its own, is not woken:
+            // its wake would come after whatever the chat is doing there.
+            for held in ["card", "busy"] {
+                save_agent(held, &root);
+                chat_store::relocate(held, &root.display().to_string(), "main").unwrap();
+            }
+            let state = app.state::<Arc<AgentState>>();
+            state.session("card").set_paused(Some(paused()));
+            let turn = state.begin_running("busy", 4, &root).expect("the chat takes its turn");
+            for held in ["card", "busy"] {
+                let refused = tauri::async_runtime::block_on(chat_continue_in_worktree(app.handle().clone(), held.into(), app.state())).unwrap_err();
+                assert!(refused.message.contains("running or waiting for an answer"), "{held}: {}", refused.message);
+            }
+            assert_eq!(port.offered.lock().unwrap().len(), 1, "neither held chat wakes anything");
+            drop(turn);
         });
     }
 

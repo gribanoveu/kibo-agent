@@ -38,7 +38,7 @@ describe("the providers the app carries", () => {
   const alfagen = BUILTIN_PROVIDERS.find((provider) => provider.id === "alfagen");
 
   test("AlfaGen is offered at the bank's own address, on the protocol it speaks", () => {
-    expect(alfagen?.baseUrl).toBe("https://alfagen.moscow.alfaintra.net/continue-dev/v1");
+    expect(alfagen?.baseUrl).toBe("https://alfagen.moscow.alfaintra.net/evc-api");
     expect(alfagen?.kind).toBe("openAiCompatible");
   });
 

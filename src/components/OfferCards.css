@@ -64,6 +64,11 @@
   font-size: var(--fs-sm);
   font-weight: 500;
 }
+.offer-card-base {
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  font-family: var(--font-mono);
+}
 .offer-card-reason {
   display: -webkit-box;
   -webkit-box-orient: vertical;

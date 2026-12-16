@@ -690,6 +690,9 @@ export function useAgentTurn({
     redraw();
   }, []);
 
+  /** Opens a chat, and says whether it is the one on screen now: `false`
+      when a newer open took over while it loaded, or its record could not be
+      loaded — the error is the chat's to show. */
   const open = useCallback(
     async (id: string) => {
       const request = ++openRequest.current;
@@ -702,7 +705,7 @@ export function useAgentTurn({
       active.current.journaled = null;
       try {
         const { record, paused } = await loadChat(id);
-        if (request !== openRequest.current || openLoads.current.get(id) !== request) return true;
+        if (request !== openRequest.current || openLoads.current.get(id) !== request) return false;
         openLoads.current.delete(id);
         // Two clicks may have loaded the same chat together; keep only one.
         // What this window held of a chat the agent went on with is older
@@ -710,13 +713,14 @@ export function useAgentTurn({
         const session = existing?.stale ? restored(record, paused) : sessions.current.get(id) ?? restored(record, paused);
         sessions.current.set(id, session);
         activate(session);
+        return true;
       } catch (e) {
-        if (request !== openRequest.current || openLoads.current.get(id) !== request) return true;
+        if (request !== openRequest.current || openLoads.current.get(id) !== request) return false;
         openLoads.current.delete(id);
         active.current.error = errorText(e);
         changed(active.current);
+        return false;
       }
-      return true;
     },
     [activate, changed],
   );

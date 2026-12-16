@@ -289,8 +289,10 @@ pub fn parallel_block(chats: &[String], mode: ConversationMode) -> Option<String
     let move_it = match conversation_mode::offers(mode, ToolName::Offer) {
         true => " If your task is likely to touch the same files, put a move of this chat to a separate worktree \
                  to the user with `offer`, kind `worktree` — a button after your answer, not a question written in \
-                 it. Until they press it, keep working in this folder; the move has not happened yet, so do not go \
-                 on as if it had.",
+                 it; a folder that is already a worktree is not offered another. Until they press it, keep working \
+                 in this folder; the move has not happened yet, so do not go on as if it had. Pressed, the app moves \
+                 this chat to a clean worktree and goes on with your work there by itself, in a new turn — so offer \
+                 it and end your answer.",
         false => "",
     };
     Some(format!(
@@ -490,7 +492,7 @@ pub fn chat_system_messages(
     }
     let deepseek = crate::domain::tools::ToolName::DeepseekSearch;
     // Off is Settings → Web search, not the absence of any search: with
-    // `Feature::DeepseekSearch` on, a role that lists its tools has
+    // `Feature::DeepseekApi` on, a role that lists its tools has
     // `deepseekSearch`, and this note would contradict the request's own
     // tools. Told only a role that is left no way to the web.
     if !web && !(role.tools().contains(&deepseek) && features.offers(deepseek)) {
@@ -576,6 +578,9 @@ mod tests {
         assert!(block.contains("do not run git checkout") && block.contains("reset") && block.contains("merge"), "{block}");
         assert!(block.contains("`offer`, kind `worktree`"), "{block}");
         assert!(block.contains("not a question written in it"), "{block}");
+        assert!(block.contains("goes on with your work there by itself"), "{block}");
+        assert!(block.contains("offer it and end your answer"), "{block}");
+        assert!(block.contains("already a worktree is not offered another"), "{block}");
         let workspace = PathBuf::from("/tmp/p");
         let parallel = Some(block.as_str());
         assert!(context_block(&TurnContext { parallel, ..ctx(&workspace) }).contains(&block));
@@ -987,7 +992,7 @@ mod tests {
         );
         // The Catalog's switch that keeps DeepSeek's tools from the model leaves
         // nothing to search with, so the note comes back.
-        let kept = crate::domain::settings::OptOut { disabled: vec!["deepseek-search".to_string()] };
+        let kept = crate::domain::settings::OptOut { disabled: vec!["deepseek-api".to_string()] };
         let held = Features::all().without_tools_of(&kept);
         assert_eq!(
             texts(chat_system_messages(ChatRole::Assistant, &kube, &books, None, false, &held, day)),

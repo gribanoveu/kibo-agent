@@ -171,10 +171,16 @@ export async function exportChat(id: string, path: string): Promise<void> {
   return invoke("chat_export", { id, path });
 }
 
-/** Moves this saved agent chat to its own clean worktree; resolves to its folder. */
-export async function moveChatToWorktree(id: string): Promise<string> {
+/** Moves this saved agent chat to its own clean worktree, from `base` or the branch it is on; resolves to its folder. */
+export async function moveChatToWorktree(id: string, base?: string): Promise<string> {
   requireBackend();
-  return invoke<string>("chat_move_to_worktree", { id });
+  return invoke<string>("chat_move_to_worktree", { id, base: base ?? null });
+}
+
+/** Asks the app to go on with this chat's work in the worktree it was just moved to. */
+export async function continueInWorktree(id: string): Promise<void> {
+  requireBackend();
+  await invoke<void>("chat_continue_in_worktree", { id });
 }
 
 export async function setChatArchived(id: string, archived: boolean): Promise<void> {

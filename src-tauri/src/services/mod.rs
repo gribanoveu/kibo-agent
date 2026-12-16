@@ -14,6 +14,7 @@ pub mod context_compaction;
 pub mod commit_message;
 pub mod chat_title;
 pub mod chat_model;
+pub mod chat_move;
 pub mod chat_recovery;
 pub mod chunk_text;
 pub mod repo_index;

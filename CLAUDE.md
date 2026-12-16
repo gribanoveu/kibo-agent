@@ -86,6 +86,18 @@ it after touching a background process's end (`infra/background.rs`), `services/
 cd src-tauri && AGENT_BENCH_BASE_URL=https://api.deepseek.com AGENT_BENCH_MODEL=deepseek-flash AGENT_BENCH_API_KEY=… cargo test background_process_live -- --ignored --nocapture
 ```
 
+The worktree offer has one: a real model, a repository on a branch of its own with `main`
+behind it, and an ask to move the chat to a worktree from `main` and go on with the work
+there — the calls are read-only at most, the last is `offer` with `kind: worktree` and
+`base: main`, nothing is edited or moved, and the turn ends at the offer. The test lives in
+`commands/wake.rs` beside the wake
+live tests because the harness is theirs; the provider is the same (`AGENT_BENCH_*`). Run it
+after touching `offer`'s description or what `domain/prompt.rs` says about the move:
+
+```bash
+cd src-tauri && AGENT_BENCH_BASE_URL=https://api.deepseek.com AGENT_BENCH_MODEL=deepseek-flash AGENT_BENCH_API_KEY=… cargo test worktree_offer_live -- --ignored --nocapture
+```
+
 The Kubernetes role has one as well: a namespace with something wrong in it on the local
 cluster (OrbStack), a request, and a hidden check of the cluster and the answer —
 `src-tauri/bench/kube-tasks/`. The provider is the agent bench's (`AGENT_BENCH_*`). Run it

@@ -221,11 +221,15 @@ fn a_wrapper_runs_the_tool_it_names_and_the_history_keeps_it() {
         asks(vec![wants("c1", "callTool", r#"{"name":"readFile","arguments":{"path":"a.txt"}}"#)]),
         text("done"),
     ];
-    let h = harness("wrapper-runs", steps);
+    let mut h = harness("wrapper-runs", steps);
+    // A narrow window keeps `callTool` offered: the wrappers wait behind the
+    // search beside a declared set only when a server is search-only.
+    h.session.context_limit = Some(1_000);
     std::fs::write(h.root.join("a.txt"), "hello").expect("a file to read");
 
     let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
 
+    assert!(tool_names(&h.provider.requests()[0]).contains(&"callTool".to_string()), "the wrapper was offered");
     let ChatStreamOutcome::Done(done) = outcome else { panic!("{outcome:?}") };
     let result = done.history.iter().find(|m| m.tool_call_id.as_deref() == Some("c1")).expect("a result");
     assert!(result.content.as_deref().unwrap_or_default().contains("hello"), "{:?}", result.content);
@@ -258,6 +262,39 @@ fn a_wrapper_cannot_reach_a_tool_the_mode_does_not_offer() {
     assert!(!h.root.join("a.txt").exists());
 }
 
+/// A wrapper the request does not declare is refused, not run: `callTool`
+/// wraps a tool that is declared by its own name already, and `toolSearch`
+/// has nothing to find — and a call to a name the request never carried
+/// would go into the history the provider is sent
+/// (`docs/69-tool-call-wrapper.md`, decisions 2 and 4).
+#[test]
+fn a_wrapper_the_request_does_not_declare_is_refused() {
+    let steps = vec![
+        asks(vec![wants("c1", "callTool", r#"{"name":"readFile","arguments":{"path":"a.txt"}}"#)]),
+        asks(vec![wants("s1", "toolSearch", r#"{"query":"anything"}"#)]),
+        text("done"),
+    ];
+    let mut h = harness("wrapper-unoffered", steps);
+    h.session.context_limit = Some(200_000);
+    std::fs::write(h.root.join("a.txt"), "hello").expect("a file to read");
+
+    let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
+
+    let ChatStreamOutcome::Done(done) = outcome else { panic!("{outcome:?}") };
+    let said = |id: &str| {
+        done.history.iter().find(|m| m.tool_call_id.as_deref() == Some(id)).and_then(|m| m.content.clone()).unwrap_or_default()
+    };
+    assert!(said("c1").contains("`callTool` is not offered") && said("c1").contains("Call the tool directly"), "{}", said("c1"));
+    assert!(!said("c1").contains("hello"), "the wrapped read ran anyway: {}", said("c1"));
+    assert!(said("s1").contains("`toolSearch` is not offered"), "{}", said("s1"));
+    let requests = h.provider.requests();
+    let names = tool_names(&requests[0]);
+    assert!(names.iter().all(|name| name != "toolSearch" && name != "callTool"), "{names:?}");
+    for request in &requests[1..] {
+        assert_eq!(tool_names(request), names, "a refused wrapper changed the tools");
+    }
+}
+
 #[test]
 fn a_wrapper_around_a_wrapper_is_refused() {
     let steps = vec![
@@ -283,6 +320,8 @@ fn always_allow_is_the_inner_tools_name() {
         text("done"),
     ];
     let mut h = harness("wrapper-allow", steps);
+    // A narrow window keeps `delete`'s wrapper offered.
+    h.session.context_limit = Some(1_000);
     std::fs::write(h.root.join("a.txt"), "bye").expect("a file");
     h.approval = asking();
     h.approval.allow_always("delete").unwrap();

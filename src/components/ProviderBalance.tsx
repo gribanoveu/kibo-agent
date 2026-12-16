@@ -4,7 +4,7 @@ import { balanceText, balanceTitle } from "../lib/providerBalance";
 import "./ProviderBalance.css";
 
 /** What is left on the account of the provider turns go to — nothing while
-    the Catalog's "Provider balance" is off or the provider does not say. */
+    the Catalog's "DeepSeek API" is off or the provider does not say. */
 export function ProviderBalance({ providerId, running }: { providerId: string | null; running: boolean }) {
   const { balance, error } = useProviderBalance(providerId, running);
   if (error) {
