@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-17 Read colour-coded JSON in API previews, history and plain-text responses, with distinct blue keys in Moss
 - 2026-12-17 Choose Moss in Appearance for a softer dark theme with warm grey text and sage accents
 - 2026-12-17 Keep your reading position when withdrawing a note, rewinding a chat or loading earlier messages, and keep following replies across window resizes
 - 2026-12-17 Keep the chat steady when sending a follow-up during a command and when the agent reads it

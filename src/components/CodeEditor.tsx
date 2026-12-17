@@ -52,7 +52,7 @@ export const editorColours = HighlightStyle.define([
   { tag: [t.function(t.variableName), t.function(t.propertyName), t.labelName, t.attributeName], color: "var(--accent)" },
   // A key of a JSON in it, under the strings' rule on purpose: a legacy mode's key carries
   // both tags, and of two rules of one weight the later one wins. What a value belongs to.
-  { tag: t.propertyName, color: "var(--accent)" },
+  { tag: t.propertyName, color: "var(--syntax-key, var(--accent))" },
   // The numbers and the constants, each apart from the other and from `red`, which is the
   // invalid token's here: a value being read is not a mistake.
   { tag: t.number, color: "var(--amber)" },
@@ -94,6 +94,44 @@ export const jsonFolding = foldService.of((state, from, to) => {
     if (pair?.matched && pair.end && pair.end.from > to) return { from: from + i + 1, to: pair.end.from };
   }
   return null;
+});
+
+// HTTP's stock mode leaves everything after the first blank line plain.
+// Keep the JSON state flat so CodeMirror copies its parser stack at checkpoints.
+const httpWithBody = LanguageDescription.of({
+  name: "HTTP",
+  load: async () => {
+    const [{ http }, { json }] = await Promise.all([
+      import("@codemirror/legacy-modes/mode/http"),
+      import("@codemirror/legacy-modes/mode/javascript"),
+    ]);
+    const language = StreamLanguage.define({
+      name: "http",
+      tokenTable: { property: t.propertyName },
+      startState: (indent) => ({
+        ...(json.startState?.(indent) as object),
+        headers: true,
+        ...(http.startState?.(indent) as object),
+        isJson: undefined as boolean | undefined,
+      }),
+      blankLine(state) {
+        state.headers = false;
+      },
+      token(stream, state) {
+        if (state.headers) {
+          if (stream.sol() && /^content-type:/i.test(stream.string) && !/text\/plain/i.test(stream.string)) {
+            state.isJson = /json/i.test(stream.string);
+          }
+          return http.token(stream, state);
+        }
+        if (state.isJson === undefined && /\S/.test(stream.string)) state.isJson = /^\s*[\[{]/.test(stream.string);
+        if (state.isJson) return json.token(stream, state);
+        stream.skipToEnd();
+        return null;
+      },
+    });
+    return new LanguageSupport(language);
+  },
 });
 
 /**
@@ -215,7 +253,7 @@ export function CodeEditor({ text, language, onChange, numbered = true, label, e
   useEffect(() => {
     const editor = view.current;
     let live = true;
-    const found = LanguageDescription.matchLanguageName([jsonWithComments, ...languages], language, false);
+    const found = LanguageDescription.matchLanguageName([jsonWithComments, httpWithBody, ...languages], language, false);
     if (!found) editor?.dispatch({ effects: syntax.reconfigure([]) });
     else
       found
