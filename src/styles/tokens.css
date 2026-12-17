@@ -792,7 +792,9 @@
    box hides the growth the follower chases), and not `cqh` (a size container is
    sized as if it had no contents, and the start screen's thread takes its height
    from them). Both were seen in the running app on 2026-12-10. */
-.turn-tail {
+/* Keep the old tail tall until its successor is actually in the DOM.
+   React can remove the class before inserting the new turn. */
+.thread-content > .turn-group:last-child {
   min-height: var(--thread-space, 0px);
 }
 

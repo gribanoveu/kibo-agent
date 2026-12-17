@@ -34,11 +34,18 @@ afterEach(() => {
  *  the button, and `painted` counts how often the panel around it renders —
  *  a scroll must not repaint the conversation. */
 let painted = 0;
-function Page({ open = "chat", sent = "0", note }: { open?: string; sent?: string; note?: string }) {
+type PageProps = {
+  open?: string;
+  sent?: string;
+  note?: string;
+  queueList?: HTMLElement | null;
+  rowRef?: (row: HTMLDivElement | null) => void;
+};
+function Page({ open = "chat", sent = "0", note, queueList, rowRef }: PageProps) {
   painted += 1;
   return (
-    <FollowThread className="thread" open={open} sent={sent} note={note}>
-      <div data-testid="content" />
+    <FollowThread className="thread" open={open} sent={sent} note={note} queueList={queueList}>
+      <div ref={rowRef} data-testid="content" />
     </FollowThread>
   );
 }
@@ -182,7 +189,7 @@ function setup(start = 1000) {
   };
   // The reader sends a message, or steers a note (`note`); a note a round has
   // read is the same call with it left out.
-  const show = async (next: { open?: string; sent?: string; note?: string }, ms = 80) => {
+  const show = async (next: PageProps, ms = 80) => {
     view.rerender(<Page {...next} />);
     await settle(ms);
   };
@@ -194,12 +201,14 @@ function setup(start = 1000) {
     fire,
     userScrollsTo,
     boxGrowsTo,
+    resizeBox: (next: number) => { shown = next; act(() => fire(box)); },
     wheelUp,
     wheelOn,
     nested,
     dragTo,
     pointerDown,
     show,
+    commit: (next: PageProps) => view.rerender(<Page {...next} />),
     end,
     openChat,
     queryByTitle: view.queryByTitle,
@@ -210,6 +219,24 @@ function setup(start = 1000) {
 }
 
 describe("following the end of the thread", () => {
+  test("a layout clamp during replacement is restored before the spring's first frame", async () => {
+    const { box, grow, commit, wheelUp, userScrollsTo } = setup();
+    await grow(0);
+    const top = box.scrollTop;
+    // The row ref runs after DOM mutation and before the parent layout phase.
+    const clamp = (row: HTMLDivElement | null) => {
+      if (row) box.scrollTop -= 154;
+    };
+    commit({ note: "one", rowRef: clamp });
+    expect(box.scrollTop).toBe(top);
+    commit({ rowRef: row => { if (row) box.scrollTop -= 22; } });
+    expect(box.scrollTop).toBe(top);
+    await wheelUp();
+    await userScrollsTo(400);
+    commit({ rowRef: clamp });
+    expect(box.scrollTop).toBe(246);
+  });
+
   test("the first growth snaps to the end, later growth glides after it", async () => {
     const { box, grow, end } = setup();
     await grow(200); // the first growth takes the initial animation: instant
@@ -219,6 +246,49 @@ describe("following the end of the thread", () => {
     expect(box.scrollTop).toBeLessThan(end());
     await glide();
     expect(box.scrollTop).toBeCloseTo(end(), 0);
+  });
+
+  test("the spring's latest write keeps anchoring off before the next sample", async () => {
+    const { box, grow, end } = setup();
+    await grow(0);
+    await grow(900);
+    expect(end() - box.scrollTop).toBeGreaterThan(70);
+    act(() => { box.dispatchEvent(new Event("scroll")); });
+    expect(box.style.overflowAnchor).toBe("none");
+  });
+
+  test("a queue card wakes the spring even without content growth", async () => {
+    const { box, grow, fire, resizeBox, show, end } = setup();
+    await grow(0);
+    await glide();
+    const start = box.scrollTop;
+    resizeBox(280); // typing alone
+    await glide();
+    expect(box.scrollTop).toBe(start);
+    resizeBox(240);
+    const queueList = document.createElement("ul");
+    await show({ queueList });
+    act(() => fire(queueList));
+    await settle();
+    expect(box.scrollTop).toBeGreaterThan(start);
+    expect(box.scrollTop).toBeLessThan(end());
+    await glide();
+    expect(box.scrollTop).toBeCloseTo(end(), 0);
+  });
+
+  test("queuing while reading history leaves following off", async () => {
+    const { box, grow, fire, resizeBox, show, wheelUp, userScrollsTo } = setup();
+    await grow(0);
+    await wheelUp();
+    await userScrollsTo(400);
+    resizeBox(240);
+    const queueList = document.createElement("ul");
+    await show({ queueList });
+    act(() => fire(queueList));
+    await settle();
+    await grow(200);
+    await glide();
+    expect(box.scrollTop).toBe(400);
   });
 
   test("the thread hands its own height to the last turn", async () => {

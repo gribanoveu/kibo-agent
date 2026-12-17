@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-17 Keep the chat steady when sending a follow-up during a command and when the agent reads it
+- 2026-12-17 Queuing a message keeps the end of the running answer in view while the chat is following it
 - 2026-12-16 A rule or a skill opens in a sheet over the chat, as the catalog reads its cards: the file's text in Markdown at a step below the chat's size, its path under it, «Open file» for a rule's whole text in the viewer, and a note when the file is cut or did not parse; the switch stays in the list
 - 2026-12-16 Instruction files carry up to 32,000 characters to the model instead of 20,000 — 150 lines more at ~80 characters a line; the rest is still cut, and the model is told to read the file for it
 - 2026-12-16 The Files pane opens on «All files», first in the switcher, with «In this chat» to its right; with no folder open the chat's own files stay the default

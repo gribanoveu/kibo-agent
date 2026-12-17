@@ -1,6 +1,25 @@
-import { useEffect, useRef, type ReactNode } from "react";
-import { useFollowBottom } from "../hooks/useFollowBottom";
+import { Component, useEffect, useRef, type ReactNode } from "react";
+import { useFollowBottom, type FollowBottom } from "../hooks/useFollowBottom";
 import { ScrollToBottomButton } from "./ScrollToBottomButton";
+
+type ContentProps = { follow: FollowBottom; open: string | null; children: ReactNode };
+
+// A layout effect alone is too late to read the old position. WebKit can
+// lay out the thread between React removing a row and inserting its replacement.
+class ThreadContent extends Component<ContentProps, {}, number | null> {
+  getSnapshotBeforeUpdate(previous: ContentProps) {
+    if (previous.open !== this.props.open || previous.children === this.props.children) return null;
+    return this.props.follow.snapshotTop();
+  }
+
+  componentDidUpdate(_previous: ContentProps, _state: {}, top: number | null) {
+    if (top !== null) this.props.follow.restoreTop(top);
+  }
+
+  render() {
+    return <div ref={this.props.follow.contentRef} className="thread-content">{this.props.children}</div>;
+  }
+}
 
 /**
  * The thread of a chat: the scrolling box, what is in it, and the button back
@@ -25,6 +44,7 @@ export function FollowThread({
   open,
   sent,
   note,
+  queueList,
   children,
 }: {
   /** The box's classes, as the panel names them. */
@@ -37,10 +57,12 @@ export function FollowThread({
   sent: string | undefined;
   /** The note they steered that no round has read yet: follows it too. */
   note?: string;
+  /** Cards above the composer take space from the thread without growing its content. */
+  queueList?: HTMLElement | null;
   children: ReactNode;
 }) {
-  const follow = useFollowBottom();
-  const { scrollRef, contentRef, scrollToBottom } = follow;
+  const follow = useFollowBottom(queueList);
+  const { scrollRef, scrollToBottom } = follow;
   const seen = useRef<{ open: string | null; sent: string | undefined; note: string | undefined } | null>(null);
   useEffect(() => {
     const was = seen.current;
@@ -56,11 +78,7 @@ export function FollowThread({
   return (
     <>
       <div ref={scrollRef} className={className}>
-        {empty ?? (
-          <div ref={contentRef} className="thread-content">
-            {children}
-          </div>
-        )}
+        {empty ?? <ThreadContent follow={follow} open={open}>{children}</ThreadContent>}
       </div>
       <ScrollToBottomButton follow={follow} />
     </>

@@ -1,4 +1,4 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
 
 /** The library's own "at the end" zone: past it the button shows, so a pixel
@@ -25,6 +25,9 @@ export type FollowBottom = {
   scrollRef: (el: HTMLElement | null) => (() => void) | undefined;
   /** Goes on the one child that holds everything inside it. */
   contentRef: (el: HTMLElement | null) => void;
+  /** Keep the spring's starting point across a transcript update. */
+  snapshotTop: () => number | null;
+  restoreTop: (top: number) => void;
   /** Back to the end and following again: a send, the button. `instant` is for
    *  a chat being opened rather than read through. */
   scrollToBottom: (instant?: boolean) => void;
@@ -112,7 +115,7 @@ export type FollowBottom = {
  * conversation, and a scroll that changes nothing but the button must not
  * re-render it.
  */
-export function useFollowBottom(): FollowBottom {
+export function useFollowBottom(queueList?: HTMLElement | null): FollowBottom {
   const {
     scrollRef: stickRef,
     contentRef: stickContentRef,
@@ -192,6 +195,24 @@ export function useFollowBottom(): FollowBottom {
     if (!sampling.current) sampling.current = requestAnimationFrame(sample);
   }, [sample]);
 
+  // A queued card shrinks the viewport, often without a content resize to
+  // wake the spring. Follow that change only while still locked. Typing in
+  // the composer and reading older messages must leave the reader in place.
+  useEffect(() => {
+    if (!queueList) return;
+    let previous = 0;
+    const observer = new ResizeObserver(([entry]) => {
+      const height = entry.contentRect.height;
+      const grew = height > previous;
+      previous = height;
+      if (!grew || !state.isAtBottom) return;
+      void stick({ animation: "smooth", preserveScrollPosition: true, wait: true });
+      startSampling();
+    });
+    observer.observe(queueList);
+    return () => observer.disconnect();
+  }, [queueList, state, stick, startSampling]);
+
   const scrollRef = useCallback(
     (el: HTMLElement | null) => {
       if (!el) {
@@ -213,14 +234,25 @@ export function useFollowBottom(): FollowBottom {
       // its height from them. Not a percentage either: that needs a box pinned
       // to the thread's height, and a pinned box stops the growth this hook
       // follows. One write per resize of the box costs nothing.
+      let previousHeight = el.clientHeight;
       const measureSpace = () => {
         const style = getComputedStyle(el);
         const px = (value: string) => {
           const n = parseFloat(value);
           return Number.isFinite(n) ? n : 0;
         };
-        const height = el.clientHeight - px(style.paddingTop) - px(style.paddingBottom);
+        const viewport = el.clientHeight;
+        // Clearing a multiline draft grows the viewport before the spacer.
+        // WebKit can already have clamped the thread to this temporary end.
+        // Restore only the space the tail actually gained, before paint.
+        const clamped = viewport > previousHeight && state.isAtBottom &&
+          el.scrollHeight - viewport - el.scrollTop <= SLACK;
+        previousHeight = viewport;
+        const height = viewport - px(style.paddingTop) - px(style.paddingBottom);
         el.style.setProperty("--thread-space", `${Math.max(0, Math.round(height))}px`);
+        if (clamped && el.scrollHeight - viewport - el.scrollTop > SLACK) {
+          state.scrollTop = state.targetScrollTop;
+        }
       };
       const spaceObserver = new ResizeObserver(measureSpace);
       spaceObserver.observe(el);
@@ -277,8 +309,10 @@ export function useFollowBottom(): FollowBottom {
       const onScroll = () => {
         const top = el.scrollTop;
         const toEnd = el.scrollHeight - el.clientHeight - top;
-        const trailNow = ours(top);
-        const oursNow = toEnd <= SLACK || trailNow;
+        // A scroll can arrive before sample() records this frame's write.
+        // Missing that first step would enable anchoring and show the button
+        // for the rest of the glide.
+        const oursNow = toEnd <= SLACK || top === state.ignoreScrollToTop || ours(top);
         // A step back, and one nobody has accounted for: the browser moves the
         // box on its own (see the note on the hook), and a lone step of its is
         // not the reader's, while a second one in a row is.
@@ -382,5 +416,15 @@ export function useFollowBottom(): FollowBottom {
 
   const getAtBottom = useCallback(() => atBottom.current.value, []);
 
-  return { scrollRef, contentRef, scrollToBottom, subscribeAtBottom, getAtBottom };
+  const snapshotTop = () => state.isAtBottom ? box.current?.scrollTop ?? null : null;
+  const restoreTop = (top: number) => {
+    const el = box.current;
+    if (!el || !state.isAtBottom || el.scrollTop >= top - SLACK) return;
+    // Restore only the lost ground. Genuine shrinkage limits the position,
+    // and any new content below the old position is still for the spring.
+    const target = Math.min(top, el.scrollHeight - el.clientHeight);
+    if (target > el.scrollTop + SLACK) state.scrollTop = target;
+  };
+
+  return { scrollRef, contentRef, scrollToBottom, subscribeAtBottom, getAtBottom, snapshotTop, restoreTop };
 }
