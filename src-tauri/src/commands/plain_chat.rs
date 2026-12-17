@@ -241,7 +241,8 @@ pub async fn plain_chat_compact<R: Runtime>(
 /// The provider, and what a chat's request sends in front of the conversation.
 /// What the session spends is counted under `chat`, when there is one yet.
 fn chat_frame(clusters: &Clusters, role: ChatRole, kube: Option<&KubePin>, chat: Option<&str>) -> Result<(LlmSession, RequestFrame), UiError> {
-    let session = llm_session::resolve_for(None, chat).map_err(UiError::from)?;
+    // Chat mode lives under no folder, saved or not.
+    let session = llm_session::resolve_in(None, chat, Some(crate::domain::chat_record::NO_FOLDER)).map_err(UiError::from)?;
     let kube = kubeconfigs::setup(kube, clusters).map_err(UiError::from)?;
     let frame = context_compaction::chat_request_frame(role, &kube, &runbooks::merged(runbooks_store::own()),
         session.reply_language,
@@ -362,6 +363,10 @@ mod tests {
             ));
             assert!(compacted.expect("compacted").is_some());
             assert_eq!(crate::testing::chat_tokens("p8"), 46);
+            // The chat is not saved yet: Chat mode counts under no folder.
+            let folders = crate::infra::daily_metrics::read(&[crate::domain::metrics::Metric::FolderTokens]).unwrap();
+            let counted: Vec<_> = folders.iter().map(|r| (r.key.as_str(), r.value)).collect();
+            assert_eq!(counted, [("", 46)]);
         });
     }
 

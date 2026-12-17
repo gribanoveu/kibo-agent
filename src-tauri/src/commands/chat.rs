@@ -298,7 +298,10 @@ pub async fn chat_compact<R: Runtime>(
     // marker row — so it all happens off the loop, as `chat_context_usage`.
     tauri::async_runtime::spawn_blocking(move || {
         let workspace = state.chat_prompt_workspace(&chat_id)?;
-        let session = llm_session::resolve_for(None, Some(&chat_id)).map_err(UiError::from)?;
+        // The folder is known here even for an unsaved chat — a partial
+        // branch compacted before its first turn has no row to read it from.
+        let folder_key = workspace.as_ref().map(|p| p.display().to_string());
+        let session = llm_session::resolve_in(None, Some(&chat_id), folder_key.as_deref()).map_err(UiError::from)?;
         let (frame, system, tools) = next_request_frame(&app, &state, workspace, &messages, session.context_limit);
         let anchor = chat_anchor(&state, &chat_id);
         let current = crate::domain::request_marker::fingerprint(&system, &tools, &messages);
@@ -798,13 +801,21 @@ mod tests {
     fn a_compaction_counts_under_its_chat() {
         crate::testing::with_app_dir("chat-compact-spent", || {
             crate::testing::spending_provider("the earlier part", 40, 6);
+            let root = crate::infra::paths::canonicalize_plain(&temp_dir("chat-compact-spent-root")).unwrap();
+            let state = state();
+            state.set_workspace_for_test(root.clone());
             let app = tauri::test::mock_app();
-            app.manage(state());
+            app.manage(state);
             // Past the default window, so there is an older part to fold.
             let history = (0..40).map(|i| if i % 2 == 0 { LlmMessage::user(format!("question {i} {}", "x".repeat(20_000))) } else { LlmMessage::assistant(format!("answer {i}")) }).collect();
             let compacted = tauri::async_runtime::block_on(chat_compact(history, true, "t".into(), "c8".into(), app.handle().clone(), app.state()));
             assert!(compacted.expect("compacted").is_some());
             assert_eq!(crate::testing::chat_tokens("c8"), 46);
+            // The chat is not saved yet: the folder comes from the state,
+            // and the summary's tokens count under it too.
+            let folders = crate::infra::daily_metrics::read(&[crate::domain::metrics::Metric::FolderTokens]).unwrap();
+            let counted: Vec<_> = folders.iter().map(|r| (r.key.as_str(), r.value)).collect();
+            assert_eq!(counted, [(root.display().to_string().as_str(), 46)]);
         });
     }
 

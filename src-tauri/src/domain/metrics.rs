@@ -30,6 +30,9 @@ pub enum Metric {
     ModelCachedTokens,
     /// Prompt and completion together, keyed by the local hour, `00`–`23`.
     HourTokens,
+    /// Prompt and completion together, keyed by the folder the chat lives
+    /// in — `chat_record::NO_FOLDER` for Chat mode, as `Sessions`.
+    FolderTokens,
     /// Chats started, keyed by the folder — `chat_record::NO_FOLDER` for Chat mode.
     Sessions,
     /// Messages the user sent to start a turn.
@@ -56,7 +59,7 @@ pub enum Metric {
 }
 
 impl Metric {
-    pub const ALL: [Metric; 15] = [
+    pub const ALL: [Metric; 16] = [
         Metric::PromptTokens,
         Metric::CachedTokens,
         Metric::CompletionTokens,
@@ -64,6 +67,7 @@ impl Metric {
         Metric::ModelTokens,
         Metric::ModelCachedTokens,
         Metric::HourTokens,
+        Metric::FolderTokens,
         Metric::Sessions,
         Metric::Prompts,
         Metric::Rounds,
@@ -85,6 +89,7 @@ impl Metric {
             Metric::ModelTokens => "modelTokens",
             Metric::ModelCachedTokens => "modelCachedTokens",
             Metric::HourTokens => "hourTokens",
+            Metric::FolderTokens => "folderTokens",
             Metric::Sessions => "sessions",
             Metric::Prompts => "prompts",
             Metric::Rounds => "rounds",
@@ -150,7 +155,7 @@ mod tests {
         // Stored names are forever: a rename here would orphan every row.
         assert_eq!(
             Metric::ALL.map(Metric::as_str),
-            ["promptTokens", "cachedTokens", "completionTokens", "reasoningTokens", "modelTokens", "modelCachedTokens", "hourTokens", "sessions", "prompts", "rounds", "toolCalls", "toolErrors", "chatTokens", "subagentTokens", "appVersion"]
+            ["promptTokens", "cachedTokens", "completionTokens", "reasoningTokens", "modelTokens", "modelCachedTokens", "hourTokens", "folderTokens", "sessions", "prompts", "rounds", "toolCalls", "toolErrors", "chatTokens", "subagentTokens", "appVersion"]
         );
     }
 
