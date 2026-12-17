@@ -1296,7 +1296,7 @@ mod tests {
             // it too survives the turn boundary; a request with no usage keeps it.
             assert!(second.last_anchor().is_none());
             let costed = RequestRecord {
-                usage: Some(crate::domain::llm::ChatUsage { prompt_tokens: 500, completion_tokens: 2, total_tokens: 502, cached_tokens: 0 }),
+                usage: Some(crate::domain::llm::ChatUsage { prompt_tokens: 500, completion_tokens: 2, total_tokens: 502, cached_tokens: 0, reasoning_tokens: 0 }),
                 ..record("s3")
             };
             second.record(costed);
@@ -1331,7 +1331,7 @@ mod tests {
                 round: 1,
                 provider_id: "p".into(),
                 model: "m".into(),
-                usage: Some(ChatUsage { prompt_tokens: 500, completion_tokens: 0, total_tokens: 500, cached_tokens: 0 }),
+                usage: Some(ChatUsage { prompt_tokens: 500, completion_tokens: 0, total_tokens: 500, cached_tokens: 0, reasoning_tokens: 0 }),
                 fingerprint: RequestFingerprint { system: "s".into(), tools: "t".into(), messages: vec![] },
                 cause: None,
             };

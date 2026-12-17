@@ -20,8 +20,14 @@ pub enum Metric {
     /// The part of `PromptTokens` the provider read from its cache.
     CachedTokens,
     CompletionTokens,
+    /// The part of `CompletionTokens` the model spent thinking, when the
+    /// provider breaks it out. A breakdown of the output, never an addition.
+    ReasoningTokens,
     /// Prompt and completion together, keyed by the model that spent them.
     ModelTokens,
+    /// The part of `ModelTokens` the provider read from its cache, keyed by
+    /// the model — which models the prompt cache actually works for.
+    ModelCachedTokens,
     /// Prompt and completion together, keyed by the local hour, `00`–`23`.
     HourTokens,
     /// Chats started, keyed by the folder — `chat_record::NO_FOLDER` for Chat mode.
@@ -41,11 +47,13 @@ pub enum Metric {
 }
 
 impl Metric {
-    pub const ALL: [Metric; 10] = [
+    pub const ALL: [Metric; 12] = [
         Metric::PromptTokens,
         Metric::CachedTokens,
         Metric::CompletionTokens,
+        Metric::ReasoningTokens,
         Metric::ModelTokens,
+        Metric::ModelCachedTokens,
         Metric::HourTokens,
         Metric::Sessions,
         Metric::Prompts,
@@ -61,7 +69,9 @@ impl Metric {
             Metric::PromptTokens => "promptTokens",
             Metric::CachedTokens => "cachedTokens",
             Metric::CompletionTokens => "completionTokens",
+            Metric::ReasoningTokens => "reasoningTokens",
             Metric::ModelTokens => "modelTokens",
+            Metric::ModelCachedTokens => "modelCachedTokens",
             Metric::HourTokens => "hourTokens",
             Metric::Sessions => "sessions",
             Metric::Prompts => "prompts",
@@ -92,13 +102,16 @@ pub struct DailyMetric {
 pub type Count<'a> = (Metric, &'a str, u64);
 
 /// What one answer from `model`, arriving in local `hour` (`00`–`23`), adds.
-pub fn of_usage<'a>(model: &'a str, hour: &'a str, usage: &ChatUsage) -> [Count<'a>; 5] {
+pub fn of_usage<'a>(model: &'a str, hour: &'a str, usage: &ChatUsage) -> [Count<'a>; 7] {
     let (prompt, completion) = (u64::from(usage.prompt_tokens), u64::from(usage.completion_tokens));
+    let cached = u64::from(usage.cached_tokens);
     [
         (Metric::PromptTokens, "", prompt),
-        (Metric::CachedTokens, "", u64::from(usage.cached_tokens)),
+        (Metric::CachedTokens, "", cached),
         (Metric::CompletionTokens, "", completion),
+        (Metric::ReasoningTokens, "", u64::from(usage.reasoning_tokens)),
         (Metric::ModelTokens, model, prompt + completion),
+        (Metric::ModelCachedTokens, model, cached),
         (Metric::HourTokens, hour, prompt + completion),
     ]
 }
@@ -116,20 +129,22 @@ mod tests {
         // Stored names are forever: a rename here would orphan every row.
         assert_eq!(
             Metric::ALL.map(Metric::as_str),
-            ["promptTokens", "cachedTokens", "completionTokens", "modelTokens", "hourTokens", "sessions", "prompts", "toolCalls", "chatTokens", "subagentTokens"]
+            ["promptTokens", "cachedTokens", "completionTokens", "reasoningTokens", "modelTokens", "modelCachedTokens", "hourTokens", "sessions", "prompts", "toolCalls", "chatTokens", "subagentTokens"]
         );
     }
 
     #[test]
     fn a_round_adds_each_part_of_its_usage_to_its_own_counter() {
-        let usage = ChatUsage { prompt_tokens: 1000, completion_tokens: 50, total_tokens: 1050, cached_tokens: 800 };
+        let usage = ChatUsage { prompt_tokens: 1000, completion_tokens: 50, total_tokens: 1050, cached_tokens: 800, reasoning_tokens: 30 };
         assert_eq!(
             of_usage("qwen", "14", &usage),
             [
                 (Metric::PromptTokens, "", 1000),
                 (Metric::CachedTokens, "", 800),
                 (Metric::CompletionTokens, "", 50),
+                (Metric::ReasoningTokens, "", 30),
                 (Metric::ModelTokens, "qwen", 1050),
+                (Metric::ModelCachedTokens, "qwen", 800),
                 (Metric::HourTokens, "14", 1050),
             ]
         );

@@ -515,7 +515,7 @@ fn a_helper_run_is_recorded_with_its_steps_answer_and_tokens() {
                 vec![vec![("g1", "grep", r#"{"pattern":"#)], vec![("g1", "grep", r#"{"pattern":"X"}"#)]],
                 ChatStreamResult {
                     tool_calls: vec![wants("g1", "grep", r#"{"pattern":"X"}"#)],
-                    usage: Some(ChatUsage { prompt_tokens: 1000, completion_tokens: 40, total_tokens: 1040, cached_tokens: 600 }),
+                    usage: Some(ChatUsage { prompt_tokens: 1000, completion_tokens: 40, total_tokens: 1040, cached_tokens: 600, reasoning_tokens: 0 }),
                     ..Default::default()
                 },
             ),
@@ -523,7 +523,7 @@ fn a_helper_run_is_recorded_with_its_steps_answer_and_tokens() {
                 "хм хм",
                 ChatStreamResult {
                     text: "X is in a.rs:1".into(),
-                    usage: Some(ChatUsage { prompt_tokens: 1500, completion_tokens: 20, total_tokens: 1520, cached_tokens: 1000 }),
+                    usage: Some(ChatUsage { prompt_tokens: 1500, completion_tokens: 20, total_tokens: 1520, cached_tokens: 1000, reasoning_tokens: 0 }),
                     ..Default::default()
                 },
             ),
@@ -583,7 +583,7 @@ fn a_helpers_spend_is_counted_under_its_chat() {
                 asks(vec![wants("e1", "explore", r#"{"task":"where is X"}"#)]),
                 Step::Reply(ChatStreamResult {
                     text: "X is in a.rs:1".into(),
-                    usage: Some(ChatUsage { prompt_tokens: 1500, completion_tokens: 20, total_tokens: 1520, cached_tokens: 1000 }),
+                    usage: Some(ChatUsage { prompt_tokens: 1500, completion_tokens: 20, total_tokens: 1520, cached_tokens: 1000, reasoning_tokens: 0 }),
                     ..Default::default()
                 }),
                 text("done"),

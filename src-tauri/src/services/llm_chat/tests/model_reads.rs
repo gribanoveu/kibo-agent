@@ -89,6 +89,7 @@ fn usage_is_reported_for_the_round_that_produced_it() {
                 completion_tokens: 7,
                 total_tokens: 107,
                 cached_tokens: 90,
+                reasoning_tokens: 0,
             }),
             ..Default::default()
         })],

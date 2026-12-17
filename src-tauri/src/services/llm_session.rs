@@ -823,7 +823,7 @@ mod tests {
     #[test]
     fn every_answer_through_a_session_counts_for_today() {
         with_app_dir("session-counted", || {
-            let usage = ChatUsage { prompt_tokens: 100, completion_tokens: 7, total_tokens: 107, cached_tokens: 90 };
+            let usage = ChatUsage { prompt_tokens: 100, completion_tokens: 7, total_tokens: 107, cached_tokens: 90, reasoning_tokens: 0 };
             let counted = Counted(Arc::new(Spends(usage)), "qwen".into(), Some("c1".into()));
             let request = || ChatRequest { model: "m".into(), messages: Vec::new(), tools: Vec::new() };
 

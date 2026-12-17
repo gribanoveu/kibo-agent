@@ -561,6 +561,7 @@ fn a_run_costs_its_own_requests_and_its_helpers() {
             completion_tokens: completion,
             total_tokens: prompt + completion,
             cached_tokens: cached,
+            reasoning_tokens: 0,
         }, cause: None },
     };
     let helper = AgentInfo {

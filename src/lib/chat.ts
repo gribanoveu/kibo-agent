@@ -62,6 +62,8 @@ export type ChatUsage = {
   totalTokens: number;
   /** Of `promptTokens`, what the provider read from its prompt cache. */
   cachedTokens?: number;
+  /** Of `completionTokens`, what the model spent thinking — a breakdown, never an addition. */
+  reasoningTokens?: number;
 };
 
 /** Why the shared prefix was paid for again, as far as the backend's

@@ -243,7 +243,7 @@ mod tests {
             round: 1,
             provider_id: "p".into(),
             model: "m".into(),
-            usage: Some(ChatUsage { prompt_tokens: prompt, completion_tokens: 2, total_tokens: prompt + 2, cached_tokens: 0 }),
+            usage: Some(ChatUsage { prompt_tokens: prompt, completion_tokens: 2, total_tokens: prompt + 2, cached_tokens: 0, reasoning_tokens: 0 }),
             fingerprint: fp("s", "t", &["a", "b"]),
             cause: None,
         }

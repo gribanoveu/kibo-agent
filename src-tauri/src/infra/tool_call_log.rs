@@ -456,7 +456,7 @@ mod tests {
                 round: 2,
                 provider_id: "p".into(),
                 model: "m".into(),
-                usage: Some(crate::domain::llm::ChatUsage { prompt_tokens: 1000, completion_tokens: 5, total_tokens: 1005, cached_tokens: 900 }),
+                usage: Some(crate::domain::llm::ChatUsage { prompt_tokens: 1000, completion_tokens: 5, total_tokens: 1005, cached_tokens: 900, reasoning_tokens: 0 }),
                 fingerprint: crate::domain::request_marker::RequestFingerprint {
                     system: "s".into(),
                     tools: "t".into(),
@@ -558,7 +558,7 @@ mod tests {
                 round: 1,
                 provider_id: "p".into(),
                 model: "m".into(),
-                usage: prompt.map(|p| crate::domain::llm::ChatUsage { prompt_tokens: p, completion_tokens: 2, total_tokens: p + 2, cached_tokens: 0 }),
+                usage: prompt.map(|p| crate::domain::llm::ChatUsage { prompt_tokens: p, completion_tokens: 2, total_tokens: p + 2, cached_tokens: 0, reasoning_tokens: 0 }),
                 fingerprint: crate::domain::request_marker::RequestFingerprint { system: "s".into(), tools: "t".into(), messages: vec!["a".into(), "b".into()] },
                 cause: None,
             };
