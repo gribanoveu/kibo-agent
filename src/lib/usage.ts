@@ -100,6 +100,19 @@ export function usageReport(rows: DailyMetric[], range: UsageRange, today: Date,
 /** How far back the heatmap reaches: half a year, enough columns to fill the card at a small cell. */
 export const HEATMAP_WEEKS = 26;
 
+/** A share as a whole percent; a share too small to round to one reads
+    "<1%" rather than a misleading zero, and nothing over nothing is 0%. */
+export const percent = (part: number, whole: number) => {
+  if (!whole) return "0%";
+  const rounded = Math.round((part / whole) * 100);
+  return rounded === 0 && part > 0 ? "<1%" : `${rounded}%`;
+};
+
+/** The bar fill's width — numeric, unlike `percent`'s text: the share of
+    the leader, a non-zero share never below a visible 1% sliver. */
+export const barWidth = (part: number, leader: number) =>
+  `${leader ? Math.max((part / leader) * 100, part > 0 ? 1 : 0) : 0}%`;
+
 export interface UsageDay {
   day: string;
   /** Sent and received; `cached` is part of it. */

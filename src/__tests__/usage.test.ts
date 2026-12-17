@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { HEATMAP_WEEKS, tokensToday, usageHeatmap, usageReport, usageStats, type DailyMetric } from "../lib/usage";
+import { HEATMAP_WEEKS, barWidth, percent, tokensToday, usageHeatmap, usageReport, usageStats, type DailyMetric } from "../lib/usage";
 
 // The usage pane's arithmetic: the weeks the heatmap draws and how
 // dark each day is, and the figures for the range picked under it.
@@ -172,6 +172,28 @@ describe("usageStats", () => {
     expect(stats.topFolders).toEqual([{ key: "/work/kibo", value: 700 }, { key: "", value: 300 }]);
     // A breakdown of the output is not tokens of the day on top of it.
     expect(stats.total).toBe(0);
+  });
+});
+
+describe("percent", () => {
+  /// A share too small to round to one percent reads "<1%", not a
+  /// misleading zero; nothing over nothing is plain zero.
+  test("whole percents, a tiny share reads <1%, nothing is 0%", () => {
+    expect(percent(50, 100)).toBe("50%");
+    expect(percent(2, 3)).toBe("67%");
+    expect(percent(1, 1000)).toBe("<1%");
+    expect(percent(0, 100)).toBe("0%");
+    expect(percent(5, 0)).toBe("0%");
+    expect(percent(100, 100)).toBe("100%");
+  });
+
+  /// The fill's width is numeric — "<1%" is not a CSS width — and a
+  /// non-zero share keeps a visible sliver against the track.
+  test("a numeric width, a tiny share keeps a 1% sliver, zero stays empty", () => {
+    expect(barWidth(50, 100)).toBe("50%");
+    expect(barWidth(1, 1000)).toBe("1%");
+    expect(barWidth(0, 100)).toBe("0%");
+    expect(barWidth(5, 0)).toBe("0%");
   });
 });
 

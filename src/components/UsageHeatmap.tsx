@@ -3,6 +3,8 @@ import { useUsage } from "../hooks/useUsage";
 import {
   HEATMAP_WEEKS,
   TOP_MODELS,
+  barWidth,
+  percent,
   shortDay,
   usageHeatmap,
   usageReport,
@@ -24,7 +26,6 @@ const RANGES: { value: UsageRange; label: MessageKey }[] = [
 const WEEKDAYS = ["ui.usage.weekday.mon", "", "ui.usage.weekday.wed", "", "ui.usage.weekday.fri", "", ""];
 
 const days = (n: number) => t("ui.usage.days" as PluralBase, { count: n });
-const percent = (part: number, whole: number) => `${whole ? Math.round((part / whole) * 100) : 0}%`;
 const ratio = (part: number, whole: number) => (whole ? (part / whole).toFixed(1) : "0");
 
 /** A folder by its last segment; Chat mode's chats have none. */
@@ -65,10 +66,11 @@ function Card({ title, aside, children }: { title: string; aside?: string; child
   );
 }
 
-/** The leaders of one counter, each with its share of the whole as a bar,
-    and an optional small note under the name — a model's cache share, a
-    tool's error share. */
-function Ranking({ items, name, figure, note }: { items: Ranked[]; name: (key: string) => string; figure: (item: Ranked, total: number) => string; note?: (item: Ranked) => string | null }) {
+/** The leaders of one counter, each with its share of the leader as a fill
+    in a faint track under the row, and an optional small note under the
+    name — a model's cache share, a tool's error share. `bars={false}` for a
+    list that decodes a chart above it: the chart is the picture already. */
+function Ranking({ items, name, figure, note, bars = true }: { items: Ranked[]; name: (key: string) => string; figure: (item: Ranked, total: number) => ReactNode; note?: (item: Ranked) => string | null; bars?: boolean }) {
   const total = items.reduce((sum, i) => sum + i.value, 0);
   if (!items.length) return <p className="usage-none">{t("ui.usage.nothing")}</p>;
   return (
@@ -82,7 +84,11 @@ function Ranking({ items, name, figure, note }: { items: Ranked[]; name: (key: s
               <b>{figure(item, total)}</b>
             </div>
             {aside && <em className="usage-ranking-note">{aside}</em>}
-            <i style={{ width: percent(item.value, items[0].value) }} />
+            {bars && (
+              <i className="usage-ranking-bar">
+                <span style={{ width: barWidth(item.value, items[0].value) }} />
+              </i>
+            )}
           </li>
         );
       })}
@@ -237,7 +243,11 @@ export function UsagePane() {
           <Ranking
             items={stats.topModels}
             name={(key) => key}
-            figure={(m, total) => `${formatTokens(m.value)} · ${percent(m.value, total)}`}
+            figure={(m, total) => (
+              <>
+                {formatTokens(m.value)} <em>· {percent(m.value, total)}</em>
+              </>
+            )}
             note={(m) => {
               const cached = stats.modelCached.find(({ key }) => key === m.key)?.value ?? 0;
               return cached > 0 ? t("ui.usage.models.cache", { percent: percent(cached, m.value) }) : null;
@@ -267,13 +277,24 @@ export function UsagePane() {
               <span className="usage-peak-label">{t("ui.usage.peak.top")}</span>
               <Ranking
                 items={stats.topHours}
+                bars={false}
                 name={(key) => `${hourLabel(Number(key))}–${hourLabel((Number(key) + 1) % 24)}`}
-                figure={(h) => `${formatTokens(h.value)} · ${percent(h.value, stats.total)}`}
+                figure={(h) => (
+                  <>
+                    {formatTokens(h.value)} <em>· {percent(h.value, stats.total)}</em>
+                  </>
+                )}
               />
               <span className="usage-peak-label">{t("ui.usage.peak.weekday")}</span>
-              <p className="usage-peak-weekday">
-                {weekdayName} · {percent(stats.weekdays[weekdayPeak], stats.total)}
-              </p>
+              <div className="usage-peak-weekday">
+                <div>
+                  <span>{weekdayName}</span>
+                  <b>{percent(stats.weekdays[weekdayPeak], stats.total)}</b>
+                </div>
+                <i className="usage-ranking-bar">
+                  <span style={{ width: barWidth(stats.weekdays[weekdayPeak], stats.total) }} />
+                </i>
+              </div>
             </div>
           )}
         </Card>
@@ -297,7 +318,11 @@ export function UsagePane() {
       </div>
 
       <Card title={t("ui.usage.folders")}>
-        <Ranking items={stats.topFolders} name={projectName} figure={(f, total) => `${formatTokens(f.value)} · ${percent(f.value, total)}`} />
+        <Ranking items={stats.topFolders} name={projectName} figure={(f, total) => (
+          <>
+            {formatTokens(f.value)} <em>· {percent(f.value, total)}</em>
+          </>
+        )} />
       </Card>
 
       <p className="usage-note">
