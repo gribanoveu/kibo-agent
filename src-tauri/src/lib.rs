@@ -454,6 +454,7 @@ pub fn run() {
             commands::settings::llm_models_probe,
             commands::settings::provider_balance,
             commands::skills::skills_list,
+            commands::skills::skill_read,
             commands::catalog::catalog_list,
             commands::catalog::catalog_install,
             commands::catalog::catalog_remove,

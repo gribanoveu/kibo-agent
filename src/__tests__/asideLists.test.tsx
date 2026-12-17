@@ -18,6 +18,8 @@ mock.module("@tauri-apps/api/core", () => ({
     calls.push(command);
     if (command === "skills_list") return Promise.resolve(structuredClone(disk));
     if (command === "rules_list") return Promise.resolve(structuredClone(ruleFiles));
+    if (command === "skill_read") return Promise.resolve("Run the checks.\nShip on Friday.");
+    if (command === "workspace_list") return Promise.resolve({ entries: [], more: 0 });
     if (command === "rules_set_enabled") {
       const { path, enabled } = args as unknown as { path: string; enabled: boolean };
       ruleFiles = ruleFiles.map((r) => (r.path === path ? { ...r, enabled } : r));
@@ -39,6 +41,13 @@ mock.module("@tauri-apps/api/core", () => ({
   transformCallback: (callback: unknown) => callback,
 }));
 
+// The panes' hooks subscribe to the backend's signals (processes, agents);
+// nothing emits here, and the subscription must not reach the real event
+// plugin — its unlisten would fail on the mocked core at cleanup.
+mock.module("@tauri-apps/api/event", () => ({
+  listen: async () => () => {},
+}));
+
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
 afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
@@ -47,6 +56,8 @@ afterAll(() => {
 const { useSkills } = await import("../hooks/useSkills");
 const { useRules } = await import("../hooks/useRules");
 const { RulesList, SkillsList, folderOf } = await import("../components/panes");
+const { RuleSheet } = await import("../components/RuleSheet");
+const { SkillSheet } = await import("../components/SkillSheet");
 const { AsidePanel } = await import("../components/AsidePanel");
 const { ContextDetails } = await import("../components/ContextMeter");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
@@ -241,7 +252,7 @@ describe("the side panel", () => {
   });
 
   // The window moves the dock when asked, so each step here is a rerender on the tab it asked for.
-  test("a pane Overview led to goes back to it instead of closing, and only then", () => {
+  test("a pane Overview led to goes back to it instead of closing, and only then", async () => {
     const opened: string[] = [];
     let closed = 0;
     const base = ctx(true);
@@ -256,22 +267,26 @@ describe("the side panel", () => {
     const panel = (tab: "overview" | "rules" | "files") => <AsidePanel tab={tab} dock="right" ctx={panes} onClose={() => closed++} />;
 
     const { rerender } = render(panel("overview"));
+    await settle();
     fireEvent.click(screen.getByRole("button", { name: "Instructions and rules" }));
     expect(opened).toEqual(["rules"]);
 
     rerender(panel("rules"));
+    await settle();
     expect(screen.queryByTitle("Close panel")).toBeNull();
     fireEvent.click(screen.getByTitle("Back to Overview"));
     expect(opened).toEqual(["rules", "overview"]);
     expect(closed).toBe(0);
 
     rerender(panel("overview"));
+    await settle();
     rerender(panel("rules"));
+    await settle();
     expect(screen.queryByTitle("Back to Overview")).toBeNull();
     expect(screen.getByTitle("Close panel")).toBeTruthy();
   });
 
-  test("leaving a pane for another forgets that Overview led to it", () => {
+  test("leaving a pane for another forgets that Overview led to it", async () => {
     const base = ctx(true);
     const panes = {
       ...base,
@@ -280,10 +295,13 @@ describe("the side panel", () => {
     const panel = (tab: "overview" | "rules" | "files") => <AsidePanel tab={tab} dock="right" ctx={panes} onClose={() => {}} />;
 
     const { rerender } = render(panel("overview"));
+    await settle();
     fireEvent.click(screen.getByRole("button", { name: "Instructions and rules" }));
     rerender(panel("rules"));
+    await settle();
     rerender(panel("files"));
     rerender(panel("rules"));
+    await settle();
     expect(screen.getByTitle("Close panel")).toBeTruthy();
   });
 
@@ -461,5 +479,75 @@ describe("the rules tab", () => {
   test("a folder without them says which files count", () => {
     panel([]);
     expect(screen.getByText(/No AGENTS\.md or CLAUDE\.md/)).toBeTruthy();
+  });
+
+  test("with a sheet to open, a row opens it by path instead of expanding", () => {
+    const opened: string[] = [];
+    render(
+      <RulesList rules={[rule("AGENTS.md")]} error={null} onToggle={() => {}} onOpen={(path) => opened.push(path)} />,
+    );
+    fireEvent.click(screen.getByText("AGENTS.md"));
+    expect(opened).toEqual(["/repo/AGENTS.md"]);
+    expect(screen.queryByText(/Run the tests\./)).toBeNull();
+  });
+});
+
+describe("the skills tab's sheet", () => {
+  test("with a sheet to open, a row opens it by path instead of expanding", () => {
+    const opened: string[] = [];
+    const { container } = render(
+      <SkillsList
+        view={{ dir: "/home/.kibo/skills", skills: [skill("release")], sources: [] }}
+        error={null}
+        onToggle={() => {}}
+        onOpen={(path) => opened.push(path)}
+      />,
+    );
+    fireEvent.click(screen.getByText("release"));
+    expect(opened).toEqual(["/home/.kibo/skills/release"]);
+    // The row's subtitle stays; the inline detail is what the sheet replaces.
+    expect(container.querySelector(".item-detail")).toBeNull();
+  });
+
+  test("the sheet reads the skill's text, and a broken one says why", async () => {
+    let closed = 0;
+    const { unmount } = render(
+      <SkillSheet skill={skill("release")} workspace="/repo" onClose={() => closed++} />,
+    );
+    expect(screen.getByText("Reading the skill…")).toBeTruthy();
+    await settle();
+    expect(screen.getByText(/Run the checks\./)).toBeTruthy();
+    expect(screen.getByText("/home/.kibo/skills/release")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close panel" }));
+    expect(closed).toBe(1);
+    unmount();
+
+    render(<SkillSheet skill={skill("broken", false, { error: "SKILL.md is missing YAML frontmatter" })} workspace="/repo" onClose={() => {}} />);
+    expect(screen.getByText("SKILL.md is missing YAML frontmatter")).toBeTruthy();
+    expect(screen.queryByText("Reading the skill…")).toBeNull();
+  });
+});
+
+describe("the rule sheet", () => {
+  test("reads the file, says the cut, and opens the whole file", () => {
+    let closed = 0;
+    const opened: string[] = [];
+    render(
+      <RuleSheet rule={rule("AGENTS.md", { truncated: true })} onClose={() => closed++} onOpenFile={(path) => opened.push(path)} />,
+    );
+    expect(screen.getByText(/Run the tests\./)).toBeTruthy();
+    expect(screen.getByText(/Only the start of this file goes to the model/)).toBeTruthy();
+    expect(screen.getByText("/repo/AGENTS.md")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open file" }));
+    expect(opened).toEqual(["/repo/AGENTS.md"]);
+    fireEvent.click(screen.getByRole("button", { name: "Close panel" }));
+    expect(closed).toBe(1);
+  });
+
+  test("a file that cannot be sent says why instead of its text", () => {
+    render(<RuleSheet rule={rule("AGENTS.md", { error: "links outside the open folder", content: "" })} onClose={() => {}} />);
+    expect(screen.getByText("links outside the open folder")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Open file" })).toBeNull();
   });
 });

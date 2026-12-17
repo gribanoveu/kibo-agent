@@ -665,13 +665,18 @@ mod tests {
         assert_eq!(memory_block(&rules[..1]), None);
     }
 
-    /// Without the note the model takes the first 20 000 characters for the
+    /// Without the note the model takes the first [`MAX_RULE_CHARS`] for the
     /// whole file, and the rules below the cut for rules that do not exist.
     #[test]
     fn a_cut_file_says_where_and_how_to_read_the_rest() {
-        let long = "x".repeat(crate::domain::project_rules::MAX_RULE_CHARS + 1);
+        let limit = crate::domain::project_rules::MAX_RULE_CHARS;
+        let long = "x".repeat(limit + 1);
         let text = rules_block(&[RuleFile::new("AGENTS.md", &long)]).unwrap();
-        assert!(text.ends_with("[cut here at 20000 characters — read AGENTS.md for the rest]"), "{}", &text[text.len() - 80..]);
+        assert!(
+            text.ends_with(&format!("[cut here at {limit} characters — read AGENTS.md for the rest]")),
+            "{}",
+            &text[text.len() - 80..]
+        );
     }
 
     #[test]

@@ -110,6 +110,9 @@ describe("touchedFiles", () => {
 });
 
 describe("FilesPanel", () => {
+  // The pane opens on the folder's tree; these tests are the chat's own view.
+  const chatView = () => fireEvent.click(screen.getByRole("tab", { name: /In this chat/ }));
+
   test("a row per file: name, folder, what was done, lines", () => {
     render(
       <FilesPanel
@@ -123,6 +126,7 @@ describe("FilesPanel", () => {
         onOpenFile={() => {}}
       />,
     );
+    chatView();
     const row = screen.getByTitle("src/main/Tax.java");
     expect(row.textContent).toBe("Tax.javasrc/main" + "readedited" + "+4−1");
     expect(screen.getByText("2")).toBeTruthy();
@@ -132,6 +136,7 @@ describe("FilesPanel", () => {
 
   test("before the agent touches anything it says what will be here", () => {
     render(<FilesPanel active={false} workspace="/repo" blocks={[]} onOpenFile={() => {}} />);
+    chatView();
     expect(screen.getByText(/Files the agent reads or changes/)).toBeTruthy();
   });
 
@@ -145,6 +150,7 @@ describe("FilesPanel", () => {
         onOpenFile={(target, pin) => opened.push({ ...target, pin })}
       />,
     );
+    chatView();
     fireEvent.click(screen.getByTitle("src/main/Tax.java"));
     fireEvent.doubleClick(screen.getByTitle("src/main/Tax.java"));
     expect(opened).toEqual([
@@ -163,6 +169,7 @@ describe("FilesPanel", () => {
         onOpenFile={() => {}}
       />,
     );
+    chatView();
     expect(screen.getByTitle("b.ts").getAttribute("aria-current")).toBe("true");
     expect(screen.getByTitle("a.ts").getAttribute("aria-current")).toBeNull();
   });

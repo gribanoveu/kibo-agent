@@ -261,6 +261,29 @@ describe("the MCP tab", () => {
     expect(rows.map((r) => r.classList.contains("dim"))).toEqual([false, false, true, true]);
   });
 
+  test("a long list is narrowed by the search, Escape gives it back, and a short list has no field", () => {
+    const entry = (name: string) =>
+      ({ name, command: `npx ${name}`, enabled: true, error: null, warning: null, state: { state: "notStarted" } }) as const;
+    const { container, unmount } = panel({
+      ...disk,
+      servers: ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta"].map(entry),
+    });
+    const box = screen.getByRole("textbox", { name: "Search the list" });
+    fireEvent.change(box, { target: { value: "alph" } });
+    expect(screen.getByText("alpha")).toBeTruthy();
+    expect(screen.queryByText("beta")).toBeNull();
+
+    fireEvent.change(box, { target: { value: "nowhere" } });
+    expect(screen.getByText("Nothing found.")).toBeTruthy();
+
+    fireEvent.keyDown(box, { code: "Escape", key: "Escape" });
+    expect(container.querySelectorAll(".item")).toHaveLength(7);
+    unmount();
+
+    panel(disk);
+    expect(screen.queryByRole("textbox", { name: "Search the list" })).toBeNull();
+  });
+
   test("a switched-on server says what its process is doing", () => {
     const server = disk.servers[0];
     panel({
@@ -275,8 +298,9 @@ describe("the MCP tab", () => {
         { ...server, name: "off", enabled: false, state: { state: "failed", error: "stale" } },
       ],
     });
-    expect(screen.getByText("3 tools")).toBeTruthy();
-    expect(screen.getByText("1 tool")).toBeTruthy();
+    // The count stands as a bare number; the whole label is the dot's name.
+    expect(screen.getByRole("img", { name: "3 tools" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "1 tool" })).toBeTruthy();
     expect(screen.getByText("Open this row to start it and see its tools")).toBeTruthy();
     expect(screen.getByText("starting")).toBeTruthy();
     expect(screen.getByText("exited")).toBeTruthy();
@@ -349,7 +373,9 @@ describe("the MCP tab", () => {
       ...disk,
       servers: [{ ...github, state: { ...github.state, tools: [{ ...tools[0], exposure: "hidden" }, { ...tools[1], exposure: "deferred" }, tools[2]] } }],
     });
-    expect(screen.getByText("3 tools · 1 hidden")).toBeTruthy();
+    // The hidden count stays in the dot's label: the row shows the bare 3.
+    expect(screen.getByRole("img", { name: "3 tools · 1 hidden" })).toBeTruthy();
+    expect(screen.getByText("3")).toBeTruthy();
     fireEvent.click(screen.getByText("npx -y server-github"));
     expect(screen.getByText("search_code · via search")).toBeTruthy();
     const hidden = screen.getByLabelText("create_issue: hidden from the model");
