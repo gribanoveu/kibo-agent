@@ -181,8 +181,8 @@ export interface Ranked {
 const TOP = 3;
 /** Projects and tools: the cards beside each other, a longer list each. */
 const TOP_LISTED = 9;
-/** The models card: the five biggest spenders of the range. */
-export const TOP_MODELS = 5;
+/** The models card: the eight biggest spenders of the range. */
+export const TOP_MODELS = 8;
 
 const parse = (day: string) => {
   const [y, m, d] = day.split("-").map(Number);

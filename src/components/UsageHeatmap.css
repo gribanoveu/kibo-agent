@@ -240,13 +240,11 @@
   padding-top: 10px;
   border-top: 1px solid var(--border-soft);
 }
-.usage-peak-label {
-  font-size: var(--fs-2xs);
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
-  color: var(--text-box-hint);
-}
 /* The weekday fact, drawn as one ranking row but without the list's gap. */
+.usage-peak-weekday {
+  /* A breath above it: the hours list ends, then the weekday stands apart. */
+  margin-top: 4px;
+}
 .usage-peak-weekday > div {
   display: flex;
   justify-content: space-between;
@@ -265,6 +263,13 @@
   font-weight: 600;
   color: var(--text);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* The calendar marks the weekday row — no heading text above it. */
+.usage-peak-weekday-icon {
+  vertical-align: -1px;
+  margin-right: 5px;
+  color: var(--text-faint);
 }
 
 .usage-ranking {
@@ -292,6 +297,9 @@
   font-weight: 600;
   color: var(--text);
   font-variant-numeric: tabular-nums;
+  /* The figure is one unit — "5.7M · <1%" must not break over two lines;
+     the name gives way with its ellipsis instead. */
+  white-space: nowrap;
 }
 /* Share of the leader, as a fill in a faint track under the row: a small
    share reads against the track, not as a floating sliver. */

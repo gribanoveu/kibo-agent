@@ -1,4 +1,5 @@
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { CalendarDays } from "lucide-react";
 import { useUsage } from "../hooks/useUsage";
 import {
   HEATMAP_WEEKS,
@@ -274,7 +275,6 @@ export function UsagePane() {
           </div>
           {stats.total > 0 && (
             <div className="usage-peak-facts">
-              <span className="usage-peak-label">{t("ui.usage.peak.top")}</span>
               <Ranking
                 items={stats.topHours}
                 bars={false}
@@ -285,10 +285,17 @@ export function UsagePane() {
                   </>
                 )}
               />
-              <span className="usage-peak-label">{t("ui.usage.peak.weekday")}</span>
-              <div className="usage-peak-weekday">
+              <div
+                className="usage-peak-weekday"
+                role="img"
+                aria-label={`${t("ui.usage.peak.weekday")}: ${weekdayName}, ${percent(stats.weekdays[weekdayPeak], stats.total)}`}
+                title={t("ui.usage.peak.weekday")}
+              >
                 <div>
-                  <span>{weekdayName}</span>
+                  <span>
+                    <CalendarDays size={12} className="usage-peak-weekday-icon" aria-hidden />
+                    {weekdayName}
+                  </span>
                   <b>{percent(stats.weekdays[weekdayPeak], stats.total)}</b>
                 </div>
                 <i className="usage-ranking-bar">

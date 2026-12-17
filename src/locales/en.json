@@ -2987,7 +2987,6 @@
   "ui.usage.note": "Every request to the model counts — the chat's own and its helpers', titles, commit messages and summaries — by what the provider reports. A provider that reports nothing adds nothing.",
   "ui.usage.nothing": "Nothing yet",
   "ui.usage.peak": "Peak hours",
-  "ui.usage.peak.top": "Busiest hours",
   "ui.usage.peak.weekday": "Most active weekday",
   "ui.usage.per_day": "Tokens per day",
   "ui.usage.projects": "Projects",
