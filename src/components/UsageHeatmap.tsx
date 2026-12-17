@@ -2,6 +2,7 @@ import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useUsage } from "../hooks/useUsage";
 import {
   HEATMAP_WEEKS,
+  TOP_MODELS,
   shortDay,
   usageHeatmap,
   usageReport,
@@ -11,7 +12,7 @@ import {
   type UsageRange,
 } from "../lib/usage";
 import { formatTokens } from "./ChatPanel";
-import { t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
+import { t, useT, locale, type MessageKey, type PluralBase } from "../lib/i18n";
 import "./UsageHeatmap.css";
 
 const RANGES: { value: UsageRange; label: MessageKey }[] = [
@@ -104,6 +105,9 @@ export function UsagePane() {
   const map = useMemo(() => usageHeatmap(report.days, new Date()), [report]);
   const stats = useMemo(() => usageStats(report.days, range, new Date()), [report, range]);
   const peak = stats.hours.indexOf(Math.max(...stats.hours));
+  const weekdayPeak = stats.weekdays.indexOf(Math.max(...stats.weekdays));
+  // 1 Jan 2024 was a Monday — the anchor the weekday names are counted from.
+  const weekdayName = new Date(2024, 0, 1 + weekdayPeak).toLocaleString(locale(), { weekday: "long" });
 
   // Label, figure, the lines under it, and what hovering says beyond that.
   const tiles: { label: string; value: string; notes: string[]; tip?: string }[] = [
@@ -229,7 +233,7 @@ export function UsagePane() {
       </Card>
 
       <div className="usage-pair">
-        <Card title={t("ui.usage.models")}>
+        <Card title={t("ui.usage.models")} aside={t("ui.usage.models.top", { count: TOP_MODELS })}>
           <Ranking
             items={stats.topModels}
             name={(key) => key}
@@ -258,6 +262,20 @@ export function UsagePane() {
             <span>18</span>
             <span>24</span>
           </div>
+          {stats.total > 0 && (
+            <div className="usage-peak-facts">
+              <span className="usage-peak-label">{t("ui.usage.peak.top")}</span>
+              <Ranking
+                items={stats.topHours}
+                name={(key) => `${hourLabel(Number(key))}–${hourLabel((Number(key) + 1) % 24)}`}
+                figure={(h) => `${formatTokens(h.value)} · ${percent(h.value, stats.total)}`}
+              />
+              <span className="usage-peak-label">{t("ui.usage.peak.weekday")}</span>
+              <p className="usage-peak-weekday">
+                {weekdayName} · {percent(stats.weekdays[weekdayPeak], stats.total)}
+              </p>
+            </div>
+          )}
         </Card>
       </div>
 

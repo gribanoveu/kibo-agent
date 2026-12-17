@@ -95,6 +95,20 @@ describe("usageStats", () => {
     expect(usageStats([], "7", today).mostActive).toBeNull();
   });
 
+  /// Tokens per weekday of the range, Monday first — the peak card's
+  /// "most active weekday" is the busiest of these, not of one date.
+  test("weekdays sum the range's tokens, Monday first", () => {
+    const rows = [spent("2026-10-05", 100), spent("2026-10-06", 300), spent("2026-10-09", 50), spent("2026-10-02", 999)];
+    const stats = usageStats(rows, "7", today);
+    expect(stats.weekdays).toEqual([100, 300, 0, 0, 50, 0, 0]);
+  });
+
+  /// Fewer than three busy hours: the list holds only those, no empty ones.
+  test("a single busy hour is the whole top, without empty hours beside it", () => {
+    const stats = usageStats([row("2026-10-09", "hourTokens", 5, "07")], "7", today);
+    expect(stats.topHours).toEqual([{ key: "07", value: 5 }]);
+  });
+
   test("the keyed counters: favourite model, sessions by folder, tools by calls, tokens by hour — within the range", () => {
     const rows = [
       row("2026-09-01", "modelTokens", 999, "old"),
@@ -108,6 +122,8 @@ describe("usageStats", () => {
       row("2026-10-09", "toolCalls", 5, "readFile"),
       row("2026-10-09", "toolCalls", 9, "grep"),
       row("2026-10-09", "hourTokens", 40, "14"),
+      row("2026-10-09", "hourTokens", 30, "09"),
+      row("2026-10-09", "hourTokens", 10, "23"),
       row("2026-10-09", "hourTokens", 2, "00"),
     ];
     const stats = usageStats(rows, "7", today);
@@ -116,15 +132,17 @@ describe("usageStats", () => {
     expect(stats.topProjects).toEqual([{ key: "/work/kibo", value: 3 }, { key: "", value: 1 }]);
     expect(stats.topTools.map((t) => t.key)).toEqual(["grep", "readFile"]);
     expect([stats.hours.length, stats.hours[0], stats.hours[14], stats.hours[15]]).toEqual([24, 2, 40, 0]);
+    // The busiest hours, most first, three at most, empty ones left out.
+    expect(stats.topHours).toEqual([{ key: "14", value: 40 }, { key: "09", value: 30 }, { key: "23", value: 10 }]);
     // Keyed counters are not tokens of the day.
     expect(stats.total).toBe(0);
     expect(usageStats(rows, "all", today).favoriteModel).toBe("old");
   });
-  test("lists three models, and nine projects and tools, the busiest first", () => {
+  test("lists five models, and nine projects and tools, the busiest first", () => {
     const many = (metric: DailyMetric["metric"]) =>
       Array.from({ length: 12 }, (_, i) => row("2026-10-09", metric, i + 1, `${metric}-${i + 1}`));
     const stats = usageStats([...many("modelTokens"), ...many("sessions"), ...many("toolCalls"), ...many("folderTokens")], "7", today);
-    expect(stats.topModels.map((m) => m.value)).toEqual([12, 11, 10]);
+    expect(stats.topModels.map((m) => m.value)).toEqual([12, 11, 10, 9, 8]);
     expect(stats.topProjects.map((p) => p.value)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4]);
     expect(stats.topTools.map((t) => t.value)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4]);
     expect(stats.topFolders.map((f) => f.value)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4]);

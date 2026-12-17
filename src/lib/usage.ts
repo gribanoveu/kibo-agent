@@ -137,7 +137,7 @@ export interface UsageStats {
   mostActive: string | null;
   /** The model that spent the most tokens; `null` while none has. */
   favoriteModel: string | null;
-  /** Models by tokens spent, most first. */
+  /** Models by tokens spent, most first — the [`TOP_MODELS`] biggest. */
   topModels: Ranked[];
   /** Models by cached prompt tokens — the cache's share of each model's spend. */
   modelCached: Ranked[];
@@ -146,6 +146,10 @@ export interface UsageStats {
   toolCalls: number;
   /** Tokens per local hour of the day, midnight first. */
   hours: number[];
+  /** The three busiest hours with anything spent, key `00`–`23`, most first. */
+  topHours: Ranked[];
+  /** Tokens per weekday of the range, Monday first — the most active weekday. */
+  weekdays: number[];
   /** Folders by chats started in them, busiest first; `""` is Chat mode. */
   topProjects: Ranked[];
   /** Tools by calls, most called first. */
@@ -164,6 +168,8 @@ export interface Ranked {
 const TOP = 3;
 /** Projects and tools: the cards beside each other, a longer list each. */
 const TOP_LISTED = 9;
+/** The models card: the five biggest spenders of the range. */
+export const TOP_MODELS = 5;
 
 const parse = (day: string) => {
   const [y, m, d] = day.split("-").map(Number);
@@ -269,6 +275,10 @@ export function usageStats(rows: DailyMetric[], range: UsageRange, today: Date):
 
   const busiest = days.reduce<UsageDay | null>((best, d) => (d.tokens > (best?.tokens ?? 0) ? d : best), null);
 
+  // The range's tokens by weekday, Monday first as the heatmap reads the week.
+  const weekdays = Array.from({ length: 7 }, () => 0);
+  for (const d of days) weekdays[(parse(d.day).getDay() + 6) % 7] += d.tokens;
+
   // The keyed counters, summed over the range.
   const from = format(start);
   const to = format(end);
@@ -299,12 +309,17 @@ export function usageStats(rows: DailyMetric[], range: UsageRange, today: Date):
     longestStreak,
     mostActive: busiest?.day ?? null,
     favoriteModel: ranked("modelTokens")[0]?.key ?? null,
-    topModels: ranked("modelTokens").slice(0, TOP),
+    topModels: ranked("modelTokens").slice(0, TOP_MODELS),
     modelCached: ranked("modelCachedTokens"),
     sessions: sum("sessions"),
     prompts: sum("prompts"),
     toolCalls: sum("toolCalls"),
     hours: Array.from({ length: 24 }, (_, h) => hourly?.get(String(h).padStart(2, "0")) ?? 0),
+    topHours: Array.from({ length: 24 }, (_, h) => ({ key: String(h).padStart(2, "0"), value: hourly?.get(String(h).padStart(2, "0")) ?? 0 }))
+      .filter((h) => h.value > 0)
+      .sort((a, b) => b.value - a.value || a.key.localeCompare(b.key))
+      .slice(0, TOP),
+    weekdays,
     topProjects: ranked("sessions").slice(0, TOP_LISTED),
     topTools: ranked("toolCalls").slice(0, TOP_LISTED),
     toolErrors: ranked("toolErrors"),

@@ -231,6 +231,27 @@
   font-size: var(--fs-2xs);
   color: var(--text-faint);
 }
+/* The decoding under the bars: the busiest hours and the busiest weekday. */
+.usage-peak-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-soft);
+}
+.usage-peak-label {
+  font-size: var(--fs-2xs);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  color: var(--text-box-hint);
+}
+.usage-peak-weekday {
+  margin: 0;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text);
+}
 
 .usage-ranking {
   display: flex;
