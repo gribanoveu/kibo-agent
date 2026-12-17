@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-17 Keep your reading position when withdrawing a note, rewinding a chat or loading earlier messages, and keep following replies across window resizes
 - 2026-12-17 Keep the chat steady when sending a follow-up during a command and when the agent reads it
 - 2026-12-17 Queuing a message keeps the end of the running answer in view while the chat is following it
 - 2026-12-16 A rule or a skill opens in a sheet over the chat, as the catalog reads its cards: the file's text in Markdown at a step below the chat's size, its path under it, «Open file» for a rule's whole text in the viewer, and a note when the file is cut or did not parse; the switch stays in the list

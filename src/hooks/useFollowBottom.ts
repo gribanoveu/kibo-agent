@@ -20,12 +20,28 @@ const SAMPLE_GRACE = 4;
  *  a scrollbar pressed and held. */
 const GESTURE_MS = 500;
 
+type ReadingPosition = { row: Element; top: number; y: number };
+
+// Keyed rows survive prepending history and replacing a pending note.
+// Hit-test a few points instead of measuring every row in a long chat.
+function readingPosition(box: HTMLElement): ReadingPosition | null {
+  const rect = box.getBoundingClientRect();
+  for (const fraction of [0.15, 0.5, 0.85]) {
+    const node = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height * fraction);
+    const row = node?.closest(".turn, .turn-end");
+    if (row && box.contains(row)) {
+      return { row, top: box.scrollTop, y: row.getBoundingClientRect().top - rect.top };
+    }
+  }
+  return null;
+}
+
 export type FollowBottom = {
   /** Goes on the scrolling box. */
   scrollRef: (el: HTMLElement | null) => (() => void) | undefined;
   /** Goes on the one child that holds everything inside it. */
   contentRef: (el: HTMLElement | null) => void;
-  /** Keep the spring's starting point across a transcript update. */
+  /** Preserve a spring or a nearby reading position across a transcript update. */
   snapshotTop: () => number | null;
   restoreTop: (top: number) => void;
   /** Back to the end and following again: a send, the button. `instant` is for
@@ -39,15 +55,9 @@ export type FollowBottom = {
 
 /**
  * Keeps a scrolling box at its end while it grows — until the user scrolls
- * away from the end; scrolling back to it picks it up again.
- *
- * Delegates to `use-stick-to-bottom` (StackBlitz), written for streaming AI
- * chat: it knows the writes its own animation makes and reads the direction of
- * every other scroll. That direction is not enough on its own — the box is
- * moved by others too, below — and `overflow-anchor` is no help either: this
- * WebKit has it, and it moves the box under a block replaced at the end of the
- * thread. The follower owns the position while it follows, and there the box's
- * anchoring is off (`anchor`, below).
+ * away from the end. The spring owns writes while following. While reading,
+ * use browser anchoring where supported and keep a visible row steady in
+ * older WKWebView versions without overflow-anchor.
  *
  * `scrollRef` goes on the scrolling box, `contentRef` on the one child that
  * holds everything inside it. The content is what is observed, never the box:
@@ -89,7 +99,7 @@ export type FollowBottom = {
  *   WebKit's scroll anchoring moves the position by the difference — 459px in
  *   one read, with the thread's height unchanged and no resize event to say so
  *   (`docs/65-stick-to-bottom.md`, SB-1e). That mover is gone while the thread
- *   follows — the box's anchoring is off there (`anchor`) — and the claim stays
+ *   follows — the box's anchoring is off there (`setReading`) — and the claim stays
  *   for the two above.
  * - the box shrinking at the end, which clamps it back as the end moves up —
  *   the `steer` block being shorter than the pending note it replaced.
@@ -135,25 +145,30 @@ export function useFollowBottom(queueList?: HTMLElement | null): FollowBottom {
   // The button's flag and who to tell. Not React state: see the note above.
   const atBottom = useRef({ value: true, listeners: new Set<() => void>() });
 
-  /** The browser's anchoring is the box being moved by nobody the app knows of.
-   *  Off while the thread follows — the hook writes the position, and the
-   *  browser's move under a replaced block is the bounce this hook exists to
-   *  prevent (`docs/65-stick-to-bottom.md`, SB-1f) — and on once the reader is
-   *  away from the end, where nothing writes and anchoring is the only thing
-   *  keeping the text they read still while a block above it changes height: a
-   *  picture loading, a tool card growing, a code block highlighted. */
-  const anchor = useCallback((following: boolean) => {
-    if (box.current) box.current.style.overflowAnchor = following ? "none" : "auto";
+  // A reader can be detached inside the button's 70px zone. Keep the
+  // previous mode across the library's resize callback (which runs first).
+  const reading = useRef(false);
+  const position = useRef<ReadingPosition | null>(null);
+  const remember = useCallback((el: HTMLElement) => {
+    if (!CSS.supports("overflow-anchor", "auto")) position.current = readingPosition(el);
   }, []);
+
+  const setReading = useCallback((next: boolean) => {
+    const el = box.current;
+    if (!el || next === reading.current) return;
+    reading.current = next;
+    el.style.overflowAnchor = next ? "auto" : "none";
+    if (next) remember(el);
+    else position.current = null;
+  }, [remember]);
 
   /** The button's flag, told to whoever listens — only when it flips. */
   const setAtBottom = useCallback((next: boolean) => {
     const flag = atBottom.current;
     if (flag.value === next) return;
     flag.value = next;
-    anchor(next);
     for (const onChange of flag.listeners) onChange();
-  }, [anchor]);
+  }, []);
 
   const announce = useCallback(() => {
     const el = box.current;
@@ -172,6 +187,9 @@ export function useFollowBottom(queueList?: HTMLElement | null): FollowBottom {
   // then stops — a thread at rest costs nothing.
   const sample = useCallback(() => {
     sampling.current = 0;
+    // The library decides a drag or return asynchronously. Sync anchoring
+    // after the scroll, when WebKit can choose a row at the new position.
+    setReading(!state.isAtBottom);
     const top = state.ignoreScrollToTop;
     const now = performance.now();
     const log = writes.current;
@@ -188,12 +206,18 @@ export function useFollowBottom(queueList?: HTMLElement | null): FollowBottom {
       sampleLeft.current = Math.max(0, sampleLeft.current - 1);
       sampling.current = requestAnimationFrame(sample);
     }
-  }, [state, setAtBottom]);
+  }, [state, setAtBottom, setReading]);
 
   const startSampling = useCallback(() => {
     sampleLeft.current = SAMPLE_GRACE;
     if (!sampling.current) sampling.current = requestAnimationFrame(sample);
   }, [sample]);
+
+  const followResize = useCallback(() => {
+    if (!state.isAtBottom) return;
+    void stick({ animation: "smooth", preserveScrollPosition: true, wait: true });
+    startSampling();
+  }, [state, stick, startSampling]);
 
   // A queued card shrinks the viewport, often without a content resize to
   // wake the spring. Follow that change only while still locked. Typing in
@@ -205,13 +229,11 @@ export function useFollowBottom(queueList?: HTMLElement | null): FollowBottom {
       const height = entry.contentRect.height;
       const grew = height > previous;
       previous = height;
-      if (!grew || !state.isAtBottom) return;
-      void stick({ animation: "smooth", preserveScrollPosition: true, wait: true });
-      startSampling();
+      if (grew) followResize();
     });
     observer.observe(queueList);
     return () => observer.disconnect();
-  }, [queueList, state, stick, startSampling]);
+  }, [queueList, followResize]);
 
   const scrollRef = useCallback(
     (el: HTMLElement | null) => {
@@ -221,12 +243,7 @@ export function useFollowBottom(queueList?: HTMLElement | null): FollowBottom {
         return;
       }
       box.current = el;
-      // The follower owns the position while it follows: with the browser's
-      // anchoring left on, replacing the pending note with a `steer` block
-      // moved the box 459px up under the reader and the spring dragged it back
-      // — the thread bounced at the moment a round read the note (SB-1f). Away
-      // from the end nothing writes, so the box keeps the anchor (see `anchor`).
-      anchor(atBottom.current.value);
+      el.style.overflowAnchor = state.isAtBottom ? "none" : "auto";
       // The last turn asks this box for its own height: `--thread-space` is what
       // a short turn's tail is kept as tall as, so the thread's end is the turn's
       // start (`docs/75-top-anchored-turn.md`). Not `cqh`: a size container is
@@ -234,6 +251,9 @@ export function useFollowBottom(queueList?: HTMLElement | null): FollowBottom {
       // its height from them. Not a percentage either: that needs a box pinned
       // to the thread's height, and a pinned box stops the growth this hook
       // follows. One write per resize of the box costs nothing.
+      const column = el.closest<HTMLElement>(".main");
+      let columnHeight = column?.clientHeight;
+      let previousWidth = el.clientWidth;
       let previousHeight = el.clientHeight;
       const measureSpace = () => {
         const style = getComputedStyle(el);
@@ -247,11 +267,18 @@ export function useFollowBottom(queueList?: HTMLElement | null): FollowBottom {
         // Restore only the space the tail actually gained, before paint.
         const clamped = viewport > previousHeight && state.isAtBottom &&
           el.scrollHeight - viewport - el.scrollTop <= SLACK;
+        // A window or side-panel resize can leave the content untouched.
+        // Typing changes only the thread's height inside the same column.
+        const resized = el.clientWidth !== previousWidth || column?.clientHeight !== columnHeight;
+        previousWidth = el.clientWidth;
+        columnHeight = column?.clientHeight;
         previousHeight = viewport;
         const height = viewport - px(style.paddingTop) - px(style.paddingBottom);
         el.style.setProperty("--thread-space", `${Math.max(0, Math.round(height))}px`);
         if (clamped && el.scrollHeight - viewport - el.scrollTop > SLACK) {
           state.scrollTop = state.targetScrollTop;
+        } else if (resized && state.isAtBottom && state.scrollDifference > SLACK) {
+          followResize();
         }
       };
       const spaceObserver = new ResizeObserver(measureSpace);
@@ -263,6 +290,29 @@ export function useFollowBottom(queueList?: HTMLElement | null): FollowBottom {
       let lastTop: number | null = null;
       let stepped = false;
       let gesturedAt = -Infinity;
+      // A synchronous measurement can grow the viewport and return it to
+      // its original size before ResizeObserver ever sees it. Only restore
+      // a known position when the measured element's style was restored too.
+      const measurement = new MutationObserver((changes) => {
+        if (!state.isAtBottom || changes.length < 2 || lastTop === null ||
+            performance.now() - gesturedAt <= GESTURE_MS) return;
+        // Setup and measurement may share a task. Find the start of the
+        // temporary change even if the first record was initial sizing.
+        const restored = changes.some(({ target, oldValue }, i) => {
+          const next = changes[i + 1];
+          return next?.target === target && next.oldValue !== oldValue &&
+            oldValue === (target as Element).getAttribute("style");
+        });
+        if (!restored) return;
+        const target = Math.min(lastTop, state.targetScrollTop);
+        if (el.scrollTop < target - SLACK) state.scrollTop = target;
+      });
+      const observeStyle = { attributeFilter: ["style"], attributeOldValue: true };
+      if (column) {
+        measurement.observe(column, observeStyle);
+        const draft = column.querySelector(".composer textarea");
+        if (draft) measurement.observe(draft, observeStyle);
+      }
       const gesture = () => {
         gesturedAt = performance.now();
       };
@@ -270,7 +320,10 @@ export function useFollowBottom(queueList?: HTMLElement | null): FollowBottom {
       // thread shorter than its box moves nothing, and a let go there would
       // stop the following with no scroll able to pick it back up.
       const letGo = () => {
-        if (el.scrollHeight > el.clientHeight) stopScroll();
+        if (el.scrollHeight > el.clientHeight) {
+          stopScroll();
+          startSampling();
+        }
       };
       const onWheel = (e: WheelEvent) => {
         // The wheel belongs to the innermost box it can scroll: a preview or
@@ -309,21 +362,15 @@ export function useFollowBottom(queueList?: HTMLElement | null): FollowBottom {
       const onScroll = () => {
         const top = el.scrollTop;
         const toEnd = el.scrollHeight - el.clientHeight - top;
-        // A scroll can arrive before sample() records this frame's write.
-        // Missing that first step would enable anchoring and show the button
-        // for the rest of the glide.
-        const oursNow = toEnd <= SLACK || top === state.ignoreScrollToTop || ours(top);
-        // A step back, and one nobody has accounted for: the browser moves the
-        // box on its own (see the note on the hook), and a lone step of its is
-        // not the reader's, while a second one in a row is.
-        const back = lastTop !== null && top < lastTop - SLACK;
         const gest = performance.now() - gesturedAt <= GESTURE_MS;
-        // At the end, or on a position the spring wrote, a read is the thread's
-        // whatever came before it: the box easing back from an overscroll is at
-        // its end with `toEnd` below zero, and every step of that settle is a
-        // read of ours — two of them in a row stopped the following in the live
-        // log this rule came from.
-        const theirs = back && !oursNow && (gest || stepped);
+        const back = lastTop !== null && top < lastTop - SLACK;
+        // A spring tick can overwrite the drag before WebKit delivers the
+        // scroll. Even that latest write moved backwards under the pointer.
+        // Stop it here because the library ignores its own writes.
+        const dragged = gest && back && toEnd > SLACK && !state.resizeDifference;
+        if (dragged && state.isAtBottom) stopScroll();
+        const oursNow = toEnd <= SLACK || top === state.ignoreScrollToTop || ours(top);
+        const theirs = dragged || (back && !oursNow && (gest || stepped));
         // Claimed before the library's listener runs: this is what makes it skip
         // the read, exactly as it does its own writes.
         const mine = state.isAtBottom && !theirs && (oursNow || back);
@@ -341,6 +388,10 @@ export function useFollowBottom(queueList?: HTMLElement | null): FollowBottom {
           setAtBottom(toEnd <= AT_END_PX);
         }
         startSampling();
+        if (!state.isAtBottom) {
+          if (reading.current) remember(el);
+          else setReading(true);
+        }
         lastTop = top;
         stepped = back && !oursNow && !theirs;
       };
@@ -364,13 +415,16 @@ export function useFollowBottom(queueList?: HTMLElement | null): FollowBottom {
         // garbage — its own unmount does the same.
         stickRef(null);
         box.current = null;
+        position.current = null;
+        reading.current = false;
+        measurement.disconnect();
         spaceObserver.disconnect();
         el.style.removeProperty("--thread-space");
         cancelAnimationFrame(sampling.current);
         sampling.current = 0;
       };
     },
-    [stickRef, stopScroll, state, ours, setAtBottom, anchor, startSampling],
+    [stickRef, stopScroll, state, ours, setAtBottom, setReading, remember, startSampling, followResize],
   );
 
   const contentRef = useCallback(
@@ -379,31 +433,47 @@ export function useFollowBottom(queueList?: HTMLElement | null): FollowBottom {
       contentObserver.current = null;
       stickContentRef(el);
       if (!el) return;
-      // A growth moves the end under the reader and starts the spring; a
-      // shrink can put them at it. While the thread follows, its own writes
-      // and the reader's reads decide the button — a geometry read here would
-      // put it back mid-glide — so only a thread that is not following is
-      // read, where the end moving is the only word.
       contentObserver.current = new ResizeObserver(() => {
-        if (!state.isAtBottom) announce();
+        const viewport = box.current;
+        if (!viewport) return;
+        // A shorter answer can bring the end near the reader. Only resume
+        // when the browser actually clamped the viewport onto the end.
+        if (reading.current && state.resizeDifference < 0 && state.isAtBottom &&
+            viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop > SLACK) {
+          stopScroll();
+        }
+        if (!state.isAtBottom) {
+          const saved = position.current;
+          if (saved && viewport.contains(saved.row) && Math.abs(viewport.scrollTop - saved.top) < SLACK) {
+            const shift = saved.row.getBoundingClientRect().top - viewport.getBoundingClientRect().top - saved.y;
+            // The library tags its setter. A bare DOM write here can be
+            // mistaken for a manual return to the end on a later frame.
+            if (Math.abs(shift) >= 1) {
+              state.scrollTop = Math.max(0, Math.min(saved.top + shift, viewport.scrollHeight - viewport.clientHeight));
+            }
+          }
+          remember(viewport);
+          announce();
+        }
         startSampling();
       });
       contentObserver.current.observe(el);
     },
-    [stickContentRef, state, announce, startSampling],
+    [stickContentRef, state, announce, startSampling, remember, stopScroll],
   );
 
   /** Back to the end, following again — a send, or the button; instant for a
    *  chat being opened rather than read through. */
   const scrollToBottom = useCallback(
     (instant = false) => {
+      setReading(false);
       void stick(instant ? "instant" : "smooth");
       // The reader has asked for the end: the button goes now, not when the
       // spring gets there.
       setAtBottom(true);
       startSampling();
     },
-    [stick, setAtBottom, startSampling],
+    [stick, setAtBottom, startSampling, setReading],
   );
 
   const subscribeAtBottom = useCallback((onChange: () => void) => {
@@ -416,10 +486,16 @@ export function useFollowBottom(queueList?: HTMLElement | null): FollowBottom {
 
   const getAtBottom = useCallback(() => atBottom.current.value, []);
 
-  const snapshotTop = () => state.isAtBottom ? box.current?.scrollTop ?? null : null;
+  // React can remove enough of the live answer to clamp even a detached
+  // reader close to the end. Restore that transient loss before the next
+  // scroll event overwrites the reading position. A real shrink still wins.
+  const snapshotTop = () => {
+    if (!state.isAtBottom && !atBottom.current.value) return null;
+    return box.current?.scrollTop ?? null;
+  };
   const restoreTop = (top: number) => {
     const el = box.current;
-    if (!el || !state.isAtBottom || el.scrollTop >= top - SLACK) return;
+    if (!el || el.scrollTop >= top - SLACK) return;
     // Restore only the lost ground. Genuine shrinkage limits the position,
     // and any new content below the old position is still for the spring.
     const target = Math.min(top, el.scrollHeight - el.clientHeight);

@@ -562,6 +562,8 @@ export default function App() {
             }
             onOpenSettings={ide ? () => openSettings() : undefined}
             chatId={agent.chatId}
+            sessionKey={agent.sessionKey}
+            sendRevision={agent.sendRevision}
             turn={agent.turn}
             onDecide={agent.decide}
             onAnswerQuestion={agent.answerQuestion}

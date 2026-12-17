@@ -1703,6 +1703,18 @@ describe("the queue", () => {
     return { ...hook, turn, read };
   }
 
+  test("withdrawing B exposes A without sending A again", async () => {
+    const { result, turn } = await steeredTurn([]);
+    results.chat_steer = "note-2";
+    results.chat_cancel_steer = true;
+    await act(() => result.current.send("second note"));
+    expect(result.current.sendRevision).toBe(3);
+    await act(() => result.current.withdraw("note-2"));
+    expect(result.current.steered.map(note => note.id)).toEqual(["note-1"]);
+    expect(result.current.sendRevision).toBe(3);
+    await act(async () => turn.end("done"));
+  });
+
   test("a note sent into the turn is listed until a round reads it", async () => {
     const { result, read } = await steeredTurn([]);
     expect(result.current.steered).toEqual([{ id: "note-1", text: "use the helper" }]);

@@ -36,15 +36,14 @@ afterEach(() => {
 let painted = 0;
 type PageProps = {
   open?: string;
-  sent?: string;
-  note?: string;
+  sendRevision?: number;
   queueList?: HTMLElement | null;
   rowRef?: (row: HTMLDivElement | null) => void;
 };
-function Page({ open = "chat", sent = "0", note, queueList, rowRef }: PageProps) {
+function Page({ open = "chat", sendRevision = 0, queueList, rowRef }: PageProps) {
   painted += 1;
   return (
-    <FollowThread className="thread" open={open} sent={sent} note={note} queueList={queueList}>
+    <FollowThread className="thread" open={open} sendRevision={sendRevision} queueList={queueList}>
       <div ref={rowRef} data-testid="content" />
     </FollowThread>
   );
@@ -187,8 +186,6 @@ function setup(start = 1000) {
     view.rerender(<Page open={name} />);
     await settle(ms);
   };
-  // The reader sends a message, or steers a note (`note`); a note a round has
-  // read is the same call with it left out.
   const show = async (next: PageProps, ms = 80) => {
     view.rerender(<Page {...next} />);
     await settle(ms);
@@ -227,7 +224,7 @@ describe("following the end of the thread", () => {
     const clamp = (row: HTMLDivElement | null) => {
       if (row) box.scrollTop -= 154;
     };
-    commit({ note: "one", rowRef: clamp });
+    commit({ sendRevision: 1, rowRef: clamp });
     expect(box.scrollTop).toBe(top);
     commit({ rowRef: row => { if (row) box.scrollTop -= 22; } });
     expect(box.scrollTop).toBe(top);
@@ -255,6 +252,22 @@ describe("following the end of the thread", () => {
     expect(end() - box.scrollTop).toBeGreaterThan(70);
     act(() => { box.dispatchEvent(new Event("scroll")); });
     expect(box.style.overflowAnchor).toBe("none");
+  });
+
+  test("resizing the column wakes a locked thread but leaves a reader alone", async () => {
+    const { box, grow, resizeBox, end, wheelUp, userScrollsTo } = setup();
+    await grow(0);
+    let width = 650;
+    Object.defineProperty(box, "clientWidth", { get: () => width });
+    resizeBox(240);
+    await glide();
+    expect(box.scrollTop).toBeCloseTo(end(), 0);
+    await wheelUp();
+    await userScrollsTo(400);
+    width = 500;
+    resizeBox(200);
+    await glide();
+    expect(box.scrollTop).toBe(400);
   });
 
   test("a queue card wakes the spring even without content growth", async () => {
@@ -489,12 +502,12 @@ describe("following the end of the thread", () => {
   test("a note the round has read does not drag the reader down", async () => {
     const { box, grow, userScrollsTo, wheelUp, show, end } = setup();
     await grow(200);
-    await show({ sent: "u1", note: "n1" }); // steered: the reader is looking at it
+    await show({ sendRevision: 1 }); // steered: the reader is looking at it
     await settle();
     expect(box.scrollTop).toBeCloseTo(end(), 0);
     await wheelUp();
     await userScrollsTo(300); // up to read the answer the note interrupted
-    await show({ sent: "u1" }); // the round reads the note
+    await show({ sendRevision: 1 }); // the round reads the note
     await settle(400);
     expect(box.scrollTop).toBe(300);
   });
@@ -506,7 +519,7 @@ describe("following the end of the thread", () => {
     await grow(200);
     await wheelUp();
     await userScrollsTo(300);
-    await show({ sent: "u1", note: "n1" });
+    await show({ sendRevision: 1 });
     await glide();
     expect(box.scrollTop).toBeCloseTo(end(), 0);
   });
@@ -539,6 +552,63 @@ describe("following the end of the thread", () => {
     await grow(100);
     await glide();
     expect(box.scrollTop).toBeCloseTo(end(), 0);
+  });
+
+  test("without native anchoring, a row that moved above a reader is compensated just once", async () => {
+    const { box, content, grow, wheelUp, userScrollsTo, end } = setup();
+    const css = Object.getOwnPropertyDescriptor(globalThis, "CSS")!;
+    const hit = document.elementFromPoint;
+    const row = document.createElement("div");
+    row.className = "turn";
+    content.appendChild(row);
+    let above = 700;
+    row.getBoundingClientRect = () => new DOMRect(0, above - box.scrollTop, 200, 80);
+    Object.defineProperty(globalThis, "CSS", { configurable: true, value: { supports: () => false } });
+    document.elementFromPoint = () => row;
+    try {
+      await grow(0);
+      await wheelUp();
+      const top = end() - 32;
+      await userScrollsTo(top);
+      above += 216;
+      await grow(216);
+      expect(box.scrollTop).toBe(top + 216);
+      await userScrollsTo(box.scrollTop); // the setter's scroll event
+      await grow(400);
+      expect(box.scrollTop).toBe(top + 216);
+      row.remove();
+      await grow(100);
+      expect(box.scrollTop).toBe(top + 216);
+    } finally {
+      Object.defineProperty(globalThis, "CSS", css);
+      document.elementFromPoint = hit;
+    }
+  });
+
+  test("a temporary layout clamp while reading near the end does not move the reader", async () => {
+    const { box, grow, commit, wheelUp, userScrollsTo, end } = setup();
+    await grow(0);
+    await wheelUp();
+    const top = end() - 8;
+    await userScrollsTo(top);
+    commit({ rowRef: row => { if (row) box.scrollTop -= 16; } });
+    expect(box.scrollTop).toBe(top);
+    await userScrollsTo(top);
+    await grow(400);
+    expect(box.scrollTop).toBe(top);
+  });
+
+  test("a reader just above the end keeps the anchor and stays detached on a small shrink", async () => {
+    const { box, grow, shrink, wheelUp, userScrollsTo, end } = setup();
+    await grow(0);
+    const top = end() - 32;
+    await wheelUp();
+    await userScrollsTo(top);
+    expect(box.style.overflowAnchor).toBe("auto");
+    await shrink(24);
+    await grow(400);
+    await glide();
+    expect(box.scrollTop).toBe(top);
   });
 
   test("a shrink that clamps the reader onto the end resumes following", async () => {
@@ -589,6 +659,22 @@ describe("following the end of the thread", () => {
   /// The spring writes every frame and the browser reports each write, so a
   /// read of ours is the frame before, not the whole stream behind it. A drag
   /// that lands where the spring passed must still let go.
+  test("a pointer drag can revisit an earlier spring write", async () => {
+    const { box, grow, pointerDown, userScrollsTo, end } = setup();
+    await grow(0);
+    await grow(1500);
+    const earlier = box.scrollTop;
+    await settle();
+    await userScrollsTo(box.scrollTop);
+    await pointerDown();
+    await userScrollsTo(earlier);
+    const left = box.scrollTop;
+    expect(left).toBeLessThan(end());
+    await grow(200);
+    await glide();
+    expect(box.scrollTop).toBe(left);
+  });
+
   test("a drag inside the ground the spring covered lets go", async () => {
     const { box, grow, dragTo } = setup();
     for (let i = 0; i < 20; i += 1) {

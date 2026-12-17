@@ -31,19 +31,15 @@ class ThreadContent extends Component<ContentProps, {}, number | null> {
  * the thread, and is left alone: the same element comes back on every re-render
  * here, which React reconciles away.
  *
- * `open` names the chat on screen, `sent` is the last message the reader sent
- * and `note` the note they steered into the running turn: another chat lands at
- * its end at once, while what they just sent glides there
- * (`docs/65-stick-to-bottom.md`, SB-1c). A note a round has read drops out of
- * `note` — that is not a send, and the thread stays where it is, so a reader
- * who scrolled up while the round worked is not dragged back down (SB-1f).
+ * The session key survives the first save. Only a new local send should
+ * reclaim a reader's position. Rewind and withdrawal can both expose an
+ * older message at the end of the list.
  */
 export function FollowThread({
   className,
   empty,
   open,
-  sent,
-  note,
+  sendRevision,
   queueList,
   children,
 }: {
@@ -53,28 +49,20 @@ export function FollowThread({
   empty?: ReactNode;
   /** The chat on screen: a change of it opens a thread at its end at once. */
   open: string | null;
-  /** What the reader last sent: follows the end again. */
-  sent: string | undefined;
-  /** The note they steered that no round has read yet: follows it too. */
-  note?: string;
+  sendRevision: number;
   /** Cards above the composer take space from the thread without growing its content. */
   queueList?: HTMLElement | null;
   children: ReactNode;
 }) {
   const follow = useFollowBottom(queueList);
   const { scrollRef, scrollToBottom } = follow;
-  const seen = useRef<{ open: string | null; sent: string | undefined; note: string | undefined } | null>(null);
+  const seen = useRef<{ open: string | null; sendRevision: number } | null>(null);
   useEffect(() => {
-    const was = seen.current;
-    seen.current = { open, sent, note };
-    // A chat no thread has followed yet is being opened, even the first one.
-    const opening = was === null || was.open !== open;
-    // Something new to look at: a message sent, or a note steered. A note that
-    // is gone was read by a round — nobody sent anything, and the reader may
-    // have scrolled up while that round worked.
-    const arrived = was === null || was.sent !== sent || (note !== undefined && was.note !== note);
-    if (opening || arrived) scrollToBottom(opening);
-  }, [open, sent, note, scrollToBottom]);
+    const previous = seen.current;
+    seen.current = { open, sendRevision };
+    if (!previous || previous.open !== open) scrollToBottom(true);
+    else if (sendRevision > previous.sendRevision) scrollToBottom();
+  }, [open, sendRevision, scrollToBottom]);
   return (
     <>
       <div ref={scrollRef} className={className}>

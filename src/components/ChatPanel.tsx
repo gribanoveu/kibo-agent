@@ -974,6 +974,8 @@ type Props = {
   onOpenSettings?: () => void;
   /** The open chat: its running subagents feed the Working panel's line. */
   chatId?: string | null;
+  sessionKey?: string;
+  sendRevision?: number;
   turn: TurnState;
   onDecide: (decisions: ToolCallDecision[], always: string[]) => void;
   /** The agent's checklist, drawn above the clock while a turn runs. */
@@ -1289,6 +1291,8 @@ export function ChatPanel({
   heading,
   onOpenSettings,
   chatId = null,
+  sessionKey,
+  sendRevision = 0,
   turn,
   onDecide,
   checklist = [],
@@ -1313,12 +1317,6 @@ export function ChatPanel({
   // The subagents' live meter, read only while a turn runs: the line is the
   // running ones', and a turn at rest has none.
   const { agents: subagents } = useAgents(turn.status === "running", chatId);
-  // The thread follows the answer as it grows, until the user scrolls up to
-  // read; scrolling back to the end picks it up again. A new message, or
-  // another chat, is where the user is looking now — follow it even if they
-  // had scrolled away.
-  const lastUserId = turn.blocks.filter((block) => block.kind === "user").pop()?.id;
-  const lastNoteId = steered[steered.length - 1]?.id;
 
   // The side panels first — they are what the menu is opened for — then what
   // can be done to the conversation itself.
@@ -1418,17 +1416,13 @@ export function ChatPanel({
       <FollowThread
         className={`thread chat-text${groups.length === 0 ? " thread-empty" : ""}`}
         empty={groups.length === 0 ? <ChatEmptyState chatId={chatId} /> : undefined}
-        open={chatId}
-        // Either is where the reader is looking now: what they sent, or the
-        // note they steered into the running turn. A note a round has read
-        // leaves the list, and that is the round's doing, not the reader's.
-        sent={lastUserId}
-        note={lastNoteId}
+        open={sessionKey ?? chatId}
+        sendRevision={sendRevision}
         queueList={queueList}
       >
         <Transcript
           turn={turn}
-          chatId={chatId}
+          chatId={sessionKey ?? chatId}
           onDecide={onDecide}
           onOpenProcess={onOpenProcess}
           onOpenAgent={onOpenAgent}

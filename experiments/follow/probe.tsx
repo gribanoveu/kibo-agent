@@ -22,6 +22,7 @@ const queued: { id: number; text: string }[] = [];
 const steered: { id: string; text: string }[] = [];
 let current = 3;
 let noteId = 0;
+let sendRevision = 0;
 let awaitingReply: { id: string; text: string } | undefined;
 let phase = "Открытие";
 const noop = () => {};
@@ -29,7 +30,7 @@ const noop = () => {};
 function Fixture() {
   const [queueList, setQueueList] = useState<HTMLUListElement | null>(null);
   return <>
-    <ChatPanel queueList={queueList} chatId="probe" onDecide={noop}
+    <ChatPanel sendRevision={sendRevision} queueList={queueList} chatId="probe" onDecide={noop}
       turn={{ ...emptyTurn(), blocks: [...blocks], status: "running", runningSince: since }}
       checklist={Array.from({ length: 10 }, (_, i) => ({
         id: String(i), title: "Задача " + i,
@@ -164,6 +165,7 @@ function send(altKey: boolean, defer = false) {
 
 function acceptNote() {
   if (!awaitingReply) throw new Error("Сообщение не отправлено");
+  sendRevision++;
   steered.push(awaitingReply);
   awaitingReply = undefined;
   render();
@@ -205,6 +207,7 @@ async function run() {
   await check("Модель прочитала заметку", applyNote, atEnd, true);
   await check("Рост после заметки", () => stream(60), atEnd, true);
   await check("Новое сообщение", () => {
+    sendRevision++;
     blocks.push({ kind: "user", id: "next", text: "Запусти тесты" });
     render();
   }, atEnd, true);
@@ -235,6 +238,56 @@ async function run() {
   await check("Чтение во время роста", () => stream(8), () => box.scrollTop === top);
   await check("Возврат вниз", () => document.querySelector<HTMLButtonElement>(".scroll-to-bottom")!.click());
   await check("Продолжение ответа", () => stream(10), atEnd, true);
+
+  // The column can be measured twice with the final size unchanged.
+  const column = document.querySelector<HTMLElement>("#root")!;
+  const height = column.clientHeight;
+  const previousStyle = column.style.cssText;
+  column.style.flex = "none";
+  column.style.height = height + "px";
+  for (const extra of [90, 180]) {
+    await check("Временное увеличение на " + extra, () => {
+      column.style.height = height + extra + "px";
+      void box.clientHeight;
+      column.style.height = height + "px";
+    });
+  }
+  await check("Рост после двух пересчётов", () => stream(10));
+  await check("Уменьшение окна", () => { column.style.height = height - 90 + "px"; });
+  await check("Возврат размера окна", () => { column.style.cssText = previousStyle; });
+
+  await check("Чтение у края", () => {
+    box.dispatchEvent(new WheelEvent("wheel", { deltaY: -32, bubbles: true }));
+    box.scrollTop -= 32;
+  }, () => Math.abs(gap() - 33) <= 2);
+  const tail = box.querySelector<HTMLElement>(".turn-tail")!;
+  const y = tail.getBoundingClientRect().top;
+  const still = () => tail.isConnected && Math.abs(tail.getBoundingClientRect().top - y) <= 3;
+  await check("Изменение выше читаемой строки", () => {
+    const old = blocks[1];
+    if (old.kind !== "message") throw new Error("Нет первого ответа");
+    blocks[1] = { ...old, text: old.text + "  \nСтрока".repeat(10) };
+    render();
+  }, still);
+  await check("Ответ стал короче на строку", () => {
+    const last = blocks[blocks.length - 1];
+    if (last.kind !== "message") throw new Error("Нет последнего ответа");
+    blocks[blocks.length - 1] = { ...last, text: last.text.split("\n").slice(0, -1).join("\n") };
+    render();
+  }, still);
+  await check("Чтение после сокращения", () => stream(20), still);
+  await check("Заметка A", () => send(false));
+  await check("Заметка B", () => send(false));
+  const away = box.scrollTop - 320;
+  await check("Чтение перед отзывом", () => {
+    box.dispatchEvent(new WheelEvent("wheel", { deltaY: -320, bubbles: true }));
+    box.scrollTop = away;
+  }, () => Math.abs(box.scrollTop - away) <= 2);
+  await check("Отзыв B оставляет A", () => {
+    steered.pop();
+    render();
+  }, () => steered.length === 1 && Math.abs(box.scrollTop - away) <= 2);
+  await check("Принятие A при чтении", applyNote, () => Math.abs(box.scrollTop - away) <= 2);
 }
 run().catch(error => failures.push(String(error))).finally(() => {
   observer.disconnect();
@@ -243,7 +296,7 @@ run().catch(error => failures.push(String(error))).finally(() => {
   const result = failures.length ? "FAIL — " + failures.join(", ") : "PASS";
   status.textContent = `${result} · Этапов ${steps} · ${new Date(since).toLocaleTimeString("ru-RU")}`;
   log.download = `follow-${steps}-${startedAt.replace(/[:.]/g, "-")}.json`;
-  log.href = URL.createObjectURL(new Blob([JSON.stringify({ startedAt, steps, flushLayout, layoutReads, browser: navigator.userAgent,
+  log.href = URL.createObjectURL(new Blob([JSON.stringify({ startedAt, steps, flushLayout, layoutReads, nativeAnchor: CSS.supports("overflow-anchor", "auto"), browser: navigator.userAgent,
     width: innerWidth, height: innerHeight, failures, events }, null, 2)], { type: "application/json" }));
   log.hidden = false;
 });
