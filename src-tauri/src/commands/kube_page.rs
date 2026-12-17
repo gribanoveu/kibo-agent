@@ -116,9 +116,9 @@ pub async fn kube_page_restart_preview(pin: Option<KubePin>, name: String, clust
 /// Restarts a deployment: backup, `restartedAt`, audit — then the lists are
 /// read again by the window.
 #[tauri::command]
-pub async fn kube_page_restart(pin: Option<KubePin>, name: String, clusters: State<'_, Arc<Clusters>>) -> Result<ChangeDone, UiError> {
+pub async fn kube_page_restart(pin: Option<KubePin>, name: String, revision: String, clusters: State<'_, Arc<Clusters>>) -> Result<ChangeDone, UiError> {
     let clusters = clusters.inner().clone();
-    blocking(move || kube_page::restart(pin.as_ref(), &clusters, &name)).await
+    blocking(move || kube_page::restart(pin.as_ref(), &clusters, &name, &revision)).await
 }
 
 #[tauri::command]
@@ -128,9 +128,9 @@ pub async fn kube_page_scale_preview(pin: Option<KubePin>, name: String, replica
 }
 
 #[tauri::command]
-pub async fn kube_page_scale(pin: Option<KubePin>, name: String, replicas: u32, clusters: State<'_, Arc<Clusters>>) -> Result<ChangeDone, UiError> {
+pub async fn kube_page_scale(pin: Option<KubePin>, name: String, replicas: u32, revision: String, clusters: State<'_, Arc<Clusters>>) -> Result<ChangeDone, UiError> {
     let clusters = clusters.inner().clone();
-    blocking(move || kube_page::scale(pin.as_ref(), &clusters, &name, replicas)).await
+    blocking(move || kube_page::scale(pin.as_ref(), &clusters, &name, replicas, &revision)).await
 }
 
 /// What saving a deployment's manifest would do, for the dialog that asks
@@ -143,9 +143,9 @@ pub async fn kube_page_apply_preview(pin: Option<KubePin>, name: String, manifes
 
 /// Saves a deployment's manifest: backup, server-side apply, audit.
 #[tauri::command]
-pub async fn kube_page_apply(pin: Option<KubePin>, name: String, manifest: String, clusters: State<'_, Arc<Clusters>>) -> Result<ChangeDone, UiError> {
+pub async fn kube_page_apply(pin: Option<KubePin>, name: String, manifest: String, revision: String, clusters: State<'_, Arc<Clusters>>) -> Result<ChangeDone, UiError> {
     let clusters = clusters.inner().clone();
-    blocking(move || kube_page::apply(pin.as_ref(), &clusters, &name, &manifest)).await
+    blocking(move || kube_page::apply(pin.as_ref(), &clusters, &name, &manifest, &revision)).await
 }
 
 /// The page is on screen for `pin`'s target: its lists are polled until

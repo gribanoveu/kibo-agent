@@ -238,7 +238,7 @@ impl Following {
                 }
             }
             let look = reader.look();
-            let news = last.as_ref().is_some_and(|(_, was)| *was != look.1);
+            let news = last.as_ref().is_some_and(|was| *was != look);
             last = Some(look.clone());
             if news {
                 let (target, _) = look;
@@ -339,18 +339,39 @@ fn change_done(result: ToolResult) -> Result<ChangeDone, KubePageError> {
     }
 }
 
+/// Bind the confirmation to the resolved target, request, resource identity
+/// and what the user saw. The restart timestamp is generated at execution.
+fn reviewed(cluster: &PinnedCluster, place: &Resolved, call: &ToolCall) -> Result<(cluster::DeploymentPlan, String), KubePageError> {
+    let plan = cluster::prepare_deployment(cluster, call).map_err(change_error)?;
+    let scope = (&place.config, &place.context, &place.cluster, &place.namespace);
+    let bytes = serde_json::to_vec(&(scope, call, &plan.uid, &plan.version, &plan.preview))
+        .map_err(|error| KubePageError::Refused { reason: error.to_string() })?;
+    Ok((plan, blake3::hash(&bytes).to_hex().to_string()))
+}
+
+fn preview_change(cluster: PinnedCluster, place: &Resolved, call: ToolCall) -> Result<ChangePreview, KubePageError> {
+    let (plan, revision) = reviewed(&cluster, place, &call)?;
+    ChangePreview::of(plan.preview, plan.uid, revision).ok_or(KubePageError::NotAChange)
+}
+
+fn commit_change(cluster: PinnedCluster, place: &Resolved, call: ToolCall, revision: &str) -> Result<ChangeDone, KubePageError> {
+    let (plan, current) = reviewed(&cluster, place, &call)?;
+    if current != revision {
+        return Err(KubePageError::StalePreview);
+    }
+    change_done(plan.execute(&cluster).map_err(change_error)?)
+}
+
 /// What restarting a deployment would do: the role's own plan, dry run and
 /// all — where it is, what happens to it, whether it can be undone.
 pub fn restart_preview_of(api: &dyn KubeApi, place: &Resolved, name: &str, changes: &dyn KubeChanges) -> Result<ChangePreview, KubePageError> {
-    let preview = cluster::preview_of(Some(pinned(api, place, changes)), &restart_call(name)).map_err(change_error)?;
-    ChangePreview::of(preview).ok_or(KubePageError::NotAChange)
+    preview_change(pinned(api, place, changes), place, restart_call(name))
 }
 
 /// Restarts a deployment: the backup, the pod template's `restartedAt`, the
 /// audit line — the same path `kubeRolloutRestart` takes for the model.
-pub fn restart_of(api: &dyn KubeApi, place: &Resolved, name: &str, changes: &dyn KubeChanges) -> Result<ChangeDone, KubePageError> {
-    let done = cluster::change(Some(pinned(api, place, changes)), &restart_call(name)).map_err(change_error)?;
-    change_done(done)
+pub fn restart_of(api: &dyn KubeApi, place: &Resolved, name: &str, changes: &dyn KubeChanges, revision: &str) -> Result<ChangeDone, KubePageError> {
+    commit_change(pinned(api, place, changes), place, restart_call(name), revision)
 }
 
 /// The manifest of a save, checked before the cluster is asked for anything
@@ -371,25 +392,21 @@ fn save_check(api: &dyn KubeApi, place: &Resolved, name: &str, manifest: &str) -
 /// in the page's namespace — against what the cluster has, as a dry run.
 pub fn apply_preview_of(api: &dyn KubeApi, place: &Resolved, name: &str, manifest: &str, changes: &dyn KubeChanges) -> Result<ChangePreview, KubePageError> {
     save_check(api, place, name, manifest)?;
-    let preview = cluster::preview_of(Some(pinned(api, place, changes)), &apply_call(manifest)).map_err(change_error)?;
-    ChangePreview::of(preview).ok_or(KubePageError::NotAChange)
+    preview_change(pinned(api, place, changes), place, apply_call(manifest))
 }
 
 /// Saves a deployment's manifest: the backup, the server-side apply, the audit line.
-pub fn apply_of(api: &dyn KubeApi, place: &Resolved, name: &str, manifest: &str, changes: &dyn KubeChanges) -> Result<ChangeDone, KubePageError> {
+pub fn apply_of(api: &dyn KubeApi, place: &Resolved, name: &str, manifest: &str, changes: &dyn KubeChanges, revision: &str) -> Result<ChangeDone, KubePageError> {
     save_check(api, place, name, manifest)?;
-    let done = cluster::change(Some(pinned(api, place, changes)), &apply_call(manifest)).map_err(change_error)?;
-    change_done(done)
+    commit_change(pinned(api, place, changes), place, apply_call(manifest), revision)
 }
 
 fn scale_preview_of(api: &dyn KubeApi, place: &Resolved, name: &str, replicas: u32, changes: &dyn KubeChanges) -> Result<ChangePreview, KubePageError> {
-    let preview = cluster::preview_of(Some(pinned(api, place, changes)), &scale_call(name, replicas)).map_err(change_error)?;
-    ChangePreview::of(preview).ok_or(KubePageError::NotAChange)
+    preview_change(pinned(api, place, changes), place, scale_call(name, replicas))
 }
 
-fn scale_of(api: &dyn KubeApi, place: &Resolved, name: &str, replicas: u32, changes: &dyn KubeChanges) -> Result<ChangeDone, KubePageError> {
-    let done = cluster::change(Some(pinned(api, place, changes)), &scale_call(name, replicas)).map_err(change_error)?;
-    change_done(done)
+fn scale_of(api: &dyn KubeApi, place: &Resolved, name: &str, replicas: u32, changes: &dyn KubeChanges, revision: &str) -> Result<ChangeDone, KubePageError> {
+    commit_change(pinned(api, place, changes), place, scale_call(name, replicas), revision)
 }
 
 pub fn scale_preview(pin: Option<&KubePin>, clusters: &Arc<Clusters>, name: &str, replicas: u32) -> Result<ChangePreview, KubePageError> {
@@ -397,9 +414,9 @@ pub fn scale_preview(pin: Option<&KubePin>, clusters: &Arc<Clusters>, name: &str
     scale_preview_of(&found.api, &found.place, name, replicas, &ChangeStore)
 }
 
-pub fn scale(pin: Option<&KubePin>, clusters: &Arc<Clusters>, name: &str, replicas: u32) -> Result<ChangeDone, KubePageError> {
+pub fn scale(pin: Option<&KubePin>, clusters: &Arc<Clusters>, name: &str, replicas: u32, revision: &str) -> Result<ChangeDone, KubePageError> {
     let found = place(pin, clusters)?;
-    scale_of(&found.api, &found.place, name, replicas, &ChangeStore)
+    scale_of(&found.api, &found.place, name, replicas, &ChangeStore, revision)
 }
 
 /// What restarting one of the page's deployments would do.
@@ -409,9 +426,9 @@ pub fn restart_preview(pin: Option<&KubePin>, clusters: &Arc<Clusters>, name: &s
 }
 
 /// Restarts one of the page's deployments.
-pub fn restart(pin: Option<&KubePin>, clusters: &Arc<Clusters>, name: &str) -> Result<ChangeDone, KubePageError> {
+pub fn restart(pin: Option<&KubePin>, clusters: &Arc<Clusters>, name: &str, revision: &str) -> Result<ChangeDone, KubePageError> {
     let found = place(pin, clusters)?;
-    restart_of(&found.api, &found.place, name, &ChangeStore)
+    restart_of(&found.api, &found.place, name, &ChangeStore, revision)
 }
 
 /// What saving a deployment of the page's namespace would do.
@@ -421,9 +438,9 @@ pub fn apply_preview(pin: Option<&KubePin>, clusters: &Arc<Clusters>, name: &str
 }
 
 /// Saves a deployment of the page's namespace.
-pub fn apply(pin: Option<&KubePin>, clusters: &Arc<Clusters>, name: &str, manifest: &str) -> Result<ChangeDone, KubePageError> {
+pub fn apply(pin: Option<&KubePin>, clusters: &Arc<Clusters>, name: &str, manifest: &str, revision: &str) -> Result<ChangeDone, KubePageError> {
     let found = place(pin, clusters)?;
-    apply_of(&found.api, &found.place, name, manifest, &ChangeStore)
+    apply_of(&found.api, &found.place, name, manifest, &ChangeStore, revision)
 }
 
 #[cfg(test)]
@@ -599,7 +616,7 @@ mod tests {
                 json!({
                     "apiVersion": "apps/v1",
                     "kind": "Deployment",
-                    "metadata": {"name": "api", "namespace": "orders", "generation": 2, "creationTimestamp": "2026-12-16T11:00:00Z"},
+                    "metadata": {"name": "api", "namespace": "orders", "uid": "api-uid", "resourceVersion": "23", "generation": 2, "creationTimestamp": "2026-12-16T11:00:00Z"},
                     "spec": {"replicas": 2},
                     "status": {"observedGeneration": 2, "replicas": 2, "updatedReplicas": 2, "availableReplicas": 2, "readyReplicas": 2}
                 }),
@@ -731,6 +748,32 @@ mod tests {
     }
 
     #[test]
+    fn a_confirmation_only_applies_to_the_reviewed_target_request_and_version() {
+        let fake = cluster();
+        let mut place = resolved();
+        let reviewed = scale_preview_of(&fake, &place, "api", 0, &Full).unwrap();
+        let rejected = |place: &Resolved, count| {
+            assert!(matches!(scale_of(&fake, place, "api", count, &Full, &reviewed.revision), Err(KubePageError::StalePreview)));
+        };
+        rejected(&place, 1);
+        place.cluster = "another".into();
+        rejected(&place, 0);
+        place = resolved();
+        fake.objects.lock().unwrap().iter_mut().find(|(kind, _)| kind == "deployments").unwrap().1["metadata"]["resourceVersion"] = json!("24");
+        rejected(&place, 0);
+        assert!(fake.asked().iter().all(|one| !one.starts_with("patch") || one.ends_with("dry")));
+    }
+
+    #[test]
+    fn a_deleted_deployment_cannot_be_recreated_by_the_editor() {
+        let fake = cluster();
+        let manifest = manifest_of(&fake, "orders", "api").unwrap();
+        fake.objects.lock().unwrap().retain(|(kind, _)| kind != "deployments");
+        assert!(matches!(apply_preview_of(&fake, &resolved(), "api", &manifest, &Full), Err(KubePageError::Kube(KubeError::NotFound(_)))));
+        assert!(fake.asked().iter().all(|one| !one.starts_with("apply") || one.ends_with("dry")));
+    }
+
+    #[test]
     fn scaling_only_changes_replicas_after_preview_and_records_the_change() {
         crate::testing::with_app_dir("kube-page-scale", || {
             let fake = cluster();
@@ -740,7 +783,7 @@ mod tests {
             assert_eq!(fake.stored("deployments", "api")["spec"]["replicas"], 2);
             assert!(crate::services::kube_changes::list().unwrap().is_empty());
 
-            scale_of(&fake, &place, "api", 0, &ChangeStore).unwrap();
+            scale_of(&fake, &place, "api", 0, &ChangeStore, &preview.revision).unwrap();
             assert_eq!(fake.stored("deployments", "api")["spec"]["replicas"], 0);
             let history = crate::services::kube_changes::list().unwrap();
             assert_eq!(history.len(), 1);
@@ -763,7 +806,7 @@ mod tests {
             assert!(fake.asked().iter().any(|one| one.starts_with("patch deployments orders api") && one.ends_with("dry")), "{:?}", fake.asked());
             assert!(!fake.asked().iter().any(|one| one.starts_with("patch") && !one.ends_with("dry")), "{:?}", fake.asked());
 
-            let done = restart_of(&fake, &place, "api", &ChangeStore).unwrap();
+            let done = restart_of(&fake, &place, "api", &ChangeStore, &preview.revision).unwrap();
             assert_eq!(done.summary, "rollout restart — every pod is replaced");
             assert!(done.text.contains("Deployment/api in namespace orders"), "{}", done.text);
             let stamped = fake.stored("deployments", "api");
@@ -776,6 +819,26 @@ mod tests {
             );
             assert!(done.text.contains(&history[0].id), "the answer names the change: {}", done.text);
         });
+    }
+
+    #[test]
+    fn a_literal_env_edit_is_visible_in_the_editor_but_hidden_in_chat() {
+        let fake = cluster();
+        let place = resolved();
+        {
+            let mut objects = fake.objects.lock().unwrap();
+            let (_, deployment) = objects.iter_mut().find(|(kind, _)| kind == "deployments").unwrap();
+            deployment["spec"]["template"] = json!({"spec": {"containers": [
+                {"name": "api", "env": [{"name": "PASSWORD", "value": "old-example"}]}
+            ]}});
+        }
+        let manifest = manifest_of(&fake, "orders", "api").unwrap().replace("old-example", "new-example");
+        let preview = apply_preview_of(&fake, &place, "api", &manifest, &Full).unwrap();
+        let diff = &preview.diffs[0].unified;
+        assert!(diff.contains("old-example") && diff.contains("new-example"));
+        let chat = cluster::preview_of(Some(pinned(&fake, &place, &Full)), &apply_call(&manifest)).unwrap();
+        let card = serde_json::to_string(&chat).unwrap();
+        assert!(!card.contains("old-example") && !card.contains("new-example"));
     }
 
     #[test]
@@ -794,7 +857,7 @@ mod tests {
             assert!(diff.unified.contains("-  replicas: 2") && diff.unified.contains("+  replicas: 3"), "{}", diff.unified);
             assert!(crate::services::kube_changes::list().unwrap().is_empty(), "a preview changes nothing");
 
-            let done = apply_of(&fake, &place, "api", &manifest, &ChangeStore).unwrap();
+            let done = apply_of(&fake, &place, "api", &manifest, &ChangeStore, &preview.revision).unwrap();
             assert_eq!(done.summary, "update (+1 −1 lines)");
             assert_eq!(fake.stored("deployments", "api")["spec"]["replicas"], 3);
             let history = crate::services::kube_changes::list().unwrap();
@@ -828,14 +891,14 @@ mod tests {
             for (text, wanted) in &cases {
                 let preview = apply_preview_of(&fake, &place, "api", text, &ChangeStore).unwrap_err();
                 assert_eq!(preview.code(), *wanted, "{preview}");
-                let done = apply_of(&fake, &place, "api", text, &ChangeStore).unwrap_err();
+                let done = apply_of(&fake, &place, "api", text, &ChangeStore, "").unwrap_err();
                 assert_eq!(done.code(), *wanted, "{done}");
             }
             let stale = "apiVersion: apps/v1beta1\nkind: Deployment\nmetadata: {name: api}\nspec: {replicas: 2}\n";
             let wrong_version = apply_preview_of(&fake, &place, "api", stale, &ChangeStore).unwrap_err();
             assert_eq!(wrong_version.code(), "kube_page.other_version");
             assert_eq!(wrong_version.to_string(), "the cluster serves Deployment as apiVersion apps/v1, and the manifest says apps/v1beta1");
-            assert_eq!(apply_of(&fake, &place, "api", stale, &ChangeStore).unwrap_err().code(), "kube_page.other_version");
+            assert_eq!(apply_of(&fake, &place, "api", stale, &ChangeStore, "").unwrap_err().code(), "kube_page.other_version");
             assert!(crate::services::kube_changes::list().unwrap().is_empty(), "no backup for a refused save");
             assert!(!fake.asked().iter().any(|one| one.starts_with("patch") || one.starts_with("apply")), "{:?}", fake.asked());
         });
@@ -850,7 +913,7 @@ mod tests {
             let refused = apply_preview_of(&fake, &place, "api", &manifest, &ChangeStore).unwrap_err();
             assert_eq!(refused.code(), "kube_page.not_a_change");
             assert_eq!(refused.to_string(), "nothing to change: the cluster already has this deployment as the manifest says");
-            assert_eq!(apply_of(&fake, &place, "api", &manifest, &ChangeStore).unwrap_err().code(), "kube_page.not_a_change");
+            assert_eq!(apply_of(&fake, &place, "api", &manifest, &ChangeStore, "").unwrap_err().code(), "kube_page.not_a_change");
             assert!(crate::services::kube_changes::list().unwrap().is_empty());
         });
     }
@@ -871,7 +934,8 @@ mod tests {
     #[test]
     fn a_backup_that_cannot_be_written_changes_nothing() {
         let fake = cluster();
-        let refused = restart_of(&fake, &resolved(), "api", &Full).unwrap_err();
+        let preview = restart_preview_of(&fake, &resolved(), "api", &Full).unwrap();
+        let refused = restart_of(&fake, &resolved(), "api", &Full, &preview.revision).unwrap_err();
         assert_eq!(refused.code(), "kube_page.backup");
         assert!(refused.to_string().contains("no space left"), "{refused}");
         assert!(!fake.asked().iter().any(|one| one.starts_with("patch") && !one.ends_with("dry")), "{:?}", fake.asked());
@@ -937,6 +1001,16 @@ mod tests {
         let reader = reading.clone();
         let following = Following::with(Arc::new(move |_| Arc::new(reader.clone()) as Arc<dyn PageRead>), sink, Duration::from_millis(10));
         (Arc::new(following), reading, events)
+    }
+
+    #[test]
+    fn changing_context_is_news_even_when_both_lists_match() {
+        let (following, reading, events) = following();
+        following.watch(watched_pin());
+        assert!(eventually(Duration::from_secs(5), || reading.asked() >= 2));
+        reading.state.lock().unwrap().0.context = "other".into();
+        assert!(eventually(Duration::from_secs(5), || events.lock().unwrap().iter().any(|e| e.context == "other")));
+        following.stop();
     }
 
     #[test]

@@ -344,6 +344,7 @@
   overflow-wrap: anywhere;
 }
 .kube-page-status {
+  overflow-wrap: anywhere;
   padding: 1px 8px;
   border-radius: var(--radius-pill);
   background: var(--bg-panel-soft);
@@ -365,6 +366,7 @@
   font-size: var(--fs-sm);
 }
 .kube-page-facts dt {
+  overflow-wrap: anywhere;
   color: var(--text-faint);
   font-size: var(--fs-xs);
 }
@@ -741,6 +743,11 @@
   align-items: center;
   gap: 6px;
 }
+@container (max-width: 180px) {
+  .kube-page-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 @container (max-width: 350px) {
   .kube-page-replicas button {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -803,4 +810,10 @@
   border: 1px solid var(--border);
   background: var(--bg-active);
   color: var(--text);
+}
+
+.kube-page-draft {
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

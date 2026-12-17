@@ -23,7 +23,7 @@ import {
   type KubePlace,
   type KubePodRow,
 } from "../lib/kube";
-import { errorText, t, useT } from "../lib/i18n";
+import { errorText, isUiError, t, useT } from "../lib/i18n";
 import type { PageContext } from "./pages";
 import "./KubePage.css";
 
@@ -46,10 +46,11 @@ function stateText(setup: KubePageSetup): string {
 }
 
 /** An open resource: a pod's name, or a deployment with the row it was opened from. */
-type Tab =
+type Resource =
   | { kind: "pod"; name: string }
   | { kind: "deployment"; name: string; row: KubeDeploymentRow; pin: KubePin | null };
-const tabKey = (tab: Pick<Tab, "kind" | "name">) => `${tab.kind}:${tab.name}`;
+type Tab = Resource & { scope: string };
+const tabKey = (tab: Tab) => JSON.stringify([tab.scope, tab.kind, tab.name, tab.kind === "deployment" ? tab.row.uid : null]);
 
 const podMeta = (pod: KubePodRow) =>
   [pod.status, pod.ready, pod.restarts > 0 ? `${t("ui.kube.page.col.restarts")} ${pod.restarts}` : null].filter(Boolean).join(" · ");
@@ -69,9 +70,9 @@ function rolloutLabel(row: KubeDeploymentRow) {
 }
 
 /** The sidebar lists deployments and standalone pods. Owned pods live in the deployment overview. */
-export function KubePage(_: PageContext) {
+export function KubePage({ visible = true }: PageContext) {
   useT();
-  const page = useKubePage();
+  const page = useKubePage(visible);
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [active, setActive] = useState<string | null>(null);
   // Which open deployment's manifest is edited, by tab key: the page asks before a tab goes.
@@ -94,7 +95,8 @@ export function KubePage(_: PageContext) {
   }, [active]);
   const pinned = page.setup?.state === "pinned" ? page.setup : null;
 
-  const open = (tab: Tab) => {
+  const open = (resource: Resource) => {
+    const tab = { ...resource, scope: page.scope };
     const key = tabKey(tab);
     setTabs((was) => (was.some((one) => tabKey(one) === key) ? was : [...was, tab]));
     setActive(key);
@@ -129,18 +131,22 @@ export function KubePage(_: PageContext) {
   const pick = (pin: KubePin) => {
     if (pin.kubeconfig === page.pin?.kubeconfig && pin.context === page.pin.context && pin.namespace === page.pin.namespace) return;
     if (Object.values(dirty).some(Boolean)) setPending({ what: "target", pin });
-    else void page.pick(pin);
+    else void changeTarget(pin);
   };
-  useEffect(() => {
+  const changeTarget = async (pin: KubePin) => {
+    if (!(await page.pick(pin))) return;
+    if (pin.namespace && pin.namespace !== page.pin?.namespace) {
+      void rememberNamespace(pin.kubeconfig, pin.namespace).catch(() => {});
+    }
     closeAll();
     setLooseOpen(true);
     setQuery("");
     setProblems(false);
-  }, [page.pin]);
+  };
 
   const discard = () => {
     if (pending?.what === "close") remove(pending.key);
-    else if (pending?.what === "target") void page.pick(pending.pin);
+    else if (pending?.what === "target") void changeTarget(pending.pin);
     setPending(null);
   };
   const matches = (name: string) => name.toLowerCase().includes(search);
@@ -158,8 +164,8 @@ export function KubePage(_: PageContext) {
     if (problems && !one.stuck && !pods.some((pod) => pod.problem)) return false;
     return matches(one.name) || pods.some((pod) => matches(pod.name) && (!problems || pod.problem));
   });
-  const openDeployment = (row: KubeDeploymentRow) => open({ kind: "deployment", name: row.name, row, pin: page.pin });
-  const podOpen = (pod: KubePodRow) => active === tabKey({ kind: "pod", name: pod.name });
+  const openDeployment = (row: KubeDeploymentRow) => open({ kind: "deployment", name: row.name, row, pin: page.resolved });
+  const podOpen = (pod: KubePodRow) => active === tabKey({ kind: "pod", name: pod.name, scope: page.scope });
   const podList = (pods: KubePodRow[]) => (
     <ul className="kube-page-sublist">
       {pods.map((pod) => (
@@ -184,11 +190,13 @@ export function KubePage(_: PageContext) {
   );
   /** Why a tab is marked: a pod with something wrong, a deployment stuck in its rollout. */
   const warnOf = (tab: Tab): string | null => {
+    if (tab.scope !== page.scope || page.error) return t("ui.kube.page.unavailable");
     if (tab.kind === "pod") {
       const row = page.pods.find((one) => one.name === tab.name);
-      return row?.problem ? row.status : null;
+      return !row ? t("ui.kube.page.unavailable") : row.problem ? row.status : null;
     }
-    const row = page.deployments.find((one) => one.name === tab.name) ?? tab.row;
+    const row = page.deployments.find((one) => one.uid === tab.row.uid && one.name === tab.name);
+    if (!row) return t("ui.kube.page.unavailable");
     return row.stuck ? row.rollout : null;
   };
 
@@ -235,7 +243,7 @@ export function KubePage(_: PageContext) {
                       <li key={deployment.name}>
                         <button
                           type="button"
-                          className={`kube-page-row kube-page-deployment${active === tabKey({ kind: "deployment", name: deployment.name }) ? " on" : ""}`}
+                          className={`kube-page-row kube-page-deployment${active === tabKey({ kind: "deployment", name: deployment.name, row: deployment, pin: page.resolved, scope: page.scope }) ? " on" : ""}`}
                           aria-label={deployment.name}
                           title={`${deployment.name} · ${description}`}
                           aria-description={description}
@@ -322,7 +330,10 @@ export function KubePage(_: PageContext) {
               )}
               {tabs.map((tab) => {
                 const key = tabKey(tab);
-                const listed = tab.kind === "deployment" ? page.deployments.find((one) => one.name === tab.name) : undefined;
+                const current = visible && !page.error && tab.scope === page.scope;
+                const listed = current && tab.kind === "deployment"
+                  ? page.deployments.find((one) => one.name === tab.name && one.uid === tab.row.uid)
+                  : undefined;
                 const row = tab.kind === "deployment" ? (listed ?? tab.row) : null;
                 return (
                   <div
@@ -337,10 +348,14 @@ export function KubePage(_: PageContext) {
                     }
                   >
                     {tab.kind === "pod" ? (
-                      <PodView pin={page.pin} name={tab.name} place={page.place} />
+                      current && page.pods.some((one) => one.name === tab.name)
+                        ? <PodView pin={page.resolved} name={tab.name} place={page.place} />
+                        : <p className="kube-page-note">{t("ui.kube.page.unavailable")}</p>
                     ) : (
                       row && (
                         <DeploymentView
+                          available={Boolean(listed)}
+                          active={active === key}
                           pin={tab.pin}
                           row={row}
                           pods={owned.get(row.name) ?? []}
@@ -359,7 +374,7 @@ export function KubePage(_: PageContext) {
       </div>
       <Modal
         title={t("ui.kube.page.discard.title")}
-        open={pending !== null}
+        open={visible && pending !== null}
         onClose={() => setPending(null)}
         footer={
           <>
@@ -383,16 +398,13 @@ type PageState = ReturnType<typeof useKubePage>;
 /** The bar: where the page looks and Refresh. */
 function KubeBar({ page, onPick }: { page: PageState; onPick: (pin: KubePin) => void }) {
   const config = page.configs.find((c) => c.name === page.pin?.kubeconfig) ?? null;
-  const target = useKubeTarget(config ? page.pin : null);
+  const target = useKubeTarget(config ? page.resolved ?? page.pin : null);
   const pinned = page.setup?.state === "pinned" ? page.setup : null;
   const pick = (next: Partial<KubePin>) => {
     if (!page.pin) return;
     onPick({ ...page.pin, ...next, writes: false });
   };
-  const choseNamespace = (namespace: string) => {
-    pick({ namespace });
-    if (page.pin) void rememberNamespace(page.pin.kubeconfig, namespace).catch(() => {});
-  };
+  const choseNamespace = (namespace: string) => pick({ namespace });
 
   return (
     <div className="kube-page-bar">
@@ -418,10 +430,10 @@ function KubeBar({ page, onPick }: { page: PageState; onPick: (pin: KubePin) => 
           label={
             <span className="kube-page-target">
               <Server size={14} />
-              {target.context?.name ?? page.pin.context ?? t("ui.kube.none")}
+              {pinned?.context ?? target.context?.name ?? page.pin.context ?? t("ui.kube.none")}
             </span>
           }
-          value={target.context?.name ?? ""}
+          value={pinned?.context ?? target.context?.name ?? ""}
           options={(target.contexts?.contexts ?? []).map((c) => ({
             value: c.name,
             hint: [c.cluster, c.namespace, c.name === target.contexts?.current ? t("ui.kube.context.current") : null].filter(Boolean).join(" · "),
@@ -430,7 +442,7 @@ function KubeBar({ page, onPick }: { page: PageState; onPick: (pin: KubePin) => 
           onPick={(context) => pick({ context, namespace: null })}
         />
       )}
-      {config && page.pin && target.context && (
+      {config && page.pin && (target.context || pinned) && (
         <Dropdown
           below
           title={t("ui.kube.page.namespace.title")}
@@ -438,11 +450,11 @@ function KubeBar({ page, onPick }: { page: PageState; onPick: (pin: KubePin) => 
           label={
             <span className="kube-page-target">
               <Layers size={14} />
-              {target.namespace}
+              {pinned?.namespace ?? target.namespace}
             </span>
           }
-          value={target.namespace}
-          options={namespaceOptions(target.namespace, target.namespaces)}
+          value={pinned?.namespace ?? target.namespace}
+          options={namespaceOptions(pinned?.namespace ?? target.namespace, target.namespaces)}
           onOpen={target.loadNamespaces}
           note={
             target.namespaces === null
@@ -643,6 +655,8 @@ function ReplicaControl({ current, disabled, onScale }: { current: number; disab
  * and the editor keeps its text if the change is refused.
  */
 function DeploymentView({
+  available,
+  active,
   pin,
   row,
   pods,
@@ -651,6 +665,8 @@ function DeploymentView({
   onChanged,
 }: {
   pin: KubePin | null;
+  available: boolean;
+  active: boolean;
   row: KubeDeploymentRow;
   pods: KubePodRow[];
   onPod: (name: string) => void;
@@ -660,7 +676,7 @@ function DeploymentView({
   // Fetch on first open, then keep the editor and its undo history across view changes.
   const [view, setView] = useState<"initial" | "overview" | "yaml">("initial");
   const yaml = view === "yaml";
-  const source = useKubeManifest(pin, view === "initial" ? null : row.name);
+  const source = useKubeManifest(pin, view === "initial" ? null : row.name, available);
   // What the user typed, or `null` while the editor shows the manifest as the
   // cluster has it — a reload after a save puts that text back.
   const [edit, setEdit] = useState<string | null>(null);
@@ -672,8 +688,8 @@ function DeploymentView({
   const [failure, setFailure] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => {
-    setEdit(null);
-  }, [source.manifest]);
+    if (preview && (!available || !active)) setPreview(null);
+  }, [available, active, preview]);
   const dirty = edit !== null && edit !== source.manifest;
   // The page asks about leaving when the editor holds an unsaved edit.
   useEffect(() => {
@@ -690,6 +706,11 @@ function DeploymentView({
         : change.what === "restart"
           ? kubePageRestartPreview(pin, row.name)
           : kubePageApplyPreview(pin, row.name, change.manifest));
+      if (data.uid !== row.uid) {
+        setError(t("kube_page.stale_preview"));
+        onChanged();
+        return;
+      }
       setFailure(null);
       setPreview({ ...change, data });
     } catch (e) {
@@ -700,27 +721,52 @@ function DeploymentView({
   };
 
   const commit = async () => {
-    if (!preview) return;
+    if (!preview || !available || !active || busy) return;
     setBusy(true);
     setFailure(null);
     try {
       const done = await (preview.what === "scale"
-        ? kubePageScale(pin, row.name, preview.replicas)
+        ? kubePageScale(pin, row.name, preview.replicas, preview.data.revision)
         : preview.what === "restart"
-          ? kubePageRestart(pin, row.name)
-          : kubePageApply(pin, row.name, preview.manifest));
+          ? kubePageRestart(pin, row.name, preview.data.revision)
+          : kubePageApply(pin, row.name, preview.manifest, preview.data.revision));
       setPreview(null);
       setNote(t("ui.kube.page.changed", { summary: done.summary }));
       onChanged();
-      if (preview.what === "apply") source.reload();
-      // Reopen a clean manifest from the cluster so saving it cannot undo the scale.
-      if (preview.what === "scale") setView("initial");
+      if (preview.what === "apply") {
+        const submitted = preview.manifest;
+        setEdit((current) => current === submitted ? null : current);
+        source.reload(submitted);
+      } else if (!dirty) {
+        setEdit(null);
+        setView("initial");
+      }
     } catch (e) {
-      setFailure(errorText(e));
+      if (isUiError(e) && e.code === "kube_page.stale_preview") {
+        setPreview(null);
+        setError(errorText(e));
+        onChanged();
+      } else {
+        setFailure(errorText(e));
+      }
     } finally {
       setBusy(false);
     }
   };
+
+  if (!available) {
+    return (
+      <div className="kube-page-view">
+        <p className="kube-page-note">{t("ui.kube.page.unavailable")}</p>
+        {dirty && (
+          <details>
+            <summary>{t("ui.kube.page.draft", { context: pin?.context ?? "", namespace: pin?.namespace ?? "" })}</summary>
+            <pre className="kube-page-draft">{text}</pre>
+          </details>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="kube-page-view">
@@ -800,7 +846,7 @@ function DeploymentView({
             {source.manifest === null ? (
               source.error === null && <p className="kube-page-note">{t("ui.kube.page.reading")}</p>
             ) : (
-              <CodeEditor text={text} language="yaml" label={t("ui.kube.page.yaml.label")} onChange={setEdit} />
+              <CodeEditor text={text} language="yaml" label={t("ui.kube.page.yaml.label")} onChange={previewing || preview || busy ? undefined : setEdit} />
             )}
           </div>
         </div>
@@ -813,7 +859,7 @@ function DeploymentView({
               ? t("ui.kube.page.confirm.restart.title", { name: row.name })
               : t("ui.kube.page.confirm.apply.title", { name: row.name })
         }
-        open={preview !== null}
+        open={active && preview !== null}
         wide={preview !== null && preview.data.diffs.length > 0}
         onClose={() => !busy && setPreview(null)}
         footer={

@@ -151,6 +151,7 @@ export type KubePodRow = {
 
 /** One row of the page's deployment list — `domain::kube_page::DeploymentRow`. */
 export type KubeDeploymentRow = {
+  uid: string;
   name: string;
   ready: string;
   replicas: number;
@@ -187,6 +188,8 @@ export type KubePreviewDiff = { title: string; linesAdded: number; linesRemoved:
 
 /** What a change from the page would do — `domain::kube_page::ChangePreview`. */
 export type KubeChangePreview = {
+  uid: string;
+  revision: string;
   /** `context eks · namespace orders` — read before agreeing. */
   place: string;
   summary: string;
@@ -258,8 +261,8 @@ export async function kubePageScalePreview(pin: KubePin | null, name: string, re
   return invoke<KubeChangePreview>("kube_page_scale_preview", { pin, name, replicas });
 }
 
-export async function kubePageScale(pin: KubePin | null, name: string, replicas: number): Promise<KubeChangeDone> {
-  return invoke<KubeChangeDone>("kube_page_scale", { pin, name, replicas });
+export async function kubePageScale(pin: KubePin | null, name: string, replicas: number, revision: string): Promise<KubeChangeDone> {
+  return invoke<KubeChangeDone>("kube_page_scale", { pin, name, replicas, revision });
 }
 
 /** What restarting a deployment would do, for the dialog that asks first. */
@@ -268,8 +271,8 @@ export async function kubePageRestartPreview(pin: KubePin | null, name: string):
 }
 
 /** Restarts a deployment of the page's namespace. */
-export async function kubePageRestart(pin: KubePin | null, name: string): Promise<KubeChangeDone> {
-  return invoke<KubeChangeDone>("kube_page_restart", { pin, name });
+export async function kubePageRestart(pin: KubePin | null, name: string, revision: string): Promise<KubeChangeDone> {
+  return invoke<KubeChangeDone>("kube_page_restart", { pin, name, revision });
 }
 
 /** What saving a deployment's manifest would do, for the dialog that asks first. */
@@ -278,8 +281,8 @@ export async function kubePageApplyPreview(pin: KubePin | null, name: string, ma
 }
 
 /** Saves a deployment's manifest of the page's namespace. */
-export async function kubePageApply(pin: KubePin | null, name: string, manifest: string): Promise<KubeChangeDone> {
-  return invoke<KubeChangeDone>("kube_page_apply", { pin, name, manifest });
+export async function kubePageApply(pin: KubePin | null, name: string, manifest: string, revision: string): Promise<KubeChangeDone> {
+  return invoke<KubeChangeDone>("kube_page_apply", { pin, name, manifest, revision });
 }
 
 /** The page is on screen for `pin`'s target: the backend polls its lists until `kubePageUnfollow`. */

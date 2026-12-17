@@ -22,6 +22,14 @@ import {
 import { errorText } from "../lib/i18n";
 import { useKubeconfigs } from "./useKubeconfigs";
 
+function targetScope(setup: KubePageSetup | null) {
+  return setup?.state === "pinned" ? JSON.stringify([setup.kubeconfig, setup.cluster, setup.context, setup.namespace]) : "";
+}
+
+function resolvedPin({ kubeconfig, context, namespace }: KubePlace): KubePin {
+  return { kubeconfig, context, namespace, writes: false };
+}
+
 /** Which list the page shows. */
 export type KubeKind = "pods" | "deployments";
 
@@ -41,8 +49,8 @@ export function isOurWatch(changed: KubePlace, place: KubePlace | null): boolean
  * what that pin resolves to, and the namespace's pods and deployments, read
  * when the pin is pinned to a cluster and again on Refresh.
  */
-export function useKubePage() {
-  const kube = useKubeconfigs();
+export function useKubePage(visible = true) {
+  const kube = useKubeconfigs(visible);
   const [pin, setPin] = useState<KubePin | null>(null);
   const [pinRead, setPinRead] = useState(false);
   const [setup, setSetup] = useState<KubePageSetup | null>(null);
@@ -54,6 +62,13 @@ export function useKubePage() {
 
   useEffect(() => {
     let live = true;
+    if (!visible) {
+      setPinRead(false);
+      setSetup(null);
+      setPods([]);
+      setDeployments([]);
+      return;
+    }
     kubePagePin().then(
       (stored) => {
         if (!live) return;
@@ -69,15 +84,16 @@ export function useKubePage() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [visible]);
 
   // The lists stay while the same target is read again — a refresh must not
   // blank the page or close a sheet that is open on a row; another target
   // starts with nothing.
   const pinKey = `${pin?.kubeconfig ?? ""}|${pin?.context ?? ""}|${pin?.namespace ?? ""}`;
+  const shownScope = useRef("");
   const shownPin = useRef<string | null>(null);
   useEffect(() => {
-    if (!pinRead) return;
+    if (!visible || !pinRead) return;
     let live = true;
     const anotherTarget = shownPin.current !== pinKey;
     shownPin.current = pinKey;
@@ -91,12 +107,19 @@ export function useKubePage() {
     kubePageSetup(pin).then(
       (next) => {
         if (!live) return;
+        const scope = targetScope(next);
+        if (!scope || scope !== shownScope.current) {
+          setPods([]);
+          setDeployments([]);
+        }
+        shownScope.current = scope;
         setSetup(next);
         if (next.state !== "pinned") {
           setReading(false);
           return;
         }
-        Promise.all([kubePagePods(pin), kubePageDeployments(pin)]).then(
+        const resolved = resolvedPin(next);
+        Promise.all([kubePagePods(resolved), kubePageDeployments(resolved)]).then(
           ([nextPods, nextDeployments]) => {
             if (!live) return;
             setPods(nextPods);
@@ -119,7 +142,7 @@ export function useKubePage() {
     return () => {
       live = false;
     };
-  }, [pin, pinRead, refresh]);
+  }, [pin, pinRead, refresh, visible]);
 
   /** Where the page looks from now on: kept for the next visit, its lists read again. */
   const pick = useCallback(async (next: KubePin) => {
@@ -127,8 +150,10 @@ export function useKubePage() {
     try {
       await setKubePagePin(next);
       setPin(next);
+      return true;
     } catch (e) {
       setError(errorText(e));
+      return false;
     }
   }, []);
 
@@ -140,7 +165,7 @@ export function useKubePage() {
   const placeKey = place ? `${place.kubeconfig}|${place.context}|${place.namespace}` : "";
   const followed = useRef<KubePin | null>(null);
   useEffect(() => {
-    if (!place || !pin || !pin.kubeconfig) return;
+    if (!visible || !place || !pin || !pin.kubeconfig) return;
     let live = true;
     let off: (() => void) | undefined;
     followed.current = pin;
@@ -158,9 +183,11 @@ export function useKubePage() {
       followed.current = null;
       if (was) void kubePageUnfollow(was).catch(() => {});
     };
-  }, [placeKey]);
+  }, [placeKey, pinKey, visible]);
 
   return {
+    scope: targetScope(setup),
+    resolved: place ? resolvedPin(place) : null,
     configs: kube.configs,
     pin,
     setup,
@@ -186,7 +213,9 @@ export function useKubePod(pin: KubePin | null, name: string | null, place: Kube
   const [previous, setPrevious] = useState<boolean | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [logRefresh, setLogRefresh] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const [detailRefresh, setDetailRefresh] = useState(0);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [logError, setLogError] = useState<string | null>(null);
   const kubeconfig = pin?.kubeconfig ?? "";
   const context = pin?.context ?? null;
   const namespace = pin?.namespace ?? null;
@@ -199,20 +228,27 @@ export function useKubePod(pin: KubePin | null, name: string | null, place: Kube
     setLogs(null);
     setContainer(null);
     setPrevious(null);
-    setError(null);
+    setDetailError(null);
+    setLogError(null);
   }, [kubeconfig, context, namespace, name]);
 
   useEffect(() => {
     if (!name || !kubeconfig) return;
     let live = true;
     kubePagePod(pin, name).then(
-      (next) => live && setDetail(next),
-      (e) => live && setError(errorText(e)),
+      (next) => {
+        if (!live) return;
+        const before = shown.current;
+        setDetail(next);
+        setDetailError(null);
+        if (before && next.restarts !== before.restarts) setLogRefresh((n) => n + 1);
+      },
+      (e) => live && setDetailError(errorText(e)),
     );
     return () => {
       live = false;
     };
-  }, [kubeconfig, context, namespace, name, refresh]);
+  }, [kubeconfig, context, namespace, name, refresh, detailRefresh]);
 
   useEffect(() => {
     if (!name || !kubeconfig) return;
@@ -221,9 +257,9 @@ export function useKubePod(pin: KubePin | null, name: string | null, place: Kube
       (next) => {
         if (!live) return;
         setLogs(next);
-        setError(null);
+        setLogError(null);
       },
-      (e) => live && setError(errorText(e)),
+      (e) => live && setLogError(errorText(e)),
     );
     return () => {
       live = false;
@@ -240,16 +276,7 @@ export function useKubePod(pin: KubePin | null, name: string | null, place: Kube
     let off: (() => void) | undefined;
     const stops = onKubeChanged((changed) => {
       if (!isOurWatch(changed, place)) return;
-      kubePagePod(pin, name).then(
-        (next) => {
-          if (!live) return;
-          const before = shown.current;
-          setDetail(next);
-          setError(null);
-          if (before && next.restarts !== before.restarts) setLogRefresh((n) => n + 1);
-        },
-        (e) => live && setError(errorText(e)),
-      );
+      if (live) setDetailRefresh((n) => n + 1);
     });
     void stops.then((fn) => (live ? (off = fn) : fn()));
     return () => {
@@ -262,15 +289,22 @@ export function useKubePod(pin: KubePin | null, name: string | null, place: Kube
     detail,
     logs,
     container: container ?? logs?.container ?? detail?.container ?? null,
-    previous: logs?.previous ?? detail?.previous ?? false,
+    previous: previous ?? logs?.previous ?? detail?.previous ?? false,
     /** A container another than the last asked for: the pod's word on `previous` applies afresh. */
     pickContainer: (next: string | null) => {
+      if (next === container && previous === null) return;
+      setLogs(null);
+      setLogError(null);
       setContainer(next);
       setPrevious(null);
     },
-    setPrevious,
+    setPrevious: (next: boolean) => {
+      setLogs(null);
+      setLogError(null);
+      setPrevious(next);
+    },
     refresh: () => setRefresh((n) => n + 1),
-    error,
+    error: detailError ?? logError,
   };
 }
 
@@ -278,7 +312,7 @@ export function useKubePod(pin: KubePin | null, name: string | null, place: Kube
  * One deployment's manifest as the editor edits it: read when the sheet opens,
  * and again after a save — the editor then shows what the cluster has.
  */
-export function useKubeManifest(pin: KubePin | null, name: string | null) {
+export function useKubeManifest(pin: KubePin | null, name: string | null, available = true) {
   const [manifest, setManifest] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -292,7 +326,7 @@ export function useKubeManifest(pin: KubePin | null, name: string | null) {
   }, [kubeconfig, context, namespace, name]);
 
   useEffect(() => {
-    if (!name || !kubeconfig) return;
+    if (!available || !name || !kubeconfig) return;
     let live = true;
     kubePageManifest(pin, name).then(
       (text) => {
@@ -305,7 +339,13 @@ export function useKubeManifest(pin: KubePin | null, name: string | null) {
     return () => {
       live = false;
     };
-  }, [kubeconfig, context, namespace, name, refresh]);
+  }, [kubeconfig, context, namespace, name, refresh, available]);
 
-  return { manifest, error, reload: () => setRefresh((n) => n + 1) };
+  // Show the accepted text until the server returns its normalized YAML.
+  // The editor keeps any subsequent edits separately from this baseline.
+  const reload = (submitted: string) => {
+    setManifest(submitted);
+    setRefresh((n) => n + 1);
+  };
+  return { manifest, error, reload };
 }

@@ -11,7 +11,7 @@ import {
 import { errorText } from "../lib/i18n";
 
 /** The kubeconfig files of Settings → Kubernetes, and the one the chat's panel picked. */
-export function useKubeconfigs() {
+export function useKubeconfigs(visible = true) {
   const [settings, setSettings] = useState<KubeSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -24,8 +24,8 @@ export function useKubeconfigs() {
   }, []);
 
   useEffect(() => {
-    reload();
-  }, [reload]);
+    if (visible) reload();
+  }, [reload, visible]);
 
   const run = useCallback(
     async (work: () => Promise<void>) => {

@@ -14,6 +14,7 @@ import "./pages.css";
 
 /** What a page gets from the window. */
 export type PageContext = {
+  visible?: boolean;
   /** Shows a pane in the column beside the page — only a page with `dock` has one. */
   openPane: (id: AsideTab) => void;
   /** What the page was opened on — a meeting's id for Meetings. */
@@ -40,7 +41,7 @@ export type PageDef = {
   /** The feature it belongs to (`lib/features.ts`): listed only while that is on. */
   feature?: string;
   /** Stays mounted once opened, hidden while away, so the work on it survives a visit elsewhere.
-      Only for a page that listens to nothing: a hidden one would go on listening. */
+      Pages with subscriptions must suspend them while hidden. */
   keep?: boolean;
   Component: (ctx: PageContext) => ReactNode;
 };
@@ -57,7 +58,7 @@ export const PAGES = [
   { id: "meetings", label: "ui.page.meetings", title: "ui.page.meetings.title", icon: AudioLines, dock: false, feature: "meeting-notes", Component: MeetingsPage },
   { id: "http", label: "ui.page.http", title: "ui.page.http.title", icon: Globe, dock: false, feature: "http-client", Component: HttpPage },
   { id: "mongodb", label: "ui.page.mongodb", title: "ui.page.mongodb.title", icon: Database, dock: false, feature: "mongodb", keep: true, Component: MongoPage },
-  { id: "kubernetes", label: "ui.page.kubernetes", title: "ui.page.kubernetes.title", icon: KubernetesIcon, dock: false, feature: "kubernetes", Component: KubePage },
+  { id: "kubernetes", label: "ui.page.kubernetes", title: "ui.page.kubernetes.title", icon: KubernetesIcon, dock: false, feature: "kubernetes", keep: true, Component: KubePage },
   { id: "artifacts", label: "ui.page.artifacts", title: "ui.page.artifacts.title", icon: FolderOpen, dock: false, Component: ArtifactsPage },
 ] as const satisfies readonly PageDef[];
 

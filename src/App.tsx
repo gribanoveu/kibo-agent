@@ -756,6 +756,7 @@ export default function App() {
   );
   const renderPage = (one: PageDef) => (
     <one.Component
+      visible={one === onPage}
       openPane={openTab}
       item={one === onPage ? pageItem : undefined}
       openPage={openPage}

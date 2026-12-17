@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-17 Kubernetes keeps YAML drafts across page switches, clears logs when switching containers and requires a fresh preview if the deployment or target changes.
 - 2026-12-16 MongoDB and Kubernetes now use the same navigation tree width as the API client.
 - 2026-12-16 Pod logs open at the latest line, separate entries visually and keep your place when you scroll up.
 - 2026-12-16 Scale Kubernetes deployments from their overview, preview the change and review autoscaler warnings before confirming.

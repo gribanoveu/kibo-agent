@@ -37,6 +37,7 @@ pub struct PodRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeploymentRow {
+    pub uid: String,
     pub name: String,
     /// `ready/desired` replicas.
     pub ready: String,
@@ -69,8 +70,8 @@ pub fn fingerprint(pods: &[PodRow], deployments: &[DeploymentRow]) -> String {
     }
     for one in deployments {
         out.push_str(&format!(
-            "d:{}|{}|{}|{}|{}|{}\n",
-            one.name, one.ready, one.up_to_date, one.available, one.rollout, one.stuck
+            "d:{}|{}|{}|{}|{}|{}|{}\n",
+            one.uid, one.name, one.ready, one.up_to_date, one.available, one.rollout, one.stuck
         ));
     }
     out
@@ -133,6 +134,8 @@ pub struct PodLogs {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChangePreview {
+    pub uid: String,
+    pub revision: String,
     /// `context eks · namespace orders` — the first thing read before agreeing.
     pub place: String,
     /// `Deployment/api: rollout restart — every pod is replaced`.
@@ -169,9 +172,11 @@ pub struct ChangeDone {
 impl ChangePreview {
     /// The role's preview as the dialog draws it; `None` for a call that is
     /// no change at all.
-    pub fn of(preview: ToolPreview) -> Option<ChangePreview> {
+    pub fn of(preview: ToolPreview, uid: String, revision: String) -> Option<ChangePreview> {
         let ToolPreview::Change { place, summary, notes, production, diffs } = preview else { return None };
         Some(ChangePreview {
+            uid,
+            revision,
             place,
             summary,
             notes,
@@ -271,6 +276,8 @@ pub enum KubePageError {
     /// has the object the manifest describes.
     #[error("nothing to change: the cluster already has this deployment as the manifest says")]
     NotAChange,
+    #[error("the deployment or target changed since preview")]
+    StalePreview,
     #[error(transparent)]
     Kube(#[from] KubeError),
     #[error(transparent)]
@@ -296,6 +303,7 @@ impl UiText for KubePageError {
             Self::Refused { .. } => "kube_page.refused",
             Self::Backup { .. } => "kube_page.backup",
             Self::NotAChange => "kube_page.not_a_change",
+            Self::StalePreview => "kube_page.stale_preview",
             Self::Kube(error) => error.code(),
             Self::Settings(error) => error.code(),
         }
@@ -318,7 +326,7 @@ impl UiText for KubePageError {
             Self::Placeholder { placeholder } => vec![("placeholder", placeholder.clone())],
             Self::Refused { reason } => vec![("reason", reason.clone())],
             Self::Backup { reason } => vec![("reason", reason.clone())],
-            Self::NotAChange => Vec::new(),
+            Self::NotAChange | Self::StalePreview => Vec::new(),
             Self::Kube(error) => error.params(),
             Self::Settings(error) => error.params(),
         }
@@ -375,6 +383,7 @@ pub fn deployment_row(object: &Value, now: DateTime<Utc>) -> DeploymentRow {
     };
     let replicas = object.pointer("/spec/replicas").and_then(Value::as_i64).unwrap_or(1);
     DeploymentRow {
+        uid: text(object, "/metadata/uid"),
         name: name_of(object),
         ready: format!("{}/{replicas}", count("/status/readyReplicas")),
         replicas,
@@ -575,6 +584,7 @@ impl KubePageError {
             Self::Refused { reason: "the cluster already has this object exactly as the manifest says".into() },
             Self::Backup { reason: "no space left".into() },
             Self::NotAChange,
+            Self::StalePreview,
             Self::Kube(KubeError::Forbidden("pods is forbidden".into())),
             Self::Settings(SettingsError::KubeconfigNeedsName),
         ]
@@ -891,6 +901,7 @@ mod tests {
     fn the_fingerprint_moves_with_the_lists_and_not_with_time() {
         let pods = [PodRow { name: "api-1".into(), ready: "1/1".into(), status: "Running".into(), restarts: 0, age: "5m".into(), problem: false, owner: Some("api".into()) }];
         let deployments = [DeploymentRow {
+            uid: "uid-api".into(),
             name: "api".into(),
             ready: "1/1".into(),
             replicas: 1,
