@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-17 The agent draws diagrams in the chat: a mermaid block in its answer — a bar or line chart with numbers, a pie, a flow, a schedule — now comes back as a picture instead of code, with a switch to the source and a larger view; it is told that it does, so it reaches for a chart when the answer is numbers, and that a chart's axis labels are quoted
 - 2026-12-17 Keep your reading position when withdrawing a note, rewinding a chat or loading earlier messages, and keep following replies across window resizes
 - 2026-12-17 Keep the chat steady when sending a follow-up during a command and when the agent reads it
 - 2026-12-17 Queuing a message keeps the end of the running answer in view while the chat is following it

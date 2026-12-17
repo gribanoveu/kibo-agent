@@ -115,6 +115,32 @@ Never reproduce, use, copy, quote or embed an API key, token, password, private 
 
 Stay inside the open folder and the tools you were given. If something needs access you do not have, say so rather than routing around it."#;
 
+/// What the window draws of an answer — the one formatting a model cannot
+/// know by itself: nothing in its training says a fenced block comes back as
+/// a picture.
+///
+/// Its own message rather than a paragraph of [`INSTRUCTIONS`], because a
+/// fenced example is backticks, and `every_backticked_word_is_a_real_tool`
+/// reads every backticked word of [`INSTRUCTIONS`] as a tool name. Constant,
+/// and so part of the prefix a provider's cache holds.
+pub const DIAGRAMS: &str = r#"## Diagrams
+
+A mermaid fence in your answer is drawn as a picture: the user sees the diagram, not its source, and can switch to the code or open it larger. Use one when the answer is numbers or structure and the shape is the point — a trend across days, a few things compared, shares of a whole, a flow of steps. Not for one or two figures: a sentence is shorter.
+
+Numbers are `xychart-beta`: `bar` for the columns, and `line` at most once over them, on the same axis.
+
+```mermaid
+xychart-beta
+    title "Response time, s"
+    x-axis ["mon", "tue", "wed", "thu"]
+    y-axis "seconds" 0 --> 6
+    bar [2.4, 3.1, 2.8, 4.6]
+```
+
+Quote every x-axis label: one with a space or a letter outside Latin, unquoted, is a parse error, and the block then shows as code with the error under it. Shares of a whole are a `pie` — a `pie title` line, then one "label" : number a line. Flows, sequences, states and schedules are mermaid's other kinds; `flowchart`, `sequenceDiagram`, `erDiagram`, `stateDiagram-v2`, `gantt` and `timeline` are the ones worth reaching for here.
+
+Draw only numbers the user gave or a tool returned — never invented ones. Label the diagram in the language the answer is in. To show mermaid source as code rather than as a drawing, fence it as text."#;
+
 /// How an `explore` helper answers, brief or fork: the shape
 /// `domain::explore_answer` checks the places of.
 macro_rules! explore_answer_shape {
@@ -515,7 +541,11 @@ pub fn chat_system_messages(
 /// checklist from whenever the chat was started, resent forever, and saved
 /// into the chat file besides.
 pub fn system_messages(ctx: &TurnContext) -> Vec<LlmMessage> {
-    let mut messages = vec![LlmMessage::system(INSTRUCTIONS), LlmMessage::system(mode_instructions(ctx.mode))];
+    let mut messages = vec![
+        LlmMessage::system(INSTRUCTIONS),
+        LlmMessage::system(mode_instructions(ctx.mode)),
+        LlmMessage::system(DIAGRAMS),
+    ];
     if let Some(skills) = skills_block(ctx.skills) {
         messages.push(LlmMessage::system(skills));
     }
@@ -639,12 +669,12 @@ mod tests {
         let rules = [RuleFile::new("AGENTS.md", "Run cargo test.\n"), RuleFile::new("CLAUDE.md", "Use bun.")];
         let messages = system_messages(&TurnContext { skills: &skills, rules: &rules, ..ctx(&workspace) });
 
-        assert_eq!(messages.len(), 5);
-        assert!(messages[2].content.as_deref().unwrap().starts_with("## Skills"));
-        let text = messages[3].content.as_deref().unwrap();
+        assert_eq!(messages.len(), 6);
+        assert!(messages[3].content.as_deref().unwrap().starts_with("## Skills"));
+        let text = messages[4].content.as_deref().unwrap();
         assert!(text.contains("### AGENTS.md\n\nRun cargo test.\n\n### CLAUDE.md\n\nUse bun."), "{text}");
         assert!(!text.contains("[cut here"));
-        assert_eq!(messages[4], LlmMessage::system(context_block(&ctx(&workspace))));
+        assert_eq!(messages[5], LlmMessage::system(context_block(&ctx(&workspace))));
     }
 
     #[test]
@@ -653,10 +683,10 @@ mod tests {
         let rules = [RuleFile::new("AGENTS.md", "Run cargo test."), RuleFile::new(MEMORY_NAME, "- k8s is OrbStack\n")];
         let messages = system_messages(&TurnContext { rules: &rules, ..ctx(&workspace) });
 
-        assert_eq!(messages.len(), 5);
-        let rules_text = messages[2].content.as_deref().unwrap();
+        assert_eq!(messages.len(), 6);
+        let rules_text = messages[3].content.as_deref().unwrap();
         assert!(rules_text.starts_with("## Project instructions") && !rules_text.contains("OrbStack"), "{rules_text}");
-        let memory = messages[3].content.as_deref().unwrap();
+        let memory = messages[4].content.as_deref().unwrap();
         assert!(memory.starts_with("## Memory") && memory.ends_with("\n\n- k8s is OrbStack"), "{memory}");
 
         let only = [RuleFile::new(MEMORY_NAME, "- x")];
@@ -716,11 +746,11 @@ mod tests {
         let skills = [skill("release", "Cuts a release."), skill("review", "Reviews a diff.")];
         let messages = system_messages(&TurnContext { skills: &skills, ..ctx(&workspace) });
 
-        assert_eq!(messages.len(), 4);
-        let text = messages[2].content.as_deref().unwrap();
+        assert_eq!(messages.len(), 5);
+        let text = messages[3].content.as_deref().unwrap();
         assert!(text.contains("- release: Cuts a release.\n- review: Reviews a diff."), "{text}");
         assert!(text.contains("`skill`"));
-        assert_eq!(messages[3], LlmMessage::system(context_block(&ctx(&workspace))));
+        assert_eq!(messages[4], LlmMessage::system(context_block(&ctx(&workspace))));
     }
 
     /// No heading for an empty folder: "Skills" with nothing under it is an
@@ -788,7 +818,8 @@ mod tests {
 
         assert_eq!(first[0], second[0], "the cacheable prefix varies");
         assert_eq!(first[1], second[1], "the same mode, a different paragraph");
-        assert_ne!(first[2], second[2], "then nothing is carrying the turn");
+        assert_eq!(first[2], second[2], "the diagrams vary with the turn");
+        assert_ne!(first[3], second[3], "then nothing is carrying the turn");
     }
 
     #[test]
@@ -904,13 +935,45 @@ mod tests {
     }
 
     #[test]
-    fn both_messages_are_system_messages_and_the_constant_one_is_first() {
+    fn the_prompt_is_system_messages_and_the_constant_half_comes_first() {
         let workspace = PathBuf::from("/tmp/p");
         let messages = system_messages(&ctx(&workspace));
 
-        assert_eq!(messages.len(), 3);
+        assert_eq!(messages.len(), 4);
         assert!(messages.iter().all(|m| m.role == LlmRole::System));
         assert_eq!(messages[0].content.as_deref(), Some(INSTRUCTIONS));
+        assert_eq!(messages[2].content.as_deref(), Some(DIAGRAMS));
+    }
+
+    /// The diagram block rides in the constant half — right after the mode,
+    /// before the skills, the rules and the turn's own facts — whatever the
+    /// mode and whatever the folder.
+    #[test]
+    fn the_diagrams_block_rides_in_the_constant_half_of_the_prompt() {
+        let workspace = PathBuf::from("/tmp/p");
+        let rules = [RuleFile { name: "AGENTS.md".into(), content: "Write in English.".into(), truncated: false }];
+        for &mode in ConversationMode::ALL {
+            let messages = system_messages(&TurnContext {
+                mode,
+                rules: &rules,
+                language: Some("Russian"),
+                ..ctx(&workspace)
+            });
+            let texts: Vec<&str> = messages.iter().filter_map(|m| m.content.as_deref()).collect();
+            assert_eq!(texts[0], INSTRUCTIONS);
+            assert_eq!(texts[1], mode_instructions(mode));
+            assert_eq!(texts[2], DIAGRAMS, "{mode:?}");
+        }
+    }
+
+    /// What the block has to keep saying: the fence, the numbers' kind, and
+    /// the one mermaid fault that otherwise costs the drawing on a Russian
+    /// answer.
+    #[test]
+    fn the_diagrams_block_keeps_its_example_and_the_quoted_labels() {
+        for needed in ["```mermaid", "xychart-beta", "x-axis [\"", "pie title", "never invented", "fence it as text"] {
+            assert!(DIAGRAMS.contains(needed), "{needed}");
+        }
     }
 
     /// A review is an agent's turn: it reads and runs to verify, reports
