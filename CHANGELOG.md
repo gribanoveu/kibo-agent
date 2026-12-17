@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-17 Choose Moss in Appearance for a softer dark theme with warm grey text and sage accents
 - 2026-12-17 Keep your reading position when withdrawing a note, rewinding a chat or loading earlier messages, and keep following replies across window resizes
 - 2026-12-17 Keep the chat steady when sending a follow-up during a command and when the agent reads it
 - 2026-12-17 Queuing a message keeps the end of the running answer in view while the chat is following it
