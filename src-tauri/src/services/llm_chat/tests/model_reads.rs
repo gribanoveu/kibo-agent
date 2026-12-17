@@ -100,6 +100,26 @@ fn usage_is_reported_for_the_round_that_produced_it() {
     assert!(payloads(&h.events()).contains(&"contextUsage".to_string()));
 }
 
+/// The pane's rounds-per-prompt counts the user's own turns: one per
+/// completed round, a retry inside the round not an extra one.
+#[test]
+fn a_turn_counts_its_rounds_and_a_retry_is_not_another_round() {
+    let h = harness("rounds-counted", vec![asks(vec![wants("l1", "listFiles", "{}")]), text("done")]);
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+    assert_eq!(*h.rounds.lock().unwrap(), 2);
+
+    let retried = harness("rounds-retried", vec![Step::Fail(super::stopping::rate_limited(1)), text("second time lucky")]);
+    retried.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+    assert_eq!(retried.provider.requests().len(), 2, "the same round, twice");
+    assert_eq!(*retried.rounds.lock().unwrap(), 1, "the retry added none");
+
+    // An Explore-mode turn is a helper's even without a fork.
+    let mut explore = harness("rounds-explore", vec![text("found")]);
+    explore.mode = ConversationMode::Explore;
+    explore.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+    assert_eq!(*explore.rounds.lock().unwrap(), 0);
+}
+
 /// The model is offered the tools this build actually has, every round.
 /// "Remind me on Friday" needs the weekday as well as the date.
 #[test]

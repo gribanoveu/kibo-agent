@@ -127,7 +127,7 @@ pub async fn plain_chat_send<R: Runtime>(
     session.cancel.store(false, Ordering::SeqCst);
     // Counted even if the turn's setup then fails; off the loop, detached —
     // the counter opens SQLite and waits on its lock (see chat_start).
-    tauri::async_runtime::spawn_blocking(|| crate::infra::daily_metrics::record(&[(crate::domain::metrics::Metric::Prompts, "", 1)]));
+    tauri::async_runtime::spawn_blocking(|| crate::infra::daily_metrics::record(&crate::domain::metrics::of_prompt(env!("CARGO_PKG_VERSION"))));
     run_turn(app, state, session, running, turn_id, chat_id, role, kube, move |chat| plain_chat::start(chat, messages)).await
 }
 

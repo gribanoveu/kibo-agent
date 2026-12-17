@@ -255,6 +255,8 @@ fn drive(
         // own starts fresh and has nothing to be told changed.
         frozen: kit.frozen.as_ref().filter(|_| fork.is_some()),
         log_call: Arc::clone(&kit.log_call),
+        // A helper's rounds are not the user's turn.
+        count_round: Arc::new(|| {}),
         plan: None,
         worktree_of: kit.worktree_of.as_deref(),
         // A helper's base is its brief's, not its own: a review's marker is

@@ -190,7 +190,7 @@ pub async fn chat_start<R: Runtime>(
     // The prompt is counted even if the turn's setup then fails. The counter
     // opens SQLite and waits on its lock, so it runs off the loop, detached:
     // best-effort, and nothing downstream reads it.
-    tauri::async_runtime::spawn_blocking(|| crate::infra::daily_metrics::record(&[(crate::domain::metrics::Metric::Prompts, "", 1)]));
+    tauri::async_runtime::spawn_blocking(|| crate::infra::daily_metrics::record(&crate::domain::metrics::of_prompt(env!("CARGO_PKG_VERSION"))));
     run_off_the_event_loop(app, state, session, running, turn_id, chat_id, workspace, worktree_base, plan, move |turn| {
         llm_chat::stream(turn, messages, todos)
     })

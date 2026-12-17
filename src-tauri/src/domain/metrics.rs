@@ -34,8 +34,14 @@ pub enum Metric {
     Sessions,
     /// Messages the user sent to start a turn.
     Prompts,
+    /// Completed model rounds of the user's own turns — helpers' and
+    /// reviews' rounds excluded. Over `Prompts`, the price of a turn.
+    Rounds,
     /// Tool calls settled, keyed by the tool's name — a helper's included.
     ToolCalls,
+    /// The calls that failed, keyed by the tool's name. A refusal at the
+    /// approval card is the user's choice, not a failure, and is not here.
+    ToolErrors,
     /// Prompt and completion together, keyed by the chat that spent them —
     /// its helpers, checks, title and summaries included. Summed over the
     /// days for the Overview's session total.
@@ -44,10 +50,13 @@ pub enum Metric {
     /// helper round, keyed by the chat whose turn started the helper. The
     /// Overview shows it under the session total, which includes it.
     SubagentTokens,
+    /// The app version that answered a prompt, keyed by the version — one
+    /// per prompt, so a day's error counts read against its release(s).
+    AppVersion,
 }
 
 impl Metric {
-    pub const ALL: [Metric; 12] = [
+    pub const ALL: [Metric; 15] = [
         Metric::PromptTokens,
         Metric::CachedTokens,
         Metric::CompletionTokens,
@@ -57,9 +66,12 @@ impl Metric {
         Metric::HourTokens,
         Metric::Sessions,
         Metric::Prompts,
+        Metric::Rounds,
         Metric::ToolCalls,
+        Metric::ToolErrors,
         Metric::ChatTokens,
         Metric::SubagentTokens,
+        Metric::AppVersion,
     ];
 
     /// The name stored in the table. Never change one: the rows already
@@ -75,9 +87,12 @@ impl Metric {
             Metric::HourTokens => "hourTokens",
             Metric::Sessions => "sessions",
             Metric::Prompts => "prompts",
+            Metric::Rounds => "rounds",
             Metric::ToolCalls => "toolCalls",
+            Metric::ToolErrors => "toolErrors",
             Metric::ChatTokens => "chatTokens",
             Metric::SubagentTokens => "subagentTokens",
+            Metric::AppVersion => "appVersion",
         }
     }
 
@@ -116,6 +131,12 @@ pub fn of_usage<'a>(model: &'a str, hour: &'a str, usage: &ChatUsage) -> [Count<
     ]
 }
 
+/// What one user prompt adds: the prompt itself, and the version that
+/// answers it — a day's counters can then be read against its release.
+pub fn of_prompt(version: &str) -> [Count<'_>; 2] {
+    [(Metric::Prompts, "", 1), (Metric::AppVersion, version, 1)]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -129,8 +150,13 @@ mod tests {
         // Stored names are forever: a rename here would orphan every row.
         assert_eq!(
             Metric::ALL.map(Metric::as_str),
-            ["promptTokens", "cachedTokens", "completionTokens", "reasoningTokens", "modelTokens", "modelCachedTokens", "hourTokens", "sessions", "prompts", "toolCalls", "chatTokens", "subagentTokens"]
+            ["promptTokens", "cachedTokens", "completionTokens", "reasoningTokens", "modelTokens", "modelCachedTokens", "hourTokens", "sessions", "prompts", "rounds", "toolCalls", "toolErrors", "chatTokens", "subagentTokens", "appVersion"]
         );
+    }
+
+    #[test]
+    fn a_prompt_stamps_the_version_that_answers_it() {
+        assert_eq!(of_prompt("0.19.0"), [(Metric::Prompts, "", 1), (Metric::AppVersion, "0.19.0", 1)]);
     }
 
     #[test]

@@ -236,6 +236,7 @@ pub fn run_in_folder(
         rules: &rules,
         frozen: Some(&frozen),
         log_call: Arc::new(log_call),
+        count_round: Arc::new(crate::infra::daily_metrics::record_round),
         markers: app.markers.as_deref(),
         journal: app.journal.as_deref(),
         plan: folder.plan,

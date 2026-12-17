@@ -147,7 +147,12 @@ pub fn append(entry: &ToolCallLogEntry) {
 pub fn recorder() -> impl Fn(&ToolCallLogEntry) {
     let enabled = crate::infra::settings_store::load().map_or(true, |s| s.tool_log.enabled);
     move |entry| {
-        crate::infra::daily_metrics::record(&[(crate::domain::metrics::Metric::ToolCalls, &entry.tool, 1)]);
+        let mut counts = vec![(crate::domain::metrics::Metric::ToolCalls, entry.tool.as_str(), 1)];
+        // A refusal at the approval card is the user's choice, not a failure.
+        if entry.status == CallStatus::Error {
+            counts.push((crate::domain::metrics::Metric::ToolErrors, entry.tool.as_str(), 1));
+        }
+        crate::infra::daily_metrics::record(&counts);
         if enabled {
             append(entry)
         }
@@ -365,6 +370,24 @@ mod tests {
             assert_eq!(query(&ToolCallLogFilter::default()).unwrap().total, 0);
             let calls = crate::infra::daily_metrics::read(&[crate::domain::metrics::Metric::ToolCalls]).unwrap();
             assert_eq!(calls.iter().map(|r| (r.key.as_str(), r.value)).collect::<Vec<_>>(), [("readFile", 2)]);
+        });
+    }
+
+    /// Only a call that failed is an error: Ok ran, Denied is the user's
+    /// choice at the card. Both still count as calls.
+    #[test]
+    fn only_failed_calls_are_counted_as_errors() {
+        with_app_dir("log-errors", || {
+            let record = recorder();
+            record(&entry("readFile", CallStatus::Ok, now_ms()));
+            record(&entry("readFile", CallStatus::Error, now_ms()));
+            record(&entry("readFile", CallStatus::Denied, now_ms()));
+            record(&entry("grep", CallStatus::Error, now_ms()));
+
+            let errors = crate::infra::daily_metrics::read(&[crate::domain::metrics::Metric::ToolErrors]).unwrap();
+            assert_eq!(errors.iter().map(|r| (r.key.as_str(), r.value)).collect::<Vec<_>>(), [("grep", 1), ("readFile", 1)]);
+            let calls = crate::infra::daily_metrics::read(&[crate::domain::metrics::Metric::ToolCalls]).unwrap();
+            assert_eq!(calls.iter().map(|r| (r.key.as_str(), r.value)).collect::<Vec<_>>(), [("grep", 1), ("readFile", 3)]);
         });
     }
 

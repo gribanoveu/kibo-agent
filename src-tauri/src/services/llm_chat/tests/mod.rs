@@ -230,6 +230,9 @@ struct Harness {
     pull_requests: Option<Arc<dyn crate::domain::code_host::AgentPullRequests>>,
     parallel: Vec<String>,
     parallel_calls: Arc<Mutex<usize>>,
+    /// Completed rounds the turn counted — the harness's own ledger, not
+    /// the process-global metrics store every other test would read.
+    rounds: Arc<Mutex<u32>>,
     /// Where `explore` with `background` leaves its helper; `None` refuses it.
     background: Option<Arc<BackgroundHelpers>>,
 }
@@ -293,6 +296,7 @@ fn harness(label: &str, steps: Vec<Step>) -> Harness {
         pull_requests: None,
         parallel: Vec::new(),
         parallel_calls: Arc::new(Mutex::new(0)),
+        rounds: Arc::new(Mutex::new(0)),
         background: None,
     }
 }
@@ -330,6 +334,8 @@ impl Harness {
         let keep_steering = move || kept.retain_turn(HARNESS_TURN);
         let logged = self.logged.clone();
         let log_call = move |entry: ToolCallLogEntry| logged.lock().unwrap().push(entry);
+        let rounds = self.rounds.clone();
+        let count_round = move || *rounds.lock().unwrap() += 1;
         let parallel = || {
             *self.parallel_calls.lock().unwrap() += 1;
             self.parallel.clone()
@@ -354,6 +360,7 @@ impl Harness {
             rules: &self.rules,
             frozen: self.frozen.as_ref(),
             log_call: Arc::new(log_call),
+            count_round: Arc::new(count_round),
             plan: self.plan.as_deref(),
             worktree_of: self.worktree_of.as_deref(),
             chat_head: None,
