@@ -106,6 +106,7 @@ pub fn run() {
         // no page to show it in.
         if matches!(event, tauri::WindowEvent::Destroyed) {
             window.state::<std::sync::Arc<services::dictation::Dictation>>().cancel();
+            window.state::<commands::kube_page::LogStreams>().stop();
             window.state::<std::sync::Arc<services::kube_page::Following>>().stop();
         }
         if matches!(event, tauri::WindowEvent::Focused(false) | tauri::WindowEvent::CloseRequested { .. }) {
@@ -157,6 +158,7 @@ pub fn run() {
         // The questions MCP servers are waiting on the user for.
         .manage(std::sync::Arc::new(services::mcp_questions::McpQuestions::default()))
         .manage(std::sync::Arc::new(commands::plain_chat::PlainChatState::default()))
+        .manage(commands::kube_page::LogStreams::default())
         .manage(std::sync::Arc::new(infra::kube_client::Clusters::default()))
         .manage(commands::git::GitWatch::default())
         .manage(std::sync::Arc::new(commands::viewer::Viewers::default()))
@@ -441,6 +443,8 @@ pub fn run() {
             commands::kube_page::kube_page_deployments,
             commands::kube_page::kube_page_pod,
             commands::kube_page::kube_page_logs,
+            commands::kube_page::kube_log_live,
+            commands::kube_page::kube_log_control,
             commands::kube_page::kube_page_manifest,
             commands::kube_page::kube_page_scale_preview,
             commands::kube_page::kube_page_scale,

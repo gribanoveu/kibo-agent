@@ -25,6 +25,7 @@ let done: unknown = { text: "", summary: "" };
 const chip = (title: string) => screen.getByTitle(title);
 
 mock.module("@tauri-apps/api/core", () => ({
+  Channel: class { id = 123; },
   invoke: (command: string, args?: Record<string, unknown>) => {
     calls.push({ command, args });
     if (failing[command]) return Promise.reject(failing[command]);
@@ -66,6 +67,8 @@ mock.module("@tauri-apps/api/core", () => ({
         return Promise.resolve(deployments);
       case "kube_page_pod":
         return Promise.resolve(pod);
+      case "kube_log_live":
+        return new Promise(() => {});
       case "kube_page_logs":
         return Promise.resolve(logsFor(args ?? {}));
       case "kube_page_manifest":
@@ -250,6 +253,85 @@ describe("the Kubernetes page", () => {
     expect(asked("kube_page_logs")[0].args).toEqual({ pin: expect.anything(), pod: "api-7ca", container: null, previous: null, tail: null });
     // The pod's own word: its previous log explains a container in CrashLoopBackOff.
     expect(screen.getByRole("switch", { name: "Previous" }).getAttribute("aria-checked")).toBe("true");
+  });
+
+  test("Live replaces the snapshot, holds the reader's place, counts new lines and stops on close", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Pod api-7ca/ }));
+    fireEvent.click(await screen.findByRole("switch", { name: "Previous" }));
+    const live = await screen.findByRole("switch", { name: "Live" });
+    expect(asked("kube_log_live")).toHaveLength(0);
+    fireEvent.click(live);
+    const args = asked("kube_log_live")[0].args!;
+    expect(args).toMatchObject({ pod: "api-7ca", container: "app" });
+    const channel = args.channel as { id: number; onmessage: (batch: unknown) => void };
+    const push = (lines: string[]) => act(() => {
+      channel.onmessage({ lines, bytes: lines.join("\n").length + 1, count: lines.length });
+    });
+    channel.onmessage(null);
+    expect(asked("kube_log_control").at(-1)?.args).toEqual({ id: channel.id, stop: false });
+    push(["first"]);
+    expect(screen.queryByText("panic: boom")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Pause log display" }));
+    push(["second", "third"]);
+    expect(screen.getByText("first")).toBeTruthy();
+    expect(screen.queryByText("third")).toBeNull();
+    expect(screen.getByText("+2")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Resume at latest line" }));
+    expect(screen.getByText("third")).toBeTruthy();
+    const log = screen.getByLabelText("Logs");
+    Object.defineProperties(log, { clientHeight: { value: 100 }, scrollHeight: { value: 300 } });
+    fireEvent.scroll(log, { target: { scrollTop: 10 } });
+    push(Array.from({ length: 2000 }, (_, i) => "row " + i));
+    expect(screen.getByText("+2000")).toBeTruthy();
+    expect(screen.getByText("first")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Jump to latest line" }));
+    expect(screen.getByText("row 1999")).toBeTruthy();
+    expect(log.querySelectorAll(".kube-page-log-line").length).toBeLessThan(100);
+    fireEvent.click(closeTab("api-7ca"));
+    expect(asked("kube_log_control").at(-1)?.args).toEqual({ id: channel.id, stop: true });
+    push(["stale"]);
+    expect(screen.queryByText("stale")).toBeNull();
+  });
+
+  test("find searches the whole live buffer and holds matches until Escape", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Pod api-7ca/ }));
+    fireEvent.click(await screen.findByRole("switch", { name: "Previous" }));
+    fireEvent.click(await screen.findByRole("switch", { name: "Live" }));
+    const channel = asked("kube_log_live")[0].args!.channel as { onmessage: (batch: unknown) => void };
+    const lines = Array.from({ length: 2000 }, (_, i) => i === 5 ? "[ERR] first" : i === 1998 ? "[err] last" : "ok");
+    act(() => channel.onmessage({ lines, bytes: lines.join("\n").length + 1, count: lines.length }));
+    expect(screen.queryByText("[ERR] first")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Search logs" }));
+    const input = screen.getByRole("textbox", { name: "Search logs" });
+    fireEvent.change(input, { target: { value: "[err]" } });
+    const current = () => screen.getByLabelText("Logs").querySelector('mark[aria-current="true"]')?.textContent;
+    expect(current()).toBe("[ERR]");
+    expect(screen.getByText("1 / 2")).toBeTruthy();
+    fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
+    expect(current()).toBe("[err]");
+    fireEvent.keyDown(input, { key: "Enter", code: "Enter", shiftKey: true });
+    expect(current()).toBe("[ERR]");
+    act(() => channel.onmessage({ lines: ["new"], bytes: 4, count: 1 }));
+    expect(screen.getByText("+1")).toBeTruthy();
+    fireEvent.change(input, { target: { value: "absent" } });
+    expect(screen.getByText("0 / 0")).toBeTruthy();
+    fireEvent.keyDown(input, { key: "Escape", code: "Escape" });
+    expect(screen.queryByRole("textbox", { name: "Search logs" })).toBeNull();
+    expect(screen.getByText("new")).toBeTruthy();
+  });
+
+  test("a failed Live connection keeps the snapshot and allows retry", async () => {
+    failing.kube_log_live = "stream forbidden";
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Pod api-7ca/ }));
+    fireEvent.click(await screen.findByRole("switch", { name: "Previous" }));
+    const live = await screen.findByRole("switch", { name: "Live" });
+    fireEvent.click(live);
+    expect(await screen.findByText("stream forbidden")).toBeTruthy();
+    expect(live.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText("panic: boom")).toBeTruthy();
   });
 
   test("pod log rows preserve indentation and blank lines without adding a trailing row", async () => {

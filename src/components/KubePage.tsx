@@ -1,11 +1,13 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowDownToLine, Box, ChevronDown, ChevronRight, FileCode, FileCog, Layers, ListTree, Minus, Plus, RefreshCw, Rocket, RotateCw, Save, Search, Server, Terminal, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { AlertTriangle, Box, ChevronDown, ChevronRight, FileCode, FileCog, Layers, ListTree, Minus, Pause, Play, Plus, RefreshCw, Rocket, RotateCw, Save, Search, Server, Terminal, X } from "lucide-react";
 import { CodeEditor } from "./CodeEditor";
 import { Dropdown } from "./Dropdown";
 import { KubernetesIcon } from "./KubernetesIcon";
 import { Modal } from "./Modal";
 import { Page, PageEmpty } from "./Page";
 import { Switch } from "./Switch";
+import { PodLog } from "./PodLog";
+import { useLiveLog } from "../hooks/useLiveLog";
 import { useKubeManifest, useKubePage, useKubePod } from "../hooks/useKubePage";
 import { namespaceOptions, useKubeTarget } from "../hooks/useKubeTarget";
 import {
@@ -349,7 +351,7 @@ export function KubePage({ visible = true }: PageContext) {
                   >
                     {tab.kind === "pod" ? (
                       current && page.pods.some((one) => one.name === tab.name)
-                        ? <PodView pin={page.resolved} name={tab.name} place={page.place} />
+                        ? <PodView active={active === key} pin={page.resolved} name={tab.name} place={page.place} />
                         : <p className="kube-page-note">{t("ui.kube.page.unavailable")}</p>
                     ) : (
                       row && (
@@ -489,70 +491,22 @@ function KubeBar({ page, onPick }: { page: PageState; onPick: (pin: KubePin) => 
   );
 }
 
-/** One log source per mount. Keep the last line visible until the reader scrolls up. */
-const PodLog = memo(function PodLog({ text }: { text: string }) {
-  useT();
-  const box = useRef<HTMLPreElement>(null);
-  const follow = useRef(true);
-  const written = useRef(0);
-  const [away, setAway] = useState(false);
-  const bottom = () => {
-    const el = box.current;
-    if (!el?.clientHeight || !follow.current) return;
-    el.scrollTop = el.scrollHeight;
-    written.current = el.scrollTop;
-    setAway(false);
-  };
-  useLayoutEffect(bottom, [text]);
-  useLayoutEffect(() => {
-    const el = box.current!;
-    const observer = new ResizeObserver(() => {
-      bottom();
-      // The facts above the log can push its last row below a short pane.
-      if (follow.current && el.clientHeight) el.scrollIntoView?.({ block: "nearest" });
-    });
-    observer.observe(el);
-    observer.observe(el.firstElementChild!);
-    return () => observer.disconnect();
-  }, []);
-  // Ignore the terminating newline, but preserve blank records inside the log.
-  const lines = text.replace(/\r?\n$/, "").split(/\r?\n/);
-  return (
-    <div className="kube-page-log-wrap">
-      <pre
-        ref={box}
-        className="kube-page-log kube-page-log-lines"
-        aria-label={t("ui.kube.page.logs")}
-        tabIndex={0}
-        onScroll={({ currentTarget: el }) => {
-          // A scroll we requested can arrive after a resize has rewrapped the lines.
-          if (!el.clientHeight || (follow.current && el.scrollTop === written.current)) return;
-          follow.current = el.scrollHeight - el.clientHeight - el.scrollTop <= 2;
-          setAway(!follow.current);
-        }}
-      >
-        <span>
-          {lines.map((line, index) => <span className="kube-page-log-line" key={index}>{line}</span>)}
-        </span>
-      </pre>
-      {away && (
-        <button
-          type="button"
-          className="kube-page-icon-button kube-page-log-bottom"
-          aria-label={t("ui.kube.page.logs.bottom")}
-          title={t("ui.kube.page.logs.bottom")}
-          onClick={() => { follow.current = true; bottom(); }}
-        >
-          <ArrowDownToLine size={15} />
-        </button>
-      )}
-    </div>
-  );
-});
-
 /** An open pod: its state, what is wrong with it, and one container's log. */
-function PodView({ pin, name, place }: { pin: KubePin | null; name: string; place: KubePlace | null }) {
+function PodView({ active, pin, name, place }: { active: boolean; pin: KubePin | null; name: string; place: KubePlace | null }) {
   const pod = useKubePod(pin, name, place);
+  const [searching, setSearching] = useState(false);
+  const stream = useLiveLog(active, pin, name, pod.logs, searching);
+  const hasLog = !!(pod.logs?.text || stream.lines);
+  const resume = useRef(false);
+  const openSearch = () => {
+    if (!searching) resume.current = !stream.paused && !stream.away;
+    setSearching(true);
+  };
+  const closeSearch = () => {
+    if (searching && resume.current) stream.latest();
+    setSearching(false);
+  };
+  useEffect(() => { if (!hasLog || !active) setSearching(false); }, [hasLog, active]);
   const detail = pod.detail;
   const containers = detail?.containers ?? [];
   return (
@@ -602,13 +556,40 @@ function PodView({ pin, name, place }: { pin: KubePin | null; name: string; plac
               />
             )}
             <span className="kube-page-spacer" />
+            {hasLog && (
+              <button type="button" className="kube-page-icon-button" aria-label={t("ui.kube.page.logs.search")}
+                title={t("ui.kube.page.logs.search")} aria-pressed={searching} onClick={searching ? closeSearch : openSearch}>
+                <Search size={15} />
+              </button>
+            )}
+            {stream.available && (
+              <>
+                <label className="kube-page-previous" title={t("ui.kube.page.logs.limit")}>
+                  <Switch label={t("ui.kube.page.logs.live")} on={stream.live} onChange={stream.setLive} />
+                  {t("ui.kube.page.logs.live")}
+                </label>
+                {stream.live && !searching && (
+                  <button
+                    type="button"
+                    className="kube-page-icon-button"
+                    title={t(stream.paused ? "ui.kube.page.logs.resume" : "ui.kube.page.logs.pause")}
+                    aria-label={t(stream.paused ? "ui.kube.page.logs.resume" : "ui.kube.page.logs.pause")}
+                    onClick={() => stream.paused ? stream.latest() : stream.setPaused(true)}
+                  >
+                    {stream.paused ? <Play size={14} /> : <Pause size={14} />}
+                  </button>
+                )}
+              </>
+            )}
             <label className="kube-page-previous">
               <Switch label={t("ui.kube.page.previous")} on={pod.previous} onChange={(on) => pod.setPrevious(on)} />
               {t("ui.kube.page.previous")}
             </label>
           </div>
-          {pod.logs?.text ? (
-            <PodLog key={`${pod.logs.container}:${pod.logs.previous}`} text={pod.logs.text} />
+          {stream.status !== null && <p className={stream.status ? "kube-page-error" : "kube-page-quiet"}>{stream.status || t("ui.kube.page.logs.ended")}</p>}
+          {pod.logs && hasLog ? (
+            <PodLog key={pod.logs.container + pod.logs.previous} text={pod.logs.text} stream={stream} active={active}
+              searching={searching} openSearch={openSearch} closeSearch={closeSearch} />
           ) : (
             !pod.error && <p className="kube-page-quiet">{t(pod.logs ? "ui.kube.page.logs.empty" : "ui.kube.page.reading")}</p>
           )}

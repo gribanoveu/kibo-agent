@@ -92,7 +92,7 @@ pub fn logs_of(api: &dyn KubeApi, namespace: &str, pod: &str, container: Option<
     let object = pod_object(api, namespace, pod)?;
     let (container, previous) = chosen_log(&object, container, previous)?;
     let tail = tail.unwrap_or(LOG_TAIL).clamp(1, LOG_MOST);
-    let query = LogQuery { container: Some(container.clone()), previous, tail: Some(tail), since_seconds: None };
+    let query = LogQuery { limit_bytes: Some(live::MAX_BYTES as i64), container: Some(container.clone()), previous, tail: Some(tail), since_seconds: None };
     let text = api.logs(namespace, pod, &query)?;
     Ok(PodLogs { containers: containers(&object), container, previous, text })
 }
@@ -128,6 +128,8 @@ pub fn logs(pin: Option<&KubePin>, clusters: &Arc<Clusters>, pod: &str, containe
     let place = place(pin, clusters)?;
     logs_of(&place.api, &place.place.namespace, pod, container, previous, tail)
 }
+
+pub mod live;
 
 /// A deployment of the page's namespace, as YAML to edit.
 pub fn manifest(pin: Option<&KubePin>, clusters: &Arc<Clusters>, name: &str) -> Result<String, KubePageError> {
@@ -543,6 +545,7 @@ mod tests {
         }
 
         fn logs(&self, namespace: &str, pod: &str, query: &LogQuery) -> Result<String, KubeError> {
+            assert_eq!(query.limit_bytes, Some(2 * 1024 * 1024));
             self.asked.lock().unwrap().push(format!("logs {namespace} {pod} {:?} previous={} tail={:?}", query.container, query.previous, query.tail));
             let (_, text) = self.logs.iter().find(|(name, _)| name == pod).expect("a log for the pod");
             Ok(text.clone())
