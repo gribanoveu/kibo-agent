@@ -1,0 +1,819 @@
+/* The Kubernetes page (KubePage.tsx), drawn as the HTTP page is: the namespace's
+   pods or deployments in the panel on the left, the opened ones in tabs on the
+   right. Its own styles throughout — none borrowed. */
+
+.kube-page-quiet {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+}
+.kube-page-error {
+  margin: 0;
+  color: var(--red);
+  font-size: var(--fs-sm);
+  white-space: pre-wrap;
+}
+.kube-page-ok {
+  margin: 0;
+  color: var(--green);
+  font-size: var(--fs-sm);
+}
+.kube-page-note {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+}
+.kube-page-spacer {
+  flex: 1;
+}
+.kube-page-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--amber);
+}
+
+.kube-page-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+.kube-page-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kube-page-production {
+  color: var(--red);
+}
+.kube-page-about {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+}
+.kube-page-unreachable {
+  color: var(--red);
+}
+
+.kube-page-bar-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.kube-page-bar-button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.kube-page-bar-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.kube-page-icon-button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.kube-page-icon-button:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.kube-page-send {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.kube-page-send:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* The list beside the open resources, each scrolling on its own. */
+.kube-page-body {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.kube-page-body > .kube-page-error {
+  margin-bottom: 12px;
+}
+.kube-page-layout {
+  display: grid;
+  flex: 1;
+  grid-template-columns: var(--page-tree-width) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 16px;
+  min-height: 0;
+}
+.kube-page-side {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel-soft);
+}
+.kube-page-side-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 0 6px 6px;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.kube-page-side-head span {
+  flex: 1;
+}
+.kube-page-side-quiet {
+  padding: 2px 6px 4px;
+}
+.kube-page-list {
+  overflow-x: hidden;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kube-page-list > li + li {
+  margin-top: 2px;
+}
+.kube-page-sublist {
+  margin: 0 0 0 10px;
+  border-left: 1px solid var(--border);
+  padding: 0 0 0 11px;
+  list-style: none;
+}
+/* The pods no deployment runs: a group of their own, folded as a deployment is. */
+.kube-page-row.kube-page-group-row {
+  justify-content: flex-start;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding-left: 4px;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+.kube-page-group-row svg {
+  flex: none;
+  color: var(--text-faint);
+}
+/* Reserve a second line for resources that need extra context. */
+.kube-page-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  min-height: 32px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-md);
+  text-align: left;
+  cursor: pointer;
+}
+.kube-page-row:hover {
+  background: var(--bg-hover);
+}
+.kube-page-row.on {
+  background: var(--bg-active);
+}
+.kube-page-row-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.kube-page-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kube-page-row-meta {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+}
+
+/* The open resources: their tabs, then the one on screen. */
+.kube-page-main {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.kube-page-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  align-items: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scroll-padding-left: 32px;
+  box-shadow: inset 0 -1px 0 var(--border-soft);
+}
+.kube-page-tab {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.kube-page-tab.on {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.kube-page-tab-name {
+  display: inline-flex;
+  max-width: min(220px, 100cqi - 62px);
+  align-items: center;
+  gap: 6px;
+  padding: 7px 4px 7px 10px;
+  border: none;
+  background: none;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.kube-page-tab.on .kube-page-tab-name,
+.kube-page-tab-name:hover {
+  color: var(--text);
+}
+.kube-page-tab-close {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 4px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.kube-page-tab-close:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.kube-page-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.kube-page-pane[hidden] {
+  display: none;
+}
+.kube-page-view {
+  container-type: inline-size;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding-top: 12px;
+  overflow-y: auto;
+}
+.kube-page-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
+}
+.kube-page-title {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.kube-page-status {
+  overflow-wrap: anywhere;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-panel-soft);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.kube-page-status-warn {
+  color: var(--amber);
+}
+
+.kube-page-facts {
+  display: grid;
+  grid-template-columns: repeat(3, auto) minmax(0, 1fr);
+  gap: 10px 24px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-soft);
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+.kube-page-facts dt {
+  overflow-wrap: anywhere;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+}
+.kube-page-facts dd {
+  min-width: 0;
+  margin: 3px 0 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.kube-page-findings {
+  margin: 0;
+  padding: 8px 12px 8px 28px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--amber) 7%, transparent);
+  overflow-wrap: anywhere;
+  color: var(--amber);
+  font-size: var(--fs-sm);
+}
+.kube-page-logbar {
+  display: flex;
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.kube-page-previous {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.kube-page-log {
+  flex: 1;
+  min-height: 160px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel-soft);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* The manifest fills what is left, as the API page's body editor does. */
+.kube-page-yaml {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 200px;
+}
+.kube-page-yaml-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.kube-page-yaml-label {
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+.kube-page-code-box {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel-soft);
+}
+.kube-page-code-box:focus-within {
+  border-color: var(--accent);
+}
+.kube-page-code-box > .kube-page-note {
+  margin: 12px;
+}
+
+.kube-page-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.kube-page-preview-place {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+.kube-page-preview-summary {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 500;
+}
+.kube-page-diff-title {
+  margin: 8px 0 4px;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+.kube-page-diff .kube-page-log {
+  flex: none;
+  min-height: 120px;
+  max-height: 40vh;
+}
+
+.kube-page-search,
+.kube-page-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: var(--radius-sm);
+  color: var(--text-faint);
+  font-size: var(--fs-sm);
+}
+.kube-page-filter {
+  cursor: pointer;
+  background: none;
+  border: none;
+  padding: 4px 7px;
+  font-family: inherit;
+}
+.kube-page-filter:hover {
+  background: var(--bg-hover);
+}
+.kube-page-filter[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
+  color: var(--amber);
+}
+.kube-page-search {
+  flex: none;
+  height: 30px;
+  margin-bottom: 8px;
+  padding: 0 6px 0 9px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+}
+.kube-page-search:focus-within {
+  border-color: var(--accent);
+}
+.kube-page-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  font: inherit;
+  color: var(--text);
+  background: none;
+}
+.kube-page-search input::placeholder {
+  color: var(--text-faint);
+}
+.kube-page-deployment .kube-page-row-name {
+  font-weight: 600;
+}
+.kube-page-ready {
+  flex: none;
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.kube-page-sublist .kube-page-row {
+  min-height: 28px;
+  padding-block: 5px;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+.kube-page-sublist .kube-page-row:is(.on, :hover) {
+  color: var(--text);
+}
+.kube-page-sublist .kube-page-row-meta {
+  padding-left: 18px;
+}
+.kube-page-sublist .kube-page-dot {
+  margin-inline: 3px;
+}
+.kube-page-row-line svg {
+  flex: none;
+  color: var(--text-faint);
+}
+.kube-page-row.on svg {
+  color: var(--accent);
+}
+.kube-page-row:has(.kube-page-dot) .kube-page-row-meta {
+  color: var(--amber);
+}
+.kube-page-sublist .kube-page-row-name,
+.kube-page-tab-name .kube-page-row-name {
+  /* Keep the distinguishing suffix of generated pod names visible. */
+  direction: rtl;
+  text-align: left;
+}
+.kube-page-dirty {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.kube-page-tabs > .kube-page-icon-button {
+  position: sticky;
+  left: 0;
+  width: 32px;
+  height: 100%;
+  background: var(--bg-panel);
+}
+.kube-page-tabs > .kube-page-icon-button:hover {
+  background: var(--bg-hover);
+}
+.kube-page-overview {
+  padding: 12px 0;
+  overflow: auto;
+  font-size: var(--fs-sm);
+}
+.kube-page-counts,
+.kube-page-counts span,
+.kube-page-overview h3,
+.kube-page-overview button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.kube-page-counts {
+  flex-wrap: wrap;
+  gap: 18px;
+  margin: 14px 0 8px;
+  color: var(--text-dim);
+}
+.kube-page-counts b {
+  color: var(--text);
+}
+.kube-page-overview h4 {
+  margin: 22px 0 4px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-soft);
+  color: var(--text-dim);
+  font-weight: 500;
+}
+.kube-page-overview button {
+  width: 100%;
+  padding: 10px 8px;
+  background: none;
+  font: inherit;
+  text-align: left;
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  color: var(--text-dim);
+}
+.kube-page-overview button:hover {
+  background: var(--bg-hover);
+}
+.kube-page-overview button span {
+  flex: 1;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.kube-page-overview small {
+  display: block;
+  margin-top: 3px;
+  color: var(--amber);
+  font-size: var(--fs-xs);
+}
+.kube-page-deployment-facts {
+  grid-template-columns: minmax(0, 1fr) repeat(3, auto);
+}
+@container (max-width: 470px) {
+  .kube-page-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.kube-page-error,
+.kube-page-about,
+.kube-page-logbar {
+  overflow-wrap: anywhere;
+}
+
+.kube-page-yaml[hidden] {
+  display: none;
+}
+.kube-page-replicas h4 {
+  margin: 0 0 6px;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+.kube-page-replicas button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.kube-page-replicas button:hover {
+  background: var(--bg-hover);
+}
+.kube-page-replicas button span:first-of-type {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.kube-page-replicas small {
+  display: block;
+  margin-top: 3px;
+  font-size: var(--fs-xs);
+}
+.kube-page-replicas small:not(.kube-page-status-warn) {
+  color: var(--text-faint);
+}
+.kube-page-replicas .kube-page-quiet {
+  margin-right: 10px;
+}
+.kube-page-deployment-facts dd.kube-page-status-warn {
+  color: var(--amber);
+}
+
+.kube-page-scale {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+.kube-page-stepper {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.kube-page-stepper:focus-within {
+  border-color: var(--accent);
+}
+.kube-page-stepper input {
+  width: 10ch;
+  min-width: 0;
+  padding: 0;
+  text-align: center;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  background: none;
+  color: var(--text);
+  border: none;
+  outline: none;
+}
+.kube-page-stepper input[aria-invalid="true"] {
+  color: var(--red);
+}
+.kube-page-stepper button:disabled {
+  opacity: 0.4;
+  cursor: default;
+  background: none;
+}
+
+.kube-page-log-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+@container (max-width: 180px) {
+  .kube-page-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width: 350px) {
+  .kube-page-replicas button {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-inline: 2px;
+  }
+  .kube-page-replicas button > svg {
+    display: none;
+  }
+  .kube-page-replicas button span:first-of-type {
+    grid-column: 1 / -1;
+  }
+  .kube-page-yaml-head {
+    flex-wrap: wrap;
+  }
+  .kube-page-stepper input {
+    width: 6ch;
+  }
+  .kube-page-scale > span:first-child {
+    flex-basis: 100%;
+  }
+  .kube-page-head .kube-page-bar-button {
+    padding-inline: 6px;
+  }
+}
+
+.kube-page-log-wrap {
+  position: relative;
+  display: flex;
+  min-height: 100px;
+  flex: 1;
+}
+.kube-page-log-lines {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  overflow-anchor: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.kube-page-log-line {
+  display: block;
+  padding: 4px 12px;
+  min-height: 1lh;
+  box-sizing: content-box;
+  overflow-wrap: anywhere;
+}
+.kube-page-log-line + .kube-page-log-line {
+  border-top: 1px solid var(--border);
+}
+.kube-page-log-line:hover {
+  background: var(--bg-hover);
+}
+.kube-page-log-bottom {
+  position: absolute;
+  right: 14px;
+  bottom: 10px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg-active);
+  color: var(--text);
+}
+
+.kube-page-draft {
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

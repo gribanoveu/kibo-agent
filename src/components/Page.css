@@ -2,6 +2,7 @@
    never narrower than it (`.main` in App.css, CHAT_MIN), so the columns beside
    it give way by the same rule. */
 .page {
+  --page-tree-width: minmax(200px, 260px);
   position: relative;
   flex: 1;
   min-width: 400px;
@@ -76,6 +77,17 @@
      scale, tokens.css): text with no size of its own — a document's body, a
      list — reads at it too, as the chat's does. */
   font-size: calc(16px * var(--font-scale));
+}
+/* What a sheet says over its document when something is wrong with it — a
+   cut, a parse refusal: a shade of the trouble's own colour. */
+.sheet-note {
+  margin: 0 0 8px;
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+  color: var(--amber);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
 }
 
 /* A panel over the page rather than beside it (PageSheet): flush with the

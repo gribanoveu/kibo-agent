@@ -1,5 +1,5 @@
 //! What is left on the account a provider bills, for the chip beside the
-//! model — `Feature::ProviderBalance`, turned on from the Catalog. Only
+//! model — `Feature::DeepseekApi`, turned on from the Catalog. Only
 //! DeepSeek says it today, at `/user/balance` on its own host.
 
 use serde::Serialize;

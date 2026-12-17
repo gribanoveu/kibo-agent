@@ -42,6 +42,13 @@ pub fn offer(scope: &ToolScope, args: &OfferArgs, deps: &ToolDeps) -> Result<Too
             reason: "text is only for kind message — a fixed kind sends the app's own message".into(),
         });
     }
+    let base = args.base.as_deref().map(str::trim).filter(|base| !base.is_empty());
+    if args.kind != OfferKind::Worktree && base.is_some() {
+        return Err(ToolError::InvalidArguments {
+            tool: "offer".into(),
+            reason: "base is only for kind worktree — it names the branch the new worktree starts from".into(),
+        });
+    }
     match args.kind {
         OfferKind::Review => {
             // The button and the review read one check: the default range a
@@ -64,13 +71,31 @@ pub fn offer(scope: &ToolScope, args: &OfferArgs, deps: &ToolDeps) -> Result<Too
             }
         }
         OfferKind::Worktree => {
-            if deps.parallel.is_none_or(|parallel| parallel().is_empty()) {
-                return Err(ToolError::Command(
-                    "a worktree is offered only while another chat is running in this checkout".into(),
-                ));
+            // By the record too: a chat whose record says it already moved is
+            // one the move refuses, wherever its folder is now — a button
+            // that can only refuse is not offered.
+            if deps.worktree_base.is_some() {
+                return Err(ToolError::Command("this chat is already in a worktree".into()));
             }
-            if crate::infra::git_head::current_branch(scope.root()).is_none() {
-                return Err(ToolError::Command("a worktree is offered only from a folder on a git branch".into()));
+            // From the branch the move starts from: the current one when no
+            // base names another — a detached HEAD has none — or the named
+            // base, resolved as the move resolves it: a base this repository
+            // does not have is the model's to read now, not the user's on
+            // press.
+            match base {
+                Some(base) => {
+                    git_branches::resolve_base(scope.root(), base).map_err(|e| ToolError::Command(e.to_string()))?;
+                }
+                None => {
+                    if crate::infra::git_head::checked_out_branch(scope.root()).is_none() {
+                        return Err(ToolError::Command("a worktree is offered only from a folder on a git branch".into()));
+                    }
+                }
+            }
+            // By the folder, not by the chat's record: a worktree opened as a
+            // folder (from the branch menu) holds chats of another checkout.
+            if git_branches::in_worktree(scope.root()).map_err(|e| ToolError::Command(e.to_string()))? {
+                return Err(ToolError::Command("this chat is already in a worktree".into()));
             }
         }
         OfferKind::PullRequest => {
@@ -114,10 +139,10 @@ pub fn offer(scope: &ToolScope, args: &OfferArgs, deps: &ToolDeps) -> Result<Too
 pub(super) fn definition() -> LlmToolDefinition {
     LlmToolDefinition {
         name: "offer".to_string(),
-        description: "Offer the user a next step as a button shown after your answer; nothing runs now, and pressing it sends the step as the user's next message. \
+        description: "Offer the user a next step as a button shown after your answer; nothing runs now, and pressing it puts that step into motion — a message to you, a tab, or the app's own next turn, as the kind says. \
 review: once, at the end of a task whose change is not trivial — several files, logic, concurrency, security, error handling; not for typos, docs or renames. Pressed, it runs a review helper that reads the change with a context of its own, and its findings come back to you to fix or dismiss. \
 commit: when the task is done and checked, and the user has not said they commit themselves. \
-worktree: while another chat is running in this checkout and this task needs file changes; pressing it moves only this chat to a clean worktree from the current branch. \
+worktree: when the user asks for a worktree or for a clean base like `main` to work from, or while another chat is running in this checkout and this task needs file changes; not in a folder that is already a worktree. Pressing it moves only this chat to a clean worktree — from the current branch, or from the branch `base` names — and the app then goes on with this work there by itself, in a new turn of yours. So offer the move and end your answer: nothing has moved yet, do not wait for it and do not go on as if it had. \
 pullRequest: after committing this chat's worktree changes, when the branch is ahead of and not behind its recorded base; pressing it asks you to push and create the PR with confirmed commands. \
 syncBase: when this chat's worktree is behind its recorded base — the step a refused pullRequest names; pressing it asks you to bring the branch up to date from the base with confirmed commands. \
 cleanup: when this chat's worktree is no longer needed — its PR merged or the attempt abandoned — and nothing would be lost: a clean tree, every commit on another branch. Pressing it steps into the main checkout and opens the removal dialog, which removes the worktree with its chats. \
@@ -130,7 +155,8 @@ Do not also ask about it in your answer: the button is the question. Calling a k
             "properties": {
                 "kind": { "type": "string", "enum": ["review", "commit", "worktree", "pullRequest", "syncBase", "cleanup", "plan", "implement", "message"], "description": "The button kind; \"implement\" is the older name for \"plan\"." },
                 "reason": { "type": "string", "description": "Why, in a few words the user reads on the button: what the change touched." },
-                "text": { "type": "string", "description": "For kind message only: the exact message sent when pressed, at most 300 characters." }
+                "text": { "type": "string", "description": "For kind message only: the exact message sent when pressed, at most 300 characters." },
+                "base": { "type": "string", "description": "For kind worktree only: the branch the new worktree starts from — a local branch like main, or a remote one like origin/main when it is not checked out here. Omitted, the worktree starts from the branch the chat's folder is on." }
             },
             "required": ["kind", "reason"]
         }),
@@ -157,11 +183,11 @@ mod tests {
     }
 
     fn args(kind: OfferKind, reason: &str) -> OfferArgs {
-        OfferArgs { kind, reason: reason.into(), text: String::new() }
+        OfferArgs { kind, reason: reason.into(), text: String::new(), base: None }
     }
 
     fn message(text: &str) -> OfferArgs {
-        OfferArgs { kind: OfferKind::Message, reason: "the next step".into(), text: text.into() }
+        OfferArgs { kind: OfferKind::Message, reason: "the next step".into(), text: text.into(), base: None }
     }
 
     #[test]
@@ -260,20 +286,100 @@ mod tests {
         assert!(offer(&scope, &args(OfferKind::Commit, "the notes"), &ToolDeps::default()).is_ok());
     }
 
+    /// The move is the user's to press wherever the chat is: no running
+    /// neighbour is needed; a chat in a worktree (moved here, or a chat of a
+    /// worktree opened as a folder) has nowhere to move to, and a folder off
+    /// any branch has nothing to start from.
     #[test]
-    fn a_worktree_is_offered_only_beside_a_live_neighbour() {
+    fn a_worktree_is_offered_from_the_users_checkout_and_not_from_a_worktree() {
         let (_dir, scope) = folder("offer-worktree");
-        let refused = offer(&scope, &args(OfferKind::Worktree, "separate the edits"), &ToolDeps::default()).unwrap_err();
-        assert!(refused.to_string().contains("another chat"), "{refused}");
-
-        let parallel = || vec!["other chat".to_string()];
-        let deps = ToolDeps { parallel: Some(&parallel), ..ToolDeps::default() };
-        let outside = ToolScope::new(&temp_dir("offer-worktree-outside-git")).unwrap();
-        let refused = offer(&outside, &args(OfferKind::Worktree, "separate the edits"), &deps).unwrap_err();
-        assert!(refused.to_string().contains("git branch"), "{refused}");
         assert_eq!(
-            offer(&scope, &args(OfferKind::Worktree, "separate the edits"), &deps).unwrap(),
+            offer(&scope, &args(OfferKind::Worktree, "own place"), &ToolDeps::default()).unwrap(),
             ToolResult::Offered { kind: OfferKind::Worktree }
+        );
+
+        let base = crate::infra::git_head::current_branch(scope.root()).unwrap();
+        let path = git_branches::add_agent_worktree(scope.root(), &base, "chat-1", &temp_dir("offer-worktree-home")).unwrap();
+        let inside = ToolScope::new(&path).unwrap();
+        // No chat record says the move happened: the folder alone refuses it.
+        for deps in [ToolDeps::default(), ToolDeps { worktree_base: Some(base.as_str()), ..ToolDeps::default() }] {
+            let refused = offer(&inside, &args(OfferKind::Worktree, "again"), &deps).unwrap_err();
+            assert!(refused.to_string().contains("already in a worktree"), "{refused}");
+        }
+
+        let outside = ToolScope::new(&temp_dir("offer-worktree-outside-git")).unwrap();
+        let refused = offer(&outside, &args(OfferKind::Worktree, "separate the edits"), &ToolDeps::default()).unwrap_err();
+        assert!(refused.to_string().contains("git branch"), "{refused}");
+
+        // A record that says the chat already moved refuses the move even
+        // where the folder is not a worktree: the press could only fail.
+        let stale = ToolDeps { worktree_base: Some(base.as_str()), ..ToolDeps::default() };
+        let refused = offer(&scope, &args(OfferKind::Worktree, "again"), &stale).unwrap_err();
+        assert!(refused.to_string().contains("already in a worktree"), "{refused}");
+    }
+
+    /// The base the offer names is the base the move starts from: a local
+    /// branch, or a remote one not checked out here; a name the repository
+    /// does not have is refused while the model still reads the answer.
+    #[test]
+    fn a_worktree_base_must_be_a_branch_the_repository_has() {
+        let (dir, scope) = folder("offer-worktree-base");
+        let repo = git2::Repository::open(&dir).unwrap();
+        let first = crate::infra::git_head::current_commit(&dir).unwrap();
+        repo.branch("base-branch", &repo.find_commit(first.parse().unwrap()).unwrap(), false).unwrap();
+        repo.remote("origin", "https://example.invalid/r.git").unwrap();
+        repo.reference("refs/remotes/origin/trunk", first.parse().unwrap(), false, "").unwrap();
+
+        for base in ["base-branch", "origin/trunk"] {
+            let mut args = args(OfferKind::Worktree, "from another base");
+            args.base = Some(base.into());
+            assert_eq!(
+                offer(&scope, &args, &ToolDeps::default()).unwrap(),
+                ToolResult::Offered { kind: OfferKind::Worktree },
+                "{base}"
+            );
+        }
+        // Checking the name made no branch: only the remote has `trunk`.
+        assert!(repo.find_branch("trunk", git2::BranchType::Local).is_err());
+        let mut args = args(OfferKind::Worktree, "from nowhere");
+        args.base = Some("no-such-branch".into());
+        let refused = offer(&scope, &args, &ToolDeps::default()).unwrap_err();
+        assert!(refused.to_string().contains("no branch named no-such-branch"), "{refused}");
+        // A blank base is no base: not resolved, not refused.
+        args.base = Some("   ".into());
+        assert_eq!(
+            offer(&scope, &args, &ToolDeps::default()).unwrap(),
+            ToolResult::Offered { kind: OfferKind::Worktree }
+        );
+        // A detached HEAD has no current branch, but a named base gives the
+        // move its branch all the same.
+        repo.set_head_detached(first.parse().unwrap()).unwrap();
+        let mut named = args.clone();
+        named.base = Some("base-branch".into());
+        assert_eq!(
+            offer(&scope, &named, &ToolDeps::default()).unwrap(),
+            ToolResult::Offered { kind: OfferKind::Worktree }
+        );
+        named.base = None;
+        let refused = offer(&scope, &named, &ToolDeps::default()).unwrap_err();
+        assert!(refused.to_string().contains("git branch"), "{refused}");
+    }
+
+    /// `base` belongs to kind worktree, as `text` belongs to message: on a
+    /// fixed kind it would promise something the press does not do.
+    #[test]
+    fn a_base_on_another_kind_is_refused() {
+        let (dir, scope) = folder("offer-base-other-kind");
+        fs::write(dir.join("a.rs"), "two\n").unwrap();
+        let mut args = args(OfferKind::Commit, "the counter");
+        args.base = Some("main".into());
+        let err = offer(&scope, &args, &ToolDeps::default()).unwrap_err();
+        assert!(err.to_string().contains("only for kind worktree"), "{err}");
+        // Blank is no base: an other kind keeps its offer.
+        args.base = Some("  ".into());
+        assert_eq!(
+            offer(&scope, &args, &ToolDeps::default()).unwrap(),
+            ToolResult::Offered { kind: OfferKind::Commit }
         );
     }
 
@@ -371,6 +477,17 @@ mod tests {
             offer(&scope, &args(OfferKind::Plan, "the parser"), &deps).unwrap(),
             ToolResult::Offered { kind: OfferKind::Plan }
         );
+    }
+
+    /// The description says what the press does — the move goes on by itself,
+    /// from the base it names — and that nothing moves before the press.
+    #[test]
+    fn the_worktree_description_says_the_move_goes_on_by_itself_from_the_named_base() {
+        let text = definition().description;
+        assert!(text.contains("goes on with this work there by itself"), "{text}");
+        assert!(text.contains("when the user asks for a worktree or for a clean base like `main`"), "{text}");
+        assert!(text.contains("not in a folder that is already a worktree"), "{text}");
+        assert!(text.contains("offer the move and end your answer"), "{text}");
     }
 
     /// A kind left out of the schema is one the model is never told it can use.

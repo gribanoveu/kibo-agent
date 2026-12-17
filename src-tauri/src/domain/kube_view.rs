@@ -266,17 +266,9 @@ fn columns(kind: &str) -> Vec<Column> {
     let aged: Column = ("AGE", created);
     match kind {
         "Pod" => vec![
-            ("READY", |o, _| {
-                let statuses = at(o, "status.containerStatuses").and_then(Value::as_array);
-                let ready = statuses.map_or(0, |s| s.iter().filter(|c| c["ready"] == true).count());
-                let all = at(o, "spec.containers").and_then(Value::as_array).map_or(0, Vec::len);
-                format!("{ready}/{all}")
-            }),
+            ("READY", |o, _| pod_ready(o)),
             ("STATUS", |o, _| pod_status(o)),
-            ("RESTARTS", |o, _| {
-                let statuses = at(o, "status.containerStatuses").and_then(Value::as_array);
-                statuses.map_or(0, |s| s.iter().map(|c| int_at(c, "restartCount")).sum::<i64>()).to_string()
-            }),
+            ("RESTARTS", |o, _| pod_restarts(o).to_string()),
             aged,
             ("NODE", |o, _| text_at(o, "spec.nodeName")),
         ],
@@ -392,7 +384,7 @@ fn columns(kind: &str) -> Vec<Column> {
 
 /// A pod's state as `kubectl get pods` sums it up: the reason a container
 /// is stuck — its init containers' first — before the phase.
-fn pod_status(pod: &Value) -> String {
+pub fn pod_status(pod: &Value) -> String {
     if at(pod, "metadata.deletionTimestamp").is_some() {
         return "Terminating".to_string();
     }
@@ -410,6 +402,20 @@ fn pod_status(pod: &Value) -> String {
     stuck("status.containerStatuses")
         .or_else(|| at(pod, "status.reason").and_then(Value::as_str).map(str::to_string))
         .unwrap_or_else(|| text_at(pod, "status.phase"))
+}
+
+/// How many of a pod's containers are ready, as `kubectl` prints it: `2/2`.
+pub fn pod_ready(pod: &Value) -> String {
+    let statuses = at(pod, "status.containerStatuses").and_then(Value::as_array);
+    let ready = statuses.map_or(0, |s| s.iter().filter(|c| c["ready"] == true).count());
+    let all = at(pod, "spec.containers").and_then(Value::as_array).map_or(0, Vec::len);
+    format!("{ready}/{all}")
+}
+
+/// Restarts of all its containers, summed — what `kubectl`'s RESTARTS says.
+pub fn pod_restarts(pod: &Value) -> i64 {
+    let statuses = at(pod, "status.containerStatuses").and_then(Value::as_array);
+    statuses.map_or(0, |s| s.iter().map(|c| int_at(c, "restartCount")).sum::<i64>())
 }
 
 /// Rows as aligned columns, two spaces apart.

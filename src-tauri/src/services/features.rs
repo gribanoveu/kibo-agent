@@ -39,6 +39,8 @@ pub struct FeatureView {
     /// Its file, as a path under the home folder reads; `None` for a feature with none.
     pub data: Option<String>,
     pub has_data: bool,
+    /// The feature whose panel carries this one as a switch; `None` for a card of its own.
+    pub within: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -135,6 +137,7 @@ fn views(settings: &AppSettings, app_dir: Option<&Path>) -> Vec<FeatureView> {
                 layout_switch_supported: crate::infra::keyboard_layout::SUPPORTED,
                 places: places(manifest.tools),
                 data: manifest.data.map(|file| format!("~/.kibo/{file}")),
+                within: manifest.within.map(str::to_string),
                 has_data: match (feature, app_dir) {
                     // A board.json not yet taken in is data too: the database comes with the first read.
                     (Feature::Board, Some(dir)) => crate::infra::board_store::has_data(dir),
@@ -184,6 +187,16 @@ mod tests {
         settings.features.insert("board".into(), true);
         let on = views(&settings, Some(&dir));
         assert!(on[0].on && on[0].has_data);
+    }
+
+    /// Voice memory is a switch inside Meeting notes, not a card of its own.
+    #[test]
+    fn voice_memory_is_a_setting_of_meeting_notes() {
+        let plain = views(&AppSettings::default(), None);
+        let view = |id: &str| plain.iter().find(|v| v.id == id).unwrap();
+        assert_eq!(view("voice-memory").within.as_deref(), Some("meeting-notes"));
+        assert_eq!(view("meeting-notes").within, None);
+        assert_eq!(plain.iter().filter(|v| v.within.is_some()).map(|v| v.id.as_str()).collect::<Vec<_>>(), ["voice-memory"]);
     }
 
     /// A mode is named only when it lists one of the tools: `runCommand`

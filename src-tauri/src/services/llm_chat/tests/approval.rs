@@ -476,6 +476,9 @@ fn a_pull_request_waits_for_the_user() {
     );
     h.approval = asking();
     h.features = crate::domain::features::Features::all();
+    // A narrow window keeps `toolSearch` offered: the pull request tool waits
+    // behind the search.
+    h.session.context_limit = Some(1_000);
     let prs = Arc::new(Counting::default());
     h.pull_requests = Some(prs.clone());
 

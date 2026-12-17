@@ -173,7 +173,7 @@ export type WaitEndedView = {
 };
 
 /** What finished, as the backend names it in the offer of a turn. */
-export type WokenSubject = "helpers" | "processes" | "waits" | "both";
+export type WokenSubject = "helpers" | "processes" | "waits" | "both" | "moved";
 
 /** What a turn nobody asked for says it was woken by. */
 export type WokenNotice = {
@@ -197,6 +197,8 @@ export function wokenCode(subject: WokenSubject): MessageKey | PluralBase {
       return "ui.chat.wokenWait";
     case "both":
       return "ui.chat.wokenMixed";
+    case "moved":
+      return "ui.chat.wokenWorktree";
     default:
       return WOKEN;
   }
@@ -208,7 +210,7 @@ function opensTurn(block: Block): boolean {
 }
 
 /** Every notice a turn nobody asked for may open with. */
-const WOKEN_NOTICES: (MessageKey | PluralBase)[] = [WOKEN, "ui.chat.wokenProcess", "ui.chat.wokenWait", "ui.chat.wokenMixed"];
+const WOKEN_NOTICES: (MessageKey | PluralBase)[] = [WOKEN, "ui.chat.wokenProcess", "ui.chat.wokenWait", "ui.chat.wokenMixed", "ui.chat.wokenWorktree"];
 
 /**
  * Stops the clock: the time since `runningSince` is added to the message that

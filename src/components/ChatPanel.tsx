@@ -50,8 +50,6 @@ import { FindingCard, ReviewReport } from "./ReviewCard";
 import { findingOf, reviewOf } from "../lib/finding";
 import { offerOf, offersOf, type Offer } from "../lib/offer";
 import { OfferCards } from "./OfferCards";
-import { PrTaskCards } from "./PrTaskCards";
-import type { PrTasks } from "../lib/pullRequestView";
 import { presentedOf } from "../lib/prototype";
 import { PresentedCard, RestoredCard } from "./PresentedCard";
 import { hasOpen } from "../lib/plan";
@@ -1037,10 +1035,6 @@ type Props = {
   preview?: PreviewCalls;
   /** Takes what an offer under the last answer offered: a message sent, or the plan opened. */
   onOffer?: (offer: Offer) => void;
-  /** The pull request's tasks under the last answer: conflicts to resolve, open remarks to address (BB-8). */
-  prTasks?: PrTasks | null;
-  /** Puts a pull request task's request into the message box, as `onFix` does. */
-  onPrTask?: (text: string) => void;
   /** Notes sent into the running turn that no round has read yet; one taken
       back goes to the box, with the pictures it carried. */
   steered?: SteeredNote[];
@@ -1051,7 +1045,7 @@ type Props = {
   headSlot?: HTMLElement | null;
 };
 
-type SteeredNote = { id: string; text: string; images?: ImagePart[] };
+type SteeredNote = { id: string; text: string; images?: ImagePart[]; withdrawing?: boolean };
 
 type TranscriptProps = Pick<
   Props,
@@ -1068,8 +1062,6 @@ type TranscriptProps = Pick<
   | "onRewind"
   | "onFix"
   | "onOffer"
-  | "prTasks"
-  | "onPrTask"
   | "steered"
   | "onWithdraw"
   | "onAnswerQuestion"
@@ -1111,6 +1103,7 @@ function UnreadNote({ note, onWithdraw }: { note: SteeredNote; onWithdraw?: (id:
           type="button"
           className="bubble-action"
           title={t("ui.chat.take_back")}
+          disabled={note.withdrawing}
           onClick={() => onWithdraw?.(note.id)}
         >
           <Undo2 size={12} />
@@ -1137,8 +1130,6 @@ export function Transcript({
   onRewind,
   onFix,
   onOffer,
-  prTasks = null,
-  onPrTask,
   onAnswerQuestion,
   checklist = [],
   onOpenVersion,
@@ -1222,7 +1213,6 @@ export function Transcript({
   const hasEnd =
     steered.length > 0 ||
     (onOffer !== undefined && offers.length > 0) ||
-    (prTasks !== null && onPrTask !== undefined && turn.status === "done") ||
     (turn.status === "running" && turn.runningSince !== null) ||
     Boolean(children);
 
@@ -1231,11 +1221,10 @@ export function Transcript({
   // window is here to remove.
   const groupView = (turnGroup: Group, index: number) => (
     <div className="turn" key={turnGroup.blocks[0].id}>
-      {turnGroup.role !== "notice" && (
-        <div className={`role${turnGroup.role === "agent" ? " agent" : ""}`}>
-          {turnGroup.role === "agent" ? (speaker ?? t("ui.chat.speaker.agent")) : t("ui.chat.speaker.you")}
-        </div>
-      )}
+      {/* Only the agent is named: the user's side is said by the bubbles'
+          alignment, as a messenger draws it — a "You" over every own message
+          repeats what the eye already knows. */}
+      {turnGroup.role === "agent" && <div className="role agent">{speaker ?? t("ui.chat.speaker.agent")}</div>}
       {fold(turnGroup.blocks).map((block, at, items) =>
         block.kind === "run" ? (
           <ToolRun
@@ -1298,10 +1287,8 @@ export function Transcript({
           {i === lastTurn && hasEnd && (
             <div className={`turn-end${tailOnEnd ? " turn-tail" : ""}`}>
               {onOffer && <OfferCards offers={offers} onPick={onOffer} />}
-              {prTasks && onPrTask && turn.status === "done" && <PrTaskCards tasks={prTasks} onTask={onPrTask} />}
               {steered.length > 0 && (
                 <div className="turn">
-                  <div className="role">{t("ui.chat.you")}</div>
                   {steered.map((note) => (
                     <UnreadNote key={note.id} note={note} onWithdraw={onWithdraw} />
                   ))}
@@ -1350,8 +1337,6 @@ export function ChatPanel({
   onFix,
   preview,
   onOffer,
-  prTasks,
-  onPrTask,
   onAnswerQuestion,
   steered = [],
   onWithdraw,
@@ -1489,8 +1474,6 @@ export function ChatPanel({
           onFix={onFix}
           preview={preview}
           onOffer={onOffer}
-          prTasks={prTasks}
-          onPrTask={onPrTask}
           checklist={checklist}
           steered={steered}
           onWithdraw={onWithdraw}

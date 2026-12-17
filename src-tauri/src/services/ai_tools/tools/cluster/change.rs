@@ -98,20 +98,6 @@ pub(super) fn found(cluster: &PinnedCluster, kind: &KubeKind, name: &str) -> Res
     }
 }
 
-/// An object as a manifest says it, for a diff and for putting back: without
-/// what the server writes itself — its ids, counters, timestamps and status.
-pub(super) fn declared(mut object: Value) -> Value {
-    if let Some(top) = object.as_object_mut() {
-        top.shift_remove("status");
-    }
-    if let Some(metadata) = object.get_mut("metadata").and_then(Value::as_object_mut) {
-        for written in ["uid", "resourceVersion", "generation", "creationTimestamp", "managedFields", "selfLink", "deletionTimestamp", "deletionGracePeriodSeconds"] {
-            metadata.shift_remove(written);
-        }
-    }
-    object
-}
-
 /// What the card shows of an object: declared, and with a Secret's values
 /// and credentials in `env` taken out, as everywhere else.
 pub(super) fn shown(kind: &KubeKind, object: &Value) -> String {
@@ -154,7 +140,7 @@ pub(super) const APPLY_MOST: usize = 20;
 /// `kubectl apply`: each object of the manifest as the server would have it,
 /// against what is there. One that would not change is left out; a manifest
 /// that changes nothing is refused.
-pub(super) fn plan_apply(cluster: &PinnedCluster, args: &KubeApplyArgs) -> Result<Vec<Plan>, ToolError> {
+fn plan_apply(cluster: &PinnedCluster, args: &KubeApplyArgs, render: fn(&KubeKind, &Value) -> String) -> Result<Vec<Plan>, ToolError> {
     let tool = "kubeApply";
     if !cluster.writes {
         return Err(ToolError::KubeReadOnly);
@@ -187,7 +173,7 @@ pub(super) fn plan_apply(cluster: &PinnedCluster, args: &KubeApplyArgs) -> Resul
         let object = found(cluster, &kind, &name)?;
         let mut plan = Plan { tool, kind, name, object, act: Act::Apply(document), summary: String::new(), diff: None, warnings: Vec::new() };
         let after = plan.run(cluster, true)?;
-        let diff = diff_stats(&shown(&plan.kind, &plan.object), &shown(&plan.kind, &after));
+        let diff = diff_stats(&render(&plan.kind, &plan.object), &render(&plan.kind, &after));
         if declared(plan.object.clone()) == declared(after) {
             continue;
         }
@@ -200,7 +186,7 @@ pub(super) fn plan_apply(cluster: &PinnedCluster, args: &KubeApplyArgs) -> Resul
         plans.push(plan);
     }
     if plans.is_empty() {
-        return Err(invalid(tool, "the cluster already has these objects exactly as the manifest says — there is nothing to change"));
+        return Err(ToolError::NothingToChange);
     }
     Ok(plans)
 }
@@ -496,25 +482,29 @@ pub(super) fn plan_undo(cluster: &PinnedCluster, id: &str) -> Result<Plan, ToolE
 /// one, but for a manifest of several objects. With them, the change an undo
 /// puts back.
 pub(super) fn planned<'c>(cluster: &PinnedCluster, call: &'c ToolCall) -> Result<(Vec<Plan>, Option<&'c str>), ToolError> {
-    let (mut plans, undoes) = plans_of(cluster, call)?;
+    planned_with(cluster, call, shown)
+}
+
+fn planned_with<'c>(
+    cluster: &PinnedCluster,
+    call: &'c ToolCall,
+    render: fn(&KubeKind, &Value) -> String,
+) -> Result<(Vec<Plan>, Option<&'c str>), ToolError> {
+    let (mut plans, undoes) = match call {
+        ToolCall::KubeScale(args) => (vec![plan_scale(cluster, args)?], None),
+        ToolCall::KubeSuspend(args) => (vec![plan_suspend(cluster, args)?], None),
+        ToolCall::KubeRolloutRestart(args) => (vec![plan_restart(cluster, args)?], None),
+        ToolCall::KubeRolloutUndo(args) => (vec![plan_rollout_undo(cluster, args)?], None),
+        ToolCall::KubeApply(args) => (plan_apply(cluster, args, render)?, None),
+        ToolCall::KubeDelete(args) => (vec![plan_delete(cluster, args)?], None),
+        ToolCall::KubeUndo(args) => (vec![plan_undo(cluster, &args.change_id)?], Some(args.change_id.trim())),
+        _ => (Vec::new(), None),
+    };
     for plan in &mut plans {
         let reverters = reverters(cluster, plan);
         plan.warnings.extend(reverters);
     }
     Ok((plans, undoes))
-}
-
-pub(super) fn plans_of<'c>(cluster: &PinnedCluster, call: &'c ToolCall) -> Result<(Vec<Plan>, Option<&'c str>), ToolError> {
-    Ok(match call {
-        ToolCall::KubeScale(args) => (vec![plan_scale(cluster, args)?], None),
-        ToolCall::KubeSuspend(args) => (vec![plan_suspend(cluster, args)?], None),
-        ToolCall::KubeRolloutRestart(args) => (vec![plan_restart(cluster, args)?], None),
-        ToolCall::KubeRolloutUndo(args) => (vec![plan_rollout_undo(cluster, args)?], None),
-        ToolCall::KubeApply(args) => (plan_apply(cluster, args)?, None),
-        ToolCall::KubeDelete(args) => (vec![plan_delete(cluster, args)?], None),
-        ToolCall::KubeUndo(args) => (vec![plan_undo(cluster, &args.change_id)?], Some(args.change_id.trim())),
-        _ => (Vec::new(), None),
-    })
 }
 
 pub(super) fn changes(call: &ToolCall) -> bool {
@@ -604,15 +594,18 @@ pub(super) fn titled(plan: &Plan) -> String {
 
 /// What a change would do, for its approval card: where — the first thing
 /// to read before agreeing — what becomes of what, and whether it can be
-/// undone.
-pub fn preview(kube: Option<PinnedCluster>, call: &ToolCall) -> ToolPreview {
+/// undone. The refusal is still a `ToolError` for a caller that words it its
+/// own way — the Kubernetes page, whose screen is not the model's.
+pub fn preview_of(kube: Option<PinnedCluster>, call: &ToolCall) -> Result<ToolPreview, ToolError> {
     if !changes(call) {
-        return ToolPreview::Nothing;
+        return Ok(ToolPreview::Nothing);
     }
-    let (cluster, plans, undoes) = match cluster(kube).and_then(|cluster| planned(&cluster, call).map(|(plans, undoes)| (cluster, plans, undoes))) {
-        Ok(found) => found,
-        Err(e) => return ToolPreview::Failed { reason: e.to_string() },
-    };
+    let cluster = cluster(kube)?;
+    let (plans, undoes) = planned(&cluster, call)?;
+    Ok(describe(&cluster, &plans, undoes))
+}
+
+fn describe(cluster: &PinnedCluster, plans: &[Plan], undoes: Option<&str>) -> ToolPreview {
     let what: Vec<String> = plans.iter().map(|plan| format!("{}: {}", titled(plan), plan.summary)).collect();
     let what = match what.as_slice() {
         [one] => one.clone(),
@@ -623,7 +616,7 @@ pub fn preview(kube: Option<PinnedCluster>, call: &ToolCall) -> ToolPreview {
         None if plans.iter().all(|plan| can_be_undone(plan.tool)) => "Can be undone: the object is backed up first.",
         None => "Cannot be undone: the pods are replaced, and the old ones do not come back.",
     };
-    let mut notes: Vec<String> = plans.iter().flat_map(|plan| plan.warnings.iter().map(|warning| named(&plans, plan, warning))).collect();
+    let mut notes: Vec<String> = plans.iter().flat_map(|plan| plan.warnings.iter().map(|warning| named(plans, plan, warning))).collect();
     notes.push(way_back.to_string());
     ToolPreview::Change {
         place: format!("context {} · namespace {}", cluster.context, cluster.namespace),
@@ -631,6 +624,52 @@ pub fn preview(kube: Option<PinnedCluster>, call: &ToolCall) -> ToolPreview {
         notes,
         production: cluster.production,
         diffs: plans.iter().filter_map(|plan| Some(ChangeDiff { title: titled(plan), diff: plan.diff.clone()? })).collect(),
+    }
+}
+
+/// The page edits an existing Deployment only. The reviewed plan and its
+/// version precondition must come from the same GET, including on retry.
+pub(crate) struct DeploymentPlan {
+    pub uid: String,
+    pub version: String,
+    plan: Plan,
+    pub preview: ToolPreview,
+}
+
+impl DeploymentPlan {
+    pub fn execute(self, cluster: &PinnedCluster) -> Result<ToolResult, ToolError> {
+        let text = make(cluster, &self.plan, None)?;
+        Ok(ToolResult::Kube { text, summary: self.plan.summary })
+    }
+}
+
+pub(crate) fn prepare_deployment(cluster: &PinnedCluster, call: &ToolCall) -> Result<DeploymentPlan, ToolError> {
+    // Only the local editor sees the same literal values as in its YAML.
+    // The chat path above always renders through the redacting `shown`.
+    let (plans, _) = planned_with(cluster, call, |_, object| crate::domain::kube_page::manifest_yaml(object))?;
+    let preview = describe(cluster, &plans, None);
+    let [mut plan]: [Plan; 1] = plans.try_into().map_err(|_| invalid("Deployment", "expected a single deployment"))?;
+    let metadata = &plan.object["metadata"];
+    let (Some(uid), Some(version)) = (metadata["uid"].as_str(), metadata["resourceVersion"].as_str()) else {
+        return Err(KubeError::NotFound(titled(&plan)).into());
+    };
+    // Reject deletion, replacement or concurrent modification between the
+    // last dry run and the write. In particular Apply must never create here.
+    let payload = match &mut plan.act {
+        Act::Patch(value) | Act::Apply(value) => value,
+        Act::Delete => return Err(invalid("Deployment", "cannot delete from this page")),
+    };
+    payload["metadata"]["uid"] = metadata["uid"].clone();
+    payload["metadata"]["resourceVersion"] = metadata["resourceVersion"].clone();
+    Ok(DeploymentPlan { uid: uid.to_owned(), version: version.to_owned(), plan, preview })
+}
+
+/// The same preview for the model's approval card: a refusal is the card's
+/// own sentence, never an error to the dispatcher.
+pub fn preview(kube: Option<PinnedCluster>, call: &ToolCall) -> ToolPreview {
+    match preview_of(kube, call) {
+        Ok(preview) => preview,
+        Err(e) => ToolPreview::Failed { reason: e.to_string() },
     }
 }
 

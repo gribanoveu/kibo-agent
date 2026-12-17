@@ -488,6 +488,11 @@ pub struct OfferArgs {
     /// Empty for the fixed kinds, whose message is the app's.
     #[serde(default)]
     pub text: String,
+    /// For kind `worktree` only: the branch the new worktree starts from,
+    /// named as a checkout names it — `main`, or `origin/main` for one not
+    /// checked out here. `None` starts from the branch the chat is on.
+    #[serde(default)]
+    pub base: Option<String>,
 }
 
 /// `skill` arguments: a skill by name, or one of its files.

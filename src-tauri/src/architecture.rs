@@ -214,6 +214,8 @@ const SLOW: &[&str] = &[
     // The update's check and download are a network wait of the updater's own:
     // the service's calls by name, since its methods are reached through an `Arc`.
     "updates.check(", "updates.download(", "updates.install(",
+    // The Kubernetes page reads and changes a cluster: every call is a network wait.
+    "kube_page::",
     // The board is SQLite: its calls by name, the module being behind `State<Arc<Board>>`.
     "board.cards()", "board.change(",
 ];
@@ -385,6 +387,7 @@ fn every_ui_text_variant_has_a_sample() {
         ("infra/daily_metrics.rs", "pub enum DailyMetricsError", "DailyMetricsError", crate::infra::daily_metrics::DailyMetricsError::ui_samples().len()),
         ("infra/tool_call_log.rs", "pub enum ToolCallLogError", "ToolCallLogError", crate::infra::tool_call_log::ToolCallLogError::ui_samples().len()),
         ("domain/kube.rs", "pub enum KubeError", "KubeError", crate::domain::kube::KubeError::ui_samples().len()),
+        ("domain/kube_page.rs", "pub enum KubePageError", "KubePageError", crate::domain::kube_page::KubePageError::ui_samples().len()),
         ("domain/web_search.rs", "pub enum WebSearchError", "WebSearchError", crate::domain::web_search::WebSearchError::ui_samples().len()),
         ("domain/skills.rs", "pub enum SkillError", "SkillError", crate::domain::skills::SkillError::ui_samples().len()),
         ("domain/file_tree.rs", "pub enum FileTreeError", "FileTreeError", crate::domain::file_tree::FileTreeError::ui_samples().len()),

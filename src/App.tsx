@@ -4,6 +4,8 @@ import { ChatPanel } from "./components/ChatPanel";
 import { UpdateNotice } from "./components/UpdateNotice";
 import { AgentSheet } from "./components/AgentSheet";
 import { PlanSheet } from "./components/PlanSheet";
+import { RuleSheet } from "./components/RuleSheet";
+import { SkillSheet } from "./components/SkillSheet";
 import { Composer } from "./components/Composer";
 import { UsageGlance } from "./components/UsageGlance";
 import { ProviderBalance } from "./components/ProviderBalance";
@@ -80,6 +82,7 @@ import type { TurnState } from "./lib/chatTurnReducer";
 import { isAppMode, type AppMode } from "./types";
 import { turnsIn, useFolderSwitch } from "./hooks/useFolderSwitch";
 import { fileLink, useOpenFiles } from "./hooks/useOpenFiles";
+import type { RuleListItem, SkillListItem } from "./lib/skills";
 import { FolderSwitchDialog } from "./components/FolderSwitchDialog";
 import { FolderTrustDialog } from "./components/FolderTrustDialog";
 import { useFolderTrust } from "./hooks/useFolderTrust";
@@ -87,7 +90,6 @@ import { useBranchPicker } from "./hooks/useBranchPicker";
 import { BranchConflictDialog } from "./components/BranchConflictDialog";
 import { useWorktreeRemoval } from "./hooks/useWorktreeRemoval";
 import { usePullRequest } from "./hooks/usePullRequest";
-import { prTasksOf } from "./lib/pullRequestView";
 import { WorktreeRemoveDialog } from "./components/WorktreeRemoveDialog";
 import { RewindDialog } from "./components/RewindDialog";
 import { useRewind } from "./hooks/useRewind";
@@ -150,6 +152,10 @@ export default function App() {
   // another chat's sheet is not drawn over this one.
   const [agentShown, setAgentShown] = useState<{ run: AgentFocus; chatId: string | null } | null>(null);
   const closeAgent = useCallback(() => setAgentShown(null), []);
+  // The instruction file opened from the Rules list, read over the chat.
+  const [ruleShown, setRuleShown] = useState<RuleListItem | null>(null);
+  // The skill opened from the Skills list, its text read over the chat.
+  const [skillShown, setSkillShown] = useState<SkillListItem | null>(null);
   // A shell block an answer asked to put in a shell, until the Terminal tab
   // takes it. Kept only till then: an ask still held when the tab is drawn
   // again would be pasted again. `pasteInTerminal` is stable, so the answers'
@@ -241,8 +247,7 @@ export default function App() {
   const branch = useGitBranch(workspace.path, agent.turn.status);
   const worktreeOf = useWorktreeOf(workspace.path);
   const changeTotals = useChangeTotals(workspace.path);
-  // The branch's pull request, read once for the whole window: Overview's strip
-  // and the task buttons under the agent's answer draw the same read (BB-8).
+  // The branch's pull request, read once for the whole window (BB-8).
   const pr = usePullRequest(features.isOn("pull-requests"), workspace.path);
   // A turn keeps its own folder while the window moves (F-8.7): only closing
   // that folder, or switching its branch, waits for it.
@@ -449,6 +454,8 @@ export default function App() {
     processFocus,
     chatId: agent.chatId,
     onOpenAgent: openAgent,
+    onOpenRule: setRuleShown,
+    onOpenSkill: setSkillShown,
     onFocusTaken: focusTaken,
     terminalPaste,
     onTerminalPasted: terminalPasted,
@@ -577,8 +584,6 @@ export default function App() {
             onRewind={rewindTo}
             onFix={giveBack}
             onOffer={conversation.value === "agent" ? (offer) => void pickOffer(offer) : undefined}
-            prTasks={conversation.value === "agent" ? prTasksOf(pr.strip) : null}
-            onPrTask={giveBack}
             steered={agent.steered}
             onWithdraw={agent.withdraw}
           />
@@ -631,6 +636,7 @@ export default function App() {
             onLayoutCorrectionError={toast.show}
             // The box is this chat's: what was typed in another one waits there.
             draftKey={chatDraftKey("agent", agent.chatId)}
+            owner={agent.sessionKey}
             onStop={agent.cancel}
             running={agent.turn.status === "running"}
             blocked={agent.compacting}
@@ -676,6 +682,8 @@ export default function App() {
             <AgentSheet chatId={agent.chatId} run={agentShown.run} onClose={closeAgent} onOpenFile={workspace.path ? openFileLink : undefined} />
           )}
           {planSheet && <PlanSheet plan={panes.plan} onClose={hideAside} />}
+          {ruleShown && <RuleSheet rule={ruleShown} onClose={() => setRuleShown(null)} onOpenFile={workspace.path ? openFileLink : undefined} />}
+          {skillShown && <SkillSheet skill={skillShown} workspace={workspace.path} onClose={() => setSkillShown(null)} />}
         </>
       ) : (
         <PlainChat
@@ -705,9 +713,6 @@ export default function App() {
           pages={
             plain.role === "prototype"
               ? {
-                  available: prototypePreview.available,
-                  open: previewShown,
-                  onToggle: prototypePreview.toggle,
                   onOpenVersion: prototypePreview.show,
                   fix: prototypePreview.fix,
                   pointed: prototypePreview.pointed,
@@ -759,6 +764,7 @@ export default function App() {
   );
   const renderPage = (one: PageDef) => (
     <one.Component
+      visible={one === onPage}
       openPane={openTab}
       item={one === onPage ? pageItem : undefined}
       openPage={openPage}

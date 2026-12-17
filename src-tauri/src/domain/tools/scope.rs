@@ -170,8 +170,6 @@ pub struct ToolDeps<'a> {
     pub pull_requests: Option<std::sync::Arc<dyn crate::domain::code_host::AgentPullRequests>>,
     /// The app's own tools this turn offers through `toolSearch` only.
     pub waiting: Vec<crate::domain::llm::LlmToolDefinition>,
-    /// Other turns in this checkout, for the worktree offer.
-    pub parallel: Option<&'a dyn Fn() -> Vec<String>>,
     /// The base recorded when this chat moved to its worktree.
     pub worktree_base: Option<&'a str>,
     /// The commit `HEAD` pointed at when this chat was first saved — what a

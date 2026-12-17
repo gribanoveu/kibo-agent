@@ -282,8 +282,12 @@ impl AgentState {
         running.into_iter().map(|id| crate::infra::chat_store::title(&id).ok().flatten().unwrap_or(id)).collect()
     }
 
-    pub(crate) fn ensure_chat_idle(&self, chat_id: &str) -> Result<(), UiError> {
-        if self.session(chat_id).is_running() {
+    /// A chat is moved only when no turn of its own holds it — running, or
+    /// paused on a card: a paused turn's journal was written in the folder
+    /// the chat is leaving.
+    pub(crate) fn ensure_chat_movable(&self, chat_id: &str) -> Result<(), UiError> {
+        let session = self.session(chat_id);
+        if session.is_running() || session.is_paused() {
             Err(crate::domain::chat_record::ChatError::TurnRunning.into())
         } else {
             Ok(())

@@ -12,6 +12,10 @@ use std::sync::{Arc, Mutex};
 
 // ---------------------------------------------------------------- doubles
 
+/// The turn id a harness runs under: a note addressed to it belongs to the
+/// turn being started, whatever else is in the queue does not.
+pub(super) const HARNESS_TURN: &str = "harness/turn-1";
+
 /// One scripted answer from the provider.
 enum Step {
     Reply(ChatStreamResult),
@@ -317,8 +321,13 @@ impl Harness {
         let shell = Shell::default();
         let queue = self.steering.clone();
         let typed = self.steering.clone();
+        let kept = self.steering.clone();
         let take_steering = move || queue.take();
         let notes_typed = move || typed.typed();
+        // The turn a harness runs is `HARNESS_TURN`: a note addressed to it
+        // starts this turn like a round's, and one addressed to another turn
+        // (or to none) is what a start drops.
+        let keep_steering = move || kept.retain_turn(HARNESS_TURN);
         let logged = self.logged.clone();
         let log_call = move |entry: ToolCallLogEntry| logged.lock().unwrap().push(entry);
         let parallel = || {
@@ -339,6 +348,7 @@ impl Harness {
             sleep: &sleep,
             take_steering: &take_steering,
             notes_typed: &notes_typed,
+            keep_steering: &keep_steering,
             search: self.search.clone(),
             shell: &shell,
             shell_described: &self.shell_described,
@@ -450,6 +460,7 @@ mod stage;
 mod explore;
 mod parallel;
 mod schema;
+mod carried_reads;
 
 use approval::*;
 use explore::*;

@@ -1,4 +1,4 @@
-//! The Kafka page (`docs/80-kafka.md`): what a connection is, what crosses to
+//! The Kafka page (`docs/83-kafka.md`): what a connection is, what crosses to
 //! the window about it, and what a message's bytes are shown as.
 //!
 //! The message view is the part with rules in it. Kafka carries bytes and
@@ -893,7 +893,7 @@ fn render_fields(fields: &[ProtoField], depth: usize, out: &mut String) {
 // ---------------------------------------------------------------- waiting
 
 /// A wait on a topic: a message with this key — or any, without one — landing
-/// after the wait began, or the wait's time running out (`docs/80-kafka.md`,
+/// after the wait began, or the wait's time running out (`docs/83-kafka.md`,
 /// K-10). Assigned, never subscribed: a wait leaves nothing in the cluster.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WaitSpec {
@@ -1021,7 +1021,7 @@ mod waiting_tests {
 // --------------------------------------------------------------- the agent
 
 /// What the agent's `kafka` tool reads, through the same services the page
-/// uses (`docs/80-kafka.md`, K-9). A trait rather than the clients, so the
+/// uses (`docs/83-kafka.md`, K-9). A trait rather than the clients, so the
 /// tool is tested without a broker — and so the tool layer keeps no socket.
 ///
 /// Records cross as bytes — [`Message`], not [`MessageView`] — because the
@@ -1041,7 +1041,7 @@ pub trait KafkaServers: Send + Sync {
     /// nothing by key.
     fn scan(&self, connection: &str, spec: ScanSpec) -> Result<ScanPage, KafkaError>;
     /// One record into a topic — text, UTF-8. A connection marked read-only
-    /// refuses here, before the broker is asked (`docs/80-kafka.md`, K-11).
+    /// refuses here, before the broker is asked (`docs/83-kafka.md`, K-11).
     fn produce(&self, connection: &str, spec: ProduceSpec) -> Result<Produced, KafkaError>;
 }
 

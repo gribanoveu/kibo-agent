@@ -3,7 +3,6 @@ import { render, screen, fireEvent, act } from "@testing-library/react";
 import { ChatPanel, Preview, Transcript, formatDuration, formatTokens } from "../components/ChatPanel";
 import { emptyTurn, type Block, type TurnState } from "../lib/chatTurnReducer";
 import type { AgentInfo } from "../lib/agents";
-import type { PrTasks } from "../lib/pullRequestView";
 import { applyLanguage } from "../lib/i18n";
 
 // The transcript's own rules: who a block belongs to, and what the approval
@@ -100,9 +99,11 @@ describe("grouping", () => {
       ]),
     );
 
-    // One "You" and one "Agent" label: the tool call did not open a third turn.
-    expect(screen.getAllByText("You")).toHaveLength(1);
+    // One user bubble and one "Agent" label: the tool call did not open a
+    // third turn. The user is not named — the bubble's side says it.
+    expect(document.querySelectorAll(".user-msg")).toHaveLength(1);
     expect(screen.getAllByText("Agent")).toHaveLength(1);
+    expect(screen.queryByText("You")).toBeNull();
   });
 
   test("a second question opens a second turn", () => {
@@ -114,7 +115,7 @@ describe("grouping", () => {
       ]),
     );
 
-    expect(screen.getAllByText("You")).toHaveLength(2);
+    expect(document.querySelectorAll(".user-msg")).toHaveLength(2);
   });
 
   test("with nothing said yet the empty state fills the thread", () => {
@@ -1488,6 +1489,24 @@ describe("a message with pictures", () => {
     expect(screen.queryByTitle("Take back to the message box")).toBeNull();
   });
 
+  /// While the take-back is on its way the button waits: pressing it again is
+  /// not a second withdrawal.
+  test("a note being taken back cannot be asked for again", () => {
+    const withdrawn: string[] = [];
+    render(
+      <Transcript
+        turn={state([{ kind: "user", id: "u0", text: "go" }])}
+        onDecide={() => {}}
+        steered={[{ id: "n1", text: "use the helper", withdrawing: true }]}
+        onWithdraw={(id) => withdrawn.push(id)}
+      />,
+    );
+    const button = screen.getByTitle("Take back to the message box") as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(withdrawn).toEqual([]);
+  });
+
   /// It waits under what the agent has said so far, above the clock: where the
   /// next round will read it.
   test("a note not read yet stands after the agent's words and before the clock", () => {
@@ -1620,64 +1639,6 @@ describe("the folded run's summed diff", () => {
     both.unmount();
     const alone = panel(state([diff]));
     expect(alone.container.querySelector(".tool-run-stat")).toBeNull();
-  });
-});
-
-describe("the pull request's tasks under the answer (BB-8)", () => {
-  const tasks: PrTasks = {
-    pr: {
-      id: 153,
-      title: "Fix the tax profile",
-      version: 7,
-      author: "u_author",
-      authorName: "Anna Author",
-      fromBranch: "feature/x",
-      toBranch: "master",
-      reviewers: [],
-      url: "https://bitbucket.example/153",
-      draft: false,
-    },
-    conflicted: true,
-    comments: [{ id: 101, author: "u_reviewer", authorName: "Rita Reviewer", text: "Move this into the builder", path: "src/main.rs", line: 34, task: false, resolved: false }],
-  };
-  const withTasks = (over: Partial<TurnState>, prTasks: PrTasks | null = tasks) => {
-    const said: string[] = [];
-    render(
-      <ChatPanel
-        turn={state([{ kind: "user", id: "u0", text: "fix it" }, { kind: "message", id: "m1", round: 1, text: "done" }], over)}
-        onDecide={() => {}}
-        prTasks={prTasks}
-        onPrTask={(text) => said.push(text)}
-      />,
-    );
-    return said;
-  };
-
-  test("a finished answer shows the tasks; pressing puts the request in the box, sends nothing", () => {
-    const said = withTasks({ status: "done" });
-    fireEvent.click(screen.getByText("Resolve conflicts"));
-    fireEvent.click(screen.getByText("Address comments"));
-    expect(said).toHaveLength(2);
-    expect(said[0]).toContain("`master`");
-    expect(said[1]).toContain("src/main.rs:34");
-    expect(said[1]).toContain("Rita Reviewer");
-  });
-
-  test("a running turn shows none, and no tasks shows no cards", () => {
-    withTasks({ status: "running", runningSince: Date.now() });
-    expect(screen.queryByLabelText("Pull request next steps")).toBeNull();
-  });
-
-  test("nothing to do draws nothing", () => {
-    withTasks({ status: "done" }, null);
-    expect(screen.queryByLabelText("Pull request next steps")).toBeNull();
-  });
-
-  test("only the conflict, only the remarks: each button keeps to its own state", () => {
-    const conflictOnly = withTasks({ status: "done" }, { ...tasks, comments: [] });
-    expect(screen.getByText("Resolve conflicts")).toBeTruthy();
-    expect(screen.queryByText("Address comments")).toBeNull();
-    expect(conflictOnly).toEqual([]);
   });
 });
 

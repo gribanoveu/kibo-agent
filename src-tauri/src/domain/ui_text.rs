@@ -127,6 +127,7 @@ mod tests {
         check(crate::infra::daily_metrics::DailyMetricsError::ui_samples(), &mut codes);
         check(crate::infra::tool_call_log::ToolCallLogError::ui_samples(), &mut codes);
         check(crate::domain::kube::KubeError::ui_samples(), &mut codes);
+        check(crate::domain::kube_page::KubePageError::ui_samples(), &mut codes);
         check(crate::domain::web_search::WebSearchError::ui_samples(), &mut codes);
         check(crate::domain::skills::SkillError::ui_samples(), &mut codes);
         check(crate::domain::file_tree::FileTreeError::ui_samples(), &mut codes);

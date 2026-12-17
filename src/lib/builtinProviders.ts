@@ -29,7 +29,7 @@ export const BUILTIN_PROVIDERS: BuiltinProvider[] = [
     id: "alfagen",
     name: "AlfaGen",
     kind: "openAiCompatible",
-    baseUrl: "https://alfagen.moscow.alfaintra.net/continue-dev/v1",
+    baseUrl: "https://alfagen.moscow.alfaintra.net/evc-api",
     trustedCertPem: alfagenCertificate.trim(),
     // The gateway tells its clients apart by this line. The placeholder is
     // sent as it is and expanded to the build's version on each request, so an

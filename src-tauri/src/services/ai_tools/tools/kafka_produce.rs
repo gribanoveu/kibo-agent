@@ -1,4 +1,4 @@
-//! `kafkaProduce` — the agent's one way of writing to Kafka (`docs/80-kafka.md`,
+//! `kafkaProduce` — the agent's one way of writing to Kafka (`docs/83-kafka.md`,
 //! K-11): one record into a topic of a connection the user opened to the
 //! agent. The value is UTF-8 text — nothing here knows a schema (decision 2),
 //! so a protobuf payload cannot be assembled.

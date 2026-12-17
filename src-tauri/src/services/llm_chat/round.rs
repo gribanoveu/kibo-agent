@@ -292,11 +292,22 @@ fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass:
             }
         };
         let target = inner.clone().unwrap_or_else(|| call.clone());
+        // A wrapper the request does not carry is refused, once the inner
+        // call has passed its own gates — their refusal says better what to
+        // do instead. Run, it would put a name into the history the provider
+        // was never shown, and counted as a search it would rewrite the tools
+        // on the next round (`docs/69-tool-call-wrapper.md`, decisions 2 and
+        // 4, and `offer::up_front`).
+        let unoffered_wrapper = offer::is_wrapper(&call.name) && !offers_search(turn, &state.history);
         // Every call of the round costs it, refused ones included: a model
         // that keeps sending refused calls must not spin for free
         // (`round_cost`).
         targets.push(target.clone());
         match checked_call(turn, &target).and_then(|(ran, note)| preflight(turn, &state.reads, &ran).map(|()| (ran, note))) {
+            Ok(_) if unoffered_wrapper => {
+                checked.push(call.clone());
+                refusals.push((call.clone(), crate::domain::tools::ToolError::WrapperNotOffered(call.name.clone())));
+            }
             Ok((ran, note)) => {
                 if let Some(note) = note {
                     state.repairs.insert(ran.id.clone(), note);
@@ -500,7 +511,7 @@ pub(super) fn apply_steering(
             continue;
         }
         let prefixed = note.prefixed();
-        let SteeringNote { id, text, shown, images } = note;
+        let SteeringNote { id, text, shown, images, .. } = note;
         // The pictures ride with the words: a note made of a screenshot alone
         // is what the model is meant to look at this round.
         history.push(LlmMessage::user_with_images(prefixed, images.clone()));

@@ -1,4 +1,4 @@
-//! The Kafka page's scenarios (`docs/80-kafka.md`): a saved connection checked,
+//! The Kafka page's scenarios (`docs/83-kafka.md`): a saved connection checked,
 //! the topic list with its search, one topic opened. The calls are
 //! `infra::kafka_client`; the store is `infra::kafka_store`. What is decided
 //! here is how much one answer carries and in what order.

@@ -1,5 +1,5 @@
 //! `kafka` — the Kafka connections the user opened to the agent, read
-//! (`docs/80-kafka.md`, K-9). One tool with an `op`, as `mongo`: where a topic
+//! (`docs/83-kafka.md`, K-9). One tool with an `op`, as `mongo`: where a topic
 //! is, and a window of its records.
 //!
 //! Nothing is written, and no consumer group is created: a read is `assign`,
@@ -426,7 +426,7 @@ fn wait_what(key: Option<&str>) -> String {
     }
 }
 
-/// Starts a background wait (`docs/80-kafka.md`, K-10): a record landing
+/// Starts a background wait (`docs/83-kafka.md`, K-10): a record landing
 /// after now — any, or one with `key` — up to `seconds`. Answers at once;
 /// the chat is woken in a later turn when the wait ends.
 fn wait(open: &[ConnectionView], args: &KafkaArgs, deps: &ToolDeps) -> Result<(String, String), ToolError> {

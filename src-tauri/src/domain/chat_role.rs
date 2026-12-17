@@ -103,10 +103,15 @@ impl ChatRole {
                      their cluster, say so, and that the file needs fixing or picking again in Settings → Kubernetes.",
                     config.name, config.path
                 ),
-                KubeSetup::NoContext { config, context } => format!(
+                KubeSetup::NoContext { config, context: Some(context) } => format!(
                     "The chat is pinned to the context \"{context}\" of the kubeconfig \"{}\", and the file at {} no \
                      longer has it. When they ask about their cluster, tell them to pick a context in the cluster panel under the \
                      message box.",
+                    config.name, config.path
+                ),
+                KubeSetup::NoContext { config, context: None } => format!(
+                    "The kubeconfig \"{}\" at {} is there and names no current context. When they ask about their \
+                     cluster, tell them to pick a context in the cluster panel under the message box.",
                     config.name, config.path
                 ),
                 KubeSetup::Pinned(target) => pinned_note(target),
@@ -681,7 +686,9 @@ mod tests {
         assert!(not_set.contains("No kubeconfig") && not_set.contains("Settings → Kubernetes"), "{not_set}");
         let missing = ChatRole::Kubernetes.setup_note(&KubeSetup::Missing(prod())).unwrap();
         assert!(missing.contains("no file at /home/me/.kube/prod") && missing.contains("Settings → Kubernetes"), "{missing}");
-        let gone = ChatRole::Kubernetes.setup_note(&KubeSetup::NoContext { config: prod(), context: "old".into() }).unwrap();
+        let gone = ChatRole::Kubernetes.setup_note(&KubeSetup::NoContext { config: prod(), context: Some("old".into()) }).unwrap();
         assert!(gone.contains("\"old\"") && gone.contains("pick a context"), "{gone}");
+        let unnamed = ChatRole::Kubernetes.setup_note(&KubeSetup::NoContext { config: prod(), context: None }).unwrap();
+        assert!(unnamed.contains("names no current context") && unnamed.contains("pick a context"), "{unnamed}");
     }
 }

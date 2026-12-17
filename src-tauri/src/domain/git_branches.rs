@@ -127,6 +127,10 @@ pub enum WorktreeError {
     /// one — a plain directory, a detached HEAD — has nothing to build it from.
     #[error("the chat's folder is not on a git branch")]
     NoBranch,
+    /// The chat asked to go on after a move never moved: there is no
+    /// worktree to continue the work in.
+    #[error("this chat is not in a worktree")]
+    NotInWorktree,
 }
 
 impl crate::domain::ui_text::UiText for WorktreeError {
@@ -137,6 +141,7 @@ impl crate::domain::ui_text::UiText for WorktreeError {
             Self::NeedsAgent => "worktree.needs_agent",
             Self::AlreadyInOne => "worktree.already_in_one",
             Self::NoBranch => "worktree.no_branch",
+            Self::NotInWorktree => "worktree.not_in_one",
         }
     }
 
@@ -144,7 +149,7 @@ impl crate::domain::ui_text::UiText for WorktreeError {
         match self {
             Self::StillOpen => Vec::new(),
             Self::NotOpened { path } => vec![("path", path.clone())],
-            Self::NeedsAgent | Self::AlreadyInOne | Self::NoBranch => Vec::new(),
+            Self::NeedsAgent | Self::AlreadyInOne | Self::NoBranch | Self::NotInWorktree => Vec::new(),
         }
     }
 }
@@ -154,7 +159,7 @@ impl WorktreeError {
     /// One per variant — the catalog test checks each, `architecture.rs`
     /// holds the list complete.
     pub fn ui_samples() -> Vec<Self> {
-        vec![Self::StillOpen, Self::NotOpened { path: "/x".into() }, Self::NeedsAgent, Self::AlreadyInOne, Self::NoBranch]
+        vec![Self::StillOpen, Self::NotOpened { path: "/x".into() }, Self::NeedsAgent, Self::AlreadyInOne, Self::NoBranch, Self::NotInWorktree]
     }
 }
 

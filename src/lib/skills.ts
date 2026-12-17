@@ -35,6 +35,12 @@ export async function skillsList(workspace: string | null): Promise<SkillsView> 
   return invoke<SkillsView>("skills_list", { workspace });
 }
 
+/** The markdown a skill's SKILL.md carries after its frontmatter — the sheet over the chat reads it. */
+export async function skillRead(path: string, workspace: string | null): Promise<string> {
+  requireBackend();
+  return invoke<string>("skill_read", { path, workspace });
+}
+
 /** A command the user wrote in `.kibo/commands`. Mirrors `domain::slash_commands::CommandFile`. */
 export type CommandFile = {
   name: string;

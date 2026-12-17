@@ -1,4 +1,4 @@
-//! The Kafka page (`docs/80-kafka.md`), through `services::kafka`. Each command
+//! The Kafka page (`docs/83-kafka.md`), through `services::kafka`. Each command
 //! answers with what it changed; [`KAFKA_EVENT`] is for what changes the page
 //! did not do itself — a record the model sent from a turn.
 

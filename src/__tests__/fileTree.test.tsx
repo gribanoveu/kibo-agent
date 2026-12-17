@@ -79,16 +79,18 @@ async function allFiles(active = true) {
 }
 
 describe("the folder tree", () => {
-  test("is read only once its own view is picked", async () => {
+  test("opens on All files, and the chat's own files are the other tab", async () => {
     render(tab());
-    await settle();
-    expect(asked).toEqual([]);
-    expect(screen.getByRole("tab", { name: "In this chat" }).getAttribute("aria-selected")).toBe("true");
-    fireEvent.click(screen.getByRole("tab", { name: "All files" }));
     await settle();
     expect(asked).toEqual([""]);
     expect(screen.getByRole("tab", { name: "All files" }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("tab", { name: "All files" }).title).toBe("/repo");
+
+    // The chat view reads nothing of the tree while it shows.
+    fireEvent.click(screen.getByRole("tab", { name: "In this chat" }));
+    await settle();
+    expect(screen.getByRole("tab", { name: "In this chat" }).getAttribute("aria-selected")).toBe("true");
+    expect(asked).toEqual([""]);
   });
 
   test("shows the open folder's top level with git's marks, and nothing unfolded", async () => {

@@ -5,7 +5,7 @@ mock.module("@tauri-apps/plugin-opener", () => ({ openUrl: async (url: string) =
 mock.module("@tauri-apps/api/app", () => ({ getVersion: async () => "9.9.9-1" }));
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { Sidebar, type UpdateAbout } from "../components/Sidebar";
-import { PAGES, pagesShown } from "../components/pages";
+import { PAGES, pagesShown, type PageId } from "../components/pages";
 import type { ChatGroup, ChatSummary } from "../lib/savedChats";
 import { IS_MAC } from "../lib/shortcuts";
 import type { ChatActivity } from "../types";
@@ -623,6 +623,88 @@ describe("pages", () => {
     expect(screen.getByText("kept in view")).toBeTruthy();
     expect(screen.queryByText("Chats")).toBeNull();
     expect(document.querySelector(".chat.active")).toBeNull();
+  });
+});
+
+// PAGE_GROUPS: several pages of one group fold under a head; a lone page of
+// the group on screen stays a plain row.
+describe("page groups", () => {
+  const views = (pages: ReturnType<typeof pagesShown>, page: PageId | null = null, onPage: (p: PageId) => void = () => {}) =>
+    render(
+      <Sidebar
+        mode="agent"
+        onMode={() => {}}
+        pages={pages}
+        page={page}
+        onPage={onPage}
+        sections={[{ path: null, chats }]}
+        groups={[]}
+        activeChat={null}
+        onSelectChat={() => {}}
+        onArchiveChat={() => {}}
+        onPinChat={() => {}}
+        onMoveChat={() => {}}
+        onCreateGroup={async () => ({})}
+        onRenameGroup={async () => ({})}
+        onDeleteGroup={() => {}}
+        onDeleteChat={() => {}}
+        onOpenSettings={() => {}}
+        themeSide="dark"
+        onToggleTheme={() => {}}
+      />,
+    );
+  const tools = () => pagesShown((feature) => feature === "http-client" || feature === "mongodb");
+  const head = () => screen.getByRole("button", { name: "Tools" });
+
+  test("several pages of a group stand under one folding head", () => {
+    views(tools());
+    expect(head().getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Agent", "Chat", "Catalog", "API", "MongoDB", "Artifacts"]);
+
+    fireEvent.click(head());
+    expect(head().getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("tab", { name: "API" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Artifacts" })).toBeNull();
+
+    fireEvent.click(head());
+    expect(screen.getByRole("tab", { name: "API" })).toBeTruthy();
+    localStorage.removeItem("kibo-pages-group-tools");
+  });
+
+  test("a lone page of the group stays a plain row, with no head", () => {
+    views(pagesShown(() => false));
+    expect(screen.queryByRole("button", { name: "Tools" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "Artifacts" })).toBeTruthy();
+  });
+
+  test("a page under the head opens by id", () => {
+    const calls: string[] = [];
+    views(tools(), null, (p) => calls.push(p));
+    fireEvent.click(screen.getByRole("tab", { name: "MongoDB" }));
+    expect(calls).toEqual(["mongodb"]);
+  });
+
+  test("the fold is remembered, and the shut head is lit over the open page", () => {
+    try {
+      const { unmount } = views(tools(), "mongodb");
+      // Open, the lit row is the page's own — the head says nothing extra.
+      expect(head().className).not.toContain("active");
+      expect(head().getAttribute("aria-current")).toBeNull();
+      fireEvent.click(head());
+      expect(screen.queryByRole("tab", { name: "MongoDB" })).toBeNull();
+      expect(head().className).toContain("active");
+      // Shut, the head is the only row that can say which page is open.
+      expect(head().getAttribute("aria-current")).toBe("page");
+      unmount();
+
+      views(tools(), "mongodb");
+      expect(head().getAttribute("aria-expanded")).toBe("false");
+      expect(head().className).toContain("active");
+      fireEvent.click(head());
+      expect(screen.getByRole("tab", { name: "MongoDB" }).getAttribute("aria-selected")).toBe("true");
+    } finally {
+      localStorage.removeItem("kibo-pages-group-tools");
+    }
   });
 });
 

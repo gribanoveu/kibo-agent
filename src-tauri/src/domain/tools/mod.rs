@@ -117,7 +117,7 @@ pub enum ToolName {
     /// A chat's read of one page the search found or the user named.
     WebFetch,
     /// The same two through DeepSeek's own search and page reader, with the
-    /// DeepSeek provider's key (`Feature::DeepseekSearch`).
+    /// DeepSeek provider's key (`Feature::DeepseekApi`).
     DeepseekSearch,
     DeepseekFetch,
     /// The Assistant's board: cards kept for later, which the user sees on
@@ -127,10 +127,10 @@ pub enum ToolName {
     /// collections, documents, counts, aggregations, indexes (`docs/44-mongodb.md`, M-8).
     Mongo,
     /// The Kafka connections the user opened to the agent, read: topics and a
-    /// window of their records (`docs/80-kafka.md`, K-9).
+    /// window of their records (`docs/83-kafka.md`, K-9).
     Kafka,
     /// One record sent into a topic of a Kafka connection the user opened to
-    /// the agent — text, UTF-8 (`docs/80-kafka.md`, K-11).
+    /// the agent — text, UTF-8 (`docs/83-kafka.md`, K-11).
     KafkaProduce,
     /// An HTTP environment the user opened to the agent, described: its hosts,
     /// variables and the collections' requests (`docs/45-http-client.md`, HC-10c).

@@ -109,6 +109,66 @@ fn a_note_left_over_from_a_finished_turn_does_not_leak_into_the_next() {
     assert_eq!(sent, ["a new question"]);
 }
 
+/// The window says the turn is running before the loop has started: a note
+/// typed in that gap belongs to this turn and reaches its first request —
+/// once — while what another turn left behind, or no turn at all, is dropped.
+#[test]
+fn a_note_typed_as_the_turn_starts_reaches_its_first_request_once() {
+    let h = harness("steer-at-start", vec![text("understood")]);
+    let fresh = SteeringNote { turn_id: Some(HARNESS_TURN.to_string()), ..SteeringNote::user("show the plan first") };
+    let id = fresh.id.clone();
+    h.steering.push(SteeringNote { turn_id: Some("harness/turn-0".to_string()), ..SteeringNote::user("from the turn before") });
+    h.steering.push(SteeringNote::user("of no turn"));
+    h.steering.push(fresh);
+
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+
+    let first = user_messages(&h.provider.requests()[0]);
+    assert_eq!(first, ["go".to_string(), format!("{STEERING_PREFIX}show the plan first")], "the question and its note, nothing else");
+    let applied: Vec<String> = payloads(&h.events()).into_iter().filter(|p| p.starts_with("steering:")).collect();
+    assert_eq!(applied, [format!("steering:{id}")], "announced once, by id");
+}
+
+/// A resume keeps its turn's id: a note addressed to it reaches the next
+/// round, and a note of another turn is dropped as a start drops it.
+#[test]
+fn a_resume_keeps_its_own_notes_and_drops_another_turns() {
+    let mut h = harness(
+        "steer-resume",
+        vec![
+            asks(vec![wants("r1", "readFile", r#"{"path":"a.rs"}"#)]),
+            asks(vec![wants("w1", "writeFile", r#"{"path":"a.rs","content":"new"}"#)]),
+            text("done"),
+        ],
+    );
+    h.approval = asking();
+    std::fs::write(h.root.join("a.rs"), "old").unwrap();
+
+    let paused = h.run(|turn| stream(turn, vec![LlmMessage::user("rewrite a.rs")], vec![]));
+    let ChatStreamOutcome::PendingApproval(pending) = paused.expect("pauses") else {
+        panic!("expected a pause");
+    };
+    let mine = SteeringNote { turn_id: Some(HARNESS_TURN.to_string()), ..SteeringNote::user("keep the tests green") };
+    let id = mine.id.clone();
+    h.steering.push(SteeringNote { turn_id: Some("harness/turn-0".to_string()), ..SteeringNote::user("from the turn before") });
+    h.steering.push(mine);
+
+    let resumed = h.run(|turn| {
+        resume(
+            turn,
+            pending,
+            vec![ToolCallDecision { id: "w1".to_string(), approved: true, reason: None }],
+        )
+    });
+
+    assert!(matches!(resumed.expect("finishes"), ChatStreamOutcome::Done(_)));
+    let last = user_messages(h.provider.requests().last().unwrap());
+    assert!(last.iter().any(|m| m.contains("keep the tests green")), "{last:?}");
+    assert!(!last.iter().any(|m| m.contains("from the turn before")), "another turn's note is dropped: {last:?}");
+    let applied: Vec<String> = payloads(&h.events()).into_iter().filter(|p| p.starts_with("steering:")).collect();
+    assert_eq!(applied, [format!("steering:{id}")]);
+}
+
 /// A `/` command typed mid-turn: the model gets its prompt, and the
 /// transcript the command as typed.
 #[test]

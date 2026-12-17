@@ -29,7 +29,7 @@
 - бэкенд: `domain::kafka::{LagView, GroupView, GroupList, is_consumer_group}` и их тесты,
   `infra::kafka_client::groups` с потолками и живой проверкой `probe-group`,
   `services::kafka::groups`, команда `kafka_groups` и её регистрация в `lib.rs`;
-- доки: `docs/80-kafka.md` — K-8.1 и K-8.2 помечены «убрано 2026-12-14»; `08-data-policy.md`,
+- доки: `docs/83-kafka.md` — K-8.1 и K-8.2 помечены «убрано 2026-12-14»; `08-data-policy.md`,
   `CHANGELOG.md` (невыпущенные строки), индекс `docs/README.md`.
 
-K-10…K-12 из [80-kafka.md](80-kafka.md) остаются как были.
+K-10…K-12 из [83-kafka.md](83-kafka.md) остаются как были.

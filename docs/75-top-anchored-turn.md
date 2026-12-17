@@ -31,7 +31,7 @@
   новую группу, `steer` попадает в роль `user`, `notice`/`processEnded`/`compaction` — роль
   `notice`.
 - `Transcript` (там же, ~1107): окно в 300 блоков (`WINDOW_BLOCKS`) с кнопкой «Показать более
-  ранние сообщения», группы, `OfferCards`, `PrTaskCards`, ожидающие заметки `UnreadNote`
+  ранние сообщения», группы, `OfferCards`, ожидающие заметки `UnreadNote`
   отдельной группой в конце, `TaskTicker` и `WorkingClock`.
 - Заметка читается раундом так: `steeringApplied` **дописывает** блок `steer` последним
   (`src/lib/chatTurnReducer.ts`, ~545), `steered` очищается, `UnreadNote` исчезает. Прыжок на
@@ -102,7 +102,7 @@ WebKit, `overflow-anchor`), продолжают работать, потому 
 
 Обёртка `.turn-tail` охватывает группы начиная с последней группы роли `user` (сообщение
 пользователя или блок `steer`), ожидающие заметки `UnreadNote`, `TaskTicker` и `WorkingClock`,
-`OfferCards`/`PrTaskCards`. Ключи групп (`key` — первый блок группы) не меняются, `workedFooter`
+`OfferCards`. Ключи групп (`key` — первый блок группы) не меняются, `workedFooter`
 продолжает получать абсолютный индекс. Кнопка «Показать более ранние сообщения» остаётся вне
 хвоста. Строка `plain-error` в `PlainChat` переезжает внутрь хвоста слотом `children` у `Transcript`:
 ошибка бывает и у живого хода (отказ в резюме с сохранением карточки одобрения — проверено

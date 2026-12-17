@@ -1,0 +1,13 @@
+/* The file reads a step below the chat's text: it is documentation, and the
+   sheet is narrow. Markdown's own sizes are ems, so they follow. */
+.rule-sheet-view {
+  font-size: var(--fs-sm);
+}
+/* The path line (ItemList.css) carries the way to the whole file; a breath
+   of room above its rule, so the text does not sit on the line. */
+.rule-sheet-view .rule-source {
+  margin-top: 10px;
+}
+.rule-source .link-btn {
+  margin-left: 8px;
+}

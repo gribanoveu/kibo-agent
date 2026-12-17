@@ -1,4 +1,4 @@
-//! The Kafka page's one way to a broker (`docs/80-kafka.md`): krafka's admin
+//! The Kafka page's one way to a broker (`docs/83-kafka.md`): krafka's admin
 //! API, every call already off the main thread (`commands::blocking`). The
 //! only module that opens a connection to one — `data_policy::NETWORK_ALLOWED`
 //! names it, and `krafka::` anywhere else fails that test.

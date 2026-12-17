@@ -36,6 +36,16 @@ pub enum ToolError {
         "the tool `{0}` is not available in this chat — its role has no such tool, and there is no folder to work in. Answer from what you have, or say what the user could do."
     )]
     NotOfferedInChat(String),
+    /// `toolSearch` or `callTool` where the request does not declare them:
+    /// every tool the turn offers is declared by its own name, or the mode
+    /// has no search. Run, the call would put a name into the history the
+    /// provider was never shown, and counted as a search it would rewrite
+    /// the tools on the next round (`docs/69-tool-call-wrapper.md`, decisions
+    /// 2 and 4).
+    #[error(
+        "the tool `{0}` is not offered in this conversation — every tool you can call here is declared to you by its own name. Call the tool directly; there is nothing to wrap or search for."
+    )]
+    WrapperNotOffered(String),
     /// A tool that works in the open folder, called where there is none. The
     /// chat's preflight refuses these first; this is the dispatcher's own
     /// answer, so a tool never has to be handed a folder that does not exist.
@@ -207,6 +217,11 @@ pub enum ToolError {
     /// The backup could not be written, so nothing was changed.
     #[error("nothing was changed: the backup that makes it undoable could not be written — {0}")]
     KubeBackup(String),
+    /// Every object of the manifest already is as the manifest says. Its own
+    /// variant so a caller that words its screen differently — the Kubernetes
+    /// page — can say it in the user's words instead of these.
+    #[error("the cluster already has these objects exactly as the manifest says — there is nothing to change")]
+    NothingToChange,
     /// An undo of an object somebody else has changed since: the app does
     /// not write over what it did not write.
     #[error("not undone: {0}. Whether to change it again is the user's decision, not yours — tell them what you found and what it is now, and do nothing more to it unless they then ask.")]

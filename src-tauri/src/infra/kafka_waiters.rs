@@ -1,4 +1,4 @@
-//! Background waits on Kafka topics (`docs/80-kafka.md`, K-10): an
+//! Background waits on Kafka topics (`docs/83-kafka.md`, K-10): an
 //! `assign`-consumer in a thread of its own, waiting for a record with a key
 //! (or any) until its time runs out. The end goes to the sink once; the slot
 //! keeps it for `op: waited`.
