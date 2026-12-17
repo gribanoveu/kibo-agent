@@ -54,6 +54,16 @@ pub fn resolve(provider_id: Option<&str>) -> Result<LlmSession, LlmError> {
 /// the Overview's total for the open chat. A turn's helpers and checks ask
 /// through the turn's session, so they count with it.
 pub fn resolve_for(provider_id: Option<&str>, chat: Option<&str>) -> Result<LlmSession, LlmError> {
+    resolve_in(provider_id, chat, None)
+}
+
+/// `resolve_for`, with the folder the caller already knows: a first turn's
+/// chat is not saved yet, so the store cannot say where it lives. Without
+/// it, the folder is read from the chat's row, as a title's request finds
+/// it — a compaction's caller passes the folder it holds, for a partial
+/// branch compacted before its first turn. `None` both ways: no folder
+/// counter, the rest still counts.
+pub fn resolve_in(provider_id: Option<&str>, chat: Option<&str>, folder: Option<&str>) -> Result<LlmSession, LlmError> {
     let all = settings_store::load().map_err(settings_error)?;
     let interface = all.ui_language;
     let settings = all.llm;
@@ -76,6 +86,10 @@ pub fn resolve_for(provider_id: Option<&str>, chat: Option<&str>) -> Result<LlmS
 
     let api_key = llm_credentials_store::get_api_key(&config.id).map_err(|e| LlmError::Message(e.to_string()))?;
     let provider: Arc<dyn LlmProvider> = Arc::from(llm_providers::provider_for(config, api_key)?);
+    let folder = match folder {
+        Some(folder) => Some(folder.to_string()),
+        None => chat.and_then(|chat| crate::infra::chat_store::workspace(chat).ok().flatten()),
+    };
     // An explicit model on the pin is the chat's choice; "auto" and an
     // unpinned chat follow the provider's own pin, discovered once and
     // written back.
@@ -85,7 +99,7 @@ pub fn resolve_for(provider_id: Option<&str>, chat: Option<&str>) -> Result<LlmS
     };
 
     Ok(LlmSession {
-        provider: Arc::new(Counted(provider, model.clone(), chat.map(str::to_string))),
+        provider: Arc::new(Counted(provider, model.clone(), chat.map(str::to_string), folder)),
         provider_id: config.id.clone(),
         model,
         debug_logging: settings.debug_logging,
@@ -243,8 +257,8 @@ pub fn pin_model(provider_id: &str, model: &str) -> Result<(), SettingsError> {
 /// the hour it answered. Here rather than in the turn loop: a chat's title, a
 /// commit message and a compaction summary ask the model too, and every one
 /// of them comes through a resolved session. The chat, when the session was
-/// resolved for one, gets the total too.
-struct Counted(Arc<dyn LlmProvider>, String, Option<String>);
+/// resolved for one, gets the total too — and its folder, when known.
+struct Counted(Arc<dyn LlmProvider>, String, Option<String>, Option<String>);
 
 impl Counted {
     fn count(&self, usage: Option<&crate::domain::llm::ChatUsage>) {
@@ -255,6 +269,9 @@ impl Counted {
             let mut counts = crate::domain::metrics::of_usage(&self.1, &hour, usage).to_vec();
             if let Some(chat) = &self.2 {
                 counts.push((crate::domain::metrics::Metric::ChatTokens, chat, spent));
+            }
+            if let Some(folder) = &self.3 {
+                counts.push((crate::domain::metrics::Metric::FolderTokens, folder, spent));
             }
             daily_metrics::record(&counts);
         }
@@ -823,8 +840,8 @@ mod tests {
     #[test]
     fn every_answer_through_a_session_counts_for_today() {
         with_app_dir("session-counted", || {
-            let usage = ChatUsage { prompt_tokens: 100, completion_tokens: 7, total_tokens: 107, cached_tokens: 90 };
-            let counted = Counted(Arc::new(Spends(usage)), "qwen".into(), Some("c1".into()));
+            let usage = ChatUsage { prompt_tokens: 100, completion_tokens: 7, total_tokens: 107, cached_tokens: 90, reasoning_tokens: 0 };
+            let counted = Counted(Arc::new(Spends(usage)), "qwen".into(), Some("c1".into()), Some("/repo".into()));
             let request = || ChatRequest { model: "m".into(), messages: Vec::new(), tools: Vec::new() };
 
             counted.chat(request()).unwrap();
@@ -845,10 +862,40 @@ mod tests {
             let hours = daily_metrics::read(&[Metric::HourTokens]).unwrap();
             assert_eq!(hours.iter().map(|r| r.value).sum::<u64>(), 214, "{hours:?}");
             assert_eq!(daily_metrics::read(&[Metric::ChatTokens]).unwrap(), [row(Metric::ChatTokens, "c1", 214)]);
+            assert_eq!(daily_metrics::read(&[Metric::FolderTokens]).unwrap(), [row(Metric::FolderTokens, "/repo", 214)]);
 
             // Resolved for no chat, nothing is kept under one.
-            Counted(Arc::new(Spends(usage)), "qwen".into(), None).chat(request()).unwrap();
+            Counted(Arc::new(Spends(usage)), "qwen".into(), None, None).chat(request()).unwrap();
             assert_eq!(daily_metrics::read(&[Metric::ChatTokens]).unwrap(), [row(Metric::ChatTokens, "c1", 214)]);
+            assert_eq!(daily_metrics::read(&[Metric::FolderTokens]).unwrap(), [row(Metric::FolderTokens, "/repo", 214)]);
+        });
+    }
+
+    /// A session resolved for a saved chat counts under the chat's folder;
+    /// a first turn's chat is not saved yet, so the caller says the folder.
+    #[test]
+    fn a_session_counts_its_answers_under_the_folder() {
+        with_app_dir("session-folder", || {
+            crate::testing::spending_provider("ok", 10, 2);
+            saved_chat("c1");
+            let request = || ChatRequest { model: "m".into(), messages: Vec::new(), tools: Vec::new() };
+            let folders = || {
+                daily_metrics::read(&[Metric::FolderTokens])
+                    .unwrap()
+                    .iter()
+                    .map(|r| (r.key.clone(), r.value))
+                    .collect::<Vec<_>>()
+            };
+
+            resolve_for(None, Some("c1")).unwrap().provider.chat(request()).unwrap();
+            assert_eq!(folders(), [("/repo".to_string(), 12)]);
+
+            resolve_in(None, Some("c-new"), Some("/first")).unwrap().provider.chat(request()).unwrap();
+            assert_eq!(folders(), [("/first".to_string(), 12), ("/repo".to_string(), 12)]);
+
+            // No chat and no folder: nothing is kept under one.
+            resolve(None).unwrap().provider.chat(request()).unwrap();
+            assert_eq!(folders(), [("/first".to_string(), 12), ("/repo".to_string(), 12)]);
         });
     }
 }

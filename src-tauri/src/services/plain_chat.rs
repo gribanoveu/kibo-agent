@@ -148,6 +148,7 @@ fn in_place<T>(chat: &ChatTurn, run: impl FnOnce(&Turn) -> T) -> T {
         rules: &[],
         frozen: None,
         log_call: Arc::clone(&chat.log_call),
+        count_round: Arc::new(crate::infra::daily_metrics::record_round),
         plan: None,
         worktree_of: None,
         chat_head: None,

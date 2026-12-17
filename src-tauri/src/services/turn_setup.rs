@@ -167,7 +167,9 @@ pub fn run_in_folder(
 ) -> Result<ChatStreamOutcome, TurnSetupError> {
     let workspace = folder.workspace;
     let approval = with_git_aliases(folder.approval, workspace);
-    let session = llm_session::resolve_for(None, Some(folder.chat_id))?;
+    // The folder is known here even for a chat's first turn, before its save.
+    let folder_key = workspace.display().to_string();
+    let session = llm_session::resolve_in(None, Some(folder.chat_id), Some(&folder_key))?;
     let scope = ToolScope::new(workspace)?;
     let sleep = |d: Duration| std::thread::sleep(d);
     let shell = crate::infra::shells::for_commands();
@@ -236,6 +238,7 @@ pub fn run_in_folder(
         rules: &rules,
         frozen: Some(&frozen),
         log_call: Arc::new(log_call),
+        count_round: Arc::new(crate::infra::daily_metrics::record_round),
         markers: app.markers.as_deref(),
         journal: app.journal.as_deref(),
         plan: folder.plan,
@@ -359,7 +362,7 @@ pub fn run_in_chat(
     };
     // A role with a folder writes in it without a card (`ChatRole::approval`).
     let approval = chat.role.approval(&chat.approval);
-    let session = llm_session::resolve_for(None, Some(&chat.chat_id))?;
+    let session = llm_session::resolve_in(None, Some(&chat.chat_id), Some(crate::domain::chat_record::NO_FOLDER))?;
     // Asked every turn: a cluster that stopped answering, or a login that
     // expired, is what the model most needs to know. The client is kept,
     // so it is two quick requests, not a new login.
@@ -637,6 +640,7 @@ mod tests {
     /// A turn asks through the session it was put together with, so what the
     /// model spends there — the turn's rounds, its helpers', its checks' —
     /// counts under the turn's chat, in a folder and in Chat mode alike.
+    /// The folder counts too, known at setup even before the chat's save.
     #[test]
     fn what_a_turns_model_spends_counts_under_its_chat() {
         crate::testing::with_app_dir("turn-setup-spent", || {
@@ -709,6 +713,12 @@ mod tests {
 
             assert_eq!(crate::testing::chat_tokens("folder-chat"), 12);
             assert_eq!(crate::testing::chat_tokens("plain-chat"), 24);
+
+            // Neither chat is saved yet: the folder comes from the setup,
+            // the folder's own path and Chat mode's none.
+            let folders = crate::infra::daily_metrics::read(&[crate::domain::metrics::Metric::FolderTokens]).unwrap();
+            let counted: Vec<_> = folders.iter().map(|r| (r.key.as_str(), r.value)).collect();
+            assert_eq!(counted, [("", 24), (dir.display().to_string().as_str(), 12)]);
         });
     }
 

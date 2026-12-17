@@ -1,16 +1,21 @@
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { CalendarDays } from "lucide-react";
 import { useUsage } from "../hooks/useUsage";
 import {
   HEATMAP_WEEKS,
+  TOP_MODELS,
+  barWidth,
+  percent,
   shortDay,
   usageHeatmap,
+  usageReport,
   usageStats,
   type Ranked,
   type UsageDay,
   type UsageRange,
 } from "../lib/usage";
 import { formatTokens } from "./ChatPanel";
-import { t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
+import { t, useT, locale, type MessageKey, type PluralBase } from "../lib/i18n";
 import "./UsageHeatmap.css";
 
 const RANGES: { value: UsageRange; label: MessageKey }[] = [
@@ -22,7 +27,6 @@ const RANGES: { value: UsageRange; label: MessageKey }[] = [
 const WEEKDAYS = ["ui.usage.weekday.mon", "", "ui.usage.weekday.wed", "", "ui.usage.weekday.fri", "", ""];
 
 const days = (n: number) => t("ui.usage.days" as PluralBase, { count: n });
-const percent = (part: number, whole: number) => `${whole ? Math.round((part / whole) * 100) : 0}%`;
 const ratio = (part: number, whole: number) => (whole ? (part / whole).toFixed(1) : "0");
 
 /** A folder by its last segment; Chat mode's chats have none. */
@@ -63,21 +67,32 @@ function Card({ title, aside, children }: { title: string; aside?: string; child
   );
 }
 
-/** The leaders of one counter, each with its share of the whole as a bar. */
-function Ranking({ items, name, figure }: { items: Ranked[]; name: (key: string) => string; figure: (item: Ranked, total: number) => string }) {
+/** The leaders of one counter, each with its share of the leader as a fill
+    in a faint track under the row, and an optional small note under the
+    name — a model's cache share, a tool's error share. `bars={false}` for a
+    list that decodes a chart above it: the chart is the picture already. */
+function Ranking({ items, name, figure, note, bars = true }: { items: Ranked[]; name: (key: string) => string; figure: (item: Ranked, total: number) => ReactNode; note?: (item: Ranked) => string | null; bars?: boolean }) {
   const total = items.reduce((sum, i) => sum + i.value, 0);
   if (!items.length) return <p className="usage-none">{t("ui.usage.nothing")}</p>;
   return (
     <ol className="usage-ranking">
-      {items.map((item) => (
-        <li key={item.key} title={item.key || name(item.key)}>
-          <div>
-            <span>{name(item.key)}</span>
-            <b>{figure(item, total)}</b>
-          </div>
-          <i style={{ width: percent(item.value, items[0].value) }} />
-        </li>
-      ))}
+      {items.map((item) => {
+        const aside = note?.(item);
+        return (
+          <li key={item.key} title={item.key || name(item.key)}>
+            <div>
+              <span>{name(item.key)}</span>
+              <b>{figure(item, total)}</b>
+            </div>
+            {aside && <em className="usage-ranking-note">{aside}</em>}
+            {bars && (
+              <i className="usage-ranking-bar">
+                <span style={{ width: barWidth(item.value, items[0].value) }} />
+              </i>
+            )}
+          </li>
+        );
+      })}
     </ol>
   );
 }
@@ -86,34 +101,55 @@ function Ranking({ items, name, figure }: { items: Ranked[]; name: (key: string)
  * Settings → Usage, after Claude Code's `/stats`: the headline figures for
  * the range picked beside the title, the last half year as GitHub draws
  * commits, then which models, which hours, which folders and which tools.
+ * Everything is derived from one serializable report (`usageReport`) — the
+ * same object a future server sync can send as is.
  */
 export function UsagePane() {
   useT();
-  const { rows, error } = useUsage();
+  const { rows, version, error } = useUsage();
   const [range, setRange] = useState<UsageRange>("all");
-  const map = useMemo(() => usageHeatmap(rows ?? [], new Date()), [rows]);
-  const stats = useMemo(() => usageStats(rows ?? [], range, new Date()), [rows, range]);
+  const report = useMemo(() => usageReport(rows ?? [], range, new Date(), version), [rows, range, version]);
+  const map = useMemo(() => usageHeatmap(report.days, new Date()), [report]);
+  const stats = useMemo(() => usageStats(report.days, range, new Date()), [report, range]);
   const peak = stats.hours.indexOf(Math.max(...stats.hours));
+  const weekdayPeak = stats.weekdays.indexOf(Math.max(...stats.weekdays));
+  // 1 Jan 2024 was a Monday — the anchor the weekday names are counted from.
+  const weekdayName = new Date(2024, 0, 1 + weekdayPeak).toLocaleString(locale(), { weekday: "long" });
 
-  // Label, figure, the line under it, and what hovering says beyond that.
-  const tiles: [string, string, string, string?][] = [
-    [
-      t("ui.usage.tokens"),
-      formatTokens(stats.total),
-      t("ui.usage.tokens.cached", { percent: percent(stats.cached, stats.total) }),
-      t("ui.usage.tokens.output", { tokens: formatTokens(stats.completion) }),
-    ],
-    [
-      t("ui.usage.sessions"),
-      `${stats.sessions}`,
-      t("ui.usage.sessions.active", { days: days(stats.activeDays), of: days(stats.days) }),
-    ],
-    [t("ui.usage.prompts"), `${stats.prompts}`, t("ui.usage.prompts.per", { ratio: ratio(stats.prompts, stats.sessions) })],
-    [
-      t("ui.usage.tools"),
-      `${stats.toolCalls}`,
-      t("ui.usage.tools.per", { ratio: ratio(stats.toolCalls, stats.prompts) }),
-    ],
+  // Label, figure, the lines under it, and what hovering says beyond that.
+  const tiles: { label: string; value: string; notes: string[]; tip?: string }[] = [
+    {
+      label: t("ui.usage.tokens"),
+      value: formatTokens(stats.total),
+      notes: [
+        t("ui.usage.tokens.cached", { percent: percent(stats.cached, stats.total) }),
+        ...(stats.subagent > 0
+          ? [t("ui.usage.tokens.helpers", { tokens: formatTokens(stats.subagent), percent: percent(stats.subagent, stats.total) })]
+          : []),
+      ],
+      tip:
+        stats.reasoning > 0
+          ? t("ui.usage.tokens.output_reasoning", { tokens: formatTokens(stats.completion), reasoning: formatTokens(stats.reasoning) })
+          : t("ui.usage.tokens.output", { tokens: formatTokens(stats.completion) }),
+    },
+    {
+      label: t("ui.usage.sessions"),
+      value: `${stats.sessions}`,
+      notes: [t("ui.usage.sessions.active", { days: days(stats.activeDays), of: days(stats.days) })],
+    },
+    {
+      label: t("ui.usage.prompts"),
+      value: `${stats.prompts}`,
+      notes: [
+        t("ui.usage.prompts.per", { ratio: ratio(stats.prompts, stats.sessions) }),
+        ...(stats.rounds > 0 ? [t("ui.usage.prompts.rounds", { ratio: ratio(stats.rounds, stats.prompts) })] : []),
+      ],
+    },
+    {
+      label: t("ui.usage.tools"),
+      value: `${stats.toolCalls}`,
+      notes: [t("ui.usage.tools.per", { ratio: ratio(stats.toolCalls, stats.prompts) })],
+    },
   ];
   const activity: [string, string][] = [
     [t("ui.usage.streak.current"), days(stats.currentStreak)],
@@ -145,11 +181,15 @@ export function UsagePane() {
       {error && <p className="usage-error">{error}</p>}
 
       <dl className="usage-tiles">
-        {tiles.map(([label, value, note, more]) => (
-          <div key={label} className="usage-tile" title={more}>
+        {tiles.map(({ label, value, notes, tip }) => (
+          <div key={label} className="usage-tile" title={tip}>
             <dt>{label}</dt>
             <dd>{value}</dd>
-            <dd className="usage-tile-note">{note}</dd>
+            {notes.map((note) => (
+              <dd key={note} className="usage-tile-note">
+                {note}
+              </dd>
+            ))}
           </div>
         ))}
       </dl>
@@ -200,8 +240,20 @@ export function UsagePane() {
       </Card>
 
       <div className="usage-pair">
-        <Card title={t("ui.usage.models")}>
-          <Ranking items={stats.topModels} name={(key) => key} figure={(m, total) => percent(m.value, total)} />
+        <Card title={t("ui.usage.models")} aside={t("ui.usage.models.top", { count: TOP_MODELS })}>
+          <Ranking
+            items={stats.topModels}
+            name={(key) => key}
+            figure={(m, total) => (
+              <>
+                {formatTokens(m.value)} <em>· {percent(m.value, total)}</em>
+              </>
+            )}
+            note={(m) => {
+              const cached = stats.modelCached.find(({ key }) => key === m.key)?.value ?? 0;
+              return cached > 0 ? t("ui.usage.models.cache", { percent: percent(cached, m.value) }) : null;
+            }}
+          />
         </Card>
         <Card title={t("ui.usage.peak")} aside={stats.hours[peak] > 0 ? `${hourLabel(peak)}–${hourLabel((peak + 1) % 24)}` : undefined}>
           <div className="usage-bars" role="img" aria-label={t("ui.usage.by_hour")}>
@@ -221,6 +273,37 @@ export function UsagePane() {
             <span>18</span>
             <span>24</span>
           </div>
+          {stats.total > 0 && (
+            <div className="usage-peak-facts">
+              <Ranking
+                items={stats.topHours}
+                bars={false}
+                name={(key) => `${hourLabel(Number(key))}–${hourLabel((Number(key) + 1) % 24)}`}
+                figure={(h) => (
+                  <>
+                    {formatTokens(h.value)} <em>· {percent(h.value, stats.total)}</em>
+                  </>
+                )}
+              />
+              <div
+                className="usage-peak-weekday"
+                role="img"
+                aria-label={`${t("ui.usage.peak.weekday")}: ${weekdayName}, ${percent(stats.weekdays[weekdayPeak], stats.total)}`}
+                title={t("ui.usage.peak.weekday")}
+              >
+                <div>
+                  <span>
+                    <CalendarDays size={12} className="usage-peak-weekday-icon" aria-hidden />
+                    {weekdayName}
+                  </span>
+                  <b>{percent(stats.weekdays[weekdayPeak], stats.total)}</b>
+                </div>
+                <i className="usage-ranking-bar">
+                  <span style={{ width: barWidth(stats.weekdays[weekdayPeak], stats.total) }} />
+                </i>
+              </div>
+            </div>
+          )}
         </Card>
       </div>
 
@@ -229,9 +312,25 @@ export function UsagePane() {
           <Ranking items={stats.topProjects} name={projectName} figure={(p, total) => percent(p.value, total)} />
         </Card>
         <Card title={t("ui.usage.tools_card")}>
-          <Ranking items={stats.topTools} name={(key) => key} figure={(t) => `${t.value}`} />
+          <Ranking
+            items={stats.topTools}
+            name={(key) => key}
+            figure={(tool) => `${tool.value}`}
+            note={(tool) => {
+              const errors = stats.toolErrors.find(({ key }) => key === tool.key)?.value ?? 0;
+              return errors > 0 ? t("ui.usage.tools.errors", { percent: percent(errors, tool.value) }) : null;
+            }}
+          />
         </Card>
       </div>
+
+      <Card title={t("ui.usage.folders")}>
+        <Ranking items={stats.topFolders} name={projectName} figure={(f, total) => (
+          <>
+            {formatTokens(f.value)} <em>· {percent(f.value, total)}</em>
+          </>
+        )} />
+      </Card>
 
       <p className="usage-note">
         {t("ui.usage.note")}

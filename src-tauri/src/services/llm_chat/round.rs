@@ -104,6 +104,15 @@ pub(super) fn ask_round(turn: &Turn, events: &Events, round: u32, state: &mut St
         None => return Ok(Next::Cancelled(ChatStreamResult::default())),
     };
     report_reply(events, round, pass, &result, cause);
+    // One completed round of the user's own turn, for the pane's
+    // rounds-per-prompt. Helpers and reviews spend rounds too, but the
+    // ratio is about the turns the user started; a retry inside
+    // `ask_the_model` is the same round, and a round cancelled after its
+    // reply still answered.
+    let helper = turn.fork || matches!(turn.place.mode(), Some(ConversationMode::Explore | ConversationMode::Review));
+    if !helper {
+        (turn.count_round)();
+    }
 
     // Checkpoint two. Before the pause check and before any call runs,
     // so a stop that landed as the round finished pre-empts the write

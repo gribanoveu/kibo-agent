@@ -557,6 +557,8 @@ impl From<Usage> for ChatUsage {
             completion_tokens: u.output_tokens,
             total_tokens: prompt + u.output_tokens,
             cached_tokens: u.cache_read_input_tokens.unwrap_or(0),
+            // Thinking is folded into `output_tokens`; no separate number.
+            reasoning_tokens: 0,
         }
     }
 }
@@ -828,7 +830,7 @@ mod tests {
         // Cached tokens are context too.
         assert_eq!(
             result.usage,
-            Some(ChatUsage { prompt_tokens: 60, completion_tokens: 7, total_tokens: 67, cached_tokens: 30 })
+            Some(ChatUsage { prompt_tokens: 60, completion_tokens: 7, total_tokens: 67, cached_tokens: 30, reasoning_tokens: 0 })
         );
         assert!(!result.truncated);
     }
