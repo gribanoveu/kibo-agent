@@ -14,7 +14,7 @@ pub(super) fn lead_of(request: &ChatRequest) -> usize {
         .iter()
         .take_while(|m| m.role == LlmRole::System)
         .count();
-    assert_eq!(lead, 3, "the instructions, the mode, then this turn's facts");
+    assert_eq!(lead, 4, "the instructions, the mode, the diagrams, then this turn's facts");
     lead
 }
 
