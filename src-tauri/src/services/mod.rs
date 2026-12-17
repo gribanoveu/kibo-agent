@@ -8,6 +8,7 @@ pub mod prototype_versions;
 pub mod artifacts;
 pub mod features;
 pub mod kubeconfigs;
+pub mod kube_page;
 pub mod kube_changes;
 pub mod context_compaction;
 pub mod commit_message;

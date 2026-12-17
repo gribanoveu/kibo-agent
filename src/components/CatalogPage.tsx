@@ -1,5 +1,6 @@
 import { useState, type ComponentType, type KeyboardEvent } from "react";
 import { DeepSeekIcon } from "./DeepSeekIcon";
+import { KubernetesIcon } from "./KubernetesIcon";
 import { MongoIcon } from "./MongoIcon";
 import { Steps } from "./Steps";
 import { ArrowRight, AudioLines, BookOpen, Check, GitPullRequest, Keyboard, Loader2, Mic, Plug, Plus, Puzzle, RefreshCw, Search, Sparkles, SquareKanban, SquareSlash, Store, Webhook, X, type LucideIcon } from "lucide-react";
@@ -46,6 +47,7 @@ const FEATURE_ICONS: Record<string, ComponentType<{ size?: number }>> = {
   "deepseek-api": DeepSeekIcon,
   "meeting-notes": AudioLines,
   mongodb: MongoIcon,
+  kubernetes: KubernetesIcon,
   "voice-input": Mic,
   "layout-correction": Keyboard,
   "pull-requests": GitPullRequest,

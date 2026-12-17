@@ -95,7 +95,7 @@
 /* The tree beside the requests, each scrolling on its own. */
 .http-layout {
   display: grid;
-  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
+  grid-template-columns: var(--page-tree-width) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   gap: 16px;
   height: 100%;

@@ -1,9 +1,11 @@
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { AudioLines, Database, FolderOpen, Globe, LayoutGrid, SquareKanban, Store } from "lucide-react";
 import { ArtifactsPage } from "./ArtifactsPage";
 import { BoardPage } from "./BoardPage";
 import { CatalogPage } from "./CatalogPage";
 import { HttpPage } from "./HttpPage";
+import { KubePage } from "./KubePage";
+import { KubernetesIcon } from "./KubernetesIcon";
 import { MeetingsPage } from "./MeetingsPage";
 import { MongoPage } from "./MongoPage";
 import type { AsideTab } from "../types";
@@ -12,6 +14,7 @@ import "./pages.css";
 
 /** What a page gets from the window. */
 export type PageContext = {
+  visible?: boolean;
   /** Shows a pane in the column beside the page — only a page with `dock` has one. */
   openPane: (id: AsideTab) => void;
   /** What the page was opened on — a meeting's id for Meetings. */
@@ -39,7 +42,7 @@ export type PageDef = {
   label: MessageKey;
   /** The row's tooltip, read on the rail where the label is hidden. */
   title: MessageKey;
-  icon: typeof Store;
+  icon: ComponentType<{ size?: number }>;
   /** The panes' column stays beside the page (MCP, Skills…), in either mode;
       without it the page takes everything right of the sidebar. */
   dock: boolean;
@@ -49,7 +52,7 @@ export type PageDef = {
       the same group beside it; alone on screen it stays a plain row. */
   group?: PageGroup;
   /** Stays mounted once opened, hidden while away, so the work on it survives a visit elsewhere.
-      Only for a page that listens to nothing: a hidden one would go on listening. */
+      Pages with subscriptions must suspend them while hidden. */
   keep?: boolean;
   Component: (ctx: PageContext) => ReactNode;
 };
@@ -66,6 +69,7 @@ export const PAGES = [
   { id: "meetings", label: "ui.page.meetings", title: "ui.page.meetings.title", icon: AudioLines, dock: false, feature: "meeting-notes", Component: MeetingsPage },
   { id: "http", label: "ui.page.http", title: "ui.page.http.title", icon: Globe, dock: false, feature: "http-client", group: "tools", Component: HttpPage },
   { id: "mongodb", label: "ui.page.mongodb", title: "ui.page.mongodb.title", icon: Database, dock: false, feature: "mongodb", group: "tools", keep: true, Component: MongoPage },
+  { id: "kubernetes", label: "ui.page.kubernetes", title: "ui.page.kubernetes.title", icon: KubernetesIcon, dock: false, feature: "kubernetes", group: "tools", keep: true, Component: KubePage },
   { id: "artifacts", label: "ui.page.artifacts", title: "ui.page.artifacts.title", icon: FolderOpen, dock: false, group: "tools", Component: ArtifactsPage },
 ] as const satisfies readonly PageDef[];
 
