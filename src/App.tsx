@@ -179,6 +179,7 @@ export default function App() {
   };
   // Bumped to put the cursor in the message box, which lives in another subtree.
   const [composerFocus, setComposerFocus] = useState(0);
+  const [queueList, setQueueList] = useState<HTMLUListElement | null>(null);
   const focusComposer = () => setComposerFocus((n) => n + 1);
   const [logOpen, setLogOpen] = useState(false);
   // The MCP and hooks dialogs: a form for one entry, or the whole file as JSON.
@@ -561,6 +562,8 @@ export default function App() {
             }
             onOpenSettings={ide ? () => openSettings() : undefined}
             chatId={agent.chatId}
+            sessionKey={agent.sessionKey}
+            sendRevision={agent.sendRevision}
             turn={agent.turn}
             onDecide={agent.decide}
             onAnswerQuestion={agent.answerQuestion}
@@ -585,6 +588,7 @@ export default function App() {
             onFix={giveBack}
             onOffer={conversation.value === "agent" ? (offer) => void pickOffer(offer) : undefined}
             steered={agent.steered}
+            queueList={queueList}
             onWithdraw={agent.withdraw}
           />
           <Composer
@@ -627,6 +631,7 @@ export default function App() {
             imagesEnabled={imagesEnabled}
             onQueue={agent.queue}
             queued={agent.queued}
+            queueRef={setQueueList}
             onUnqueue={agent.unqueue}
             focus={composerFocus}
             // Not behind a page: the box is hidden there and the key would dictate into nothing to see.

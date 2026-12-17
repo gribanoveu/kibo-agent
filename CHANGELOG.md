@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 2026-12-17 Keep your reading position when withdrawing a note, rewinding a chat or loading earlier messages, and keep following replies across window resizes
+- 2026-12-17 Keep the chat steady when sending a follow-up during a command and when the agent reads it
+- 2026-12-17 Queuing a message keeps the end of the running answer in view while the chat is following it
 - 2026-12-17 Kubernetes keeps YAML drafts across page switches, clears logs when switching containers and requires a fresh preview if the deployment or target changes.
 - 2026-12-16 MongoDB and Kubernetes now use the same navigation tree width as the API client.
 - 2026-12-16 Pod logs open at the latest line, separate entries visually and keep your place when you scroll up.

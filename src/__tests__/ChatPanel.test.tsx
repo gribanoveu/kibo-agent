@@ -1688,6 +1688,26 @@ describe("the turn under way is the thread's tail", () => {
     expect(inTail(screen.getByText("underway"))).toBe(false);
   });
 
+  test("applying a note preserves the spacer, ticker and clock through the handoff", () => {
+    const blocks: Block[] = [
+      said("u0", "the question"), answer("m1", "underway"),
+      { kind: "tool", name: "Bash", round: 1, id: "cmd", arguments: "{}", status: "running", output: "" },
+    ];
+    const note = { id: "s1", text: "check the parser" };
+    const props = { onDecide: () => {}, checklist: [{ id: "1", title: "build", status: "inProgress" as const }] };
+    const view = render(<ChatPanel {...props} turn={state(blocks, live)} steered={[note]} />);
+    const spacer = tail();
+    const ticker = screen.getByText("build");
+    const timer = screen.getByRole("timer");
+    const applied = state([...blocks, { kind: "steer", id: "steer:s1", text: note.text }], live);
+    view.rerender(<ChatPanel {...props} turn={applied} />);
+    expect(tail()).toBe(spacer);
+    expect(screen.getByText("build")).toBe(ticker);
+    expect(screen.getByRole("timer")).toBe(timer);
+    expect(inTail(screen.getByText(note.text))).toBe(true);
+    expect(view.container.querySelector(".unread")).toBeNull();
+  });
+
   /// The way to the earlier blocks is the thread's, not the tail's: under the
   /// spacer it would be out of the frame while a run works.
   test("the line to earlier messages stays out of it", () => {

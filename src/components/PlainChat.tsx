@@ -147,9 +147,6 @@ export function PlainChat({
     setDraft((was) => (was.trim() ? `${was.trimEnd()}\n${fix.text}` : fix.text));
     input.current?.focus();
   });
-  // Kept at the newest line while it is written, until the user scrolls up to
-  // read; a message they send, or another chat, follows the end again.
-  const sent = chat.turn.blocks.filter((b) => b.kind === "user").length;
 
   const send = async () => {
     if (chat.busy || waiting.current || dictation.active) return;
@@ -339,12 +336,12 @@ export function PlainChat({
               </div>
             ) : undefined
           }
-          open={chat.chatId}
-          sent={String(sent)}
+          open={chat.sessionKey}
+          sendRevision={chat.sendRevision}
         >
           <Transcript
             turn={chat.turn}
-            chatId={chat.chatId}
+            chatId={chat.sessionKey}
             onDecide={chat.decide}
             speaker={speaker}
             preview={chat.preview}
