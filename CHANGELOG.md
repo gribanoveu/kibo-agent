@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## v0.19.0 — 2026-12-17
+
 - 2026-12-17 Search Kubernetes logs across the whole buffer and keep long lines wrapped in Live
 - 2026-12-17 Follow Kubernetes pod logs live, pause to read and jump to new lines in a bounded viewer
 - 2026-12-17 Read colour-coded JSON in API previews, history and plain-text responses, with distinct blue keys in Moss
