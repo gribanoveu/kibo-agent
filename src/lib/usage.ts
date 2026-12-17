@@ -7,23 +7,35 @@ export type Metric =
   | "promptTokens"
   | "cachedTokens"
   | "completionTokens"
+  | "reasoningTokens"
   | "modelTokens"
+  | "modelCachedTokens"
   | "hourTokens"
+  | "folderTokens"
   | "sessions"
   | "prompts"
+  | "rounds"
   | "toolCalls"
+  | "toolErrors"
   | "chatTokens"
-  | "subagentTokens";
+  | "subagentTokens"
+  | "appVersion";
 
 export const METRICS: Metric[] = [
   "promptTokens",
   "cachedTokens",
   "completionTokens",
+  "reasoningTokens",
   "modelTokens",
+  "modelCachedTokens",
   "hourTokens",
+  "folderTokens",
   "sessions",
   "prompts",
+  "rounds",
   "toolCalls",
+  "toolErrors",
+  "subagentTokens",
 ];
 
 /** A token count in a few characters: 950, 38k, 2.04M — a session runs into millions, and 2040k is a number to count digits in. */
@@ -63,6 +75,28 @@ export async function subagentTokens(chatId: string): Promise<number> {
     first day counted. */
 export type UsageRange = "all" | "week" | "30" | "7";
 
+/** The whole Usage section as one serializable object — what the pane is
+    built from, and what a future server sync can send as is: the raw daily
+    counters are idempotent by (day, metric, key), so a server can aggregate
+    them itself and merge several machines. The view (heatmap, stats) is
+    derived from `days`, never stored here. */
+export interface UsageReport {
+  schemaVersion: 1;
+  /** When the report was built, ISO. */
+  generatedAt: string;
+  /** The range the pane was looking at when the report was built. */
+  range: UsageRange;
+  /** The app version that built it. */
+  appVersion: string;
+  /** Every counter of every day — the heatmap and the range cut their own windows. */
+  days: DailyMetric[];
+}
+
+/** The report the pane is built from; plain JSON, ready to be sent as is. */
+export function usageReport(rows: DailyMetric[], range: UsageRange, today: Date, appVersion: string): UsageReport {
+  return { schemaVersion: 1, generatedAt: today.toISOString(), range, appVersion, days: rows };
+}
+
 /** How far back the heatmap reaches: half a year, enough columns to fill the card at a small cell. */
 export const HEATMAP_WEEKS = 26;
 
@@ -87,6 +121,12 @@ export interface UsageStats {
   total: number;
   cached: number;
   completion: number;
+  /** The part of the output the model spent thinking, when the provider breaks it out. */
+  reasoning: number;
+  /** Completed model rounds of the user's own turns — over `prompts`, the price of a turn. */
+  rounds: number;
+  /** The helpers' share of the tokens, counted in chats. */
+  subagent: number;
   activeDays: number;
   /** The days the range covers, today included. */
   days: number;
@@ -99,6 +139,8 @@ export interface UsageStats {
   favoriteModel: string | null;
   /** Models by tokens spent, most first. */
   topModels: Ranked[];
+  /** Models by cached prompt tokens — the cache's share of each model's spend. */
+  modelCached: Ranked[];
   sessions: number;
   prompts: number;
   toolCalls: number;
@@ -108,6 +150,10 @@ export interface UsageStats {
   topProjects: Ranked[];
   /** Tools by calls, most called first. */
   topTools: Ranked[];
+  /** Tools by failed calls — over `topTools`, each tool's error share. */
+  toolErrors: Ranked[];
+  /** Folders by tokens spent, busiest first; `""` is Chat mode. */
+  topFolders: Ranked[];
 }
 
 export interface Ranked {
@@ -244,6 +290,9 @@ export function usageStats(rows: DailyMetric[], range: UsageRange, today: Date):
     total: days.reduce((sum, d) => sum + d.tokens, 0),
     cached: days.reduce((sum, d) => sum + d.cached, 0),
     completion: days.reduce((sum, d) => sum + d.completion, 0),
+    reasoning: sum("reasoningTokens"),
+    rounds: sum("rounds"),
+    subagent: sum("subagentTokens"),
     activeDays: days.filter((d) => d.tokens > 0).length,
     days: days.length,
     currentStreak,
@@ -251,12 +300,15 @@ export function usageStats(rows: DailyMetric[], range: UsageRange, today: Date):
     mostActive: busiest?.day ?? null,
     favoriteModel: ranked("modelTokens")[0]?.key ?? null,
     topModels: ranked("modelTokens").slice(0, TOP),
+    modelCached: ranked("modelCachedTokens"),
     sessions: sum("sessions"),
     prompts: sum("prompts"),
     toolCalls: sum("toolCalls"),
     hours: Array.from({ length: 24 }, (_, h) => hourly?.get(String(h).padStart(2, "0")) ?? 0),
     topProjects: ranked("sessions").slice(0, TOP_LISTED),
     topTools: ranked("toolCalls").slice(0, TOP_LISTED),
+    toolErrors: ranked("toolErrors"),
+    topFolders: ranked("folderTokens").slice(0, TOP_LISTED),
   };
 }
 

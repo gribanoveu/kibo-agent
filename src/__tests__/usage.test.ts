@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { HEATMAP_WEEKS, tokensToday, usageHeatmap, usageStats, type DailyMetric } from "../lib/usage";
+import { HEATMAP_WEEKS, tokensToday, usageHeatmap, usageReport, usageStats, type DailyMetric } from "../lib/usage";
 
 // The usage pane's arithmetic: the weeks the heatmap draws and how
 // dark each day is, and the figures for the range picked under it.
@@ -123,9 +123,51 @@ describe("usageStats", () => {
   test("lists three models, and nine projects and tools, the busiest first", () => {
     const many = (metric: DailyMetric["metric"]) =>
       Array.from({ length: 12 }, (_, i) => row("2026-10-09", metric, i + 1, `${metric}-${i + 1}`));
-    const stats = usageStats([...many("modelTokens"), ...many("sessions"), ...many("toolCalls")], "7", today);
+    const stats = usageStats([...many("modelTokens"), ...many("sessions"), ...many("toolCalls"), ...many("folderTokens")], "7", today);
     expect(stats.topModels.map((m) => m.value)).toEqual([12, 11, 10]);
     expect(stats.topProjects.map((p) => p.value)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4]);
     expect(stats.topTools.map((t) => t.value)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4]);
+    expect(stats.topFolders.map((f) => f.value)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4]);
+  });
+
+  /// Reasoning is a breakdown of the output, rounds and helpers are sums of
+  /// their own, cache and errors keep their keys, folders rank by tokens —
+  /// all within the range, as the other keyed counters.
+  test("reasoning, rounds, helpers, cache by model, errors by tool, folders by tokens", () => {
+    const rows = [
+      row("2026-10-09", "reasoningTokens", 30),
+      row("2026-10-09", "rounds", 12),
+      row("2026-10-09", "subagentTokens", 400, "c1"),
+      row("2026-10-09", "modelCachedTokens", 150, "qwen"),
+      row("2026-10-09", "modelTokens", 500, "qwen"),
+      row("2026-10-09", "toolErrors", 2, "grep"),
+      row("2026-10-09", "toolCalls", 9, "grep"),
+      row("2026-10-09", "folderTokens", 700, "/work/kibo"),
+      row("2026-10-09", "folderTokens", 300, ""),
+      row("2026-09-01", "reasoningTokens", 999),
+      row("2026-09-01", "folderTokens", 999, "/old"),
+    ];
+    const stats = usageStats(rows, "7", today);
+    expect([stats.reasoning, stats.rounds, stats.subagent]).toEqual([30, 12, 400]);
+    expect(stats.modelCached).toEqual([{ key: "qwen", value: 150 }]);
+    expect(stats.toolErrors).toEqual([{ key: "grep", value: 2 }]);
+    expect(stats.topFolders).toEqual([{ key: "/work/kibo", value: 700 }, { key: "", value: 300 }]);
+    // A breakdown of the output is not tokens of the day on top of it.
+    expect(stats.total).toBe(0);
+  });
+});
+
+describe("usageReport", () => {
+  /// One serializable object the pane is built from — and a future server
+  /// sync can send as is: versioned, stamped, the raw counters untouched.
+  test("a versioned envelope over the raw counters, ready to be sent as JSON", () => {
+    const rows = [spent("2026-10-09", 100), row("2026-10-09", "toolErrors", 2, "grep")];
+    const report = usageReport(rows, "7", today, "0.19.0");
+    expect(report.schemaVersion).toBe(1);
+    expect(report.range).toBe("7");
+    expect(report.appVersion).toBe("0.19.0");
+    expect(report.days).toEqual(rows);
+    expect(new Date(report.generatedAt).getTime()).toBe(today.getTime());
+    expect(JSON.parse(JSON.stringify(report))).toEqual(report);
   });
 });
