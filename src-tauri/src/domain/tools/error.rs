@@ -217,6 +217,11 @@ pub enum ToolError {
     /// The backup could not be written, so nothing was changed.
     #[error("nothing was changed: the backup that makes it undoable could not be written — {0}")]
     KubeBackup(String),
+    /// Every object of the manifest already is as the manifest says. Its own
+    /// variant so a caller that words its screen differently — the Kubernetes
+    /// page — can say it in the user's words instead of these.
+    #[error("the cluster already has these objects exactly as the manifest says — there is nothing to change")]
+    NothingToChange,
     /// An undo of an object somebody else has changed since: the app does
     /// not write over what it did not write.
     #[error("not undone: {0}. Whether to change it again is the user's decision, not yours — tell them what you found and what it is now, and do nothing more to it unless they then ask.")]
