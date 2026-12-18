@@ -1,6 +1,6 @@
 [package]
 name = "kibo-agent"
-version = "0.18.0"
+version = "0.19.0"
 # GPL because `domain::command_risk` builds on sh-guard's rules (GPL-3.0-only).
 license = "GPL-3.0-only"
 description = "A Tauri App"
@@ -121,6 +121,9 @@ fs4 = { version = "1.1.0", default-features = false }
 # (`sync`) since every call here runs on `spawn_blocking`. Its TLS is rustls on
 # ring, as `kube`'s is; `mongodb+srv://` needs its DNS resolver (a default).
 mongodb = { version = "3.9.1", features = ["sync"] }
+# The Kafka page (`docs/80-kafka.md`): a pure-Rust client, its TLS on ring as
+# `mongodb`'s and `kube`'s are; `rdkafka` would need a C toolchain.
+krafka = { version = "0.29.0", default-features = false, features = ["ring"] }
 rquickjs = "0.14"
 x509-parser = "0.18.1"
 sys-locale = "0.3.2"

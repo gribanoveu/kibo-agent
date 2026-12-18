@@ -248,9 +248,20 @@ impl LlmSettings {
     }
 }
 
+/// Progress belongs to this data directory, even when the webview is reused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OnboardingStatus {
+    Started,
+    Dismissed,
+    Finished,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub onboarding: Option<OnboardingStatus>,
     pub llm: LlmSettings,
     /// Skills switched off, by name.
     pub skills: OptOut,
@@ -422,6 +433,12 @@ pub struct KubeSettings {
     /// namespace the identity may work in but not list is typed once.
     #[serde(default)]
     pub typed_namespaces: std::collections::BTreeMap<String, Vec<String>>,
+    /// Where the Kubernetes page looks (`docs/82-kubernetes-page.md`): its
+    /// own kubeconfig, context and namespace, apart from any chat's pin. Its
+    /// `writes` means nothing here — the page's changes are confirmed one by
+    /// one, and none of them is decided by this flag.
+    #[serde(default)]
+    pub page: Option<super::kube::KubePin>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -467,12 +484,16 @@ impl KubeSettings {
     }
 
     /// Removes it, and the pick and its typed namespaces with it: the next
-    /// falls back to the first.
+    /// falls back to the first. A page looking at it looks at nothing, as a
+    /// chat pinned to it does.
     pub fn remove(&mut self, name: &str) {
         self.configs.retain(|c| c.name != name);
         self.typed_namespaces.remove(name);
         if self.active.as_deref() == Some(name) {
             self.active = None;
+        }
+        if self.page.as_ref().is_some_and(|page| page.kubeconfig == name) {
+            self.page = None;
         }
     }
 }
@@ -991,6 +1012,18 @@ mod tests {
         kube.remove("staging");
         assert!(kube.configs.is_empty());
         assert_eq!(kube.active, None);
+    }
+
+    /// The page's own place goes with its kubeconfig, and another's removal
+    /// leaves it alone.
+    #[test]
+    fn removing_a_kubeconfig_drops_the_pages_place_only_when_it_is_its_own() {
+        let pin = |name: &str| super::super::kube::KubePin { kubeconfig: name.to_string(), context: None, namespace: None, writes: false };
+        let mut kube = KubeSettings { configs: vec![config("prod"), config("staging")], page: Some(pin("prod")), ..Default::default() };
+        kube.remove("staging");
+        assert_eq!(kube.page, Some(pin("prod")), "another's removal kept the page's place");
+        kube.remove("prod");
+        assert_eq!(kube.page, None);
     }
 
     #[test]

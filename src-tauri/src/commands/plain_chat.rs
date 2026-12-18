@@ -127,7 +127,7 @@ pub async fn plain_chat_send<R: Runtime>(
     session.cancel.store(false, Ordering::SeqCst);
     // Counted even if the turn's setup then fails; off the loop, detached —
     // the counter opens SQLite and waits on its lock (see chat_start).
-    tauri::async_runtime::spawn_blocking(|| crate::infra::daily_metrics::record(&[(crate::domain::metrics::Metric::Prompts, "", 1)]));
+    tauri::async_runtime::spawn_blocking(|| crate::infra::daily_metrics::record(&crate::domain::metrics::of_prompt(env!("CARGO_PKG_VERSION"))));
     run_turn(app, state, session, running, turn_id, chat_id, role, kube, move |chat| plain_chat::start(chat, messages)).await
 }
 
@@ -180,12 +180,14 @@ where
     let board: Arc<dyn crate::domain::board::TaskBoard> = app.state::<Arc<crate::infra::board_store::Board>>().inner().clone();
     let embeddings = app.state::<Arc<crate::services::workspace_index::WorkspaceIndex>>().embeddings();
     let mongo = super::chat::mongo_servers_of(&app);
+    let kafka = super::chat::kafka_servers_of(&app);
+    let kafka_waits = super::chat::kafka_waits_of(&app);
     let http = Some(super::chat::http_stands_of(&app, &chat_id));
     let approval = state.approval.lock().map_err(|_| UiError::internal("approval lock poisoned"))?.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _running = running;
         let cancelled = || session.cancel.load(Ordering::SeqCst);
-        let chat = ChatTurnInput { chat_id, turn_id, role, kube, clusters, board, mongo, http, embeddings, approval, events: &events, cancelled: &cancelled };
+        let chat = ChatTurnInput { chat_id, turn_id, role, kube, clusters, board, mongo, kafka, kafka_waits, http, embeddings, approval, events: &events, cancelled: &cancelled };
         let outcome = turn_setup::run_in_chat(chat, run).map_err(UiError::from)?;
         session.paused.store(matches!(&outcome, ChatStreamOutcome::PendingApproval(_)), Ordering::SeqCst);
         Ok(outcome)
@@ -241,7 +243,8 @@ pub async fn plain_chat_compact<R: Runtime>(
 /// The provider, and what a chat's request sends in front of the conversation.
 /// What the session spends is counted under `chat`, when there is one yet.
 fn chat_frame(clusters: &Clusters, role: ChatRole, kube: Option<&KubePin>, chat: Option<&str>) -> Result<(LlmSession, RequestFrame), UiError> {
-    let session = llm_session::resolve_for(None, chat).map_err(UiError::from)?;
+    // Chat mode lives under no folder, saved or not.
+    let session = llm_session::resolve_in(None, chat, Some(crate::domain::chat_record::NO_FOLDER)).map_err(UiError::from)?;
     let kube = kubeconfigs::setup(kube, clusters).map_err(UiError::from)?;
     let frame = context_compaction::chat_request_frame(role, &kube, &runbooks::merged(runbooks_store::own()),
         session.reply_language,
@@ -362,6 +365,10 @@ mod tests {
             ));
             assert!(compacted.expect("compacted").is_some());
             assert_eq!(crate::testing::chat_tokens("p8"), 46);
+            // The chat is not saved yet: Chat mode counts under no folder.
+            let folders = crate::infra::daily_metrics::read(&[crate::domain::metrics::Metric::FolderTokens]).unwrap();
+            let counted: Vec<_> = folders.iter().map(|r| (r.key.as_str(), r.value)).collect();
+            assert_eq!(counted, [("", 46)]);
         });
     }
 

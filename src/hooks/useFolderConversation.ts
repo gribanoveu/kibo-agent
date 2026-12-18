@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 
 type Agent = {
   turn: { blocks: readonly unknown[] };
-  open: (id: string) => Promise<boolean> | boolean;
+  open: (id: string, switchedFolder?: boolean) => Promise<boolean> | boolean;
   reset: () => void;
 };
 
@@ -30,10 +30,10 @@ export function useFolderConversation(
 ) {
   const reopened = useRef(false);
   useEffect(() => {
-    if (reopened.current || !resumed || !latest) return;
+    if (reopened.current || !resumed || !latest || moved) return;
     reopened.current = true;
     if (agent.turn.blocks.length === 0) void agent.open(latest);
-  }, [resumed, latest, agent]);
+  }, [resumed, latest, agent, moved]);
 
   const shown = useRef(path);
   const movedOpened = useRef<MovedChat | null>(null);
@@ -46,22 +46,24 @@ export function useFolderConversation(
     onMovedNow.current = onMoved;
   });
   useEffect(() => {
-    if (shown.current && path !== shown.current) {
+    const switched = !!shown.current && path !== shown.current;
+    if (switched) {
       // The launch's comeback is over once the user moves: a folder opened
       // later starts empty, even if the first one had no chat to reopen.
       reopened.current = true;
-      agent.reset();
+      // Only a folder picked on its own starts a new chat. A tab switch
+      // keeps the previous thread in place until its replacement is ready.
+      if (!moved || moved.path !== path) agent.reset();
     }
     shown.current = path;
-    // A moved chat is reopened only once its worktree is actually open; doing
-    // it after the invoke alone would race the folder-change reset above. It
+    // A moved chat is reopened only once its worktree is actually open. It
     // opens once, however many times a render looks at it, and the caller is
     // told whether it did — and of which wait, by the object it was handed.
     if (moved && moved.path === path && movedOpened.current !== moved) {
       movedOpened.current = moved;
       const landed = moved;
       void Promise.resolve()
-        .then(() => openNow.current(landed.id))
+        .then(() => openNow.current(landed.id, switched))
         .then(
           (opened) => onMovedNow.current?.(Boolean(opened), landed),
           () => onMovedNow.current?.(false, landed),

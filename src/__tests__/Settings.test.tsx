@@ -130,6 +130,8 @@ describe("the settings dialog", () => {
     expect(chalk.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(chalk);
     expect(palettes).toEqual(["chalk"]);
+    fireEvent.click(screen.getByRole("radio", { name: "Moss" }));
+    expect(palettes).toEqual(["chalk", "moss"]);
   });
 
   test("Skills lists the folders skills come from, in the order a name is looked up, each with a switch", () => {

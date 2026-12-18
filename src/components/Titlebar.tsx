@@ -27,12 +27,14 @@ export const dragOrMaximize = (e: MouseEvent) => {
 export function Titlebar({
   children,
   leading,
+  tabs,
   actions,
   slot,
   held,
 }: {
   children?: ReactNode;
   leading?: ReactNode;
+  tabs?: ReactNode;
   actions?: ReactNode;
   slot?: Ref<HTMLDivElement>;
   /**
@@ -52,6 +54,7 @@ export function Titlebar({
           {leading}
         </div>
       )}
+      {tabs && <div className="titlebar-tabs" inert={held || undefined}>{tabs}</div>}
       {children && <span className="titlebar-title">{children}</span>}
       {slot && <div className="titlebar-slot" ref={slot} inert={held || undefined} />}
       {actions && (

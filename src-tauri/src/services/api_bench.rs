@@ -334,6 +334,8 @@ fn run_task(session: &LlmSession, task: &Task, limit: Duration) -> Run {
     let cancelled = || started.elapsed() > limit;
     let approval = ApprovalPolicy { skip_all: true, ..ApprovalPolicy::default() };
     let chat = ChatTurn {
+        chat_id: "api-bench",
+        kafka_waits: None,
         session,
         role: ChatRole::Api,
         kube: &KubeSetup::NotSet,
@@ -348,6 +350,7 @@ fn run_task(session: &LlmSession, task: &Task, limit: Duration) -> Run {
         log_call,
         board: None,
         mongo: None,
+        kafka: None,
         http: Some(Arc::clone(&http)),
         deepseek: None,
         // As the user has it: the HTTP client on, and nothing else of the Catalog.

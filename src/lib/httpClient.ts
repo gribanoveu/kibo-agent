@@ -1007,6 +1007,21 @@ export function sizeLabel(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
+/** Highlight JSON sent as plain text without reformatting the original response. */
+export function responseLanguage(body: string, contentType: string): "json" | "xml" | "text" {
+  if (/json/i.test(contentType)) return "json";
+  if (/xml/i.test(contentType)) return "xml";
+  if ((!contentType || /^text\/plain\b/i.test(contentType)) && /^\s*[\[{]/.test(body)) {
+    try {
+      JSON.parse(body);
+      return "json";
+    } catch {
+      return "text";
+    }
+  }
+  return "text";
+}
+
 /** A body by its type: JSON and XML re-indented, with every digit and comment kept; anything else as it came. */
 export function pretty(body: string, contentType: string): string {
   if (/json/i.test(contentType)) return formatJson(body);

@@ -37,6 +37,9 @@ export type ToolDisplay = {
  * numbers start again when the app does, and an old chat's #3 is not today's. */
 export type AgentFocus = { id: number; task: string };
 
+/** How many characters of a produced record's value its card shows. */
+const VALUE_HEAD = 40;
+
 export const LABELS: Record<string, MessageKey> = {
   readFile: "ui.tool.readFile",
   grep: "ui.tool.grep",
@@ -90,6 +93,8 @@ export const LABELS: Record<string, MessageKey> = {
   deepseekFetch: "ui.tool.deepseekFetch",
   board: "ui.tool.board",
   mongo: "ui.tool.mongo",
+  kafka: "ui.tool.kafka",
+  kafkaProduce: "ui.tool.kafkaProduce",
   httpEnvironment: "ui.tool.httpEnvironment",
   httpSend: "ui.tool.httpSend",
   httpReadRequest: "ui.tool.httpReadRequest",
@@ -378,6 +383,40 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
       return {
         name,
         arg: [str(args.op) ?? "collections", where, str(args.filter) ?? str(args.pipeline)].filter(Boolean).join(" "),
+        meta: str(result.summary),
+        detail: str(result.text) ?? "",
+      };
+    }
+
+    // A topic found or read: `read orders on Local key "user-1"`.
+    case "kafka": {
+      const topic = str(args.topic) ?? str(args.name);
+      const where = [topic, str(args.id) && `#${str(args.id)}`, str(args.connection) && `on ${str(args.connection)}`, str(args.key) && `key "${str(args.key)}"`].filter(Boolean).join(" ");
+      return {
+        name,
+        arg: [str(args.op) ?? "topic", where, num(args.from) !== undefined && `from ${num(args.from)}`].filter(Boolean).join(" "),
+        meta: str(result.summary),
+        detail: str(result.text) ?? "",
+      };
+    }
+
+    // One record sent into a topic: `orders on Local partition 1 key "user-1" · 12 B: hello`
+    // — the card a send asks on names the value by its size and its beginning.
+    case "kafkaProduce": {
+      const value = str(args.value) ?? "";
+      const chars = Array.from(value);
+      const head = chars.slice(0, VALUE_HEAD).join("");
+      const where = [
+        str(args.topic),
+        str(args.connection) && `on ${str(args.connection)}`,
+        num(args.partition) !== undefined && `partition ${num(args.partition)}`,
+        str(args.key) && `key "${str(args.key)}"`,
+      ]
+        .filter(Boolean)
+        .join(" ");
+      return {
+        name,
+        arg: [where, `${new TextEncoder().encode(value).length} B: ${head}${chars.length > VALUE_HEAD ? "…" : ""}`].filter(Boolean).join(" · "),
         meta: str(result.summary),
         detail: str(result.text) ?? "",
       };

@@ -101,9 +101,13 @@ pub fn run() {
             return;
         }
         // Its message box is gone, and a viewer can keep the app alive: the
-        // microphone would stay open with nobody to tell and no Stop to press.
+        // microphone would stay open with nobody to tell and no Stop to press,
+        // and the Kubernetes page's watch would keep asking the cluster with
+        // no page to show it in.
         if matches!(event, tauri::WindowEvent::Destroyed) {
             window.state::<std::sync::Arc<services::dictation::Dictation>>().cancel();
+            window.state::<commands::kube_page::LogStreams>().stop();
+            window.state::<std::sync::Arc<services::kube_page::Following>>().stop();
         }
         if matches!(event, tauri::WindowEvent::Focused(false) | tauri::WindowEvent::CloseRequested { .. }) {
             if let Err(e) = window.app_handle().save_window_state(window_state()) {
@@ -154,6 +158,7 @@ pub fn run() {
         // The questions MCP servers are waiting on the user for.
         .manage(std::sync::Arc::new(services::mcp_questions::McpQuestions::default()))
         .manage(std::sync::Arc::new(commands::plain_chat::PlainChatState::default()))
+        .manage(commands::kube_page::LogStreams::default())
         .manage(std::sync::Arc::new(infra::kube_client::Clusters::default()))
         .manage(commands::git::GitWatch::default())
         .manage(std::sync::Arc::new(commands::viewer::Viewers::default()))
@@ -161,6 +166,9 @@ pub fn run() {
         .manage(std::sync::Arc::new(services::dictation::Dictation::default()))
         // The MongoDB page's clients, one per connection string, kept.
         .manage(std::sync::Arc::new(infra::mongo_client::MongoClients::default()))
+        // The Kafka page's pools, one per saved connection, kept.
+        .manage(std::sync::Arc::new(infra::kafka_client::KafkaClients::default()))
+        .manage(std::sync::Arc::new(services::kafka::KafkaLive::default()))
         // The index of the open folder, and the one embedding model every
         // folder shares. Built in `setup` because the model's location is
         // Tauri's to know: the resource directory of the installed app.
@@ -187,6 +195,14 @@ pub fn run() {
                 std::sync::Arc::new(infra::bitbucket_client::Bitbucket),
                 commands::pull_requests::pull_request_event_sink(app.handle()),
             )));
+            // The Kubernetes page's watcher: while the page is on screen it
+            // polls its target's lists and says so when they would differ —
+            // here because that goes out through the app.
+            let clusters = app.state::<std::sync::Arc<infra::kube_client::Clusters>>().inner().clone();
+            app.manage(std::sync::Arc::new(services::kube_page::Following::new(
+                clusters,
+                commands::kube_page::kube_page_event_sink(app.handle()),
+            )));
             // Every `explore` run, for the Agents tab; the record outlives the run.
             app.manage(std::sync::Arc::new(domain::agents::Agents::with_log(
                 commands::agents::agent_event_sink(app.handle()),
@@ -212,6 +228,13 @@ pub fn run() {
             app.manage(std::sync::Arc::new(infra::background::Processes::with_log(
                 commands::processes::process_event_sink(app.handle(), std::sync::Arc::clone(&wake)),
                 runs,
+            )));
+            // Kafka waits the agent started (`op: wait`): their end wakes the
+            // chat that started them, and stops with the feature or the app.
+            let kafka_clients = app.state::<std::sync::Arc<infra::kafka_client::KafkaClients>>().inner().clone();
+            app.manage(std::sync::Arc::new(infra::kafka_waiters::Waits::new(
+                kafka_clients,
+                commands::kafka::kafka_wait_sink(std::sync::Arc::clone(&wake)),
             )));
             app.manage(wake);
             app.manage(offers);
@@ -396,6 +419,7 @@ pub fn run() {
             commands::chat_history::chat_delete,
             commands::chat_history::chat_export,
             commands::settings::llm_settings_get,
+            commands::settings::onboarding_set,
             commands::settings::llm_provider_save,
             commands::settings::llm_provider_remove,
             commands::settings::llm_api_key_save,
@@ -425,10 +449,29 @@ pub fn run() {
             commands::settings::kube_namespace_remember,
             commands::settings::kube_changes,
             commands::settings::kube_runbooks,
+            commands::kube_page::kube_page_pin,
+            commands::kube_page::kube_page_pin_set,
+            commands::kube_page::kube_page_setup,
+            commands::kube_page::kube_page_pods,
+            commands::kube_page::kube_page_deployments,
+            commands::kube_page::kube_page_pod,
+            commands::kube_page::kube_page_logs,
+            commands::kube_page::kube_log_live,
+            commands::kube_page::kube_log_control,
+            commands::kube_page::kube_page_manifest,
+            commands::kube_page::kube_page_scale_preview,
+            commands::kube_page::kube_page_scale,
+            commands::kube_page::kube_page_restart_preview,
+            commands::kube_page::kube_page_restart,
+            commands::kube_page::kube_page_apply_preview,
+            commands::kube_page::kube_page_apply,
+            commands::kube_page::kube_page_follow,
+            commands::kube_page::kube_page_unfollow,
             commands::settings::llm_models_list,
             commands::settings::llm_models_probe,
             commands::settings::provider_balance,
             commands::skills::skills_list,
+            commands::skills::skill_read,
             commands::catalog::catalog_list,
             commands::catalog::catalog_install,
             commands::catalog::catalog_remove,
@@ -493,6 +536,16 @@ pub fn run() {
             commands::features::features_set_layout_switch,
             commands::features::features_delete_data,
             commands::keyboard_layout::keyboard_layout_set,
+            commands::kafka::kafka_connections,
+            commands::kafka::kafka_connection_save,
+            commands::kafka::kafka_connection_delete,
+            commands::kafka::kafka_connection_check,
+            commands::kafka::kafka_topics,
+            commands::kafka::kafka_set_favorite,
+            commands::kafka::kafka_messages,
+            commands::kafka::kafka_produce,
+            commands::kafka::kafka_live_start,
+            commands::kafka::kafka_live_stop,
             commands::pull_requests::code_hosts,
             commands::pull_requests::code_host_save,
             commands::pull_requests::code_host_delete,

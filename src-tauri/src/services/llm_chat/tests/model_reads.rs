@@ -89,6 +89,7 @@ fn usage_is_reported_for_the_round_that_produced_it() {
                 completion_tokens: 7,
                 total_tokens: 107,
                 cached_tokens: 90,
+                reasoning_tokens: 0,
             }),
             ..Default::default()
         })],
@@ -97,6 +98,26 @@ fn usage_is_reported_for_the_round_that_produced_it() {
     h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
 
     assert!(payloads(&h.events()).contains(&"contextUsage".to_string()));
+}
+
+/// The pane's rounds-per-prompt counts the user's own turns: one per
+/// completed round, a retry inside the round not an extra one.
+#[test]
+fn a_turn_counts_its_rounds_and_a_retry_is_not_another_round() {
+    let h = harness("rounds-counted", vec![asks(vec![wants("l1", "listFiles", "{}")]), text("done")]);
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+    assert_eq!(*h.rounds.lock().unwrap(), 2);
+
+    let retried = harness("rounds-retried", vec![Step::Fail(super::stopping::rate_limited(1)), text("second time lucky")]);
+    retried.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+    assert_eq!(retried.provider.requests().len(), 2, "the same round, twice");
+    assert_eq!(*retried.rounds.lock().unwrap(), 1, "the retry added none");
+
+    // An Explore-mode turn is a helper's even without a fork.
+    let mut explore = harness("rounds-explore", vec![text("found")]);
+    explore.mode = ConversationMode::Explore;
+    explore.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+    assert_eq!(*explore.rounds.lock().unwrap(), 0);
 }
 
 /// The model is offered the tools this build actually has, every round.
@@ -204,6 +225,29 @@ fn the_agent_is_offered_mongo_only_while_the_feature_is_on() {
     assert_eq!(offered(Features::default(), 200_000), (false, false));
     assert_eq!(offered(Features::all(), 200_000), (true, false));
     // A narrow one: nothing waits in the request, and the search names mongo.
+    assert_eq!(offered(Features::all(), 1_000), (false, true));
+}
+
+/// Kafka's read is offered in a chat and a folder only while the user has the
+/// feature on — the same two ways as MongoDB's (`docs/69-tool-call-wrapper.md`,
+/// decision 9).
+#[test]
+fn the_agent_is_offered_kafka_only_while_the_feature_is_on() {
+    let offered = |features: Features, window: u32| {
+        let mut h = harness("loop-kafka", vec![text("hi")]);
+        h.features = features;
+        h.session.context_limit = Some(window);
+        h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+        let tools = &h.provider.requests()[0].tools;
+        let declared = tools.iter().any(|t| t.name == "kafka");
+        let behind_search = tools.iter().any(|t| t.name == "toolSearch" && t.description.contains("`kafka`"));
+        assert!(!(declared && behind_search), "one way or the other");
+        (declared, behind_search)
+    };
+    // A wide window: the waiting set is declared up front, kafka with it.
+    assert_eq!(offered(Features::default(), 200_000), (false, false));
+    assert_eq!(offered(Features::all(), 200_000), (true, false));
+    // A narrow one: nothing waits in the request, and the search names kafka.
     assert_eq!(offered(Features::all(), 1_000), (false, true));
 }
 
@@ -394,13 +438,13 @@ fn every_request_carries_the_tool_schemas() {
     let requests = h.provider.requests();
     let offered: &[LlmToolDefinition] = &requests[0].tools;
     // Every built-in one but a review's own, the features' — the board,
-    // DeepSeek's two, MongoDB's one, HTTP's five, the pull requests' two — the Kubernetes role's and the
+    // DeepSeek's two, MongoDB's and Kafka's two, HTTP's five, the pull requests' two — the Kubernetes role's and the
     // Prototype role's `present`; MCP tools come from servers, and none
     // is connected. Those waiting for `toolSearch` are found with it.
     let waiting = waiting_tools(ConversationMode::Agent, false, &Features::default()).len();
     assert_eq!(waiting, 3, "move, gitBlame, readTerminal");
     // And `toolSearch` and `callTool`, which are there for them.
-    assert_eq!(offered.len(), ToolName::ALL.len() - 15 - ChatRole::Kubernetes.tools().len() - waiting + 2);
+    assert_eq!(offered.len(), ToolName::ALL.len() - 17 - ChatRole::Kubernetes.tools().len() - waiting + 2);
 }
 
 /// A waiting set that fits the window's share is declared from the first

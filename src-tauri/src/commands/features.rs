@@ -7,11 +7,14 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::domain::features::Feature;
-use crate::infra::mongo_client::MongoClients;
-use crate::services::features::{self, FeatureView};
-use crate::services::dictation::Dictation;
-use crate::services::meeting_notes::MeetingNotes;
 use crate::domain::ui_error::UiError;
+use crate::infra::kafka_client::KafkaClients;
+use crate::infra::kafka_waiters::Waits;
+use crate::infra::mongo_client::MongoClients;
+use crate::services::dictation::Dictation;
+use crate::services::features::{self, FeatureView};
+use crate::services::kafka::KafkaLive;
+use crate::services::meeting_notes::MeetingNotes;
 
 /// A feature was turned on or off.
 pub const FEATURES_EVENT: &str = "features:changed";
@@ -30,6 +33,17 @@ pub fn features_set<R: Runtime>(app: AppHandle<R>, id: String, on: bool) -> Resu
     if !on && id == Feature::Mongodb.manifest().id {
         let mongo = app.state::<Arc<MongoClients>>().inner().clone();
         tauri::async_runtime::spawn_blocking(move || mongo.forget_all());
+    }
+    // And Kafka's, with its reads: each holds a consumer on a cluster nobody is watching any more.
+    if !on && id == Feature::Kafka.manifest().id {
+        let kafka = app.state::<Arc<KafkaClients>>().inner().clone();
+        let live = app.state::<Arc<KafkaLive>>().inner().clone();
+        let waits = app.state::<Arc<Waits>>().inner().clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            kafka.forget_all();
+            live.stop_all();
+            waits.stop_all();
+        });
     }
     // A kill and a wait for the recognition process: off the main thread.
     let notes = app.state::<Arc<MeetingNotes>>().inner().clone();
@@ -60,12 +74,29 @@ pub fn features_set_layout_switch<R: Runtime>(app: AppHandle<R>, on: bool) -> Re
 }
 
 #[tauri::command]
-pub fn features_delete_data(id: String, mongo: tauri::State<'_, Arc<MongoClients>>) -> Result<Vec<FeatureView>, UiError> {
+pub fn features_delete_data(
+    id: String,
+    mongo: tauri::State<'_, Arc<MongoClients>>,
+    kafka: tauri::State<'_, Arc<KafkaClients>>,
+    live: tauri::State<'_, Arc<KafkaLive>>,
+    waits: tauri::State<'_, Arc<Waits>>,
+) -> Result<Vec<FeatureView>, UiError> {
     features::delete_data(&id)?;
     // Its clients were made from the connections just deleted; off the main thread, as in `features_set`.
     if id == Feature::Mongodb.manifest().id {
         let mongo = mongo.inner().clone();
         tauri::async_runtime::spawn_blocking(move || mongo.forget_all());
+    }
+    // Its reads hold a consumer and a password for a cluster whose connections were just deleted.
+    if id == Feature::Kafka.manifest().id {
+        let kafka = kafka.inner().clone();
+        let live = live.inner().clone();
+        let waits = waits.inner().clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            kafka.forget_all();
+            live.stop_all();
+            waits.stop_all();
+        });
     }
     Ok(features::list())
 }

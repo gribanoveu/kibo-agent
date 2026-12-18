@@ -231,6 +231,46 @@
   font-size: var(--fs-2xs);
   color: var(--text-faint);
 }
+/* The decoding under the bars: the busiest hours and the busiest weekday. */
+.usage-peak-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-soft);
+}
+/* The weekday fact, drawn as one ranking row but without the list's gap. */
+.usage-peak-weekday {
+  /* A breath above it: the hours list ends, then the weekday stands apart. */
+  margin-top: 4px;
+}
+.usage-peak-weekday > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-xs);
+  color: var(--text-dim);
+}
+.usage-peak-weekday span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: capitalize;
+}
+.usage-peak-weekday b {
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* The calendar marks the weekday row — no heading text above it. */
+.usage-peak-weekday-icon {
+  vertical-align: -1px;
+  margin-right: 5px;
+  color: var(--text-faint);
+}
 
 .usage-ranking {
   display: flex;
@@ -257,12 +297,36 @@
   font-weight: 600;
   color: var(--text);
   font-variant-numeric: tabular-nums;
+  /* The figure is one unit — "5.7M · <1%" must not break over two lines;
+     the name gives way with its ellipsis instead. */
+  white-space: nowrap;
 }
-/* Share of the leader, as a hairline under the name. */
-.usage-ranking i {
+/* Share of the leader, as a fill in a faint track under the row: a small
+   share reads against the track, not as a floating sliver. */
+.usage-ranking-bar {
   display: block;
   height: 3px;
   margin-top: 4px;
   border-radius: var(--radius-xs);
+  background: var(--bg-hover);
+}
+.usage-ranking-bar span {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-xs);
   background: var(--accent);
+}
+/* The figure's secondary part — the share beside the tokens — stays quiet. */
+.usage-ranking b em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--text-faint);
+}
+/* A small fact under the name — a model's cache share, a tool's errors. */
+.usage-ranking-note {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-2xs);
+  font-style: normal;
+  color: var(--text-faint);
 }

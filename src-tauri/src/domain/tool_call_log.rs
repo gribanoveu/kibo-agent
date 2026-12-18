@@ -160,6 +160,21 @@ pub fn redact_args(call: &ToolCall) -> Value {
     if let ToolCall::Mcp(args) = call {
         return serde_json::json!({ "tool": "mcp", "args": { "name": args.name, "arguments": shape(&args.arguments) } });
     }
+    // A Kafka record is the user's data — its text and what its headers carry.
+    // The log keeps where it went, its key, and how big the value was.
+    if let ToolCall::KafkaProduce(args) = call {
+        return serde_json::json!({
+            "tool": "kafkaProduce",
+            "args": {
+                "connection": args.connection,
+                "topic": args.topic,
+                "partition": args.partition,
+                "key": args.key,
+                "value": args.value.as_ref().map(|value| format!("<string, {} chars>", value.chars().count())),
+                "headers": args.headers.as_ref().map(|headers| headers.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>()),
+            }
+        });
+    }
     redact(serde_json::to_value(call).unwrap_or(Value::Null))
 }
 
@@ -416,6 +431,21 @@ mod tests {
             ToolName::Mongo => (
                 Some(ToolCall::Mongo(crate::domain::tools::MongoArgs { op: crate::domain::tools::MongoOp::Find, filter: Some("{ paid: true }".into()), ..Default::default() })),
                 ToolResult::Mongo { text: LEAK.into(), summary: "3 documents".into() },
+            ),
+            // A topic, an offset, a key: the arguments stay, the records go as `text`.
+            ToolName::Kafka => (
+                Some(ToolCall::Kafka(crate::domain::tools::KafkaArgs { op: crate::domain::tools::KafkaOp::Read, key: Some("user-1".into()), ..Default::default() })),
+                ToolResult::Kafka { text: LEAK.into(), summary: "3 messages".into() },
+            ),
+            ToolName::KafkaProduce => (
+                Some(ToolCall::KafkaProduce(crate::domain::tools::KafkaProduceArgs {
+                    connection: Some("Local".into()),
+                    topic: Some("orders".into()),
+                    value: Some(LEAK.into()),
+                    headers: Some(vec![("source".into(), LEAK.into())]),
+                    ..Default::default()
+                })),
+                ToolResult::KafkaProduce { text: LEAK.into(), summary: "partition 0 · offset 1".into() },
             ),
             // What was asked is what the log is for, `{{token}}` written out; what came back goes as `text`.
             ToolName::HttpEnvironment => (

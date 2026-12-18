@@ -111,7 +111,7 @@ describe("panel widths", () => {
     const { result } = renderHook(() =>
       usePanelSizes({ sidebar: { collapsed: true, collapse: () => {}, expand: () => {} } }),
     );
-    act(() => result.current.endResize("sidebar", 58));
+    act(() => result.current.endResize("sidebar", PANEL_LIMITS.sidebar.rail!));
     expect(result.current.widths.sidebar).toBe(PANEL_LIMITS.sidebar.initial);
   });
 
@@ -127,23 +127,23 @@ describe("room for the panels", () => {
   /// minimum the chat and the file viewer fit beside the rail, and the
   /// sidebar, the chat and the side panel side by side; at its default, all.
   test("the smallest window holds the viewer beside the rail, or the side panel beside the sidebar", () => {
-    expect(roomFor({ rail: true, viewer: true, dock: false, frame: 2 })).toBe(940);
-    expect(roomFor({ rail: false, viewer: false, dock: true, frame: 2 })).toBe(930);
-    expect(roomFor({ rail: false, viewer: false, dock: false, frame: 2 })).toBe(660);
+    expect(roomFor({ rail: true, viewer: true, dock: false, frame: 2 })).toBe(901);
+    expect(roomFor({ rail: false, viewer: false, dock: true, frame: 2 })).toBe(891);
+    expect(roomFor({ rail: false, viewer: false, dock: false, frame: 2 })).toBe(630);
   });
 
   test("the default window holds every panel; narrower, the sidebar's rail or the side panel gives way", () => {
-    expect(roomFor({ rail: false, viewer: true, dock: true, frame: 2 })).toBe(1380);
-    expect(roomFor({ rail: true, viewer: true, dock: true, frame: 2 })).toBe(1210);
-    expect(roomFor({ rail: false, viewer: true, dock: false, frame: 0 })).toBe(1108);
+    expect(roomFor({ rail: false, viewer: true, dock: true, frame: 2 })).toBe(1332);
+    expect(roomFor({ rail: true, viewer: true, dock: true, frame: 2 })).toBe(1162);
+    expect(roomFor({ rail: false, viewer: true, dock: false, frame: 0 })).toBe(1069);
   });
 
   /// No sidebar there, rail or not, nor the gap after it: the tree, the file
   /// and the chat are all that stand side by side.
   test("the IDE layout counts no sidebar", () => {
-    expect(roomFor({ rail: true, viewer: true, dock: true, frame: 2, ide: true })).toBe(1142);
-    expect(roomFor({ rail: false, viewer: true, dock: true, frame: 2, ide: true })).toBe(1142);
-    expect(roomFor({ rail: false, viewer: false, dock: false, frame: 2, ide: true })).toBe(422);
+    expect(roomFor({ rail: true, viewer: true, dock: true, frame: 2, ide: true })).toBe(1104);
+    expect(roomFor({ rail: false, viewer: true, dock: true, frame: 2, ide: true })).toBe(1104);
+    expect(roomFor({ rail: false, viewer: false, dock: false, frame: 2, ide: true })).toBe(402);
   });
 });
 

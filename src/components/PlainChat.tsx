@@ -58,12 +58,10 @@ type Props = {
   onCompact: () => void;
   /** Asks to take the chat back to before a bubble — the dialog says what that does first. */
   onRewind?: (bubbleId: string) => void;
-  /** A Prototype chat's Preview panel, beside the chat: absent for another role. */
+  /** A Prototype chat's Preview panel, beside the chat: absent for another role.
+      The panel opens from a page's card in the thread and closes from its own
+      head — the composer's line keeps to the message and the model. */
   pages?: {
-    /** Something was presented, so there is a page to show. */
-    available: boolean;
-    open: boolean;
-    onToggle: () => void;
     onOpenVersion: (version: number) => void;
     /** A page's error to put in the message box; a new object each ask. */
     fix: { text: string } | null;
@@ -151,9 +149,6 @@ export function PlainChat({
     setDraft((was) => (was.trim() ? `${was.trimEnd()}\n${fix.text}` : fix.text));
     input.current?.focus();
   });
-  // Kept at the newest line while it is written, until the user scrolls up to
-  // read; a message they send, or another chat, follows the end again.
-  const sent = chat.turn.blocks.filter((b) => b.kind === "user").length;
 
   const pointed = pages?.pointed;
   const hasComment = pointed?.some(point => point.comment);
@@ -319,17 +314,6 @@ export function PlainChat({
       {chat.role === "kubernetes" && (
         <KubePanel pin={chat.kube} onPin={chat.setPin} kube={kube} onSetUpKube={onSetUpKube} />
       )}
-      {pages?.available && (
-        <button
-          type="button"
-          className={`plain-preview-toggle${pages.open ? " on" : ""}`}
-          title={pages.open ? t("ui.plain.preview.hide") : t("ui.plain.preview.show")}
-          onClick={pages.onToggle}
-        >
-          <AppWindow size={13} />
-          <span>{t("ui.plain.preview")}</span>
-        </button>
-      )}
       <ComposerSettings models={models} onModel={onModel} onEffort={onEffort} onLoadModels={onLoadModels} />
       {/* What the chat costs, with the rest of its numbers — the model, the
           balance — rather than among the controls that write and send: the
@@ -357,12 +341,12 @@ export function PlainChat({
               </div>
             ) : undefined
           }
-          open={chat.chatId}
-          sent={String(sent)}
+          open={chat.sessionKey}
+          sendRevision={chat.sendRevision}
         >
           <Transcript
             turn={chat.turn}
-            chatId={chat.chatId}
+            chatId={chat.sessionKey}
             onDecide={chat.decide}
             speaker={speaker}
             preview={chat.preview}

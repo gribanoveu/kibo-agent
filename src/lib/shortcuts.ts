@@ -45,7 +45,7 @@ const PANE_SHORTCUTS: Record<AsideTab, Shortcut> = {
  */
 export const SHORTCUTS = {
   newChat: { label: "ui.shortcut.newChat", group: "ui.shortcut.group.general", combos: [{ code: "KeyN", mod: true }] },
-  sidebar: { label: "ui.shortcut.sidebar", group: "ui.shortcut.group.general", combos: [{ code: "KeyB", mod: true }] },
+  sidebar: { label: "ui.shortcut.sidebar", group: "ui.shortcut.group.general", combos: [{ code: "KeyK", mod: true }, { code: "KeyB", mod: true }] },
   settings: { label: "ui.shortcut.settings", group: "ui.shortcut.group.general", combos: [{ code: "Comma", mod: true }] },
   shortcuts: { label: "ui.shortcut.shortcuts", group: "ui.shortcut.group.general", combos: [{ code: "Slash", mod: true }] },
   close: { label: "ui.shortcut.close", group: "ui.shortcut.group.general", combos: [{ code: "Escape" }] },

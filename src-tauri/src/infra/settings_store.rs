@@ -77,6 +77,7 @@ mod tests {
 
     fn settings() -> AppSettings {
         AppSettings {
+            onboarding: Some(crate::domain::settings::OnboardingStatus::Finished),
             llm: LlmSettings {
                 active_provider_id: Some("local".to_string()),
                 providers: vec![ProviderConfig {
@@ -120,6 +121,12 @@ mod tests {
                 }],
                 active: Some("prod".to_string()),
                 typed_namespaces: [("prod".to_string(), vec!["payments".to_string()])].into(),
+                page: Some(crate::domain::kube::KubePin {
+                    kubeconfig: "prod".to_string(),
+                    context: Some("eks".to_string()),
+                    namespace: Some("orders".to_string()),
+                    writes: false,
+                }),
             },
             web_search: Some(crate::domain::settings::WebSearchBackend::Searxng),
             searxng_url: Some("http://searx.lan:8888/".to_string()),

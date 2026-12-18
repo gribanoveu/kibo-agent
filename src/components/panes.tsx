@@ -9,6 +9,7 @@ import {
   Sparkles,
   SquareTerminal,
   FileDiff,
+  Store,
   Webhook,
 } from "lucide-react";
 import { ChangesPanel } from "./ChangesPanel";
@@ -60,6 +61,10 @@ export type PaneContext = {
   chatId: string | null;
   /** Opens a helper run in the sheet over the chat. */
   onOpenAgent: (agent: AgentFocus) => void;
+  /** Opens an instruction file in the sheet over the chat, as the catalog reads its cards. */
+  onOpenRule?: (rule: RuleListItem) => void;
+  /** Opens a skill's text in the sheet over the chat, as the rules read theirs. */
+  onOpenSkill?: (skill: SkillListItem) => void;
   /** A command an answer asked to put in a shell; a new object each ask. */
   terminalPaste: { command: string } | null;
   /** The Terminal took it: not again when the pane is drawn anew. */
@@ -110,6 +115,8 @@ export type McpListProps = {
   onOpen: (name: string) => void;
   /** A new server, one server, or the whole file. */
   onAdd: () => void;
+  /** Opens the Catalog on its MCP servers tab, where more servers are listed. */
+  onOpenCatalog: () => void;
   onEditServer: (name: string) => void;
   onRemoveServer: (name: string) => void;
   onEditFile: () => void;
@@ -164,7 +171,7 @@ function mcpState(state: McpServerState, warning: string | null): Partial<PanelI
       return { status: { label: t("ui.pane.mcp.starting"), tone: "off" }, meta: t("ui.pane.mcp.asking") };
     case "running":
       return {
-        status: { label: toolCount(state.tools), tone: "ok" },
+        status: { label: toolCount(state.tools), tone: "ok", count: state.tools.length },
         rows: state.tools.map((tool) => ({
           id: tool.name,
           // The server's word about its own tool, said as such by where it stands: beside the name.
@@ -187,7 +194,7 @@ function mcpState(state: McpServerState, warning: string | null): Partial<PanelI
   }
 }
 
-export function McpList({ view, error, onToggle, onToggleTool, onOpen, onAdd, onEditServer, onRemoveServer, onEditFile }: McpListProps) {
+export function McpList({ view, error, onToggle, onToggleTool, onOpen, onAdd, onOpenCatalog, onEditServer, onRemoveServer, onEditFile }: McpListProps) {
   const items = mcpItems(view);
   return (
     <>
@@ -198,6 +205,12 @@ export function McpList({ view, error, onToggle, onToggleTool, onOpen, onAdd, on
         emptyLabel={t("ui.list.no_servers")}
         addLabel={t("ui.list.add_server")}
         onAdd={onAdd}
+        extra={
+          <button className="add-btn" type="button" onClick={onOpenCatalog}>
+            <Store size={12} />
+            {t("ui.list.add_from_catalog")}
+          </button>
+        }
         onToggle={onToggle}
         onToggleRow={onToggleTool}
         onOpen={onOpen}
@@ -265,6 +278,8 @@ type SkillsListProps = {
   error: string | null;
   /** By name: a skill switched off is off in every folder and repository. */
   onToggle: (name: string, enabled: boolean) => void;
+  /** With it, a row opens the skill's text in a sheet over the chat instead of expanding. */
+  onOpen?: (path: string) => void;
 };
 
 /**
@@ -328,7 +343,7 @@ const count = (items: PanelItem[]) => `${items.filter((s) => s.enabled).length}/
  * both — then the user's own. The repository's section is there only when
  * the open folder has any.
  */
-export function SkillsList({ view, error, onToggle }: SkillsListProps) {
+export function SkillsList({ view, error, onToggle, onOpen }: SkillsListProps) {
   const all = view?.skills ?? [];
   const project = skillItems(all.filter((s) => s.source === "project"), true, all);
   const mine = skillItems(all.filter((s) => s.source === "user"), false, all);
@@ -338,7 +353,7 @@ export function SkillsList({ view, error, onToggle }: SkillsListProps) {
   return (
     <>
       {project.length > 0 && (
-        <ItemList label={t("ui.list.repository")} count={count(project)} items={project} emptyLabel="" onToggle={toggle} />
+        <ItemList label={t("ui.list.repository")} count={count(project)} items={project} emptyLabel="" onToggle={toggle} onOpen={onOpen} opensSheet={Boolean(onOpen)} />
       )}
       <ItemList
         label={project.length > 0 ? t("ui.list.yours") : t("ui.list.skills")}
@@ -348,15 +363,30 @@ export function SkillsList({ view, error, onToggle }: SkillsListProps) {
           dir: view?.dir || t("ui.list.app_dir"),
         })}
         onToggle={toggle}
+        onOpen={onOpen}
+        opensSheet={Boolean(onOpen)}
       />
       {error && <div className="empty">{error}</div>}
     </>
   );
 }
 
-function SkillsPane({ active, workspace }: PaneContext) {
+function SkillsPane({ active, workspace, onOpenSkill }: PaneContext) {
   const skills = useSkills(active, workspace);
-  return <SkillsList view={skills.view} error={skills.error} onToggle={skills.setEnabled} />;
+  return (
+    <SkillsList
+      view={skills.view}
+      error={skills.error}
+      onToggle={skills.setEnabled}
+      onOpen={
+        onOpenSkill &&
+        ((path) => {
+          const skill = skills.view?.skills.find((s) => s.path === path);
+          if (skill) onOpenSkill(skill);
+        })
+      }
+    />
+  );
 }
 
 // ─── Rules ─────────────────────────────────────────────────────────────────
@@ -365,6 +395,8 @@ type RulesListProps = {
   rules: RuleListItem[];
   error: string | null;
   onToggle: (path: string, enabled: boolean) => void;
+  /** With it, a row opens the file in a sheet over the chat instead of expanding. */
+  onOpen?: (path: string) => void;
 };
 
 /** Shown whole on expand: what the model is told is worth reading. The switch is keyed by path. */
@@ -396,7 +428,7 @@ function ruleItems(rules: RuleListItem[]): PanelItem[] {
   );
 }
 
-export function RulesList({ rules, error, onToggle }: RulesListProps) {
+export function RulesList({ rules, error, onToggle, onOpen }: RulesListProps) {
   const items = ruleItems(rules);
   return (
     <>
@@ -406,15 +438,30 @@ export function RulesList({ rules, error, onToggle }: RulesListProps) {
         items={items}
         emptyLabel={t("ui.list.no_rules")}
         onToggle={onToggle}
+        onOpen={onOpen}
+        opensSheet={Boolean(onOpen)}
       />
       {error && <div className="empty">{error}</div>}
     </>
   );
 }
 
-function RulesPane({ active, workspace }: PaneContext) {
+function RulesPane({ active, workspace, onOpenRule }: PaneContext) {
   const rules = useRules(active, workspace);
-  return <RulesList rules={rules.rules} error={rules.error} onToggle={rules.setEnabled} />;
+  return (
+    <RulesList
+      rules={rules.rules}
+      error={rules.error}
+      onToggle={rules.setEnabled}
+      onOpen={
+        onOpenRule &&
+        ((path) => {
+          const rule = rules.rules.find((r) => r.path === path);
+          if (rule) onOpenRule(rule);
+        })
+      }
+    />
+  );
 }
 
 // ─── Overview ──────────────────────────────────────────────────────────────

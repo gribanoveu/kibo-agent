@@ -212,6 +212,12 @@ pub struct ChatUsage {
     /// when it said nothing, which most gateways do.
     #[serde(default)]
     pub cached_tokens: u32,
+    /// The part of `completion_tokens` the model spent thinking, when the
+    /// provider breaks it out (`completion_tokens_details.reasoning_tokens`).
+    /// Already inside `completion_tokens` — a breakdown, never an addition.
+    /// Zero when it said nothing; Anthropic folds thinking into its output.
+    #[serde(default)]
+    pub reasoning_tokens: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -447,5 +453,14 @@ mod tests {
         assert!(result.usage.is_none());
         assert!(result.tool_calls.is_empty());
         assert!(!result.truncated, "nothing infers truncation from the text");
+    }
+
+    /// Usage saved before the thinking breakdown existed still parses: the
+    /// new field defaults to zero rather than failing the whole record.
+    #[test]
+    fn usage_saved_before_reasoning_still_parses() {
+        let old: ChatUsage = serde_json::from_str(r#"{"promptTokens":10,"completionTokens":5,"totalTokens":15,"cachedTokens":8}"#).expect("parses");
+        assert_eq!(old.reasoning_tokens, 0);
+        assert_eq!(old.cached_tokens, 8);
     }
 }

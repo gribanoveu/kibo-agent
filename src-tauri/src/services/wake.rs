@@ -7,6 +7,7 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::domain::background::ProcessEnded;
+use crate::domain::kafka::WaitEnded;
 use crate::domain::wake::{self, Finished, Moved, Notice, WakeError, WakePort, Woken, MAX_WOKEN_TURNS, OFFER_TIMEOUT};
 
 /// How often a chat that is busy or unsettled is looked at again. A chat's
@@ -30,6 +31,9 @@ struct State {
     /// process's number is never used twice, so a mark whose end is never
     /// told costs nothing.
     read: HashSet<(String, u32)>,
+    /// Waits whose end the model read itself before they were told: as `read`
+    /// is for a process, a wait's id is never used twice.
+    read_waits: HashSet<(String, String)>,
 }
 
 struct Shared {
@@ -111,6 +115,39 @@ impl Wake {
         }
         state.pending.entry(ended.chat.clone()).or_default().push(Woken::Process(ended));
         drop(state);
+        self.shared.signal.notify_all();
+    }
+
+    /// A Kafka wait of a chat ended: a record arrived, the time ran out, or
+    /// the broker refused — one note, once.
+    pub fn wait(&self, ended: WaitEnded) {
+        let mut state = self.shared.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if state.read_waits.remove(&(ended.chat.clone(), ended.id.clone())) {
+            return;
+        }
+        state.pending.entry(ended.chat.clone()).or_default().push(Woken::Wait(ended));
+        drop(state);
+        self.shared.signal.notify_all();
+    }
+
+    /// The model read the end of wait `id` itself (`op: waited`): nothing is
+    /// to wake the chat about it.
+    pub fn forget_wait(&self, chat: &str, id: &str) {
+        {
+            let mut state = self.shared.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut told = false;
+            if let Some(pending) = state.pending.get_mut(chat) {
+                let waiting = pending.len();
+                pending.retain(|woken| !matches!(woken, Woken::Wait(ended) if ended.id == id));
+                told = pending.len() != waiting;
+                if pending.is_empty() {
+                    state.pending.remove(chat);
+                }
+            }
+            if !told {
+                state.read_waits.insert((chat.to_string(), id.to_string()));
+            }
+        }
         self.shared.signal.notify_all();
     }
 
@@ -470,7 +507,7 @@ mod tests {
         let (chat, note) = started(&fake).remove(0);
         assert_eq!(chat, "c1");
         assert!(note.contains("/w/main-1215-1328") && note.contains("started from main"), "{note}");
-        assert_eq!(fake.noticed.lock().unwrap().last(), Some(&Notice { subject: Subject::Moved, count: 1, processes: Vec::new() }));
+        assert_eq!(fake.noticed.lock().unwrap().last(), Some(&Notice { subject: Subject::Moved, count: 1, processes: Vec::new(), waits: Vec::new() }));
     }
 
     /// The press that moved the chat was the user's: the move is told even
@@ -537,7 +574,7 @@ mod tests {
         let turns = started(&fake);
         assert_eq!(turns.len(), 1, "{turns:?}");
         assert!(turns[0].1.contains("/w/main-1215-1328") && !turns[0].1.contains("/w/first"), "{:?}", turns[0].1);
-        assert_eq!(fake.noticed.lock().unwrap().last(), Some(&Notice { subject: Subject::Moved, count: 1, processes: Vec::new() }));
+        assert_eq!(fake.noticed.lock().unwrap().last(), Some(&Notice { subject: Subject::Moved, count: 1, processes: Vec::new(), waits: Vec::new() }));
     }
 
     /// The move's turn is one of the chat's three: after it two more wakes go
@@ -615,7 +652,7 @@ mod tests {
         let turns = started(&fake);
         assert_eq!(turns.len(), 1, "one turn, {turns:?}");
         assert!(turns[0].1.contains("/w/main-1215-1328") && !turns[0].1.contains("/w/first"), "the latest move: {:?}", turns[0].1);
-        assert_eq!(fake.noticed.lock().unwrap().last(), Some(&Notice { subject: Subject::Moved, count: 1, processes: Vec::new() }));
+        assert_eq!(fake.noticed.lock().unwrap().last(), Some(&Notice { subject: Subject::Moved, count: 1, processes: Vec::new(), waits: Vec::new() }));
         assert!(!shared.state.lock().unwrap().pending.contains_key("c1"), "the earlier move is gone, not told later");
     }
 
@@ -739,7 +776,91 @@ mod tests {
         let (chat, note) = started(&fake).remove(0);
         assert_eq!(chat, "c1");
         assert!(note.contains("Process #3") && note.contains("exited with code 1") && note.contains("line 2"), "{note}");
-        assert_eq!(fake.noticed.lock().unwrap().last(), Some(&Notice { subject: Subject::Processes, count: 1, processes: vec![ended_info(3)] }));
+        assert_eq!(fake.noticed.lock().unwrap().last(), Some(&Notice { subject: Subject::Processes, count: 1, processes: vec![ended_info(3)], waits: Vec::new() }));
+    }
+
+    fn wait_ended(outcome: crate::domain::kafka::WaitOutcome) -> WaitEnded {
+        WaitEnded { chat: "c1".into(), id: "w-1".into(), topic: "orders".into(), key: Some("user-1".into()), seconds: 30, starting: vec![(0, 10)], outcome }
+    }
+
+    #[test]
+    fn a_wait_that_ends_starts_one_turn_with_where_to_read_and_once() {
+        let fake = Arc::new(Fake::default());
+        let wake = executor(&fake);
+        wake.wait(wait_ended(crate::domain::kafka::WaitOutcome::Arrived { partition: 3, offset: 812, key: Some("user-1".into()) }));
+        assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
+        pause();
+        assert_eq!(started(&fake).len(), 1, "once: {:?}", started(&fake));
+        let (chat, note) = started(&fake).remove(0);
+        assert_eq!(chat, "c1");
+        assert!(note.contains("partition 3, offset 812") && note.contains("from 812"), "{note}");
+        let noticed = fake.noticed.lock().unwrap().last().cloned();
+        assert_eq!(noticed.map(|n| (n.subject, n.count, n.waits.len())), Some((Subject::Waits, 1, 1)));
+    }
+
+    #[test]
+    fn a_wait_timeout_is_a_note_and_not_an_error() {
+        let fake = Arc::new(Fake::default());
+        let wake = executor(&fake);
+        wake.wait(wait_ended(crate::domain::kafka::WaitOutcome::TimedOut));
+        assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
+        let (_, note) = started(&fake).remove(0);
+        assert!(note.contains("nothing arrived in 30 s") && note.contains("not an error"), "{note}");
+    }
+
+    /// The model asked `op: waited` with a wait and saw the end itself: the
+    /// chat is not woken to be told what it already knows.
+    #[test]
+    fn a_wait_end_the_model_read_itself_does_not_wake_the_chat() {
+        let fake = Arc::new(Fake::default());
+        fake.busy.store(true, Ordering::SeqCst);
+        let wake = executor(&fake);
+        wake.wait(wait_ended(crate::domain::kafka::WaitOutcome::TimedOut));
+        pause();
+        wake.forget_wait("c1", "w-1");
+        fake.busy.store(false, Ordering::SeqCst);
+        pause();
+        assert!(started(&fake).is_empty() && fake.offered.lock().unwrap().is_empty(), "the model read it in its own turn");
+
+        // A second wait ends untold: the chat is woken as before.
+        let mut next = wait_ended(crate::domain::kafka::WaitOutcome::TimedOut);
+        next.id = "w-2".into();
+        wake.wait(next);
+        assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
+    }
+
+    /// `op: waited` read the end before the wake was told (the wait's thread
+    /// and the tool race): the end that comes after wakes nobody.
+    #[test]
+    fn a_wait_end_read_before_it_was_told_does_not_wake_the_chat() {
+        let fake = Arc::new(Fake::default());
+        let wake = executor(&fake);
+        wake.forget_wait("c1", "w-1");
+        wake.wait(wait_ended(crate::domain::kafka::WaitOutcome::TimedOut));
+        pause();
+        assert!(started(&fake).is_empty() && fake.offered.lock().unwrap().is_empty(), "the model read it before it was told");
+
+        // Another wait, another id: the mark is that one's own.
+        let mut next = wait_ended(crate::domain::kafka::WaitOutcome::TimedOut);
+        next.id = "w-2".into();
+        wake.wait(next);
+        assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
+    }
+
+    #[test]
+    fn a_wait_and_a_process_that_end_together_are_one_turn() {
+        let fake = Arc::new(Fake::default());
+        fake.busy.store(true, Ordering::SeqCst);
+        let wake = executor(&fake);
+        wake.process(process(Ended::Exited(Some(0))));
+        wake.wait(wait_ended(crate::domain::kafka::WaitOutcome::TimedOut));
+        pause();
+        fake.busy.store(false, Ordering::SeqCst);
+        assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
+        let (_, note) = started(&fake).remove(0);
+        assert!(note.contains("2 things you left running") && note.contains("nothing arrived"), "{note}");
+        let noticed = fake.noticed.lock().unwrap().last().cloned().expect("a notice");
+        assert_eq!((noticed.subject, noticed.count, noticed.waits.len()), (Subject::Both, 2, 1));
     }
 
     #[test]
@@ -757,7 +878,7 @@ mod tests {
         pause();
         let (_, note) = started(&fake).remove(0);
         assert!(note.contains("2 things you left running") && note.contains("answer 1") && note.contains("The user stopped it."), "{note}");
-        assert_eq!(fake.noticed.lock().unwrap().last(), Some(&Notice { subject: Subject::Both, count: 2, processes: vec![ended_info(3)] }));
+        assert_eq!(fake.noticed.lock().unwrap().last(), Some(&Notice { subject: Subject::Both, count: 2, processes: vec![ended_info(3)], waits: Vec::new() }));
     }
 
     /// The turn that ends a process may read that end itself (`readOutput`,

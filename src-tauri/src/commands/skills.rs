@@ -16,6 +16,18 @@ pub fn skills_list(
     skills::list(workspace.as_deref()).map_err(UiError::raw)
 }
 
+/// A skill's own text — the markdown after its frontmatter — for the sheet
+/// over the chat. The path is accepted only as a folder the list knows.
+#[tauri::command]
+pub async fn skill_read(
+    path: String,
+    workspace: Option<String>,
+    state: tauri::State<'_, std::sync::Arc<super::agent_state::AgentState>>,
+) -> Result<String, UiError> {
+    let workspace = state.ui_workspace(&workspace)?;
+    crate::commands::blocking(move || skills::read_body(workspace.as_deref(), &path).map_err(|e| e.to_string())).await
+}
+
 /// A skills folder — `project`, `app`, `agents`, `claude` — read or not, for every repository.
 #[tauri::command]
 pub fn skills_set_source_enabled(id: String, enabled: bool) -> Result<(), UiError> {

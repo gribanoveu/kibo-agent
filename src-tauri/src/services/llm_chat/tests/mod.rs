@@ -230,6 +230,9 @@ struct Harness {
     pull_requests: Option<Arc<dyn crate::domain::code_host::AgentPullRequests>>,
     parallel: Vec<String>,
     parallel_calls: Arc<Mutex<usize>>,
+    /// Completed rounds the turn counted — the harness's own ledger, not
+    /// the process-global metrics store every other test would read.
+    rounds: Arc<Mutex<u32>>,
     /// Where `explore` with `background` leaves its helper; `None` refuses it.
     background: Option<Arc<BackgroundHelpers>>,
 }
@@ -293,6 +296,7 @@ fn harness(label: &str, steps: Vec<Step>) -> Harness {
         pull_requests: None,
         parallel: Vec::new(),
         parallel_calls: Arc::new(Mutex::new(0)),
+        rounds: Arc::new(Mutex::new(0)),
         background: None,
     }
 }
@@ -330,12 +334,16 @@ impl Harness {
         let keep_steering = move || kept.retain_turn(HARNESS_TURN);
         let logged = self.logged.clone();
         let log_call = move |entry: ToolCallLogEntry| logged.lock().unwrap().push(entry);
+        let rounds = self.rounds.clone();
+        let count_round = move || *rounds.lock().unwrap() += 1;
         let parallel = || {
             *self.parallel_calls.lock().unwrap() += 1;
             self.parallel.clone()
         };
         let turn = Turn {
             events: &self.events,
+            chat_id: "c1",
+            kafka_waits: None,
             session: &self.session,
             place: match self.chat {
                 Some(role) => Place::Chat { role, kube: &self.kube, cluster: None, changes: None, runbooks: &[], web: None, scope: None },
@@ -354,6 +362,7 @@ impl Harness {
             rules: &self.rules,
             frozen: self.frozen.as_ref(),
             log_call: Arc::new(log_call),
+            count_round: Arc::new(count_round),
             plan: self.plan.as_deref(),
             worktree_of: self.worktree_of.as_deref(),
             chat_head: None,
@@ -366,6 +375,7 @@ impl Harness {
             questions: self.questions.clone(),
             board: None,
             mongo: None,
+            kafka: None,
             http: self.http.clone(),
             pull_requests: self.pull_requests.clone(),
             deepseek: None,
@@ -403,7 +413,7 @@ fn payloads(events: &[ChatTurnEvent]) -> Vec<String> {
             ChatEventPayload::WrapUpReminded { rounds, .. } => format!("wrap-up:{rounds}"),
             ChatEventPayload::McpQuestion { call, .. } => format!("question:{call}"),
             ChatEventPayload::McpQuestionClosed { action, .. } => format!("questionClosed:{action}"),
-            ChatEventPayload::TurnStarted { chat_id, subject, count, processes } => format!("turnStarted:{chat_id}:{subject:?}:{count}:{}", processes.len()),
+            ChatEventPayload::TurnStarted { chat_id, subject, count, processes, waits: _ } => format!("turnStarted:{chat_id}:{subject:?}:{count}:{}", processes.len()),
         })
         .collect()
 }

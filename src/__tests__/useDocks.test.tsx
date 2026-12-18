@@ -139,32 +139,41 @@ describe("the window's layout", () => {
     expect(calls.close).toBe(1);
   });
 
-  test("a narrow window falls back to the rail and hides the column; wider again, both return", () => {
+  test("a narrow window hides the column until it fits again", () => {
     const { result, rerender } = setup();
     act(() => result.current.layout.openTab("changes"));
     width = 300;
     rerender({});
-    expect(result.current.layout.rail).toBe(true);
     expect(result.current.layout.dockShown).toBe(false);
     width = 3000;
     rerender({});
-    expect(result.current.layout.rail).toBe(false);
     expect(result.current.layout.dockShown).toBe(true);
   });
 
-  test("the sidebar held on its rail by the viewer closes it; collapsed by choice, it toggles back", () => {
+  test("chat history floats over a narrow viewer without closing it", () => {
     const { result, calls, rerender } = setup({ viewerOpen: true });
     width = 300;
     rerender({ viewerOpen: true });
-    act(() => result.current.layout.toggleSidebar());
-    expect(calls.close).toBe(1);
-    width = 3000;
-    rerender({ viewerOpen: true });
-    act(() => result.current.layout.setCollapsed(true));
-    expect(result.current.layout.rail).toBe(true);
-    act(() => result.current.layout.toggleSidebar());
-    expect(result.current.layout.rail).toBe(false);
-    expect(calls.close).toBe(1);
+    act(() => result.current.layout.toggleHistory());
+    expect(result.current.layout.historyOpen).toBe(true);
+    act(() => result.current.layout.toggleHistory());
+    expect(result.current.layout.historyOpen).toBe(false);
+    expect(calls.close).toBe(0);
+  });
+
+  test("opening and closing the agent's plan leaves Overview in place", () => {
+    const { result } = setup();
+    act(() => result.current.layout.openTab("overview"));
+    const before = result.current.layout.docks;
+    act(() => result.current.layout.openTab("plan"));
+    expect(result.current.layout.planSheet).toBe(true);
+    expect(result.current.layout.dockShown).toBe(true);
+    expect(result.current.layout.shown("overview")).toBe(true);
+    expect(result.current.layout.docks).toEqual(before);
+    act(() => result.current.layout.closePlan());
+    expect(result.current.layout.planSheet).toBe(false);
+    expect(result.current.layout.shown("overview")).toBe(true);
+    expect(result.current.layout.docks).toEqual(before);
   });
 
   test("the plan reads in a sheet over the chat, its key toggling the wish even with no room", () => {
@@ -176,7 +185,9 @@ describe("the window's layout", () => {
     rerender({});
     act(() => result.current.layout.openTab("plan"));
     expect(result.current.layout.planSheet).toBe(true);
-    expect(result.current.layout.docks.topHidden).toBe(false);
+    expect(result.current.layout.docks.topHidden).toBe(true);
+    fireEvent.keyDown(window, { code: "Digit3", ctrlKey: true });
+    expect(result.current.layout.planSheet).toBe(false);
   });
 
   test("Chat mode shows no terminal under the box and no plan sheet; a page without a dock hides the column", () => {
@@ -203,4 +214,19 @@ describe("the window's layout", () => {
     rerender({ terminalPaste: { command: "ls" } });
     expect(result.current.layout.bottomShown).toBe("terminal");
   });
+});
+test("navigation compacts only while space is tight, unless compact mode was chosen", () => {
+  const { result, rerender } = setup({ viewerOpen: true });
+  expect(result.current.layout.compactSidebar).toBe(false);
+  width = 940;
+  rerender({ viewerOpen: true });
+  expect(result.current.layout.compactSidebar).toBe(true);
+  expect(result.current.layout.toggleCompact).toBeUndefined();
+  width = 1400;
+  rerender({ viewerOpen: true });
+  expect(result.current.layout.compactSidebar).toBe(false);
+  act(() => result.current.layout.toggleCompact?.());
+  expect(result.current.layout.compactSidebar).toBe(true);
+  rerender({ viewerOpen: false });
+  expect(result.current.layout.compactSidebar).toBe(true);
 });

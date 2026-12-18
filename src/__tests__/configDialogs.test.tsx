@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { act, render, renderHook, screen } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { useConfigDialogs } from "../hooks/useConfigDialogs";
 import { McpConfigDialog } from "../components/McpConfigDialog";
 import { HooksConfigDialog } from "../components/HooksConfigDialog";
@@ -56,6 +56,11 @@ describe("the MCP dialog", () => {
     rerender(<McpConfigDialog dialog="json" {...props} />);
     expect(screen.getByText("MCP servers")).toBeTruthy();
     expect(screen.getByLabelText("MCP configuration")).toBeTruthy();
+    // What the format is lives in the ⓘ beside the title, not in a column beside the box.
+    expect(screen.queryByText(/mcpServers format/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "More info" }));
+    expect(screen.getByRole("tooltip").textContent).toContain("mcpServers format");
+    expect(screen.getByRole("tooltip").textContent).toContain(mcpView.path);
   });
 });
 

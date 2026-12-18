@@ -43,6 +43,14 @@ const thread = (n: number, from = 0): Block[] => {
   return out;
 };
 
+test("a new IDE chat keeps the conversation area free of the welcome screen", () => {
+  const { rerender } = render(<ChatPanel turn={emptyTurn()} onDecide={() => {}} ideLayout />);
+  expect(document.querySelector(".thread-empty")).toBeTruthy();
+  expect(document.querySelector(".chat-empty")).toBeNull();
+  rerender(<ChatPanel turn={emptyTurn()} onDecide={() => {}} />);
+  expect(document.querySelector(".chat-empty")).toBeTruthy();
+});
+
 describe("the checklist while the agent works", () => {
   const task = (id: string, title: string, status: "pending" | "inProgress" | "completed") => ({ id, title, status });
   const list = [task("1", "read", "completed"), task("2", "fix the parser", "inProgress"), task("3", "test", "pending")];
@@ -99,9 +107,11 @@ describe("grouping", () => {
       ]),
     );
 
-    // One "You" and one "Agent" label: the tool call did not open a third turn.
-    expect(screen.getAllByText("You")).toHaveLength(1);
+    // One user bubble and one "Agent" label: the tool call did not open a
+    // third turn. The user is not named — the bubble's side says it.
+    expect(document.querySelectorAll(".user-msg")).toHaveLength(1);
     expect(screen.getAllByText("Agent")).toHaveLength(1);
+    expect(screen.queryByText("You")).toBeNull();
   });
 
   test("a second question opens a second turn", () => {
@@ -113,7 +123,7 @@ describe("grouping", () => {
       ]),
     );
 
-    expect(screen.getAllByText("You")).toHaveLength(2);
+    expect(document.querySelectorAll(".user-msg")).toHaveLength(2);
   });
 
   test("with nothing said yet the empty state fills the thread", () => {
@@ -1228,6 +1238,34 @@ describe("a background process that ended", () => {
     expect(opened).toEqual([4]);
   });
 
+  test("a Kafka wait that arrived says where the record is, with its key under it", () => {
+    const wait = {
+      kind: "waitEnded",
+      id: "waited:0",
+      wait: { chat: "c1", id: "w-1", topic: "orders", key: "user-1", seconds: 30, starting: [[0, 10]], outcome: { kind: "arrived", partition: 3, offset: 812, key: "user-1" } },
+    } as Block;
+    const { container } = render(<ChatPanel turn={state([wait])} onDecide={() => {}} />);
+    expect(screen.getByText("Kafka wait")).toBeTruthy();
+    expect(screen.getByText("A record arrived — partition 3, offset 812, key user-1")).toBeTruthy();
+    expect(screen.getByText("orders")).toBeTruthy();
+    expect(screen.getByText("user-1")).toBeTruthy();
+    // News from the app, not something the agent said: no "Agent" heading.
+    expect(container.querySelector(".role")).toBeNull();
+  });
+
+  test("a Kafka wait whose time ran out says how long it waited, and a failed one why", () => {
+    const waited = (outcome: unknown): Block =>
+      ({ kind: "waitEnded", id: "waited:0", wait: { chat: "c1", id: "w-1", topic: "orders", key: null, seconds: 30, starting: [[0, 10]], outcome } }) as Block;
+    const { unmount } = render(<ChatPanel turn={state([waited({ kind: "timedOut" })])} onDecide={() => {}} />);
+    expect(screen.getByText("Nothing arrived in 30 s")).toBeTruthy();
+    // Nothing asked for a key: no key is drawn.
+    expect(screen.queryByText("user-1")).toBeNull();
+    unmount();
+    render(<ChatPanel turn={state([waited({ kind: "failed", reason: "connection refused" })])} onDecide={() => {}} />);
+    const card = screen.getByText("The wait failed: connection refused");
+    expect(card.closest(".process-ended")?.className).toContain("failed");
+  });
+
   test("with a description, the description leads and the command sits under it", () => {
     const { container } = render(
       <ChatPanel
@@ -1684,6 +1722,26 @@ describe("the turn under way is the thread's tail", () => {
     expect(inTail(screen.getByText("also check the parser"))).toBe(true);
     expect(inTail(screen.getByText("the question"))).toBe(false);
     expect(inTail(screen.getByText("underway"))).toBe(false);
+  });
+
+  test("applying a note preserves the spacer, ticker and clock through the handoff", () => {
+    const blocks: Block[] = [
+      said("u0", "the question"), answer("m1", "underway"),
+      { kind: "tool", name: "Bash", round: 1, id: "cmd", arguments: "{}", status: "running", output: "" },
+    ];
+    const note = { id: "s1", text: "check the parser" };
+    const props = { onDecide: () => {}, checklist: [{ id: "1", title: "build", status: "inProgress" as const }] };
+    const view = render(<ChatPanel {...props} turn={state(blocks, live)} steered={[note]} />);
+    const spacer = tail();
+    const ticker = screen.getByText("build");
+    const timer = screen.getByRole("timer");
+    const applied = state([...blocks, { kind: "steer", id: "steer:s1", text: note.text }], live);
+    view.rerender(<ChatPanel {...props} turn={applied} />);
+    expect(tail()).toBe(spacer);
+    expect(screen.getByText("build")).toBe(ticker);
+    expect(screen.getByRole("timer")).toBe(timer);
+    expect(inTail(screen.getByText(note.text))).toBe(true);
+    expect(view.container.querySelector(".unread")).toBeNull();
   });
 
   /// The way to the earlier blocks is the thread's, not the tail's: under the

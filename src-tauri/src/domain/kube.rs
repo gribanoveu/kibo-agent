@@ -176,6 +176,7 @@ pub struct ListPage {
 /// timestamps: several pods' logs are merged by them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LogQuery {
+    pub limit_bytes: Option<i64>,
     pub container: Option<String>,
     pub previous: bool,
     pub tail: Option<i64>,
@@ -311,6 +312,21 @@ pub fn merge_diff(from: &serde_json::Value, to: &serde_json::Value) -> Option<se
         patch.insert(key.clone(), Value::Null);
     }
     (!patch.is_empty()).then_some(Value::Object(patch))
+}
+
+/// An object as a manifest says it, for a diff, for putting back and for the
+/// page's YAML editor: without what the server writes itself — its ids,
+/// counters, timestamps and status.
+pub fn declared(mut object: serde_json::Value) -> serde_json::Value {
+    if let Some(top) = object.as_object_mut() {
+        top.shift_remove("status");
+    }
+    if let Some(metadata) = object.get_mut("metadata").and_then(serde_json::Value::as_object_mut) {
+        for written in ["uid", "resourceVersion", "generation", "creationTimestamp", "managedFields", "selfLink", "deletionTimestamp", "deletionGracePeriodSeconds"] {
+            metadata.shift_remove(written);
+        }
+    }
+    object
 }
 
 /// Whether the change `id` is the one to undo now, by the audit — `history`,
@@ -481,8 +497,9 @@ pub enum KubeSetup {
     Missing(Kubeconfig),
     /// The file is there and is not a kubeconfig this client can read.
     Unreadable { config: Kubeconfig, reason: String },
-    /// The file is there; the context the chat is pinned to is not in it.
-    NoContext { config: Kubeconfig, context: String },
+    /// The file is there; the context works with is not in it — or the pin
+    /// names none and the file has no current context either.
+    NoContext { config: Kubeconfig, context: Option<String> },
     Pinned(KubeTarget),
 }
 

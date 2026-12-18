@@ -5,7 +5,7 @@ mock.module("@tauri-apps/plugin-opener", () => ({ openUrl: async (url: string) =
 mock.module("@tauri-apps/api/app", () => ({ getVersion: async () => "9.9.9-1" }));
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { Sidebar, type UpdateAbout } from "../components/Sidebar";
-import { PAGES, pagesShown } from "../components/pages";
+import { PAGES, pagesShown, type PageId } from "../components/pages";
 import type { ChatGroup, ChatSummary } from "../lib/savedChats";
 import { IS_MAC } from "../lib/shortcuts";
 import type { ChatActivity } from "../types";
@@ -36,7 +36,7 @@ const sidebar = (
   update?: UpdateAbout,
 ) =>
   render(
-    <Sidebar
+    <Sidebar historyOpen onHistory={() => {}}
       mode="agent"
       onMode={() => {}}
       pages={PAGES}
@@ -364,7 +364,7 @@ describe("the chat list", () => {
 
       await waitFor(() => expect(moves).toEqual([["a", "g9"]]));
       expect(created).toEqual(["hotfix"]);
-      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("dialog", { name: "New folder" })).toBeNull();
     });
 
     /// The backend refuses a name another folder carries; the refusal is
@@ -464,10 +464,10 @@ describe("the account menu", () => {
     fireEvent.click(screen.getByRole("button", { name: "Kibo Agent" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Keyboard shortcuts" }));
     expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeTruthy();
-    expect(screen.getByText("Show or hide the sidebar")).toBeTruthy();
+    expect(screen.getByText("Toggle chat history")).toBeTruthy();
 
     fireEvent.keyDown(document, { code: "Escape", key: "Escape" });
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();
   });
 
   test("the shortcut for the shortcuts opens and closes them from anywhere", () => {
@@ -476,7 +476,7 @@ describe("the account menu", () => {
     press();
     expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeTruthy();
     press();
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();
   });
 });
 
@@ -567,7 +567,7 @@ describe("about", () => {
 describe("pages", () => {
   const views = (page: "catalog" | null, on: { mode?: (m: string) => void; page?: (p: string) => void } = {}, board = false) =>
     render(
-      <Sidebar
+      <Sidebar historyOpen onHistory={() => {}}
         mode="agent"
         onMode={on.mode ?? (() => {})}
         pages={pagesShown((feature) => board && feature === "board")}
@@ -593,6 +593,8 @@ describe("pages", () => {
 
   test("sit under the modes, and the open one is lit instead of the mode", () => {
     const { unmount } = views(null);
+    expect(document.querySelector('[data-tour="history"]')).toBe(screen.getByRole("button", { name: "Chat history" }));
+    expect(document.querySelector(".history-trigger kbd")?.textContent).toBe(IS_MAC ? "⌘K" : "Ctrl+K");
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Agent", "Chat", "Catalog", "Artifacts"]);
     expect(selected()).toEqual(["Agent"]);
     unmount();
@@ -626,6 +628,50 @@ describe("pages", () => {
   });
 });
 
+describe("tool pages", () => {
+  const views = (pages: ReturnType<typeof pagesShown>, page: PageId | null = null, onPage: (p: PageId) => void = () => {}) =>
+    render(
+      <Sidebar historyOpen onHistory={() => {}}
+        mode="agent"
+        onMode={() => {}}
+        pages={pages}
+        page={page}
+        onPage={onPage}
+        sections={[{ path: null, chats }]}
+        groups={[]}
+        activeChat={null}
+        onSelectChat={() => {}}
+        onArchiveChat={() => {}}
+        onPinChat={() => {}}
+        onMoveChat={() => {}}
+        onCreateGroup={async () => ({})}
+        onRenameGroup={async () => ({})}
+        onDeleteGroup={() => {}}
+        onDeleteChat={() => {}}
+        onOpenSettings={() => {}}
+        themeSide="dark"
+        onToggleTheme={() => {}}
+      />,
+    );
+  const tools = () => pagesShown((feature) => feature === "http-client" || feature === "mongodb");
+  test("enabled tools are direct rows even when the previous group was folded", () => {
+    localStorage.setItem("kibo-pages-group-tools", "true");
+    try {
+      const calls: string[] = [];
+      views(tools(), "mongodb", (id) => calls.push(id));
+      expect(screen.queryByRole("button", { name: "Tools" })).toBeNull();
+      expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+        "Agent", "Chat", "Catalog", "API", "MongoDB", "Artifacts",
+      ]);
+      expect(screen.getByRole("tab", { name: "MongoDB" }).getAttribute("aria-selected")).toBe("true");
+      fireEvent.click(screen.getByRole("tab", { name: "API" }));
+      expect(calls).toEqual(["http"]);
+    } finally {
+      localStorage.removeItem("kibo-pages-group-tools");
+    }
+  });
+});
+
 // F-8.6: in Agent mode the list is a section per open folder, each with its
 // own chats and chat folders, a "+" for a new chat there and a way to close it.
 describe("open folders", () => {
@@ -633,7 +679,7 @@ describe("open folders", () => {
     on: { select?: (id: string, folder: string | null) => void; newChat?: (f: string) => void; close?: (f: string) => void } = {},
   ) =>
     render(
-      <Sidebar
+      <Sidebar historyOpen onHistory={() => {}}
         mode="agent"
         onMode={() => {}}
         pages={[]}
@@ -686,12 +732,10 @@ describe("open folders", () => {
     }
   });
 
-  /// A folder's long list shows four chats; "Show all" gives the rest, and a
-  /// search sees through the cap.
-  test("a folder shows its first four chats, the rest behind Show all", () => {
+  test("a folder shows every chat before and after a search", () => {
     const many = Array.from({ length: 8 }, (_, i) => ({ id: `c${i}`, title: `chat ${i}`, updatedAt: 8 - i, archived: false }));
     render(
-      <Sidebar
+      <Sidebar historyOpen onHistory={() => {}}
         mode="agent"
         onMode={() => {}}
         pages={[]}
@@ -714,20 +758,13 @@ describe("open folders", () => {
         onToggleTheme={() => {}}
       />,
     );
-    expect(screen.getByText("chat 3")).toBeTruthy();
-    expect(screen.queryByText("chat 4")).toBeNull();
-
-    // A search finds a chat past the cap without expanding anything.
+    const titles = () => Array.from(document.querySelectorAll(".chat-rest .chat"), (row) => row.textContent);
+    expect(titles()).toEqual(many.map((chat) => chat.title));
     const box = screen.getByRole("textbox", { name: "Search chats" });
     fireEvent.change(box, { target: { value: "chat 7" } });
-    expect(screen.getByText("chat 7")).toBeTruthy();
+    expect(titles()).toEqual(["chat 7"]);
     fireEvent.change(box, { target: { value: "" } });
-    expect(screen.queryByText("chat 7")).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Show all 8 chats" }));
-    expect(screen.getByText("chat 4")).toBeTruthy();
-    expect(screen.getByText("chat 7")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Show all 8 chats" })).toBeNull();
+    expect(titles()).toEqual(many.map((chat) => chat.title));
   });
 
   /// FO-1: a section's menu moves it among its neighbours; the edge one is
@@ -735,7 +772,7 @@ describe("open folders", () => {
   test("a section's menu moves it up or down, the edge one disabled", () => {
     const moves: [string, -1 | 1][] = [];
     render(
-      <Sidebar
+      <Sidebar historyOpen onHistory={() => {}}
         mode="agent"
         onMode={() => {}}
         pages={[]}
@@ -786,7 +823,7 @@ describe("open folders", () => {
   /// A linked worktree is a folder of its own, and its head says whose it is.
   test("a worktree's section says whose worktree it is", () => {
     render(
-      <Sidebar
+      <Sidebar historyOpen onHistory={() => {}}
         mode="agent"
         onMode={() => {}}
         pages={[]}
@@ -857,7 +894,7 @@ describe("open folders", () => {
   test("a chat of any folder moves into the shared folders", () => {
     const moves: [string, string | null][] = [];
     render(
-      <Sidebar
+      <Sidebar historyOpen onHistory={() => {}}
         mode="agent"
         onMode={() => {}}
         pages={[]}
@@ -909,4 +946,17 @@ describe("open folders", () => {
     expect(screen.queryByText("api")).toBeNull();
     expect(screen.getByText("web chat")).toBeTruthy();
   });
+});
+
+test("history search follows the keyboard and Enter opens a matching conversation", () => {
+  const picked: string[] = [];
+  sidebar({ select: (id) => picked.push(id) });
+  const input = screen.getByRole("textbox", { name: "Search chats" });
+  fireEvent.change(input, { target: { value: "kept" } });
+  fireEvent.keyDown(input, { code: "ArrowDown" });
+  expect(document.activeElement?.classList.contains("chat")).toBe(true);
+  fireEvent.keyDown(document.activeElement!, { code: "ArrowUp" });
+  expect(document.activeElement).toBe(input);
+  fireEvent.keyDown(input, { code: "Enter" });
+  expect(picked).toEqual(["a"]);
 });

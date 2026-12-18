@@ -1,19 +1,46 @@
+/* Flat rows, not cards: on a narrow panel the frames eat width and busy the
+   eye; a hairline between rows and the hover say where one ends. */
 .item {
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-md);
-  background: var(--bg-panel-soft);
-  margin-bottom: 6px;
   overflow: hidden;
 }
-.item:last-child {
-  margin-bottom: 0;
+.item + .item {
+  border-top: 1px solid var(--border-soft);
+}
+/* The open row is the one card: its detail reads as a piece of its own. */
+.item.open {
+  background: var(--bg-panel-soft);
+  border-radius: var(--radius-md);
 }
 .item-head {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 8px 9px;
+  padding: 7px 6px;
   cursor: pointer;
+}
+/* The list's own search, as the sidebar's field: a glyph, the word, Escape
+   clears. Only a list too long to see whole gets one (ItemList.tsx). */
+.item-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 6px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  color: var(--text-faint);
+}
+.item-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+}
+.item-search input:focus {
+  outline: none;
 }
 .item-head:hover {
   background: var(--bg-hover);
@@ -57,26 +84,32 @@
   color: var(--text);
   display: flex;
   align-items: center;
-  gap: 6px;
+  /* On a narrow panel the status pill drops whole under the name rather
+     than squeeze between it and the switch, wrapping by words. */
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  overflow-wrap: anywhere;
 }
+/* The command or description is a hint, not the reason the list is read:
+   one line, the whole of it on hover (the row's title). */
 .item-desc {
   font-size: var(--fs-xs);
   color: var(--text-faint);
   line-height: 1.45;
   margin-top: 2px;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-/* Wraps rather than pushing a tag past the card's edge. */
+/* One line like the description: the hint says itself briefly, the whole
+   of it on hover. Tags flow inline so the ellipsis can cut the line. */
 .item-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 6px;
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   min-width: 0;
-  overflow-wrap: anywhere;
   margin-top: 4px;
   font-size: var(--fs-xs);
   color: var(--text-faint);
@@ -99,24 +132,44 @@
   transform: rotate(90deg);
 }
 
-.badge-pill {
+/* The state as a dot: green running, grey off, amber trouble. The label is
+   said on hover; beside the dot stands a bare count when ok, and the word
+   itself when off or in trouble — a trouble is not hidden in a colour. */
+.item-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
   font-size: var(--fs-2xs);
-  padding: 1px 6px;
-  border-radius: var(--radius-pill);
   font-family: var(--font-mono);
-  letter-spacing: 0.01em;
 }
-.badge-pill.ok {
-  background: color-mix(in srgb, var(--green) 15%, transparent);
-  color: var(--green);
+.item-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
 }
-.badge-pill.warn {
-  background: color-mix(in srgb, var(--amber) 15%, transparent);
+.item-status.ok .item-dot {
+  background: var(--green);
+}
+.item-status.off .item-dot {
+  background: var(--text-faint);
+}
+.item-status.warn .item-dot {
+  background: var(--amber);
+}
+.item-status.ok,
+.item-status.off {
+  color: var(--text-faint);
+}
+.item-status.warn {
   color: var(--amber);
 }
-.badge-pill.off {
-  background: color-mix(in srgb, var(--text-faint) 18%, transparent);
-  color: var(--text-faint);
+.item-status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .toggle {
@@ -193,7 +246,7 @@
   background: color-mix(in srgb, var(--purple) 16%, transparent);
   color: var(--purple);
   font-family: var(--font-mono);
-  margin-right: 4px;
+  margin-left: 6px;
 }
 
 .rule-block {

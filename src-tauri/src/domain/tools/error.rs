@@ -217,6 +217,11 @@ pub enum ToolError {
     /// The backup could not be written, so nothing was changed.
     #[error("nothing was changed: the backup that makes it undoable could not be written — {0}")]
     KubeBackup(String),
+    /// Every object of the manifest already is as the manifest says. Its own
+    /// variant so a caller that words its screen differently — the Kubernetes
+    /// page — can say it in the user's words instead of these.
+    #[error("the cluster already has these objects exactly as the manifest says — there is nothing to change")]
+    NothingToChange,
     /// An undo of an object somebody else has changed since: the app does
     /// not write over what it did not write.
     #[error("not undone: {0}. Whether to change it again is the user's decision, not yours — tell them what you found and what it is now, and do nothing more to it unless they then ask.")]
@@ -241,6 +246,8 @@ pub enum ToolError {
     Board(#[from] crate::domain::board::BoardError),
     #[error(transparent)]
     Mongo(#[from] crate::domain::mongo::MongoError),
+    #[error(transparent)]
+    Kafka(#[from] crate::domain::kafka::KafkaError),
     /// A MongoDB argument that does not parse, named: one tool call parses a
     /// filter, a projection and a sort, and the model has to be told which one
     /// to fix. Worded for the model, so it stays English (`docs/65`, decision 10).

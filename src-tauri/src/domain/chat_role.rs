@@ -102,10 +102,15 @@ impl ChatRole {
                      their cluster, say so, and that the file needs fixing or picking again in Settings → Kubernetes.",
                     config.name, config.path
                 ),
-                KubeSetup::NoContext { config, context } => format!(
+                KubeSetup::NoContext { config, context: Some(context) } => format!(
                     "The chat is pinned to the context \"{context}\" of the kubeconfig \"{}\", and the file at {} no \
                      longer has it. When they ask about their cluster, tell them to pick a context in the cluster panel under the \
                      message box.",
+                    config.name, config.path
+                ),
+                KubeSetup::NoContext { config, context: None } => format!(
+                    "The kubeconfig \"{}\" at {} is there and names no current context. When they ask about their \
+                     cluster, tell them to pick a context in the cluster panel under the message box.",
                     config.name, config.path
                 ),
                 KubeSetup::Pinned(target) => pinned_note(target),
@@ -128,6 +133,11 @@ impl ChatRole {
                 ToolName::Board,
                 // Reads, while the user has MongoDB on.
                 ToolName::Mongo,
+                // Reads, while the user has Kafka on.
+                ToolName::Kafka,
+                // Its one change (decided 2026-11-10): one record into a topic
+                // the user opened to it, through the approval card.
+                ToolName::KafkaProduce,
                 // No HTTP tools: offered here, the model sent web pages through them in
                 // place of webFetch. The stands are the API role's.
             ],
@@ -327,8 +337,8 @@ mod tests {
     use super::*;
 
     /// The assistant talks, searches the web, keeps the board and reads
-    /// MongoDB — nothing it has writes there; the HTTP stands are the API
-    /// role's. The Kubernetes role's tools
+    /// MongoDB and Kafka — nothing it has writes there; the HTTP stands are
+    /// the API role's. The Kubernetes role's tools
     /// are the cluster's and the web's — none reaches a file — and the ones
     /// that change it are listed here by name: a new one is a decision, not a
     /// side effect.
@@ -342,10 +352,13 @@ mod tests {
                 ToolName::DeepseekSearch,
                 ToolName::DeepseekFetch,
                 ToolName::Board,
-                ToolName::Mongo
+                ToolName::Mongo,
+                ToolName::Kafka,
+                ToolName::KafkaProduce
             ]
         );
-        assert!(ChatRole::Assistant.tools().iter().all(|tool| !tool.is_mutating()), "nothing changes from the assistant");
+        let changing: Vec<&ToolName> = ChatRole::Assistant.tools().iter().filter(|tool| tool.is_mutating()).collect();
+        assert_eq!(changing, [&ToolName::KafkaProduce], "nothing changes from the assistant but one Kafka record, through the card");
         let tools = ChatRole::Kubernetes.tools();
         assert_eq!(tools.len(), 19);
         assert!(
@@ -578,7 +591,9 @@ mod tests {
         assert!(not_set.contains("No kubeconfig") && not_set.contains("Settings → Kubernetes"), "{not_set}");
         let missing = ChatRole::Kubernetes.setup_note(&KubeSetup::Missing(prod())).unwrap();
         assert!(missing.contains("no file at /home/me/.kube/prod") && missing.contains("Settings → Kubernetes"), "{missing}");
-        let gone = ChatRole::Kubernetes.setup_note(&KubeSetup::NoContext { config: prod(), context: "old".into() }).unwrap();
+        let gone = ChatRole::Kubernetes.setup_note(&KubeSetup::NoContext { config: prod(), context: Some("old".into()) }).unwrap();
         assert!(gone.contains("\"old\"") && gone.contains("pick a context"), "{gone}");
+        let unnamed = ChatRole::Kubernetes.setup_note(&KubeSetup::NoContext { config: prod(), context: None }).unwrap();
+        assert!(unnamed.contains("names no current context") && unnamed.contains("pick a context"), "{unnamed}");
     }
 }

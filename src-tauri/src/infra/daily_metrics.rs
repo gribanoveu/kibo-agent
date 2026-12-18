@@ -81,6 +81,13 @@ pub fn record(counts: &[Count]) {
     let _ = add(&today, counts);
 }
 
+/// One completed round of the user's own turn — the Usage pane's
+/// rounds-per-prompt. The turn loop reaches it through its `count_round`
+/// port, so a test's harness counts into its own ledger instead.
+pub fn record_round() {
+    record(&[(crate::domain::metrics::Metric::Rounds, "", 1)]);
+}
+
 /// In one transaction, so a day never holds half of one round.
 fn add(day: &str, counts: &[Count]) -> Result<(), DailyMetricsError> {
     let mut conn = open()?;
@@ -163,6 +170,16 @@ mod tests {
             record(&[(Metric::ToolCalls, "readFile", 1)]);
             let today = chrono::Local::now().format("%Y-%m-%d").to_string();
             assert_eq!(read(&Metric::ALL).unwrap(), [row(&today, Metric::ToolCalls, "readFile", 1)]);
+        });
+    }
+
+    #[test]
+    fn a_round_counts_against_today() {
+        with_app_dir("metrics-round", || {
+            record_round();
+            record_round();
+            let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+            assert_eq!(read(&[Metric::Rounds]).unwrap(), [row(&today, Metric::Rounds, "", 2)]);
         });
     }
 }

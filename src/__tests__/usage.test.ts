@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { HEATMAP_WEEKS, tokensToday, usageHeatmap, usageStats, type DailyMetric } from "../lib/usage";
+import { HEATMAP_WEEKS, barWidth, percent, tokensToday, usageHeatmap, usageReport, usageStats, type DailyMetric } from "../lib/usage";
 
 // The usage pane's arithmetic: the weeks the heatmap draws and how
 // dark each day is, and the figures for the range picked under it.
@@ -95,6 +95,20 @@ describe("usageStats", () => {
     expect(usageStats([], "7", today).mostActive).toBeNull();
   });
 
+  /// Tokens per weekday of the range, Monday first — the peak card's
+  /// "most active weekday" is the busiest of these, not of one date.
+  test("weekdays sum the range's tokens, Monday first", () => {
+    const rows = [spent("2026-10-05", 100), spent("2026-10-06", 300), spent("2026-10-09", 50), spent("2026-10-02", 999)];
+    const stats = usageStats(rows, "7", today);
+    expect(stats.weekdays).toEqual([100, 300, 0, 0, 50, 0, 0]);
+  });
+
+  /// Fewer than three busy hours: the list holds only those, no empty ones.
+  test("a single busy hour is the whole top, without empty hours beside it", () => {
+    const stats = usageStats([row("2026-10-09", "hourTokens", 5, "07")], "7", today);
+    expect(stats.topHours).toEqual([{ key: "07", value: 5 }]);
+  });
+
   test("the keyed counters: favourite model, sessions by folder, tools by calls, tokens by hour — within the range", () => {
     const rows = [
       row("2026-09-01", "modelTokens", 999, "old"),
@@ -108,6 +122,8 @@ describe("usageStats", () => {
       row("2026-10-09", "toolCalls", 5, "readFile"),
       row("2026-10-09", "toolCalls", 9, "grep"),
       row("2026-10-09", "hourTokens", 40, "14"),
+      row("2026-10-09", "hourTokens", 30, "09"),
+      row("2026-10-09", "hourTokens", 10, "23"),
       row("2026-10-09", "hourTokens", 2, "00"),
     ];
     const stats = usageStats(rows, "7", today);
@@ -116,16 +132,82 @@ describe("usageStats", () => {
     expect(stats.topProjects).toEqual([{ key: "/work/kibo", value: 3 }, { key: "", value: 1 }]);
     expect(stats.topTools.map((t) => t.key)).toEqual(["grep", "readFile"]);
     expect([stats.hours.length, stats.hours[0], stats.hours[14], stats.hours[15]]).toEqual([24, 2, 40, 0]);
+    // The busiest hours, most first, three at most, empty ones left out.
+    expect(stats.topHours).toEqual([{ key: "14", value: 40 }, { key: "09", value: 30 }, { key: "23", value: 10 }]);
     // Keyed counters are not tokens of the day.
     expect(stats.total).toBe(0);
     expect(usageStats(rows, "all", today).favoriteModel).toBe("old");
   });
-  test("lists three models, and nine projects and tools, the busiest first", () => {
+  test("lists eight models, and nine projects and tools, the busiest first", () => {
     const many = (metric: DailyMetric["metric"]) =>
       Array.from({ length: 12 }, (_, i) => row("2026-10-09", metric, i + 1, `${metric}-${i + 1}`));
-    const stats = usageStats([...many("modelTokens"), ...many("sessions"), ...many("toolCalls")], "7", today);
-    expect(stats.topModels.map((m) => m.value)).toEqual([12, 11, 10]);
+    const stats = usageStats([...many("modelTokens"), ...many("sessions"), ...many("toolCalls"), ...many("folderTokens")], "7", today);
+    expect(stats.topModels.map((m) => m.value)).toEqual([12, 11, 10, 9, 8, 7, 6, 5]);
     expect(stats.topProjects.map((p) => p.value)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4]);
     expect(stats.topTools.map((t) => t.value)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4]);
+    expect(stats.topFolders.map((f) => f.value)).toEqual([12, 11, 10, 9, 8, 7, 6, 5, 4]);
+  });
+
+  /// Reasoning is a breakdown of the output, rounds and helpers are sums of
+  /// their own, cache and errors keep their keys, folders rank by tokens —
+  /// all within the range, as the other keyed counters.
+  test("reasoning, rounds, helpers, cache by model, errors by tool, folders by tokens", () => {
+    const rows = [
+      row("2026-10-09", "reasoningTokens", 30),
+      row("2026-10-09", "rounds", 12),
+      row("2026-10-09", "subagentTokens", 400, "c1"),
+      row("2026-10-09", "modelCachedTokens", 150, "qwen"),
+      row("2026-10-09", "modelTokens", 500, "qwen"),
+      row("2026-10-09", "toolErrors", 2, "grep"),
+      row("2026-10-09", "toolCalls", 9, "grep"),
+      row("2026-10-09", "folderTokens", 700, "/work/kibo"),
+      row("2026-10-09", "folderTokens", 300, ""),
+      row("2026-09-01", "reasoningTokens", 999),
+      row("2026-09-01", "folderTokens", 999, "/old"),
+    ];
+    const stats = usageStats(rows, "7", today);
+    expect([stats.reasoning, stats.rounds, stats.subagent]).toEqual([30, 12, 400]);
+    expect(stats.modelCached).toEqual([{ key: "qwen", value: 150 }]);
+    expect(stats.toolErrors).toEqual([{ key: "grep", value: 2 }]);
+    expect(stats.topFolders).toEqual([{ key: "/work/kibo", value: 700 }, { key: "", value: 300 }]);
+    // A breakdown of the output is not tokens of the day on top of it.
+    expect(stats.total).toBe(0);
+  });
+});
+
+describe("percent", () => {
+  /// A share too small to round to one percent reads "<1%", not a
+  /// misleading zero; nothing over nothing is plain zero.
+  test("whole percents, a tiny share reads <1%, nothing is 0%", () => {
+    expect(percent(50, 100)).toBe("50%");
+    expect(percent(2, 3)).toBe("67%");
+    expect(percent(1, 1000)).toBe("<1%");
+    expect(percent(0, 100)).toBe("0%");
+    expect(percent(5, 0)).toBe("0%");
+    expect(percent(100, 100)).toBe("100%");
+  });
+
+  /// The fill's width is numeric — "<1%" is not a CSS width — and a
+  /// non-zero share keeps a visible sliver against the track.
+  test("a numeric width, a tiny share keeps a 1% sliver, zero stays empty", () => {
+    expect(barWidth(50, 100)).toBe("50%");
+    expect(barWidth(1, 1000)).toBe("1%");
+    expect(barWidth(0, 100)).toBe("0%");
+    expect(barWidth(5, 0)).toBe("0%");
+  });
+});
+
+describe("usageReport", () => {
+  /// One serializable object the pane is built from — and a future server
+  /// sync can send as is: versioned, stamped, the raw counters untouched.
+  test("a versioned envelope over the raw counters, ready to be sent as JSON", () => {
+    const rows = [spent("2026-10-09", 100), row("2026-10-09", "toolErrors", 2, "grep")];
+    const report = usageReport(rows, "7", today, "0.19.0");
+    expect(report.schemaVersion).toBe(1);
+    expect(report.range).toBe("7");
+    expect(report.appVersion).toBe("0.19.0");
+    expect(report.days).toEqual(rows);
+    expect(new Date(report.generatedAt).getTime()).toBe(today.getTime());
+    expect(JSON.parse(JSON.stringify(report))).toEqual(report);
   });
 });

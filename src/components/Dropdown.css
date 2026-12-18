@@ -228,6 +228,9 @@
   margin-top: 4px;
   padding-top: 7px;
   border-top: 1px solid var(--border-soft);
+  /* Square at the top: the rounded corners of a row would bend the divider
+     above it into a curve, and the divider is a straight strip. */
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
 }
 .dropdown-footer svg {
   flex: none;

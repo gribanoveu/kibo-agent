@@ -36,6 +36,9 @@ pub enum SecretPurpose {
     /// The MongoDB page's saved connections (`infra::mongo_store`): their
     /// URIs carry the passwords.
     MongoConnections,
+    /// The Kafka page's saved connections (`infra::kafka_store`): their SASL
+    /// passwords.
+    KafkaConnections,
     /// The HTTP page's environments and globals (`infra::http_env_store`): their secrets.
     HttpEnvironments,
     /// The HTTP page's saved responses and history (`infra::http_collections`):
@@ -58,6 +61,7 @@ impl SecretPurpose {
             SecretPurpose::ProviderApiKey => b"provider-api-key",
             SecretPurpose::KubeBackup => b"kube-backup",
             SecretPurpose::MongoConnections => b"mongo-connections",
+            SecretPurpose::KafkaConnections => b"kafka-connections",
             SecretPurpose::HttpEnvironments => b"http-environments",
             SecretPurpose::HttpResponses => b"http-responses",
             SecretPurpose::CodeHosts => b"code-hosts",

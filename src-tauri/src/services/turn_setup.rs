@@ -18,6 +18,7 @@ use crate::domain::board::TaskBoard;
 use crate::domain::code_host::AgentPullRequests;
 use crate::domain::http_client::HttpStands;
 use crate::domain::mongo::MongoServers;
+use crate::domain::kafka::{KafkaServers, KafkaWaiters};
 use crate::domain::chat_role::ChatRole;
 use crate::domain::conversation_mode::{self, ConversationMode};
 use crate::domain::embeddings::EmbeddingProvider;
@@ -122,6 +123,8 @@ pub struct FolderHandles {
     pub terminals: Option<Arc<dyn UserTerminals>>,
     pub board: Option<Arc<dyn TaskBoard>>,
     pub mongo: Option<Arc<dyn MongoServers>>,
+    pub kafka: Option<Arc<dyn KafkaServers>>,
+    pub kafka_waits: Option<Arc<dyn KafkaWaiters>>,
     pub http: Option<Arc<dyn HttpStands>>,
     pub pull_requests: Option<Arc<dyn AgentPullRequests>>,
     /// The chat's request markers: its previous fingerprint in memory and
@@ -167,7 +170,9 @@ pub fn run_in_folder(
 ) -> Result<ChatStreamOutcome, TurnSetupError> {
     let workspace = folder.workspace;
     let approval = with_git_aliases(folder.approval, workspace);
-    let session = llm_session::resolve_for(None, Some(folder.chat_id))?;
+    // The folder is known here even for a chat's first turn, before its save.
+    let folder_key = workspace.display().to_string();
+    let session = llm_session::resolve_in(None, Some(folder.chat_id), Some(&folder_key))?;
     let scope = ToolScope::new(workspace)?;
     let sleep = |d: Duration| std::thread::sleep(d);
     let shell = crate::infra::shells::for_commands();
@@ -207,6 +212,8 @@ pub fn run_in_folder(
     let features = features::enabled();
     let board = app.board.filter(|_| features.is_on(Feature::Board));
     let mongo = app.mongo.filter(|_| features.is_on(Feature::Mongodb));
+    let kafka = app.kafka.filter(|_| features.is_on(Feature::Kafka));
+    let kafka_waits = app.kafka_waits.filter(|_| features.is_on(Feature::Kafka));
     let http = app.http.filter(|_| features.is_on(Feature::HttpClient));
     let pull_requests = app.pull_requests.filter(|_| features.is_on(Feature::PullRequests));
     let deepseek = app.embeddings.as_ref().and_then(|model| web_search::deepseek_for(&features, model));
@@ -215,6 +222,7 @@ pub fn run_in_folder(
 
     let turn = Turn {
         events: folder.events,
+        chat_id: folder.chat_id,
         session: &session,
         place: Place::Folder {
             scope: &scope,
@@ -236,6 +244,7 @@ pub fn run_in_folder(
         rules: &rules,
         frozen: Some(&frozen),
         log_call: Arc::new(log_call),
+        count_round: Arc::new(crate::infra::daily_metrics::record_round),
         markers: app.markers.as_deref(),
         journal: app.journal.as_deref(),
         plan: folder.plan,
@@ -250,6 +259,8 @@ pub fn run_in_folder(
         questions: app.questions,
         board,
         mongo,
+        kafka,
+        kafka_waits,
         http,
         pull_requests,
         deepseek,
@@ -335,6 +346,10 @@ pub struct ChatTurnInput<'a> {
     pub board: Arc<dyn TaskBoard>,
     /// The MongoDB servers; `None` where the app has none.
     pub mongo: Option<Arc<dyn MongoServers>>,
+    /// The Kafka connections; `None` where the app has none.
+    pub kafka: Option<Arc<dyn KafkaServers>>,
+    /// The Kafka waits; `None` where the app has none.
+    pub kafka_waits: Option<Arc<dyn KafkaWaiters>>,
     pub http: Option<Arc<dyn HttpStands>>,
     pub embeddings: Arc<dyn EmbeddingProvider>,
     pub approval: ApprovalPolicy,
@@ -359,7 +374,7 @@ pub fn run_in_chat(
     };
     // A role with a folder writes in it without a card (`ChatRole::approval`).
     let approval = chat.role.approval(&chat.approval);
-    let session = llm_session::resolve_for(None, Some(&chat.chat_id))?;
+    let session = llm_session::resolve_in(None, Some(&chat.chat_id), Some(crate::domain::chat_record::NO_FOLDER))?;
     // Asked every turn: a cluster that stopped answering, or a login that
     // expired, is what the model most needs to know. The client is kept,
     // so it is two quick requests, not a new login.
@@ -384,9 +399,12 @@ pub fn run_in_chat(
     let features = features::enabled();
     let board = Some(chat.board).filter(|_| features.is_on(Feature::Board));
     let mongo = chat.mongo.filter(|_| features.is_on(Feature::Mongodb));
+    let kafka = chat.kafka.filter(|_| features.is_on(Feature::Kafka));
+    let kafka_waits = chat.kafka_waits.filter(|_| features.is_on(Feature::Kafka));
     let http = chat.http.filter(|_| features.is_on(Feature::HttpClient));
     let deepseek = web_search::deepseek_for(&features, &chat.embeddings);
     let turn = plain_chat::ChatTurn {
+        chat_id: &chat.chat_id,
         session: &session,
         role: chat.role,
         kube: &kube,
@@ -401,6 +419,8 @@ pub fn run_in_chat(
         log_call: Arc::new(log_call),
         board,
         mongo,
+        kafka,
+        kafka_waits,
         http,
         deepseek,
         features,
@@ -443,10 +463,10 @@ mod tests {
     use crate::domain::tools::ToolName;
     use crate::testing::temp_dir;
 
-    /// A chat's turn is given the board, MongoDB and the HTTP stands only
-    /// while their features are on, as the agent's is.
+    /// A chat's turn is given the board, MongoDB, Kafka and the HTTP stands
+    /// only while their features are on, as the agent's is.
     #[test]
-    fn a_chat_turn_gets_the_board_and_mongodb_only_while_they_are_on() {
+    fn a_chat_turn_gets_the_board_and_the_databases_only_while_they_are_on() {
         crate::testing::with_app_dir("turn-setup-chat", || {
             let mut settings = crate::infra::settings_store::load().unwrap();
             settings.llm.providers = vec![crate::domain::settings::ProviderConfig {
@@ -473,6 +493,7 @@ mod tests {
                 crate::infra::settings_store::update(|s| {
                     s.features.insert("board".into(), on);
                     s.features.insert("mongodb".into(), on);
+                    s.features.insert("kafka".into(), on);
                     s.features.insert("http-client".into(), on);
                 })
                 .unwrap();
@@ -484,6 +505,8 @@ mod tests {
                     clusters: Arc::new(Clusters::default()),
                     board: Arc::new(crate::infra::board_store::Board::new(None, Arc::new(|_| {}))),
                     mongo: Some(Arc::new(crate::services::mongo::Servers(Arc::default()))),
+                    kafka: Some(Arc::new(crate::services::kafka::Servers::new(Arc::default(), None))),
+                    kafka_waits: None,
                     http: Some(Arc::new(crate::services::http_client::Stands { changed: Arc::new(|_| {}), chat: "board-chat".into() })),
                     embeddings: Arc::new(NoModel),
                     approval: ApprovalPolicy::default(),
@@ -492,7 +515,7 @@ mod tests {
                 };
                 let mut seen = None;
                 run_in_chat(chat, |turn| {
-                    seen = Some((turn.board.is_some(), turn.mongo.is_some(), turn.http.is_some()));
+                    seen = Some((turn.board.is_some(), turn.mongo.is_some(), turn.kafka.is_some(), turn.http.is_some()));
                     Ok(ChatStreamOutcome::Done(crate::domain::turn::ChatDone {
                         result: Default::default(),
                         todos: Vec::new(),
@@ -503,8 +526,8 @@ mod tests {
                 .unwrap();
                 seen.expect("run was called")
             };
-            assert_eq!(handed(false), (false, false, false));
-            assert_eq!(handed(true), (true, true, true));
+            assert_eq!(handed(false), (false, false, false, false));
+            assert_eq!(handed(true), (true, true, true, true));
         });
     }
 
@@ -545,6 +568,8 @@ mod tests {
                     clusters: Arc::new(Clusters::default()),
                     board: Arc::new(crate::infra::board_store::Board::new(None, Arc::new(|_| {}))),
                     mongo: None,
+                    kafka: None,
+                    kafka_waits: None,
                     http: None,
                     embeddings: Arc::new(NoModel),
                     approval: ApprovalPolicy::default(),
@@ -637,6 +662,7 @@ mod tests {
     /// A turn asks through the session it was put together with, so what the
     /// model spends there — the turn's rounds, its helpers', its checks' —
     /// counts under the turn's chat, in a folder and in Chat mode alike.
+    /// The folder counts too, known at setup even before the chat's save.
     #[test]
     fn what_a_turns_model_spends_counts_under_its_chat() {
         crate::testing::with_app_dir("turn-setup-spent", || {
@@ -694,6 +720,8 @@ mod tests {
                 clusters: Arc::new(Clusters::default()),
                 board: Arc::new(crate::infra::board_store::Board::new(None, Arc::new(|_| {}))),
                 mongo: None,
+                kafka: None,
+                kafka_waits: None,
                 http: None,
                 embeddings: Arc::new(NoModel),
                 approval: ApprovalPolicy::default(),
@@ -709,6 +737,12 @@ mod tests {
 
             assert_eq!(crate::testing::chat_tokens("folder-chat"), 12);
             assert_eq!(crate::testing::chat_tokens("plain-chat"), 24);
+
+            // Neither chat is saved yet: the folder comes from the setup,
+            // the folder's own path and Chat mode's none.
+            let folders = crate::infra::daily_metrics::read(&[crate::domain::metrics::Metric::FolderTokens]).unwrap();
+            let counted: Vec<_> = folders.iter().map(|r| (r.key.as_str(), r.value)).collect();
+            assert_eq!(counted, [("", 24), (dir.display().to_string().as_str(), 12)]);
         });
     }
 

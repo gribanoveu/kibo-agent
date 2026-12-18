@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { isAsideTab, type AsideTab } from "../types";
 import { ideDocks, isSavedDocks, openPane, togglePane, type Docks } from "../lib/docks";
 import { nativeFrame, windowsFrame } from "../lib/window";
@@ -50,49 +50,49 @@ export function useDocks({
   terminalPaste: { command: string } | null;
 }) {
   const ide = agentMode && ideLayout;
-  // Laid out as it was left.
-  const [collapsed, setCollapsed] = useStoredState("atlas-sidebar-collapsed", false, isBoolean);
+  const [compact, setCompact] = useStoredState("kibo-projects-compact", false, isBoolean);
+  const [historyOpen, setHistoryOpen] = useState(false);
   // Hidden until the chat header's button asks for it.
   const [asideHidden, setAsideHidden] = useStoredState("atlas-aside-hidden", true, isBoolean);
   const [tab, setTab] = useStoredState<AsideTab>("atlas-aside-tab", "changes", isPaneIn(panes, "right"));
+  // Older layouts stored the plan as the selected column pane.
+  const [planOpen, setPlanOpen] = useStoredState("atlas-plan-open", tab === "plan" && !asideHidden, isBoolean);
+  useEffect(() => {
+    if (tab === "plan") {
+      setTab("changes");
+      setAsideHidden(true);
+    }
+  }, [tab]);
   // The terminal under the message box: closed when null.
   const [bottomTab, setBottomTab] = useStoredState<AsideTab | null>("atlas-bottom-tab", null, isBottomTab);
-  // A window too narrow for every open panel at its minimum: the sidebar
-  // falls back to its rail first, then the column right of the viewer hides.
-  // Neither is stored — wider again, both come back as they were left.
+  // Keep the dock while compact navigation fits beside it.
   const frame = nativeFrame || windowsFrame ? 0 : 2;
   const dockFits = useMediaQuery(`(min-width: ${roomFor({ rail: true, viewer: viewerOpen, dock: true, frame, ide })}px)`);
   // What the column shows: what was opened, while it fits — beside an Agent
   // chat, or beside a page that keeps it.
   const docked = page ? page.dock : agentMode;
-  const topHidden = asideHidden || !dockFits || !docked;
+  const topHidden = asideHidden || tab === "plan" || !dockFits || !docked;
   // The terminal is not in the column: it opens under the message box, as wide
   // as the chat, so it needs no width of the window's own.
   const bottomShown = agentMode ? bottomTab : null;
-  // The plan is read in a sheet over the chat (PlanSheet) rather than in the
-  // column: it asks the window for none of the width the column needs, so it
-  // opens wherever it fits, a narrow window included.
-  const planSheet = agentMode && !page && !asideHidden && tab === "plan";
-  // The column, and its handle: away while the plan's sheet has the corner.
-  const dockShown = !topHidden && !planSheet;
+  // The sheet overlays only the chat and never takes the column's slot.
+  const planSheet = agentMode && !page && planOpen;
+  const dockShown = !topHidden;
   const sidebarFits = useMediaQuery(`(min-width: ${roomFor({ rail: false, viewer: viewerOpen, dock: dockShown, frame, ide })}px)`);
-  const rail = collapsed || !sidebarFits;
   // On screen in either dock: what decides whether a pane's data is read.
-  const shown = (pane: AsideTab) => (tab === pane && !topHidden) || bottomShown === pane;
+  const shown = (pane: AsideTab) => pane === "plan" ? planSheet : (tab === pane && !topHidden) || bottomShown === pane;
 
-  // The plan's sheet asks for no room, so a narrow window is no reason for its
-  // key to think it is away: what the key toggles is the user's wish.
-  const docks: Docks = { top: tab, topHidden: planSheet ? false : topHidden, bottom: bottomShown, swap: ide };
+  const docks: Docks = { top: tab, topHidden, bottom: bottomShown, swap: ide };
   const putDocks = (next: Docks) => {
     setTab(next.top);
     setAsideHidden(next.topHidden);
     setBottomTab(next.bottom);
   };
   const setDocks = (next: Docks) => {
+    if (next.top === "plan") return setPlanOpen(!next.topHidden);
     // A pane asked for where the viewer leaves the column no room: the viewer
-    // gives way, or the pane would open out of sight. The plan opens in a sheet
-    // over the chat, so it asks for none of that room.
-    if (!dockFits && !next.topHidden && next.top !== "plan") closeViewer();
+    // gives way, or the pane would open out of sight.
+    if (!dockFits && !next.topHidden) closeViewer();
     putDocks(next);
   };
   // The tree is what the layout is for: it opens with it, in the dock now on the
@@ -120,15 +120,13 @@ export function useDocks({
     // Once per ask: not again when the layout changes.
   }, [terminalPaste]);
 
-  // Held on its rail by the viewer beside the chat: opening it closes the viewer.
-  const toggleSidebar = () => (rail && !collapsed ? closeViewer() : setCollapsed((v) => !v));
-
   // A pane's key shows it, or hides it where it already is (`lib/shortcuts.ts`).
   useShortcuts(
     Object.fromEntries(
       panes.map(({ id, dock }) => [
         id,
         () => {
+          if (id === "plan") return setPlanOpen((open) => !open);
           // Focus leaves the composer, so the shell that opens takes the typing.
           if (id === "terminal") (document.activeElement as HTMLElement | null)?.blur();
           setDocks(togglePane(docks, id, dock));
@@ -138,7 +136,9 @@ export function useDocks({
   );
 
   return {
-    rail,
+    compactSidebar: compact || !sidebarFits,
+    toggleCompact: sidebarFits ? () => setCompact((value) => !value) : undefined,
+    historyOpen,
     tab,
     topHidden,
     bottomShown,
@@ -148,9 +148,10 @@ export function useDocks({
     setDocks,
     openTab,
     toggleIde,
-    toggleSidebar,
+    toggleHistory: () => setHistoryOpen((open) => !open),
     shown,
-    setCollapsed,
+    setHistoryOpen,
+    closePlan: () => setPlanOpen(false),
     hideAside: () => setAsideHidden(true),
     closeBottom: () => setBottomTab(null),
   };

@@ -560,12 +560,22 @@ struct StreamUsage {
     /// DeepSeek's spelling of the same number.
     #[serde(default)]
     prompt_cache_hit_tokens: Option<u32>,
+    /// OpenAI's and DeepSeek's spelling of the thinking share of the output.
+    /// Gateways with no thinking models leave it out.
+    #[serde(default)]
+    completion_tokens_details: Option<CompletionTokensDetails>,
 }
 
 #[derive(Deserialize)]
 struct PromptTokensDetails {
     #[serde(default)]
     cached_tokens: Option<u32>,
+}
+
+#[derive(Deserialize)]
+struct CompletionTokensDetails {
+    #[serde(default)]
+    reasoning_tokens: Option<u32>,
 }
 
 impl From<StreamUsage> for ChatUsage {
@@ -579,6 +589,7 @@ impl From<StreamUsage> for ChatUsage {
                 .and_then(|d| d.cached_tokens)
                 .or(u.prompt_cache_hit_tokens)
                 .unwrap_or(0),
+            reasoning_tokens: u.completion_tokens_details.and_then(|d| d.reasoning_tokens).unwrap_or(0),
         }
     }
 }
@@ -964,6 +975,22 @@ pub(super) mod tests {
         assert_eq!(cached.cached_tokens, 8);
         let silent = usage(r#"{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15,"prompt_tokens_details":null}}"#);
         assert_eq!(silent.cached_tokens, 0);
+    }
+
+    /// The thinking share of the output, when the provider breaks it out.
+    #[test]
+    fn reasoning_tokens_are_read_when_the_provider_reports_them() {
+        let usage = |json: &str| match chunk(json) {
+            SseLine::Chunk { usage: Some(u), .. } => u,
+            other => panic!("{other:?}"),
+        };
+        let thinking = usage(r#"{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":50,"total_tokens":60,"completion_tokens_details":{"reasoning_tokens":42}}}"#);
+        assert_eq!(thinking.reasoning_tokens, 42);
+        assert_eq!(thinking.completion_tokens, 50, "reasoning stays inside the output, never added to it");
+        let silent = usage(r#"{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15,"completion_tokens_details":null}}"#);
+        assert_eq!(silent.reasoning_tokens, 0);
+        let absent = usage(r#"{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}"#);
+        assert_eq!(absent.reasoning_tokens, 0);
     }
 
     #[test]

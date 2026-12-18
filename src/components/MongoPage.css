@@ -53,7 +53,7 @@
    the page's body, so what is over a collection's documents stays put. */
 .mongo-layout {
   display: grid;
-  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
+  grid-template-columns: var(--page-tree-width) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   gap: 16px;
   height: 100%;
@@ -897,21 +897,11 @@
 .mongo-confirm {
   margin: 0;
   color: var(--text-dim);
-  font-size: var(--fs-md);
+  font-size: var(--fs-sm);
 }
 /* Delete sits apart from Cancel and Save, at the footer's other end. */
 .mongo-foot-left {
   margin-right: auto;
-}
-
-@media (max-width: 760px) {
-  .mongo-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .mongo-tree {
-    position: static;
-    max-height: 260px;
-  }
 }
 
 /* While a find runs: the first page waits under a spinner, a later one dims what is shown. */

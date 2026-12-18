@@ -3,10 +3,26 @@
 .window.ide .main {
   flex: 0 1 var(--chat-width, 480px);
 }
-/* No chat list: the chat header's title is the menu of chats (ChatSwitcher).
+/* The chat sits at the right edge. Let its sheets cover the editor too,
+   above the resize handles, while leaving the file tree or rules visible. */
+.window.ide .main:has(> .page-sheet) {
+  z-index: 7;
+}
+.window.ide .main > .page-sheet {
+  width: min(760px, max(100%, 100vw - var(--aside-width, 300px) - 2 * var(--gutter)));
+}
+.window.ide.aside-hidden .main > .page-sheet {
+  width: min(760px, 100vw - 2 * var(--gutter));
+}
+/* The glass mask only covers the chat, not the editor behind the sheet. */
+[data-glass] .window.ide .main > .page-sheet {
+  background: var(--glass-solid);
+}
+/* Recent chats stay available in the title bar.
    Hidden, not unmounted — the sidebar holds the shortcuts dialog (⌘/). */
-.window.ide .sidebar,
-.window.ide .sidebar + .panel-resize-handle {
+.window.ide .sidebar { display: contents; }
+.window.ide .sidebar .sidebar-top,
+.window.ide .sidebar .sidebar-bottom {
   display: none;
 }
 /* The file takes the middle. Its minimum is set, not taken from what it

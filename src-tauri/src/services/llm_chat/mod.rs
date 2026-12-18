@@ -133,6 +133,11 @@ pub struct Turn<'a> {
     /// a turn under test never touches whatever app directory another test
     /// has installed.
     pub log_call: Arc<dyn Fn(ToolCallLogEntry) + Send + Sync>,
+    /// One completed round of the user's own turn, for the Usage pane's
+    /// rounds-per-prompt (`infra::daily_metrics::record_round`). A closure
+    /// like `log_call`: a helper wires nothing, and the harness counts into
+    /// its own ledger rather than the process-global metrics store.
+    pub count_round: Arc<dyn Fn() + Send + Sync>,
     /// Where each request's marker goes: the chat's previous fingerprint in
     /// memory and the row on disk. `None` for a helper's turn, a chat-mode
     /// turn and a test without one — their requests are not marked.
@@ -172,6 +177,12 @@ pub struct Turn<'a> {
     pub board: Option<Arc<dyn crate::domain::board::TaskBoard>>,
     /// The MongoDB servers `mongo` reads; `None` while the feature is off.
     pub mongo: Option<Arc<dyn crate::domain::mongo::MongoServers>>,
+    /// The Kafka connections `kafka` reads; `None` while the feature is off.
+    pub kafka: Option<Arc<dyn crate::domain::kafka::KafkaServers>>,
+    /// The Kafka waits a chat started (`op: wait`), and the chat they wake.
+    pub kafka_waits: Option<Arc<dyn crate::domain::kafka::KafkaWaiters>>,
+    /// The chat's id: the chat a wait started in this turn wakes when it ends.
+    pub chat_id: &'a str,
     /// The environments the `http*` tools reach, while that feature is on.
     pub http: Option<std::sync::Arc<dyn crate::domain::http_client::HttpStands>>,
     /// The pull requests `pullRequestStatus` reads and `pullRequestCreate` opens; `None` while the feature is off.

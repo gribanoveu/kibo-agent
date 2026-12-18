@@ -113,6 +113,7 @@ mod tests {
         check(crate::domain::board::BoardError::ui_samples(), &mut codes);
         check(crate::domain::catalog::CatalogError::ui_samples(), &mut codes);
         check(crate::domain::mongo::MongoError::ui_samples(), &mut codes);
+        check(crate::domain::kafka::KafkaError::ui_samples(), &mut codes);
         check(crate::domain::mongo::ParseError::ui_samples(), &mut codes);
         check(crate::domain::mongo::Shape::ui_samples(), &mut codes);
         check(crate::domain::prototype::PrototypeError::ui_samples(), &mut codes);
@@ -126,6 +127,7 @@ mod tests {
         check(crate::infra::daily_metrics::DailyMetricsError::ui_samples(), &mut codes);
         check(crate::infra::tool_call_log::ToolCallLogError::ui_samples(), &mut codes);
         check(crate::domain::kube::KubeError::ui_samples(), &mut codes);
+        check(crate::domain::kube_page::KubePageError::ui_samples(), &mut codes);
         check(crate::domain::web_search::WebSearchError::ui_samples(), &mut codes);
         check(crate::domain::skills::SkillError::ui_samples(), &mut codes);
         check(crate::domain::file_tree::FileTreeError::ui_samples(), &mut codes);

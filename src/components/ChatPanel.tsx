@@ -27,6 +27,7 @@ import {
   FileCode,
   SquareKanban,
   Database,
+  Layers,
   Telescope,
   Pencil,
   Download,
@@ -39,6 +40,7 @@ import {
   TerminalSquare,
   Trash2,
   RotateCcw,
+  Send,
   Undo2,
   MousePointerClick,
 } from "lucide-react";
@@ -67,7 +69,7 @@ import { compactTokens } from "../lib/usage";
 import { useAgents } from "../hooks/useAgents";
 import { FollowThread } from "./FollowThread";
 import { useSteadyValue } from "../hooks/useSteadyValue";
-import { liveSpeed, type Block, type TurnState } from "../lib/chatTurnReducer";
+import { liveSpeed, type Block, type TurnState, type WaitEndedView } from "../lib/chatTurnReducer";
 import type { ImagePart } from "../lib/images";
 import { type FileDiffStats, type PendingToolCall, previewCalls, type Task, type ToolCallDecision, type ToolPreview } from "../lib/chat";
 import type { McpAnswer } from "../lib/mcp";
@@ -103,6 +105,8 @@ const TOOL_ICON: Record<string, typeof FileText> = {
   Explore: Telescope,
   Board: SquareKanban,
   MongoDB: Database,
+  Kafka: Layers,
+  "Send a Kafka message": Send,
   HTTP: Globe,
   "HTTP request": Globe,
   "HTTP environment": Globe,
@@ -185,6 +189,38 @@ function ProcessEndedCard({ process, onOpen }: { process: ProcessInfo; onOpen?: 
           {open ? t("ui.chat.show_less") : t("ui.chat.show_more")}
         </button>
       )}
+    </div>
+  );
+}
+
+/** A Kafka wait that ended, drawn as a process's card is: what it watched, and what came of it. */
+function WaitEndedCard({ wait }: { wait: WaitEndedView }) {
+  const outcome = wait.outcome;
+  const tone = outcome.kind === "failed" ? "failed" : "ended";
+  const line =
+    outcome.kind === "arrived"
+      ? outcome.key
+        ? t("ui.chat.wait.arrivedKey", { partition: outcome.partition, offset: outcome.offset, key: outcome.key })
+        : t("ui.chat.wait.arrived", { partition: outcome.partition, offset: outcome.offset })
+      : outcome.kind === "timedOut"
+        ? t("ui.chat.wait.nothing", { seconds: wait.seconds })
+        : t("ui.chat.wait.failed", { reason: outcome.reason });
+  return (
+    <div className="process-ended-wrap">
+      <div className={`process-ended ${tone}`}>
+        <span className="process-ended-eyebrow">
+          {t("ui.chat.wait.title")}
+          <span className="process-ended-exit">{line}</span>
+        </span>
+        <span className="process-ended-head">
+          <code className="process-ended-command solo">{wait.topic}</code>
+        </span>
+        {wait.key && (
+          <span className="process-ended-detail">
+            <code className="process-ended-num">{wait.key}</code>
+          </span>
+        )}
+      </div>
     </div>
   );
 }
@@ -683,13 +719,13 @@ function group(blocks: Block[]): Group[] {
     // stands alone rather than appearing under "Agent" as something said. A
     // process that ended is news of the same kind.
     const role =
-      block.kind === "notice" || block.kind === "processEnded" || block.kind === "compaction"
+      block.kind === "notice" || block.kind === "processEnded" || block.kind === "waitEnded" || block.kind === "compaction"
         ? "notice"
         : block.kind === "user" || block.kind === "steer"
           ? "user"
           : "agent";
     const last = groups[groups.length - 1];
-    if (!last || last.role !== role || block.kind === "user" || role === "notice") {
+    if (!last || last.role !== role || block.kind === "user" || (block.kind === "steer" && last.blocks[0].kind === "user") || role === "notice") {
       groups.push({ role, blocks: [block], start: at });
     } else {
       last.blocks.push(block);
@@ -974,6 +1010,8 @@ type Props = {
   onOpenSettings?: () => void;
   /** The open chat: its running subagents feed the Working panel's line. */
   chatId?: string | null;
+  sessionKey?: string;
+  sendRevision?: number;
   turn: TurnState;
   onDecide: (decisions: ToolCallDecision[], always: string[]) => void;
   /** The agent's checklist, drawn above the clock while a turn runs. */
@@ -1002,6 +1040,7 @@ type Props = {
   /** Notes sent into the running turn that no round has read yet; one taken
       back goes to the box, with the pictures it carried. */
   steered?: SteeredNote[];
+  queueList?: HTMLElement | null;
   onWithdraw?: (id: string) => void;
   /** Answers an MCP server's question to a call that is waiting on it. */
   onAnswerQuestion?: (id: string, answer: McpAnswer) => void;
@@ -1155,27 +1194,28 @@ export function Transcript({
   // starting — does not move the previous one to another parent: its open runs
   // stay open and its Markdown is not built again
   // (`docs/75-top-anchored-turn.md`).
-  const turns: { at: number; groups: Group[] }[] = [];
+  const turns: { key: string; at: number; groups: Group[] }[] = [];
   visible.forEach((turnGroup, at) => {
-    if (turns.length === 0 || turnGroup.role === "user") turns.push({ at, groups: [turnGroup] });
+    if (turns.length === 0 || turnGroup.role === "user") turns.push({ key: turnGroup.blocks[0].id, at, groups: [turnGroup] });
     else turns[turns.length - 1].groups.push(turnGroup);
   });
+  // Reserve the same row the reducer will give the applied note. Removing
+  // the old spacer before mounting its replacement lets WebKit clamp the
+  // scroll position by a whole screen, even when the final heights match.
+  if (steered.length && visible[visible.length - 1]?.blocks[0].kind !== "steer") {
+    turns.push({ key: `steer:${steered[0].id}`, at: visible.length, groups: [] });
+  }
   const lastTurn = turns.length - 1;
   // While the turn fits on one screen its top is the thread's end, so a send puts
   // the message at the top of what is read and the answer fills the space below
   // it. The space stays after the turn has ended: taken away, it clamps the
   // thread back by what is left of a screen, and the exchange jumped down the
   // moment it finished (seen in the running app on 2026-12-10).
-  //
-  // The newest note steered into the turn is where the reader's eye is now: the
-  // space is asked for by the note then, not by the message that began the run.
-  const tailOnEnd = steered.length > 0;
   // What the last turn keeps under its groups: the cards under a finished
   // answer, the notes waiting on a round, the clock of the run. Absent when
   // there is nothing, so the thread's end is the last group itself, with the
   // margins a finished turn has always had.
   const hasEnd =
-    steered.length > 0 ||
     (onOffer !== undefined && offers.length > 0) ||
     (turn.status === "running" && turn.runningSince !== null) ||
     Boolean(children);
@@ -1185,11 +1225,10 @@ export function Transcript({
   // window is here to remove.
   const groupView = (turnGroup: Group, index: number) => (
     <div className="turn" key={turnGroup.blocks[0].id}>
-      {turnGroup.role !== "notice" && (
-        <div className={`role${turnGroup.role === "agent" ? " agent" : ""}`}>
-          {turnGroup.role === "agent" ? (speaker ?? t("ui.chat.speaker.agent")) : t("ui.chat.speaker.you")}
-        </div>
-      )}
+      {/* Only the agent is named: the user's side is said by the bubbles'
+          alignment, as a messenger draws it — a "You" over every own message
+          repeats what the eye already knows. */}
+      {turnGroup.role === "agent" && <div className="role agent">{speaker ?? t("ui.chat.speaker.agent")}</div>}
       {fold(turnGroup.blocks).map((block, at, items) =>
         block.kind === "run" ? (
           <ToolRun
@@ -1244,22 +1283,21 @@ export function Transcript({
         </button>
       )}
       {turns.map((oneTurn, i) => (
-        <div className={`turn-group${!tailOnEnd && i === lastTurn ? " turn-tail" : ""}`} key={oneTurn.groups[0].blocks[0].id}>
+        <div className={`turn-group${i === lastTurn ? " turn-tail" : ""}`} key={oneTurn.key}>
           {oneTurn.groups.map((turnGroup, at) => groupView(turnGroup, oneTurn.at + at))}
+          {i === lastTurn && steered.length > 0 && (
+            <div className="turn">
+              {steered.map((note) => (
+                <UnreadNote key={note.id} note={note} onWithdraw={onWithdraw} />
+              ))}
+            </div>
+          )}
           {/* The tail carries the space: it is never shorter than the thread, so
               the thread's end is the turn's own start until the answer has
               filled the screen (`docs/75-top-anchored-turn.md`). */}
           {i === lastTurn && hasEnd && (
-            <div className={`turn-end${tailOnEnd ? " turn-tail" : ""}`}>
+            <div className="turn-end">
               {onOffer && <OfferCards offers={offers} onPick={onOffer} />}
-              {steered.length > 0 && (
-                <div className="turn">
-                  <div className="role">{t("ui.chat.you")}</div>
-                  {steered.map((note) => (
-                    <UnreadNote key={note.id} note={note} onWithdraw={onWithdraw} />
-                  ))}
-                </div>
-              )}
               {turn.status === "running" && turn.runningSince !== null && (
                 <>
                   <TaskTicker checklist={checklist} />
@@ -1289,6 +1327,8 @@ export function ChatPanel({
   heading,
   onOpenSettings,
   chatId = null,
+  sessionKey,
+  sendRevision = 0,
   turn,
   onDecide,
   checklist = [],
@@ -1305,6 +1345,7 @@ export function ChatPanel({
   onOffer,
   onAnswerQuestion,
   steered = [],
+  queueList,
   onWithdraw,
   headSlot = null,
 }: Props) {
@@ -1312,12 +1353,6 @@ export function ChatPanel({
   // The subagents' live meter, read only while a turn runs: the line is the
   // running ones', and a turn at rest has none.
   const { agents: subagents } = useAgents(turn.status === "running", chatId);
-  // The thread follows the answer as it grows, until the user scrolls up to
-  // read; scrolling back to the end picks it up again. A new message, or
-  // another chat, is where the user is looking now — follow it even if they
-  // had scrolled away.
-  const lastUserId = turn.blocks.filter((block) => block.kind === "user").pop()?.id;
-  const lastNoteId = steered[steered.length - 1]?.id;
 
   // The side panels first — they are what the menu is opened for — then what
   // can be done to the conversation itself.
@@ -1416,17 +1451,14 @@ export function ChatPanel({
 
       <FollowThread
         className={`thread chat-text${groups.length === 0 ? " thread-empty" : ""}`}
-        empty={groups.length === 0 ? <ChatEmptyState chatId={chatId} /> : undefined}
-        open={chatId}
-        // Either is where the reader is looking now: what they sent, or the
-        // note they steered into the running turn. A note a round has read
-        // leaves the list, and that is the round's doing, not the reader's.
-        sent={lastUserId}
-        note={lastNoteId}
+        empty={groups.length === 0 && !ideLayout ? <ChatEmptyState chatId={chatId} /> : undefined}
+        open={sessionKey ?? chatId}
+        sendRevision={sendRevision}
+        queueList={queueList}
       >
         <Transcript
           turn={turn}
-          chatId={chatId}
+          chatId={sessionKey ?? chatId}
           onDecide={onDecide}
           onOpenProcess={onOpenProcess}
           onOpenAgent={onOpenAgent}
@@ -1488,8 +1520,6 @@ const UserBubble = memo(function UserBubble({
       )}
       {block.text && <div className="bubble">{block.text}</div>}
       <div className="bubble-foot">
-        {/* A picture sent alone has no words to copy. */}
-        {block.text && <CopyAction text={block.text} />}
         {offered && (
           <button
             type="button"
@@ -1514,6 +1544,8 @@ const UserBubble = memo(function UserBubble({
             {t("ui.chat.rewind.action")}
           </button>
         )}
+        {/* Last, at the bubble's own edge: a picture sent alone has no words to copy. */}
+        {block.text && <CopyAction text={block.text} />}
       </div>
     </div>
   );
@@ -1570,6 +1602,8 @@ function renderBlock(
       return <RestoredCard key={block.id} from={block.from} version={block.version} before={block.before} onOpen={onOpenVersion} />;
     case "processEnded":
       return <ProcessEndedCard key={block.id} process={block.process} onOpen={onOpenProcess} />;
+    case "waitEnded":
+      return <WaitEndedCard key={block.id} wait={block.wait} />;
     case "compaction":
       return <CompactionCard key={block.id} block={block} />;
     case "message":

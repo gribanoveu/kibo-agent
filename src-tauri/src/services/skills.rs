@@ -145,6 +145,21 @@ pub fn list(workspace: Option<&Path>) -> Result<SkillsView, SkillError> {
     Ok(SkillsView { dir: skills_store::dir()?, skills, sources })
 }
 
+/// The markdown a skill's `SKILL.md` carries after its frontmatter — what the
+/// sheet over the chat reads. The path is accepted only as a folder the list
+/// knows: a skill's own text, not any file the window asks for.
+pub fn read_body(workspace: Option<&Path>, path: &str) -> Result<String, SkillError> {
+    let view = list(workspace)?;
+    let skill = view
+        .skills
+        .iter()
+        .find(|s| s.path == path)
+        .ok_or_else(|| SkillError::Io(format!("no skill folder at {path:?}")))?;
+    let text = std::fs::read_to_string(Path::new(&skill.path).join("SKILL.md"))
+        .map_err(|e| SkillError::Io(e.to_string()))?;
+    Ok(crate::domain::skills::parse_skill_md(&text, &skill.name)?.body)
+}
+
 /// A folder skills are read from, switched on or off for every repository.
 /// Fails on settings it cannot read rather than overwrite them.
 pub fn set_source_enabled(id: &str, enabled: bool) -> Result<(), SkillError> {
@@ -384,6 +399,25 @@ mod tests {
 
             assert_eq!(names(&enabled_catalog(Some(&ws)).unwrap()), ["release"]);
             assert!(list(Some(&ws)).unwrap().skills.iter().all(|s| s.shadowed_by.is_none()));
+        });
+    }
+
+    /// The sheet reads a skill's own text, and only a folder the list knows.
+    #[test]
+    fn a_skills_text_is_read_from_its_folder_and_only_there() {
+        with_app_dir("skills-svc-read", || {
+            let dir = write_skill("release", "Cuts a release.", "Run the checks.\n");
+            let path = dir.display().to_string();
+            let body = read_body(None, &path).unwrap();
+            assert!(body.contains("Run the checks."));
+            // The markdown after the frontmatter, not the file whole.
+            assert!(!body.contains("description:"), "{body}");
+            assert!(read_body(None, "/elsewhere").is_err());
+
+            let broken = skills_store::dir().unwrap().join("broken");
+            std::fs::create_dir_all(&broken).unwrap();
+            std::fs::write(broken.join("SKILL.md"), "no frontmatter").unwrap();
+            assert!(read_body(None, &broken.display().to_string()).is_err());
         });
     }
 

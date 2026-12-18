@@ -13,6 +13,7 @@ import {
   moveTargets,
   ownerOf,
   pretty,
+  responseLanguage,
   preview,
   putVariable,
   variableAt,
@@ -901,4 +902,11 @@ describe("the address's path variables", () => {
     // Only a segment that is exactly `:name`, as the backend reads it — not a prefix of one.
     expect(variableParts("{{baseUrl}}/a/:id.b/:id:verb", values, paths).some((part) => part.path)).toBe(false);
   });
+});
+
+test("JSON responses without a JSON media type still get colours", () => {
+  expect(responseLanguage('{"id":1}', "text/plain; charset=utf-8")).toBe("json");
+  expect(responseLanguage(" [1,2]", "")).toBe("json");
+  expect(responseLanguage("[info] ready", "text/plain")).toBe("text");
+  expect(responseLanguage("<a/>", "application/xml")).toBe("xml");
 });

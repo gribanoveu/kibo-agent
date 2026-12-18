@@ -19,7 +19,9 @@ pub const RULE_FILES: &[&str] = &["AGENTS.md", "CLAUDE.md"];
 /// Per file. The whole text goes out on every request, so a file that has
 /// grown into a design document is cut rather than allowed to crowd out the
 /// conversation; the model is told where it was cut and can read the rest.
-pub const MAX_RULE_CHARS: usize = 20_000;
+/// 20,000 plus 150 lines at ~80 characters — the room the instruction files
+/// asked for; the cut counts characters, so a line is an estimate.
+pub const MAX_RULE_CHARS: usize = 32_000;
 
 /// One file as the prompt carries it.
 #[derive(Debug, Clone, PartialEq, Eq)]

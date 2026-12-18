@@ -95,6 +95,8 @@ export function chatBlocks(saved: unknown, messages: LlmMessage[]): Block[] {
 
 type Session = {
   key: string;
+  /** Advances only when a local send enters the transcript. */
+  sendRevision: number;
   chatId: string | null;
   turn: TurnState;
   history: LlmMessage[];
@@ -125,6 +127,7 @@ type Session = {
 
 const fresh = (key: string = crypto.randomUUID(), role: ChatRoleId = "assistant", pinned: KubePin | null = null): Session => ({
   key,
+  sendRevision: 0,
   chatId: null,
   turn: emptyTurn(),
   history: [],
@@ -512,6 +515,7 @@ export function usePlainChat(
     session.error = null;
     session.stopRequested = false;
     if (session === active.current) setOpenId(id);
+    session.sendRevision++;
     setTurn(session, () => asked);
     if (pointed.length) onAccepted?.(pointed);
     session.turnId = mint(session, "turn");
@@ -750,6 +754,8 @@ export function usePlainChat(
     preview,
     chats,
     chatId: current.chatId,
+    sendRevision: current.sendRevision,
+    sessionKey: current.key,
     chatActivity,
     turn: current.turn,
     busy,

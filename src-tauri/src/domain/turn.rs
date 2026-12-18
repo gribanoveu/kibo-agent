@@ -520,6 +520,7 @@ pub enum ChatEventPayload {
         subject: crate::domain::wake::Subject,
         count: u32,
         processes: Vec<crate::domain::background::ProcessInfo>,
+        waits: Vec<crate::domain::kafka::WaitEnded>,
     },
 }
 

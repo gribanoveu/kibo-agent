@@ -98,6 +98,15 @@ async function drawnBody() {
 }
 
 describe("the colours of a JSON body", () => {
+  test("HTTP previews and history keep the JSON colours after the headers", async () => {
+    for (const head of ["POST /items", "HTTP/1.1 200\nContent-Type: application/json"]) {
+      const page = render(<CodeEditor text={head + "\n\n" + body} language="http" />);
+      await waitFor(() => expect(paint(page.container, '"name"')).toContain("var(--syntax-key"));
+      for (const kind of KINDS) expect(paint(page.container, kind)).toBe(drawn.get(kind)!);
+      page.unmount();
+    }
+  });
+
   test("a key, a string, a number, a constant and null, each in a colour of its own", async () => {
     const colourOf = await drawnBody();
     for (const kind of [...KINDS, "null"]) expect(colourOf(kind)).not.toBe("");

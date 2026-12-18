@@ -21,7 +21,7 @@ use serde_json::Value;
 
 use crate::services::text_diff::diff_stats;
 
-use crate::domain::kube::{merge_diff, resolve_kind, undoable, KubeChange, KubeError, ROLLOUT_RESTART, KubeKind, ListQuery, LogQuery, PinnedCluster};
+use crate::domain::kube::{declared, merge_diff, resolve_kind, undoable, KubeChange, KubeError, ROLLOUT_RESTART, KubeKind, ListQuery, LogQuery, PinnedCluster};
 use crate::domain::kube_probe;
 use crate::domain::kube_view::{self, cap, FieldPath, PodLog, Rollout};
 use crate::domain::llm::LlmToolDefinition;

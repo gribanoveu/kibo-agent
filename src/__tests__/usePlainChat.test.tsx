@@ -816,6 +816,17 @@ describe("rewinding a chat", () => {
     return result;
   };
 
+  test("only a new send advances the revision after a rewind", async () => {
+    const result = await opened("assistant");
+    results.rewind_apply = [];
+    await act(async () => { await result.current.rewind("user:0"); });
+    expect(result.current.sendRevision).toBe(0);
+    results.plain_chat_send = { status: "done", value: { text: "ok", history: [], todos: [] } };
+    await act(() => result.current.send("try again"));
+    expect(result.current.sendRevision).toBe(1);
+    expect(result.current.sessionKey).toBe("saved");
+  });
+
   /// The summary is the chat's spending, and no turn event says so: the
   /// total is read again once it is back.
   test("a rewind with a summary counts under the chat and reads the total again", async () => {

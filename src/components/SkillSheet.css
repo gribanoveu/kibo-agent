@@ -1,0 +1,9 @@
+/* The skill reads a step below the chat's text, as the rule sheet does: it is
+   documentation, and the sheet is narrow. Markdown's sizes are ems. */
+.skill-sheet-view {
+  font-size: var(--fs-sm);
+}
+/* The path line (ItemList.css) under the text, with a breath above its rule. */
+.skill-sheet-view .rule-source {
+  margin-top: 10px;
+}

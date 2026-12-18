@@ -43,6 +43,7 @@ pub(super) struct HelperKit {
     worktree_of: Option<PathBuf>,
     terminals: Option<Arc<dyn crate::domain::terminal::UserTerminals>>,
     mongo: Option<Arc<dyn crate::domain::mongo::MongoServers>>,
+    kafka: Option<Arc<dyn crate::domain::kafka::KafkaServers>>,
     pull_requests: Option<Arc<dyn crate::domain::code_host::AgentPullRequests>>,
 }
 
@@ -74,6 +75,7 @@ impl HelperKit {
             worktree_of: turn.worktree_of.map(std::path::Path::to_path_buf),
             terminals: turn.terminals.clone(),
             mongo: turn.mongo.clone(),
+            kafka: turn.kafka.clone(),
             pull_requests: turn.pull_requests.clone(),
         })
     }
@@ -255,6 +257,8 @@ fn drive(
         // own starts fresh and has nothing to be told changed.
         frozen: kit.frozen.as_ref().filter(|_| fork.is_some()),
         log_call: Arc::clone(&kit.log_call),
+        // A helper's rounds are not the user's turn.
+        count_round: Arc::new(|| {}),
         plan: None,
         worktree_of: kit.worktree_of.as_deref(),
         // A helper's base is its brief's, not its own: a review's marker is
@@ -271,6 +275,9 @@ fn drive(
         board: None,
         // A fork reads the databases the calling turn may; a helper has no feature on, and is not offered it.
         mongo: kit.mongo.clone(),
+        kafka: kit.kafka.clone(),
+        kafka_waits: None,
+        chat_id: "",
         // Neither is let call it: `httpSend` is no read of the folder's, and it will write (HC-8).
         http: None,
         // A read, like the databases: a fork asks what the calling turn may.
