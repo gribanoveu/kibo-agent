@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { EditorView } from "@codemirror/view";
 import { language } from "@codemirror/language";
@@ -373,8 +373,9 @@ describe("editing in the IDE layout", () => {
   test("a file of another language is highlighted once its language loads", async () => {
     disk["src/Main.java"] = "class Main {}\n";
     await ide([{ path: "src/Main.java", side: "worktree" }]);
-    for (let i = 0; i < 50 && !editor().state.facet(language); i++) await settle(10);
-    expect(editor().state.facet(language)?.name).toBe("java");
+    // The language is its own chunk, loaded cold the first time a file of it
+    // opens: on a Windows runner that took past the 500 ms this once allowed.
+    await waitFor(() => expect(editor().state.facet(language)?.name).toBe("java"), { timeout: 4000 });
   });
 
   /// As Cursor draws it: what changed since git, in the text itself, with an
