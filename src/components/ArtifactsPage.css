@@ -137,7 +137,7 @@
 .artifacts-confirm {
   margin: 0;
   color: var(--text-dim);
-  font-size: var(--fs-md);
+  font-size: var(--fs-sm);
 }
 .artifacts-viewer-note {
   margin: 12px;

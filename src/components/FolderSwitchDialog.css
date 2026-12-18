@@ -1,5 +1,5 @@
 .switch-text {
-  font-size: var(--fs-md);
+  font-size: var(--fs-sm);
   line-height: 1.55;
   color: var(--text-dim);
 }

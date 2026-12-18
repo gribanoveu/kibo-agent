@@ -303,7 +303,7 @@ function Details({
           </>
         }
       >
-        <p className="catalog-detail-confirm">
+        <p className="catalog-confirm">
           {item.kind === "hooks"
             ? t("ui.catalog.confirm.hooks", { target: item.target ?? "" })
             : t("ui.catalog.confirm.other", { place })}
@@ -543,7 +543,7 @@ function FeatureDetails({
           </>
         }
       >
-        <p className="catalog-detail-confirm">
+        <p className="catalog-confirm">
           {t("ui.feature.delete_data.note", { data: confirmingFeature?.data ?? "" })}
         </p>
       </Modal>

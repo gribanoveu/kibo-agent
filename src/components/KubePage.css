@@ -467,7 +467,7 @@
 .kube-page-preview-summary {
   margin: 0;
   color: var(--text);
-  font-size: var(--fs-md);
+  font-size: var(--fs-sm);
   font-weight: 500;
 }
 .kube-page-diff-title {

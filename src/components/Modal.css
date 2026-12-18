@@ -69,6 +69,10 @@
 .modal-body {
   padding: 14px 16px 16px;
   overflow-y: auto;
+  /* A dialog's prose reads at the chrome's step. Unset, it took the browser's
+     16px — a paragraph of a confirmation larger than its own title. A dialog
+     that carries more prose than a sentence names `--fs-md` on it itself. */
+  font-size: var(--fs-sm);
 }
 .modal-field {
   margin-bottom: 12px;

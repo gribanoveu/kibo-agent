@@ -384,10 +384,19 @@ pre.catalog-detail-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* Prose of a dialog that carries more than a sentence — the install and
+   update screens, at the sheet's scale: it reads at --fs-md there. */
 .catalog-detail-confirm {
   margin: 0;
   color: var(--text-dim);
   font-size: var(--fs-md);
+  line-height: 1.5;
+}
+/* A plain confirmation — removing an entry, deleting a feature's data. */
+.catalog-confirm {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
   line-height: 1.5;
 }
 /* The install dialog's step strip, at the same distance as the text below. */
