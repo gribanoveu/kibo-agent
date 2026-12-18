@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { Composer } from "../components/Composer";
 import { IS_MAC } from "../lib/shortcuts";
@@ -21,6 +21,9 @@ mock.module("@tauri-apps/api/core", () => ({
 mock.module("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ onDragDropEvent: () => Promise.resolve(() => {}) }) }));
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+afterAll(() => {
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+});
 const originalExecCommand = document.execCommand;
 afterEach(() => {
   calls.length = 0;

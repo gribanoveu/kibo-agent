@@ -1548,14 +1548,18 @@ describe("the queue", () => {
   /// The count is the chat's, not the instance's: two sessions that open the
   /// same saved chat still mint different ids on the one channel.
   test("two sessions of one saved chat mint different turn ids", async () => {
-    results.chat_load = { record: { id: "shared-chat", title: "t", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] } };
+    // A chat of this test's own: the count a chat has reached lives for the
+    // whole process, so a second run of the test — Bun's `--rerun-each` — would
+    // otherwise start it at turn-3.
+    const chatId = `shared-chat-${crypto.randomUUID()}`;
+    results.chat_load = { record: { id: chatId, title: "t", createdAt: 1, updatedAt: 2, messages: [], blocks: [], todos: [] } };
     results.chat_start = done("ok");
     const first = renderHook(() => useAgentTurn());
     const second = renderHook(() => useAgentTurn());
 
     await act(async () => {
-      await first.result.current.open("shared-chat");
-      await second.result.current.open("shared-chat");
+      await first.result.current.open(chatId);
+      await second.result.current.open(chatId);
     });
     await act(async () => {
       await first.result.current.send("one");
@@ -1564,7 +1568,7 @@ describe("the queue", () => {
       await second.result.current.send("two");
     });
 
-    expect(started().map((call) => call.args.turnId)).toEqual(["shared-chat/turn-1", "shared-chat/turn-2"]);
+    expect(started().map((call) => call.args.turnId)).toEqual([`${chatId}/turn-1`, `${chatId}/turn-2`]);
   });
 
   test("a message queued mid-turn is sent as the next turn once this one is done, not steered", async () => {

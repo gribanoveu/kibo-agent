@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ImagePart } from "../lib/images";
 
@@ -63,6 +63,9 @@ mock.module("@tauri-apps/plugin-dialog", () => ({
 }));
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+afterAll(() => {
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+});
 
 const { Composer } = await import("../components/Composer");
 const { MAX_IMAGES } = await import("../hooks/useAttachments");

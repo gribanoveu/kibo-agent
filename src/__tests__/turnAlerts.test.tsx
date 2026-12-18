@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 
 // The user is called back when the agent is done, failed, or waits on a card:
 // a sound when a turn ends (never for a card), and a system notification only
@@ -14,6 +14,7 @@ mock.module("../lib/sounds", () => ({
 }));
 
 let focused = false;
+const realHasFocus = document.hasFocus;
 document.hasFocus = () => focused;
 
 // What the notification plugin draws with: the webview's `Notification`,
@@ -26,8 +27,15 @@ class FakeNotification {
     shown.push({ title, body: options?.body });
   }
 }
-(window as unknown as Record<string, unknown>).Notification = FakeNotification;
-(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+const windowish = window as unknown as Record<string, unknown>;
+const realNotification = windowish.Notification;
+windowish.Notification = FakeNotification;
+windowish.__TAURI_INTERNALS__ = {};
+afterAll(() => {
+  windowish.Notification = realNotification;
+  delete windowish.__TAURI_INTERNALS__;
+  document.hasFocus = realHasFocus;
+});
 
 const { attentionFor, DEFAULT_ALERTS, isAlertPrefs, soundFor } = await import("../lib/attention");
 const { useTurnAlerts } = await import("../hooks/useTurnAlerts");

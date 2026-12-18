@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { StrictMode } from "react";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { useKafka } from "../hooks/useKafka";
@@ -66,6 +66,9 @@ mock.module("@tauri-apps/api/event", () => ({
 }));
 // The page listens to the backend's signal: a test window has one.
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+afterAll(() => {
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+});
 
 mock.module("@tauri-apps/api/core", () => ({
   /** The wrapper hands a channel to the command; the test pushes a tick into it. */

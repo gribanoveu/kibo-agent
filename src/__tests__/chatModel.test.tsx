@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { act, renderHook, waitFor } from "@testing-library/react";
 
 // CM-3: the chip shows the open chat's own model. The pin travels from the
@@ -27,6 +27,9 @@ mock.module("@tauri-apps/api/event", () => ({
 }));
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+afterAll(() => {
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+});
 
 const { modelChoices, useLlmSettings } = await import("../hooks/useLlmSettings");
 const { usePlainChat } = await import("../hooks/usePlainChat");

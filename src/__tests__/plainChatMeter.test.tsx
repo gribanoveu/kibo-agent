@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterAll, describe, expect, mock, test } from "bun:test";
 import { render } from "@testing-library/react";
 import { emptyTurn } from "../lib/chatTurnReducer";
 
@@ -16,6 +16,9 @@ mock.module("@tauri-apps/api/window", () => ({
 mock.module("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+afterAll(() => {
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+});
 
 const { PlainChat } = await import("../components/PlainChat");
 
