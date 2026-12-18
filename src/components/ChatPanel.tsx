@@ -1451,7 +1451,7 @@ export function ChatPanel({
 
       <FollowThread
         className={`thread chat-text${groups.length === 0 ? " thread-empty" : ""}`}
-        empty={groups.length === 0 ? <ChatEmptyState chatId={chatId} /> : undefined}
+        empty={groups.length === 0 && !ideLayout ? <ChatEmptyState chatId={chatId} /> : undefined}
         open={sessionKey ?? chatId}
         sendRevision={sendRevision}
         queueList={queueList}

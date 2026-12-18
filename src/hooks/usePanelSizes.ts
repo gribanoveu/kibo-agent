@@ -28,21 +28,20 @@ export const PANEL_LIMITS: Record<PanelKey, { min: number; max: number; initial:
 
 /** The chat's minimum (`.main` in App.css): it never gives up width to the panels beside it. */
 export const CHAT_MIN = PANEL_LIMITS.chat.min;
-/** `.body`'s padding and each resize handle: the gaps between panels are this wide. */
-const GAP = 10;
+/** Each resize handle occupies the hairline between panels (PanelResizeHandle.css). */
+const GAP = 1;
 
 /**
  * How wide the window must be to hold these panels side by side at their
  * minimums: the sidebar (or its rail), the chat, and the file viewer and the
  * column right of it when they are open. `frame` is the window's own border,
  * both sides — none where the OS draws it. The IDE layout has no sidebar, nor
- * the gap after it: the chat header holds the list of chats.
+ * a gap after it. The history dialog overlays the chat in both layouts.
  */
 export function roomFor({ rail, viewer, dock, frame, ide = false }: { rail: boolean; viewer: boolean; dock: boolean; frame: number; ide?: boolean }) {
-  const sidebar = ide ? 0 : (rail ? (PANEL_LIMITS.sidebar.rail ?? 0) : PANEL_LIMITS.sidebar.min) + GAP;
+  const sidebar = ide ? 0 : rail ? (PANEL_LIMITS.sidebar.rail ?? 0) : PANEL_LIMITS.sidebar.min;
   return (
     frame +
-    2 * GAP +
     sidebar +
     CHAT_MIN +
     (viewer ? GAP + PANEL_LIMITS.viewer.min : 0) +

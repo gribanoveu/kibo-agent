@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { appVersion, openExternal } from "../lib/window";
 import {
   AppWindow,
-  ArrowDown,
-  ArrowUp,
   Archive,
   ArchiveRestore,
   ChevronRight,
@@ -37,14 +35,15 @@ import {
 } from "lucide-react";
 import { ChangingText } from "./ChangingText";
 import { ProjectRail } from "./ProjectRail";
+import { ProjectMenu } from "./ProjectMenu";
 import { ChatMenu } from "./ChatMenu";
 import { Dropdown } from "./Dropdown";
-import { PAGE_GROUPS, type PAGES, type PageDef, type PageGroup, type PageId } from "./pages";
+import type { PAGES, PageId } from "./pages";
 import { Modal } from "./Modal";
 import { useShortcuts } from "../hooks/useShortcuts";
 import { isBoolean, useStoredState } from "../hooks/useStoredState";
 import { comboKeys, shortcutText, matches, SHORTCUTS, type ShortcutId } from "../lib/shortcuts";
-import { errorText, language, t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
+import { errorText, language, t, useT, type MessageKey } from "../lib/i18n";
 import type { ChatGroup, ChatSummary } from "../lib/savedChats";
 import type { AvailableUpdate, UpdateState } from "../lib/updates";
 import { announcementFor, announcementLines, progressFraction, sizeLabel } from "../lib/updateView";
@@ -454,16 +453,6 @@ export function Sidebar({
     </button>
   );
 
-  // Consecutive pages of one group stand together; a group with a single page
-  // on screen keeps it a plain row — the menu is for choosing between several.
-  const runs: { group: PageGroup | null; pages: (typeof PAGES)[number][] }[] = [];
-  for (const p of pages) {
-    const group = (p as PageDef).group ?? null;
-    const last = runs[runs.length - 1];
-    if (group !== null && last?.group === group) last.pages.push(p);
-    else runs.push({ group, pages: [p] });
-  }
-
   return (
     <nav className="sidebar">
       <div className="sidebar-top">
@@ -487,28 +476,23 @@ export function Sidebar({
             );
           })}
         </div>
-        <button type="button" className="iconbtn history-trigger" aria-expanded={historyOpen}
+        <button type="button" className="iconbtn history-trigger" data-tour="history" aria-expanded={historyOpen}
           title={t("ui.shell.history_hint", { keys: shortcutText("sidebar") })}
           aria-label={t("ui.shell.history")} onClick={() => onHistory(true)}>
-          <History size={17} />
+          <History size={16} />
+          <span>{t("ui.shell.history_short")}</span>
+          <kbd>{shortcutText("sidebar")}</kbd>
         </button>
+        {pages.length > 0 && <div className="sidebar-pages-head">{t("ui.shell.workspace")}</div>}
+        <div className="mode-switch sidebar-pages" role="tablist" aria-label={t("ui.shell.pages")}>
+          {pages.map(pageRow)}
+        </div>
         {mode === "agent" && onAddProject && onNewChatIn && (
           <ProjectRail projects={projects} activeFolder={activeFolder} activeChat={activeChat} activity={chatActivity}
             onSelect={onSelectChat} onNew={onNewChatIn} onAdd={onAddProject}
+            onMove={onMoveFolder} onClose={onCloseFolder}
             onHistory={(path) => { setScope(path); setFilter("active"); onHistory(true); }} />
         )}
-        {pages.length > 0 && <div className="sidebar-pages-head">{t("ui.shell.workspace")}</div>}
-        {/* A group's head is a disclosure button, not a tab: the tablist is
-            the pages themselves, here and under each group's head. */}
-        <div className="mode-switch sidebar-pages" role="group" aria-label={t("ui.shell.pages")}>
-          {runs.map((run) =>
-            run.group !== null && run.pages.length > 1 ? (
-              <PagesGroup key={run.group} group={run.group} pages={run.pages} page={page} row={pageRow} />
-            ) : (
-              run.pages.map(pageRow)
-            ),
-          )}
-        </div>
       </div>
 
       <div className="history-layer" onKeyDown={(e) => {
@@ -917,44 +901,6 @@ function rowsOf({ chats, path }: ChatSection, groups: ChatGroup[], filter: Filte
   };
 }
 
-type PageGroupProps = {
-  group: PageGroup;
-  pages: readonly (typeof PAGES)[number][];
-  page: PageId | null;
-  row: (page: (typeof PAGES)[number]) => React.ReactNode;
-};
-
-/** Several pages of one group under a folding head (`PAGE_GROUPS`); the fold
- * is about the view, so it lives in window storage. On the rail the head goes
- * and the pages stand as icons, folded or not (Sidebar.css). */
-function PagesGroup({ group, pages, page, row }: PageGroupProps) {
-  const [folded, setFolded] = useStoredState(`kibo-pages-group-${group}`, false, isBoolean);
-  const { label, title, icon: Icon } = PAGE_GROUPS[group];
-  // Shut over the open page, the head is what says where the window is.
-  const holds = pages.some((p) => p.id === page);
-  return (
-    <div className="sidebar-pages-group">
-      <button
-        type="button"
-        className={`mode-opt sidebar-pages-group-head${folded && holds ? " active" : ""}`}
-        aria-expanded={!folded}
-        // Shut over the open page, the head is the only row that can say so.
-        aria-current={folded && holds ? "page" : undefined}
-        title={t(title)}
-        onClick={() => setFolded(!folded)}
-      >
-        <Icon size={15} />
-        <span className="mode-label">{t(label)}</span>
-        <ChevronRight size={12} className={`sidebar-pages-group-chev${folded ? "" : " open"}`} aria-hidden />
-      </button>
-      {/* Always in the DOM, hidden while shut: the rail shows the pages flat. */}
-      <div className="sidebar-pages-children" role="tablist" aria-label={t(label)} hidden={folded}>
-        {pages.map(row)}
-      </div>
-    </div>
-  );
-}
-
 type FoldersProps = {
   /** Whose folders: Chat mode's and the projects' fold apart in window storage. */
   mode: AppMode;
@@ -1018,12 +964,8 @@ function SectionList({ section, groups, filter, wanted, active, row, onNewChat, 
   // An open folder's whole section folds under its head, remembered per
   // folder; a search shows what matches in it all the same.
   const [folded, setFolded] = useStoredState(`kibo-folder-folded-${path ?? ""}`, false, isBoolean);
-  const [showAll, setShowAll] = useState(false);
   const open = path === null || !folded || !!wanted;
   const { listed, pinned: pinnedRows, rest: restRows } = rowsOf(section, groups, filter, wanted);
-  // A folder's long list shows its first four chats; the rest wait behind a
-  // button. A search shows every match — hiding one it found is noise.
-  const shownRest = path !== null && !wanted && !showAll ? restRows.slice(0, 4) : restRows;
   // Searching, a folder with nothing matching says nothing — its head stays
   // out of the way the rest does.
   if (path !== null && wanted && listed.length === 0) return null;
@@ -1049,19 +991,7 @@ function SectionList({ section, groups, filter, wanted, active, row, onNewChat, 
             </button>
           )}
           {onClose && (
-            <ChatMenu
-              items={[
-                ...(onNewChat ? [{ id: "new", label: t("ui.shell.new_chat"), icon: <Plus size={14} />, onSelect: onNewChat }] : []),
-                // Shown while either neighbour exists; the edge one is disabled.
-                ...(onMoveUp || onMoveDown
-                  ? [
-                      { id: "up", label: t("ui.shell.move_up"), icon: <ArrowUp size={14} />, disabled: !onMoveUp, hint: onMoveUp ? undefined : t("ui.shell.already_first"), onSelect: () => onMoveUp?.() },
-                      { id: "down", label: t("ui.shell.move_down"), icon: <ArrowDown size={14} />, disabled: !onMoveDown, hint: onMoveDown ? undefined : t("ui.shell.already_last"), onSelect: () => onMoveDown?.() },
-                    ]
-                  : []),
-                { id: "close", label: t("ui.shell.close_folder"), icon: <X size={14} />, divided: true, onSelect: onClose },
-              ]}
-            />
+            <ProjectMenu onNewChat={onNewChat} onMoveUp={onMoveUp} onMoveDown={onMoveDown} onClose={onClose} />
           )}
         </div>
       )}
@@ -1080,16 +1010,7 @@ function SectionList({ section, groups, filter, wanted, active, row, onNewChat, 
           )}
           {/* The rest under no heading, in the order the store gives — the
               last touched first. */}
-          {restRows.length > 0 && (
-            <section className="chat-rest">
-              {shownRest.map(row)}
-              {shownRest.length < restRows.length && (
-                <button type="button" className="chat-show-all" onClick={() => setShowAll(true)}>
-                  {t("ui.shell.show_all" as PluralBase, { count: restRows.length })}
-                </button>
-              )}
-            </section>
-          )}
+          {restRows.length > 0 && <section className="chat-rest">{restRows.map(row)}</section>}
         </>
       )}
     </div>

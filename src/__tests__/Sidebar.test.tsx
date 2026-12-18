@@ -593,6 +593,8 @@ describe("pages", () => {
 
   test("sit under the modes, and the open one is lit instead of the mode", () => {
     const { unmount } = views(null);
+    expect(document.querySelector('[data-tour="history"]')).toBe(screen.getByRole("button", { name: "Chat history" }));
+    expect(document.querySelector(".history-trigger kbd")?.textContent).toBe(IS_MAC ? "⌘K" : "Ctrl+K");
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Agent", "Chat", "Catalog", "Artifacts"]);
     expect(selected()).toEqual(["Agent"]);
     unmount();
@@ -626,9 +628,7 @@ describe("pages", () => {
   });
 });
 
-// PAGE_GROUPS: several pages of one group fold under a head; a lone page of
-// the group on screen stays a plain row.
-describe("page groups", () => {
+describe("tool pages", () => {
   const views = (pages: ReturnType<typeof pagesShown>, page: PageId | null = null, onPage: (p: PageId) => void = () => {}) =>
     render(
       <Sidebar historyOpen onHistory={() => {}}
@@ -654,54 +654,18 @@ describe("page groups", () => {
       />,
     );
   const tools = () => pagesShown((feature) => feature === "http-client" || feature === "mongodb");
-  const head = () => screen.getByRole("button", { name: "Tools" });
-
-  test("several pages of a group stand under one folding head", () => {
-    views(tools());
-    expect(head().getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Agent", "Chat", "Catalog", "API", "MongoDB", "Artifacts"]);
-
-    fireEvent.click(head());
-    expect(head().getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByRole("tab", { name: "API" })).toBeNull();
-    expect(screen.queryByRole("tab", { name: "Artifacts" })).toBeNull();
-
-    fireEvent.click(head());
-    expect(screen.getByRole("tab", { name: "API" })).toBeTruthy();
-    localStorage.removeItem("kibo-pages-group-tools");
-  });
-
-  test("a lone page of the group stays a plain row, with no head", () => {
-    views(pagesShown(() => false));
-    expect(screen.queryByRole("button", { name: "Tools" })).toBeNull();
-    expect(screen.getByRole("tab", { name: "Artifacts" })).toBeTruthy();
-  });
-
-  test("a page under the head opens by id", () => {
-    const calls: string[] = [];
-    views(tools(), null, (p) => calls.push(p));
-    fireEvent.click(screen.getByRole("tab", { name: "MongoDB" }));
-    expect(calls).toEqual(["mongodb"]);
-  });
-
-  test("the fold is remembered, and the shut head is lit over the open page", () => {
+  test("enabled tools are direct rows even when the previous group was folded", () => {
+    localStorage.setItem("kibo-pages-group-tools", "true");
     try {
-      const { unmount } = views(tools(), "mongodb");
-      // Open, the lit row is the page's own — the head says nothing extra.
-      expect(head().className).not.toContain("active");
-      expect(head().getAttribute("aria-current")).toBeNull();
-      fireEvent.click(head());
-      expect(screen.queryByRole("tab", { name: "MongoDB" })).toBeNull();
-      expect(head().className).toContain("active");
-      // Shut, the head is the only row that can say which page is open.
-      expect(head().getAttribute("aria-current")).toBe("page");
-      unmount();
-
-      views(tools(), "mongodb");
-      expect(head().getAttribute("aria-expanded")).toBe("false");
-      expect(head().className).toContain("active");
-      fireEvent.click(head());
+      const calls: string[] = [];
+      views(tools(), "mongodb", (id) => calls.push(id));
+      expect(screen.queryByRole("button", { name: "Tools" })).toBeNull();
+      expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+        "Agent", "Chat", "Catalog", "API", "MongoDB", "Artifacts",
+      ]);
       expect(screen.getByRole("tab", { name: "MongoDB" }).getAttribute("aria-selected")).toBe("true");
+      fireEvent.click(screen.getByRole("tab", { name: "API" }));
+      expect(calls).toEqual(["http"]);
     } finally {
       localStorage.removeItem("kibo-pages-group-tools");
     }
@@ -768,9 +732,7 @@ describe("open folders", () => {
     }
   });
 
-  /// A folder's long list shows four chats; "Show all" gives the rest, and a
-  /// search sees through the cap.
-  test("a folder shows its first four chats, the rest behind Show all", () => {
+  test("a folder shows every chat before and after a search", () => {
     const many = Array.from({ length: 8 }, (_, i) => ({ id: `c${i}`, title: `chat ${i}`, updatedAt: 8 - i, archived: false }));
     render(
       <Sidebar historyOpen onHistory={() => {}}
@@ -796,20 +758,13 @@ describe("open folders", () => {
         onToggleTheme={() => {}}
       />,
     );
-    expect(screen.getByText("chat 3")).toBeTruthy();
-    expect(screen.queryByText("chat 4")).toBeNull();
-
-    // A search finds a chat past the cap without expanding anything.
+    const titles = () => Array.from(document.querySelectorAll(".chat-rest .chat"), (row) => row.textContent);
+    expect(titles()).toEqual(many.map((chat) => chat.title));
     const box = screen.getByRole("textbox", { name: "Search chats" });
     fireEvent.change(box, { target: { value: "chat 7" } });
-    expect(screen.getByText("chat 7")).toBeTruthy();
+    expect(titles()).toEqual(["chat 7"]);
     fireEvent.change(box, { target: { value: "" } });
-    expect(screen.queryByText("chat 7")).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Show all 8 chats" }));
-    expect(screen.getByText("chat 4")).toBeTruthy();
-    expect(screen.getByText("chat 7")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Show all 8 chats" })).toBeNull();
+    expect(titles()).toEqual(many.map((chat) => chat.title));
   });
 
   /// FO-1: a section's menu moves it among its neighbours; the edge one is

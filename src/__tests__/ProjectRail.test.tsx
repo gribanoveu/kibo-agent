@@ -32,6 +32,28 @@ test("approval takes priority over a running chat in the same project", () => {
     activity={{ a: "running", b: "awaitingApproval" }}
     onSelect={() => {}} onNew={() => {}} onHistory={() => {}} onAdd={() => {}} />);
   const button = screen.getByRole("button", { name: "/app/kibo-agent" });
-  expect(button.textContent).toBe("KA");
+  expect(button.querySelector(".project-initials")?.textContent).toBe("KA");
+  expect(button.querySelector(".project-name")?.textContent).toBe("kibo-agent");
   expect(button.querySelector(".project-signal.awaitingApproval")).toBeTruthy();
+});
+
+test("the project menu moves and closes the requested project without selecting it", () => {
+  const calls: string[] = [];
+  render(<ProjectRail projects={projects} activeFolder="/app/kibo-agent" activeChat="a" activity={{}}
+    onSelect={() => calls.push("select")} onNew={() => calls.push("new")}
+    onHistory={() => calls.push("history")} onAdd={() => {}}
+    onMove={(path, direction) => calls.push(path + " " + direction)}
+    onClose={(path) => calls.push("close " + path)} />);
+  const menu = (name: string) => fireEvent.click(screen.getByTitle("Actions for project " + name));
+  const item = (name: RegExp) => screen.getByRole("menuitem", { name }) as HTMLButtonElement;
+  menu("kibo-agent");
+  expect(item(/Move up/).disabled).toBe(true);
+  fireEvent.click(item(/Move down/));
+  menu("new");
+  expect(item(/Move down/).disabled).toBe(true);
+  fireEvent.click(item(/Move up/));
+  menu("server");
+  fireEvent.click(item(/Close project/));
+  expect(calls).toEqual(["/app/kibo-agent 1", "/app/new -1", "close /app/server"]);
+  expect(screen.queryByRole("menu")).toBeNull();
 });

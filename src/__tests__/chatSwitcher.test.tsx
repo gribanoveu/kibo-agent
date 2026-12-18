@@ -1,3 +1,5 @@
+import { usePages } from "../hooks/usePages";
+import { pagesShown } from "../components/pages";
 import { beforeEach, expect, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { ChatSwitcher } from "../components/ChatSwitcher";
@@ -83,4 +85,42 @@ test("switching and renaming preserve tab elements and the user's horizontal scr
   rerender(view("2", chats.map((chat) => chat.id === "2" ? { ...chat, title: "Longer title" } : chat)));
   expect(screen.getByTitle("Longer title")).toBe(button);
   expect(strip.scrollLeft).toBe(32);
+});
+
+function WithTools({ active }: { active: string | null }) {
+  const pageTabs = usePages(false, pagesShown(() => true));
+  return (
+    <>
+      <button onClick={() => pageTabs.openPage("catalog")}>Open catalog</button>
+      <ChatSwitcher mode="agent" column={column} activity={{}} chats={chats} activeChat={active}
+        pageTabs={pageTabs} onSelect={(id) => picked.push(id)} onNew={() => picked.push("new")} />
+    </>
+  );
+}
+
+test("tool tabs share the strip without evicting chats or resetting a draft", () => {
+  localStorage.setItem(key, JSON.stringify(chats.slice(0, 9).map((chat) => chat.id)));
+  render(<WithTools active={null} />);
+  const draft = document.querySelector(".chat-tab.current button")!;
+  fireEvent.click(screen.getByText("Open catalog"));
+  expect(labels()).toHaveLength(11);
+  expect(screen.getByTitle("Catalog").getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(draft);
+  expect(draft.getAttribute("aria-pressed")).toBe("true");
+  expect(picked).toEqual([]);
+  fireEvent.click(screen.getByTitle("Catalog"));
+  fireEvent.click(screen.getByTitle("Close tab Catalog"));
+  expect(labels()).toHaveLength(10);
+  expect(draft.getAttribute("aria-pressed")).toBe("true");
+});
+
+test("dismissing the background chat keeps the tool in front", () => {
+  localStorage.setItem(key, JSON.stringify(["1", "2"]));
+  render(<WithTools active="2" />);
+  fireEvent.click(screen.getByText("Open catalog"));
+  fireEvent.click(screen.getByTitle("Close tab Chat 2"));
+  expect(labels()).toEqual(["Chat 1", "Catalog"]);
+  expect(picked).toEqual([]);
+  fireEvent.click(screen.getByTitle("Close tab Catalog"));
+  expect(picked).toEqual(["1"]);
 });

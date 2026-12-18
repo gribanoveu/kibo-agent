@@ -1,9 +1,10 @@
 /* Keep the project rail independent of the width of the history dialog. */
 .sidebar {
-  flex: 0 0 58px;
+  flex: 0 0 228px;
   min-width: 0;
   position: relative;
   background: var(--bg-box);
+  border-right: var(--gutter) solid var(--border-soft);
   border-radius: var(--radius-panel);
   display: flex;
   flex-direction: column;
@@ -11,23 +12,25 @@
 }
 
 .sidebar-top {
-  position: relative;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  min-height: 0;
+  flex-direction: column;
   gap: 8px;
   padding: 12px 10px 10px;
   overflow-x: clip;
-}
-.window .sidebar-top {
-  flex-wrap: nowrap;
-  min-height: 0;
   overflow-y: auto;
-  scrollbar-width: none;
-  flex-direction: column;
+  scrollbar-width: thin;
+}
+.sidebar-top > * {
+  flex: none;
+}
+.window.compact-sidebar .sidebar {
+  flex-basis: 58px;
+}
+.window.compact-sidebar .sidebar-top {
   align-items: center;
-  gap: 10px;
-  padding: 14px 0 8px;
+  padding: 10px 4px;
+  scrollbar-width: none;
 }
 
 /* The chats' search: the mode's list, narrowed as it is typed. */
@@ -78,7 +81,7 @@
 
 /* The modes: one segment each, on a tray; on the rail, a column of icons. */
 .mode-switch {
-  flex: 0 0 100%;
+  flex: none;
   box-sizing: border-box;
   display: flex;
   gap: 2px;
@@ -92,7 +95,7 @@
   padding: 0;
   background: none;
 }
-.window .mode-switch {
+.window.compact-sidebar .mode-switch {
   flex: none;
   flex-direction: column;
   align-items: center;
@@ -102,14 +105,14 @@
 /* The folded rail keeps the tray as a vertical switch: the same raised segment
    on the same tray as the open one, turned upright. Without the tray the raised
    segment read as a lone floating chip on the sidebar, not as one of a choice. */
-.window .mode-switch:not(.sidebar-pages) {
+.window.compact-sidebar .mode-switch:not(.sidebar-pages) {
   gap: 2px;
   padding: 3px;
   background: var(--bg-panel-soft);
   border-radius: var(--radius-md);
 }
 /* At icon size the chosen mode says itself in the accent, not in a half tint. */
-.window .mode-switch:not(.sidebar-pages) .mode-opt.active svg {
+.window.compact-sidebar .mode-switch:not(.sidebar-pages) .mode-opt.active svg {
   color: var(--accent);
 }
 .mode-opt {
@@ -181,75 +184,6 @@
 .sidebar-pages .mode-opt.active svg {
   color: var(--accent);
 }
-/* A group of pages: a head that folds, its pages indented under it. */
-.sidebar-pages-group,
-.sidebar-pages-children {
-  display: flex;
-  flex-direction: column;
-  /* The same 2px the tray puts between its own rows. */
-  gap: 2px;
-}
-/* The author display rule would beat the UA's [hidden]; shut means shut. */
-.sidebar-pages-children[hidden] {
-  display: none;
-}
-.sidebar-pages-group-chev {
-  margin-left: auto;
-  transition: transform 0.15s;
-}
-.sidebar-pages-group-chev.open {
-  transform: rotate(90deg);
-}
-/* Tree guides under the head's icon: a vertical at the icon's centre
-   (8px padding + half of 15px), a rounded corner into each row at its
-   middle. The page icons stay at 32px: 8px padding + 15px icon + 9px gap.
-   The guides reach past the row's own box (into the 2px gaps), so they
-   must not take clicks meant for the head or the neighbour. */
-.sidebar-pages-children .mode-opt {
-  position: relative;
-  padding-left: 32px;
-}
-.sidebar-pages-children .mode-opt::before {
-  content: "";
-  position: absolute;
-  left: 15px;
-  top: -2px;
-  height: calc(50% + 2px);
-  width: 10px;
-  border-left: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  border-bottom-left-radius: 4px;
-  pointer-events: none;
-}
-/* The first row's line starts right under the head's icon: the head's
-   spare half-height ((32 - 15) / 2) plus the 2px gap. */
-.sidebar-pages-children .mode-opt:first-child::before {
-  top: -10px;
-  height: calc(50% + 10px);
-}
-/* All but the last carry the vertical on to the next row. */
-.sidebar-pages-children .mode-opt:not(:last-child)::after {
-  content: "";
-  position: absolute;
-  left: 15px;
-  top: 50%;
-  bottom: -2px;
-  border-left: 1px solid var(--border);
-  pointer-events: none;
-}
-/* On the rail the pages stand as plain icons: no head, no guides. */
-.window .sidebar-pages-children .mode-opt::before,
-.window .sidebar-pages-children .mode-opt::after {
-  content: none;
-}
-/* On the rail there are no words to fold: the head goes and the pages stand
-   as icons, shut or not — a folded group must not swallow them. */
-.window .mode-switch .sidebar-pages-group-head {
-  display: none;
-}
-.window .sidebar-pages-children[hidden] {
-  display: flex;
-}
 .mode-tile {
   flex: none;
   display: grid;
@@ -258,7 +192,7 @@
   color: var(--text-dim);
 }
 .sidebar-pages-head {
-  flex: 0 0 100%;
+  flex: none;
   box-sizing: border-box;
   /* The heading alone parts the pages from the modes: a rule as well would
      cut the block in two. */
@@ -271,7 +205,7 @@
   text-transform: uppercase;
 }
 /* On the rail, with no words to show, the heading is a line between the two groups. */
-.window .sidebar-pages-head {
+.window.compact-sidebar .sidebar-pages-head {
   flex: none;
   width: 28px;
   height: 0;
@@ -280,14 +214,16 @@
   border-top: 1px solid var(--border-soft);
   overflow: hidden;
 }
-.window .mode-switch .mode-opt {
+.window.compact-sidebar .mode-switch .mode-opt,
+.window.compact-sidebar .history-trigger {
   flex: none;
   width: var(--control);
   height: var(--control);
   padding: 0;
   justify-content: center;
 }
-.window .mode-opt .mode-label {
+.window.compact-sidebar .mode-label,
+.window.compact-sidebar .history-trigger :is(span, kbd) {
   display: none;
 }
 
@@ -391,24 +327,6 @@
   font-weight: 500;
 }
 
-/* The rest of a folder's long list, behind "Show all". */
-.chat-show-all {
-  width: 100%;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: none;
-  color: var(--text-faint);
-  font: inherit;
-  font-size: var(--fs-sm);
-  text-align: left;
-  cursor: pointer;
-}
-.chat-show-all:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
 /* A row is the chat and its ⋮, which shows on hover or while its menu is open. */
 .chat-row {
   position: relative;
@@ -462,8 +380,8 @@
    places below stay the list's secondary colour. No surface and no card — a set
    is a stretch of the list, not a box laid over it, and the space between two
    of them is the whole of the separation. */
-.chat-folder {
-  margin: 2px 0 8px;
+.chat-folder + .chat-folder {
+  margin-top: 8px;
 }
 /* The head is a row of the block, not a day sticking over the list. */
 .chat-folder .chat-day {
@@ -485,7 +403,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 4px 4px 4px 0;
+  padding: 0 4px 0 0;
 }
 /* The same ⋮ the chat rows wear: same size, same right edge, the dots land
    on the same line down the column. */
@@ -574,6 +492,10 @@
 /* An open folder's section (F-8.6): its name, a new chat in it, its ⋮. */
 .chat-section + .chat-section {
   margin-top: 10px;
+}
+.chat-folder:has(.chat-folder-toggle[aria-expanded="false"]) + .chat-folder,
+.chat-section:has(.chat-workspace-toggle[aria-expanded="false"]) + .chat-section {
+  margin-top: 4px;
 }
 .chat-workspace-head {
   display: flex;
@@ -729,7 +651,7 @@
   padding: 4px 10px;
   position: relative;
 }
-.window .sidebar-bottom {
+.window.compact-sidebar .sidebar-bottom {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -740,7 +662,7 @@
   position: relative;
   width: 100%;
 }
-.window .user-wrap {
+.window.compact-sidebar .user-wrap {
   width: auto;
 }
 .user {
@@ -779,14 +701,14 @@
   text-align: left;
 }
 /* Collapsed rail: the avatar button becomes a square icon like the ones above it. */
-.window .user {
+.window.compact-sidebar .user {
   width: var(--control);
   padding: 0;
   gap: 0;
   justify-content: center;
 }
-.window .user .meta,
-.window .user .chev {
+.window.compact-sidebar .user .meta,
+.window.compact-sidebar .user .chev {
   display: none;
 }
 .user .chev {
@@ -809,7 +731,7 @@
   box-shadow: var(--shadow-popover);
   z-index: 20;
 }
-.window .user-menu {
+.window.compact-sidebar .user-menu {
   left: calc(100% + 8px);
   right: auto;
   bottom: 0;
@@ -982,11 +904,26 @@
   background: var(--accent);
 }
 
-.history-trigger {
-  flex: none;
-  width: var(--control);
+.sidebar .history-trigger {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 9px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: var(--fs-md);
+  width: 100%;
   height: var(--control);
   border-radius: var(--radius-sm);
+}
+.history-trigger kbd {
+  margin-left: auto;
+  padding: 2px 5px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-xs);
+  color: var(--text-faint);
+  font: var(--fs-xs) var(--font-ui);
+  white-space: nowrap;
 }
 .history-trigger[aria-expanded="true"] {
   background: var(--bg-active);

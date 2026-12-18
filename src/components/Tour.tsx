@@ -44,9 +44,12 @@ export function Tour({
   // handler is a new function on every render.
   const open = useRef(onOpen);
   open.current = onOpen;
-  useEffect(() => {
+  useLayoutEffect(() => {
     open.current?.(step.opens ?? null);
   }, [step.opens]);
+
+  // Escape and the close button can end the tour on the catalog step.
+  useEffect(() => () => open.current?.(null), []);
 
   // Escape leaves — read here rather than through the shortcuts of the window,
   // which are held: this one is the way out of the tour.
@@ -77,9 +80,12 @@ export function Tour({
         // gets a moment for it to arrive, and a few more in case it is slow.
         setRing(null);
         setSpot(placeCentred(size, viewport));
-        if (!found && waited < 10) {
+        if (waited < 10 && !retry) {
           waited += 1;
-          retry = setTimeout(measure, 120);
+          retry = setTimeout(() => {
+            retry = null;
+            measure();
+          }, 120);
         }
         return;
       }
@@ -87,6 +93,8 @@ export function Tour({
       setSpot(placeCard({ top: found.top, left: found.left, width: found.width, height: found.height }, size, viewport));
     };
     measure();
+    // Closing the catalog moves the + button without changing its size.
+    const frame = requestAnimationFrame(measure);
     window.addEventListener("resize", measure);
     // Captured, so a pane scrolled inside the window moves the ring too.
     window.addEventListener("scroll", measure, true);
@@ -100,6 +108,7 @@ export function Tour({
     // a place measured for the old one can end up over what it points at.
     observer?.observe(card.current as Element);
     return () => {
+      cancelAnimationFrame(frame);
       if (retry) clearTimeout(retry);
       observer?.disconnect();
       window.removeEventListener("resize", measure);

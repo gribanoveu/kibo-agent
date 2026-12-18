@@ -69,6 +69,12 @@ export const TOUR_STEPS: TourStep[] = [
     bodyKey: "ui.tour.model.body",
   },
   {
+    id: "history",
+    target: '[data-tour="history"]',
+    titleKey: "ui.tour.history.title",
+    bodyKey: "ui.tour.history.body",
+  },
+  {
     id: "catalog",
     target: '[data-tour="catalog-tab"]',
     titleKey: "ui.tour.catalog.title",

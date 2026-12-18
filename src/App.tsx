@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Activity, Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Sidebar } from "./components/Sidebar";
 import { ChatPanel } from "./components/ChatPanel";
 import { UpdateNotice } from "./components/UpdateNotice";
@@ -34,7 +34,7 @@ import { useChatRouting } from "./hooks/useChatRouting";
 import { useComposerCommands } from "./hooks/useComposerCommands";
 import { ChatSwitcher } from "./components/ChatSwitcher";
 import { Toast } from "./components/Toast";
-import { History, SquarePen } from "lucide-react";
+import { History, PanelLeft } from "lucide-react";
 import { Titlebar } from "./components/Titlebar";
 import { shortcutText } from "./lib/shortcuts";
 import { useAgentTurn } from "./hooks/useAgentTurn";
@@ -111,11 +111,15 @@ export default function App() {
   const agentMode = mode === "agent";
   // Files left, the file in the middle, the chat right: for reading and writing documents.
   const [ideLayout, setIdeLayout] = useStoredState("atlas-ide-layout", false, isBoolean);
-  const ide = agentMode && ideLayout;
+  // The tour points at the sidebar. Temporarily show it even when a
+  // previous launch left the IDE layout selected.
+  const [tourOpen, setTourOpen] = useState(false);
+  const ide = agentMode && ideLayout && !tourOpen;
   // A sidebar page in the chat's place; picking a mode or a chat leaves it.
   const features = useFeatures();
   const pages = pagesShown(features.isOn);
-  const { onPage, pageItem, keptPages, openPage, leavePage } = usePages(ide, pages);
+  const pageTabs = usePages(ide, pages);
+  const { onPage, pageItem, openPages, openPage, leavePage } = pageTabs;
   // Before Chat mode: a new chat starts at the kubeconfig picked last.
   const kube = useKubeconfigs();
   const llm = useLlmSettings();
@@ -130,8 +134,6 @@ export default function App() {
   useEffect(() => {
     if (onboarding.open) setMode("agent");
   }, [onboarding.open, setMode]);
-  // The window itself shown a step at a time, once, when the first run offers it.
-  const [tourOpen, setTourOpen] = useState(false);
   // Each provider's own model pin, auto resolved: the cache-miss hint compares
   // the model a turn actually sends, not the chip's display label.
   const providerModels = Object.fromEntries((llm.settings?.providers ?? []).map((p) => [p.id, p.model ?? llm.served[p.id]?.[0] ?? null]));
@@ -212,9 +214,9 @@ export default function App() {
   const previewShown = !agentMode && !onPage && prototypePreview.open && plain.chatId !== null;
   const viewerOpen = (agentMode && !onPage && viewer.active !== null) || previewShown;
   // The layout: what fits the window, what is shown, and the panes' own keys.
-  const { historyOpen, tab, topHidden, bottomShown, planSheet, dockShown, docks, setDocks, openTab, toggleIde, toggleHistory, shown, setHistoryOpen, hideAside, closeBottom } = useDocks({
+  const { compactSidebar, toggleCompact, historyOpen, tab, topHidden, bottomShown, planSheet, closePlan, dockShown, docks, setDocks, openTab, toggleIde, toggleHistory, shown, setHistoryOpen, hideAside, closeBottom } = useDocks({
     agentMode,
-    ideLayout,
+    ideLayout: ideLayout && !tourOpen,
     setIdeLayout,
     page: onPage,
     panes: PANES,
@@ -399,10 +401,8 @@ export default function App() {
       ? t("ui.chat.branch_locked")
       : undefined;
   const unstarted = agent.turn.blocks.length === 0 && agent.turn.status !== "running";
-  // Either mode's chat before its first message: the empty screen and the box
-  // are drawn as one group, centred (App.css, `.chat-new`), over a backdrop
-  // that answers the pointer.
-  const startScreen = agentMode ? unstarted : plain.turn.blocks.length === 0 && plain.turn.status !== "running";
+  // In the IDE the composer stays at the bottom even before the first turn.
+  const startScreen = agentMode ? unstarted && !ide : plain.turn.blocks.length === 0 && plain.turn.status !== "running";
   // A chat that has not started is where the cursor goes at once: the box is
   // the screen's one control, as Chat mode's own box does on mount.
   useEffect(() => {
@@ -611,11 +611,11 @@ export default function App() {
             end={<ProviderBalance providerId={models.current?.providerId ?? null} running={agent.turn.status === "running"} />}
             // Today's spend, the week's, and the run of days, under the card —
             // once anything has been counted, and only before the chat starts.
-            below={unstarted && workspace.path ? <UsageGlance /> : null}
+            below={startScreen && workspace.path ? <UsageGlance /> : null}
             index={workspace.path ? index : null}
             placeholder={unstarted ? t("ui.composer.placeholder.agent") : undefined}
             onSend={(text, images) => send(text, undefined, images)}
-            stacked={!unstarted}
+            stacked={!startScreen}
             imagesEnabled={imagesEnabled}
             onQueue={agent.queue}
             queued={agent.queued}
@@ -674,7 +674,7 @@ export default function App() {
           {agentShown && agentShown.chatId === agent.chatId && (
             <AgentSheet chatId={agent.chatId} run={agentShown.run} onClose={closeAgent} onOpenFile={workspace.path ? openFileLink : undefined} />
           )}
-          {planSheet && <PlanSheet plan={panes.plan} onClose={hideAside} />}
+          {planSheet && <PlanSheet plan={panes.plan} onClose={closePlan} />}
           {ruleShown && <RuleSheet rule={ruleShown} onClose={() => setRuleShown(null)} onOpenFile={workspace.path ? openFileLink : undefined} />}
           {skillShown && <SkillSheet skill={skillShown} workspace={workspace.path} onClose={() => setSkillShown(null)} />}
         </>
@@ -777,7 +777,7 @@ export default function App() {
 
   return (
     <div
-      className={`window${nativeFrame ? " native-frame" : ""}${windowsFrame ? " windows-frame" : ""}${dockShown ? "" : " aside-hidden"}${ide ? " ide" : ""}${onPage ? " on-page" : ""}${previewShown && prototypePreview.expanded ? " preview-expanded" : ""}`}
+      className={`window${compactSidebar ? " compact-sidebar" : ""}${nativeFrame ? " native-frame" : ""}${windowsFrame ? " windows-frame" : ""}${dockShown ? "" : " aside-hidden"}${ide ? " ide" : ""}${onPage ? " on-page" : ""}${previewShown && prototypePreview.expanded ? " preview-expanded" : ""}`}
       style={
         {
           "--aside-width": `${panels.widths.aside}px`,
@@ -794,34 +794,33 @@ export default function App() {
         // found already open when it closes.
         held={onboarding.open}
         slot={setHeadSlot}
-        tabs={!onPage && (
+        tabs={
           <ChatSwitcher
+            pageTabs={ide ? undefined : pageTabs}
             key={mode}
             mode={mode}
             chats={agentMode ? everyChat : plain.chats}
-            column={chatColumn}
+            column={ide ? undefined : chatColumn}
             activeChat={agentMode ? agent.chatId : plain.chatId}
             activity={agentMode ? agent.chatActivity : plain.chatActivity}
             onSelect={selectChat}
             onNew={newChat}
           />
-        )}
+        }
         leading={
           ide ? (
             <button type="button" className="iconbtn" title={t("ui.shell.history_hint", { keys: shortcutText("sidebar") })}
               aria-expanded={historyOpen} onClick={toggleHistory}>
               <History size={15} />
             </button>
-          ) : onPage && (
-            <button type="button" className="iconbtn" title={t("ui.chat.new.shortcut", { keys: shortcutText("newChat") })}
-              aria-label={t("ui.chat.new")} data-tour="new-chat" onClick={newChat}>
-              <SquarePen size={15} />
+          ) : toggleCompact && (
+            <button type="button" className="iconbtn" title={t(compactSidebar ? "ui.shell.expand_nav" : "ui.shell.compact_nav")}
+              aria-expanded={!compactSidebar} onClick={toggleCompact}>
+              <PanelLeft size={15} />
             </button>
           )
         }
-      >
-        {onPage && t(onPage.label)}
-      </Titlebar>
+      />
 
       <div className={`body${onboarding.open ? " onboarding-open" : ""}`}>
         <Sidebar
@@ -878,14 +877,17 @@ export default function App() {
           chat={chat}
           pageShown={onPage !== null}
           page={
-            onPage || keptPages.length > 0 ? (
+            openPages.length > 0 ? (
               <Fragment key="page">
-                {keptPages.map((one) => (
+                {openPages.map((one) => (
                   <div key={one.id} className="page-kept" hidden={one !== onPage}>
-                    {renderPage(one)}
+                    {one.keep ? renderPage(one) : (
+                      <Activity mode={one === onPage ? "visible" : "hidden"}>
+                        {renderPage(one)}
+                      </Activity>
+                    )}
                   </div>
                 ))}
-                {onPage && !keptPages.includes(onPage) && renderPage(onPage)}
               </Fragment>
             ) : null
           }
@@ -908,7 +910,10 @@ export default function App() {
         {tourOpen && (
           <Tour
             onDone={() => setTourOpen(false)}
-            onOpen={(id) => (id === "catalog" ? openPage("catalog") : leavePage())}
+            onOpen={(id) => {
+              if (id === "catalog") openPage("catalog");
+              else if (onPage?.id === "catalog") pageTabs.closePage("catalog");
+            }}
           />
         )}
       </div>

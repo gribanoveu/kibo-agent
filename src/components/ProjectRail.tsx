@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { FolderPlus } from "lucide-react";
+import { ProjectMenu } from "./ProjectMenu";
 import { t } from "../lib/i18n";
 import type { ChatSummary } from "../lib/savedChats";
 import type { ChatActivity } from "../types";
@@ -14,15 +15,16 @@ type Props = {
   onNew: (path: string) => void;
   onHistory: (path: string) => void;
   onAdd: () => void;
+  onMove?: (path: string, direction: -1 | 1) => void;
+  onClose?: (path: string) => void;
 };
 
-function initials(path: string) {
-  const name = path.split(/[\\/]/).filter(Boolean).pop() || path;
+function initials(name: string) {
   const words = name.split(/[\s._-]+/).filter(Boolean);
   return (words.length > 1 ? words[0][0] + words[words.length - 1][0] : name.slice(0, 2)).toUpperCase();
 }
 
-export function ProjectRail({ projects, activeFolder, activeChat, activity, onSelect, onNew, onHistory, onAdd }: Props) {
+export function ProjectRail({ projects, activeFolder, activeChat, activity, onSelect, onNew, onHistory, onAdd, onMove, onClose }: Props) {
   // A workspace can become active before its chat has loaded. Only remember
   // a selection once the chat belongs to this project.
   const last = useRef(new Map<string, string>());
@@ -34,8 +36,10 @@ export function ProjectRail({ projects, activeFolder, activeChat, activity, onSe
 
   return (
     <div className="project-rail" role="group" aria-label={t("ui.shell.projects")}>
-      {projects.map(({ path, chats }) => {
+      <span className="project-rail-heading">{t("ui.shell.projects")}</span>
+      {projects.map(({ path, chats }, index) => {
         if (!path) return null;
+        const name = path.split(/[\\/]/).filter(Boolean).pop() || path;
         const current = path === activeFolder;
         const statuses = chats.map((chat) => activity[chat.id]);
         const status = statuses.includes("awaitingApproval") ? "awaitingApproval"
@@ -50,16 +54,28 @@ export function ProjectRail({ projects, activeFolder, activeChat, activity, onSe
           else onNew(path);
         };
         return (
-          <button type="button" className="project-tile" key={path} aria-pressed={current}
-            title={hint ? `${path} · ${hint}` : path} aria-label={path} onClick={open}>
-            {initials(path)}
-            {status && <span className={`project-signal ${status}`} role="img" aria-label={hint} />}
-          </button>
+          <div className="project-row" key={path}>
+            <button type="button" className="project-tile" aria-pressed={current}
+              title={hint ? `${path} · ${hint}` : path} aria-label={path} onClick={open}>
+              <span className="project-initials">{initials(name)}</span>
+              <span className="project-name">{name}</span>
+              {status && <span className={`project-signal ${status}`} role="img" aria-label={hint} />}
+            </button>
+            {onClose && (
+              <ProjectMenu
+                projectName={name}
+                onMoveUp={onMove && index > 0 ? () => onMove(path, -1) : undefined}
+                onMoveDown={onMove && index < projects.length - 1 ? () => onMove(path, 1) : undefined}
+                onClose={() => onClose(path)}
+              />
+            )}
+          </div>
         );
       })}
       <button type="button" className="project-tile add" title={t("ui.dialog.open_folder")}
         aria-label={t("ui.dialog.open_folder")} onClick={onAdd}>
         <FolderPlus size={16} />
+        <span className="project-name">{t("ui.dialog.open_folder")}</span>
       </button>
     </div>
   );

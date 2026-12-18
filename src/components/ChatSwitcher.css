@@ -78,7 +78,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.chat-tab-select svg {
+.page-tab-icon {
+  display: flex;
+  flex: none;
+  margin-right: 6px;
+}
+.chat-tab-select > svg {
   position: absolute;
   right: 7px;
   pointer-events: none;
@@ -90,11 +95,11 @@
   height: 20px;
   border-radius: var(--radius-xs);
 }
-.chat-tab:has(.chat-tab-select svg):not(:hover, :has(.chat-tab-close:focus-visible)) .chat-tab-close {
+.chat-tab:has(.chat-tab-select > svg):not(:hover, :has(.chat-tab-close:focus-visible)) .chat-tab-close {
   opacity: 0;
   pointer-events: none;
 }
-.chat-tab:is(:hover, :has(.chat-tab-close:focus-visible)):has(.chat-tab-close) .chat-tab-select svg {
+.chat-tab:is(:hover, :has(.chat-tab-close:focus-visible)):has(.chat-tab-close) .chat-tab-select > svg {
   opacity: 0;
 }
 @media (hover: hover) {
@@ -117,7 +122,7 @@
   .chat-tab, .chat-tab-new {
     transition: background-color 140ms ease-out, color 120ms ease-out;
   }
-  .chat-tab-close, .chat-tab-select svg {
+  .chat-tab-close, .chat-tab-select > svg {
     transition: opacity 100ms ease-out;
   }
 }

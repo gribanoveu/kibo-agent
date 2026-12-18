@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, type CSSProperties, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { CircleCheck, Loader2, MessageCircleQuestion, Plus, X } from "lucide-react";
+import type { usePages } from "../hooks/usePages";
 import { useStoredState } from "../hooks/useStoredState";
 import { t, useT } from "../lib/i18n";
 import type { ChatSummary } from "../lib/savedChats";
@@ -13,9 +14,11 @@ const isIds = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((id) => typeof id === "string" && id !== NEW);
 
 type Props = {
+  pageTabs?: ReturnType<typeof usePages>;
   mode: AppMode;
   chats: ChatSummary[];
-  column: RefObject<HTMLElement | null>;
+  /** Omit in IDE mode to use the whole free title bar. */
+  column?: RefObject<HTMLElement | null>;
   activeChat: string | null;
   activity: Record<string, ChatActivity>;
   onSelect: (id: string) => void;
@@ -37,17 +40,21 @@ function ChatIcon({ status }: { status?: ChatActivity }) {
 
 // The sidebar, viewer and docks can all resize independently. Fit the strip
 // inside both the actual chat column and the title bar's free space.
-function useChatBounds(column: Props["column"]) {
+function useChatBounds(column: Props["column"], page?: string) {
   const bar = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const chat = column.current;
+  useLayoutEffect(() => {
+    if (!column) return;
+    const chat = (page && column.current?.parentElement?.querySelector(".page-kept:not([hidden]) > .page")) || column.current;
     const host = bar.current;
     if (!chat || !host) return;
     const fit = () => {
       const area = host.getBoundingClientRect();
       const bounds = chat.getBoundingClientRect();
-      const width = Math.min(area.width, bounds.width);
-      const left = Math.max(0, Math.min(bounds.left - area.left, area.width - width));
+      // The agent's extra window controls consume space at the right only.
+      const end = Math.min(area.right, bounds.right);
+      const start = Math.max(area.left, Math.min(bounds.left, end - 164));
+      const left = start - area.left;
+      const width = Math.max(0, end - start);
       host.style.setProperty("--tabs-left", left + "px");
       host.style.setProperty("--tabs-width", width + "px");
     };
@@ -55,8 +62,12 @@ function useChatBounds(column: Props["column"]) {
     const observer = new ResizeObserver(fit);
     observer.observe(host);
     observer.observe(chat);
-    return () => observer.disconnect();
-  }, [column]);
+    return () => {
+      observer.disconnect();
+      host.style.removeProperty("--tabs-left");
+      host.style.removeProperty("--tabs-width");
+    };
+  }, [column, page]);
   return bar;
 }
 
@@ -67,9 +78,12 @@ function visit(ids: string[], active: string) {
   return next.slice(-LIMIT);
 }
 
-export function ChatSwitcher({ mode, chats, column, activeChat, activity, onSelect, onNew }: Props) {
+export function ChatSwitcher({ pageTabs, mode, chats, column, activeChat, activity, onSelect, onNew }: Props) {
   useT();
-  const bar = useChatBounds(column);
+  const page = pageTabs?.onPage;
+  const bar = useChatBounds(column, page?.id);
+  // Dismissing the chat underneath a tool must not change its project.
+  const [dismissed, setDismissed] = useState<string | null>(null);
   const [ids, setIds] = useStoredState<string[]>(`kibo-chat-tabs-${mode}`, [], isIds);
   const order = useRef(ids);
   const selected = useRef<HTMLDivElement>(null);
@@ -78,17 +92,23 @@ export function ChatSwitcher({ mode, chats, column, activeChat, activity, onSele
   const recent = visit(ids, active).filter((id) => id === active || titles.has(id));
   // A single unsaved draft borrows a slot until it gets a saved chat id.
   if (!active) recent.push(NEW);
-  const visible = recent.slice(-LIMIT);
+  const hidden = !!page && dismissed === active;
+  const visible = recent.filter((id) => !hidden || id !== active).slice(-LIMIT);
   const tabs = order.current.filter((id) => visible.includes(id));
-  if (!tabs.includes(active)) tabs.push(active);
+  if (!hidden && !tabs.includes(active)) tabs.push(active);
   for (const id of visible) if (!tabs.includes(id)) tabs.push(id);
 
   useLayoutEffect(() => {
     order.current = tabs;
   });
   useLayoutEffect(() => {
-    setIds((old) => visit(old, active));
-  }, [active, setIds]);
+    if (!page) {
+      setDismissed(null);
+      setIds((old) => visit(old, active));
+    }
+  }, [active, page, setIds]);
+
+  const count = tabs.length + (pageTabs?.openPages.length ?? 0);
 
   useLayoutEffect(() => {
     const tab = selected.current;
@@ -116,11 +136,16 @@ export function ChatSwitcher({ mode, chats, column, activeChat, activity, onSele
     });
     observer.observe(strip);
     return () => observer.disconnect();
-  }, [active, tabs.length]);
+  }, [active, page?.id, count]);
 
   function close(id: string) {
     setIds((old) => old.filter((one) => one !== id));
     if (id !== active) return;
+    if (page) return setDismissed(id);
+    fallback(id);
+  }
+
+  function fallback(id: string) {
     const next = recent.filter((one) => one !== id).pop();
     if (next) onSelect(next);
     else onNew();
@@ -129,19 +154,19 @@ export function ChatSwitcher({ mode, chats, column, activeChat, activity, onSele
   return (
     <nav ref={bar} className="chat-switcher" aria-label={t("ui.chat.switcher.title")}>
       <div className="chat-tab-row">
-        <div className="chat-tab-strip" style={{ "--tab-count": tabs.length } as CSSProperties} onWheel={(event) => {
+        <div className="chat-tab-strip" style={{ "--tab-count": count } as CSSProperties} onWheel={(event) => {
           if (!event.ctrlKey && !event.deltaX && !event.shiftKey) {
             event.currentTarget.scrollLeft += event.deltaY;
           }
         }}>
           {tabs.map((id) => {
             const title = titles.get(id) || chats.find((chat) => chat.id === id)?.title || t("ui.chat.new");
-            const current = id === active;
+            const current = !page && id === active;
             const closeLabel = t("ui.chat.switcher.close", { title });
             return (
               <div key={id} ref={current ? selected : undefined} className={current ? "chat-tab current" : "chat-tab"}>
                 <button type="button" className="chat-tab-select" title={title} aria-pressed={current}
-                  onClick={() => !current && onSelect(id)}>
+                  onClick={() => id === active ? pageTabs?.leavePage() : onSelect(id)}>
                   <ChatIcon status={activity[id]} />
                   <span>{title}</span>
                 </button>
@@ -151,6 +176,27 @@ export function ChatSwitcher({ mode, chats, column, activeChat, activity, onSele
                     <X size={13} />
                   </button>
                 )}
+              </div>
+            );
+          })}
+          {pageTabs?.openPages.map(({ id, label, icon: Icon }) => {
+            const title = t(label);
+            const current = page?.id === id;
+            const closeLabel = t("ui.chat.switcher.close", { title });
+            return (
+              <div key={`page:${id}`} ref={current ? selected : undefined} className={current ? "chat-tab current" : "chat-tab"}>
+                <button type="button" className="chat-tab-select" title={title} aria-pressed={current}
+                  onClick={() => !current && pageTabs.openPage(id)}>
+                  <span className="page-tab-icon"><Icon size={14} /></span>
+                  <span>{title}</span>
+                </button>
+                <button type="button" className="chat-tab-close" title={closeLabel} aria-label={closeLabel}
+                  onClick={() => {
+                    pageTabs.closePage(id);
+                    if (current && !pageTabs.previousPage && hidden) fallback(active);
+                  }}>
+                  <X size={13} />
+                </button>
               </div>
             );
           })}

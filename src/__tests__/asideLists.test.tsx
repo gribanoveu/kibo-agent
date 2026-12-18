@@ -235,6 +235,20 @@ describe("the side panel", () => {
     expect(screen.getByText("release")).toBeTruthy();
   });
 
+  test("switching IDE sidebar panes keeps the heading hidden and updates the accessible name", () => {
+    const panel = (tab: "files" | "rules" | "skills", ide = true) =>
+      <AsidePanel tab={tab} dock="right" ctx={{ ...ctx(false), ide }} onClose={() => {}} />;
+    const { container, rerender } = render(panel("files"));
+    expect(screen.getByRole("tablist")).toBeTruthy();
+    for (const [tab, name] of [["files", "Files"], ["rules", "Rules"], ["skills", "Skills"]] as const) {
+      rerender(panel(tab));
+      expect(container.querySelector(".aside-head")).toBeNull();
+      expect(screen.getByRole("complementary", { name })).toBeTruthy();
+    }
+    rerender(panel("skills", false));
+    expect(screen.getByTitle("Close panel")).toBeTruthy();
+  });
+
   test("either dock closes from its own heading", () => {
     let closed = 0;
     const { rerender } = render(<AsidePanel tab="files" dock="right" ctx={ctx(true)} onClose={() => closed++} />);

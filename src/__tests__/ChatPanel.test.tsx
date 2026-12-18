@@ -43,6 +43,14 @@ const thread = (n: number, from = 0): Block[] => {
   return out;
 };
 
+test("a new IDE chat keeps the conversation area free of the welcome screen", () => {
+  const { rerender } = render(<ChatPanel turn={emptyTurn()} onDecide={() => {}} ideLayout />);
+  expect(document.querySelector(".thread-empty")).toBeTruthy();
+  expect(document.querySelector(".chat-empty")).toBeNull();
+  rerender(<ChatPanel turn={emptyTurn()} onDecide={() => {}} />);
+  expect(document.querySelector(".chat-empty")).toBeTruthy();
+});
+
 describe("the checklist while the agent works", () => {
   const task = (id: string, title: string, status: "pending" | "inProgress" | "completed") => ({ id, title, status });
   const list = [task("1", "read", "completed"), task("2", "fix the parser", "inProgress"), task("3", "test", "pending")];

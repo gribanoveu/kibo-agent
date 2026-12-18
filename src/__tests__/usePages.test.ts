@@ -25,13 +25,20 @@ describe("the page in the chat's place", () => {
     expect(result.current.pageItem).toBe("m1");
   });
 
-  test("a keep page stays mounted after leaving; an ordinary one does not", () => {
+  test("open tabs keep their order and close back through the visit history", () => {
     const { result } = renderHook(() => usePages(false, shown(["mongodb"])));
     act(() => result.current.openPage("mongodb"));
     act(() => result.current.openPage("catalog"));
-    expect(ids(result.current.keptPages)).toEqual(["mongodb"]);
+    expect(ids(result.current.openPages)).toEqual(["mongodb", "catalog"]);
+    act(() => result.current.openPage("mongodb"));
+    expect(ids(result.current.openPages)).toEqual(["mongodb", "catalog"]);
+    act(() => result.current.closePage("mongodb"));
+    expect(result.current.onPage?.id).toBe("catalog");
+    act(() => result.current.openPage("mongodb"));
+    act(() => result.current.closePage("catalog"));
+    expect(result.current.onPage?.id).toBe("mongodb");
     act(() => result.current.leavePage());
-    expect(ids(result.current.keptPages)).toEqual(["mongodb"]);
+    expect(ids(result.current.openPages)).toEqual(["mongodb"]);
   });
 
   test("a feature turned off drops its kept page; turned on again it waits to be opened", () => {
@@ -40,13 +47,13 @@ describe("the page in the chat's place", () => {
     });
     act(() => result.current.openPage("mongodb"));
     act(() => result.current.leavePage());
-    expect(ids(result.current.keptPages)).toEqual(["mongodb"]);
+    expect(ids(result.current.openPages)).toEqual(["mongodb"]);
     rerender({ on: [] });
-    expect(result.current.keptPages).toEqual([]);
+    expect(result.current.openPages).toEqual([]);
     rerender({ on: ["mongodb"] });
-    expect(result.current.keptPages).toEqual([]);
+    expect(result.current.openPages).toEqual([]);
     act(() => result.current.openPage("mongodb"));
-    expect(ids(result.current.keptPages)).toEqual(["mongodb"]);
+    expect(ids(result.current.openPages)).toEqual(["mongodb"]);
   });
 
   test("a feature's page turned off while open closes", () => {
@@ -74,6 +81,6 @@ describe("the page in the chat's place", () => {
     const { result } = renderHook(() => usePages(true, shown(["mongodb"])));
     act(() => result.current.openPage("mongodb"));
     expect(result.current.onPage).toBeNull();
-    expect(result.current.keptPages).toEqual([]);
+    expect(result.current.openPages).toEqual([]);
   });
 });

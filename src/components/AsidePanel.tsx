@@ -19,6 +19,8 @@ type Props = {
 export function AsidePanel({ tab, dock, ctx, onClose }: Props) {
   useT();
   const pane = PANES.find((p) => p.id === tab);
+  // The IDE moves the right dock to the left, where all panes share the file tree's layout.
+  const ideSidebar = ctx.ide && dock === "right";
   // The pane Overview led to, while it is the one showing: it goes back instead of closing.
   const [ledTo, setLedTo] = useState<AsideTab | null>(null);
   useEffect(() => {
@@ -33,8 +35,8 @@ export function AsidePanel({ tab, dock, ctx, onClose }: Props) {
   };
   return (
     // Keyed by the pane: one taking another's place slides in as an opened one does.
-    <aside key={tab} className={`aside aside-${dock}`}>
-      {!pane?.headless && (
+    <aside key={tab} className={`aside aside-${dock}`} aria-label={ideSidebar && pane ? t(pane.label) : undefined}>
+      {!pane?.headless && !ideSidebar && (
         <div className="aside-head">
           {pane && (
             <h2 className="aside-title">

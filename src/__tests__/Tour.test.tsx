@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Tour } from "../components/Tour";
-import { placeCard, placeCentred } from "../lib/tour";
+import { placeCard, placeCentred, TOUR_STEPS } from "../lib/tour";
 import { IS_MAC } from "../lib/shortcuts";
 import { useShortcuts } from "../hooks/useShortcuts";
 import { applyLanguage } from "../lib/i18n";
@@ -141,7 +141,7 @@ describe("the tour", () => {
     const onDone = mock(() => {});
     render(<Tour onDone={onDone} />);
     // Every step but the last says Next; the last says Done.
-    for (let at = 0; at < 10 && !done(); at += 1) next();
+    for (let at = 0; at < TOUR_STEPS.length && !done(); at += 1) next();
     expect(screen.getByText("A new chat")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(onDone).toHaveBeenCalledTimes(1);
@@ -189,7 +189,7 @@ describe("the tour", () => {
     expect(onOpen.mock.calls[0]).toEqual([null]);
 
     // The row in the sidebar first, then the page it opens.
-    for (let at = 0; at < 10; at += 1) {
+    for (let at = 0; at < TOUR_STEPS.length; at += 1) {
       if (screen.queryByText("The Catalog")) break;
       next();
     }
@@ -201,6 +201,23 @@ describe("the tour", () => {
 
     next();
     expect(screen.getByText("A new chat")).toBeTruthy();
+    expect(onOpen.mock.calls.at(-1)).toEqual([null]);
+  });
+
+  test("the history step points to the sidebar and exiting the catalog releases its tab", () => {
+    anchor("history");
+    const onOpen = mock((_id: string | null) => {});
+    const { container, unmount } = render(<Tour onDone={() => {}} onOpen={onOpen} />);
+    for (const step of TOUR_STEPS) {
+      if (step.id === "history") {
+        expect(screen.getByText("Chat history")).toBeTruthy();
+        expect(container.querySelector(".tour-ring")).toBeTruthy();
+      }
+      if (step.id === "catalog-page") break;
+      next();
+    }
+    expect(onOpen.mock.calls.at(-1)).toEqual(["catalog"]);
+    unmount();
     expect(onOpen.mock.calls.at(-1)).toEqual([null]);
   });
 
@@ -270,7 +287,7 @@ describe("in Russian", () => {
     expect(screen.getByText("Агент и чат")).toBeTruthy();
     expect(screen.getByText(/^Два режима на выбор/)).toBeTruthy();
     // The step it is on does not move: the first, with Back disabled.
-    expect(screen.getByText("1 / 10")).toBeTruthy();
+    expect(screen.getByText(`1 / ${TOUR_STEPS.length}`)).toBeTruthy();
     expect((screen.getByRole("button", { name: "Назад" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByRole("dialog", { name: "Тур: Агент и чат" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Выйти из тура" })).toBeTruthy();

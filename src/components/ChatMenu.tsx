@@ -44,11 +44,13 @@ export function ChatMenu({
   items,
   icon,
   tour,
+  title,
 }: {
   items: ChatMenuItem[];
   icon?: ReactNode;
   /** Names the trigger for the first-run tour, which rings it and lists the panels behind it. */
   tour?: string;
+  title?: string;
 }) {
   const [open, setOpen] = useState(false);
   // The levels drilled into: the last is what the menu shows. Picking from a
@@ -129,7 +131,7 @@ export function ChatMenu({
       <button
         type="button"
         className={`iconbtn chat-menu-button${open ? " on" : ""}`}
-        title={t("ui.chat.more")}
+        title={title ?? t("ui.chat.more")}
         aria-haspopup="menu"
         aria-expanded={open}
         data-tour={tour}
