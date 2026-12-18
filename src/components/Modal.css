@@ -51,6 +51,12 @@
   font-size: var(--fs-lg);
   font-weight: 600;
 }
+/* The title and the ⓘ about the dialog: one run, the close button at the far end. */
+.modal-head-title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
 .modal-close {
   width: var(--control-sm);
   height: var(--control-sm);

@@ -22,14 +22,21 @@ export function McpConfigDialog({
   onClose: () => void;
   onEditJson: () => void;
 }) {
+  const wholeFile = dialog === "json" || dialog === null;
+  // What the format is and where the file lives comes as an ⓘ beside the
+  // title: a sentence the reader wants once and then knows, not a column
+  // beside the box.
   return (
     <Modal
-      title={dialog === "json" || dialog === null ? t("ui.mcp.dialog.file") : dialog.entry ?? t("ui.mcp.dialog.add")}
+      title={wholeFile ? t("ui.mcp.dialog.file") : dialog.entry ?? t("ui.mcp.dialog.add")}
+      titleInfo={
+        wholeFile ? t("ui.mcp.dialog.note", { path: view?.path || t("ui.mcp.dialog.app_dir") }) : undefined
+      }
       wide
       open={dialog !== null}
       onClose={onClose}
     >
-      {dialog !== null && dialog !== "json" ? (
+      {!wholeFile ? (
         <McpInstall
           key={dialog.entry ?? ""}
           name={dialog.entry}
@@ -48,7 +55,6 @@ export function McpConfigDialog({
         error={error}
         onSave={onSave}
         onClose={onClose}
-        note={<>{t("ui.mcp.dialog.note", { path: view?.path || t("ui.mcp.dialog.app_dir") })}</>}
       />
       )}
     </Modal>
