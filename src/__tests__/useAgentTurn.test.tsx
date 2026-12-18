@@ -48,6 +48,7 @@ const drawn = () =>
   });
 
 const { useAgentTurn } = await import("../hooks/useAgentTurn");
+const { useFolderConversation } = await import("../hooks/useFolderConversation");
 
 /** A turn that answers `text`: its history is what was sent, then the answer. */
 const done = (text: string) => (args: Record<string, unknown>) => ({
@@ -3112,5 +3113,47 @@ describe("a chat the agent went on with on its own", () => {
       await result.current.send("and now?", undefined, [picture]);
     });
     expect(back).toEqual([["and now?", [picture]]]);
+  });
+});
+
+describe("switching chat tabs across folders", () => {
+  const record = (id: string) => ({
+    record: { id, title: id, createdAt: 1, updatedAt: 2, messages: [], blocks: [{ id, kind: "user", text: id }], todos: [] },
+  });
+  const target = { path: "/b", id: "b" };
+
+  async function setup() {
+    const frames: (string | null)[] = [];
+    results.chat_load = record("a");
+    const hook = renderHook((path: string) => {
+      const agent = useAgentTurn({ folder: path });
+      useFolderConversation(path, false, undefined, agent, path === "/b" ? target : null);
+      frames.push(agent.chatId);
+      return agent;
+    }, { initialProps: "/a" });
+    await act(async () => { await hook.result.current.open("a"); });
+    frames.length = 0;
+    return { ...hook, frames };
+  }
+
+  test("a slow load keeps the old conversation visible and never renders a new chat", async () => {
+    const h = await setup();
+    let finish!: (data: unknown) => void;
+    results.chat_load = () => new Promise((resolve) => { finish = resolve; });
+    await act(async () => h.rerender("/b"));
+    expect(h.result.current.chatId).toBe("a");
+    expect(h.result.current.switchingFolder).toBe(true);
+    await act(async () => finish(record("b")));
+    expect(h.result.current.chatId).toBe("b");
+    expect(h.frames).not.toContain(null);
+    expect(h.result.current.switchingFolder).toBe(false);
+  });
+
+  test("a failed load leaves an error in the new folder, not the previous folder's chat", async () => {
+    const h = await setup();
+    results.chat_load = new Error("chat unavailable");
+    await act(async () => h.rerender("/b"));
+    expect(h.result.current.chatId).toBeNull();
+    expect(h.result.current.error).toBeTruthy();
   });
 });

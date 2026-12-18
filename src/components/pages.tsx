@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from "react";
-import { AudioLines, Database, FolderOpen, Globe, LayoutGrid, Radio, SquareKanban, Store } from "lucide-react";
+import { AudioLines, Database, FolderOpen, Globe, Radio, SquareKanban, Store } from "lucide-react";
 import { ArtifactsPage } from "./ArtifactsPage";
 import { BoardPage } from "./BoardPage";
 import { CatalogPage } from "./CatalogPage";
@@ -30,14 +30,6 @@ export type PageContext = {
   chats: readonly { id: string }[];
 };
 
-/** A folding menu in the sidebar: several pages of one group stand under its
-    head; a lone page of the group on screen is drawn as a plain row. */
-export const PAGE_GROUPS = {
-  tools: { label: "ui.page.tools", title: "ui.page.tools.title", icon: LayoutGrid },
-} as const satisfies Record<string, { label: MessageKey; title: MessageKey; icon: typeof Store }>;
-
-export type PageGroup = keyof typeof PAGE_GROUPS;
-
 export type PageDef = {
   id: string;
   label: MessageKey;
@@ -49,9 +41,6 @@ export type PageDef = {
   dock: boolean;
   /** The feature it belongs to (`lib/features.ts`): listed only while that is on. */
   feature?: string;
-  /** The sidebar menu it folds under (`PAGE_GROUPS`), with the other pages of
-      the same group beside it; alone on screen it stays a plain row. */
-  group?: PageGroup;
   /** Stays mounted once opened, hidden while away, so the work on it survives a visit elsewhere.
       Pages with subscriptions must suspend them while hidden. */
   keep?: boolean;
@@ -68,11 +57,11 @@ export const PAGES = [
   { id: "catalog", label: "ui.page.catalog", title: "ui.page.catalog.title", icon: Store, dock: false, Component: CatalogPage },
   { id: "board", label: "ui.page.board", title: "ui.page.board.title", icon: SquareKanban, dock: false, feature: "board", Component: BoardPage },
   { id: "meetings", label: "ui.page.meetings", title: "ui.page.meetings.title", icon: AudioLines, dock: false, feature: "meeting-notes", Component: MeetingsPage },
-  { id: "http", label: "ui.page.http", title: "ui.page.http.title", icon: Globe, dock: false, feature: "http-client", group: "tools", Component: HttpPage },
-  { id: "mongodb", label: "ui.page.mongodb", title: "ui.page.mongodb.title", icon: Database, dock: false, feature: "mongodb", group: "tools", keep: true, Component: MongoPage },
-  { id: "kafka", label: "ui.page.kafka", title: "ui.page.kafka.title", icon: Radio, dock: false, feature: "kafka", group: "tools", Component: KafkaPage },
-  { id: "kubernetes", label: "ui.page.kubernetes", title: "ui.page.kubernetes.title", icon: KubernetesIcon, dock: false, feature: "kubernetes", group: "tools", keep: true, Component: KubePage },
-  { id: "artifacts", label: "ui.page.artifacts", title: "ui.page.artifacts.title", icon: FolderOpen, dock: false, group: "tools", Component: ArtifactsPage },
+  { id: "http", label: "ui.page.http", title: "ui.page.http.title", icon: Globe, dock: false, feature: "http-client", Component: HttpPage },
+  { id: "mongodb", label: "ui.page.mongodb", title: "ui.page.mongodb.title", icon: Database, dock: false, feature: "mongodb", keep: true, Component: MongoPage },
+  { id: "kafka", label: "ui.page.kafka", title: "ui.page.kafka.title", icon: Radio, dock: false, feature: "kafka", Component: KafkaPage },
+  { id: "kubernetes", label: "ui.page.kubernetes", title: "ui.page.kubernetes.title", icon: KubernetesIcon, dock: false, feature: "kubernetes", keep: true, Component: KubePage },
+  { id: "artifacts", label: "ui.page.artifacts", title: "ui.page.artifacts.title", icon: FolderOpen, dock: false, Component: ArtifactsPage },
 ] as const satisfies readonly PageDef[];
 
 export type PageId = (typeof PAGES)[number]["id"];

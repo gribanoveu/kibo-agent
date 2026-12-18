@@ -15,8 +15,8 @@ type Props = {
   /** The file as it stands on disk. */
   text: string | undefined;
   error: string | null;
-  /** What the format is and where the file lives. */
-  note: ReactNode;
+  /** What the format is and where the file lives — omitted when the dialog says it beside its title. */
+  note?: ReactNode;
   /**
    * Joins a pasted snippet to the file, or `null` for text that is not one —
    * which is then pasted as it is.
@@ -83,7 +83,7 @@ export function ConfigFileEditor({ label, text, error, note, merge, onSave, onCl
   };
 
   return (
-    <div className="config-file">
+    <div className={`config-file${note ? "" : " no-side"}`}>
       <div className="config-file-main">
         <textarea
           className="config-file-text"
@@ -112,9 +112,11 @@ export function ConfigFileEditor({ label, text, error, note, merge, onSave, onCl
         {error && <p className="modal-note config-file-error">{error}</p>}
       </div>
 
-      <aside className="config-file-side">
-        <p className="modal-note">{note}</p>
-      </aside>
+      {note && (
+        <aside className="config-file-side">
+          <p className="modal-note">{note}</p>
+        </aside>
+      )}
 
       <div className="config-file-actions">
         <button

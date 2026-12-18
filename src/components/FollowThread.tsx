@@ -1,4 +1,4 @@
-import { Component, useEffect, useRef, type ReactNode } from "react";
+import { Component, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useFollowBottom, type FollowBottom } from "../hooks/useFollowBottom";
 import { ScrollToBottomButton } from "./ScrollToBottomButton";
 
@@ -57,7 +57,7 @@ export function FollowThread({
   const follow = useFollowBottom(queueList);
   const { scrollRef, scrollToBottom } = follow;
   const seen = useRef<{ open: string | null; sendRevision: number } | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const previous = seen.current;
     seen.current = { open, sendRevision };
     if (!previous || previous.open !== open) scrollToBottom(true);

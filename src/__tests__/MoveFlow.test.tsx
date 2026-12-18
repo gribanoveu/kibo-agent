@@ -55,7 +55,7 @@ function Harness({ agentMode }: { agentMode: boolean }) {
   const chatGroups = useChatGroups(agentMode ? "projects" : "chat");
   const [, setToast] = useState<string | null>(null);
   return (
-    <Sidebar
+    <Sidebar historyOpen onHistory={() => {}}
       mode="agent"
       onMode={() => {}}
       pages={PAGES}

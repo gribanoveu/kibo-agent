@@ -20,7 +20,8 @@ use crate::domain::git_branches::{
     AGENT_WORKTREE_BRANCH_PREFIX, WORKTREE_BRANCH_PREFIX,
 };
 
-/// Local branches, then the remote ones with no local branch of that name.
+/// Local branches — `main` and `master` first, wherever their names fall in
+/// the alphabet — then the remote ones with no local branch of that name.
 pub fn list(root: &Path) -> Result<Vec<BranchRef>, GitBranchError> {
     let repo = open(root)?;
     let names = |kind| -> Result<Vec<String>, GitBranchError> {
@@ -38,7 +39,14 @@ pub fn list(root: &Path) -> Result<Vec<BranchRef>, GitBranchError> {
         names.sort();
         Ok(names)
     };
-    let local = names(BranchType::Local)?;
+    let mut local = names(BranchType::Local)?;
+    // The branch a new chat usually starts on leads the list. A stable sort,
+    // so the rest keep the alphabetical order `names` gave them.
+    local.sort_by_key(|name| match name.as_str() {
+        "main" => 0,
+        "master" => 1,
+        _ => 2,
+    });
     let remote = names(BranchType::Remote)?
         .into_iter()
         .filter(|name| !local.iter().any(|mine| Some(mine.as_str()) == local_name(name)));
@@ -485,6 +493,30 @@ mod tests {
         // A remote branch with a local one of its name is that local branch.
         assert_eq!(checkout(&dir, "origin/main").unwrap(), CheckoutOutcome::Switched);
         assert_eq!(head(&dir), "main");
+    }
+
+    #[test]
+    fn main_and_master_lead_the_list_and_the_rest_stay_alphabetical() {
+        let (dir, repo) = two_branches("branches-first");
+        let main = repo.refname_to_id("refs/heads/main").unwrap();
+        for name in ["agent/tool", "docs/setup", "zzz"] {
+            repo.branch(name, &repo.find_commit(main).unwrap(), false).unwrap();
+        }
+        let names: Vec<String> = list(&dir).unwrap().into_iter().map(|b| b.name).collect();
+        assert_eq!(names, ["main", "agent/tool", "docs/setup", "other", "zzz"]);
+
+        // A repository on `master` puts it first, as `main` is put.
+        let dir = temp_dir("branches-master-first");
+        let repo = Repository::init(&dir).unwrap();
+        let mut config = repo.config().unwrap();
+        config.set_str("user.name", "Test").unwrap();
+        config.set_str("user.email", "test@example.com").unwrap();
+        let head = commit(&repo, "refs/heads/master", None, &[("a.txt", "a\n")]);
+        for name in ["alpha", "zzz"] {
+            repo.branch(name, &repo.find_commit(head).unwrap(), false).unwrap();
+        }
+        let names: Vec<String> = list(&dir).unwrap().into_iter().map(|b| b.name).collect();
+        assert_eq!(names, ["master", "alpha", "zzz"]);
     }
 
     #[test]

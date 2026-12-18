@@ -15,6 +15,8 @@ const key = (code: string, mods: Partial<Record<"metaKey" | "ctrlKey" | "shiftKe
 
 describe("a shortcut", () => {
   test("is ⌘ on a Mac and Ctrl elsewhere", () => {
+    expect(matches(key("KeyK", { metaKey: true }), "sidebar", true)).toBe(true);
+    expect(matches(key("KeyK", { ctrlKey: true }), "sidebar", false)).toBe(true);
     expect(matches(key("KeyB", { metaKey: true }), "sidebar", true)).toBe(true);
     expect(matches(key("KeyB", { ctrlKey: true }), "sidebar", true)).toBe(false);
     expect(matches(key("KeyB", { ctrlKey: true }), "sidebar", false)).toBe(true);

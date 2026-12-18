@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { appVersion, openExternal } from "../lib/window";
 import {
   AppWindow,
-  ArrowDown,
-  ArrowUp,
   Archive,
   ArchiveRestore,
   ChevronRight,
@@ -11,6 +9,7 @@ import {
   CodeXml,
   FolderInput,
   GitBranch,
+  History,
   Globe,
   Info,
   Inbox,
@@ -35,14 +34,16 @@ import {
   Trash2,
 } from "lucide-react";
 import { ChangingText } from "./ChangingText";
+import { ProjectRail } from "./ProjectRail";
+import { ProjectMenu } from "./ProjectMenu";
 import { ChatMenu } from "./ChatMenu";
 import { Dropdown } from "./Dropdown";
-import { PAGE_GROUPS, type PAGES, type PageDef, type PageGroup, type PageId } from "./pages";
+import type { PAGES, PageId } from "./pages";
 import { Modal } from "./Modal";
 import { useShortcuts } from "../hooks/useShortcuts";
 import { isBoolean, useStoredState } from "../hooks/useStoredState";
-import { comboKeys, matches, SHORTCUTS, type ShortcutId } from "../lib/shortcuts";
-import { errorText, language, t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
+import { comboKeys, shortcutText, matches, SHORTCUTS, type ShortcutId } from "../lib/shortcuts";
+import { errorText, language, t, useT, type MessageKey } from "../lib/i18n";
 import type { ChatGroup, ChatSummary } from "../lib/savedChats";
 import type { AvailableUpdate, UpdateState } from "../lib/updates";
 import { announcementFor, announcementLines, progressFraction, sizeLabel } from "../lib/updateView";
@@ -95,8 +96,9 @@ export type ChatSection = {
 const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
 /** Whether the filter and the search leave a chat in the list. */
-const shownBy = (chat: ChatSummary, filter: Filter, wanted: string) =>
-  (filter === "all" || chat.archived === (filter === "archived")) && chat.title.toLowerCase().includes(wanted);
+const shownBy = (chat: ChatSummary, filter: Filter, wanted: string, path: string | null) =>
+  (filter === "all" || chat.archived === (filter === "archived")) &&
+  (chat.title.toLowerCase().includes(wanted) || (!!path && folderName(path).toLowerCase().includes(wanted)));
 
 /** `useStoredState`'s screen for the collapsed-folder list. */
 const isStringArray = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string");
@@ -158,6 +160,9 @@ function aboutUpdateButton(update: UpdateAbout | undefined) {
 }
 
 type Props = {
+  historyOpen: boolean;
+  onHistory: (open: boolean) => void;
+  onAddProject?: () => void;
   mode: AppMode;
   onMode: (mode: AppMode) => void;
   /** The pages to list under the modes — those of features that are off left out (`pagesShown`). */
@@ -216,12 +221,15 @@ export type UpdateAbout = {
 };
 
 export function Sidebar({
+  historyOpen,
+  onHistory,
+  onAddProject,
   mode,
   onMode,
   pages,
   page,
   onPage,
-  sections,
+  sections: projects,
   activeFolder = null,
   activeChat,
   chatActivity = {},
@@ -272,7 +280,20 @@ export function Sidebar({
   useEffect(() => {
     if (aboutSignal > 0) setAboutOpen(true);
   }, [aboutSignal]);
+  const [scope, setScope] = useState<string | null>(null);
+  const searchField = useRef<HTMLInputElement>(null);
+  const historyList = useRef<HTMLDivElement>(null);
   const wanted = query.trim().toLowerCase();
+  const sections = scope && projects.some((p) => p.path === scope) ? projects.filter((p) => p.path === scope) : projects;
+  useEffect(() => {
+    if (!historyOpen) {
+      setQuery("");
+      setScope(null);
+    }
+  }, [historyOpen]);
+  const dismiss = () => {
+    if (!deleting && !naming && !deletingGroup) onHistory(false);
+  };
   const anything = groups.length > 0 || sections.some((section) => section.chats.length > 0);
   // The filter is the list's heading: its glyph says which one is in force,
   // and the tooltip names it — the menu's own words stay in the menu.
@@ -298,7 +319,7 @@ export function Sidebar({
       <button
         type="button"
         className={`chat${page === null && chat.id === activeChat ? " active" : ""}`}
-        onClick={() => onSelectChat(chat.id, scope)}
+        onClick={() => { onHistory(false); onSelectChat(chat.id, scope); }}
         title={chat.archived ? t("ui.shell.archived_chat") : chat.branchedFrom ? t("ui.shell.branch_of") : undefined}
       >
         {chatActivity[chat.id] === "running" ? (
@@ -420,6 +441,7 @@ export function Sidebar({
       type="button"
       role="tab"
       aria-selected={page === id}
+      aria-label={t(label)}
       className={`mode-opt${page === id ? " active" : ""}`}
       title={t(title)}
       // The tour rings this row before it opens what is behind it.
@@ -430,16 +452,6 @@ export function Sidebar({
       <span className="mode-label">{t(label)}</span>
     </button>
   );
-
-  // Consecutive pages of one group stand together; a group with a single page
-  // on screen keeps it a plain row — the menu is for choosing between several.
-  const runs: { group: PageGroup | null; pages: (typeof PAGES)[number][] }[] = [];
-  for (const p of pages) {
-    const group = (p as PageDef).group ?? null;
-    const last = runs[runs.length - 1];
-    if (group !== null && last?.group === group) last.pages.push(p);
-    else runs.push({ group, pages: [p] });
-  }
 
   return (
     <nav className="sidebar">
@@ -453,6 +465,7 @@ export function Sidebar({
                 type="button"
                 role="tab"
                 aria-selected={active}
+                aria-label={t(MODES[value].label)}
                 className={`mode-opt${active ? " active" : ""}`}
                 title={t(MODES[value].title)}
                 onClick={() => onMode(value)}
@@ -463,89 +476,120 @@ export function Sidebar({
             );
           })}
         </div>
-        {/* The search field: the list narrowed as it is typed, and the filter
-            that narrows it too — the two stand together, at the field's ends. */}
-        <div className="sidebar-search">
-          <label className="sidebar-search-field">
-            <Search size={14} />
-            <input
-              type="text"
-              placeholder={t("ui.shell.search_chats")}
-              aria-label={t("ui.shell.search_chats")}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (matches(e, "close")) setQuery("");
-              }}
-            />
-          </label>
-          {anything && (
-            <Dropdown
-              label={shownFilter.icon}
-              title={t(shownFilter.label)}
-              options={FILTERS.map((f) => ({ value: f.value, label: t(f.label) }))}
-              value={filter}
-              onPick={(value) => setFilter(value as Filter)}
-              below
-              right
-            />
-          )}
-        </div>
+        <button type="button" className="iconbtn history-trigger" data-tour="history" aria-expanded={historyOpen}
+          title={t("ui.shell.history_hint", { keys: shortcutText("sidebar") })}
+          aria-label={t("ui.shell.history")} onClick={() => onHistory(true)}>
+          <History size={16} />
+          <span>{t("ui.shell.history_short")}</span>
+          <kbd>{shortcutText("sidebar")}</kbd>
+        </button>
         {pages.length > 0 && <div className="sidebar-pages-head">{t("ui.shell.workspace")}</div>}
-        {/* A group's head is a disclosure button, not a tab: the tablist is
-            the pages themselves, here and under each group's head. */}
-        <div className="mode-switch sidebar-pages" role="group" aria-label={t("ui.shell.pages")}>
-          {runs.map((run) =>
-            run.group !== null && run.pages.length > 1 ? (
-              <PagesGroup key={run.group} group={run.group} pages={run.pages} page={page} row={pageRow} />
-            ) : (
-              run.pages.map(pageRow)
-            ),
-          )}
+        <div className="mode-switch sidebar-pages" role="tablist" aria-label={t("ui.shell.pages")}>
+          {pages.map(pageRow)}
         </div>
+        {mode === "agent" && onAddProject && onNewChatIn && (
+          <ProjectRail projects={projects} activeFolder={activeFolder} activeChat={activeChat} activity={chatActivity}
+            onSelect={onSelectChat} onNew={onNewChatIn} onAdd={onAddProject}
+            onMove={onMoveFolder} onClose={onCloseFolder}
+            onHistory={(path) => { setScope(path); setFilter("active"); onHistory(true); }} />
+        )}
       </div>
 
-      <div className="group">
-        {/* Chat folders on screen are the state; "No chats yet." above them contradicts it. */}
-        {sections.length === 0 && groups.length === 0 && <div className="empty">{t("ui.shell.no_chats")}</div>}
-        {/* An open folder with nothing matching draws no section; with none matching anywhere, the list says so. */}
-        {wanted &&
-          sections.every((section) => section.path !== null) &&
-          !sections.some((section) => section.chats.some((chat) => shownBy(chat, filter, wanted))) && <div className="empty">{t("ui.shell.no_chats_match")}</div>}
-        {/* The chat folders the user made, every folder's, above the folders'
-            sections — kept on top as pinned chats are within theirs. */}
-        {filter === "active" && (
-          <ChatFolders
-            // Keyed by mode: the folded set is read from storage when it mounts,
-            // and Chat mode's is not Agent mode's.
-            key={mode}
-            mode={mode}
-            groups={groups}
-            sections={sections}
-            wanted={wanted}
-            row={chatRow}
-            onRenameGroup={(group) => {
-              setNaming({ group, name: group.name, chat: null });
-              setNameError(null);
-            }}
-            onDeleteGroup={setDeletingGroup}
-          />
-        )}
-        {sections.map((section, i) => (
-          <SectionList
-            key={section.path ?? ""}
-            section={section}
-            groups={groups}
-            filter={filter}
-            wanted={wanted}
-            active={section.path !== null && section.path === activeFolder}
-            row={(chat) => chatRow(chat, section)}
-            onNewChat={section.path !== null && onNewChatIn ? () => onNewChatIn(section.path as string) : undefined}
-            onClose={section.path !== null && onCloseFolder ? () => onCloseFolder(section.path as string) : undefined}
-            onMoveUp={section.path !== null && onMoveFolder && i > 0 ? () => onMoveFolder(section.path as string, -1) : undefined}
-            onMoveDown={section.path !== null && onMoveFolder && i < sections.length - 1 ? () => onMoveFolder(section.path as string, 1) : undefined}
-          />
-        ))}
+      <div className="history-layer" onKeyDown={(e) => {
+        if (e.defaultPrevented || e.nativeEvent.isComposing) return;
+        const target = e.target as HTMLElement;
+        if (target !== searchField.current && !target.matches("button.chat")) return;
+        const direction = matches(e, "commandNext") ? 1 : matches(e, "commandPrev") ? -1 : 0;
+        if (!direction || !historyList.current) return;
+        e.preventDefault();
+        const rows = Array.from(historyList.current.querySelectorAll<HTMLElement>("button.chat"));
+        const next = rows.indexOf(target) + direction;
+        (next < 0 ? searchField.current : rows[next])?.focus();
+      }}>
+        <Modal title={t("ui.shell.history")} open={historyOpen} onClose={dismiss}>
+          {scope && (
+            <button type="button" className="history-scope" title={scope} onClick={() => setScope(null)}>
+              {folderName(scope)} <X size={12} />
+            </button>
+          )}
+          {/* The search field: the list narrowed as it is typed, and the filter
+              that narrows it too — the two stand together, at the field's ends. */}
+          <div className="sidebar-search">
+            <label className="sidebar-search-field">
+              <Search size={14} />
+              <input
+                ref={searchField}
+                autoFocus
+                type="text"
+                placeholder={t("ui.shell.search_chats")}
+                aria-label={t("ui.shell.search_chats")}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (matches(e, "close") && query) {
+                    e.preventDefault();
+                    setQuery("");
+                  } else if (matches(e, "accept") && !e.nativeEvent.isComposing) {
+                    historyList.current?.querySelector<HTMLButtonElement>(".chat")?.click();
+                  }
+                }}
+              />
+            </label>
+            {anything && (
+              <Dropdown
+                label={shownFilter.icon}
+                title={t(shownFilter.label)}
+                options={FILTERS.map((f) => ({ value: f.value, label: t(f.label) }))}
+                value={filter}
+                onPick={(value) => setFilter(value as Filter)}
+                below
+                right
+              />
+            )}
+          </div>
+          <div className="group" ref={historyList}>
+            {/* Chat folders on screen are the state; "No chats yet." above them contradicts it. */}
+            {sections.length === 0 && groups.length === 0 && <div className="empty">{t("ui.shell.no_chats")}</div>}
+            {/* An open folder with nothing matching draws no section; with none matching anywhere, the list says so. */}
+            {wanted &&
+              sections.every((section) => section.path !== null) &&
+              !sections.some((section) => section.chats.some((chat) => shownBy(chat, filter, wanted, section.path))) && <div className="empty">{t("ui.shell.no_chats_match")}</div>}
+            {/* The chat folders the user made, every folder's, above the folders'
+                sections — kept on top as pinned chats are within theirs. */}
+            {filter === "active" && (
+              <ChatFolders
+                // Keyed by mode: the folded set is read from storage when it mounts,
+                // and Chat mode's is not Agent mode's.
+                key={mode}
+                mode={mode}
+                groups={groups}
+                sections={sections}
+                wanted={wanted}
+                row={chatRow}
+                onRenameGroup={(group) => {
+                  setNaming({ group, name: group.name, chat: null });
+                  setNameError(null);
+                }}
+                onDeleteGroup={setDeletingGroup}
+              />
+            )}
+            {sections.map((section, i) => (
+              <SectionList
+                key={section.path ?? ""}
+                section={section}
+                groups={groups}
+                filter={filter}
+                wanted={wanted}
+                active={section.path !== null && section.path === activeFolder}
+                row={(chat) => chatRow(chat, section)}
+                onNewChat={section.path !== null && onNewChatIn ? () => { onHistory(false); onNewChatIn(section.path as string); } : undefined}
+                onClose={section.path !== null && onCloseFolder ? () => { onHistory(false); onCloseFolder(section.path as string); } : undefined}
+                onMoveUp={section.path !== null && onMoveFolder && i > 0 ? () => onMoveFolder(section.path as string, -1) : undefined}
+                onMoveDown={section.path !== null && onMoveFolder && i < sections.length - 1 ? () => onMoveFolder(section.path as string, 1) : undefined}
+              />
+            ))}
+          </div>
+        </Modal>
       </div>
 
       <Modal
@@ -742,6 +786,7 @@ export function Sidebar({
         <div className="user-wrap" ref={userWrap}>
           <button
             type="button"
+            aria-label={t("ui.shell.account")}
             className={`user${menuOpen ? " open" : ""}`}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
@@ -843,8 +888,8 @@ type SectionProps = {
  * view: only the active filter splits. A chat whose folder is not among the
  * known ones (a folder deleted mid-move, a list fresher than the folders) is
  * never lost: it falls into the rest. */
-function rowsOf({ chats }: ChatSection, groups: ChatGroup[], filter: Filter, wanted: string) {
-  const listed = chats.filter((chat) => shownBy(chat, filter, wanted));
+function rowsOf({ chats, path }: ChatSection, groups: ChatGroup[], filter: Filter, wanted: string) {
+  const listed = chats.filter((chat) => shownBy(chat, filter, wanted, path));
   if (filter !== "active") return { listed, pinned: [], foldered: [], rest: listed };
   const groupIds = new Set(groups.map((group) => group.id));
   const foldered = (chat: ChatSummary) => !chat.pinned && chat.group != null && groupIds.has(chat.group);
@@ -854,44 +899,6 @@ function rowsOf({ chats }: ChatSection, groups: ChatGroup[], filter: Filter, wan
     foldered: listed.filter(foldered),
     rest: listed.filter((chat) => !chat.pinned && !foldered(chat)),
   };
-}
-
-type PageGroupProps = {
-  group: PageGroup;
-  pages: readonly (typeof PAGES)[number][];
-  page: PageId | null;
-  row: (page: (typeof PAGES)[number]) => React.ReactNode;
-};
-
-/** Several pages of one group under a folding head (`PAGE_GROUPS`); the fold
- * is about the view, so it lives in window storage. On the rail the head goes
- * and the pages stand as icons, folded or not (Sidebar.css). */
-function PagesGroup({ group, pages, page, row }: PageGroupProps) {
-  const [folded, setFolded] = useStoredState(`kibo-pages-group-${group}`, false, isBoolean);
-  const { label, title, icon: Icon } = PAGE_GROUPS[group];
-  // Shut over the open page, the head is what says where the window is.
-  const holds = pages.some((p) => p.id === page);
-  return (
-    <div className="sidebar-pages-group">
-      <button
-        type="button"
-        className={`mode-opt sidebar-pages-group-head${folded && holds ? " active" : ""}`}
-        aria-expanded={!folded}
-        // Shut over the open page, the head is the only row that can say so.
-        aria-current={folded && holds ? "page" : undefined}
-        title={t(title)}
-        onClick={() => setFolded(!folded)}
-      >
-        <Icon size={15} />
-        <span className="mode-label">{t(label)}</span>
-        <ChevronRight size={12} className={`sidebar-pages-group-chev${folded ? "" : " open"}`} aria-hidden />
-      </button>
-      {/* Always in the DOM, hidden while shut: the rail shows the pages flat. */}
-      <div className="sidebar-pages-children" role="tablist" aria-label={t(label)} hidden={folded}>
-        {pages.map(row)}
-      </div>
-    </div>
-  );
 }
 
 type FoldersProps = {
@@ -957,12 +964,8 @@ function SectionList({ section, groups, filter, wanted, active, row, onNewChat, 
   // An open folder's whole section folds under its head, remembered per
   // folder; a search shows what matches in it all the same.
   const [folded, setFolded] = useStoredState(`kibo-folder-folded-${path ?? ""}`, false, isBoolean);
-  const [showAll, setShowAll] = useState(false);
   const open = path === null || !folded || !!wanted;
   const { listed, pinned: pinnedRows, rest: restRows } = rowsOf(section, groups, filter, wanted);
-  // A folder's long list shows its first four chats; the rest wait behind a
-  // button. A search shows every match — hiding one it found is noise.
-  const shownRest = path !== null && !wanted && !showAll ? restRows.slice(0, 4) : restRows;
   // Searching, a folder with nothing matching says nothing — its head stays
   // out of the way the rest does.
   if (path !== null && wanted && listed.length === 0) return null;
@@ -988,19 +991,7 @@ function SectionList({ section, groups, filter, wanted, active, row, onNewChat, 
             </button>
           )}
           {onClose && (
-            <ChatMenu
-              items={[
-                ...(onNewChat ? [{ id: "new", label: t("ui.shell.new_chat"), icon: <Plus size={14} />, onSelect: onNewChat }] : []),
-                // Shown while either neighbour exists; the edge one is disabled.
-                ...(onMoveUp || onMoveDown
-                  ? [
-                      { id: "up", label: t("ui.shell.move_up"), icon: <ArrowUp size={14} />, disabled: !onMoveUp, hint: onMoveUp ? undefined : t("ui.shell.already_first"), onSelect: () => onMoveUp?.() },
-                      { id: "down", label: t("ui.shell.move_down"), icon: <ArrowDown size={14} />, disabled: !onMoveDown, hint: onMoveDown ? undefined : t("ui.shell.already_last"), onSelect: () => onMoveDown?.() },
-                    ]
-                  : []),
-                { id: "close", label: t("ui.shell.close_folder"), icon: <X size={14} />, divided: true, onSelect: onClose },
-              ]}
-            />
+            <ProjectMenu onNewChat={onNewChat} onMoveUp={onMoveUp} onMoveDown={onMoveDown} onClose={onClose} />
           )}
         </div>
       )}
@@ -1019,16 +1010,7 @@ function SectionList({ section, groups, filter, wanted, active, row, onNewChat, 
           )}
           {/* The rest under no heading, in the order the store gives — the
               last touched first. */}
-          {restRows.length > 0 && (
-            <section className="chat-rest">
-              {shownRest.map(row)}
-              {shownRest.length < restRows.length && (
-                <button type="button" className="chat-show-all" onClick={() => setShowAll(true)}>
-                  {t("ui.shell.show_all" as PluralBase, { count: restRows.length })}
-                </button>
-              )}
-            </section>
-          )}
+          {restRows.length > 0 && <section className="chat-rest">{restRows.map(row)}</section>}
         </>
       )}
     </div>

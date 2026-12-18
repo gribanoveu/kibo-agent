@@ -1,5 +1,5 @@
 .worktree-remove-text {
-  font-size: var(--fs-md);
+  font-size: var(--fs-sm);
   line-height: 1.55;
   color: var(--text-dim);
 }
@@ -28,7 +28,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: var(--fs-md);
+  font-size: var(--fs-sm);
   line-height: 1.5;
   color: var(--text-dim);
 }

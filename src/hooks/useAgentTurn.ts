@@ -688,24 +688,38 @@ export function useAgentTurn({
 
   const openRequest = useRef(0);
   const openLoads = useRef(new Map<string, number>());
+  // A folder switch can be followed by another pick before the first load
+  // finishes. Only activation makes the visible chat current again.
+  const leavingFolder = useRef(false);
   const activate = useCallback((session: Session) => {
+    leavingFolder.current = false;
     openRequest.current += 1;
     session.finished = false;
     active.current = session;
     redraw();
   }, []);
 
+  const reset = useCallback(() => {
+    active.current.journaled = null;
+    const session = fresh();
+    sessions.current.set(session.key, session);
+    activate(session);
+    return true;
+  }, [activate]);
+
   /** Opens a chat, and says whether it is the one on screen now: `false`
       when a newer open took over while it loaded, or its record could not be
       loaded — the error is the chat's to show. */
   const open = useCallback(
-    async (id: string) => {
+    async (id: string, switchedFolder = false) => {
+      leavingFolder.current ||= switchedFolder;
       const request = ++openRequest.current;
       const existing = sessions.current.get(id);
       if (existing && !existing.stale) {
         activate(existing);
         return true;
       }
+      if (switchedFolder) redraw();
       openLoads.current.set(id, request);
       active.current.journaled = null;
       try {
@@ -722,12 +736,13 @@ export function useAgentTurn({
       } catch (e) {
         if (request !== openRequest.current || openLoads.current.get(id) !== request) return false;
         openLoads.current.delete(id);
+        if (leavingFolder.current) reset();
         active.current.error = errorText(e);
         changed(active.current);
         return false;
       }
     },
-    [activate, changed],
+    [activate, changed, reset],
   );
 
   /** Takes over a turn the app started on its own — something it left
@@ -818,17 +833,10 @@ export function useAgentTurn({
     };
   }, [adopt]);
 
-  const reset = useCallback(() => {
-    active.current.journaled = null;
-    const session = fresh();
-    sessions.current.set(session.key, session);
-    activate(session);
-    return true;
-  }, [activate]);
-
   /** Forgets a deleted chat once its writes settle; a running one must be stopped first. */
   const discard = useCallback(
     async (id: string) => {
+      if (leavingFolder.current && openLoads.current.get(id) === openRequest.current) reset();
       openLoads.current.delete(id);
       const session = sessions.current.get(id);
       if (!session) return true;
@@ -1131,6 +1139,7 @@ export function useAgentTurn({
 
   return {
     turn: current.turn,
+    switchingFolder: leavingFolder.current,
     chatId: current.chatId,
     sendRevision: current.sendRevision,
     /** The session's identity: `chatId` is null until a fresh chat is first saved. */

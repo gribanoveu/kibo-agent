@@ -2,11 +2,11 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Onboarding } from "../components/Onboarding";
 import { useOnboarding } from "../hooks/useOnboarding";
-import { shouldOnboard, isDeepSeek, type OnboardingState } from "../lib/onboarding";
+import { shouldOnboard, isDeepSeek } from "../lib/onboarding";
 import { IS_MAC } from "../lib/shortcuts";
 import { applyLanguage } from "../lib/i18n";
 import { useShortcuts } from "../hooks/useShortcuts";
-import { DEFAULT_TURN_LIMITS, type LlmSettings, type ProviderConfig, type ProviderView, type UiLanguage } from "../lib/settings";
+import { llmSettings, DEFAULT_TURN_LIMITS, type LlmSettings, type ProviderConfig, type ProviderView, type UiLanguage } from "../lib/settings";
 import type { FeatureView } from "../lib/features";
 
 const provider = (id: string): ProviderView => ({ id, baseUrl: "https://example.test/v1", hasApiKey: false });
@@ -116,38 +116,30 @@ afterEach(() => {
   applyLanguage("auto", "en-US");
 });
 
-/** What this window remembers, unless a test says otherwise. */
-const remembered = (over: Partial<OnboardingState> = {}): OnboardingState => ({
-  dismissed: false,
-  finished: false,
-  started: false,
-  ...over,
-});
-
 describe("when the screen is due", () => {
   test("not while the settings are still being read", () => {
-    expect(shouldOnboard(null, remembered())).toBe(false);
+    expect(shouldOnboard(null)).toBe(false);
   });
 
   test("when nothing can answer yet", () => {
-    expect(shouldOnboard(settings(), remembered())).toBe(true);
+    expect(shouldOnboard(settings())).toBe(true);
   });
 
   test("not with a provider saved, when the screen was never opened", () => {
-    expect(shouldOnboard(settings([provider("openai")]), remembered())).toBe(false);
+    expect(shouldOnboard(settings([provider("openai")]))).toBe(false);
   });
 
   test("with a provider saved, when the setup was begun and left", () => {
     // Connected, then quit: the provider is saved and the walk is not over.
-    expect(shouldOnboard(settings([provider("openai")]), remembered({ started: true }))).toBe(true);
+    expect(shouldOnboard({ ...settings([provider("openai")]), onboarding: "started" })).toBe(true);
   });
 
   test("not after it was skipped", () => {
-    expect(shouldOnboard(settings(), remembered({ dismissed: true, started: true }))).toBe(false);
+    expect(shouldOnboard({ ...settings(), onboarding: "dismissed" })).toBe(false);
   });
 
   test("not after it was finished, even with no provider left", () => {
-    expect(shouldOnboard(settings(), remembered({ finished: true, started: true }))).toBe(false);
+    expect(shouldOnboard({ ...settings(), onboarding: "finished" })).toBe(false);
   });
 });
 
@@ -215,7 +207,7 @@ describe("the offer of a tour", () => {
 });
 
 function Harness({ llm }: { llm: LlmSettings | null }) {
-  const { open, dismiss, finish } = useOnboarding(llm);
+  const { open, dismiss, finish } = useOnboarding(llm, () => {});
   return (
     <div>
       <span>{open ? "open" : "closed"}</span>
@@ -232,6 +224,14 @@ function Harness({ llm }: { llm: LlmSettings | null }) {
 const state = () => screen.getByText(/^(open|closed)$/).textContent;
 
 describe("useOnboarding", () => {
+  test("an empty data directory starts setup despite old webview flags", async () => {
+    localStorage.setItem("atlas-onboarding-finished", "true");
+    localStorage.setItem("atlas-onboarding-dismissed", "true");
+    const { rerender } = render(<Harness llm={null} />);
+    rerender(<Harness llm={{ ...settings(), onboarding: null }} />);
+    await waitFor(() => expect(state()).toBe("open"));
+  });
+
   test("opens once the settings arrive without a provider", async () => {
     const { rerender } = render(<Harness llm={null} />);
     expect(state()).toBe("closed");
@@ -247,13 +247,12 @@ describe("useOnboarding", () => {
   test("opening remembers that the setup was begun", async () => {
     render(<Harness llm={settings()} />);
     await waitFor(() => expect(state()).toBe("open"));
-    expect(localStorage.getItem("atlas-onboarding-started")).toBe("true");
+    expect((await llmSettings()).onboarding).toBe("started");
   });
 
   test("a provider saved mid-way brings it back on the next launch", async () => {
     // The first launch had nothing to answer with, and its walk was left half done.
-    localStorage.setItem("atlas-onboarding-started", "true");
-    render(<Harness llm={settings([provider("openai")])} />);
+    render(<Harness llm={{ ...settings([provider("openai")]), onboarding: "started" }} />);
     await waitFor(() => expect(state()).toBe("open"));
   });
 
@@ -262,7 +261,7 @@ describe("useOnboarding", () => {
     await waitFor(() => expect(state()).toBe("open"));
     fireEvent.click(button("finish"));
     expect(state()).toBe("closed");
-    expect(localStorage.getItem("atlas-onboarding-finished")).toBe("true");
+    expect((await llmSettings()).onboarding).toBe("finished");
     rerender(<Harness llm={settings([])} />);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(state()).toBe("closed");
@@ -273,12 +272,11 @@ describe("useOnboarding", () => {
     await waitFor(() => expect(state()).toBe("open"));
     fireEvent.click(button("skip"));
     expect(state()).toBe("closed");
-    expect(localStorage.getItem("atlas-onboarding-dismissed")).toBe("true");
+    expect((await llmSettings()).onboarding).toBe("dismissed");
   });
 
   test("a window that already skipped never opens", async () => {
-    localStorage.setItem("atlas-onboarding-dismissed", "true");
-    render(<Harness llm={settings()} />);
+    render(<Harness llm={{ ...settings(), onboarding: "dismissed" }} />);
     await waitFor(() => expect(state()).toBe("closed"));
   });
 

@@ -1451,7 +1451,7 @@ export function ChatPanel({
 
       <FollowThread
         className={`thread chat-text${groups.length === 0 ? " thread-empty" : ""}`}
-        empty={groups.length === 0 ? <ChatEmptyState chatId={chatId} /> : undefined}
+        empty={groups.length === 0 && !ideLayout ? <ChatEmptyState chatId={chatId} /> : undefined}
         open={sessionKey ?? chatId}
         sendRevision={sendRevision}
         queueList={queueList}
@@ -1520,8 +1520,6 @@ const UserBubble = memo(function UserBubble({
       )}
       {block.text && <div className="bubble">{block.text}</div>}
       <div className="bubble-foot">
-        {/* A picture sent alone has no words to copy. */}
-        {block.text && <CopyAction text={block.text} />}
         {offered && (
           <button
             type="button"
@@ -1546,6 +1544,8 @@ const UserBubble = memo(function UserBubble({
             {t("ui.chat.rewind.action")}
           </button>
         )}
+        {/* Last, at the bubble's own edge: a picture sent alone has no words to copy. */}
+        {block.text && <CopyAction text={block.text} />}
       </div>
     </div>
   );

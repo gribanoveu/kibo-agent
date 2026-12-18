@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- 2026-12-18 Sidebar pages inside a group hang on tree guide lines drawn from the group's icon
+- 2026-12-18 Show setup when the application data directory is empty, even if a previous setup was finished or skipped in the same window.
+- 2026-12-18 Switch between chats and tools in the title bar, find conversations in History, and manage projects from the expandable sidebar. IDE mode uses the full title bar and keeps the composer at the bottom.
 - 2026-12-18 Star Kafka topics per connection to show them first in the topic list and search results.
 
 - 2026-12-17 Usage shows where the tokens go: each tool's error share, the thinking share of the output, each model's cache share and absolute tokens (the top eight spenders), a tokens-by-folder card, the helpers' share and rounds per prompt, and the peak hours decoded with the three busiest hours and the most active weekday; every active day carries the app version so error growth reads against releases, and the whole section is built from one serializable report a future server sync can send as is

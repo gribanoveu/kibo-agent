@@ -1,6 +1,7 @@
 import { t } from "../lib/i18n";
 import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { InfoTip } from "./InfoTip";
 import "./Modal.css";
 import { matches } from "../lib/shortcuts";
 
@@ -14,9 +15,11 @@ type Props = {
   wide?: boolean;
   /** For a picture to look at: the whole window, the body unpadded. */
   full?: boolean;
+  /** A sentence about the dialog — what its body's format is, where the file lives — in an ⓘ beside the title. */
+  titleInfo?: string;
 };
 
-export function Modal({ title, open, onClose, children, footer, wide, full }: Props) {
+export function Modal({ title, open, onClose, children, footer, wide, full, titleInfo }: Props) {
   // Whether the press began on the backdrop: a text selection dragged out of the dialog ends there too.
   const pressedOutside = useRef(false);
   useEffect(() => {
@@ -39,7 +42,10 @@ export function Modal({ title, open, onClose, children, footer, wide, full }: Pr
     >
       <div className={`modal${wide ? " wide" : ""}${full ? " full" : ""}`} role="dialog" aria-label={title}>
         <div className="modal-head">
-          <h2>{title}</h2>
+          <div className="modal-head-title">
+            <h2>{title}</h2>
+            {titleInfo && <InfoTip below text={titleInfo} />}
+          </div>
           <button className="modal-close" type="button" aria-label={t("ui.common.close")} onClick={onClose}>
             <X size={14} />
           </button>

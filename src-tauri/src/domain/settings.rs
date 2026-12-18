@@ -248,9 +248,20 @@ impl LlmSettings {
     }
 }
 
+/// Progress belongs to this data directory, even when the webview is reused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OnboardingStatus {
+    Started,
+    Dismissed,
+    Finished,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AppSettings {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub onboarding: Option<OnboardingStatus>,
     pub llm: LlmSettings,
     /// Skills switched off, by name.
     pub skills: OptOut,

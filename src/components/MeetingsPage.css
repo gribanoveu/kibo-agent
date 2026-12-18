@@ -361,10 +361,14 @@
   max-width: var(--meetings-blocks);
   margin-top: 4px;
 }
-.meetings-empty,
-.meetings-confirm {
+.meetings-empty {
   color: var(--text-dim);
   font-size: var(--fs-md);
+}
+/* A confirmation's prose reads at the step a dialog's does (Modal.css). */
+.meetings-confirm {
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
 }
 
 /* The page's own width, which the layout under it answers. A page is drawn

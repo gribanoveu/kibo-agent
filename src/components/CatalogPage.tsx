@@ -1,4 +1,4 @@
-import { useState, type ComponentType, type KeyboardEvent } from "react";
+import { useEffect, useState, type ComponentType, type KeyboardEvent } from "react";
 import { DeepSeekIcon } from "./DeepSeekIcon";
 import { KafkaIcon } from "./KafkaIcon";
 import { KubernetesIcon } from "./KubernetesIcon";
@@ -10,7 +10,7 @@ import { DiffView } from "./DiffView";
 import { Modal } from "./Modal";
 import { CodeHostServers } from "./CodeHostServers";
 import { Page, PageEmpty, PageSheet } from "./Page";
-import { PAGES, type PageDef } from "./pages";
+import { PAGES, type PageContext, type PageDef } from "./pages";
 import { sameEntry, useCatalog, useCatalogPreview, useCatalogUpdatePreview, type EntryKey } from "../hooks/useCatalog";
 import { t, useT, type MessageKey, type PluralBase } from "../lib/i18n";
 import { useFeatures } from "../hooks/useFeatures";
@@ -35,6 +35,9 @@ const TABS: { value: Tab; label: MessageKey }[] = [
   { value: "features", label: "ui.catalog.tab.features" },
   ...KINDS.map(({ kind, label }) => ({ value: kind, label })),
 ];
+
+/** The tab an `item` names, if it names one — how the MCP pane opens the page on its servers. */
+const tabOf = (item?: string) => TABS.find((one) => one.value === item)?.value ?? null;
 
 /** The two halves of a feature's sheet: what it adds to the window, and what it gives the model. */
 const SHEET_TABS = [
@@ -303,7 +306,7 @@ function Details({
           </>
         }
       >
-        <p className="catalog-detail-confirm">
+        <p className="catalog-confirm">
           {item.kind === "hooks"
             ? t("ui.catalog.confirm.hooks", { target: item.target ?? "" })
             : t("ui.catalog.confirm.other", { place })}
@@ -543,7 +546,7 @@ function FeatureDetails({
           </>
         }
       >
-        <p className="catalog-detail-confirm">
+        <p className="catalog-confirm">
           {t("ui.feature.delete_data.note", { data: confirmingFeature?.data ?? "" })}
         </p>
       </Modal>
@@ -796,10 +799,16 @@ function SourceLine({ source }: { source: CatalogSource }) {
 /** Skills, commands, runbooks, MCP servers and hooks published to the
     catalogs (docs/32-catalog.md), and installing them — and the app's own
     features (docs/33-features.md), turned on here. */
-export function CatalogPage() {
+export function CatalogPage({ item }: PageContext) {
   const { sources, loading, error, refresh, busy, failed, install, remove, update } = useCatalog();
   const features = useFeatures();
-  const [tab, setTab] = useState<Tab>("all");
+  const [tab, setTab] = useState<Tab>(() => tabOf(item) ?? "all");
+  // Opened on a kind — from the MCP pane — the page lands on that kind's tab,
+  // and a later opening on another kind moves it there.
+  useEffect(() => {
+    const wanted = tabOf(item);
+    if (wanted) setTab(wanted);
+  }, [item]);
   const [query, setQuery] = useState("");
   const [open, setOpenEntry] = useState<EntryKey | null>(null);
   const [openFeature, setOpenFeatureId] = useState<string | null>(null);
