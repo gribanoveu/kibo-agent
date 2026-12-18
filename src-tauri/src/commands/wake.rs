@@ -121,13 +121,15 @@ fn woken_text(notice: &Notice) -> String {
     let (one, many) = match notice.subject {
         Subject::Helpers => ("A background helper has finished", "background helpers have finished"),
         Subject::Processes => ("A background process has finished", "background processes have finished"),
-        Subject::Both => return "Background helpers and processes have finished — the agent goes on with its work".to_string(),
+        Subject::Waits => ("A Kafka wait has finished", "Kafka waits have finished"),
+        Subject::Both => return "Background work has finished — the agent goes on with its work".to_string(),
         Subject::Moved => return "The chat moved to a worktree — the agent goes on with its work".to_string(),
     };
     match (notice.count, notice.processes.as_slice()) {
         // The one process that ended is named by its number, as the plaque
         // and the Terminal tab name it.
         (_, [ended]) => format!("Background process #{} has finished — the agent goes on with its work", ended.id),
+        (_, []) if notice.subject == Subject::Waits && notice.count == 1 => "A Kafka wait has finished — the agent goes on with its work".to_string(),
         (1, _) => format!("{one} — the agent goes on with its work"),
         (n, _) => format!("{n} {many} — the agent goes on with its work"),
     }
@@ -185,7 +187,13 @@ impl<R: Runtime> WakePort for AppWake<R> {
             seq: 0,
             round: 0,
             target_id: None,
-            event: ChatEventPayload::TurnStarted { chat_id: chat.to_string(), subject: notice.subject, count: notice.count, processes: notice.processes.clone() },
+            event: ChatEventPayload::TurnStarted {
+                chat_id: chat.to_string(),
+                subject: notice.subject,
+                count: notice.count,
+                processes: notice.processes.clone(),
+                waits: notice.waits.clone(),
+            },
         });
         Ok(turn_id)
     }
@@ -264,6 +272,14 @@ impl<R: Runtime> WakePort for AppWake<R> {
                 "kind": "processEnded",
                 "id": format!("ended:{}", blocks.len()),
                 "process": process,
+            }));
+        }
+        // And a card of each Kafka wait that ended, under the same line.
+        for wait in &notice.waits {
+            blocks.push(serde_json::json!({
+                "kind": "waitEnded",
+                "id": format!("waited:{}", blocks.len()),
+                "wait": wait,
             }));
         }
         let answer = done.result.text.trim();
@@ -385,11 +401,11 @@ mod tests {
 
     /// The notice of a turn woken by helpers — what most tests here wake with.
     fn helpers(count: u32) -> Notice {
-        Notice { subject: Subject::Helpers, count, processes: Vec::new() }
+        Notice { subject: Subject::Helpers, count, processes: Vec::new(), waits: Vec::new() }
     }
 
     fn processes(count: u32) -> Notice {
-        Notice { subject: Subject::Processes, count, processes: Vec::new() }
+        Notice { subject: Subject::Processes, count, processes: Vec::new(), waits: Vec::new() }
     }
 
     /// A process as the notice carries it: what a card of it draws.
@@ -548,7 +564,7 @@ mod tests {
             let ears = Arc::clone(&heard);
             app.handle().listen(CHAT_TURN_EVENT, move |event| ears.lock().unwrap().push(event.payload().to_string()));
 
-            let notice = Notice { subject: Subject::Processes, count: 1, processes: vec![ended_info(4)] };
+            let notice = Notice { subject: Subject::Processes, count: 1, processes: vec![ended_info(4)], waits: Vec::new() };
             let turn_id = wake.offer("c1", "the build finished", notice).expect("the turn is offered");
             wake.withdraw(&turn_id);
 
@@ -572,7 +588,7 @@ mod tests {
             let wake = AppWake::new(app.handle().clone(), Arc::clone(&state), Arc::new(Offers::default()));
             chat_store::save("c1", &root.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
 
-            let notice = Notice { subject: Subject::Processes, count: 1, processes: vec![ended_info(4)] };
+            let notice = Notice { subject: Subject::Processes, count: 1, processes: vec![ended_info(4)], waits: Vec::new() };
             wake.start("c1", "the build finished", notice).expect("the turn runs");
 
             let blocks = chat_store::load("c1").unwrap().blocks;
@@ -605,7 +621,7 @@ mod tests {
             chat_store::relocate("c1", &root.display().to_string(), "main").unwrap();
 
             let moved = crate::domain::wake::Moved { chat: "c1".into(), worktree: root.display().to_string(), base: "main".into() };
-            let notice = Notice { subject: Subject::Moved, count: 1, processes: Vec::new() };
+            let notice = Notice { subject: Subject::Moved, count: 1, processes: Vec::new(), waits: Vec::new() };
             wake.start("c1", &moved.note(), notice).expect("the turn runs");
 
             let record = chat_store::load("c1").unwrap();
@@ -770,7 +786,7 @@ mod tests {
         let ears = Arc::clone(&heard);
         app.handle().listen(CHAT_TURN_EVENT, move |event| ears.lock().unwrap().push(event.payload().to_string()));
 
-        let notice = Notice { subject: Subject::Moved, count: 1, processes: Vec::new() };
+        let notice = Notice { subject: Subject::Moved, count: 1, processes: Vec::new(), waits: Vec::new() };
         let turn_id = wake.offer("c1", "the move's note", notice).expect("the turn is offered");
         let heard = heard.lock().unwrap();
         let wire: serde_json::Value = serde_json::from_str(&heard[0]).unwrap();
@@ -791,8 +807,20 @@ mod tests {
         assert_eq!(catalog["ui.chat.woken_other"].replace("{count}", "3"), woken_text(&helpers(3)));
         assert_eq!(catalog["ui.chat.wokenProcess_one"].replace("{process}", "4"), woken_text(&Notice { processes: vec![ended_info(4)], ..processes(1) }));
         assert_eq!(catalog["ui.chat.wokenProcess_other"].replace("{count}", "3"), woken_text(&processes(3)));
-        assert_eq!(catalog["ui.chat.wokenMixed"], woken_text(&Notice { subject: Subject::Both, count: 2, processes: Vec::new() }));
-        assert_eq!(catalog["ui.chat.wokenWorktree"], woken_text(&Notice { subject: Subject::Moved, count: 1, processes: Vec::new() }));
+        assert_eq!(catalog["ui.chat.wokenMixed"], woken_text(&Notice { subject: Subject::Both, count: 2, processes: Vec::new(), waits: Vec::new() }));
+        assert_eq!(catalog["ui.chat.wokenWorktree"], woken_text(&Notice { subject: Subject::Moved, count: 1, processes: Vec::new(), waits: Vec::new() }));
+        let one_wait = crate::domain::kafka::WaitEnded {
+            chat: "c1".into(),
+            id: "w-1".into(),
+            topic: "orders".into(),
+            key: None,
+            seconds: 30,
+            starting: vec![(0, 10)],
+            outcome: crate::domain::kafka::WaitOutcome::TimedOut,
+        };
+        let waits = |count: u32| Notice { subject: Subject::Waits, count, processes: Vec::new(), waits: vec![one_wait.clone()] };
+        assert_eq!(catalog["ui.chat.wokenWait_one"], woken_text(&waits(1)));
+        assert_eq!(catalog["ui.chat.wokenWait_other"].replace("{count}", "3"), woken_text(&waits(3)));
     }
 
     /// A window that hears the offer takes the turn over: it runs it as it

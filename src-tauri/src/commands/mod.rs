@@ -31,6 +31,7 @@ pub mod agents;
 pub mod board;
 pub mod dictation;
 pub mod meeting;
+pub mod kafka;
 pub mod mongo;
 pub mod kube_page;
 pub mod pull_requests;

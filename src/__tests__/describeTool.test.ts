@@ -27,6 +27,27 @@ describe("what each call shows", () => {
     expect(describeTool(tool({ name: "httpSend", arguments: '{"request":"r1","method":" head "}' })).arg).toBe("HEAD from r1");
   });
 
+  test("a Kafka record sent names where it goes, its key and the start of its value — the card a send asks on", () => {
+    const args = JSON.stringify({ connection: "Local", topic: "orders", partition: 1, key: "user-1", value: "hello" });
+    expect(describeTool(tool({ name: "kafkaProduce", arguments: args, status: "running" }))).toMatchObject({
+      name: "Send a Kafka message",
+      arg: 'orders on Local partition 1 key "user-1" · 5 B: hello',
+    });
+    // A long value is cut at forty characters and its size counted in UTF-8 bytes.
+    const long = JSON.stringify({ topic: "orders", value: "ж".repeat(60) });
+    const shown = describeTool(tool({ name: "kafkaProduce", arguments: long, status: "running" })).arg;
+    expect(shown).toBe(`orders · 120 B: ${"ж".repeat(40)}…`);
+    // Once it landed, the row names where the record went and unfolding says what to read.
+    const done = describeTool(
+      tool({
+        name: "kafkaProduce",
+        arguments: args,
+        result: { summary: "partition 0 · offset 812", text: "Sent one record to \"orders\" on Local: partition 0, offset 812." },
+      }),
+    );
+    expect(done).toMatchObject({ meta: "partition 0 · offset 812", detail: "Sent one record to \"orders\" on Local: partition 0, offset 812." });
+  });
+
   test("an environment described shows its name", () => {
     expect(describeTool(tool({ name: "httpEnvironment", arguments: '{"environment":"Stage"}', result: { summary: "Stage · 3 requests", text: "Environment" } }))).toMatchObject({ name: "HTTP environment", arg: "Stage", meta: "Stage · 3 requests" });
     expect(describeTool(tool({ name: "httpEnvironment", arguments: "{}" })).arg).toBe("the environment");

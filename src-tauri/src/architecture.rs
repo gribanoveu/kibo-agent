@@ -210,7 +210,7 @@ fn commands() -> Vec<Command> {
 const SLOW: &[&str] = &[
     "chat_store::", "chat_model::", "tool_call_log::", "daily_metrics::", "next_prompt_log::", "llm_session::resolve", "list_models",
     "llm_credentials_store::", "has_saved_key", "master_key::", "git_head::", "git2::", "rewind::", "preview::",
-    "meeting_store::", "rename_speaker", "meeting_notes::", "artifacts::", "free_space", "mongo::", "http_client::", "http_collections::", "http_env_store::", "microphone::", "code_host_store::", "PullRequests::",
+    "meeting_store::", "rename_speaker", "meeting_notes::", "artifacts::", "free_space", "mongo::", "http_client::", "http_collections::", "http_env_store::", "kafka::", "kafka_client::", "kafka_store::", "microphone::", "code_host_store::", "PullRequests::",
     // The update's check and download are a network wait of the updater's own:
     // the service's calls by name, since its methods are reached through an `Arc`.
     "updates.check(", "updates.download(", "updates.install(",
@@ -373,6 +373,7 @@ fn every_ui_text_variant_has_a_sample() {
         ("domain/board.rs", "pub enum BoardError", "BoardError", crate::domain::board::BoardError::ui_samples().len()),
         ("domain/catalog.rs", "pub enum CatalogError", "CatalogError", crate::domain::catalog::CatalogError::ui_samples().len()),
         ("domain/mongo.rs", "pub enum MongoError", "MongoError", crate::domain::mongo::MongoError::ui_samples().len()),
+        ("domain/kafka.rs", "pub enum KafkaError", "KafkaError", crate::domain::kafka::KafkaError::ui_samples().len()),
         ("domain/mongo.rs", "pub enum ParseKind", "ParseKind", crate::domain::mongo::ParseKind::ui_samples().len()),
         ("domain/mongo.rs", "pub enum Shape", "Shape", crate::domain::mongo::Shape::ui_samples().len()),
         ("domain/prototype.rs", "pub enum PrototypeError", "PrototypeError", crate::domain::prototype::PrototypeError::ui_samples().len()),

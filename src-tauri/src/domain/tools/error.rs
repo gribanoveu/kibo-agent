@@ -246,6 +246,8 @@ pub enum ToolError {
     Board(#[from] crate::domain::board::BoardError),
     #[error(transparent)]
     Mongo(#[from] crate::domain::mongo::MongoError),
+    #[error(transparent)]
+    Kafka(#[from] crate::domain::kafka::KafkaError),
     /// A MongoDB argument that does not parse, named: one tool call parses a
     /// filter, a projection and a sort, and the model has to be told which one
     /// to fix. Worded for the model, so it stays English (`docs/65`, decision 10).

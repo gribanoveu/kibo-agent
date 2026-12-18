@@ -75,6 +75,8 @@ pub fn parse_tool_call(call: &LlmToolCall) -> Result<ToolCall, ToolError> {
         "deepseekFetch" => ToolCall::DeepseekFetch(args(call)?),
         "board" => ToolCall::Board(args(call)?),
         "mongo" => ToolCall::Mongo(args(call)?),
+        "kafka" => ToolCall::Kafka(args(call)?),
+        "kafkaProduce" => ToolCall::KafkaProduce(args(call)?),
         "httpEnvironment" => ToolCall::HttpEnvironment(args(call)?),
         "httpSend" => ToolCall::HttpSend(args(call)?),
         "httpReadRequest" => ToolCall::HttpReadRequest(args(call)?),

@@ -33,6 +33,8 @@ const ACCOUNTED = new Set([
   "board",
   // MongoDB, read.
   "mongo",
+  // Kafka, read: no group is made and nothing is committed.
+  "kafka",
   // An HTTP environment and a saved request, read; nothing sent.
   "httpEnvironment",
   "httpReadRequest",

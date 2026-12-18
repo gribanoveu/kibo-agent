@@ -3393,6 +3393,8 @@ mod tests {
         let cancelled = || started.elapsed() > Duration::from_secs(300);
         let approval = ApprovalPolicy::default();
         let chat = ChatTurn {
+        chat_id: "http-bench",
+        kafka_waits: None,
             session,
             role: ChatRole::Api,
             kube: &KubeSetup::NotSet,
@@ -3407,6 +3409,7 @@ mod tests {
             log_call: Arc::new(|_| {}),
             board: None,
             mongo: None,
+            kafka: None,
             http: Some(http),
             deepseek: None,
             // As the user has it: the HTTP client on, and nothing else of the Catalog.

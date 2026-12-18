@@ -22,6 +22,7 @@ pub enum Feature {
     MeetingNotes,
     VoiceMemory,
     Mongodb,
+    Kafka,
     HttpClient,
     VoiceInput,
     LayoutCorrection,
@@ -60,7 +61,7 @@ pub struct Manifest {
 }
 
 impl Feature {
-    pub const ALL: &'static [Feature] = &[Feature::Board, Feature::DeepseekApi, Feature::MeetingNotes, Feature::VoiceMemory, Feature::Mongodb, Feature::HttpClient, Feature::VoiceInput, Feature::LayoutCorrection, Feature::PullRequests, Feature::Kubernetes];
+    pub const ALL: &'static [Feature] = &[Feature::Board, Feature::DeepseekApi, Feature::MeetingNotes, Feature::VoiceMemory, Feature::Mongodb, Feature::Kafka, Feature::HttpClient, Feature::VoiceInput, Feature::LayoutCorrection, Feature::PullRequests, Feature::Kubernetes];
 
     pub fn manifest(self) -> Manifest {
         match self {
@@ -131,6 +132,22 @@ impl Feature {
                 enabled_by_default: false,
                 tools: &[ToolName::Mongo],
                 data: Some("mongo_connections.enc"),
+                within: None,
+                legacy_ids: &[],
+            },
+            Feature::Kafka => Manifest {
+                id: "kafka",
+                name: "Kafka",
+                summary: "A Kafka page: your clusters' topics, their partitions and watermarks, and a topic's messages.",
+                description: "A Kafka page in the spirit of Kafka UI: your clusters' topics with their partitions, replicas, \
+                    in-sync copies, watermarks and the configs that matter. Connection passwords are sealed on this \
+                    computer as the API keys are, and the window never sees one. The agent reads the connections you \
+                    open to it — finds a topic by part of its name, reads its messages, waits for a new one — and \
+                    sends a single UTF-8 record through the approval card; a connection marked read-only refuses it, \
+                    and it creates or deletes no topics.",
+                enabled_by_default: false,
+                tools: &[ToolName::Kafka, ToolName::KafkaProduce],
+                data: Some("kafka_connections.enc"),
                 within: None,
                 legacy_ids: &[],
             },
@@ -284,7 +301,7 @@ mod tests {
     #[test]
     fn the_ids_are_the_ones_the_window_knows() {
         let ids: Vec<&str> = Feature::ALL.iter().map(|f| f.manifest().id).collect();
-        assert_eq!(ids, ["board", "deepseek-api", "meeting-notes", "voice-memory", "mongodb", "http-client", "voice-input", "layout-correction", "pull-requests", "kubernetes"]);
+        assert_eq!(ids, ["board", "deepseek-api", "meeting-notes", "voice-memory", "mongodb", "kafka", "http-client", "voice-input", "layout-correction", "pull-requests", "kubernetes"]);
     }
 
     /// A feature that is a setting of another names one that is a card itself.
@@ -330,6 +347,7 @@ mod tests {
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::MeetingNotes), "experimental, off until chosen");
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::VoiceMemory), "voice prints, off until chosen");
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::Mongodb), "a network client, off until chosen");
+        assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::Kafka), "a network client, off until chosen");
         assert!(Features::from_settings(&chosen(&[])).is_on(Feature::LayoutCorrection), "written into the box, on until chosen");
         assert!(Features::from_settings(&chosen(&[])).is_on(Feature::PullRequests), "a token sent to a server, on until chosen");
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::Kubernetes), "a page over a user's cluster, off until chosen");

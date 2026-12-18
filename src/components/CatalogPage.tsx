@@ -1,5 +1,6 @@
 import { useState, type ComponentType, type KeyboardEvent } from "react";
 import { DeepSeekIcon } from "./DeepSeekIcon";
+import { KafkaIcon } from "./KafkaIcon";
 import { KubernetesIcon } from "./KubernetesIcon";
 import { MongoIcon } from "./MongoIcon";
 import { Steps } from "./Steps";
@@ -47,6 +48,7 @@ const FEATURE_ICONS: Record<string, ComponentType<{ size?: number }>> = {
   "deepseek-api": DeepSeekIcon,
   "meeting-notes": AudioLines,
   mongodb: MongoIcon,
+  kafka: KafkaIcon,
   kubernetes: KubernetesIcon,
   "voice-input": Mic,
   "layout-correction": Keyboard,

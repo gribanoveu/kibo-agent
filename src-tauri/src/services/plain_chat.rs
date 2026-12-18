@@ -27,6 +27,8 @@ use crate::services::llm_session::LlmSession;
 
 /// What a chat's turn runs with, handed over by the command layer.
 pub struct ChatTurn<'a> {
+    /// The chat's id: the chat a Kafka wait started in this turn wakes.
+    pub chat_id: &'a str,
     pub session: &'a LlmSession,
     pub role: ChatRole,
     /// What the role is told of the user's cluster.
@@ -49,6 +51,10 @@ pub struct ChatTurn<'a> {
     pub board: Option<std::sync::Arc<dyn crate::domain::board::TaskBoard>>,
     /// The MongoDB servers `mongo` reads, while that feature is on.
     pub mongo: Option<std::sync::Arc<dyn crate::domain::mongo::MongoServers>>,
+    /// The Kafka connections `kafka` reads, while that feature is on.
+    pub kafka: Option<std::sync::Arc<dyn crate::domain::kafka::KafkaServers>>,
+    /// The Kafka waits `kafka` starts, while that feature is on.
+    pub kafka_waits: Option<std::sync::Arc<dyn crate::domain::kafka::KafkaWaiters>>,
     /// The environments the `http*` tools reach, while that feature is on.
     pub http: Option<std::sync::Arc<dyn crate::domain::http_client::HttpStands>>,
     /// DeepSeek's search and page reader, while that feature is on.
@@ -125,6 +131,7 @@ fn in_place<T>(chat: &ChatTurn, run: impl FnOnce(&Turn) -> T) -> T {
     let hooks = Hooks::default();
     let turn = Turn {
         events: chat.events,
+        chat_id: chat.chat_id,
         session: chat.session,
         place: Place::Chat {
             role: chat.role,
@@ -161,6 +168,8 @@ fn in_place<T>(chat: &ChatTurn, run: impl FnOnce(&Turn) -> T) -> T {
         questions: None,
         board: chat.board.clone(),
         mongo: chat.mongo.clone(),
+        kafka: chat.kafka.clone(),
+        kafka_waits: chat.kafka_waits.clone(),
         http: chat.http.clone(),
         // A chat has no folder, so no branch to read a pull request of.
         pull_requests: None,
@@ -241,6 +250,8 @@ mod tests {
         seen: Arc<Mutex<Vec<ChatTurnEvent>>>,
         board: Option<Arc<dyn crate::domain::board::TaskBoard>>,
         mongo: Option<Arc<dyn crate::domain::mongo::MongoServers>>,
+        kafka: Option<Arc<dyn crate::domain::kafka::KafkaServers>>,
+        kafka_waits: Option<Arc<dyn crate::domain::kafka::KafkaWaiters>>,
         http: Option<Arc<dyn crate::domain::http_client::HttpStands>>,
         features: crate::domain::features::Features,
     }
@@ -269,6 +280,8 @@ mod tests {
             seen: Arc::default(),
             board: None,
             mongo: None,
+            kafka: None,
+            kafka_waits: None,
             http: None,
             features: Default::default(),
         }
@@ -281,6 +294,7 @@ mod tests {
             let stop = move || cancelled;
             let log = |_: ToolCallLogEntry| {};
             f(&ChatTurn {
+                chat_id: "kit",
                 session: &self.session,
                 role,
                 kube: &self.kube,
@@ -295,6 +309,8 @@ mod tests {
                 log_call: Arc::new(log),
                 board: self.board.clone(),
                 mongo: self.mongo.clone(),
+                kafka: self.kafka.clone(),
+                kafka_waits: self.kafka_waits.clone(),
                 http: self.http.clone(),
                 deepseek: None,
                 features: self.features.clone(),

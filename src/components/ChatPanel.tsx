@@ -27,6 +27,7 @@ import {
   FileCode,
   SquareKanban,
   Database,
+  Layers,
   Telescope,
   Pencil,
   Download,
@@ -39,6 +40,7 @@ import {
   TerminalSquare,
   Trash2,
   RotateCcw,
+  Send,
   Undo2,
   MousePointerClick,
 } from "lucide-react";
@@ -67,7 +69,7 @@ import { compactTokens } from "../lib/usage";
 import { useAgents } from "../hooks/useAgents";
 import { FollowThread } from "./FollowThread";
 import { useSteadyValue } from "../hooks/useSteadyValue";
-import { liveSpeed, type Block, type TurnState } from "../lib/chatTurnReducer";
+import { liveSpeed, type Block, type TurnState, type WaitEndedView } from "../lib/chatTurnReducer";
 import type { ImagePart } from "../lib/images";
 import { type FileDiffStats, type PendingToolCall, previewCalls, type Task, type ToolCallDecision, type ToolPreview } from "../lib/chat";
 import type { McpAnswer } from "../lib/mcp";
@@ -103,6 +105,8 @@ const TOOL_ICON: Record<string, typeof FileText> = {
   Explore: Telescope,
   Board: SquareKanban,
   MongoDB: Database,
+  Kafka: Layers,
+  "Send a Kafka message": Send,
   HTTP: Globe,
   "HTTP request": Globe,
   "HTTP environment": Globe,
@@ -185,6 +189,38 @@ function ProcessEndedCard({ process, onOpen }: { process: ProcessInfo; onOpen?: 
           {open ? t("ui.chat.show_less") : t("ui.chat.show_more")}
         </button>
       )}
+    </div>
+  );
+}
+
+/** A Kafka wait that ended, drawn as a process's card is: what it watched, and what came of it. */
+function WaitEndedCard({ wait }: { wait: WaitEndedView }) {
+  const outcome = wait.outcome;
+  const tone = outcome.kind === "failed" ? "failed" : "ended";
+  const line =
+    outcome.kind === "arrived"
+      ? outcome.key
+        ? t("ui.chat.wait.arrivedKey", { partition: outcome.partition, offset: outcome.offset, key: outcome.key })
+        : t("ui.chat.wait.arrived", { partition: outcome.partition, offset: outcome.offset })
+      : outcome.kind === "timedOut"
+        ? t("ui.chat.wait.nothing", { seconds: wait.seconds })
+        : t("ui.chat.wait.failed", { reason: outcome.reason });
+  return (
+    <div className="process-ended-wrap">
+      <div className={`process-ended ${tone}`}>
+        <span className="process-ended-eyebrow">
+          {t("ui.chat.wait.title")}
+          <span className="process-ended-exit">{line}</span>
+        </span>
+        <span className="process-ended-head">
+          <code className="process-ended-command solo">{wait.topic}</code>
+        </span>
+        {wait.key && (
+          <span className="process-ended-detail">
+            <code className="process-ended-num">{wait.key}</code>
+          </span>
+        )}
+      </div>
     </div>
   );
 }
@@ -683,7 +719,7 @@ function group(blocks: Block[]): Group[] {
     // stands alone rather than appearing under "Agent" as something said. A
     // process that ended is news of the same kind.
     const role =
-      block.kind === "notice" || block.kind === "processEnded" || block.kind === "compaction"
+      block.kind === "notice" || block.kind === "processEnded" || block.kind === "waitEnded" || block.kind === "compaction"
         ? "notice"
         : block.kind === "user" || block.kind === "steer"
           ? "user"
@@ -1566,6 +1602,8 @@ function renderBlock(
       return <RestoredCard key={block.id} from={block.from} version={block.version} before={block.before} onOpen={onOpenVersion} />;
     case "processEnded":
       return <ProcessEndedCard key={block.id} process={block.process} onOpen={onOpenProcess} />;
+    case "waitEnded":
+      return <WaitEndedCard key={block.id} wait={block.wait} />;
     case "compaction":
       return <CompactionCard key={block.id} block={block} />;
     case "message":

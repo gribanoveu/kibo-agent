@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from "react";
-import { AudioLines, Database, FolderOpen, Globe, LayoutGrid, SquareKanban, Store } from "lucide-react";
+import { AudioLines, Database, FolderOpen, Globe, LayoutGrid, Radio, SquareKanban, Store } from "lucide-react";
 import { ArtifactsPage } from "./ArtifactsPage";
 import { BoardPage } from "./BoardPage";
 import { CatalogPage } from "./CatalogPage";
@@ -7,6 +7,7 @@ import { HttpPage } from "./HttpPage";
 import { KubePage } from "./KubePage";
 import { KubernetesIcon } from "./KubernetesIcon";
 import { MeetingsPage } from "./MeetingsPage";
+import { KafkaPage } from "./KafkaPage";
 import { MongoPage } from "./MongoPage";
 import type { AsideTab } from "../types";
 import type { MessageKey } from "../lib/i18n";
@@ -69,6 +70,7 @@ export const PAGES = [
   { id: "meetings", label: "ui.page.meetings", title: "ui.page.meetings.title", icon: AudioLines, dock: false, feature: "meeting-notes", Component: MeetingsPage },
   { id: "http", label: "ui.page.http", title: "ui.page.http.title", icon: Globe, dock: false, feature: "http-client", group: "tools", Component: HttpPage },
   { id: "mongodb", label: "ui.page.mongodb", title: "ui.page.mongodb.title", icon: Database, dock: false, feature: "mongodb", group: "tools", keep: true, Component: MongoPage },
+  { id: "kafka", label: "ui.page.kafka", title: "ui.page.kafka.title", icon: Radio, dock: false, feature: "kafka", group: "tools", Component: KafkaPage },
   { id: "kubernetes", label: "ui.page.kubernetes", title: "ui.page.kubernetes.title", icon: KubernetesIcon, dock: false, feature: "kubernetes", group: "tools", keep: true, Component: KubePage },
   { id: "artifacts", label: "ui.page.artifacts", title: "ui.page.artifacts.title", icon: FolderOpen, dock: false, group: "tools", Component: ArtifactsPage },
 ] as const satisfies readonly PageDef[];

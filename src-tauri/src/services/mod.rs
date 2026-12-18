@@ -46,6 +46,7 @@ pub mod provider_balance;
 pub mod dictation;
 pub mod meeting_notes;
 pub mod mongo;
+pub mod kafka;
 pub mod http_client;
 pub mod http_draft;
 pub mod pull_requests;

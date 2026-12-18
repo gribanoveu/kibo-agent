@@ -808,7 +808,7 @@ export function useAgentTurn({
   useEffect(() => {
     let live = true;
     let off: (() => void) | null = null;
-    void onTurnStarted(({ chatId, turnId, subject, count, processes }) => void adopt(chatId, turnId, { subject, count, processes })).then((un) => {
+    void onTurnStarted(({ chatId, turnId, subject, count, processes, waits }) => void adopt(chatId, turnId, { subject, count, processes, waits })).then((un) => {
       if (live) off = un;
       else un();
     });

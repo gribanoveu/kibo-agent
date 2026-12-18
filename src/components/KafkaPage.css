@@ -1,0 +1,501 @@
+/* The Kafka page (KafkaPage.tsx): the connection in the bar, its topics under
+   it, and one topic's messages. Its own styles throughout — none borrowed. */
+
+/* The page's body, one column under its bar: the head and the search stay
+   where they are, and only what lists under them scrolls — the same shape as
+   the MongoDB page, where the tree and the documents move under a fixed head. */
+.kafka-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.kafka-main-head,
+.kafka-search,
+.kafka-ok,
+.kafka-error {
+  flex: none;
+}
+
+/* Turned pages under the list: their own row, never scrolled away with it. */
+.kafka-pager {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+/* The topics, the only part of that column that moves. */
+.kafka-topics {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* As the MongoDB page's head: the name, its address beside it, then what the
+   connection is and the button that asks the broker. */
+.kafka-main-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.kafka-connection-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+/* The name as a head: one line, the address fading out after it. */
+/* The Kafka page (KafkaPage.tsx): the connections on the left, the topics of
+   the open one on the right. Its own styles throughout — none borrowed. */
+
+/* The body's own height, split in two and never taller: a row track of
+   `minmax(0, 1fr)` is what lets both panes scroll inside the page instead of
+   growing it, which is what a page looked like with the row left `auto`. */
+.kafka-page {
+  display: grid;
+  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 16px;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  /* Whatever a row grows into, a pane never scrolls sideways under it: that
+     shift is what the connections looked like when one did. */
+  overflow-x: hidden;
+}
+
+.kafka-quiet,
+.kafka-error,
+.kafka-ok {
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+.kafka-error {
+  margin: 8px 0;
+  color: var(--red);
+  white-space: pre-wrap;
+}
+.kafka-ok {
+  margin: 8px 0;
+  color: var(--green);
+}
+.kafka-quiet {
+  color: var(--text-faint);
+}
+.kafka-warn {
+  color: var(--amber);
+}
+.kafka-mono {
+  font-family: var(--font-mono);
+}
+
+/* ---- connections */
+
+/* The MongoDB page's tree, to the pixel: the same panel, the same hugging of
+   its content, and the pane itself scrolling rather than a list inside it. */
+.kafka-icon-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--control-sm);
+  height: var(--control-sm);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.kafka-icon-button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.kafka-icon-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.kafka-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+  margin-top: 2px;
+  overflow: hidden;
+}
+.kafka-tag {
+  padding: 1px 5px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+}
+
+/* ---- the open connection */
+
+/* A column head stays while its rows move under it, over an opaque page so the
+   rows do not read through it. */
+.kafka-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg-panel);
+}
+
+/* Both axes: a partition table is wider than a narrow window, and it scrolls
+   here rather than pushing the page wider. */
+.kafka-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-sm);
+  background: var(--bg-field);
+  color: var(--text-faint);
+}
+.kafka-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  outline: none;
+}
+
+/* ---- tables */
+
+.kafka-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+.kafka-table th {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-faint);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.kafka-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border-soft);
+  vertical-align: top;
+}
+.kafka-topics .kafka-table td {
+  vertical-align: middle;
+}
+.kafka-favorite {
+  display: inline-grid;
+  vertical-align: middle;
+  margin-right: 4px;
+}
+.kafka-favorite[aria-pressed="true"] {
+  color: var(--accent);
+}
+.kafka-topic {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.kafka-topic:hover {
+  text-decoration: underline;
+}
+.kafka-topic-icon {
+  margin-right: 4px;
+  color: var(--text-faint);
+  vertical-align: -1px;
+}
+
+/* ---- one topic */
+
+/* The panel itself does not scroll: its head and its tabs stay, and only the
+   tab's own body moves under them. */
+.kafka-topic-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  overflow: hidden;
+}
+.kafka-topic-head,
+.kafka-topic-panel > .tabs {
+  flex: none;
+}
+.kafka-topic-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.kafka-topic-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+  background: var(--bg-panel);
+}
+.kafka-topic-name {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.kafka-section-title {
+  margin: 6px 0 0;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+/* ---- the form */
+
+/* The form's own buttons, at the end of its sheet: a sheet has no foot of its
+   own, and what confirms a form stands under its fields. */
+.kafka-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+.kafka-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.kafka-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-sm);
+}
+.kafka-field > span {
+  color: var(--text-faint);
+}
+.kafka-field input {
+  padding: 6px 8px;
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-sm);
+  background: var(--bg-field);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+}
+.kafka-field input.kafka-mono {
+  font-family: var(--font-mono);
+}
+.kafka-field input:focus {
+  border-color: var(--border-box-focus);
+  outline: none;
+}
+.kafka-indent {
+  margin-left: 22px;
+}
+.kafka-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+
+/* ---- messages */
+
+.kafka-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+.kafka-message-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.kafka-key {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The messages table keeps to the pane's width: the columns that say little are
+   fixed, and the value takes the rest — a long JSON clips instead of pushing
+   the table past the pane. */
+.kafka-messages-table {
+  table-layout: fixed;
+}
+.kafka-messages-table .kafka-col-num {
+  width: 84px;
+}
+.kafka-messages-table .kafka-col-key {
+  width: 150px;
+}
+.kafka-messages-table .kafka-col-time {
+  width: 120px;
+}
+/* The offset is the row's name, not a link of its own: the row itself opens. */
+.kafka-offset-cell {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.kafka-offset-cell:hover {
+  text-decoration: underline;
+}
+.kafka-table tbody tr.on td {
+  background: var(--bg-active);
+}
+/* Numbers stand in a column of their own digits: right-aligned, tabular. */
+.kafka-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.kafka-table th.kafka-num {
+  text-align: right;
+}
+.kafka-time {
+  white-space: nowrap;
+}
+/* The value stands in the list itself, one clipped line; the whole of it opens
+   in a dialog. A click anywhere on the row opens the record. */
+.kafka-preview {
+  max-width: 380px;
+  color: var(--text-dim);
+}
+.kafka-table tbody tr.kafka-row {
+  cursor: pointer;
+}
+.kafka-table tbody tr.kafka-row:hover td {
+  background: var(--bg-hover);
+}
+/* ---- one record, in its sheet */
+
+/* The sheet is the card: the record lays its facts and its value on it
+   directly, and the sheet's own scroll carries a long value to the end. */
+.kafka-record {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+/* The label of the value's block, with the copy of it on the right. The row
+   keeps the label's own size: the sheet scales its text, and the copy would
+   stand out beside the label, inheriting the sheet's larger one. */
+.kafka-record-value-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: -4px;
+  font-size: var(--fs-sm);
+}
+/* The copy button carries the chat footer's own left pull; in this row it
+   stands beside the label on its own. */
+.kafka-record-value-head .copy-action {
+  margin-left: 0;
+}
+/* The facts as a compact pair of columns: the label hugs its own word and the
+   value stands right after it — no fixed column of air between them. */
+.kafka-record-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 24px;
+  row-gap: 6px;
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+.kafka-record-fact {
+  display: contents;
+}
+.kafka-record-fact dt {
+  color: var(--text-faint);
+}
+.kafka-record-fact dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.kafka-record-value {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg-field);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.kafka-spacer {
+  flex: 1;
+}
+
+/* A window too narrow for two panes: the connections go over the topics. */
+
+/* Deleting a connection sits in its settings, away from Save, in the colour of
+   what it does. */
+.kafka-delete {
+  margin-right: auto;
+  color: var(--red);
+}
+
+/* ---- sending */
+
+.kafka-headers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.kafka-field-label {
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+}
+.kafka-header-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+.kafka-header-row input {
+  padding: 4px 8px;
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-sm);
+  background: var(--bg-field);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+}
+.kafka-field textarea {
+  padding: 6px 8px;
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-sm);
+  background: var(--bg-field);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  resize: vertical;
+}

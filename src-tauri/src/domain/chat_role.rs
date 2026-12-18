@@ -134,6 +134,11 @@ impl ChatRole {
                 ToolName::Board,
                 // Reads, while the user has MongoDB on.
                 ToolName::Mongo,
+                // Reads, while the user has Kafka on.
+                ToolName::Kafka,
+                // Its one change (decided 2026-11-10): one record into a topic
+                // the user opened to it, through the approval card.
+                ToolName::KafkaProduce,
                 // No HTTP tools: offered here, the model sent web pages through them in
                 // place of webFetch. The stands are the API role's.
             ],
@@ -448,8 +453,8 @@ mod tests {
     use super::*;
 
     /// The assistant talks, searches the web, keeps the board and reads
-    /// MongoDB — nothing it has writes there; the HTTP stands are the API
-    /// role's. The Kubernetes role's tools
+    /// MongoDB and Kafka — nothing it has writes there; the HTTP stands are
+    /// the API role's. The Kubernetes role's tools
     /// are the cluster's and the web's — none reaches a file — and the ones
     /// that change it are listed here by name: a new one is a decision, not a
     /// side effect.
@@ -463,10 +468,13 @@ mod tests {
                 ToolName::DeepseekSearch,
                 ToolName::DeepseekFetch,
                 ToolName::Board,
-                ToolName::Mongo
+                ToolName::Mongo,
+                ToolName::Kafka,
+                ToolName::KafkaProduce
             ]
         );
-        assert!(ChatRole::Assistant.tools().iter().all(|tool| !tool.is_mutating()), "nothing changes from the assistant");
+        let changing: Vec<&ToolName> = ChatRole::Assistant.tools().iter().filter(|tool| tool.is_mutating()).collect();
+        assert_eq!(changing, [&ToolName::KafkaProduce], "nothing changes from the assistant but one Kafka record, through the card");
         let tools = ChatRole::Kubernetes.tools();
         assert_eq!(tools.len(), 19);
         assert!(

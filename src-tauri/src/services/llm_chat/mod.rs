@@ -177,6 +177,12 @@ pub struct Turn<'a> {
     pub board: Option<Arc<dyn crate::domain::board::TaskBoard>>,
     /// The MongoDB servers `mongo` reads; `None` while the feature is off.
     pub mongo: Option<Arc<dyn crate::domain::mongo::MongoServers>>,
+    /// The Kafka connections `kafka` reads; `None` while the feature is off.
+    pub kafka: Option<Arc<dyn crate::domain::kafka::KafkaServers>>,
+    /// The Kafka waits a chat started (`op: wait`), and the chat they wake.
+    pub kafka_waits: Option<Arc<dyn crate::domain::kafka::KafkaWaiters>>,
+    /// The chat's id: the chat a wait started in this turn wakes when it ends.
+    pub chat_id: &'a str,
     /// The environments the `http*` tools reach, while that feature is on.
     pub http: Option<std::sync::Arc<dyn crate::domain::http_client::HttpStands>>,
     /// The pull requests `pullRequestStatus` reads and `pullRequestCreate` opens; `None` while the feature is off.

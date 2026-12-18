@@ -522,6 +522,21 @@ pub(super) fn mongo_servers_of<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<dyn
     Some(Arc::new(crate::services::mongo::Servers(Arc::clone(&clients))))
 }
 
+/// The Kafka page's clients, as the agent's `kafka` tool reads through them.
+pub(super) fn kafka_servers_of<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<dyn crate::domain::kafka::KafkaServers>> {
+    let clients = app.try_state::<Arc<crate::infra::kafka_client::KafkaClients>>()?;
+    Some(Arc::new(crate::services::kafka::Servers::new(
+        Arc::clone(&clients),
+        Some(super::kafka::kafka_event_sink(app)),
+    )))
+}
+
+/// The Kafka waits the agent's `kafka` tool starts (`op: wait`).
+pub(super) fn kafka_waits_of<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<dyn crate::domain::kafka::KafkaWaiters>> {
+    let waits = app.try_state::<Arc<crate::infra::kafka_waiters::Waits>>()?;
+    Some(Arc::clone(&waits) as Arc<dyn crate::domain::kafka::KafkaWaiters>)
+}
+
 /// Assembles a turn and runs it on a blocking thread.
 ///
 /// The processes and helpers a turn of `chat_id` starts through: recorded as
@@ -596,6 +611,8 @@ where
             .try_state::<Arc<crate::infra::board_store::Board>>()
             .map(|board| Arc::clone(&board) as Arc<dyn crate::domain::board::TaskBoard>),
         mongo: mongo_servers_of(&app),
+        kafka: kafka_servers_of(&app),
+        kafka_waits: kafka_waits_of(&app),
         http: Some(http_stands_of(&app, &chat_id)),
         pull_requests: app
             .try_state::<Arc<crate::services::pull_requests::PullRequests>>()
