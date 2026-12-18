@@ -1589,7 +1589,10 @@ describe("the API page", () => {
     fireEvent.change(address, { target: { value: "{{$randomEm" } });
     expect(options()).toEqual(["{{$randomEmail}}A random email address"]);
     // A hundred of them: the one the keys move to is scrolled into sight.
-    const scrolled = spyOn(HTMLElement.prototype, "scrollIntoView");
+    // On Element.prototype, where the method itself lives: spying an inherited
+    // method from HTMLElement.prototype leaves an own property there once the
+    // spy is put back, and that shadows a later Element.prototype mock.
+    const scrolled = spyOn(Element.prototype, "scrollIntoView");
     fireEvent.change(address, { target: { value: "{{$" } });
     for (let i = 0; i < 12; i++) fireEvent.keyDown(address, { key: "ArrowDown", code: "ArrowDown" });
     expect((scrolled.mock.contexts.at(-1) as unknown as HTMLElement).getAttribute("aria-selected")).toBe("true");

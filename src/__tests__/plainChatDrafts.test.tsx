@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 // Chat mode's box belongs to its chat, as the agent's does: what is typed in
@@ -32,6 +32,9 @@ mock.module("@tauri-apps/api/event", () => ({
 }));
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+afterAll(() => {
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+});
 
 const { PlainChat } = await import("../components/PlainChat");
 const { chatDraftKey, readChatDraft } = await import("../hooks/useChatDraft");

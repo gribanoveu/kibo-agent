@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterAll, describe, expect, mock, test } from "bun:test";
 
 // The app side of the flow "move a chat into a folder made for it": real
 // hooks, real Sidebar, invoke mocked at the IPC boundary the way the backend
@@ -47,6 +47,9 @@ import { useChatHistory } from "../hooks/useChatHistory";
 import { useChatGroups } from "../hooks/useChatGroups";
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+afterAll(() => {
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+});
 
 /** App.tsx's wiring, minus the rest of the app. */
 function Harness({ agentMode }: { agentMode: boolean }) {

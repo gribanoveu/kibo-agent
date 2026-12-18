@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 // Both message boxes fit their text by measuring it (scrollHeight), and the
@@ -20,6 +20,9 @@ mock.module("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ onDrag
 mock.module("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+afterAll(() => {
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+});
 
 const { Composer } = await import("../components/Composer");
 const { PlainChat } = await import("../components/PlainChat");

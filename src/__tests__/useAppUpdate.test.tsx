@@ -8,7 +8,8 @@ const realUpdates = await import("../lib/updates");
 
 // A window of the app, not a plain browser: the hook asks only there. In
 // front, so a notification is not due and the plugin is never reached.
-(window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {};
+const realHasFocus = document.hasFocus;
+(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
 document.hasFocus = () => true;
 
 const offered = {
@@ -51,6 +52,8 @@ mock.module("../lib/updates", () => ({
 const { useAppUpdate } = await import("../hooks/useAppUpdate");
 
 afterAll(() => {
+  document.hasFocus = realHasFocus;
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
   mock.module("../lib/updates", () => realUpdates);
 });
 

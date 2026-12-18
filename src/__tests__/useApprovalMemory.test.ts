@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 
 // The mode is put back from the backend's memory whenever the chat or folder
 // changes; Auto coming back on by itself is said out loud. Full access is never
@@ -26,6 +26,9 @@ mock.module("@tauri-apps/api/core", () => ({
 }));
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+afterAll(() => {
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+});
 
 const { useApprovalMemory } = await import("../hooks/useApprovalMemory");
 const { act, renderHook, waitFor } = await import("@testing-library/react");
