@@ -4,12 +4,11 @@ import {
   kafkaConnectionDelete,
   kafkaConnectionSave,
   kafkaConnections,
-  kafkaTopic,
+  kafkaSetFavorite,
   kafkaTopics,
   onKafkaChanged,
   type Connection,
   type ConnectionView,
-  type TopicDetail,
   type TopicView,
 } from "../lib/kafka";
 import { errorText } from "../lib/i18n";
@@ -33,6 +32,8 @@ export function useKafka() {
   const [connections, setConnections] = useState<ConnectionView[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [topics, setTopics] = useState<TopicView[]>([]);
+  const [favorites, setFavorites] = useState<Set<string>>(new Set());
+  const [savingFavorite, setSavingFavorite] = useState(false);
   const [total, setTotal] = useState(0);
   /** Bumped by the refresh button: the same question, asked again of the broker. */
   const [again, setAgain] = useState(0);
@@ -40,20 +41,16 @@ export function useKafka() {
   const fresh = useRef(false);
   const [pageAt, setPageAt] = useState(0);
   const [search, setSearch] = useState("");
-  const [detail, setDetail] = useState<TopicDetail | null>(null);
+  const [detail, setDetail] = useState<TopicView | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
   /** Bumped when the model sent a record into the open connection's cluster. */
   const [changed, setChanged] = useState(0);
 
   const open = connections.find((connection) => connection.id === selected) ?? null;
 
-  // Which connection the answers from now on are for, and which topic request
-  // the panel is waiting for.
   const looking = useRef<string | null>(null);
   looking.current = selected;
-  const opening = useRef(0);
 
   // The list, read once: nothing outside this window saves a connection.
   const load = useCallback(async () => {
@@ -111,6 +108,7 @@ export function useKafka() {
           .then((list) => {
             if (mine !== asked.current) return;
             setTopics(list.topics);
+            setFavorites(new Set(list.favorites));
             setTotal(list.total);
             setError(null);
           })
@@ -124,7 +122,6 @@ export function useKafka() {
 
   /** Saves, and says whether it landed: the form closes only on a yes. */
   const save = useCallback(async (connection: Connection): Promise<boolean> => {
-    setBusy(true);
     try {
       const list = await kafkaConnectionSave(connection);
       setConnections(list);
@@ -138,13 +135,10 @@ export function useKafka() {
     } catch (failure) {
       setError(said(failure));
       return false;
-    } finally {
-      setBusy(false);
     }
   }, []);
 
   const remove = useCallback(async (id: string) => {
-    setBusy(true);
     try {
       const list = await kafkaConnectionDelete(id);
       setConnections(list);
@@ -157,8 +151,6 @@ export function useKafka() {
       setError(null);
     } catch (failure) {
       setError(said(failure));
-    } finally {
-      setBusy(false);
     }
   }, []);
 
@@ -174,37 +166,32 @@ export function useKafka() {
     }
   }, []);
 
-  const openTopic = useCallback(
-    async (name: string) => {
-      const forConnection = selected;
-      if (!forConnection) return;
-      const mine = ++opening.current;
-      setBusy(true);
-      try {
-        const answer = await kafkaTopic(forConnection, name);
-        if (mine !== opening.current || forConnection !== looking.current) return;
-        setDetail(answer);
-        setError(null);
-      } catch (failure) {
-        if (mine === opening.current && forConnection === looking.current) setError(said(failure));
-      } finally {
-        setBusy(false);
-      }
-    },
-    [selected],
-  );
-
   return {
     connections,
     selected,
     open,
     topics,
+    favorites,
+    savingFavorite,
+    toggleFavorite: async (name: string) => {
+      if (!selected || savingFavorite) return;
+      setSavingFavorite(true);
+      try {
+        await kafkaSetFavorite(selected, name, !favorites.has(name));
+        if (looking.current !== selected) return;
+        setPageAt(0);
+        setAgain((n) => n + 1);
+      } catch (failure) {
+        if (looking.current === selected) setError(said(failure));
+      } finally {
+        setSavingFavorite(false);
+      }
+    },
     total,
     pageAt,
     search,
     detail,
     error,
-    busy,
     reading,
     /** How many times the model sent a record while this connection was open. */
     changed,
@@ -228,12 +215,7 @@ export function useKafka() {
     save,
     remove,
     probe,
-    openTopic,
-    closeTopic: () => {
-      // Back means back: an answer still on its way must not reopen the panel.
-      opening.current += 1;
-      setDetail(null);
-    },
-    reload: load,
+    openTopic: setDetail,
+    closeTopic: () => setDetail(null),
   };
 }

@@ -78,9 +78,23 @@ pub fn put(mut connection: Connection) -> Result<(), KafkaError> {
                     std::mem::swap(&mut new.password, &mut old.password);
                 }
             }
+            connection.favorites = std::mem::take(&mut saved.favorites);
             *saved = connection;
         }
         None => connections.push(connection),
+    }
+    save(&connections)
+}
+
+/// A page preference. Changing it leaves clients and active reads untouched.
+pub fn set_favorite(id: &str, topic: String, favorite: bool) -> Result<(), KafkaError> {
+    let _held = lock(&WRITING);
+    let mut connections = load()?;
+    let saved = connections.iter_mut().find(|c| c.id == id).ok_or_else(|| KafkaError::NoConnection(id.to_string()))?;
+    if favorite {
+        saved.favorites.insert(topic);
+    } else {
+        saved.favorites.remove(&topic);
     }
     save(&connections)
 }
@@ -110,7 +124,26 @@ mod tests {
             sasl: Some(Sasl { mechanism: SaslMechanism::ScramSha512, username: "reports".into(), password: format!("pw-{id}") }),
             read_only: false,
             agent: false,
+            favorites: Default::default(),
         }
+    }
+
+    #[test]
+    fn favorites_belong_to_one_saved_connection_and_survive_edits() {
+        with_app_dir("kafka-store-favorites", || {
+            put(connection("a", "h1:9092")).unwrap();
+            put(connection("b", "h2:9092")).unwrap();
+            set_favorite("a", "orders".into(), true).unwrap();
+            put(connection("a", "h1:9092")).unwrap();
+            assert!(get("a").unwrap().favorites.contains("orders"));
+            assert!(get("b").unwrap().favorites.is_empty());
+            set_favorite("a", "orders".into(), false).unwrap();
+            assert!(get("a").unwrap().favorites.is_empty());
+            set_favorite("a", "orders".into(), true).unwrap();
+            delete("a").unwrap();
+            put(connection("a", "h1:9092")).unwrap();
+            assert!(get("a").unwrap().favorites.is_empty());
+        });
     }
 
     /// "Delete data" in the Catalog removes this file.

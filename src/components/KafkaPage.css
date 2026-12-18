@@ -194,6 +194,17 @@
   border-bottom: 1px solid var(--border-soft);
   vertical-align: top;
 }
+.kafka-topics .kafka-table td {
+  vertical-align: middle;
+}
+.kafka-favorite {
+  display: inline-grid;
+  vertical-align: middle;
+  margin-right: 4px;
+}
+.kafka-favorite[aria-pressed="true"] {
+  color: var(--accent);
+}
 .kafka-topic {
   padding: 0;
   border: 0;

@@ -56,19 +56,13 @@ export type TopicView = { name: string; internal: boolean; partitions: Partition
 export const TOPIC_PAGE = 100;
 
 /** Mirrors `domain::kafka::TopicList`: one page, and how many matched in all. */
-export type TopicList = { topics: TopicView[]; total: number };
-
-/** Mirrors `domain::kafka::ConfigView`. */
-export type ConfigView = { name: string; value: string };
-
-/** Mirrors `domain::kafka::TopicDetail`. */
-export type TopicDetail = { topic: TopicView; configs: ConfigView[] };
+export type TopicList = { topics: TopicView[]; total: number; favorites: string[] };
 
 /** What a message's bytes turned out to be (mirrors `domain::kafka::ValueView`). */
 export type ValueView =
   | { kind: "empty" }
   | { kind: "json"; text: string; truncated: boolean }
-  | { kind: "protobuf"; text: string; schemaId: number | null; truncated: boolean }
+  | { kind: "protobuf"; text: string; truncated: boolean }
   | { kind: "text"; text: string; truncated: boolean }
   | { kind: "hex"; text: string; size: number; truncated: boolean };
 
@@ -85,9 +79,6 @@ export type MessageView = {
 
 /** What to read (mirrors `domain::kafka::ReadSpec`): empty `partitions` is all of them. */
 export type ReadSpec = { topic: string; partitions: number[]; from: number | null; count: number };
-
-/** Mirrors `domain::kafka::ReadPage`; `more` is the count running out, not the log. */
-export type ReadPage = { messages: MessageView[]; partitions: number[]; more: boolean };
 
 /** The text of a value, whichever way it was read. */
 export const valueText = (view: ValueView | null): string => (view === null || view.kind === "empty" ? "" : view.text);
@@ -109,13 +100,13 @@ export async function kafkaConnectionCheck(id: string): Promise<string> {
   return invoke<string>("kafka_connection_check", { id });
 }
 
+export async function kafkaSetFavorite(connection: string, topic: string, favorite: boolean): Promise<void> {
+  return invoke<void>("kafka_set_favorite", { connection, topic, favorite });
+}
+
 /** A page of topics; `name` searches part of one, any case. `page` counts from zero. */
 export async function kafkaTopics(connection: string, name?: string | null, page = 0, refresh = false): Promise<TopicList> {
   return invoke<TopicList>("kafka_topics", { connection, name: name ?? null, page, refresh });
-}
-
-export async function kafkaTopic(connection: string, topic: string): Promise<TopicDetail> {
-  return invoke<TopicDetail>("kafka_topic", { connection, topic });
 }
 
 /** What one send carries (mirrors `domain::kafka::ProduceSpec`): the value is text. */
@@ -129,17 +120,14 @@ export async function kafkaProduce(connection: string, spec: ProduceSpec): Promi
   return invoke<Produced>("kafka_produce", { connection, spec });
 }
 
-/** What a live read watches (mirrors `domain::kafka::LiveSpec`): from the end when `from` is null. */
-export type LiveSpec = { topic: string; partitions: number[]; from: number | null };
-
 /** One tick of a live read (mirrors `domain::kafka::LiveBatch`). */
 export type LiveBatch = { messages: MessageView[]; more: number; failed: string | null };
 
 /** Starts a live read; batches arrive at `onBatch`. Answers the id that stops it. */
-export async function kafkaLiveStart(connection: string, spec: LiveSpec, onBatch: (batch: LiveBatch) => void): Promise<string> {
+export async function kafkaLiveStart(connection: string, topic: string, onBatch: (batch: LiveBatch) => void): Promise<string> {
   const channel = new Channel<LiveBatch>();
   channel.onmessage = onBatch;
-  return invoke<string>("kafka_live_start", { connection, spec, channel });
+  return invoke<string>("kafka_live_start", { connection, topic, channel });
 }
 
 /** Ends a live read. One already ended is not an error. */
@@ -148,8 +136,8 @@ export async function kafkaLiveStop(id: string): Promise<void> {
 }
 
 /** A page of messages, read without a consumer group. */
-export async function kafkaMessages(connection: string, spec: ReadSpec): Promise<ReadPage> {
-  return invoke<ReadPage>("kafka_messages", { connection, spec });
+export async function kafkaMessages(connection: string, spec: ReadSpec): Promise<MessageView[]> {
+  return invoke<MessageView[]>("kafka_messages", { connection, spec });
 }
 
 /**

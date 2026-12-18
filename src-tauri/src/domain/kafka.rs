@@ -13,6 +13,8 @@
 //! No client types here: `infra::kafka_client` turns krafka's records into
 //! [`Message`], and a record to send back into krafka's.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -60,6 +62,8 @@ pub struct Connection {
     /// Open to the agent's tools, by name; off until the user ticks it.
     #[serde(default)]
     pub agent: bool,
+    #[serde(default)]
+    pub favorites: BTreeSet<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -283,20 +287,19 @@ impl TopicView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TopicList {
+    pub favorites: BTreeSet<String>,
     pub topics: Vec<TopicView>,
     pub total: usize,
 }
 
-/// One topic opened: its partitions and the configs a reader cares about.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+/// The agent's topic details: its partitions and the configs a reader cares about.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TopicDetail {
     pub topic: TopicView,
     pub configs: Vec<ConfigView>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigView {
     pub name: String,
     pub value: String,
@@ -323,9 +326,13 @@ pub fn matches(name: &str, part: Option<&str>) -> bool {
 /// size`, and how many names matched in all — so the page can say "101–200 of
 /// 240" and nothing has to guess. Pure, because none of these rules needs a
 /// broker to check.
-pub fn page(mut names: Vec<String>, part: Option<&str>, page: usize, size: usize) -> (Vec<String>, usize) {
+pub fn page(mut names: Vec<String>, part: Option<&str>, page: usize, size: usize, favorites: &BTreeSet<String>) -> (Vec<String>, usize) {
     names.retain(|name| matches(name, part));
     names.sort();
+    // Stable sort keeps both groups alphabetical and ignores names missing from the broker.
+    if !favorites.is_empty() {
+        names.sort_by_key(|name| !favorites.contains(name));
+    }
     let total = names.len();
     let from = page.saturating_mul(size).min(total);
     let to = (from + size).min(total);
@@ -481,19 +488,6 @@ pub fn live_tick(mut waiting: Vec<Message>, per_tick: usize) -> (Vec<Message>, V
 /// left to report to and a reloaded window has no way to stop it.
 pub type LiveSink = std::sync::Arc<dyn Fn(LiveBatch) -> bool + Send + Sync>;
 
-/// Where a live read starts: the partitions asked for (`None` is every one of
-/// them, up to [`MAX_READ_PARTITIONS`]) from their end, or from an offset.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LiveSpec {
-    pub topic: String,
-    #[serde(default)]
-    pub partitions: Vec<i32>,
-    /// `None` is "from now on": the log's end when the read starts.
-    #[serde(default)]
-    pub from: Option<i64>,
-}
-
 /// How many messages one tick carries, and how often a tick is.
 pub const LIVE_PER_TICK: usize = 200;
 pub const LIVE_TICK: std::time::Duration = std::time::Duration::from_millis(100);
@@ -504,16 +498,6 @@ pub const LIVE_TICK: std::time::Duration = std::time::Duration::from_millis(100)
 pub struct Produced {
     pub partition: i32,
     pub offset: i64,
-}
-
-/// One answer: the messages, the partitions they came from, and whether the
-/// count ran out before the log did.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ReadPage {
-    pub messages: Vec<MessageView>,
-    pub partitions: Vec<i32>,
-    pub more: bool,
 }
 
 // ------------------------------------------------------------------ messages
@@ -559,10 +543,7 @@ pub struct HeaderView {
 pub enum ValueView {
     Empty,
     Json { text: String, truncated: bool },
-    /// A raw protobuf dump: `1: "…"`, `5: 30`, nested in braces. `schema_id`
-    /// is set when the payload carried a Confluent envelope — the id is shown,
-    /// the schema is not fetched.
-    Protobuf { text: String, schema_id: Option<u32>, truncated: bool },
+    Protobuf { text: String, truncated: bool },
     Text { text: String, truncated: bool },
     Hex { text: String, size: usize, truncated: bool },
 }
@@ -606,10 +587,10 @@ pub fn view(bytes: &[u8]) -> ValueView {
         let (text, truncated) = cut(&serde_json::to_string_pretty(&value).unwrap_or_default());
         return ValueView::Json { text, truncated };
     }
-    if let Some((schema_id, body)) = confluent(bytes) {
+    if let Some(body) = confluent(bytes) {
         if let Ok(message) = ProtoMessage::decode(body) {
             let (text, truncated) = cut(&message.render());
-            return ValueView::Protobuf { text, schema_id: Some(schema_id), truncated };
+            return ValueView::Protobuf { text, truncated };
         }
     }
     // A wire message before text, as the plan's decision 2 has it: a protobuf
@@ -619,7 +600,7 @@ pub fn view(bytes: &[u8]) -> ValueView {
     // rarer, and the page's view switch covers the guess either way.
     if let Ok(message) = ProtoMessage::decode(bytes) {
         let (text, truncated) = cut(&message.render());
-        return ValueView::Protobuf { text, schema_id: None, truncated };
+        return ValueView::Protobuf { text, truncated };
     }
     if let Some(text) = printable(bytes) {
         let (text, truncated) = cut(&text);
@@ -638,10 +619,9 @@ fn hex(bytes: &[u8]) -> ValueView {
 }
 
 /// A Confluent-framed payload: a zero byte and the schema id, then the message.
-/// The id is all that is read of it — the schema itself stays where it is.
-fn confluent(bytes: &[u8]) -> Option<(u32, &[u8])> {
+fn confluent(bytes: &[u8]) -> Option<&[u8]> {
     match bytes {
-        [0, a, b, c, d, rest @ ..] => Some((u32::from_be_bytes([*a, *b, *c, *d]), rest)),
+        [0, _, _, _, _, rest @ ..] => Some(rest),
         _ => None,
     }
 }
@@ -1252,9 +1232,8 @@ mod tests {
     #[test]
     fn a_value_view_of_that_message_is_a_protobuf_dump() {
         match view(&example()) {
-            ValueView::Protobuf { text, schema_id, truncated } => {
+            ValueView::Protobuf { text, truncated } => {
                 assert!(text.starts_with("1: \"1260112MOXK#DZ1000122\""), "{text}");
-                assert_eq!(schema_id, None);
                 assert!(!truncated);
             }
             other => panic!("not a protobuf dump: {other:?}"),
@@ -1313,17 +1292,16 @@ mod tests {
     }
 
     #[test]
-    fn a_confluent_envelope_names_its_schema_and_the_dump_skips_it() {
+    fn the_dump_skips_the_confluent_envelope() {
         let mut bytes = vec![0, 0, 0, 0, 42];
         bytes.extend(field_varint(1, 7));
         match view(&bytes) {
-            ValueView::Protobuf { text, schema_id, .. } => {
-                assert_eq!(schema_id, Some(42));
+            ValueView::Protobuf { text, .. } => {
                 assert_eq!(text, "1: 7\n");
             }
             other => panic!("not protobuf: {other:?}"),
         }
-        assert_eq!(confluent(&bytes).map(|(id, body)| (id, body.len())), Some((42, 2)));
+        assert_eq!(confluent(&bytes), Some(&bytes[5..]));
         assert_eq!(confluent(&[0, 0, 0]), None, "too short to hold an id");
         assert_eq!(confluent(b"\x08\x01"), None, "no envelope without a zero byte");
     }
@@ -1488,6 +1466,7 @@ mod tests {
             sasl: Some(Sasl { mechanism: SaslMechanism::ScramSha512, username: "reports".into(), password: "hunter2".into() }),
             read_only: false,
             agent: true,
+            favorites: Default::default(),
         };
         let view = serde_json::to_string(&ConnectionView::from(&connection)).unwrap();
         assert!(!view.contains("hunter2"), "{view}");
@@ -1508,6 +1487,7 @@ mod tests {
             sasl: Some(Sasl { mechanism: SaslMechanism::Plain, username: "reports".into(), password: String::new() }),
             read_only: true,
             agent: false,
+            favorites: Default::default(),
         };
         let view = ConnectionView::from(&connection);
         assert!(!view.has_password);
@@ -1526,6 +1506,7 @@ mod tests {
             sasl: None,
             read_only: true,
             agent: false,
+            favorites: Default::default(),
         };
         assert_eq!(connection.producing(), Err(KafkaError::ReadOnly("prod".into())));
         assert_eq!(connection.producing().unwrap_err().to_string(), "\"prod\" is read-only — nothing is sent through it");
@@ -1692,6 +1673,7 @@ mod tests {
             sasl: None,
             read_only: true,
             agent: false,
+            favorites: Default::default(),
         };
         let refused = connection.producing().unwrap_err();
         assert_eq!(refused.to_string(), "\"prod\" is read-only — nothing is sent through it");
@@ -1794,27 +1776,38 @@ mod tests {
     }
 
     #[test]
+    fn favorites_precede_pagination_and_respect_search_and_broker_visibility() {
+        let names = || ["z-pay", "alpha", "beta", "a-pay"].map(String::from).to_vec();
+        let favorites = BTreeSet::from(["z-pay".into(), "missing".into(), "beta".into()]);
+        let (first, total) = page(names(), None, 0, 2, &favorites);
+        assert_eq!(total, 4);
+        assert_eq!(first, ["beta", "z-pay"]);
+        assert_eq!(page(names(), None, 1, 2, &favorites).0, ["a-pay", "alpha"]);
+        assert_eq!(page(names(), Some("PAY"), 0, 2, &favorites).0, ["z-pay", "a-pay"]);
+    }
+
+    #[test]
     fn a_page_is_the_search_sorted_and_sliced_with_the_whole_counted() {
         // Handed over in reverse: a page that does not sort shows 249 first.
         let names: Vec<String> = (0..250).rev().map(|n| format!("topic-{n:03}")).collect();
-        let (first, total) = page(names.clone(), None, 0, 100);
+        let (first, total) = page(names.clone(), None, 0, 100, &BTreeSet::new());
         assert_eq!((first.len(), total), (100, 250));
         assert_eq!(first.first().map(String::as_str), Some("topic-000"));
         assert_eq!(first.last().map(String::as_str), Some("topic-099"));
 
-        let (second, _) = page(names.clone(), None, 1, 100);
+        let (second, _) = page(names.clone(), None, 1, 100, &BTreeSet::new());
         assert_eq!(second.first().map(String::as_str), Some("topic-100"));
-        let (third, _) = page(names.clone(), None, 2, 100);
+        let (third, _) = page(names.clone(), None, 2, 100, &BTreeSet::new());
         assert_eq!(third.len(), 50, "the last page is the remainder");
         assert_eq!(third.first().map(String::as_str), Some("topic-200"));
-        let (past, _) = page(names.clone(), None, 9, 100);
+        let (past, _) = page(names.clone(), None, 9, 100, &BTreeSet::new());
         assert!(past.is_empty(), "a page past the end is empty, not a panic");
 
-        let (few, total) = page(names, Some("TOPIC-24"), 0, 100);
+        let (few, total) = page(names, Some("TOPIC-24"), 0, 100, &BTreeSet::new());
         assert_eq!(few.len(), 10, "240…249: {few:?}");
         assert_eq!(total, 10, "the search counts over the whole list");
 
-        let (empty, none) = page(vec!["orders".into()], Some("payments"), 0, 100);
+        let (empty, none) = page(vec!["orders".into()], Some("payments"), 0, 100, &BTreeSet::new());
         assert!(empty.is_empty() && none == 0);
     }
 
@@ -1835,6 +1828,7 @@ mod tests {
         assert_eq!(connection.ca_file.as_deref(), Some("/etc/ca.pem"));
         assert!(connection.read_only, "a read-only cluster must not arrive writable");
         assert!(connection.agent);
+        assert!(connection.favorites.is_empty());
         assert_eq!(connection.sasl.unwrap().mechanism, SaslMechanism::ScramSha512);
     }
 }

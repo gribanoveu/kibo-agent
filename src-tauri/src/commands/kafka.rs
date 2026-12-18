@@ -7,7 +7,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Runtime, State};
 
 use crate::domain::ui_error::UiError;
-use crate::domain::kafka::{Connection, ConnectionView, LiveBatch, LiveSink, LiveSpec, ProduceSpec, Produced, ReadPage, ReadSpec, TopicDetail, TopicList, WaitEvent, WaitEventSink};
+use crate::domain::kafka::{Connection, ConnectionView, LiveBatch, LiveSink, ProduceSpec, Produced, MessageView, ReadSpec, TopicList, WaitEvent, WaitEventSink};
 use crate::infra::kafka_client::KafkaClients;
 use crate::infra::kafka_waiters::Waits;
 use crate::services::kafka;
@@ -72,6 +72,11 @@ pub async fn kafka_connection_check(id: String, clients: Clients<'_>) -> Result<
     blocking(move || kafka::check(&clients, &id)).await
 }
 
+#[tauri::command]
+pub async fn kafka_set_favorite(connection: String, topic: String, favorite: bool) -> Result<(), UiError> {
+    blocking(move || crate::infra::kafka_store::set_favorite(&connection, topic, favorite)).await
+}
+
 /// A page of topics — `name` searches part of a name, any case; `page` counts
 /// from zero, a hundred topics a page.
 #[tauri::command]
@@ -83,7 +88,7 @@ pub async fn kafka_topics(connection: String, name: Option<String>, page: Option
 /// A page of a topic's messages — `spec` names the partitions, the offset and
 /// how many; its ceilings are the domain's.
 #[tauri::command]
-pub async fn kafka_messages(connection: String, spec: ReadSpec, clients: Clients<'_>) -> Result<ReadPage, UiError> {
+pub async fn kafka_messages(connection: String, spec: ReadSpec, clients: Clients<'_>) -> Result<Vec<MessageView>, UiError> {
     let clients = clients.inner().clone();
     blocking(move || kafka::messages(&clients, &connection, spec)).await
 }
@@ -93,7 +98,7 @@ pub async fn kafka_messages(connection: String, spec: ReadSpec, clients: Clients
 #[tauri::command]
 pub async fn kafka_live_start(
     connection: String,
-    spec: LiveSpec,
+    topic: String,
     channel: tauri::ipc::Channel<LiveBatch>,
     clients: Clients<'_>,
     live: Live<'_>,
@@ -107,7 +112,7 @@ pub async fn kafka_live_start(
     });
     // Reading the connection means the keychain and the sealed file: off the
     // async runtime, as every other command that touches them is.
-    blocking(move || kafka::live_start(&live, &clients, &connection, spec, sink)).await
+    blocking(move || kafka::live_start(&live, &clients, &connection, topic, sink)).await
 }
 
 /// Ends a live read. One already ended is not an error.
@@ -122,12 +127,6 @@ pub fn kafka_live_stop(id: String, live: Live<'_>) {
 pub async fn kafka_produce(connection: String, spec: ProduceSpec, clients: Clients<'_>) -> Result<Produced, UiError> {
     let clients = clients.inner().clone();
     blocking(move || kafka::send(&clients, &connection, spec)).await
-}
-
-#[tauri::command]
-pub async fn kafka_topic(connection: String, topic: String, clients: Clients<'_>) -> Result<TopicDetail, UiError> {
-    let clients = clients.inner().clone();
-    blocking(move || kafka::topic(&clients, &connection, &topic)).await
 }
 
 #[cfg(test)]

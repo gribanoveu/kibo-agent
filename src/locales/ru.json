@@ -1520,6 +1520,8 @@
   "ui.kafka.edit_named": "Изменить {name}",
   "ui.kafka.empty_page": "На этой странице ничего нет — вернитесь на предыдущую.",
   "ui.kafka.empty_value": "Пустое значение — это запись, в которой ничего нет, а не надгробие: такой записи отсюда не написать.",
+  "ui.kafka.favorite": "Добавить {name} в избранное",
+  "ui.kafka.unfavorite": "Убрать {name} из избранного",
   "ui.kafka.find_topic": "Найти топик",
   "ui.kafka.find_topic_hint": "Искать топик по части имени",
   "ui.kafka.following_first": "Слежу за первыми {span} из {count} партиций.",

@@ -1498,6 +1498,8 @@
   "ui.kafka.edit_named": "Edit {name}",
   "ui.kafka.empty_page": "Nothing on this page — go back a page.",
   "ui.kafka.empty_value": "An empty value is a record with nothing in it — not a tombstone, which this cannot write.",
+  "ui.kafka.favorite": "Add {name} to favorites",
+  "ui.kafka.unfavorite": "Remove {name} from favorites",
   "ui.kafka.find_topic": "Find a topic",
   "ui.kafka.find_topic_hint": "Find a topic by part of its name",
   "ui.kafka.following_first": "Following the first {span} of {count} partitions.",

@@ -43,6 +43,7 @@ let calls: Call[] = [];
 /** A store that will not open, and a cluster that will not answer. */
 let refuseList = false;
 let refuseTopics = false;
+const favorites = new Map<string, string[]>();
 let refuseSave = false;
 const liveChannels: { onmessage: ((batch: unknown) => void) | null }[] = [];
 let refuseProduce = false;
@@ -87,40 +88,37 @@ mock.module("@tauri-apps/api/core", () => ({
         return Promise.resolve(null);
       case "kafka_connection_delete":
         return Promise.resolve([]);
+      case "kafka_set_favorite":
+        favorites.set(String(args.connection), args.favorite ? [String(args.topic)] : []);
+        return Promise.resolve(null);
       case "kafka_topics":
-        return refuseTopics ? Promise.reject("the topics: no answer in 15s") : Promise.resolve({ topics: [topic], total: 240 });
-      case "kafka_topic":
-        return Promise.resolve({ topic, configs: [{ name: "cleanup.policy", value: "delete" }] });
+        return refuseTopics ? Promise.reject("the topics: no answer in 15s") : Promise.resolve({ topics: [topic], total: 240, favorites: favorites.get(String(args.connection)) ?? [] });
       case "kafka_produce":
         if (refuseProduce) return Promise.reject("the send: Topic orders not found");
         return Promise.resolve({ partition: producePartition, offset: 812 });
       case "kafka_messages":
         if (holdMessages) return new Promise((resolve) => held.push(resolve));
-        if (emptyMessages) return Promise.resolve({ partitions: [], more: false, messages: [] });
-        return Promise.resolve({
-          partitions: [0],
-          more: true,
-          messages: [
-            {
-              partition: 0,
-              offset: 2,
-              timestamp: 1_700_000_000_000,
-              key: { kind: "text", text: "A-3", truncated: false },
-              value: { kind: "protobuf", text: '1: "PAY-1"\n5: 30', schemaId: null, truncated: false },
-              size: 21,
-              headers: [{ name: "source", value: "api" }],
-            },
-            {
-              partition: 0,
-              offset: 3,
-              timestamp: 1_700_000_001_000,
-              key: null,
-              value: { kind: "text", text: "cut", truncated: true },
-              size: 70_000,
-              headers: [],
-            },
-          ],
-        });
+        if (emptyMessages) return Promise.resolve([]);
+        return Promise.resolve([
+          {
+            partition: 0,
+            offset: 2,
+            timestamp: 1_700_000_000_000,
+            key: { kind: "text", text: "A-3", truncated: false },
+            value: { kind: "protobuf", text: '1: "PAY-1"\n5: 30', truncated: false },
+            size: 21,
+            headers: [{ name: "source", value: "api" }],
+          },
+          {
+            partition: 0,
+            offset: 3,
+            timestamp: 1_700_000_001_000,
+            key: null,
+            value: { kind: "text", text: "cut", truncated: true },
+            size: 70_000,
+            headers: [],
+          },
+        ]);
       default:
         return Promise.resolve(null);
     }
@@ -130,6 +128,7 @@ mock.module("@tauri-apps/api/core", () => ({
 
 afterEach(() => {
   calls = [];
+  favorites.clear();
   refuseList = false;
   refuseTopics = false;
   refuseSave = false;
@@ -166,6 +165,25 @@ describe("the Kafka page", () => {
     expect(screen.queryByRole("heading", { name: "prod" })).toBeNull();
     expect(await screen.findByText("orders")).toBeTruthy();
     expect(sent("kafka_topics")[0].args).toMatchObject({ connection: "c1", name: null, page: 0 });
+  });
+
+  test("a favorite on a later page returns to page one and survives reopening", async () => {
+    const page = render(<KafkaPage />);
+    await screen.findByText("orders");
+    fireEvent.click(screen.getByRole("button", { name: "Next ›" }));
+    await screen.findByText(/240 topics — 101–101 shown/);
+    fireEvent.click(screen.getByRole("button", { name: "Add orders to favorites" }));
+    await screen.findByText(/240 topics — 1–1 shown/);
+    expect(sent("kafka_set_favorite")[0].args).toEqual({ connection: "c1", topic: "orders", favorite: true });
+    expect(sent("kafka_messages")).toHaveLength(0);
+    page.unmount();
+
+    render(<KafkaPage />);
+    const star = await screen.findByRole("button", { name: "Remove orders from favorites" });
+    expect(star.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(star);
+    await screen.findByRole("button", { name: "Add orders to favorites" });
+    expect(sent("kafka_set_favorite")[1].args.favorite).toBe(false);
   });
 
   test("a new connection is saved with the window's own key names", async () => {
@@ -242,6 +260,7 @@ describe("the Kafka page", () => {
     expect(time.textContent).not.toContain("\n");
     expect(time.getAttribute("title")).toContain("2023");
     expect(offset.className).toContain("kafka-offset-cell");
+    expect(sent("kafka_topic")).toHaveLength(0);
     expect(sent("kafka_messages")[0].args.spec).toEqual({ topic: "orders", partitions: [], from: null, count: 50 });
     expect(screen.queryByRole("complementary")).toBeNull();
 
@@ -323,21 +342,17 @@ describe("the Kafka page", () => {
     const { result } = renderHook(() => useKafkaTopic({ connection: "c1", topic }));
     await waitFor(() => expect(held).toHaveLength(1));
 
-    const page = (offset: number) => ({
-      partitions: [0],
-      more: false,
-      messages: [{ partition: 0, offset, timestamp: 1, key: null, value: { kind: "text", text: `v${offset}`, truncated: false }, size: 2, headers: [] }],
-    });
+    const page = (offset: number) => [{ partition: 0, offset, timestamp: 1, key: null, value: { kind: "text", text: `v${offset}`, truncated: false }, size: 2, headers: [] }];
     act(() => {
       void result.current.reload();
     });
     await waitFor(() => expect(held).toHaveLength(2));
 
     await act(async () => held[1](page(2)));
-    expect(result.current.page?.messages[0].offset).toBe(2);
+    expect(result.current.page[0].offset).toBe(2);
     // The older answer arrives last and must not replace it.
     await act(async () => held[0](page(1)));
-    expect(result.current.page?.messages[0].offset).toBe(2);
+    expect(result.current.page[0].offset).toBe(2);
   });
 
   test("the topics turn a page at a time, and the buttons say where they are", async () => {
@@ -461,7 +476,7 @@ describe("the Kafka page", () => {
     // Live is the menu's own choice, beside the counts.
     await pickWindow("Live");
     await waitFor(() => expect(sent("kafka_live_start")).toHaveLength(1));
-    expect(sent("kafka_live_start")[0].args).toMatchObject({ connection: "c1", spec: { topic: "orders", partitions: [], from: null } });
+    expect(sent("kafka_live_start")[0].args).toMatchObject({ connection: "c1", topic: "orders" });
     // The window empties: what came before the mode is not what it shows, and
     // the empty screen says the mode is waiting for what arrives.
     expect(screen.queryByLabelText("Message 0/2")).toBeNull();
@@ -495,11 +510,11 @@ describe("the Kafka page", () => {
   test("deleting another connection leaves the open topic open", async () => {
     const { result } = renderHook(() => useKafka());
     await waitFor(() => expect(result.current.selected).toBe("c1"));
-    await act(() => result.current.openTopic("orders"));
-    expect(result.current.detail?.topic.name).toBe("orders");
+    act(() => result.current.openTopic(topic));
+    expect(result.current.detail?.name).toBe("orders");
     await act(() => result.current.remove("c2"));
     expect(result.current.selected).toBe("c1");
-    expect(result.current.detail?.topic.name).toBe("orders");
+    expect(result.current.detail?.name).toBe("orders");
   });
 
   test("a tick lands in the table, and a read that ends says why and lets go", async () => {
@@ -646,7 +661,7 @@ describe("the Kafka page", () => {
       );
     }
 
-    const kept = result.current.page?.messages ?? [];
+    const kept = result.current.page ?? [];
     // Fifty of the newest, and not one of the first to leave.
     expect(kept).toHaveLength(50);
     expect(kept[0].offset).toBe(550);

@@ -20,8 +20,8 @@ use krafka::Kafka;
 
 use crate::sync::lock;
 use crate::domain::kafka::{
-    fresh, key_is, live_tick, quota, reached_end, scan_over, scan_time, starting, ConfigView, Connection, KafkaError, LiveBatch, LiveSink, LiveSpec, Message,
-    MessagePage, PartitionView, ProduceSpec, Produced, ReadPage, ReadSpec, SaslMechanism, ScanPage, ScanSpec, TopicView, LIVE_PER_TICK, LIVE_TICK, MAX_READ_COUNT, MAX_READ_PARTITIONS, WaitSpec};
+    fresh, key_is, live_tick, quota, reached_end, scan_over, scan_time, starting, ConfigView, Connection, KafkaError, LiveBatch, LiveSink, Message,
+    MessagePage, MessageView, PartitionView, ProduceSpec, Produced, ReadSpec, SaslMechanism, ScanPage, ScanSpec, TopicView, LIVE_PER_TICK, LIVE_TICK, MAX_READ_COUNT, MAX_READ_PARTITIONS, WaitSpec};
 
 /// How long a broker may take to be found: a wrong host says so in seconds.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(6);
@@ -251,7 +251,7 @@ pub fn topics(clients: &KafkaClients, connection: &Connection, names: &[String])
         .iter()
         .filter_map(|name| shapes.get(name).map(|partitions| TopicView { internal: name.starts_with("__"), name: name.clone(), partitions: (**partitions).clone() }))
         .collect();
-    topics.sort_by(|a, b| a.name.cmp(&b.name));
+    // Preserve the requested order, including favorites ahead of the partition budget.
     if topics.is_empty() {
         return Ok(topics);
     }
@@ -300,7 +300,7 @@ pub fn topics(clients: &KafkaClients, connection: &Connection, names: &[String])
     Ok(topics)
 }
 
-/// The configs the page shows of one topic, by name.
+/// The configs used in the agent's topic description.
 pub fn configs(clients: &KafkaClients, connection: &Connection, topic: &str) -> Result<Vec<ConfigView>, KafkaError> {
     let kafka = clients.kafka(connection)?;
     let admin = kafka.admin();
@@ -323,9 +323,9 @@ pub fn configs(clients: &KafkaClients, connection: &Connection, topic: &str) -> 
 ///
 /// `from` is where to start; `None` reads the last `count`, from as far back as
 /// the watermarks say the log still has them.
-pub fn read(clients: &KafkaClients, connection: &Connection, spec: &ReadSpec) -> Result<ReadPage, KafkaError> {
+pub fn read(clients: &KafkaClients, connection: &Connection, spec: &ReadSpec) -> Result<Vec<MessageView>, KafkaError> {
     let page = records(clients, connection, spec)?;
-    Ok(ReadPage { messages: page.messages.iter().map(Message::view).collect(), partitions: page.partitions, more: page.more })
+    Ok(page.messages.iter().map(Message::view).collect())
 }
 
 /// The same read before any view is chosen: the broker's records as they came.
@@ -340,7 +340,7 @@ pub fn records(clients: &KafkaClients, connection: &Connection, spec: &ReadSpec)
     let share = quota(count, partitions.len());
     let starts: Vec<(i32, Option<i64>)> = logs.iter().map(|&(partition, earliest, latest)| (partition, Some(starting(spec.from, earliest, latest, share)))).collect();
 
-    let messages = within("the messages", async {
+    let (mut messages, more) = within("the messages", async {
         let consumer = assigned(&kafka, topic, &starts).await?;
         let mut messages: Vec<Message> = Vec::new();
         // Per partition: one past the last record read, and how many were kept.
@@ -363,27 +363,27 @@ pub fn records(clients: &KafkaClients, connection: &Connection, spec: &ReadSpec)
             quiet = 0;
             for record in batch {
                 let Some((next, kept)) = read.get_mut(&record.partition) else { continue };
-                *next = (*next).max(record.offset + 1);
                 if *kept >= share || messages.len() >= count {
                     continue;
                 }
+                *next = (*next).max(record.offset + 1);
                 *kept += 1;
                 messages.push(message(record));
             }
         }
-        Ok::<Vec<Message>, KafkaError>(messages)
+        Ok::<_, KafkaError>((messages, has_more(&logs, &read)))
     })?;
 
-    // Whether the count ran out before the log did: any partition that has
-    // records past the last one read. The page continues from the last offset
-    // it was given, and only this says there is reason to.
-    let more = messages.iter().any(|message| logs.iter().any(|(partition, _, latest)| *partition == message.partition && message.offset + 1 < *latest));
-    let mut messages = messages;
     // Partition then offset: within a partition that is write order, and across
     // partitions it is the only order that does not depend on whose clock the
     // producer set.
     messages.sort_by_key(|message| (message.partition, message.offset));
     Ok(MessagePage { messages, partitions, more })
+}
+
+/// A poll can include records beyond the page. Only the offsets kept count.
+fn has_more(logs: &[(i32, i64, i64)], read: &HashMap<i32, (i64, usize)>) -> bool {
+    logs.iter().any(|(partition, _, end)| read.get(partition).is_some_and(|(next, _)| next < end))
 }
 
 /// Looks through a topic's records for one key, **without a group** either: a
@@ -528,23 +528,21 @@ fn message(record: krafka::consumer::ConsumerRecord) -> Message {
 fn broke(e: krafka::error::KrafkaError) -> KafkaError {
     KafkaError::Broker(e.to_string())
 }
-/// Reads a topic live, without a group: `assign` on the chosen partitions,
-/// seeked to the end or to `from`, and a batch per tick for as long as `stop`
-/// is false.
+/// Follows new records from the end of the topic without joining a group.
 ///
 /// Returns once the stop flag is set, the window is gone, or the read fails —
 /// and a failure is said on the sink, since nobody is waiting on this thread.
-pub fn live(clients: &KafkaClients, connection: &Connection, spec: &LiveSpec, stop: std::sync::Arc<std::sync::atomic::AtomicBool>, sink: LiveSink) {
+pub fn live(clients: &KafkaClients, connection: &Connection, topic: &str, stop: std::sync::Arc<std::sync::atomic::AtomicBool>, sink: LiveSink) {
     let read = || -> Result<(), KafkaError> {
         // Asked before the runtime is entered: both may connect, and each
         // blocks on the runtime itself (`read_partitions`).
         let kafka = clients.kafka(connection)?;
-        let partitions = read_partitions(clients, connection, &spec.topic, &spec.partitions)?;
-        let starts: Vec<(i32, Option<i64>)> = partitions.iter().map(|partition| (*partition, spec.from)).collect();
+        let partitions = read_partitions(clients, connection, topic, &[])?;
+        let starts: Vec<(i32, Option<i64>)> = partitions.iter().map(|partition| (*partition, None)).collect();
         tauri::async_runtime::block_on(async {
             // Every step is bounded: a broker that takes the socket and says
             // nothing must not hold the thread where a stop is not read.
-            let consumer = deadline("the live read", REQUEST_TIMEOUT, assigned(&kafka, &spec.topic, &starts)).await?;
+            let consumer = deadline("the live read", REQUEST_TIMEOUT, assigned(&kafka, topic, &starts)).await?;
             let mut waiting: Vec<Message> = Vec::new();
             while !stop.load(std::sync::atomic::Ordering::Relaxed) {
                 // What the last tick could not carry goes first: `poll` has
@@ -688,6 +686,17 @@ mod tests {
     use super::*;
     use crate::domain::kafka::{Sasl, SaslMechanism};
 
+    #[test]
+    fn more_depends_on_each_partitions_last_kept_offset() {
+        let logs = [(0, 0, 3), (1, 5, 7)];
+        let mut read = HashMap::from([(0, (3, 3)), (1, (7, 2))]);
+        assert!(!has_more(&logs, &read));
+        read.insert(1, (6, 1));
+        assert!(has_more(&logs, &read));
+        read.insert(1, (5, 0));
+        assert!(has_more(&logs, &read));
+    }
+
     fn connection(brokers: &str) -> Connection {
         Connection {
             id: "c1".into(),
@@ -698,6 +707,7 @@ mod tests {
             sasl: None,
             read_only: false,
             agent: false,
+            favorites: Default::default(),
         }
     }
 
@@ -713,9 +723,8 @@ mod tests {
             heard.lock().unwrap().push(batch);
             true
         });
-        let spec = LiveSpec { topic: "orders".into(), partitions: Vec::new(), from: None };
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        live(&KafkaClients::default(), &connection("127.0.0.1:1"), &spec, stop, sink);
+        live(&KafkaClients::default(), &connection("127.0.0.1:1"), "orders", stop, sink);
         let said = said.lock().unwrap();
         assert_eq!(said.len(), 1, "{said:?}");
         assert!(said[0].failed.as_deref().is_some_and(|failed| failed.contains("did not answer")), "{said:?}");
@@ -798,10 +807,9 @@ mod tests {
 
         // Messages, without a group: the three records K-0 wrote, with their keys.
         let page = read(&clients, &connection, &ReadSpec { topic: "orders".into(), partitions: vec![], from: None, count: 20 }).unwrap();
-        assert_eq!(page.partitions.len(), 3, "{page:?}");
-        assert_eq!(page.messages.len(), 3, "{page:?}");
-        assert!(page.messages.iter().all(|message| message.key.is_some()), "the K-0 records carry keys");
-        assert!(page.messages.iter().all(|message| message.size > 0 && !message.value.text().is_empty()));
+        assert_eq!(page.len(), 3, "{page:?}");
+        assert!(page.iter().all(|message| message.key.is_some()), "the K-0 records carry keys");
+        assert!(page.iter().all(|message| message.size > 0 && !message.value.text().is_empty()));
 
         // What was kept belongs to the cluster it was read on: the same topic
         // name on another connection is read again, not answered from the
@@ -835,10 +843,10 @@ mod tests {
         .unwrap();
         assert_eq!(sent.partition, 0);
         let back = read(&clients, &connection, &ReadSpec { topic: "payments".into(), partitions: vec![0], from: Some(sent.offset), count: 1 }).unwrap();
-        assert_eq!(back.messages.len(), 1, "{back:?}");
-        assert_eq!(back.messages[0].value.text(), "hello from the page");
-        assert_eq!(back.messages[0].offset, sent.offset);
-        assert!(back.messages[0].headers.iter().any(|header| header.name == "source" && header.value.as_deref() == Some("page")));
+        assert_eq!(back.len(), 1, "{back:?}");
+        assert_eq!(back[0].value.text(), "hello from the page");
+        assert_eq!(back[0].offset, sent.offset);
+        assert!(back[0].headers.iter().any(|header| header.name == "source" && header.value.as_deref() == Some("page")));
     }
 
     /// The two ends of a log are two answers: a swap of them would leave every

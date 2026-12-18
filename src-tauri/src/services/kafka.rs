@@ -3,7 +3,7 @@
 //! `infra::kafka_client`; the store is `infra::kafka_store`. What is decided
 //! here is how much one answer carries and in what order.
 
-use crate::domain::kafka::{page, Connection, ConnectionView, KafkaChangeSink, KafkaChanged, KafkaError, KafkaServers, LiveSink, LiveSpec, MessagePage, ProduceSpec, Produced, ReadPage, ReadSpec, ScanPage, ScanSpec, TopicDetail, TopicList, TopicView};
+use crate::domain::kafka::{page, Connection, ConnectionView, KafkaChangeSink, KafkaChanged, KafkaError, KafkaServers, LiveSink, MessagePage, MessageView, ProduceSpec, Produced, ReadSpec, ScanPage, ScanSpec, TopicDetail, TopicList, TopicView};
 use crate::infra::kafka_client::{self, KafkaClients};
 use crate::infra::kafka_store;
 use crate::sync::lock;
@@ -51,27 +51,21 @@ pub fn topics(clients: &KafkaClients, id: &str, name_part: Option<&str>, wanted:
         // answer wanted.
         clients.forget_shapes();
     }
-    let names = kafka_client::names(clients, &connection)?;
-    let (names, total) = page(names, name_part, wanted, PAGE_SIZE);
-    // A name the broker listed and then would not describe is gone, not a gap.
-    let topics = kafka_client::topics(clients, &connection, &names)?;
-    Ok(TopicList { topics, total })
+    listed(clients, &connection, name_part, wanted, &connection.favorites)
 }
 
-/// One topic opened: its partitions with watermarks and the configs a reader
-/// cares about.
-pub fn topic(clients: &KafkaClients, id: &str, name: &str) -> Result<TopicDetail, KafkaError> {
-    let connection = kafka_store::get(id)?;
-    let names = [name.to_string()];
-    let mut described = kafka_client::topics(clients, &connection, &names)?;
-    let topic: TopicView = described.pop().ok_or_else(|| KafkaError::Broker(format!("the cluster has no topic \"{name}\" any more")))?;
-    let configs = kafka_client::configs(clients, &connection, name)?;
-    Ok(TopicDetail { topic, configs })
+fn listed(clients: &KafkaClients, connection: &Connection, name_part: Option<&str>, wanted: usize, favorites: &std::collections::BTreeSet<String>) -> Result<TopicList, KafkaError> {
+    let names = kafka_client::names(clients, connection)?;
+    let (names, total) = page(names, name_part, wanted, PAGE_SIZE, favorites);
+    // A name the broker listed and then would not describe is gone, not a gap.
+    let topics = kafka_client::topics(clients, connection, &names)?;
+    let favorites = topics.iter().filter(|topic| favorites.contains(&topic.name)).map(|topic| topic.name.clone()).collect();
+    Ok(TopicList { topics, total, favorites })
 }
 
 /// Messages of a topic, read without a group: `spec` says which partitions,
 /// from where and how many, and its ceilings are applied in the domain.
-pub fn messages(clients: &KafkaClients, id: &str, spec: ReadSpec) -> Result<ReadPage, KafkaError> {
+pub fn messages(clients: &KafkaClients, id: &str, spec: ReadSpec) -> Result<Vec<MessageView>, KafkaError> {
     let connection = kafka_store::get(id)?;
     kafka_client::read(clients, &connection, &spec)
 }
@@ -96,7 +90,7 @@ impl KafkaLive {
     /// Starts one and answers its id. Everything that can fail — the connection,
     /// the topic, the broker going quiet — is said on the sink, in a batch of
     /// its own, so the window has one place to watch and one way to learn.
-    pub fn start(&self, clients: Arc<KafkaClients>, connection: Connection, spec: LiveSpec, sink: LiveSink) -> String {
+    pub fn start(&self, clients: Arc<KafkaClients>, connection: Connection, topic: String, sink: LiveSink) -> String {
         let id = uuid::Uuid::new_v4().to_string();
         let stop = Arc::new(AtomicBool::new(false));
         lock(&self.running).insert(id.clone(), stop.clone());
@@ -105,7 +99,7 @@ impl KafkaLive {
         tauri::async_runtime::spawn_blocking(move || {
             // A failure is said on the sink by `live` itself; the entry goes
             // either way, so the map is what runs, not what ran.
-            kafka_client::live(&clients, &connection, &spec, stop, sink);
+            kafka_client::live(&clients, &connection, &topic, stop, sink);
             lock(&ending).remove(&mine);
         });
         id
@@ -141,9 +135,9 @@ impl KafkaLive {
 
 /// A live read started from the window: the connection is read here, so the
 /// thread behind the read gets a whole one and the command only an id.
-pub fn live_start(live: &KafkaLive, clients: &Arc<KafkaClients>, id: &str, spec: LiveSpec, sink: LiveSink) -> Result<String, KafkaError> {
+pub fn live_start(live: &KafkaLive, clients: &Arc<KafkaClients>, id: &str, topic: String, sink: LiveSink) -> Result<String, KafkaError> {
     let connection = kafka_store::get(id)?;
-    Ok(live.start(clients.clone(), connection, spec, sink))
+    Ok(live.start(clients.clone(), connection, topic, sink))
 }
 
 /// The page's clients, as the agent's `kafka` tools read and write through
@@ -167,11 +161,16 @@ impl KafkaServers for Servers {
     }
 
     fn topics(&self, connection: &str, part: Option<&str>, page: usize) -> Result<TopicList, KafkaError> {
-        topics(&self.clients, connection, part, page, false)
+        listed(&self.clients, &kafka_store::get(connection)?, part, page, &Default::default())
     }
 
     fn topic(&self, connection: &str, name: &str) -> Result<TopicDetail, KafkaError> {
-        topic(&self.clients, connection, name)
+        let connection = kafka_store::get(connection)?;
+        let names = [name.to_string()];
+        let mut described = kafka_client::topics(&self.clients, &connection, &names)?;
+        let topic: TopicView = described.pop().ok_or_else(|| KafkaError::Broker(format!("the cluster has no topic \"{name}\" any more")))?;
+        let configs = kafka_client::configs(&self.clients, &connection, name)?;
+        Ok(TopicDetail { topic, configs })
     }
 
     fn messages(&self, connection: &str, spec: ReadSpec) -> Result<MessagePage, KafkaError> {
@@ -205,9 +204,8 @@ mod tests {
         // A connection that never connects: the thread ends at once, but the
         // entry is the handle's, not the thread's.
         let clients = Arc::new(KafkaClients::default());
-        let connection = || Connection { id: "c1".into(), name: "prod".into(), brokers: "127.0.0.1:1".into(), tls: false, ca_file: None, sasl: None, read_only: true, agent: false };
-        let spec = || LiveSpec { topic: "orders".into(), partitions: vec![0], from: None };
-        let id = live.start(clients, connection(), spec(), Arc::new(|_| true));
+        let connection = || Connection { id: "c1".into(), name: "prod".into(), brokers: "127.0.0.1:1".into(), tls: false, ca_file: None, sasl: None, read_only: true, agent: false, favorites: Default::default() };
+        let id = live.start(clients, connection(), "orders".into(), Arc::new(|_| true));
         assert_eq!(live.running(), 1);
         let flag = live.flag(&id).expect("a running read has a flag");
         assert!(!flag.load(Ordering::Relaxed), "a fresh read runs");
@@ -223,10 +221,9 @@ mod tests {
     fn everything_goes_quiet_when_the_feature_does() {
         let live = KafkaLive::default();
         let clients = Arc::new(KafkaClients::default());
-        let connection = || Connection { id: "c1".into(), name: "prod".into(), brokers: "127.0.0.1:1".into(), tls: false, ca_file: None, sasl: None, read_only: true, agent: false };
-        let spec = || LiveSpec { topic: "orders".into(), partitions: vec![0], from: None };
-        let first = live.start(clients.clone(), connection(), spec(), Arc::new(|_| true));
-        let second = live.start(clients, connection(), spec(), Arc::new(|_| true));
+        let connection = || Connection { id: "c1".into(), name: "prod".into(), brokers: "127.0.0.1:1".into(), tls: false, ca_file: None, sasl: None, read_only: true, agent: false, favorites: Default::default() };
+        let first = live.start(clients.clone(), connection(), "orders".into(), Arc::new(|_| true));
+        let second = live.start(clients, connection(), "orders".into(), Arc::new(|_| true));
         assert_eq!(live.running(), 2);
 
         // Held outside the map: the entry is a handle, the flag is what ends

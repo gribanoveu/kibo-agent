@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, Database, MessagesSquare, Plus, Radio, RefreshCw, Search, Send, Settings2 } from "lucide-react";
+import { ArrowLeft, Check, Database, MessagesSquare, Plus, Radio, RefreshCw, Search, Send, Settings2, Star } from "lucide-react";
 import "./KafkaPage.css";
 import { Modal } from "./Modal";
 import { CopyAction } from "./CopyAction";
@@ -9,7 +9,7 @@ import { Switch } from "./Switch";
 import { Dropdown } from "./Dropdown";
 import { useKafka } from "../hooks/useKafka";
 import { COUNTS, LIVE_PARTITIONS, useKafkaTopic } from "../hooks/useKafkaTopic";
-import { valueText, TOPIC_PAGE, type Connection, type ConnectionView, type MessageView, type ProduceSpec, type SaslMechanism, type TopicDetail, type TopicView } from "../lib/kafka";
+import { valueText, TOPIC_PAGE, type Connection, type ConnectionView, type MessageView, type ProduceSpec, type SaslMechanism, type TopicView } from "../lib/kafka";
 import { useT, type MessageKey, type PluralBase } from "../lib/i18n";
 
 /** A time short enough for the list's column: day and month, hour to the second. */
@@ -156,7 +156,7 @@ export function KafkaPage() {
         {open && (
           <>
             {kafka.detail ? (
-              <Topic detail={kafka.detail} connection={open.id} readOnly={open.readOnly} nudge={kafka.changed} onBack={kafka.closeTopic} />
+              <Topic topic={kafka.detail} connection={open.id} readOnly={open.readOnly} nudge={kafka.changed} onBack={kafka.closeTopic} />
             ) : (
               <>
                 {/* The connection's name is the bar's: what is worth a line
@@ -212,18 +212,33 @@ export function KafkaPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {kafka.topics.map((topic) => (
-                          <tr key={topic.name}>
-                            <td>
-                              <button type="button" className="kafka-topic" onClick={() => void kafka.openTopic(topic.name)}>
-                                {topic.internal && <Database size={12} className="kafka-topic-icon" />}
-                                {topic.name}
-                              </button>
-                            </td>
-                            <td>{topic.partitions.length}</td>
-                            <td>{topic.partitions.reduce((sum, partition) => sum + Math.max(0, partition.latest - partition.earliest), 0)}</td>
-                          </tr>
-                        ))}
+                        {kafka.topics.map((topic) => {
+                          const favorite = kafka.favorites.has(topic.name);
+                          const label = t(favorite ? "ui.kafka.unfavorite" : "ui.kafka.favorite", { name: topic.name });
+                          return (
+                            <tr key={topic.name}>
+                              <td>
+                                <button
+                                  type="button"
+                                  className="kafka-icon-button kafka-favorite"
+                                  title={label}
+                                  aria-label={label}
+                                  aria-pressed={favorite}
+                                  disabled={kafka.savingFavorite}
+                                  onClick={() => void kafka.toggleFavorite(topic.name)}
+                                >
+                                  <Star size={14} fill={favorite ? "currentColor" : "none"} />
+                                </button>
+                                <button type="button" className="kafka-topic" onClick={() => kafka.openTopic(topic)}>
+                                  {topic.internal && <Database size={12} className="kafka-topic-icon" />}
+                                  {topic.name}
+                                </button>
+                              </td>
+                              <td>{topic.partitions.length}</td>
+                              <td>{topic.partitions.reduce((sum, partition) => sum + Math.max(0, partition.latest - partition.earliest), 0)}</td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   )}
@@ -300,10 +315,10 @@ export function KafkaPage() {
 }
 
 /** One topic opened: its name and counts, and the messages read from it. */
-function Topic({ detail, connection, readOnly, nudge, onBack }: { detail: TopicDetail; connection: string; readOnly: boolean; nudge: number; onBack: () => void }) {
+function Topic({ topic, connection, readOnly, nudge, onBack }: { topic: TopicView; connection: string; readOnly: boolean; nudge: number; onBack: () => void }) {
   const t = useT();
-  const messages = useKafkaTopic({ connection, topic: detail.topic });
-  const total = detail.topic.partitions.reduce((sum, partition) => sum + Math.max(0, partition.latest - partition.earliest), 0);
+  const messages = useKafkaTopic({ connection, topic });
+  const total = topic.partitions.reduce((sum, partition) => sum + Math.max(0, partition.latest - partition.earliest), 0);
   // The model sent a record into this topic: the window reads its messages
   // again, as the read button beside the name would.
   const was = useRef(nudge);
@@ -325,9 +340,9 @@ function Topic({ detail, connection, readOnly, nudge, onBack }: { detail: TopicD
         <button type="button" className="kafka-icon-button" title={t("ui.kafka.back_to_topics")} aria-label={t("ui.kafka.back_to_topics")} onClick={onBack}>
           <ArrowLeft size={14} />
         </button>
-        <h3 className="kafka-topic-name">{detail.topic.name}</h3>
+        <h3 className="kafka-topic-name">{topic.name}</h3>
         <span className="kafka-quiet">
-          {`${t("ui.kafka.partitions.count" as PluralBase, { count: detail.topic.partitions.length })}, ${t("ui.kafka.records.count" as PluralBase, { count: total })}`}
+          {`${t("ui.kafka.partitions.count" as PluralBase, { count: topic.partitions.length })}, ${t("ui.kafka.records.count" as PluralBase, { count: total })}`}
         </span>
         <span className="kafka-spacer" />
         {/* Reading the window again belongs beside the topic it reads. */}
@@ -344,7 +359,7 @@ function Topic({ detail, connection, readOnly, nudge, onBack }: { detail: TopicD
       </div>
 
       <div className="kafka-topic-body">
-        <Messages messages={messages} topic={detail.topic} readOnly={readOnly} />
+        <Messages messages={messages} topic={topic} readOnly={readOnly} />
       </div>
     </div>
   );
@@ -406,13 +421,13 @@ function Messages({ messages, topic, readOnly }: { messages: ReturnType<typeof u
 
       {/* Nothing to list: the page's own empty screen, with the word of the
           window that is empty — a live mode has not seen anything yet. */}
-      {messages.page && !messages.reading && !messages.error && messages.page.messages.length === 0 && (
+      {messages.page && !messages.reading && !messages.error && messages.page.length === 0 && (
         <PageEmpty icon={MessagesSquare}>{messages.living ? t("ui.kafka.live_waiting") : t("ui.kafka.nothing_in_window")}</PageEmpty>
       )}
 
       {/* Fixed columns, and the value takes what is left: a long JSON clips in
           its cell instead of pushing the table past the pane. */}
-      {messages.page && messages.page.messages.length > 0 && (
+      {messages.page && messages.page.length > 0 && (
         <table className="kafka-table kafka-messages-table">
           <colgroup>
             <col className="kafka-col-num" />
@@ -436,7 +451,7 @@ function Messages({ messages, topic, readOnly }: { messages: ReturnType<typeof u
             {/* The whole row opens the record — in the side sheet, as a
                 recording opens in the Meetings feature. The offset's button is
                 the row's name for a keyboard, and it says whether it is open. */}
-            {messages.page.messages.map((message) => {
+            {messages.page.map((message) => {
               const on = messages.opened?.partition === message.partition && messages.opened.offset === message.offset;
               return (
                 <tr key={`${message.partition}/${message.offset}`} className={`kafka-row${on ? " on" : ""}`} data-sheet-opener onClick={() => messages.open(on ? null : message)}>

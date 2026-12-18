@@ -538,7 +538,7 @@ pub fn run() {
             commands::kafka::kafka_connection_delete,
             commands::kafka::kafka_connection_check,
             commands::kafka::kafka_topics,
-            commands::kafka::kafka_topic,
+            commands::kafka::kafka_set_favorite,
             commands::kafka::kafka_messages,
             commands::kafka::kafka_produce,
             commands::kafka::kafka_live_start,

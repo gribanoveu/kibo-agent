@@ -239,7 +239,9 @@ fn window(servers: &dyn KafkaServers, connection: &ConnectionView, topic: &str, 
     }
     // Offsets, not a page number: retention moves the beginning of a topic,
     // so "page 2" is another place by the time it is asked for.
-    if page.more || trimmed {
+    if page.more && messages.is_empty() {
+        text.push_str("\nThe read stopped before reaching the end. Retry the same window.");
+    } else if page.more || trimmed {
         text.push_str(&format!(
             "\nMore follow. Continue with `from` where a partition stopped — {}. Read one partition at a time to continue it exactly.",
             next(&messages)
@@ -662,8 +664,8 @@ mod tests {
         fn topics(&self, connection: &str, part: Option<&str>, page: usize) -> Result<TopicList, KafkaError> {
             self.ask(format!("topics {connection} {} {page}", part.unwrap_or("*")));
             self.answer()?;
-            let (names, total) = kafka::page(self.names.iter().map(|name| name.to_string()).collect(), part, page, PAGE);
-            Ok(TopicList { topics: names.into_iter().map(|name| topic(&name, 3)).collect(), total })
+            let (names, total) = kafka::page(self.names.iter().map(|name| name.to_string()).collect(), part, page, PAGE, &Default::default());
+            Ok(TopicList { favorites: Default::default(), topics: names.into_iter().map(|name| topic(&name, 3)).collect(), total })
         }
         fn topic(&self, connection: &str, name: &str) -> Result<TopicDetail, KafkaError> {
             self.ask(format!("topic {connection} {name}"));
@@ -854,6 +856,13 @@ mod tests {
         let (result, asked) = run(servers(), json!({ "op": "read", "topic": "orders", "from": 812 }));
         assert_eq!(asked, ["messages c1 orders partitions [] from Some(812) count 20"]);
         assert_eq!(said(result), "0 messages of \"orders\" on Local — partitions 0, 1, from offset 812. No records in that window.\nNothing follows these on these partitions.");
+    }
+
+    #[test]
+    fn an_empty_partial_read_has_no_offset_to_continue_from() {
+        let fake = Fake { more: true, ..servers() };
+        let text = said(run(fake, json!({ "op": "read", "topic": "orders" })).0);
+        assert!(text.ends_with("Retry the same window."), "{text}");
     }
 
     #[test]

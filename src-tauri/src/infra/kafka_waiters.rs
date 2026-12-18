@@ -221,7 +221,7 @@ mod tests {
     }
 
     fn connection() -> Connection {
-        Connection { id: "c1".into(), name: "prod".into(), brokers: "127.0.0.1:1".into(), tls: false, ca_file: None, sasl: None, read_only: true, agent: true }
+        Connection { id: "c1".into(), name: "prod".into(), brokers: "127.0.0.1:1".into(), tls: false, ca_file: None, sasl: None, read_only: true, agent: true, favorites: Default::default() }
     }
 
     fn spec() -> WaitSpec {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { kafkaLiveStart, kafkaLiveStop, kafkaMessages, kafkaProduce, type LiveBatch, type MessageView, type ProduceSpec, type ReadPage, type TopicView } from "../lib/kafka";
+import { kafkaLiveStart, kafkaLiveStop, kafkaMessages, kafkaProduce, type LiveBatch, type MessageView, type ProduceSpec, type TopicView } from "../lib/kafka";
 import { errorText, t } from "../lib/i18n";
 
 /** How many messages one answer carries, as the menu offers them. */
@@ -18,7 +18,7 @@ const KEPT = 50;
  */
 export function useKafkaTopic({ connection, topic }: { connection: string; topic: TopicView }) {
   const [count, setCountState] = useState(50);
-  const [page, setPage] = useState<ReadPage | null>(null);
+  const [page, setPage] = useState<MessageView[] | null>(null);
   const [opened, setOpened] = useState<MessageView | null>(null);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -99,13 +99,13 @@ export function useKafkaTopic({ connection, topic }: { connection: string; topic
     setError(null);
     setOpened(null);
     setWaiting(0);
-    setPage({ messages: [], partitions: [], more: false });
+    setPage([]);
     setStarting(true);
     // A refusal can reach the channel before the start answers — a closed port
     // answers at once: the mode must not come up over a read that is over.
     let endedEarly = false;
     try {
-      const id = await kafkaLiveStart(connection, { topic: topic.name, partitions: [], from: null }, (batch: LiveBatch) => {
+      const id = await kafkaLiveStart(connection, topic.name, (batch: LiveBatch) => {
         // The read says its own end, on the channel it has been reporting to.
         if (batch.failed) {
           endedEarly = true;
@@ -115,13 +115,9 @@ export function useKafkaTopic({ connection, topic }: { connection: string; topic
           return;
         }
         // A tick appends to what has arrived since the mode is on: the window
-        // keeps the last few hundred, and says how much is still on its way.
+        // keeps the last 50, and says how much is still on its way.
         setWaiting(batch.more);
-        setPage((current) => ({
-          messages: [...(current?.messages ?? []), ...batch.messages].slice(-KEPT),
-          partitions: current?.partitions ?? [],
-          more: false,
-        }));
+        setPage((current) => [...(current ?? []), ...batch.messages].slice(-KEPT));
       });
       if (gone.current || endedEarly) {
         // The tab went, or the read ended, while the start was in flight:
