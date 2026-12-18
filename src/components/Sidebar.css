@@ -1,25 +1,13 @@
-/* As wide as it was dragged; when the window has no room for it and the
-   panels beside the chat, it gives up width too, down to its minimum. */
+/* Keep the project rail independent of the width of the history dialog. */
 .sidebar {
-  width: var(--sidebar-width, 248px);
-  flex: 0 1 auto;
-  min-width: 228px;
+  flex: 0 0 58px;
+  min-width: 0;
   position: relative;
   background: var(--bg-box);
   border-radius: var(--radius-panel);
   display: flex;
   flex-direction: column;
-  /* No taller than the window: the list scrolls, the rest stays put. */
   min-height: 0;
-  transition: width 0.22s ease;
-  /* No overflow:hidden here — it would clip the account menu, which deliberately
-     sits outside the rail when collapsed. Clipping lives on the rows below. */
-}
-/* The rail never gives up width: squeezed any narrower, its buttons go. */
-.window.collapsed .sidebar {
-  width: 58px;
-  flex: none;
-  min-width: 0;
 }
 
 .sidebar-top {
@@ -31,8 +19,11 @@
   padding: 12px 10px 10px;
   overflow-x: clip;
 }
-.window.collapsed .sidebar-top {
-  overflow: visible;
+.window .sidebar-top {
+  flex-wrap: nowrap;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
   flex-direction: column;
   align-items: center;
   gap: 10px;
@@ -84,9 +75,6 @@
   font-family: inherit;
   font-size: var(--fs-md);
 }
-.window.collapsed .sidebar-search {
-  display: none;
-}
 
 /* The modes: one segment each, on a tray; on the rail, a column of icons. */
 .mode-switch {
@@ -104,7 +92,7 @@
   padding: 0;
   background: none;
 }
-.window.collapsed .mode-switch {
+.window .mode-switch {
   flex: none;
   flex-direction: column;
   align-items: center;
@@ -114,14 +102,14 @@
 /* The folded rail keeps the tray as a vertical switch: the same raised segment
    on the same tray as the open one, turned upright. Without the tray the raised
    segment read as a lone floating chip on the sidebar, not as one of a choice. */
-.window.collapsed .mode-switch:not(.sidebar-pages) {
+.window .mode-switch:not(.sidebar-pages) {
   gap: 2px;
   padding: 3px;
   background: var(--bg-panel-soft);
   border-radius: var(--radius-md);
 }
 /* At icon size the chosen mode says itself in the accent, not in a half tint. */
-.window.collapsed .mode-switch:not(.sidebar-pages) .mode-opt.active svg {
+.window .mode-switch:not(.sidebar-pages) .mode-opt.active svg {
   color: var(--accent);
 }
 .mode-opt {
@@ -250,16 +238,16 @@
   pointer-events: none;
 }
 /* On the rail the pages stand as plain icons: no head, no guides. */
-.window.collapsed .sidebar-pages-children .mode-opt::before,
-.window.collapsed .sidebar-pages-children .mode-opt::after {
+.window .sidebar-pages-children .mode-opt::before,
+.window .sidebar-pages-children .mode-opt::after {
   content: none;
 }
 /* On the rail there are no words to fold: the head goes and the pages stand
    as icons, shut or not — a folded group must not swallow them. */
-.window.collapsed .sidebar-pages-group-head {
+.window .mode-switch .sidebar-pages-group-head {
   display: none;
 }
-.window.collapsed .sidebar-pages-children[hidden] {
+.window .sidebar-pages-children[hidden] {
   display: flex;
 }
 .mode-tile {
@@ -283,7 +271,7 @@
   text-transform: uppercase;
 }
 /* On the rail, with no words to show, the heading is a line between the two groups. */
-.window.collapsed .sidebar-pages-head {
+.window .sidebar-pages-head {
   flex: none;
   width: 28px;
   height: 0;
@@ -292,14 +280,14 @@
   border-top: 1px solid var(--border-soft);
   overflow: hidden;
 }
-.window.collapsed .mode-opt {
+.window .mode-switch .mode-opt {
   flex: none;
   width: var(--control);
   height: var(--control);
   padding: 0;
   justify-content: center;
 }
-.window.collapsed .mode-opt .mode-label {
+.window .mode-opt .mode-label {
   display: none;
 }
 
@@ -312,9 +300,6 @@
   margin-top: 10px;
   overflow-x: clip;
   overflow-y: auto;
-}
-.window.collapsed .group {
-  display: none;
 }
 
 .chat {
@@ -744,7 +729,7 @@
   padding: 4px 10px;
   position: relative;
 }
-.window.collapsed .sidebar-bottom {
+.window .sidebar-bottom {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -755,7 +740,7 @@
   position: relative;
   width: 100%;
 }
-.window.collapsed .user-wrap {
+.window .user-wrap {
   width: auto;
 }
 .user {
@@ -794,14 +779,14 @@
   text-align: left;
 }
 /* Collapsed rail: the avatar button becomes a square icon like the ones above it. */
-.window.collapsed .user {
+.window .user {
   width: var(--control);
   padding: 0;
   gap: 0;
   justify-content: center;
 }
-.window.collapsed .user .meta,
-.window.collapsed .user .chev {
+.window .user .meta,
+.window .user .chev {
   display: none;
 }
 .user .chev {
@@ -824,7 +809,7 @@
   box-shadow: var(--shadow-popover);
   z-index: 20;
 }
-.window.collapsed .user-menu {
+.window .user-menu {
   left: calc(100% + 8px);
   right: auto;
   bottom: 0;
@@ -995,4 +980,52 @@
   height: 3px;
   border-radius: 2px;
   background: var(--accent);
+}
+
+.history-trigger {
+  flex: none;
+  width: var(--control);
+  height: var(--control);
+  border-radius: var(--radius-sm);
+}
+.history-trigger[aria-expanded="true"] {
+  background: var(--bg-active);
+  color: var(--text);
+}
+/* Row menus are portalled to the body at 30. Confirmation dialogs sit above both. */
+.history-layer .modal-backdrop {
+  z-index: 25;
+}
+.history-layer .modal {
+  width: min(540px, 100%);
+}
+.history-layer .modal-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: min(62vh, 550px);
+  padding: 12px;
+}
+.history-layer .sidebar-search {
+  flex: none;
+}
+.history-layer .group {
+  padding: 0;
+}
+.history-scope {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  background: var(--bg-active);
+  border: none;
+  border-radius: var(--radius-sm);
+  margin-bottom: 8px;
+  padding: 4px 8px;
 }

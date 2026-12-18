@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { isAsideTab, type AsideTab } from "../types";
 import { ideDocks, isSavedDocks, openPane, togglePane, type Docks } from "../lib/docks";
 import { nativeFrame, windowsFrame } from "../lib/window";
@@ -50,16 +50,13 @@ export function useDocks({
   terminalPaste: { command: string } | null;
 }) {
   const ide = agentMode && ideLayout;
-  // Laid out as it was left.
-  const [collapsed, setCollapsed] = useStoredState("atlas-sidebar-collapsed", false, isBoolean);
+  const [historyOpen, setHistoryOpen] = useState(false);
   // Hidden until the chat header's button asks for it.
   const [asideHidden, setAsideHidden] = useStoredState("atlas-aside-hidden", true, isBoolean);
   const [tab, setTab] = useStoredState<AsideTab>("atlas-aside-tab", "changes", isPaneIn(panes, "right"));
   // The terminal under the message box: closed when null.
   const [bottomTab, setBottomTab] = useStoredState<AsideTab | null>("atlas-bottom-tab", null, isBottomTab);
-  // A window too narrow for every open panel at its minimum: the sidebar
-  // falls back to its rail first, then the column right of the viewer hides.
-  // Neither is stored — wider again, both come back as they were left.
+  // History floats over the chat, so only the rail reserves space.
   const frame = nativeFrame || windowsFrame ? 0 : 2;
   const dockFits = useMediaQuery(`(min-width: ${roomFor({ rail: true, viewer: viewerOpen, dock: true, frame, ide })}px)`);
   // What the column shows: what was opened, while it fits — beside an Agent
@@ -75,8 +72,6 @@ export function useDocks({
   const planSheet = agentMode && !page && !asideHidden && tab === "plan";
   // The column, and its handle: away while the plan's sheet has the corner.
   const dockShown = !topHidden && !planSheet;
-  const sidebarFits = useMediaQuery(`(min-width: ${roomFor({ rail: false, viewer: viewerOpen, dock: dockShown, frame, ide })}px)`);
-  const rail = collapsed || !sidebarFits;
   // On screen in either dock: what decides whether a pane's data is read.
   const shown = (pane: AsideTab) => (tab === pane && !topHidden) || bottomShown === pane;
 
@@ -120,9 +115,6 @@ export function useDocks({
     // Once per ask: not again when the layout changes.
   }, [terminalPaste]);
 
-  // Held on its rail by the viewer beside the chat: opening it closes the viewer.
-  const toggleSidebar = () => (rail && !collapsed ? closeViewer() : setCollapsed((v) => !v));
-
   // A pane's key shows it, or hides it where it already is (`lib/shortcuts.ts`).
   useShortcuts(
     Object.fromEntries(
@@ -138,7 +130,7 @@ export function useDocks({
   );
 
   return {
-    rail,
+    historyOpen,
     tab,
     topHidden,
     bottomShown,
@@ -148,9 +140,9 @@ export function useDocks({
     setDocks,
     openTab,
     toggleIde,
-    toggleSidebar,
+    toggleHistory: () => setHistoryOpen((open) => !open),
     shown,
-    setCollapsed,
+    setHistoryOpen,
     hideAside: () => setAsideHidden(true),
     closeBottom: () => setBottomTab(null),
   };

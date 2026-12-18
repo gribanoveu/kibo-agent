@@ -1,0 +1,59 @@
+.project-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  padding: 10px 0;
+  border-top: 1px solid var(--border-soft);
+}
+.project-tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--control);
+  height: var(--control);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--bg-panel-soft);
+  color: var(--text-dim);
+  font: 500 var(--fs-xs) var(--font-ui);
+  cursor: pointer;
+}
+.project-tile.add {
+  background: none;
+  color: var(--text-faint);
+}
+.project-tile:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.project-tile[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 15%, var(--bg-panel));
+  color: var(--accent);
+}
+.project-tile[aria-pressed="true"]::before {
+  content: "";
+  position: absolute;
+  left: -7px;
+  width: 3px;
+  height: 55%;
+  border-radius: var(--radius-xs);
+  background: var(--accent);
+}
+.project-signal {
+  position: absolute;
+  right: -3px;
+  top: -3px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--bg-box);
+  background: var(--accent);
+}
+.project-signal.running {
+  background: var(--green);
+}
+.project-signal.finished {
+  background: var(--text-faint);
+}

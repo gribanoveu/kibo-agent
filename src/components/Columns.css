@@ -5,8 +5,9 @@
 }
 /* Recent chats stay available in the title bar.
    Hidden, not unmounted — the sidebar holds the shortcuts dialog (⌘/). */
-.window.ide .sidebar,
-.window.ide .sidebar + .panel-resize-handle {
+.window.ide .sidebar { display: contents; }
+.window.ide .sidebar .sidebar-top,
+.window.ide .sidebar .sidebar-bottom {
   display: none;
 }
 /* The file takes the middle. Its minimum is set, not taken from what it

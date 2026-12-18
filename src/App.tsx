@@ -34,7 +34,7 @@ import { useChatRouting } from "./hooks/useChatRouting";
 import { useComposerCommands } from "./hooks/useComposerCommands";
 import { ChatSwitcher } from "./components/ChatSwitcher";
 import { Toast } from "./components/Toast";
-import { PanelLeft, SquarePen } from "lucide-react";
+import { History, SquarePen } from "lucide-react";
 import { Titlebar } from "./components/Titlebar";
 import { shortcutText } from "./lib/shortcuts";
 import { useAgentTurn } from "./hooks/useAgentTurn";
@@ -212,7 +212,7 @@ export default function App() {
   const previewShown = !agentMode && !onPage && prototypePreview.open && plain.chatId !== null;
   const viewerOpen = (agentMode && !onPage && viewer.active !== null) || previewShown;
   // The layout: what fits the window, what is shown, and the panes' own keys.
-  const { rail, tab, topHidden, bottomShown, planSheet, dockShown, docks, setDocks, openTab, toggleIde, toggleSidebar, shown, setCollapsed, hideAside, closeBottom } = useDocks({
+  const { historyOpen, tab, topHidden, bottomShown, planSheet, dockShown, docks, setDocks, openTab, toggleIde, toggleHistory, shown, setHistoryOpen, hideAside, closeBottom } = useDocks({
     agentMode,
     ideLayout,
     setIdeLayout,
@@ -320,13 +320,7 @@ export default function App() {
   const serverPrompts = useMcpPrompts(workspace.path, agent.turn.status);
   const theme = useTheme();
   const fontSize = useChatFontSize();
-  const panels = usePanelSizes({
-    sidebar: {
-      collapsed: rail,
-      collapse: () => setCollapsed(true),
-      expand: () => setCollapsed(false),
-    },
-  });
+  const panels = usePanelSizes({});
 
   // The window's own keys; a pane's key lives in `useDocks`. The first-run
   // screen has the window to itself: nothing behind it answers a key, so the
@@ -336,9 +330,9 @@ export default function App() {
     onboarding.open
       ? {}
       : {
-          newChat: () => newChat(),
+          newChat: () => { setHistoryOpen(false); newChat(); },
           focusInput: focusComposer,
-          sidebar: toggleSidebar,
+          sidebar: toggleHistory,
           settings: () => openSettings(),
           ideLayout: agentMode ? toggleIde : undefined,
         },
@@ -783,10 +777,9 @@ export default function App() {
 
   return (
     <div
-      className={`window${nativeFrame ? " native-frame" : ""}${windowsFrame ? " windows-frame" : ""}${rail ? " collapsed" : ""}${dockShown ? "" : " aside-hidden"}${ide ? " ide" : ""}${onPage ? " on-page" : ""}${previewShown && prototypePreview.expanded ? " preview-expanded" : ""}`}
+      className={`window${nativeFrame ? " native-frame" : ""}${windowsFrame ? " windows-frame" : ""}${dockShown ? "" : " aside-hidden"}${ide ? " ide" : ""}${onPage ? " on-page" : ""}${previewShown && prototypePreview.expanded ? " preview-expanded" : ""}`}
       style={
         {
-          "--sidebar-width": `${panels.widths.sidebar}px`,
           "--aside-width": `${panels.widths.aside}px`,
           "--bottom-height": `${panels.widths.bottom}px`,
           "--viewer-width": `${panels.widths.viewer}px`,
@@ -796,7 +789,7 @@ export default function App() {
     >
       <Titlebar
         // The first-run screen owns the window: the header it leaves in view —
-        // the chat's ⋮ and layout buttons, the sidebar's toggle — takes no
+        // the chat's ⋮ and layout buttons, the history button — takes no
         // press while it is up, or a panel opens behind a dimmed screen and is
         // found already open when it closes.
         held={onboarding.open}
@@ -814,31 +807,16 @@ export default function App() {
           />
         )}
         leading={
-          // The IDE layout has no sidebar to show.
-          !ide && (
-            <>
-              <button
-                className="iconbtn"
-                type="button"
-                title={t(rail ? "ui.shell.sidebar.show" : "ui.shell.sidebar.hide", { keys: shortcutText("sidebar") })}
-                aria-pressed={!rail}
-                onClick={toggleSidebar}
-              >
-                <PanelLeft size={15} />
-              </button>
-              {onPage && (
-                <button
-                  className="iconbtn"
-                  type="button"
-                  title={t("ui.chat.new.shortcut", { keys: shortcutText("newChat") })}
-                  aria-label={t("ui.chat.new")}
-                  data-tour="new-chat"
-                  onClick={newChat}
-                >
-                  <SquarePen size={15} />
-                </button>
-              )}
-            </>
+          ide ? (
+            <button type="button" className="iconbtn" title={t("ui.shell.history_hint", { keys: shortcutText("sidebar") })}
+              aria-expanded={historyOpen} onClick={toggleHistory}>
+              <History size={15} />
+            </button>
+          ) : onPage && (
+            <button type="button" className="iconbtn" title={t("ui.chat.new.shortcut", { keys: shortcutText("newChat") })}
+              aria-label={t("ui.chat.new")} data-tour="new-chat" onClick={newChat}>
+              <SquarePen size={15} />
+            </button>
           )
         }
       >
@@ -847,6 +825,9 @@ export default function App() {
 
       <div className={`body${onboarding.open ? " onboarding-open" : ""}`}>
         <Sidebar
+          historyOpen={historyOpen}
+          onHistory={setHistoryOpen}
+          onAddProject={agentMode ? () => { leavePage(); void chooseFolder(); } : undefined}
           mode={mode}
           onMode={(next) => {
             leavePage();
@@ -892,12 +873,6 @@ export default function App() {
           }}
         />
 
-        <PanelResizeHandle
-          ariaLabel={t("ui.columns.resize.list")}
-          onResize={panels.resizeSidebarBy}
-          onResizeEnd={(size) => panels.endResize("sidebar", size)}
-        />
-
         <Columns
           ide={ide}
           chat={chat}
@@ -925,13 +900,7 @@ export default function App() {
             onUiLanguage={uiLanguage.choose}
             onSkip={onboarding.dismiss}
             onFinish={onboarding.finish}
-            onTour={() => {
-              setTourOpen(true);
-              // The tour's first step points at the chat list: a rail would
-              // have it point at icons. A window too narrow for the list keeps
-              // the rail — that is the layout's rule, not the tour's.
-              setCollapsed(false);
-            }}
+            onTour={() => setTourOpen(true)}
             provider={{ busy: llm.busy, error: llm.error, onSave: llm.save, onProbe: llm.probe }}
             features={{ list: features.features, onSet: features.set, error: features.error }}
           />

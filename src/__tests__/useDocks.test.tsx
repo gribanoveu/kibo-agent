@@ -139,32 +139,26 @@ describe("the window's layout", () => {
     expect(calls.close).toBe(1);
   });
 
-  test("a narrow window falls back to the rail and hides the column; wider again, both return", () => {
+  test("a narrow window hides the column until it fits again", () => {
     const { result, rerender } = setup();
     act(() => result.current.layout.openTab("changes"));
     width = 300;
     rerender({});
-    expect(result.current.layout.rail).toBe(true);
     expect(result.current.layout.dockShown).toBe(false);
     width = 3000;
     rerender({});
-    expect(result.current.layout.rail).toBe(false);
     expect(result.current.layout.dockShown).toBe(true);
   });
 
-  test("the sidebar held on its rail by the viewer closes it; collapsed by choice, it toggles back", () => {
+  test("chat history floats over a narrow viewer without closing it", () => {
     const { result, calls, rerender } = setup({ viewerOpen: true });
     width = 300;
     rerender({ viewerOpen: true });
-    act(() => result.current.layout.toggleSidebar());
-    expect(calls.close).toBe(1);
-    width = 3000;
-    rerender({ viewerOpen: true });
-    act(() => result.current.layout.setCollapsed(true));
-    expect(result.current.layout.rail).toBe(true);
-    act(() => result.current.layout.toggleSidebar());
-    expect(result.current.layout.rail).toBe(false);
-    expect(calls.close).toBe(1);
+    act(() => result.current.layout.toggleHistory());
+    expect(result.current.layout.historyOpen).toBe(true);
+    act(() => result.current.layout.toggleHistory());
+    expect(result.current.layout.historyOpen).toBe(false);
+    expect(calls.close).toBe(0);
   });
 
   test("the plan reads in a sheet over the chat, its key toggling the wish even with no room", () => {
