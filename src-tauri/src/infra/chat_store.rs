@@ -409,6 +409,16 @@ pub fn model(id: &str) -> Result<Option<ChatModel>, ChatError> {
         .map_err(store)
 }
 
+/// The folder this chat is filed under — one column, no transcript.
+/// `None` for a chat not saved yet: a first turn resolves before its save.
+pub fn workspace(id: &str) -> Result<Option<String>, ChatError> {
+    chat_record::check_id(id)?;
+    open()?
+        .query_row("SELECT workspace FROM chats WHERE id = ?1", params![id], |row| row.get(0))
+        .optional()
+        .map_err(store)
+}
+
 /// Rewrites the chat's pin — a pick made in this chat. Like archiving, this
 /// is not something said in the chat: the transcript and `updated_at` are
 /// not touched, so a pick does not move the chat in the sidebar.
@@ -982,6 +992,17 @@ mod tests {
             let sessions = crate::infra::daily_metrics::read(&[crate::domain::metrics::Metric::Sessions]).unwrap();
             let counted: Vec<_> = sessions.iter().map(|r| (r.key.as_str(), r.value)).collect();
             assert_eq!(counted, [("/other", 1), ("/repo", 1)]);
+        });
+    }
+
+    /// The folder reader answers from the column, and nothing for a chat
+    /// not saved yet — a first turn resolves before its save.
+    #[test]
+    fn the_workspace_of_a_chat_is_read_without_its_transcript() {
+        with_app_dir("chat-workspace-col", || {
+            save_one("a", "/repo", "hi");
+            assert_eq!(workspace("a").unwrap(), Some("/repo".to_string()));
+            assert_eq!(workspace("unsaved").unwrap(), None);
         });
     }
 

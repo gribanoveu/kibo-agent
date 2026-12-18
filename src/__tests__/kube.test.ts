@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { activeKubeconfig, chosenContext, chosenNamespace } from "../lib/kube";
+import { appendLog } from "../hooks/useLiveLog";
 import { namespaceOptions } from "../hooks/useKubeTarget";
 
 const prod = { name: "prod", path: "/k/prod" };
@@ -58,4 +59,15 @@ describe("a chat's pin", () => {
     ]);
     expect(namespaceOptions("default", null)).toEqual([{ value: "default" }]);
   });
+});
+
+test("the live tail counts UTF-8 bytes and never joins across dropped records", () => {
+  const full = { lines: ["я", "a".repeat(2 ** 21 - 4)], bytes: 2 ** 21, count: 2 };
+  const more = appendLog(full, { lines: ["б"], bytes: 3, count: 1 });
+  expect(more.bytes).toBe(2 ** 21);
+  expect(more.lines).toHaveLength(2);
+  expect(more.lines.at(-1)).toBe("б");
+  expect(appendLog(more, { lines: ["x"], bytes: 2, count: 7 })).toEqual({ lines: ["x"], bytes: 2, count: 10 });
+  const rows = Array(1999).fill("a");
+  expect(appendLog({ lines: rows, bytes: 3998, count: 1999 }, { lines: ["b", "c"], bytes: 4, count: 2 }).lines).toHaveLength(2000);
 });

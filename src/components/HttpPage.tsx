@@ -87,6 +87,7 @@ import {
   scriptsFor,
   paramsOf,
   pretty,
+  responseLanguage,
   resolveRequest,
   scope,
   shownValues,
@@ -2725,7 +2726,7 @@ function readAnswer(sent: Sent | undefined) {
   const contentType = response ? contentTypeOf(response.headers) : "";
   // Undefined when there is no text to show: nothing came back, or not text.
   const body = response && view?.body != null ? pretty(view.body, contentType) : undefined;
-  return { view, response, contentType, body, report: view?.scripts };
+  return { view, response, contentType, body, language: responseLanguage(body ?? "", contentType), report: view?.scripts };
 }
 
 type Answer = ReturnType<typeof readAnswer>;
@@ -2835,7 +2836,7 @@ function ResponseBody({
       {response && tab === "body" &&
         (body ? (
           <div className="http-code-box http-code-box-fill">
-            <CodeEditor text={body} language={/json/i.test(contentType) ? "json" : /xml/i.test(contentType) ? "xml" : "text"} label={t("ui.http.response_body")} />
+            <CodeEditor text={body} language={answer.language} label={t("ui.http.response_body")} />
           </div>
         ) : (
           <p className="http-quiet">{view && view.size > 0 ? t("ui.http.not_text", { size: sizeLabel(view.size), type: contentType ? t("ui.http.of_type", { type: contentType }) : "" }) : t("ui.http.no_body_short")}</p>

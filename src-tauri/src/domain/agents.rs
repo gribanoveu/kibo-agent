@@ -366,7 +366,7 @@ mod tests {
     use super::*;
 
     fn usage(prompt: u32, cached: u32, completion: u32) -> ChatUsage {
-        ChatUsage { prompt_tokens: prompt, completion_tokens: completion, total_tokens: prompt + completion, cached_tokens: cached }
+        ChatUsage { prompt_tokens: prompt, completion_tokens: completion, total_tokens: prompt + completion, cached_tokens: cached, reasoning_tokens: 0 }
     }
 
     #[test]

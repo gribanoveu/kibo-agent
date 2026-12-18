@@ -398,6 +398,8 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         rules: &rules,
         frozen: None,
         log_call: Arc::new(log_call),
+        // The bench counts its rounds from the events, not the metrics store.
+        count_round: Arc::new(|| {}),
         plan: None,
         worktree_of: None,
         chat_head: None,
@@ -564,6 +566,7 @@ fn a_run_costs_its_own_requests_and_its_helpers() {
             completion_tokens: completion,
             total_tokens: prompt + completion,
             cached_tokens: cached,
+            reasoning_tokens: 0,
         }, cause: None },
     };
     let helper = AgentInfo {

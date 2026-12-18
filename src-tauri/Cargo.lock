@@ -3308,7 +3308,7 @@ dependencies = [
 
 [[package]]
 name = "kibo-agent"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",

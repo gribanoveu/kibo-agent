@@ -133,6 +133,11 @@ pub struct Turn<'a> {
     /// a turn under test never touches whatever app directory another test
     /// has installed.
     pub log_call: Arc<dyn Fn(ToolCallLogEntry) + Send + Sync>,
+    /// One completed round of the user's own turn, for the Usage pane's
+    /// rounds-per-prompt (`infra::daily_metrics::record_round`). A closure
+    /// like `log_call`: a helper wires nothing, and the harness counts into
+    /// its own ledger rather than the process-global metrics store.
+    pub count_round: Arc<dyn Fn() + Send + Sync>,
     /// Where each request's marker goes: the chat's previous fingerprint in
     /// memory and the row on disk. `None` for a helper's turn, a chat-mode
     /// turn and a test without one — their requests are not marked.

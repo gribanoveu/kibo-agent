@@ -62,6 +62,8 @@ export type Steered = { id: string; text: string; images?: ImagePart[]; withdraw
 
 type Session = {
   key: string;
+  /** Advances only when a local send enters the transcript or pending notes. */
+  sendRevision: number;
   chatId: string | null;
   turn: TurnState;
   error: string | null;
@@ -134,6 +136,7 @@ const isChanged = (e: unknown) => isUiError(e) && e.code === "turn.changed";
 
 const fresh = (key: string = crypto.randomUUID()): Session => ({
   key,
+  sendRevision: 0,
   chatId: null,
   turn: emptyTurn(),
   error: null,
@@ -595,6 +598,7 @@ export function useAgentTurn({
         try {
           const id = await steerCommand(content, content === trimmed ? undefined : trimmed, session.key, images, session.currentTurn);
           const pictures = images.length > 0 ? { images } : {};
+          session.sendRevision++;
           session.sentNotes = [...session.sentNotes, { id, text: trimmed, ...pictures }];
         } catch (e) {
           // The note never reached the turn: the message goes back, whole and in
@@ -623,6 +627,7 @@ export function useAgentTurn({
       void answered?.then((row) => (row ? nextPromptSent(row, trimmed) : undefined)).catch(() => {});
       session.unsaved = true;
       session.turnStart = session.turn.blocks.length;
+      session.sendRevision++;
       setTurn(session, (state) => appendUserMessage(state, trimmed, Date.now(), content, images));
       session.history = [...session.history, { role: "user", content, ...(images.length > 0 && { images }) }];
       if (!keepChecklist) session.todos = dropOpen(session.todos);
@@ -1127,6 +1132,7 @@ export function useAgentTurn({
   return {
     turn: current.turn,
     chatId: current.chatId,
+    sendRevision: current.sendRevision,
     /** The session's identity: `chatId` is null until a fresh chat is first saved. */
     sessionKey: current.key,
     chatModel: current.chatModel,

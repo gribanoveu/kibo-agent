@@ -4,7 +4,9 @@
 //! so each command is `async` through `commands::blocking`; the page's own
 //! place lives in `settings.json` and is read and written on the spot.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use tokio::sync::mpsc;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Runtime, State};
@@ -13,6 +15,7 @@ use crate::domain::kube::KubePin;
 use crate::domain::kube_page::{ChangeDone, ChangePreview, DeploymentRow, KubePageChanged, KubePageEventSink, PageSetup, PodDetail, PodLogs, PodRow};
 use crate::domain::ui_error::UiError;
 use crate::infra::kube_client::Clusters;
+use crate::services::kube_page::live::{self, Batch};
 use crate::services::kube_page::{self, Following};
 use crate::services::kubeconfigs;
 
@@ -36,7 +39,11 @@ pub fn kube_page_event_sink<R: Runtime>(app: &AppHandle<R>) -> KubePageEventSink
     Arc::new(move |changed: KubePageChanged| {
         let _ = app.emit(
             KUBE_PAGE_EVENT,
-            Changed { kubeconfig: changed.kubeconfig, context: changed.context, namespace: changed.namespace },
+            Changed {
+                kubeconfig: changed.kubeconfig,
+                context: changed.context,
+                namespace: changed.namespace,
+            },
         );
     })
 }
@@ -96,6 +103,56 @@ pub async fn kube_page_logs(
 ) -> Result<PodLogs, UiError> {
     let clusters = clusters.inner().clone();
     blocking(move || kube_page::logs(pin.as_ref(), &clusters, &pod, container.as_deref(), previous, tail)).await
+}
+
+/// One outstanding channel message per viewer. Removing its sender wakes
+/// the reader immediately, including when there are no logs.
+#[derive(Default)]
+pub struct LogStreams(Mutex<HashMap<u32, mpsc::Sender<()>>>);
+
+impl LogStreams {
+    pub fn stop(&self) {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    }
+}
+
+#[tauri::command]
+pub fn kube_log_control(id: u32, stop: bool, streams: State<'_, LogStreams>) {
+    let mut streams = streams.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if stop {
+        streams.remove(&id);
+    } else if let Some(sender) = streams.get(&id) {
+        let _ = sender.try_send(());
+    }
+}
+
+#[tauri::command]
+pub async fn kube_log_live(
+    pin: Option<KubePin>,
+    pod: String,
+    container: String,
+    channel: tauri::ipc::Channel<Option<Batch>>,
+    streams: State<'_, LogStreams>,
+    clusters: State<'_, Arc<Clusters>>,
+) -> Result<(), UiError> {
+    let id = channel.id();
+    let (tx, mut rx) = mpsc::channel(1);
+    streams.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(id, tx);
+    let clusters = clusters.inner().clone();
+    let result = async {
+        // A tab closed before registration replies to this handshake with stop.
+        if channel.send(None).is_err() || rx.recv().await.is_none() {
+            return Ok(());
+        }
+        let input = tokio::select! {
+            _ = rx.recv() => return Ok(()),
+            opened = blocking(move || live::open(pin.as_ref(), &clusters, &pod, &container)) => opened?,
+        };
+        live::pump(input, rx, |batch| channel.send(Some(batch)).is_ok()).await.map_err(UiError::from)
+    }
+    .await;
+    streams.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&id);
+    result
 }
 
 /// A deployment of the page's namespace as the manifest the editor edits.
@@ -178,7 +235,11 @@ mod tests {
     /// The event names its target, in the fields the window's listener reads.
     #[test]
     fn the_event_carries_its_target() {
-        let changed = Changed { kubeconfig: "prod".into(), context: "eks".into(), namespace: "orders".into() };
+        let changed = Changed {
+            kubeconfig: "prod".into(),
+            context: "eks".into(),
+            namespace: "orders".into(),
+        };
         assert_eq!(serde_json::to_string(&changed).unwrap(), r#"{"kubeconfig":"prod","context":"eks","namespace":"orders"}"#);
     }
 
@@ -189,7 +250,11 @@ mod tests {
         app.handle().listen(KUBE_PAGE_EVENT, move |event| {
             let _ = tx.send(event.payload().to_string());
         });
-        kube_page_event_sink(app.handle())(KubePageChanged { kubeconfig: "prod".into(), context: "eks".into(), namespace: "orders".into() });
+        kube_page_event_sink(app.handle())(KubePageChanged {
+            kubeconfig: "prod".into(),
+            context: "eks".into(),
+            namespace: "orders".into(),
+        });
         assert_eq!(
             rx.recv_timeout(Duration::from_secs(5)).unwrap(),
             r#"{"kubeconfig":"prod","context":"eks","namespace":"orders"}"#

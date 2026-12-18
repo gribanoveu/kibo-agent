@@ -189,6 +189,7 @@ pub fn kube_logs(kube: Option<PinnedCluster>, args: &KubeLogsArgs) -> Result<Too
         let name = pod.pointer("/metadata/name").and_then(Value::as_str).unwrap_or_default();
         let (container, others) = container_of(pod, args.container.as_deref());
         let query = LogQuery {
+            limit_bytes: None,
             container: container.clone(),
             previous: args.previous == Some(true),
             tail: Some(if grep.is_some() { LOG_GREP_WINDOW } else { tail as i64 }),
@@ -378,7 +379,7 @@ pub fn kube_diagnose(kube: Option<PinnedCluster>, args: &KubeDiagnoseArgs) -> Re
     let telling = troubled.iter().find_map(|(pod, _)| kube_view::problem_container(pod).map(|c| (*pod, c)));
     if let Some((pod, (container, previous))) = telling {
         let name = name_of(pod);
-        let query = LogQuery { container: Some(container.clone()), previous, tail: Some(DIAGNOSE_LOG_TAIL as i64), since_seconds: None };
+        let query = LogQuery { limit_bytes: None, container: Some(container.clone()), previous, tail: Some(DIAGNOSE_LOG_TAIL as i64), since_seconds: None };
         let before = if previous { ", before its last restart" } else { "" };
         out.push(String::new());
         match cluster.api.logs(&namespace, &name, &query) {

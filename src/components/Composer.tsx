@@ -46,6 +46,7 @@ type Props = {
   onQueue?: (text: string, images: ImagePart[]) => void;
   /** What is waiting for the turn to end; a row taken out goes back to the box. */
   queued?: { id: number; text: string; images?: ImagePart[] }[];
+  queueRef?: (list: HTMLUListElement | null) => void;
   onUnqueue?: (id: number) => void;
   onStop: () => void;
   running: boolean;
@@ -120,6 +121,7 @@ export function Composer({
   imagesEnabled = false,
   onQueue,
   queued = [],
+  queueRef,
   onUnqueue,
   onStop,
   running,
@@ -477,7 +479,7 @@ export function Composer({
   return (
     <div className="composer-wrap">
       {queued.length > 0 && (
-        <ul className="composer-queue" aria-label={t("ui.composer.queue")}>
+        <ul ref={queueRef} className="composer-queue" aria-label={t("ui.composer.queue")}>
           {queued.map((item) => queueRow(item))}
         </ul>
       )}

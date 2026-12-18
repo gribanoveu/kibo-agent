@@ -452,6 +452,52 @@
   color-scheme: dark;
 }
 
+/* Moss. Warm grey type on charcoal, with a hint of sage in the surfaces. */
+[data-theme="moss"] {
+  --bg-app: #191c1b;
+  --bg-window: #1e2220;
+  --bg-panel: #252927;
+  --bg-panel-soft: #2b302d;
+  --bg-hover: #323834;
+  --bg-active: #383f3b;
+  --bg-bubble: #303833;
+
+  --border: #454d47;
+  --border-soft: #353c37;
+  --window-border: #454d47;
+
+  --text: #c8c6ba;
+  --text-dim: #b7b7ab;
+  --text-faint: #a4aba1;
+
+  --syntax-key: #9ebfdf;
+  --accent: #a5c5a6;
+  --accent-contrast: #1c271f;
+  --green: #81c8ac;
+  --red: #e59890;
+  --amber: #dabc83;
+  --purple: #c3a9d1;
+
+  --term-black: #565f59;
+  --term-red: #df928b;
+  --term-green: #99bc91;
+  --term-yellow: #d4b77e;
+  --term-blue: #8fadc9;
+  --term-magenta: #bea2c9;
+  --term-cyan: #83bcb6;
+  --term-white: var(--text-dim);
+  --term-bright-black: var(--text-faint);
+  --term-bright-red: #ebaaa0;
+  --term-bright-green: #afcfa7;
+  --term-bright-yellow: #e0cb99;
+  --term-bright-blue: #a9c2d8;
+  --term-bright-magenta: #d1b6da;
+  --term-bright-cyan: #9dcfc9;
+  --term-bright-white: var(--text);
+
+  color-scheme: dark;
+}
+
 /* Frost. Ember behind frozen glass: on macOS the desktop shows through the
    window, blurred and darkened by the system's HUD material (useTheme turns it
    on), and every surface is a tint over it rather than a colour of its own —
@@ -792,7 +838,9 @@
    box hides the growth the follower chases), and not `cqh` (a size container is
    sized as if it had no contents, and the start screen's thread takes its height
    from them). Both were seen in the running app on 2026-12-10. */
-.turn-tail {
+/* Keep the old tail tall until its successor is actually in the DOM.
+   React can remove the class before inserting the new turn. */
+.thread-content > .turn-group:last-child {
   min-height: var(--thread-space, 0px);
 }
 

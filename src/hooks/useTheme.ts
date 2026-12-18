@@ -11,6 +11,7 @@ export const SCHEMES = {
   basalt: "dark",
   iris: "dark",
   fjord: "dark",
+  moss: "dark",
   frost: "dark",
 } as const;
 export type Theme = keyof typeof SCHEMES;
@@ -25,6 +26,7 @@ export const THEME_LABELS: Record<Theme, string> = {
   basalt: "Basalt",
   iris: "Iris",
   fjord: "Fjord",
+  moss: "Moss",
   frost: "Frost",
 };
 

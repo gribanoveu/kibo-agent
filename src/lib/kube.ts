@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri } from "./backend";
 
@@ -295,4 +295,26 @@ export async function kubePageFollow(pin: KubePin): Promise<void> {
 export async function kubePageUnfollow(pin: KubePin): Promise<void> {
   if (!inTauri()) return;
   await invoke("kube_page_unfollow", { pin });
+}
+
+export type LogBatch = { lines: string[]; bytes: number; count: number };
+
+/** Acknowledge one delivery at a time. Even a close before the initial null
+ * handshake gets through once the backend has registered this channel. */
+export function streamPodLog(pin: KubePin, pod: string, container: string, receive: (batch: LogBatch) => void, ended: (error?: unknown) => void) {
+  const channel = new Channel<LogBatch | null>();
+  let closed = false;
+  const control = () => invoke<void>("kube_log_control", { id: channel.id, stop: closed }).catch(() => {});
+  channel.onmessage = (batch) => {
+    if (!closed && batch) receive(batch);
+    void control();
+  };
+  void invoke<void>("kube_log_live", { pin, pod, container, channel }).then(
+    () => { if (!closed) ended(); },
+    (error) => { if (!closed) ended(error); },
+  );
+  return () => {
+    closed = true;
+    void control();
+  };
 }

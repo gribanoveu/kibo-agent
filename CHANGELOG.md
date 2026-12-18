@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- 2026-12-17 Usage shows where the tokens go: each tool's error share, the thinking share of the output, each model's cache share and absolute tokens (the top eight spenders), a tokens-by-folder card, the helpers' share and rounds per prompt, and the peak hours decoded with the three busiest hours and the most active weekday; every active day carries the app version so error growth reads against releases, and the whole section is built from one serializable report a future server sync can send as is
+
+## v0.19.0 — 2026-12-17
+
+- 2026-12-17 Search Kubernetes logs across the whole buffer and keep long lines wrapped in Live
+- 2026-12-17 Follow Kubernetes pod logs live, pause to read and jump to new lines in a bounded viewer
+- 2026-12-17 Read colour-coded JSON in API previews, history and plain-text responses, with distinct blue keys in Moss
+- 2026-12-17 Choose Moss in Appearance for a softer dark theme with warm grey text and sage accents
+- 2026-12-17 Keep your reading position when withdrawing a note, rewinding a chat or loading earlier messages, and keep following replies across window resizes
+- 2026-12-17 Keep the chat steady when sending a follow-up during a command and when the agent reads it
+- 2026-12-17 Queuing a message keeps the end of the running answer in view while the chat is following it
 - 2026-12-17 Kubernetes keeps YAML drafts across page switches, clears logs when switching containers and requires a fresh preview if the deployment or target changes.
 - 2026-12-16 MongoDB and Kubernetes now use the same navigation tree width as the API client.
 - 2026-12-16 Pod logs open at the latest line, separate entries visually and keep your place when you scroll up.

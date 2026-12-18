@@ -176,6 +176,7 @@ pub struct ListPage {
 /// timestamps: several pods' logs are merged by them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LogQuery {
+    pub limit_bytes: Option<i64>,
     pub container: Option<String>,
     pub previous: bool,
     pub tail: Option<i64>,

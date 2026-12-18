@@ -137,19 +137,23 @@ impl Clusters {
         if let Some(client) = self.clients.lock().ok().and_then(|clients| clients.get(&key).cloned()) {
             return Ok(client);
         }
+        let client = Self::connect(path, context, Some(READ_TIMEOUT)).await?;
+        if let Ok(mut clients) = self.clients.lock() {
+            clients.retain(|(p, c, _), _| !(p == path && c == context));
+            clients.insert(key, client.clone());
+        }
+        Ok(client)
+    }
+
+    async fn connect(path: &Path, context: &str, read_timeout: Option<Duration>) -> Result<Client, KubeError> {
         let mut file = Kubeconfig::read_from(path).map_err(|e| KubeError::Kubeconfig(e.to_string()))?;
         with_login_path(&mut file, login_path::path());
         let options = KubeConfigOptions { context: Some(context.to_string()), ..Default::default() };
         let mut config =
             Config::from_custom_kubeconfig(file, &options).await.map_err(|e| KubeError::Kubeconfig(e.to_string()))?;
         config.connect_timeout = Some(CONNECT_TIMEOUT);
-        config.read_timeout = Some(READ_TIMEOUT);
-        let client = Client::try_from(config).map_err(cluster_error)?;
-        if let Ok(mut clients) = self.clients.lock() {
-            clients.retain(|(p, c, _), _| !(p == path && c == context));
-            clients.insert(key, client.clone());
-        }
-        Ok(client)
+        config.read_timeout = read_timeout;
+        Client::try_from(config).map_err(cluster_error)
     }
 
     fn forget(&self, path: &Path, context: &str) {
@@ -202,6 +206,24 @@ pub struct ClusterApi {
 impl ClusterApi {
     pub fn new(clusters: Arc<Clusters>, path: &Path, context: &str) -> Self {
         ClusterApi { clusters, path: path.to_path_buf(), context: context.to_string() }
+    }
+
+    /// A quiet container can go indefinitely without a line. Bound the
+    /// handshake, then let the tab closing cancel even a silent connection.
+    pub fn live_logs(&self, namespace: &str, pod: &str, container: &str, tail: i64) -> Result<impl futures_util::io::AsyncRead + Unpin + Send + use<>, KubeError> {
+        tauri::async_runtime::block_on(async {
+            tokio::time::timeout(READ_CALL_TIMEOUT, async {
+                let client = Clusters::connect(&self.path, &self.context, None).await?;
+                let params = LogParams {
+                    container: Some(container.to_owned()),
+                    follow: true,
+                    timestamps: true,
+                    tail_lines: Some(tail),
+                    ..Default::default()
+                };
+                Api::<Pod>::namespaced(client, namespace).log_stream(pod, &params).await.map_err(cluster_error)
+            }).await.map_err(|_| KubeError::Timeout(READ_CALL_TIMEOUT.as_secs()))?
+        })
     }
 
     fn within<T, F, Fut>(&self, ask: F) -> Result<T, KubeError>
@@ -268,6 +290,7 @@ impl KubeApi for ClusterApi {
                 container: query.container.clone(),
                 previous: query.previous,
                 tail_lines: query.tail,
+                limit_bytes: query.limit_bytes,
                 since_seconds: query.since_seconds,
                 timestamps: true,
                 ..Default::default()
