@@ -144,6 +144,7 @@ export default function App() {
   // folder is a different repository, and starts empty.
   const [commitMessage, setCommitMessage] = useState("");
   // The title bar's room for the chat's header, once it is on screen.
+  const chatColumn = useRef<HTMLElement>(null);
   const [headSlot, setHeadSlot] = useState<HTMLDivElement | null>(null);
   // Which background process a chat row asked the Terminal tab to show — `null`
   // for the list. The row and the tab are in different subtrees, so it passes through here.
@@ -425,8 +426,6 @@ export default function App() {
       : { preview: plain.previewRewind, rewind: plain.rewind, notify: toast.show },
   );
 
-  const openChat = history.chats.find((one) => one.id === agent.chatId);
-
   // A chat row or Overview asking to see one: Terminal shows it. The layout's
   // `openTab` is rebuilt with the layout on every render, and `App` renders on
   // every delta — the ref keeps the handler the transcript is given steady.
@@ -547,7 +546,7 @@ export default function App() {
   ) : null;
 
   const chat = (
-    <main key="chat" className={`main${startScreen && !onPage ? " chat-new" : ""}`}>
+    <main ref={chatColumn} key="chat" inert={agentMode && agent.switchingFolder} className={`main${startScreen && !onPage ? " chat-new" : ""}`}>
       {updateStrip}
       {startScreen && !onPage && <StartBackdrop />}
       {agentMode ? (
@@ -555,11 +554,6 @@ export default function App() {
           <ChatPanel
             // A page has the title bar to itself: the head stays in the hidden chat.
             headSlot={onPage ? null : headSlot}
-            heading={
-              ide ? (
-                <ChatSwitcher title={openChat?.title ?? null} chats={history.chats} activeChat={agent.chatId} onSelect={selectChat} onNew={newChat} />
-              ) : undefined
-            }
             onOpenSettings={ide ? () => openSettings() : undefined}
             chatId={agent.chatId}
             sessionKey={agent.sessionKey}
@@ -807,6 +801,18 @@ export default function App() {
         // found already open when it closes.
         held={onboarding.open}
         slot={setHeadSlot}
+        tabs={!onPage && (
+          <ChatSwitcher
+            key={mode}
+            mode={mode}
+            chats={agentMode ? everyChat : plain.chats}
+            column={chatColumn}
+            activeChat={agentMode ? agent.chatId : plain.chatId}
+            activity={agentMode ? agent.chatActivity : plain.chatActivity}
+            onSelect={selectChat}
+            onNew={newChat}
+          />
+        )}
         leading={
           // The IDE layout has no sidebar to show.
           !ide && (
@@ -820,24 +826,23 @@ export default function App() {
               >
                 <PanelLeft size={15} />
               </button>
-              <button
-                className="iconbtn"
-                type="button"
-                title={t("ui.chat.new.shortcut", { keys: shortcutText("newChat") })}
-                aria-label={t("ui.chat.new")}
-                data-tour="new-chat"
-                onClick={newChat}
-              >
-                <SquarePen size={15} />
-              </button>
+              {onPage && (
+                <button
+                  className="iconbtn"
+                  type="button"
+                  title={t("ui.chat.new.shortcut", { keys: shortcutText("newChat") })}
+                  aria-label={t("ui.chat.new")}
+                  data-tour="new-chat"
+                  onClick={newChat}
+                >
+                  <SquarePen size={15} />
+                </button>
+              )}
             </>
           )
         }
       >
-        {/* The open page's name, or the open chat's where the chat is on screen; the IDE layout's header names it already. */}
-        {(onPage && t(onPage.label)) ||
-          (!ide && (agentMode ? chatName(history.chats, agent.chatId, agent.turn) : chatName(plain.chats, plain.chatId, plain.turn))) ||
-          "Kibo Agent"}
+        {onPage && t(onPage.label)}
       </Titlebar>
 
       <div className={`body${onboarding.open ? " onboarding-open" : ""}`}>

@@ -3,7 +3,7 @@
 .window.ide .main {
   flex: 0 1 var(--chat-width, 480px);
 }
-/* No chat list: the chat header's title is the menu of chats (ChatSwitcher).
+/* Recent chats stay available in the title bar.
    Hidden, not unmounted — the sidebar holds the shortcuts dialog (⌘/). */
 .window.ide .sidebar,
 .window.ide .sidebar + .panel-resize-handle {

@@ -722,6 +722,16 @@ describe("following the end of the thread", () => {
 
   /// Opening a chat is not a read through it: the thread lands at its end at
   /// once, where a glide through a long history reads as a lag.
+  test("a tab switch positions the new thread before the first animation frame", async () => {
+    const { box, grow, commit, userScrollsTo, end } = setup();
+    await grow(0);
+    await userScrollsTo(100);
+    commit({ open: "next" });
+    expect(box.scrollTop).toBe(end());
+    await settle();
+    expect(box.scrollTop).toBe(end());
+  });
+
   test("an opened chat lands at the end at once", async () => {
     const { box, grow, userScrollsTo, end, openChat } = setup();
     await grow(0);

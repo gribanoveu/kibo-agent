@@ -467,13 +467,17 @@ export function useFollowBottom(queueList?: HTMLElement | null): FollowBottom {
   const scrollToBottom = useCallback(
     (instant = false) => {
       setReading(false);
+      // The library schedules even its instant write for the next frame.
+      // Set the new transcript’s position before paint, then let it follow
+      // subsequent layout changes (images, composer height) as usual.
+      if (instant) state.scrollTop = Math.max(0, state.targetScrollTop);
       void stick(instant ? "instant" : "smooth");
       // The reader has asked for the end: the button goes now, not when the
       // spring gets there.
       setAtBottom(true);
       startSampling();
     },
-    [stick, setAtBottom, startSampling, setReading],
+    [stick, state, setAtBottom, startSampling, setReading],
   );
 
   const subscribeAtBottom = useCallback((onChange: () => void) => {

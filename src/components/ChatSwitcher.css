@@ -1,15 +1,123 @@
-/* Reads as the header's title, and is cut like it when long: a flex row all
-   the way down, so each level can shrink below its text. */
-.chat-switcher,
-.chat-switcher .dropdown-wrap {
-  min-width: 0;
+.chat-tab-row,
+.chat-tab-strip,
+.chat-tab,
+.chat-tab button,
+.chat-tab-new {
   display: flex;
+  align-items: center;
 }
-.chat-switcher .chip {
+.chat-tab-row {
+  margin-left: var(--tabs-left, 0);
+  width: var(--tabs-width, 100%);
+  height: 38px;
+  gap: 4px;
+  font-family: var(--font-ui);
+  font-size: var(--fs-sm);
+  color: var(--text-faint);
+}
+.chat-tab-strip {
   min-width: 0;
-  margin-left: -7px;
-  font-size: var(--fs-lg);
-  font-weight: 500;
-  letter-spacing: -0.01em;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overflow-anchor: none;
+  gap: 3px;
+  flex: 1;
+  max-width: calc(var(--tab-count) * (164px + 3px) - 3px);
+}
+.chat-tab-strip::-webkit-scrollbar {
+  display: none;
+}
+/* Equal slots keep neighbours still when a title changes or a run finishes.
+   Once labels would get too short, keep the strip scrollable. */
+.chat-tab {
+  position: relative;
+  flex: 1 0 min(116px, 100%);
+  min-width: 0;
+  border-radius: var(--radius-sm);
+}
+.chat-tab:hover,
+.chat-tab-new:hover {
+  background: var(--bg-hover);
+  color: var(--text-dim);
+}
+.chat-tab.current {
+  background: var(--bg-active);
   color: var(--text);
+  font-weight: 500;
+}
+.chat-tab-running {
+  color: var(--accent);
+  animation: chat-tab-spin 1.2s linear infinite;
+}
+@keyframes chat-tab-spin {
+  to { transform: rotate(360deg); }
+}
+.chat-tab button,
+.chat-tab-new {
+  cursor: pointer;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+}
+/* All the way to the edges: the window drags anywhere outside a button. */
+.chat-tab .chat-tab-select {
+  width: 100%;
+  height: var(--control-sm);
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 0 28px 0 10px;
+  justify-content: flex-start;
+  outline-offset: -2px;
+}
+.chat-tab-select span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-tab-select svg {
+  position: absolute;
+  right: 7px;
+  pointer-events: none;
+}
+.chat-tab .chat-tab-close {
+  position: absolute;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-xs);
+}
+.chat-tab:has(.chat-tab-select svg):not(:hover, :has(.chat-tab-close:focus-visible)) .chat-tab-close {
+  opacity: 0;
+  pointer-events: none;
+}
+.chat-tab:is(:hover, :has(.chat-tab-close:focus-visible)):has(.chat-tab-close) .chat-tab-select svg {
+  opacity: 0;
+}
+@media (hover: hover) {
+  .chat-tab:not(:hover, .current, :focus-within) .chat-tab-close {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+.chat-tab-close:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.chat-tab-new {
+  flex: none;
+  width: var(--control-sm);
+  height: var(--control-sm);
+  border-radius: var(--radius-sm);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chat-tab, .chat-tab-new {
+    transition: background-color 140ms ease-out, color 120ms ease-out;
+  }
+  .chat-tab-close, .chat-tab-select svg {
+    transition: opacity 100ms ease-out;
+  }
 }

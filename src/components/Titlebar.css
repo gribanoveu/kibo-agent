@@ -68,3 +68,18 @@
 .titlebar.native .titlebar-actions {
   margin-top: -5px;
 }
+
+/* Interactive titles share the row with the portalled chat controls. Leave
+   space to drag the window even when the strip overflows. */
+.titlebar-tabs {
+  flex: 1;
+  min-width: 0;
+  container-type: inline-size;
+  margin-inline: 24px;
+}
+.titlebar-tabs[inert] {
+  opacity: 0.45;
+}
+.titlebar-tabs + .titlebar-slot {
+  flex: none;
+}
