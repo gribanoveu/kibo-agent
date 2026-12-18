@@ -61,7 +61,10 @@ export const DEFAULT_TURN_LIMITS: TurnLimits = { rounds: 100, budget: 500, paral
 /** Mirrors `infra::master_key::KeyStore`: where the key the API keys are sealed under is kept. */
 export type KeyStore = "file" | "keychain";
 
+export type OnboardingStatus = "started" | "dismissed" | "finished";
+
 export type LlmSettings = {
+  onboarding?: OnboardingStatus | null;
   providers: ProviderView[];
   activeProviderId: string | null;
   debugLogging: boolean;
@@ -78,8 +81,24 @@ export function policyProvider(settings: LlmSettings | null, chatProviderId: str
   return settings?.providers.find((p) => p.id === (chatProviderId ?? settings.activeProviderId)) ?? null;
 }
 
+// Only a standalone browser lacks an application data directory.
+const browserSetupKey = "kibo-browser-onboarding";
+function browserOnboarding(): OnboardingStatus | null {
+  try {
+    const status = localStorage.getItem(browserSetupKey);
+    return status === "started" || status === "dismissed" || status === "finished" ? status : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function setOnboarding(status: OnboardingStatus): Promise<void> {
+  if (inTauri()) return invoke<void>("onboarding_set", { status });
+  localStorage.setItem(browserSetupKey, status);
+}
+
 export async function llmSettings(): Promise<LlmSettings> {
-  if (!inTauri()) return { providers: [], activeProviderId: null, debugLogging: false, replyLanguage: "auto", turnLimits: DEFAULT_TURN_LIMITS, keyStore: "file" };
+  if (!inTauri()) return { onboarding: browserOnboarding(), providers: [], activeProviderId: null, debugLogging: false, replyLanguage: "auto", turnLimits: DEFAULT_TURN_LIMITS, keyStore: "file" };
   return invoke<LlmSettings>("llm_settings_get");
 }
 

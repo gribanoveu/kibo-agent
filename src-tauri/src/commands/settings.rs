@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use crate::domain::command_exec::{ShellKind, ShellOption};
 use crate::domain::kube::{KubeContexts, KubePin};
 use crate::domain::provider_balance::ProviderBalance;
-use crate::domain::settings::SettingsError;
+use crate::domain::settings::{OnboardingStatus, SettingsError};
 use crate::domain::settings::{KubeSettings, Kubeconfig, ProviderConfig, ReplyLanguage, TurnLimits, UiLanguage, WebSearchBackend, WebSearchPlace};
 use crate::infra::kube_client::Clusters;
 use crate::infra::master_key::{self, KeyStore};
@@ -40,6 +40,7 @@ pub struct ProviderView {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LlmSettingsView {
+    onboarding: Option<OnboardingStatus>,
     providers: Vec<ProviderView>,
     active_provider_id: Option<String>,
     debug_logging: bool,
@@ -59,8 +60,14 @@ pub async fn llm_settings_get() -> Result<LlmSettingsView, UiError> {
     super::blocking(llm_settings_view).await
 }
 
+#[tauri::command]
+pub fn onboarding_set(status: OnboardingStatus) -> Result<(), UiError> {
+    settings_store::update(|s| s.onboarding = Some(status)).map_err(UiError::from)
+}
+
 fn llm_settings_view() -> Result<LlmSettingsView, UiError> {
-    let settings = settings_store::load().map_err(UiError::from)?.llm;
+    let app = settings_store::load().map_err(UiError::from)?;
+    let settings = app.llm;
     let mut key_error = None;
     let providers = settings
         .providers
@@ -74,6 +81,7 @@ fn llm_settings_view() -> Result<LlmSettingsView, UiError> {
         })
         .collect();
     Ok(LlmSettingsView {
+        onboarding: app.onboarding,
         providers,
         key_error,
         active_provider_id: settings.active_provider_id,
@@ -414,6 +422,19 @@ pub async fn provider_balance(id: String) -> Result<Option<ProviderBalance>, UiE
 mod tests {
     use super::*;
     use crate::testing::with_app_dir;
+
+    #[test]
+    fn onboarding_follows_the_data_directory() {
+        with_app_dir("onboarding-reset", || {
+            assert_eq!(llm_settings_view().unwrap().onboarding, None);
+            for status in [OnboardingStatus::Started, OnboardingStatus::Dismissed, OnboardingStatus::Finished] {
+                onboarding_set(status).unwrap();
+                assert_eq!(llm_settings_view().unwrap().onboarding, Some(status));
+            }
+            std::fs::remove_file(settings_store::path().unwrap()).unwrap();
+            assert_eq!(llm_settings_view().unwrap().onboarding, None);
+        });
+    }
 
     /// Every limit is at least one — a zero would end every turn before its
     /// first round, or refuse it.

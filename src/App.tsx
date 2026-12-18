@@ -126,7 +126,8 @@ export default function App() {
   const uiLanguage = useUiLanguage();
   // The first-run screen: up when the settings say no provider is saved, and
   // never asked twice in one launch (docs/66-onboarding.md).
-  const onboarding = useOnboarding(llm.settings);
+  const toast = useToast();
+  const onboarding = useOnboarding(llm.settings, toast.show);
   // The first run hands the window over as the agent's: a chat mode left from
   // an earlier launch has no panel menu, folder or Overview, and the wizard
   // talks about the window the agent works in. Switched under the screen, so
@@ -192,7 +193,6 @@ export default function App() {
   // so these hold only what the chips read back.
   const conversation = useBackendSetting(setConversationMode, "agent" as ConversationMode, getConversationMode);
   useT();
-  const toast = useToast();
   const workspace = useWorkspace();
   const index = useIndexStatus(workspace.path);
   useEffect(() => setCommitMessage(""), [workspace.path]);

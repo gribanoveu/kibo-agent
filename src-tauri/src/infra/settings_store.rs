@@ -77,6 +77,7 @@ mod tests {
 
     fn settings() -> AppSettings {
         AppSettings {
+            onboarding: Some(crate::domain::settings::OnboardingStatus::Finished),
             llm: LlmSettings {
                 active_provider_id: Some("local".to_string()),
                 providers: vec![ProviderConfig {
