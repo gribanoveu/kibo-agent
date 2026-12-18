@@ -2,7 +2,7 @@
 // install, which closes the window it is announced in — regardless of focus
 // (`docs/71-auto-update.md`). The plugin draws through the webview's
 // `Notification`, which Tauri replaces with the system's.
-import { afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, test } from "bun:test";
 
 const shown: { title: string; body?: string }[] = [];
 class FakeNotification {
@@ -14,8 +14,13 @@ class FakeNotification {
 }
 
 const windowish = window as unknown as Record<string, unknown>;
+const realNotification = windowish.Notification;
 windowish.Notification = FakeNotification;
 windowish.__TAURI_INTERNALS__ = {};
+afterAll(() => {
+  windowish.Notification = realNotification;
+  delete windowish.__TAURI_INTERNALS__;
+});
 
 let focused = true;
 const wasFocused = document.hasFocus;

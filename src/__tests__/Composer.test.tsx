@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import type { ApprovalMode } from "../lib/chat";
@@ -26,6 +26,9 @@ mock.module("@tauri-apps/api/window", () => ({
 }));
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+afterAll(() => {
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+});
 
 const { Composer } = await import("../components/Composer");
 const { setConversationMode } = await import("../lib/chat");

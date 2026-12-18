@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterAll, describe, expect, mock, test } from "bun:test";
 import { act, renderHook, waitFor } from "@testing-library/react";
 
 // The header's branch: asked for when the folder opens, when a turn ends, and
@@ -31,6 +31,9 @@ mock.module("@tauri-apps/api/event", () => ({
 const gitChanged = (root: string) => listeners.forEach((handler) => handler({ payload: { root } }));
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+afterAll(() => {
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+});
 
 const { useGitBranch, useWorktreeOf } = await import("../hooks/useGitBranch");
 
