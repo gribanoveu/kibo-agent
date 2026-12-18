@@ -3046,7 +3046,7 @@
   "ui.tour.leave": "Leave the tour",
   "ui.tour.mode.body": "Two modes to choose from. In Agent, Kibo works in a folder: it reads and edits files, uses MCP, runs commands in the terminal. In Chat, there is no access to folders.",
   "ui.tour.mode.title": "Agent and chat",
-  "ui.tour.model.body": "Before changing anything in the project, the agent asks for approval; the button beside the microphone switches that — a shield on it while the agent acts on its own. Deleting a whole folder, rewriting a disk or discarding changes asks in every mode: what cannot be had back. The permission given is kept for the whole folder, and Settings is where that changes.",
+  "ui.tour.model.body": "The agent asks for approval before changing anything in the project. The chip switches the mode: on Auto the agent acts on its own, but still asks about what cannot be undone. The permission covers the whole folder, and Settings is where to change it.",
   "ui.tour.model.title": "The model, and asking first",
   "ui.tour.new-chat.body": "Use the plus button to start a chat in the current mode. Up to ten recent chats stay at the top. Tools open in their own tabs.",
   "ui.tour.new-chat.title": "A new chat",
