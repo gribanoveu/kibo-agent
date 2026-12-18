@@ -147,7 +147,7 @@ export default function App() {
   // folder is a different repository, and starts empty.
   const [commitMessage, setCommitMessage] = useState("");
   // The title bar's room for the chat's header, once it is on screen.
-  const chatColumn = useRef<HTMLElement>(null);
+  const [chatColumn, setChatColumn] = useState<HTMLElement | null>(null);
   const [headSlot, setHeadSlot] = useState<HTMLDivElement | null>(null);
   // Which background process a chat row asked the Terminal tab to show — `null`
   // for the list. The row and the tab are in different subtrees, so it passes through here.
@@ -540,7 +540,7 @@ export default function App() {
   ) : null;
 
   const chat = (
-    <main ref={chatColumn} key="chat" inert={agentMode && agent.switchingFolder} className={`main${startScreen && !onPage ? " chat-new" : ""}`}>
+    <main ref={setChatColumn} key="chat" inert={agentMode && agent.switchingFolder} className={`main${startScreen && !onPage ? " chat-new" : ""}`}>
       {updateStrip}
       {startScreen && !onPage && <StartBackdrop />}
       {agentMode ? (

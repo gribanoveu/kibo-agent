@@ -9,7 +9,7 @@ const chats: ChatSummary[] = Array.from({ length: 12 }, (_, i) => ({
   id: String(i + 1), title: "Chat " + (i + 1), updatedAt: 0,
 }));
 const key = "kibo-chat-tabs-agent";
-const column = { current: null };
+const column = null;
 const picked: string[] = [];
 const view = (activeChat: string | null, list = chats) => (
   <ChatSwitcher mode="agent" column={column} activity={{}} chats={list} activeChat={activeChat}
@@ -123,4 +123,22 @@ test("dismissing the background chat keeps the tool in front", () => {
   expect(picked).toEqual([]);
   fireEvent.click(screen.getByTitle("Close tab Catalog"));
   expect(picked).toEqual(["1"]);
+});
+
+test("one tab aligns with the chat when the title bar mounts before the column", () => {
+  const viewWithColumn = (element: HTMLElement | null) => (
+    <ChatSwitcher mode="agent" column={element} activity={{}} chats={chats} activeChat="1"
+      onSelect={() => {}} onNew={() => {}} />
+  );
+  const { container, rerender } = render(viewWithColumn(null));
+  const bar = container.querySelector<HTMLElement>(".chat-switcher")!;
+  bar.getBoundingClientRect = () => new DOMRect(150, 0, 900, 38);
+  const chat = document.createElement("main");
+  chat.getBoundingClientRect = () => new DOMRect(238, 38, 700, 500);
+  rerender(viewWithColumn(chat));
+  expect(bar.style.getPropertyValue("--tabs-left")).toBe("88px");
+  expect(bar.style.getPropertyValue("--tabs-width")).toBe("700px");
+  rerender(viewWithColumn(null));
+  expect(bar.style.getPropertyValue("--tabs-left")).toBe("");
+  expect(bar.style.getPropertyValue("--tabs-width")).toBe("");
 });

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { CircleCheck, Loader2, MessageCircleQuestion, Plus, X } from "lucide-react";
 import type { usePages } from "../hooks/usePages";
 import { useStoredState } from "../hooks/useStoredState";
@@ -18,7 +18,7 @@ type Props = {
   mode: AppMode;
   chats: ChatSummary[];
   /** Omit in IDE mode to use the whole free title bar. */
-  column?: RefObject<HTMLElement | null>;
+  column?: HTMLElement | null;
   activeChat: string | null;
   activity: Record<string, ChatActivity>;
   onSelect: (id: string) => void;
@@ -44,7 +44,7 @@ function useChatBounds(column: Props["column"], page?: string) {
   const bar = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     if (!column) return;
-    const chat = (page && column.current?.parentElement?.querySelector(".page-kept:not([hidden]) > .page")) || column.current;
+    const chat = (page && column.parentElement?.querySelector(".page-kept:not([hidden]) > .page")) || column;
     const host = bar.current;
     if (!chat || !host) return;
     const fit = () => {
