@@ -134,6 +134,12 @@
   background: var(--bg-hover);
   color: var(--text);
 }
+.window.canvas-open .main {
+  flex: 0 1 var(--chat-width);
+}
+.window.canvas-open .prototype-preview {
+  flex: 1;
+}
 /* Expanded, the page takes the chat's place too; the chat stays mounted
    under it, its draft with it, as under a page (pages.css). */
 .window.preview-expanded .main,

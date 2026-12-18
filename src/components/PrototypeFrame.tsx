@@ -7,6 +7,8 @@ type Props = {
   /** Where the frame sits: its size and place are the caller's. */
   className?: string;
   ref?: Ref<HTMLIFrameElement>;
+  inert?: boolean;
+  thumbnail?: boolean;
 };
 
 /**
@@ -15,18 +17,19 @@ type Props = {
  * reaching the window; no leaving the frame; no windows of its own. The one
  * place these rules are written, for every frame that shows such a page.
  */
-export function PrototypeFrame({ src, title, className, ref }: Props) {
+export function PrototypeFrame({ src, title, className, ref, inert, thumbnail }: Props) {
   return (
     <iframe
       ref={ref}
+      inert={thumbnail || inert}
       className={`prototype-frame${className ? ` ${className}` : ""}`}
       title={title}
       src={src}
-      sandbox="allow-scripts allow-modals allow-forms"
+      sandbox={thumbnail ? "allow-scripts" : "allow-scripts allow-modals allow-forms"}
       // `*`, not the default `src`: without allow-same-origin the page's
       // origin is opaque, and WebKit matches it against `src` literally —
       // `requestFullscreen` was refused "by permissions policy".
-      allow="fullscreen *"
+      allow={thumbnail ? undefined : "fullscreen *"}
     />
   );
 }

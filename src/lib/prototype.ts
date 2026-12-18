@@ -1,7 +1,7 @@
 import { t } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { requireBackend } from "./backend";
-import type { Block } from "./chatTurnReducer";
+import { opensTurn, type Block, type CanvasComment } from "./chatTurnReducer";
 import type { ImagePart } from "./images";
 import { windowsFrame } from "./window";
 
@@ -11,14 +11,50 @@ import { windowsFrame } from "./window";
 // with the chat, is the list.
 
 /** One `present` call that kept a version. */
-export type Presented = { version: number; path: string; title: string };
+export type Presented = { version: number; path: string; title: string; focus?: string };
+
+/** Only the three keys forwarded by the slide sandbox can change the page. */
+export function slideStep(key: unknown) {
+  if (key === "ArrowLeft") return -1;
+  if (key === "ArrowRight" || key === " ") return 1;
+  return 0;
+}
+
+export type CanvasLayout = Record<string, { x: number; y: number }>;
+export type PrototypeCanvas = {
+  kind: "mobile" | "web" | "deck" | null;
+  frames: {
+    id: string;
+    title: string;
+    statusBar: "light" | "dark" | null;
+    modules: string[];
+    revision: string;
+    path: string;
+    position: CanvasLayout[string];
+  }[];
+  edges: { from: string; to: string }[];
+  errors: string[];
+};
+
+/** The transcript also identifies the working page after a restore. */
+export function prototypeCanvas(chatId: string, version: number | null = null, page?: Pick<Presented, "path" | "title">): Promise<PrototypeCanvas> {
+  requireBackend();
+  const legacy = page ? { path: page.path, title: page.title } : null;
+  return invoke<PrototypeCanvas>("prototype_canvas", { chatId, version, legacy });
+}
+
+export function savePrototypeLayout(chatId: string, layout: CanvasLayout): Promise<void> {
+  requireBackend();
+  return invoke<void>("prototype_layout_save", { chatId, layout });
+}
 
 /** The page a settled `present` call showed; `null` for any other block, or one refused. */
 export function presentedOf(block: Block): Presented | null {
   if (block.kind !== "tool" || block.name !== "present" || block.status !== "done") return null;
-  const result = block.result as { result?: string; version?: unknown; path?: unknown; title?: unknown } | undefined;
+  const result = block.result as { result?: string; version?: unknown; path?: unknown; title?: unknown; focus?: unknown } | undefined;
   if (result?.result !== "presented" || typeof result.version !== "number" || typeof result.path !== "string") return null;
-  return { version: result.version, path: result.path, title: typeof result.title === "string" ? result.title : result.path };
+  const focus = typeof result.focus === "string" ? { focus: result.focus } : {};
+  return { ...focus, version: result.version, path: result.path, title: typeof result.title === "string" ? result.title : result.path };
 }
 
 /**
@@ -103,7 +139,56 @@ export async function exportPrototype(chatId: string, version: number | null, pa
 }
 
 /** An element the user pointed at on a page in the preview, to ask for a change to it alone. */
-export type Pointed = { page: string; selector: string; html: string; text: string };
+export type Discussion = CanvasComment & {
+  id: string;
+  status: "draft" | "running" | "sent";
+  reply?: string;
+  shared?: boolean;
+};
+
+// Walk one turn at a time. Never attach a later turn's answer to an older pin.
+export function canvasDiscussions(blocks: Block[], running: boolean): Discussion[] {
+  const result: Discussion[] = [];
+  let message: Extract<Block, { kind: "message" }> | undefined;
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const block = blocks[i];
+    if (block.kind === "message" && !message && !running) message = block;
+    if (!opensTurn(block)) continue;
+    const pins = block.kind === "user" ? block.canvasComments ?? [] : [];
+    if (block.kind === "user" && pins.length) {
+      const answer = message && block.canvasReplyId === message.id ? message.text.trim() : "";
+      const replies = new Map<number, string>();
+      for (const line of answer.split("\n")) {
+        const match = /^\s*#(\d+)\s*(?:—|:|-)\s*(.+)/.exec(line);
+        if (match) replies.set(Number(match[1]), match[2]);
+      }
+      for (const pin of pins) {
+        const specific = replies.get(pin.number);
+        result.push({
+          ...pin, id: block.id + "/" + pin.number, status: running ? "running" : "sent",
+          reply: specific ?? (replies.size ? undefined : answer || undefined),
+          shared: !replies.size && pins.length > 1,
+        });
+      }
+    }
+    running = false;
+    message = undefined;
+  }
+  return result;
+}
+
+export type Pointed = {
+  page: string;
+  selector: string;
+  html: string;
+  text: string;
+  frame?: string;
+  version?: number;
+  anchor?: string;
+  source?: string;
+  sharedWith?: string[];
+  comment?: string;
+};
 
 /** The most of the element's HTML the model is sent: enough to find it, not the page. */
 const POINTED_HTML = 800;
@@ -121,8 +206,41 @@ export function pointedOf(data: unknown, page: string): Pointed | null {
   return { page, selector, html, text: d.text.trim().slice(0, 200) };
 }
 
+/** A frame may only name a source in its own dependency graph. */
+export function canvasPoint(data: unknown, canvas: PrototypeCanvas, id: string): Pointed | null {
+  const frame = canvas.frames.find(item => item.id === id);
+  if (!frame) return null;
+  const point = pointedOf(data, frame.path);
+  if (!point) return null;
+  point.frame = id;
+  // The model receives a short label. Preserve the full CSS path for markers.
+  const selector = (data as { selector: string }).selector.trim();
+  if (selector.length > point.selector.length) point.anchor = selector.slice(0, 4096);
+  const { source } = data as { source?: unknown };
+  if (typeof source !== "string") return point;
+  const path = /^([^\r\n]+):[1-9]\d*:[1-9]\d*$/.exec(source)?.[1];
+  if (path && frame.modules.includes(path)) {
+    point.source = source;
+    point.sharedWith = canvas.frames.filter(item => item.id !== id && item.modules.includes(path)).map(item => item.id);
+  }
+  return point;
+}
+
 /** What the model is told with the message, after what the user typed, about the element it is about. */
-export function pointNote(pointed: Pointed): string {
+export function pointNote(pointed: Pointed, index = 0): string {
+  if (pointed.frame) {
+    return [
+      `[Comment #${index + 1} on frame ${pointed.frame}, element ${pointed.selector}`,
+      pointed.version && `Reference from saved version ${pointed.version}. Source and selector are historical. Inspect the current files and apply the requested change only to the working version. Do not restore or edit the snapshot.`,
+      pointed.source && `Source: ${pointed.source}`,
+      pointed.sharedWith?.length && `Shared component: edits may also affect frames ${pointed.sharedWith.join(", ")}. Tell the user about this.`,
+      "Rendered HTML:",
+      "```html",
+      pointed.html,
+      "```",
+      `User comment: ${pointed.comment}]`,
+    ].filter(Boolean).join("\n");
+  }
   return [
     `[The user pointed at an element on the page ${pointed.page}: \`${pointed.selector}\`. As the browser drew it:`,
     "```html",
@@ -173,4 +291,40 @@ export function sizeLabel(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(bytes > 0 ? 1 : 0, Math.round(bytes / 1024))} KB`;
   if (bytes < 1024 ** 3) return `${(bytes / (1024 * 1024)).toFixed(1).replace(/\.0$/, "")} MB`;
   return `${(bytes / 1024 ** 3).toFixed(1).replace(/\.0$/, "")} GB`;
+}
+
+/** Tool arguments can still be streaming. Only complete file names are useful. */
+export function canvasActivity(blocks: Block[]) {
+  const working = new Set<string>();
+  let shared = 0;
+  let presentations = 0;
+  for (const block of blocks) {
+    if (block.kind !== "tool") continue;
+    if (presentedOf(block)) presentations++;
+    if (!CHANGES_FILES.has(block.name) && block.name !== "readFile") continue;
+    if (block.status === "failed" || (block.name === "readFile" && block.status === "done")) continue;
+    // A JSX change has its own per-frame revision. Theme and asset changes
+    // affect every shell, even when no module source changed.
+    if (block.status === "done") {
+      if (!/\.jsx$/i.test((block.changes?.[0]?.path ?? "") || filePath(block.arguments))) shared++;
+      continue;
+    }
+    try {
+      const args = JSON.parse(block.arguments);
+      const paths = [args.path, ...(Array.isArray(args.paths) ? args.paths : [args.paths])];
+      for (const path of paths) {
+        if (typeof path === "string") working.add(path.replace(/\\/g, "/").replace(/^\.\//, ""));
+      }
+    } catch { /* Partial arguments. */ }
+  }
+  return { working, shared, presentations };
+}
+
+function filePath(raw: string): string {
+  try {
+    const path = JSON.parse(raw)?.path;
+    return typeof path === "string" ? path : "";
+  } catch {
+    return "";
+  }
 }

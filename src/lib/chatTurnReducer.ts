@@ -14,6 +14,14 @@ import type { ProcessInfo } from "./processes";
 
 export type ToolStatus = "running" | "done" | "failed";
 
+export type CanvasComment = {
+  frame: string;
+  selector: string;
+  version?: number;
+  comment: string;
+  number: number;
+};
+
 export type Block =
   | {
       kind: "user";
@@ -29,6 +37,9 @@ export type Block =
       /** The element of a Prototype chat's page it is about — its selector,
           shown on the bubble; the model was sent its HTML too (`sent`). */
       element?: string;
+      canvasComments?: CanvasComment[];
+      /** Linked only on successful completion, never to intermediate tool narration. */
+      canvasReplyId?: string;
       /** How long the agent worked on this message, in ms — its own time,
           not the time spent waiting on an approval. Saved with the chat. */
       workedMs?: number;
@@ -205,7 +216,7 @@ export function wokenCode(subject: WokenSubject): MessageKey | PluralBase {
 }
 
 /** What opens a turn: the user's question, or the notice of one nobody asked for. */
-function opensTurn(block: Block): boolean {
+export function opensTurn(block: Block): boolean {
   return block.kind === "user" || (block.kind === "notice" && WOKEN_NOTICES.includes(block.code as MessageKey | PluralBase));
 }
 
@@ -321,6 +332,7 @@ export function appendUserMessage(
   sent?: string,
   images: ImagePart[] = [],
   element?: string,
+  canvasComments?: CanvasComment[],
 ): TurnState {
   return {
     ...state,
@@ -344,6 +356,7 @@ export function appendUserMessage(
         ...(sent !== undefined && sent !== text && { sent }),
         ...(images.length > 0 && { images }),
         ...(element && { element }),
+        ...(canvasComments?.length && { canvasComments }),
       },
     ],
   };
@@ -478,7 +491,21 @@ export function acceptOutcome(state: TurnState, outcome: Outcome, now = Date.now
     retrying: null,
   };
   const rounds = outcome.value.limitReached;
-  return rounds ? appendNotice(ended, { code: "ui.chat.stopped_at_limit", count: rounds }) : ended;
+  if (rounds) return appendNotice(ended, { code: "ui.chat.stopped_at_limit", count: rounds });
+  if (outcome.status !== "done" || !outcome.value.text) return ended;
+  const start = ended.blocks.map(opensTurn).lastIndexOf(true);
+  const user = ended.blocks[start];
+  if (user?.kind === "user" && user.canvasComments?.length) {
+    for (let i = ended.blocks.length - 1; i > start; i--) {
+      const block = ended.blocks[i];
+      if (block.kind === "tool") break;
+      if (block.kind === "message") {
+        if (block.text === outcome.value.text) return replace(ended, user, { ...user, canvasReplyId: block.id });
+        break;
+      }
+    }
+  }
+  return ended;
 }
 
 /** Removes the pause once it has been answered, so the card does not linger. */

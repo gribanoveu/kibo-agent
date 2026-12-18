@@ -16,6 +16,72 @@ const VERSIONS: &str = "versions";
 const MANIFEST: &str = "prototype.json";
 /// The working folder while a restore swaps it out.
 const OLD: &str = ".files.old";
+/// Refuse links replacing the chat, the working copy or a version directory.
+/// The app directory itself may be a symlink.
+pub(crate) fn canvas_root(files: &Path, version: Option<u32>) -> Result<PathBuf, PrototypeError> {
+    let chat = chat_of(files).ok_or_else(|| PrototypeError::NotAChatFolder(files.display().to_string()))?;
+    let root = match version {
+        Some(n) => version_dir(files, n)?,
+        None => files.to_owned(),
+    };
+    for dir in root.ancestors().take(if version.is_some() { 4 } else { 3 }) {
+        if dir.is_symlink() {
+            return Err(PrototypeError::NotAChatFolder(chat.display().to_string()));
+        }
+    }
+    Ok(root)
+}
+
+type Sources = std::collections::BTreeMap<String, std::io::Result<String>>;
+
+/// Read only files a snapshot would keep. A broken or linked canvas must
+/// not quietly switch the chat back to legacy HTML.
+pub(crate) fn canvas_sources(root: &Path) -> Result<Option<Sources>, PrototypeError> {
+    let document = root.join("canvas.json");
+    match fs::symlink_metadata(&document) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(io(&document, e)),
+        Ok(meta) if !meta.is_file() => return Err(PrototypeError::NoPage("canvas.json".into())),
+        Ok(_) => {}
+    }
+    let entries = listing(root)?;
+    if entries.iter().map(|(_, size)| size).sum::<u64>() > MAX_VERSION_BYTES {
+        return Err(PrototypeError::TooBig { limit: MAX_VERSION_BYTES });
+    }
+    let mut sources = std::collections::BTreeMap::new();
+    for (name, _) in entries {
+        if name == "canvas.json" || name.ends_with(".jsx") {
+            let text = fs::read_to_string(root.join(&name));
+            sources.insert(name, text);
+        }
+    }
+    Ok(Some(sources))
+}
+
+fn layout_path(files: &Path) -> Result<PathBuf, PrototypeError> {
+    canvas_root(files, None)?;
+    let path = files.with_file_name("layout.json");
+    if path.is_symlink() {
+        return Err(PrototypeError::NotAChatFolder(files.display().to_string()));
+    }
+    Ok(path)
+}
+
+pub(crate) fn layout(files: &Path) -> Result<prototype::canvas::Layout, PrototypeError> {
+    let path = layout_path(files)?;
+    match fs::read(&path) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes).unwrap_or_default()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
+        Err(e) => Err(io(&path, e)),
+    }
+}
+
+pub(crate) fn save_layout(files: &Path, layout: &prototype::canvas::Layout) -> Result<(), PrototypeError> {
+    let path = layout_path(files)?;
+    let bytes = serde_json::to_vec(layout).map_err(|e| io(&path, std::io::Error::other(e)))?;
+    app_dir::write_private(&path, &bytes).map_err(|e| io(&path, std::io::Error::other(e)))
+}
+
 
 /// The most one version may hold. Pages are kilobytes; a folder past this
 /// has something in it the page does not need.
@@ -177,7 +243,9 @@ pub fn listing(files: &Path) -> Result<Vec<(String, u64)>, PrototypeError> {
             let entry = entry.map_err(|source| io(dir, source))?;
             let path = entry.path();
             let kind = entry.file_type().map_err(|source| io(&path, source))?;
-            let name = entry.file_name().to_string_lossy().into_owned();
+            let name = entry.file_name().into_string().map_err(|_| {
+                io(&path, std::io::Error::new(std::io::ErrorKind::InvalidData, "file name is not UTF-8"))
+            })?;
             let inside = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
             if kind.is_dir() {
                 walk(&path, &inside, out)?;

@@ -8,6 +8,8 @@
 //! the page's import map gets that name — one copy, one React. The user's
 //! pictures the page names as `assets/<name>` become `data:` URLs too.
 
+mod canvas;
+
 use std::fs;
 use std::path::Path;
 
@@ -36,6 +38,11 @@ pub fn export(roots: &Roots, chat_id: &str, version: Option<u32>, page: &str, de
         Some(n) => segments.extend(["versions".to_string(), n.to_string()]),
         None => segments.push("files".to_string()),
     }
+    let single = page.strip_prefix(".kibo-frame-").filter(|id| !id.contains('.'));
+    if page == "canvas.json" || single.is_some() {
+        let html = canvas::render(roots, &segments, single)?;
+        return fs::write(dest, html).map_err(|source| PrototypeError::Io { path: dest.display().to_string(), source });
+    }
     segments.extend(page.split('/').map(str::to_string));
     let html = prototype_protocol::file(roots, &segments)
         .and_then(|file| fs::read(file).ok())
@@ -44,14 +51,16 @@ pub fn export(roots: &Roots, chat_id: &str, version: Option<u32>, page: &str, de
     // Beside the page, as the preview resolves `assets/…` — through the same
     // check, so a link out of the folder is not followed into the file.
     let beside = &segments[..segments.len() - 1];
-    let asset = |name: &str| {
-        let path: Vec<String> = beside.iter().cloned().chain([ASSETS.to_string(), name.to_string()]).collect();
-        let file = prototype_protocol::file(roots, &path)?;
-        let bytes = fs::read(&file).ok()?;
-        Some(format!("data:{};base64,{}", prototype_protocol::mime(&file), base64::engine::general_purpose::STANDARD.encode(bytes)))
-    };
+    let asset = |name: &str| picture(roots, beside, name);
     let out = with_assets(&inline(&String::from_utf8_lossy(&html), lib), asset);
     fs::write(dest, out).map_err(|source| PrototypeError::Io { path: dest.display().to_string(), source })
+}
+
+fn picture(roots: &Roots, beside: &[String], name: &str) -> Option<String> {
+    let path: Vec<String> = beside.iter().cloned().chain([ASSETS.to_string(), name.to_string()]).collect();
+    let file = prototype_protocol::file(roots, &path)?;
+    let bytes = fs::read(&file).ok()?;
+    Some(format!("data:{};base64,{}", prototype_protocol::mime(&file), base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
 /// The page with every quoted `/lib/<name>` it names in place, and the CSP.
@@ -91,15 +100,15 @@ fn inline(page: &str, lib: impl Fn(&str) -> Option<Vec<u8>>) -> String {
 /// for is left as written.
 fn with_assets(page: &str, asset: impl Fn(&str) -> Option<String>) -> String {
     const PREFIX: &str = "assets/";
-    let opens = |c: Option<char>| matches!(c, Some('"' | '\'' | '(' | '`'));
+    let opens = |prefix: &str| prefix.ends_with(['"', '\'', '`']) || prefix.trim_end().ends_with('(');
     let mut out = String::with_capacity(page.len());
     let mut rest = page;
     while let Some(at) = rest.find(PREFIX) {
         let before = &rest[..at];
-        let start = if before.ends_with("./") && opens(before[..before.len() - 2].chars().last()) {
+        let start = if before.ends_with("./") && opens(&before[..before.len() - 2]) {
             Some(at - 2)
         } else {
-            opens(before.chars().last()).then_some(at)
+            opens(before).then_some(at)
         };
         let name_at = at + PREFIX.len();
         let name_end = rest[name_at..].find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))).map_or(rest.len(), |n| name_at + n);
@@ -296,5 +305,161 @@ mod tests {
             with_import(r#"<script type="importmap">{"imports": {}}</script>"#, "a", "b"),
             r#"<script type="importmap">{"imports":{"a":"b"}}</script>"#
         );
+    }
+
+    fn canvas_fixture(label: &str, version: Option<u32>) -> (Roots, PathBuf, PathBuf) {
+        let (roots, base) = roots(label);
+        let libs = roots.libs.as_ref().unwrap();
+        for name in ["react-jsx-runtime.js", "react-dom-client.js"] {
+            fs::copy(libs.join("react.js"), libs.join(name)).unwrap();
+        }
+        let files = base.join("prototypes").join(ID).join(if version.is_some() { "versions/1" } else { "files" });
+        for dir in ["frames", "components", "assets"] {
+            fs::create_dir_all(files.join(dir)).unwrap();
+        }
+        fs::write(files.join("canvas.json"), r#"{"kind":"mobile","frames":[
+          {"id":"home","title":"</script><script>bad()</script>","statusBar":"light"},
+          {"id":"cart","title":"Cart"}]}"#).unwrap();
+        fs::write(files.join("frames/home.jsx"), r#"
+          import { Logo } from "../components/Menu.jsx";
+          export default () => <button data-goto="cart"><Logo/>../components/Menu.jsx</button>"#).unwrap();
+        fs::write(files.join("frames/cart.jsx"), "export default () => <div data-goto='home'>CART</div>").unwrap();
+        fs::write(files.join("components/Menu.jsx"), r#"export { Logo } from "./Logo.jsx";"#).unwrap();
+        fs::write(files.join("components/Logo.jsx"), r#"
+          import "./Menu.jsx";
+          export const Logo = () => <img src="./assets/logo.png"/>"#).unwrap();
+        fs::write(files.join("components/unused.jsx"), "export const secret = 42;").unwrap();
+        fs::write(files.join("assets/logo.png"), "PNG").unwrap();
+        fs::write(files.join("theme.css"), "p{background:url(assets/logo.png)} /* </script> */").unwrap();
+        (roots, base, files)
+    }
+
+    fn config(html: &str) -> serde_json::Value {
+        let (_, tail) = html.rsplit_once("play(window, ").unwrap();
+        serde_json::from_str(tail.strip_suffix(");\n</script></body></html>").unwrap()).unwrap()
+    }
+
+    #[test]
+    fn canvas_export_css_urls_allow_spaces_in_the_parentheses() {
+        let (roots, base, files) = canvas_fixture("canvas-export-css", None);
+        fs::write(files.join("theme.css"), "p{background:url( assets/logo.png )} div{background:url(\t./assets/logo.png\n)}").unwrap();
+        let data = config(&exported(&roots, &base, None, "canvas.json").unwrap());
+        let doc = data["document"].as_str().unwrap();
+        assert_eq!(doc.matches("data:image/png;base64,UE5H").count(), 2);
+    }
+
+    /// Requires the bundled libraries and a local Chromium executable.
+    #[test]
+    #[ignore = "set KIBO_CHROMIUM to the browser executable"]
+    fn canvas_export_loads_from_disk_in_chromium() {
+        let (mut roots, base, files) = canvas_fixture("canvas-browser", None);
+        roots.libs = Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("prototype-libs"));
+        fs::write(files.join("components/Go.jsx"), r#"
+          import { useEffect, useRef } from "react";
+          export default function Go() {
+            const ref = useRef(null);
+            useEffect(() => { ref.current.click() }, []);
+            return <button ref={ref} data-goto="cart">Cart</button>;
+          }"#).unwrap();
+        fs::write(files.join("frames/home.jsx"), "export {default} from '../components/Go.jsx'").unwrap();
+        fs::write(files.join("frames/cart.jsx"), r#"
+          import { useEffect } from "react";
+          export default function Cart() {
+            useEffect(() => parent.postMessage({ kibo: "page-error", message: "cart mounted" }, "*"), []);
+            return <h1>Cart</h1>;
+          }"#).unwrap();
+        let path = base.join("out.html");
+        export(&roots, ID, None, "canvas.json", &path).unwrap();
+        fs::remove_dir_all(files).unwrap();
+        let output = std::process::Command::new(std::env::var_os("KIBO_CHROMIUM").expect("KIBO_CHROMIUM"))
+            .args(["--headless", "--no-first-run", "--disable-background-networking", "--virtual-time-budget=5000", "--dump-dom"])
+            .arg(format!("--user-data-dir={}", base.join("profile").display()))
+            .arg(path)
+            .output().unwrap();
+        let html = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success() && html.contains("<title>Cart</title>") && html.contains(">cart mounted</aside>"),
+            "the offline frame did not mount: {}", String::from_utf8_lossy(&output.stderr));
+    }
+
+    #[test]
+    fn canvas_export_packs_the_graph_theme_and_libraries_once() {
+        let (roots, base, _) = canvas_fixture("canvas-export", None);
+        let html = exported(&roots, &base, None, "canvas.json").unwrap();
+        assert_eq!(html.matches("</script>").count(), 1);
+        assert!(html.contains(CSP) && html.contains("sandbox") && html.contains("function play("));
+        let config = config(&html);
+        assert_eq!(config["kind"], "mobile");
+        assert_eq!(config["size"], serde_json::json!([390,844]));
+        assert_eq!(config["frames"][0]["id"], "home");
+        assert_eq!(config["frames"][0]["statusBar"], "light");
+        assert_eq!(config["frames"][1]["id"], "cart");
+        let page = config["document"].as_str().unwrap();
+        assert!(page.contains("--safe-top:47px;--safe-bottom:34px"));
+        assert!(page.contains("function connectFrame("));
+        assert!(page.contains("connectFrame(window, false)") && page.contains("import(document.documentElement.dataset.entry)"));
+        assert!(page.contains("background:url(data:image/png;base64,UE5H)"));
+        assert!(!page.contains("/lib/") && !page.contains("artifact:") && !page.contains("babel"));
+        assert_eq!(page.matches("</script>").count(), 4);
+        let map = import_map(page);
+        let imports = &map["imports"];
+        assert_eq!(imports.as_object().unwrap().len(), 9);
+        let code = |name: &str| decoded(imports[name].as_str().unwrap());
+        for key in ["react", "react/jsx-runtime", "react-dom/client"] {
+            assert!(code(key).contains("kibo-react-all"));
+        }
+        assert!(code("kibo-react-all").contains("export const R"));
+        assert!(code("lucide-react").contains("react"));
+        assert!(page.contains(&data_url(b"/* tailwind */")));
+        let home = code("kibo/frames/home.jsx");
+        assert!(home.contains("from \"kibo/components/Menu.jsx\"") && home.contains("../components/Menu.jsx"));
+        assert!(home.contains("data-goto") && !home.contains("data-kibo-src"));
+        assert!(code("kibo/components/Menu.jsx").contains("from \"kibo/components/Logo.jsx\""));
+        let logo = code("kibo/components/Logo.jsx");
+        assert!(logo.contains("import \"kibo/components/Menu.jsx\"") && logo.contains("data:image/png;base64,UE5H"));
+        assert!(code("kibo/frames/cart.jsx").contains("CART"));
+    }
+
+    #[test]
+    fn canvas_export_honors_snapshot_and_single_frame_boundaries() {
+        let (roots, base, files) = canvas_fixture("canvas-export-single", Some(1));
+        assert!(exported(&roots, &base, None, "canvas.json").is_err());
+        assert!(exported(&roots, &base, Some(1), ".kibo-frame-absent").is_err());
+        let forced = config(&exported(&roots, &base, Some(1), ".kibo-frame-home").unwrap());
+        assert_eq!(forced["frames"].as_array().unwrap().len(), 1);
+        let map = import_map(forced["document"].as_str().unwrap());
+        assert!(map["imports"]["kibo/frames/cart.jsx"].is_null());
+        assert!(map["imports"]["kibo/components/Logo.jsx"].is_string());
+        // A standalone screen has no navigation, even while another screen is being edited.
+        fs::write(files.join("canvas.json"), r#"{"kind":"web","frames":[{"id":"cart","title":"First"}]}"#).unwrap();
+        let cart = config(&exported(&roots, &base, Some(1), ".kibo-frame-cart").unwrap());
+        assert_eq!(cart["size"], serde_json::json!([1440,900]));
+        assert_eq!(cart["frames"][0]["id"], "cart");
+        fs::write(files.join("canvas.json"), r#"{"kind":"deck","frames":[{"id":"cart","title":"First"}]}"#).unwrap();
+        fs::remove_file(files.join("theme.css")).unwrap();
+        let deck = config(&exported(&roots, &base, Some(1), "canvas.json").unwrap());
+        assert_eq!(deck["size"], serde_json::json!([1920,1080]));
+        let page = deck["document"].as_str().unwrap();
+        assert!(page.contains("connectFrame(window, true)") && page.contains("--safe-top:0px;--safe-bottom:0px"));
+        assert!(import_map(page)["imports"]["kibo/components/Menu.jsx"].is_null());
+    }
+
+    #[test]
+    fn canvas_export_refuses_broken_or_external_dependencies_before_writing() {
+        let (roots, base, files) = canvas_fixture("canvas-export-bad", None);
+        for source in [
+            "export default () => <div data-goto='missing'/>",
+            "export const Page = () => null",
+            "export default () => <div>",
+            "import '../../outside.jsx'; export default () => null",
+            "import 'other'; export default () => null",
+            "import './gone.jsx'; export default () => null",
+        ] {
+            fs::write(files.join("frames/cart.jsx"), source).unwrap();
+            assert!(exported(&roots, &base, None, "canvas.json").is_err(), "{source}");
+        }
+        fs::write(files.join("frames/cart.jsx"), "export default () => null").unwrap();
+        fs::remove_file(roots.libs.as_ref().unwrap().join("react-all.js")).unwrap();
+        assert!(exported(&roots, &base, None, "canvas.json").is_err());
+        assert!(!base.join("out.html").exists());
     }
 }

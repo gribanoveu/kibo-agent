@@ -80,3 +80,17 @@ pub fn register<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         });
     })
 }
+
+#[tauri::command]
+pub async fn prototype_canvas(
+    chat_id: String,
+    version: Option<u32>,
+    legacy: Option<crate::services::prototype_canvas::Legacy>,
+) -> Result<crate::services::prototype_canvas::View, UiError> {
+    blocking(move || crate::services::prototype_canvas::read(&chat_id, version, legacy)).await
+}
+
+#[tauri::command]
+pub async fn prototype_layout_save(chat_id: String, layout: crate::domain::prototype::canvas::Layout) -> Result<(), UiError> {
+    blocking(move || crate::services::prototype_canvas::save(&chat_id, &layout)).await
+}

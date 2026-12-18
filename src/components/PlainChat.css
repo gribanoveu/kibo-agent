@@ -266,6 +266,13 @@
 
 /* The element pointed at in a Prototype chat's preview, to go with the next
    message: its selector on one line, cut short, with a way to drop it. */
+.plain-points {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  max-height: 8rem;
+  overflow: auto;
+}
 .plain-pointed {
   display: inline-flex;
   align-items: center;

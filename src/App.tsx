@@ -141,7 +141,8 @@ export default function App() {
   // The global choice goes to the chat hooks: its pair is what a new chat's
   // first save stamps.
   const plain = usePlainChat(kube.active?.name ?? null, llm.models.current, !agentMode && !onPage, providerModels, features.isOn);
-  const prototypePreview = usePrototypePreview(plain.chatId, plain.role === "prototype" ? plain.turn.blocks : null, plain.turn.status === "running");
+  const prototypePreview = usePrototypePreview(plain.chatId, plain.role === "prototype" ? plain.turn.blocks : null,
+    plain.turn.status === "running" || plain.turn.status === "awaitingApproval");
   // Held here, not in the Changes pane: closing the pane, or moving it to the
   // other dock, would otherwise throw away a message half written. A different
   // folder is a different repository, and starts empty.
@@ -322,7 +323,17 @@ export default function App() {
   const serverPrompts = useMcpPrompts(workspace.path, agent.turn.status);
   const theme = useTheme();
   const fontSize = useChatFontSize();
-  const panels = usePanelSizes({});
+  const canvasKey = !agentMode && prototypePreview.open ? prototypePreview.canvasKey : null;
+  const panels = usePanelSizes({}, canvasKey);
+  // The chat column is read for two things: the tab strip over it
+  // (`setChatColumn`) and the canvas measuring its own width (`chatRef`).
+  const setChatBox = useCallback(
+    (el: HTMLElement | null) => {
+      panels.chatRef.current = el;
+      setChatColumn(el);
+    },
+    [panels.chatRef],
+  );
 
   // The window's own keys; a pane's key lives in `useDocks`. The first-run
   // screen has the window to itself: nothing behind it answers a key, so the
@@ -542,7 +553,12 @@ export default function App() {
   ) : null;
 
   const chat = (
-    <main ref={setChatColumn} key="chat" inert={agentMode && agent.switchingFolder} className={`main${startScreen && !onPage ? " chat-new" : ""}`}>
+    <main
+      key="chat"
+      ref={setChatBox}
+      inert={agentMode && agent.switchingFolder}
+      className={`main${startScreen && !onPage ? " chat-new" : ""}`}
+    >
       {updateStrip}
       {startScreen && !onPage && <StartBackdrop />}
       {agentMode ? (
@@ -708,10 +724,10 @@ export default function App() {
           pages={
             plain.role === "prototype"
               ? {
-                  onOpenVersion: prototypePreview.show,
+                  onOpenVersion: prototypePreview.openCard,
                   fix: prototypePreview.fix,
                   pointed: prototypePreview.pointed,
-                  onUnpoint: () => prototypePreview.point(null),
+                  onUnpoint: prototypePreview.unpoint,
                   onShowAssets: prototypePreview.showAssets,
                 }
               : undefined
@@ -779,7 +795,7 @@ export default function App() {
 
   return (
     <div
-      className={`window${compactSidebar ? " compact-sidebar" : ""}${nativeFrame ? " native-frame" : ""}${windowsFrame ? " windows-frame" : ""}${dockShown ? "" : " aside-hidden"}${ide ? " ide" : ""}${onPage ? " on-page" : ""}${previewShown && prototypePreview.expanded ? " preview-expanded" : ""}`}
+      className={`window${compactSidebar ? " compact-sidebar" : ""}${nativeFrame ? " native-frame" : ""}${windowsFrame ? " windows-frame" : ""}${dockShown ? "" : " aside-hidden"}${ide ? " ide" : ""}${onPage ? " on-page" : ""}${previewShown && canvasKey !== null ? " canvas-open" : ""}${previewShown && prototypePreview.expanded ? " preview-expanded" : ""}`}
       style={
         {
           "--aside-width": `${panels.widths.aside}px`,

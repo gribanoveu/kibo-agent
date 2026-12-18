@@ -17,6 +17,14 @@
  * dim or low-contrast monitors.
  */
 
+:root {
+  /* Presentation chrome stays neutral across light and dark application themes. */
+  --slide-stage: #090a0d;
+  --slide-paper: #fff;
+  --slide-controls: rgb(18 20 26 / 72%);
+  --slide-control-hover: rgb(255 255 255 / 18%);
+}
+
 :root,
 [data-theme="ember"] {
   /* Ember. Built on Apple's dark-mode system colours. The surfaces are its
@@ -571,6 +579,7 @@
   /* Under a page in the Prototype preview: white, as a browser's canvas is, in
      every theme — a page that sets no background is drawn as it would be there. */
   --bg-page: #ffffff;
+  --prototype-status-dark: #111111;
   /* A shade off the page: the window round it (title bar, the columns beside it)
      and the message box at rest, which is the page itself with a touch of the
      accent round it while it is being written in. */

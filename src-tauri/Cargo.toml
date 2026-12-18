@@ -27,6 +27,7 @@ tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
+html-escape = "0.2.15"
 ignore = "0.4.33"
 regex = "1.13.1"
 globset = "0.4.20"
@@ -67,6 +68,9 @@ tree-sitter-javascript = "0.25"
 tree-sitter-python = "0.25"
 tree-sitter-go = "0.25"
 tree-sitter-java = "0.23"
+# JSX translation for the Prototype canvas (`docs/81-prototype-canvas.md`, decision 6).
+# Only the parts `infra::jsx_modules` uses; the parser is always built.
+oxc = { version = "0.158", features = ["transformer", "codegen", "semantic"] }
 pulldown-cmark = { version = "0.13", default-features = false }
 # The tokenizer of the bundled embedding model (`infra::local_embeddings`).
 # Without `esaxx_fast`, which upstream had to leave out on purpose: through

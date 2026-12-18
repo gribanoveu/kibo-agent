@@ -106,6 +106,7 @@ type Session = {
   context: ContextUsage | null;
   contextSeq: number;
   compacting: boolean;
+  savingAssets: boolean;
   unsaved: boolean;
   stopRequested: boolean;
   turnId: string;
@@ -136,6 +137,7 @@ const fresh = (key: string = crypto.randomUUID(), role: ChatRoleId = "assistant"
   context: null,
   contextSeq: 0,
   compacting: false,
+  savingAssets: false,
   unsaved: false,
   stopRequested: false,
   turnId: "",
@@ -321,7 +323,7 @@ export function usePlainChat(
   );
 
   const current = active.current;
-  const busy = current.turn.status === "running" || current.turn.status === "awaitingApproval" || current.compacting;
+  const busy = current.turn.status === "running" || current.turn.status === "awaitingApproval" || current.compacting || current.savingAssets;
   const kube = kubeFor(current, lastKubeconfig);
   const spent = useChatTokens(current.chatId, shown, current.turn.usage, current.turn.status, spentTick);
 
@@ -464,30 +466,42 @@ export function usePlainChat(
     );
   };
 
-  const send = async (text: string, attached: Attached[] = [], pointed: Pointed | null = null, sees = true) => {
+  const send = async (text: string, attached: Attached[] = [], pointed: Pointed[] = [], sees = true, onAccepted?: (sent: Pointed[]) => void) => {
     const session = active.current;
     const trimmed = text.trim();
     const images = attached.map((one) => one.image);
-    if (session.turn.status === "running" || session.turn.status === "awaitingApproval" || session.compacting || (!trimmed && images.length === 0)) return;
+    const comments = pointed.flatMap((point, index) => point.comment ? [`#${index + 1} ${point.frame}${point.version ? ` (${t("ui.proto.version.n", { version: point.version })})` : ""} · ${point.comment}`] : []);
+    if (session.turn.status === "running" || session.turn.status === "awaitingApproval" || session.compacting || session.savingAssets || (!trimmed && !comments.length && images.length === 0)) return;
     const id = session.key;
     const isNew = session.chatId === null;
     const role = session.role;
     const pinned = kubeFor(session, lastKubeconfig);
     const before = session.turn;
     const kept: Asset[] = [];
-    if (role === "prototype") {
+    if (role === "prototype" && attached.length) {
+      session.savingAssets = true;
+      changed(session);
       try {
         for (const one of attached) kept.push(await addPrototypeAsset(id, one.name, one.image));
       } catch (e) {
         session.error = t("ui.chat.pictures_failed", { reason: errorText(e) });
-        changed(session);
         return;
+      } finally {
+        session.savingAssets = false;
+        changed(session);
       }
     }
     if (sessions.current.get(id) !== session) return;
-    const notes = [pointed && pointNote(pointed), restoreNote(before.blocks), assetsNote(kept)].filter((note): note is string => !!note);
+    const notes = [...pointed.map(pointNote), restoreNote(before.blocks), assetsNote(kept)].filter((note): note is string => !!note);
+    const pins = pointed.flatMap((point, index) => point.frame && point.comment ? [{
+      frame: point.frame, selector: point.anchor ?? point.selector, version: point.version,
+      comment: point.comment, number: index + 1,
+    }] : []);
+    if (pins.length) notes.push("For each numbered canvas comment, include a separate line in your final answer starting with #N — followed by what you changed or why you could not.");
     const sent = notes.length > 0 ? [trimmed, ...notes].filter(Boolean).join("\n\n") : undefined;
-    const asked = appendUserMessage(before, trimmed, Date.now(), sent, images, pointed?.selector);
+    const visible = [trimmed, ...comments].filter(Boolean).join("\n");
+    const selectors = pointed.map(point => point.selector).join(", ");
+    const asked = appendUserMessage(before, visible, Date.now(), sent, images, selectors, pins);
     const seen = role === "prototype" && !sees ? [] : images;
     session.history = [...session.history, { role: "user", content: sent ?? trimmed, ...(seen.length > 0 && { images: seen }) }];
     session.unsaved = true;
@@ -500,9 +514,10 @@ export function usePlainChat(
     session.pinned = pinned;
     session.error = null;
     session.stopRequested = false;
-    setOpenId(id);
+    if (session === active.current) setOpenId(id);
     session.sendRevision++;
     setTurn(session, () => asked);
+    if (pointed.length) onAccepted?.(pointed);
     session.turnId = mint(session, "turn");
     try {
       await listen(session, session.turnId);
@@ -676,10 +691,10 @@ export function usePlainChat(
     openLoads.current.delete(id);
     const session = sessions.current.get(id);
     const isBusy = () => session?.turn.status === "running" || session?.turn.status === "awaitingApproval";
-    if (isBusy()) return false;
+    if (isBusy() || session?.savingAssets) return false;
     if (session) {
       while (session.writes.size > 0) await Promise.all([...session.writes]);
-      if (isBusy() || session.unsaved) return false;
+      if (isBusy() || session.savingAssets || session.unsaved) return false;
       stopListening(session);
       sessions.current.delete(id);
       if (session === active.current) newChat();

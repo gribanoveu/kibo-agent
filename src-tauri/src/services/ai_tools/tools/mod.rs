@@ -739,11 +739,15 @@ mod definition_tests {
                 })],
             ),
             ToolName::Present => (
-                r#"{"path":"index.html","title":"Coffee shop"}"#,
-                vec![ToolCall::Present(crate::domain::tools::PresentArgs {
-                    path: "index.html".into(),
-                    title: "Coffee shop".into(),
-                })],
+                r#"{"title":"Coffee shop"}"#,
+                vec![
+                    ToolCall::Present(crate::domain::tools::PresentArgs {
+                        id: Some("home".into()), path: None, title: "Coffee shop".into(),
+                    }),
+                    ToolCall::Present(crate::domain::tools::PresentArgs {
+                        path: Some("index.html".into()), id: None, title: "Coffee shop".into(),
+                    }),
+                ],
             ),
             ToolName::Kafka => (
                 r#"{"op":"topic"}"#,

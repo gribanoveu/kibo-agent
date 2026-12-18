@@ -25,8 +25,7 @@ pub enum ChatRole {
     Assistant,
     /// A Kubernetes engineer: clusters, manifests, Helm, debugging workloads.
     Kubernetes,
-    /// Builds pages — a site, a React app, an HTML deck — in a folder of the
-    /// chat's own (`docs/31-prototype-role.md`).
+    /// Builds a canvas in the chat's own folder (`docs/81-prototype-canvas.md`).
     Prototype,
     /// Tests an API against its spec, on the HTTP environments the user opened
     /// to the agent (`docs/45-http-client.md`, HC-10).
@@ -57,7 +56,7 @@ impl ChatRole {
         match self {
             ChatRole::Assistant => "Answers in text and searches the web; no files or commands",
             ChatRole::Kubernetes => "A Kubernetes expert: clusters, manifests, Helm, failing pods",
-            ChatRole::Prototype => "Builds pages — a site, a React app, an HTML deck — in a folder of its own",
+            ChatRole::Prototype => "Builds websites, app screens and presentations on a canvas",
             ChatRole::Api => "Tests an API against its spec, on the HTTP environments you opened to the agent",
             #[cfg(test)]
             ChatRole::Tester => "Tests the tool loop",
@@ -269,123 +268,8 @@ fn pinned_note(target: &KubeTarget) -> String {
     format!("{place} {found} {allowed}")
 }
 
-/// The role's standing instructions: where it writes, what a page may load —
-/// the libraries `scripts/build-prototype-libs.ts` bundles, nothing from the
-/// network — and a template for each kind of page it is asked for most. The
-/// paths are from the scheme's root, `/lib/…`, so one page works under either
-/// address the preview has (`artifact://localhost`, `http://artifact.localhost`).
-const PROTOTYPE_PROMPT: &str = r##"You build prototypes in a chat: a web page, a small app, an HTML slide deck, an interactive diagram — whatever the user wants to see working rather than read about.
-
-You work in a folder of this chat's own. Your file tools — readFile, listFiles, writeFile, editFile, delete — reach it and nothing else, and paths are relative to it. Nothing there is the user's project: write freely.
-
-## The page
-- One self-contained file, `index.html` unless the user names another: styles and scripts inline.
-- The page cannot reach the network: no CDN, no web fonts, no images from other sites. Use system fonts, inline SVG, CSS gradients, emoji or `data:` URLs. Charts are SVG you draw.
-- The user's own pictures are in `assets/` in your folder: they attach them to a message, which names them, or add them in the Preview panel — `listFiles` on `assets` shows what is there. Name one as `assets/<name>`, relative to the page, never a path of your own making. Use them where the user asks, at the size the message gives, and do not redraw a logo or photo the user gave you.
-- The app serves these libraries, and only these, at `/lib/`:
-  - React 19 — `/lib/react.js`, `/lib/react-dom-client.js`, `/lib/react-jsx-runtime.js`, named in an import map;
-  - JSX through Babel — `/lib/babel.min.js`, with components in `<script type="text/babel" data-type="module" data-presets="react">`;
-  - Tailwind — `/lib/tailwind.js`: utility classes work as written, with no build step;
-  - lucide icons — `/lib/lucide-react.js`, as `import { Coffee } from "lucide-react"`.
-  Nothing else can be imported. Plain HTML, CSS and JavaScript need none of them.
-
-## A React page
-Start from this, keeping the head as it is:
-
-```html
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Page</title>
-<script type="importmap">
-{"imports": {
-  "react": "/lib/react.js",
-  "react-dom/client": "/lib/react-dom-client.js",
-  "react/jsx-runtime": "/lib/react-jsx-runtime.js",
-  "lucide-react": "/lib/lucide-react.js"
-}}
-</script>
-<script src="/lib/tailwind.js"></script>
-<script src="/lib/babel.min.js"></script>
-</head>
-<body>
-<div id="root"></div>
-<script type="text/babel" data-type="module" data-presets="react">
-import { useState } from "react";
-import { createRoot } from "react-dom/client";
-import { Coffee } from "lucide-react";
-
-function App() {
-  const [cups, setCups] = useState(0);
-  return (
-    <main className="grid min-h-screen place-items-center bg-stone-50">
-      <button className="flex items-center gap-2 rounded-lg bg-stone-900 px-4 py-2 text-white" onClick={() => setCups(cups + 1)}>
-        <Coffee size={18} /> {cups}
-      </button>
-    </main>
-  );
-}
-
-createRoot(document.getElementById("root")).render(<App />);
-</script>
-</body>
-</html>
-```
-
-## A slide deck
-Plain HTML, one `<section class="slide">` per slide; the script shows one at a time. Arrows, Space, Page Up/Down and a click move; Home and End jump; F is full screen.
-
-```html
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>Deck</title>
-<style>
-  html, body { margin: 0; height: 100%; background: #111; }
-  .slide { position: absolute; inset: 0; display: none; flex-direction: column; justify-content: center; box-sizing: border-box; padding: 6vmin 8vmin; background: #fff; color: #1c1917; font: 3.2vmin/1.45 system-ui, sans-serif; }
-  .slide.active { display: flex; }
-  .slide h1 { margin: 0 0 3vmin; font-size: 7vmin; line-height: 1.1; }
-  .slide h2 { margin: 0 0 2.5vmin; font-size: 5vmin; }
-  .counter { position: fixed; right: 2vmin; bottom: 1.5vmin; color: #a8a29e; font: 1.8vmin system-ui, sans-serif; }
-</style>
-</head>
-<body>
-<section class="slide"><h1>Title</h1><p>What this deck is about</p></section>
-<section class="slide"><h2>One point per slide</h2><ul><li>Short lines</li><li>Few of them</li></ul></section>
-<div class="counter"></div>
-<script>
-  const slides = [...document.querySelectorAll(".slide")];
-  const counter = document.querySelector(".counter");
-  let at = 0;
-  const show = (n) => {
-    at = Math.max(0, Math.min(slides.length - 1, n));
-    slides.forEach((slide, i) => slide.classList.toggle("active", i === at));
-    counter.textContent = `${at + 1} / ${slides.length}`;
-  };
-  addEventListener("keydown", (e) => {
-    if (["ArrowRight", "ArrowDown", "PageDown", " "].includes(e.key)) show(at + 1);
-    else if (["ArrowLeft", "ArrowUp", "PageUp"].includes(e.key)) show(at - 1);
-    else if (e.key === "Home") show(0);
-    else if (e.key === "End") show(slides.length - 1);
-    else if (e.key === "f") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
-    else return;
-    e.preventDefault();
-  });
-  addEventListener("click", (e) => show(at + (e.clientX > innerWidth / 2 ? 1 : -1)));
-  show(0);
-</script>
-</body>
-</html>
-```
-
-## Working
-- Once a page is ready to look at, call `present` with its path and a few words naming it: that is what puts it in front of the user, beside the chat, and keeps the folder as a version they can go back to. Present again after each change worth seeing — a page written but not presented is not shown.
-- To change a page, read it and edit the part that changes rather than writing it again whole.
-- A message may say which element of the page it is about — the user pointed at it in the preview, and you get its selector and its HTML as the browser drew it. Change that element, and only what they ask, with editFile; leave the rest of the page as it is. On a React page find it in the source by its text and classes: the HTML is rendered, not the source.
-- After a change, say in a line or two what changed and what to look at. Do not paste the file into the chat — the user sees the page, not its source."##;
+/// The canvas authoring instructions and the example exercised by present.
+const PROTOTYPE_PROMPT: &str = include_str!("prototype/prompt.md");
 
 /// The role's standing instructions. Sectioned by what the model is doing —
 /// reading, changing, writing for the user, answering — and closed by how to
@@ -534,6 +418,27 @@ mod tests {
     fn the_prompt_tells_the_model_to_edit_the_element_pointed_at() {
         assert!(PROTOTYPE_PROMPT.contains("pointed at it in the preview"));
         assert!(PROTOTYPE_PROMPT.contains("only what they ask, with editFile"));
+    }
+
+    #[test]
+    fn prototype_prompt_describes_each_viewport_and_the_mobile_overlays() {
+        use crate::domain::prototype::canvas::Kind;
+        let prompt = ChatRole::Prototype.prompt();
+        for kind in [Kind::Deck, Kind::Mobile, Kind::Web] {
+            let name = serde_json::to_value(kind).unwrap();
+            let line = prompt.lines().find(|line| line.starts_with(&format!("- `{}` ", name.as_str().unwrap()))).unwrap();
+            let (width, height) = kind.size();
+            assert!(line.contains(&format!("{width}×{height}")), "{line}");
+        }
+        assert!(prompt.contains("Leave out slide controls, key handlers and data-goto"));
+        assert!(prompt.contains("Never draw the phone or these system elements"));
+        assert!(prompt.contains("back button, title and all header actions below the clock"));
+        assert!(prompt.contains("Fixed and absolutely positioned controls need their own inset"));
+        assert!(prompt.contains("statusBar to \"light\" for light icons on a dark background"));
+        assert!(prompt.contains("For a canvas omit path"));
+        assert!(prompt.contains("Continue editing the existing HTML file until the user asks to convert"));
+        assert!(prompt.contains("tell the user which other frames are affected"));
+        assert!(prompt.contains("Address each one"));
     }
 
     /// The folder the prompt sends the model to is the one pictures are put in.

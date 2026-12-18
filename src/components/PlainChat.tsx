@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AppWindow, Globe, MessagesSquare, MousePointerClick, SendHorizontal, ShipWheel, Square, X, type LucideIcon } from "lucide-react";
 import { AttachImagesButton } from "./AttachImagesButton";
 import { ComposerSettings } from "./ComposerSettings";
@@ -65,9 +65,8 @@ type Props = {
     onOpenVersion: (version: number) => void;
     /** A page's error to put in the message box; a new object each ask. */
     fix: { text: string } | null;
-    /** The element pointed at in the preview, sent with the next message. */
-    pointed: Pointed | null;
-    onUnpoint: () => void;
+    pointed: Pointed[];
+    onUnpoint: (removed: Pointed[]) => void;
     /** Opens the panel on its pictures: some are being attached to a message. */
     onShowAssets: () => void;
   };
@@ -130,7 +129,10 @@ export function PlainChat({
     onError: onLayoutCorrectionError,
   });
   /** A send waiting for a picture to be read: a second Enter is the same message, not a copy of it. */
-  const waiting = useRef(false);
+  const waiting = useRef<object | null>(null);
+  useLayoutEffect(() => () => { waiting.current = null; }, [draftKey, chat.role]);
+  const typedNow = useRef(draft);
+  typedNow.current = draft;
   const running = chat.turn.status === "running";
   const empty = chat.turn.blocks.length === 0;
   // A greeting per empty chat, not per render: it must not change while the user types.
@@ -148,31 +150,34 @@ export function PlainChat({
     input.current?.focus();
   });
 
+  const pointed = pages?.pointed;
+  const hasComment = pointed?.some(point => point.comment);
+  const emptyMessage = !draft.trim() && !hasComment && attachments.images.length === 0 && attachments.preparing === 0;
   const send = async () => {
     if (chat.busy || waiting.current || dictation.active) return;
-    if (!draft.trim() && attachments.images.length === 0 && attachments.preparing === 0) return;
+    if (emptyMessage) return;
     // What is sent is what was in the box at the keystroke; a picture still
     // being read is waited for, so it does not end up in the next message.
     const message = draft;
-    waiting.current = true;
+    const claim = attachments.claim();
+    waiting.current = claim;
     try {
-      if (attachments.preparing > 0) await attachments.settle();
-      const attached = attachments.takeNamed();
-      if (!message.trim() && attached.length === 0) return;
+      if (attachments.preparing > 0) await claim.done;
+      if (waiting.current !== claim) return;
+      const attached = attachments.takeNamed(claim.slots);
+      if (!message.trim() && !hasComment && attached.length === 0) return;
       if (attached.length > 0) pages?.onShowAssets();
-      void chat.send(message, attached, pages?.pointed ?? null, imagesEnabled);
-      pages?.onUnpoint();
+      void chat.send(message, attached, pointed, imagesEnabled, pages?.onUnpoint);
       // The chat gets its id as the message goes: the draft to clear is this one,
       // not the one the box is about to show.
-      take();
+      if (typedNow.current === message) take();
     } finally {
-      waiting.current = false;
+      if (waiting.current === claim) waiting.current = null;
     }
   };
   // Pointed at in the preview: the message box is where the request about it is written.
-  const pointed = pages?.pointed ?? null;
   useEffect(() => {
-    if (pointed) input.current?.focus();
+    if (pointed?.length && !pointed[pointed.length - 1].frame) input.current?.focus();
   }, [pointed]);
   useT();
   const role = chat.roles.find((r) => r.id === chat.role);
@@ -368,15 +373,19 @@ export function PlainChat({
             </div>
           )}
           <ImageThumbs images={attachments.images} preparing={attachments.preparing} onRemove={attachments.remove} />
-          {pointed && (
-            <div className="plain-pointed" title={pointed.text || pointed.selector}>
-              <MousePointerClick size={12} />
-              <code className="plain-pointed-selector">{pointed.selector}</code>
-              <button type="button" className="plain-pointed-drop" title={t("ui.plain.element.drop")} onClick={pages?.onUnpoint}>
-                <X size={12} />
-              </button>
-            </div>
-          )}
+          {!!pointed?.length && <div className="plain-points">
+            {pointed.map((point, index) => (
+              <div key={index} className="plain-pointed" title={point.comment || point.text || point.selector}>
+                <MousePointerClick size={12} />
+                <code className="plain-pointed-selector">
+                  {point.frame ? `#${index + 1} ${point.frame}${point.version ? ` (${t("ui.proto.version.n", { version: point.version })})` : ""} · ${point.comment}` : point.selector}
+                </code>
+                <button type="button" className="plain-pointed-drop" title={t("ui.plain.element.drop")} onClick={() => pages?.onUnpoint([point])}>
+                  <X size={12} />
+                </button>
+              </div>
+            ))}
+          </div>}
           {attachments.error && (
             <ErrorNote className="plain-attach-error" message={attachments.error} onClose={attachments.clearError} />
           )}
@@ -422,7 +431,7 @@ export function PlainChat({
                 type="button"
                 className="plain-send"
                 title={t("ui.composer.send")}
-                disabled={chat.busy || dictation.active || (!draft.trim() && attachments.images.length === 0 && attachments.preparing === 0)}
+                disabled={chat.busy || dictation.active || emptyMessage}
                 onClick={send}
               >
                 <SendHorizontal size={16} />

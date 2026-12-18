@@ -3,6 +3,8 @@ import { AppWindow, Download, FolderOpen, Images, Maximize2, Minimize2, MousePoi
 import { Dropdown } from "./Dropdown";
 import { PrototypeAssets } from "./PrototypeAssets";
 import { PrototypeFrame } from "./PrototypeFrame";
+import { PrototypeCanvas } from "./PrototypeCanvas";
+import { usePrototypeCanvas } from "../hooks/usePrototypeCanvas";
 import type { PrototypePreview as Preview } from "../hooks/usePrototypePreview";
 import { pickSavePath } from "../lib/dialog";
 import { exportPrototype, pointedOf, revealPrototype } from "../lib/prototype";
@@ -26,11 +28,25 @@ const NOW = "now";
  * What goes wrong on the page arrives as a message (`prototype_protocol`'s
  * reporter) and is listed under it, to hand to the model.
  */
-export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props) {
+export function PrototypePreview(props: Props) {
+  const { preview, chatId } = props;
+  if (preview.canvasKey !== null) {
+    return <CanvasPanel key={JSON.stringify([chatId, preview.shown])} {...props} />;
+  }
+  return <PreviewPanel {...props} />;
+}
+
+function CanvasPanel(props: Props) {
+  const canvas = usePrototypeCanvas(props.chatId, props.preview, props.onNotify);
+  return <PreviewPanel {...props} canvas={canvas} />;
+}
+
+function PreviewPanel({ preview, chatId, onNotify, onRestore, canvas }: Props & { canvas?: ReturnType<typeof usePrototypeCanvas> }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [errors, setErrors] = useState<string[]>([]);
   // The pointer is on in the page: the next click there names an element.
-  const [picking, setPicking] = useState(false);
+  const [legacyPicking, setPicking] = useState(false);
+  const picking = canvas?.picking ?? legacyPicking;
   // What the listener below reads as it is now, not as it was when the frame was drawn.
   const now = useRef({ picking, page: preview.page?.path, point: preview.point });
   now.current = { picking, page: preview.page?.path, point: preview.point };
@@ -38,6 +54,7 @@ export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props
   // Each drawing of the page reports its own; a frame drawn anew starts clean,
   // its pointer off.
   useEffect(() => {
+    if (canvas) return;
     setErrors([]);
     setPicking(false);
     const heard = (e: MessageEvent) => {
@@ -69,16 +86,34 @@ export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props
   ];
   const value = preview.shown === null ? NOW : `${preview.shown}`;
 
-  // On the folder as it is only: an element of an older version may be gone from it.
+  // Legacy HTML supports picking only in the working folder. Canvas snapshots carry their version.
   const pointer = () => {
+    if (canvas) return canvas.togglePointer();
     frame.current?.contentWindow?.postMessage({ kibo: picking ? "pick-stop" : "pick" }, "*");
     setPicking(!picking);
   };
+
+  const pointerButton = (canvas || preview.shown === null) && (
+    <button
+      type="button"
+      className={`iconbtn canvas-pointer${picking ? " on" : ""}`}
+      title={picking ? t("ui.proto.point.stop") : t("ui.proto.point.start")}
+      aria-pressed={picking}
+      onClick={pointer}
+    >
+      <MousePointerClick size={14} />
+    </button>
+  );
 
   // The page over the whole screen, as a deck's own F does from inside it. The
   // frame itself goes full screen — the page's origin is not the panel's to
   // reach — and is focused, so the deck's keys turn its slides; Escape ends it.
   const play = () => {
+    if (canvas) {
+      canvas.enter(null);
+      void canvas.player.start(canvas.canvas?.kind === "deck" ? canvas.canvas.frames[canvas.slideIndex]?.id : undefined);
+      return;
+    }
     const page = frame.current;
     page?.requestFullscreen().then(
       () => page.focus(),
@@ -87,14 +122,14 @@ export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props
   };
 
   // One file, the libraries in it, of what the panel shows now.
-  const saveAs = async () => {
-    const page = preview.page;
+  const saveAs = async (frame?: { title: string; path: string }) => {
+    const page = frame ?? preview.page;
     if (!page) return;
-    const path = await pickSavePath(page.title, "html");
-    if (!path) return;
     try {
-      await exportPrototype(chatId, preview.shown, page.path, path);
-      onNotify(`Saved to ${path.split(/[\\/]/).pop()}`);
+      const path = await pickSavePath(page.title, "html");
+      if (!path) return;
+      await exportPrototype(chatId, preview.shown, canvas && !frame ? "canvas.json" : page.path, path);
+      onNotify(t("ui.proto.saved", { name: path.split(/[\\/]/).pop() ?? path }));
     } catch (e) {
       onNotify(errorText(e));
     }
@@ -129,17 +164,7 @@ export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props
             <span className="prototype-preview-restore-label">{t("ui.proto.restore")}</span>
           </button>
         )}
-        {preview.shown === null && (
-          <button
-            type="button"
-            className={`iconbtn${picking ? " on" : ""}`}
-            title={picking ? t("ui.proto.point.stop") : t("ui.proto.point.start")}
-            aria-pressed={picking}
-            onClick={pointer}
-          >
-            <MousePointerClick size={13} />
-          </button>
-        )}
+        {!canvas && pointerButton}
         <button
           type="button"
           className={`iconbtn prototype-preview-assets${preview.assetsOpen ? " on" : ""}`}
@@ -150,13 +175,13 @@ export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props
           <Images size={13} />
           {(preview.assets?.assets.length ?? 0) > 0 && <span>{preview.assets?.assets.length}</span>}
         </button>
-        <button type="button" className="iconbtn" title={t("ui.proto.play")} disabled={!preview.url} onClick={play}>
+        <button type="button" className="iconbtn" title={t("ui.proto.play")} disabled={canvas ? !canvas.player.first : !preview.url} onClick={play}>
           <Play size={13} />
         </button>
         <button type="button" className="iconbtn" title={t("ui.proto.reload")} onClick={preview.refresh}>
           <RotateCw size={13} />
         </button>
-        <button type="button" className="iconbtn" title={t("ui.proto.save")} onClick={saveAs}>
+        <button type="button" className="iconbtn" title={t("ui.proto.save")} disabled={canvas ? !canvas.player.first : !preview.page} onClick={() => void saveAs()}>
           <Download size={13} />
         </button>
         <button
@@ -181,7 +206,9 @@ export function PrototypePreview({ preview, chatId, onNotify, onRestore }: Props
         </button>
       </div>
       {!preview.url && <p className="prototype-preview-empty">{t("ui.proto.empty")}</p>}
-      {preview.url && (
+      {canvas ? (
+        <PrototypeCanvas pointerButton={pointerButton} saveFrame={saveAs} board={canvas} preview={preview} chatId={chatId} />
+      ) : preview.url && (
         <PrototypeFrame key={preview.key} ref={frame} className="prototype-preview-frame" title={t("ui.proto.frame")} src={preview.url} />
       )}
       {errors.length > 0 && (
