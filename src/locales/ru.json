@@ -1736,6 +1736,7 @@
   "ui.kube.yours": "ваше",
   "ui.layout.fix": "Исправить",
   "ui.layout.wrong": "Раскладка не та:",
+  "ui.list.add_from_catalog": "Добавить из каталога",
   "ui.list.add_hook": "Добавить хук",
   "ui.list.add_server": "Добавить MCP-сервер",
   "ui.list.app_dir": "каталог приложения",

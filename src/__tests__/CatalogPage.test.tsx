@@ -125,6 +125,15 @@ describe("the catalog page", () => {
     expect(screen.getByText("GitHub")).toBeTruthy();
   });
 
+  /// The MCP pane's «add from the catalog» opens the page on this kind.
+  test("opened on a kind, it lands on that kind's tab", async () => {
+    answer = [own];
+    render(<CatalogPage openPane={() => {}} item="mcp" />);
+    await screen.findByText("GitHub");
+    expect(screen.getByRole("tab", { name: "MCP servers" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByText("Code review")).toBeNull();
+  });
+
   test("search narrows by name, id or description, and says when nothing matches", async () => {
     answer = [own];
     render(<CatalogPage openPane={() => {}} />);

@@ -230,6 +230,7 @@ describe("the MCP tab", () => {
         onToggleTool={(server, tool, shown) => actions.push(`${shown ? "show" : "hide"} ${server}.${tool}`)}
         onOpen={onOpen}
         onAdd={onAdd}
+        onOpenCatalog={() => actions.push("catalog")}
         onEditServer={(name) => actions.push(`edit ${name}`)}
         onRemoveServer={(name) => actions.push(`remove ${name}`)}
         onEditFile={() => actions.push("file")}
@@ -247,6 +248,12 @@ describe("the MCP tab", () => {
     expect(switches).toHaveLength(2, "the two runnable servers; the broken one has no switch");
     fireEvent.click(switches[0]);
     expect(toggled).toEqual([["github", false]]);
+  });
+
+  test("the second button under the list opens the Catalog", () => {
+    panel(disk);
+    fireEvent.click(screen.getByRole("button", { name: "Add from the catalog" }));
+    expect(actions).toEqual(["catalog"]);
   });
 
   test("the ones switched off come after the ones on, and are drawn grey", () => {

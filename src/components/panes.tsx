@@ -9,6 +9,7 @@ import {
   Sparkles,
   SquareTerminal,
   FileDiff,
+  Store,
   Webhook,
 } from "lucide-react";
 import { ChangesPanel } from "./ChangesPanel";
@@ -114,6 +115,8 @@ export type McpListProps = {
   onOpen: (name: string) => void;
   /** A new server, one server, or the whole file. */
   onAdd: () => void;
+  /** Opens the Catalog on its MCP servers tab, where more servers are listed. */
+  onOpenCatalog: () => void;
   onEditServer: (name: string) => void;
   onRemoveServer: (name: string) => void;
   onEditFile: () => void;
@@ -191,7 +194,7 @@ function mcpState(state: McpServerState, warning: string | null): Partial<PanelI
   }
 }
 
-export function McpList({ view, error, onToggle, onToggleTool, onOpen, onAdd, onEditServer, onRemoveServer, onEditFile }: McpListProps) {
+export function McpList({ view, error, onToggle, onToggleTool, onOpen, onAdd, onOpenCatalog, onEditServer, onRemoveServer, onEditFile }: McpListProps) {
   const items = mcpItems(view);
   return (
     <>
@@ -202,6 +205,12 @@ export function McpList({ view, error, onToggle, onToggleTool, onOpen, onAdd, on
         emptyLabel={t("ui.list.no_servers")}
         addLabel={t("ui.list.add_server")}
         onAdd={onAdd}
+        extra={
+          <button className="add-btn" type="button" onClick={onOpenCatalog}>
+            <Store size={12} />
+            {t("ui.list.add_from_catalog")}
+          </button>
+        }
         onToggle={onToggle}
         onToggleRow={onToggleTool}
         onOpen={onOpen}

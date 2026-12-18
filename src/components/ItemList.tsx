@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ChevronRight, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import type { PanelItem } from "../types";
 import "./ItemList.css";
@@ -148,6 +148,8 @@ type Props = {
   emptyLabel: string;
   addLabel?: string;
   onAdd?: () => void;
+  /** Under the Add button: another way to fill the list, inside the section its own button is in. */
+  extra?: ReactNode;
   /** Without it the items have no switch: the list cannot change what it shows. */
   onToggle?: (id: string, enabled: boolean) => void;
   /** A switch on each row of an item's detail that has `enabled`. */
@@ -170,6 +172,7 @@ export function ItemList({
   emptyLabel,
   addLabel,
   onAdd,
+  extra,
   onToggle,
   onToggleRow,
   onOpen,
@@ -232,6 +235,7 @@ export function ItemList({
           {addLabel}
         </button>
       )}
+      {extra}
     </div>
   );
 }

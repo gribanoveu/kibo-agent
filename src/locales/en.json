@@ -1708,6 +1708,7 @@
   "ui.kube.yours": "yours",
   "ui.layout.fix": "Fix",
   "ui.layout.wrong": "Wrong keyboard layout:",
+  "ui.list.add_from_catalog": "Add from the catalog",
   "ui.list.add_hook": "Add a hook",
   "ui.list.add_server": "Add MCP server",
   "ui.list.app_dir": "the app directory",

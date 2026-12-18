@@ -470,6 +470,8 @@ export default function App() {
       onToggleTool: mcp.setToolShown,
       onOpen: mcp.connect,
       onEditFile: editMcpFile,
+      // The Catalog's MCP servers tab, where the servers are listed.
+      onOpenCatalog: () => openPage("catalog", "mcp"),
     },
     hooks: {
       view: hooks.view,
