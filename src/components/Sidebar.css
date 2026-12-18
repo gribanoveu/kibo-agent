@@ -212,9 +212,47 @@
 .sidebar-pages-group-chev.open {
   transform: rotate(90deg);
 }
-/* Under the head's icon and gap: 8px padding + 15px icon + 9px gap. */
+/* Tree guides under the head's icon: a vertical at the icon's centre
+   (8px padding + half of 15px), a rounded corner into each row at its
+   middle. The page icons stay at 32px: 8px padding + 15px icon + 9px gap.
+   The guides reach past the row's own box (into the 2px gaps), so they
+   must not take clicks meant for the head or the neighbour. */
 .sidebar-pages-children .mode-opt {
+  position: relative;
   padding-left: 32px;
+}
+.sidebar-pages-children .mode-opt::before {
+  content: "";
+  position: absolute;
+  left: 15px;
+  top: -2px;
+  height: calc(50% + 2px);
+  width: 10px;
+  border-left: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  border-bottom-left-radius: 4px;
+  pointer-events: none;
+}
+/* The first row's line starts right under the head's icon: the head's
+   spare half-height ((32 - 15) / 2) plus the 2px gap. */
+.sidebar-pages-children .mode-opt:first-child::before {
+  top: -10px;
+  height: calc(50% + 10px);
+}
+/* All but the last carry the vertical on to the next row. */
+.sidebar-pages-children .mode-opt:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 15px;
+  top: 50%;
+  bottom: -2px;
+  border-left: 1px solid var(--border);
+  pointer-events: none;
+}
+/* On the rail the pages stand as plain icons: no head, no guides. */
+.window.collapsed .sidebar-pages-children .mode-opt::before,
+.window.collapsed .sidebar-pages-children .mode-opt::after {
+  content: none;
 }
 /* On the rail there are no words to fold: the head goes and the pages stand
    as icons, shut or not — a folded group must not swallow them. */
