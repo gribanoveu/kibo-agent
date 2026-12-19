@@ -16,7 +16,9 @@
   min-height: 0;
   flex-direction: column;
   gap: 8px;
-  padding: 12px 10px 10px;
+  /* The mode switch starts at the top of the expanded sidebar: the bar above
+     is the title's, and the tray needs no air between them. */
+  padding: 0 10px 10px;
   overflow-x: clip;
   overflow-y: auto;
   scrollbar-width: thin;
@@ -29,7 +31,7 @@
 }
 .window.compact-sidebar .sidebar-top {
   align-items: center;
-  padding: 10px 4px;
+  padding: 0 4px 10px;
   scrollbar-width: none;
 }
 
@@ -650,19 +652,27 @@
   margin-top: auto;
   padding: 4px 10px;
   position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
 .window.compact-sidebar .sidebar-bottom {
-  display: flex;
   flex-direction: column;
-  align-items: center;
   padding: 4px 0;
+}
+/* The navigation's width switch stands in the foot beside the app's menu. */
+.sidebar-bottom .nav-toggle {
+  width: var(--control);
+  height: var(--control);
 }
 
 .user-wrap {
   position: relative;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
 }
 .window.compact-sidebar .user-wrap {
+  flex: none;
   width: auto;
 }
 .user {
