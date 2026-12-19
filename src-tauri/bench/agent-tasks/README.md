@@ -4,7 +4,7 @@ One directory per task, run by `src/services/agent_bench.rs`:
 
 - `task.md` — the user's message, verbatim.
 - `repo/` — the folder the agent opens. Copied fresh for every run.
-- `check.sh` — run afterwards in the copy; exit 0 means solved. It and anything
+- `check.sh` — run afterwards in the copy; exit 0 means the files passed. It and anything
   beside it (hidden tests) stay outside the copy, so the agent never sees them.
   It gets `WORKSPACE` (the copy), `ORIG` (this `repo/`), `TASK` (this directory),
   `PLAN` (a file with what the turn's last `writePlan` said, empty if none) and
@@ -18,6 +18,30 @@ One directory per task, run by `src/services/agent_bench.rs`:
   relative to its root. See `mcp-tracker/`.
 
 Files here are byte-exact (`-text` in `.gitattributes`): `crlf-edit` depends on it.
+
+The runner accepts `AGENT_BENCH_API_KEY_FILE` with a single raw key instead
+of `AGENT_BENCH_API_KEY`. This keeps the key out of child processes' environment.
+Run on disposable workspaces with a trusted model. Auto still allows shell
+commands, including reads of files the process can access.
+
+`AGENT_BENCH_APPROVAL=auto` is the default. Set `AGENT_BENCH_APPROVAL=full`
+only in an isolated environment where irreversible local actions may run
+unattended. The copied repository is not a shell sandbox. Compare runs
+with the same `approvalMode`.
+
+For a larger task, run `python3 scripts/bench-kibo-branch.py` from the project
+root. It builds a temporary snapshot of both source trees, restores the old
+slash-command branching bug, and checks both versions with Bun. Add `--run`
+to test the configured model. It uses `AGENT_BENCH_TASK_DIR` to keep generated
+files out of this directory. The pinned commits must exist locally.
+
+In `target/agent-bench/*.jsonl`, PASS requires both `ended == "done"` and
+`checkExitCode == 0`. A null exit code means the check returned no exit code.
+When Auto pauses, `pendingApproval` lists the whole batch. Only calls marked
+`requiresConfirmation` blocked it. The batch has not run. `retryRounds` lists
+one round number per retry, including repeats. `partialOutputRound` identifies
+an unfinished round that emitted text, reasoning or tool fragments. A zero
+`reasoningTokens` can also mean the provider omitted the count.
 
 `deferred-move` and `mcp-tracker` press on the wrapper (`toolSearch` → `callTool`)
 only when the waiting set does not fit the window: run those with

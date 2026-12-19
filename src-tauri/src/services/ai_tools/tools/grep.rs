@@ -46,7 +46,13 @@ pub fn grep(scope: &ToolScope, args: &GrepArgs) -> Result<ToolResult, ToolError>
     let pattern = RegexBuilder::new(&args.pattern)
         .case_insensitive(args.case_insensitive.unwrap_or(false))
         .build()
-        .map_err(|e| ToolError::InvalidRegex(e.to_string()))?;
+        .map_err(|e| {
+            let mut message = e.to_string();
+            if message.contains("look-around, including look-ahead and look-behind") {
+                message.push_str(" Search for the positive part alone and filter the returned lines by their surrounding text. Use contextLines for adjacent lines.");
+            }
+            ToolError::InvalidRegex(message)
+        })?;
 
     let paths = PathFilter::new(args.glob.as_deref(), args.exclude.as_deref()).map_err(ToolError::InvalidPattern)?;
 
@@ -566,6 +572,17 @@ mod tests {
             grep(&scope, &args("(unclosed")),
             Err(ToolError::InvalidRegex(_))
         ));
+    }
+
+    #[test]
+    fn unsupported_lookaround_suggests_how_to_retry_without_changing_the_query() {
+        let (scope, _) = fixture("grep-lookaround");
+        for pattern in [r"\bparse\b(?!_input)", "(?<=from )parse"] {
+            let Err(ToolError::InvalidRegex(message)) = grep(&scope, &args(pattern)) else {
+                panic!("expected an unsupported pattern");
+            };
+            assert!(message.contains("look-around") && message.contains("contextLines"));
+        }
     }
 
     /// Truncation counts characters. Cutting this line at byte 300 would land

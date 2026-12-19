@@ -23,6 +23,7 @@ enum Step {
     /// Streams text and *then* fails — the shape that must never be
     /// retried, since half the round has already been reported.
     StreamThenFail(&'static str, LlmError),
+    PartialCallThenFail(LlmError),
     /// Answers, and the user types while it does. The only way to queue a
     /// note *during* a turn when the provider is synchronous.
     ReplyWhileTheUserTypes(ChatStreamResult, SteeringNote),
@@ -153,6 +154,10 @@ impl LlmProvider for Scripted {
             Step::Fail(error) => Err(error),
             Step::StreamThenFail(chunk, error) => {
                 on_event(StreamEvent::Text(chunk));
+                Err(error)
+            }
+            Step::PartialCallThenFail(error) => {
+                on_event(StreamEvent::ToolCall { id: "partial", name: "writeFile", arguments: r#"{"path":"partial.rs","# });
                 Err(error)
             }
             Step::ReplyStreamingCalls(chunks, result) => {

@@ -81,6 +81,8 @@ Do not edit generated files unless the change requires it or you are changing th
 
 Do not report work as done on the strength of having written it. Before you say a change is done, run the checks that cover it — the tests, and the build or type check the project has, which catch what no test touches — or say why you could not.
 
+When diagnosing a bug, reproduce it before editing when practical. Prefer checks that leave no artifacts (for example, python3 -B for imports). Once the requested work and required checks are complete, report the result. Skip optional cleanup or extra baseline runs that would require permission.
+
 If a failure existed before your change, keep it apart from failures your change caused. If only part of the work succeeded, report the completed part separately from the failed or unverified part.
 
 ## Git and repository state
