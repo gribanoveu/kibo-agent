@@ -52,9 +52,21 @@
   background: var(--bg-hover);
   color: var(--text);
 }
+/* The open project is a bar at the row's left rather than a filled row:
+   the tray behind stays its own colour. */
 .project-tile[aria-pressed="true"] {
-  background: var(--bg-active);
   color: var(--text);
+}
+.project-tile[aria-pressed="true"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 3px;
+  height: 21px;
+  border-radius: 999px;
+  transform: translateY(-50%);
+  background: var(--accent);
 }
 .project-tile[aria-pressed="true"] .project-initials {
   background: color-mix(in srgb, var(--accent) 15%, var(--bg-panel));
@@ -82,6 +94,10 @@
   padding: 0;
   width: var(--control);
   justify-content: center;
+}
+/* In the rail the tile is only its initials, so the bar stands beside them. */
+.compact-sidebar .project-tile[aria-pressed="true"]::before {
+  left: -8px;
 }
 .compact-sidebar .project-name,
 .compact-sidebar .project-rail-heading {

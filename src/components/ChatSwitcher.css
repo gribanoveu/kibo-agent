@@ -49,6 +49,14 @@
   color: var(--accent);
   animation: chat-tab-spin 1.2s linear infinite;
 }
+.chat-tab-awaiting {
+  color: var(--accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-tab-running {
+    animation: none;
+  }
+}
 @keyframes chat-tab-spin {
   to { transform: rotate(360deg); }
 }
@@ -69,7 +77,7 @@
   height: var(--control-sm);
   box-sizing: border-box;
   min-width: 0;
-  padding: 0 28px 0 10px;
+  padding: 0 28px 0 8px;
   justify-content: flex-start;
   outline-offset: -2px;
 }
@@ -78,15 +86,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.page-tab-icon {
+/* The chat's sign sits before its title, as a page tab's does. */
+.page-tab-icon,
+.chat-tab-icon {
   display: flex;
   flex: none;
   margin-right: 6px;
-}
-.chat-tab-select > svg {
-  position: absolute;
-  right: 7px;
-  pointer-events: none;
 }
 .chat-tab .chat-tab-close {
   position: absolute;
@@ -94,13 +99,6 @@
   width: 20px;
   height: 20px;
   border-radius: var(--radius-xs);
-}
-.chat-tab:has(.chat-tab-select > svg):not(:hover, :has(.chat-tab-close:focus-visible)) .chat-tab-close {
-  opacity: 0;
-  pointer-events: none;
-}
-.chat-tab:is(:hover, :has(.chat-tab-close:focus-visible)):has(.chat-tab-close) .chat-tab-select > svg {
-  opacity: 0;
 }
 @media (hover: hover) {
   .chat-tab:not(:hover, .current, :focus-within) .chat-tab-close {
@@ -122,7 +120,7 @@
   .chat-tab, .chat-tab-new {
     transition: background-color 140ms ease-out, color 120ms ease-out;
   }
-  .chat-tab-close, .chat-tab-select > svg {
+  .chat-tab-close {
     transition: opacity 100ms ease-out;
   }
 }

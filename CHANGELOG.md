@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 2026-12-19 The open project in the sidebar's project list is marked by an accent bar at its left instead of a filled row.
+- 2026-12-19 Chat tabs show the chat icon before the title and switch it to the turn's state — running, waiting for approval, finished in the background — so the spinner no longer covers the close button.
+- 2026-12-19 Hide the chat tabs and the new chat button in the title bar while the prototype preview is expanded over the chat.
 - 2026-12-18 Show setup when the application data directory is empty, even if a previous setup was finished or skipped in the same window.
 - 2026-12-18 Switch between chats and tools in the title bar, find conversations in History, and manage projects from the expandable sidebar. IDE mode uses the full title bar and keeps the composer at the bottom.
 - 2026-12-18 Star Kafka topics per connection to show them first in the topic list and search results.
