@@ -252,6 +252,11 @@ fn files(read: &[ReadOne]) -> String {
     let mut out = String::new();
     for file in read {
         let path = &file.path;
+        if !file.entries.is_empty() {
+            out.push_str(&outline(path, &file.entries, file.total_lines));
+            out.push('\n');
+            continue;
+        }
         let head = match (&file.error, file.total_lines, file.end_line) {
             (Some(error), _, _) => format!("==> {path}: {error} <=="),
             (None, 0, _) => format!("==> {path}: empty <=="),
@@ -278,7 +283,7 @@ fn outline(path: &str, entries: &[OutlineEntry], total: u32) -> String {
         return format!("No declarations or headings found in {path} ({total} lines).");
     }
     let rows: Vec<String> = entries.iter().map(|e| format!("{}-{}  {}", e.start_line, e.end_line, e.name)).collect();
-    format!("Outline of {path} ({total} lines), start-end:\n{}", rows.join("\n"))
+    format!("Outline of {path} ({total} lines). Use startLine/endLine for text or outline=false for a full read.\n{}", rows.join("\n"))
 }
 
 /// As `rg -n` prints it: a file's name once, then `line:` for a hit and
@@ -667,6 +672,7 @@ mod tests {
     #[test]
     fn several_files_read_each_under_its_own_header() {
         let one = |path: &str, content: &str, end_line, total_lines, truncated, error: Option<&str>| crate::domain::tools::ReadOne {
+            entries: vec![],
             path: path.into(),
             content: content.into(),
             end_line,
@@ -1134,7 +1140,7 @@ mod tests {
     fn an_outline_lists_ranges_or_says_there_is_nothing() {
         let entry = OutlineEntry { name: "A.run".into(), start_line: 2, end_line: 9 };
         let shown = for_model(&ToolResult::FileOutline { path: "a.rs".into(), entries: vec![entry], total_lines: 10 });
-        assert_eq!(shown, "Outline of a.rs (10 lines), start-end:\n2-9  A.run");
+        assert_eq!(shown, "Outline of a.rs (10 lines). Use startLine/endLine for text or outline=false for a full read.\n2-9  A.run");
         let none = for_model(&ToolResult::FileOutline { path: "a.txt".into(), entries: vec![], total_lines: 4 });
         assert_eq!(none, "No declarations or headings found in a.txt (4 lines).");
     }

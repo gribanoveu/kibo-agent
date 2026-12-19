@@ -326,6 +326,8 @@ impl Run {
                 "tool": c.tool,
                 "args": c.args,
                 "status": c.status.as_str(),
+                "durationMs": c.duration_ms,
+                "resultKind": c.result.as_ref().and_then(|v| v.get("result")),
             })).collect::<Vec<_>>(),
             "repeats": self.repeats,
             "cleared": self.cleared,
@@ -545,10 +547,19 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
     let (tokens_in, tokens_cached, tokens_out) = tokens_spent(&events, &agents.list());
     let mut retry_rounds = Vec::new();
     let mut partial_output_round = None;
+    let mut read_bytes = BTreeMap::<u32, usize>::new();
     let mut by_round: BTreeMap<u32, serde_json::Map<String, serde_json::Value>> = BTreeMap::new();
     for e in events.iter() {
         let entry = by_round.entry(e.round).or_default();
         match &e.event {
+            // Bytes before repeat suppression. Measure the rendered request
+            // material, not the size of the JSON sent to the window.
+            ChatEventPayload::ToolResult(event) => {
+                use crate::domain::tools::ToolResult;
+                if let Some(result @ (ToolResult::File { .. } | ToolResult::Files { .. } | ToolResult::FileOutline { .. })) = &event.result {
+                    *read_bytes.entry(e.round).or_default() += crate::services::ai_tools::model_text::for_model(result).len();
+                }
+            }
             ChatEventPayload::Retrying { .. } => retry_rounds.push(e.round),
             ChatEventPayload::Delta { .. } | ChatEventPayload::Reasoning { .. } | ChatEventPayload::ToolCallDelta(_) => {
                 partial_output_round = Some(e.round);
@@ -577,6 +588,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         .filter(|(_, entry)| entry.contains_key("text"))
         .map(|(round, mut entry)| {
             entry.insert("round".into(), json!(round));
+            entry.insert("readFileBytes".into(), json!(read_bytes.get(&round).copied().unwrap_or_default()));
             serde_json::Value::Object(entry)
         })
         .collect();

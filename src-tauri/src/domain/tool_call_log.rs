@@ -523,7 +523,7 @@ mod tests {
         let file = ToolResult::SkillFile { name: "release".into(), path: "a.md".into(), content: LEAK.into() };
         assert!(!redact_result(&file).to_string().contains(LEAK));
         // So does `readFile` with `paths`.
-        let read = crate::domain::tools::ReadOne { path: "a.rs".into(), content: LEAK.into(), end_line: 1, total_lines: 1, truncated: false, error: None };
+        let read = crate::domain::tools::ReadOne { path: "a.rs".into(), entries: vec![], content: LEAK.into(), end_line: 1, total_lines: 1, truncated: false, error: None };
         assert!(!redact_result(&ToolResult::Files { files: vec![read] }).to_string().contains(LEAK));
     }
 

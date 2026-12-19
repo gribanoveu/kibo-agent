@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-19 Preview declarations and line ranges on large source files to keep agent conversations smaller. Explicit ranges and full text remain available.
+
 - 2026-12-18 Show setup when the application data directory is empty, even if a previous setup was finished or skipped in the same window.
 - 2026-12-18 Switch between chats and tools in the title bar, find conversations in History, and manage projects from the expandable sidebar. IDE mode uses the full title bar and keeps the composer at the bottom.
 - 2026-12-18 Star Kafka topics per connection to show them first in the topic list and search results.

@@ -43,6 +43,12 @@ one round number per retry, including repeats. `partialOutputRound` identifies
 an unfinished round that emitted text, reasoning or tool fragments. A zero
 `reasoningTokens` can also mean the provider omitted the count.
 
+Each trace entry includes `durationMs` and `resultKind`. Parallel calls
+overlap, so their times do not add up to wall time. Per round,
+`readFileBytes` counts the UTF-8 bytes of successful reads as rendered for
+the model, including outlines and headers, before duplicate suppression.
+Use provider usage for the actual token counts.
+
 `deferred-move` and `mcp-tracker` press on the wrapper (`toolSearch` → `callTool`)
 only when the waiting set does not fit the window: run those with
 `AGENT_BENCH_CONTEXT_LIMIT=4000`, where a tenth of the window is 400 tokens and
