@@ -43,6 +43,12 @@ and call validation. The shell still has its usual access. The default is
 `default`. Rows record `toolVariant` separately from `promptVariant`, so
 you can vary one while holding the other fixed.
 
+Set `AGENT_BENCH_DESCRIPTIONS=compact` for alternative wording for editFile,
+explore, readFile, review, runCommand, todo and writePlan. This is independent
+of the tool selection. The `descriptionVariant` field defaults to `default`.
+To compare the effects of wording and discovery, use the same prompt and run
+default/default, compact/default and compact/hybrid (descriptions/tools).
+
 Set `AGENT_BENCH_TOOLS=hybrid` to keep file operations, `grep`, `listFiles`,
 `runCommand` and `explore` directly available to the Agent alongside
 `toolSearch` and `callTool`. Secondary tools stay discoverable even on a

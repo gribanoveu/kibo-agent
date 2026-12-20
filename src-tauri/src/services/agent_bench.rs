@@ -28,6 +28,7 @@
 //!   own certificate or a proxy with its own CA; replaces the trust store, as
 //!   the provider setting does.
 //! - `AGENT_BENCH_PROMPT` — `default` or `progress-only` for the short agent prompt.
+//! - `AGENT_BENCH_DESCRIPTIONS` — `default` or `compact` for alternative tool descriptions.
 //! - `AGENT_BENCH_TOOLS` — `default`, `five` or `hybrid` (defer secondary tools).
 //! - `AGENT_BENCH_REWIND=1` — also check file rewind in a disposable copy.
 //! - `AGENT_BENCH_RUNS` — runs per task, default 1. A model is not
@@ -86,6 +87,7 @@ use crate::domain::workspace_index::IndexEventSink;
 use crate::infra::llm_providers::provider_for;
 use crate::infra::local_embeddings::{DEFAULT_IDLE_UNLOAD, LocalEmbeddings, bundled_model_dir};
 use crate::infra::process_runner::probe_shell;
+use crate::services::ai_tools::tools::bench_descriptions::COMPACT;
 use crate::services::code_search;
 use crate::services::index_sync::RepoIndexer;
 use crate::services::llm_chat::{self, SteeringQueue, Turn};
@@ -309,6 +311,7 @@ impl Run {
     fn json(&self) -> serde_json::Value {
         json!({
             "task": self.task,
+            "descriptionVariant": if COMPACT.get() { "compact" } else { "default" },
             "toolVariant": BENCH_TOOLS.get(),
             "promptVariant": if crate::domain::prompt::BENCH_PROGRESS_ONLY.get() { "progress-only" } else { "default" },
             "passed": self.passed,
@@ -780,6 +783,11 @@ fn agent_bench() {
 }
 
 fn run_bench() {
+    COMPACT.set(match var("AGENT_BENCH_DESCRIPTIONS").as_deref() {
+        None | Some("default") => false,
+        Some("compact") => true,
+        Some(other) => panic!("unknown AGENT_BENCH_DESCRIPTIONS: {other}"),
+    });
     BENCH_TOOLS.set(match var("AGENT_BENCH_TOOLS").as_deref() {
         None | Some("default") => BenchTools::Default,
         Some("five") => BenchTools::Five,
