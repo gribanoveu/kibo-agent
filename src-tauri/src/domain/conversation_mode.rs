@@ -127,7 +127,15 @@ pub(crate) enum BenchTools {
     Default,
     Five,
     Hybrid,
+    Combined,
     Focused,
+}
+
+#[cfg(test)]
+impl BenchTools {
+    pub fn combines_files(self) -> bool {
+        matches!(self, Self::Combined | Self::Focused)
+    }
 }
 
 // Keep the bench's advertised schemas and execution gate in sync.

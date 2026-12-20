@@ -62,6 +62,7 @@
 //! names for `check.sh`, so a check judges the calls as well as the folder.
 
 mod mcp_stub;
+pub(super) mod measurements;
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -233,6 +234,8 @@ fn searcher(work: &Path, model: Arc<dyn EmbeddingProvider>) -> CodeSearchFn {
 
 /// Everything one run is judged by.
 struct Run {
+    measurements: serde_json::Value,
+    survey: serde_json::Value,
     file_change_calls: Option<usize>,
     task: String,
     passed: bool,
@@ -312,6 +315,8 @@ impl Run {
     fn json(&self) -> serde_json::Value {
         json!({
             "task": self.task,
+            "measurements": self.measurements,
+            "survey": self.survey,
             "descriptionVariant": if COMPACT.get() { "compact" } else { "default" },
             "toolVariant": BENCH_TOOLS.get(),
             "fileChangeCalls": self.file_change_calls,
@@ -570,8 +575,15 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         markers: Some(&markers),
         journal: None,
     };
+    measurements::start();
     let outcome = llm_chat::stream(&turn, vec![LlmMessage::user(task.prompt.clone())], Vec::new());
     let seconds = started.elapsed().as_secs_f64();
+    let data = measurements::finish();
+    let survey = match &outcome {
+        Ok(ChatStreamOutcome::Done(done)) if done.limit_reached.is_none() && var("AGENT_BENCH_SURVEY").as_deref() == Some("1") =>
+            data.survey(session, &done.result.text),
+        _ => serde_json::Value::Null,
+    };
 
     // Chat state, so outside the copy: a task about a plan has no file to check.
     let plan_file = work.with_extension("plan.md");
@@ -702,6 +714,8 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
     let repeats = calls.iter().filter(|c| !seen.insert((c.tool.clone(), c.args.to_string()))).count();
 
     Run {
+        measurements: data.results(&events),
+        survey,
         file_change_calls,
         task: task.name.clone(),
         passed: check.status.success() && ended == "done",
@@ -801,6 +815,7 @@ fn run_bench() {
         None | Some("default") => BenchTools::Default,
         Some("five") => BenchTools::Five,
         Some("hybrid") => BenchTools::Hybrid,
+        Some("combined") => BenchTools::Combined,
         Some("focused") => BenchTools::Focused,
         Some(other) => panic!("unknown AGENT_BENCH_TOOLS: {other}"),
     });

@@ -138,3 +138,33 @@ by direct calls.
 
 Every check was run three ways when written: on the untouched repo (fails), with a
 reference fix (passes), and with a plausible wrong fix (fails).
+
+### Isolating file changes and measuring tool results
+
+Compare `AGENT_BENCH_TOOLS=hybrid` and `AGENT_BENCH_TOOLS=combined` with
+the same prompt and description settings. Combined replaces only the four
+mutation schemas and updates references to them in readFile and runCommand.
+It keeps the same discovery rules and descriptions for the remaining tools.
+
+Each JSONL run includes `measurements` for the main agent. Aggregate with
+`python3 scripts/kibo-bench/tool-costs.py path/to/*.jsonl` from the repo root.
+The CSV sums across runs, including failures. First counts the result text
+on first inclusion in a request. Sent counts every inclusion, including the
+first and any later shortened versions. Unseen counts results without a
+following request carrying them. Bytes are UTF-8. Est uses Kibo's token
+estimator for each text before wire encoding. These figures exclude tool
+arguments, wrappers, helper requests, transport retries and the optional
+survey. Use provider totals for actual tokens and cache hits.
+
+Read lines count the bodies returned by readFile (including batches) before
+repeat suppression. A repeat has the same path, line number and text as an
+earlier line in the run. Outlines, grep snippets and shell reads are excluded.
+Repeated text may be useful for verification after an edit.
+
+`AGENT_BENCH_SURVEY=1` spends one additional request per completed run.
+The same model receives its final request messages, its answer and a brief
+usability question without any tool declarations. No tool can run. The
+question, reply, time and usage are separate under `survey`. This extra
+request may warm the provider cache for subsequent trials. Check feedback
+against the trace before treating it as evidence. The survey has no access to
+the hidden check or to the original tool definitions.

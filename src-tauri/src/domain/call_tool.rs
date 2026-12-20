@@ -21,7 +21,7 @@ fn invalid(reason: impl Into<String>) -> ToolError {
 /// not by the way to call one. So is a wrapper whose `name` is missing.
 pub fn unfold(call: &LlmToolCall) -> Result<Option<LlmToolCall>, ToolError> {
     #[cfg(test)]
-    if call.name == super::file_change::NAME && super::conversation_mode::BENCH_TOOLS.get() == super::conversation_mode::BenchTools::Focused {
+    if call.name == super::file_change::NAME && super::conversation_mode::BENCH_TOOLS.get().combines_files() {
         return super::file_change::unfold(call).map(Some);
     }
     if call.name != CALL_TOOL {

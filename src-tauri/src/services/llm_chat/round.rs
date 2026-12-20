@@ -565,6 +565,8 @@ pub(super) fn ask_the_model(
             tools: offered(turn, history),
             model: turn.session.model.clone(),
         };
+        #[cfg(test)]
+        crate::services::agent_bench::measurements::record(round, &request);
         // The marker, taken before the request goes out: what it carries,
         // and what changed since the chat's previous request. The system
         // part is what `request_messages` puts ahead of the conversation.

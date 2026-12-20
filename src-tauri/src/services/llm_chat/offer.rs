@@ -112,7 +112,7 @@ pub(crate) fn up_front(
     context_limit: Option<u32>,
 ) -> bool {
     #[cfg(test)]
-    if mode == ConversationMode::Agent && matches!(BENCH_TOOLS.get(), BenchTools::Hybrid | BenchTools::Focused) {
+    if mode == ConversationMode::Agent && (BENCH_TOOLS.get() == BenchTools::Hybrid || BENCH_TOOLS.get().combines_files()) {
         // Keep Direct MCP entries. Only the waiting set goes behind search.
         return false;
     }
@@ -196,7 +196,7 @@ pub(crate) fn waiting_tools(mode: ConversationMode, web: bool, features: &Featur
 
 fn waits(_mode: ConversationMode, tool: ToolName) -> bool {
     #[cfg(test)]
-    if _mode == ConversationMode::Agent && matches!(BENCH_TOOLS.get(), BenchTools::Hybrid | BenchTools::Focused) {
+    if _mode == ConversationMode::Agent && (BENCH_TOOLS.get() == BenchTools::Hybrid || BENCH_TOOLS.get().combines_files()) {
         if BENCH_TOOLS.get() == BenchTools::Focused && (tool.is_web() || matches!(
             tool, ToolName::SemanticSearch | ToolName::Skill | ToolName::Remember | ToolName::Offer
                 | ToolName::DeepseekSearch | ToolName::DeepseekFetch
@@ -300,7 +300,7 @@ fn hybrid_keeps_explore_and_rewindable_tools_direct() {
 pub(super) fn wrong_file_interface(turn: &Turn, call: &LlmToolCall, target: &LlmToolCall) -> bool {
     use crate::domain::file_change;
     let focused = matches!(turn.place, Place::Folder { mode: ConversationMode::Agent, .. })
-        && BENCH_TOOLS.get() == BenchTools::Focused;
+        && BENCH_TOOLS.get().combines_files();
     if call.name == file_change::NAME {
         !focused
     } else {
@@ -310,10 +310,27 @@ pub(super) fn wrong_file_interface(turn: &Turn, call: &LlmToolCall, target: &Llm
 
 #[cfg(test)]
 pub(crate) fn focused(defs: &mut Vec<LlmToolDefinition>, mode: ConversationMode, skills: bool) {
-    if mode != ConversationMode::Agent || BENCH_TOOLS.get() != BenchTools::Focused {
+    if mode != ConversationMode::Agent || !BENCH_TOOLS.get().combines_files() {
         return;
     }
     crate::domain::file_change::combine(defs);
+    if BENCH_TOOLS.get() == BenchTools::Combined {
+        // Keep the hybrid wording except for references to the replaced tools.
+        for d in defs {
+            match d.name.as_str() {
+                "runCommand" => d.description = d.description.replace("(editFile, writeFile, move, delete)", "(fileChange)"),
+                "readFile" => {
+                    d.description = d.description.replace("writeFile and delete", "fileChange write and delete");
+                    let end = &mut d.parameters["properties"]["endLine"]["description"];
+                    if let Some(text) = end.as_str() {
+                        *end = serde_json::json!(text.replace("editFile", "fileChange edit"));
+                    }
+                }
+                _ => {}
+            }
+        }
+        return;
+    }
     defs.retain(|d| skills || d.name != "skill");
     for d in defs {
         d.description = match d.name.as_str() {
@@ -359,4 +376,33 @@ fn focused_direct_tools_and_conditional_skills() {
     focused(&mut offline, mode, false);
     assert!(!offline.iter().any(|d| matches!(d.name.as_str(), "skill" | "webSearch" | "webFetch")));
     BENCH_TOOLS.set(BenchTools::Default);
+}
+
+#[test]
+fn combined_only_changes_file_tools_and_their_references() {
+    use crate::services::ai_tools::tools::bench_descriptions::COMPACT;
+    let mode = ConversationMode::Agent;
+    let catalog = |variant| {
+        BENCH_TOOLS.set(variant);
+        let mut defs = tool_definitions_for(mode, &McpTools::default(), false, &Features::default(), &[], None);
+        focused(&mut defs, mode, false);
+        defs
+    };
+    COMPACT.set(true);
+    let hybrid = catalog(BenchTools::Hybrid);
+    let combined = catalog(BenchTools::Combined);
+    COMPACT.set(false);
+    BENCH_TOOLS.set(BenchTools::Default);
+    assert_eq!(combined.len() + 3, hybrid.len());
+    assert!(combined.iter().any(|d| d.name == "fileChange"));
+    for def in &hybrid {
+        if crate::domain::file_change::replaces(&def.name) {
+            assert!(!combined.iter().any(|d| d.name == def.name));
+        } else if matches!(def.name.as_str(), "runCommand" | "readFile") {
+            let new = combined.iter().find(|d| d.name == def.name).unwrap();
+            assert!(new.description.contains("fileChange"));
+        } else {
+            assert!(combined.contains(def), "{}", def.name);
+        }
+    }
 }
