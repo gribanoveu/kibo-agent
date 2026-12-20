@@ -38,7 +38,7 @@ pub fn for_model(result: &ToolResult) -> String {
         ToolResult::FileList { entries, truncated, stopped_at } => {
             let tree = render_file_tree(entries, *truncated);
             match stopped_at {
-                Some(depth) => format!("{tree}\n[folders at depth {depth} were not opened — raise depth to see inside]"),
+                Some(depth) => format!("{tree}\n[folders at depth {depth} were not opened — use depth {} to see inside]", depth.saturating_add(1)),
                 None => tree,
             }
         }
@@ -724,7 +724,7 @@ mod tests {
         assert!(unopened.starts_with("No files found within depth 4 — folders at that depth were not opened."), "{unopened}");
         let entry = crate::domain::tools::ToolFileEntry { path: "a".into(), is_dir: true, size: None };
         let short = for_model(&ToolResult::FileList { entries: vec![entry], truncated: false, stopped_at: Some(1) });
-        assert!(short.ends_with("\n[folders at depth 1 were not opened — raise depth to see inside]"), "{short}");
+        assert!(short.ends_with("\n[folders at depth 1 were not opened — use depth 2 to see inside]"), "{short}");
     }
 
     #[test]

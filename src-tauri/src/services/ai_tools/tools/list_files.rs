@@ -71,10 +71,13 @@ pub fn list_files(scope: &ToolScope, args: &ListFilesArgs) -> Result<ToolResult,
         .collect();
 
     if let Some(pattern) = args.pattern.as_deref().filter(|p| !p.is_empty()) {
-        let matcher = globset::Glob::new(pattern)
+        let by_path = pattern.contains('/');
+        let matcher = globset::GlobBuilder::new(pattern)
+            .literal_separator(by_path)
+            .build()
             .map(|g| g.compile_matcher())
             .map_err(|e| ToolError::InvalidPattern(e.to_string()))?;
-        entries.retain(|e| e.is_dir || matcher.is_match(basename(&e.path)));
+        entries.retain(|e| e.is_dir || matcher.is_match(if by_path { &e.path } else { basename(&e.path) }));
         // Only the folders on the way to a match: the rest are empty
         // branches that read as if something were in them.
         let files: Vec<String> = entries.iter().filter(|e| !e.is_dir).map(|e| e.path.clone()).collect();
@@ -196,14 +199,14 @@ pub(super) fn definition() -> LlmToolDefinition {
                         "null"
                     ],
                     "minimum": 1,
-                    "description": "Levels below `path`: its direct children are 1. Omit for unlimited. Start shallow on an unfamiliar repository. With a pattern, prefer no depth: files below it are not searched, and the result says when folders were left unopened."
+                    "description": "Levels below path. Use 1 for direct entries, 2 to see inside child folders. Omit for unlimited. Start shallow on an unfamiliar repository. With a pattern, prefer no depth: files below it are not searched, and the result says when folders were left unopened."
                 },
                 "pattern": {
                     "type": [
                         "string",
                         "null"
                     ],
-                    "description": "Glob over each entry's file *name*, never its full path, so \"*.rs\" matches at any depth; several types at once as \"*.{java,kt}\". Only the directories on the way to a matching file are kept."
+                    "description": "Glob with / matches workspace-relative paths (src/**/*.rs). Otherwise it matches filenames, so \"*.rs\" matches at any depth; several types at once as \"*.{java,kt}\". Only the directories on the way to a matching file are kept."
                 }
             },
             "required": []
@@ -317,6 +320,20 @@ mod tests {
         assert_eq!(at(2), ["one", "one/mid.txt", "one/two", "top.txt"]);
         let zero = list_files(&scope, &ListFilesArgs { depth: Some(0), ..ListFilesArgs::default() }).unwrap_err();
         assert!(zero.to_string().contains("use 1 for its entries"), "{zero}");
+    }
+
+    #[test]
+    fn path_patterns_distinguish_direct_and_nested_files() {
+        let (scope, root) = fixture("list-path-pattern");
+        for file in ["src/a.rs", "src/b/c.rs", "tests/d.rs"] {
+            write(&root, file, "");
+        }
+        let list = |glob: &str| {
+            let (entries, _) = run(&scope, &ListFilesArgs { pattern: Some(glob.into()), ..Default::default() });
+            entries.into_iter().filter(|e| !e.is_dir).map(|e| e.path).collect::<Vec<_>>()
+        };
+        assert_eq!(list("src/*.rs"), ["src/a.rs"]);
+        assert_eq!(list("src/**/*.rs"), ["src/a.rs", "src/b/c.rs"]);
     }
 
     /// The pattern scopes which *files* come back. Dropping the directories

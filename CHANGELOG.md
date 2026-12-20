@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-20 Search code literally with grep and filter listFiles by workspace-relative globs. Shallow listings now suggest the next depth.
+
 - 2026-12-19 Preview declarations and line ranges on large source files to keep agent conversations smaller. Explicit ranges and full text remain available.
 
 - 2026-12-18 Show setup when the application data directory is empty, even if a previous setup was finished or skipped in the same window.

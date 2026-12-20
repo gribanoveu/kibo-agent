@@ -363,6 +363,7 @@ mod definition_tests {
                     max_results: Some(20),
                     context_lines: Some(2),
                     files_only: Some(true),
+                    literal: Some(true),
                 })],
             ),
             ToolName::ListFiles => (

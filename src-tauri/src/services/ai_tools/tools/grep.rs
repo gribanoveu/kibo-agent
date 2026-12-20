@@ -43,7 +43,8 @@ pub fn grep(scope: &ToolScope, args: &GrepArgs) -> Result<ToolResult, ToolError>
         .clamp(1, MAX_RESULTS);
     let context_lines = args.context_lines.unwrap_or(0).min(MAX_CONTEXT_LINES);
 
-    let pattern = RegexBuilder::new(&args.pattern)
+    let escaped = args.literal.unwrap_or(false).then(|| regex::escape(&args.pattern));
+    let pattern = RegexBuilder::new(escaped.as_deref().unwrap_or(&args.pattern))
         .case_insensitive(args.case_insensitive.unwrap_or(false))
         .build()
         .map_err(|e| {
@@ -212,14 +213,14 @@ fn truncate(line: &str) -> String {
 pub(super) fn definition() -> LlmToolDefinition {
     LlmToolDefinition {
         name: "grep".to_string(),
-        description: "Search file contents by regular expression, line by line: a pattern cannot span lines. Git-ignored files (build output, dependencies) are not searched. Use it when you know what the code says; use listFiles when you know where it lives. Results carry the path and line number in the spelling readFile takes, so a hit can be read without editing the path. Past maxResults the rest are still counted, so the result says how many there are in all; files over 1 MB or not UTF-8 text are not searched and are named."
+        description: "Search file contents by regex or literal text, line by line: a pattern cannot span lines. Git-ignored files (build output, dependencies) are not searched. Use it when you know what the code says; use listFiles when you know where it lives. Results carry the path and line number in the spelling readFile takes, so a hit can be read without editing the path. Past maxResults the rest are still counted, so the result says how many there are in all; files over 1 MB or not UTF-8 text are not searched and are named."
             .to_string(),
         parameters: serde_json::json!({
             "type": "object",
             "properties": {
                 "pattern": {
                     "type": "string",
-                    "description": "Rust `regex` syntax: no backreferences and no lookaround. Escape regex metacharacters to search for them literally."
+                    "description": "Rust `regex` syntax: no backreferences and no lookaround. Use literal=true for exact text."
                 },
                 "path": {
                     "type": [
@@ -265,6 +266,10 @@ pub(super) fn definition() -> LlmToolDefinition {
                     "minimum": 0,
                     "description": "Lines of context around each hit, at most 5. Omit or 0 returns the matching line alone; 2-3 usually answers \"what does this line do\" without a follow-up readFile."
                 },
+                "literal": {
+                    "type": "boolean",
+                    "description": "Match pattern as plain text, e.g. foo( or a[i]. Default is regex."
+                },
                 "filesOnly": {
                     "type": [
                         "boolean",
@@ -305,6 +310,18 @@ mod tests {
             ToolResult::GrepResults { matches, truncated, .. } => (matches, truncated),
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    #[test]
+    fn literal_code_needs_no_regex_escaping() {
+        let (scope, root) = fixture("grep-literal");
+        write(&root, "a.rs", "foo(
+FOO(
+foo[");
+        assert!(grep(&scope, &args("foo(")).is_err());
+        let exact = GrepArgs { literal: Some(true), ..args("foo(") };
+        assert_eq!(run(&scope, &exact).0.len(), 1);
+        assert_eq!(run(&scope, &GrepArgs { case_insensitive: Some(true), ..exact }).0.len(), 2);
     }
 
     fn fixture(label: &str) -> (ToolScope, PathBuf) {

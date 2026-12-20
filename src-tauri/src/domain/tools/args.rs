@@ -613,6 +613,8 @@ pub struct GrepArgs {
     /// otherwise went to a shell loop over grep.
     #[serde(default, deserialize_with = "crate::domain::flexible_args::opt_bool")]
     pub files_only: Option<bool>,
+    #[serde(default, deserialize_with = "crate::domain::flexible_args::opt_bool", skip_serializing_if = "Option::is_none")]
+    pub literal: Option<bool>,
 }
 
 /// One line hit.
