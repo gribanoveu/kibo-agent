@@ -34,6 +34,7 @@ const sidebar = (
   rows: ChatSummary[] = chats,
   groups: ChatGroup[] = [],
   update?: UpdateAbout,
+  foot: { compact?: boolean; onToggleCompact?: () => void } = {},
 ) =>
   render(
     <Sidebar historyOpen onHistory={() => {}}
@@ -58,6 +59,8 @@ const sidebar = (
       themeSide={themeSide}
       onToggleTheme={on.toggleTheme ?? (() => {})}
       update={update}
+      compact={foot.compact}
+      onToggleCompact={foot.onToggleCompact}
     />,
   );
 
@@ -946,6 +949,25 @@ describe("open folders", () => {
     expect(screen.queryByText("api")).toBeNull();
     expect(screen.getByText("web chat")).toBeTruthy();
   });
+});
+
+test("the navigation's width switch stands in the foot beside the app's menu, and says which way it goes", () => {
+  let toggled = 0;
+  const { rerender } = sidebar({}, "dark", {}, chats, [], undefined, { compact: false, onToggleCompact: () => toggled++ });
+  const button = screen.getByTitle("Use compact navigation");
+  expect(button.closest(".sidebar-bottom")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Kibo Agent" }).closest(".sidebar-bottom")).toBe(button.closest(".sidebar-bottom"));
+  expect(button.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(button);
+  expect(toggled).toBe(1);
+  rerender(
+    <Sidebar historyOpen onHistory={() => {}} mode="agent" onMode={() => {}} pages={PAGES} page={null} onPage={() => {}}
+      sections={[{ path: null, chats }]} groups={[]} activeChat={null} chatActivity={{}}
+      onSelectChat={() => {}} onArchiveChat={() => {}} onPinChat={() => {}} onMoveChat={() => {}}
+      onCreateGroup={async () => ({})} onRenameGroup={async () => ({})} onDeleteGroup={() => {}} onDeleteChat={() => {}}
+      onOpenSettings={() => {}} themeSide="dark" onToggleTheme={() => {}} compact onToggleCompact={() => {}} />,
+  );
+  expect(screen.getByTitle("Expand navigation").getAttribute("aria-expanded")).toBe("false");
 });
 
 test("history search follows the keyboard and Enter opens a matching conversation", () => {

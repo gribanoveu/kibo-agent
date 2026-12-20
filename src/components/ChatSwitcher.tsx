@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { CircleCheck, Loader2, MessageCircleQuestion, Plus, X } from "lucide-react";
+import { CircleCheck, Loader2, MessageCircleQuestion, MessageSquare, Plus, X } from "lucide-react";
 import type { usePages } from "../hooks/usePages";
 import { useStoredState } from "../hooks/useStoredState";
 import { t, useT } from "../lib/i18n";
@@ -25,16 +25,18 @@ type Props = {
   onNew: () => void;
 };
 
+/** The chat's own sign, or what its turn is doing, at the tab's left: the
+    right edge belongs to the close button. */
 function ChatIcon({ status }: { status?: ChatActivity }) {
   switch (status) {
     case "running":
       return <Loader2 className="chat-tab-running" size={14} aria-label={t("ui.shell.turn_running")} />;
     case "awaitingApproval":
-      return <MessageCircleQuestion size={14} aria-label={t("ui.shell.approval_needed")} />;
+      return <MessageCircleQuestion className="chat-tab-awaiting" size={14} aria-label={t("ui.shell.approval_needed")} />;
     case "finished":
       return <CircleCheck size={14} aria-label={t("ui.shell.finished_background")} />;
     default:
-      return null;
+      return <MessageSquare size={14} aria-hidden />;
   }
 }
 
@@ -167,7 +169,9 @@ export function ChatSwitcher({ pageTabs, mode, chats, column, activeChat, activi
               <div key={id} ref={current ? selected : undefined} className={current ? "chat-tab current" : "chat-tab"}>
                 <button type="button" className="chat-tab-select" title={title} aria-pressed={current}
                   onClick={() => id === active ? pageTabs?.leavePage() : onSelect(id)}>
-                  <ChatIcon status={activity[id]} />
+                  <span className="chat-tab-icon">
+                    <ChatIcon status={activity[id]} />
+                  </span>
                   <span>{title}</span>
                 </button>
                 {(id || tabs.length > 1) && (

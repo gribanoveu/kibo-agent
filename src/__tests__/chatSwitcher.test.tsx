@@ -21,6 +21,26 @@ beforeEach(() => {
   picked.length = 0;
 });
 
+test("a tab shows the chat, or what its turn is doing, before its title; the close stays beside it", () => {
+  localStorage.setItem(key, JSON.stringify(["1", "2", "3", "4"]));
+  const withActivity = (activity: Record<string, "running" | "awaitingApproval" | "finished">) => (
+    <ChatSwitcher mode="agent" column={column} activity={activity} chats={chats} activeChat="1"
+      onSelect={() => {}} onNew={() => {}} />
+  );
+  const { rerender } = render(withActivity({}));
+  const select = (title: string) => screen.getByTitle(title);
+  expect(select("Chat 1").firstElementChild?.className).toBe("chat-tab-icon");
+  expect(select("Chat 1").querySelector("span + span")?.textContent).toBe("Chat 1");
+  expect(select("Chat 1").querySelector("[aria-label]")).toBeNull();
+  rerender(withActivity({ "2": "running", "3": "awaitingApproval", "4": "finished" }));
+  // In the leading span, not a bare child of the button: that was the one
+  // the stylesheet pinned over the close button at the right.
+  expect(select("Chat 2").querySelector(".chat-tab-icon [aria-label='Turn running']")).toBeTruthy();
+  expect(select("Chat 3").querySelector(".chat-tab-icon [aria-label='Approval needed']")).toBeTruthy();
+  expect(select("Chat 4").querySelector(".chat-tab-icon [aria-label='Finished in background']")).toBeTruthy();
+  expect(screen.getByTitle("Close tab Chat 2").className).toBe("chat-tab-close");
+});
+
 test("revisiting a chat protects it from eviction without moving the tab", () => {
   const { rerender } = render(view("1"));
   for (let i = 2; i <= 10; i++) rerender(view(String(i)));

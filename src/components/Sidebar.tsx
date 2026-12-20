@@ -21,6 +21,7 @@ import {
   MessageSquare,
   MessagesSquare,
   Moon,
+  PanelLeft,
   Pencil,
   Pin,
   PinOff,
@@ -195,6 +196,9 @@ type Props = {
   onMoveFolder?: (folder: string, dir: -1 | 1) => void;
   onDeleteChat: (id: string) => void;
   onOpenSettings: () => void;
+  /** The rail folded to icons, and the switch between the two widths; unset where the window has no room to choose. */
+  compact?: boolean;
+  onToggleCompact?: () => void;
   /** The side the window shows now, and a switch to the other one. */
   themeSide: Scheme;
   onToggleTheme: () => void;
@@ -246,6 +250,8 @@ export function Sidebar({
   onMoveFolder,
   onDeleteChat,
   onOpenSettings,
+  compact = false,
+  onToggleCompact,
   themeSide,
   onToggleTheme,
   aboutSignal = 0,
@@ -860,6 +866,17 @@ export function Sidebar({
             </div>
           )}
         </div>
+        {onToggleCompact && (
+          <button
+            type="button"
+            className="iconbtn nav-toggle"
+            title={t(compact ? "ui.shell.expand_nav" : "ui.shell.compact_nav")}
+            aria-expanded={!compact}
+            onClick={onToggleCompact}
+          >
+            <PanelLeft size={15} />
+          </button>
+        )}
       </div>
     </nav>
   );

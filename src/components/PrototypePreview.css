@@ -152,6 +152,12 @@
 .window.preview-expanded .prototype-preview {
   flex: 1;
 }
+/* The chat's tabs and the + beside them go with the chat: the strip is measured
+   from the chat's column and collapses to nothing, while the button stayed on
+   over the canvas. */
+.window.preview-expanded .titlebar-tabs {
+  display: none;
+}
 /* Narrow, the controls keep their place and the words give way: the
    heading's name first, then Restore's — its icon and hint stay. */
 @container (max-width: 520px) {
