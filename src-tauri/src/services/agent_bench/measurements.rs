@@ -83,6 +83,7 @@ impl Data {
                         continue;
                     };
                     let mut spans = Vec::new();
+                    let raw_bytes = r.result.as_ref().map(|result| crate::services::ai_tools::model_text::for_model(result).len());
                     match &r.result {
                         Some(ToolResult::File {
                             content,
@@ -117,7 +118,7 @@ impl Data {
                         tokens += t;
                     }
                     rows.push(json!({"round":e.round,"tool":c.name,"reads":spans,
-                        "firstBytes":first.map(|p|p.0),"firstEst":first.map(|p|p.1),
+                        "rawBytes":raw_bytes,"firstBytes":first.map(|p|p.0),"firstEst":first.map(|p|p.1),
                         "sentBytes":bytes,"sentEst":tokens}));
                 }
                 _ => {}

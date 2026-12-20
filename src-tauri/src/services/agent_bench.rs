@@ -63,6 +63,7 @@
 
 mod mcp_stub;
 pub(super) mod measurements;
+pub(super) mod preview;
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -315,6 +316,7 @@ impl Run {
     fn json(&self) -> serde_json::Value {
         json!({
             "task": self.task,
+            "outputVariant": if preview::ENABLED.get() { "preview" } else { "default" },
             "measurements": self.measurements,
             "survey": self.survey,
             "descriptionVariant": if COMPACT.get() { "compact" } else { "default" },
@@ -806,6 +808,11 @@ fn agent_bench() {
 }
 
 fn run_bench() {
+    preview::ENABLED.set(match var("AGENT_BENCH_OUTPUT").as_deref() {
+        None | Some("default") => false,
+        Some("preview") => true,
+        Some(other) => panic!("unknown AGENT_BENCH_OUTPUT: {other}"),
+    });
     COMPACT.set(match var("AGENT_BENCH_DESCRIPTIONS").as_deref() {
         None | Some("default") => false,
         Some("compact") => true,

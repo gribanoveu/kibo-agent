@@ -168,3 +168,15 @@ question, reply, time and usage are separate under `survey`. This extra
 request may warm the provider cache for subsequent trials. Check feedback
 against the trace before treating it as evidence. The survey has no access to
 the hidden check or to the original tool definitions.
+
+### Short previews for successful commands
+
+Set `AGENT_BENCH_OUTPUT=preview` to shorten successful foreground stdout
+above 8,000 characters for the main agent. The existing formatter preserves
+the exit status, stderr and the complete log path. If an intact log cannot
+be saved or reused, the ordinary output is kept. Failed commands, timeouts,
+the UI event and the advertised schemas are unchanged. Compare against
+`AGENT_BENCH_OUTPUT=default` with the same tool profile. In measurements,
+`rawBytes` is the standard rendered size of a successful tool result before
+the preview, duplicate suppression or extra notes. A difference from
+`firstBytes` can therefore include those other changes as well.

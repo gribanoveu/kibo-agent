@@ -204,6 +204,8 @@ pub(super) fn run_calls(
         // plain text in the shape each answer usually takes — see
         // `model_text`.
         let content = match &outcome {
+            #[cfg(test)]
+            Ok(result) if crate::services::agent_bench::preview::ENABLED.get() => crate::services::agent_bench::preview::render(result),
             Ok(result) => for_model(result),
             // The prompt says nothing about approval: what to do with a
             // refusal arrives with the refusal.
