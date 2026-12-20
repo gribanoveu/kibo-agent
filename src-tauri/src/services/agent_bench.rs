@@ -27,6 +27,7 @@
 //! - `AGENT_BENCH_TRUSTED_CERT` — path to a PEM file, for a gateway with its
 //!   own certificate or a proxy with its own CA; replaces the trust store, as
 //!   the provider setting does.
+//! - `AGENT_BENCH_PROMPT` — `default` or `progress-only` for the short agent prompt.
 //! - `AGENT_BENCH_RUNS` — runs per task, default 1. A model is not
 //!   deterministic: compare versions on three or more.
 //! - `AGENT_BENCH_TASKS` — comma-separated substrings of task names to run.
@@ -304,6 +305,7 @@ impl Run {
     fn json(&self) -> serde_json::Value {
         json!({
             "task": self.task,
+            "promptVariant": if crate::domain::prompt::BENCH_PROGRESS_ONLY.get() { "progress-only" } else { "default" },
             "passed": self.passed,
             "ended": self.ended,
             "checkExitCode": self.check_exit_code,
@@ -693,6 +695,12 @@ pub(super) fn cached_percent(cached: u64, total: u64) -> u64 {
 #[test]
 #[ignore = "runs a real model on every task; see the module docs"]
 fn agent_bench() {
+    let progress_only = match var("AGENT_BENCH_PROMPT").as_deref() {
+        None | Some("default") => false,
+        Some("progress-only") => true,
+        Some(other) => panic!("unknown AGENT_BENCH_PROMPT: {other}"),
+    };
+    crate::domain::prompt::BENCH_PROGRESS_ONLY.set(progress_only);
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let session = session();
     let approval = bench_approval(var("AGENT_BENCH_APPROVAL").as_deref());

@@ -29,6 +29,14 @@ only in an isolated environment where irreversible local actions may run
 unattended. The copied repository is not a shell sandbox. Compare runs
 with the same `approvalMode`.
 
+Set `AGENT_BENCH_PROMPT=progress-only` to replace the standard instructions
+and the Agent mode message with just the original progress and failure
+reporting guidance. This test-only option retains the workspace context,
+project rules, tools and approval policy. It omits the usual safety guidance,
+so use trusted fixtures. The default is `default`. Each JSONL row records
+`promptVariant`. To count progress updates, look at nonempty `perRound.text`
+on rounds with tool calls, excluding the final answer and reasoning.
+
 [Large Kibo tasks](../../../scripts/kibo-bench/README.md) run on generated
 copies of both source trees. From the project root, run
 `python3 scripts/bench-kibo-branch.py --all` for offline checks. Add `--run`

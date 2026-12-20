@@ -510,6 +510,20 @@ pub fn chat_system_messages(
     messages
 }
 
+// The ignored bench runs the agent loop on its test thread. Keep the
+// experiment local to it, including estimates made between rounds.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static BENCH_PROGRESS_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn progress_only() -> &'static str {
+    // Use the very same paragraph as the control, including its failure note.
+    let start = INSTRUCTIONS.find("Open with one phrase").expect("progress instructions");
+    INSTRUCTIONS[start..].split_once("\n\n## Safety").expect("end of progress instructions").0
+}
+
 /// What goes in front of the conversation on every request.
 ///
 /// Built here and prepended at request time rather than stored in the history:
@@ -518,6 +532,10 @@ pub fn chat_system_messages(
 /// into the chat file besides.
 pub fn system_messages(ctx: &TurnContext) -> Vec<LlmMessage> {
     let mut messages = vec![LlmMessage::system(INSTRUCTIONS), LlmMessage::system(mode_instructions(ctx.mode))];
+    #[cfg(test)]
+    if ctx.mode == ConversationMode::Agent && BENCH_PROGRESS_ONLY.get() {
+        messages = vec![LlmMessage::system(progress_only())];
+    }
     if let Some(skills) = skills_block(ctx.skills) {
         messages.push(LlmMessage::system(skills));
     }
@@ -889,6 +907,25 @@ mod tests {
                 "two modes share a paragraph"
             );
         }
+    }
+
+    #[test]
+    fn progress_only_replaces_both_agent_instructions_and_keeps_context() {
+        let workspace = PathBuf::from("/tmp/p");
+        let rules = [RuleFile::new("AGENTS.md", "Use Bun.")];
+        let agent = TurnContext { rules: &rules, ..ctx(&workspace) };
+        let analyst = TurnContext { mode: ConversationMode::Analyst, ..agent };
+        let original = system_messages(&agent);
+        let other = system_messages(&analyst);
+        BENCH_PROGRESS_ONLY.set(true);
+        let short = system_messages(&agent);
+        let unchanged = system_messages(&analyst);
+        BENCH_PROGRESS_ONLY.set(false);
+        assert_eq!(short[0].content.as_deref(), Some(progress_only()));
+        assert!(progress_only().ends_with("When a call fails, report the failure."));
+        let texts = |messages: &[LlmMessage]| messages.iter().map(|m| m.content.clone()).collect::<Vec<_>>();
+        assert_eq!(texts(&short[1..]), texts(&original[2..]));
+        assert_eq!(texts(&unchanged), texts(&other));
     }
 
     #[test]
