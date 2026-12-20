@@ -29,11 +29,11 @@ only in an isolated environment where irreversible local actions may run
 unattended. The copied repository is not a shell sandbox. Compare runs
 with the same `approvalMode`.
 
-For a larger task, run `python3 scripts/bench-kibo-branch.py` from the project
-root. It builds a temporary snapshot of both source trees, restores the old
-slash-command branching bug, and checks both versions with Bun. Add `--run`
-to test the configured model. It uses `AGENT_BENCH_TASK_DIR` to keep generated
-files out of this directory. The pinned commits must exist locally.
+[Large Kibo tasks](../../../scripts/kibo-bench/README.md) run on generated
+copies of both source trees. From the project root, run
+`python3 scripts/bench-kibo-branch.py --all` for offline checks. Add `--run`
+for model calls or `--export DIR` to reuse the same tasks with another runner.
+Omitting the task selection keeps the original `chat-branch` default.
 
 In `target/agent-bench/*.jsonl`, PASS requires both `ended == "done"` and
 `checkExitCode == 0`. A null exit code means the check returned no exit code.

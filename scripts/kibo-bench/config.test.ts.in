@@ -1,0 +1,17 @@
+import { expect, test } from "bun:test";
+import { readMcpServer, writeMcpServer } from "../lib/configEntries";
+import { parseFile, stringify } from "../lib/configSnippets";
+
+test("form and snippet edits agree on the file format and keep unknown fields", () => {
+  const raw = '{"mcpServers":{"docs":{"command":"docs","extra":9}},"other":true}';
+  const fields = readMcpServer(raw, "docs")!;
+  const edited = writeMcpServer(raw, "docs", { ...fields, command: "manual" });
+  if ("error" in edited) throw Error(edited.error);
+  const parsed = parseFile(edited.text)!;
+  expect(parsed.other).toBe(true);
+  expect((parsed.mcpServers as any).docs).toMatchObject({ command: "manual", extra: 9 });
+  expect(edited.text).toBe(stringify(parsed));
+  expect(edited.text).toBe(JSON.stringify(parsed, null, 2) + "\n");
+  expect(parseFile("  ")).toEqual({});
+  for (const bad of ["[]", "false", "null", "{"]) expect(parseFile(bad)).toBeNull();
+});
