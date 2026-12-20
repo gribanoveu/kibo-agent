@@ -29,7 +29,7 @@
 //!   the provider setting does.
 //! - `AGENT_BENCH_PROMPT` — `default` or `progress-only` for the short agent prompt.
 //! - `AGENT_BENCH_DESCRIPTIONS` — `default` or `compact` for alternative tool descriptions.
-//! - `AGENT_BENCH_TOOLS` — `default`, `five` or `hybrid` (defer secondary tools).
+//! - `AGENT_BENCH_TOOLS` — `default`, `five` `hybrid` or `focused` (combined file changes).
 //! - `AGENT_BENCH_REWIND=1` — also check file rewind in a disposable copy.
 //! - `AGENT_BENCH_RUNS` — runs per task, default 1. A model is not
 //!   deterministic: compare versions on three or more.
@@ -233,6 +233,7 @@ fn searcher(work: &Path, model: Arc<dyn EmbeddingProvider>) -> CodeSearchFn {
 
 /// Everything one run is judged by.
 struct Run {
+    file_change_calls: Option<usize>,
     task: String,
     passed: bool,
     /// Auto can pause on irreversible operations even with skip_all set.
@@ -313,6 +314,7 @@ impl Run {
             "task": self.task,
             "descriptionVariant": if COMPACT.get() { "compact" } else { "default" },
             "toolVariant": BENCH_TOOLS.get(),
+            "fileChangeCalls": self.file_change_calls,
             "promptVariant": if crate::domain::prompt::BENCH_PROGRESS_ONLY.get() { "progress-only" } else { "default" },
             "passed": self.passed,
             "ended": self.ended,
@@ -593,6 +595,12 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         Ok(ChatStreamOutcome::PendingApproval(p)) => Some(pending_batch(p.round, &p.calls)),
         _ => None,
     };
+    let file_change_calls = match &outcome {
+        Ok(ChatStreamOutcome::Done(done) | ChatStreamOutcome::Cancelled(done)) => Some(
+            done.history.iter().flat_map(|m| &m.tool_calls).filter(|c| c.name == "fileChange").count()
+        ),
+        _ => None,
+    };
     let (ended, answer, cleared) = match outcome {
         Ok(ChatStreamOutcome::Done(done)) if done.limit_reached.is_some() => ("exhausted".to_string(), done.result.text, stubs(&done.history)),
         Ok(ChatStreamOutcome::Done(done)) => ("done".to_string(), done.result.text, stubs(&done.history)),
@@ -694,6 +702,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
     let repeats = calls.iter().filter(|c| !seen.insert((c.tool.clone(), c.args.to_string()))).count();
 
     Run {
+        file_change_calls,
         task: task.name.clone(),
         passed: check.status.success() && ended == "done",
         ended,
@@ -792,6 +801,7 @@ fn run_bench() {
         None | Some("default") => BenchTools::Default,
         Some("five") => BenchTools::Five,
         Some("hybrid") => BenchTools::Hybrid,
+        Some("focused") => BenchTools::Focused,
         Some(other) => panic!("unknown AGENT_BENCH_TOOLS: {other}"),
     });
     let progress_only = match var("AGENT_BENCH_PROMPT").as_deref() {

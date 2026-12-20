@@ -127,6 +127,7 @@ pub(crate) enum BenchTools {
     Default,
     Five,
     Hybrid,
+    Focused,
 }
 
 // Keep the bench's advertised schemas and execution gate in sync.

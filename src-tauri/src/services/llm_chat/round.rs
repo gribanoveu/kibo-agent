@@ -308,6 +308,8 @@ fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass:
         // on the next round (`docs/69-tool-call-wrapper.md`, decisions 2 and
         // 4, and `offer::up_front`).
         let unoffered_wrapper = offer::is_wrapper(&call.name) && !offers_search(turn, &state.history);
+        #[cfg(test)]
+        let unoffered_wrapper = unoffered_wrapper || offer::wrong_file_interface(turn, call, &target);
         // Every call of the round costs it, refused ones included: a model
         // that keeps sending refused calls must not spin for free
         // (`round_cost`).

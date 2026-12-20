@@ -66,6 +66,8 @@ pub(crate) mod background_helpers;
 mod helpers;
 mod notes;
 mod offer;
+#[cfg(test)]
+pub(crate) use offer::focused;
 mod round;
 #[cfg(test)]
 mod tests;

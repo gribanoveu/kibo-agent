@@ -489,3 +489,27 @@ fn a_pull_request_waits_for_the_user() {
     assert_eq!(pending.calls.iter().map(|c| (c.name.as_str(), c.requires_confirmation)).collect::<Vec<_>>(), [("pullRequestCreate", true)]);
     assert_eq!(*prs.0.lock().unwrap(), 0, "nothing sent before the answer");
 }
+
+#[test]
+fn focused_edit_uses_existing_approval_and_preserves_the_model_call() {
+    use crate::domain::conversation_mode::{BENCH_TOOLS, BenchTools};
+    let mut h = harness("focused-edit", vec![
+        asks(vec![wants("e", "fileChange", r#"{"path":"a","edits":[{"old":"old","new":"new"}]}"#)]),
+        text("done"),
+    ]);
+    std::fs::write(h.root.join("a"), "old").unwrap();
+    h.approval = asking();
+    BENCH_TOOLS.set(BenchTools::Focused);
+    let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("edit")], vec![])).unwrap();
+    let ChatStreamOutcome::PendingApproval(pending) = outcome else { panic!("expected approval") };
+    assert_eq!(pending.calls[0].name, "editFile");
+    assert_eq!(std::fs::read_to_string(h.root.join("a")).unwrap(), "old");
+    let approve = vec![ToolCallDecision { id: "e".into(), approved: true, reason: None }];
+    let outcome = h.run(|turn| resume(turn, pending, approve)).unwrap();
+    let ChatStreamOutcome::Done(done) = outcome else { panic!("expected completion") };
+    let written = done.history.iter().flat_map(|m| &m.tool_calls).find(|c| c.id == "e").unwrap();
+    assert_eq!(written.name, "fileChange");
+    assert_eq!(crate::domain::call_tool::resolved(written).name, "editFile");
+    assert_eq!(std::fs::read_to_string(h.root.join("a")).unwrap(), "new");
+    BENCH_TOOLS.set(BenchTools::Default);
+}

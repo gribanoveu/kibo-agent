@@ -112,7 +112,7 @@ pub(crate) fn up_front(
     context_limit: Option<u32>,
 ) -> bool {
     #[cfg(test)]
-    if mode == ConversationMode::Agent && BENCH_TOOLS.get() == BenchTools::Hybrid {
+    if mode == ConversationMode::Agent && matches!(BENCH_TOOLS.get(), BenchTools::Hybrid | BenchTools::Focused) {
         // Keep Direct MCP entries. Only the waiting set goes behind search.
         return false;
     }
@@ -196,7 +196,13 @@ pub(crate) fn waiting_tools(mode: ConversationMode, web: bool, features: &Featur
 
 fn waits(_mode: ConversationMode, tool: ToolName) -> bool {
     #[cfg(test)]
-    if _mode == ConversationMode::Agent && BENCH_TOOLS.get() == BenchTools::Hybrid {
+    if _mode == ConversationMode::Agent && matches!(BENCH_TOOLS.get(), BenchTools::Hybrid | BenchTools::Focused) {
+        if BENCH_TOOLS.get() == BenchTools::Focused && (tool.is_web() || matches!(
+            tool, ToolName::SemanticSearch | ToolName::Skill | ToolName::Remember | ToolName::Offer
+                | ToolName::DeepseekSearch | ToolName::DeepseekFetch
+        )) {
+            return false;
+        }
         return !matches!(
             tool,
             ToolName::ReadFile | ToolName::Grep | ToolName::ListFiles | ToolName::Explore
@@ -224,6 +230,10 @@ pub(super) fn offered(turn: &Turn, history: &[LlmMessage]) -> Vec<LlmToolDefinit
         for definition in definitions.iter_mut().filter(|definition| definition.name == ToolName::RunCommand.wire_name()) {
             *definition = crate::services::ai_tools::tools::run_command::definition_without_background();
         }
+    }
+    #[cfg(test)]
+    if let Place::Folder { mode, .. } = turn.place {
+        focused(&mut definitions, mode, !turn.skills.is_empty());
     }
     definitions
 }
@@ -284,4 +294,69 @@ fn hybrid_keeps_explore_and_rewindable_tools_direct() {
     assert!(direct.is_disjoint(&names(&waiting)));
     let reachable = names(&hybrid).union(&names(&waiting)).filter(|n| !is_wrapper(n)).cloned().collect();
     assert_eq!(names(&normal), reachable);
+}
+
+#[cfg(test)]
+pub(super) fn wrong_file_interface(turn: &Turn, call: &LlmToolCall, target: &LlmToolCall) -> bool {
+    use crate::domain::file_change;
+    let focused = matches!(turn.place, Place::Folder { mode: ConversationMode::Agent, .. })
+        && BENCH_TOOLS.get() == BenchTools::Focused;
+    if call.name == file_change::NAME {
+        !focused
+    } else {
+        focused && file_change::replaces(&target.name)
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn focused(defs: &mut Vec<LlmToolDefinition>, mode: ConversationMode, skills: bool) {
+    if mode != ConversationMode::Agent || BENCH_TOOLS.get() != BenchTools::Focused {
+        return;
+    }
+    crate::domain::file_change::combine(defs);
+    defs.retain(|d| skills || d.name != "skill");
+    for d in defs {
+        d.description = match d.name.as_str() {
+            "readFile" => {
+                d.parameters["properties"]["endLine"]["description"] = serde_json::json!("Last line inclusive, 1-based. Omit for the rest.");
+                "Read workspace text. Use paths to batch files. Sources over 500 lines may return an outline unless given a range or outline=false. Up to 2000 lines or 100 KB shared. A snippet suffices for edits. Read all existing text before a full replacement or deletion."
+            }
+            "runCommand" => "Build, test or inspect in a fresh noninteractive shell. Use cwd and chain dependent commands with &&. Check exit status. Shell writes bypass chat rewind. Use fileChange for workspace changes.",
+            "semanticSearch" => "Find code by behavior when names are unclear. Returns ranked snippets and ranges for targeted reads, keeping unrelated files out of context. Describe behavior in the code's language and put known identifiers in fts.",
+            "skill" => "Load a matching listed skill before starting its task. Follow its instructions and load referenced files as needed.",
+            "remember" => {
+                d.description = format!("Save one durable project fact or user preference for later chats, especially when asked. Max {} characters. Skip secrets, task progress and facts evident in code. Respect refusals.", crate::domain::project_rules::MAX_FACT_CHARS);
+                continue;
+            }
+            "offer" => "Offer a useful next step as a button instead of asking again in prose. Nothing runs until clicked. Use review after substantial changes, commit after checks unless the user commits, plan after a requested plan, message with text for another concrete follow-up. For worktrees use worktree before moving, syncBase if behind, pullRequest after committing, cleanup only when safely finished.",
+            "webSearch" => "Verify current or uncertain facts and APIs before relying on them. Prefer primary sources and cite the relevant URLs.",
+            _ => continue,
+        }.into();
+    }
+}
+
+#[test]
+fn focused_direct_tools_and_conditional_skills() {
+    BENCH_TOOLS.set(BenchTools::Focused);
+    let mode = ConversationMode::Agent;
+    let mut defs = tool_definitions_for(mode, &McpTools::default(), true, &Features::default(), &[], None);
+    focused(&mut defs, mode, true);
+    let names = defs.iter().map(|d| d.name.as_str()).collect::<Vec<_>>();
+    for name in ["fileChange","grep","readFile","listFiles","runCommand","semanticSearch","explore","remember","offer","webSearch","skill","toolSearch","callTool"] {
+        assert!(names.contains(&name), "{name} missing from {names:?}");
+    }
+    assert!(!names.iter().any(|name| crate::domain::file_change::replaces(name)));
+    let change = defs.iter().find(|d| d.name == "fileChange").unwrap();
+    for field in ["path","edits","content","newPath","recursive"] {
+        assert!(change.parameters["properties"][field].is_object(), "{field}");
+    }
+    let waiting = waiting_tools(mode, true, &Features::default());
+    for name in ["todo","writePlan"] {
+        assert!(waiting.iter().any(|d| d.name == name));
+        assert!(!names.contains(&name));
+    }
+    let mut offline = tool_definitions_for(mode, &McpTools::default(), false, &Features::default(), &[], None);
+    focused(&mut offline, mode, false);
+    assert!(!offline.iter().any(|d| matches!(d.name.as_str(), "skill" | "webSearch" | "webFetch")));
+    BENCH_TOOLS.set(BenchTools::Default);
 }

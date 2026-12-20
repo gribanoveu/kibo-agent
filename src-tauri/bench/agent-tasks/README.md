@@ -56,6 +56,27 @@ large context window. Direct MCP entries remain direct subject to the usual
 server and request limits. Hidden entries remain inaccessible. Helper roles
 retain their own tool sets. This benchmark has no background process manager.
 
+Set `AGENT_BENCH_TOOLS=focused` for the experimental Agent interface.
+Use `AGENT_BENCH_DESCRIPTIONS=compact` and `AGENT_BENCH_PROMPT=progress-only`
+for both focused and hybrid when comparing them. Focused keeps `semanticSearch`,
+`remember` and `offer` direct. Skills require a catalog and web tools require
+their respective backends. The standard bench supplies neither. Planning tools
+remain available through `toolSearch` and `callTool`.
+
+The model can send `fileChange` with these arguments, one operation per call.
+
+```jsonl
+{"path":"a","edits":[{"old":"before","new":"after"}]}
+{"path":"a","op":"write","content":"new file"}
+{"path":"a","op":"move","newPath":"b"}
+{"path":"b","op":"delete"}
+```
+
+Only edit is implicit. The original tools still handle validation, approvals,
+execution and file history. The trace names those tools. `fileChangeCalls`
+counts wrapper calls in the retained model history, including refusals.
+Neither the combined tool nor the focused catalog changes the shipped Agent.
+
 Set `AGENT_BENCH_REWIND=1` for an independent `rewindPassed` result.
 Before the hidden check, the bench runs the app's rewind on a second copy
 using the file changes recorded by tool events. It compares regular file
