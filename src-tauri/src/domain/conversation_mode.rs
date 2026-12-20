@@ -120,6 +120,12 @@ fn base_tools() -> HashSet<ToolName> {
     .collect()
 }
 
+// Keep the bench's advertised schemas and execution gate in sync.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static BENCH_FIVE_TOOLS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Every tool reachable in `mode`.
 ///
 /// `runCommand` is out of `Analyst`, and that is a judgement call.
@@ -135,6 +141,10 @@ fn base_tools() -> HashSet<ToolName> {
 /// own choice, not the repository's code, and a call to one asks as in `Agent`
 /// — unless the user set Auto or always allowed it.
 pub fn tools(mode: ConversationMode) -> HashSet<ToolName> {
+    #[cfg(test)]
+    if mode == ConversationMode::Agent && BENCH_FIVE_TOOLS.get() {
+        return HashSet::from([ToolName::ReadFile, ToolName::EditFile, ToolName::WriteFile, ToolName::Grep, ToolName::RunCommand]);
+    }
     let mut tools = base_tools();
     match mode {
         ConversationMode::Agent => {

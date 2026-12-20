@@ -37,6 +37,12 @@ so use trusted fixtures. The default is `default`. Each JSONL row records
 `promptVariant`. To count progress updates, look at nonempty `perRound.text`
 on rounds with tool calls, excluding the final answer and reasoning.
 
+Set `AGENT_BENCH_TOOLS=five` to limit the agent to `readFile`, `editFile`,
+`writeFile`, `grep` and `runCommand`. This applies to both advertised tools
+and call validation. The shell still has its usual access. The default is
+`default`. Rows record `toolVariant` separately from `promptVariant`, so
+you can vary one while holding the other fixed.
+
 [Large Kibo tasks](../../../scripts/kibo-bench/README.md) run on generated
 copies of both source trees. From the project root, run
 `python3 scripts/bench-kibo-branch.py --all` for offline checks. Add `--run`

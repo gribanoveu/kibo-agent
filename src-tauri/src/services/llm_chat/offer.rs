@@ -219,3 +219,26 @@ pub(crate) fn tool_definitions_for_role(role: ChatRole, web: bool, features: &Fe
         })
         .collect()
 }
+
+#[test]
+fn five_tool_bench_limits_both_schemas_and_calls() {
+    let mode = ConversationMode::Agent;
+    let names = || {
+        let mut names: Vec<_> = tool_definitions_for(mode, &McpTools::default(), false, &Features::default(), &[], None)
+            .into_iter()
+            .map(|definition| definition.name)
+            .collect();
+        names.sort();
+        names
+    };
+    let normal = names();
+    conversation_mode::BENCH_FIVE_TOOLS.set(true);
+    let limited = names();
+    for &tool in ToolName::ALL {
+        assert_eq!(conversation_mode::offers(mode, tool), limited.iter().any(|name| name == tool.wire_name()));
+    }
+    conversation_mode::BENCH_FIVE_TOOLS.set(false);
+    assert_eq!(limited, ["editFile", "grep", "readFile", "runCommand", "writeFile"]);
+    assert!(normal.len() > limited.len());
+    assert_eq!(names(), normal);
+}
