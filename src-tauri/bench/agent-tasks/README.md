@@ -43,6 +43,26 @@ and call validation. The shell still has its usual access. The default is
 `default`. Rows record `toolVariant` separately from `promptVariant`, so
 you can vary one while holding the other fixed.
 
+Set `AGENT_BENCH_TOOLS=hybrid` to keep file operations, `grep`, `listFiles`,
+`runCommand` and `explore` directly available to the Agent alongside
+`toolSearch` and `callTool`. Secondary tools stay discoverable even on a
+large context window. Direct MCP entries remain direct subject to the usual
+server and request limits. Hidden entries remain inaccessible. Helper roles
+retain their own tool sets. This benchmark has no background process manager.
+
+Set `AGENT_BENCH_REWIND=1` for an independent `rewindPassed` result.
+Before the hidden check, the bench runs the app's rewind on a second copy
+using the file changes recorded by tool events. It compares regular file
+paths and contents with the fixture, excluding top-level `.git` and `target`.
+Links and special files fail the check. Permissions and empty directories
+are outside its scope. A null result means the check was off. Evaluate it
+alongside task PASS, since doing nothing can also leave a clean tree.
+The `file-rewind` task covers create, edit, rename and delete.
+
+`helperTokens` lists each helper's prompt, cached and completion counts.
+These are included in the run totals. Subtract them to isolate the main
+agent. The per-round trace covers only the main agent.
+
 [Large Kibo tasks](../../../scripts/kibo-bench/README.md) run on generated
 copies of both source trees. From the project root, run
 `python3 scripts/bench-kibo-branch.py --all` for offline checks. Add `--run`

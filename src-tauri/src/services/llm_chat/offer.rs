@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[cfg(test)]
+use crate::domain::conversation_mode::{BENCH_TOOLS, BenchTools};
+
 /// What this mode advertises. Leaving a tool out of the request is the half
 /// of the gate the model can see; [`preflight_tool_call`] is the half it
 /// cannot, and both are needed — a model that used `writeFile` earlier in a
@@ -108,6 +111,11 @@ pub(crate) fn up_front(
     history: &[LlmMessage],
     context_limit: Option<u32>,
 ) -> bool {
+    #[cfg(test)]
+    if mode == ConversationMode::Agent && BENCH_TOOLS.get() == BenchTools::Hybrid {
+        // Keep Direct MCP entries. Only the waiting set goes behind search.
+        return false;
+    }
     let mut waiting = waiting_tools(mode, web, features);
     waiting.extend(mcp.deferred_definitions());
     // Beside a server whose tools wait for the search whatever the mode
@@ -181,9 +189,22 @@ pub(crate) fn waiting_tools(mode: ConversationMode, web: bool, features: &Featur
         .into_iter()
         .filter(|definition| {
             ToolName::from_wire_name(&definition.name)
-                .is_some_and(|tool| !tool.loads_up_front() && offered_here(mode, web, features, tool))
+                .is_some_and(|tool| waits(mode, tool) && offered_here(mode, web, features, tool))
         })
         .collect()
+}
+
+fn waits(_mode: ConversationMode, tool: ToolName) -> bool {
+    #[cfg(test)]
+    if _mode == ConversationMode::Agent && BENCH_TOOLS.get() == BenchTools::Hybrid {
+        return !matches!(
+            tool,
+            ToolName::ReadFile | ToolName::Grep | ToolName::ListFiles | ToolName::Explore
+                | ToolName::EditFile | ToolName::WriteFile | ToolName::Delete | ToolName::Move
+                | ToolName::RunCommand | ToolName::ReadOutput | ToolName::StopProcess | ToolName::ToolSearch
+        );
+    }
+    !tool.loads_up_front()
 }
 
 /// What the turn advertises: the mode's tools in a folder, the role's in a chat.
@@ -232,13 +253,35 @@ fn five_tool_bench_limits_both_schemas_and_calls() {
         names
     };
     let normal = names();
-    conversation_mode::BENCH_FIVE_TOOLS.set(true);
+    BENCH_TOOLS.set(BenchTools::Five);
     let limited = names();
     for &tool in ToolName::ALL {
         assert_eq!(conversation_mode::offers(mode, tool), limited.iter().any(|name| name == tool.wire_name()));
     }
-    conversation_mode::BENCH_FIVE_TOOLS.set(false);
+    BENCH_TOOLS.set(BenchTools::Default);
     assert_eq!(limited, ["editFile", "grep", "readFile", "runCommand", "writeFile"]);
     assert!(normal.len() > limited.len());
     assert_eq!(names(), normal);
+}
+
+#[test]
+fn hybrid_keeps_explore_and_rewindable_tools_direct() {
+    let mode = ConversationMode::Agent;
+    let mcp = McpTools::default();
+    let features = Features::default();
+    let definitions = || tool_definitions_for(mode, &mcp, false, &features, &[], Some(200_000));
+    let normal = definitions();
+    BENCH_TOOLS.set(BenchTools::Hybrid);
+    let hybrid = definitions();
+    let waiting = waiting_tools(mode, false, &features);
+    BENCH_TOOLS.set(BenchTools::Default);
+    let names = |tools: &[LlmToolDefinition]| tools.iter().map(|t| t.name.clone()).collect::<std::collections::BTreeSet<_>>();
+    let direct = names(&hybrid);
+    for name in ["explore", "listFiles", "move", "delete", "editFile", "writeFile", "readFile", "grep", "runCommand", "toolSearch", "callTool"] {
+        assert!(direct.contains(name), "{name}");
+    }
+    assert!(names(&waiting).contains("gitBlame"));
+    assert!(direct.is_disjoint(&names(&waiting)));
+    let reachable = names(&hybrid).union(&names(&waiting)).filter(|n| !is_wrapper(n)).cloned().collect();
+    assert_eq!(names(&normal), reachable);
 }

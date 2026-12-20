@@ -120,10 +120,19 @@ fn base_tools() -> HashSet<ToolName> {
     .collect()
 }
 
+#[cfg(test)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum BenchTools {
+    Default,
+    Five,
+    Hybrid,
+}
+
 // Keep the bench's advertised schemas and execution gate in sync.
 #[cfg(test)]
 thread_local! {
-    pub(crate) static BENCH_FIVE_TOOLS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(crate) static BENCH_TOOLS: std::cell::Cell<BenchTools> = const { std::cell::Cell::new(BenchTools::Default) };
 }
 
 /// Every tool reachable in `mode`.
@@ -142,7 +151,7 @@ thread_local! {
 /// — unless the user set Auto or always allowed it.
 pub fn tools(mode: ConversationMode) -> HashSet<ToolName> {
     #[cfg(test)]
-    if mode == ConversationMode::Agent && BENCH_FIVE_TOOLS.get() {
+    if mode == ConversationMode::Agent && BENCH_TOOLS.get() == BenchTools::Five {
         return HashSet::from([ToolName::ReadFile, ToolName::EditFile, ToolName::WriteFile, ToolName::Grep, ToolName::RunCommand]);
     }
     let mut tools = base_tools();

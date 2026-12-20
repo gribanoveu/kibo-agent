@@ -28,7 +28,8 @@
 //!   own certificate or a proxy with its own CA; replaces the trust store, as
 //!   the provider setting does.
 //! - `AGENT_BENCH_PROMPT` — `default` or `progress-only` for the short agent prompt.
-//! - `AGENT_BENCH_TOOLS` — `default` or `five` for the basic file and shell tools.
+//! - `AGENT_BENCH_TOOLS` — `default`, `five` or `hybrid` (defer secondary tools).
+//! - `AGENT_BENCH_REWIND=1` — also check file rewind in a disposable copy.
 //! - `AGENT_BENCH_RUNS` — runs per task, default 1. A model is not
 //!   deterministic: compare versions on three or more.
 //! - `AGENT_BENCH_TASKS` — comma-separated substrings of task names to run.
@@ -73,7 +74,7 @@ use serde_json::json;
 use crate::domain::chunk_index::ChunkBuildOptions;
 use crate::domain::command_exec::{Shell, describe_shell};
 use crate::domain::embeddings::EmbeddingProvider;
-use crate::domain::conversation_mode::ConversationMode;
+use crate::domain::conversation_mode::{BENCH_TOOLS, BenchTools, ConversationMode};
 use crate::domain::hooks::Hooks;
 use crate::domain::llm::LlmMessage;
 use crate::domain::result_clearing::STUB_PREFIX;
@@ -235,6 +236,8 @@ struct Run {
     /// Auto can pause on irreversible operations even with skip_all set.
     ended: String,
     check_exit_code: Option<i32>,
+    rewind_passed: Option<bool>,
+    helpers: Vec<crate::domain::agents::AgentTokens>,
     approval_mode: crate::domain::tools::ApprovalMode,
     pending: Option<serde_json::Value>,
     retry_rounds: Vec<u32>,
@@ -306,11 +309,13 @@ impl Run {
     fn json(&self) -> serde_json::Value {
         json!({
             "task": self.task,
-            "toolVariant": if crate::domain::conversation_mode::BENCH_FIVE_TOOLS.get() { "five" } else { "default" },
+            "toolVariant": BENCH_TOOLS.get(),
             "promptVariant": if crate::domain::prompt::BENCH_PROGRESS_ONLY.get() { "progress-only" } else { "default" },
             "passed": self.passed,
             "ended": self.ended,
             "checkExitCode": self.check_exit_code,
+            "rewindPassed": self.rewind_passed,
+            "helperTokens": self.helpers,
             "approvalMode": self.approval_mode,
             "pendingApproval": self.pending,
             "retryRounds": self.retry_rounds,
@@ -428,6 +433,65 @@ fn full_access_requires_an_explicit_bench_setting() {
     assert_eq!(bench_approval(Some("full")).mode(), ApprovalMode::Full);
 }
 
+// Compare file names and bytes with the original fixture, including files
+// created outside the tracked tools. Never follow links out of the copy.
+fn check_rewind(original: &Path, work: &Path, changes: &[crate::domain::rewind::FileChange]) -> bool {
+    type FileHashes = BTreeMap<PathBuf, String>;
+    fn files(root: &Path, copy: Option<&Path>) -> std::io::Result<FileHashes> {
+        let mut files = BTreeMap::new();
+        let walk = ignore::WalkBuilder::new(root).standard_filters(false).filter_entry(|e| {
+            e.depth() != 1 || (e.file_name() != ".git" && e.file_name() != "target")
+        }).build();
+        for entry in walk {
+            let entry = entry.map_err(std::io::Error::other)?;
+            if entry.file_type().is_some_and(|kind| kind.is_dir()) {
+                continue;
+            }
+            if !entry.file_type().is_some_and(|kind| kind.is_file()) {
+                return Err(std::io::Error::other("expected regular files only"));
+            }
+            let relative = entry.path().strip_prefix(root).unwrap();
+            let bytes = std::fs::read(entry.path())?;
+            if let Some(dir) = copy {
+                let dest = dir.join(relative);
+                std::fs::create_dir_all(dest.parent().unwrap())?;
+                std::fs::write(dest, &bytes)?;
+            }
+            files.insert(relative.to_owned(), crate::infra::file_history::hash(&bytes));
+        }
+        Ok(files)
+    }
+    let copy = temp_dir("bench-rewind");
+    let matches = files(work, Some(&copy)).is_ok() && {
+        let scope = ToolScope::new(&copy).unwrap();
+        let restored = crate::services::rewind::apply(&scope, changes);
+        restored.iter().all(|f| f.skip.is_none()) && matches!(
+            (files(original, None), files(&copy, None)), (Ok(before), Ok(after)) if before == after
+        )
+    };
+    let _ = std::fs::remove_dir_all(copy);
+    matches
+}
+
+#[test]
+fn rewind_verifies_the_copy_and_detects_shell_writes() {
+    use crate::domain::rewind::{FileChange, FileState};
+    let original = temp_dir("bench-original");
+    let work = temp_dir("bench-work");
+    let added = work.join("new.txt");
+    std::fs::write(&added, "new").unwrap();
+    let change = FileChange {
+        path: "new.txt".into(),
+        before: FileState::Absent,
+        after: FileState::Stored { hash: crate::infra::file_history::hash(b"new") },
+    };
+    assert!(!check_rewind(&original, &work, &[]));
+    assert!(check_rewind(&original, &work, std::slice::from_ref(&change)));
+    assert_eq!(std::fs::read(&added).unwrap(), b"new");
+    std::fs::write(added, "manual change").unwrap();
+    assert!(!check_rewind(&original, &work, &[change]));
+}
+
 fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Task, run: usize, limit: Duration, approval: &ApprovalPolicy) -> Run {
     let work = workspace(task, run);
     let scope = ToolScope::new(&work).unwrap();
@@ -534,6 +598,16 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         Err(e) => (format!("error: {e}"), String::new(), 0),
     };
 
+    // Take the candidate before a hidden test can change it.
+    let rewind_passed = (var("AGENT_BENCH_REWIND").as_deref() == Some("1")).then(|| {
+        let mut changes = Vec::new();
+        for event in events_seen.lock().unwrap().iter() {
+            if let ChatEventPayload::ToolResult(result) = &event.event {
+                changes.extend_from_slice(&result.changes);
+            }
+        }
+        check_rewind(&task.dir.join("repo"), &work, &changes)
+    });
     let check = Command::new("sh")
         .arg(task.dir.join("check.sh"))
         .current_dir(&work)
@@ -548,7 +622,8 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
 
     let events = events_seen.lock().unwrap();
     let rounds = events.iter().filter(|e| matches!(e.event, ChatEventPayload::RoundCompleted { .. })).count();
-    let (tokens_in, tokens_cached, tokens_out) = tokens_spent(&events, &agents.list());
+    let helpers = agents.list();
+    let (tokens_in, tokens_cached, tokens_out) = tokens_spent(&events, &helpers);
     let mut retry_rounds = Vec::new();
     let mut partial_output_round = None;
     let mut read_bytes = BTreeMap::<u32, usize>::new();
@@ -620,6 +695,8 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         passed: check.status.success() && ended == "done",
         ended,
         check_exit_code: check.status.code(),
+        rewind_passed,
+        helpers: helpers.iter().map(|h| h.tokens).collect(),
         approval_mode: approval.mode(),
         pending,
         retry_rounds,
@@ -697,12 +774,18 @@ pub(super) fn cached_percent(cached: u64, total: u64) -> u64 {
 #[test]
 #[ignore = "runs a real model on every task; see the module docs"]
 fn agent_bench() {
-    let five_tools = match var("AGENT_BENCH_TOOLS").as_deref() {
-        None | Some("default") => false,
-        Some("five") => true,
+    // The test build has no app directory by default. File history needs
+    // one for the entire run, including tools executed on worker threads.
+    crate::testing::with_app_dir("agent-bench-history", run_bench);
+}
+
+fn run_bench() {
+    BENCH_TOOLS.set(match var("AGENT_BENCH_TOOLS").as_deref() {
+        None | Some("default") => BenchTools::Default,
+        Some("five") => BenchTools::Five,
+        Some("hybrid") => BenchTools::Hybrid,
         Some(other) => panic!("unknown AGENT_BENCH_TOOLS: {other}"),
-    };
-    crate::domain::conversation_mode::BENCH_FIVE_TOOLS.set(five_tools);
+    });
     let progress_only = match var("AGENT_BENCH_PROMPT").as_deref() {
         None | Some("default") => false,
         Some("progress-only") => true,
@@ -747,7 +830,10 @@ fn agent_bench() {
                 run.tokens_out,
                 run.seconds,
             );
-            if !run.passed {
+            if let Some(ok) = run.rewind_passed {
+                println!("    file rewind: {}", if ok { "PASS" } else { "FAIL" });
+            }
+            if !run.passed || run.rewind_passed == Some(false) {
                 println!("    check.sh exit: {:?}", run.check_exit_code);
                 if let Some(batch) = &run.pending {
                     println!("    paused: {batch}");
