@@ -158,20 +158,26 @@ impl Search {
         // case walks the same slice forwards and pays only for the borrows.
         let lines: Vec<&str> = content.lines().collect();
         for (idx, line) in lines.iter().enumerate() {
-            if !self.pattern.is_match(line) {
-                continue;
-            }
+            let Some(hit) = self.pattern.find(line) else { continue };
             self.total += 1;
-            self.files.insert(relative.to_string());
+            let new_file = self.files.insert(relative.to_string());
             if self.total >= MAX_COUNTED {
                 return;
             }
             // The cap counts *hits*, not lines: context belongs to a hit, so
             // asking for context never silently returns fewer results.
-            if self.matches.len() >= self.max_results
-                || (self.files_only && self.matches.last().is_some_and(|m| m.path == relative))
-            {
+            if self.files_only && !new_file {
                 continue;
+            }
+            if self.matches.len() >= self.max_results {
+                // Reserve the first hit in each new file while the cap permits.
+                if !new_file || self.files.len() > self.max_results {
+                    continue;
+                }
+                let Some(i) = self.matches.windows(2).rposition(|pair| pair[0].path == pair[1].path) else {
+                    continue;
+                };
+                self.matches.remove(i + 1);
             }
             let (before, after) = if self.context_lines == 0 {
                 (Vec::new(), Vec::new())
@@ -191,12 +197,23 @@ impl Search {
             self.matches.push(GrepMatch {
                 path: relative.to_string(),
                 line: (idx + 1) as u32,
-                text: truncate(line),
+                text: hit_text(line, hit.start(), hit.end()),
                 before,
                 after,
             });
         }
     }
+}
+
+// Keep a late match visible, including on minified or multibyte lines.
+fn hit_text(line: &str, start: usize, end: usize) -> String {
+    if end <= LINE_MAX_CHARS || line[..end].chars().count() <= LINE_MAX_CHARS {
+        return truncate(line);
+    }
+    let width = line[start..end].chars().count();
+    let left = LINE_MAX_CHARS.saturating_sub(width.max(1)) / 2;
+    let offset = line[..start].char_indices().rev().take(left).last().map_or(start, |(i, _)| i);
+    format!("…{}", truncate(&line[offset..]))
 }
 
 /// Counts characters, not bytes — this text is arbitrary UTF-8, and slicing it
@@ -440,6 +457,18 @@ foo[");
         assert_eq!(matches[0].after, ["middle", "NEEDLE"]);
         assert_eq!(matches[1].before, ["NEEDLE", "middle"]);
         assert!(matches[1].after.is_empty(), "nothing follows the last line");
+    }
+
+    #[test]
+    fn capped_search_keeps_a_hit_in_each_file_and_late_unicode_matches() {
+        let (scope, root) = fixture("grep-diverse");
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            write(&root, name, &format!("{}NEEDLE\nNEEDLE\nNEEDLE\n", "я".repeat(450)));
+        }
+        let (hits, cut) = run(&scope, &GrepArgs { max_results: Some(3), ..args("NEEDLE") });
+        assert!(cut);
+        assert_eq!(hits.len(), 3);
+        assert!(hits.iter().all(|m| m.line == 1 && m.text.ends_with("NEEDLE")));
     }
 
     /// The cap counts hits, not lines — so asking for context never silently

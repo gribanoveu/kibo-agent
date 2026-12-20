@@ -120,33 +120,64 @@ fn base_tools() -> HashSet<ToolName> {
     .collect()
 }
 
-#[cfg(test)]
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
-pub(crate) enum BenchTools {
-    Default,
-    Five,
-    Hybrid,
-    Combined,
+pub(crate) enum ToolProfile {
     Integrated,
+    #[cfg(test)]
+    Default,
+    #[cfg(test)]
+    Five,
+    #[cfg(test)]
+    Hybrid,
+    #[cfg(test)]
+    Combined,
+    #[cfg(test)]
     Focused,
+
 }
 
-#[cfg(test)]
-impl BenchTools {
+impl ToolProfile {
+    pub fn current() -> Self {
+        #[cfg(test)]
+        { BENCH_TOOLS.get() }
+        #[cfg(not(test))]
+        { Self::Integrated }
+    }
+
     pub fn integrated() -> bool {
-        BENCH_TOOLS.get() == Self::Integrated
+        Self::current() == Self::Integrated
     }
 
     pub fn combines_files(self) -> bool {
-        matches!(self, Self::Combined | Self::Focused | Self::Integrated)
+        #[cfg(test)]
+        if matches!(self, Self::Combined | Self::Focused) {
+            return true;
+        }
+        self == Self::Integrated
+    }
+
+    pub fn deferred(self) -> bool {
+        #[cfg(test)]
+        if self == Self::Hybrid {
+            return true;
+        }
+        self.combines_files()
+    }
+
+    pub fn focused(self) -> bool {
+        #[cfg(test)]
+        if self == Self::Focused {
+            return true;
+        }
+        self == Self::Integrated
     }
 }
 
 // Keep the bench's advertised schemas and execution gate in sync.
 #[cfg(test)]
 thread_local! {
-    pub(crate) static BENCH_TOOLS: std::cell::Cell<BenchTools> = const { std::cell::Cell::new(BenchTools::Default) };
+    pub(crate) static BENCH_TOOLS: std::cell::Cell<ToolProfile> = const { std::cell::Cell::new(ToolProfile::Default) };
 }
 
 /// Every tool reachable in `mode`.
@@ -165,7 +196,7 @@ thread_local! {
 /// — unless the user set Auto or always allowed it.
 pub fn tools(mode: ConversationMode) -> HashSet<ToolName> {
     #[cfg(test)]
-    if mode == ConversationMode::Agent && BENCH_TOOLS.get() == BenchTools::Five {
+    if mode == ConversationMode::Agent && BENCH_TOOLS.get() == ToolProfile::Five {
         return HashSet::from([ToolName::ReadFile, ToolName::EditFile, ToolName::WriteFile, ToolName::Grep, ToolName::RunCommand]);
     }
     let mut tools = base_tools();

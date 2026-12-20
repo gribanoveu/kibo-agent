@@ -1,4 +1,4 @@
-//! Agent benchmark facade. Execution and rewind use the original file tools.
+//! Agent fileChange interface. Execution and rewind use the original file tools.
 use super::llm::{LlmToolCall, LlmToolDefinition};
 use super::tools::ToolError;
 use serde_json::{json, Value};

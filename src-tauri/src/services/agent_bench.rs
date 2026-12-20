@@ -29,7 +29,7 @@
 //!   the provider setting does.
 //! - `AGENT_BENCH_PROMPT` — `default` or `progress-only` for the short agent prompt.
 //! - `AGENT_BENCH_DESCRIPTIONS` — `default` or `compact` for alternative tool descriptions.
-//! - `AGENT_BENCH_TOOLS` — `default`, `five` `hybrid` or `focused` (combined file changes).
+//! - `AGENT_BENCH_TOOLS` — `integrated` for the app, `default` for the legacy control, or `five`, `hybrid`, `combined`, `focused`.
 //! - `AGENT_BENCH_REWIND=1` — also check file rewind in a disposable copy.
 //! - `AGENT_BENCH_RUNS` — runs per task, default 1. A model is not
 //!   deterministic: compare versions on three or more.
@@ -63,7 +63,7 @@
 
 mod mcp_stub;
 pub(super) mod measurements;
-pub(super) mod preview;
+use crate::services::ai_tools::command_preview as preview;
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -77,7 +77,7 @@ use serde_json::json;
 use crate::domain::chunk_index::ChunkBuildOptions;
 use crate::domain::command_exec::{Shell, describe_shell};
 use crate::domain::embeddings::EmbeddingProvider;
-use crate::domain::conversation_mode::{BENCH_TOOLS, BenchTools, ConversationMode};
+use crate::domain::conversation_mode::{BENCH_TOOLS, ToolProfile, ConversationMode};
 use crate::domain::hooks::Hooks;
 use crate::domain::llm::LlmMessage;
 use crate::domain::result_clearing::STUB_PREFIX;
@@ -89,7 +89,7 @@ use crate::domain::workspace_index::IndexEventSink;
 use crate::infra::llm_providers::provider_for;
 use crate::infra::local_embeddings::{DEFAULT_IDLE_UNLOAD, LocalEmbeddings, bundled_model_dir};
 use crate::infra::process_runner::probe_shell;
-use crate::services::ai_tools::tools::bench_descriptions::COMPACT;
+use crate::services::ai_tools::tools::compact_descriptions::COMPACT;
 use crate::services::code_search;
 use crate::services::index_sync::RepoIndexer;
 use crate::services::llm_chat::{self, SteeringQueue, Turn};
@@ -271,6 +271,7 @@ struct Run {
     /// checklist shows as the round where the cached share drops; a blank
     /// reply shows why it was blank.
     per_round: Vec<serde_json::Value>,
+    turn_starts: Vec<u32>,
     /// Each request's fingerprint comparison: what changed and why the
     /// provider's cache missed (`domain::request_marker`) — the second
     /// measurement source beside the cached share.
@@ -322,7 +323,7 @@ impl Run {
             "descriptionVariant": if COMPACT.get() { "compact" } else { "default" },
             "toolVariant": BENCH_TOOLS.get(),
             "fileChangeCalls": self.file_change_calls,
-            "promptVariant": if crate::domain::prompt::BENCH_PROGRESS_ONLY.get() { "progress-only" } else { "default" },
+            "promptVariant": if crate::domain::prompt::BENCH_PROGRESS_ONLY.get() { "progress-only" } else if ToolProfile::integrated() { "agent-brief" } else { "default" },
             "passed": self.passed,
             "ended": self.ended,
             "checkExitCode": self.check_exit_code,
@@ -357,6 +358,7 @@ impl Run {
             "tokensCached": self.tokens_cached,
             "tokensOut": self.tokens_out,
             "perRound": self.per_round,
+            "turnStarts": self.turn_starts,
             "markers": self.markers,
             "seconds": self.seconds,
             "check": self.check_output,
@@ -578,7 +580,47 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         journal: None,
     };
     measurements::start();
-    let outcome = llm_chat::stream(&turn, vec![LlmMessage::user(task.prompt.clone())], Vec::new());
+    let path = task.dir.join("followups.json");
+    let followups: Vec<String> = if path.exists() {
+        serde_json::from_slice(&std::fs::read(path).unwrap()).expect("followups.json must be an array of prompts")
+    } else {
+        Vec::new()
+    };
+    let mut prompts = followups.into_iter();
+    let mut history = vec![LlmMessage::user(task.prompt.clone())];
+    let mut todos = Vec::new();
+    let mut turn_starts = Vec::new();
+    let mut offset = 0;
+    let outcome = loop {
+        // A fresh stream restarts round numbers at one. Use one timeline for
+        // events, calls, cache markers and the measured request payloads.
+        turn_starts.push(offset + 1);
+        measurements::next_turn(offset);
+        let event_start = events_seen.lock().unwrap().len();
+        let call_start = calls.lock().unwrap().len();
+        let marker_start = markers.records.lock().unwrap().len();
+        let result = llm_chat::stream(&turn, history, todos);
+        let mut last = offset;
+        for e in &mut events_seen.lock().unwrap()[event_start..] {
+            e.round += offset;
+            last = last.max(e.round);
+        }
+        for call in &mut calls.lock().unwrap()[call_start..] {
+            call.round += offset;
+        }
+        for marker in &mut markers.records.lock().unwrap()[marker_start..] {
+            marker.round += offset;
+        }
+        let Some(prompt) = prompts.next() else { break result };
+        let done = match result {
+            Ok(ChatStreamOutcome::Done(done)) if done.limit_reached.is_none() => done,
+            other => break other,
+        };
+        offset = last;
+        history = done.history;
+        history.push(LlmMessage::user(prompt));
+        todos = done.todos;
+    };
     let seconds = started.elapsed().as_secs_f64();
     let data = measurements::finish();
     let survey = match &outcome {
@@ -606,7 +648,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         history.iter().filter(|m| m.content.as_deref().is_some_and(|c| c.starts_with(STUB_PREFIX))).count()
     };
     let pending = match &outcome {
-        Ok(ChatStreamOutcome::PendingApproval(p)) => Some(pending_batch(p.round, &p.calls)),
+        Ok(ChatStreamOutcome::PendingApproval(p)) => Some(pending_batch(offset + p.round, &p.calls)),
         _ => None,
     };
     let file_change_calls = match &outcome {
@@ -716,6 +758,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
     let repeats = calls.iter().filter(|c| !seen.insert((c.tool.clone(), c.args.to_string()))).count();
 
     Run {
+        turn_starts,
         measurements: data.results(&events),
         survey,
         file_change_calls,
@@ -822,16 +865,16 @@ fn run_bench() {
         Some(other) => panic!("unknown AGENT_BENCH_DESCRIPTIONS: {other}"),
     });
     BENCH_TOOLS.set(match var("AGENT_BENCH_TOOLS").as_deref() {
-        None | Some("default") => BenchTools::Default,
-        Some("five") => BenchTools::Five,
-        Some("hybrid") => BenchTools::Hybrid,
-        Some("combined") => BenchTools::Combined,
-        Some("integrated") => BenchTools::Integrated,
-        Some("focused") => BenchTools::Focused,
+        None | Some("default") => ToolProfile::Default,
+        Some("five") => ToolProfile::Five,
+        Some("hybrid") => ToolProfile::Hybrid,
+        Some("combined") => ToolProfile::Combined,
+        Some("integrated") => ToolProfile::Integrated,
+        Some("focused") => ToolProfile::Focused,
         Some(other) => panic!("unknown AGENT_BENCH_TOOLS: {other}"),
     });
     let progress_only = match var("AGENT_BENCH_PROMPT").as_deref() {
-        None => integrated,
+        None => false,
         Some("default") => false,
         Some("progress-only") => true,
         Some(other) => panic!("unknown AGENT_BENCH_PROMPT: {other}"),

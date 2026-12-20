@@ -491,15 +491,15 @@ fn a_pull_request_waits_for_the_user() {
 }
 
 #[test]
-fn focused_edit_uses_existing_approval_and_preserves_the_model_call() {
-    use crate::domain::conversation_mode::{BENCH_TOOLS, BenchTools};
+fn integrated_edit_uses_existing_approval_and_preserves_the_model_call() {
+    use crate::domain::conversation_mode::{BENCH_TOOLS, ToolProfile};
     let mut h = harness("focused-edit", vec![
         asks(vec![wants("e", "fileChange", r#"{"path":"a","edits":[{"old":"old","new":"new"}]}"#)]),
         text("done"),
     ]);
     std::fs::write(h.root.join("a"), "old").unwrap();
     h.approval = asking();
-    BENCH_TOOLS.set(BenchTools::Focused);
+    BENCH_TOOLS.set(ToolProfile::Integrated);
     let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("edit")], vec![])).unwrap();
     let ChatStreamOutcome::PendingApproval(pending) = outcome else { panic!("expected approval") };
     assert_eq!(pending.calls[0].name, "editFile");
@@ -511,5 +511,5 @@ fn focused_edit_uses_existing_approval_and_preserves_the_model_call() {
     assert_eq!(written.name, "fileChange");
     assert_eq!(crate::domain::call_tool::resolved(written).name, "editFile");
     assert_eq!(std::fs::read_to_string(h.root.join("a")).unwrap(), "new");
-    BENCH_TOOLS.set(BenchTools::Default);
+    BENCH_TOOLS.set(ToolProfile::Default);
 }

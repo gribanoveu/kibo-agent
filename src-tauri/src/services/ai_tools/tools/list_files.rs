@@ -90,8 +90,7 @@ pub fn list_files(scope: &ToolScope, args: &ListFilesArgs) -> Result<ToolResult,
     entries.truncate(MAX_ENTRIES);
     // After the cap: at most one stat per entry shown.
     let size_threshold = MAX_READ_BYTES as u64;
-    #[cfg(test)]
-    let size_threshold = if crate::domain::conversation_mode::BenchTools::integrated() && entries.len() <= 32 {
+    let size_threshold = if crate::domain::conversation_mode::ToolProfile::integrated() && entries.len() <= 32 {
         0
     } else {
         size_threshold
@@ -132,8 +131,7 @@ pub fn render_file_tree(entries: &[ToolFileEntry], truncated: bool) -> String {
     }
 
     let mut out = String::from("./\n");
-    #[cfg(test)]
-    if crate::domain::conversation_mode::BenchTools::integrated() && entries.len() > 60 {
+    if crate::domain::conversation_mode::ToolProfile::integrated() && entries.len() > 60 {
         render_compact(&root, "", &mut out);
         if truncated {
             out.push_str("[Listing truncated. Narrow with path or pattern.]\n");
@@ -162,7 +160,6 @@ struct Node {
     size: Option<u64>,
 }
 
-#[cfg(test)]
 fn render_compact(node: &Node, prefix: &str, out: &mut String) {
     for (name, child) in &node.children {
         out.push_str(prefix);
@@ -302,10 +299,10 @@ mod tests {
 
     #[test]
     fn integrated_listing_keeps_nested_paths_and_shows_small_sizes() {
-        use crate::domain::conversation_mode::{BENCH_TOOLS, BenchTools};
+        use crate::domain::conversation_mode::{BENCH_TOOLS, ToolProfile};
         let (scope, root) = fixture("list-integrated");
         write(&root, "src/lib/a.rs", "abc");
-        BENCH_TOOLS.set(BenchTools::Integrated);
+        BENCH_TOOLS.set(ToolProfile::Integrated);
         let (entries, _) = run(&scope, &ListFilesArgs::default());
         let small = render_file_tree(&entries, false);
         for n in 0..65 {
@@ -313,7 +310,7 @@ mod tests {
         }
         let (entries, _) = run(&scope, &ListFilesArgs::default());
         let tree = render_file_tree(&entries, false);
-        BENCH_TOOLS.set(BenchTools::Default);
+        BENCH_TOOLS.set(ToolProfile::Default);
         assert!(small.contains("a.rs  (3 B)"), "{small}");
         assert!(tree.contains("src/\n  lib/\n    a.rs\n"), "{tree}");
         assert!(tree.contains("test64.rs") && tree.contains("pattern"));

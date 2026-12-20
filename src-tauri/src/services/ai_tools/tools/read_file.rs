@@ -215,8 +215,7 @@ fn outline_entries(symbols: &[Symbol]) -> Vec<OutlineEntry> {
 /// source. Charge a conservative allowance for the line numbers and separators.
 fn compact_outline(path: &str, content: &str, budget: usize) -> Option<(Vec<OutlineEntry>, usize)> {
     let threshold = AUTO_OUTLINE_LINES;
-    #[cfg(test)]
-    let threshold = if crate::domain::conversation_mode::BenchTools::integrated() && content.len() >= 12_000 {
+    let threshold = if crate::domain::conversation_mode::ToolProfile::integrated() && content.len() >= 12_000 {
         220
     } else {
         threshold
@@ -770,16 +769,16 @@ mod tests {
 
     #[test]
     fn integrated_outlines_a_byte_heavy_source_but_honors_an_explicit_range() {
-        use crate::domain::conversation_mode::{BENCH_TOOLS, BenchTools};
+        use crate::domain::conversation_mode::{BENCH_TOOLS, ToolProfile};
         let (scope, root) = fixture("read-dense", "short");
         let body = format!("fn target() {{}}\n{}", "// detailed source line with a long explanation for the reader\n".repeat(240));
         std::fs::write(root.join("dense.rs"), &body).unwrap();
         assert!(compact_outline("dense.rs", &body, MAX_READ_BYTES).is_none());
-        BENCH_TOOLS.set(BenchTools::Integrated);
+        BENCH_TOOLS.set(ToolProfile::Integrated);
         let map = read(&scope, &args("dense.rs", None, None)).unwrap();
         let part = read(&scope, &args("dense.rs", Some(1), Some(1))).unwrap();
         let full = read(&scope, &ReadFileArgs { outline: Some(false), ..args("dense.rs", None, None) }).unwrap();
-        BENCH_TOOLS.set(BenchTools::Default);
+        BENCH_TOOLS.set(ToolProfile::Default);
         assert!(matches!(map, ToolResult::FileOutline { .. }));
         assert!(matches!(part, ToolResult::File { content, .. } if content == "fn target() {}\n"));
         assert!(matches!(full, ToolResult::File { content, .. } if content == body));

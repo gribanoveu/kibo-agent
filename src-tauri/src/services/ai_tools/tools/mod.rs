@@ -143,8 +143,7 @@ const DEFINITIONS: &[ToolDefinitionRow] = &[
     (ToolName::ToolSearch, tool_search::definition),
 ];
 
-#[cfg(test)]
-pub(crate) mod bench_descriptions;
+pub(crate) mod compact_descriptions;
 
 /// Every tool the model can be offered. No filtering argument: what a turn
 /// actually offers — by mode or role, web search and features — is a filter
@@ -169,7 +168,9 @@ pub fn definition_of(tool: ToolName) -> Option<LlmToolDefinition> {
 pub(super) fn closed(mut definition: LlmToolDefinition) -> LlmToolDefinition {
     close(&mut definition.parameters);
     #[cfg(test)]
-    bench_descriptions::apply(&mut definition);
+    if compact_descriptions::COMPACT.get() && !crate::domain::conversation_mode::ToolProfile::integrated() {
+        compact_descriptions::apply(&mut definition);
+    }
     definition
 }
 

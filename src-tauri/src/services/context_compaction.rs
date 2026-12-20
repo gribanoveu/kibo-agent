@@ -84,7 +84,6 @@ pub fn request_parts(
     // history and window decide both — or the meter's anchor stops holding
     // (`docs/60-context-usage.md`).
     let tools = tool_definitions_for(ctx.mode, mcp, web, features, history, context_limit);
-    #[cfg(test)]
     let tools = {
         let mut tools = tools;
         crate::services::llm_chat::focused(&mut tools, ctx.mode, !ctx.skills.is_empty());

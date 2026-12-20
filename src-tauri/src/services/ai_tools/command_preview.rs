@@ -4,6 +4,14 @@ use crate::domain::tools::ToolResult;
 use crate::infra::command_output_store;
 use crate::services::ai_tools::model_text;
 
+pub(crate) fn enabled() -> bool {
+    #[cfg(test)]
+    { ENABLED.get() }
+    #[cfg(not(test))]
+    { true }
+}
+
+#[cfg(test)]
 thread_local! {
     pub(crate) static ENABLED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }

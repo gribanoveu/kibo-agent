@@ -14,6 +14,7 @@ thread_local! {
 
 #[derive(Default)]
 pub(super) struct Data {
+    offset: u32,
     last: Option<ChatRequest>,
     // Logical rounds, excluding transport retries and superseded requests.
     rounds: BTreeMap<u32, HashMap<String, (usize, usize)>>,
@@ -21,6 +22,10 @@ pub(super) struct Data {
 
 pub(super) fn start() {
     ACTIVE.set(Some(Data::default()));
+}
+
+pub(super) fn next_turn(offset: u32) {
+    ACTIVE.with_borrow_mut(|slot| slot.as_mut().unwrap().offset = offset);
 }
 
 pub(super) fn finish() -> Data {
@@ -41,7 +46,7 @@ pub(crate) fn record(round: u32, request: &ChatRequest) {
                     ))
                 })
                 .collect();
-            data.rounds.insert(round, sizes);
+            data.rounds.insert(data.offset + round, sizes);
             data.last = Some(request.clone());
         }
     });
@@ -83,7 +88,9 @@ impl Data {
                         continue;
                     };
                     let mut spans = Vec::new();
-                    let raw_bytes = r.result.as_ref().map(|result| crate::services::ai_tools::model_text::for_model(result).len());
+                    let raw_bytes = r.result.as_ref().map(|result| {
+                        crate::services::ai_tools::model_text::for_model(result).len()
+                    });
                     match &r.result {
                         Some(ToolResult::File {
                             content,
@@ -201,4 +208,48 @@ fn sizes_follow_the_results_actually_retained_in_each_request() {
         rows[0]["sentEst"],
         estimate_text_tokens("тест") + estimate_text_tokens("stub")
     );
+}
+
+/// Replay recorded searches on a frozen fixture, without invoking the model
+/// or executing any commands from the trace. Print sizes, never source text.
+#[test]
+#[ignore = "requires a benchmark trace and a matching workspace"]
+fn replay_grep() {
+    use crate::domain::tools::{GrepArgs, ToolScope};
+    use crate::services::ai_tools::{model_text, tools::grep::grep};
+    let root = std::path::PathBuf::from(std::env::var_os("AGENT_BENCH_REPO").unwrap());
+    let scope = ToolScope::new(&root).unwrap();
+    let input = std::fs::read_to_string(std::env::var_os("AGENT_BENCH_TRACE").unwrap()).unwrap();
+    let mut count = 0;
+    for line in input.lines() {
+        let run: Value = serde_json::from_str(line).unwrap();
+        for call in run["trace"].as_array().unwrap() {
+            if call["tool"] != "grep" || call["status"] != "ok" {
+                continue;
+            }
+            let args: GrepArgs = serde_json::from_value(call["args"]["args"].clone()).unwrap();
+            let result = grep(&scope, &args).unwrap();
+            let text = model_text::for_model(&result);
+            let ToolResult::GrepResults {
+                matches,
+                total,
+                total_files,
+                truncated,
+                ..
+            } = result
+            else {
+                panic!()
+            };
+            count += 1;
+            println!(
+                "grep {}",
+                json!({
+                    "round": call["round"], "bytes": text.len(), "shown": matches.len(),
+                    "total": total, "files": total_files, "truncated": truncated,
+                    "reduced": text.contains("[context reduced"),
+                })
+            );
+        }
+    }
+    assert!(count > 0, "no successful grep calls to replay");
 }

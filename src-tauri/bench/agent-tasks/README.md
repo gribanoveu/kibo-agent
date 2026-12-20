@@ -3,6 +3,12 @@
 One directory per task, run by `src/services/agent_bench.rs`:
 
 - `task.md` — the user's message, verbatim.
+- `followups.json` (optional) holds an array of later user messages. Each
+  starts a fresh turn in the same workspace with the previous history and
+  checklist. A pause, cancellation, error or exhausted turn stops the run.
+  The deadline covers the whole dialogue. The hidden check and optional
+  rewind run at the end. `turnStarts` lists the first round of each turn
+  on the shared, one-based timeline. See `retry-dialogue`.
 - `repo/` — the folder the agent opens. Copied fresh for every run.
 - `check.sh` — run afterwards in the copy; exit 0 means the files passed. It and anything
   beside it (hidden tests) stay outside the copy, so the agent never sees them.
@@ -181,21 +187,30 @@ the UI event and the advertised schemas are unchanged. Compare against
 the preview, duplicate suppression or extra notes. A difference from
 `firstBytes` can therefore include those other changes as well.
 
-### Integrated candidate
+### Application profile
 
 `AGENT_BENCH_TOOLS=integrated` selects the combined mutation interface,
 direct exploration, semantic search, memory and next-step buttons. Existing
 availability checks still govern skills, web access, processes and MCP.
 Planning tools are discoverable through toolSearch. This profile defaults to
-the progress-only prompt, compact descriptions and successful stdout previews.
-Explicit `AGENT_BENCH_PROMPT`, `AGENT_BENCH_DESCRIPTIONS` and
-`AGENT_BENCH_OUTPUT` settings take precedence for those defaults. Integrated
-tool-specific descriptions apply independently of the compact setting.
+the short Agent instructions (`agent-brief`), compact descriptions and
+successful stdout previews. The bench can substitute the earlier prompt
+with `AGENT_BENCH_PROMPT=progress-only` or disable command previews with
+`AGENT_BENCH_OUTPUT=default`. The app uses the integrated profile. The bench
+keeps `default` as its legacy control. Both use the current grep implementation.
 
 The profile shows small file sizes for listings up to 32 entries. Above
 60 entries it uses indentation and a filtering hint, preserving all paths
 up to the regular entry limit. Eligible source files over 220 lines and at
 least 12,000 bytes may return a compact outline, in addition to the usual
 500-line rule. Explicit ranges and outline=false still request text.
-The profile is test-only. It does not change chat rewind or enable tools
-that a role or feature gate forbids.
+Existing approval, feature and rewind checks still apply.
+
+### Offline grep replay
+
+Set `AGENT_BENCH_TRACE` to a bench JSONL file and `AGENT_BENCH_REPO` to the
+absolute path of its original fixture. Run
+`cargo test --lib replay_grep -- --ignored --nocapture`. This repeats only
+successful grep queries in trace order, with no model or shell calls. Compare
+the printed sizes to the grep rows in `measurements` for the original run.
+Use a snapshot from before edits, since replay leaves the workspace unchanged.

@@ -1,16 +1,14 @@
-//! Test-only wording for the agent bench. Keep the actual argument types,
+//! Short descriptions for the agent. Keep the actual argument types,
 //! limits and tool implementations identical to the control.
 
 use super::LlmToolDefinition;
 
+#[cfg(test)]
 thread_local! {
     pub(crate) static COMPACT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-pub(super) fn apply(tool: &mut LlmToolDefinition) {
-    if !COMPACT.get() {
-        return;
-    }
+pub(crate) fn apply(tool: &mut LlmToolDefinition) {
     tool.description = match tool.name.as_str() {
         "editFile" => "Change an existing file using exact replacements. Each old string must match exactly once at word boundaries in the current file. Include enough context to disambiguate. All matches use the original text and must not overlap. If any fails, nothing is written. A grep hit, range or prior diff showing the target suffices. No full read required. If the file changed on disk, unique anchors still apply and the result reports the change. Returns a diff.",
         "explore" => "Delegate broad or independent repository research to a read-only helper. Only its findings and file:line references return to this context. Prefer direct tools for a simple lookup. Give a self-contained brief with the question, known facts and expected evidence. Read the relevant code yourself before editing. Group independent calls. With fork=true the helper inherits this conversation, so give just the question. Avoid forks after changes in the same response or with long history. With background=true the answer arrives in a later turn. Continue independent work or finish without polling or restarting. Fork and background are mutually exclusive.",

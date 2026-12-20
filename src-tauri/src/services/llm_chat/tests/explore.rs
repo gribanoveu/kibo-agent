@@ -47,10 +47,10 @@ fn explore_runs_a_helper_turn_and_hands_back_only_its_answer() {
 
 #[test]
 fn hybrid_keeps_the_helpers_reads_out_of_the_main_context() {
-    use crate::domain::conversation_mode::{BENCH_TOOLS, BenchTools};
-    BENCH_TOOLS.set(BenchTools::Hybrid);
+    use crate::domain::conversation_mode::{BENCH_TOOLS, ToolProfile};
+    BENCH_TOOLS.set(ToolProfile::Hybrid);
     check_explore_context();
-    BENCH_TOOLS.set(BenchTools::Default);
+    BENCH_TOOLS.set(ToolProfile::Default);
 }
 
 fn check_explore_context() {

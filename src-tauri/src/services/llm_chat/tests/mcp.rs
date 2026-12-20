@@ -826,7 +826,13 @@ fn a_call_runs_through_the_log_and_its_text_reaches_the_model() {
 
 #[test]
 fn hybrid_keeps_direct_mcp_and_explore_while_searching_deferred_tools() {
-    use crate::domain::conversation_mode::{BENCH_TOOLS, BenchTools};
+    use crate::domain::conversation_mode::ToolProfile;
+    check_deferred_catalog(ToolProfile::Hybrid);
+    check_deferred_catalog(ToolProfile::Integrated);
+}
+
+fn check_deferred_catalog(profile: crate::domain::conversation_mode::ToolProfile) {
+    use crate::domain::conversation_mode::BENCH_TOOLS;
     let script = vec![
         asks(vec![wants("s1", "toolSearch", r#"{"query":"list"}"#)]),
         asks(vec![wants("m1", "callTool", r#"{"name":"mcp__tracker__list","arguments":{}}"#)]),
@@ -834,9 +840,9 @@ fn hybrid_keeps_direct_mcp_and_explore_while_searching_deferred_tools() {
     ];
     let mut h = with_deferred(harness("mcp-hybrid", script));
     h.session.context_limit = Some(200_000);
-    BENCH_TOOLS.set(BenchTools::Hybrid);
+    BENCH_TOOLS.set(profile);
     let result = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![]));
-    BENCH_TOOLS.set(BenchTools::Default);
+    BENCH_TOOLS.set(crate::domain::conversation_mode::ToolProfile::Default);
     result.expect("finishes");
     let requests = h.provider.requests();
     assert_eq!(requests.len(), 3);

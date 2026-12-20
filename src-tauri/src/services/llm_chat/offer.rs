@@ -3,8 +3,12 @@
 use super::*;
 
 #[cfg(test)]
-use crate::domain::conversation_mode::{BENCH_TOOLS, BenchTools};
+use crate::domain::conversation_mode::BENCH_TOOLS;
+use crate::domain::conversation_mode::ToolProfile;
 
+/// Agent always keeps the waiting set behind search, with direct MCP
+/// tools up front. Other modes use the adaptive policy described below.
+///
 /// What this mode advertises. Leaving a tool out of the request is the half
 /// of the gate the model can see; [`preflight_tool_call`] is the half it
 /// cannot, and both are needed — a model that used `writeFile` earlier in a
@@ -111,8 +115,7 @@ pub(crate) fn up_front(
     history: &[LlmMessage],
     context_limit: Option<u32>,
 ) -> bool {
-    #[cfg(test)]
-    if mode == ConversationMode::Agent && (BENCH_TOOLS.get() == BenchTools::Hybrid || BENCH_TOOLS.get().combines_files()) {
+    if mode == ConversationMode::Agent && ToolProfile::current().deferred() {
         // Keep Direct MCP entries. Only the waiting set goes behind search.
         return false;
     }
@@ -191,13 +194,18 @@ pub(crate) fn waiting_tools(mode: ConversationMode, web: bool, features: &Featur
             ToolName::from_wire_name(&definition.name)
                 .is_some_and(|tool| waits(mode, tool) && offered_here(mode, web, features, tool))
         })
+        .map(|mut definition| {
+            if mode == ConversationMode::Agent && ToolProfile::integrated() {
+                crate::services::ai_tools::tools::compact_descriptions::apply(&mut definition);
+            }
+            definition
+        })
         .collect()
 }
 
 fn waits(_mode: ConversationMode, tool: ToolName) -> bool {
-    #[cfg(test)]
-    if _mode == ConversationMode::Agent && (BENCH_TOOLS.get() == BenchTools::Hybrid || BENCH_TOOLS.get().combines_files()) {
-        if matches!(BENCH_TOOLS.get(), BenchTools::Focused | BenchTools::Integrated) && (tool.is_web() || matches!(
+    if _mode == ConversationMode::Agent && ToolProfile::current().deferred() {
+        if ToolProfile::current().focused() && (tool.is_web() || matches!(
             tool, ToolName::SemanticSearch | ToolName::Skill | ToolName::Remember | ToolName::Offer
                 | ToolName::DeepseekSearch | ToolName::DeepseekFetch
         )) {
@@ -231,7 +239,6 @@ pub(super) fn offered(turn: &Turn, history: &[LlmMessage]) -> Vec<LlmToolDefinit
             *definition = crate::services::ai_tools::tools::run_command::definition_without_background();
         }
     }
-    #[cfg(test)]
     if let Place::Folder { mode, .. } = turn.place {
         focused(&mut definitions, mode, !turn.skills.is_empty());
     }
@@ -263,12 +270,12 @@ fn five_tool_bench_limits_both_schemas_and_calls() {
         names
     };
     let normal = names();
-    BENCH_TOOLS.set(BenchTools::Five);
+    BENCH_TOOLS.set(ToolProfile::Five);
     let limited = names();
     for &tool in ToolName::ALL {
         assert_eq!(conversation_mode::offers(mode, tool), limited.iter().any(|name| name == tool.wire_name()));
     }
-    BENCH_TOOLS.set(BenchTools::Default);
+    BENCH_TOOLS.set(ToolProfile::Default);
     assert_eq!(limited, ["editFile", "grep", "readFile", "runCommand", "writeFile"]);
     assert!(normal.len() > limited.len());
     assert_eq!(names(), normal);
@@ -281,10 +288,10 @@ fn hybrid_keeps_explore_and_rewindable_tools_direct() {
     let features = Features::default();
     let definitions = || tool_definitions_for(mode, &mcp, false, &features, &[], Some(200_000));
     let normal = definitions();
-    BENCH_TOOLS.set(BenchTools::Hybrid);
+    BENCH_TOOLS.set(ToolProfile::Hybrid);
     let hybrid = definitions();
     let waiting = waiting_tools(mode, false, &features);
-    BENCH_TOOLS.set(BenchTools::Default);
+    BENCH_TOOLS.set(ToolProfile::Default);
     let names = |tools: &[LlmToolDefinition]| tools.iter().map(|t| t.name.clone()).collect::<std::collections::BTreeSet<_>>();
     let direct = names(&hybrid);
     for name in ["explore", "listFiles", "move", "delete", "editFile", "writeFile", "readFile", "grep", "runCommand", "toolSearch", "callTool"] {
@@ -296,11 +303,10 @@ fn hybrid_keeps_explore_and_rewindable_tools_direct() {
     assert_eq!(names(&normal), reachable);
 }
 
-#[cfg(test)]
 pub(super) fn wrong_file_interface(turn: &Turn, call: &LlmToolCall, target: &LlmToolCall) -> bool {
     use crate::domain::file_change;
     let focused = matches!(turn.place, Place::Folder { mode: ConversationMode::Agent, .. })
-        && BENCH_TOOLS.get().combines_files();
+        && ToolProfile::current().combines_files();
     if call.name == file_change::NAME {
         !focused
     } else {
@@ -308,13 +314,13 @@ pub(super) fn wrong_file_interface(turn: &Turn, call: &LlmToolCall, target: &Llm
     }
 }
 
-#[cfg(test)]
 pub(crate) fn focused(defs: &mut Vec<LlmToolDefinition>, mode: ConversationMode, skills: bool) {
-    if mode != ConversationMode::Agent || !BENCH_TOOLS.get().combines_files() {
+    if mode != ConversationMode::Agent || !ToolProfile::current().combines_files() {
         return;
     }
     crate::domain::file_change::combine(defs);
-    if BENCH_TOOLS.get() == BenchTools::Combined {
+    #[cfg(test)]
+    if BENCH_TOOLS.get() == ToolProfile::Combined {
         // Keep the hybrid wording except for references to the replaced tools.
         for d in defs {
             match d.name.as_str() {
@@ -333,8 +339,11 @@ pub(crate) fn focused(defs: &mut Vec<LlmToolDefinition>, mode: ConversationMode,
     }
     defs.retain(|d| skills || d.name != "skill");
     for d in defs {
-        if BENCH_TOOLS.get() == BenchTools::Integrated && integrated_description(d) {
-            continue;
+        if ToolProfile::integrated() {
+            crate::services::ai_tools::tools::compact_descriptions::apply(d);
+            if integrated_description(d) {
+                continue;
+            }
         }
         d.description = match d.name.as_str() {
             "readFile" => {
@@ -357,7 +366,7 @@ pub(crate) fn focused(defs: &mut Vec<LlmToolDefinition>, mode: ConversationMode,
 
 #[test]
 fn focused_direct_tools_and_conditional_skills() {
-    BENCH_TOOLS.set(BenchTools::Focused);
+    BENCH_TOOLS.set(ToolProfile::Focused);
     let mode = ConversationMode::Agent;
     let mut defs = tool_definitions_for(mode, &McpTools::default(), true, &Features::default(), &[], None);
     focused(&mut defs, mode, true);
@@ -378,12 +387,12 @@ fn focused_direct_tools_and_conditional_skills() {
     let mut offline = tool_definitions_for(mode, &McpTools::default(), false, &Features::default(), &[], None);
     focused(&mut offline, mode, false);
     assert!(!offline.iter().any(|d| matches!(d.name.as_str(), "skill" | "webSearch" | "webFetch")));
-    BENCH_TOOLS.set(BenchTools::Default);
+    BENCH_TOOLS.set(ToolProfile::Default);
 }
 
 #[test]
 fn combined_only_changes_file_tools_and_their_references() {
-    use crate::services::ai_tools::tools::bench_descriptions::COMPACT;
+    use crate::services::ai_tools::tools::compact_descriptions::COMPACT;
     let mode = ConversationMode::Agent;
     let catalog = |variant| {
         BENCH_TOOLS.set(variant);
@@ -392,10 +401,10 @@ fn combined_only_changes_file_tools_and_their_references() {
         defs
     };
     COMPACT.set(true);
-    let hybrid = catalog(BenchTools::Hybrid);
-    let combined = catalog(BenchTools::Combined);
+    let hybrid = catalog(ToolProfile::Hybrid);
+    let combined = catalog(ToolProfile::Combined);
     COMPACT.set(false);
-    BENCH_TOOLS.set(BenchTools::Default);
+    BENCH_TOOLS.set(ToolProfile::Default);
     assert_eq!(combined.len() + 3, hybrid.len());
     assert!(combined.iter().any(|d| d.name == "fileChange"));
     for def in &hybrid {
@@ -410,7 +419,6 @@ fn combined_only_changes_file_tools_and_their_references() {
     }
 }
 
-#[cfg(test)]
 fn integrated_description(d: &mut LlmToolDefinition) -> bool {
     d.description = match d.name.as_str() {
         "fileChange" => r#"Use for workspace changes so chat rewind can undo them. Edit with {"path":"a","edits":[{"old":"before","new":"after"}]}. Each old must match once at word boundaries. Use a current snippet from grep or readFile. Edits use the original text, cannot overlap and apply together. Returns a diff. For other operations set op explicitly. write creates or replaces with content. move renames to newPath. delete removes path (recursive for nonempty folders). Before replacing or deleting an existing text file, read it fully with readFile. One operation per call."#,
@@ -420,7 +428,7 @@ fn integrated_description(d: &mut LlmToolDefinition) -> bool {
             r#"Read workspace text. Prefer narrow ranges after grep, e.g. {"path":"src/a.ts","startLine":20,"endLine":60}. Group independent ranges as separate calls in one response. Use paths for multiple whole files. Large sources can return an outline. Use outline=false to force text. A snippet suffices to edit. Read fully before replacing or deleting. Up to 2000 lines per file and 100 KB per call."#
         }
         "listFiles" => "Explore the workspace tree. Start with depth=2 to see inside top-level folders. Narrow with path or pattern (e.g. src/**/*.ts). Omit depth to search all levels. Git-ignored entries are skipped. Up to 1000 entries.",
-        "grep" => "Find code with line numbers. Use literal=true for exact text, glob for paths, contextLines for surrounding code, filesOnly for one hit per file and maxResults to limit output. Defaults to line-based Rust regex. Git-ignored files are skipped.",
+        "grep" => "Find code with line numbers. Use literal=true for exact text, glob for paths, contextLines for surrounding code, filesOnly for one hit per file and maxResults to limit output. Broad searches favor distinct files and may reduce surrounding lines. Defaults to line-based Rust regex. Git-ignored files are skipped.",
         "semanticSearch" => "Find code by behavior when names are unclear. Returns ranked snippets and ranges for targeted reads. Use the code's language, fts for identifiers and glob for path filtering.",
         _ => return false,
     }.into();
@@ -430,10 +438,10 @@ fn integrated_description(d: &mut LlmToolDefinition) -> bool {
 #[test]
 fn integrated_catalog_guides_rewindable_changes_and_scoped_reads() {
     let mode = ConversationMode::Agent;
-    BENCH_TOOLS.set(BenchTools::Integrated);
+    BENCH_TOOLS.set(ToolProfile::Integrated);
     let mut defs = tool_definitions_for(mode, &McpTools::default(), false, &Features::default(), &[], None);
     focused(&mut defs, mode, false);
-    BENCH_TOOLS.set(BenchTools::Default);
+    BENCH_TOOLS.set(ToolProfile::Default);
     for (name, hint) in [
         ("fileChange", "chat rewind"), ("runCommand", "fileChange"),
         ("readFile", "startLine"), ("listFiles", "pattern"), ("grep", "filesOnly"),

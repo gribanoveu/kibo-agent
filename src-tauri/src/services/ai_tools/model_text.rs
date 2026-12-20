@@ -297,22 +297,7 @@ fn commit_message(message: &Option<String>) -> String {
     message.as_deref().map(|m| format!("Commit message:\n{m}\n\n")).unwrap_or_default()
 }
 
-fn grep(matches: &[GrepMatch], truncated: bool, total: usize, total_files: usize, floor: bool, skipped: &[String]) -> String {
-    let not_searched = if skipped.is_empty() {
-        String::new()
-    } else {
-        let shown: Vec<&str> = skipped.iter().take(5).map(String::as_str).collect();
-        let more = if skipped.len() > shown.len() { format!(" and {} more", skipped.len() - shown.len()) } else { String::new() };
-        format!(
-            "\n\n[not searched: {} {} over 1 MB or not UTF-8 text — {}{more}; use runCommand for them]",
-            skipped.len(),
-            if skipped.len() == 1 { "file" } else { "files" },
-            shown.join(", ")
-        )
-    };
-    if matches.is_empty() {
-        return format!("No matches. Git-ignored paths (build output, dependencies) are not searched — use runCommand to search them.{not_searched}");
-    }
+fn grep_blocks(matches: &[GrepMatch], radius: usize) -> Vec<String> {
     // Files in the order they came, each with its lines by number.
     let mut files: Vec<(&str, BTreeMap<u32, (bool, &str)>)> = Vec::new();
     for m in matches {
@@ -321,11 +306,11 @@ fn grep(matches: &[GrepMatch], truncated: bool, total: usize, total_files: usize
         }
         let Some((_, lines)) = files.last_mut() else { continue };
         let first = m.line.saturating_sub(m.before.len() as u32);
-        for (k, text) in m.before.iter().enumerate() {
+        for (k, text) in m.before.iter().enumerate().skip(m.before.len().saturating_sub(radius)) {
             lines.entry(first + k as u32).or_insert((false, text));
         }
         lines.insert(m.line, (true, &m.text));
-        for (k, text) in m.after.iter().enumerate() {
+        for (k, text) in m.after.iter().take(radius).enumerate() {
             lines.entry(m.line + 1 + k as u32).or_insert((false, text));
         }
     }
@@ -342,6 +327,37 @@ fn grep(matches: &[GrepMatch], truncated: bool, total: usize, total_files: usize
         }
         blocks.push(out);
     }
+    blocks
+}
+
+fn grep(matches: &[GrepMatch], truncated: bool, total: usize, total_files: usize, floor: bool, skipped: &[String]) -> String {
+    let not_searched = if skipped.is_empty() {
+        String::new()
+    } else {
+        let shown: Vec<&str> = skipped.iter().take(5).map(String::as_str).collect();
+        let more = if skipped.len() > shown.len() { format!(" and {} more", skipped.len() - shown.len()) } else { String::new() };
+        format!(
+            "\n\n[not searched: {} {} over 1 MB or not UTF-8 text — {}{more}; use runCommand for them]",
+            skipped.len(),
+            if skipped.len() == 1 { "file" } else { "files" },
+            shown.join(", ")
+        )
+    };
+    if matches.is_empty() {
+        return format!("No matches. Git-ignored paths (build output, dependencies) are not searched — use runCommand to search them.{not_searched}");
+    }
+    // A soft budget for surrounding lines only. Never clip a returned hit.
+    let mut blocks = grep_blocks(matches, usize::MAX);
+    let mut note = "";
+    for radius in [1, 0] {
+        if blocks.iter().map(String::len).sum::<usize>() <= 12_000 {
+            break;
+        }
+        if matches.iter().any(|m| m.before.len().max(m.after.len()) > radius) {
+            blocks = grep_blocks(matches, radius);
+            note = "\n[context reduced — use readFile for surrounding lines]";
+        }
+    }
     let hits = matches.len();
     let files_count = blocks.len();
     let head = if !truncated && total > hits {
@@ -357,10 +373,10 @@ fn grep(matches: &[GrepMatch], truncated: bool, total: usize, total_files: usize
         // Saved before the total was counted.
         format!("At least {hits} matches in {files_count} files:")
     } else {
-        let over = if floor { "more than " } else { "" };
+        let over = if floor { "at least " } else { "" };
         format!("{hits} of {over}{total} matches shown, from {files_count} of {over}{total_files} files:")
     };
-    let mut out = format!("{head}\n{}", blocks.join("\n\n"));
+    let mut out = format!("{head}{note}\n{}", blocks.join("\n\n"));
     if truncated {
         out.push_str("\n\n[more matches not shown — narrow the pattern or the glob, or raise maxResults]");
     }
@@ -745,6 +761,22 @@ mod tests {
     }
 
     #[test]
+    fn broad_grep_keeps_all_hits_while_reducing_context() {
+        let hits: Vec<_> = (1..=100).map(|i| GrepMatch {
+            path: "a.rs".into(),
+            line: i * 10,
+            text: format!("hit {i}"),
+            before: vec!["x".repeat(150); 4],
+            after: vec!["y".repeat(150); 4],
+        }).collect();
+        let text = grep(&hits, false, 100, 1, false, &[]);
+        assert!(text.contains("context reduced"));
+        assert_eq!(text.matches(":hit ").count(), 100);
+        assert!(text.ends_with("1000:hit 100"));
+        assert!(text.len() < 12_000);
+    }
+
+    #[test]
     fn grep_reads_like_rg() {
         let shown = for_model(&ToolResult::GrepResults {
             matches: vec![
@@ -780,7 +812,7 @@ mod tests {
             total_is_floor: true,
             skipped: vec![],
         });
-        assert!(floor.starts_with("1 of more than 10000 matches shown, from 1 of more than 900 files:"), "{floor}");
+        assert!(floor.starts_with("1 of at least 10000 matches shown, from 1 of at least 900 files:"), "{floor}");
         let skipped: Vec<String> = (1..=7).map(|i| format!("f{i}.log")).collect();
         let none = for_model(&ToolResult::GrepResults { matches: vec![], truncated: false, total: 0, total_files: 0, total_is_floor: false, skipped });
         assert!(
