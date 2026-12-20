@@ -89,11 +89,18 @@ pub fn list_files(scope: &ToolScope, args: &ListFilesArgs) -> Result<ToolResult,
     let truncated = entries.len() > MAX_ENTRIES;
     entries.truncate(MAX_ENTRIES);
     // After the cap: at most one stat per entry shown.
+    let size_threshold = MAX_READ_BYTES as u64;
+    #[cfg(test)]
+    let size_threshold = if crate::domain::conversation_mode::BenchTools::integrated() && entries.len() <= 32 {
+        0
+    } else {
+        size_threshold
+    };
     for entry in entries.iter_mut().filter(|e| !e.is_dir) {
         entry.size = std::fs::metadata(scope.root().join(&entry.path))
             .map(|meta| meta.len())
             .ok()
-            .filter(|&len| len > MAX_READ_BYTES as u64);
+            .filter(|&len| len > size_threshold);
     }
 
     Ok(ToolResult::FileList { entries, truncated, stopped_at })
@@ -125,6 +132,15 @@ pub fn render_file_tree(entries: &[ToolFileEntry], truncated: bool) -> String {
     }
 
     let mut out = String::from("./\n");
+    #[cfg(test)]
+    if crate::domain::conversation_mode::BenchTools::integrated() && entries.len() > 60 {
+        render_compact(&root, "", &mut out);
+        if truncated {
+            out.push_str("[Listing truncated. Narrow with path or pattern.]\n");
+        }
+        out.push_str("[Use pattern for names or paths, e.g. src/**/*.ts, or depth=2 for a shallow tree.]\n");
+        return out;
+    }
     render_children(&root, "", &mut out);
     if truncated {
         out.push_str(&format!(
@@ -144,6 +160,23 @@ struct Node {
     children: std::collections::BTreeMap<String, Node>,
     is_file: bool,
     size: Option<u64>,
+}
+
+#[cfg(test)]
+fn render_compact(node: &Node, prefix: &str, out: &mut String) {
+    for (name, child) in &node.children {
+        out.push_str(prefix);
+        out.push_str(name);
+        if !child.is_file {
+            out.push_str("/\n");
+            render_compact(child, &format!("{prefix}  "), out);
+        } else {
+            if let Some(size) = child.size {
+                out.push_str(&format!(" ({})", human_size(size)));
+            }
+            out.push('\n');
+        }
+    }
 }
 
 fn render_children(node: &Node, prefix: &str, out: &mut String) {
@@ -171,7 +204,8 @@ fn render_children(node: &Node, prefix: &str, out: &mut String) {
 /// `340 KB`, `52.1 MB` — a size to decide by, not to account with.
 fn human_size(bytes: u64) -> String {
     match bytes {
-        0..1_000_000 => format!("{} KB", bytes / 1000),
+        0..1_000 => format!("{bytes} B"),
+        1_000..1_000_000 => format!("{} KB", bytes / 1000),
         1_000_000..1_000_000_000 => format!("{:.1} MB", bytes as f64 / 1e6),
         _ => format!("{:.1} GB", bytes as f64 / 1e9),
     }
@@ -181,7 +215,7 @@ fn human_size(bytes: u64) -> String {
 pub(super) fn definition() -> LlmToolDefinition {
     LlmToolDefinition {
         name: "listFiles".to_string(),
-        description: "List the files and directories under a path, as a tree. Ignored files (.gitignore, and .git itself) are never listed. Use it to learn a project's shape before reading; use grep when you already know what to look for. A file larger than one readFile returns (100 KB) shows its size — grep it, or read a range. At most 1000 entries; the result says when it was cut."
+        description: "List a workspace tree. Use depth=2 to see inside first-level folders, or pattern with a glob such as src/**/*.rs to find specific files. Ignored files (.gitignore, and .git itself) are never listed. Use it to learn a project's shape before reading; use grep when you already know what to look for. A file larger than one readFile returns (100 KB) shows its size — grep it, or read a range. At most 1000 entries; the result says when it was cut."
             .to_string(),
         parameters: serde_json::json!({
             "type": "object",
@@ -264,6 +298,26 @@ mod tests {
         assert!(tree.contains("app.log  (150 KB)\n"), "{tree}");
         assert!(tree.contains("fits.log\n"), "{tree}");
         assert_eq!((human_size(52_100_000), human_size(3_200_000_000)), ("52.1 MB".into(), "3.2 GB".into()));
+    }
+
+    #[test]
+    fn integrated_listing_keeps_nested_paths_and_shows_small_sizes() {
+        use crate::domain::conversation_mode::{BENCH_TOOLS, BenchTools};
+        let (scope, root) = fixture("list-integrated");
+        write(&root, "src/lib/a.rs", "abc");
+        BENCH_TOOLS.set(BenchTools::Integrated);
+        let (entries, _) = run(&scope, &ListFilesArgs::default());
+        let small = render_file_tree(&entries, false);
+        for n in 0..65 {
+            write(&root, &format!("src/lib/test{n}.rs"), "example");
+        }
+        let (entries, _) = run(&scope, &ListFilesArgs::default());
+        let tree = render_file_tree(&entries, false);
+        BENCH_TOOLS.set(BenchTools::Default);
+        assert!(small.contains("a.rs  (3 B)"), "{small}");
+        assert!(tree.contains("src/\n  lib/\n    a.rs\n"), "{tree}");
+        assert!(tree.contains("test64.rs") && tree.contains("pattern"));
+        assert!(tree.len() < render_file_tree(&entries, false).len());
     }
 
     #[test]

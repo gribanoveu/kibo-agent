@@ -23,14 +23,6 @@ pub(super) fn apply(tool: &mut LlmToolDefinition) {
             );
             return;
         }
-        "runCommand" => {
-            tool.description = tool.description.replacen(
-                "Run a shell command in the workspace — build, test, lint, inspect.",
-                "Run a shell command to build, test, lint or inspect. Shell writes bypass chat rewind. For authorized workspace changes prefer available file tools (editFile, writeFile, move, delete).",
-                1,
-            );
-            return;
-        }
         _ => return,
     }.to_owned();
 }

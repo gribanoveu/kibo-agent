@@ -197,7 +197,7 @@ pub(crate) fn waiting_tools(mode: ConversationMode, web: bool, features: &Featur
 fn waits(_mode: ConversationMode, tool: ToolName) -> bool {
     #[cfg(test)]
     if _mode == ConversationMode::Agent && (BENCH_TOOLS.get() == BenchTools::Hybrid || BENCH_TOOLS.get().combines_files()) {
-        if BENCH_TOOLS.get() == BenchTools::Focused && (tool.is_web() || matches!(
+        if matches!(BENCH_TOOLS.get(), BenchTools::Focused | BenchTools::Integrated) && (tool.is_web() || matches!(
             tool, ToolName::SemanticSearch | ToolName::Skill | ToolName::Remember | ToolName::Offer
                 | ToolName::DeepseekSearch | ToolName::DeepseekFetch
         )) {
@@ -318,7 +318,7 @@ pub(crate) fn focused(defs: &mut Vec<LlmToolDefinition>, mode: ConversationMode,
         // Keep the hybrid wording except for references to the replaced tools.
         for d in defs {
             match d.name.as_str() {
-                "runCommand" => d.description = d.description.replace("(editFile, writeFile, move, delete)", "(fileChange)"),
+                "runCommand" => d.description = d.description.replace("the available file tools", "fileChange"),
                 "readFile" => {
                     d.description = d.description.replace("writeFile and delete", "fileChange write and delete");
                     let end = &mut d.parameters["properties"]["endLine"]["description"];
@@ -333,6 +333,9 @@ pub(crate) fn focused(defs: &mut Vec<LlmToolDefinition>, mode: ConversationMode,
     }
     defs.retain(|d| skills || d.name != "skill");
     for d in defs {
+        if BENCH_TOOLS.get() == BenchTools::Integrated && integrated_description(d) {
+            continue;
+        }
         d.description = match d.name.as_str() {
             "readFile" => {
                 d.parameters["properties"]["endLine"]["description"] = serde_json::json!("Last line inclusive, 1-based. Omit for the rest.");
@@ -405,4 +408,38 @@ fn combined_only_changes_file_tools_and_their_references() {
             assert!(combined.contains(def), "{}", def.name);
         }
     }
+}
+
+#[cfg(test)]
+fn integrated_description(d: &mut LlmToolDefinition) -> bool {
+    d.description = match d.name.as_str() {
+        "fileChange" => r#"Use for workspace changes so chat rewind can undo them. Edit with {"path":"a","edits":[{"old":"before","new":"after"}]}. Each old must match once at word boundaries. Use a current snippet from grep or readFile. Edits use the original text, cannot overlap and apply together. Returns a diff. For other operations set op explicitly. write creates or replaces with content. move renames to newPath. delete removes path (recursive for nonempty folders). Before replacing or deleting an existing text file, read it fully with readFile. One operation per call."#,
+        "runCommand" => "Build, test or inspect in a fresh noninteractive shell. Use cwd and && for dependent commands. For workspace changes use fileChange, including for changes you could script. Shell writes bypass chat rewind. Check exit status. Long output shows a preview and a full log path when available.",
+        "readFile" => {
+            d.parameters["properties"]["endLine"]["description"] = serde_json::json!("Last line inclusive. Omit for the rest.");
+            r#"Read workspace text. Prefer narrow ranges after grep, e.g. {"path":"src/a.ts","startLine":20,"endLine":60}. Group independent ranges as separate calls in one response. Use paths for multiple whole files. Large sources can return an outline. Use outline=false to force text. A snippet suffices to edit. Read fully before replacing or deleting. Up to 2000 lines per file and 100 KB per call."#
+        }
+        "listFiles" => "Explore the workspace tree. Start with depth=2 to see inside top-level folders. Narrow with path or pattern (e.g. src/**/*.ts). Omit depth to search all levels. Git-ignored entries are skipped. Up to 1000 entries.",
+        "grep" => "Find code with line numbers. Use literal=true for exact text, glob for paths, contextLines for surrounding code, filesOnly for one hit per file and maxResults to limit output. Defaults to line-based Rust regex. Git-ignored files are skipped.",
+        "semanticSearch" => "Find code by behavior when names are unclear. Returns ranked snippets and ranges for targeted reads. Use the code's language, fts for identifiers and glob for path filtering.",
+        _ => return false,
+    }.into();
+    true
+}
+
+#[test]
+fn integrated_catalog_guides_rewindable_changes_and_scoped_reads() {
+    let mode = ConversationMode::Agent;
+    BENCH_TOOLS.set(BenchTools::Integrated);
+    let mut defs = tool_definitions_for(mode, &McpTools::default(), false, &Features::default(), &[], None);
+    focused(&mut defs, mode, false);
+    BENCH_TOOLS.set(BenchTools::Default);
+    for (name, hint) in [
+        ("fileChange", "chat rewind"), ("runCommand", "fileChange"),
+        ("readFile", "startLine"), ("listFiles", "pattern"), ("grep", "filesOnly"),
+        ("semanticSearch", "glob"), ("offer", "button"), ("remember", "fact"),
+    ] {
+        assert!(defs.iter().any(|d| d.name == name && d.description.contains(hint)), "{name}");
+    }
+    assert!(!defs.iter().any(|d| matches!(d.name.as_str(), "skill" | "webSearch" | "editFile" | "writeFile")));
 }

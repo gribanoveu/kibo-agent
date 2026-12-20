@@ -808,13 +808,16 @@ fn agent_bench() {
 }
 
 fn run_bench() {
+    let integrated = var("AGENT_BENCH_TOOLS").as_deref() == Some("integrated");
     preview::ENABLED.set(match var("AGENT_BENCH_OUTPUT").as_deref() {
-        None | Some("default") => false,
+        None => integrated,
+        Some("default") => false,
         Some("preview") => true,
         Some(other) => panic!("unknown AGENT_BENCH_OUTPUT: {other}"),
     });
     COMPACT.set(match var("AGENT_BENCH_DESCRIPTIONS").as_deref() {
-        None | Some("default") => false,
+        None => integrated,
+        Some("default") => false,
         Some("compact") => true,
         Some(other) => panic!("unknown AGENT_BENCH_DESCRIPTIONS: {other}"),
     });
@@ -823,11 +826,13 @@ fn run_bench() {
         Some("five") => BenchTools::Five,
         Some("hybrid") => BenchTools::Hybrid,
         Some("combined") => BenchTools::Combined,
+        Some("integrated") => BenchTools::Integrated,
         Some("focused") => BenchTools::Focused,
         Some(other) => panic!("unknown AGENT_BENCH_TOOLS: {other}"),
     });
     let progress_only = match var("AGENT_BENCH_PROMPT").as_deref() {
-        None | Some("default") => false,
+        None => integrated,
+        Some("default") => false,
         Some("progress-only") => true,
         Some(other) => panic!("unknown AGENT_BENCH_PROMPT: {other}"),
     };

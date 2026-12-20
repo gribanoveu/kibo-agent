@@ -214,7 +214,14 @@ fn outline_entries(symbols: &[Symbol]) -> Vec<OutlineEntry> {
 /// Only substitute a useful map. Dense declarations can cost as much as the
 /// source. Charge a conservative allowance for the line numbers and separators.
 fn compact_outline(path: &str, content: &str, budget: usize) -> Option<(Vec<OutlineEntry>, usize)> {
-    if content.len() > AUTO_OUTLINE_MAX_BYTES || content.lines().nth(AUTO_OUTLINE_LINES).is_none() {
+    let threshold = AUTO_OUTLINE_LINES;
+    #[cfg(test)]
+    let threshold = if crate::domain::conversation_mode::BenchTools::integrated() && content.len() >= 12_000 {
+        220
+    } else {
+        threshold
+    };
+    if content.len() > AUTO_OUTLINE_MAX_BYTES || content.lines().nth(threshold).is_none() {
         return None;
     }
     let language = detect_language(path);
@@ -317,7 +324,7 @@ fn slice_lines(content: &str, start_line: Option<u32>, end_line: Option<u32>, ma
 pub(super) fn definition() -> LlmToolDefinition {
     LlmToolDefinition {
         name: "readFile".to_string(),
-        description: "Read a file by its path relative to the workspace root, optionally restricted to a line range, or ask for its outline instead. Use paths for several files. Source files over 500 lines may return a compact outline unless you specify a range or outline=false. Paths returned by grep and listFiles are already rooted correctly — pass them back unchanged. A range outside the file is cut to fit. Reading is also what unlocks writing: writeFile and delete refuse a file this conversation has not read in full, and an outline does not count. One call returns at most 2000 lines or 100 KB, shared by all of `paths`; a longer file stops there, and the result says so. A log or data file (.log, .csv, .tsv, .jsonl, .ndjson) over 20 KB read without a range stops after 50 lines — enough to see its format; search the rest with the grep tool. A git-ignored file is read like any other when named; a file that is not UTF-8 text — binary, or another encoding such as cp1251 — is refused: convert it with runCommand (iconv)."
+        description: "Read workspace text. For a known location use path, startLine and endLine (inclusive). Group independent range calls in one response. Use paths for several whole files. Source files over 500 lines may return a compact outline unless you specify a range or outline=false. Paths returned by grep and listFiles are already rooted correctly — pass them back unchanged. A range outside the file is cut to fit. Reading is also what unlocks writing: writeFile and delete refuse a file this conversation has not read in full, and an outline does not count. One call returns at most 2000 lines or 100 KB, shared by all of `paths`; a longer file stops there, and the result says so. A log or data file (.log, .csv, .tsv, .jsonl, .ndjson) over 20 KB read without a range stops after 50 lines — enough to see its format; search the rest with the grep tool. A git-ignored file is read like any other when named; a file that is not UTF-8 text — binary, or another encoding such as cp1251 — is refused: convert it with runCommand (iconv)."
             .to_string(),
         parameters: serde_json::json!({
             "type": "object",
@@ -759,6 +766,23 @@ mod tests {
     /// Enough blank lines that an outline is an outline, not a read.
     fn padding() -> String {
         "\n".repeat(OUTLINE_MIN_LINES)
+    }
+
+    #[test]
+    fn integrated_outlines_a_byte_heavy_source_but_honors_an_explicit_range() {
+        use crate::domain::conversation_mode::{BENCH_TOOLS, BenchTools};
+        let (scope, root) = fixture("read-dense", "short");
+        let body = format!("fn target() {{}}\n{}", "// detailed source line with a long explanation for the reader\n".repeat(240));
+        std::fs::write(root.join("dense.rs"), &body).unwrap();
+        assert!(compact_outline("dense.rs", &body, MAX_READ_BYTES).is_none());
+        BENCH_TOOLS.set(BenchTools::Integrated);
+        let map = read(&scope, &args("dense.rs", None, None)).unwrap();
+        let part = read(&scope, &args("dense.rs", Some(1), Some(1))).unwrap();
+        let full = read(&scope, &ReadFileArgs { outline: Some(false), ..args("dense.rs", None, None) }).unwrap();
+        BENCH_TOOLS.set(BenchTools::Default);
+        assert!(matches!(map, ToolResult::FileOutline { .. }));
+        assert!(matches!(part, ToolResult::File { content, .. } if content == "fn target() {}\n"));
+        assert!(matches!(full, ToolResult::File { content, .. } if content == body));
     }
 
     #[test]

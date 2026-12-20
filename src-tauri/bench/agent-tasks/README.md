@@ -180,3 +180,22 @@ the UI event and the advertised schemas are unchanged. Compare against
 `rawBytes` is the standard rendered size of a successful tool result before
 the preview, duplicate suppression or extra notes. A difference from
 `firstBytes` can therefore include those other changes as well.
+
+### Integrated candidate
+
+`AGENT_BENCH_TOOLS=integrated` selects the combined mutation interface,
+direct exploration, semantic search, memory and next-step buttons. Existing
+availability checks still govern skills, web access, processes and MCP.
+Planning tools are discoverable through toolSearch. This profile defaults to
+the progress-only prompt, compact descriptions and successful stdout previews.
+Explicit `AGENT_BENCH_PROMPT`, `AGENT_BENCH_DESCRIPTIONS` and
+`AGENT_BENCH_OUTPUT` settings take precedence for those defaults. Integrated
+tool-specific descriptions apply independently of the compact setting.
+
+The profile shows small file sizes for listings up to 32 entries. Above
+60 entries it uses indentation and a filtering hint, preserving all paths
+up to the regular entry limit. Eligible source files over 220 lines and at
+least 12,000 bytes may return a compact outline, in addition to the usual
+500-line rule. Explicit ranges and outline=false still request text.
+The profile is test-only. It does not change chat rewind or enable tools
+that a role or feature gate forbids.

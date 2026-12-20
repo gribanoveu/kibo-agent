@@ -299,18 +299,23 @@ fn ascii(c: char) -> char {
     }
 }
 
-/// The lines around the one of `content` most like the anchor's first
-/// non-blank one: the one sharing the most words with it — at least half, or
+/// The lines around the one of `content` most like the anchor's most
+/// informative opening line: the one sharing the most words with it — at least half, or
 /// it is a guess worth less than no hint. Two lines either side of it, with
 /// the number of the first, so the retry copies them rather than guessing
 /// again — one line rarely shows what the anchor got wrong.
-// ponytail: the anchor's first line only; one that starts `}` finds nothing.
 fn closest_lines(content: &str, old: &str) -> Option<(u32, Vec<String>)> {
-    let first = old.lines().map(str::trim).find(|line| !line.is_empty())?;
     let words = |text: &str| -> std::collections::HashSet<String> {
         text.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|w| !w.is_empty()).map(str::to_string).collect()
     };
-    let wanted = words(first);
+    // A closing brace or a short control keyword makes a poor anchor.
+    // Keep the first line on ties. The hint never participates in matching.
+    let wanted = old.lines().take(6).map(words).reduce(|best, next| {
+        if next.len() > best.len() { next } else { best }
+    })?;
+    if wanted.is_empty() {
+        return None;
+    }
     let lines: Vec<&str> = content.lines().collect();
     let (index, score) = lines
         .iter()
@@ -349,7 +354,7 @@ fn split_word(content: &str, start: usize, end: usize) -> Option<String> {
 pub(super) fn definition() -> LlmToolDefinition {
     LlmToolDefinition {
         name: "editFile".to_string(),
-        description: "Replace exact passages in an existing file. The preferred way to change code: it touches only what you name. Each edit's `old` must appear **exactly once** in the file as it is now — include the surrounding lines needed to make it unique: one that matches twice takes the line above or below it — and must start and end at a word boundary: to change part of a name, anchor on the whole name. If any anchor is missing, ambiguous or overlaps another edit, the whole call is refused and nothing is written, so a failed edit never leaves the file half-changed. All edits are matched against the file's original content, so one edit's replacement can never become another's anchor. The file must already exist. It needs no readFile first: an anchor seen in a grep result is enough, since it has to match exactly. If the file changed on disk since you read it, the anchors are matched against the text as it is now: all of them still unique, the edit goes in and the result says the file had changed; one that is gone or no longer unique refuses the call. Your own edits and writes do not count as a change, so a second editFile needs no new read. Returns the line diff of what changed — no need to read the file back to check."
+        description: "Replace exact passages in an existing file with change tracking for chat rewind. The preferred way to change code: it touches only what you name. Each edit's `old` must appear **exactly once** in the file as it is now — include the surrounding lines needed to make it unique: one that matches twice takes the line above or below it — and must start and end at a word boundary: to change part of a name, anchor on the whole name. If any anchor is missing, ambiguous or overlaps another edit, the whole call is refused and nothing is written, so a failed edit never leaves the file half-changed. All edits are matched against the file's original content, so one edit's replacement can never become another's anchor. The file must already exist. It needs no readFile first: an anchor seen in a grep result is enough, since it has to match exactly. If the file changed on disk since you read it, the anchors are matched against the text as it is now: all of them still unique, the edit goes in and the result says the file had changed; one that is gone or no longer unique refuses the call. Your own edits and writes do not count as a change, so a second editFile needs no new read. Returns the line diff of what changed — no need to read the file back to check."
             .to_string(),
         parameters: serde_json::json!({
             "type": "object",
@@ -483,6 +488,13 @@ mod tests {
             .expect("both anchors are unique in the original");
 
         assert_eq!(on_disk(&root), "B\nC\n");
+    }
+
+    #[test]
+    fn a_missing_anchor_starting_with_a_brace_still_gives_a_hint() {
+        let body = "fn one() {}\nfn two() {}\nfn three() {}\n}\n    let amount = cost * qty;\n";
+        let err = apply_edits(body, &[FileEdit { old: "}\n  let amount = price * qty;".into(), new: "oops".into() }]).unwrap_err();
+        assert!(err.to_string().contains("5 |     let amount = cost * qty;"), "{err}");
     }
 
     #[test]

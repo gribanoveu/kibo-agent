@@ -128,13 +128,18 @@ pub(crate) enum BenchTools {
     Five,
     Hybrid,
     Combined,
+    Integrated,
     Focused,
 }
 
 #[cfg(test)]
 impl BenchTools {
+    pub fn integrated() -> bool {
+        BENCH_TOOLS.get() == Self::Integrated
+    }
+
     pub fn combines_files(self) -> bool {
-        matches!(self, Self::Combined | Self::Focused)
+        matches!(self, Self::Combined | Self::Focused | Self::Integrated)
     }
 }
 

@@ -446,7 +446,11 @@ pub(super) fn side_by_side(
             let running: Vec<_> = batch
                 .iter()
                 .map(|(call, parsed, started)| {
+                    #[cfg(test)]
+                    let profile = crate::domain::conversation_mode::BENCH_TOOLS.get();
                     scope.spawn(move || {
+                        #[cfg(test)]
+                        crate::domain::conversation_mode::BENCH_TOOLS.set(profile);
                         // The todo list is not touched by a read; the round's
                         // own stays with the loop.
                         let mut reads = ReadFiles::default();
