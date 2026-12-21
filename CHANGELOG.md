@@ -3,7 +3,7 @@
 ## Unreleased
 
 - 2026-12-21 The new-chat + moved from the tab strip to the title bar in both Agent and Chat modes; the leading buttons read panel switch, history, new chat.
-- 2026-12-21 The open project in the projects rail gets a + beside its menu that starts a new chat in it.
+- 2026-12-21 Every open project in the projects rail gets a + beside its menu that starts a new chat in it.
 - 2026-12-21 Chat history and the sidebar's width switch sit in the title bar beside the traffic lights; the History row is gone from the sidebar.
 - 2026-12-20 Agent uses a smaller tool catalog, groups file changes under fileChange and gives progress updates. Broad grep results show more distinct files and trim surrounding context before matching lines.
 - 2026-12-20 Improve suggestions for failed edits that start with punctuation and guide the agent toward file changes that chat rewind can undo.

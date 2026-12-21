@@ -61,12 +61,10 @@ export function ProjectRail({ projects, activeFolder, activeChat, activity, onSe
               <span className="project-name">{name}</span>
               {status && <span className={`project-signal ${status}`} role="img" aria-label={hint} />}
             </button>
-            {current && (
-              <button type="button" className="project-new" title={t("ui.shell.new_chat_in", { folder: name })}
-                aria-label={t("ui.shell.new_chat_in", { folder: name })} onClick={() => onNew(path)}>
-                <Plus size={14} />
-              </button>
-            )}
+            <button type="button" className="project-new" title={t("ui.shell.new_chat_in", { folder: name })}
+              aria-label={t("ui.shell.new_chat_in", { folder: name })} onClick={() => onNew(path)}>
+              <Plus size={14} />
+            </button>
             {onClose && (
               <ProjectMenu
                 projectName={name}

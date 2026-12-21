@@ -124,7 +124,7 @@
   flex: 1;
   min-width: 0;
 }
-/* The open project's "+": a new chat in it, beside the menu. */
+/* A project's "+": a new chat in it, beside the menu. */
 .project-new {
   flex: none;
   display: inline-flex;
