@@ -899,13 +899,17 @@ textarea,
 .settings-pane,
 /* A Kafka record's sheet: its key, its time and its value are what the user
    came to read and copy. */
-.kafka-record {
+.kafka-record,
+/* A Mongo document's fields: its keys, values and types are what the user came
+   to read and copy. */
+.mongo-document {
   -webkit-user-select: text;
   user-select: text;
 }
 /* A control's own label still does not highlight under a stray drag. */
 .settings-pane button,
-.kafka-record button {
+.kafka-record button,
+.mongo-document button {
   -webkit-user-select: none;
   user-select: none;
 }
