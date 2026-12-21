@@ -3067,7 +3067,7 @@
   "ui.tour.done": "Done",
   "ui.tour.folder.body": "Agent works in a folder. This is where you pick which: this chat's folder — its files, its branch, its changes.",
   "ui.tour.folder.title": "The folder",
-  "ui.tour.history.body": "Find a conversation by title or browse chats by project. Closing a tab keeps the conversation in your history.",
+  "ui.tour.history.body": "Find a conversation by title or browse chats by project. Pressing the open project again opens its history too. Closing a tab keeps the conversation in your history.",
   "ui.tour.history.title": "Chat history",
   "ui.tour.ide.body": "The mode switches on a layout of its own, one more familiar for working with a file tree, and reads code in more detail — good for making a review.",
   "ui.tour.ide.title": "The IDE layout",
