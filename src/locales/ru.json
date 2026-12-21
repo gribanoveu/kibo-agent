@@ -2081,6 +2081,7 @@
   "ui.mongo.history": "История",
   "ui.mongo.history.empty": "Запросов ещё не было",
   "ui.mongo.history.heading": "Запросы по этой коллекции",
+  "ui.mongo.id.regenerate": "Сгенерировать новый _id",
   "ui.mongo.indexes.count": "{count} индексов",
   "ui.mongo.indexes.count_few": "{count} индекса",
   "ui.mongo.indexes.count_many": "{count} индексов",

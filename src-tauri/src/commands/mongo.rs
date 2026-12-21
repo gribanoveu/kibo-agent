@@ -101,9 +101,9 @@ pub async fn mongo_aggregate(target: Target, pipeline: String, writes: bool, cli
 }
 
 #[tauri::command]
-pub async fn mongo_insert(target: Target, text: String, clients: Clients<'_>) -> Result<Inserted, UiError> {
+pub async fn mongo_insert(target: Target, text: String, id: Option<String>, clients: Clients<'_>) -> Result<Inserted, UiError> {
     let clients = clients.inner().clone();
-    blocking(move || mongo::insert(&clients, &target, &text)).await
+    blocking(move || mongo::insert(&clients, &target, &text, id.as_deref())).await
 }
 
 #[tauri::command]

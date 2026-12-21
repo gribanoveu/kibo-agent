@@ -2053,6 +2053,7 @@
   "ui.mongo.history": "History",
   "ui.mongo.history.empty": "No queries run yet",
   "ui.mongo.history.heading": "Queries run in this collection",
+  "ui.mongo.id.regenerate": "Regenerate _id",
   "ui.mongo.indexes.count": "{count} indexes",
   "ui.mongo.indexes.count_few": "{count} indexes",
   "ui.mongo.indexes.count_many": "{count} indexes",

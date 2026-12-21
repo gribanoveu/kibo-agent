@@ -724,6 +724,11 @@ impl Shape {
     }
 }
 
+/// An ObjectId as the driver reads it, from its 24 hex digits; `None` for anything else.
+pub fn object_id(hex: &str) -> Option<Value> {
+    (hex.len() == 24 && hex.chars().all(|c| c.is_ascii_hexdigit())).then(|| serde_json::json!({ "$oid": hex.to_ascii_lowercase() }))
+}
+
 /// A filter, a projection, a sort, an index's keys: one document. Nothing
 /// typed is the empty one.
 pub fn parse_document(text: &str, shape: Shape) -> Result<Map<String, Value>, MongoError> {
@@ -1171,13 +1176,7 @@ impl Parser {
             _ => Err(ParseKind::CallWantsWhole { name: name.to_string() }),
         };
         match name {
-            "ObjectId" => {
-                let hex = one_string("24 hex digits")?;
-                if hex.len() != 24 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-                    return Err(ParseKind::ObjectIdHex.into());
-                }
-                Ok(serde_json::json!({ "$oid": hex.to_ascii_lowercase() }))
-            }
+            "ObjectId" => Ok(object_id(&one_string("24 hex digits")?).ok_or(ParseKind::ObjectIdHex)?),
             "ISODate" | "Date" => match args.as_slice() {
                 [Value::String(s)] => Ok(serde_json::json!({ "$date": { "$numberLong": iso_millis(s)?.to_string() } })),
                 [Value::Number(n)] => n
