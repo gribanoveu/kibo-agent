@@ -60,6 +60,19 @@ at the top of `services/agent_bench.rs`:
 cd src-tauri && AGENT_BENCH_API_KEY=… AGENT_BENCH_MODEL=… AGENT_BENCH_RUNS=3 cargo test --release agent_bench -- --ignored --nocapture
 ```
 
+The same tasks run against the AlfaGen Harness — `@deepseek-ai/dsh`, bundled in the
+installed app — when its run is to be set beside the app's own: the same fixture
+(`repo/`, `task.md`, `check.sh`), the same `AGENT_BENCH_TASKS` / `_RUNS` / `_TIMEOUT_SECS`,
+and its own JSONL of the same fields. Two tasks are left out, whose check reads what only
+the app's loop produces (`$PLAN` from `writePlan`, `$MCP_CALLS` from the MCP stub). The
+provider and model are the headless profile's (`DEEPSEEK_API_KEY` from the environment —
+headless ignores keys saved in the GUI); `--self-check` runs the runner against a fake
+dsh with no model:
+
+```bash
+DEEPSEEK_API_KEY=… AGENT_BENCH_RUNS=3 python3 scripts/alfagen-bench.py
+```
+
 A background helper has a live test too: asked for something it need not act on at once, a
 real model leaves it to a background `explore` and ends its turn; the helper answers; the
 app wakes the agent, which goes on with the answer. Nobody takes the offer, as when no
