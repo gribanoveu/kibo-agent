@@ -85,6 +85,7 @@ const TOOL_ICON: Record<string, typeof FileText> = {
   List: FolderTree,
   Write: Pencil,
   Edit: Pencil,
+  Change: Pencil,
   Delete: Trash2,
   Mkdir: FolderTree,
   Move: FolderTree,

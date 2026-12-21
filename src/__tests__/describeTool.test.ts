@@ -876,6 +876,28 @@ describe("a run of calls in one line", () => {
       "Jira · search ×2",
     );
   });
+
+  /// `fileChange` is what the Agent sees while the model writes the call;
+  /// the backend unfolds it into editFile/writeFile/delete/move before it runs,
+  /// so one neutral line is enough here, whatever operation it carries.
+  test("a fileChange reads as one line — editing the path", () => {
+    const edit = tool({
+      name: "fileChange",
+      arguments: '{"path":"src/a.ts","edits":[{"old":"a","new":"b"}]}',
+      result: { result: "fileEdited", path: "src/a.ts", diff: { linesAdded: 2, linesRemoved: 1, unifiedDiff: "-a\n+b" } },
+    });
+    expect(describeTool(edit)).toMatchObject({ name: "Change", arg: "src/a.ts", meta: "+2 -1", detail: "-a\n+b", diff: true });
+    expect(describeActive(edit)).toBe("Editing src/a.ts");
+
+    const move = tool({ name: "fileChange", arguments: '{"path":"a.ts","op":"move","newPath":"b.ts"}', result: { result: "moved", from: "a.ts", to: "b.ts" } });
+    expect(describeTool(move)).toMatchObject({ name: "Change", arg: "a.ts → b.ts", meta: undefined, detail: "" });
+    expect(describeActive(move)).toBe("Editing a.ts → b.ts");
+
+    // Half-written arguments draw the same neutral line, with no op parsing.
+    const streaming = describeTool(tool({ name: "fileChange", arguments: '{"op":"write","path":"a.t', status: "running" }));
+    expect(streaming).toMatchObject({ name: "Change", arg: "" });
+    expect(describeRun([edit, edit])).toBe("Changed 2 files");
+  });
 });
 
 describe("a call under way, in words", () => {
