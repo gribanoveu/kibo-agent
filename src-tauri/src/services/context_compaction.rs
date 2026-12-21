@@ -84,6 +84,11 @@ pub fn request_parts(
     // history and window decide both — or the meter's anchor stops holding
     // (`docs/60-context-usage.md`).
     let tools = tool_definitions_for(ctx.mode, mcp, web, features, history, context_limit);
+    let tools = {
+        let mut tools = tools;
+        crate::services::llm_chat::focused(&mut tools, ctx.mode, !ctx.skills.is_empty());
+        tools
+    };
     let (mcp_tools, built_in): (Vec<_>, Vec<_>) = tools.clone().into_iter().partition(|definition| match ToolName::from_wire_name(&definition.name) {
         Some(ToolName::Mcp) => true,
         Some(ToolName::ToolSearch) => servers_search,

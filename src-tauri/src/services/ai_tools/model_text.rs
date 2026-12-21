@@ -38,7 +38,7 @@ pub fn for_model(result: &ToolResult) -> String {
         ToolResult::FileList { entries, truncated, stopped_at } => {
             let tree = render_file_tree(entries, *truncated);
             match stopped_at {
-                Some(depth) => format!("{tree}\n[folders at depth {depth} were not opened — raise depth to see inside]"),
+                Some(depth) => format!("{tree}\n[folders at depth {depth} were not opened — use depth {} to see inside]", depth.saturating_add(1)),
                 None => tree,
             }
         }
@@ -252,6 +252,11 @@ fn files(read: &[ReadOne]) -> String {
     let mut out = String::new();
     for file in read {
         let path = &file.path;
+        if !file.entries.is_empty() {
+            out.push_str(&outline(path, &file.entries, file.total_lines));
+            out.push('\n');
+            continue;
+        }
         let head = match (&file.error, file.total_lines, file.end_line) {
             (Some(error), _, _) => format!("==> {path}: {error} <=="),
             (None, 0, _) => format!("==> {path}: empty <=="),
@@ -278,7 +283,7 @@ fn outline(path: &str, entries: &[OutlineEntry], total: u32) -> String {
         return format!("No declarations or headings found in {path} ({total} lines).");
     }
     let rows: Vec<String> = entries.iter().map(|e| format!("{}-{}  {}", e.start_line, e.end_line, e.name)).collect();
-    format!("Outline of {path} ({total} lines), start-end:\n{}", rows.join("\n"))
+    format!("Outline of {path} ({total} lines). Use startLine/endLine for text or outline=false for a full read.\n{}", rows.join("\n"))
 }
 
 /// As `rg -n` prints it: a file's name once, then `line:` for a hit and
@@ -290,6 +295,39 @@ fn outline(path: &str, entries: &[OutlineEntry], total: u32) -> String {
 /// A diffed commit's message, ahead of its diff.
 fn commit_message(message: &Option<String>) -> String {
     message.as_deref().map(|m| format!("Commit message:\n{m}\n\n")).unwrap_or_default()
+}
+
+fn grep_blocks(matches: &[GrepMatch], radius: usize) -> Vec<String> {
+    // Files in the order they came, each with its lines by number.
+    let mut files: Vec<(&str, BTreeMap<u32, (bool, &str)>)> = Vec::new();
+    for m in matches {
+        if files.last().is_none_or(|(path, _)| *path != m.path) {
+            files.push((&m.path, BTreeMap::new()));
+        }
+        let Some((_, lines)) = files.last_mut() else { continue };
+        let first = m.line.saturating_sub(m.before.len() as u32);
+        for (k, text) in m.before.iter().enumerate().skip(m.before.len().saturating_sub(radius)) {
+            lines.entry(first + k as u32).or_insert((false, text));
+        }
+        lines.insert(m.line, (true, &m.text));
+        for (k, text) in m.after.iter().take(radius).enumerate() {
+            lines.entry(m.line + 1 + k as u32).or_insert((false, text));
+        }
+    }
+    let mut blocks = Vec::new();
+    for (path, lines) in files {
+        let mut out = path.to_string();
+        let mut previous: Option<u32> = None;
+        for (n, (hit, text)) in lines {
+            if previous.is_some_and(|p| n > p + 1) {
+                out.push_str("\n--");
+            }
+            out.push_str(&format!("\n{n}{}{text}", if hit { ':' } else { '-' }));
+            previous = Some(n);
+        }
+        blocks.push(out);
+    }
+    blocks
 }
 
 fn grep(matches: &[GrepMatch], truncated: bool, total: usize, total_files: usize, floor: bool, skipped: &[String]) -> String {
@@ -308,34 +346,17 @@ fn grep(matches: &[GrepMatch], truncated: bool, total: usize, total_files: usize
     if matches.is_empty() {
         return format!("No matches. Git-ignored paths (build output, dependencies) are not searched — use runCommand to search them.{not_searched}");
     }
-    // Files in the order they came, each with its lines by number.
-    let mut files: Vec<(&str, BTreeMap<u32, (bool, &str)>)> = Vec::new();
-    for m in matches {
-        if files.last().is_none_or(|(path, _)| *path != m.path) {
-            files.push((&m.path, BTreeMap::new()));
+    // A soft budget for surrounding lines only. Never clip a returned hit.
+    let mut blocks = grep_blocks(matches, usize::MAX);
+    let mut note = "";
+    for radius in [1, 0] {
+        if blocks.iter().map(String::len).sum::<usize>() <= 12_000 {
+            break;
         }
-        let Some((_, lines)) = files.last_mut() else { continue };
-        let first = m.line.saturating_sub(m.before.len() as u32);
-        for (k, text) in m.before.iter().enumerate() {
-            lines.entry(first + k as u32).or_insert((false, text));
+        if matches.iter().any(|m| m.before.len().max(m.after.len()) > radius) {
+            blocks = grep_blocks(matches, radius);
+            note = "\n[context reduced — use readFile for surrounding lines]";
         }
-        lines.insert(m.line, (true, &m.text));
-        for (k, text) in m.after.iter().enumerate() {
-            lines.entry(m.line + 1 + k as u32).or_insert((false, text));
-        }
-    }
-    let mut blocks = Vec::new();
-    for (path, lines) in files {
-        let mut out = path.to_string();
-        let mut previous: Option<u32> = None;
-        for (n, (hit, text)) in lines {
-            if previous.is_some_and(|p| n > p + 1) {
-                out.push_str("\n--");
-            }
-            out.push_str(&format!("\n{n}{}{text}", if hit { ':' } else { '-' }));
-            previous = Some(n);
-        }
-        blocks.push(out);
     }
     let hits = matches.len();
     let files_count = blocks.len();
@@ -352,10 +373,10 @@ fn grep(matches: &[GrepMatch], truncated: bool, total: usize, total_files: usize
         // Saved before the total was counted.
         format!("At least {hits} matches in {files_count} files:")
     } else {
-        let over = if floor { "more than " } else { "" };
+        let over = if floor { "at least " } else { "" };
         format!("{hits} of {over}{total} matches shown, from {files_count} of {over}{total_files} files:")
     };
-    let mut out = format!("{head}\n{}", blocks.join("\n\n"));
+    let mut out = format!("{head}{note}\n{}", blocks.join("\n\n"));
     if truncated {
         out.push_str("\n\n[more matches not shown — narrow the pattern or the glob, or raise maxResults]");
     }
@@ -667,6 +688,7 @@ mod tests {
     #[test]
     fn several_files_read_each_under_its_own_header() {
         let one = |path: &str, content: &str, end_line, total_lines, truncated, error: Option<&str>| crate::domain::tools::ReadOne {
+            entries: vec![],
             path: path.into(),
             content: content.into(),
             end_line,
@@ -718,7 +740,7 @@ mod tests {
         assert!(unopened.starts_with("No files found within depth 4 — folders at that depth were not opened."), "{unopened}");
         let entry = crate::domain::tools::ToolFileEntry { path: "a".into(), is_dir: true, size: None };
         let short = for_model(&ToolResult::FileList { entries: vec![entry], truncated: false, stopped_at: Some(1) });
-        assert!(short.ends_with("\n[folders at depth 1 were not opened — raise depth to see inside]"), "{short}");
+        assert!(short.ends_with("\n[folders at depth 1 were not opened — use depth 2 to see inside]"), "{short}");
     }
 
     #[test]
@@ -736,6 +758,22 @@ mod tests {
             stopped,
             "Lines 1-1 of 9000 (stopped at the read limit — read on with startLine, or search it with the grep tool):\na\n"
         );
+    }
+
+    #[test]
+    fn broad_grep_keeps_all_hits_while_reducing_context() {
+        let hits: Vec<_> = (1..=100).map(|i| GrepMatch {
+            path: "a.rs".into(),
+            line: i * 10,
+            text: format!("hit {i}"),
+            before: vec!["x".repeat(150); 4],
+            after: vec!["y".repeat(150); 4],
+        }).collect();
+        let text = grep(&hits, false, 100, 1, false, &[]);
+        assert!(text.contains("context reduced"));
+        assert_eq!(text.matches(":hit ").count(), 100);
+        assert!(text.ends_with("1000:hit 100"));
+        assert!(text.len() < 12_000);
     }
 
     #[test]
@@ -774,7 +812,7 @@ mod tests {
             total_is_floor: true,
             skipped: vec![],
         });
-        assert!(floor.starts_with("1 of more than 10000 matches shown, from 1 of more than 900 files:"), "{floor}");
+        assert!(floor.starts_with("1 of at least 10000 matches shown, from 1 of at least 900 files:"), "{floor}");
         let skipped: Vec<String> = (1..=7).map(|i| format!("f{i}.log")).collect();
         let none = for_model(&ToolResult::GrepResults { matches: vec![], truncated: false, total: 0, total_files: 0, total_is_floor: false, skipped });
         assert!(
@@ -1134,7 +1172,7 @@ mod tests {
     fn an_outline_lists_ranges_or_says_there_is_nothing() {
         let entry = OutlineEntry { name: "A.run".into(), start_line: 2, end_line: 9 };
         let shown = for_model(&ToolResult::FileOutline { path: "a.rs".into(), entries: vec![entry], total_lines: 10 });
-        assert_eq!(shown, "Outline of a.rs (10 lines), start-end:\n2-9  A.run");
+        assert_eq!(shown, "Outline of a.rs (10 lines). Use startLine/endLine for text or outline=false for a full read.\n2-9  A.run");
         let none = for_model(&ToolResult::FileOutline { path: "a.txt".into(), entries: vec![], total_lines: 4 });
         assert_eq!(none, "No declarations or headings found in a.txt (4 lines).");
     }

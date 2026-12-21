@@ -1258,12 +1258,22 @@ describe("prototype canvas", () => {
     canvasReply = { ...mobile, kind: "web", frames: [frames[0]] };
     const { container } = render(<Panel blocks={[page]} />);
     const home = await screen.findByTitle("home") as HTMLIFrameElement;
+    const node = home.closest<HTMLElement>(".react-flow__node")!;
     const viewport = container.querySelector<HTMLElement>(".react-flow__viewport")!;
-    await waitFor(() => expect((screen.getByTitle("Zoom out") as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(screen.getByTitle("Zoom out"));
+    const zoomOut = screen.getByTitle("Zoom out") as HTMLButtonElement;
+    await waitFor(() => expect(zoomOut.disabled).toBe(false));
+    // React Flow queues fitView and applies it on a later commit: let the opening
+    // fit land and settle before touching the toolbar. A fit still in flight when
+    // the message below arrives would take the taller node and refit the canvas.
     await waitFor(() => expect(viewport.style.transform).not.toContain("scale(1)"));
+    const fit = viewport.style.transform;
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
+    expect(viewport.style.transform).toBe(fit);
+    fireEvent.click(zoomOut);
+    await waitFor(() => expect(viewport.style.transform).not.toBe(fit));
     const zoom = viewport.style.transform;
     fireEvent(window, new MessageEvent("message", { source: home.contentWindow, data: { kibo: "web-height", height: 9000 } }));
+    await waitFor(() => expect(node.style.height).toBe("9036px"));
     await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
     expect(viewport.style.transform).toBe(zoom);
   });

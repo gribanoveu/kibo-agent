@@ -42,6 +42,18 @@ fn remember_asks_the_model_before_it_keeps_a_note() {
 /// gets its answer — not the file it read to find it.
 #[test]
 fn explore_runs_a_helper_turn_and_hands_back_only_its_answer() {
+    check_explore_context();
+}
+
+#[test]
+fn hybrid_keeps_the_helpers_reads_out_of_the_main_context() {
+    use crate::domain::conversation_mode::{BENCH_TOOLS, ToolProfile};
+    BENCH_TOOLS.set(ToolProfile::Hybrid);
+    check_explore_context();
+    BENCH_TOOLS.set(ToolProfile::Default);
+}
+
+fn check_explore_context() {
     let h = harness(
         "explore-helper",
         vec![

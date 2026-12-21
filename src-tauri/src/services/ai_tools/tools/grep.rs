@@ -43,10 +43,17 @@ pub fn grep(scope: &ToolScope, args: &GrepArgs) -> Result<ToolResult, ToolError>
         .clamp(1, MAX_RESULTS);
     let context_lines = args.context_lines.unwrap_or(0).min(MAX_CONTEXT_LINES);
 
-    let pattern = RegexBuilder::new(&args.pattern)
+    let escaped = args.literal.unwrap_or(false).then(|| regex::escape(&args.pattern));
+    let pattern = RegexBuilder::new(escaped.as_deref().unwrap_or(&args.pattern))
         .case_insensitive(args.case_insensitive.unwrap_or(false))
         .build()
-        .map_err(|e| ToolError::InvalidRegex(e.to_string()))?;
+        .map_err(|e| {
+            let mut message = e.to_string();
+            if message.contains("look-around, including look-ahead and look-behind") {
+                message.push_str(" Search for the positive part alone and filter the returned lines by their surrounding text. Use contextLines for adjacent lines.");
+            }
+            ToolError::InvalidRegex(message)
+        })?;
 
     let paths = PathFilter::new(args.glob.as_deref(), args.exclude.as_deref()).map_err(ToolError::InvalidPattern)?;
 
@@ -151,20 +158,26 @@ impl Search {
         // case walks the same slice forwards and pays only for the borrows.
         let lines: Vec<&str> = content.lines().collect();
         for (idx, line) in lines.iter().enumerate() {
-            if !self.pattern.is_match(line) {
-                continue;
-            }
+            let Some(hit) = self.pattern.find(line) else { continue };
             self.total += 1;
-            self.files.insert(relative.to_string());
+            let new_file = self.files.insert(relative.to_string());
             if self.total >= MAX_COUNTED {
                 return;
             }
             // The cap counts *hits*, not lines: context belongs to a hit, so
             // asking for context never silently returns fewer results.
-            if self.matches.len() >= self.max_results
-                || (self.files_only && self.matches.last().is_some_and(|m| m.path == relative))
-            {
+            if self.files_only && !new_file {
                 continue;
+            }
+            if self.matches.len() >= self.max_results {
+                // Reserve the first hit in each new file while the cap permits.
+                if !new_file || self.files.len() > self.max_results {
+                    continue;
+                }
+                let Some(i) = self.matches.windows(2).rposition(|pair| pair[0].path == pair[1].path) else {
+                    continue;
+                };
+                self.matches.remove(i + 1);
             }
             let (before, after) = if self.context_lines == 0 {
                 (Vec::new(), Vec::new())
@@ -184,12 +197,23 @@ impl Search {
             self.matches.push(GrepMatch {
                 path: relative.to_string(),
                 line: (idx + 1) as u32,
-                text: truncate(line),
+                text: hit_text(line, hit.start(), hit.end()),
                 before,
                 after,
             });
         }
     }
+}
+
+// Keep a late match visible, including on minified or multibyte lines.
+fn hit_text(line: &str, start: usize, end: usize) -> String {
+    if end <= LINE_MAX_CHARS || line[..end].chars().count() <= LINE_MAX_CHARS {
+        return truncate(line);
+    }
+    let width = line[start..end].chars().count();
+    let left = LINE_MAX_CHARS.saturating_sub(width.max(1)) / 2;
+    let offset = line[..start].char_indices().rev().take(left).last().map_or(start, |(i, _)| i);
+    format!("…{}", truncate(&line[offset..]))
 }
 
 /// Counts characters, not bytes — this text is arbitrary UTF-8, and slicing it
@@ -206,14 +230,14 @@ fn truncate(line: &str) -> String {
 pub(super) fn definition() -> LlmToolDefinition {
     LlmToolDefinition {
         name: "grep".to_string(),
-        description: "Search file contents by regular expression, line by line: a pattern cannot span lines. Git-ignored files (build output, dependencies) are not searched. Use it when you know what the code says; use listFiles when you know where it lives. Results carry the path and line number in the spelling readFile takes, so a hit can be read without editing the path. Past maxResults the rest are still counted, so the result says how many there are in all; files over 1 MB or not UTF-8 text are not searched and are named."
+        description: "Search file contents by regex or literal text, line by line: a pattern cannot span lines. Git-ignored files (build output, dependencies) are not searched. Use it when you know what the code says; use listFiles when you know where it lives. Results carry the path and line number in the spelling readFile takes, so a hit can be read without editing the path. Past maxResults the rest are still counted, so the result says how many there are in all; files over 1 MB or not UTF-8 text are not searched and are named."
             .to_string(),
         parameters: serde_json::json!({
             "type": "object",
             "properties": {
                 "pattern": {
                     "type": "string",
-                    "description": "Rust `regex` syntax: no backreferences and no lookaround. Escape regex metacharacters to search for them literally."
+                    "description": "Rust `regex` syntax: no backreferences and no lookaround. Use literal=true for exact text."
                 },
                 "path": {
                     "type": [
@@ -259,6 +283,10 @@ pub(super) fn definition() -> LlmToolDefinition {
                     "minimum": 0,
                     "description": "Lines of context around each hit, at most 5. Omit or 0 returns the matching line alone; 2-3 usually answers \"what does this line do\" without a follow-up readFile."
                 },
+                "literal": {
+                    "type": "boolean",
+                    "description": "Match pattern as plain text, e.g. foo( or a[i]. Default is regex."
+                },
                 "filesOnly": {
                     "type": [
                         "boolean",
@@ -299,6 +327,18 @@ mod tests {
             ToolResult::GrepResults { matches, truncated, .. } => (matches, truncated),
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    #[test]
+    fn literal_code_needs_no_regex_escaping() {
+        let (scope, root) = fixture("grep-literal");
+        write(&root, "a.rs", "foo(
+FOO(
+foo[");
+        assert!(grep(&scope, &args("foo(")).is_err());
+        let exact = GrepArgs { literal: Some(true), ..args("foo(") };
+        assert_eq!(run(&scope, &exact).0.len(), 1);
+        assert_eq!(run(&scope, &GrepArgs { case_insensitive: Some(true), ..exact }).0.len(), 2);
     }
 
     fn fixture(label: &str) -> (ToolScope, PathBuf) {
@@ -417,6 +457,18 @@ mod tests {
         assert_eq!(matches[0].after, ["middle", "NEEDLE"]);
         assert_eq!(matches[1].before, ["NEEDLE", "middle"]);
         assert!(matches[1].after.is_empty(), "nothing follows the last line");
+    }
+
+    #[test]
+    fn capped_search_keeps_a_hit_in_each_file_and_late_unicode_matches() {
+        let (scope, root) = fixture("grep-diverse");
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            write(&root, name, &format!("{}NEEDLE\nNEEDLE\nNEEDLE\n", "я".repeat(450)));
+        }
+        let (hits, cut) = run(&scope, &GrepArgs { max_results: Some(3), ..args("NEEDLE") });
+        assert!(cut);
+        assert_eq!(hits.len(), 3);
+        assert!(hits.iter().all(|m| m.line == 1 && m.text.ends_with("NEEDLE")));
     }
 
     /// The cap counts hits, not lines — so asking for context never silently
@@ -566,6 +618,17 @@ mod tests {
             grep(&scope, &args("(unclosed")),
             Err(ToolError::InvalidRegex(_))
         ));
+    }
+
+    #[test]
+    fn unsupported_lookaround_suggests_how_to_retry_without_changing_the_query() {
+        let (scope, _) = fixture("grep-lookaround");
+        for pattern in [r"\bparse\b(?!_input)", "(?<=from )parse"] {
+            let Err(ToolError::InvalidRegex(message)) = grep(&scope, &args(pattern)) else {
+                panic!("expected an unsupported pattern");
+            };
+            assert!(message.contains("look-around") && message.contains("contextLines"));
+        }
     }
 
     /// Truncation counts characters. Cutting this line at byte 300 would land

@@ -204,6 +204,9 @@ pub(super) fn run_calls(
         // plain text in the shape each answer usually takes — see
         // `model_text`.
         let content = match &outcome {
+            Ok(result) if matches!(turn.place, Place::Folder { mode: ConversationMode::Agent, .. })
+                && crate::services::ai_tools::command_preview::enabled() =>
+                crate::services::ai_tools::command_preview::render(result),
             Ok(result) => for_model(result),
             // The prompt says nothing about approval: what to do with a
             // refusal arrives with the refusal.
@@ -444,7 +447,11 @@ pub(super) fn side_by_side(
             let running: Vec<_> = batch
                 .iter()
                 .map(|(call, parsed, started)| {
+                    #[cfg(test)]
+                    let profile = crate::domain::conversation_mode::BENCH_TOOLS.get();
                     scope.spawn(move || {
+                        #[cfg(test)]
+                        crate::domain::conversation_mode::BENCH_TOOLS.set(profile);
                         // The todo list is not touched by a read; the round's
                         // own stays with the loop.
                         let mut reads = ReadFiles::default();

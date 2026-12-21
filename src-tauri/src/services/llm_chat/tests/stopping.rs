@@ -99,6 +99,30 @@ fn a_round_that_already_streamed_is_not_retried() {
     assert!(h.slept.lock().unwrap().is_empty());
 }
 
+#[test]
+fn a_dropped_stream_retries_only_before_output_and_never_replays_previous_work() {
+    let drop = || LlmError::Http("gzip decompression failed: Peer disconnected".into());
+    let h = harness("loop-drop", vec![
+        asks(vec![wants("w", "writeFile", r#"{"path":"done.rs","content":"ok"}"#)]),
+        Step::Fail(drop()),
+        text("done"),
+    ]);
+    let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![]));
+    assert!(matches!(outcome, Ok(ChatStreamOutcome::Done(_))));
+    assert_eq!(h.provider.requests().len(), 3);
+    assert_eq!(h.logged.lock().unwrap().len(), 1);
+    assert_eq!(std::fs::read_to_string(h.root.join("done.rs")).unwrap(), "ok");
+
+    for step in [Step::StreamThenFail("partial", drop()), Step::PartialCallThenFail(drop())] {
+        let h = harness("loop-drop-partial", vec![step]);
+        let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![]));
+        assert!(outcome.is_err());
+        assert_eq!(h.provider.requests().len(), 1);
+        assert!(h.logged.lock().unwrap().is_empty());
+        assert!(!h.root.join("partial.rs").exists());
+    }
+}
+
 /// A refusal the provider meant is not retried at all.
 #[test]
 fn a_considered_refusal_ends_the_turn() {

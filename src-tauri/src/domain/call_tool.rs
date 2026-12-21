@@ -20,6 +20,9 @@ fn invalid(reason: impl Into<String>) -> ToolError {
 /// A wrapper around a wrapper is refused: the inner tool is named by a tool,
 /// not by the way to call one. So is a wrapper whose `name` is missing.
 pub fn unfold(call: &LlmToolCall) -> Result<Option<LlmToolCall>, ToolError> {
+    if call.name == super::file_change::NAME && super::conversation_mode::ToolProfile::current().combines_files() {
+        return super::file_change::unfold(call).map(Some);
+    }
     if call.name != CALL_TOOL {
         return Ok(None);
     }
@@ -55,6 +58,9 @@ pub fn resolved(call: &LlmToolCall) -> LlmToolCall {
 /// wrote, and a later reader resolves to the same call.
 pub fn rewrap(call: &LlmToolCall, inner: &LlmToolCall) -> LlmToolCall {
     let arguments = serde_json::from_str::<serde_json::Value>(&inner.arguments).unwrap_or(serde_json::Value::Null);
+    if call.name == super::file_change::NAME {
+        return super::file_change::rewrap(call, arguments);
+    }
     LlmToolCall {
         id: call.id.clone(),
         name: CALL_TOOL.to_string(),

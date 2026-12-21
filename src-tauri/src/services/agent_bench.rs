@@ -16,7 +16,9 @@
 //! The provider comes from the environment rather than the app's settings, so
 //! a run never reads or writes the user's configuration:
 //!
-//! - `AGENT_BENCH_API_KEY`, `AGENT_BENCH_MODEL` — required.
+//! - `AGENT_BENCH_MODEL` and either `AGENT_BENCH_API_KEY` or
+//!   `AGENT_BENCH_API_KEY_FILE` (a raw key on one line). Prefer a file so
+//!   commands the model runs do not inherit the key in their environment.
 //! - `AGENT_BENCH_KIND` — `anthropic` (default) or `openai` (any
 //!   OpenAI-compatible endpoint).
 //! - `AGENT_BENCH_BASE_URL` — defaults to the vendor's own `/v1`.
@@ -25,9 +27,17 @@
 //! - `AGENT_BENCH_TRUSTED_CERT` — path to a PEM file, for a gateway with its
 //!   own certificate or a proxy with its own CA; replaces the trust store, as
 //!   the provider setting does.
+//! - `AGENT_BENCH_PROMPT` — `default` or `progress-only` for the short agent prompt.
+//! - `AGENT_BENCH_DESCRIPTIONS` — `default` or `compact` for alternative tool descriptions.
+//! - `AGENT_BENCH_TOOLS` — `integrated` for the app, `default` for the legacy control, or `five`, `hybrid`, `combined`, `focused`.
+//! - `AGENT_BENCH_REWIND=1` — also check file rewind in a disposable copy.
 //! - `AGENT_BENCH_RUNS` — runs per task, default 1. A model is not
 //!   deterministic: compare versions on three or more.
 //! - `AGENT_BENCH_TASKS` — comma-separated substrings of task names to run.
+//! - `AGENT_BENCH_TASK_DIR` — alternate root of trusted task directories,
+//!   for generated fixtures too large to keep in the repository.
+//! - `AGENT_BENCH_APPROVAL` — `auto` (default) or `full` (also allows
+//!   irreversible local actions). Only use full in a disposable environment.
 //! - `AGENT_BENCH_TIMEOUT_SECS` — a run is stopped after this, default 600.
 //! - `AGENT_BENCH_CONTEXT_LIMIT` — the window the turn assumes, default
 //!   `DEFAULT_CONTEXT_LIMIT`. The waiting tools are declared up front while
@@ -52,6 +62,8 @@
 //! names for `check.sh`, so a check judges the calls as well as the folder.
 
 mod mcp_stub;
+pub(super) mod measurements;
+use crate::services::ai_tools::command_preview as preview;
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -65,7 +77,7 @@ use serde_json::json;
 use crate::domain::chunk_index::ChunkBuildOptions;
 use crate::domain::command_exec::{Shell, describe_shell};
 use crate::domain::embeddings::EmbeddingProvider;
-use crate::domain::conversation_mode::ConversationMode;
+use crate::domain::conversation_mode::{BENCH_TOOLS, ToolProfile, ConversationMode};
 use crate::domain::hooks::Hooks;
 use crate::domain::llm::LlmMessage;
 use crate::domain::result_clearing::STUB_PREFIX;
@@ -77,6 +89,7 @@ use crate::domain::workspace_index::IndexEventSink;
 use crate::infra::llm_providers::provider_for;
 use crate::infra::local_embeddings::{DEFAULT_IDLE_UNLOAD, LocalEmbeddings, bundled_model_dir};
 use crate::infra::process_runner::probe_shell;
+use crate::services::ai_tools::tools::compact_descriptions::COMPACT;
 use crate::services::code_search;
 use crate::services::index_sync::RepoIndexer;
 use crate::services::llm_chat::{self, SteeringQueue, Turn};
@@ -114,7 +127,16 @@ pub(super) fn session() -> LlmSession {
         supports_images: true,
         ..ProviderConfig::default()
     };
-    let key = SecretString::from(required("AGENT_BENCH_API_KEY"));
+    let key = match var("AGENT_BENCH_API_KEY_FILE") {
+        Some(path) => {
+            assert!(var("AGENT_BENCH_API_KEY").is_none(), "set only one bench key source");
+            let contents = std::fs::read_to_string(path).expect("read AGENT_BENCH_API_KEY_FILE");
+            let key = contents.trim();
+            assert!(key.lines().count() == 1, "expected one non-empty key");
+            SecretString::from(key.to_owned())
+        }
+        None => SecretString::from(required("AGENT_BENCH_API_KEY")),
+    };
     // The window the waiting-set threshold is measured against (decision 9):
     // with the default one the set is declared up front and no bench task ever
     // asks for the wrapper.
@@ -213,11 +235,20 @@ fn searcher(work: &Path, model: Arc<dyn EmbeddingProvider>) -> CodeSearchFn {
 
 /// Everything one run is judged by.
 struct Run {
+    measurements: serde_json::Value,
+    survey: serde_json::Value,
+    file_change_calls: Option<usize>,
     task: String,
     passed: bool,
-    /// `done`, `cancelled` (the time limit), `paused` (asked for approval,
-    /// which it must not with everything allowed) or the turn's error.
+    /// Auto can pause on irreversible operations even with skip_all set.
     ended: String,
+    check_exit_code: Option<i32>,
+    rewind_passed: Option<bool>,
+    helpers: Vec<crate::domain::agents::AgentTokens>,
+    approval_mode: crate::domain::tools::ApprovalMode,
+    pending: Option<serde_json::Value>,
+    retry_rounds: Vec<u32>,
+    partial_output_round: Option<u32>,
     check_output: String,
     answer: String,
     rounds: usize,
@@ -240,6 +271,7 @@ struct Run {
     /// checklist shows as the round where the cached share drops; a blank
     /// reply shows why it was blank.
     per_round: Vec<serde_json::Value>,
+    turn_starts: Vec<u32>,
     /// Each request's fingerprint comparison: what changed and why the
     /// provider's cache missed (`domain::request_marker`) — the second
     /// measurement source beside the cached share.
@@ -285,8 +317,22 @@ impl Run {
     fn json(&self) -> serde_json::Value {
         json!({
             "task": self.task,
+            "outputVariant": if preview::ENABLED.get() { "preview" } else { "default" },
+            "measurements": self.measurements,
+            "survey": self.survey,
+            "descriptionVariant": if COMPACT.get() { "compact" } else { "default" },
+            "toolVariant": BENCH_TOOLS.get(),
+            "fileChangeCalls": self.file_change_calls,
+            "promptVariant": if crate::domain::prompt::BENCH_PROGRESS_ONLY.get() { "progress-only" } else if ToolProfile::integrated() { "agent-brief" } else { "default" },
             "passed": self.passed,
             "ended": self.ended,
+            "checkExitCode": self.check_exit_code,
+            "rewindPassed": self.rewind_passed,
+            "helperTokens": self.helpers,
+            "approvalMode": self.approval_mode,
+            "pendingApproval": self.pending,
+            "retryRounds": self.retry_rounds,
+            "partialOutputRound": self.partial_output_round,
             "rounds": self.rounds,
             "calls": self.calls.len(),
             "toolErrors": self.errors().map(|c| json!({
@@ -302,6 +348,8 @@ impl Run {
                 "tool": c.tool,
                 "args": c.args,
                 "status": c.status.as_str(),
+                "durationMs": c.duration_ms,
+                "resultKind": c.result.as_ref().and_then(|v| v.get("result")),
             })).collect::<Vec<_>>(),
             "repeats": self.repeats,
             "cleared": self.cleared,
@@ -310,6 +358,7 @@ impl Run {
             "tokensCached": self.tokens_cached,
             "tokensOut": self.tokens_out,
             "perRound": self.per_round,
+            "turnStarts": self.turn_starts,
             "markers": self.markers,
             "seconds": self.seconds,
             "check": self.check_output,
@@ -317,6 +366,37 @@ impl Run {
             "workspace": self.workspace,
         })
     }
+}
+
+// A paused batch has no call log yet. Keep the decision, never the
+// arguments or free-form reason (either can name private files).
+fn pending_batch(round: u32, calls: &[crate::domain::turn::PendingToolCall]) -> serde_json::Value {
+    json!({
+        "round": round,
+        "calls": calls.iter().map(|call| {
+            let category = match (call.requires_confirmation, call.name.as_str()) {
+                (false, _) => None,
+                // In the bench's Auto mode these are the two local exceptions.
+                (true, "runCommand") => Some("unrecoverableCommand"),
+                (true, "delete") => Some("recursiveDelete"),
+                (true, _) => Some("policy"),
+            };
+            json!({"tool": call.name, "requiresConfirmation": call.requires_confirmation, "category": category})
+        }).collect::<Vec<_>>(),
+    })
+}
+
+#[test]
+fn pending_batch_distinguishes_the_blocker_without_copying_private_details() {
+    let call = |name: &str, requires_confirmation| crate::domain::turn::PendingToolCall {
+        name: name.into(), id: "private".into(), arguments: "private".into(),
+        reason: Some("private".into()), note: None, requires_confirmation,
+    };
+    let report = pending_batch(5, &[call("grep", false), call("runCommand", true)]);
+    assert_eq!(report["round"], 5);
+    assert_eq!(report["calls"][0]["requiresConfirmation"], false);
+    assert_eq!(report["calls"][1]["category"], "unrecoverableCommand");
+    assert!(!report.to_string().contains("private"));
 }
 
 /// What the turn's last `writePlan` said.
@@ -350,7 +430,83 @@ fn the_check_reads_the_last_plan() {
     assert_eq!(written_plan(&history[..0]), None);
 }
 
-fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Task, run: usize, limit: Duration) -> Run {
+fn bench_approval(mode: Option<&str>) -> ApprovalPolicy {
+    let full_access = match mode {
+        None | Some("auto") => false,
+        Some("full") => true,
+        Some(_) => panic!("AGENT_BENCH_APPROVAL must be auto or full"),
+    };
+    ApprovalPolicy { skip_all: true, full_access, ..ApprovalPolicy::default() }
+}
+
+#[test]
+fn full_access_requires_an_explicit_bench_setting() {
+    use crate::domain::tools::ApprovalMode;
+    assert_eq!(bench_approval(None).mode(), ApprovalMode::Auto);
+    assert_eq!(bench_approval(Some("auto")).mode(), ApprovalMode::Auto);
+    assert_eq!(bench_approval(Some("full")).mode(), ApprovalMode::Full);
+}
+
+// Compare file names and bytes with the original fixture, including files
+// created outside the tracked tools. Never follow links out of the copy.
+fn check_rewind(original: &Path, work: &Path, changes: &[crate::domain::rewind::FileChange]) -> bool {
+    type FileHashes = BTreeMap<PathBuf, String>;
+    fn files(root: &Path, copy: Option<&Path>) -> std::io::Result<FileHashes> {
+        let mut files = BTreeMap::new();
+        let walk = ignore::WalkBuilder::new(root).standard_filters(false).filter_entry(|e| {
+            e.depth() != 1 || (e.file_name() != ".git" && e.file_name() != "target")
+        }).build();
+        for entry in walk {
+            let entry = entry.map_err(std::io::Error::other)?;
+            if entry.file_type().is_some_and(|kind| kind.is_dir()) {
+                continue;
+            }
+            if !entry.file_type().is_some_and(|kind| kind.is_file()) {
+                return Err(std::io::Error::other("expected regular files only"));
+            }
+            let relative = entry.path().strip_prefix(root).unwrap();
+            let bytes = std::fs::read(entry.path())?;
+            if let Some(dir) = copy {
+                let dest = dir.join(relative);
+                std::fs::create_dir_all(dest.parent().unwrap())?;
+                std::fs::write(dest, &bytes)?;
+            }
+            files.insert(relative.to_owned(), crate::infra::file_history::hash(&bytes));
+        }
+        Ok(files)
+    }
+    let copy = temp_dir("bench-rewind");
+    let matches = files(work, Some(&copy)).is_ok() && {
+        let scope = ToolScope::new(&copy).unwrap();
+        let restored = crate::services::rewind::apply(&scope, changes);
+        restored.iter().all(|f| f.skip.is_none()) && matches!(
+            (files(original, None), files(&copy, None)), (Ok(before), Ok(after)) if before == after
+        )
+    };
+    let _ = std::fs::remove_dir_all(copy);
+    matches
+}
+
+#[test]
+fn rewind_verifies_the_copy_and_detects_shell_writes() {
+    use crate::domain::rewind::{FileChange, FileState};
+    let original = temp_dir("bench-original");
+    let work = temp_dir("bench-work");
+    let added = work.join("new.txt");
+    std::fs::write(&added, "new").unwrap();
+    let change = FileChange {
+        path: "new.txt".into(),
+        before: FileState::Absent,
+        after: FileState::Stored { hash: crate::infra::file_history::hash(b"new") },
+    };
+    assert!(!check_rewind(&original, &work, &[]));
+    assert!(check_rewind(&original, &work, std::slice::from_ref(&change)));
+    assert_eq!(std::fs::read(&added).unwrap(), b"new");
+    std::fs::write(added, "manual change").unwrap();
+    assert!(!check_rewind(&original, &work, &[change]));
+}
+
+fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Task, run: usize, limit: Duration, approval: &ApprovalPolicy) -> Run {
     let work = workspace(task, run);
     let scope = ToolScope::new(&work).unwrap();
     let search = searcher(&work, Arc::clone(model));
@@ -372,7 +528,6 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
     let keep_steering = || {};
     let shell = Shell::default();
     let shell_described = describe_shell(&shell.program, probe_shell(&shell).as_ref());
-    let approval = ApprovalPolicy { skip_all: true, ..ApprovalPolicy::default() };
     let stub = mcp_stub::load(&task.dir, &work);
     let mcp = stub.as_ref().map(|(tools, _)| tools.clone()).unwrap_or_default();
     let hooks = Hooks::default();
@@ -385,7 +540,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         events: &events,
         session,
         place: llm_chat::Place::Folder { scope: &scope, mode: ConversationMode::Agent, web: None, parallel: &no_parallel, worktree_base: None },
-        approval: &approval,
+        approval,
         cancelled: &cancelled,
         sleep: &sleep,
         shell: &shell,
@@ -424,8 +579,55 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         markers: Some(&markers),
         journal: None,
     };
-    let outcome = llm_chat::stream(&turn, vec![LlmMessage::user(task.prompt.clone())], Vec::new());
+    measurements::start();
+    let path = task.dir.join("followups.json");
+    let followups: Vec<String> = if path.exists() {
+        serde_json::from_slice(&std::fs::read(path).unwrap()).expect("followups.json must be an array of prompts")
+    } else {
+        Vec::new()
+    };
+    let mut prompts = followups.into_iter();
+    let mut history = vec![LlmMessage::user(task.prompt.clone())];
+    let mut todos = Vec::new();
+    let mut turn_starts = Vec::new();
+    let mut offset = 0;
+    let outcome = loop {
+        // A fresh stream restarts round numbers at one. Use one timeline for
+        // events, calls, cache markers and the measured request payloads.
+        turn_starts.push(offset + 1);
+        measurements::next_turn(offset);
+        let event_start = events_seen.lock().unwrap().len();
+        let call_start = calls.lock().unwrap().len();
+        let marker_start = markers.records.lock().unwrap().len();
+        let result = llm_chat::stream(&turn, history, todos);
+        let mut last = offset;
+        for e in &mut events_seen.lock().unwrap()[event_start..] {
+            e.round += offset;
+            last = last.max(e.round);
+        }
+        for call in &mut calls.lock().unwrap()[call_start..] {
+            call.round += offset;
+        }
+        for marker in &mut markers.records.lock().unwrap()[marker_start..] {
+            marker.round += offset;
+        }
+        let Some(prompt) = prompts.next() else { break result };
+        let done = match result {
+            Ok(ChatStreamOutcome::Done(done)) if done.limit_reached.is_none() => done,
+            other => break other,
+        };
+        offset = last;
+        history = done.history;
+        history.push(LlmMessage::user(prompt));
+        todos = done.todos;
+    };
     let seconds = started.elapsed().as_secs_f64();
+    let data = measurements::finish();
+    let survey = match &outcome {
+        Ok(ChatStreamOutcome::Done(done)) if done.limit_reached.is_none() && var("AGENT_BENCH_SURVEY").as_deref() == Some("1") =>
+            data.survey(session, &done.result.text),
+        _ => serde_json::Value::Null,
+    };
 
     // Chat state, so outside the copy: a task about a plan has no file to check.
     let plan_file = work.with_extension("plan.md");
@@ -445,6 +647,16 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
     let stubs = |history: &[LlmMessage]| {
         history.iter().filter(|m| m.content.as_deref().is_some_and(|c| c.starts_with(STUB_PREFIX))).count()
     };
+    let pending = match &outcome {
+        Ok(ChatStreamOutcome::PendingApproval(p)) => Some(pending_batch(offset + p.round, &p.calls)),
+        _ => None,
+    };
+    let file_change_calls = match &outcome {
+        Ok(ChatStreamOutcome::Done(done) | ChatStreamOutcome::Cancelled(done)) => Some(
+            done.history.iter().flat_map(|m| &m.tool_calls).filter(|c| c.name == "fileChange").count()
+        ),
+        _ => None,
+    };
     let (ended, answer, cleared) = match outcome {
         Ok(ChatStreamOutcome::Done(done)) if done.limit_reached.is_some() => ("exhausted".to_string(), done.result.text, stubs(&done.history)),
         Ok(ChatStreamOutcome::Done(done)) => ("done".to_string(), done.result.text, stubs(&done.history)),
@@ -453,6 +665,16 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         Err(e) => (format!("error: {e}"), String::new(), 0),
     };
 
+    // Take the candidate before a hidden test can change it.
+    let rewind_passed = (var("AGENT_BENCH_REWIND").as_deref() == Some("1")).then(|| {
+        let mut changes = Vec::new();
+        for event in events_seen.lock().unwrap().iter() {
+            if let ChatEventPayload::ToolResult(result) = &event.event {
+                changes.extend_from_slice(&result.changes);
+            }
+        }
+        check_rewind(&task.dir.join("repo"), &work, &changes)
+    });
     let check = Command::new("sh")
         .arg(task.dir.join("check.sh"))
         .current_dir(&work)
@@ -467,20 +689,38 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
 
     let events = events_seen.lock().unwrap();
     let rounds = events.iter().filter(|e| matches!(e.event, ChatEventPayload::RoundCompleted { .. })).count();
-    let (tokens_in, tokens_cached, tokens_out) = tokens_spent(&events, &agents.list());
+    let helpers = agents.list();
+    let (tokens_in, tokens_cached, tokens_out) = tokens_spent(&events, &helpers);
+    let mut retry_rounds = Vec::new();
+    let mut partial_output_round = None;
+    let mut read_bytes = BTreeMap::<u32, usize>::new();
     let mut by_round: BTreeMap<u32, serde_json::Map<String, serde_json::Value>> = BTreeMap::new();
     for e in events.iter() {
         let entry = by_round.entry(e.round).or_default();
         match &e.event {
+            // Bytes before repeat suppression. Measure the rendered request
+            // material, not the size of the JSON sent to the window.
+            ChatEventPayload::ToolResult(event) => {
+                use crate::domain::tools::ToolResult;
+                if let Some(result @ (ToolResult::File { .. } | ToolResult::Files { .. } | ToolResult::FileOutline { .. })) = &event.result {
+                    *read_bytes.entry(e.round).or_default() += crate::services::ai_tools::model_text::for_model(result).len();
+                }
+            }
+            ChatEventPayload::Retrying { .. } => retry_rounds.push(e.round),
+            ChatEventPayload::Delta { .. } | ChatEventPayload::Reasoning { .. } | ChatEventPayload::ToolCallDelta(_) => {
+                partial_output_round = Some(e.round);
+            }
             ChatEventPayload::ContextUsage { usage: u, .. } => {
                 entry.insert("in".into(), json!(u.prompt_tokens));
                 entry.insert("cached".into(), json!(u.cached_tokens));
                 entry.insert("out".into(), json!(u.completion_tokens));
+                entry.insert("reasoningTokens".into(), json!(u.reasoning_tokens));
             }
             ChatEventPayload::LoopReminded { tool, failing } => {
                 entry.insert("loopReminded".into(), json!({ "tool": tool, "failing": failing }));
             }
             ChatEventPayload::RoundCompleted { text, reasoning, truncated } => {
+                partial_output_round = None;
                 entry.insert("text".into(), json!(text));
                 entry.insert("reasoning".into(), json!(reasoning));
                 entry.insert("reasoningChars".into(), json!(reasoning.chars().count()));
@@ -494,6 +734,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         .filter(|(_, entry)| entry.contains_key("text"))
         .map(|(round, mut entry)| {
             entry.insert("round".into(), json!(round));
+            entry.insert("readFileBytes".into(), json!(read_bytes.get(&round).copied().unwrap_or_default()));
             serde_json::Value::Object(entry)
         })
         .collect();
@@ -517,9 +758,20 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
     let repeats = calls.iter().filter(|c| !seen.insert((c.tool.clone(), c.args.to_string()))).count();
 
     Run {
+        turn_starts,
+        measurements: data.results(&events),
+        survey,
+        file_change_calls,
         task: task.name.clone(),
         passed: check.status.success() && ended == "done",
         ended,
+        check_exit_code: check.status.code(),
+        rewind_passed,
+        helpers: helpers.iter().map(|h| h.tokens).collect(),
+        approval_mode: approval.mode(),
+        pending,
+        retry_rounds,
+        partial_output_round,
         check_output,
         answer,
         rounds,
@@ -593,11 +845,48 @@ pub(super) fn cached_percent(cached: u64, total: u64) -> u64 {
 #[test]
 #[ignore = "runs a real model on every task; see the module docs"]
 fn agent_bench() {
+    // The test build has no app directory by default. File history needs
+    // one for the entire run, including tools executed on worker threads.
+    crate::testing::with_app_dir("agent-bench-history", run_bench);
+}
+
+fn run_bench() {
+    let integrated = var("AGENT_BENCH_TOOLS").as_deref() == Some("integrated");
+    preview::ENABLED.set(match var("AGENT_BENCH_OUTPUT").as_deref() {
+        None => integrated,
+        Some("default") => false,
+        Some("preview") => true,
+        Some(other) => panic!("unknown AGENT_BENCH_OUTPUT: {other}"),
+    });
+    COMPACT.set(match var("AGENT_BENCH_DESCRIPTIONS").as_deref() {
+        None => integrated,
+        Some("default") => false,
+        Some("compact") => true,
+        Some(other) => panic!("unknown AGENT_BENCH_DESCRIPTIONS: {other}"),
+    });
+    BENCH_TOOLS.set(match var("AGENT_BENCH_TOOLS").as_deref() {
+        None | Some("default") => ToolProfile::Default,
+        Some("five") => ToolProfile::Five,
+        Some("hybrid") => ToolProfile::Hybrid,
+        Some("combined") => ToolProfile::Combined,
+        Some("integrated") => ToolProfile::Integrated,
+        Some("focused") => ToolProfile::Focused,
+        Some(other) => panic!("unknown AGENT_BENCH_TOOLS: {other}"),
+    });
+    let progress_only = match var("AGENT_BENCH_PROMPT").as_deref() {
+        None => false,
+        Some("default") => false,
+        Some("progress-only") => true,
+        Some(other) => panic!("unknown AGENT_BENCH_PROMPT: {other}"),
+    };
+    crate::domain::prompt::BENCH_PROGRESS_ONLY.set(progress_only);
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let session = session();
+    let approval = bench_approval(var("AGENT_BENCH_APPROVAL").as_deref());
     let runs: usize = var("AGENT_BENCH_RUNS").map_or(1, |n| n.parse().expect("AGENT_BENCH_RUNS is a number"));
     let limit = Duration::from_secs(var("AGENT_BENCH_TIMEOUT_SECS").map_or(600, |n| n.parse().expect("a number of seconds")));
-    let tasks = tasks(&manifest.join("bench/agent-tasks"));
+    let task_dir = var("AGENT_BENCH_TASK_DIR").map(PathBuf::from).unwrap_or_else(|| manifest.join("bench/agent-tasks"));
+    let tasks = tasks(&task_dir.canonicalize().expect("agent bench task directory"));
     // One model for every run: loading it is the expensive part.
     let model: Arc<dyn EmbeddingProvider> = Arc::new(LocalEmbeddings::new(bundled_model_dir(None), DEFAULT_IDLE_UNLOAD));
     assert!(!tasks.is_empty(), "no task matches AGENT_BENCH_TASKS");
@@ -608,11 +897,11 @@ fn agent_bench() {
     let out_path = out_dir.join(format!("{stamp}.jsonl"));
     let mut out = String::new();
 
-    println!("\n=== {} · {} task(s) × {runs}", session.model, tasks.len());
+    println!("\n=== {} · {} task(s) × {runs} · {:?}", session.model, tasks.len(), approval.mode());
     let mut all: Vec<Run> = Vec::new();
     for task in &tasks {
         for n in 0..runs {
-            let run = run_task(&session, &model, task, n, limit);
+            let run = run_task(&session, &model, task, n, limit, &approval);
             println!(
                 "{:<22} #{n} {:<4} {:<9} rounds {:>2}  calls {:>2}  errors {:>2}  repeats {:>2}  cleared {:>2}{}  tokens {:>7} ({:>3}% cached)/{:<6} {:>5.0}s",
                 run.task,
@@ -629,7 +918,14 @@ fn agent_bench() {
                 run.tokens_out,
                 run.seconds,
             );
-            if !run.passed {
+            if let Some(ok) = run.rewind_passed {
+                println!("    file rewind: {}", if ok { "PASS" } else { "FAIL" });
+            }
+            if !run.passed || run.rewind_passed == Some(false) {
+                println!("    check.sh exit: {:?}", run.check_exit_code);
+                if let Some(batch) = &run.pending {
+                    println!("    paused: {batch}");
+                }
                 println!("    kept: {}", run.workspace.display());
                 for line in run.check_output.lines().rev().take(6).collect::<Vec<_>>().into_iter().rev() {
                     println!("    | {line}");
@@ -648,6 +944,9 @@ fn agent_bench() {
     }
 
     let passed = all.iter().filter(|r| r.passed).count();
+    let checked = all.iter().filter(|r| r.check_exit_code == Some(0)).count();
+    let paused = all.iter().filter(|r| r.pending.is_some()).count();
+    println!("check.sh passed {checked}/{} · paused {paused}", all.len());
     let mean = |f: &dyn Fn(&Run) -> f64| all.iter().map(f).sum::<f64>() / all.len() as f64;
     println!(
         "\nPASS {passed}/{}  ·  mean rounds {:.1}, calls {:.1}, tool errors {:.1}, repeats {:.1}, loop reminders {}, tokens in {:.0} ({}% cached), {:.0}s",

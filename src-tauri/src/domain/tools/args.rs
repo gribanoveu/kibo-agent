@@ -513,7 +513,7 @@ pub struct ReadFileArgs {
     /// Path relative to the scope root. Empty when only `paths` was sent.
     #[serde(default)]
     pub path: String,
-    /// Several files, each read whole, in one call — what the model otherwise
+    /// Several files in one call — what the model otherwise
     /// asked a shell `for f in …; cat -n` loop for (263 of 1779 logged calls).
     /// `path`, when also sent, is read first.
     #[serde(default, deserialize_with = "crate::domain::flexible_args::opt_string_list")]
@@ -526,7 +526,8 @@ pub struct ReadFileArgs {
     #[serde(default, deserialize_with = "crate::domain::flexible_args::opt_u32")]
     pub end_line: Option<u32>,
     /// The file's declarations and headings with their lines, instead of its
-    /// text. The range is ignored: there is no text to slice.
+    /// text. True ignores ranges, false forces text. When absent, a large
+    /// source file without a range may return a compact outline.
     #[serde(default, deserialize_with = "crate::domain::flexible_args::opt_bool")]
     pub outline: Option<bool>,
 }
@@ -554,7 +555,10 @@ pub fn read_paths(args: &serde_json::Value) -> Vec<String> {
 pub struct ReadOne {
     /// As the model asked for it.
     pub path: String,
-    /// Lines `1..=end_line` of it; empty when `error` is set.
+    /// An automatic outline replaces the body and never counts as a read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entries: Vec<OutlineEntry>,
+    /// Lines `1..=end_line` of it; empty on error or for an outline.
     pub content: String,
     pub end_line: u32,
     pub total_lines: u32,
@@ -609,6 +613,8 @@ pub struct GrepArgs {
     /// otherwise went to a shell loop over grep.
     #[serde(default, deserialize_with = "crate::domain::flexible_args::opt_bool")]
     pub files_only: Option<bool>,
+    #[serde(default, deserialize_with = "crate::domain::flexible_args::opt_bool", skip_serializing_if = "Option::is_none")]
+    pub literal: Option<bool>,
 }
 
 /// One line hit.

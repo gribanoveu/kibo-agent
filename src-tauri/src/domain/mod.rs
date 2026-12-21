@@ -1,6 +1,7 @@
 pub mod flexible_args;
 pub mod tool_schema;
 pub mod call_tool;
+pub mod file_change;
 pub mod tools;
 pub mod llm;
 pub mod image;

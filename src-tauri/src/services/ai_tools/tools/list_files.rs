@@ -71,10 +71,13 @@ pub fn list_files(scope: &ToolScope, args: &ListFilesArgs) -> Result<ToolResult,
         .collect();
 
     if let Some(pattern) = args.pattern.as_deref().filter(|p| !p.is_empty()) {
-        let matcher = globset::Glob::new(pattern)
+        let by_path = pattern.contains('/');
+        let matcher = globset::GlobBuilder::new(pattern)
+            .literal_separator(by_path)
+            .build()
             .map(|g| g.compile_matcher())
             .map_err(|e| ToolError::InvalidPattern(e.to_string()))?;
-        entries.retain(|e| e.is_dir || matcher.is_match(basename(&e.path)));
+        entries.retain(|e| e.is_dir || matcher.is_match(if by_path { &e.path } else { basename(&e.path) }));
         // Only the folders on the way to a match: the rest are empty
         // branches that read as if something were in them.
         let files: Vec<String> = entries.iter().filter(|e| !e.is_dir).map(|e| e.path.clone()).collect();
@@ -86,11 +89,17 @@ pub fn list_files(scope: &ToolScope, args: &ListFilesArgs) -> Result<ToolResult,
     let truncated = entries.len() > MAX_ENTRIES;
     entries.truncate(MAX_ENTRIES);
     // After the cap: at most one stat per entry shown.
+    let size_threshold = MAX_READ_BYTES as u64;
+    let size_threshold = if crate::domain::conversation_mode::ToolProfile::integrated() && entries.len() <= 32 {
+        0
+    } else {
+        size_threshold
+    };
     for entry in entries.iter_mut().filter(|e| !e.is_dir) {
         entry.size = std::fs::metadata(scope.root().join(&entry.path))
             .map(|meta| meta.len())
             .ok()
-            .filter(|&len| len > MAX_READ_BYTES as u64);
+            .filter(|&len| len > size_threshold);
     }
 
     Ok(ToolResult::FileList { entries, truncated, stopped_at })
@@ -122,6 +131,14 @@ pub fn render_file_tree(entries: &[ToolFileEntry], truncated: bool) -> String {
     }
 
     let mut out = String::from("./\n");
+    if crate::domain::conversation_mode::ToolProfile::integrated() && entries.len() > 60 {
+        render_compact(&root, "", &mut out);
+        if truncated {
+            out.push_str("[Listing truncated. Narrow with path or pattern.]\n");
+        }
+        out.push_str("[Use pattern for names or paths, e.g. src/**/*.ts, or depth=2 for a shallow tree.]\n");
+        return out;
+    }
     render_children(&root, "", &mut out);
     if truncated {
         out.push_str(&format!(
@@ -141,6 +158,22 @@ struct Node {
     children: std::collections::BTreeMap<String, Node>,
     is_file: bool,
     size: Option<u64>,
+}
+
+fn render_compact(node: &Node, prefix: &str, out: &mut String) {
+    for (name, child) in &node.children {
+        out.push_str(prefix);
+        out.push_str(name);
+        if !child.is_file {
+            out.push_str("/\n");
+            render_compact(child, &format!("{prefix}  "), out);
+        } else {
+            if let Some(size) = child.size {
+                out.push_str(&format!(" ({})", human_size(size)));
+            }
+            out.push('\n');
+        }
+    }
 }
 
 fn render_children(node: &Node, prefix: &str, out: &mut String) {
@@ -168,7 +201,8 @@ fn render_children(node: &Node, prefix: &str, out: &mut String) {
 /// `340 KB`, `52.1 MB` — a size to decide by, not to account with.
 fn human_size(bytes: u64) -> String {
     match bytes {
-        0..1_000_000 => format!("{} KB", bytes / 1000),
+        0..1_000 => format!("{bytes} B"),
+        1_000..1_000_000 => format!("{} KB", bytes / 1000),
         1_000_000..1_000_000_000 => format!("{:.1} MB", bytes as f64 / 1e6),
         _ => format!("{:.1} GB", bytes as f64 / 1e9),
     }
@@ -178,7 +212,7 @@ fn human_size(bytes: u64) -> String {
 pub(super) fn definition() -> LlmToolDefinition {
     LlmToolDefinition {
         name: "listFiles".to_string(),
-        description: "List the files and directories under a path, as a tree. Ignored files (.gitignore, and .git itself) are never listed. Use it to learn a project's shape before reading; use grep when you already know what to look for. A file larger than one readFile returns (100 KB) shows its size — grep it, or read a range. At most 1000 entries; the result says when it was cut."
+        description: "List a workspace tree. Use depth=2 to see inside first-level folders, or pattern with a glob such as src/**/*.rs to find specific files. Ignored files (.gitignore, and .git itself) are never listed. Use it to learn a project's shape before reading; use grep when you already know what to look for. A file larger than one readFile returns (100 KB) shows its size — grep it, or read a range. At most 1000 entries; the result says when it was cut."
             .to_string(),
         parameters: serde_json::json!({
             "type": "object",
@@ -196,14 +230,14 @@ pub(super) fn definition() -> LlmToolDefinition {
                         "null"
                     ],
                     "minimum": 1,
-                    "description": "Levels below `path`: its direct children are 1. Omit for unlimited. Start shallow on an unfamiliar repository. With a pattern, prefer no depth: files below it are not searched, and the result says when folders were left unopened."
+                    "description": "Levels below path. Use 1 for direct entries, 2 to see inside child folders. Omit for unlimited. Start shallow on an unfamiliar repository. With a pattern, prefer no depth: files below it are not searched, and the result says when folders were left unopened."
                 },
                 "pattern": {
                     "type": [
                         "string",
                         "null"
                     ],
-                    "description": "Glob over each entry's file *name*, never its full path, so \"*.rs\" matches at any depth; several types at once as \"*.{java,kt}\". Only the directories on the way to a matching file are kept."
+                    "description": "Glob with / matches workspace-relative paths (src/**/*.rs). Otherwise it matches filenames, so \"*.rs\" matches at any depth; several types at once as \"*.{java,kt}\". Only the directories on the way to a matching file are kept."
                 }
             },
             "required": []
@@ -264,6 +298,26 @@ mod tests {
     }
 
     #[test]
+    fn integrated_listing_keeps_nested_paths_and_shows_small_sizes() {
+        use crate::domain::conversation_mode::{BENCH_TOOLS, ToolProfile};
+        let (scope, root) = fixture("list-integrated");
+        write(&root, "src/lib/a.rs", "abc");
+        BENCH_TOOLS.set(ToolProfile::Integrated);
+        let (entries, _) = run(&scope, &ListFilesArgs::default());
+        let small = render_file_tree(&entries, false);
+        for n in 0..65 {
+            write(&root, &format!("src/lib/test{n}.rs"), "example");
+        }
+        let (entries, _) = run(&scope, &ListFilesArgs::default());
+        let tree = render_file_tree(&entries, false);
+        BENCH_TOOLS.set(ToolProfile::Default);
+        assert!(small.contains("a.rs  (3 B)"), "{small}");
+        assert!(tree.contains("src/\n  lib/\n    a.rs\n"), "{tree}");
+        assert!(tree.contains("test64.rs") && tree.contains("pattern"));
+        assert!(tree.len() < render_file_tree(&entries, false).len());
+    }
+
+    #[test]
     fn lists_files_and_directories_relative_to_the_root() {
         let (scope, root) = fixture("list-basic");
         write(&root, "src/main.rs", "");
@@ -317,6 +371,20 @@ mod tests {
         assert_eq!(at(2), ["one", "one/mid.txt", "one/two", "top.txt"]);
         let zero = list_files(&scope, &ListFilesArgs { depth: Some(0), ..ListFilesArgs::default() }).unwrap_err();
         assert!(zero.to_string().contains("use 1 for its entries"), "{zero}");
+    }
+
+    #[test]
+    fn path_patterns_distinguish_direct_and_nested_files() {
+        let (scope, root) = fixture("list-path-pattern");
+        for file in ["src/a.rs", "src/b/c.rs", "tests/d.rs"] {
+            write(&root, file, "");
+        }
+        let list = |glob: &str| {
+            let (entries, _) = run(&scope, &ListFilesArgs { pattern: Some(glob.into()), ..Default::default() });
+            entries.into_iter().filter(|e| !e.is_dir).map(|e| e.path).collect::<Vec<_>>()
+        };
+        assert_eq!(list("src/*.rs"), ["src/a.rs"]);
+        assert_eq!(list("src/**/*.rs"), ["src/a.rs", "src/b/c.rs"]);
     }
 
     /// The pattern scopes which *files* come back. Dropping the directories

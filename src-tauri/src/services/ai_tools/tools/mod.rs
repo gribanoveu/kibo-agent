@@ -143,6 +143,8 @@ const DEFINITIONS: &[ToolDefinitionRow] = &[
     (ToolName::ToolSearch, tool_search::definition),
 ];
 
+pub(crate) mod compact_descriptions;
+
 /// Every tool the model can be offered. No filtering argument: what a turn
 /// actually offers — by mode or role, web search and features — is a filter
 /// on this list (`llm_chat::tool_definitions_for`, `tool_definitions_for_role`),
@@ -165,6 +167,10 @@ pub fn definition_of(tool: ToolName) -> Option<LlmToolDefinition> {
 /// without background processes — asks for it itself.
 pub(super) fn closed(mut definition: LlmToolDefinition) -> LlmToolDefinition {
     close(&mut definition.parameters);
+    #[cfg(test)]
+    if compact_descriptions::COMPACT.get() && !crate::domain::conversation_mode::ToolProfile::integrated() {
+        compact_descriptions::apply(&mut definition);
+    }
     definition
 }
 
@@ -358,6 +364,7 @@ mod definition_tests {
                     max_results: Some(20),
                     context_lines: Some(2),
                     files_only: Some(true),
+                    literal: Some(true),
                 })],
             ),
             ToolName::ListFiles => (

@@ -120,6 +120,66 @@ fn base_tools() -> HashSet<ToolName> {
     .collect()
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum ToolProfile {
+    Integrated,
+    #[cfg(test)]
+    Default,
+    #[cfg(test)]
+    Five,
+    #[cfg(test)]
+    Hybrid,
+    #[cfg(test)]
+    Combined,
+    #[cfg(test)]
+    Focused,
+
+}
+
+impl ToolProfile {
+    pub fn current() -> Self {
+        #[cfg(test)]
+        { BENCH_TOOLS.get() }
+        #[cfg(not(test))]
+        { Self::Integrated }
+    }
+
+    pub fn integrated() -> bool {
+        Self::current() == Self::Integrated
+    }
+
+    pub fn combines_files(self) -> bool {
+        #[cfg(test)]
+        if matches!(self, Self::Combined | Self::Focused) {
+            return true;
+        }
+        self == Self::Integrated
+    }
+
+    pub fn deferred(self) -> bool {
+        #[cfg(test)]
+        if self == Self::Hybrid {
+            return true;
+        }
+        self.combines_files()
+    }
+
+    pub fn focused(self) -> bool {
+        #[cfg(test)]
+        if self == Self::Focused {
+            return true;
+        }
+        self == Self::Integrated
+    }
+}
+
+// Keep the bench's advertised schemas and execution gate in sync.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static BENCH_TOOLS: std::cell::Cell<ToolProfile> = const { std::cell::Cell::new(ToolProfile::Default) };
+}
+
 /// Every tool reachable in `mode`.
 ///
 /// `runCommand` is out of `Analyst`, and that is a judgement call.
@@ -135,6 +195,10 @@ fn base_tools() -> HashSet<ToolName> {
 /// own choice, not the repository's code, and a call to one asks as in `Agent`
 /// — unless the user set Auto or always allowed it.
 pub fn tools(mode: ConversationMode) -> HashSet<ToolName> {
+    #[cfg(test)]
+    if mode == ConversationMode::Agent && BENCH_TOOLS.get() == ToolProfile::Five {
+        return HashSet::from([ToolName::ReadFile, ToolName::EditFile, ToolName::WriteFile, ToolName::Grep, ToolName::RunCommand]);
+    }
     let mut tools = base_tools();
     match mode {
         ConversationMode::Agent => {

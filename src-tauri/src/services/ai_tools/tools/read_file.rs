@@ -22,7 +22,7 @@ use crate::domain::llm::LlmToolDefinition;
 use std::fs;
 
 use crate::domain::chunk_index::qualified_name;
-use crate::domain::repo_index::{detect_language, extension_of};
+use crate::domain::repo_index::{detect_language, extension_of, Language, Symbol};
 use crate::domain::tools::{ReadOne, OutlineEntry, ReadFileArgs, ReadFiles, ToolError, ToolResult, ToolScope};
 use crate::infra::language_indexers::indexer_for;
 
@@ -38,6 +38,11 @@ pub const MAX_READ_BYTES: usize = 100_000;
 
 /// Up to this many lines an outline request reads the file whole instead.
 pub const OUTLINE_MIN_LINES: usize = 150;
+
+/// Do not spend a follow-up round on a short file, or parse an unbounded
+/// generated file just to decide how to preview it.
+const AUTO_OUTLINE_LINES: usize = 500;
+const AUTO_OUTLINE_MAX_BYTES: usize = 512 * 1024;
 
 /// Where a read of a large log or data file without a range stops.
 pub const DATA_HEAD_LINES: u32 = 50;
@@ -82,7 +87,11 @@ pub fn read_file(
     // no parser for its language it is empty — so the file itself comes back.
     let small_outline = args.outline == Some(true) && content.lines().count() <= OUTLINE_MIN_LINES;
     if args.outline == Some(true) && !small_outline {
-        return Ok(outline(&args.path, &content));
+        return Ok(ToolResult::FileOutline {
+            path: args.path.clone(),
+            entries: outline_entries(&indexer_for(detect_language(&args.path)).index(&content)),
+            total_lines: content.lines().count() as u32,
+        });
     }
     let (start_line, end_line) = if small_outline { (None, None) } else { (args.start_line, args.end_line) };
 
@@ -95,6 +104,13 @@ pub fn read_file(
     // not seen the rest.
     let relative = relative_to_root(scope, &path)?;
     let asked_whole = start_line.is_none() && end_line.is_none();
+    if asked_whole && args.outline.is_none() {
+        if let Some((entries, _)) = compact_outline(&args.path, &content, MAX_READ_BYTES) {
+            return Ok(ToolResult::FileOutline {
+                path: args.path.clone(), entries, total_lines: content.lines().count() as u32,
+            });
+        }
+    }
     let data = asked_whole
         && content.len() > DATA_WHOLE_BYTES
         && DATA_EXTENSIONS.contains(&extension_of(&args.path).as_str());
@@ -106,15 +122,11 @@ pub fn read_file(
     Ok(result)
 }
 
-/// The file's declarations and headings, found by the same parser the index
-/// uses — on this one file, so it works before any sync and in a folder that
-/// is not indexed at all.
-///
 fn invalid(reason: &str) -> ToolError {
     ToolError::InvalidArguments { tool: "readFile".to_string(), reason: reason.to_string() }
 }
 
-/// Each file whole, in the order asked, `path` first. One that cannot be read
+/// Each file, in the order asked, `path` first. One that cannot be read
 /// says why in its own entry: a for-loop over `cat` would have gone on to the
 /// next file too, and failing the call would cost the ones that were fine.
 fn read_files(
@@ -125,7 +137,7 @@ fn read_files(
 ) -> Result<ToolResult, ToolError> {
     if args.start_line.is_some() || args.end_line.is_some() || args.outline == Some(true) {
         return Err(invalid(
-            "`paths` reads each file whole; for a range or an outline, read that one file with `path`",
+            "for a range or an explicit outline, read that one file with `path`",
         ));
     }
     let mut asked: Vec<&str> = Vec::new();
@@ -138,14 +150,15 @@ fn read_files(
         return Err(invalid(&format!("at most {MAX_READ_PATHS} files in one call — split the list")));
     }
     let mut budget = MAX_READ_BYTES;
-    let files = asked.into_iter().map(|path| read_whole(scope, path, &mut budget, reads)).collect();
+    let files = asked.into_iter().map(|path| read_one(scope, path, &mut budget, reads, args.outline.is_none())).collect();
     Ok(ToolResult::Files { files })
 }
 
 /// One file of a `paths` call, cut to what is left of the call's budget.
-fn read_whole(scope: &ToolScope, path: &str, budget: &mut usize, reads: &mut ReadFiles) -> ReadOne {
+fn read_one(scope: &ToolScope, path: &str, budget: &mut usize, reads: &mut ReadFiles, auto: bool) -> ReadOne {
     let entry = |content: String, end_line, total_lines, truncated, error: Option<ToolError>| ReadOne {
         path: path.to_string(),
+        entries: vec![],
         content,
         end_line,
         total_lines,
@@ -168,6 +181,12 @@ fn read_whole(scope: &ToolScope, path: &str, budget: &mut usize, reads: &mut Rea
     if *budget == 0 && total_lines > 0 {
         return entry(String::new(), 0, total_lines, true, None);
     }
+    if auto {
+        if let Some((entries, bytes)) = compact_outline(path, &content, *budget) {
+            *budget -= bytes;
+            return ReadOne { entries, ..entry(String::new(), 0, total_lines, false, None) };
+        }
+    }
     let data = content.len() > DATA_WHOLE_BYTES && DATA_EXTENSIONS.contains(&extension_of(path).as_str());
     let max_lines = if data { DATA_HEAD_LINES } else { MAX_READ_LINES };
     let ToolResult::File { content: text, end_line, truncated, .. } = slice_lines(&content, None, None, max_lines, *budget)
@@ -181,17 +200,44 @@ fn read_whole(scope: &ToolScope, path: &str, budget: &mut usize, reads: &mut Rea
 
 /// Not a read: nothing is recorded, so an outline does not unlock a write.
 /// The model has seen names and line numbers, not the text it would replace.
-fn outline(path: &str, content: &str) -> ToolResult {
-    let symbols = indexer_for(detect_language(path)).index(content);
-    let entries = symbols
+fn outline_entries(symbols: &[Symbol]) -> Vec<OutlineEntry> {
+    symbols
         .iter()
         .map(|symbol| OutlineEntry {
-            name: qualified_name(symbol, &symbols),
+            name: qualified_name(symbol, symbols),
             start_line: symbol.start_line,
             end_line: symbol.end_line,
         })
-        .collect();
-    ToolResult::FileOutline { path: path.to_string(), entries, total_lines: content.lines().count() as u32 }
+        .collect()
+}
+
+/// Only substitute a useful map. Dense declarations can cost as much as the
+/// source. Charge a conservative allowance for the line numbers and separators.
+fn compact_outline(path: &str, content: &str, budget: usize) -> Option<(Vec<OutlineEntry>, usize)> {
+    let threshold = AUTO_OUTLINE_LINES;
+    let threshold = if crate::domain::conversation_mode::ToolProfile::integrated() && content.len() >= 12_000 {
+        220
+    } else {
+        threshold
+    };
+    if content.len() > AUTO_OUTLINE_MAX_BYTES || content.lines().nth(threshold).is_none() {
+        return None;
+    }
+    let language = detect_language(path);
+    match language {
+        Language::PlainText | Language::Json | Language::Yaml | Language::Markdown => return None,
+        Language::Rust | Language::TypeScript | Language::Tsx | Language::JavaScript
+        | Language::Python | Language::Go | Language::Java => {}
+    }
+    let symbols = indexer_for(language).index(content);
+    // Qualifying each name scans every symbol. Avoid quadratic work on
+    // generated code, and do not send maps longer than a useful overview.
+    if symbols.is_empty() || symbols.len() > 256 {
+        return None;
+    }
+    let entries = outline_entries(&symbols);
+    let bytes = entries.iter().map(|e| e.name.len() + 24).sum::<usize>() + 128 + path.len();
+    (bytes <= budget && bytes <= content.len() / 4).then_some((entries, bytes))
 }
 
 /// Clamps the requested range into the file rather than erroring, and stops
@@ -277,7 +323,7 @@ fn slice_lines(content: &str, start_line: Option<u32>, end_line: Option<u32>, ma
 pub(super) fn definition() -> LlmToolDefinition {
     LlmToolDefinition {
         name: "readFile".to_string(),
-        description: "Read a file by its path relative to the workspace root, optionally restricted to a line range, or ask for its outline instead. To read several files whole, pass them all in `paths` — one call, each file under its own header — rather than a shell loop over cat. Paths returned by grep and listFiles are already rooted correctly — pass them back unchanged. A range outside the file is cut to fit. Reading is also what unlocks writing: writeFile and delete refuse a file this conversation has not read in full, and an outline does not count. One call returns at most 2000 lines or 100 KB, shared by all of `paths`; a longer file stops there, and the result says so. A log or data file (.log, .csv, .tsv, .jsonl, .ndjson) over 20 KB read without a range stops after 50 lines — enough to see its format; search the rest with the grep tool. A git-ignored file is read like any other when named; a file that is not UTF-8 text — binary, or another encoding such as cp1251 — is refused: convert it with runCommand (iconv)."
+        description: "Read workspace text. For a known location use path, startLine and endLine (inclusive). Group independent range calls in one response. Use paths for several whole files. Source files over 500 lines may return a compact outline unless you specify a range or outline=false. Paths returned by grep and listFiles are already rooted correctly — pass them back unchanged. A range outside the file is cut to fit. Reading is also what unlocks writing: writeFile and delete refuse a file this conversation has not read in full, and an outline does not count. One call returns at most 2000 lines or 100 KB, shared by all of `paths`; a longer file stops there, and the result says so. A log or data file (.log, .csv, .tsv, .jsonl, .ndjson) over 20 KB read without a range stops after 50 lines — enough to see its format; search the rest with the grep tool. A git-ignored file is read like any other when named; a file that is not UTF-8 text — binary, or another encoding such as cp1251 — is refused: convert it with runCommand (iconv)."
             .to_string(),
         parameters: serde_json::json!({
             "type": "object",
@@ -295,7 +341,7 @@ pub(super) fn definition() -> LlmToolDefinition {
                         "type": "string"
                     },
                     "maxItems": MAX_READ_PATHS,
-                    "description": "Several files to read whole, in this order, at most 20. Takes no startLine, endLine or outline: for those, read one file with path."
+                    "description": "Up to 20 files in order. For ranges or outline=true, use separate path calls together."
                 },
                 "startLine": {
                     "type": [
@@ -318,7 +364,7 @@ pub(super) fn definition() -> LlmToolDefinition {
                         "boolean",
                         "null"
                     ],
-                    "description": "When true, return the file's declarations and headings with the lines each spans, plus its total line count, instead of its text. Use it on a large file you need only part of: read the outline, then read the one range that matters. Ignores startLine/endLine, and does not unlock a write. A file of at most 150 lines comes back whole instead, as a plain read."
+                    "description": "Set false to force text for path or paths. When true, return the file's declarations and headings with the lines each spans, plus its total line count, instead of its text. Use it on a large file you need only part of: read the outline, then read the one range that matters. Ignores startLine/endLine, and does not unlock a write. A file of at most 150 lines comes back whole instead, as a plain read."
                 }
             },
             "required": []
@@ -719,6 +765,80 @@ mod tests {
     /// Enough blank lines that an outline is an outline, not a read.
     fn padding() -> String {
         "\n".repeat(OUTLINE_MIN_LINES)
+    }
+
+    #[test]
+    fn integrated_outlines_a_byte_heavy_source_but_honors_an_explicit_range() {
+        use crate::domain::conversation_mode::{BENCH_TOOLS, ToolProfile};
+        let (scope, root) = fixture("read-dense", "short");
+        let body = format!("fn target() {{}}\n{}", "// detailed source line with a long explanation for the reader\n".repeat(240));
+        std::fs::write(root.join("dense.rs"), &body).unwrap();
+        assert!(compact_outline("dense.rs", &body, MAX_READ_BYTES).is_none());
+        BENCH_TOOLS.set(ToolProfile::Integrated);
+        let map = read(&scope, &args("dense.rs", None, None)).unwrap();
+        let part = read(&scope, &args("dense.rs", Some(1), Some(1))).unwrap();
+        let full = read(&scope, &ReadFileArgs { outline: Some(false), ..args("dense.rs", None, None) }).unwrap();
+        BENCH_TOOLS.set(ToolProfile::Default);
+        assert!(matches!(map, ToolResult::FileOutline { .. }));
+        assert!(matches!(part, ToolResult::File { content, .. } if content == "fn target() {}\n"));
+        assert!(matches!(full, ToolResult::File { content, .. } if content == body));
+    }
+
+    #[test]
+    fn a_large_source_defaults_to_a_map_but_ranges_and_explicit_text_still_work() {
+        let (scope, root) = fixture("read-auto", "short\n");
+        let body = format!("fn target() {{}}\n{}", "// implementation\n".repeat(AUTO_OUTLINE_LINES));
+        std::fs::write(root.join("lib.rs"), &body).unwrap();
+        let mut reads = ReadFiles::default();
+        let plain = args("lib.rs", None, None);
+        let map = read_file(&scope, &plain, &mut reads).unwrap();
+        assert!(matches!(map, ToolResult::FileOutline { .. }));
+        let shown = crate::services::ai_tools::model_text::for_model(&map);
+        assert!(shown.contains("1-1  target") && shown.contains("outline=false"));
+        assert!(!shown.contains("implementation"));
+        assert!(reads.check("lib.rs", &body, true).is_err());
+
+        let range = args("lib.rs", Some(1), Some(1));
+        let part = read_file(&scope, &range, &mut reads).unwrap();
+        assert!(matches!(part, ToolResult::File { content, .. } if content == "fn target() {}\n"));
+        assert!(reads.check("lib.rs", &body, true).is_err());
+        let full = ReadFileArgs { outline: Some(false), ..plain };
+        let text = read_file(&scope, &full, &mut reads).unwrap();
+        assert!(matches!(text, ToolResult::File { content, .. } if content == body));
+        assert_eq!(reads.check("lib.rs", &body, true), Ok(()));
+    }
+
+    #[test]
+    fn a_batch_can_mix_outlines_text_and_errors_without_unlocking_a_write() {
+        let (scope, root) = fixture("read-auto-many", "short\n");
+        let body = format!("export function target() {{}}\n{}", "// details\n".repeat(AUTO_OUTLINE_LINES));
+        std::fs::write(root.join("big.ts"), &body).unwrap();
+        let mut reads = ReadFiles::default();
+        let request = many("", &["big.ts", "missing.rs", "file.txt"]);
+        let result = read_file(&scope, &request, &mut reads).unwrap();
+        let shown = crate::services::ai_tools::model_text::for_model(&result);
+        assert!(shown.contains("target") && !shown.contains("details"));
+        assert!(shown.contains("missing.rs") && shown.contains("short\n"));
+        assert!(reads.check("big.ts", &body, true).is_err());
+        assert_eq!(reads.check("file.txt", "short\n", true), Ok(()));
+        let full = ReadFileArgs { outline: Some(false), ..request };
+        let files = unwrap_files(read_file(&scope, &full, &mut reads).unwrap());
+        assert_eq!(files[0].content, body);
+        assert_eq!(reads.check("big.ts", &body, true), Ok(()));
+    }
+
+    #[test]
+    fn only_a_compact_outline_that_fits_the_remaining_budget_is_used() {
+        let body = format!("fn f() {{}}\n{}", "// details\n".repeat(AUTO_OUTLINE_LINES));
+        let (_, bytes) = compact_outline("big.rs", &body, MAX_READ_BYTES).unwrap();
+        assert!(compact_outline("big.rs", &body, bytes - 1).is_none());
+        assert!(compact_outline("big.rs", &body, bytes).is_some());
+        assert!(compact_outline("big.txt", &body, MAX_READ_BYTES).is_none());
+        assert!(compact_outline("big.rs", &"// details\n".repeat(501), MAX_READ_BYTES).is_none());
+        assert!(compact_outline("big.rs", &"fn f() {}\n".repeat(501), MAX_READ_BYTES).is_none());
+        let dense = format!("{}{}", "fn f() {}\n".repeat(200), "\n".repeat(301));
+        assert!(compact_outline("big.rs", &dense, MAX_READ_BYTES).is_none());
+        assert!(compact_outline("big.rs", &body.lines().take(500).collect::<Vec<_>>().join("\n"), MAX_READ_BYTES).is_none());
     }
 
     /// An outline of a short file is a wasted round, and an empty one for a

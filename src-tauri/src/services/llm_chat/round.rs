@@ -308,11 +308,23 @@ fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass:
         // on the next round (`docs/69-tool-call-wrapper.md`, decisions 2 and
         // 4, and `offer::up_front`).
         let unoffered_wrapper = offer::is_wrapper(&call.name) && !offers_search(turn, &state.history);
+        let wrong_file_interface = offer::wrong_file_interface(turn, call, &target);
         // Every call of the round costs it, refused ones included: a model
         // that keeps sending refused calls must not spin for free
         // (`round_cost`).
         targets.push(target.clone());
         match checked_call(turn, &target).and_then(|(ran, note)| preflight(turn, &state.reads, &ran).map(|()| (ran, note))) {
+            Ok(_) if wrong_file_interface => {
+                checked.push(call.clone());
+                let reason = if call.name == crate::domain::file_change::NAME {
+                    "fileChange is unavailable in this mode."
+                } else {
+                    "Use fileChange directly for workspace changes. Set op to edit, write, move or delete."
+                };
+                refusals.push((call.clone(), crate::domain::tools::ToolError::InvalidArguments {
+                    tool: call.name.clone(), reason: reason.into(),
+                }));
+            }
             Ok(_) if unoffered_wrapper => {
                 checked.push(call.clone());
                 refusals.push((call.clone(), crate::domain::tools::ToolError::WrapperNotOffered(call.name.clone())));
@@ -563,6 +575,8 @@ pub(super) fn ask_the_model(
             tools: offered(turn, history),
             model: turn.session.model.clone(),
         };
+        #[cfg(test)]
+        crate::services::agent_bench::measurements::record(round, &request);
         // The marker, taken before the request goes out: what it carries,
         // and what changed since the chat's previous request. The system
         // part is what `request_messages` puts ahead of the conversation.
