@@ -653,7 +653,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
     };
     let file_change_calls = match &outcome {
         Ok(ChatStreamOutcome::Done(done) | ChatStreamOutcome::Cancelled(done)) => Some(
-            done.history.iter().flat_map(|m| &m.tool_calls).filter(|c| c.name == "fileChange").count()
+            done.history.iter().flat_map(|m| &m.tool_calls).filter(|c| crate::domain::file_change::is_name(&c.name)).count()
         ),
         _ => None,
     };
@@ -675,6 +675,18 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         }
         check_rewind(&task.dir.join("repo"), &work, &changes)
     });
+    // Only a successful button for the latest saved plan counts.
+    let mut plan_offered = false;
+    for event in events_seen.lock().unwrap().iter() {
+        use crate::domain::tools::{OfferKind, ToolResult};
+        if let ChatEventPayload::ToolResult(r) = &event.event {
+            match &r.result {
+                Some(ToolResult::PlanWritten { .. }) => plan_offered = false,
+                Some(ToolResult::Offered { kind: OfferKind::Plan }) => plan_offered = true,
+                _ => {}
+            }
+        }
+    }
     let check = Command::new("sh")
         .arg(task.dir.join("check.sh"))
         .current_dir(&work)
@@ -682,6 +694,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         .env("ORIG", task.dir.join("repo"))
         .env("TASK", &task.dir)
         .env("PLAN", &plan_file)
+        .env("PLAN_OFFERED", if plan_offered { "1" } else { "0" })
         .env("MCP_CALLS", &mcp_calls_file)
         .output()
         .unwrap();

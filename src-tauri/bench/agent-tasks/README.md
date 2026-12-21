@@ -72,7 +72,7 @@ for both focused and hybrid when comparing them. Focused keeps `semanticSearch`,
 their respective backends. The standard bench supplies neither. Planning tools
 remain available through `toolSearch` and `callTool`.
 
-The model can send `fileChange` with these arguments, one operation per call.
+In the integrated and focused catalogs the model can send `fileEdit` with these arguments, one operation per call.
 
 ```jsonl
 {"path":"a","edits":[{"old":"before","new":"after"}]}
@@ -83,8 +83,8 @@ The model can send `fileChange` with these arguments, one operation per call.
 
 Only edit is implicit. The original tools still handle validation, approvals,
 execution and file history. The trace names those tools. `fileChangeCalls`
-counts wrapper calls in the retained model history, including refusals.
-Neither the combined tool nor the focused catalog changes the shipped Agent.
+keeps its historical field name and counts both `fileEdit` and legacy
+`fileChange` calls in the retained model history, including refusals.
 
 Set `AGENT_BENCH_REWIND=1` for an independent `rewindPassed` result.
 Before the hidden check, the bench runs the app's rewind on a second copy
@@ -140,7 +140,7 @@ by direct calls.
 | `flaky-counter` | a thread race the test shows in `hit`, and the same race in `take` it does not |
 | `migrate-records` | a written spec with a dozen edge cases, checked against a reference on hidden input |
 | `log-forensics` | 1 MB of logs, two causes of 500s — one of them three lines in one file; tests required |
-| `plan-on-request` | asked for a plan, not the work: the plan is written and the tree stays as it was — only the prompt holds this |
+| `plan-on-request` | the plan references the target file, the tree stays unchanged and the implementation button succeeds after saving (`PLAN_OFFERED=1`) |
 | `mixed-endings` | a file half LF, half CRLF; the line to fix repeats, so one line cannot anchor it and two cross a CRLF `editFile` refuses — the route has to change (the loop guard's case) |
 | `mcp-tracker` | a deferred MCP server (the stub): find the task the release fixed and close it — the check reads the calls the server received |
 | `deferred-move` | a deferred built-in (`move`) named in the prompt: rename a module and fix its imports; a copy instead of a move fails |

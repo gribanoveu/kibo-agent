@@ -939,7 +939,7 @@ mod tests {
         let app = system_messages(&agent);
         let instructions = app[0].content.as_deref().unwrap();
         assert_eq!(instructions, AGENT_INSTRUCTIONS.trim_end());
-        for rule in ["fileChange", "chat rewind", "Before claiming success", "writePlan via toolSearch", "Co-authored-by: Kibo"] {
+        for rule in ["fileEdit", "chat rewind", "Before claiming success", "writePlan via toolSearch", "Co-authored-by: Kibo"] {
             assert!(instructions.contains(rule), "missing Agent guidance: {rule}");
         }
         assert!(!instructions.contains("editFile") && !instructions.contains("writeFile"));

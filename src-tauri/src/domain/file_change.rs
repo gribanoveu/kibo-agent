@@ -1,9 +1,15 @@
-//! Agent fileChange interface. Execution and rewind use the original file tools.
+//! Agent fileEdit interface. Execution and rewind use the original file tools.
 use super::llm::{LlmToolCall, LlmToolDefinition};
 use super::tools::ToolError;
 use serde_json::{json, Value};
 
-pub const NAME: &str = "fileChange";
+pub const NAME: &str = "fileEdit";
+
+/// Older conversations retain the wrapper name originally sent by the model.
+pub fn is_name(name: &str) -> bool {
+    matches!(name, NAME | "fileChange")
+}
+
 const OPS: [(&str, &str, &str); 4] = [
     ("edit", "editFile", "edits"),
     ("write", "writeFile", "content"),
