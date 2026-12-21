@@ -1,10 +1,9 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { CircleCheck, Loader2, MessageCircleQuestion, MessageSquare, Plus, X } from "lucide-react";
+import { CircleCheck, Loader2, MessageCircleQuestion, MessageSquare, X } from "lucide-react";
 import type { usePages } from "../hooks/usePages";
 import { useStoredState } from "../hooks/useStoredState";
 import { t, useT } from "../lib/i18n";
 import type { ChatSummary } from "../lib/savedChats";
-import { shortcutText } from "../lib/shortcuts";
 import type { AppMode, ChatActivity } from "../types";
 import "./ChatSwitcher.css";
 
@@ -22,6 +21,7 @@ type Props = {
   activeChat: string | null;
   activity: Record<string, ChatActivity>;
   onSelect: (id: string) => void;
+  /** Closing the last tab starts a chat; the "+" itself lives in the title bar. */
   onNew: () => void;
 };
 
@@ -205,10 +205,6 @@ export function ChatSwitcher({ pageTabs, mode, chats, column, activeChat, activi
             );
           })}
         </div>
-        <button type="button" className="chat-tab-new" data-tour="new-chat" aria-label={t("ui.chat.new")}
-          title={t("ui.chat.new.shortcut", { keys: shortcutText("newChat") })} onClick={onNew}>
-          <Plus size={16} />
-        </button>
       </div>
     </nav>
   );

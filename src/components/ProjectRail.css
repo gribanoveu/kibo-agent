@@ -124,12 +124,32 @@
   flex: 1;
   min-width: 0;
 }
+/* The open project's "+": a new chat in it, beside the menu. */
+.project-new {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+.project-new:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
 .project-row .chat-menu-button {
   color: var(--text-faint);
 }
 .project-row .chat-menu-button:is(:hover, .on) {
   color: var(--text);
 }
-.compact-sidebar .project-row .chat-menu-button {
+.compact-sidebar .project-row .chat-menu-button,
+.compact-sidebar .project-row .project-new {
   display: none;
 }

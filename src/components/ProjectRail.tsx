@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { FolderPlus } from "lucide-react";
+import { FolderPlus, Plus } from "lucide-react";
 import { ProjectMenu } from "./ProjectMenu";
 import { t } from "../lib/i18n";
 import type { ChatSummary } from "../lib/savedChats";
@@ -61,6 +61,12 @@ export function ProjectRail({ projects, activeFolder, activeChat, activity, onSe
               <span className="project-name">{name}</span>
               {status && <span className={`project-signal ${status}`} role="img" aria-label={hint} />}
             </button>
+            {current && (
+              <button type="button" className="project-new" title={t("ui.shell.new_chat_in", { folder: name })}
+                aria-label={t("ui.shell.new_chat_in", { folder: name })} onClick={() => onNew(path)}>
+                <Plus size={14} />
+              </button>
+            )}
             {onClose && (
               <ProjectMenu
                 projectName={name}

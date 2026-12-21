@@ -37,6 +37,23 @@ test("approval takes priority over a running chat in the same project", () => {
   expect(button.querySelector(".project-signal.awaitingApproval")).toBeTruthy();
 });
 
+test("the open project's + starts a new chat in it; the other projects have none", () => {
+  const calls: string[] = [];
+  const view = (activeFolder: string) => (
+    <ProjectRail projects={projects} activeFolder={activeFolder} activeChat="a" activity={{}}
+      onSelect={() => calls.push("select")} onNew={(path) => calls.push("new " + path)}
+      onHistory={() => calls.push("history")} onAdd={() => {}} onClose={() => {}} />
+  );
+  const { rerender } = render(view("/app/kibo-agent"));
+  expect(screen.queryByRole("button", { name: "New chat in server" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "New chat in kibo-agent" }));
+  expect(calls).toEqual(["new /app/kibo-agent"]);
+  rerender(view("/app/server"));
+  expect(screen.queryByRole("button", { name: "New chat in kibo-agent" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "New chat in server" }));
+  expect(calls).toEqual(["new /app/kibo-agent", "new /app/server"]);
+});
+
 test("the project menu moves and closes the requested project without selecting it", () => {
   const calls: string[] = [];
   render(<ProjectRail projects={projects} activeFolder="/app/kibo-agent" activeChat="a" activity={{}}

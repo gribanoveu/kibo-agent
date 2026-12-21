@@ -74,8 +74,6 @@ test("a draft borrows the tenth slot, and only a saved chat evicts an old one", 
   localStorage.setItem(key, JSON.stringify(chats.map((chat) => chat.id)));
   const { rerender } = render(view("12"));
   expect(labels()).toHaveLength(10);
-  fireEvent.click(screen.getByRole("button", { name: "New chat" }));
-  expect(picked).toEqual(["new"]);
   rerender(view(null));
   expect(labels()).toHaveLength(10);
   expect(labels()).toContain("New chat");

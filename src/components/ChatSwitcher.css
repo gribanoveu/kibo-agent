@@ -1,8 +1,7 @@
 .chat-tab-row,
 .chat-tab-strip,
 .chat-tab,
-.chat-tab button,
-.chat-tab-new {
+.chat-tab button {
   display: flex;
   align-items: center;
 }
@@ -35,8 +34,7 @@
   min-width: 0;
   border-radius: var(--radius-sm);
 }
-.chat-tab:hover,
-.chat-tab-new:hover {
+.chat-tab:hover {
   background: var(--bg-hover);
   color: var(--text-dim);
 }
@@ -60,8 +58,7 @@
 @keyframes chat-tab-spin {
   to { transform: rotate(360deg); }
 }
-.chat-tab button,
-.chat-tab-new {
+.chat-tab button {
   cursor: pointer;
   background: none;
   border: 0;
@@ -110,14 +107,8 @@
   background: var(--bg-hover);
   color: var(--text);
 }
-.chat-tab-new {
-  flex: none;
-  width: var(--control-sm);
-  height: var(--control-sm);
-  border-radius: var(--radius-sm);
-}
 @media (prefers-reduced-motion: no-preference) {
-  .chat-tab, .chat-tab-new {
+  .chat-tab {
     transition: background-color 140ms ease-out, color 120ms ease-out;
   }
   .chat-tab-close {
