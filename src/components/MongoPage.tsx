@@ -47,8 +47,9 @@ const asleepTree = (): ConnectionTree => ({ expanded: false, connected: false, b
  * left; on the right a collection's documents — found with a filter, a sort
  * and a projection, edited, added, deleted — its aggregations and its indexes.
  * Query text is mongosh's. Connection strings are sealed in the backend: the
- * page sees them masked, and a full one crosses only for the explicit copy
- * into the clipboard, which hands it on and shows nothing of it (docs/68).
+ * page sees them masked, and a full one crosses only while the connection's menu
+ * is open for its explicit copy into the clipboard, which hands it on and shows
+ * nothing of it (docs/68).
  */
 export function MongoPage(_: PageContext) {
   const store = useMongoConnections();
@@ -91,21 +92,53 @@ export function MongoPage(_: PageContext) {
     clearTimeout(noteTimer.current);
     noteTimer.current = setTimeout(() => setNote(null), 2200);
   };
+  // The saved string is read as the connection's menu opens and held only while
+  // it is open, so the copy writes inside the click itself: WKWebView refuses
+  // navigator.clipboard.writeText once the click's gesture is spent on an await
+  // (the backend round-trip), and the copy would say the clipboard refused it.
+  const strings = useRef(new Map<string, string>());
+  const warming = useRef<string | null>(null);
+  const warmString = (id: string) => {
+    warming.current = id;
+    if (strings.current.has(id)) return;
+    mongoConnectionString(id).then(
+      (text) => {
+        if (warming.current === id) strings.current.set(id, text);
+      },
+      () => {}, // the copy itself asks again and says why
+    );
+  };
+  const forgetStrings = () => {
+    warming.current = null;
+    strings.current.clear();
+  };
   /** The saved string straight to the clipboard, never to the screen. */
-  const copyString = async (id: string) => {
-    let text: string;
-    try {
-      text = await mongoConnectionString(id);
-    } catch (e) {
-      say(id, errorText(e), true);
+  const copyString = (id: string) => {
+    const ready = strings.current.get(id);
+    strings.current.delete(id);
+    if (ready !== undefined) {
+      navigator.clipboard.writeText(ready).then(
+        () => say(id, t("ui.mongo.copied")),
+        () => say(id, t("ui.mongo.copy_failed"), true),
+      );
       return;
     }
-    try {
-      await navigator.clipboard.writeText(text);
-      say(id, t("ui.mongo.copied"));
-    } catch {
-      say(id, t("ui.mongo.copy_failed"), true);
-    }
+    // Picked before the read came back: the wait may cost the write in WKWebView.
+    void (async () => {
+      let text: string;
+      try {
+        text = await mongoConnectionString(id);
+      } catch (e) {
+        say(id, errorText(e), true);
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(text);
+        say(id, t("ui.mongo.copied"));
+      } catch {
+        say(id, t("ui.mongo.copy_failed"), true);
+      }
+    })();
   };
 
   // From the state as it is by then: both also run after an await.
@@ -274,9 +307,11 @@ export function MongoPage(_: PageContext) {
                         { value: "delete", label: t("ui.common.delete") },
                       ]}
                       value=""
+                      onOpen={() => warmString(c.id)}
+                      onClose={forgetStrings}
                       onPick={(what) => {
                         if (what === "disconnect") void disconnect(c.id);
-                        else if (what === "copy") void copyString(c.id);
+                        else if (what === "copy") copyString(c.id);
                         else if (what === "edit") setForm({ id: c.id, name: c.name, uri: "", agent: c.agent, saved: c.address });
                         else setConfirm({ what: "connection", connection: c });
                       }}

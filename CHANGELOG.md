@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-21 MongoDB: Copy connection string works in the app window again — the string is read when the connection's menu opens, so the clipboard write lands inside the click before WKWebView drops the user gesture.
 - 2026-12-21 MongoDB: a new document starts from an empty editor, and its new _id shows in a field above it with copy and regenerate buttons.
 - 2026-12-21 The new-chat + moved from the tab strip to the title bar in both Agent and Chat modes; the leading buttons read panel switch, history, new chat.
 - 2026-12-21 Every open project in the projects rail gets a + beside its menu that starts a new chat in it.

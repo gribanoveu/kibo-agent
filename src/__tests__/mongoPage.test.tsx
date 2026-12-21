@@ -1221,19 +1221,35 @@ describe("the connection row", () => {
     expect(sent("mongo_databases")).toHaveLength(2);
   });
 
-  test("copy connection string hands the saved string to the clipboard, not to the screen", async () => {
+  test("the string is read as the menu opens, and the copy writes to the clipboard inside the click", async () => {
     const copied: string[] = [];
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void copied.push(text) } });
     page();
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Connection actions" }));
-    await act(async () => fireEvent.click(screen.getByRole("option", { name: "Copy connection string" })));
+    // Read while the menu opens: WKWebView refuses a clipboard write after the await of a click.
     await settle();
     expect(sent("mongo_connection_string")).toEqual([{ connection: "c1" }]);
+    fireEvent.click(screen.getByRole("option", { name: "Copy connection string" }));
+    // Already on the clipboard before the click handler returns: no await before writeText.
     expect(copied).toEqual(["mongodb://root:secret@localhost:27017"]);
+    await settle();
+    expect(sent("mongo_connection_string")).toEqual([{ connection: "c1" }]);
     expect(screen.queryByText(/secret/)).toBeNull();
     // Said under the row, since nothing on screen holds the string.
     expect(screen.getByText("Copied to the clipboard")).toBeTruthy();
+  });
+
+  test("a closed menu lets the saved string go: opening again reads it afresh", async () => {
+    page();
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Connection actions" }));
+    await settle();
+    fireEvent.keyDown(document, { code: "Escape", key: "Escape" });
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Connection actions" }));
+    await settle();
+    expect(sent("mongo_connection_string")).toHaveLength(2);
   });
 
   test("a clipboard that refuses the string says so under the row", async () => {
@@ -1244,7 +1260,8 @@ describe("the connection row", () => {
     page();
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Connection actions" }));
-    await act(async () => fireEvent.click(screen.getByRole("option", { name: "Copy connection string" })));
+    await settle();
+    fireEvent.click(screen.getByRole("option", { name: "Copy connection string" }));
     await settle();
     expect(sent("mongo_connection_string")).toEqual([{ connection: "c1" }]);
     expect(screen.getByText("The clipboard did not take the connection string")).toBeTruthy();
@@ -1349,7 +1366,9 @@ describe("the connection row", () => {
     page();
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Connection actions" }));
-    await act(async () => fireEvent.click(screen.getByRole("option", { name: "Copy connection string" })));
+    await settle();
+    // The read on opening was refused and swallowed; the copy asks again and says why.
+    fireEvent.click(screen.getByRole("option", { name: "Copy connection string" }));
     await settle();
     expect(screen.getByText("the sealed store cannot be read")).toBeTruthy();
     expect(copied).toEqual([]);
