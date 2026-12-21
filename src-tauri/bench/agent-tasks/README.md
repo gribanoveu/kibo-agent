@@ -8,7 +8,10 @@ One directory per task, run by `src/services/agent_bench.rs`:
   checklist. A pause, cancellation, error or exhausted turn stops the run.
   The deadline covers the whole dialogue. The hidden check and optional
   rewind run at the end. `turnStarts` lists the first round of each turn
-  on the shared, one-based timeline. See `retry-dialogue`.
+  on the shared, one-based timeline. See `retry-dialogue`. In `continuation-ru` the
+  user authorizes the proposed fix with a one-word follow-up. Compare
+  `trace` to `turnStarts` to check that edits begin only after approval.
+  The final check covers the original constraints and the later request.
 - `repo/` — the folder the agent opens. Copied fresh for every run.
 - `check.sh` — run afterwards in the copy; exit 0 means the files passed. It and anything
   beside it (hidden tests) stay outside the copy, so the agent never sees them.
@@ -193,7 +196,7 @@ the preview, duplicate suppression or extra notes. A difference from
 direct exploration, semantic search, memory and next-step buttons. Existing
 availability checks still govern skills, web access, processes and MCP.
 Planning tools are discoverable through toolSearch. This profile defaults to
-the short Agent instructions (`agent-brief`), compact descriptions and
+the Agent instructions (`agent-quality`), compact descriptions and
 successful stdout previews. The bench can substitute the earlier prompt
 with `AGENT_BENCH_PROMPT=progress-only` or disable command previews with
 `AGENT_BENCH_OUTPUT=default`. The app uses the integrated profile. The bench

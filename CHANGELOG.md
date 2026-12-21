@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-21 Agent carries requirements across follow-ups, checks evidence before widening a search and looks for regression tests when fixing bugs. Progress updates focus on substantial work.
 - 2026-12-21 The new-chat + moved from the tab strip to the title bar in both Agent and Chat modes; the leading buttons read panel switch, history, new chat.
 - 2026-12-21 Every open project in the projects rail gets a + beside its menu that starts a new chat in it.
 - 2026-12-21 Chat history and the sidebar's width switch sit in the title bar beside the traffic lights; the History row is gone from the sidebar.

@@ -323,7 +323,7 @@ impl Run {
             "descriptionVariant": if COMPACT.get() { "compact" } else { "default" },
             "toolVariant": BENCH_TOOLS.get(),
             "fileChangeCalls": self.file_change_calls,
-            "promptVariant": if crate::domain::prompt::BENCH_PROGRESS_ONLY.get() { "progress-only" } else if ToolProfile::integrated() { "agent-brief" } else { "default" },
+            "promptVariant": if crate::domain::prompt::BENCH_PROGRESS_ONLY.get() { "progress-only" } else if ToolProfile::integrated() { "agent-quality" } else { "default" },
             "passed": self.passed,
             "ended": self.ended,
             "checkExitCode": self.check_exit_code,
