@@ -1581,9 +1581,9 @@ function renderBlock(
           {/* A picture sent alone has no words to put in a bubble. */}
           {block.text && <div className="bubble">{block.text}</div>}
           <div className="bubble-foot">
-            {/* A picture sent alone has no words to copy. */}
-            {block.text && <CopyAction text={block.text} />}
             {t("ui.chat.sent_while_working")}
+            {/* Last, at the bubble's own edge; a picture sent alone has no words to copy. */}
+            {block.text && <CopyAction text={block.text} />}
           </div>
         </div>
       );
