@@ -265,7 +265,7 @@
   align-items: center;
   overflow-x: auto;
   overflow-y: hidden;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   scroll-padding-left: 32px;
   box-shadow: inset 0 -1px 0 var(--border-soft);
 }
