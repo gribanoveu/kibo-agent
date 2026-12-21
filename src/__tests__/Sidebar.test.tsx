@@ -596,8 +596,8 @@ describe("pages", () => {
 
   test("sit under the modes, and the open one is lit instead of the mode", () => {
     const { unmount } = views(null);
-    expect(document.querySelector('[data-tour="history"]')).toBe(screen.getByRole("button", { name: "Chat history" }));
-    expect(document.querySelector(".history-trigger kbd")?.textContent).toBe(IS_MAC ? "⌘K" : "Ctrl+K");
+    // History lives in the title bar now, beside the traffic lights — not in the sidebar.
+    expect(screen.queryByRole("button", { name: "Chat history" })).toBeNull();
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Agent", "Chat", "Catalog", "Artifacts"]);
     expect(selected()).toEqual(["Agent"]);
     unmount();
@@ -951,23 +951,10 @@ describe("open folders", () => {
   });
 });
 
-test("the navigation's width switch stands in the foot beside the app's menu, and says which way it goes", () => {
-  let toggled = 0;
-  const { rerender } = sidebar({}, "dark", {}, chats, [], undefined, { compact: false, onToggleCompact: () => toggled++ });
-  const button = screen.getByTitle("Use compact navigation");
-  expect(button.closest(".sidebar-bottom")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Kibo Agent" }).closest(".sidebar-bottom")).toBe(button.closest(".sidebar-bottom"));
-  expect(button.getAttribute("aria-expanded")).toBe("true");
-  fireEvent.click(button);
-  expect(toggled).toBe(1);
-  rerender(
-    <Sidebar historyOpen onHistory={() => {}} mode="agent" onMode={() => {}} pages={PAGES} page={null} onPage={() => {}}
-      sections={[{ path: null, chats }]} groups={[]} activeChat={null} chatActivity={{}}
-      onSelectChat={() => {}} onArchiveChat={() => {}} onPinChat={() => {}} onMoveChat={() => {}}
-      onCreateGroup={async () => ({})} onRenameGroup={async () => ({})} onDeleteGroup={() => {}} onDeleteChat={() => {}}
-      onOpenSettings={() => {}} themeSide="dark" onToggleTheme={() => {}} compact onToggleCompact={() => {}} />,
-  );
-  expect(screen.getByTitle("Expand navigation").getAttribute("aria-expanded")).toBe("false");
+test("the navigation's width switch left the foot for the title bar", () => {
+  sidebar({}, "dark", {}, chats, []);
+  expect(screen.queryByTitle("Use compact navigation")).toBeNull();
+  expect(screen.queryByTitle("Expand navigation")).toBeNull();
 });
 
 test("history search follows the keyboard and Enter opens a matching conversation", () => {

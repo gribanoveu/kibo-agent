@@ -34,7 +34,7 @@ import { useChatRouting } from "./hooks/useChatRouting";
 import { useComposerCommands } from "./hooks/useComposerCommands";
 import { ChatSwitcher } from "./components/ChatSwitcher";
 import { Toast } from "./components/Toast";
-import { History } from "lucide-react";
+import { History, PanelLeft } from "lucide-react";
 import { Titlebar } from "./components/Titlebar";
 import { shortcutText } from "./lib/shortcuts";
 import { useAgentTurn } from "./hooks/useAgentTurn";
@@ -826,12 +826,18 @@ export default function App() {
           />
         }
         leading={
-          ide && (
-            <button type="button" className="iconbtn" title={t("ui.shell.history_hint", { keys: shortcutText("sidebar") })}
-              aria-expanded={historyOpen} onClick={toggleHistory}>
+          <>
+            <button type="button" className="iconbtn" data-tour="history" title={t("ui.shell.history_hint", { keys: shortcutText("sidebar") })}
+              aria-label={t("ui.shell.history")} aria-expanded={historyOpen} onClick={toggleHistory}>
               <History size={15} />
             </button>
-          )
+            {toggleCompact && (
+              <button type="button" className="iconbtn" title={t(compactSidebar ? "ui.shell.expand_nav" : "ui.shell.compact_nav")}
+                aria-expanded={!compactSidebar} onClick={toggleCompact}>
+                <PanelLeft size={15} />
+              </button>
+            )}
+          </>
         }
       />
 
@@ -869,8 +875,6 @@ export default function App() {
           onOpenSettings={() => openSettings()}
           themeSide={sideOf(theme.choice)}
           onToggleTheme={theme.toggle}
-          compact={compactSidebar}
-          onToggleCompact={toggleCompact}
           aboutSignal={aboutSignal}
           update={{
             latest: updates.latest,

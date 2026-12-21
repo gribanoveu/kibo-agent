@@ -9,7 +9,6 @@ import {
   CodeXml,
   FolderInput,
   GitBranch,
-  History,
   Globe,
   Info,
   Inbox,
@@ -21,7 +20,6 @@ import {
   MessageSquare,
   MessagesSquare,
   Moon,
-  PanelLeft,
   Pencil,
   Pin,
   PinOff,
@@ -43,7 +41,7 @@ import type { PAGES, PageId } from "./pages";
 import { Modal } from "./Modal";
 import { useShortcuts } from "../hooks/useShortcuts";
 import { isBoolean, useStoredState } from "../hooks/useStoredState";
-import { comboKeys, shortcutText, matches, SHORTCUTS, type ShortcutId } from "../lib/shortcuts";
+import { comboKeys, matches, SHORTCUTS, type ShortcutId } from "../lib/shortcuts";
 import { errorText, language, t, useT, type MessageKey } from "../lib/i18n";
 import type { ChatGroup, ChatSummary } from "../lib/savedChats";
 import type { AvailableUpdate, UpdateState } from "../lib/updates";
@@ -196,9 +194,6 @@ type Props = {
   onMoveFolder?: (folder: string, dir: -1 | 1) => void;
   onDeleteChat: (id: string) => void;
   onOpenSettings: () => void;
-  /** The rail folded to icons, and the switch between the two widths; unset where the window has no room to choose. */
-  compact?: boolean;
-  onToggleCompact?: () => void;
   /** The side the window shows now, and a switch to the other one. */
   themeSide: Scheme;
   onToggleTheme: () => void;
@@ -250,8 +245,6 @@ export function Sidebar({
   onMoveFolder,
   onDeleteChat,
   onOpenSettings,
-  compact = false,
-  onToggleCompact,
   themeSide,
   onToggleTheme,
   aboutSignal = 0,
@@ -482,13 +475,6 @@ export function Sidebar({
             );
           })}
         </div>
-        <button type="button" className="iconbtn history-trigger" data-tour="history" aria-expanded={historyOpen}
-          title={t("ui.shell.history_hint", { keys: shortcutText("sidebar") })}
-          aria-label={t("ui.shell.history")} onClick={() => onHistory(true)}>
-          <History size={16} />
-          <span>{t("ui.shell.history_short")}</span>
-          <kbd>{shortcutText("sidebar")}</kbd>
-        </button>
         {pages.length > 0 && <div className="sidebar-pages-head">{t("ui.shell.workspace")}</div>}
         <div className="mode-switch sidebar-pages" role="tablist" aria-label={t("ui.shell.pages")}>
           {pages.map(pageRow)}
@@ -866,17 +852,6 @@ export function Sidebar({
             </div>
           )}
         </div>
-        {onToggleCompact && (
-          <button
-            type="button"
-            className="iconbtn nav-toggle"
-            title={t(compact ? "ui.shell.expand_nav" : "ui.shell.compact_nav")}
-            aria-expanded={!compact}
-            onClick={onToggleCompact}
-          >
-            <PanelLeft size={15} />
-          </button>
-        )}
       </div>
     </nav>
   );

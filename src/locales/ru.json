@@ -2791,7 +2791,6 @@
   "ui.shell.save": "Сохранить",
   "ui.shell.compact_nav": "Сузить панель навигации",
   "ui.shell.expand_nav": "Расширить панель навигации",
-  "ui.shell.history_short": "История",
   "ui.shell.history": "История чатов",
   "ui.shell.history_hint": "История чатов ({keys})",
   "ui.shell.projects": "Открытые проекты",

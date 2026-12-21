@@ -2753,7 +2753,6 @@
   "ui.shell.save": "Save",
   "ui.shell.compact_nav": "Use compact navigation",
   "ui.shell.expand_nav": "Expand navigation",
-  "ui.shell.history_short": "History",
   "ui.shell.history": "Chat history",
   "ui.shell.history_hint": "Chat history ({keys})",
   "ui.shell.projects": "Open projects",

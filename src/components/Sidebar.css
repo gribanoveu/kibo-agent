@@ -216,16 +216,14 @@
   border-top: 1px solid var(--border-soft);
   overflow: hidden;
 }
-.window.compact-sidebar .mode-switch .mode-opt,
-.window.compact-sidebar .history-trigger {
+.window.compact-sidebar .mode-switch .mode-opt {
   flex: none;
   width: var(--control);
   height: var(--control);
   padding: 0;
   justify-content: center;
 }
-.window.compact-sidebar .mode-label,
-.window.compact-sidebar .history-trigger :is(span, kbd) {
+.window.compact-sidebar .mode-label {
   display: none;
 }
 
@@ -660,11 +658,6 @@
   flex-direction: column;
   padding: 4px 0;
 }
-/* The navigation's width switch stands in the foot beside the app's menu. */
-.sidebar-bottom .nav-toggle {
-  width: var(--control);
-  height: var(--control);
-}
 
 .user-wrap {
   position: relative;
@@ -914,31 +907,6 @@
   background: var(--accent);
 }
 
-.sidebar .history-trigger {
-  display: flex;
-  justify-content: flex-start;
-  align-items: center;
-  gap: 9px;
-  padding: 0 8px;
-  font: inherit;
-  font-size: var(--fs-md);
-  width: 100%;
-  height: var(--control);
-  border-radius: var(--radius-sm);
-}
-.history-trigger kbd {
-  margin-left: auto;
-  padding: 2px 5px;
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-xs);
-  color: var(--text-faint);
-  font: var(--fs-xs) var(--font-ui);
-  white-space: nowrap;
-}
-.history-trigger[aria-expanded="true"] {
-  background: var(--bg-active);
-  color: var(--text);
-}
 /* Row menus are portalled to the body at 30. Confirmation dialogs sit above both. */
 .history-layer .modal-backdrop {
   z-index: 25;
