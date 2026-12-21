@@ -215,7 +215,7 @@ fn waits(_mode: ConversationMode, tool: ToolName) -> bool {
             tool,
             ToolName::ReadFile | ToolName::Grep | ToolName::ListFiles | ToolName::Explore
                 | ToolName::EditFile | ToolName::WriteFile | ToolName::Delete | ToolName::Move
-                | ToolName::RunCommand | ToolName::ReadOutput | ToolName::StopProcess | ToolName::ToolSearch
+                | ToolName::Todo | ToolName::RunCommand | ToolName::ReadOutput | ToolName::StopProcess | ToolName::ToolSearch
         );
     }
     !tool.loads_up_front()
@@ -371,7 +371,7 @@ fn focused_direct_tools_and_conditional_skills() {
     let mut defs = tool_definitions_for(mode, &McpTools::default(), true, &Features::default(), &[], None);
     focused(&mut defs, mode, true);
     let names = defs.iter().map(|d| d.name.as_str()).collect::<Vec<_>>();
-    for name in ["fileChange","grep","readFile","listFiles","runCommand","semanticSearch","explore","remember","offer","webSearch","skill","toolSearch","callTool"] {
+    for name in ["fileChange","grep","readFile","listFiles","runCommand","semanticSearch","explore","remember","offer","todo","webSearch","skill","toolSearch","callTool"] {
         assert!(names.contains(&name), "{name} missing from {names:?}");
     }
     assert!(!names.iter().any(|name| crate::domain::file_change::replaces(name)));
@@ -380,7 +380,7 @@ fn focused_direct_tools_and_conditional_skills() {
         assert!(change.parameters["properties"][field].is_object(), "{field}");
     }
     let waiting = waiting_tools(mode, true, &Features::default());
-    for name in ["todo","writePlan"] {
+    for name in ["writePlan"] {
         assert!(waiting.iter().any(|d| d.name == name));
         assert!(!names.contains(&name));
     }
