@@ -8,7 +8,10 @@ One directory per task, run by `src/services/agent_bench.rs`:
   checklist. A pause, cancellation, error or exhausted turn stops the run.
   The deadline covers the whole dialogue. The hidden check and optional
   rewind run at the end. `turnStarts` lists the first round of each turn
-  on the shared, one-based timeline. See `retry-dialogue`.
+  on the shared, one-based timeline. See `retry-dialogue`. In `continuation-ru` the
+  user authorizes the proposed fix with a one-word follow-up. Compare
+  `trace` to `turnStarts` to check that edits begin only after approval.
+  The final check covers the original constraints and the later request.
 - `repo/` — the folder the agent opens. Copied fresh for every run.
 - `check.sh` — run afterwards in the copy; exit 0 means the files passed. It and anything
   beside it (hidden tests) stay outside the copy, so the agent never sees them.
@@ -34,6 +37,13 @@ commands, including reads of files the process can access.
 only in an isolated environment where irreversible local actions may run
 unattended. The copied repository is not a shell sandbox. Compare runs
 with the same `approvalMode`.
+
+With `AGENT_BENCH_TOOLS=integrated`, the app uses variant B (`original-minimal`).
+It sends the two Agent messages from `90a85ca1`, adapted in
+[agent_prompt_original.md](../../src/domain/agent_prompt_original.md).
+Omit the prompt override or set `AGENT_BENCH_PROMPT=original-minimal` for this version.
+Set `AGENT_BENCH_PROMPT=agent-quality` to compare with
+[variant A](../../src/domain/agent_prompt.md) using the same tools and dynamic context.
 
 Set `AGENT_BENCH_PROMPT=progress-only` to replace the standard instructions
 and the Agent mode message with just the original progress and failure
@@ -69,7 +79,7 @@ for both focused and hybrid when comparing them. Focused keeps `semanticSearch`,
 their respective backends. The standard bench supplies neither. Planning tools
 remain available through `toolSearch` and `callTool`.
 
-The model can send `fileChange` with these arguments, one operation per call.
+In the integrated and focused catalogs the model can send `fileEdit` with these arguments, one operation per call.
 
 ```jsonl
 {"path":"a","edits":[{"old":"before","new":"after"}]}
@@ -80,8 +90,8 @@ The model can send `fileChange` with these arguments, one operation per call.
 
 Only edit is implicit. The original tools still handle validation, approvals,
 execution and file history. The trace names those tools. `fileChangeCalls`
-counts wrapper calls in the retained model history, including refusals.
-Neither the combined tool nor the focused catalog changes the shipped Agent.
+keeps its historical field name and counts both `fileEdit` and legacy
+`fileChange` calls in the retained model history, including refusals.
 
 Set `AGENT_BENCH_REWIND=1` for an independent `rewindPassed` result.
 Before the hidden check, the bench runs the app's rewind on a second copy
@@ -137,7 +147,7 @@ by direct calls.
 | `flaky-counter` | a thread race the test shows in `hit`, and the same race in `take` it does not |
 | `migrate-records` | a written spec with a dozen edge cases, checked against a reference on hidden input |
 | `log-forensics` | 1 MB of logs, two causes of 500s — one of them three lines in one file; tests required |
-| `plan-on-request` | asked for a plan, not the work: the plan is written and the tree stays as it was — only the prompt holds this |
+| `plan-on-request` | the plan references the target file, the tree stays unchanged and the implementation button succeeds after saving (`PLAN_OFFERED=1`) |
 | `mixed-endings` | a file half LF, half CRLF; the line to fix repeats, so one line cannot anchor it and two cross a CRLF `editFile` refuses — the route has to change (the loop guard's case) |
 | `mcp-tracker` | a deferred MCP server (the stub): find the task the release fixed and close it — the check reads the calls the server received |
 | `deferred-move` | a deferred built-in (`move`) named in the prompt: rename a module and fix its imports; a copy instead of a move fails |
@@ -193,7 +203,7 @@ the preview, duplicate suppression or extra notes. A difference from
 direct exploration, semantic search, memory and next-step buttons. Existing
 availability checks still govern skills, web access, processes and MCP.
 Planning tools are discoverable through toolSearch. This profile defaults to
-the short Agent instructions (`agent-brief`), compact descriptions and
+the Agent instructions (`original-minimal`), compact descriptions and
 successful stdout previews. The bench can substitute the earlier prompt
 with `AGENT_BENCH_PROMPT=progress-only` or disable command previews with
 `AGENT_BENCH_OUTPUT=default`. The app uses the integrated profile. The bench

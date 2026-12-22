@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- 2026-12-22 Agent now uses the original two-part instructions adapted for fileEdit, parallel reads and on-demand planning tools.
+
+- 2026-12-22 Agent guidance again treats tests as early evidence and asks the agent to report disagreements between tests and implementation.
+
+- 2026-12-21 Agent now calls the file tool fileEdit. Older fileChange calls still work. Agent guidance includes concrete search examples and when to offer a next-step button after a plan, diagnosis or code change.
+
+- 2026-12-21 Agent carries requirements across follow-ups, checks evidence before widening a search and looks for regression tests when fixing bugs. Progress updates focus on substantial work.
 - 2026-12-21 On macOS the trackpad taps out a short done rhythm when the agent finishes a turn; switch it under Settings → Notifications.
 - 2026-12-21 The new-chat + moved from the tab strip to the title bar in both Agent and Chat modes; the leading buttons read panel switch, history, new chat.
 - 2026-12-21 Every open project in the projects rail gets a + beside its menu that starts a new chat in it.

@@ -492,9 +492,14 @@ fn a_pull_request_waits_for_the_user() {
 
 #[test]
 fn integrated_edit_uses_existing_approval_and_preserves_the_model_call() {
+    check_edit_approval("fileEdit");
+    check_edit_approval("fileChange");
+}
+
+fn check_edit_approval(name: &str) {
     use crate::domain::conversation_mode::{BENCH_TOOLS, ToolProfile};
     let mut h = harness("focused-edit", vec![
-        asks(vec![wants("e", "fileChange", r#"{"path":"a","edits":[{"old":"old","new":"new"}]}"#)]),
+        asks(vec![wants("e", name, r#"{"path":"a","edits":[{"old":"old","new":"new"}]}"#)]),
         text("done"),
     ]);
     std::fs::write(h.root.join("a"), "old").unwrap();
@@ -508,7 +513,7 @@ fn integrated_edit_uses_existing_approval_and_preserves_the_model_call() {
     let outcome = h.run(|turn| resume(turn, pending, approve)).unwrap();
     let ChatStreamOutcome::Done(done) = outcome else { panic!("expected completion") };
     let written = done.history.iter().flat_map(|m| &m.tool_calls).find(|c| c.id == "e").unwrap();
-    assert_eq!(written.name, "fileChange");
+    assert_eq!(written.name, name);
     assert_eq!(crate::domain::call_tool::resolved(written).name, "editFile");
     assert_eq!(std::fs::read_to_string(h.root.join("a")).unwrap(), "new");
     BENCH_TOOLS.set(ToolProfile::Default);

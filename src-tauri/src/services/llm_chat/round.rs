@@ -316,10 +316,10 @@ fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass:
         match checked_call(turn, &target).and_then(|(ran, note)| preflight(turn, &state.reads, &ran).map(|()| (ran, note))) {
             Ok(_) if wrong_file_interface => {
                 checked.push(call.clone());
-                let reason = if call.name == crate::domain::file_change::NAME {
-                    "fileChange is unavailable in this mode."
+                let reason = if crate::domain::file_change::is_name(&call.name) {
+                    "fileEdit is unavailable in this mode."
                 } else {
-                    "Use fileChange directly for workspace changes. Set op to edit, write, move or delete."
+                    "Use fileEdit directly for workspace changes. Set op to edit, write, move or delete."
                 };
                 refusals.push((call.clone(), crate::domain::tools::ToolError::InvalidArguments {
                     tool: call.name.clone(), reason: reason.into(),
