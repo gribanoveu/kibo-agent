@@ -172,6 +172,7 @@ fn an_offer_after_a_read_sees_the_plan_this_turn_wrote() {
         ],
     );
     h.run(|turn| stream(turn, vec![LlmMessage::user("plan it")], vec![])).expect("turn");
+    assert!(tool_contents(&h.provider.requests()[1]).iter().any(|c| c.contains("offer with kind=plan")));
     assert!(tool_contents(&h.provider.requests()[2]).iter().any(|c| c.starts_with("Offered")));
 }
 
