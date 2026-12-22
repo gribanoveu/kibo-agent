@@ -2672,6 +2672,8 @@
   "ui.settings.notifications.approval": "Ждёт подтверждения",
   "ui.settings.notifications.failed": "Сбой",
   "ui.settings.notifications.finished": "Завершено",
+  "ui.settings.notifications.haptic": "Отклик",
+  "ui.settings.notifications.haptic_note": "Отклик ощутим, только пока палец лежит на трекпаде Force Touch; на Mac без такого трекпада его нет.",
   "ui.settings.notifications.none": "В режиме «Спрашивать» карточка приходит на каждый шаг, который пишет",
   "ui.settings.notifications.note": "У карточки нет звука: в режиме «Спрашивать» она приходит на каждый шаг, который пишет. Уведомления приходят, только пока Kibo в фоне; настройки уведомлений системы могут заглушить их все.",
   "ui.settings.notifications.notification": "Уведомление",

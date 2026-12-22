@@ -33,26 +33,45 @@ export const ATTENTION_TEXT: Record<Attention, MessageKey> = {
 export type AlertPrefs = {
   sound: { done: boolean; failed: boolean };
   notify: Record<Attention, boolean>;
+  /** The Taptic Engine's tap on macOS — a field added later, so prefs saved
+      before it carry none and mean the defaults (`hapticOf`). */
+  haptic?: { done: boolean; failed: boolean };
 };
+
+export const DEFAULT_HAPTIC = { done: true, failed: true };
 
 export const DEFAULT_ALERTS: AlertPrefs = {
   sound: { done: true, failed: true },
   notify: { done: true, failed: true, approval: true },
+  haptic: DEFAULT_HAPTIC,
 };
 
 const booleans = (value: unknown, keys: string[]) =>
   typeof value === "object" && value !== null && keys.every((key) => typeof (value as Record<string, unknown>)[key] === "boolean");
 
+/** The haptic switches of `prefs`, the defaults for prefs saved before they existed. */
+export function hapticOf(prefs: AlertPrefs): { done: boolean; failed: boolean } {
+  return prefs.haptic ?? DEFAULT_HAPTIC;
+}
+
 export const isAlertPrefs = (value: unknown): value is AlertPrefs =>
   typeof value === "object" &&
   value !== null &&
   booleans((value as AlertPrefs).sound, ["done", "failed"]) &&
-  booleans((value as AlertPrefs).notify, ["done", "failed", "approval"]);
+  booleans((value as AlertPrefs).notify, ["done", "failed", "approval"]) &&
+  // Absent is a prefs written before the haptics existed: valid, on by default.
+  ((value as AlertPrefs).haptic === undefined || booleans((value as AlertPrefs).haptic, ["done", "failed"]));
 
 /** The sound for a moment, if any: an end the agent reached, never a card. */
 export function soundFor(attention: Attention, prefs: AlertPrefs): Sound | null {
   if (attention === "approval" || !prefs.sound[attention]) return null;
   return attention === "done" ? "done" : "attention";
+}
+
+/** Whether the moment taps the trackpad: an end the agent reached, never a card. */
+export function hapticFor(attention: Attention, prefs: AlertPrefs): boolean {
+  if (attention === "approval") return false;
+  return hapticOf(prefs)[attention];
 }
 
 // As `lib/window.ts` has it; not imported from there, which would bring the

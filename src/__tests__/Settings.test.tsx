@@ -14,7 +14,7 @@ const SOURCES: SkillsView["sources"] = [
   { id: "claude", path: "/Users/me/.claude/skills", enabled: true },
 ];
 
-const dialog = (debugLogging = false, skills: SkillsView["skills"] = []) => {
+const dialog = (debugLogging = false, skills: SkillsView["skills"] = [], haptic?: boolean) => {
   const logging: boolean[] = [];
   const languages: string[] = [];
   const limits: { rounds: number; budget: number; parallel: number }[] = [];
@@ -56,6 +56,7 @@ const dialog = (debugLogging = false, skills: SkillsView["skills"] = []) => {
       onWrapLines={(wrap) => wraps.push(wrap)}
       alerts={DEFAULT_ALERTS}
       onAlerts={(next) => alerts.push(next)}
+      haptic={haptic}
       updates={{ auto: true, onAuto: (on) => updatesAuto.push(on) }}
       onOpenLog={() => logOpened++}
       policy={{ provider: null, debugLogging, mcpServers: [], hooks: [] }}
@@ -202,6 +203,23 @@ describe("the settings dialog", () => {
       { ...DEFAULT_ALERTS, sound: { done: true, failed: false } },
       { ...DEFAULT_ALERTS, notify: { done: true, failed: true, approval: false } },
     ]);
+  });
+
+  test("on macOS each moment's haptic tap has a switch of its own", () => {
+    const { alerts } = dialog(false, [], true);
+    fireEvent.click(screen.getByText("Notifications"));
+    // A card is not tapped, so it gets no switch.
+    expect(screen.queryByRole("switch", { name: "Waiting for approval: Haptic" })).toBeNull();
+    expect(screen.getByRole("switch", { name: "Finished: Haptic" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("switch", { name: "Finished: Haptic" }));
+    expect(alerts).toEqual([{ ...DEFAULT_ALERTS, haptic: { done: false, failed: true } }]);
+  });
+
+  test("on another system there is no haptic switch to offer", () => {
+    dialog();
+    fireEvent.click(screen.getByText("Notifications"));
+    expect(screen.queryByRole("switch", { name: "Finished: Haptic" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Failed: Haptic" })).toBeNull();
   });
 
   test("the request log is off unless it was turned on", () => {

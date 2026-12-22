@@ -2636,6 +2636,8 @@
   "ui.settings.notifications.approval": "Waiting for approval",
   "ui.settings.notifications.failed": "Failed",
   "ui.settings.notifications.finished": "Finished",
+  "ui.settings.notifications.haptic": "Haptic",
+  "ui.settings.notifications.haptic_note": "The haptic tap is felt only with a finger on a Force Touch trackpad; a Mac without one gives none.",
   "ui.settings.notifications.none": "In Ask a card comes with every step that writes",
   "ui.settings.notifications.note": "A card has no sound: in Ask one comes with every step that writes. Notifications come only while Kibo is in the background; the system's notification settings can silence them all.",
   "ui.settings.notifications.notification": "Notification",

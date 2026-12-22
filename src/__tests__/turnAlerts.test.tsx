@@ -13,6 +13,14 @@ mock.module("../lib/sounds", () => ({
   preloadSounds: () => {},
 }));
 
+let tapped = 0;
+mock.module("../lib/haptics", () => ({
+  performHaptic: () => {
+    tapped += 1;
+    return Promise.resolve();
+  },
+}));
+
 let focused = false;
 const realHasFocus = document.hasFocus;
 document.hasFocus = () => focused;
@@ -37,7 +45,7 @@ afterAll(() => {
   document.hasFocus = realHasFocus;
 });
 
-const { attentionFor, DEFAULT_ALERTS, isAlertPrefs, soundFor } = await import("../lib/attention");
+const { attentionFor, DEFAULT_ALERTS, hapticFor, hapticOf, isAlertPrefs, soundFor } = await import("../lib/attention");
 const { useTurnAlerts } = await import("../hooks/useTurnAlerts");
 const { renderHook, waitFor } = await import("@testing-library/react");
 
@@ -45,6 +53,7 @@ afterEach(() => {
   played.length = 0;
   shown.length = 0;
   focused = false;
+  tapped = 0;
 });
 
 describe("what a change of status asks of the user", () => {
@@ -95,6 +104,29 @@ describe("calling the user back", () => {
     run([{ status: "done", failed: true }]);
     expect(played).toEqual(["attention"]);
     await waitFor(() => expect(shown.map((n) => n.body)).toEqual(["The turn failed."]));
+  });
+
+  test("a finished turn and a failed one both tap the trackpad", () => {
+    run([{ status: "done" }]);
+    expect(tapped).toBe(1);
+    run([{ status: "done", failed: true }]);
+    expect(tapped).toBe(2);
+  });
+
+  test("a card is not tapped", () => {
+    run([{ status: "awaitingApproval" }]);
+    expect(tapped).toBe(0);
+  });
+
+  test("each moment's tap is switched on its own, and prefs saved before it tap by default", () => {
+    run([{ status: "done" }, { status: "running" }, { status: "done", failed: true }], {
+      prefs: { ...ALL_ON, haptic: { done: false, failed: true } },
+    });
+    expect(tapped).toBe(1);
+    // A `turn-alerts` written before the haptics existed carries no `haptic`.
+    tapped = 0;
+    run([{ status: "done" }], { prefs: { sound: ALL_ON.sound, notify: ALL_ON.notify } });
+    expect(tapped).toBe(1);
   });
 
   test("a card is not heard, only notified; the end of the turn after it is heard", async () => {
@@ -213,6 +245,20 @@ describe("the stored preferences", () => {
     expect(soundFor("done", DEFAULT_ALERTS)).toBe("done");
     expect(soundFor("failed", DEFAULT_ALERTS)).toBe("attention");
   });
+
+  test("prefs saved before the haptics existed are valid and mean them on", () => {
+    const older = { sound: { done: false, failed: true }, notify: { done: true, failed: true, approval: true } };
+    expect(isAlertPrefs(older)).toBe(true);
+    expect(hapticOf(older)).toEqual({ done: true, failed: true });
+    expect(isAlertPrefs({ ...DEFAULT_ALERTS, haptic: { done: "yes", failed: true } })).toBe(false);
+  });
+
+  test("a card is not tapped, even with every tap on", () => {
+    expect(hapticFor("approval", DEFAULT_ALERTS)).toBe(false);
+    expect(hapticFor("done", DEFAULT_ALERTS)).toBe(true);
+    expect(hapticFor("failed", DEFAULT_ALERTS)).toBe(true);
+    expect(hapticFor("done", { ...DEFAULT_ALERTS, haptic: { done: false, failed: true } })).toBe(false);
+  });
 });
 
 describe("with messages queued", () => {
@@ -220,6 +266,7 @@ describe("with messages queued", () => {
     run([{ status: "done", queued: 1 }]);
     await settle();
     expect(played).toEqual([]);
+    expect(tapped).toBe(0);
     expect(shown).toEqual([]);
   });
 
@@ -243,6 +290,7 @@ describe("with a background process started in the turn", () => {
     await waitFor(() => expect(played).toEqual(["done"]));
     await settle();
     expect(played).toEqual(["done"]);
+    expect(tapped).toBe(1);
     expect(shown.map((n) => n.body)).toEqual(["The agent has finished."]);
   });
 
