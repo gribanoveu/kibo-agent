@@ -2614,7 +2614,7 @@
   "ui.settings.agent.prompt": "System prompt",
   "ui.settings.agent.prompt.variant-1": "Variant 1",
   "ui.settings.agent.prompt.variant-2": "Variant 2",
-  "ui.settings.agent.prompt.scope": "Applies to all Agent chats starting with the next message.",
+  "ui.settings.agent.prompt.scope": "Applies when starting or resuming a turn in any Agent chat.",
   "ui.settings.agent.rounds": "Rounds per turn",
   "ui.settings.agent.rounds_hint": "Model↔tool round trips.",
   "ui.settings.appearance.always_hint": "Always {theme}, whatever the system is set to.",

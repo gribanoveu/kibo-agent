@@ -1,6 +1,8 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { Block } from "../lib/chatTurnReducer";
+import type { ContextUsage } from "../lib/chat";
+import type { AgentPrompt } from "../lib/settings";
 import { isUiError, rawError } from "../lib/i18n";
 
 // When a conversation is written down, and with what. The interesting part is
@@ -535,6 +537,31 @@ describe("the context estimate", () => {
       command: "chat_context_usage",
       args: { chatId: expect.any(String), messages: [] },
     });
+  });
+
+  test("switching prompts refreshes the idle estimate and discards older readings", async () => {
+    const estimate: ContextUsage = {
+      instructions: 2_000,
+      skills: 0,
+      tools: 3_000,
+      mcp: 0,
+      conversation: 0,
+      total: 5_000,
+      limit: null,
+      compactsAt: null,
+    };
+    let finishFirst!: (usage: ContextUsage) => void;
+    results.chat_context_usage = new Promise<ContextUsage>((resolve) => { finishFirst = resolve; });
+    const { result, rerender } = renderHook(({ prompt }: { prompt: AgentPrompt }) => useAgentTurn({ agentPrompt: prompt }), {
+      initialProps: { prompt: "variant-1" },
+    });
+
+    results.chat_context_usage = estimate;
+    rerender({ prompt: "variant-2" });
+    await waitFor(() => expect(result.current.context?.total).toBe(5_000));
+
+    await act(async () => finishFirst({ ...estimate, instructions: 1_000, total: 4_000 }));
+    expect(result.current.context?.total).toBe(5_000);
   });
 
   /// A chat just opened has no estimate yet: the Overview holds the card's

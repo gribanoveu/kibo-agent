@@ -972,6 +972,8 @@ mod tests {
         let variant_2 = TurnContext { agent_prompt: AgentPrompt::Variant2, ..agent };
         let selected = system_messages(&variant_2);
         assert_eq!(selected[0].content.as_deref(), Some(VARIANT_2_INSTRUCTIONS));
+        assert!(VARIANT_2_INSTRUCTIONS.contains("call `todo` directly"));
+        assert!(VARIANT_2_INSTRUCTIONS.contains("find `writePlan` via `toolSearch` and invoke it with `callTool`"));
         assert_eq!(texts(&selected[1..]), texts(&baseline[2..]));
         assert_eq!(texts(&system_messages(&TurnContext { agent_prompt: AgentPrompt::Variant2, ..analyst })), texts(&other));
         BENCH_PROMPT.set(BenchPrompt::Agent(AgentPrompt::Variant1));

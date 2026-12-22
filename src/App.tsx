@@ -234,6 +234,7 @@ export default function App() {
   // Queued messages that will not be sent after all go back to the box.
   const agent = useAgentTurn({
     choice: llm.models.current,
+    agentPrompt: llm.settings?.agentPrompt,
     providerModels,
     folder: workspace.path,
     onSaved: history.refresh,

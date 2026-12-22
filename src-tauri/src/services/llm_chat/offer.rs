@@ -391,6 +391,23 @@ fn focused_direct_tools_and_conditional_skills() {
 }
 
 #[test]
+fn integrated_declares_todo_directly_and_leaves_write_plan_behind_search() {
+    BENCH_TOOLS.set(ToolProfile::Integrated);
+    let mode = ConversationMode::Agent;
+    let features = Features::default();
+    let declared = tool_definitions_for(mode, &McpTools::default(), false, &features, &[], None);
+    let waiting = waiting_tools(mode, false, &features);
+    BENCH_TOOLS.set(ToolProfile::Default);
+
+    for name in ["todo", "toolSearch", "callTool"] {
+        assert!(declared.iter().any(|tool| tool.name == name), "{name} must be declared");
+    }
+    assert!(!waiting.iter().any(|tool| tool.name == "todo"));
+    assert!(!declared.iter().any(|tool| tool.name == "writePlan"));
+    assert!(waiting.iter().any(|tool| tool.name == "writePlan"));
+}
+
+#[test]
 fn combined_only_changes_file_tools_and_their_references() {
     use crate::services::ai_tools::tools::compact_descriptions::COMPACT;
     let mode = ConversationMode::Agent;

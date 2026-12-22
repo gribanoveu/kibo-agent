@@ -77,8 +77,8 @@ Set `AGENT_BENCH_TOOLS=focused` for the experimental Agent interface.
 Use `AGENT_BENCH_DESCRIPTIONS=compact` and `AGENT_BENCH_PROMPT=progress-only`
 for both focused and hybrid when comparing them. Focused keeps `semanticSearch`,
 `remember` and `offer` direct. Skills require a catalog and web tools require
-their respective backends. The standard bench supplies neither. Planning tools
-remain available through `toolSearch` and `callTool`.
+their respective backends. The standard bench supplies neither. `todo` is
+declared directly, and `writePlan` is found via `toolSearch` and run with `callTool`.
 
 In the integrated and focused catalogs the model can send `fileEdit` with these arguments, one operation per call.
 
@@ -203,7 +203,8 @@ the preview, duplicate suppression or extra notes. A difference from
 `AGENT_BENCH_TOOLS=integrated` selects the combined mutation interface,
 direct exploration, semantic search, memory and next-step buttons. Existing
 availability checks still govern skills, web access, processes and MCP.
-Planning tools are discoverable through toolSearch. This profile defaults to
+`todo` is declared directly. Find `writePlan` via `toolSearch` and run it with
+`callTool`. This profile defaults to
 the Agent instructions (`variant-1`), compact descriptions and
 successful stdout previews. The bench can substitute the earlier prompt
 with `AGENT_BENCH_PROMPT=progress-only` or disable command previews with

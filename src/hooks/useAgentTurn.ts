@@ -27,6 +27,7 @@ import {
   type TurnFailure,
 } from "../lib/chat";
 import type { ImagePart } from "../lib/images";
+import type { AgentPrompt } from "../lib/settings";
 import type { WokenNotice } from "../lib/chatTurnReducer";
 import { answerMcpQuestion, type McpAnswer } from "../lib/mcp";
 import { useChatTokens, useSubagentTokens } from "./useChatTokens";
@@ -71,6 +72,7 @@ type Session = {
       an error of an operation (a refused note, a save) is not it. */
   turnFailed: boolean;
   context: ContextUsage | null;
+  contextRequest: number;
   /** Whether `context` has been read for this session at all — until then the Overview draws a placeholder. */
   contextRead: boolean;
   history: LlmMessage[];
@@ -142,6 +144,7 @@ const fresh = (key: string = crypto.randomUUID()): Session => ({
   error: null,
   turnFailed: false,
   context: null,
+  contextRequest: 0,
   contextRead: false,
   history: [],
   todos: [],
@@ -209,6 +212,7 @@ const FRAME_FALLBACK_MS = 250;
 
 export function useAgentTurn({
   choice = null,
+  agentPrompt = "variant-1",
   providerModels = {},
   folder = null,
   onSaved,
@@ -220,6 +224,7 @@ export function useAgentTurn({
   /** The global model choice — its pair is what the first save stamps a new
    * chat with, and its provider answers when the chat has no pin yet. */
   choice?: ModelChoice | null;
+  agentPrompt?: AgentPrompt;
   /** Each provider's own model pin (auto resolved), for the cache-miss hint. */
   providerModels?: Record<string, string | null>;
   onSaved?: () => void;
@@ -497,13 +502,16 @@ export function useAgentTurn({
 
   const refreshContext = useCallback(
     (session: Session) => {
+      const request = ++session.contextRequest;
       contextUsage(session.key, session.history).then(
         (context) => {
+          if (request !== session.contextRequest) return;
           session.context = context;
           session.contextRead = true;
           changed(session);
         },
         () => {
+          if (request !== session.contextRequest) return;
           // A meter that cannot be drawn is not worth an error banner.
           session.context = null;
           session.contextRead = true;
@@ -515,10 +523,12 @@ export function useAgentTurn({
   );
 
   const current = active.current;
+  const busy = current.turn.status === "running" || current.turn.status === "awaitingApproval";
+  const nextPrompt = busy ? undefined : agentPrompt;
   useEffect(
     () => refreshContext(active.current),
-    // The history can change at a turn start/end, or when another chat opens.
-    [current, current.chatId, current.turn.status, refreshContext],
+    // Turns and chat switches change the history. An idle chat can also switch prompts.
+    [current, current.chatId, current.turn.status, nextPrompt, refreshContext],
   );
   const spent = useChatTokens(current.chatId ?? current.key, spentShown, current.turn.usage, current.turn.status, spentTick);
   const subagents = useSubagentTokens(current.chatId ?? current.key, spentShown, current.turn.usage, current.turn.status, spentTick);
@@ -1097,7 +1107,6 @@ export function useAgentTurn({
     );
   }, [changed, trackWrite]);
 
-  const busy = current.turn.status === "running" || current.turn.status === "awaitingApproval";
   const liveBlocks = busy ? current.turn.blocks.slice(current.turnStart) : [];
   const liveChecklist = writtenChecklist(liveBlocks);
   const livePlan = writtenPlan(liveBlocks);
