@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-- 2026-12-22 Choose between Variant 1 (default) and Variant 2 in Settings → Agent. The system prompt changes on the next Agent turn.
-
 - 2026-12-22 Agent now uses the original two-part instructions adapted for fileEdit, parallel reads and on-demand planning tools.
 
 - 2026-12-22 Agent guidance again treats tests as early evidence and asks the agent to report disagreements between tests and implementation.

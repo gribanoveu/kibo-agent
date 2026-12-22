@@ -142,7 +142,6 @@ pub fn scripted_session(replies: Vec<crate::domain::llm::ChatStreamResult>) -> c
         debug_logging: false,
         context_limit: None,
         reply_language: None,
-        agent_prompt: Default::default(),
         notes_language: None,
         limits: Default::default(),
     }

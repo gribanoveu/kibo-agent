@@ -27,7 +27,6 @@ use crate::domain::features::Features;
 use crate::domain::llm::LlmMessage;
 use crate::domain::mcp::ServerNote;
 use crate::domain::project_rules::{MEMORY_NAME, RuleFile};
-use crate::domain::settings::AgentPrompt;
 use crate::domain::skills::Skill;
 use crate::domain::tools::{Task, TodoStatus, ToolName};
 
@@ -220,7 +219,6 @@ Search and read until you can answer, and stop there. You cannot change anything
 /// testable.
 #[derive(Clone, Copy)]
 pub struct TurnContext<'a> {
-    pub agent_prompt: AgentPrompt,
     pub mode: ConversationMode,
     pub workspace: &'a Path,
     /// The shell `runCommand` runs a line through — a setting, and one the
@@ -536,18 +534,6 @@ fn progress_only() -> &'static str {
 
 const AGENT_INSTRUCTIONS: &str = include_str!("agent_prompt_original.md");
 
-fn agent_instructions(prompt: AgentPrompt) -> Vec<LlmMessage> {
-    match prompt {
-        AgentPrompt::B => {
-            let instructions = AGENT_INSTRUCTIONS.trim_end();
-            let boundary = instructions.find("## This conversation: Agent").expect("Agent instructions");
-            let (base, mode) = instructions.split_at(boundary);
-            vec![LlmMessage::system(base.trim_end()), LlmMessage::system(mode)]
-        }
-        AgentPrompt::C3 => vec![LlmMessage::system(include_str!("agent_prompt_c3.md"))],
-    }
-}
-
 /// What goes in front of the conversation on every request.
 ///
 /// Built here and prepended at request time rather than stored in the history:
@@ -557,7 +543,10 @@ fn agent_instructions(prompt: AgentPrompt) -> Vec<LlmMessage> {
 pub fn system_messages(ctx: &TurnContext) -> Vec<LlmMessage> {
     let agent = ctx.mode == ConversationMode::Agent && super::conversation_mode::ToolProfile::integrated();
     let mut messages = if agent {
-        agent_instructions(ctx.agent_prompt)
+        let instructions = AGENT_INSTRUCTIONS.trim_end();
+        let boundary = instructions.find("## This conversation: Agent").expect("Agent instructions");
+        let (base, mode) = instructions.split_at(boundary);
+        vec![LlmMessage::system(base.trim_end()), LlmMessage::system(mode)]
     } else {
         vec![LlmMessage::system(INSTRUCTIONS), LlmMessage::system(mode_instructions(ctx.mode))]
     };
@@ -609,7 +598,6 @@ mod tests {
 
     fn ctx(workspace: &Path) -> TurnContext<'_> {
         TurnContext {
-            agent_prompt: AgentPrompt::default(),
             mode: ConversationMode::Agent,
             workspace,
             shell: "/bin/sh",
@@ -993,23 +981,6 @@ mod tests {
         assert!(!language.contains("Think in English"));
         assert_eq!(texts(&app[2..]), texts(&original[2..]));
         assert_eq!(texts(&system_messages(&analyst)), texts(&other));
-        BENCH_TOOLS.set(ToolProfile::Default);
-    }
-
-    #[test]
-    fn selected_agent_instructions_keep_dynamic_context_and_other_modes() {
-        use crate::domain::conversation_mode::{BENCH_TOOLS, ToolProfile};
-        BENCH_TOOLS.set(ToolProfile::Integrated);
-        let agent = ctx(Path::new("/tmp/p"));
-        let analyst = TurnContext { mode: ConversationMode::Analyst, ..agent };
-        let texts = |ctx: &TurnContext| system_messages(ctx).into_iter().map(|m| m.content).collect::<Vec<_>>();
-        let base = texts(&agent);
-        assert_eq!(agent.agent_prompt, AgentPrompt::B);
-        let agent_prompt = AgentPrompt::C3;
-        let selected = texts(&TurnContext { agent_prompt, ..agent });
-        assert_eq!(selected[0].as_deref(), Some(include_str!("agent_prompt_c3.md")));
-        assert_eq!(selected[1..], base[2..]);
-        assert_eq!(texts(&TurnContext { agent_prompt, ..analyst }), texts(&analyst));
         BENCH_TOOLS.set(ToolProfile::Default);
     }
 

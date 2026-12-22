@@ -496,7 +496,6 @@ mod tests {
             debug_logging: false,
             context_limit,
             reply_language: Some("Russian"),
-            agent_prompt: Default::default(),
             notes_language: Some("Russian"),
             limits: Default::default(),
         };

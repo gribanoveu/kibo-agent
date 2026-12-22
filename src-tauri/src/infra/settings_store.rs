@@ -88,7 +88,6 @@ mod tests {
                 }],
                 debug_logging: true,
                 reply_language: crate::domain::settings::ReplyLanguage::Russian,
-                agent_prompt: crate::domain::settings::AgentPrompt::C3,
                 turn_limits: crate::domain::settings::TurnLimits { rounds: 120, budget: 600, parallel: 4 },
             },
             skills: crate::domain::settings::OptOut { disabled: vec!["release".to_string()] },

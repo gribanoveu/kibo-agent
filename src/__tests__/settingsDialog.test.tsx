@@ -33,7 +33,6 @@ const setup = (alerts: AlertPrefs, open = true) => {
       onDebugLogging={() => {}}
       replyLanguage="auto"
       onReplyLanguage={() => {}}
-      onAgentPrompt={() => {}}
       turnLimits={{ rounds: 60, budget: 250, parallel: 3 }}
       onTurnLimits={() => {}}
       theme={{ mode: "system", light: "linen", dark: "basalt" }}

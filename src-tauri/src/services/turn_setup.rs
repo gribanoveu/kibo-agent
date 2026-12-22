@@ -296,7 +296,6 @@ pub fn next_folder_frame(
     let shell_described = crate::domain::command_exec::describe_shell(&shell.program, crate::infra::process_runner::probe_shell(&shell).as_ref());
     let today = crate::services::llm_chat::today();
     let features = features::enabled();
-    let settings = crate::infra::settings_store::load().ok();
     crate::services::context_compaction::request_parts(
         &crate::domain::prompt::TurnContext {
             mode,
@@ -310,8 +309,7 @@ pub fn next_folder_frame(
             worktree_base: None,
             parallel: None,
             // Read like the rest of the frame: as the next turn will read it.
-            agent_prompt: settings.as_ref().map(|s| s.llm.agent_prompt).unwrap_or_default(),
-            language: settings.map(|s| s.llm.reply_language.name(s.ui_language)),
+            language: crate::infra::settings_store::load().ok().map(|s| s.llm.reply_language.name(s.ui_language)),
             mcp_servers: mcp.notes(),
         },
         &mcp,
