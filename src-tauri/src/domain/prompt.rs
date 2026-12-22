@@ -517,6 +517,7 @@ pub fn chat_system_messages(
 pub(crate) enum BenchPrompt {
     Default,
     ProgressOnly,
+    OriginalMinimal,
     AgentQuality,
 }
 
@@ -532,7 +533,10 @@ fn progress_only() -> &'static str {
     INSTRUCTIONS[start..].split_once("\n\n## Safety").expect("end of progress instructions").0
 }
 
-const AGENT_INSTRUCTIONS: &str = include_str!("agent_prompt_original.md");
+const AGENT_INSTRUCTIONS: &str = include_str!("agent_prompt_v3.md");
+
+#[cfg(test)]
+const ORIGINAL_MINIMAL_INSTRUCTIONS: &str = include_str!("agent_prompt_original.md");
 
 /// What goes in front of the conversation on every request.
 ///
@@ -543,10 +547,7 @@ const AGENT_INSTRUCTIONS: &str = include_str!("agent_prompt_original.md");
 pub fn system_messages(ctx: &TurnContext) -> Vec<LlmMessage> {
     let agent = ctx.mode == ConversationMode::Agent && super::conversation_mode::ToolProfile::integrated();
     let mut messages = if agent {
-        let instructions = AGENT_INSTRUCTIONS.trim_end();
-        let boundary = instructions.find("## This conversation: Agent").expect("Agent instructions");
-        let (base, mode) = instructions.split_at(boundary);
-        vec![LlmMessage::system(base.trim_end()), LlmMessage::system(mode)]
+        vec![LlmMessage::system(AGENT_INSTRUCTIONS)]
     } else {
         vec![LlmMessage::system(INSTRUCTIONS), LlmMessage::system(mode_instructions(ctx.mode))]
     };
@@ -555,6 +556,15 @@ pub fn system_messages(ctx: &TurnContext) -> Vec<LlmMessage> {
         match BENCH_PROMPT.get() {
             BenchPrompt::Default => {}
             BenchPrompt::ProgressOnly => messages = vec![LlmMessage::system(progress_only())],
+            BenchPrompt::OriginalMinimal => {
+                let (base, mode) = ORIGINAL_MINIMAL_INSTRUCTIONS.trim_end()
+                    .split_once("## This conversation: Agent")
+                    .expect("Agent instructions");
+                messages = vec![
+                    LlmMessage::system(base.trim_end()),
+                    LlmMessage::system(format!("## This conversation: Agent{mode}")),
+                ];
+            }
             BenchPrompt::AgentQuality => messages = vec![LlmMessage::system(include_str!("agent_prompt.md").trim_end())],
         }
     }
@@ -952,9 +962,16 @@ mod tests {
         use crate::domain::conversation_mode::{BENCH_TOOLS, ToolProfile};
         BENCH_TOOLS.set(ToolProfile::Integrated);
         let app = system_messages(&agent);
-        let base = app[0].content.as_deref().unwrap();
-        let mode = app[1].content.as_deref().unwrap();
-        assert_eq!(format!("{base}\n\n{mode}").replace("\r\n", "\n"), AGENT_INSTRUCTIONS.trim_end().replace("\r\n", "\n"));
+        assert_eq!(app[0].content.as_deref(), Some(AGENT_INSTRUCTIONS));
+        assert_eq!(texts(&app[1..]), texts(&original[2..]));
+        assert_eq!(texts(&system_messages(&analyst)), texts(&other));
+
+        BENCH_PROMPT.set(BenchPrompt::OriginalMinimal);
+        let baseline = system_messages(&agent);
+        assert_eq!(texts(&baseline[2..]), texts(&app[1..]));
+        let base = baseline[0].content.as_deref().unwrap();
+        let mode = baseline[1].content.as_deref().unwrap();
+        assert_eq!(format!("{base}\n\n{mode}").replace("\r\n", "\n"), ORIGINAL_MINIMAL_INSTRUCTIONS.trim_end().replace("\r\n", "\n"));
         assert!(mode.starts_with("## This conversation: Agent") && mode.contains("`callTool`"));
         assert!(base.contains("fileEdit") && !base.contains("editFile"));
         assert!(base.contains(crate::domain::compaction::SUMMARY_PREFIX));
@@ -973,13 +990,12 @@ mod tests {
         assert!(instructions.contains(crate::domain::result_clearing::STUB_PREFIX));
         let evidence = INSTRUCTIONS.split_once("## Evidence").unwrap().1.split_once("## Reporting").unwrap().0;
         assert!(instructions.contains(evidence) && base.contains(evidence));
-        assert_eq!(texts(&alternate[1..]), texts(&app[2..]));
+        assert_eq!(texts(&alternate[1..]), texts(&app[1..]));
         let localized = system_messages(&TurnContext { language: Some("Russian"), ..agent });
         let language = localized.iter().filter_map(|m| m.content.as_deref())
             .find(|text| text.starts_with("## Language")).unwrap();
         assert!(language.contains("Write everything you say in Russian"));
         assert!(!language.contains("Think in English"));
-        assert_eq!(texts(&app[2..]), texts(&original[2..]));
         assert_eq!(texts(&system_messages(&analyst)), texts(&other));
         BENCH_TOOLS.set(ToolProfile::Default);
     }

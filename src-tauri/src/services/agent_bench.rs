@@ -326,7 +326,8 @@ impl Run {
             "promptVariant": match crate::domain::prompt::BENCH_PROMPT.get() {
                 crate::domain::prompt::BenchPrompt::ProgressOnly => "progress-only",
                 crate::domain::prompt::BenchPrompt::AgentQuality => "agent-quality",
-                _ if ToolProfile::integrated() => "original-minimal",
+                crate::domain::prompt::BenchPrompt::OriginalMinimal => "original-minimal",
+                _ if ToolProfile::integrated() => "c4-v3",
                 _ => "default",
             },
             "passed": self.passed,
@@ -897,7 +898,7 @@ fn run_bench() {
         Some("progress-only") => BenchPrompt::ProgressOnly,
         Some("original-minimal") => {
             assert!(ToolProfile::integrated(), "original-minimal requires AGENT_BENCH_TOOLS=integrated");
-            BenchPrompt::Default
+            BenchPrompt::OriginalMinimal
         }
         Some("agent-quality") => {
             assert!(ToolProfile::integrated(), "agent-quality requires AGENT_BENCH_TOOLS=integrated");
