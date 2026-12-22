@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { type AgentPrompt, type KeyStore, listModels, llmSettings, type LlmSettings, probeModels, type ProviderConfig, removeProvider, type ReplyLanguage, saveApiKey, saveProvider, setActiveProvider, setAgentPrompt, setDebugLogging, setKeyStore, setReplyLanguage, setTurnLimits, type TurnLimits } from "../lib/settings";
+import { type KeyStore, listModels, llmSettings, type LlmSettings, probeModels, type ProviderConfig, removeProvider, type ReplyLanguage, saveApiKey, saveProvider, setActiveProvider, setDebugLogging, setKeyStore, setReplyLanguage, setTurnLimits, type TurnLimits } from "../lib/settings";
 import type { ChatModel } from "../lib/savedChats";
 import { errorText } from "../lib/i18n";
 
@@ -65,7 +65,6 @@ export function useLlmSettings() {
     (language: ReplyLanguage) => guard(() => setReplyLanguage(language)),
     [guard],
   );
-  const agentPrompt = useCallback((prompt: AgentPrompt) => guard(() => setAgentPrompt(prompt)), [guard]);
   const turnLimits = useCallback((limits: TurnLimits) => guard(() => setTurnLimits(limits)), [guard]);
 
   // What each provider serves, asked when the model menu opens: a live call
@@ -123,7 +122,6 @@ export function useLlmSettings() {
     keyStore,
     debugLogging,
     replyLanguage,
-    agentPrompt,
     turnLimits,
     models: modelChoices(settings, served),
     loadModels,

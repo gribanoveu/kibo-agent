@@ -99,15 +99,6 @@ pub enum ProviderKind {
     Anthropic,
 }
 
-/// Built-in instructions for the main Agent. Existing installations use B.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AgentPrompt {
-    #[default]
-    B,
-    C3,
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct LlmSettings {
@@ -124,7 +115,6 @@ pub struct LlmSettings {
     pub debug_logging: bool,
     /// What the model writes its replies in.
     pub reply_language: ReplyLanguage,
-    pub agent_prompt: AgentPrompt,
     /// How far one agent turn may run before it stops and asks to continue.
     pub turn_limits: TurnLimits,
 }

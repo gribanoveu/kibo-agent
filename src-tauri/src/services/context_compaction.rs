@@ -293,7 +293,6 @@ mod tests {
                 worktree_of: None,
                 worktree_base: None,
                 parallel: None,
-                agent_prompt: Default::default(),
                 language: None,
                 mcp_servers: mcp.notes(),
             },
@@ -361,7 +360,6 @@ mod tests {
                 worktree_of: None,
                 worktree_base: None,
                 parallel: None,
-                agent_prompt: Default::default(),
                 language: None,
                 mcp_servers: &[],
             };
@@ -400,7 +398,6 @@ mod tests {
                 worktree_of: None,
                 worktree_base: None,
                 parallel: None,
-                agent_prompt: Default::default(),
                 language: None,
                 mcp_servers: &notes,
             };
@@ -522,7 +519,6 @@ mod tests {
             debug_logging: false,
             context_limit: None,
             reply_language: None,
-            agent_prompt: Default::default(),
             notes_language: None,
             limits: Default::default(),
         }
@@ -532,7 +528,6 @@ mod tests {
         LlmSession {
             context_limit: Some(tokens),
             reply_language: None,
-            agent_prompt: Default::default(),
             notes_language: None,
             ..session(provider)
         }
@@ -906,7 +901,6 @@ mod tests {
             worktree_of: None,
             worktree_base: None,
             parallel: None,
-            agent_prompt: Default::default(),
             language: crate::infra::settings_store::load().ok().map(|s| s.llm.reply_language.name(s.ui_language)),
             mcp_servers: McpTools::default().notes(),
         });

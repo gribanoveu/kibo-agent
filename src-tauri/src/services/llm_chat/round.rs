@@ -712,7 +712,6 @@ pub(super) fn turn_context<'a>(turn: &'a Turn, scope: &'a ToolScope, mode: Conve
         worktree_of: turn.worktree_of,
         worktree_base: turn.place.worktree_base(),
         parallel: turn.frozen.and_then(|frozen| frozen.parallel.as_deref()),
-        agent_prompt: turn.session.agent_prompt,
         language: turn.session.reply_language,
         mcp_servers: turn.mcp.notes(),
     }
