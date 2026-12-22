@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-22 Agent now uses the original two-part instructions adapted for fileEdit, parallel reads and on-demand planning tools.
+
 - 2026-12-22 Agent guidance again treats tests as early evidence and asks the agent to report disagreements between tests and implementation.
 
 - 2026-12-21 Agent now calls the file tool fileEdit. Older fileChange calls still work. Agent guidance includes concrete search examples and when to offer a next-step button after a plan, diagnosis or code change.

@@ -27,7 +27,7 @@
 //! - `AGENT_BENCH_TRUSTED_CERT` — path to a PEM file, for a gateway with its
 //!   own certificate or a proxy with its own CA; replaces the trust store, as
 //!   the provider setting does.
-//! - `AGENT_BENCH_PROMPT` — `default`, `progress-only` or `original-minimal` (integrated tools).
+//! - `AGENT_BENCH_PROMPT` — `default`, `progress-only`, `original-minimal` or `agent-quality` (integrated tools).
 //! - `AGENT_BENCH_DESCRIPTIONS` — `default` or `compact` for alternative tool descriptions.
 //! - `AGENT_BENCH_TOOLS` — `integrated` for the app, `default` for the legacy control, or `five`, `hybrid`, `combined`, `focused`.
 //! - `AGENT_BENCH_REWIND=1` — also check file rewind in a disposable copy.
@@ -325,8 +325,8 @@ impl Run {
             "fileChangeCalls": self.file_change_calls,
             "promptVariant": match crate::domain::prompt::BENCH_PROMPT.get() {
                 crate::domain::prompt::BenchPrompt::ProgressOnly => "progress-only",
-                crate::domain::prompt::BenchPrompt::OriginalMinimal => "original-minimal",
-                _ if ToolProfile::integrated() => "agent-quality",
+                crate::domain::prompt::BenchPrompt::AgentQuality => "agent-quality",
+                _ if ToolProfile::integrated() => "original-minimal",
                 _ => "default",
             },
             "passed": self.passed,
@@ -897,7 +897,11 @@ fn run_bench() {
         Some("progress-only") => BenchPrompt::ProgressOnly,
         Some("original-minimal") => {
             assert!(ToolProfile::integrated(), "original-minimal requires AGENT_BENCH_TOOLS=integrated");
-            BenchPrompt::OriginalMinimal
+            BenchPrompt::Default
+        }
+        Some("agent-quality") => {
+            assert!(ToolProfile::integrated(), "agent-quality requires AGENT_BENCH_TOOLS=integrated");
+            BenchPrompt::AgentQuality
         }
         Some(other) => panic!("unknown AGENT_BENCH_PROMPT: {other}"),
     });
