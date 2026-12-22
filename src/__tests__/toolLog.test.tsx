@@ -144,6 +144,18 @@ describe("the log window", () => {
     expect(screen.getByText(/local · qwen · round 1 · \/repo/)).toBeTruthy();
   });
 
+  test("a fileEdit row has its own label and shows its path", () => {
+    view([row(1, { tool: "fileEdit", args: { tool: "fileEdit", args: { path: "src/a.ts", op: "delete" } } })]);
+    expect(screen.getByText("Change")).toBeTruthy();
+    expect(screen.getByText("src/a.ts")).toBeTruthy();
+  });
+
+  test("a fileChange row — the name older chats saved — reads the same", () => {
+    view([row(1, { tool: "fileChange", args: { tool: "fileChange", args: { path: "src/a.ts", op: "delete" } } })]);
+    expect(screen.getByText("Change")).toBeTruthy();
+    expect(screen.getByText("src/a.ts")).toBeTruthy();
+  });
+
   test("clearing takes a second press", () => {
     let cleared = 0;
     view([row(1)], { onClear: () => cleared++ });

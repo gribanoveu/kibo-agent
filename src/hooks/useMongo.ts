@@ -430,10 +430,10 @@ export function useMongoDocuments(target: MongoTarget | null) {
      * Done, or not with the documents still to go: refused part way, the ones not in;
      * all in but unconfirmed, `""`; `null` when none went in.
      */
-    insert: async (text: string) => {
+    insert: async (text: string, id: string | null) => {
       const rest = { text: null as string | null };
       const done = await change(async (t) => {
-        const inserted = await mongoInsert(t, text);
+        const inserted = await mongoInsert(t, text, id);
         if (inserted.refused === null) return;
         rest.text = inserted.rest ?? "";
         throw inserted.refused;

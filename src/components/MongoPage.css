@@ -738,26 +738,34 @@
   line-height: 1.5;
 }
 .mongo-entry > .mongo-copy,
-.mongo-entry-toggle > .mongo-entry-type {
+.mongo-entry-head > .mongo-entry-type {
   margin-left: auto;
 }
-.mongo-entry:not(.mongo-entry-nest):hover,
-.mongo-entry-toggle:hover {
-  background: var(--bg-hover);
-}
-.mongo-entry-toggle {
+/* The whole row lights up and holds the chevron, its key and its type; only
+   the chevron is a button, so the key and type stay selectable text. */
+.mongo-entry-head {
   display: flex;
   align-items: center;
   width: calc(100% + 14px);
   margin-left: -14px;
-  text-align: left;
+}
+.mongo-entry:not(.mongo-entry-nest):hover,
+.mongo-entry-head:hover {
+  background: var(--bg-hover);
+}
+.mongo-entry-toggle {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 1.7em;
   padding: 0;
   border: none;
   border-radius: var(--radius-sm);
   background: none;
   color: inherit;
   font: inherit;
-  white-space: pre;
   cursor: pointer;
 }
 .mongo-entry-toggle svg {
@@ -886,6 +894,33 @@
   margin-top: 8px;
   line-height: 1.5;
   tab-size: 2;
+}
+/* A new document's _id: a field of its own above the editor, to copy or to make again. */
+.mongo-id-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text);
+}
+.mongo-id-label {
+  flex: none;
+  color: var(--text-dim);
+  font-size: var(--fs-sm);
+}
+.mongo-id-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--green);
+  font-size: var(--fs-sm);
+  -webkit-user-select: text;
+  user-select: text;
 }
 .mongo-switch-row {
   display: flex;

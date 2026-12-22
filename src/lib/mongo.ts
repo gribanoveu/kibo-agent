@@ -119,10 +119,11 @@ export async function mongoAggregate(target: MongoTarget, pipeline: string, writ
 /** What an insert did; refused part way, why — as a code the window translates — and the documents still to go, as text. */
 export type Inserted = { count: number; refused: UiError | null; rest: string | null };
 
-/** `text` is a document or an array of them. */
-export async function mongoInsert(target: MongoTarget, text: string): Promise<Inserted> {
+/** `text` is a document or an array of them; `id` the ObjectId shown beside a new
+ * single document, given to it when it has none of its own. */
+export async function mongoInsert(target: MongoTarget, text: string, id: string | null = null): Promise<Inserted> {
   requireBackend();
-  return invoke<Inserted>("mongo_insert", { target, text });
+  return invoke<Inserted>("mongo_insert", { target, text, id });
 }
 
 export async function mongoReplace(target: MongoTarget, id: string, text: string): Promise<void> {
@@ -239,8 +240,8 @@ export function newObjectId(now = Date.now()): string {
   return time + random;
 }
 
-/** What "Insert document" starts from: an `_id` made, and a line for the first field. */
-export const newDocument = (id = newObjectId()) => `{\n  _id: ObjectId("${id}"),\n  \n}`;
+/** What "Insert document" starts from: an empty document, with a line for the first field. */
+export const newDocument = () => "{\n  \n}";
 
 /** A document's text without its `_id` line: what "Clone" starts from, so the copy gets an `_id` of its own. */
 export function withoutId(text: string): string {

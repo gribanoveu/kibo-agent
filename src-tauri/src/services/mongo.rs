@@ -193,10 +193,33 @@ pub struct Inserted {
     pub rest: Option<String>,
 }
 
-pub fn insert(clients: &MongoClients, target: &Target, text: &str) -> Result<Inserted, MongoError> {
-    let documents = mongo::parse_documents(text)?;
+/// `id`: the ObjectId the window showed beside a new document — a lone
+/// document without an `_id` of its own gets it; an array makes one per document.
+pub fn insert(clients: &MongoClients, target: &Target, text: &str, id: Option<&str>) -> Result<Inserted, MongoError> {
+    let (documents, array) = mongo::parse_documents_as_written(text)?;
+    let documents = with_id(documents, id, array);
     let kept = documents.clone();
     outcome(mongo_client::insert(&client(clients, &target.connection)?, &target.database, &target.collection, documents), kept)
+}
+
+/// A lone document with no `_id` own takes the one the window showed, first in
+/// its fields; one that names its own keeps it, and an array is left alone —
+/// even one of a single document, which parses to the same lone map.
+fn with_id(mut documents: Vec<Map<String, Value>>, id: Option<&str>, array: bool) -> Vec<Map<String, Value>> {
+    if array {
+        return documents;
+    }
+    if let Some(id) = id.and_then(mongo::object_id) {
+        if let [document] = documents.as_mut_slice() {
+            if !document.contains_key("_id") {
+                let mut with = Map::new();
+                with.insert("_id".into(), id);
+                with.extend(std::mem::take(document));
+                *document = with;
+            }
+        }
+    }
+    documents
 }
 
 /// A refusal after some went in is not a failure of the call: the window is told what is in, and what is still to go.
@@ -437,12 +460,35 @@ mod tests {
             assert_eq!(aggregate(&clients, &gone, "[{ $match: {} }, { $out: 'copy' }]", false).unwrap(), Aggregated { documents: Vec::new(), writes: Some("$out".into()) });
             assert!(matches!(aggregate(&clients, &gone, "{ $merge: 'copy' }", true), Err(MongoError::NoConnection(_))));
             assert!(matches!(aggregate(&clients, &gone, "[{ $match: {} }]", false), Err(MongoError::NoConnection(_))), "one that only reads runs");
-            assert!(insert(&clients, &target, "[]").unwrap_err().to_string().starts_with("documents must be"));
+            assert!(insert(&clients, &target, "[]", None).unwrap_err().to_string().starts_with("documents must be"));
             assert!(replace(&clients, &target, "1", "{}").unwrap_err().to_string().contains("delete the document to remove it"));
             assert!(create_index(&clients, &target, "", false, None).unwrap_err().to_string().contains("a field and its order"));
             let unnamed = Target { collection: " ".into(), ..target.clone() };
             assert!(create_collection(&clients, &unnamed).is_err());
         });
+    }
+
+    /// The window shows the `_id` of a new document beside the editor: it is
+    /// the one stored, unless the document names its own or is an array.
+    #[test]
+    fn a_single_document_without_an_id_takes_the_one_shown_beside_the_editor() {
+        let id = "65f0a1b2c3d4e5f6a7b8c9d0";
+        let with_given_id = |text: &str, id: Option<&str>| {
+            let (documents, array) = mongo::parse_documents_as_written(text).unwrap();
+            with_id(documents, id, array)
+        };
+        let given = with_given_id("{ name: 'a' }", Some(id));
+        assert_eq!(given[0].get("_id"), Some(&json!({ "$oid": id })));
+        assert_eq!(given[0].keys().next().map(String::as_str), Some("_id"), "first in its fields, as MongoDB writes it");
+        let own = mongo::parse_documents("{ _id: 1, name: 'a' }").unwrap();
+        assert_eq!(with_given_id("{ _id: 1, name: 'a' }", Some(id)), own, "its own _id stays");
+        let list = mongo::parse_documents("[{ name: 'a' }, { name: 'b' }]").unwrap();
+        assert_eq!(with_given_id("[{ name: 'a' }, { name: 'b' }]", Some(id)), list, "an array makes an id per document");
+        // One document in an array is still an array: it is not the one written alone.
+        let one = mongo::parse_documents("[{ name: 'a' }]").unwrap();
+        assert_eq!(with_given_id("[{ name: 'a' }]", Some(id)), one, "an array of one is left alone too");
+        assert_eq!(with_given_id("{ name: 'a' }", Some("nope")), mongo::parse_documents("{ name: 'a' }").unwrap(), "a malformed id is not one");
+        assert_eq!(with_given_id("{ name: 'a' }", None), mongo::parse_documents("{ name: 'a' }").unwrap(), "none shown, none given");
     }
 
     #[test]
@@ -489,7 +535,7 @@ mod tests {
             let servers = Servers(clients.clone());
             let collection = format!("agent_{}", uuid::Uuid::new_v4().simple());
             let target = Target { connection: id.clone(), database: "kibo_live_test".into(), collection: collection.clone() };
-            insert(&clients, &target, "[{ n: 1 }, { n: 2 }, { n: 3 }]").unwrap();
+            insert(&clients, &target, "[{ n: 1 }, { n: 2 }, { n: 3 }]", None).unwrap();
 
             let sort = mongo::parse_document("{ n: 1 }", Shape::Sort).unwrap();
             let found = servers.find(&target, FindSpec { sort, limit: 2, ..Default::default() }).unwrap();

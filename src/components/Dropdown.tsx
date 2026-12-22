@@ -43,6 +43,8 @@ type Props = {
   heading?: string;
   /** Called as the menu opens — for options that are fetched only when wanted. */
   onOpen?: () => void;
+  /** Called as the menu closes, after a pick or a dismissal alike. */
+  onClose?: () => void;
   /** A box above the options for a value not among them — a namespace the
       user may work in but not list. Enter picks what was typed.
 
@@ -64,7 +66,7 @@ type Props = {
 };
 
 /** Trigger + role="listbox" menu — the app draws its own dropdowns, never <select>. */
-export function Dropdown({ label, title, options, value, onPick, emptyLabel, below, right, heading, onOpen, custom, note, footer, locked = false }: Props) {
+export function Dropdown({ label, title, options, value, onPick, emptyLabel, below, right, heading, onOpen, onClose, custom, note, footer, locked = false }: Props) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -114,6 +116,17 @@ export function Dropdown({ label, title, options, value, onPick, emptyLabel, bel
   useEffect(() => {
     if (!open) setTyped("");
   }, [open]);
+
+  // Told once on closing, whichever way it closed; not at the start, when it
+  // has not been open yet.
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (open) wasOpen.current = true;
+    else if (wasOpen.current) {
+      wasOpen.current = false;
+      onClose?.();
+    }
+  }, [open, onClose]);
 
   useEffect(() => {
     if (!open) return;

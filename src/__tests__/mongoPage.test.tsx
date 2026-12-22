@@ -272,6 +272,9 @@ describe("a collection", () => {
     await openOrders();
     const tags = screen.getByRole("button", { name: /tags.*Array \(2\)/ });
     expect(tags.getAttribute("aria-expanded")).toBe("false");
+    // The key and the type are text the user can select; only the chevron toggles the row.
+    expect(screen.getByText("tags").closest("button")).toBeNull();
+    expect(screen.getByText("Array (2)").closest("button")).toBeNull();
     expect(screen.queryByText('"vip"')).toBeNull();
     fireEvent.click(tags);
     expect(screen.getByText('"vip"')).toBeTruthy();
@@ -551,6 +554,8 @@ describe("a collection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit document" }));
     const editor = dialog().getByRole("textbox");
     expect((editor as HTMLTextAreaElement).value).toBe(DOC.text);
+    // A document being replaced keeps its own _id in the text: no new-id field.
+    expect(dialog().queryByRole("button", { name: "Regenerate _id" })).toBeNull();
     fireEvent.change(editor, { target: { value: DOC.text.replace("Ann", "Bea") } });
     fireEvent.keyDown(editor, { code: "Enter", ...MOD });
     await settle();
@@ -567,16 +572,41 @@ describe("a collection", () => {
     expect(dialog().getByText(/the _id cannot change/)).toBeTruthy();
   });
 
-  test("an insert starts with an _id made now, a fresh one each time", async () => {
+  /// The new document's _id stands in a field of its own above the editor:
+  /// the editor starts empty, and each dialog makes a fresh id.
+  test("an insert starts from an empty document, with a new _id shown above it, fresh each time", async () => {
     await openOrders();
     fireEvent.click(screen.getByRole("button", { name: "Insert document" }));
-    const text = (dialog().getByRole("textbox") as HTMLTextAreaElement).value;
-    const id = /^\{\n {2}_id: ObjectId\("([0-9a-f]{24})"\),\n {2}\n\}$/.exec(text)?.[1];
-    expect(id).toBeTruthy();
-    expect(Math.abs(parseInt(id!.slice(0, 8), 16) - Date.now() / 1000)).toBeLessThan(5);
+    expect((dialog().getByRole("textbox") as HTMLTextAreaElement).value).toBe("{\n  \n}");
+    const id = dialog().getByText(/^[0-9a-f]{24}$/).textContent!;
+    expect(Math.abs(parseInt(id.slice(0, 8), 16) - Date.now() / 1000)).toBeLessThan(5);
     fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
     fireEvent.click(screen.getByRole("button", { name: "Insert document" }));
-    expect((dialog().getByRole("textbox") as HTMLTextAreaElement).value).not.toBe(text);
+    expect(dialog().getByText(/^[0-9a-f]{24}$/).textContent).not.toBe(id);
+  });
+
+  test("the new _id can be made again or copied on its own, the editor left as it was", async () => {
+    const copied: string[] = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void copied.push(text) } });
+    await openOrders();
+    fireEvent.click(screen.getByRole("button", { name: "Insert document" }));
+    const before = dialog().getByText(/^[0-9a-f]{24}$/).textContent!;
+    fireEvent.click(dialog().getByRole("button", { name: "Regenerate _id" }));
+    const after = dialog().getByText(/^[0-9a-f]{24}$/).textContent!;
+    expect(after).not.toBe(before);
+    await act(async () => fireEvent.click(dialog().getByRole("button", { name: "Copy _id" })));
+    expect(copied).toEqual([after]);
+    expect((dialog().getByRole("textbox") as HTMLTextAreaElement).value).toBe("{\n  \n}");
+  });
+
+  test("the _id shown beside the editor is the one the new document is inserted with", async () => {
+    await openOrders();
+    fireEvent.click(screen.getByRole("button", { name: "Insert document" }));
+    const id = dialog().getByText(/^[0-9a-f]{24}$/).textContent!;
+    fireEvent.change(dialog().getByRole("textbox"), { target: { value: "{ name: 'a' }" } });
+    fireEvent.click(dialog().getByRole("button", { name: "Insert" }));
+    await settle();
+    expect(sent("mongo_insert")).toEqual([{ target: { connection: "c1", database: "shop", collection: "orders" }, text: "{ name: 'a' }", id }]);
   });
 
   test("a refused insert says why in the dialog, closed with its ×, and leaves with the dialog", async () => {
@@ -596,13 +626,14 @@ describe("a collection", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  test("a clone starts without the _id, and is inserted", async () => {
+  test("a clone starts without the _id, its new one shown above, and is inserted with it", async () => {
     await openOrders();
     fireEvent.click(screen.getByRole("button", { name: "Clone document" }));
     expect((dialog().getByRole("textbox") as HTMLTextAreaElement).value).toBe('{\n  name: "Ann"\n}');
+    const id = dialog().getByText(/^[0-9a-f]{24}$/).textContent!;
     fireEvent.click(dialog().getByRole("button", { name: "Insert" }));
     await settle();
-    expect(sent("mongo_insert")).toEqual([{ target: { connection: "c1", database: "shop", collection: "orders" }, text: '{\n  name: "Ann"\n}' }]);
+    expect(sent("mongo_insert")).toEqual([{ target: { connection: "c1", database: "shop", collection: "orders" }, text: '{\n  name: "Ann"\n}', id }]);
   });
 
   test("a document is deleted only after asking", async () => {
@@ -1190,19 +1221,35 @@ describe("the connection row", () => {
     expect(sent("mongo_databases")).toHaveLength(2);
   });
 
-  test("copy connection string hands the saved string to the clipboard, not to the screen", async () => {
+  test("the string is read as the menu opens, and the copy writes to the clipboard inside the click", async () => {
     const copied: string[] = [];
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void copied.push(text) } });
     page();
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Connection actions" }));
-    await act(async () => fireEvent.click(screen.getByRole("option", { name: "Copy connection string" })));
+    // Read while the menu opens: WKWebView refuses a clipboard write after the await of a click.
     await settle();
     expect(sent("mongo_connection_string")).toEqual([{ connection: "c1" }]);
+    fireEvent.click(screen.getByRole("option", { name: "Copy connection string" }));
+    // Already on the clipboard before the click handler returns: no await before writeText.
     expect(copied).toEqual(["mongodb://root:secret@localhost:27017"]);
+    await settle();
+    expect(sent("mongo_connection_string")).toEqual([{ connection: "c1" }]);
     expect(screen.queryByText(/secret/)).toBeNull();
     // Said under the row, since nothing on screen holds the string.
     expect(screen.getByText("Copied to the clipboard")).toBeTruthy();
+  });
+
+  test("a closed menu lets the saved string go: opening again reads it afresh", async () => {
+    page();
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Connection actions" }));
+    await settle();
+    fireEvent.keyDown(document, { code: "Escape", key: "Escape" });
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Connection actions" }));
+    await settle();
+    expect(sent("mongo_connection_string")).toHaveLength(2);
   });
 
   test("a clipboard that refuses the string says so under the row", async () => {
@@ -1213,7 +1260,8 @@ describe("the connection row", () => {
     page();
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Connection actions" }));
-    await act(async () => fireEvent.click(screen.getByRole("option", { name: "Copy connection string" })));
+    await settle();
+    fireEvent.click(screen.getByRole("option", { name: "Copy connection string" }));
     await settle();
     expect(sent("mongo_connection_string")).toEqual([{ connection: "c1" }]);
     expect(screen.getByText("The clipboard did not take the connection string")).toBeTruthy();
@@ -1318,7 +1366,9 @@ describe("the connection row", () => {
     page();
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Connection actions" }));
-    await act(async () => fireEvent.click(screen.getByRole("option", { name: "Copy connection string" })));
+    await settle();
+    // The read on opening was refused and swallowed; the copy asks again and says why.
+    fireEvent.click(screen.getByRole("option", { name: "Copy connection string" }));
     await settle();
     expect(screen.getByText("the sealed store cannot be read")).toBeTruthy();
     expect(copied).toEqual([]);

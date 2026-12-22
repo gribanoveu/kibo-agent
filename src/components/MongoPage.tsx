@@ -12,7 +12,7 @@ import { useCopied } from "../hooks/useCopied";
 import { useMongoAggregation, useMongoConnections, useMongoDocuments, useMongoForest, useMongoIndexes, type ConnectionTree } from "../hooks/useMongo";
 import { useStoredState } from "../hooks/useStoredState";
 import { sizeLabel } from "../lib/prototype";
-import { forgetHistory, historyKey, isHistory, mongoConnectionString, newDocument, pageRange, ranAgo, remember, withoutId, type QueryRan, type QueryRun, type FindRequest, type IndexView, type MongoConnection, type FieldChange, type MongoDocument, type MongoTarget, type Shown } from "../lib/mongo";
+import { forgetHistory, historyKey, isHistory, mongoConnectionString, newDocument, newObjectId, pageRange, ranAgo, remember, withoutId, type QueryRan, type QueryRun, type FindRequest, type IndexView, type MongoConnection, type FieldChange, type MongoDocument, type MongoTarget, type Shown } from "../lib/mongo";
 import { apply, erased, EXAMPLES, knownFields, suggest, typed, type Edit as TextEdit, type KnownField, type QueryKind, type Suggestion } from "../lib/mongoQuery";
 import { matches } from "../lib/shortcuts";
 import type { PageContext } from "./pages";
@@ -47,8 +47,9 @@ const asleepTree = (): ConnectionTree => ({ expanded: false, connected: false, b
  * left; on the right a collection's documents — found with a filter, a sort
  * and a projection, edited, added, deleted — its aggregations and its indexes.
  * Query text is mongosh's. Connection strings are sealed in the backend: the
- * page sees them masked, and a full one crosses only for the explicit copy
- * into the clipboard, which hands it on and shows nothing of it (docs/68).
+ * page sees them masked, and a full one crosses only while the connection's menu
+ * is open for its explicit copy into the clipboard, which hands it on and shows
+ * nothing of it (docs/68).
  */
 export function MongoPage(_: PageContext) {
   const store = useMongoConnections();
@@ -91,21 +92,53 @@ export function MongoPage(_: PageContext) {
     clearTimeout(noteTimer.current);
     noteTimer.current = setTimeout(() => setNote(null), 2200);
   };
+  // The saved string is read as the connection's menu opens and held only while
+  // it is open, so the copy writes inside the click itself: WKWebView refuses
+  // navigator.clipboard.writeText once the click's gesture is spent on an await
+  // (the backend round-trip), and the copy would say the clipboard refused it.
+  const strings = useRef(new Map<string, string>());
+  const warming = useRef<string | null>(null);
+  const warmString = (id: string) => {
+    warming.current = id;
+    if (strings.current.has(id)) return;
+    mongoConnectionString(id).then(
+      (text) => {
+        if (warming.current === id) strings.current.set(id, text);
+      },
+      () => {}, // the copy itself asks again and says why
+    );
+  };
+  const forgetStrings = () => {
+    warming.current = null;
+    strings.current.clear();
+  };
   /** The saved string straight to the clipboard, never to the screen. */
-  const copyString = async (id: string) => {
-    let text: string;
-    try {
-      text = await mongoConnectionString(id);
-    } catch (e) {
-      say(id, errorText(e), true);
+  const copyString = (id: string) => {
+    const ready = strings.current.get(id);
+    strings.current.delete(id);
+    if (ready !== undefined) {
+      navigator.clipboard.writeText(ready).then(
+        () => say(id, t("ui.mongo.copied")),
+        () => say(id, t("ui.mongo.copy_failed"), true),
+      );
       return;
     }
-    try {
-      await navigator.clipboard.writeText(text);
-      say(id, t("ui.mongo.copied"));
-    } catch {
-      say(id, t("ui.mongo.copy_failed"), true);
-    }
+    // Picked before the read came back: the wait may cost the write in WKWebView.
+    void (async () => {
+      let text: string;
+      try {
+        text = await mongoConnectionString(id);
+      } catch (e) {
+        say(id, errorText(e), true);
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(text);
+        say(id, t("ui.mongo.copied"));
+      } catch {
+        say(id, t("ui.mongo.copy_failed"), true);
+      }
+    })();
   };
 
   // From the state as it is by then: both also run after an await.
@@ -274,9 +307,11 @@ export function MongoPage(_: PageContext) {
                         { value: "delete", label: t("ui.common.delete") },
                       ]}
                       value=""
+                      onOpen={() => warmString(c.id)}
+                      onClose={forgetStrings}
                       onPick={(what) => {
                         if (what === "disconnect") void disconnect(c.id);
-                        else if (what === "copy") void copyString(c.id);
+                        else if (what === "copy") copyString(c.id);
                         else if (what === "edit") setForm({ id: c.id, name: c.name, uri: "", agent: c.agent, saved: c.address });
                         else setConfirm({ what: "connection", connection: c });
                       }}
@@ -641,7 +676,8 @@ function Documents({ target }: { target: MongoTarget }) {
   // The query bar as typed: a find run again — after an edit, a page turned — leaves it as it is.
   const [draft, setDraft] = useState<QueryRun>(docs.request);
   const [options, setOptions] = useState(false);
-  const [editor, setEditor] = useState<{ id?: string; text: string } | null>(null);
+  // `id` is the document being replaced; a new one has `newId` — the ObjectId shown beside the editor.
+  const [editor, setEditor] = useState<{ id?: string; text: string; newId?: string } | null>(null);
   const [deleting, setDeleting] = useState<{ id: string; text: string } | null>(null);
 
   const [history, setHistory] = useStoredState<QueryRan[]>(historyKey(target), [], isHistory);
@@ -693,13 +729,13 @@ function Documents({ target }: { target: MongoTarget }) {
     saving.current = true;
     await save(editor).finally(() => (saving.current = false));
   };
-  const save = async (editor: { id?: string; text: string }) => {
+  const save = async (editor: { id?: string; text: string; newId?: string }) => {
     if (editor.id !== undefined) return void ((await docs.replace(editor.id, editor.text)) && setEditor(null));
-    const inserted = await docs.insert(editor.text);
+    const inserted = await docs.insert(editor.text, editor.newId ?? null);
     // All in, though the write concern was not met: nothing is left to insert, and the reason stays on the list.
     if (inserted.done || inserted.rest === "") setEditor(null);
     // Refused part way: the ones that went in leave the editor, so trying again does not add them twice.
-    else if (inserted.rest !== null) setEditor({ text: inserted.rest });
+    else if (inserted.rest !== null) setEditor({ text: inserted.rest, newId: editor.newId });
   };
   // A dialog's error is its own: it goes when the dialog opens or closes, not onto the list.
   const showEditor = (next: typeof editor) => {
@@ -755,7 +791,7 @@ function Documents({ target }: { target: MongoTarget }) {
       )}
 
       <div className="mongo-toolbar">
-        <button type="button" className="btn btn-ghost" onClick={() => showEditor({ text: newDocument() })}>
+        <button type="button" className="btn btn-ghost" onClick={() => showEditor({ text: newDocument(), newId: newObjectId() })}>
           <Plus size={14} />
           {t("ui.mongo.insert")}
         </button>
@@ -820,7 +856,7 @@ function Documents({ target }: { target: MongoTarget }) {
                     <button type="button" className="mongo-icon-button" title={t("ui.mongo.edit")} aria-label={t("ui.mongo.edit_document.aria")} onClick={() => showEditor({ id, text: doc.text })}>
                       <Pencil size={13} />
                     </button>
-                    <button type="button" className="mongo-icon-button" title={t("ui.mongo.clone")} aria-label={t("ui.mongo.clone.aria")} onClick={() => showEditor({ text: withoutId(doc.text) })}>
+                    <button type="button" className="mongo-icon-button" title={t("ui.mongo.clone")} aria-label={t("ui.mongo.clone.aria")} onClick={() => showEditor({ text: withoutId(doc.text), newId: newObjectId() })}>
                       <CopyPlus size={13} />
                     </button>
                     <button type="button" className="mongo-icon-button" title={t("ui.common.delete")} aria-label={t("ui.mongo.delete_document.aria")} onClick={() => setDeleting({ id, text: doc.text })}>
@@ -854,6 +890,9 @@ function Documents({ target }: { target: MongoTarget }) {
           {editor?.id !== undefined ? t("ui.mongo.editor.replace") : t("ui.mongo.editor.insert")}{" "}
           {t("ui.mongo.editor.syntax")}
         </p>
+        {editor && editor.id === undefined && editor.newId !== undefined && (
+          <NewIdField id={editor.newId} onRegenerate={() => setEditor({ ...editor, newId: newObjectId() })} />
+        )}
         <textarea
           className="mongo-editor mongo-mono"
           autoFocus
@@ -1019,6 +1058,23 @@ function QueryField({ label, kind, fields, value, placeholder, onChange, onKeyDo
 
 /** A value as one would paste it: a string without its quotes. */
 const plain = (value: { text: string; bson: string }) => (value.bson === "String" ? (JSON.parse(value.text) as string) : value.text);
+
+/** A new document's `_id`: shown apart from the editor, to copy on its own or to make again. */
+function NewIdField({ id, onRegenerate }: { id: string; onRegenerate: () => void }) {
+  const { copied, copy } = useCopied();
+  return (
+    <div className="mongo-id-field">
+      <span className="mongo-id-label mongo-mono">_id</span>
+      <code className="mongo-id-value mongo-mono">{id}</code>
+      <button type="button" className="mongo-icon-button" title={t("ui.mongo.copy")} aria-label={t("ui.mongo.copy_path", { path: "_id" })} onClick={() => copy(id)}>
+        {copied ? <Check size={12} /> : <Copy size={12} />}
+      </button>
+      <button type="button" className="mongo-icon-button" title={t("ui.mongo.id.regenerate")} aria-label={t("ui.mongo.id.regenerate")} onClick={onRegenerate}>
+        <RefreshCw size={12} />
+      </button>
+    </div>
+  );
+}
 
 function CopyButton({ text, label }: { text: string; label: string }) {
   const { copied, copy } = useCopied();
@@ -1283,6 +1339,7 @@ function Field({ name, value, open, path, where, edit, filterBy }: { name: strin
     );
   }
   const entries: [string, Shown][] = value.kind === "object" ? value.fields : value.items.map((item, i) => [String(i), item]);
+  const kind = value.kind === "object" ? `Object (${value.fields.length})` : `Array (${value.items.length})`;
   return (
     <li className="mongo-entry mongo-entry-nest">
       <div className="mongo-entry-head">
@@ -1303,11 +1360,12 @@ function Field({ name, value, open, path, where, edit, filterBy }: { name: strin
             </button>
           </span>
         )}
-        <button type="button" className="mongo-entry-toggle" aria-expanded={shown} onClick={() => setShown(!shown)}>
+        {/* Only the chevron toggles: the key and the type are text the user selects and copies. */}
+        <button type="button" className="mongo-entry-toggle" aria-expanded={shown} aria-label={`${name} ${kind}`} onClick={() => setShown(!shown)}>
           <ChevronRight size={12} />
-          <span className="mongo-entry-key">{name}</span>
-          <span className="mongo-entry-type">{value.kind === "object" ? `Object (${value.fields.length})` : `Array (${value.items.length})`}</span>
         </button>
+        <span className="mongo-entry-key">{name}</span>
+        <span className="mongo-entry-type">{kind}</span>
       </div>
       {shown && <Fields entries={entries} open={open} path={path} where={where} array={value.kind === "array"} edit={edit} filterBy={filterBy} />}
     </li>

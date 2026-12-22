@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { collapseRedraws, describeActive, describeRun, describeTool } from "../lib/describeTool";
+import { collapseRedraws, describeActive, describeRun, describeTool, diffStatOf } from "../lib/describeTool";
 import type { Block } from "../lib/chatTurnReducer";
 import { briefTitle } from "../lib/agents";
 
@@ -875,6 +875,32 @@ describe("a run of calls in one line", () => {
     expect(describeRun([tool({ name: "mcp__jira__search" }), tool({ name: "mcp__jira__search" })])).toBe(
       "Jira · search ×2",
     );
+  });
+
+  /// `fileEdit` is what the Agent sees while the model writes the call, and
+  /// `fileChange` the name older chats and refusals carry; the backend unfolds
+  /// either into editFile/writeFile/delete/move before it runs, so one neutral
+  /// line is enough here, whatever operation it carries.
+  test("a fileEdit reads as one line — editing the path", () => {
+    for (const wrapper of ["fileEdit", "fileChange"]) {
+      const edit = tool({
+        name: wrapper,
+        arguments: '{"path":"src/a.ts","edits":[{"old":"a","new":"b"}]}',
+        result: { result: "fileEdited", path: "src/a.ts", diff: { linesAdded: 2, linesRemoved: 1, unifiedDiff: "-a\n+b" } },
+      });
+      expect(describeTool(edit)).toMatchObject({ name: "Change", arg: "src/a.ts", meta: "+2 -1", detail: "-a\n+b", diff: true });
+      expect(describeActive(edit)).toBe("Editing src/a.ts");
+      expect(diffStatOf(edit)).toEqual({ added: 2, removed: 1 });
+
+      const move = tool({ name: wrapper, arguments: '{"path":"a.ts","op":"move","newPath":"b.ts"}', result: { result: "moved", from: "a.ts", to: "b.ts" } });
+      expect(describeTool(move)).toMatchObject({ name: "Change", arg: "a.ts → b.ts", meta: undefined, detail: "" });
+      expect(describeActive(move)).toBe("Editing a.ts → b.ts");
+
+      // Half-written arguments draw the same neutral line, with no op parsing.
+      const streaming = describeTool(tool({ name: wrapper, arguments: '{"op":"write","path":"a.t', status: "running" }));
+      expect(streaming).toMatchObject({ name: "Change", arg: "" });
+      expect(describeRun([edit, edit])).toBe("Changed 2 files");
+    }
   });
 });
 

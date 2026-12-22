@@ -68,6 +68,19 @@ test("closes on Escape", () => {
   expect(screen.queryByRole("listbox")).toBeNull();
 });
 
+test("tells when it closes, by a pick or a dismissal alike, and not before it opens", () => {
+  const told: string[] = [];
+  render(<Dropdown label="branch" options={OPTIONS} value="main" onPick={() => {}} onOpen={() => told.push("open")} onClose={() => told.push("close")} />);
+  expect(told).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: /branch/ }));
+  expect(told).toEqual(["open"]);
+  fireEvent.keyDown(document, { code: "Escape", key: "Escape" });
+  expect(told).toEqual(["open", "close"]);
+  fireEvent.click(screen.getByRole("button", { name: /branch/ }));
+  fireEvent.click(screen.getByRole("option", { name: /fix\/npe-tax-calc/ }));
+  expect(told).toEqual(["open", "close", "open", "close"]);
+});
+
 // A mark before the label, as the app's own menus carry; and an option at the edge
 // of what it belongs to stays in place, unpickable, its hint saying why.
 test("an option's icon is drawn before its label, and a disabled one cannot be picked", () => {

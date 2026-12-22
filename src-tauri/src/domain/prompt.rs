@@ -983,6 +983,9 @@ mod tests {
         assert_eq!(format!("{base}\n\n{mode}").replace("\r\n", "\n"), VARIANT_1_INSTRUCTIONS.trim_end().replace("\r\n", "\n"));
         assert!(mode.starts_with("## This conversation: Agent") && mode.contains("`callTool`"));
         assert!(base.contains("fileEdit") && !base.contains("editFile"));
+        // `todo` is declared to the Agent directly, so the prompt must not send the
+        // model to `toolSearch` for it — only `writePlan` waits there.
+        assert!(mode.contains("Find `writePlan` via `toolSearch`") && !mode.contains("`todo` and `writePlan`"), "{mode}");
         assert!(base.contains(crate::domain::compaction::SUMMARY_PREFIX));
         assert!(base.contains(crate::domain::result_clearing::STUB_PREFIX));
         BENCH_PROMPT.set(BenchPrompt::AgentQuality);
