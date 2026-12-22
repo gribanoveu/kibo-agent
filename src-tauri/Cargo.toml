@@ -157,6 +157,9 @@ keyring = { version = "3", features = ["apple-native"] }
 objc2 = "0.6.4"
 block2 = "0.6.2"
 core-foundation = "0.10.1"
+# The Taptic Engine's "done" tap (`commands::haptics`, `docs/86-turn-haptics.md`):
+# NSHapticFeedbackManager over objc2-app-kit, which this crate wraps.
+tauri-macos-haptics = "4.0.2"
 
 # `sync-secret-service`: a blocking Secret Service client over dbus, since
 # there is no free async context here. `crypto-rust` encrypts the dbus

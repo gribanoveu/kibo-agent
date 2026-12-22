@@ -600,6 +600,7 @@ pub fn run() {
             commands::tool_log::tool_log_enabled_get,
             commands::tool_log::tool_log_enabled_set,
             commands::metrics::daily_metrics,
+            commands::haptics::haptic_feedback,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
