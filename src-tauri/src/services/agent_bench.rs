@@ -27,7 +27,7 @@
 //! - `AGENT_BENCH_TRUSTED_CERT` — path to a PEM file, for a gateway with its
 //!   own certificate or a proxy with its own CA; replaces the trust store, as
 //!   the provider setting does.
-//! - `AGENT_BENCH_PROMPT` — `default` or `progress-only` for the short agent prompt.
+//! - `AGENT_BENCH_PROMPT` — `default`, `progress-only` or `original-minimal` (integrated tools).
 //! - `AGENT_BENCH_DESCRIPTIONS` — `default` or `compact` for alternative tool descriptions.
 //! - `AGENT_BENCH_TOOLS` — `integrated` for the app, `default` for the legacy control, or `five`, `hybrid`, `combined`, `focused`.
 //! - `AGENT_BENCH_REWIND=1` — also check file rewind in a disposable copy.
@@ -323,7 +323,12 @@ impl Run {
             "descriptionVariant": if COMPACT.get() { "compact" } else { "default" },
             "toolVariant": BENCH_TOOLS.get(),
             "fileChangeCalls": self.file_change_calls,
-            "promptVariant": if crate::domain::prompt::BENCH_PROGRESS_ONLY.get() { "progress-only" } else if ToolProfile::integrated() { "agent-quality" } else { "default" },
+            "promptVariant": match crate::domain::prompt::BENCH_PROMPT.get() {
+                crate::domain::prompt::BenchPrompt::ProgressOnly => "progress-only",
+                crate::domain::prompt::BenchPrompt::OriginalMinimal => "original-minimal",
+                _ if ToolProfile::integrated() => "agent-quality",
+                _ => "default",
+            },
             "passed": self.passed,
             "ended": self.ended,
             "checkExitCode": self.check_exit_code,
@@ -886,13 +891,16 @@ fn run_bench() {
         Some("focused") => ToolProfile::Focused,
         Some(other) => panic!("unknown AGENT_BENCH_TOOLS: {other}"),
     });
-    let progress_only = match var("AGENT_BENCH_PROMPT").as_deref() {
-        None => false,
-        Some("default") => false,
-        Some("progress-only") => true,
+    use crate::domain::prompt::{BenchPrompt, BENCH_PROMPT};
+    BENCH_PROMPT.set(match var("AGENT_BENCH_PROMPT").as_deref() {
+        None | Some("default") => BenchPrompt::Default,
+        Some("progress-only") => BenchPrompt::ProgressOnly,
+        Some("original-minimal") => {
+            assert!(ToolProfile::integrated(), "original-minimal requires AGENT_BENCH_TOOLS=integrated");
+            BenchPrompt::OriginalMinimal
+        }
         Some(other) => panic!("unknown AGENT_BENCH_PROMPT: {other}"),
-    };
-    crate::domain::prompt::BENCH_PROGRESS_ONLY.set(progress_only);
+    });
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let session = session();
     let approval = bench_approval(var("AGENT_BENCH_APPROVAL").as_deref());

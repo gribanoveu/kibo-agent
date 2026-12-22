@@ -513,8 +513,16 @@ pub fn chat_system_messages(
 // The ignored bench runs the agent loop on its test thread. Keep the
 // experiment local to it, including estimates made between rounds.
 #[cfg(test)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BenchPrompt {
+    Default,
+    ProgressOnly,
+    OriginalMinimal,
+}
+
+#[cfg(test)]
 thread_local! {
-    pub(crate) static BENCH_PROGRESS_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(crate) static BENCH_PROMPT: std::cell::Cell<BenchPrompt> = const { std::cell::Cell::new(BenchPrompt::Default) };
 }
 
 #[cfg(test)]
@@ -540,8 +548,16 @@ pub fn system_messages(ctx: &TurnContext) -> Vec<LlmMessage> {
         vec![LlmMessage::system(INSTRUCTIONS), LlmMessage::system(mode_instructions(ctx.mode))]
     };
     #[cfg(test)]
-    if ctx.mode == ConversationMode::Agent && BENCH_PROGRESS_ONLY.get() {
-        messages = vec![LlmMessage::system(progress_only())];
+    if ctx.mode == ConversationMode::Agent {
+        match BENCH_PROMPT.get() {
+            BenchPrompt::Default => {}
+            BenchPrompt::ProgressOnly => messages = vec![LlmMessage::system(progress_only())],
+            BenchPrompt::OriginalMinimal => {
+                let (base, mode) = include_str!("agent_prompt_original.md").trim_end()
+                    .split_once("\n\n## This conversation: Agent").expect("Agent instructions");
+                messages = vec![LlmMessage::system(base), LlmMessage::system(format!("## This conversation: Agent{mode}"))];
+            }
+        }
     }
     if let Some(skills) = skills_block(ctx.skills) {
         messages.push(LlmMessage::system(skills));
@@ -924,10 +940,10 @@ mod tests {
         let analyst = TurnContext { mode: ConversationMode::Analyst, ..agent };
         let original = system_messages(&agent);
         let other = system_messages(&analyst);
-        BENCH_PROGRESS_ONLY.set(true);
+        BENCH_PROMPT.set(BenchPrompt::ProgressOnly);
         let short = system_messages(&agent);
         let unchanged = system_messages(&analyst);
-        BENCH_PROGRESS_ONLY.set(false);
+        BENCH_PROMPT.set(BenchPrompt::Default);
         assert_eq!(short[0].content.as_deref(), Some(progress_only()));
         assert!(progress_only().ends_with("When a call fails, report the failure."));
         let texts = |messages: &[LlmMessage]| messages.iter().map(|m| m.content.clone()).collect::<Vec<_>>();
@@ -945,6 +961,16 @@ mod tests {
         assert!(!instructions.contains("editFile") && !instructions.contains("writeFile"));
         assert!(instructions.contains(crate::domain::compaction::SUMMARY_PREFIX));
         assert!(instructions.contains(crate::domain::result_clearing::STUB_PREFIX));
+        let evidence = INSTRUCTIONS.split_once("## Evidence").unwrap().1.split_once("## Reporting").unwrap().0;
+        assert!(instructions.contains(evidence));
+        BENCH_PROMPT.set(BenchPrompt::OriginalMinimal);
+        let minimal = system_messages(&agent);
+        assert_eq!(texts(&system_messages(&analyst)), texts(&other));
+        BENCH_PROMPT.set(BenchPrompt::Default);
+        let base = minimal[0].content.as_deref().unwrap();
+        assert!(base.contains(evidence) && base.contains("fileEdit") && !base.contains("editFile"));
+        assert!(minimal[1].content.as_deref().unwrap().contains("`callTool`"));
+        assert_eq!(texts(&minimal[2..]), texts(&app[1..]));
         let localized = system_messages(&TurnContext { language: Some("Russian"), ..agent });
         let language = localized.iter().filter_map(|m| m.content.as_deref())
             .find(|text| text.starts_with("## Language")).unwrap();

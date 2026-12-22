@@ -38,6 +38,12 @@ only in an isolated environment where irreversible local actions may run
 unattended. The copied repository is not a shell sandbox. Compare runs
 with the same `approvalMode`.
 
+With `AGENT_BENCH_TOOLS=integrated`, set `AGENT_BENCH_PROMPT=original-minimal`
+to compare the app prompt with the two original Agent messages from
+`90a85ca1`, adapted in [agent_prompt_original.md](../../src/domain/agent_prompt_original.md).
+The tools, their descriptions, command previews and dynamic context stay the same.
+Omit the prompt override for the app version with the original Evidence section.
+
 Set `AGENT_BENCH_PROMPT=progress-only` to replace the standard instructions
 and the Agent mode message with just the original progress and failure
 reporting guidance. This test-only option retains the workspace context,
