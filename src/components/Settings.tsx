@@ -16,6 +16,8 @@ import type { PanelItem } from "../types";
 import { MODES, sideOf, THEME_LABELS, themesOf, type Mode, type Theme, type ThemeChoice } from "../hooks/useTheme";
 import { FONT_SIZES, type FontSize } from "../hooks/useChatFontSize";
 import type { AlertPrefs, Attention } from "../lib/attention";
+import { hapticOf } from "../lib/attention";
+import { IS_MAC } from "../lib/shortcuts";
 import { t, UI_LANGUAGE_CHOICES, useT, type MessageKey } from "../lib/i18n";
 import "./Settings.css";
 import "./Segmented.css";
@@ -132,6 +134,9 @@ type Props = {
   /** Which moments call the user back, by sound and by system notification. */
   alerts: AlertPrefs;
   onAlerts: (next: AlertPrefs) => void;
+  /** Whether the window is macOS's, where a trackpad answers a tap: anywhere
+      else the haptic column would be a switch to nowhere. */
+  haptic?: boolean;
   /** Whether this build asks GitHub for a newer release by itself (`docs/71-auto-update.md`). */
   updates: { auto: boolean; onAuto: (on: boolean) => void };
   onOpenLog: () => void;
@@ -171,6 +176,7 @@ export function Settings({
   onWrapLines,
   alerts,
   onAlerts,
+  haptic = IS_MAC,
   updates,
   onOpenLog,
   policy,
@@ -368,6 +374,7 @@ export function Settings({
                 <tr>
                   <th />
                   <th scope="col">{t("ui.settings.notifications.sound")}</th>
+                  {haptic && <th scope="col">{t("ui.settings.notifications.haptic")}</th>}
                   <th scope="col">{t("ui.settings.notifications.notification")}</th>
                 </tr>
               </thead>
@@ -388,6 +395,21 @@ export function Settings({
                         />
                       )}
                     </td>
+                    {haptic && (
+                      <td>
+                        {attention === "approval" ? (
+                          <span className="alert-none" title={t("ui.settings.notifications.none")}>
+                            —
+                          </span>
+                        ) : (
+                          <Switch
+                            label={`${t(label)}: ${t("ui.settings.notifications.haptic")}`}
+                            on={hapticOf(alerts)[attention]}
+                            onChange={(on) => onAlerts({ ...alerts, haptic: { ...hapticOf(alerts), [attention]: on } })}
+                          />
+                        )}
+                      </td>
+                    )}
                     <td>
                       <Switch
                         label={`${t(label)}: ${t("ui.settings.notifications.notification")}`}
@@ -400,6 +422,7 @@ export function Settings({
               </tbody>
             </table>
             <p className="modal-note settings-list-note">{t("ui.settings.notifications.note")}</p>
+            {haptic && <p className="modal-note settings-list-note">{t("ui.settings.notifications.haptic_note")}</p>}
             <div className="modal-field">
               <label>{t("ui.settings.updates.check")}</label>
               <Switch label={t("ui.settings.updates.check")} on={updates.auto} onChange={updates.onAuto} />

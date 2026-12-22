@@ -11,9 +11,15 @@ mock.module("../lib/sounds", () => ({
   preloadSounds: () => {},
   playTone: async () => {},
 }));
+let tapped = 0;
+mock.module("../lib/haptics", () => ({
+  performHaptic: async () => {
+    tapped += 1;
+  },
+}));
 
 /** The dialog with the least Settings needs, as Settings.test.tsx drives it. */
-const setup = (alerts: AlertPrefs, open = true) => {
+const setup = (alerts: AlertPrefs, open = true, haptic = false) => {
   const picked: AlertPrefs[] = [];
   let logOpened = 0;
   const view = render(
@@ -44,6 +50,7 @@ const setup = (alerts: AlertPrefs, open = true) => {
       onWrapLines={() => {}}
       alerts={alerts}
       onAlerts={(next) => picked.push(next)}
+      haptic={haptic}
       updates={{ auto: true, onAuto: () => {} }}
       onOpenLog={() => logOpened++}
       policy={{ provider: null, debugLogging: false, mcpServers: [], hooks: [] }}
@@ -85,5 +92,17 @@ describe("the settings dialog", () => {
     fireEvent.click(screen.getByText("Privacy"));
     fireEvent.click(screen.getByText("Open the log"));
     expect(logOpened()).toBe(1);
+  });
+
+  test("a haptic tap turned on is felt once, and turning one off is silent", () => {
+    tapped = 0;
+    const { picked } = setup({ ...DEFAULT_ALERTS, haptic: { done: false, failed: true } }, true, true);
+    fireEvent.click(screen.getByText("Notifications"));
+    fireEvent.click(screen.getByRole("switch", { name: "Finished: Haptic" }));
+    expect(tapped).toBe(1);
+    expect(picked).toEqual([{ ...DEFAULT_ALERTS, haptic: { done: true, failed: true } }]);
+    tapped = 0;
+    fireEvent.click(screen.getByRole("switch", { name: "Failed: Haptic" }));
+    expect(tapped).toBe(0);
   });
 });
