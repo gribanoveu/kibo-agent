@@ -63,12 +63,16 @@ export type KeyStore = "file" | "keychain";
 
 export type OnboardingStatus = "started" | "dismissed" | "finished";
 
+export const AGENT_PROMPTS = ["b", "c3"] as const;
+export type AgentPrompt = (typeof AGENT_PROMPTS)[number];
+
 export type LlmSettings = {
   onboarding?: OnboardingStatus | null;
   providers: ProviderView[];
   activeProviderId: string | null;
   debugLogging: boolean;
   replyLanguage: ReplyLanguage;
+  agentPrompt: AgentPrompt;
   turnLimits: TurnLimits;
   keyStore: KeyStore;
   /** Why the saved API keys cannot be read, when they cannot: then no provider shows a key, though one was saved. */
@@ -98,7 +102,7 @@ export async function setOnboarding(status: OnboardingStatus): Promise<void> {
 }
 
 export async function llmSettings(): Promise<LlmSettings> {
-  if (!inTauri()) return { onboarding: browserOnboarding(), providers: [], activeProviderId: null, debugLogging: false, replyLanguage: "auto", turnLimits: DEFAULT_TURN_LIMITS, keyStore: "file" };
+  if (!inTauri()) return { onboarding: browserOnboarding(), providers: [], activeProviderId: null, debugLogging: false, replyLanguage: "auto", agentPrompt: "b", turnLimits: DEFAULT_TURN_LIMITS, keyStore: "file" };
   return invoke<LlmSettings>("llm_settings_get");
 }
 
@@ -219,6 +223,11 @@ export async function setActiveProvider(id: string | null): Promise<void> {
 export async function setDebugLogging(enabled: boolean): Promise<void> {
   requireBackend();
   return invoke<void>("llm_debug_logging_set", { enabled });
+}
+
+export async function setAgentPrompt(prompt: AgentPrompt): Promise<void> {
+  requireBackend();
+  return invoke<void>("llm_agent_prompt_set", { prompt });
 }
 
 export async function setReplyLanguage(language: ReplyLanguage): Promise<void> {
