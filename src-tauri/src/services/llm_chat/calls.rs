@@ -204,6 +204,9 @@ pub(super) fn run_calls(
         // plain text in the shape each answer usually takes — see
         // `model_text`.
         let content = match &outcome {
+            Ok(result @ ToolResult::PlanWritten { .. })
+                if matches!(turn.place, Place::Folder { mode: ConversationMode::Agent, .. }) =>
+                format!("{} If the user requested a plan only, call offer with kind=plan and a short reason before answering, unless already offered.", for_model(result)),
             Ok(result) if matches!(turn.place, Place::Folder { mode: ConversationMode::Agent, .. })
                 && crate::services::ai_tools::command_preview::enabled() =>
                 crate::services::ai_tools::command_preview::render(result),

@@ -27,7 +27,7 @@
 //! - `AGENT_BENCH_TRUSTED_CERT` — path to a PEM file, for a gateway with its
 //!   own certificate or a proxy with its own CA; replaces the trust store, as
 //!   the provider setting does.
-//! - `AGENT_BENCH_PROMPT` — `default` or `progress-only` for the short agent prompt.
+//! - `AGENT_BENCH_PROMPT` — `default`, `progress-only`, `original-minimal` or `agent-quality` (integrated tools).
 //! - `AGENT_BENCH_DESCRIPTIONS` — `default` or `compact` for alternative tool descriptions.
 //! - `AGENT_BENCH_TOOLS` — `integrated` for the app, `default` for the legacy control, or `five`, `hybrid`, `combined`, `focused`.
 //! - `AGENT_BENCH_REWIND=1` — also check file rewind in a disposable copy.
@@ -323,7 +323,12 @@ impl Run {
             "descriptionVariant": if COMPACT.get() { "compact" } else { "default" },
             "toolVariant": BENCH_TOOLS.get(),
             "fileChangeCalls": self.file_change_calls,
-            "promptVariant": if crate::domain::prompt::BENCH_PROGRESS_ONLY.get() { "progress-only" } else if ToolProfile::integrated() { "agent-brief" } else { "default" },
+            "promptVariant": match crate::domain::prompt::BENCH_PROMPT.get() {
+                crate::domain::prompt::BenchPrompt::ProgressOnly => "progress-only",
+                crate::domain::prompt::BenchPrompt::AgentQuality => "agent-quality",
+                _ if ToolProfile::integrated() => "original-minimal",
+                _ => "default",
+            },
             "passed": self.passed,
             "ended": self.ended,
             "checkExitCode": self.check_exit_code,
@@ -653,7 +658,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
     };
     let file_change_calls = match &outcome {
         Ok(ChatStreamOutcome::Done(done) | ChatStreamOutcome::Cancelled(done)) => Some(
-            done.history.iter().flat_map(|m| &m.tool_calls).filter(|c| c.name == "fileChange").count()
+            done.history.iter().flat_map(|m| &m.tool_calls).filter(|c| crate::domain::file_change::is_name(&c.name)).count()
         ),
         _ => None,
     };
@@ -675,6 +680,18 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         }
         check_rewind(&task.dir.join("repo"), &work, &changes)
     });
+    // Only a successful button for the latest saved plan counts.
+    let mut plan_offered = false;
+    for event in events_seen.lock().unwrap().iter() {
+        use crate::domain::tools::{OfferKind, ToolResult};
+        if let ChatEventPayload::ToolResult(r) = &event.event {
+            match &r.result {
+                Some(ToolResult::PlanWritten { .. }) => plan_offered = false,
+                Some(ToolResult::Offered { kind: OfferKind::Plan }) => plan_offered = true,
+                _ => {}
+            }
+        }
+    }
     let check = Command::new("sh")
         .arg(task.dir.join("check.sh"))
         .current_dir(&work)
@@ -682,6 +699,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         .env("ORIG", task.dir.join("repo"))
         .env("TASK", &task.dir)
         .env("PLAN", &plan_file)
+        .env("PLAN_OFFERED", if plan_offered { "1" } else { "0" })
         .env("MCP_CALLS", &mcp_calls_file)
         .output()
         .unwrap();
@@ -873,13 +891,20 @@ fn run_bench() {
         Some("focused") => ToolProfile::Focused,
         Some(other) => panic!("unknown AGENT_BENCH_TOOLS: {other}"),
     });
-    let progress_only = match var("AGENT_BENCH_PROMPT").as_deref() {
-        None => false,
-        Some("default") => false,
-        Some("progress-only") => true,
+    use crate::domain::prompt::{BenchPrompt, BENCH_PROMPT};
+    BENCH_PROMPT.set(match var("AGENT_BENCH_PROMPT").as_deref() {
+        None | Some("default") => BenchPrompt::Default,
+        Some("progress-only") => BenchPrompt::ProgressOnly,
+        Some("original-minimal") => {
+            assert!(ToolProfile::integrated(), "original-minimal requires AGENT_BENCH_TOOLS=integrated");
+            BenchPrompt::Default
+        }
+        Some("agent-quality") => {
+            assert!(ToolProfile::integrated(), "agent-quality requires AGENT_BENCH_TOOLS=integrated");
+            BenchPrompt::AgentQuality
+        }
         Some(other) => panic!("unknown AGENT_BENCH_PROMPT: {other}"),
-    };
-    crate::domain::prompt::BENCH_PROGRESS_ONLY.set(progress_only);
+    });
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let session = session();
     let approval = bench_approval(var("AGENT_BENCH_APPROVAL").as_deref());
