@@ -10,7 +10,7 @@ use std::sync::Arc;
 use secrecy::SecretString;
 
 use crate::domain::llm::{ChatRequest, ChatResponse, ChatStreamResult, LlmError, LlmModelInfo, LlmProvider, StreamEvent};
-use crate::domain::settings::{ProviderConfig, ReplyLanguage, SettingsError, TurnLimits, DEFAULT_CONTEXT_LIMIT};
+use crate::domain::settings::{AgentPrompt, ProviderConfig, ReplyLanguage, SettingsError, TurnLimits, DEFAULT_CONTEXT_LIMIT};
 use crate::infra::{daily_metrics, llm_credentials_store, llm_providers, settings_store};
 
 #[derive(Clone)]
@@ -31,6 +31,8 @@ pub struct LlmSession {
     /// the interface's own, and passed as `Some` everywhere a turn builds a
     /// message. See `domain::settings::ReplyLanguage`.
     pub reply_language: Option<&'static str>,
+    /// A snapshot for the whole turn, including subsequent tool rounds.
+    pub agent_prompt: AgentPrompt,
     /// What the user picked, `Auto` left as `None`: a meeting's notes read
     /// `None` as "write them in the language the meeting was held in", and a
     /// Russian call recorded on an English window is the case that shows why
@@ -105,6 +107,7 @@ pub fn resolve_in(provider_id: Option<&str>, chat: Option<&str>, folder: Option<
         debug_logging: settings.debug_logging,
         context_limit: Some(config.context_limit.unwrap_or(DEFAULT_CONTEXT_LIMIT)),
         reply_language: Some(settings.reply_language.name(interface)),
+        agent_prompt: settings.agent_prompt,
         notes_language: settings.reply_language.chosen(),
         limits: settings.turn_limits,
     })
@@ -230,6 +233,10 @@ pub fn set_active_provider(id: Option<String>) -> Result<(), SettingsError> {
 
 pub fn set_debug_logging(enabled: bool) -> Result<(), SettingsError> {
     settings_store::update(|s| s.llm.debug_logging = enabled)
+}
+
+pub fn set_agent_prompt(prompt: AgentPrompt) -> Result<(), SettingsError> {
+    settings_store::update(|s| s.llm.agent_prompt = prompt)
 }
 
 pub fn set_reply_language(language: ReplyLanguage) -> Result<(), SettingsError> {
@@ -414,6 +421,20 @@ mod tests {
             let session = resolve(None).expect("resolves the active provider");
             assert_eq!(session.provider_id, "openai");
             assert_eq!(session.model, "gpt");
+        });
+    }
+
+    #[test]
+    fn agent_prompt_is_saved_for_the_next_session() {
+        with_app_dir("session-agent-prompt", || {
+            configure(vec![provider("local", Some("qwen"))], None);
+            llm_credentials_store::save_api_key("local", "sk").unwrap();
+            let current = resolve(None).unwrap();
+            set_agent_prompt(AgentPrompt::V3).unwrap();
+            assert_eq!(current.agent_prompt, AgentPrompt::B);
+            assert_eq!(resolve(None).unwrap().agent_prompt, AgentPrompt::V3);
+            set_agent_prompt(AgentPrompt::B).unwrap();
+            assert_eq!(resolve(None).unwrap().agent_prompt, AgentPrompt::B);
         });
     }
 

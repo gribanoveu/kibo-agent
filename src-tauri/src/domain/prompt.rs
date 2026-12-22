@@ -27,6 +27,7 @@ use crate::domain::features::Features;
 use crate::domain::llm::LlmMessage;
 use crate::domain::mcp::ServerNote;
 use crate::domain::project_rules::{MEMORY_NAME, RuleFile};
+use crate::domain::settings::AgentPrompt;
 use crate::domain::skills::Skill;
 use crate::domain::tools::{Task, TodoStatus, ToolName};
 
@@ -219,6 +220,7 @@ Search and read until you can answer, and stop there. You cannot change anything
 /// testable.
 #[derive(Clone, Copy)]
 pub struct TurnContext<'a> {
+    pub agent_prompt: AgentPrompt,
     pub mode: ConversationMode,
     pub workspace: &'a Path,
     /// The shell `runCommand` runs a line through — a setting, and one the
@@ -517,7 +519,7 @@ pub fn chat_system_messages(
 pub(crate) enum BenchPrompt {
     Default,
     ProgressOnly,
-    OriginalMinimal,
+    Agent(AgentPrompt),
     AgentQuality,
 }
 
@@ -533,10 +535,20 @@ fn progress_only() -> &'static str {
     INSTRUCTIONS[start..].split_once("\n\n## Safety").expect("end of progress instructions").0
 }
 
-const AGENT_INSTRUCTIONS: &str = include_str!("agent_prompt_v3.md");
-
-#[cfg(test)]
 const ORIGINAL_MINIMAL_INSTRUCTIONS: &str = include_str!("agent_prompt_original.md");
+const C4_V3_INSTRUCTIONS: &str = include_str!("agent_prompt_v3.md");
+
+fn agent_instructions(prompt: AgentPrompt) -> Vec<LlmMessage> {
+    match prompt {
+        AgentPrompt::B => {
+            let instructions = ORIGINAL_MINIMAL_INSTRUCTIONS.trim_end();
+            let boundary = instructions.find("## This conversation: Agent").expect("Agent instructions");
+            let (base, mode) = instructions.split_at(boundary);
+            vec![LlmMessage::system(base.trim_end()), LlmMessage::system(mode)]
+        }
+        AgentPrompt::V3 => vec![LlmMessage::system(C4_V3_INSTRUCTIONS)],
+    }
+}
 
 /// What goes in front of the conversation on every request.
 ///
@@ -547,7 +559,7 @@ const ORIGINAL_MINIMAL_INSTRUCTIONS: &str = include_str!("agent_prompt_original.
 pub fn system_messages(ctx: &TurnContext) -> Vec<LlmMessage> {
     let agent = ctx.mode == ConversationMode::Agent && super::conversation_mode::ToolProfile::integrated();
     let mut messages = if agent {
-        vec![LlmMessage::system(AGENT_INSTRUCTIONS)]
+        agent_instructions(ctx.agent_prompt)
     } else {
         vec![LlmMessage::system(INSTRUCTIONS), LlmMessage::system(mode_instructions(ctx.mode))]
     };
@@ -556,15 +568,7 @@ pub fn system_messages(ctx: &TurnContext) -> Vec<LlmMessage> {
         match BENCH_PROMPT.get() {
             BenchPrompt::Default => {}
             BenchPrompt::ProgressOnly => messages = vec![LlmMessage::system(progress_only())],
-            BenchPrompt::OriginalMinimal => {
-                let (base, mode) = ORIGINAL_MINIMAL_INSTRUCTIONS.trim_end()
-                    .split_once("## This conversation: Agent")
-                    .expect("Agent instructions");
-                messages = vec![
-                    LlmMessage::system(base.trim_end()),
-                    LlmMessage::system(format!("## This conversation: Agent{mode}")),
-                ];
-            }
+            BenchPrompt::Agent(prompt) => messages = agent_instructions(prompt),
             BenchPrompt::AgentQuality => messages = vec![LlmMessage::system(include_str!("agent_prompt.md").trim_end())],
         }
     }
@@ -608,6 +612,7 @@ mod tests {
 
     fn ctx(workspace: &Path) -> TurnContext<'_> {
         TurnContext {
+            agent_prompt: AgentPrompt::default(),
             mode: ConversationMode::Agent,
             workspace,
             shell: "/bin/sh",
@@ -961,14 +966,18 @@ mod tests {
 
         use crate::domain::conversation_mode::{BENCH_TOOLS, ToolProfile};
         BENCH_TOOLS.set(ToolProfile::Integrated);
-        let app = system_messages(&agent);
-        assert_eq!(app[0].content.as_deref(), Some(AGENT_INSTRUCTIONS));
-        assert_eq!(texts(&app[1..]), texts(&original[2..]));
-        assert_eq!(texts(&system_messages(&analyst)), texts(&other));
-
-        BENCH_PROMPT.set(BenchPrompt::OriginalMinimal);
         let baseline = system_messages(&agent);
-        assert_eq!(texts(&baseline[2..]), texts(&app[1..]));
+        assert_eq!(agent.agent_prompt, AgentPrompt::B);
+        assert_eq!(texts(&baseline[2..]), texts(&original[2..]));
+        let v3 = TurnContext { agent_prompt: AgentPrompt::V3, ..agent };
+        let selected = system_messages(&v3);
+        assert_eq!(selected[0].content.as_deref(), Some(C4_V3_INSTRUCTIONS));
+        assert_eq!(texts(&selected[1..]), texts(&baseline[2..]));
+        assert_eq!(texts(&system_messages(&TurnContext { agent_prompt: AgentPrompt::V3, ..analyst })), texts(&other));
+        BENCH_PROMPT.set(BenchPrompt::Agent(AgentPrompt::B));
+        assert_eq!(texts(&system_messages(&v3)), texts(&baseline));
+        BENCH_PROMPT.set(BenchPrompt::Agent(AgentPrompt::V3));
+        assert_eq!(texts(&system_messages(&agent)), texts(&selected));
         let base = baseline[0].content.as_deref().unwrap();
         let mode = baseline[1].content.as_deref().unwrap();
         assert_eq!(format!("{base}\n\n{mode}").replace("\r\n", "\n"), ORIGINAL_MINIMAL_INSTRUCTIONS.trim_end().replace("\r\n", "\n"));
@@ -990,7 +999,7 @@ mod tests {
         assert!(instructions.contains(crate::domain::result_clearing::STUB_PREFIX));
         let evidence = INSTRUCTIONS.split_once("## Evidence").unwrap().1.split_once("## Reporting").unwrap().0;
         assert!(instructions.contains(evidence) && base.contains(evidence));
-        assert_eq!(texts(&alternate[1..]), texts(&app[1..]));
+        assert_eq!(texts(&alternate[1..]), texts(&baseline[2..]));
         let localized = system_messages(&TurnContext { language: Some("Russian"), ..agent });
         let language = localized.iter().filter_map(|m| m.content.as_deref())
             .find(|text| text.starts_with("## Language")).unwrap();

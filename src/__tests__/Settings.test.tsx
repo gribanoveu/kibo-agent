@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { Settings } from "../components/Settings";
+import type { AgentPrompt } from "../lib/settings";
 import type { SkillsView } from "../lib/skills";
 import { DEFAULT_ALERTS, type AlertPrefs } from "../lib/attention";
 
@@ -14,9 +15,10 @@ const SOURCES: SkillsView["sources"] = [
   { id: "claude", path: "/Users/me/.claude/skills", enabled: true },
 ];
 
-const dialog = (debugLogging = false, skills: SkillsView["skills"] = []) => {
+const dialog = (debugLogging = false, skills: SkillsView["skills"] = [], agentPrompt: AgentPrompt = "b") => {
   const logging: boolean[] = [];
   const languages: string[] = [];
+  const prompts: string[] = [];
   const limits: { rounds: number; budget: number; parallel: number }[] = [];
   const sizes: string[] = [];
   const modes: string[] = [];
@@ -34,7 +36,7 @@ const dialog = (debugLogging = false, skills: SkillsView["skills"] = []) => {
         onToggle: (id, on) => sources.push([id, on]),
       }}
       provider={{
-        settings: { providers: [], activeProviderId: null, debugLogging, replyLanguage: "auto" },
+        settings: { providers: [], activeProviderId: null, debugLogging, agentPrompt, replyLanguage: "auto" },
         busy: false,
         error: null,
         onSave: () => {},
@@ -43,6 +45,7 @@ const dialog = (debugLogging = false, skills: SkillsView["skills"] = []) => {
       }}
       debugLogging={debugLogging}
       onDebugLogging={(enabled) => logging.push(enabled)}
+      onAgentPrompt={(prompt) => prompts.push(prompt)}
       replyLanguage="auto"
       onReplyLanguage={(language) => languages.push(language)}
       turnLimits={{ rounds: 60, budget: 250, parallel: 3 }}
@@ -61,10 +64,31 @@ const dialog = (debugLogging = false, skills: SkillsView["skills"] = []) => {
       policy={{ provider: null, debugLogging, mcpServers: [], hooks: [] }}
     />,
   );
-  return { limits, logging, languages, sizes, wraps, alerts, sources, modes, palettes, updatesAuto, logOpened: () => logOpened };
+  return { prompts, limits, logging, languages, sizes, wraps, alerts, sources, modes, palettes, updatesAuto, logOpened: () => logOpened };
 };
 
 describe("the settings dialog", () => {
+  test("Agent settings default to the first of two variants", () => {
+    const { prompts } = dialog();
+    fireEvent.click(screen.getByText("Agent"));
+    const group = within(screen.getByRole("radiogroup", { name: "System prompt" }));
+    expect(group.getAllByRole("radio").map((b) => b.textContent)).toEqual(["Variant 1", "Variant 2"]);
+    const selected = group.getByRole("radio", { name: "Variant 1" });
+    expect(selected.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(selected);
+    fireEvent.click(group.getByRole("radio", { name: "Variant 2" }));
+    expect(prompts).toEqual(["v3"]);
+  });
+
+  test("reopening Agent settings shows the saved prompt and allows returning to the first variant", () => {
+    const { prompts } = dialog(false, [], "v3");
+    fireEvent.click(screen.getByText("Agent"));
+    const group = within(screen.getByRole("radiogroup", { name: "System prompt" }));
+    expect(group.getByRole("radio", { checked: true }).textContent).toBe("Variant 2");
+    fireEvent.click(group.getByRole("radio", { name: "Variant 1" }));
+    expect(prompts).toEqual(["b"]);
+  });
+
   test("a turn limit is saved as its field is left, and a zero goes back to the saved value", () => {
     const { limits } = dialog();
     fireEvent.click(screen.getByText("Agent"));

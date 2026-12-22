@@ -17,7 +17,7 @@ use crate::domain::command_exec::{ShellKind, ShellOption};
 use crate::domain::kube::{KubeContexts, KubePin};
 use crate::domain::provider_balance::ProviderBalance;
 use crate::domain::settings::{OnboardingStatus, SettingsError};
-use crate::domain::settings::{KubeSettings, Kubeconfig, ProviderConfig, ReplyLanguage, TurnLimits, UiLanguage, WebSearchBackend, WebSearchPlace};
+use crate::domain::settings::{AgentPrompt, KubeSettings, Kubeconfig, ProviderConfig, ReplyLanguage, TurnLimits, UiLanguage, WebSearchBackend, WebSearchPlace};
 use crate::infra::kube_client::Clusters;
 use crate::infra::master_key::{self, KeyStore};
 use crate::infra::{http_agent, llm_credentials_store, settings_store};
@@ -45,6 +45,7 @@ pub struct LlmSettingsView {
     active_provider_id: Option<String>,
     debug_logging: bool,
     reply_language: ReplyLanguage,
+    agent_prompt: AgentPrompt,
     turn_limits: TurnLimits,
     /// Where the key the API keys are sealed under is kept.
     key_store: KeyStore,
@@ -87,6 +88,7 @@ fn llm_settings_view() -> Result<LlmSettingsView, UiError> {
         active_provider_id: settings.active_provider_id,
         debug_logging: settings.debug_logging,
         reply_language: settings.reply_language,
+        agent_prompt: settings.agent_prompt,
         turn_limits: settings.turn_limits,
         key_store: master_key::store(),
     })
@@ -234,6 +236,11 @@ pub fn llm_active_provider_set(id: Option<String>) -> Result<(), UiError> {
 #[tauri::command]
 pub fn llm_debug_logging_set(enabled: bool) -> Result<(), UiError> {
     llm_session::set_debug_logging(enabled).map_err(UiError::from)
+}
+
+#[tauri::command]
+pub fn llm_agent_prompt_set(prompt: AgentPrompt) -> Result<(), UiError> {
+    llm_session::set_agent_prompt(prompt).map_err(UiError::from)
 }
 
 /// The language replies are asked in, from the next turn on.

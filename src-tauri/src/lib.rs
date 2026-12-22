@@ -436,6 +436,7 @@ pub fn run() {
             commands::settings::llm_active_provider_set,
             commands::settings::llm_debug_logging_set,
             commands::settings::llm_reply_language_set,
+            commands::settings::llm_agent_prompt_set,
             commands::settings::llm_turn_limits_set,
             commands::settings::ui_language_get,
             commands::settings::ui_language_set,

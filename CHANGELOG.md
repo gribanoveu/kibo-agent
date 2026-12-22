@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- 2026-12-22 Agent uses the C4 v3 prompt, with progress updates that focus on new findings and avoid repeating earlier updates.
+- 2026-12-22 Settings → Agent offers the original system prompt by default and C4 v3 as Variant 2. Changes apply on the next Agent turn.
 
 - 2026-12-22 Agent now uses the original two-part instructions adapted for fileEdit, parallel reads and on-demand planning tools.
 
