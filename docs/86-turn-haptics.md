@@ -66,7 +66,7 @@
 
 **TH-2. Фронт: отклик в момент конца хода и настройка — сделано.** `attention.ts` — `AlertPrefs.haptic` (необязательное поле: у сохранённых раньше настроек его нет), `DEFAULT_HAPTIC`, `hapticOf`, `hapticFor`, валидатор пропускает отсутствующее `haptic`; `useTurnAlerts.ts` — `performHaptic()` рядом со звуком; `Settings.tsx` — колонка «Отклик» (по умолчанию `IS_MAC`, проп `haptic` — чтобы тест мог побыть macOS и не-macOS); `SettingsDialog.tsx` — щёлкает при включении; локали `ui.settings.notifications.haptic` и `haptic_note`. Тесты: `turnAlerts.test.tsx` (отклик на done и failed, не на карточку, не при очереди и оставленном фоновом процессе, свой переключатель на каждый момент, старые настройки без `haptic` щёлкают по умолчанию; `hapticFor`/`hapticOf`/валидатор), `Settings.test.tsx` (переключатели на macOS, их нет на других ОС), `settingsDialog.test.tsx` (предпрослушивание только при включении). Мутационная проверка: 7 мутантов, все пойманы. Проверки: `bun run tsc --noEmit`, `bun test` (2531 прошёл), `cargo test` (3661 прошёл, 50 ignored). Не проверено: щелчок в живом приложении (`bun run tauri dev`, конец хода).
 
-**TH-3. Документы.** Строка в `docs/README.md`, `CHANGELOG.md` под `## Unreleased`.
+**TH-3. Документы — сделано.** Строка в `docs/README.md`, `CHANGELOG.md` под `## Unreleased`.
 
 ## Вне плана
 
