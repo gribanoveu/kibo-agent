@@ -48,10 +48,11 @@ export const LABELS: Record<string, MessageKey> = {
   editFile: "ui.tool.editFile",
   createDirectory: "ui.tool.createDirectory",
   delete: "ui.tool.delete",
+  move: "ui.tool.move",
+  fileEdit: "ui.tool.fileEdit",
   // Names older chats saved, drawn as they were.
   deleteFile: "ui.tool.deleteFile",
   deleteDirectory: "ui.tool.deleteDirectory",
-  move: "ui.tool.move",
   fileChange: "ui.tool.fileChange",
   todo: "ui.tool.todo",
   gitStatus: "ui.tool.gitStatus",
@@ -490,6 +491,8 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
     // The wrapper around those four while the model is still writing the
     // call, and in a refusal: one line, whatever operation it carries — before
     // execution the backend unfolds it and the row reads as the tool it is.
+    case "fileEdit":
+    // Older chats and refusals carry the name it had before the rename.
     case "fileChange": {
       const diff = asObject(result.diff);
       const added = num(diff.linesAdded);
@@ -884,6 +887,8 @@ const ACTIVE_VERBS: Record<string, MessageKey> = {
   gitStatus: "ui.tool.act.gitStatus",
   gitDiff: "ui.tool.act.gitDiff",
   gitBlame: "ui.tool.act.gitBlame",
+  fileEdit: "ui.tool.act.fileEdit",
+  // Older chats and refusals carry the name it had before the rename.
   fileChange: "ui.tool.act.fileChange",
   readOutput: "ui.tool.act.readOutput",
   stopProcess: "ui.tool.act.stopProcess",
@@ -931,6 +936,8 @@ const RUN_PHRASES: Record<string, PluralBase> = {
   deleteDirectory: "ui.tool.ran.delete",
   createDirectory: "ui.tool.ran.createDirectory",
   move: "ui.tool.ran.move",
+  fileEdit: "ui.tool.ran.fileEdit",
+  // Older chats and refusals carry the name it had before the rename.
   fileChange: "ui.tool.ran.fileChange",
   runCommand: "ui.tool.ran.runCommand",
   todo: "ui.tool.ran.todo",
@@ -954,7 +961,7 @@ const runPhrase = (wireName: string, n: number) => {
 /** The calls that change the tree, as `touchedFiles` counts them: a read-only
  * diff (`gitDiff`) is not a change, and summing it would double the lines of
  * an edit the agent then checked. */
-const CHANGES = new Set(["editFile", "writeFile", "deleteFile", "delete", "fileChange"]);
+const CHANGES = new Set(["editFile", "writeFile", "deleteFile", "delete", "fileEdit", "fileChange"]);
 
 /** A call's diff arithmetic from its result, not from the row's wording: the
  * added and removed lines, or `null` when the call carries no diff. Summing
