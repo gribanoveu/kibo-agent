@@ -743,11 +743,18 @@ pub fn parse_document(text: &str, shape: Shape) -> Result<Map<String, Value>, Mo
 
 /// Documents to insert: one, or an array of them.
 pub fn parse_documents(text: &str) -> Result<Vec<Map<String, Value>>, MongoError> {
-    let documents = parse_list(text, Shape::Documents)?;
+    parse_documents_as_written(text).map(|(documents, _)| documents)
+}
+
+/// Documents to insert, and whether they were written as an array: `{…}` and
+/// `[{…}]` parse to the same lone map, so a caller that treats the two
+/// differently — a lone one takes the `_id` the window showed — asks here.
+pub fn parse_documents_as_written(text: &str) -> Result<(Vec<Map<String, Value>>, bool), MongoError> {
+    let (documents, array) = parse_list(text, Shape::Documents)?;
     if documents.is_empty() {
         return Err(MongoError::WrongShape(Shape::Documents));
     }
-    Ok(documents)
+    Ok((documents, array))
 }
 
 /// An aggregation pipeline: an array of stages, or one stage alone. Nothing
@@ -756,7 +763,7 @@ pub fn parse_pipeline(text: &str) -> Result<Vec<Map<String, Value>>, MongoError>
     if text.trim().is_empty() {
         return Ok(Vec::new());
     }
-    parse_list(text, Shape::Pipeline)
+    parse_list(text, Shape::Pipeline).map(|(stages, _)| stages)
 }
 
 /// The stage that writes the results into a collection, `$out` or `$merge`:
@@ -821,12 +828,13 @@ fn dotted(path: &[String]) -> Option<String> {
     (!path.is_empty() && !path.iter().any(|key| key.is_empty() || key.contains('.') || key.starts_with('$'))).then(|| path.join("."))
 }
 
-/// One document, or an array of nothing else.
-fn parse_list(text: &str, shape: Shape) -> Result<Vec<Map<String, Value>>, MongoError> {
+/// One document, or an array of nothing else — and whether it was the array.
+fn parse_list(text: &str, shape: Shape) -> Result<(Vec<Map<String, Value>>, bool), MongoError> {
     let bad = || MongoError::WrongShape(shape);
     match parse(text).map_err(MongoError::BadInput)? {
-        Value::Object(map) => Ok(vec![map]),
-        Value::Array(items) => items.into_iter().map(|item| if let Value::Object(map) = item { Ok(map) } else { Err(bad()) }).collect(),
+        Value::Object(map) => Ok((vec![map], false)),
+        Value::Array(items) => items.into_iter().map(|item| if let Value::Object(map) = item { Ok(map) } else { Err(bad()) }).collect::<Result<Vec<_>, _>>()
+            .map(|documents| (documents, true)),
         _ => Err(bad()),
     }
 }

@@ -193,17 +193,22 @@ pub struct Inserted {
     pub rest: Option<String>,
 }
 
-/// `id`: the ObjectId the window showed beside a new document — a single
+/// `id`: the ObjectId the window showed beside a new document — a lone
 /// document without an `_id` of its own gets it; an array makes one per document.
 pub fn insert(clients: &MongoClients, target: &Target, text: &str, id: Option<&str>) -> Result<Inserted, MongoError> {
-    let documents = with_id(mongo::parse_documents(text)?, id);
+    let (documents, array) = mongo::parse_documents_as_written(text)?;
+    let documents = with_id(documents, id, array);
     let kept = documents.clone();
     outcome(mongo_client::insert(&client(clients, &target.connection)?, &target.database, &target.collection, documents), kept)
 }
 
-/// A single document with no `_id` own takes the one the window showed, first
-/// in its fields; one that names its own keeps it, and an array is left alone.
-fn with_id(mut documents: Vec<Map<String, Value>>, id: Option<&str>) -> Vec<Map<String, Value>> {
+/// A lone document with no `_id` own takes the one the window showed, first in
+/// its fields; one that names its own keeps it, and an array is left alone —
+/// even one of a single document, which parses to the same lone map.
+fn with_id(mut documents: Vec<Map<String, Value>>, id: Option<&str>, array: bool) -> Vec<Map<String, Value>> {
+    if array {
+        return documents;
+    }
     if let Some(id) = id.and_then(mongo::object_id) {
         if let [document] = documents.as_mut_slice() {
             if !document.contains_key("_id") {
@@ -468,15 +473,22 @@ mod tests {
     #[test]
     fn a_single_document_without_an_id_takes_the_one_shown_beside_the_editor() {
         let id = "65f0a1b2c3d4e5f6a7b8c9d0";
-        let given = with_id(mongo::parse_documents("{ name: 'a' }").unwrap(), Some(id));
+        let with_given_id = |text: &str, id: Option<&str>| {
+            let (documents, array) = mongo::parse_documents_as_written(text).unwrap();
+            with_id(documents, id, array)
+        };
+        let given = with_given_id("{ name: 'a' }", Some(id));
         assert_eq!(given[0].get("_id"), Some(&json!({ "$oid": id })));
         assert_eq!(given[0].keys().next().map(String::as_str), Some("_id"), "first in its fields, as MongoDB writes it");
         let own = mongo::parse_documents("{ _id: 1, name: 'a' }").unwrap();
-        assert_eq!(with_id(own.clone(), Some(id)), own, "its own _id stays");
+        assert_eq!(with_given_id("{ _id: 1, name: 'a' }", Some(id)), own, "its own _id stays");
         let list = mongo::parse_documents("[{ name: 'a' }, { name: 'b' }]").unwrap();
-        assert_eq!(with_id(list.clone(), Some(id)), list, "an array makes an id per document");
-        assert_eq!(with_id(mongo::parse_documents("{ name: 'a' }").unwrap(), Some("nope")), mongo::parse_documents("{ name: 'a' }").unwrap(), "a malformed id is not one");
-        assert_eq!(with_id(mongo::parse_documents("{ name: 'a' }").unwrap(), None), mongo::parse_documents("{ name: 'a' }").unwrap(), "none shown, none given");
+        assert_eq!(with_given_id("[{ name: 'a' }, { name: 'b' }]", Some(id)), list, "an array makes an id per document");
+        // One document in an array is still an array: it is not the one written alone.
+        let one = mongo::parse_documents("[{ name: 'a' }]").unwrap();
+        assert_eq!(with_given_id("[{ name: 'a' }]", Some(id)), one, "an array of one is left alone too");
+        assert_eq!(with_given_id("{ name: 'a' }", Some("nope")), mongo::parse_documents("{ name: 'a' }").unwrap(), "a malformed id is not one");
+        assert_eq!(with_given_id("{ name: 'a' }", None), mongo::parse_documents("{ name: 'a' }").unwrap(), "none shown, none given");
     }
 
     #[test]
