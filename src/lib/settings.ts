@@ -63,7 +63,7 @@ export type KeyStore = "file" | "keychain";
 
 export type OnboardingStatus = "started" | "dismissed" | "finished";
 
-export const AGENT_PROMPTS = ["b", "v3"] as const;
+export const AGENT_PROMPTS = ["variant-1", "variant-2"] as const;
 export type AgentPrompt = (typeof AGENT_PROMPTS)[number];
 
 export type LlmSettings = {
@@ -102,7 +102,7 @@ export async function setOnboarding(status: OnboardingStatus): Promise<void> {
 }
 
 export async function llmSettings(): Promise<LlmSettings> {
-  if (!inTauri()) return { onboarding: browserOnboarding(), providers: [], activeProviderId: null, debugLogging: false, replyLanguage: "auto", agentPrompt: "b", turnLimits: DEFAULT_TURN_LIMITS, keyStore: "file" };
+  if (!inTauri()) return { onboarding: browserOnboarding(), providers: [], activeProviderId: null, debugLogging: false, replyLanguage: "auto", agentPrompt: "variant-1", turnLimits: DEFAULT_TURN_LIMITS, keyStore: "file" };
   return invoke<LlmSettings>("llm_settings_get");
 }
 

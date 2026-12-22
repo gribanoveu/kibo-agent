@@ -535,18 +535,18 @@ fn progress_only() -> &'static str {
     INSTRUCTIONS[start..].split_once("\n\n## Safety").expect("end of progress instructions").0
 }
 
-const ORIGINAL_MINIMAL_INSTRUCTIONS: &str = include_str!("agent_prompt_original.md");
-const C4_V3_INSTRUCTIONS: &str = include_str!("agent_prompt_v3.md");
+const VARIANT_1_INSTRUCTIONS: &str = include_str!("agent_prompt_original.md");
+const VARIANT_2_INSTRUCTIONS: &str = include_str!("agent_prompt_variant_2.md");
 
 fn agent_instructions(prompt: AgentPrompt) -> Vec<LlmMessage> {
     match prompt {
-        AgentPrompt::B => {
-            let instructions = ORIGINAL_MINIMAL_INSTRUCTIONS.trim_end();
+        AgentPrompt::Variant1 => {
+            let instructions = VARIANT_1_INSTRUCTIONS.trim_end();
             let boundary = instructions.find("## This conversation: Agent").expect("Agent instructions");
             let (base, mode) = instructions.split_at(boundary);
             vec![LlmMessage::system(base.trim_end()), LlmMessage::system(mode)]
         }
-        AgentPrompt::V3 => vec![LlmMessage::system(C4_V3_INSTRUCTIONS)],
+        AgentPrompt::Variant2 => vec![LlmMessage::system(VARIANT_2_INSTRUCTIONS)],
     }
 }
 
@@ -967,20 +967,20 @@ mod tests {
         use crate::domain::conversation_mode::{BENCH_TOOLS, ToolProfile};
         BENCH_TOOLS.set(ToolProfile::Integrated);
         let baseline = system_messages(&agent);
-        assert_eq!(agent.agent_prompt, AgentPrompt::B);
+        assert_eq!(agent.agent_prompt, AgentPrompt::Variant1);
         assert_eq!(texts(&baseline[2..]), texts(&original[2..]));
-        let v3 = TurnContext { agent_prompt: AgentPrompt::V3, ..agent };
-        let selected = system_messages(&v3);
-        assert_eq!(selected[0].content.as_deref(), Some(C4_V3_INSTRUCTIONS));
+        let variant_2 = TurnContext { agent_prompt: AgentPrompt::Variant2, ..agent };
+        let selected = system_messages(&variant_2);
+        assert_eq!(selected[0].content.as_deref(), Some(VARIANT_2_INSTRUCTIONS));
         assert_eq!(texts(&selected[1..]), texts(&baseline[2..]));
-        assert_eq!(texts(&system_messages(&TurnContext { agent_prompt: AgentPrompt::V3, ..analyst })), texts(&other));
-        BENCH_PROMPT.set(BenchPrompt::Agent(AgentPrompt::B));
-        assert_eq!(texts(&system_messages(&v3)), texts(&baseline));
-        BENCH_PROMPT.set(BenchPrompt::Agent(AgentPrompt::V3));
+        assert_eq!(texts(&system_messages(&TurnContext { agent_prompt: AgentPrompt::Variant2, ..analyst })), texts(&other));
+        BENCH_PROMPT.set(BenchPrompt::Agent(AgentPrompt::Variant1));
+        assert_eq!(texts(&system_messages(&variant_2)), texts(&baseline));
+        BENCH_PROMPT.set(BenchPrompt::Agent(AgentPrompt::Variant2));
         assert_eq!(texts(&system_messages(&agent)), texts(&selected));
         let base = baseline[0].content.as_deref().unwrap();
         let mode = baseline[1].content.as_deref().unwrap();
-        assert_eq!(format!("{base}\n\n{mode}").replace("\r\n", "\n"), ORIGINAL_MINIMAL_INSTRUCTIONS.trim_end().replace("\r\n", "\n"));
+        assert_eq!(format!("{base}\n\n{mode}").replace("\r\n", "\n"), VARIANT_1_INSTRUCTIONS.trim_end().replace("\r\n", "\n"));
         assert!(mode.starts_with("## This conversation: Agent") && mode.contains("`callTool`"));
         assert!(base.contains("fileEdit") && !base.contains("editFile"));
         assert!(base.contains(crate::domain::compaction::SUMMARY_PREFIX));

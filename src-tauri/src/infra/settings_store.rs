@@ -88,7 +88,7 @@ mod tests {
                 }],
                 debug_logging: true,
                 reply_language: crate::domain::settings::ReplyLanguage::Russian,
-                agent_prompt: crate::domain::settings::AgentPrompt::V3,
+                agent_prompt: crate::domain::settings::AgentPrompt::Variant2,
                 turn_limits: crate::domain::settings::TurnLimits { rounds: 120, budget: 600, parallel: 4 },
             },
             skills: crate::domain::settings::OptOut { disabled: vec!["release".to_string()] },
@@ -140,6 +140,14 @@ mod tests {
 
     /// Two threads changing different settings at once — a turn pinning its
     /// model while Settings saves a toggle — both land.
+    #[test]
+    fn old_agent_prompt_values_keep_the_selected_variant() {
+        for (old, current) in [("b", "variant-1"), ("c3", "variant-2"), ("v3", "variant-2")] {
+            let llm: LlmSettings = serde_json::from_value(serde_json::json!({ "agentPrompt": old })).unwrap();
+            assert_eq!(serde_json::to_value(llm).unwrap()["agentPrompt"], current);
+        }
+    }
+
     #[test]
     fn concurrent_updates_keep_every_change() {
         with_app_dir("settings-concurrent", || {

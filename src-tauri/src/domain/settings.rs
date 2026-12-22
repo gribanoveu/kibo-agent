@@ -99,14 +99,14 @@ pub enum ProviderKind {
     Anthropic,
 }
 
-/// Built-in instructions for the main Agent. Existing installations use B.
+/// Built-in instructions for the main Agent.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
 pub enum AgentPrompt {
     #[default]
-    B,
-    #[serde(alias = "c3")]
-    V3,
+    #[serde(rename = "variant-1", alias = "b")]
+    Variant1,
+    #[serde(rename = "variant-2", alias = "c3", alias = "v3")]
+    Variant2,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

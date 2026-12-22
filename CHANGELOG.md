@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- 2026-12-22 Settings → Agent offers the original system prompt by default and C4 v3 as Variant 2. Changes apply on the next Agent turn.
+- 2026-12-22 Settings → Agent offers two system prompts, with Variant 1 selected by default. Changes apply on the next Agent turn.
 
 - 2026-12-22 Agent now uses the original two-part instructions adapted for fileEdit, parallel reads and on-demand planning tools.
 

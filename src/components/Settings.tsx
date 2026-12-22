@@ -25,8 +25,8 @@ import "./Segmented.css";
 // (`docs/65-interface-language.md`, LC-5): the words are in the catalogs.
 
 const PROMPT_LABELS: Record<AgentPrompt, MessageKey> = {
-  b: "ui.settings.agent.prompt.b",
-  v3: "ui.settings.agent.prompt.v3",
+  "variant-1": "ui.settings.agent.prompt.variant-1",
+  "variant-2": "ui.settings.agent.prompt.variant-2",
 };
 
 const SECTIONS = [
@@ -182,7 +182,7 @@ export function Settings({
   onOpenLog,
   policy,
 }: Props) {
-  const agentPrompt = provider.settings?.agentPrompt ?? "b";
+  const agentPrompt = provider.settings?.agentPrompt ?? "variant-1";
   const [section, setSection] = useState<SettingsSection>(opening);
   // Subscribed so the language changing under the dialog redraws it as it is:
   // the section picked and every draft field stay where they were.
@@ -283,7 +283,7 @@ export function Settings({
                 ))}
               </div>
             </div>
-            <p className="modal-note settings-hint" id="agent-prompt-hint" aria-live="polite">
+            <p className="modal-note settings-hint" id="agent-prompt-hint">
               {t("ui.settings.agent.prompt.scope")}
             </p>
             {provider.error && <p className="modal-note settings-error" role="alert">{provider.error}</p>}

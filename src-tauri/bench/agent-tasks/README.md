@@ -38,11 +38,11 @@ only in an isolated environment where irreversible local actions may run
 unattended. The copied repository is not a shell sandbox. Compare runs
 with the same `approvalMode`.
 
-With `AGENT_BENCH_TOOLS=integrated`, the default is variant B
-(`original-minimal`), using the two messages in
-[agent_prompt_original.md](../../src/domain/agent_prompt_original.md).
-Set `AGENT_BENCH_PROMPT=c4-v3` to benchmark the app's second prompt
-[variant](../../src/domain/agent_prompt_v3.md).
+With `AGENT_BENCH_TOOLS=integrated`, the default is
+[Variant 1](../../src/domain/agent_prompt_original.md). Select it explicitly
+with `AGENT_BENCH_PROMPT=variant-1` or the previous name `original-minimal`.
+Set `AGENT_BENCH_PROMPT=variant-2` to benchmark
+[Variant 2](../../src/domain/agent_prompt_variant_2.md).
 Set `AGENT_BENCH_PROMPT=agent-quality` to compare with
 [variant A](../../src/domain/agent_prompt.md) using the same tools and dynamic context.
 
@@ -204,7 +204,7 @@ the preview, duplicate suppression or extra notes. A difference from
 direct exploration, semantic search, memory and next-step buttons. Existing
 availability checks still govern skills, web access, processes and MCP.
 Planning tools are discoverable through toolSearch. This profile defaults to
-the Agent instructions (`original-minimal`), compact descriptions and
+the Agent instructions (`variant-1`), compact descriptions and
 successful stdout previews. The bench can substitute the earlier prompt
 with `AGENT_BENCH_PROMPT=progress-only` or disable command previews with
 `AGENT_BENCH_OUTPUT=default`. The app uses the integrated profile. The bench

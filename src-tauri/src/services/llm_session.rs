@@ -430,11 +430,11 @@ mod tests {
             configure(vec![provider("local", Some("qwen"))], None);
             llm_credentials_store::save_api_key("local", "sk").unwrap();
             let current = resolve(None).unwrap();
-            set_agent_prompt(AgentPrompt::V3).unwrap();
-            assert_eq!(current.agent_prompt, AgentPrompt::B);
-            assert_eq!(resolve(None).unwrap().agent_prompt, AgentPrompt::V3);
-            set_agent_prompt(AgentPrompt::B).unwrap();
-            assert_eq!(resolve(None).unwrap().agent_prompt, AgentPrompt::B);
+            set_agent_prompt(AgentPrompt::Variant2).unwrap();
+            assert_eq!(current.agent_prompt, AgentPrompt::Variant1);
+            assert_eq!(resolve(None).unwrap().agent_prompt, AgentPrompt::Variant2);
+            set_agent_prompt(AgentPrompt::Variant1).unwrap();
+            assert_eq!(resolve(None).unwrap().agent_prompt, AgentPrompt::Variant1);
         });
     }
 

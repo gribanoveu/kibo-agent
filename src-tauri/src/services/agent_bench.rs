@@ -27,7 +27,7 @@
 //! - `AGENT_BENCH_TRUSTED_CERT` — path to a PEM file, for a gateway with its
 //!   own certificate or a proxy with its own CA; replaces the trust store, as
 //!   the provider setting does.
-//! - `AGENT_BENCH_PROMPT` — `default`, `progress-only`, `original-minimal`, `c4-v3` or `agent-quality` (integrated tools).
+//! - `AGENT_BENCH_PROMPT` — `default`, `progress-only`, `variant-1`, `variant-2` or `agent-quality` (integrated tools).
 //! - `AGENT_BENCH_DESCRIPTIONS` — `default` or `compact` for alternative tool descriptions.
 //! - `AGENT_BENCH_TOOLS` — `integrated` for the app, `default` for the legacy control, or `five`, `hybrid`, `combined`, `focused`.
 //! - `AGENT_BENCH_REWIND=1` — also check file rewind in a disposable copy.
@@ -327,9 +327,9 @@ impl Run {
             "promptVariant": match crate::domain::prompt::BENCH_PROMPT.get() {
                 crate::domain::prompt::BenchPrompt::ProgressOnly => "progress-only",
                 crate::domain::prompt::BenchPrompt::AgentQuality => "agent-quality",
-                crate::domain::prompt::BenchPrompt::Agent(AgentPrompt::V3) => "c4-v3",
-                crate::domain::prompt::BenchPrompt::Agent(AgentPrompt::B) => "original-minimal",
-                _ if ToolProfile::integrated() => "original-minimal",
+                crate::domain::prompt::BenchPrompt::Agent(AgentPrompt::Variant2) => "variant-2",
+                crate::domain::prompt::BenchPrompt::Agent(AgentPrompt::Variant1) => "variant-1",
+                _ if ToolProfile::integrated() => "variant-1",
                 _ => "default",
             },
             "passed": self.passed,
@@ -898,13 +898,13 @@ fn run_bench() {
     BENCH_PROMPT.set(match var("AGENT_BENCH_PROMPT").as_deref() {
         None | Some("default") => BenchPrompt::Default,
         Some("progress-only") => BenchPrompt::ProgressOnly,
-        Some("original-minimal") => {
-            assert!(ToolProfile::integrated(), "original-minimal requires AGENT_BENCH_TOOLS=integrated");
-            BenchPrompt::Agent(AgentPrompt::B)
+        Some("variant-1" | "original-minimal") => {
+            assert!(ToolProfile::integrated(), "variant-1 requires AGENT_BENCH_TOOLS=integrated");
+            BenchPrompt::Agent(AgentPrompt::Variant1)
         }
-        Some("c4-v3") => {
-            assert!(ToolProfile::integrated(), "c4-v3 requires AGENT_BENCH_TOOLS=integrated");
-            BenchPrompt::Agent(AgentPrompt::V3)
+        Some("variant-2") => {
+            assert!(ToolProfile::integrated(), "variant-2 requires AGENT_BENCH_TOOLS=integrated");
+            BenchPrompt::Agent(AgentPrompt::Variant2)
         }
         Some("agent-quality") => {
             assert!(ToolProfile::integrated(), "agent-quality requires AGENT_BENCH_TOOLS=integrated");

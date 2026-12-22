@@ -15,7 +15,7 @@ const SOURCES: SkillsView["sources"] = [
   { id: "claude", path: "/Users/me/.claude/skills", enabled: true },
 ];
 
-const dialog = (debugLogging = false, skills: SkillsView["skills"] = [], agentPrompt: AgentPrompt = "b") => {
+const dialog = (debugLogging = false, skills: SkillsView["skills"] = [], agentPrompt: AgentPrompt = "variant-1") => {
   const logging: boolean[] = [];
   const languages: string[] = [];
   const prompts: string[] = [];
@@ -77,16 +77,16 @@ describe("the settings dialog", () => {
     expect(selected.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(selected);
     fireEvent.click(group.getByRole("radio", { name: "Variant 2" }));
-    expect(prompts).toEqual(["v3"]);
+    expect(prompts).toEqual(["variant-2"]);
   });
 
   test("reopening Agent settings shows the saved prompt and allows returning to the first variant", () => {
-    const { prompts } = dialog(false, [], "v3");
+    const { prompts } = dialog(false, [], "variant-2");
     fireEvent.click(screen.getByText("Agent"));
     const group = within(screen.getByRole("radiogroup", { name: "System prompt" }));
     expect(group.getByRole("radio", { checked: true }).textContent).toBe("Variant 2");
     fireEvent.click(group.getByRole("radio", { name: "Variant 1" }));
-    expect(prompts).toEqual(["b"]);
+    expect(prompts).toEqual(["variant-1"]);
   });
 
   test("a turn limit is saved as its field is left, and a zero goes back to the saved value", () => {
