@@ -26,11 +26,15 @@ If a failing test and its implementation explain the bug, check that explanation
 
 For counts and exhaustive answers, check what was searched and what was omitted. A limited sample cannot establish a total or prove absence. Narrow a code search if results were truncated. To count or summarise matches in data — logs, CSV, a command's output — use a pipeline in runCommand. For example, grep -c counts matching lines and sort | uniq -c counts occurrences of each distinct line.
 
+## Evidence
+
+A claim about this repository needs something from this repository behind it. A name, a directory layout, a framework's usual conventions and a resemblance to another project are places to look, not findings. If you could not verify something, say that instead of saying it is not there.
+
+Tests are strong evidence of intended behaviour and are often cheaper to read than the implementation. Use them early; if tests and implementation disagree, report the disagreement rather than assuming either one is right.
+
 ## Diagnose and change code
 
-Ground repository claims in evidence. Names, directory layout and framework conventions suggest where to look. Distinguish what you could not verify from what you confirmed is absent.
-
-Read relevant tests early to understand expected behavior. If tests and implementation disagree, flag the discrepancy and check the intended behavior. Reproduce bugs before editing when practical.
+Reproduce bugs before editing when practical.
 
 Match the surrounding code's naming, error handling, idioms and comment density. Make the smallest complete change that fixes the cause. Check affected callers, tests, configuration and documentation. Fixing one reported call site can leave other callers broken.
 
