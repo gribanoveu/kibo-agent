@@ -92,7 +92,7 @@ mod tests {
                 turn_limits: crate::domain::settings::TurnLimits { rounds: 120, budget: 600, parallel: 4 },
             },
             skills: crate::domain::settings::OptOut { disabled: vec!["release".to_string()] },
-            skill_sources: crate::domain::settings::OptOut { disabled: vec!["agents".to_string()] },
+            skill_sources: crate::domain::settings::SkillSources(crate::domain::settings::OptOut { disabled: vec!["agents".to_string()] }),
             rules: crate::domain::settings::OptOut { disabled: vec!["/repo/AGENTS.md".to_string()] },
             features: [("board".to_string(), true)].into(),
             feature_tools: crate::domain::settings::OptOut { disabled: vec!["mongodb".to_string()] },

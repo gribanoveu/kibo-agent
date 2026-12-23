@@ -18,12 +18,13 @@ mock.module("@tauri-apps/api/core", () => ({
     calls.push([command, args]);
     if (command === "catalog_preview") {
       const { kind, id } = args as { kind: string; id: string };
-      // A server that reads a config beside itself, as the Kibana entry does.
+      // A server that reads a config beside itself, as the Kibana entry does —
+      // the file lives in the app directory, named in the window's own spelling.
       if (id === "kibana")
         return Promise.resolve({
           text: '{"command": "npx", "env": {"KIBANA_SOURCE_CATALOG_PATH": ".kibo/kibana-sources.json"}}',
           secrets: [],
-          projectFiles: [{ path: ".kibo/kibana-sources.json", from: "mcp/kibana.sources.example.json" }],
+          projectFiles: [{ path: "~/.kibo/kibana-sources.json", from: "mcp/kibana.sources.example.json" }],
         });
       return Promise.resolve(
         kind === "mcp"
@@ -41,7 +42,7 @@ mock.module("@tauri-apps/api/core", () => ({
           { name: "same.md", diff: "", added: 0, removed: 0 },
         ],
         secrets: (args as { kind: string }).kind === "mcp" ? ["ORG"] : [],
-        projectFiles: (args as { id: string }).id === "kibana" ? [{ path: ".kibo/kibana-sources.json", from: "mcp/kibana.sources.example.json" }] : [],
+        projectFiles: (args as { id: string }).id === "kibana" ? [{ path: "~/.kibo/kibana-sources.json", from: "mcp/kibana.sources.example.json" }] : [],
         edited: true,
       });
     return Promise.resolve(null);
@@ -292,22 +293,22 @@ describe("the catalog page", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  test("a server that reads a config beside itself says which file goes into the folder", async () => {
+  test("a server that reads a config beside itself says which file goes into the app directory", async () => {
     answer = [withItems(entry({ id: "kibana", kind: "mcp", name: "Kibana", path: "mcp/kibana-exact.json", target: "~/.kibo/mcp.json" }))];
     render(<CatalogPage openPane={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: "Kibana" }));
     const panel = screen.getByRole("complementary", { name: "Kibana details" });
     // The path is prose in the note now, not a `<span>` of its own: the sentence is
     // one key, so a translator keeps its word order.
-    expect((await within(panel).findAllByText((text) => text.includes(".kibo/kibana-sources.json"))).length).toBeGreaterThan(0);
+    expect((await within(panel).findAllByText((text) => text.includes("~/.kibo/kibana-sources.json"))).length).toBeGreaterThan(0);
     // The note is drawn in the panel and again in the install dialog: one sentence, several places.
-    expect(within(panel).getAllByText(/into the open folder/).length).toBeGreaterThan(0);
+    expect(within(panel).getAllByText(/into the app directory/).length).toBeGreaterThan(0);
 
     fireEvent.click(within(panel).getByRole("button", { name: "Install" }));
     const dialog = screen.getByRole("dialog", { name: "Install Kibana?" });
     // The dialog reads the entry again on open, as the hooks dialog does.
     expect(
-      (await within(dialog).findAllByText((text) => text.includes(".kibo/kibana-sources.json"))).length,
+      (await within(dialog).findAllByText((text) => text.includes("~/.kibo/kibana-sources.json"))).length,
     ).toBeGreaterThan(0);
     expect(within(dialog).getByText(/left as it is/)).toBeTruthy();
   });
@@ -364,7 +365,7 @@ describe("the catalog page", () => {
     fireEvent.click(within(screen.getByRole("complementary")).getByRole("button", { name: "Update" }));
     const dialog = screen.getByRole("dialog", { name: "Update Kibana?" });
     expect(
-      (await within(dialog).findAllByText((text) => text.includes(".kibo/kibana-sources.json"))).length,
+      (await within(dialog).findAllByText((text) => text.includes("~/.kibo/kibana-sources.json"))).length,
     ).toBeGreaterThan(0);
     expect(within(dialog).getByText(/when that file is not there yet/)).toBeTruthy();
   });

@@ -178,6 +178,11 @@ describe("the settings dialog", () => {
     fireEvent.click(screen.getAllByRole("button", { pressed: false })[0]);
     fireEvent.click(screen.getAllByRole("button", { pressed: true })[0]);
     expect(sources).toEqual([["agents", true], ["project", false]]);
+
+    // What the folders mean is a tip, not a paragraph under the list.
+    expect(screen.queryByText(/A folder switched off is not read at all/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "More info" }));
+    expect(screen.getByRole("tooltip").textContent).toContain("A folder switched off is not read at all");
   });
 
   test("a folder opens to the skills it gave; one switched off says it is not read", () => {
@@ -233,6 +238,30 @@ describe("the settings dialog", () => {
       { ...DEFAULT_ALERTS, sound: { done: true, failed: false } },
       { ...DEFAULT_ALERTS, notify: { done: true, failed: true, approval: false } },
     ]);
+  });
+
+  test("the notes of Notifications and Updates sit behind their info icons, not under the table", () => {
+    dialog();
+    fireEvent.click(screen.getByText("Notifications"));
+    expect(screen.queryByText(/A card has no sound/)).toBeNull();
+    expect(screen.queryByText(/GitHub is asked once every six hours/)).toBeNull();
+    const tips = screen.getAllByRole("button", { name: "More info" });
+    expect(tips.length).toBe(2);
+    fireEvent.click(tips[0]);
+    expect(screen.getByRole("tooltip").textContent).toContain("A card has no sound");
+    fireEvent.click(tips[0]);
+    fireEvent.click(tips[1]);
+    expect(screen.getByRole("tooltip").textContent).toContain("GitHub is asked once every six hours");
+  });
+
+  test("under Notifications the update check has a heading of its own and its name beside the switch", () => {
+    const { updatesAuto } = dialog();
+    fireEvent.click(screen.getByText("Notifications"));
+    expect(screen.getByRole("heading", { name: "Updates" })).toBeTruthy();
+    const check = screen.getByRole("switch", { name: "Check for updates automatically" });
+    expect(check.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(check);
+    expect(updatesAuto).toEqual([false]);
   });
 
   test("the request log is off unless it was turned on", () => {

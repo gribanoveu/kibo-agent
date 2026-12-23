@@ -289,8 +289,9 @@ pub struct AppSettings {
     /// Skills switched off, by name.
     pub skills: OptOut,
     /// Skills folders not read at all, by id: `project`, `app`, `agents`,
-    /// `claude` — see `services::skills::SOURCES`.
-    pub skill_sources: OptOut,
+    /// `claude` — see `services::skills::SOURCES`. Claude Code's is off by
+    /// default (`SkillSources`).
+    pub skill_sources: SkillSources,
     /// Project instruction files switched off, by canonical path — per
     /// file rather than per name, so turning off one repository's
     /// `AGENTS.md` leaves every other repository's alone.
@@ -604,6 +605,34 @@ impl OptOut {
         if !enabled {
             self.disabled.push(key.to_string());
         }
+    }
+}
+
+/// Claude Code's skills folder (`~/.claude/skills`), as `services::skills`
+/// names the source.
+pub const CLAUDE_SKILLS_SOURCE: &str = "claude";
+
+/// Which skills folders are read. Claude Code's own is off until the user
+/// turns it on — its skills are written for another agent's rules — and it is
+/// stored like any other switched-off folder, so turning it on is one choice
+/// and stays on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SkillSources(pub OptOut);
+
+impl Default for SkillSources {
+    fn default() -> Self {
+        Self(OptOut { disabled: vec![CLAUDE_SKILLS_SOURCE.to_string()] })
+    }
+}
+
+impl SkillSources {
+    pub fn is_enabled(&self, key: &str) -> bool {
+        self.0.is_enabled(key)
+    }
+
+    pub fn set_enabled(&mut self, key: &str, enabled: bool) {
+        self.0.set_enabled(key, enabled);
     }
 }
 

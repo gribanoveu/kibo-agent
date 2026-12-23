@@ -55,6 +55,9 @@
   max-width: 560px;
 }
 .settings-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin-bottom: 16px;
   font-size: var(--fs-lg);
   font-weight: 600;
@@ -91,10 +94,6 @@
 
 .settings-error {
   color: var(--red);
-}
-/* Under a list rather than a labelled field: no label column to line up with. */
-.settings-list-note {
-  margin: 4px 8px 0;
 }
 
 /* The palettes for each side, as cards across the pane rather than in a
@@ -227,6 +226,12 @@
   font-weight: 500;
   color: var(--text-faint);
 }
+/* The switch columns keep their width whatever the header says, so the two
+   columns of switches line up as columns and not as words. */
+.alert-table thead th:not(:first-child),
+.alert-table td {
+  width: 96px;
+}
 .alert-table tbody th {
   width: 180px;
   font-weight: 400;
@@ -235,4 +240,31 @@
 }
 .alert-none {
   color: var(--text-faint);
+}
+
+/* A group below the pane's own title — updates, kept under Notifications —
+   set apart by a rule rather than left to read as one more row of it. */
+.settings-subtitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 20px 0 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-soft);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* A switch row, as the Catalog's: its name takes the row and wraps in place,
+   the switch sits at the right edge — no label column to squeeze into. */
+.settings-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+  font-size: var(--fs-sm);
+  color: var(--text-dim);
+  cursor: pointer;
 }

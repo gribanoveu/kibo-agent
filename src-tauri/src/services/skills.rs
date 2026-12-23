@@ -10,16 +10,18 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::domain::settings::OptOut;
+use crate::domain::settings::{OptOut, SkillSources};
 use crate::domain::skills::{Skill, SkillError, SkillListItem, SkillSource, SkillSourceItem};
 use crate::infra::skills_store::{self, SkillEntry};
 use crate::infra::settings_store;
 
 /// The folders skills come from, as Settings switches them: the repository's
 /// (every `.claude/skills` and `.agents/skills` up to its root), then the
-/// user's in `skills_store::user_dirs` order. On unless switched off.
+/// user's in `skills_store::user_dirs` order. On unless switched off — and
+/// Claude Code's folder is switched off to begin with
+/// (`domain::settings::SkillSources`).
 pub const PROJECT_SOURCE: &str = "project";
-const USER_SOURCES: [&str; 3] = ["app", "agents", "claude"];
+const USER_SOURCES: [&str; 3] = ["app", "agents", crate::domain::settings::CLAUDE_SKILLS_SOURCE];
 
 /// One skill folder, from wherever it was found.
 struct Found {
@@ -31,7 +33,7 @@ struct Found {
 /// `.claude/skills` and `.agents/skills` — a repository's skill knows that
 /// repository — then the user's, the app's own before other agents'. The
 /// folder's own only once the user trusts it (`services::folder_trust`).
-fn found(workspace: Option<&Path>, sources: &OptOut) -> Result<Vec<Found>, SkillError> {
+fn found(workspace: Option<&Path>, sources: &SkillSources) -> Result<Vec<Found>, SkillError> {
     let mut all = Vec::new();
     let workspace = crate::services::folder_trust::readable(workspace);
     if let Some(workspace) = workspace.filter(|_| sources.is_enabled(PROJECT_SOURCE)) {
@@ -321,6 +323,7 @@ mod tests {
 
     /// Codex's and Claude Code's folders are read after the app's own, and an
     /// installer that put the same skill into both lists it once for the model.
+    /// Claude Code's folder is off until turned on, so the test turns it on.
     #[test]
     fn other_agents_skills_follow_the_apps_own() {
         with_app_dir("skills-svc-agents", || {
@@ -329,6 +332,7 @@ mod tests {
             write_skill_in(&agents, "streamdown", "Codex's copy.", "");
             write_skill_in(&agents, "find-skills", "Finds skills.", "");
             write_skill_in(&mine, "release", "Mine.", "");
+            set_source_enabled("claude", true).unwrap();
 
             let catalog = enabled_catalog(None).unwrap();
             assert_eq!(names(&catalog), ["release", "find-skills", "streamdown"]);
@@ -358,7 +362,7 @@ mod tests {
             let view = list(Some(&ws)).unwrap();
             assert_eq!(view.skills.len(), 1);
             let switches: Vec<(&str, bool)> = view.sources.iter().map(|s| (s.id.as_str(), s.enabled)).collect();
-            assert_eq!(switches, [("project", false), ("app", true), ("agents", false), ("claude", true)]);
+            assert_eq!(switches, [("project", false), ("app", true), ("agents", false), ("claude", false)]);
             assert_eq!(view.sources[0].path, skills_store::project_root(&ws).display().to_string());
             assert_eq!(view.sources[2].path, agents.display().to_string());
 
@@ -367,6 +371,28 @@ mod tests {
             assert!(set_source_enabled("elsewhere", false).is_err());
             // No folder open: the repository's row is there, with no path.
             assert_eq!(list(None).unwrap().sources[0].path, "");
+        });
+    }
+
+    /// Claude Code's folder is off to begin with: its skills were written for
+    /// another agent's rules. Turned on, they are read like any other folder's.
+    #[test]
+    fn claude_codes_folder_is_off_until_turned_on() {
+        with_app_dir("skills-svc-claude-off", || {
+            let [_, _, claude] = skills_store::user_dirs().unwrap();
+            write_skill_in(&claude, "streamdown", "Claude Code's copy.", "");
+
+            assert!(enabled_catalog(None).unwrap().is_empty(), "not offered while the folder is off");
+            let view = list(None).unwrap();
+            let switches: Vec<(&str, bool)> = view.sources.iter().map(|s| (s.id.as_str(), s.enabled)).collect();
+            assert_eq!(switches, [("project", true), ("app", true), ("agents", true), ("claude", false)]);
+            assert!(view.skills.is_empty(), "a folder that is off is not read at all");
+
+            set_source_enabled("claude", true).unwrap();
+            assert_eq!(names(&enabled_catalog(None).unwrap()), ["streamdown"]);
+            let view = list(None).unwrap();
+            assert_eq!(view.skills.len(), 1);
+            assert!(view.skills[0].enabled);
         });
     }
 

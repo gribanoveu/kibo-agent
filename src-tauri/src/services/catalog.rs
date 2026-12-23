@@ -160,14 +160,14 @@ fn listed(source: &str, kind: ItemKind, id: &str) -> Result<(Url, CatalogItem), 
 
 /// Installs an entry: a skill's, command's or runbook's files fetched first,
 /// then written into their place in one go; a server's entry, its
-/// placeholders filled from `secrets`, added to `mcp.json`, with the files it
-/// needs beside the open folder (`folder`) written where nothing is yet. Then
+/// placeholders filled from `secrets`, added to `mcp.json`, with the config
+/// files it reads written into the app directory where nothing is yet. Then
 /// recorded.
-pub fn install(source: &str, kind: ItemKind, id: &str, secrets: &BTreeMap<String, String>, folder: Option<&Path>) -> Result<(), CatalogError> {
-    install_into(source, kind, id, secrets, folder, &catalog_http::fetch_file)
+pub fn install(source: &str, kind: ItemKind, id: &str, secrets: &BTreeMap<String, String>) -> Result<(), CatalogError> {
+    install_into(source, kind, id, secrets, &catalog_http::fetch_file)
 }
 
-fn install_into(source: &str, kind: ItemKind, id: &str, secrets: &BTreeMap<String, String>, folder: Option<&Path>, fetch: FetchFile) -> Result<(), CatalogError> {
+fn install_into(source: &str, kind: ItemKind, id: &str, secrets: &BTreeMap<String, String>, fetch: FetchFile) -> Result<(), CatalogError> {
     let (base, item) = listed(source, kind, id)?;
     let mut installed = catalog_store::load_installed().map_err(CatalogError::Record)?;
     let ours = record(&installed, kind, id);
@@ -182,8 +182,7 @@ fn install_into(source: &str, kind: ItemKind, id: &str, secrets: &BTreeMap<Strin
         // filled: it must be a literal path — the same rule the preview
         // checks, which has no secrets to fill.
         let project = catalog::project_files(&template, &item.project_files)?;
-        let server = catalog::fill_secrets(&template, secrets)?;
-        write_project_files(&base, &item, &project, folder, fetch)?;
+        let server = server_with_files(&base, &template, secrets, &project, fetch)?;
         let hash = catalog::mcp_hash(&server);
         mcp_config::add(id, server).map_err(|e| disk(&e))?;
         (Vec::new(), hash, BTreeMap::new())
@@ -218,32 +217,55 @@ fn install_into(source: &str, kind: ItemKind, id: &str, secrets: &BTreeMap<Strin
     })
 }
 
-/// A server's files for the open folder, read whole before any is written,
-/// and each written only where nothing is there: a config the user has
-/// filled in since stays their own.
-fn write_project_files(base: &Url, item: &CatalogItem, files: &[ServerFile], folder: Option<&Path>, fetch: FetchFile) -> Result<(), CatalogError> {
-    if files.is_empty() {
-        return Ok(());
+/// A server's entry as `mcp.json` takes it: the secrets filled in, and each
+/// config file of `projectFiles` written into the app directory — the
+/// entry's `env` variable then holds the file's full path, so the server
+/// finds it from whatever folder it is started in.
+fn server_with_files(
+    base: &Url,
+    template: &McpServerConfig,
+    secrets: &BTreeMap<String, String>,
+    project: &[ServerFile],
+    fetch: FetchFile,
+) -> Result<McpServerConfig, CatalogError> {
+    let mut server = catalog::fill_secrets(template, secrets)?;
+    for (env, path) in write_project_files(base, project, fetch)? {
+        server.env.insert(env, path);
     }
-    let root = folder.ok_or_else(|| CatalogError::NoFolder(item.name.clone()))?;
+    Ok(server)
+}
+
+/// A server's config files for the app directory — read whole before any is
+/// written, and each written only where nothing is there: a config the user
+/// has filled in since stays their own. Each comes back as the entry's `env`
+/// variable and the file's full path, which is what `mcp.json` holds.
+///
+/// The app directory and not the open folder: a server is `mcp.json`'s, one
+/// for every folder, and it starts in whatever folder is open — a file there
+/// would have to be copied into each one (`docs/32-catalog.md`, CT-6).
+fn write_project_files(base: &Url, files: &[ServerFile], fetch: FetchFile) -> Result<Vec<(String, String)>, CatalogError> {
+    if files.is_empty() {
+        return Ok(Vec::new());
+    }
+    let root = app_dir::dir().map_err(|e| CatalogError::Disk(e.to_string()))?;
     let targets: Vec<PathBuf> = files.iter().map(|file| root.join(&file.to)).collect();
-    // A symlinked parent would carry the write out of the folder; checked
-    // for every file before anything is fetched or written.
+    // A symlinked parent would carry the write out of the app directory;
+    // checked for every file before anything is fetched or written.
     for target in &targets {
-        if let Some(link) = catalog_store::linked_parent(root, target) {
+        if let Some(link) = catalog_store::linked_parent(&root, target) {
             return Err(CatalogError::SymlinkParent(link.display().to_string()));
         }
     }
     let read = files.iter().map(|file| Ok((file, fetch(base, &file.from)?))).collect::<Result<Vec<_>, CatalogError>>()?;
-    for ((_, bytes), target) in read.into_iter().zip(targets) {
+    for ((_, bytes), target) in read.into_iter().zip(&targets) {
         // Only whether something is there, a dangling symlink included —
         // not its content: a config filled in since stays the user's.
-        if catalog_store::occupied(&target) {
+        if catalog_store::occupied(target) {
             continue;
         }
-        catalog_store::place(&target, false, &[(String::new(), bytes)]).map_err(CatalogError::Disk)?;
+        catalog_store::place(target, false, &[(String::new(), bytes)]).map_err(CatalogError::Disk)?;
     }
-    Ok(())
+    Ok(files.iter().zip(&targets).map(|(file, target)| (file.env.clone(), target.to_string_lossy().replace('\\', "/"))).collect())
 }
 
 /// Every file of a skill, command or runbook, by its name in a skill's
@@ -386,12 +408,12 @@ fn update_preview_with(source: &str, kind: ItemKind, id: &str, fetch: FetchFile)
 /// Writes the catalog's new version of what this source installed over it —
 /// everything read first, as install does — and records the new rev. A
 /// server keeps the secrets it was given unless `secrets` names them again,
-/// and gets the files it needs beside the open folder that are not there yet.
-pub fn update(source: &str, kind: ItemKind, id: &str, secrets: &BTreeMap<String, String>, folder: Option<&Path>) -> Result<(), CatalogError> {
-    update_into(source, kind, id, secrets, folder, &catalog_http::fetch_file)
+/// and gets the files it needs in the app directory that are not there yet.
+pub fn update(source: &str, kind: ItemKind, id: &str, secrets: &BTreeMap<String, String>) -> Result<(), CatalogError> {
+    update_into(source, kind, id, secrets, &catalog_http::fetch_file)
 }
 
-fn update_into(source: &str, kind: ItemKind, id: &str, secrets: &BTreeMap<String, String>, folder: Option<&Path>, fetch: FetchFile) -> Result<(), CatalogError> {
+fn update_into(source: &str, kind: ItemKind, id: &str, secrets: &BTreeMap<String, String>, fetch: FetchFile) -> Result<(), CatalogError> {
     let (base, item, mut installed, record) = outdated(source, kind, id)?;
     let disk = |e: &dyn std::fmt::Display| CatalogError::Disk(e.to_string());
     let (files, hash, hooks) = match next(&base, &item, &record, fetch)?.0 {
@@ -404,8 +426,7 @@ fn update_into(source: &str, kind: ItemKind, id: &str, secrets: &BTreeMap<String
             // The template's literal path, as install and the preview read it.
             let project = catalog::project_files(&template, &item.project_files)?;
             known.extend(secrets.iter().filter(|(_, value)| !value.trim().is_empty()).map(|(name, value)| (name.clone(), value.clone())));
-            let server = catalog::fill_secrets(&template, &known)?;
-            write_project_files(&base, &item, &project, folder, fetch)?;
+            let server = server_with_files(&base, &template, &known, &project, fetch)?;
             let hash = catalog::mcp_hash(&server);
             mcp_config::add(id, server).map_err(|e| disk(&e))?;
             (Vec::new(), hash, BTreeMap::new())
@@ -458,25 +479,27 @@ pub struct Preview {
     pub text: String,
     /// A server's `${NAME}` placeholders: install asks for each.
     pub secrets: Vec<String>,
-    /// A server's files for the open folder, where each goes and where in
-    /// the source it comes from.
+    /// A server's files, where each goes and where in the source it comes
+    /// from.
     pub project_files: Vec<ProjectFile>,
 }
 
-/// A file a server needs beside the open folder, as its entry names it.
+/// A file a server needs beside itself, as its entry names it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectFile {
-    /// Relative to the open folder — the entry's own `env` value.
+    /// Inside the app directory, in the window's own spelling:
+    /// `~/.kibo/thrift-bridge.yaml`.
     pub path: String,
     /// The file in the source it is written from.
     pub from: String,
 }
 
-/// A server's file for the open folder as a dialog names it: `/`-separated,
-/// since a path read from a catalog is shown, not used here.
+/// A server's file as a dialog names it: its place in the app directory, in
+/// the window's own `~/.kibo/…` spelling (or its own path, when the app
+/// directory is elsewhere).
 fn shown(file: ServerFile) -> ProjectFile {
-    ProjectFile { path: file.to.to_string_lossy().replace('\\', "/"), from: file.from }
+    ProjectFile { path: shown_at(&file.to.to_string_lossy().replace('\\', "/")), from: file.from }
 }
 
 /// An entry read from the source, as an install would read it — a server's
@@ -678,15 +701,14 @@ mod tests {
         BTreeMap::from([("GITHUB_TOKEN".to_string(), value.to_string())])
     }
 
-    /// Installs with the test's files and no folder open: only a server with
-    /// `projectFiles` needs one, and those tests say so themselves.
+    /// Installs with the test's files: nothing else is read.
     fn install_with(source: &str, kind: ItemKind, id: &str, secrets: &BTreeMap<String, String>, fetch: FetchFile) -> Result<(), CatalogError> {
-        install_into(source, kind, id, secrets, None, fetch)
+        install_into(source, kind, id, secrets, fetch)
     }
 
-    /// An update, with no folder open, for the same reason.
+    /// An update, with the test's files.
     fn update_with(source: &str, kind: ItemKind, id: &str, secrets: &BTreeMap<String, String>, fetch: FetchFile) -> Result<(), CatalogError> {
-        update_into(source, kind, id, secrets, None, fetch)
+        update_into(source, kind, id, secrets, fetch)
     }
 
     /// The source's files, by path under it.
@@ -1110,59 +1132,57 @@ mod tests {
         });
     }
 
+    /// A server's config file lives in the app directory, beside `mcp.json`,
+    /// and its `env` holds the file's full path: the server starts in whatever
+    /// folder is open and still finds it.
     #[test]
-    fn a_servers_own_file_is_written_into_the_open_folder_once() {
-        use crate::testing::temp_dir;
+    fn a_servers_own_file_is_written_into_the_app_directory_once() {
         with_app_dir("catalog-mcp-project", || {
-            let folder = temp_dir("catalog-mcp-project-ws");
+            let root = crate::infra::app_dir::dir().unwrap();
+            let file = root.join("kibana-sources.json");
+            let at = format!("{}/kibana-sources.json", root.to_string_lossy().replace('\\', "/"));
             listed_once(CAT);
             let preview = preview_with(BASE, ItemKind::Mcp, "kibana", &files).unwrap();
-            assert_eq!(preview.project_files, [ProjectFile { path: ".kibo/kibana-sources.json".into(), from: "mcp/kibana.sources.example.json".into() }]);
+            assert_eq!(preview.project_files, [ProjectFile { path: at.clone(), from: "mcp/kibana.sources.example.json".into() }]);
 
-            // Nothing is added, and nothing written, without a folder to write into.
-            assert_eq!(install_with(BASE, ItemKind::Mcp, "kibana", &none(), &files), Err(CatalogError::NoFolder("Kibana".into())));
-            assert!(mcp_config::load().unwrap().mcp_servers.is_empty());
-            assert!(!folder.join(".kibo").exists());
-
-            install_into(BASE, ItemKind::Mcp, "kibana", &none(), Some(&folder), &files).unwrap();
-            assert_eq!(std::fs::read_to_string(folder.join(".kibo/kibana-sources.json")).unwrap(), r#"{"sources": []}"#);
-            assert!(mcp_config::load().unwrap().mcp_servers.contains_key("kibana"));
+            // No folder has to be open: the file is not the folder's.
+            install_with(BASE, ItemKind::Mcp, "kibana", &none(), &files).unwrap();
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), r#"{"sources": []}"#);
+            assert_eq!(mcp_config::load().unwrap().mcp_servers["kibana"].env["KIBANA_SOURCE_CATALOG_PATH"], at, "the server is told the full path");
 
             // A file filled in since is the user's: an update neither writes it nor asks.
-            std::fs::write(folder.join(".kibo/kibana-sources.json"), r#"{"sources": ["mine"]}"#).unwrap();
+            std::fs::write(&file, r#"{"sources": ["mine"]}"#).unwrap();
             listed_once(&CAT.replace(r#""name": "Kibana", "rev": "1""#, r#""name": "Kibana", "rev": "2""#));
             let update = update_preview_with(BASE, ItemKind::Mcp, "kibana", &files).unwrap();
-            assert_eq!(update.project_files, [ProjectFile { path: ".kibo/kibana-sources.json".into(), from: "mcp/kibana.sources.example.json".into() }], "the dialog says which file the update may write");
-            update_into(BASE, ItemKind::Mcp, "kibana", &none(), Some(&folder), &files).unwrap();
-            assert_eq!(std::fs::read_to_string(folder.join(".kibo/kibana-sources.json")).unwrap(), r#"{"sources": ["mine"]}"#);
+            assert_eq!(update.project_files, [ProjectFile { path: at.clone(), from: "mcp/kibana.sources.example.json".into() }], "the dialog says which file the update may write");
+            update_with(BASE, ItemKind::Mcp, "kibana", &none(), &files).unwrap();
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), r#"{"sources": ["mine"]}"#);
 
             // Deleted since: the update puts it back.
-            std::fs::remove_file(folder.join(".kibo/kibana-sources.json")).unwrap();
+            std::fs::remove_file(&file).unwrap();
             listed_once(&CAT.replace(r#""name": "Kibana", "rev": "1""#, r#""name": "Kibana", "rev": "3""#));
-            update_into(BASE, ItemKind::Mcp, "kibana", &none(), Some(&folder), &files).unwrap();
-            assert_eq!(std::fs::read_to_string(folder.join(".kibo/kibana-sources.json")).unwrap(), r#"{"sources": []}"#);
+            update_with(BASE, ItemKind::Mcp, "kibana", &none(), &files).unwrap();
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), r#"{"sources": []}"#);
+            assert_eq!(mcp_config::load().unwrap().mcp_servers["kibana"].env["KIBANA_SOURCE_CATALOG_PATH"], at);
         });
     }
 
     #[test]
     fn a_file_that_fails_to_come_adds_no_server() {
-        use crate::testing::temp_dir;
         with_app_dir("catalog-mcp-project-missing", || {
-            let folder = temp_dir("catalog-mcp-project-missing-ws");
             listed_once(CAT);
             let missing = |url: &Url, path: &str| if path.ends_with("sources.example.json") { Err(CatalogError::Status(404)) } else { files(url, path) };
-            assert_eq!(install_into(BASE, ItemKind::Mcp, "kibana", &none(), Some(&folder), &missing), Err(CatalogError::Status(404)));
+            assert_eq!(install_with(BASE, ItemKind::Mcp, "kibana", &none(), &missing), Err(CatalogError::Status(404)));
             assert!(mcp_config::load().unwrap().mcp_servers.is_empty());
-            assert!(!folder.join(".kibo").exists());
+            assert!(!crate::infra::app_dir::dir().unwrap().join("kibana-sources.json").exists());
             assert_eq!(catalog_store::load_installed().unwrap(), Vec::new());
         });
     }
 
     #[test]
     fn a_placeholder_destination_is_refused_as_the_preview_refuses_it() {
-        use crate::testing::temp_dir;
         with_app_dir("catalog-mcp-project-placeholder", || {
-            let folder = temp_dir("catalog-mcp-project-placeholder-ws");
+            let file = crate::infra::app_dir::dir().unwrap().join("kibana-sources.json");
             listed_once(CAT);
             let templated = |url: &Url, path: &str| {
                 if path == "mcp/kibana.json" {
@@ -1175,30 +1195,37 @@ mod tests {
             // a literal path — and install keeps the same rule, secret given.
             assert!(matches!(preview_with(BASE, ItemKind::Mcp, "kibana", &templated), Err(CatalogError::BadEntry(_))));
             let secrets = BTreeMap::from([("CONFIG_PATH".to_string(), ".kibo/kibana-sources.json".to_string())]);
-            assert!(matches!(install_into(BASE, ItemKind::Mcp, "kibana", &secrets, Some(&folder), &templated), Err(CatalogError::BadEntry(_))));
+            assert!(matches!(install_with(BASE, ItemKind::Mcp, "kibana", &secrets, &templated), Err(CatalogError::BadEntry(_))));
             assert!(mcp_config::load().unwrap().mcp_servers.is_empty());
-            assert!(!folder.join(".kibo").exists());
+            assert!(!file.exists());
 
             // Installed with a literal destination first; the catalog's next
             // rev moves it to a placeholder — the update refuses it too.
-            install_into(BASE, ItemKind::Mcp, "kibana", &none(), Some(&folder), &files).unwrap();
+            install_with(BASE, ItemKind::Mcp, "kibana", &none(), &files).unwrap();
             listed_once(&CAT.replace(r#""name": "Kibana", "rev": "1""#, r#""name": "Kibana", "rev": "2""#));
             assert!(matches!(update_preview_with(BASE, ItemKind::Mcp, "kibana", &templated), Err(CatalogError::BadEntry(_))));
-            assert!(matches!(update_into(BASE, ItemKind::Mcp, "kibana", &secrets, Some(&folder), &templated), Err(CatalogError::BadEntry(_))));
-            assert_eq!(std::fs::read_to_string(folder.join(".kibo/kibana-sources.json")).unwrap(), r#"{"sources": []}"#);
+            assert!(matches!(update_with(BASE, ItemKind::Mcp, "kibana", &secrets, &templated), Err(CatalogError::BadEntry(_))));
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), r#"{"sources": []}"#);
         });
     }
 
+    /// A link named as a parent offers a way out of the app directory: the
+    /// write is refused before anything is fetched.
     #[cfg(unix)]
     #[test]
-    fn a_symlinked_parent_in_the_open_folder_writes_nothing() {
-        use crate::testing::temp_dir;
+    fn a_symlinked_parent_in_the_app_directory_writes_nothing() {
         with_app_dir("catalog-mcp-project-link", || {
-            let folder = temp_dir("catalog-mcp-project-link-ws");
-            let outside = temp_dir("catalog-mcp-project-link-out");
-            std::os::unix::fs::symlink(&outside, folder.join(".kibo")).unwrap();
+            let outside = crate::testing::temp_dir("catalog-mcp-project-link-out");
+            std::os::unix::fs::symlink(&outside, crate::infra::app_dir::dir().unwrap().join("linked")).unwrap();
             listed_once(CAT);
-            let err = install_into(BASE, ItemKind::Mcp, "kibana", &none(), Some(&folder), &files).unwrap_err();
+            let linked = |url: &Url, path: &str| {
+                if path == "mcp/kibana.json" {
+                    Ok(br#"{"command": "npx", "env": {"KIBANA_SOURCE_CATALOG_PATH": "linked/kibana-sources.json"}}"#.to_vec())
+                } else {
+                    files(url, path)
+                }
+            };
+            let err = install_with(BASE, ItemKind::Mcp, "kibana", &none(), &linked).unwrap_err();
             assert!(matches!(err, CatalogError::SymlinkParent(_)), "{err}");
             assert!(mcp_config::load().unwrap().mcp_servers.is_empty());
             assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0, "nothing is written through the link");
@@ -1235,16 +1262,16 @@ mod tests {
             assert_eq!(listed.error, None);
             let files: Vec<_> = listed.items.iter().filter(|v| v.target.is_some()).map(|v| (v.item.kind, v.item.id.clone())).collect();
             assert!(!files.is_empty());
-            // A folder open, for a server that reads a config beside itself.
-            let folder = crate::testing::temp_dir("catalog-live-folder");
+            // Every server's config file lands in the app directory, full path
+            // in its `env` — there is no folder to open first.
             for (kind, id) in &files {
                 let preview = preview(source, *kind, id).unwrap();
                 assert!(!preview.text.is_empty(), "{id}");
                 // A server's placeholders filled with a stand-in: nothing connects here.
                 let secrets = preview.secrets.iter().map(|name| (name.clone(), "live-test".to_string())).collect();
-                install(source, *kind, id, &secrets, Some(&folder)).unwrap();
+                install(source, *kind, id, &secrets).unwrap();
                 for file in &preview.project_files {
-                    assert!(folder.join(&file.path).exists(), "{id}: {} was not written", file.path);
+                    assert!(std::path::Path::new(&file.path).exists(), "{id}: {} was not written", file.path);
                 }
             }
             let again = read(source, &catalog_http::fetch_index, 2, &on_disk(&catalog_store::load_installed().unwrap()));
@@ -1258,7 +1285,7 @@ mod tests {
             for (kind, id) in &files {
                 let preview = update_preview(source, *kind, id).unwrap();
                 assert!(preview.changes.iter().all(|change| change.diff.is_empty()) && preview.secrets.is_empty() && !preview.edited, "{id}: {preview:?}");
-                update(source, *kind, id, &BTreeMap::new(), Some(&folder)).unwrap();
+                update(source, *kind, id, &BTreeMap::new()).unwrap();
             }
             let updated = read(source, &catalog_http::fetch_index, 3, &on_disk(&catalog_store::load_installed().unwrap()));
             assert!(updated.items.iter().filter(|v| v.target.is_some()).all(|v| v.state == ItemState::Installed));

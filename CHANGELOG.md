@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- 2026-12-23 Installing an MCP server with a config file from the Catalog now writes that file into the app directory (`~/.kibo`, next to `mcp.json`), and puts its full path in the server's `env` — one config for every folder, and no folder has to be open to install.
+
+- 2026-12-23 Claude Code's skills folder is off by default in Settings → Skills; turn it on to read the skills in `~/.claude/skills`.
+
 - 2026-12-22 Settings → Agent offers two system prompts, with Variant 1 selected by default. The selection applies when starting or resuming an Agent turn.
 
 - 2026-12-22 Agent now uses the original two-part instructions adapted for fileEdit, parallel reads and on-demand planning tools.

@@ -394,7 +394,10 @@ export function Settings({
 
         {section === "notifications" && (
           <>
-            <h3 className="settings-title">{t("ui.settings.title.notifications")}</h3>
+            <h3 className="settings-title">
+              {t("ui.settings.title.notifications")}
+              <InfoTip below text={t("ui.settings.notifications.note")} />
+            </h3>
             <table className="alert-table">
               <thead>
                 <tr>
@@ -431,18 +434,25 @@ export function Settings({
                 ))}
               </tbody>
             </table>
-            <p className="modal-note settings-list-note">{t("ui.settings.notifications.note")}</p>
-            <div className="modal-field">
-              <label>{t("ui.settings.updates.check")}</label>
+            <h4 className="settings-subtitle">
+              {t("ui.settings.updates.title")}
+              <InfoTip below text={t("ui.settings.updates.note")} />
+            </h4>
+            {/* A switch row, as the Catalog's: a long name wraps in place
+                instead of squeezing into the label column. */}
+            <label className="settings-switch">
+              <span>{t("ui.settings.updates.check")}</span>
               <Switch label={t("ui.settings.updates.check")} on={updates.auto} onChange={updates.onAuto} />
-            </div>
-            <p className="modal-note settings-list-note">{t("ui.settings.updates.note")}</p>
+            </label>
           </>
         )}
 
         {section === "skills" && (
           <>
-            <h3 className="settings-title">{t("ui.settings.title.skills")}</h3>
+            <h3 className="settings-title">
+              {t("ui.settings.title.skills")}
+              <InfoTip below text={t("ui.settings.skills.note")} />
+            </h3>
             <ItemList
               label={t("ui.settings.skills.sources")}
               count={t("ui.settings.skills.read", {
@@ -455,7 +465,6 @@ export function Settings({
               onToggle={(id, enabled) => skills.onToggle(id as SkillSourceItem["id"], enabled)}
             />
             {skills.error && <p className="modal-note settings-error">{skills.error}</p>}
-            <p className="modal-note settings-list-note">{t("ui.settings.skills.note")}</p>
           </>
         )}
 

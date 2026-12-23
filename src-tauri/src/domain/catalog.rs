@@ -97,9 +97,10 @@ pub struct CatalogItem {
     /// A runbook's role.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
-    /// A server's files for the open folder: the `env` variable of its entry
-    /// that names where one goes, and the file in the source it is written
-    /// from — a config the server needs beside it to start.
+    /// A server's config files: the `env` variable of its entry that names
+    /// where one goes, and the file in the source it is written from — a
+    /// config the server needs beside it to start. Installed, the variable's
+    /// value becomes the file's full path in the app directory.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub project_files: BTreeMap<String, String>,
 }
@@ -145,9 +146,7 @@ pub enum CatalogError {
     MissingSecret(String),
     #[error("{0} has a line break or another control character in it — paste the value alone")]
     BadSecret(String),
-    #[error("{0} writes a file into the open folder, and none is open")]
-    NoFolder(String),
-    #[error("{0} in the open folder is a symlink — the file would be written through it, out of the folder")]
+    #[error("{0} is a symlink — the file would be written through it, out of the app directory")]
     SymlinkParent(String),
 }
 
@@ -169,7 +168,6 @@ impl UiText for CatalogError {
             Self::BadEntry(_) => "catalog.bad_entry",
             Self::MissingSecret(_) => "catalog.missing_secret",
             Self::BadSecret(_) => "catalog.bad_secret",
-            Self::NoFolder(_) => "catalog.no_folder",
             Self::SymlinkParent(_) => "catalog.symlink_parent",
         }
     }
@@ -182,7 +180,7 @@ impl UiText for CatalogError {
             }
             Self::NewerIndex(version) => vec![("version", version.to_string()), ("mine", INDEX_VERSION.to_string())],
             Self::Status(status) => vec![("status", status.to_string())],
-            Self::NotListed(name) | Self::NotYet(name) | Self::Present(name) | Self::NotInstalled(name) | Self::UpToDate(name) | Self::NoFolder(name) | Self::SymlinkParent(name) => {
+            Self::NotListed(name) | Self::NotYet(name) | Self::Present(name) | Self::NotInstalled(name) | Self::UpToDate(name) | Self::SymlinkParent(name) => {
                 vec![("name", name.clone())]
             }
             Self::MissingSecret(secret) | Self::BadSecret(secret) => vec![("secret", secret.clone())],
@@ -211,7 +209,6 @@ impl CatalogError {
             Self::BadEntry("a page of another kind".into()),
             Self::MissingSecret("TOKEN".into()),
             Self::BadSecret("TOKEN".into()),
-            Self::NoFolder("tool".into()),
             Self::SymlinkParent("tool".into()),
         ]
     }
@@ -332,7 +329,7 @@ fn check(raw: RawItem) -> Result<CatalogItem, String> {
     }
     if !raw.project_files.is_empty() {
         if kind != ItemKind::Mcp {
-            return Err("only a server lists files for the open folder".into());
+            return Err("only a server lists config files to install".into());
         }
         for (env, path) in &raw.project_files {
             if !is_secret_name(env) {
@@ -464,18 +461,30 @@ pub fn parse_mcp(bytes: &[u8]) -> Result<McpServerConfig, CatalogError> {
     Ok(server)
 }
 
-/// A file a server reads beside the open folder: where it goes, relative to
-/// that folder, and the file in the source it is written from.
+/// A file a server reads beside itself: its name inside the app directory,
+/// the file in the source it is written from, and the `env` variable whose
+/// value becomes the file's full path, so the server finds it from any folder
+/// it is started in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerFile {
+    pub env: String,
     pub to: PathBuf,
     pub from: String,
 }
 
+/// A server's config file as its entry names it, inside the app directory:
+/// `.kibo/thrift-bridge.yaml` — the spelling the entry tells the server to
+/// read — and `thrift-bridge.yaml` name the same file there, since `.kibo` is
+/// the app's own folder and one config serves every folder that is open.
+fn app_dir_path(value: &str) -> Result<&str, CatalogError> {
+    let rest = value.strip_prefix(".kibo/").unwrap_or(value);
+    relative_path(rest).map_err(CatalogError::BadEntry)?;
+    Ok(rest)
+}
+
 /// Where a server's `projectFiles` go, each with the file in the source it is
 /// written from: the destination is the entry's own `env` value for that
-/// name, checked like any other path from an index — it is what the server
-/// reads, relative to the folder it is started in.
+/// name, a path inside the app directory (see [`app_dir_path`]).
 pub fn project_files(
     server: &McpServerConfig,
     listed: &BTreeMap<String, String>,
@@ -484,8 +493,8 @@ pub fn project_files(
         .iter()
         .map(|(env, from)| {
             let value = server.env.get(env).ok_or_else(|| CatalogError::BadEntry(format!("it sets no {env}, which names where {from} goes")))?;
-            relative_path(value).map_err(CatalogError::BadEntry)?;
-            Ok(ServerFile { to: PathBuf::from(value), from: from.clone() })
+            let to = app_dir_path(value)?;
+            Ok(ServerFile { env: env.clone(), to: PathBuf::from(to), from: from.clone() })
         })
         .collect()
 }
@@ -844,7 +853,7 @@ mod tests {
         "projectFiles": {"KIBANA_SOURCE_CATALOG_PATH": "mcp/kibana-exact.sources.example.json"}}"#;
 
     #[test]
-    fn only_a_server_lists_files_for_the_open_folder() {
+    fn only_a_server_lists_config_files() {
         let read = index(KIBANA);
         assert_eq!(read.problems, Vec::<String>::new());
         assert_eq!(read.items[0].project_files["KIBANA_SOURCE_CATALOG_PATH"], "mcp/kibana-exact.sources.example.json");
@@ -855,7 +864,7 @@ mod tests {
         ] {
             let read = index(other);
             assert!(read.items.is_empty(), "{other}");
-            assert!(read.problems[0].ends_with(": only a server lists files for the open folder"), "{other}");
+            assert!(read.problems[0].ends_with(": only a server lists config files to install"), "{other}");
         }
         // The key is an env variable name and the value a path of ours.
         for bad in [r#"{"source path": "x.json"}"#, r#"{"A": "../x.json"}"#, r#"{"A": "/etc/x.json"}"#] {
@@ -865,13 +874,23 @@ mod tests {
     }
 
     #[test]
-    fn a_servers_files_go_where_its_own_env_says() {
+    fn a_servers_files_go_into_the_app_directory_where_its_own_env_says() {
         let listed = index(KIBANA).items[0].project_files.clone();
         let server = parse_mcp(br#"{"command": "npx", "env": {"KIBANA_SOURCE_CATALOG_PATH": ".kibo/kibana-sources.json"}}"#).unwrap();
-        assert_eq!(project_files(&server, &listed), Ok(vec![ServerFile { to: PathBuf::from(".kibo/kibana-sources.json"), from: "mcp/kibana-exact.sources.example.json".to_string() }]));
+        let one = Ok(vec![ServerFile {
+            env: "KIBANA_SOURCE_CATALOG_PATH".to_string(),
+            to: PathBuf::from("kibana-sources.json"),
+            from: "mcp/kibana-exact.sources.example.json".to_string(),
+        }]);
+        assert_eq!(project_files(&server, &listed), one);
+        // `.kibo/…` is the app's own folder: the bare name is the same file.
+        let bare = parse_mcp(br#"{"command": "npx", "env": {"KIBANA_SOURCE_CATALOG_PATH": "kibana-sources.json"}}"#).unwrap();
+        assert_eq!(project_files(&bare, &listed), one);
+        let nested = parse_mcp(br#"{"command": "npx", "env": {"KIBANA_SOURCE_CATALOG_PATH": ".kibo/mcp/kibana.json"}}"#).unwrap();
+        assert_eq!(project_files(&nested, &listed).unwrap()[0].to, PathBuf::from("mcp/kibana.json"));
         assert!(project_files(&parse_mcp(br#"{"command": "npx"}"#).unwrap(), &listed).unwrap_err().to_string().contains("sets no KIBANA_SOURCE_CATALOG_PATH"));
-        // The value is a path the server reads from the folder it starts in, and nothing else.
-        for bad in ["../x.json", "/etc/x.json", "~/x.json", "C:/x.json", ".kibo//x.json", "", ".kibo/${X}.json"] {
+        // Anything that would leave the app directory is not a name for a file there.
+        for bad in ["../x.json", "/etc/x.json", "~/x.json", "C:/x.json", ".kibo//x.json", "", ".kibo/${X}.json", ".kibo/../x.json", ".kibo/"] {
             let server = parse_mcp(format!(r#"{{"command": "npx", "env": {{"KIBANA_SOURCE_CATALOG_PATH": "{bad}"}}}}"#).as_bytes()).unwrap();
             assert!(matches!(project_files(&server, &listed), Err(CatalogError::BadEntry(_))), "{bad}");
         }
