@@ -902,6 +902,19 @@ describe("a run of calls in one line", () => {
       expect(describeRun([edit, edit])).toBe("Changed 2 files");
     }
   });
+
+  /// A `callTool` reaches the transcript as the tool it named, except in a
+  /// refusal and in a history that kept the wrapper as written: that row says
+  /// which tool it tried to call.
+  test("a callTool that never unfolded names the tool it wrapped", () => {
+    const refused = tool({ name: "callTool", arguments: '{"name":"writePlan","arguments":{"plan":"p"}}', error: "no tool called writePlan" });
+    expect(describeTool(refused)).toEqual({ name: "Tool call", arg: "writePlan", meta: "failed", detail: "no tool called writePlan" });
+
+    const running = tool({ name: "callTool", arguments: '{"name":"writePlan"}', status: "running" });
+    expect(describeActive(running)).toBe("Calling writePlan");
+    expect(describeTool(tool({ name: "callTool", arguments: "not json" })).arg).toBe("");
+    expect(describeRun([refused, refused])).toBe("Tool call ×2");
+  });
 });
 
 describe("a call under way, in words", () => {

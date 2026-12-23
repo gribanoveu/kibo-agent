@@ -106,6 +106,9 @@ export const LABELS: Record<string, MessageKey> = {
   pullRequestCreate: "ui.tool.pullRequestCreate",
   present: "ui.tool.present",
   toolSearch: "ui.tool.toolSearch",
+  // The wrapper itself: a row reaches the transcript as the inner tool it
+  // named, except a refusal and a history that kept the wrapper as written.
+  callTool: "ui.tool.callTool",
 };
 
 /** `mcp__<server>__<tool>` as `server · tool`; `null` for any other name. */
@@ -848,6 +851,9 @@ function primaryArgument(wireName: string, args: Json): string {
     str(args.command) ??
     str(args.pattern) ??
     str(args.query) ??
+    // `callTool`'s wrapped name — the row of a wrapper that never unfolded
+    // says which tool it tried to call.
+    (wireName === "callTool" ? str(args.name) : undefined) ??
     // `explore`'s brief, by its question.
     (typeof args.task === "string" ? briefTitle(args.task) : undefined) ??
     (wireName === "gitStatus" ? "" : "")
@@ -872,6 +878,7 @@ const ACTIVE_VERBS: Record<string, MessageKey> = {
   deepseekSearch: "ui.tool.act.deepseekSearch",
   deepseekFetch: "ui.tool.act.deepseekFetch",
   toolSearch: "ui.tool.act.toolSearch",
+  callTool: "ui.tool.act.callTool",
   listFiles: "ui.tool.act.listFiles",
   writeFile: "ui.tool.act.writeFile",
   editFile: "ui.tool.act.editFile",
