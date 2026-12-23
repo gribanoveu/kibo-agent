@@ -109,6 +109,18 @@ pub enum AgentPrompt {
     Variant2,
 }
 
+impl AgentPrompt {
+    /// The name kept in settings, sent to the window and keyed in the metrics
+    /// table. Never change one: a stored value or a written row would stop
+    /// being read.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AgentPrompt::Variant1 => "variant-1",
+            AgentPrompt::Variant2 => "variant-2",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct LlmSettings {

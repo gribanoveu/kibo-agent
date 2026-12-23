@@ -82,10 +82,16 @@ pub fn record(counts: &[Count]) {
 }
 
 /// One completed round of the user's own turn — the Usage pane's
-/// rounds-per-prompt. The turn loop reaches it through its `count_round`
-/// port, so a test's harness counts into its own ledger instead.
-pub fn record_round() {
-    record(&[(crate::domain::metrics::Metric::Rounds, "", 1)]);
+/// rounds-per-prompt and, when the round is the Agent's (`Some`), what the
+/// system prompt variant that answered it spent. The turn loop reaches it
+/// through its `count_round` port, so a test's harness counts into its own
+/// ledger instead.
+pub fn record_round(prompt: Option<crate::domain::settings::AgentPrompt>, usage: Option<&crate::domain::llm::ChatUsage>) {
+    let mut counts: Vec<Count> = vec![(crate::domain::metrics::Metric::Rounds, "", 1)];
+    if let Some(prompt) = prompt {
+        counts.extend(crate::domain::metrics::of_agent_prompt_round(prompt, usage));
+    }
+    record(&counts);
 }
 
 /// In one transaction, so a day never holds half of one round.
@@ -176,10 +182,26 @@ mod tests {
     #[test]
     fn a_round_counts_against_today() {
         with_app_dir("metrics-round", || {
-            record_round();
-            record_round();
+            record_round(None, None);
+            record_round(None, None);
             let today = chrono::Local::now().format("%Y-%m-%d").to_string();
             assert_eq!(read(&[Metric::Rounds]).unwrap(), [row(&today, Metric::Rounds, "", 2)]);
+        });
+    }
+
+    /// An Agent round adds what its system prompt variant spent in the same
+    /// record as the round itself; a round with no Agent prompt adds only the
+    /// round.
+    #[test]
+    fn an_agent_round_counts_under_its_prompt_variant() {
+        with_app_dir("metrics-round-variant", || {
+            let usage = crate::domain::llm::ChatUsage { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, cached_tokens: 90, reasoning_tokens: 0 };
+            record_round(Some(crate::domain::settings::AgentPrompt::Variant2), Some(&usage));
+            let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+            assert_eq!(read(&[Metric::Rounds]).unwrap(), [row(&today, Metric::Rounds, "", 1)]);
+            assert_eq!(read(&[Metric::AgentPromptTokens]).unwrap(), [row(&today, Metric::AgentPromptTokens, "variant-2", 120)]);
+            assert_eq!(read(&[Metric::AgentPromptCachedTokens]).unwrap(), [row(&today, Metric::AgentPromptCachedTokens, "variant-2", 90)]);
+            assert_eq!(read(&[Metric::AgentPromptRounds]).unwrap(), [row(&today, Metric::AgentPromptRounds, "variant-2", 1)]);
         });
     }
 }

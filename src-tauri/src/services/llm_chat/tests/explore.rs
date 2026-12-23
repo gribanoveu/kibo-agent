@@ -631,7 +631,78 @@ fn a_helpers_rounds_are_not_counted_as_the_turns() {
     );
     h.agents = Some(Arc::new(Agents::default().for_chat("c-rounds")));
     h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
-    assert_eq!(*h.rounds.lock().unwrap(), 2, "the turn's two rounds, not the helper's");
+    assert_eq!(
+        *h.rounds.lock().unwrap(),
+        [Some(crate::domain::settings::AgentPrompt::Variant1), Some(crate::domain::settings::AgentPrompt::Variant1)],
+        "the turn's two rounds, not the helper's"
+    );
+}
+
+/// What each Agent system prompt spends is kept by variant: the turn's own
+/// rounds carry the variant it ran with, a helper's rounds are counted apart,
+/// and a turn whose prompt is not the Agent's — Analyst, a Chat role — carries
+/// no variant at all.
+#[test]
+fn a_turns_rounds_are_counted_under_its_prompt_variant_and_helpers_apart() {
+    use crate::domain::agents::Agents;
+    use crate::domain::metrics::Metric;
+    use crate::domain::settings::AgentPrompt;
+    let script = || {
+        vec![
+            asks(vec![wants("e1", "explore", r#"{"task":"where is X"}"#)]),
+            Step::Reply(ChatStreamResult { text: "X is in a.rs:1".into(), ..Default::default() }),
+            text("done"),
+        ]
+    };
+
+    let mut h = harness("prompt-variant-agent", script());
+    h.session.agent_prompt = AgentPrompt::Variant2;
+    h.agents = Some(Arc::new(Agents::default().for_chat("c-variant")));
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
+    assert_eq!(
+        *h.rounds.lock().unwrap(),
+        [Some(AgentPrompt::Variant2), Some(AgentPrompt::Variant2)],
+        "the turn's two rounds under its variant, not the helper's"
+    );
+
+    let mut h = harness("prompt-variant-analyst", script());
+    h.mode = ConversationMode::Analyst;
+    h.session.agent_prompt = AgentPrompt::Variant2;
+    h.agents = Some(Arc::new(Agents::default().for_chat("c-analyst")));
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
+    assert_eq!(*h.rounds.lock().unwrap(), [None, None], "an Analyst turn is not counted under an Agent prompt variant");
+
+    // A helper's round is the variant's cost: counted under the variant of the
+    // turn that started it, and not at all for an Analyst turn's helper.
+    let helper_script = || {
+        vec![
+            asks(vec![wants("e1", "explore", r#"{"task":"where is X"}"#)]),
+            Step::Reply(ChatStreamResult {
+                text: "X is in a.rs:1".into(),
+                usage: Some(ChatUsage { prompt_tokens: 1500, completion_tokens: 20, total_tokens: 1520, cached_tokens: 1000, reasoning_tokens: 0 }),
+                ..Default::default()
+            }),
+            text("done"),
+        ]
+    };
+    crate::testing::with_app_dir("prompt-variant-helper", || {
+        let mut h = harness("prompt-variant-helper", helper_script());
+        h.session.agent_prompt = AgentPrompt::Variant2;
+        h.agents = Some(Arc::new(Agents::default().for_chat("c-helper")));
+        h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
+        let rows = crate::infra::daily_metrics::read(&[Metric::AgentPromptHelperTokens]).unwrap();
+        let mine: Vec<u64> = rows.iter().filter(|r| r.key == "variant-2").map(|r| r.value).collect();
+        assert_eq!(mine, [1520], "the helper's spend under the variant the calling turn ran with");
+    });
+    crate::testing::with_app_dir("prompt-variant-helper-analyst", || {
+        let mut h = harness("prompt-variant-helper-analyst", helper_script());
+        h.mode = ConversationMode::Analyst;
+        h.session.agent_prompt = AgentPrompt::Variant2;
+        h.agents = Some(Arc::new(Agents::default().for_chat("c-helper-analyst")));
+        h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
+        let rows = crate::infra::daily_metrics::read(&[Metric::AgentPromptHelperTokens]).unwrap();
+        assert_eq!(rows, [], "an Analyst's helper is not the Agent's prompt");
+    });
 }
 
 /// Stop in the Agents tab ends the helper, not the turn: the caller is

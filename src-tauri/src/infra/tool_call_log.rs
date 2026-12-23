@@ -144,13 +144,24 @@ pub fn append(entry: &ToolCallLogEntry) {
 ///
 /// The call is counted for the Usage pane either way: a tool's name and a
 /// count are not what the switch is for.
-pub fn recorder() -> impl Fn(&ToolCallLogEntry) {
+///
+/// `agent_prompt`: the system prompt variant of the Agent turn the call was
+/// made in — `None` for a Chat-mode or Analyst turn, whose prompt is not the
+/// Agent's. When given, the call and its failure are counted under the
+/// variant too.
+pub fn recorder(agent_prompt: Option<crate::domain::settings::AgentPrompt>) -> impl Fn(&ToolCallLogEntry) {
     let enabled = crate::infra::settings_store::load().map_or(true, |s| s.tool_log.enabled);
     move |entry| {
         let mut counts = vec![(crate::domain::metrics::Metric::ToolCalls, entry.tool.as_str(), 1)];
         // A refusal at the approval card is the user's choice, not a failure.
         if entry.status == CallStatus::Error {
             counts.push((crate::domain::metrics::Metric::ToolErrors, entry.tool.as_str(), 1));
+        }
+        if let Some(prompt) = agent_prompt {
+            counts.push((crate::domain::metrics::Metric::AgentPromptToolCalls, prompt.as_str(), 1));
+            if entry.status == CallStatus::Error {
+                counts.push((crate::domain::metrics::Metric::AgentPromptToolErrors, prompt.as_str(), 1));
+            }
         }
         crate::infra::daily_metrics::record(&counts);
         if enabled {
@@ -363,7 +374,7 @@ mod tests {
             settings.tool_log.enabled = false;
             crate::infra::settings_store::save(&settings).unwrap();
 
-            let record = recorder();
+            let record = recorder(None);
             record(&entry("readFile", CallStatus::Ok, now_ms()));
             record(&entry("readFile", CallStatus::Error, now_ms()));
 
@@ -378,7 +389,7 @@ mod tests {
     #[test]
     fn only_failed_calls_are_counted_as_errors() {
         with_app_dir("log-errors", || {
-            let record = recorder();
+            let record = recorder(None);
             record(&entry("readFile", CallStatus::Ok, now_ms()));
             record(&entry("readFile", CallStatus::Error, now_ms()));
             record(&entry("readFile", CallStatus::Denied, now_ms()));
@@ -459,13 +470,35 @@ mod tests {
             let mut settings = crate::infra::settings_store::load().unwrap();
             settings.tool_log.enabled = false;
             crate::infra::settings_store::save(&settings).unwrap();
-            recorder()(&entry("readFile", CallStatus::Ok, now_ms()));
+            recorder(None)(&entry("readFile", CallStatus::Ok, now_ms()));
             assert_eq!(query(&ToolCallLogFilter::default()).unwrap().total, 0);
 
             settings.tool_log.enabled = true;
             crate::infra::settings_store::save(&settings).unwrap();
-            recorder()(&entry("readFile", CallStatus::Ok, now_ms()));
+            recorder(None)(&entry("readFile", CallStatus::Ok, now_ms()));
             assert_eq!(query(&ToolCallLogFilter::default()).unwrap().total, 1);
+        });
+    }
+
+    /// An Agent turn's calls and failed calls are counted under the system
+    /// prompt variant it ran with; a turn with no Agent prompt — Chat mode,
+    /// Analyst — is not.
+    #[test]
+    fn a_calls_variant_counts_the_turns_prompt() {
+        with_app_dir("log-prompt-variant", || {
+            use crate::domain::metrics::Metric;
+            use crate::domain::settings::AgentPrompt;
+            let record = recorder(Some(AgentPrompt::Variant2));
+            record(&entry("readFile", CallStatus::Ok, now_ms()));
+            record(&entry("grep", CallStatus::Error, now_ms()));
+            record(&entry("grep", CallStatus::Denied, now_ms()));
+            recorder(None)(&entry("grep", CallStatus::Ok, now_ms()));
+
+            let calls = crate::infra::daily_metrics::read(&[Metric::AgentPromptToolCalls]).unwrap();
+            assert_eq!(calls.iter().map(|r| (r.key.as_str(), r.value)).collect::<Vec<_>>(), [("variant-2", 3)]);
+            // A refusal at the card is the user's choice, not a failure.
+            let errors = crate::infra::daily_metrics::read(&[Metric::AgentPromptToolErrors]).unwrap();
+            assert_eq!(errors.iter().map(|r| (r.key.as_str(), r.value)).collect::<Vec<_>>(), [("variant-2", 1)]);
         });
     }
 

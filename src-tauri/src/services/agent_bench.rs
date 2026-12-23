@@ -562,7 +562,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         frozen: None,
         log_call: Arc::new(log_call),
         // The bench counts its rounds from the events, not the metrics store.
-        count_round: Arc::new(|| {}),
+        count_round: Arc::new(|_, _| {}),
         plan: None,
         worktree_of: None,
         chat_head: None,

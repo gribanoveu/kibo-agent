@@ -11,6 +11,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::domain::llm::ChatUsage;
+use crate::domain::settings::AgentPrompt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,10 +57,35 @@ pub enum Metric {
     /// The app version that answered a prompt, keyed by the version — one
     /// per prompt, so a day's error counts read against its release(s).
     AppVersion,
+    /// Prompt and completion of an Agent turn's own rounds, keyed by the
+    /// system prompt variant that answered them (`variant-1`, `variant-2`).
+    /// A helper's rounds land in `AgentPromptHelperTokens`, not here.
+    AgentPromptTokens,
+    /// The part of `AgentPromptTokens` the provider read from its prompt
+    /// cache — the variants differ in length, and a long prompt that repeats
+    /// is billed at a fraction of it.
+    AgentPromptCachedTokens,
+    /// Prompt and completion of a helper's rounds inside an Agent turn, keyed
+    /// by the variant that turn ran with — the helpers' share of its cost.
+    AgentPromptHelperTokens,
+    /// Rounds of an Agent turn's own prompt, keyed by the system prompt
+    /// variant — the denominator for `AgentPromptTokens`.
+    AgentPromptRounds,
+    /// Tool calls settled in an Agent turn, keyed by the system prompt variant
+    /// — a helper's calls included, as in `ToolCalls`.
+    AgentPromptToolCalls,
+    /// The calls that failed, keyed by the system prompt variant — the rule
+    /// of `ToolErrors`: `Error` only, a refusal at the card is the user's.
+    AgentPromptToolErrors,
+    /// Agent runs that reached an end — finished, stopped by the user or
+    /// failed — keyed by the system prompt variant: the denominator for a
+    /// turn's cost. A pause at an approval card is not an end: the turn
+    /// resumes through another run, and that run counts once.
+    AgentPromptTurns,
 }
 
 impl Metric {
-    pub const ALL: [Metric; 16] = [
+    pub const ALL: [Metric; 23] = [
         Metric::PromptTokens,
         Metric::CachedTokens,
         Metric::CompletionTokens,
@@ -76,6 +102,13 @@ impl Metric {
         Metric::ChatTokens,
         Metric::SubagentTokens,
         Metric::AppVersion,
+        Metric::AgentPromptTokens,
+        Metric::AgentPromptCachedTokens,
+        Metric::AgentPromptHelperTokens,
+        Metric::AgentPromptRounds,
+        Metric::AgentPromptToolCalls,
+        Metric::AgentPromptToolErrors,
+        Metric::AgentPromptTurns,
     ];
 
     /// The name stored in the table. Never change one: the rows already
@@ -98,6 +131,13 @@ impl Metric {
             Metric::ChatTokens => "chatTokens",
             Metric::SubagentTokens => "subagentTokens",
             Metric::AppVersion => "appVersion",
+            Metric::AgentPromptTokens => "agentPromptTokens",
+            Metric::AgentPromptCachedTokens => "agentPromptCachedTokens",
+            Metric::AgentPromptHelperTokens => "agentPromptHelperTokens",
+            Metric::AgentPromptRounds => "agentPromptRounds",
+            Metric::AgentPromptToolCalls => "agentPromptToolCalls",
+            Metric::AgentPromptToolErrors => "agentPromptToolErrors",
+            Metric::AgentPromptTurns => "agentPromptTurns",
         }
     }
 
@@ -142,6 +182,19 @@ pub fn of_prompt(version: &str) -> [Count<'_>; 2] {
     [(Metric::Prompts, "", 1), (Metric::AppVersion, version, 1)]
 }
 
+/// What one round of an Agent turn adds under the system prompt that answered
+/// it: its tokens, the cached part of them, and the round itself. `usage` is
+/// `None` when the provider reported none — the round still happened.
+pub fn of_agent_prompt_round(prompt: AgentPrompt, usage: Option<&ChatUsage>) -> [Count<'static>; 3] {
+    let spent = usage.map_or(0, |u| u64::from(u.prompt_tokens) + u64::from(u.completion_tokens));
+    let cached = usage.map_or(0, |u| u64::from(u.cached_tokens));
+    [
+        (Metric::AgentPromptTokens, prompt.as_str(), spent),
+        (Metric::AgentPromptCachedTokens, prompt.as_str(), cached),
+        (Metric::AgentPromptRounds, prompt.as_str(), 1),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,7 +208,29 @@ mod tests {
         // Stored names are forever: a rename here would orphan every row.
         assert_eq!(
             Metric::ALL.map(Metric::as_str),
-            ["promptTokens", "cachedTokens", "completionTokens", "reasoningTokens", "modelTokens", "modelCachedTokens", "hourTokens", "folderTokens", "sessions", "prompts", "rounds", "toolCalls", "toolErrors", "chatTokens", "subagentTokens", "appVersion"]
+            ["promptTokens", "cachedTokens", "completionTokens", "reasoningTokens", "modelTokens", "modelCachedTokens", "hourTokens", "folderTokens", "sessions", "prompts", "rounds", "toolCalls", "toolErrors", "chatTokens", "subagentTokens", "appVersion", "agentPromptTokens", "agentPromptCachedTokens", "agentPromptHelperTokens", "agentPromptRounds", "agentPromptToolCalls", "agentPromptToolErrors", "agentPromptTurns"]
+        );
+    }
+
+    #[test]
+    fn a_round_is_counted_under_the_prompt_variant_that_answered_it() {
+        let usage = ChatUsage { prompt_tokens: 1000, completion_tokens: 50, total_tokens: 1050, cached_tokens: 800, reasoning_tokens: 30 };
+        assert_eq!(
+            of_agent_prompt_round(AgentPrompt::Variant2, Some(&usage)),
+            [
+                (Metric::AgentPromptTokens, "variant-2", 1050),
+                (Metric::AgentPromptCachedTokens, "variant-2", 800),
+                (Metric::AgentPromptRounds, "variant-2", 1),
+            ]
+        );
+        // A round without a reported usage still counts as a round.
+        assert_eq!(
+            of_agent_prompt_round(AgentPrompt::Variant1, None),
+            [
+                (Metric::AgentPromptTokens, "variant-1", 0),
+                (Metric::AgentPromptCachedTokens, "variant-1", 0),
+                (Metric::AgentPromptRounds, "variant-1", 1),
+            ]
         );
     }
 

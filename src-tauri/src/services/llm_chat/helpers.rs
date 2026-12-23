@@ -161,6 +161,9 @@ fn drive(
     agents: &Arc<crate::domain::agents::Agents>,
     id: u32,
 ) -> Result<ChatStreamOutcome, TurnError> {
+    // The prompt variant the turn's Agent runs with — a helper inside such a
+    // turn is that turn's cost too; `None` when the calling turn is not the Agent's.
+    let prompt = (kit.caller_mode == Some(ConversationMode::Agent)).then(|| kit.session.agent_prompt);
     let events: ChatEventSink = {
         let agents = Arc::clone(agents);
         let progress = progress.cloned();
@@ -195,9 +198,18 @@ fn drive(
                     // ponytail: a compaction inside the helper asks outside this
                     // event and is not counted here; a counter on the helper's
                     // own provider wrapper if that ever shows.
+                    let spent = u64::from(usage.prompt_tokens) + u64::from(usage.completion_tokens);
+                    let mut counts: Vec<crate::domain::metrics::Count> = Vec::new();
                     if let Some(chat) = agents.chat() {
-                        let spent = u64::from(usage.prompt_tokens) + u64::from(usage.completion_tokens);
-                        crate::infra::daily_metrics::record(&[(crate::domain::metrics::Metric::SubagentTokens, chat, spent)]);
+                        counts.push((crate::domain::metrics::Metric::SubagentTokens, chat, spent));
+                    }
+                    // A helper's rounds are billed under the Agent prompt variant
+                    // of the turn that started it.
+                    if let Some(prompt) = prompt {
+                        counts.push((crate::domain::metrics::Metric::AgentPromptHelperTokens, prompt.as_str(), spent));
+                    }
+                    if !counts.is_empty() {
+                        crate::infra::daily_metrics::record(&counts);
                     }
                 }
                 // The live meter's quantities: characters as they stream, the
@@ -258,7 +270,7 @@ fn drive(
         frozen: kit.frozen.as_ref().filter(|_| fork.is_some()),
         log_call: Arc::clone(&kit.log_call),
         // A helper's rounds are not the user's turn.
-        count_round: Arc::new(|| {}),
+        count_round: Arc::new(|_, _| {}),
         plan: None,
         worktree_of: kit.worktree_of.as_deref(),
         // A helper's base is its brief's, not its own: a review's marker is

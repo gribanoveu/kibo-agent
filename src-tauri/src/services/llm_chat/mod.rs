@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use chrono::Local;
 
-use crate::domain::llm::{ChatRequest, ChatStreamResult, LlmError, LlmMessage, LlmRole, LlmToolCall, LlmToolDefinition, sanitize_tool_call_arguments, StreamEvent};
+use crate::domain::llm::{ChatRequest, ChatStreamResult, ChatUsage, LlmError, LlmMessage, LlmRole, LlmToolCall, LlmToolDefinition, sanitize_tool_call_arguments, StreamEvent};
 use crate::domain::llm_retry::{MAX_ATTEMPTS, retry_delay};
 use crate::domain::compaction::{self, KEEP_TAIL_PERCENT, RETRY_KEEP_TAIL_PERCENT};
 use crate::domain::result_clearing;
@@ -134,11 +134,13 @@ pub struct Turn<'a> {
     /// a turn under test never touches whatever app directory another test
     /// has installed.
     pub log_call: Arc<dyn Fn(ToolCallLogEntry) + Send + Sync>,
-    /// One completed round of the user's own turn, for the Usage pane's
-    /// rounds-per-prompt (`infra::daily_metrics::record_round`). A closure
-    /// like `log_call`: a helper wires nothing, and the harness counts into
-    /// its own ledger rather than the process-global metrics store.
-    pub count_round: Arc<dyn Fn() + Send + Sync>,
+    /// One completed round of the user's own turn, for the Usage pane: its
+    /// rounds-per-prompt and, where the round is the Agent's (`Some`), what
+    /// that turn's system prompt variant spent (see
+    /// `infra::daily_metrics::record_round`). A closure like `log_call`: a
+    /// helper wires nothing, and the harness counts into its own ledger
+    /// rather than the process-global metrics store.
+    pub count_round: Arc<dyn Fn(Option<crate::domain::settings::AgentPrompt>, Option<&ChatUsage>) + Send + Sync>,
     /// Where each request's marker goes: the chat's previous fingerprint in
     /// memory and the row on disk. `None` for a helper's turn, a chat-mode
     /// turn and a test without one — their requests are not marked.

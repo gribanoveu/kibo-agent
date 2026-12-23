@@ -111,7 +111,10 @@ pub(super) fn ask_round(turn: &Turn, events: &Events, round: u32, state: &mut St
     // reply still answered.
     let helper = turn.fork || matches!(turn.place.mode(), Some(ConversationMode::Explore | ConversationMode::Review));
     if !helper {
-        (turn.count_round)();
+        // What each Agent system prompt spends, by variant: the turn's own
+        // rounds, as `Rounds`; a helper's are in `AgentPromptHelperTokens`.
+        let prompt = (turn.place.mode() == Some(ConversationMode::Agent)).then_some(turn.session.agent_prompt);
+        (turn.count_round)(prompt, result.usage.as_ref());
     }
 
     // Checkpoint two. Before the pause check and before any call runs,
