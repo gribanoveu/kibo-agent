@@ -458,6 +458,9 @@ mod tests {
     fn the_prompt_carries_the_design_rules() {
         for rule in [
             "Settle the direction before the first file",
+            "Before the first file, read two style guides with `styleGuide`",
+            "If none of the eight directions fits this brief, invent your own direction",
+            "never copy its values",
             "a web font never loads",
             "--animate-rise: rise 0.6s",
             "@keyframes rise",

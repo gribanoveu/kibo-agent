@@ -15,7 +15,7 @@ When: an admin panel, console or analytics dashboard where people read numbers a
 - Two or three surface steps only — page, panel, raised row or popover: quiet, as Linear's; no decorative gradient behind routine UI, no card where a row would do. A panel earns a hairline border, not a shadow.
 - Density comes from rhythm, not small type: rows 36–44px tall, cells padded 12–16px, view titles 24–28px, body 16px at 1.5 line-height, labels 12–13px uppercase with tracking. The working column stretches; the frame is fixed at 1440 wide, so filters stay in a rail or a compact row rather than a breakpoint.
 - One accent for the active tab, the primary action and the one series that matters; good and bad colours stay muted and always carry a word or an icon. Numbers align right in `font-jetbrains-mono`, a monospace that also takes ids and timestamps.
-- Type: a calm sans for the interface — `font-manrope`, `font-onest` or `font-rubik` — and a mono for figures. A display serif is noise here; keep it for the guide `pitch-deck` and the guide `landing`.
+- Type: a calm sans for the interface — `font-manrope`, `font-onest` or `font-rubik`, unless your direction names its pair — and a mono for figures. A display serif is noise here; keep it for the guide `pitch-deck` and the guide `landing`.
 
 ## Motion
 

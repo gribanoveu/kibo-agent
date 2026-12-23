@@ -13,7 +13,7 @@ When: a quarterly, monthly or research report that reviews what happened and rec
 
 ## Type and tokens
 
-- A workhorse family, not a poster: `font-manrope`, `font-onest` or `font-rubik` throughout, with `font-oswald` or `font-fraunces` for big numbers and the cover only (`font-fraunces` is Latin only — for Russian copy take `font-oswald` or one of the other seven that carry Cyrillic); body 24px or more, headlines 56–96px, chart labels and notes 24px. Two families at most, as `--font-display` and `--font-body` in `theme.css`.
+- A workhorse family, not a poster: `font-manrope`, `font-onest` or `font-rubik` throughout — or the pair your direction names — with `font-oswald` or `font-fraunces` for big numbers and the cover only (`font-fraunces` is Latin only — for Russian copy take `font-oswald` or one of the other seven that carry Cyrillic); body 24px or more, headlines 56–96px, chart labels and notes 24px. Two families at most, as `--font-display` and `--font-body` in `theme.css`.
 - Paper, ink and one accent for the finding that matters and the one series in each chart; red or green only where a delta is genuinely good or bad, always beside an arrow and a word. Muted gridlines and ticks, no 3D, no gradients across data.
 - One footer on every slide: report name and period, 24px. The app scales and numbers the slides and draws the player, arrows and ordering — leave out controls, key handlers and `data-goto`.
 

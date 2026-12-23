@@ -115,9 +115,10 @@ impl Shelf {
             }
             Self::Prototype => {
                 "Style guides — how this kind of page is built here: what it is made of, the type and tokens that carry it, \
-                 what to animate, and the moves to avoid. When the brief fits one below, read its guide with styleGuide \
-                 before the first file, and follow it: one genre guide for what the page must do, and a direction guide \
-                 when the list has one for the look you settled on. Those marked (the user's) are this company's own and \
+                 what to animate, and the moves to avoid. Before the first file read one genre guide for what the page must \
+                 do and one direction guide for the look you settled on, both with styleGuide, and follow them — the direction \
+                 decides the palette, the type pair and the composition, not a default. If none of the directions fits this \
+                 brief, settle your own direction the same way. Those marked (the user's) are this company's own and \
                  outrank what you know in general."
             }
         }
@@ -400,6 +401,58 @@ mod tests {
             families[..first_direction].iter().all(|family| *family == Family::Genre) && families[first_direction..].iter().all(|family| *family == Family::Direction),
             "the list prints the genres before the directions: {families:?}"
         );
+    }
+
+    /// The Prototype listing asks for both guides before the first file, and
+    /// leaves room for a direction of the model's own when none fits.
+    #[test]
+    fn the_prototype_listing_asks_for_a_genre_and_a_direction() {
+        let intro = Shelf::Prototype.listing_intro();
+        assert!(intro.contains("read one genre guide") && intro.contains("one direction guide"), "{intro}");
+        assert!(intro.contains("both with styleGuide"), "{intro}");
+        assert!(intro.contains("settle your own direction"), "{intro}");
+    }
+
+    /// Every direction is a recipe, not an adjective: a named hero composition,
+    /// a concrete palette in oklch whose accent no other direction repeats, and
+    /// a declared type pair.
+    #[test]
+    fn every_direction_names_a_hero_a_concrete_palette_and_type() {
+        let all = merged(Shelf::Prototype, Vec::new());
+        let directions: Vec<&Runbook> = all.iter().filter(|guide| guide.family == Some(Family::Direction)).collect();
+        assert_eq!(directions.len(), 8, "the shelf has lost its directions");
+        let mut accents: Vec<String> = Vec::new();
+        for guide in &directions {
+            let text = guide.text.as_str();
+            assert!(text.contains("Hero:"), "{}: no hero composition of its own", guide.name);
+            assert!(text.contains("--color-paper: oklch(") && text.contains("--color-ink: oklch("), "{}: no concrete palette", guide.name);
+            assert!(text.contains("--font-body"), "{}: declares no body face", guide.name);
+            assert!(guide.name == "minimal" || text.contains("--font-display"), "{}: declares no display face", guide.name);
+            let accent = text
+                .split("--color-accent: oklch(")
+                .nth(1)
+                .unwrap_or_else(|| panic!("{}: no concrete accent colour", guide.name))
+                .split(')')
+                .next()
+                .unwrap_or_default();
+            accents.push(accent.split_whitespace().collect::<String>());
+        }
+        accents.sort();
+        let total = accents.len();
+        accents.dedup();
+        assert_eq!(accents.len(), total, "two directions share one accent colour: {accents:?}");
+    }
+
+    /// The landing guide leaves the hero shape to the direction, and forbids
+    /// invented proof and a mandatory price section.
+    #[test]
+    fn the_landing_guide_leaves_the_hero_and_proof_to_the_direction_and_brief() {
+        let all = merged(Shelf::Prototype, Vec::new());
+        let landing = all.iter().find(|guide| guide.name == "landing").unwrap();
+        for rule in ["The direction's guide names the hero composition", "its composition wins over this skeleton", "Never invent metrics", "price only when the brief sells on price"] {
+            assert!(landing.text.contains(rule), "landing guide has lost: {rule}");
+        }
+        assert!(!landing.text.contains("one price card"), "the price card is mandatory again");
     }
 
     /// Every file in a shelf's folder is one the app ships: a file added there

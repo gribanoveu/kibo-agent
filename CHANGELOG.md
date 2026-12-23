@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- 2026-12-23 Prototype pages and decks start from a style guide: fifteen built-in guides — seven genres (landing, dashboard, ecommerce, mobile-app, onboarding, pitch-deck, report-deck) and eight looks (editorial, brutalist, luxury, playful, industrial, retro-futuristic, minimal, maximalist) — listed in the prompt and read on demand with the new `styleGuide` tool; your own guides live in `~/.kibo/runbooks/prototype/` and replace a built-in one by name, and the Catalog installs guides with the `prototype` role.
+- 2026-12-23 Prototype pages and decks start from a style guide: fifteen built-in guides — seven genres (landing, dashboard, ecommerce, mobile-app, onboarding, pitch-deck, report-deck) and eight looks (editorial, brutalist, luxury, playful, industrial, retro-futuristic, minimal, maximalist) — listed in the prompt and read on demand with the new `styleGuide` tool; your own guides live in `~/.kibo/runbooks/prototype/` and replace a built-in one by name, and the Catalog installs guides with the `prototype` role. A look guide fixes the palette in oklch, the type pair and the hero composition so two briefs no longer land on one template, and when none of the eight fits, the model settles a direction of its own.
 
 - 2026-12-23 Prototype pages can draw charts with Chart.js — `Line`, `Bar`, `Pie`, `Doughnut`, `Radar`, `Scatter` from `react-chartjs-2` over a bundled `chart.js` already registered, no setup line; a chart's colours and gridlines come from the page's own tokens.
 

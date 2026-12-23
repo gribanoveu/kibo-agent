@@ -1,34 +1,31 @@
 # Minimal
 
-When: the brief calls for a minimal look — almost nothing on the page, one type face and one accent, with space doing the work
+When: a single product, number or idea sold on calm and focus — a quiet studio, a simple tool or a premium object: minimal, one face, lots of space
 
 ## Structure
 
-- One element carries the screen: a single headline, a single product or a single number, with 64–128px of space around it. The web frame is 1440 wide; a 720px content column centred with generous margins is the whole composition.
-- A sequence of quiet chapters: each section states one fact in at most two lines, separated by 96–128px of space and an optional hairline rule. No boxes, no coloured panels behind text, no icons unless they replace a word.
-- Controls are few and honest: one primary button (ink filled, square or small radius), one quiet text link beside it, form fields with a bottom rule. Navigation is a single row of three or four words.
-- Empty, loading and error states are one calm sentence with one action. Copy is sparse but real — every word is the user's own; nothing is placeholder text.
+- Hero: one focal element in a 720px column centred in the 1440 frame — a single headline at 56–88px, one supporting line and one action, 96–128px of space around them, nothing beside. Depth is one quiet wash: a soft paper-to-paper gradient or grain as inline SVG at low opacity, never a flat bare fill.
+- Quiet chapters: each section states one fact in at most two lines, separated by 96–128px of space and an optional 1px hairline. No boxes, no coloured panels behind text, no icons unless they replace a word.
+- Navigation is one row of three or four words; one ink-filled primary button and one quiet text link, form fields with a bottom rule. Empty, loading and error states are one calm sentence with one action; copy is the user's own words.
+- The guide `dashboard` or `ecommerce` owns that content when the brief is an app or a shop; here the page stays one idea.
 
 ## Type and tokens
 
-- One family, two weights: `font-manrope`, `font-onest` or `font-rubik` for everything; a serif (`font-playfair-display`) only when the brief's voice wants it as the single family. Headline 56–88px in light or regular weight, line-height 1.1–1.3; body 17–19px at 1.55; labels 13px uppercase with wide tracking.
-- Paper, ink and a single accent used once per screen — a link underline, the active navigation mark, one dot or the primary button — declared as `--color-paper`, `--color-ink`, `--color-accent` in `theme.css`. Whitespace is a colour: do not fill it.
-- Surface steps are nearly invisible: hairlines at 10–15% ink, radius 0–6px, no shadows except the hero's one depth — a very soft paper-to-paper gradient or a grain layer drawn as inline SVG at low opacity, as `prompt.md` asks of every hero. Contrast is what matters — ink on paper at 15:1 or more, muted secondary no lighter than 4.5:1 for body.
+- One family, two weights: `font-manrope` for everything — headline 56–88px in light weight at line-height 1.1–1.3, body 17–19px at 1.55, labels 13px uppercase with wide tracking. No second family; `--font-body` in `theme.css` is enough.
+- Palette in `theme.css`: `--color-paper: oklch(0.98 0 0)` near-white, `--color-ink: oklch(0.18 0 0)` ink, `--color-accent: oklch(0.52 0.16 145)` deep green used once per screen — a link underline, the active nav mark, one dot or the button.
+- Hairlines at 12% ink, radius 0–6px, no shadows except the hero's wash; whitespace is a colour — do not fill it. Ink on paper at 15:1 or more, secondary text no lighter than 4.5:1.
 
 ## Motion
 
-- Motion is a slow breath: content fades in with an 8px rise, 400–600ms as a CSS `--animate-*` keyframe; the one movement on the page is a hairline that draws or a number that counts once to its value. Hover is a 150–200ms colour change; nothing scales or bounces.
-- `motion/react-sync` only when a sheet opens or a list reorders with `layout`, eased slowly; nothing loops, and every animation yields under `motion-reduce:` or `useReducedMotion()` to a plain appearance.
+- A slow breath: content fades in with an 8px rise, 400–600ms as a CSS `--animate-*` keyframe; the one movement is a hairline that draws or a number that counts once to its value. Hover is a 150–200ms colour change; nothing scales or bounces.
+- `motion/react-sync` only when a sheet opens or a list reorders with `layout`, eased slowly; nothing loops, and everything yields under `motion-reduce:` to a plain appearance.
 
 ## Don'ts
 
-- Removing so much that hierarchy is gone: a wall of identical grey lines with no title and no action.
-- Five shades of grey, a soft shadow under the button, eleven pills in a row before one real headline.
-- A dashboard's table or a shop's catalogue crammed in; the guide `dashboard` or `ecommerce` owns that content when the brief needs it.
+- So little that hierarchy is gone: a wall of grey lines with no title and no action.
+- Five shades of grey, a drop shadow under the button, eleven pills before one real headline.
 
 ## Checklist
 
-- The first screen has one clear focal element and one action, with real space around them at 1440 wide.
-- One family, paper, ink and one accent used once; body at 17px or more and 4.5:1 contrast; lines and space instead of cards and shadows.
-- Every control has hover, focus-visible, active and disabled states; labels are plain verbs; empty, loading and error states are written.
-- Motion is a single fade and respects reduced motion; nothing reaches the network; pictures come from `assets/` when used at all.
+- One focal element and one action on the first screen with 96px or more of space around them at 1440 wide.
+- Manrope only; near-white, ink and one deep green use per screen; body 17px or more at 4.5:1, hairlines instead of cards.

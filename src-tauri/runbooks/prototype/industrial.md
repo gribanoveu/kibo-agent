@@ -1,34 +1,30 @@
 # Industrial
 
-When: the brief calls for an industrial look — condensed caps, utility accents, exposed measurement-like grids and a machine-shop directness
+When: a tool, plant, logistics or hardware product — technical, measured and built like a panel: industrial, condensed caps, utility accent, spec tables
 
 ## Structure
 
-- Built like a panel: a dense header with the name in caps, a thin rule, a working line under it in small mono (`v2.4 · last built 14:32` — a real state of this build, not a row of sales numbers), then the content in a measured grid. The web frame is 1440 wide, so the grid is fixed columns with gutters of 8 or 16px, and the width being fixed means no breakpoint will run.
-- Repeat small units: labels in caps, tick marks drawn with CSS borders or SVG, part numbers and dimensions as monospaced annotations. A product is shown like a schematic — straight-on, labelled, with callout lines, from `assets/` when the user has pictures.
-- Tables and spec lists are first-class: label on the left, value on the right, hairline rows 36–44px tall, no zebra stripes. The primary action is a plain, square-cornered button in the utility accent, placed where a hand would reach.
-- Real data and states: no invented serial numbers; empty, loading and error rows are written as rows, not as an illustration.
+- Hero: a measured panel grid at 1440 wide — a dense caps header with a thin rule and a working mono line (`v2.4 · last built 14:32`, a real state of this build, not sales numbers), the headline in one cell, a schematic product from `assets/` or drawn SVG with callout labels straight-on beside a spec table. Gutters 8 or 16px; the width is fixed, so no breakpoint will run.
+- Tables and spec lists are first-class: label left, value right, hairline rows 36–44px tall, no zebra stripes; tick marks from CSS borders or SVG, dimensions annotated in mono.
+- The primary action is a plain square-cornered button in the utility accent, placed where a hand would reach. Empty, loading and error states are written as rows, with real units and no invented serial numbers.
 
 ## Type and tokens
 
-- Condensed display against a technical face for everything else: `font-oswald` for headlines at 56–96px in caps with tight tracking; labels, numbers, annotations and body in `font-jetbrains-mono` at 16px minimum and 1.5 line-height (labels 12–14px uppercase). Two families exactly, declared as `--font-display` and `--font-body`.
-- Concrete and steel with one safety signal: a pale concrete surface, dark ink, neutral rules at 15–25% ink, and one `--color-accent` — safety orange, signal yellow or oxide red — for the action, one status and warning marks only; never as a large background fill.
-- Flat corners (0–2px), 1px rules and hard 2px focus rings in the accent; hover changes the surface step or the rule, not the shape. Contrast 4.5:1 for text, 3:1 for large numerals and icons.
+- Condensed display against a technical face: `font-oswald` for headlines at 56–96px in caps with tight tracking; `font-jetbrains-mono` for labels, numbers, annotations and body at 16px minimum and 1.5 line-height, labels 12–14px uppercase — `--font-display` and `--font-body` in `theme.css`.
+- Palette in `theme.css`: `--color-paper: oklch(0.9 0 0)` pale concrete, `--color-ink: oklch(0.2 0 0)` dark steel, `--color-accent: oklch(0.68 0.2 45)` safety orange. The accent marks the action, one status and warnings; rules at 20% ink; never an orange background fill.
+- Flat corners 0–2px, 1px rules, 2px square focus rings in the accent; contrast 4.5:1 for text, 3:1 for large numerals and icons.
 
 ## Motion
 
-- Mechanical and brief: states snap in 150–200ms with linear or short ease-out; a value change may tick down (CSS `--animate-*` with `steps`), a progress bar advances in segments rather than on a smooth spring. Hover shifts a row one step of surface colour and underlines its label.
-- `motion/react-sync` only for a drawer that slides (`layout`/`AnimatePresence`) or a dragged handle; no bounce, no floating, no idle loops except a real loading indicator. All of it yields under `motion-reduce:` to instant state changes.
+- Mechanical and brief: states snap in 150–200ms linear or short ease-out; a value may tick with `steps`, a progress bar advances in segments. Hover shifts a row one surface step and underlines its label.
+- `motion/react-sync` only for a drawer that slides (`layout`/`AnimatePresence`) or a dragged handle; no bounce, no floating, no idle loops. Everything yields under `motion-reduce:` to instant state changes.
 
 ## Don'ts
 
-- Hazard stripes as decoration on everything; every element the same orange; a technical face for body copy at 13px.
-- Fake gauges, fake serial numbers or a progress ring with no data behind it.
-- Soft shadows, rounded pills, glassmorphism or a playful mascot in a plant-floor design.
+- Hazard stripes on everything, every element the same orange, a technical face for body at 13px.
+- Fake gauges, fake serial numbers or a progress ring with no data behind it; soft shadows, pills or glassmorphism.
 
 ## Checklist
 
-- The grid measures what it says and reads at 1440 wide with no horizontal scroll; tables stay inside their own boxes.
-- Two families (a condensed display and one mono for labels, numbers and body), one utility accent on actions and warnings, flat corners, visible square focus rings.
-- Every control has hover, focus-visible, active and disabled states; numbers carry units and real values; states and copy are real and in the user's language.
-- Motion is brief and mechanical, respects reduced motion, and nothing reaches the network.
+- The grid measures what it says: tables stay in their boxes, no horizontal scroll at 1440 wide, every number has a unit.
+- Pale concrete, dark steel and safety orange; Oswald against JetBrains Mono; flat corners and square focus rings.

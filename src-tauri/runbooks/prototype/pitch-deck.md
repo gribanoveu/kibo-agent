@@ -11,7 +11,7 @@ When: a deck that argues for something — an investor pitch, a product launch o
 
 ## Type and tokens
 
-- One loud display face for headlines and a calm body face, two families at most: `font-playfair-display` for a story with history, `font-oswald` for big numbers and posters, `font-unbounded` or `font-bricolage-grotesque` for a bold product (`font-bricolage-grotesque` is Latin only — for Russian copy pick the others), `font-manrope` or `font-onest` for the body. Headlines 64–96px, body 24–28px or more, captions 24px, declared as `--font-display` and `--font-body` in `theme.css`.
+- One loud display face for headlines and a calm body face, two families at most: `font-playfair-display` for a story with history, `font-oswald` for big numbers and posters, `font-unbounded` or `font-bricolage-grotesque` for a bold product (`font-bricolage-grotesque` is Latin only — for Russian copy pick the others), `font-manrope` or `font-onest` for the body — unless your direction names its pair, then the direction's pair wins. Headlines 64–96px, body 24–28px or more, captions 24px, declared as `--font-display` and `--font-body` in `theme.css`.
 - Every slide carries a small footer: the company name, 24px muted. The app scales and numbers the slides and draws the player, arrows and keyboard navigation, so leave out slide controls, key handlers and `data-goto`.
 - One accent for the number, the mark or the chart series that carries the claim; the rest in ink and paper at two steps. No more than two charts per deck — a line for a trend, bars for comparison, from `react-chartjs-2` over the bundled `chart.js` — with axis labels, units, and no legend where the headline names the series.
 

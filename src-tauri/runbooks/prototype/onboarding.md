@@ -11,7 +11,7 @@ When: a first-run flow that walks someone through a few steps — a sign-up wiza
 
 ## Type and tokens
 
-- One calm sans for the whole flow — `font-manrope`, `font-onest` or `font-rubik` — with a warm display for the headline only if the direction asks (`font-fraunces` or `font-playfair-display`; `font-fraunces` is Latin only, so Russian copy takes `font-playfair-display`). Body 16–18px, headline 32–44px on web and 28–34px on mobile, step titles 20–24px.
+- One calm sans for the whole flow — `font-manrope`, `font-onest` or `font-rubik`, unless your direction names its pair — with a warm display for the headline only if the direction asks (`font-fraunces` or `font-playfair-display`; `font-fraunces` is Latin only, so Russian copy takes `font-playfair-display`). Body 16–18px, headline 32–44px on web and 28–34px on mobile, step titles 20–24px.
 - The same tokens in every step — paper, ink, one accent — in `theme.css`; a purple gradient or a confetti burst is not a welcome. Back and next are one primary button and one quiet text button; "Skip" stays visible when a step is optional.
 - Space groups the step: 32px between the headline block and the form, 16–24px between fields, generous top and bottom margins so the action sits within thumb reach.
 

@@ -12,7 +12,7 @@ When: a phone app's screens at 390×844 — a home, a detail and a flow between 
 
 - Design the flow the brief asks for, two to five screens: an entry (home or list), one detail, one action or confirmation. Links between screens are `data-goto="<frame-id>"` on real buttons or links, exact case, so the arrows show the path. Keep local state — a selected tab, an opened row — inside its frame.
 - A list row is 56–72px: a leading icon or thumbnail, a title at 15–17px, one supporting line, a chevron or a value. Not every row in a card — a grouped list with 12–16px insets and hairlines reads calmer. Icons come from `lucide-react` at one size, never emoji.
-- Type: a friendly sans for the system — `font-rubik`, `font-onest` or `font-manrope` — and a display face only for a greeting or a big number (`font-fraunces`, `font-bricolage-grotesque`; both are Latin only, so for Russian copy use the sans or another of the eight that carry Cyrillic); body 16–17px at 1.5–1.6 line-height, titles 20–28px, labels 12–13px. One accent for the primary action and the active tab, one paper and one ink token in `theme.css`.
+- Type: a friendly sans for the system — `font-rubik`, `font-onest` or `font-manrope`, unless your direction names its pair — and a display face only for a greeting or a big number (`font-fraunces`, `font-bricolage-grotesque`; both are Latin only, so for Russian copy use the sans or another of the eight that carry Cyrillic); body 16–17px at 1.5–1.6 line-height, titles 20–28px, labels 12–13px. One accent for the primary action and the active tab, one paper and one ink token in `theme.css`.
 
 ## Motion
 

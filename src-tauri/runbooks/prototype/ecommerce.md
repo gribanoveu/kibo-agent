@@ -11,7 +11,7 @@ When: an online shop — a catalogue, a product page or a basket where someone p
 
 ## Type and tokens
 
-- Editorial calm or loud retail are both fine — settle one direction and carry it across catalogue, product and basket. A serif display such as `font-playfair-display` or `font-fraunces` for a shop with a story, `font-unbounded` or `font-bricolage-grotesque` for a loud drop, `font-manrope`, `font-onest` or `font-rubik` for a plain catalogue — `font-fraunces` and `font-bricolage-grotesque` are Latin only, so for Russian copy pick the others. Declare the two faces once as `--font-display` and `--font-body` in `theme.css`.
+- Editorial calm or loud retail are both fine — settle one direction and carry it across catalogue, product and basket. A serif display such as `font-playfair-display` or `font-fraunces` for a shop with a story, `font-unbounded` or `font-bricolage-grotesque` for a loud drop, `font-manrope`, `font-onest` or `font-rubik` for a plain catalogue — or the pair your direction names — `font-fraunces` and `font-bricolage-grotesque` are Latin only, so for Russian copy pick the others. Declare the two faces once as `--font-display` and `--font-body` in `theme.css`.
 - One accent for price emphasis and the buy button; sale and low-stock marks are words with a quiet tint, never neon badges. Currency symbol, thousands separators and stock numbers are real and the same on every screen.
 - Product tiles are not cards by default: picture, name, price and space, a hairline on hover. A card earns its edge only when the whole tile is the link. Prices line up right-aligned in `font-jetbrains-mono` where columns of numbers meet.
 
