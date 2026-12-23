@@ -58,6 +58,14 @@ const PROTOTYPE: &[BuiltIn] = &[
     BuiltIn { name: "onboarding", family: Some(Family::Genre), text: include_str!("../../runbooks/prototype/onboarding.md") },
     BuiltIn { name: "pitch-deck", family: Some(Family::Genre), text: include_str!("../../runbooks/prototype/pitch-deck.md") },
     BuiltIn { name: "report-deck", family: Some(Family::Genre), text: include_str!("../../runbooks/prototype/report-deck.md") },
+    BuiltIn { name: "editorial", family: Some(Family::Direction), text: include_str!("../../runbooks/prototype/editorial.md") },
+    BuiltIn { name: "brutalist", family: Some(Family::Direction), text: include_str!("../../runbooks/prototype/brutalist.md") },
+    BuiltIn { name: "luxury", family: Some(Family::Direction), text: include_str!("../../runbooks/prototype/luxury.md") },
+    BuiltIn { name: "playful", family: Some(Family::Direction), text: include_str!("../../runbooks/prototype/playful.md") },
+    BuiltIn { name: "industrial", family: Some(Family::Direction), text: include_str!("../../runbooks/prototype/industrial.md") },
+    BuiltIn { name: "retro-futuristic", family: Some(Family::Direction), text: include_str!("../../runbooks/prototype/retro-futuristic.md") },
+    BuiltIn { name: "minimal", family: Some(Family::Direction), text: include_str!("../../runbooks/prototype/minimal.md") },
+    BuiltIn { name: "maximalist", family: Some(Family::Direction), text: include_str!("../../runbooks/prototype/maximalist.md") },
 ];
 
 impl Shelf {
@@ -353,6 +361,45 @@ mod tests {
         assert_eq!(genres, named, "the genre guides and the briefs they answer have drifted apart");
         let cues: std::collections::HashSet<&str> = all.iter().map(|guide| guide.when.as_str()).collect();
         assert_eq!(cues.len(), all.len(), "two guides answer the same cue");
+    }
+
+    /// Every direction the Prototype prompt names has a guide of its own on
+    /// the shelf in the prompt's order, its cue says the word as a word and no
+    /// other guide's does, and the list prints the genres before the directions.
+    #[test]
+    fn every_direction_the_prompt_names_has_a_guide() {
+        // Whether `cue` says `word` as a word — `minimal` is not in `minimalist`.
+        let says = |cue: &str, word: &str| cue.split(|c: char| !(c.is_alphanumeric() || c == '-')).any(|token| token == word);
+        let prompt = crate::domain::chat_role::ChatRole::Prototype.prompt();
+        let listed = prompt
+            .split("the look it takes — ")
+            .nth(1)
+            .and_then(|rest| rest.split('.').next())
+            .expect("the prompt still names the directions after the look it takes")
+            .replace(" or ", ", ");
+        let named: Vec<&str> = listed
+            .split(',')
+            .map(|word| word.trim().trim_start_matches("or ").trim_start_matches("and ").trim())
+            .filter(|word| !word.is_empty())
+            .collect();
+        assert!(!named.is_empty(), "the prompt names no direction after the look it takes");
+        let all = merged(Shelf::Prototype, Vec::new());
+        for word in &named {
+            let guide = all.iter().find(|guide| guide.name == *word).unwrap_or_else(|| panic!("the prompt names {word}, and the shelf has no guide of that direction"));
+            assert_eq!(guide.family, Some(Family::Direction), "{word}");
+            let cue = guide.when.to_lowercase();
+            assert!(says(&cue, word), "{word}: its cue never says {word}: {}", guide.when);
+            let owners: Vec<&str> = all.iter().filter(|g| says(&g.when.to_lowercase(), word)).map(|g| g.name.as_str()).collect();
+            assert_eq!(owners, [*word], "{word}: the word does not pick this guide out of the shelf");
+        }
+        let directions: Vec<&str> = all.iter().filter(|guide| guide.family == Some(Family::Direction)).map(|guide| guide.name.as_str()).collect();
+        assert_eq!(directions, named, "the direction guides and the prompt's list have drifted apart");
+        let families: Vec<Family> = all.iter().filter_map(|guide| guide.family).collect();
+        let first_direction = families.iter().position(|family| *family == Family::Direction).unwrap_or(families.len());
+        assert!(
+            families[..first_direction].iter().all(|family| *family == Family::Genre) && families[first_direction..].iter().all(|family| *family == Family::Direction),
+            "the list prints the genres before the directions: {families:?}"
+        );
     }
 
     /// Every file in a shelf's folder is one the app ships: a file added there
