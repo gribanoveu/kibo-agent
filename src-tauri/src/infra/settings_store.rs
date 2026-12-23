@@ -138,8 +138,8 @@ mod tests {
         }
     }
 
-    /// Two threads changing different settings at once — a turn pinning its
-    /// model while Settings saves a toggle — both land.
+    /// Values saved before the variants settled on `variant-1` and `variant-2`
+    /// still read as the variant they meant.
     #[test]
     fn old_agent_prompt_values_keep_the_selected_variant() {
         for (old, current) in [("b", "variant-1"), ("c3", "variant-2"), ("v3", "variant-2")] {
@@ -148,6 +148,8 @@ mod tests {
         }
     }
 
+    /// Two threads changing different settings at once — a turn pinning its
+    /// model while Settings saves a toggle — both land.
     #[test]
     fn concurrent_updates_keep_every_change() {
         with_app_dir("settings-concurrent", || {

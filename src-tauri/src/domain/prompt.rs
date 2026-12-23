@@ -974,6 +974,10 @@ mod tests {
         assert_eq!(selected[0].content.as_deref(), Some(VARIANT_2_INSTRUCTIONS));
         assert!(VARIANT_2_INSTRUCTIONS.contains("call `todo` directly"));
         assert!(VARIANT_2_INSTRUCTIONS.contains("find `writePlan` via `toolSearch` and invoke it with `callTool`"));
+        // A long chat under this variant meets both markers; the prompt says what they mean.
+        assert!(VARIANT_2_INSTRUCTIONS.contains(crate::domain::result_clearing::STUB_PREFIX), "cleared results are explained");
+        assert!(VARIANT_2_INSTRUCTIONS.contains(crate::domain::compaction::SUMMARY_PREFIX), "the compaction summary is explained");
+        assert!(!VARIANT_2_INSTRUCTIONS.contains("editFile"), "the file wrapper is fileEdit");
         assert_eq!(texts(&selected[1..]), texts(&baseline[2..]));
         assert_eq!(texts(&system_messages(&TurnContext { agent_prompt: AgentPrompt::Variant2, ..analyst })), texts(&other));
         BENCH_PROMPT.set(BenchPrompt::Agent(AgentPrompt::Variant1));
