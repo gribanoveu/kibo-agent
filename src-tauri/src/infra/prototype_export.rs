@@ -63,6 +63,57 @@ fn picture(roots: &Roots, beside: &[String], name: &str) -> Option<String> {
     Some(format!("data:{};base64,{}", prototype_protocol::mime(&file), base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
+/// The bundled `@font-face` rules a page names, their files embedded as
+/// `data:` URLs: a saved file loads nothing from beside it, and a family the
+/// page never mentions stays out of it. `used` is the page's own text — its
+/// modules and `theme.css` — searched for the family by name
+/// (`"Playfair Display"`) or as its token (`font-playfair-display`).
+pub(super) fn fonts(roots: &Roots, used: &str) -> String {
+    let css = prototype_protocol::fonts_css(roots);
+    let hay = used.to_lowercase().replace('_', " ");
+    let mut out = String::with_capacity(css.len());
+    let mut rest = css.as_str();
+    while let Some(at) = rest.find("@font-face") {
+        out.push_str(&rest[..at]);
+        let Some(end) = rest[at..].find('}') else { out.push_str(&rest[at..]); return out };
+        let (block, tail) = rest[at..].split_at(end + 1);
+        let family = block
+            .split("font-family:")
+            .nth(1)
+            .and_then(|value| value.split('"').nth(1))
+            .unwrap_or_default()
+            .to_lowercase();
+        let token = format!("font-{}", family.replace(' ', "-"));
+        if !family.is_empty() && (hay.contains(&family) || hay.contains(&token)) {
+            out.push_str(&embed_font(roots, block));
+        }
+        rest = tail;
+    }
+    out.push_str(rest);
+    out
+}
+
+fn embed_font(roots: &Roots, block: &str) -> String {
+    let mut out = String::with_capacity(block.len());
+    let mut rest = block;
+    while let Some(at) = rest.find("/lib/fonts/") {
+        out.push_str(&rest[..at]);
+        let end = rest[at..].find(')').map_or(rest.len(), |n| at + n);
+        let name = &rest[at + "/lib/fonts/".len()..end];
+        match prototype_protocol::resolve(roots, &format!("/lib/fonts/{name}")).and_then(|file| fs::read(&file).ok()) {
+            Some(bytes) => out.push_str(&format!(
+                "data:{};base64,{}",
+                prototype_protocol::mime(Path::new(name)),
+                base64::engine::general_purpose::STANDARD.encode(bytes)
+            )),
+            None => out.push_str(&rest[at..end]),
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The page with every quoted `/lib/<name>` it names in place, and the CSP.
 fn inline(page: &str, lib: impl Fn(&str) -> Option<Vec<u8>>) -> String {
     let mut out = String::with_capacity(page.len());
@@ -190,6 +241,9 @@ mod tests {
         fs::write(libs.join("react.js"), "import { R } from \"./react-all.js\";\nexport default R;").unwrap();
         fs::write(libs.join("react-all.js"), "export const R = 'react';").unwrap();
         fs::write(libs.join("lucide-react.js"), "import \"react\";").unwrap();
+        fs::write(libs.join("motion.js"), "import \"react\";").unwrap();
+        fs::write(libs.join("chart.js"), "/* chart */").unwrap();
+        fs::write(libs.join("react-chartjs-2.js"), "import \"chart.js\";").unwrap();
         fs::write(libs.join("tailwind.js"), "/* tailwind */").unwrap();
         fs::write(libs.join("babel.min.js"), "/* babel */").unwrap();
         fs::write(base.join("secret.txt"), "key").unwrap();
@@ -348,6 +402,31 @@ mod tests {
         assert_eq!(doc.matches("data:image/png;base64,UE5H").count(), 2);
     }
 
+    /// A saved canvas carries the bundled fonts the page names as `data:`
+    /// URLs — nothing beside the file — and leaves the others out.
+    #[test]
+    fn a_saved_canvas_embeds_only_the_fonts_the_page_names() {
+        let (roots, base, files) = canvas_fixture("canvas-export-fonts", None);
+        let libs = roots.libs.as_ref().unwrap();
+        fs::create_dir_all(libs.join("fonts")).unwrap();
+        fs::write(libs.join("fonts/unbounded-latin-wght-normal.woff2"), b"FONT").unwrap();
+        fs::write(libs.join("fonts/caveat-latin-wght-normal.woff2"), b"CAVEAT").unwrap();
+        fs::write(
+            libs.join("fonts.css"),
+            "@font-face {\n  font-family: \"Unbounded\";\n  src: url(/lib/fonts/unbounded-latin-wght-normal.woff2);\n}\n\
+             @font-face {\n  font-family: \"Caveat\";\n  src: url(/lib/fonts/caveat-latin-wght-normal.woff2);\n}\n\
+             @theme {\n  --font-unbounded: \"Unbounded\", sans-serif;\n}\n",
+        )
+        .unwrap();
+        fs::write(files.join("frames/cart.jsx"), r#"export default () => <div data-goto="home" className="font-unbounded">CART</div>"#).unwrap();
+        let out = exported(&roots, &base, None, "canvas.json").unwrap();
+        let font = base64::engine::general_purpose::STANDARD.encode(b"FONT");
+        let unused = base64::engine::general_purpose::STANDARD.encode(b"CAVEAT");
+        assert!(out.contains(&format!("data:font/woff2;base64,{font}")), "the named family travels in the file");
+        assert!(!out.contains(&unused) && !out.contains("Caveat"), "a family the page never names stays out");
+        assert!(!out.contains("/lib/fonts/"), "no font points back into the app");
+    }
+
     /// Requires the bundled libraries and a local Chromium executable.
     #[test]
     #[ignore = "set KIBO_CHROMIUM to the browser executable"]
@@ -402,13 +481,18 @@ mod tests {
         assert_eq!(page.matches("</script>").count(), 4);
         let map = import_map(page);
         let imports = &map["imports"];
-        assert_eq!(imports.as_object().unwrap().len(), 9);
+        assert_eq!(imports.as_object().unwrap().len(), 13);
         let code = |name: &str| decoded(imports[name].as_str().unwrap());
         for key in ["react", "react/jsx-runtime", "react-dom/client"] {
             assert!(code(key).contains("kibo-react-all"));
         }
         assert!(code("kibo-react-all").contains("export const R"));
         assert!(code("lucide-react").contains("react"));
+        assert!(code("motion/react-sync").contains("react"));
+        // React's chart wrapper imports the chart library by bare name, and the
+        // two specifiers reach it by one data URL — one module in the file.
+        assert!(code("react-chartjs-2").contains("chart.js"));
+        assert_eq!(imports["chart.js"], imports["chart.js/auto"]);
         assert!(page.contains(&data_url(b"/* tailwind */")));
         let home = code("kibo/frames/home.jsx");
         assert!(home.contains("from \"kibo/components/Menu.jsx\"") && home.contains("../components/Menu.jsx"));

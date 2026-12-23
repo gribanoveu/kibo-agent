@@ -58,6 +58,39 @@ pub fn libs_dir(resource_dir: Option<&Path>) -> Option<PathBuf> {
 
 const LIBS: &str = "prototype-libs";
 
+/// What a frame's import map resolves: the bare specifiers
+/// [`crate::domain::prototype::canvas::PROVIDED`] lets a page import, and the
+/// file each one is. Two specifiers over one library name the same file, so
+/// the browser instantiates it once.
+pub const IMPORT_MAP: &[(&str, &str)] = &[
+    ("react", "/lib/react.js"),
+    ("react-dom/client", "/lib/react-dom-client.js"),
+    ("react/jsx-runtime", "/lib/react-jsx-runtime.js"),
+    ("lucide-react", "/lib/lucide-react.js"),
+    ("motion/react-sync", "/lib/motion.js"),
+    ("chart.js", "/lib/chart.js"),
+    ("chart.js/auto", "/lib/chart.js"),
+    ("react-chartjs-2", "/lib/react-chartjs-2.js"),
+];
+
+/// The map as the page carries it.
+fn import_map() -> String {
+    let imports: std::collections::BTreeMap<&str, &str> = IMPORT_MAP.iter().copied().collect();
+    serde_json::json!({ "imports": imports }).to_string()
+}
+
+/// The bundled font faces and their `--font-*` tokens, as
+/// `scripts/build-prototype-libs.ts` writes them: a frame puts them in front of
+/// the page's own `theme.css`, so `font-unbounded` and the rest work in every
+/// frame while the page still overrides any token it sets itself.
+pub(crate) fn fonts_css(roots: &Roots) -> String {
+    roots
+        .libs
+        .as_ref()
+        .and_then(|libs| fs::read_to_string(libs.join("fonts.css")).ok())
+        .unwrap_or_default()
+}
+
 /// The response to a request for `path`, the URI's path as it came.
 pub fn respond(roots: &Roots, path: &str) -> Response<Vec<u8>> {
     segments(path)
@@ -73,7 +106,7 @@ fn serve(roots: &Roots, parts: &[String]) -> Option<Response<Vec<u8>>> {
     if chat {
         if let [name] = relative {
             if let Some(id) = name.strip_prefix(".kibo-frame-").filter(|id| !id.contains('.')) {
-                return frame_page(&root, id);
+                return frame_page(&root, id, &fonts_css(roots));
             }
             if let Some(id) = name.strip_prefix(".kibo-error-").filter(|id| !id.contains('.')) {
                 let (_, module) = frame_module(&root, id)?;
@@ -148,23 +181,23 @@ pub(super) fn safe_insets(kind: Kind) -> (usize, usize) {
     if kind == Kind::Mobile { (47, 34) } else { (0, 0) }
 }
 
-fn frame_page(root: &Path, id: &str) -> Option<Response<Vec<u8>>> {
+fn frame_page(root: &Path, id: &str, fonts: &str) -> Option<Response<Vec<u8>>> {
     let (kind, module) = frame_module(root, id)?;
     let theme = inside(root, &["theme.css".into()])
         .and_then(|file| fs::read_to_string(file).ok())
         .unwrap_or_default();
+    // The bundled faces first; the page's own theme comes after and overrides.
+    let theme = format!("{fonts}{theme}");
     // CSS is data, even when it contains a closing style or script tag.
     let theme = serde_json::Value::from(theme).to_string().replace('<', "\\u003c");
     let (top, bottom) = safe_insets(kind);
     let deck = kind == Kind::Deck;
     let events = include_str!("prototype_frame.js");
+    let importmap = import_map();
     let page = format!(r#"<!doctype html><html><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<script type="importmap">{{"imports":{{
-  "react":"/lib/react.js","react-dom/client":"/lib/react-dom-client.js",
-  "react/jsx-runtime":"/lib/react-jsx-runtime.js","lucide-react":"/lib/lucide-react.js"
-}}}}</script>
+<script type="importmap">{importmap}</script>
 <style>:root{{--safe-top:{top}px;--safe-bottom:{bottom}px}}html{{overscroll-behavior:contain}}html,body,#root{{height:100%;margin:0}}</style>
 <style id="theme" type="text/tailwindcss"></style>
 <script>document.getElementById("theme").textContent={theme};</script>
@@ -550,6 +583,9 @@ mod tests {
             assert_eq!(map["imports"]["react/jsx-runtime"], "/lib/react-jsx-runtime.js");
             assert_eq!(map["imports"]["react-dom/client"], "/lib/react-dom-client.js");
             assert_eq!(map["imports"]["lucide-react"], "/lib/lucide-react.js");
+            assert_eq!(map["imports"]["motion/react-sync"], "/lib/motion.js");
+            assert_eq!(map["imports"]["react-chartjs-2"], "/lib/react-chartjs-2.js");
+            assert_eq!(map["imports"]["chart.js"], map["imports"]["chart.js/auto"]);
             assert_eq!(map["imports"]["react"], "/lib/react.js");
             assert_eq!(at(&format!(".kibo-frame-{other}")).status(), 404);
 
@@ -587,6 +623,51 @@ mod tests {
         assert_eq!(at("home").status(), 404);
         fs::write(files.join("canvas.json"), "{").unwrap();
         assert_eq!(at("other").status(), 404);
+    }
+
+    /// What a frame accepts as an import is what its import map resolves,
+    /// bar the two specifiers the shell's own module imports: a specifier in
+    /// one list only is a page that fails at present or at load.
+    #[test]
+    fn the_specifiers_a_frame_accepts_are_the_ones_its_import_map_resolves() {
+        let provided = crate::domain::prototype::canvas::PROVIDED;
+        let mapped: Vec<&str> = IMPORT_MAP.iter().map(|(specifier, _)| *specifier).collect();
+        for specifier in provided {
+            assert!(mapped.contains(specifier), "{specifier} is accepted but never mapped");
+        }
+        for specifier in &mapped {
+            if matches!(*specifier, "react-dom/client" | "react/jsx-runtime") {
+                continue;
+            }
+            assert!(provided.contains(specifier), "{specifier} is mapped but no page may import it");
+        }
+        for (specifier, path) in IMPORT_MAP {
+            assert!(path.starts_with("/lib/") && !path.contains(".."), "{specifier} → {path}");
+        }
+    }
+
+    /// The bundled faces and their tokens ride in front of the frame's own
+    /// theme, so `font-*` utilities work and a page's theme still overrides.
+    #[test]
+    fn a_frame_puts_the_bundled_fonts_before_the_pages_own_theme() {
+        let (roots, base) = roots("frame-fonts");
+        let libs = base.join("libs");
+        fs::create_dir_all(libs.join("fonts")).unwrap();
+        fs::write(libs.join("fonts/unbounded-latin-wght-normal.woff2"), b"FONT").unwrap();
+        fs::write(
+            libs.join("fonts.css"),
+            "@font-face {\n  font-family: \"Unbounded\";\n}\n@theme {\n  --font-unbounded: \"Unbounded\", sans-serif;\n}\n",
+        )
+        .unwrap();
+        let files = base.join("prototypes").join(ID).join("files");
+        canvas(&files, "web", "home");
+        fs::write(files.join("theme.css"), "@theme { --font-unbounded: \"Rubik\", sans-serif; }").unwrap();
+        let shell = body(&respond(&roots, &format!("/{ID}/files/.kibo-frame-home"))).to_string();
+        let bundled = shell.find("--font-unbounded: \\\"Unbounded\\\"").expect("the bundled faces");
+        let own = shell.find("--font-unbounded: \\\"Rubik\\\"").expect("the page's own theme");
+        assert!(bundled < own, "the page's theme comes after the bundled fonts");
+        let font = respond(&roots, "/lib/fonts/unbounded-latin-wght-normal.woff2");
+        assert_eq!((font.status().as_u16(), font.headers()["Content-Type"].to_str().unwrap()), (200, "font/woff2"));
     }
 
     #[test]

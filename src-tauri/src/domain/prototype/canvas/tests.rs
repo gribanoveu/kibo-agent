@@ -89,8 +89,8 @@ fn shared_links_are_transitive_deduplicated_and_cycle_safe() {
         ("frames/a.jsx".into(), module(&["../components/menu.jsx"], &["c", "b"])),
         ("frames/b.jsx".into(), module(&["../components/menu.jsx"], &[])),
         ("frames/c.jsx".into(), Module::default()),
-        ("components/menu.jsx".into(), module(&["./items.jsx", "react"], &[])),
-        ("components/items.jsx".into(), module(&["./menu.jsx", "lucide-react", "core-ds"], &["c"])),
+        ("components/menu.jsx".into(), module(&["./items.jsx", "react", "motion/react-sync"], &[])),
+        ("components/items.jsx".into(), module(&["./menu.jsx", "lucide-react", "chart.js", "react-chartjs-2", "core-ds"], &["c"])),
     ]);
     let edges = canvas.links(&modules, Some("core-ds")).edges.unwrap();
     let pairs: Vec<_> = edges.iter().map(|e| (e.from.as_str(), e.to.as_str())).collect();

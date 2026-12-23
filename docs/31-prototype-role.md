@@ -120,6 +120,29 @@ API-тестировщик (`28-api-tester-role.md`): **промпт роли + 
 `package.json` — то есть и перед `tauri dev`, и перед `tauri build`; в репозитории от
 папки только `.gitkeep`: ресурс бандла должен существовать уже для `cargo check`.
 
+Кроме React, Tailwind и lucide-react в бандле есть Motion for React в варианте
+`motion/react-sync`: `motion/react` догружает layout и drag кодом позже, а сборка
+прототипа — один файл, которому грузить нечего, и `react-sync` кладёт всё сразу
+(254 КБ, 90 КБ gzip; `react` и `react/jsx-runtime` снаружи, как у lucide-react).
+Импорт — `motion/react-sync`, он же в import map фрейма и в экспорте.
+
+Графики — `chart.js` (217 КБ, 74 КБ gzip) и `react-chartjs-2` (2 КБ) поверх него:
+библиотека берётся входом `chart.js/auto`, где всё уже зарегистрировано, а обёртка
+импортирует `chart.js` по bare-имени — оба спецификатора ведут на один файл, так что
+копия библиотеки одна (в экспорте им — один и тот же `data:`-URL). Два входа
+`chart.js` и `chart.js/auto` есть и в `prototype_protocol::IMPORT_MAP` — одной
+таблице, из которой строится import map фрейма и берёт файлы экспорт; с доменным
+`canvas::PROVIDED` её сверяет тест.
+
+Там же десять шрифтовых семейств (Playfair Display, Fraunces, Manrope, Onest, Bricolage
+Grotesque, Unbounded, Rubik, Oswald, JetBrains Mono, Caveat) из `@fontsource-variable/*`
+(devDependencies): по одному вариативному woff2 на подмножество — латиница и кириллица,
+35 файлов, около 1 МБ — и `fonts.css` с `@font-face` и токенами `--font-<slug>`.
+Оболочка фрейма ставит его перед `theme.css` страницы (`prototype_protocol::fonts_css`),
+поэтому `font-<slug>` работает в каждом фрейме, а свой токен страница переопределяет;
+экспорт (`prototype_export::fonts`) вшивает `data:`-URL только тех семейств, что названы в
+модулях и теме, — остальные в файл не попадают.
+
 CSP страницы превью (заголовок ответа протокола, решение 4):
 `default-src artifact: http://artifact.localhost 'unsafe-inline' data: blob:; connect-src 'none'`.
 `'unsafe-eval'` нет: ни Babel (JSX собирается во встроенный модуль), ни Tailwind

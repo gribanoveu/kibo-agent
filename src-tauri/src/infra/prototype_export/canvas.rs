@@ -4,7 +4,7 @@ use super::{
     data_url, picture, prototype_protocol, unshimmed, with_assets, PrototypeError, Roots, CSP,
     REACT_ALL_NAME,
 };
-use crate::domain::prototype::canvas::{relative_module, Canvas, Kind, Source};
+use crate::domain::prototype::canvas::{relative_module, Canvas, Kind, Source, PROVIDED};
 use crate::infra::{
     jsx_modules::{prepare, Target},
     prototype_store,
@@ -57,18 +57,22 @@ pub(super) fn render(
     let embed = |text: &str| with_assets(text, |name| picture(roots, base, name));
     let mut imports = BTreeMap::new();
     let mut pending = entries.clone();
+    // What the page says, for the bundled families it names: a family the
+    // page never mentions stays out of the file.
+    let mut sources = String::new();
     while let Some(path) = pending.pop_first() {
         let key = format!("kibo/{path}");
         if imports.contains_key(&key) {
             continue;
         }
         let source = read(&path)?;
+        sources.push_str(&source);
         let module = prepare(&path, &source, Target::Export).map_err(invalid)?;
         if entries.contains(&path) && !module.has_default {
             return Err(invalid(format!("{path}: missing default export")));
         }
         for import in &module.links.imports {
-            if !matches!(import.as_str(), "react" | "lucide-react") {
+            if !PROVIDED.contains(&import.as_str()) {
                 pending.insert(
                     relative_module(&path, import)
                         .ok_or_else(|| invalid(format!("{path}: invalid import {import}")))?,
@@ -95,15 +99,22 @@ pub(super) fn render(
             .ok_or_else(|| PrototypeError::NoPage(url))?;
         Ok::<_, PrototypeError>(data_url(&unshimmed(bytes).0))
     };
-    for (name, file) in [
-        ("react", "react.js"),
-        ("react-dom/client", "react-dom-client.js"),
-        ("react/jsx-runtime", "react-jsx-runtime.js"),
-        ("lucide-react", "lucide-react.js"),
-        (REACT_ALL_NAME, "react-all.js"),
-    ] {
-        imports.insert(name.into(), lib(file)?);
+    // One data URL per file: two specifiers over one library are one module
+    // to the browser, as they are in the preview's import map.
+    let mut embedded: BTreeMap<&str, String> = BTreeMap::new();
+    for (specifier, path) in prototype_protocol::IMPORT_MAP {
+        let file = path.trim_start_matches("/lib/");
+        let url = match embedded.get(file) {
+            Some(url) => url.clone(),
+            None => {
+                let url = lib(file)?;
+                embedded.insert(file, url.clone());
+                url
+            }
+        };
+        imports.insert((*specifier).to_string(), url);
     }
+    imports.insert(REACT_ALL_NAME.into(), lib("react-all.js")?);
     let tailwind = lib("tailwind.js")?;
     let map = json!({"imports":imports})
         .to_string()
@@ -115,6 +126,8 @@ pub(super) fn render(
         })?,
         None => String::new(),
     };
+    sources.push_str(&theme);
+    let theme = format!("{}{theme}", super::fonts(roots, &sources));
     let theme = json!(embed(&theme)).to_string().replace('<', "\\u003c");
     let (top, bottom) = prototype_protocol::safe_insets(canvas.kind);
     let deck = canvas.kind == Kind::Deck;

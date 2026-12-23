@@ -2,7 +2,15 @@
 
 ## Unreleased
 
+- 2026-12-23 Prototype pages can draw charts with Chart.js — `Line`, `Bar`, `Pie`, `Doughnut`, `Radar`, `Scatter` from `react-chartjs-2` over a bundled `chart.js` already registered, no setup line; a chart's colours and gridlines come from the page's own tokens.
+
+- 2026-12-23 Prototype pages can animate with Motion for React — imported from `motion/react-sync`, so `AnimatePresence`, `layout`/`layoutId`, `drag`, springs and scroll effects work in every frame and travel into "Save as"; CSS remains the way for entrances and hovers.
+
+- 2026-12-23 Prototype pages pick from ten bundled fonts — Playfair Display, Fraunces, Manrope, Onest, Bricolage Grotesque, Unbounded, Rubik, Oswald, JetBrains Mono and Caveat — each a `font-<name>` utility in every frame, cyrillic included for eight of them; "Save as" carries only the families the page names.
+
 - 2026-12-23 A certificate fetched from a server says only that the connection is not trusted yet and whether this is the server's root; the Self-signed badge sits under the issuer instead of beside the name.
+
+- 2026-12-23 Prototype pages, screens and slides come out designed rather than templated: a direction picked before code, ten bundled fonts with system stacks behind them that give each project its own voice, one accent, cardless layouts by default, accessible contrast and states, and CSS motion that respects reduced-motion.
 
 - 2026-12-23 A new chat starts with the approval mode Auto; a chat left in Ask keeps it.
 
