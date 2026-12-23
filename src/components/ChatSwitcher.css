@@ -51,7 +51,7 @@
   flex: 0 0 164px;
   min-width: 0;
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--bg-hover) 70%, transparent);
+  background: color-mix(in srgb, var(--bg-hover) 40%, transparent);
 }
 .chat-tab:hover {
   background: var(--bg-hover);
