@@ -124,6 +124,7 @@ mod tests {
             debug_logging: false,
             context_limit: None,
             reply_language: None,
+            agent_prompt: Default::default(),
             notes_language: None,
             limits: Default::default(),
         };

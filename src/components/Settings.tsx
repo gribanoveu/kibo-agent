@@ -10,7 +10,7 @@ import { UsagePane } from "./UsageHeatmap";
 import { DataPolicy } from "./DataPolicy";
 import { ItemList } from "./ItemList";
 import type { RememberScope } from "../lib/chat";
-import { DEFAULT_TURN_LIMITS, type ReplyLanguage, type TurnLimits, type UiLanguage } from "../lib/settings";
+import { AGENT_PROMPTS, type AgentPrompt, DEFAULT_TURN_LIMITS, type ReplyLanguage, type TurnLimits, type UiLanguage } from "../lib/settings";
 import type { SkillSourceItem, SkillsView } from "../lib/skills";
 import type { PanelItem } from "../types";
 import { MODES, sideOf, THEME_LABELS, themesOf, type Mode, type Theme, type ThemeChoice } from "../hooks/useTheme";
@@ -23,6 +23,11 @@ import "./Segmented.css";
 // The settings dialog: one subject per section, picked on the left, so the
 // provider form is not scrolled past to reach the theme. Its texts are keys
 // (`docs/65-interface-language.md`, LC-5): the words are in the catalogs.
+
+const PROMPT_LABELS: Record<AgentPrompt, MessageKey> = {
+  "variant-1": "ui.settings.agent.prompt.variant-1",
+  "variant-2": "ui.settings.agent.prompt.variant-2",
+};
 
 const SECTIONS = [
   { id: "models", label: "ui.settings.section.models", icon: Bot },
@@ -115,6 +120,7 @@ type Props = {
   /** What the model writes its replies in. */
   replyLanguage: ReplyLanguage;
   onReplyLanguage: (language: ReplyLanguage) => void;
+  onAgentPrompt: (prompt: AgentPrompt) => void;
   /** What the app writes its own texts in. */
   uiLanguage: UiLanguage;
   onUiLanguage: (language: UiLanguage) => void;
@@ -158,6 +164,7 @@ export function Settings({
   onDebugLogging,
   replyLanguage,
   onReplyLanguage,
+  onAgentPrompt,
   uiLanguage,
   onUiLanguage,
   turnLimits,
@@ -175,6 +182,7 @@ export function Settings({
   onOpenLog,
   policy,
 }: Props) {
+  const agentPrompt = provider.settings?.agentPrompt ?? "variant-1";
   const [section, setSection] = useState<SettingsSection>(opening);
   // Subscribed so the language changing under the dialog redraws it as it is:
   // the section picked and every draft field stay where they were.
@@ -198,6 +206,9 @@ export function Settings({
       </nav>
 
       <div className="settings-pane">
+        {/* Shown whichever section is open: an error from saving a setting
+            belongs where the user is looking, not in the section that raised it. */}
+        {provider.error && <p className="modal-note settings-error" role="alert">{provider.error}</p>}
         {section === "models" && (
           <>
             <h3 className="settings-title">{t("ui.settings.title.models")}</h3>
@@ -257,6 +268,27 @@ export function Settings({
         {section === "agent" && (
           <>
             <h3 className="settings-title">{t("ui.settings.title.agent")}</h3>
+            <div className="modal-field">
+              <label>{t("ui.settings.agent.prompt")}</label>
+              <div className="segmented" role="radiogroup" aria-label={t("ui.settings.agent.prompt")} aria-describedby="agent-prompt-hint">
+                {AGENT_PROMPTS.map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={agentPrompt === value}
+                    className={`segment${agentPrompt === value ? " active" : ""}`}
+                    disabled={!provider.settings || provider.busy}
+                    onClick={() => { if (agentPrompt !== value) onAgentPrompt(value); }}
+                  >
+                    {t(PROMPT_LABELS[value])}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <p className="modal-note settings-hint" id="agent-prompt-hint">
+              {t("ui.settings.agent.prompt.scope")}
+            </p>
             {/* Keyed on the saved values, so a save or a reset redraws the fields from them. */}
             <TurnLimitsFields key={`${turnLimits.rounds}/${turnLimits.budget}/${turnLimits.parallel}`} limits={turnLimits} onSave={onTurnLimits} />
             <ShellSettings />

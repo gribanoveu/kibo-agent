@@ -88,6 +88,7 @@ mod tests {
                 }],
                 debug_logging: true,
                 reply_language: crate::domain::settings::ReplyLanguage::Russian,
+                agent_prompt: crate::domain::settings::AgentPrompt::Variant2,
                 turn_limits: crate::domain::settings::TurnLimits { rounds: 120, budget: 600, parallel: 4 },
             },
             skills: crate::domain::settings::OptOut { disabled: vec!["release".to_string()] },
@@ -134,6 +135,16 @@ mod tests {
             catalog_sources: vec!["https://cat.example/".to_string()],
             web_search_agent: Some(crate::domain::settings::WebSearchBackend::Tavily),
             ui_language: crate::domain::settings::UiLanguage::Russian,
+        }
+    }
+
+    /// Values saved before the variants settled on `variant-1` and `variant-2`
+    /// still read as the variant they meant.
+    #[test]
+    fn old_agent_prompt_values_keep_the_selected_variant() {
+        for (old, current) in [("b", "variant-1"), ("c3", "variant-2"), ("v3", "variant-2")] {
+            let llm: LlmSettings = serde_json::from_value(serde_json::json!({ "agentPrompt": old })).unwrap();
+            assert_eq!(serde_json::to_value(llm).unwrap()["agentPrompt"], current);
         }
     }
 

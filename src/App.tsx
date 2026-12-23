@@ -234,6 +234,7 @@ export default function App() {
   // Queued messages that will not be sent after all go back to the box.
   const agent = useAgentTurn({
     choice: llm.models.current,
+    agentPrompt: llm.settings?.agentPrompt,
     providerModels,
     folder: workspace.path,
     onSaved: history.refresh,
@@ -997,6 +998,7 @@ export default function App() {
         onDebugLogging={llm.debugLogging}
         replyLanguage={llm.settings?.replyLanguage ?? "auto"}
         onReplyLanguage={llm.replyLanguage}
+        onAgentPrompt={llm.agentPrompt}
         uiLanguage={uiLanguage.picked ?? "auto"}
         onUiLanguage={uiLanguage.choose}
         turnLimits={llm.settings?.turnLimits ?? DEFAULT_TURN_LIMITS}

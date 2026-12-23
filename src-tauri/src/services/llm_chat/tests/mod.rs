@@ -236,8 +236,11 @@ struct Harness {
     parallel: Vec<String>,
     parallel_calls: Arc<Mutex<usize>>,
     /// Completed rounds the turn counted — the harness's own ledger, not
-    /// the process-global metrics store every other test would read.
-    rounds: Arc<Mutex<u32>>,
+    /// the process-global metrics store every other test would read. Each
+    /// entry is the prompt variant the round was counted for: `Some` for an
+    /// Agent turn's own round, `None` for a mode whose prompt is not the
+    /// Agent's.
+    rounds: Arc<Mutex<Vec<Option<crate::domain::settings::AgentPrompt>>>>,
     /// Where `explore` with `background` leaves its helper; `None` refuses it.
     background: Option<Arc<BackgroundHelpers>>,
 }
@@ -257,6 +260,7 @@ fn harness(label: &str, steps: Vec<Step>) -> Harness {
             debug_logging: false,
             context_limit: None,
             reply_language: None,
+            agent_prompt: Default::default(),
             notes_language: None,
             limits: Default::default(),
         },
@@ -301,7 +305,7 @@ fn harness(label: &str, steps: Vec<Step>) -> Harness {
         pull_requests: None,
         parallel: Vec::new(),
         parallel_calls: Arc::new(Mutex::new(0)),
-        rounds: Arc::new(Mutex::new(0)),
+        rounds: Arc::new(Mutex::new(Vec::new())),
         background: None,
     }
 }
@@ -340,7 +344,7 @@ impl Harness {
         let logged = self.logged.clone();
         let log_call = move |entry: ToolCallLogEntry| logged.lock().unwrap().push(entry);
         let rounds = self.rounds.clone();
-        let count_round = move || *rounds.lock().unwrap() += 1;
+        let count_round = move |prompt: Option<crate::domain::settings::AgentPrompt>, _usage: Option<&ChatUsage>| rounds.lock().unwrap().push(prompt);
         let parallel = || {
             *self.parallel_calls.lock().unwrap() += 1;
             self.parallel.clone()

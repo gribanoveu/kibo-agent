@@ -27,7 +27,7 @@
 //! - `AGENT_BENCH_TRUSTED_CERT` — path to a PEM file, for a gateway with its
 //!   own certificate or a proxy with its own CA; replaces the trust store, as
 //!   the provider setting does.
-//! - `AGENT_BENCH_PROMPT` — `default`, `progress-only`, `original-minimal` or `agent-quality` (integrated tools).
+//! - `AGENT_BENCH_PROMPT` — `default`, `progress-only`, `variant-1`, `variant-2` or `agent-quality` (integrated tools).
 //! - `AGENT_BENCH_DESCRIPTIONS` — `default` or `compact` for alternative tool descriptions.
 //! - `AGENT_BENCH_TOOLS` — `integrated` for the app, `default` for the legacy control, or `five`, `hybrid`, `combined`, `focused`.
 //! - `AGENT_BENCH_REWIND=1` — also check file rewind in a disposable copy.
@@ -81,7 +81,7 @@ use crate::domain::conversation_mode::{BENCH_TOOLS, ToolProfile, ConversationMod
 use crate::domain::hooks::Hooks;
 use crate::domain::llm::LlmMessage;
 use crate::domain::result_clearing::STUB_PREFIX;
-use crate::domain::settings::{DEFAULT_CONTEXT_LIMIT, ProviderConfig, ProviderKind};
+use crate::domain::settings::{AgentPrompt, DEFAULT_CONTEXT_LIMIT, ProviderConfig, ProviderKind};
 use crate::domain::tool_call_log::{CallStatus, ToolCallLogEntry};
 use crate::domain::tools::{ApprovalPolicy, CodeSearchFn, ToolScope};
 use crate::domain::turn::{ChatEventPayload, ChatEventSink, ChatStreamOutcome, ChatTurnEvent};
@@ -149,6 +149,7 @@ pub(super) fn session() -> LlmSession {
         debug_logging: false,
         context_limit: Some(context_limit),
         reply_language: None,
+        agent_prompt: AgentPrompt::default(),
         notes_language: None,
         limits: Default::default(),
     }
@@ -326,7 +327,9 @@ impl Run {
             "promptVariant": match crate::domain::prompt::BENCH_PROMPT.get() {
                 crate::domain::prompt::BenchPrompt::ProgressOnly => "progress-only",
                 crate::domain::prompt::BenchPrompt::AgentQuality => "agent-quality",
-                _ if ToolProfile::integrated() => "original-minimal",
+                crate::domain::prompt::BenchPrompt::Agent(AgentPrompt::Variant2) => "variant-2",
+                crate::domain::prompt::BenchPrompt::Agent(AgentPrompt::Variant1) => "variant-1",
+                _ if ToolProfile::integrated() => "variant-1",
                 _ => "default",
             },
             "passed": self.passed,
@@ -559,7 +562,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         frozen: None,
         log_call: Arc::new(log_call),
         // The bench counts its rounds from the events, not the metrics store.
-        count_round: Arc::new(|| {}),
+        count_round: Arc::new(|_, _| {}),
         plan: None,
         worktree_of: None,
         chat_head: None,
@@ -895,9 +898,13 @@ fn run_bench() {
     BENCH_PROMPT.set(match var("AGENT_BENCH_PROMPT").as_deref() {
         None | Some("default") => BenchPrompt::Default,
         Some("progress-only") => BenchPrompt::ProgressOnly,
-        Some("original-minimal") => {
-            assert!(ToolProfile::integrated(), "original-minimal requires AGENT_BENCH_TOOLS=integrated");
-            BenchPrompt::Default
+        Some("variant-1" | "original-minimal") => {
+            assert!(ToolProfile::integrated(), "variant-1 requires AGENT_BENCH_TOOLS=integrated");
+            BenchPrompt::Agent(AgentPrompt::Variant1)
+        }
+        Some("variant-2") => {
+            assert!(ToolProfile::integrated(), "variant-2 requires AGENT_BENCH_TOOLS=integrated");
+            BenchPrompt::Agent(AgentPrompt::Variant2)
         }
         Some("agent-quality") => {
             assert!(ToolProfile::integrated(), "agent-quality requires AGENT_BENCH_TOOLS=integrated");

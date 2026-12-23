@@ -184,7 +184,9 @@ pub fn run_in_folder(
     // the turn itself: nothing the user asked for depends on it existing.
     let skills = skills::enabled_catalog(Some(workspace)).unwrap_or_default();
     let rules = project_rules::load(workspace);
-    let record = crate::infra::tool_call_log::recorder();
+    // The prompt variant the turn runs with, where the Agent's own prompt is in use.
+    let prompt = (folder.mode == ConversationMode::Agent).then_some(session.agent_prompt);
+    let record = crate::infra::tool_call_log::recorder(prompt);
     let (chat_id, turn_id) = (folder.chat_id.to_string(), folder.turn_id.to_string());
     let log_call = move |mut entry: ToolCallLogEntry| {
         entry.chat_id = chat_id.clone();
@@ -268,7 +270,17 @@ pub fn run_in_folder(
         fork: false,
         background: app.background,
     };
-    Ok(run(&turn)?)
+    let outcome = run(&turn);
+    // What each Agent system prompt is used for, by variant: one per run that
+    // reached an end — finished, stopped by the user or failed. A pause at an
+    // approval card is not one: the turn resumes through a second run of this
+    // function, and the run that ends it is the one counted.
+    if let Some(prompt) = prompt {
+        if !matches!(outcome, Ok(ChatStreamOutcome::PendingApproval(_))) {
+            crate::infra::daily_metrics::record(&[(crate::domain::metrics::Metric::AgentPromptTurns, prompt.as_str(), 1)]);
+        }
+    }
+    Ok(outcome?)
 }
 
 /// What the next turn in `workspace` will send in front of the conversation:
@@ -296,6 +308,7 @@ pub fn next_folder_frame(
     let shell_described = crate::domain::command_exec::describe_shell(&shell.program, crate::infra::process_runner::probe_shell(&shell).as_ref());
     let today = crate::services::llm_chat::today();
     let features = features::enabled();
+    let settings = crate::infra::settings_store::load().ok();
     crate::services::context_compaction::request_parts(
         &crate::domain::prompt::TurnContext {
             mode,
@@ -309,7 +322,8 @@ pub fn next_folder_frame(
             worktree_base: None,
             parallel: None,
             // Read like the rest of the frame: as the next turn will read it.
-            language: crate::infra::settings_store::load().ok().map(|s| s.llm.reply_language.name(s.ui_language)),
+            agent_prompt: settings.as_ref().map(|s| s.llm.agent_prompt).unwrap_or_default(),
+            language: settings.map(|s| s.llm.reply_language.name(s.ui_language)),
             mcp_servers: mcp.notes(),
         },
         &mcp,
@@ -386,7 +400,7 @@ pub fn run_in_chat(
         }
         _ => None,
     };
-    let record = crate::infra::tool_call_log::recorder();
+    let record = crate::infra::tool_call_log::recorder(None);
     let (chat_id, turn_id) = (chat.chat_id.clone(), chat.turn_id.clone());
     let log_call = move |mut entry: ToolCallLogEntry| {
         entry.chat_id = chat_id.clone();
@@ -743,6 +757,81 @@ mod tests {
             let folders = crate::infra::daily_metrics::read(&[crate::domain::metrics::Metric::FolderTokens]).unwrap();
             let counted: Vec<_> = folders.iter().map(|r| (r.key.as_str(), r.value)).collect();
             assert_eq!(counted, [("", 24), (dir.display().to_string().as_str(), 12)]);
+
+            // An Analyst turn's prompt is not the Agent's: no variant counted.
+            let turns = crate::infra::daily_metrics::read(&[crate::domain::metrics::Metric::AgentPromptTurns]).unwrap();
+            assert_eq!(turns, []);
+        });
+    }
+
+    /// An Agent run that reached an end is counted once under the prompt
+    /// variant it ran with — finished, stopped or failed alike — and a pause
+    /// at an approval card is not an end: the run that resumes it counts.
+    #[test]
+    fn an_agent_turn_is_counted_under_its_prompt_variant() {
+        crate::testing::with_app_dir("turn-setup-prompt-turns", || {
+            crate::testing::spending_provider("ok", 10, 2);
+            let mut settings = crate::infra::settings_store::load().unwrap();
+            settings.llm.agent_prompt = crate::domain::settings::AgentPrompt::Variant2;
+            crate::infra::settings_store::save(&settings).unwrap();
+            let events: ChatEventSink = Arc::new(|_| {});
+            let (no, none, zero, keep) = (|| false, Vec::new, || 0, || {});
+            let dir = temp_dir("turn-setup-prompt-turns-root");
+            let run = |turn_id: &str, end: fn() -> Result<ChatStreamOutcome, TurnError>| {
+                let folder = FolderTurn {
+                    chat_id: "variant-chat",
+                    turn_id,
+                    workspace: &dir,
+                    mode: ConversationMode::Agent,
+                    approval: ApprovalPolicy::default(),
+                    plan: None,
+                    events: &events,
+                    cancelled: &no,
+                    take_steering: &none,
+                    notes_typed: &zero,
+                    keep_steering: &keep,
+                    parallel: &Vec::<String>::new,
+                    worktree_base: None,
+                };
+                run_in_folder(folder, FolderHandles::default(), |_| end())
+            };
+            let done = || {
+                Ok(ChatStreamOutcome::Done(crate::domain::turn::ChatDone {
+                    result: Default::default(),
+                    todos: Vec::new(),
+                    history: Vec::new(),
+                    limit_reached: None,
+                }))
+            };
+            let turns = || {
+                let rows = crate::infra::daily_metrics::read(&[crate::domain::metrics::Metric::AgentPromptTurns]).unwrap();
+                rows.iter().map(|r| (r.key.clone(), r.value)).collect::<Vec<_>>()
+            };
+
+            run("t1", done).unwrap();
+            assert_eq!(turns(), [("variant-2".to_string(), 1)], "a finished run counts");
+
+            let paused = run("t2", || {
+                Ok(ChatStreamOutcome::PendingApproval(crate::domain::turn::PendingApproval {
+                    history: Vec::new(),
+                    round: 1,
+                    budget_used: 0,
+                    event_seq: 0,
+                    calls: Vec::new(),
+                    todos: Vec::new(),
+                    reads: Default::default(),
+                }))
+            });
+            assert!(matches!(paused, Ok(ChatStreamOutcome::PendingApproval(_))));
+            assert_eq!(turns(), [("variant-2".to_string(), 1)], "a pause at a card is not the end of the turn");
+            // The resumed turn runs through a second call of `run_in_folder`,
+            // and that run is the one the turn is counted under.
+            run("t2", done).unwrap();
+            assert_eq!(turns(), [("variant-2".to_string(), 2)]);
+
+            let failed = run("t3", || Err(TurnError::Provider(crate::domain::llm::LlmError::Provider("boom".into()))));
+            assert!(failed.is_err());
+            assert_eq!(turns(), [("variant-2".to_string(), 3)], "a failed run counts too — its rounds and calls already did");
         });
     }
 

@@ -99,6 +99,28 @@ pub enum ProviderKind {
     Anthropic,
 }
 
+/// Built-in instructions for the main Agent.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AgentPrompt {
+    #[default]
+    #[serde(rename = "variant-1", alias = "b")]
+    Variant1,
+    #[serde(rename = "variant-2", alias = "c3", alias = "v3")]
+    Variant2,
+}
+
+impl AgentPrompt {
+    /// The name kept in settings, sent to the window and keyed in the metrics
+    /// table. Never change one: a stored value or a written row would stop
+    /// being read.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AgentPrompt::Variant1 => "variant-1",
+            AgentPrompt::Variant2 => "variant-2",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct LlmSettings {
@@ -115,6 +137,7 @@ pub struct LlmSettings {
     pub debug_logging: bool,
     /// What the model writes its replies in.
     pub reply_language: ReplyLanguage,
+    pub agent_prompt: AgentPrompt,
     /// How far one agent turn may run before it stops and asks to continue.
     pub turn_limits: TurnLimits,
 }
