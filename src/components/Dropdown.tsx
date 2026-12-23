@@ -1,7 +1,7 @@
 import { t } from "../lib/i18n";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import "./Dropdown.css";
 import { matches } from "../lib/shortcuts";
 
@@ -39,6 +39,10 @@ type Props = {
   below?: boolean;
   /** Anchors the menu to the trigger's right edge — for a trigger at the right of a narrow panel. */
   right?: boolean;
+  /** Opens the menu beside the trigger as its own level — a sidebar row's
+      submenu: to its right, the first option level with the row, and on the
+      left when the right has no room. */
+  beside?: boolean;
   /** A title over the options, saying what question they answer. */
   heading?: string;
   /** Called as the menu opens — for options that are fetched only when wanted. */
@@ -63,10 +67,15 @@ type Props = {
   footer?: { icon: ReactNode; label: string; title?: string; opensSheet?: boolean; onRun: () => void };
   /** Shown but not changeable: the menu does not open, and `title` says why. */
   locked?: boolean;
+  /** A trigger drawn as a full-width row of a list — a sidebar page — with
+      its chevron at the end, rather than a small chip beside a field. */
+  row?: boolean;
+  /** A row whose page is the open one: lit as the sidebar's rows are. */
+  active?: boolean;
 };
 
 /** Trigger + role="listbox" menu — the app draws its own dropdowns, never <select>. */
-export function Dropdown({ label, title, options, value, onPick, emptyLabel, below, right, heading, onOpen, onClose, custom, note, footer, locked = false }: Props) {
+export function Dropdown({ label, title, options, value, onPick, emptyLabel, below, right, beside = false, heading, onOpen, onClose, custom, note, footer, locked = false, row = false, active = false }: Props) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -83,7 +92,8 @@ export function Dropdown({ label, title, options, value, onPick, emptyLabel, bel
   const [typed, setTyped] = useState("");
 
   // Placed after every render while open: `below` is the side it was asked for,
-  // and the other side is taken when that one has no room.
+  // and the other side is taken when that one has no room. `beside` asks for
+  // neither: the menu is a level of its own next to the row that opened it.
   useLayoutEffect(() => {
     if (!open) return;
     const button = wrap.current?.getBoundingClientRect();
@@ -91,14 +101,23 @@ export function Dropdown({ label, title, options, value, onPick, emptyLabel, bel
     if (!button || !box) return;
     const gap = 6;
     const edge = 8;
-    const down = button.bottom + gap;
-    const up = button.top - gap - box.height;
-    const wanted = below ? down : up;
-    const other = below ? up : down;
-    const fits = (top: number) => top >= edge && top + box.height <= window.innerHeight - edge;
-    const top = fits(wanted) ? wanted : fits(other) ? other : Math.max(edge, Math.min(wanted, window.innerHeight - edge - box.height));
-    const room = right ? button.right - box.width : button.left;
-    const left = Math.max(edge, Math.min(room, window.innerWidth - edge - box.width));
+    let top: number;
+    let left: number;
+    if (beside) {
+      const next = button.right + gap;
+      left = next + box.width <= window.innerWidth - edge ? next : Math.max(edge, button.left - gap - box.width);
+      // Its first option level with the row it belongs to, kept inside the window.
+      top = Math.max(edge, Math.min(button.top - 4, window.innerHeight - edge - box.height));
+    } else {
+      const down = button.bottom + gap;
+      const up = button.top - gap - box.height;
+      const wanted = below ? down : up;
+      const other = below ? up : down;
+      const fits = (one: number) => one >= edge && one + box.height <= window.innerHeight - edge;
+      top = fits(wanted) ? wanted : fits(other) ? other : Math.max(edge, Math.min(wanted, window.innerHeight - edge - box.height));
+      const room = right ? button.right - box.width : button.left;
+      left = Math.max(edge, Math.min(room, window.innerWidth - edge - box.width));
+    }
     // A menu no narrower than the trigger it hangs from: a field's list is the
     // field's width, and the list narrowing under the typing does not change
     // how wide it is — a box that resized as it filtered read as a jump.
@@ -167,7 +186,7 @@ export function Dropdown({ label, title, options, value, onPick, emptyLabel, bel
     <div className="dropdown-wrap" ref={wrap}>
       <button
         type="button"
-        className={`chip${open ? " open" : ""}`}
+        className={`chip${open ? " open" : ""}${row ? " row" : ""}${active ? " active" : ""}`}
         title={title}
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -182,7 +201,12 @@ export function Dropdown({ label, title, options, value, onPick, emptyLabel, bel
             const button = wrap.current?.getBoundingClientRect();
             setAt(
               button
-                ? { top: below ? button.bottom + 6 : button.top - 6, left: right ? button.right : button.left, minWidth: 220, maxWidth: 360 }
+                ? {
+                    top: beside ? button.top : below ? button.bottom + 6 : button.top - 6,
+                    left: beside ? button.right + 6 : right ? button.right : button.left,
+                    minWidth: 220,
+                    maxWidth: 360,
+                  }
                 : null,
             );
           }
@@ -190,7 +214,8 @@ export function Dropdown({ label, title, options, value, onPick, emptyLabel, bel
         }}
       >
         <span className="chip-label">{label}</span>
-        {!locked && <ChevronDown className="chip-chev" size={10} />}
+        {/* A menu that opens beside the row points there while shut, and down while open. */}
+        {!locked && (beside ? <ChevronRight className="chip-chev side" size={11} /> : <ChevronDown className="chip-chev" size={10} />)}
       </button>
       {open &&
         createPortal(

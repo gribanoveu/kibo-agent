@@ -657,21 +657,55 @@ describe("tool pages", () => {
       />,
     );
   const tools = () => pagesShown((feature) => feature === "http-client" || feature === "mongodb");
-  test("enabled tools are direct rows even when the previous group was folded", () => {
-    localStorage.setItem("kibo-pages-group-tools", "true");
-    try {
-      const calls: string[] = [];
-      views(tools(), "mongodb", (id) => calls.push(id));
-      expect(screen.queryByRole("button", { name: "Tools" })).toBeNull();
-      expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-        "Agent", "Chat", "Catalog", "API", "MongoDB", "Artifacts",
-      ]);
-      expect(screen.getByRole("tab", { name: "MongoDB" }).getAttribute("aria-selected")).toBe("true");
-      fireEvent.click(screen.getByRole("tab", { name: "API" }));
-      expect(calls).toEqual(["http"]);
-    } finally {
-      localStorage.removeItem("kibo-pages-group-tools");
-    }
+
+  /// One tool page on screen is a plain row — there is nothing to choose
+  /// between, and a head would only add a click.
+  test("a lone tool page stays a plain row", () => {
+    const calls: string[] = [];
+    views(pagesShown((feature) => feature === "http-client"), null, (id) => calls.push(id));
+    expect(screen.queryByRole("button", { name: "Tools" })).toBeNull();
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Agent", "Chat", "Catalog", "API", "Artifacts"]);
+    fireEvent.click(screen.getByRole("tab", { name: "API" }));
+    expect(calls).toEqual(["http"]);
+  });
+
+  /// Several tool pages stand under one head that opens a menu of them: the
+  /// list keeps the same length whatever the features that were turned on.
+  test("several tool pages fold under one head that opens a menu of them", () => {
+    const calls: string[] = [];
+    views(tools(), null, (id) => calls.push(id));
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Agent", "Chat", "Catalog", "Artifacts"]);
+    expect(screen.getByRole("button", { name: "Tools" }).className).not.toContain("active");
+
+    fireEvent.click(screen.getByRole("button", { name: "Tools" }));
+    const menu = screen.getByRole("listbox");
+    expect(within(menu).getAllByRole("option").map((one) => one.textContent)).toEqual(["API", "MongoDB"]);
+    fireEvent.click(within(menu).getByRole("option", { name: "MongoDB" }));
+    expect(calls).toEqual(["mongodb"]);
+  });
+
+  /// Shut over the open tool, the head is lit as the row of that page would
+  /// be, and the menu says which page is the one on screen.
+  test("the head is lit over the open tool, and the menu marks it", () => {
+    views(tools(), "mongodb");
+    const head = screen.getByRole("button", { name: "Tools" });
+    expect(head.className).toContain("active");
+    fireEvent.click(head);
+    expect(screen.getByRole("option", { name: "MongoDB" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("option", { name: "API" }).getAttribute("aria-selected")).toBe("false");
+  });
+
+  /// On the rail the head is the one row: the same square icon opens the menu
+  /// beside it, its tooltip naming the pages — the list gains no rows.
+  test("on the rail the head is the one row, and it opens the same menu", () => {
+    const calls: string[] = [];
+    views(tools(), null, (id) => calls.push(id));
+    expect(document.querySelector(".sidebar-pages-children")).toBeNull();
+    const head = screen.getByRole("button", { name: "Tools" });
+    expect(head.getAttribute("title")).toBe("Tools — API, MongoDB, Kafka and Kubernetes");
+    fireEvent.click(head);
+    fireEvent.click(screen.getByRole("option", { name: "API" }));
+    expect(calls).toEqual(["http"]);
   });
 });
 

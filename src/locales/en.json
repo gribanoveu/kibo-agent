@@ -2265,6 +2265,8 @@
   "ui.page.kafka.title": "Kafka — your clusters' topics and messages",
   "ui.page.kubernetes": "Kubernetes",
   "ui.page.kubernetes.title": "Kubernetes — pods, deployments, logs and a deployment's YAML",
+  "ui.page.tools": "Tools",
+  "ui.page.tools.title": "Tools — API, MongoDB, Kafka and Kubernetes",
   "ui.pane.back": "Back to Overview",
   "ui.pane.changes": "Changes",
   "ui.pane.files": "Files",

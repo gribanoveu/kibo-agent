@@ -245,3 +245,33 @@ test("a group's name is said once, over the first of its options", () => {
   expect(groups()).toEqual(["local"]);
   expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["qwen"]);
 });
+
+// A sidebar row's menu is a level of its own: beside the row, its first option
+// level with it — and on the other side when the window has no room on the right.
+test("a menu asked beside opens next to its row, and flips when there is no room", () => {
+  const rect = { left: 10, top: 100, width: 220, height: 34 };
+  // Patched on `Element.prototype` and put back by its own descriptor, so no
+  // own property is left on a subclass for the tests after this one.
+  const anchor = Object.getOwnPropertyDescriptor(Element.prototype, "getBoundingClientRect")!;
+  Element.prototype.getBoundingClientRect = function (this: Element) {
+    const el = this as HTMLElement;
+    if (el.classList?.contains("dropdown-menu")) return new DOMRect(0, 0, 200, 90);
+    if (el.classList?.contains("dropdown-wrap")) return new DOMRect(rect.left, rect.top, rect.width, rect.height);
+    return anchor.value!.call(this);
+  };
+  try {
+    render(<Dropdown label="Tools" row beside options={[{ value: "http", label: "API" }]} value="" onPick={() => {}} />);
+    // The chevron points at the side the menu opens on.
+    expect(screen.getByRole("button", { name: "Tools" }).querySelector(".chip-chev.side")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Tools" }));
+    expect(screen.getByRole("listbox").style.left).toBe("236px");
+    expect(screen.getByRole("listbox").style.top).toBe("96px");
+
+    fireEvent.keyDown(document, { code: "Escape", key: "Escape" });
+    rect.left = 900;
+    fireEvent.click(screen.getByRole("button", { name: "Tools" }));
+    expect(screen.getByRole("listbox").style.left).toBe("694px");
+  } finally {
+    Object.defineProperty(Element.prototype, "getBoundingClientRect", anchor);
+  }
+});

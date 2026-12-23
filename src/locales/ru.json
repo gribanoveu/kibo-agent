@@ -2301,6 +2301,8 @@
   "ui.page.kafka.title": "Kafka — топики и сообщения ваших кластеров",
   "ui.page.kubernetes": "Kubernetes",
   "ui.page.kubernetes.title": "Kubernetes — поды, деплойменты, логи и YAML деплоймента",
+  "ui.page.tools": "Инструменты",
+  "ui.page.tools.title": "Инструменты — API, MongoDB, Kafka и Kubernetes",
   "ui.pane.back": "Назад к обзору",
   "ui.pane.changes": "Изменения",
   "ui.pane.files": "Файлы",

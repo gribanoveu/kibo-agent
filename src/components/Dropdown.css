@@ -40,8 +40,49 @@
 .chip.open .chip-chev {
   transform: rotate(180deg);
 }
+/* Shut, it points at the side the menu opens on; open, the chevron turns down. */
+.chip.open .chip-chev.side {
+  transform: rotate(90deg);
+}
 .chip:hover .chip-chev {
   color: var(--text-dim);
+}
+/* A row trigger — a sidebar page: the full width of its list, as tall as the
+   rows beside it, the chevron at the end; lit when its page is the open one. */
+.chip.row {
+  width: 100%;
+  height: var(--control);
+  padding: 0 8px;
+  gap: 9px;
+  font-size: var(--fs-md);
+  text-align: left;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.chip.row:hover,
+.chip.row.open {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.chip.row.active,
+.chip.row.active:hover {
+  background: var(--bg-active);
+  color: var(--text);
+}
+.chip.row .chip-chev {
+  margin-left: auto;
+}
+.chip.row .chip-label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.chip.row .row-icon {
+  flex: none;
+  color: var(--text-box-hint);
+}
+.chip.row.active .row-icon {
+  color: var(--accent);
 }
 
 /* Placed by the component, in the viewport coordinates: the menu is portaled
@@ -130,6 +171,10 @@
 }
 .dropdown-item.active {
   color: var(--text);
+}
+/* The open option wears the accent its row does in the sidebar. */
+.dropdown-item.active .dropdown-item-icon {
+  color: var(--accent);
 }
 /* An edge item: in its place, so the menu reads the same, but nothing picks it. */
 .dropdown-item.disabled {

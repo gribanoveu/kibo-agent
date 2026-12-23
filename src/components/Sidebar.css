@@ -186,6 +186,31 @@
 .sidebar-pages .mode-opt.active svg {
   color: var(--accent);
 }
+/* A group of pages under one head that opens them: the head is a Dropdown
+   row (Dropdown.css). */
+.sidebar-pages-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sidebar-pages-group > .dropdown-wrap {
+  width: 100%;
+}
+/* On the rail the head stays — one square icon that opens the same menu
+   beside it, as tall as the rows around it — rather than a row per page;
+   its tooltip names the pages, as the rail's other rows do. */
+.window.compact-sidebar .sidebar-pages-group > .dropdown-wrap {
+  width: auto;
+}
+.window.compact-sidebar .sidebar-pages .chip.row {
+  width: var(--control);
+  padding: 0;
+  justify-content: center;
+  gap: 0;
+}
+.window.compact-sidebar .sidebar-pages .chip.row .chip-chev {
+  display: none;
+}
 .mode-tile {
   flex: none;
   display: grid;

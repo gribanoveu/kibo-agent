@@ -37,7 +37,7 @@ import { ProjectRail } from "./ProjectRail";
 import { ProjectMenu } from "./ProjectMenu";
 import { ChatMenu } from "./ChatMenu";
 import { Dropdown } from "./Dropdown";
-import type { PAGES, PageId } from "./pages";
+import { PAGE_GROUPS, type PAGES, type PageDef, type PageGroup, type PageId } from "./pages";
 import { Modal } from "./Modal";
 import { useShortcuts } from "../hooks/useShortcuts";
 import { isBoolean, useStoredState } from "../hooks/useStoredState";
@@ -452,6 +452,16 @@ export function Sidebar({
     </button>
   );
 
+  // Consecutive pages of one group stand together; a group with a single page
+  // on screen keeps it a plain row — the menu is for choosing between several.
+  const runs: { group: PageGroup | null; pages: (typeof PAGES)[number][] }[] = [];
+  for (const one of pages) {
+    const group = (one as PageDef).group ?? null;
+    const last = runs[runs.length - 1];
+    if (group !== null && last?.group === group) last.pages.push(one);
+    else runs.push({ group, pages: [one] });
+  }
+
   return (
     <nav className="sidebar">
       <div className="sidebar-top">
@@ -477,7 +487,35 @@ export function Sidebar({
         </div>
         {pages.length > 0 && <div className="sidebar-pages-head">{t("ui.shell.workspace")}</div>}
         <div className="mode-switch sidebar-pages" role="tablist" aria-label={t("ui.shell.pages")}>
-          {pages.map(pageRow)}
+          {runs.map((run) => {
+            if (run.group === null || run.pages.length === 1) return run.pages.map(pageRow);
+            const head = PAGE_GROUPS[run.group];
+            const HeadIcon = head.icon;
+            const here = run.pages.find((one) => one.id === page)?.id ?? "";
+            return (
+              <div key={`group:${run.group}`} className="sidebar-pages-group">
+                <Dropdown
+                  row
+                  active={here !== ""}
+                  title={t(head.title)}
+                  label={
+                    <>
+                      <HeadIcon className="row-icon" size={15} aria-hidden />
+                      <span className="mode-label">{t(head.label)}</span>
+                    </>
+                  }
+                  options={run.pages.map(({ id, label, icon: Icon }) => ({
+                    value: id,
+                    label: t(label),
+                    icon: <Icon size={14} aria-hidden />,
+                  }))}
+                  value={here}
+                  onPick={(id) => onPage(id as PageId)}
+                  beside
+                />
+              </div>
+            );
+          })}
         </div>
         {mode === "agent" && onAddProject && onNewChatIn && (
           <ProjectRail projects={projects} activeFolder={activeFolder} activeChat={activeChat} activity={chatActivity}
