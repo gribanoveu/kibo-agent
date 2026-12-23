@@ -861,10 +861,13 @@ describe("connecting a server", () => {
     fireEvent.click(screen.getByText("Fetch certificate"));
     await settle();
 
-    // What is offered is the last it sent, and the user is told so plainly:
-    // this is the line they decide what to trust by.
-    expect(screen.queryByText(/this is its root/)).toBeNull();
-    expect(screen.getByText(/none is a root; this is the last one it sent/)).toBeTruthy();
+    // What is offered is the last it sent, and the user is told so plainly — one line
+    // with the caution, a space between them, and no count: this is the line they
+    // decide what to trust by.
+    expect(screen.queryByText(/This is its root certificate/)).toBeNull();
+    expect(
+      screen.getByText("Shown over a connection you do not trust yet. This is the last one sent, and it is not a root."),
+    ).toBeTruthy();
   });
 
   test("a root at the end of a longer chain is named as one", async () => {
@@ -879,7 +882,9 @@ describe("connecting a server", () => {
     fireEvent.click(screen.getByText("Fetch certificate"));
     await settle();
 
-    expect(screen.getByText(/this is its root/)).toBeTruthy();
+    expect(
+      screen.getByText("Shown over a connection you do not trust yet. This is its root certificate."),
+    ).toBeTruthy();
   });
 
   test("a fetched certificate declined leaves the form as it was", async () => {

@@ -54,13 +54,19 @@
   color: var(--text);
   overflow-wrap: anywhere;
 }
+/* The badge is a line of its own under the issuer: beside the name it took the
+   column's room and split «Alfa-Bank Root CA 2012» in the middle, leaving the
+   year alone beside a pill taller than the line. */
 .code-host-badge {
-  margin-left: 6px;
+  display: block;
+  width: fit-content;
+  margin-top: 4px;
   padding: 1px 6px;
   border-radius: var(--radius-sm);
   background: var(--bg-active);
   color: var(--text-dim);
   font-size: var(--fs-xs);
+  line-height: 1.4;
 }
 .code-host-fingerprint {
   display: flex;

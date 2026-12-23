@@ -3173,11 +3173,9 @@ function TakeCertificate({
               compared, not assumed. The chain says which certificate is being added — a root, not
               the leaf that expires first — and only where more than one came back. */}
           <p className="http-note" title="openssl s_client -showcerts -connect host:443">
-            <ShieldAlert size={13} /> {t("ui.http.cert_caution")}
+            <ShieldAlert size={13} /> {t("ui.host.caution")}
             {taken.chain > 1 &&
-              (taken.selfSigned
-                ? t("ui.host.chain_root" as PluralBase, { count: taken.chain })
-                : t("ui.host.chain_last" as PluralBase, { count: taken.chain }))}
+              ` ${taken.selfSigned ? t("ui.host.chain_root") : t("ui.host.chain_last")}`}
           </p>
           <div className="http-actions">
             <button

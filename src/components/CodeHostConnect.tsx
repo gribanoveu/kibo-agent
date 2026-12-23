@@ -6,7 +6,7 @@ import { InfoTip } from "./InfoTip";
 import { CopyAction } from "./CopyAction";
 import type { CodeHostServer, FetchedCert } from "../lib/pullRequests";
 import "./CodeHostConnect.css";
-import { errorText, t, useT, type PluralBase } from "../lib/i18n";
+import { errorText, t, useT } from "../lib/i18n";
 
 type Props = {
   open: boolean;
@@ -182,7 +182,6 @@ export function CodeHostConnect({ open, server, forFolder, onClose, onSave, onDe
                 {fetched.validUntil}
                 {fetched.expired && t("ui.host.expired")}
                 {fetched.notYetValid && t("ui.host.not_yet")}
-                
               </dd>
               <dt>SHA-256</dt>
               <dd className="code-host-fingerprint">
@@ -196,9 +195,7 @@ export function CodeHostConnect({ open, server, forFolder, onClose, onSave, onDe
             >
               <ShieldAlert size={14} /> {t("ui.host.caution")}
               {fetched.chain > 1 &&
-                (fetched.selfSigned
-                  ? t("ui.host.chain_root" as PluralBase, { count: fetched.chain })
-                  : t("ui.host.chain_last" as PluralBase, { count: fetched.chain }))}
+                ` ${fetched.selfSigned ? t("ui.host.chain_root") : t("ui.host.chain_last")}`}
             </p>
             <div className="code-host-fetched-actions">
               <button type="button" className="btn btn-ghost" onClick={() => setFetched(null)}>

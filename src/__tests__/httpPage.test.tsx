@@ -1320,7 +1320,7 @@ describe("the API page", () => {
     expect(screen.getByText(/Shown over a connection you do not trust yet/)).toBeDefined();
     expect(screen.queryByText(/compare the fingerprint/)).toBeNull();
     // One certificate is the whole of what came back: nothing about a chain to say.
-    expect(screen.queryByText(/this is its root/)).toBeNull();
+    expect(screen.queryByText(/This is its root certificate/)).toBeNull();
     expect(called("http_cert_fetch").map((a) => a.address)).toEqual(["https://dev.stage.test", "https://dev.stage.test"]);
 
     // Shown, not trusted: discarded, it leaves nothing behind.
@@ -1362,8 +1362,10 @@ describe("the API page", () => {
     };
     fireEvent.click(screen.getByRole("button", { name: "Take" }));
     expect(await screen.findByText("Certificate from stage.test")).toBeDefined();
-    // Two came back, and it is the root of them that is being added.
-    expect(screen.getByText(/this is its root/)).toBeDefined();
+    // Two came back, and it is the root of them that is being added — one line, no count.
+    expect(
+      screen.getByText("Shown over a connection you do not trust yet. This is its root certificate."),
+    ).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     expect(await screen.findByText("Added stage.test.")).toBeDefined();
     expect(called("http_cert_add")).toEqual([{ environment: "stage", name: "stage.test", pem: PEM }]);

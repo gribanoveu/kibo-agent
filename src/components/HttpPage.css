@@ -1224,13 +1224,18 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+/* On its own line under the issuer, as in the Bitbucket form's card: beside a
+   name it pushed the last word of it down beside the pill. */
 .http-cert-badge {
-  margin-left: 6px;
+  display: block;
+  width: fit-content;
+  margin-top: 4px;
   padding: 0 5px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   color: var(--text-dim);
   font-size: var(--fs-xs);
+  line-height: 1.4;
 }
 .http-cert-fingerprint {
   font-size: var(--fs-xs);

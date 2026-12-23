@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-23 A certificate fetched from a server says only that the connection is not trusted yet and whether this is the server's root; the Self-signed badge sits under the issuer instead of beside the name.
+
 - 2026-12-23 A new chat starts with the approval mode Auto; a chat left in Ask keeps it.
 
 - 2026-12-23 Installing an MCP server with a config file from the Catalog now writes that file into the app directory (`~/.kibo`, next to `mcp.json`), and puts its full path in the server's `env` — one config for every folder, and no folder has to be open to install.
