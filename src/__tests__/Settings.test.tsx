@@ -15,7 +15,7 @@ const SOURCES: SkillsView["sources"] = [
   { id: "claude", path: "/Users/me/.claude/skills", enabled: true },
 ];
 
-const dialog = (debugLogging = false, skills: SkillsView["skills"] = [], agentPrompt: AgentPrompt = "variant-1") => {
+const dialog = (debugLogging = false, skills: SkillsView["skills"] = [], agentPrompt: AgentPrompt = "variant-1", error: string | null = null) => {
   const logging: boolean[] = [];
   const languages: string[] = [];
   const prompts: string[] = [];
@@ -38,7 +38,7 @@ const dialog = (debugLogging = false, skills: SkillsView["skills"] = [], agentPr
       provider={{
         settings: { providers: [], activeProviderId: null, debugLogging, agentPrompt, replyLanguage: "auto" },
         busy: false,
-        error: null,
+        error,
         onSave: () => {},
         onRemove: () => {},
         onSelect: () => {},
@@ -68,6 +68,13 @@ const dialog = (debugLogging = false, skills: SkillsView["skills"] = [], agentPr
 };
 
 describe("the settings dialog", () => {
+  test("an error from saving is shown whichever section is open", () => {
+    dialog(false, [], "variant-1", "the settings file is read-only");
+    expect(screen.getByRole("alert").textContent).toBe("the settings file is read-only");
+    fireEvent.click(screen.getByText("Agent"));
+    expect(screen.getByRole("alert").textContent).toBe("the settings file is read-only");
+  });
+
   test("Agent settings default to the first of two variants", () => {
     const { prompts } = dialog();
     fireEvent.click(screen.getByText("Agent"));

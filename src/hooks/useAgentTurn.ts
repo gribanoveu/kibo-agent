@@ -524,11 +524,14 @@ export function useAgentTurn({
 
   const current = active.current;
   const busy = current.turn.status === "running" || current.turn.status === "awaitingApproval";
-  const nextPrompt = busy ? undefined : agentPrompt;
+  // Only a signal that the estimate must be read again: a busy chat keeps the
+  // prompt it runs with, so that prompt changing under it is not news.
+  const promptSwitched = busy ? null : agentPrompt;
   useEffect(
     () => refreshContext(active.current),
-    // Turns and chat switches change the history. An idle chat can also switch prompts.
-    [current, current.chatId, current.turn.status, nextPrompt, refreshContext],
+    // Turns and chat switches change the history. A new prompt changes what a
+    // paused chat would resume with — the system prompt an idle estimate counts.
+    [current, current.chatId, current.turn.status, promptSwitched, refreshContext],
   );
   const spent = useChatTokens(current.chatId ?? current.key, spentShown, current.turn.usage, current.turn.status, spentTick);
   const subagents = useSubagentTokens(current.chatId ?? current.key, spentShown, current.turn.usage, current.turn.status, spentTick);

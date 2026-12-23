@@ -206,6 +206,9 @@ export function Settings({
       </nav>
 
       <div className="settings-pane">
+        {/* Shown whichever section is open: an error from saving a setting
+            belongs where the user is looking, not in the section that raised it. */}
+        {provider.error && <p className="modal-note settings-error" role="alert">{provider.error}</p>}
         {section === "models" && (
           <>
             <h3 className="settings-title">{t("ui.settings.title.models")}</h3>
@@ -286,7 +289,6 @@ export function Settings({
             <p className="modal-note settings-hint" id="agent-prompt-hint">
               {t("ui.settings.agent.prompt.scope")}
             </p>
-            {provider.error && <p className="modal-note settings-error" role="alert">{provider.error}</p>}
             {/* Keyed on the saved values, so a save or a reset redraws the fields from them. */}
             <TurnLimitsFields key={`${turnLimits.rounds}/${turnLimits.budget}/${turnLimits.parallel}`} limits={turnLimits} onSave={onTurnLimits} />
             <ShellSettings />
