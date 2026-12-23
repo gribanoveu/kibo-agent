@@ -349,13 +349,21 @@ mod tests {
             | ToolName::KubeDiagnose
             | ToolName::KubeWaitRollout
             | ToolName::KubeProbe
-            | ToolName::KubeRunbook
             | ToolName::KubeScale
             | ToolName::KubeUndo
             | ToolName::KubeSuspend
             | ToolName::KubeRolloutRestart
             | ToolName::KubeRolloutUndo
             | ToolName::KubeDelete => (None, ToolResult::Kube { text: LEAK.into(), summary: "3 pods".into() }),
+            // A note's text goes as `text`; the name asked for stays.
+            ToolName::KubeRunbook => (
+                Some(ToolCall::KubeRunbook(crate::domain::tools::KubeRunbookArgs { name: "pending".into() })),
+                ToolResult::Note { text: LEAK.into(), summary: "built in".into() },
+            ),
+            ToolName::StyleGuide => (
+                Some(ToolCall::StyleGuide(crate::domain::tools::StyleGuideArgs { name: "landing".into() })),
+                ToolResult::Note { text: LEAK.into(), summary: "built in".into() },
+            ),
             // The query stays: what left the machine is what the log is for.
             // A page's words are the pages' authors', not the user's record.
             ToolName::WebSearch | ToolName::DeepseekSearch => (

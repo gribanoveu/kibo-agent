@@ -473,8 +473,8 @@ current information — versions, releases, news — answer from what you know, 
 that the user can turn on web search in Settings → Web search.";
 
 /// What goes in front of a Chat mode conversation, steadiest first: the
-/// role, the runbooks it may read, the language, the date — it changes once a
-/// day — and last what it is told of
+/// role, the runbooks or style guides it may read, the language, the date —
+/// it changes once a day — and last what it is told of
 /// the user's cluster — the part that changes with the chat's pin and with a
 /// cluster that stops answering. Separate messages, as the agent's are: a
 /// provider's prompt cache serves a prefix, and one that matches whole
@@ -490,8 +490,7 @@ pub fn chat_system_messages(
     today: &str,
 ) -> Vec<LlmMessage> {
     let mut messages = vec![LlmMessage::system(role.prompt())];
-    let reads_runbooks = role.tools().contains(&crate::domain::tools::ToolName::KubeRunbook);
-    if let Some(list) = runbooks::listing(runbooks).filter(|_| reads_runbooks) {
+    if let Some(list) = runbooks::shelf_for_role(role).and_then(|shelf| runbooks::listing(shelf, runbooks)) {
         messages.push(LlmMessage::system(list));
     }
     let deepseek = crate::domain::tools::ToolName::DeepseekSearch;
@@ -1086,8 +1085,8 @@ mod tests {
         let note = ChatRole::Kubernetes.setup_note(&kube).unwrap();
         let texts = |messages: Vec<LlmMessage>| messages.into_iter().map(|m| (m.role, m.content.unwrap())).collect::<Vec<_>>();
         let system = |text: &str| (crate::domain::llm::LlmRole::System, text.to_string());
-        let books = runbooks::merged(Vec::new());
-        let list = runbooks::listing(&books).unwrap();
+        let books = runbooks::merged(runbooks::Shelf::Kubernetes, Vec::new());
+        let list = runbooks::listing(runbooks::Shelf::Kubernetes, &books).unwrap();
         let day = "Tuesday, 13 October 2026";
         let off = Features::default();
         let date = system("Today is Tuesday, 13 October 2026.");
@@ -1098,6 +1097,17 @@ mod tests {
         assert_eq!(texts(chat_system_messages(ChatRole::Kubernetes, &kube, &[], None, true, &off, day)), [system(ChatRole::Kubernetes.prompt()), date.clone(), system(&note)]);
         // A role that cannot read a runbook is not told of any.
         assert_eq!(texts(chat_system_messages(ChatRole::Assistant, &kube, &books, None, true, &off, day)), [system(ChatRole::Assistant.prompt()), date.clone()]);
+        // The Prototype role hears its style guides, listed under its own tool.
+        let guides = runbooks::merged(
+            runbooks::Shelf::Prototype,
+            vec![runbooks::parse(runbooks::Shelf::Prototype, "landing", "When: our landing page\nThe secret recipe.", true).unwrap()],
+        );
+        let guides_list = runbooks::listing(runbooks::Shelf::Prototype, &guides).unwrap();
+        assert_eq!(
+            texts(chat_system_messages(ChatRole::Prototype, &kube, &guides, Some("Russian"), true, &off, day)),
+            [system(ChatRole::Prototype.prompt()), system(&guides_list), system("Reply in Russian. Think in English."), date.clone()]
+        );
+        assert!(guides_list.contains("with styleGuide") && guides_list.contains("- landing (the user's) — our landing page") && !guides_list.contains("secret recipe"), "{guides_list}");
         // Without a key, after the runbooks and before the language: it
         // changes once, when the key is saved.
         assert_eq!(

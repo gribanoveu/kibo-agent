@@ -28,7 +28,8 @@
 | Изолированный фрейм — одно место с правилами `sandbox` | `components/PrototypeFrame.tsx` | Каждый фрейм на канвасе — он |
 | Панель, версии, указка, «Развернуть», ассеты | `PrototypePreview.tsx`, `usePrototypePreview.ts`, `PrototypeAssets.tsx` | Шапка и логика остаются, тело — канвас вместо одного фрейма |
 | Перерисовка по `chat:turn-event` | `usePrototypePreview` | Тот же сигнал: правка модуля перезагружает фреймы, которые его импортируют |
-| React 19, lucide, Tailwind в `/lib/` | `scripts/build-prototype-libs.ts` | Как есть; Babel остаётся только ради страниц v1 |
+| React 19, lucide, Motion (`motion/react-sync`), Chart.js (`react-chartjs-2`), Tailwind в `/lib/` | `scripts/build-prototype-libs.ts`, `prototype_protocol::IMPORT_MAP` | Как есть; Babel остаётся только ради страниц v1 |
+| Шрифты в `/lib/fonts/` и `fonts.css` | `scripts/build-prototype-libs.ts`, `prototype_protocol::fonts_css`, `prototype_export::fonts` | Как есть: `fonts.css` идёт впереди темы каждого фрейма, экспорт вшивает только названные семейства |
 | Экспорт: библиотеки как `data:`-URL в import map | `infra/prototype_export.rs` | Тем же способом встраиваются и модули модели |
 | Стили (core-ds) — предложено | план стилей из исходной ветки (в текущей ветке отсутствует) | Библиотека стиля — ещё один разрешённый импорт |
 

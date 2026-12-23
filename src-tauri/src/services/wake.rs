@@ -683,9 +683,16 @@ mod tests {
     fn a_window_that_takes_a_move_is_offered_the_rest_in_a_turn_after_it() {
         let fake = Arc::new(Fake::default());
         fake.takes.store(true, Ordering::SeqCst);
+        // Both are queued while the chat is busy, so neither is delivered on
+        // its own before the other is in: the executor wakes on the first
+        // call, and a loaded runner can schedule it between the two.
+        fake.busy.store(true, Ordering::SeqCst);
         let wake = executor(&fake);
         wake.finished(answered(1));
         wake.moved(moved());
+        pause();
+        assert!(fake.offered.lock().unwrap().is_empty(), "busy: nothing is offered");
+        fake.busy.store(false, Ordering::SeqCst);
         assert!(until(|| fake.offered.lock().unwrap().len() == 2), "{:?}", fake.offered.lock().unwrap());
         pause();
         let notes: Vec<String> = fake.offered.lock().unwrap().iter().map(|(_, note)| note.clone()).collect();

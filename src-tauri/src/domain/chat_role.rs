@@ -178,6 +178,8 @@ impl ChatRole {
                 // Facts for the page's text; the page itself reaches no network.
                 ToolName::WebSearch,
                 ToolName::WebFetch,
+                // The style guides the prompt lists, read before the first file.
+                ToolName::StyleGuide,
             ],
             // The user's stands, as each environment's mode allows; the spec from the
             // web, where the user keeps it, or from the chat.
@@ -407,6 +409,8 @@ mod tests {
                 ToolName::Present,
                 ToolName::WebSearch,
                 ToolName::WebFetch,
+                // The style guides its prompt lists: a text, nothing of the machine.
+                ToolName::StyleGuide,
             ]
         );
         assert!(ChatRole::ALL.contains(&ChatRole::Prototype), "listed in the role menu");
@@ -447,6 +451,52 @@ mod tests {
         assert!(PROTOTYPE_PROMPT.contains(&format!("`{}/<name>`", crate::domain::prototype::ASSETS)));
     }
 
+    /// The design guidance the Prototype role carries: a direction settled before
+    /// code, system stacks in place of the web fonts the preview cannot load,
+    /// tokens in `theme.css`, and motion CSS-only, as the sandbox allows.
+    #[test]
+    fn the_prompt_carries_the_design_rules() {
+        for rule in [
+            "Settle the direction before the first file",
+            "Before the first file, read two style guides with `styleGuide`",
+            "If none of the eight directions fits this brief, invent your own direction",
+            "never copy its values",
+            "a web font never loads",
+            "--animate-rise: rise 0.6s",
+            "@keyframes rise",
+            "No cards by default",
+            "one accent, used rarely",
+            "Every control has hover, focus-visible, active and disabled states",
+            "Ordinary motion is CSS",
+            "motion/react-sync",
+            "useReducedMotion()",
+            "motion-reduce:",
+            "body 24px or more, headlines 48–96px",
+        ] {
+            assert!(PROTOTYPE_PROMPT.contains(rule), "missing design guidance: {rule}");
+        }
+    }
+
+    /// Every bundled family is one the prompt offers by name, so the two
+    /// lists cannot drift apart.
+    #[test]
+    fn the_fonts_the_prompt_offers_are_the_ones_the_build_script_writes() {
+        let script = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/build-prototype-libs.ts"),
+        )
+        .unwrap();
+        let families: Vec<&str> = script
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("{ slug: \""))
+            .filter_map(|rest| rest.split("family: \"").nth(1))
+            .filter_map(|rest| rest.split('"').next())
+            .collect();
+        assert_eq!(families.len(), 10, "{families:?}");
+        for family in families {
+            assert!(PROTOTYPE_PROMPT.contains(&format!("`{family}`")), "the prompt never offers {family}");
+        }
+    }
+
     /// Every library the prompt offers is one the build script writes: a
     /// page told to import a file that is not there is a blank page.
     #[test]
@@ -466,6 +516,11 @@ mod tests {
         for file in named {
             assert!(script.contains(&format!("\"{file}\"")), "the prompt names /lib/{file}, which the build script does not write");
         }
+        // The bare specifiers the prompt offers beyond react are bundled too.
+        assert!(PROTOTYPE_PROMPT.contains("`motion/react-sync`"));
+        assert!(script.contains("\"motion.js\""), "the build script does not write motion.js");
+        assert!(PROTOTYPE_PROMPT.contains("`react-chartjs-2`"));
+        assert!(script.contains("\"chart.js\"") && script.contains("\"react-chartjs-2.js\""), "the build script does not write the chart bundles");
     }
 
     /// The folder is the prototype role's alone; the others have none.

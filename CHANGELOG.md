@@ -3,26 +3,21 @@
 ## Unreleased
 
 - 2026-12-23 Providers now see this app name itself in User-Agent as Kibo-Agent/<version> when no header is configured, and every provider request carries its chat's id in `x-opencode-session` — what OpenCode Go asks of a client.
-
+- 2026-12-23 Prototype pages and decks start from a style guide: fifteen built-in guides — seven genres (landing, dashboard, ecommerce, mobile-app, onboarding, pitch-deck, report-deck) and eight looks (editorial, brutalist, luxury, playful, industrial, retro-futuristic, minimal, maximalist) — listed in the prompt and read on demand with the new `styleGuide` tool; your own guides live in `~/.kibo/runbooks/prototype/` and replace a built-in one by name, and the Catalog installs guides with the `prototype` role. A look guide fixes the palette in oklch, the type pair and the hero composition so two briefs no longer land on one template, and when none of the eight fits, the model settles a direction of its own.
+- 2026-12-23 Prototype pages can draw charts with Chart.js — `Line`, `Bar`, `Pie`, `Doughnut`, `Radar`, `Scatter` from `react-chartjs-2` over a bundled `chart.js` already registered, no setup line; a chart's colours and gridlines come from the page's own tokens.
+- 2026-12-23 Prototype pages can animate with Motion for React — imported from `motion/react-sync`, so `AnimatePresence`, `layout`/`layoutId`, `drag`, springs and scroll effects work in every frame and travel into "Save as"; CSS remains the way for entrances and hovers.
+- 2026-12-23 Prototype pages pick from ten bundled fonts — Playfair Display, Fraunces, Manrope, Onest, Bricolage Grotesque, Unbounded, Rubik, Oswald, JetBrains Mono and Caveat — each a `font-<name>` utility in every frame, cyrillic included for eight of them; "Save as" carries only the families the page names.
 - 2026-12-23 A certificate fetched from a server says only that the connection is not trusted yet and whether this is the server's root; the Self-signed badge sits under the issuer instead of beside the name.
-
+- 2026-12-23 Prototype pages, screens and slides come out designed rather than templated: a direction picked before code, ten bundled fonts with system stacks behind them that give each project its own voice, one accent, cardless layouts by default, accessible contrast and states, and CSS motion that respects reduced-motion.
 - 2026-12-23 A new chat starts with the approval mode Auto; a chat left in Ask keeps it.
-
 - 2026-12-23 Installing an MCP server with a config file from the Catalog now writes that file into the app directory (`~/.kibo`, next to `mcp.json`), and puts its full path in the server's `env` — one config for every folder, and no folder has to be open to install.
-
 - 2026-12-23 Claude Code's skills folder is off by default in Settings → Skills; turn it on to read the skills in `~/.claude/skills`.
-
 - 2026-12-22 Settings → Agent offers two system prompts, with Variant 1 selected by default. The selection applies when starting or resuming an Agent turn.
-
 - 2026-12-22 Agent now uses the original two-part instructions adapted for fileEdit, parallel reads and on-demand planning tools.
-
 - 2026-12-22 Agent guidance again treats tests as early evidence and asks the agent to report disagreements between tests and implementation.
-
 - 2026-12-21 MongoDB: Copy connection string works in the app window again — the string is read when the connection's menu opens, so the clipboard write lands inside the click before WKWebView drops the user gesture.
 - 2026-12-21 MongoDB: a new document starts from an empty editor, and its new _id shows in a field above it with copy and regenerate buttons.
-
 - 2026-12-21 Agent now calls the file tool fileEdit. Older fileChange calls still work. Agent guidance includes concrete search examples and when to offer a next-step button after a plan, diagnosis or code change.
-
 - 2026-12-21 Agent carries requirements across follow-ups, checks evidence before widening a search and looks for regression tests when fixing bugs. Progress updates focus on substantial work.
 - 2026-12-21 The new-chat + moved from the tab strip to the title bar in both Agent and Chat modes; the leading buttons read panel switch, history, new chat.
 - 2026-12-21 Every open project in the projects rail gets a + beside its menu that starts a new chat in it.

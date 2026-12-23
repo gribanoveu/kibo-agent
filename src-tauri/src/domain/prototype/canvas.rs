@@ -146,7 +146,7 @@ pub struct Module {
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum LinkError {
-    #[error("{path}: import {specifier:?} must name a relative .jsx file inside the canvas, react, lucide-react or the selected style")]
+    #[error("{path}: import {specifier:?} must name a relative .jsx file inside the canvas, a bundled library ({PROVIDED:?}) or the selected style")]
     InvalidImport { path: String, specifier: String },
     #[error("{path}: no module {target}")]
     MissingModule { path: String, target: String },
@@ -209,6 +209,18 @@ pub(crate) fn relative_module(path: &str, specifier: &str) -> Option<String> {
     specifier.ends_with(".jsx").then_some(resolved)
 }
 
+/// The bare specifiers a frame may import: the bundler's libraries, each one a
+/// key of the frame's import map (`prototype_protocol::IMPORT_MAP`, which a test
+/// holds to this list).
+pub const PROVIDED: &[&str] = &[
+    "react",
+    "lucide-react",
+    "motion/react-sync",
+    "chart.js",
+    "chart.js/auto",
+    "react-chartjs-2",
+];
+
 /// Import validation does not depend on a readable canvas.json.
 pub(crate) fn import_graph<'a>(
     modules: &'a BTreeMap<String, Module>,
@@ -219,9 +231,7 @@ pub(crate) fn import_graph<'a>(
     for (path, module) in modules {
         let mut imports = Vec::new();
         for specifier in &module.imports {
-            if matches!(specifier.as_str(), "react" | "lucide-react")
-                || Some(specifier.as_str()) == style
-            {
+            if PROVIDED.contains(&specifier.as_str()) || Some(specifier.as_str()) == style {
                 continue;
             }
             match relative_module(path, specifier) {

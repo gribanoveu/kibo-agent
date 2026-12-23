@@ -47,6 +47,9 @@ pub enum ToolCall {
     KubeWaitRollout(KubeWaitRolloutArgs),
     KubeProbe(KubeProbeArgs),
     KubeRunbook(KubeRunbookArgs),
+    /// One style guide of the Prototype role's shelf, by the name its prompt
+    /// listed.
+    StyleGuide(StyleGuideArgs),
     KubeScale(KubeScaleArgs),
     KubeUndo(KubeUndoArgs),
     KubeSuspend(KubeSuspendArgs),
@@ -111,6 +114,7 @@ impl ToolCall {
             ToolCall::KubeWaitRollout(_) => ToolName::KubeWaitRollout,
             ToolCall::KubeProbe(_) => ToolName::KubeProbe,
             ToolCall::KubeRunbook(_) => ToolName::KubeRunbook,
+            ToolCall::StyleGuide(_) => ToolName::StyleGuide,
             ToolCall::KubeScale(_) => ToolName::KubeScale,
             ToolCall::KubeUndo(_) => ToolName::KubeUndo,
             ToolCall::KubeSuspend(_) => ToolName::KubeSuspend,
@@ -404,6 +408,9 @@ pub enum ToolResult {
     /// What a Kubernetes tool read, already shaped for the model — a table,
     /// YAML, a log — and a few words for the row in the transcript.
     Kube { text: String, summary: String },
+    /// A runbook or a style guide: the note's text, and whose note it is for
+    /// the row in the transcript.
+    Note { text: String, summary: String },
     /// `webSearch`: the pages found, in the service's order.
     WebResults { hits: Vec<crate::domain::web_search::WebHit> },
     /// `webFetch`: the page, whole or the part asked for.

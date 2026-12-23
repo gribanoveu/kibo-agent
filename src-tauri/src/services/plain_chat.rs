@@ -274,7 +274,7 @@ mod tests {
             kube: KubeSetup::NotSet,
             cluster: None,
             changes: None,
-            runbooks: crate::domain::runbooks::merged(Vec::new()),
+            runbooks: crate::domain::runbooks::merged(crate::domain::runbooks::Shelf::Kubernetes, Vec::new()),
             web: None,
             scope: None,
             approval: ApprovalPolicy::default(),
@@ -483,7 +483,7 @@ mod tests {
     #[test]
     fn the_kubernetes_role_is_told_of_the_runbooks_and_reads_one_when_it_asks() {
         let mut chat = chat(vec![calls("kubeRunbook", r#"{"name":"quota"}"#), said("it is the quota")], None);
-        chat.runbooks = crate::domain::runbooks::merged(vec![crate::domain::runbooks::parse("quota", "Sign: pods are not created\nAsk the platform team.", true).unwrap()]);
+        chat.runbooks = crate::domain::runbooks::merged(crate::domain::runbooks::Shelf::Kubernetes, vec![crate::domain::runbooks::parse(crate::domain::runbooks::Shelf::Kubernetes, "quota", "Sign: pods are not created\nAsk the platform team.", true).unwrap()]);
         let done = done(chat.start(ChatRole::Kubernetes, vec![LlmMessage::user("no pods")]));
 
         let system = system_text(&chat.asked()[0].messages);
@@ -491,6 +491,40 @@ mod tests {
         assert!(!system.contains("Ask the platform team."), "a runbook's text is in the prompt");
         assert_eq!(tool_result(&done.history), "Sign: pods are not created\nAsk the platform team.");
         assert_eq!(done.result.text, "it is the quota");
+    }
+
+    /// The Prototype role hears its style guides, and a guide's text reaches
+    /// the model only when it asks.
+    #[test]
+    fn the_prototype_role_is_told_of_the_guides_and_reads_one_when_it_asks() {
+        let mut chat = chat(vec![calls("styleGuide", r#"{"name":"landing"}"#), said("landing it is")], None);
+        chat.runbooks = crate::domain::runbooks::merged(
+            crate::domain::runbooks::Shelf::Prototype,
+            vec![crate::domain::runbooks::parse(crate::domain::runbooks::Shelf::Prototype, "landing", "# Landing\n\nWhen: our landing page\nAsk the design team.", true).unwrap()],
+        );
+        let done = done(chat.start(ChatRole::Prototype, vec![LlmMessage::user("make a landing")]));
+
+        let system = system_text(&chat.asked()[0].messages);
+        assert!(system.contains("- landing (the user's) — our landing page") && system.contains("with styleGuide"), "{system}");
+        assert!(!system.contains("Ask the design team."), "a guide's text is in the prompt");
+        let offered: Vec<String> = chat.asked()[0].tools.iter().map(|t| t.name.clone()).collect();
+        assert!(offered.contains(&"styleGuide".to_string()) && !offered.contains(&"kubeRunbook".to_string()), "{offered:?}");
+        assert_eq!(tool_result(&done.history), "# Landing\n\nWhen: our landing page\nAsk the design team.");
+        assert_eq!(done.result.text, "landing it is");
+    }
+
+    /// The Prototype role reads no runbook of the cluster: `kubeRunbook` is not
+    /// offered to it, a call is refused before it reaches anything, and its
+    /// prompt lists style guides rather than signs.
+    #[test]
+    fn the_prototype_role_does_not_read_a_kube_runbook() {
+        let (mut chat, _) = prototype(vec![calls("kubeRunbook", r#"{"name":"crashloop"}"#), said("no cluster here")], "prototype-no-runbook");
+        let done = done(chat.start(ChatRole::Prototype, vec![LlmMessage::user("why does a pod crash?")]));
+        let refused = tool_result(&done.history);
+        assert!(refused.contains("`kubeRunbook` is not available in this chat"), "{refused}");
+        let system = system_text(&chat.asked()[0].messages);
+        assert!(system.contains("Style guides — ") && !system.contains("crashloop") && !system.contains("Runbooks — "), "{system}");
+        assert_eq!(done.result.text, "no cluster here");
     }
 
     type Searched = Arc<Mutex<Vec<String>>>;
@@ -899,6 +933,7 @@ mod tests {
         let mut chat = chat(replies, None);
         chat.scope = Some(ToolScope::new(&folder).unwrap());
         chat.approval = ChatRole::Prototype.approval(&ApprovalPolicy::default());
+        chat.runbooks = crate::domain::runbooks::merged(crate::domain::runbooks::Shelf::Prototype, Vec::new());
         (chat, folder)
     }
 
@@ -969,7 +1004,7 @@ mod tests {
         chat.start(ChatRole::Prototype, vec![LlmMessage::user("hi")]);
         let offered: Vec<String> = chat.asked()[0].tools.iter().map(|t| t.name.clone()).collect();
         // Web search is off in this chat.
-        assert_eq!(offered, ["listFiles", "readFile", "writeFile", "editFile", "delete", "present"]);
+        assert_eq!(offered, ["listFiles", "readFile", "writeFile", "editFile", "delete", "styleGuide", "present"]);
     }
 
     /// What a deleted chat left running is stopped: no tab lists it any more.

@@ -239,7 +239,7 @@ fn run_task(session: &LlmSession, clusters: &Arc<Clusters>, task: &Task, run: us
     let started = Instant::now();
     let cancelled = || started.elapsed() > limit;
     let approval = ApprovalPolicy { skip_all: true, ..ApprovalPolicy::default() };
-    let runbooks = crate::domain::runbooks::merged(Vec::new());
+    let runbooks = crate::domain::runbooks::merged(crate::domain::runbooks::Shelf::Kubernetes, Vec::new());
 
     let chat = ChatTurn {
         chat_id: "kube-bench",

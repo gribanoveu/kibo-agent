@@ -82,6 +82,7 @@ export const LABELS: Record<string, MessageKey> = {
   kubeWaitRollout: "ui.tool.kubeWaitRollout",
   kubeProbe: "ui.tool.kubeProbe",
   kubeRunbook: "ui.tool.kubeRunbook",
+  styleGuide: "ui.tool.styleGuide",
   kubeScale: "ui.tool.kubeScale",
   kubeUndo: "ui.tool.kubeUndo",
   kubeSuspend: "ui.tool.kubeSuspend",
@@ -175,9 +176,10 @@ export function describeTool(block: Extract<Block, { kind: "tool" }>): ToolDispl
     return { name, arg: Object.keys(args).length ? JSON.stringify(args) : "", detail: str(result.text) ?? "" };
   }
 
-  // The Kubernetes role's reads: what they read, and the backend's own text
-  // for it — a table, YAML, a log — shaped there for the model.
-  if (block.name.startsWith("kube") && block.name in LABELS) {
+  // The Kubernetes role's reads, and a style guide the Prototype role reads:
+  // what they read, and the backend's own text for it — a table, YAML, a log,
+  // a note — shaped there for the model.
+  if ((block.name.startsWith("kube") || block.name === "styleGuide") && block.name in LABELS) {
     const replicas = num(args.replicas);
     // What the change sets, where its arguments say: replicas, a revision, on or off.
     const revision = num(args.toRevision);

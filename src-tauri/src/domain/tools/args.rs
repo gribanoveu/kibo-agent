@@ -16,6 +16,13 @@ pub struct FoundTool {
     pub parameters: serde_json::Value,
 }
 
+/// `styleGuide`: one guide of the Prototype role's shelf, by the name its
+/// prompt listed it under.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct StyleGuideArgs {
+    pub name: String,
+}
+
 /// `toolSearch`. `limit` is the tool's default when absent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]

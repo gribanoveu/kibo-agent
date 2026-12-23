@@ -214,7 +214,7 @@ fn what_waits_for_tool_search_is_these() {
 fn all_is_complete() {
     assert_eq!(
         ToolName::ALL.len(),
-        59,
+        60,
         "a variant was added or removed — update ALL and this count together"
     );
     let unique: HashSet<_> = ToolName::ALL.iter().collect();
