@@ -2681,7 +2681,7 @@
   "ui.settings.notifications.notification": "Уведомление",
   "ui.settings.notifications.sound": "Звук",
   "ui.settings.permissions.chat": "Для чата",
-  "ui.settings.permissions.chat_hint": "Каждый чат помнит, в каком режиме его оставили. Новый чат начинается со «Спрашивать».",
+  "ui.settings.permissions.chat_hint": "Каждый чат помнит, в каком режиме его оставили. Новый чат начинается с «Авто».",
   "ui.settings.permissions.remember": "Запоминать «Спрашивать / Авто»",
   "ui.settings.permissions.repository": "Для репозитория",
   "ui.settings.permissions.repository_hint": "Один выбор для всех чатов в открытой папке, включая новые. Другие папки помнят свой выбор.",

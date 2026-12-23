@@ -26,8 +26,8 @@
   `approval(root)` собирает политику хода из обоих.
 - `src-tauri/src/commands/approval.rs` — `approval_set_unattended(bool)`, `approval_restore`,
   `approval_remember_get` / `approval_remember_set`, `remember_new_chat`. Память выбора —
-  `ApprovalMemory` в `src-tauri/src/domain/settings.rs`: `auto_chats`, `auto_folders`,
-  область запоминания (чат или репозиторий).
+  `ApprovalMemory` в `src-tauri/src/domain/settings.rs`: `ask_chats`, `ask_folders` (исключения:
+  кто оставлен в «Спросит»; см. правку 2026-12-23), область запоминания (чат или репозиторий).
 - Фронт: чип в `src/components/Composer.tsx` (две опции, `ShieldCheck` / `MessageSquare`),
   `src/hooks/useApprovalMemory.ts` (булев `unattended`; при смене чата, папки или области
   запоминания зовёт `approval_restore`), обёртки в `src/lib/chat.ts`, тексты
@@ -170,3 +170,26 @@
 2. ~~Запоминается ли «Полный доступ», как «Авто»?~~ — **решено 2026-12-13**: нет, до смены чата
    или папки либо перезапуска.
 3. ~~Ревью-хелпер под режимом вызывающего хода.~~ — **решено 2026-12-13**: ограничен «Авто».
+
+## Правка 2026-12-23: новый чат начинается с «Авто»
+
+Раньше память хранила то, что выбрано, а чтение не находило записи — спрашивало: Auto было тем,
+что надо выбрать. Теперь наоборот: `ApprovalMemory` держит **исключения** — `ask_chats` и
+`ask_folders` (были `auto_chats` / `auto_folders`), `is_auto` отвечает «да» всему, чего в них нет,
+а `set_auto` пишет в список только «Спросит» (Auto не оставляет следа). Новый чат без id — тоже
+Auto; чат без папки по-прежнему «Спросит»: без папки нечего терять. `remember_new_chat` записывает
+теперь «Спросит», а не «Авто» — чат, выбранный в «Спросит» до первого сохранения, помнит это
+после него. `restore_approval_mode` по умолчанию отдаёт Auto.
+
+Старые списки `autoChats` / `autoFolders` в `settings.json` не читаются (serde пропускает
+незнакомые поля): чаты и папки из них теперь и так в Auto, а те, что были «Спросит», станут
+Auto — у них не было записано выбора. Это и есть просьба: новый (и всякий не выбранный) чат
+идёт в Auto, «Спросит» — то, что надо выбрать.
+
+Тесты: `domain::settings` — `auto_is_remembered_per_chat_or_per_folder_and_ask_is_the_exception`;
+`commands::approval` — `ask_or_auto_is_remembered_and_put_back`,
+`a_saved_chats_ask_is_kept_under_its_own_folder`, `full_access_belongs_to_one_chat_and_is_remembered_nowhere`
+(другой чат и другая папка теперь Auto, не Ask). Мутации: 8 (4 домен + 4 команды), все пойманы:
+инверсия облака (чат / репозиторий); в список пишется Auto; несохранённый чат пишется под пустым id;
+при сохранении запоминается Auto вместо Спросит; запись идёт и при области «репозиторий»; restore
+всегда отдаёт Спросит; Спросит не запоминается.

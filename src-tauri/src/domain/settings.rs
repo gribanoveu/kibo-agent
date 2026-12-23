@@ -522,23 +522,22 @@ impl KubeSettings {
     }
 }
 
-/// Where the composer's Ask/Auto is remembered. A chat or folder not listed
-/// asks: Auto is what has to be chosen, never what is fallen into.
+/// Where the composer's Ask/Auto is remembered. Auto is what a chat or a
+/// folder runs in unless it was left in Ask: a new chat starts in Auto.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ApprovalMemory {
     pub remember: RememberScope,
-    /// Chats left in Auto, by id. A deleted chat's id costs nothing.
-    pub auto_chats: Vec<String>,
-    /// Folders every chat of which runs in Auto, by the path the chats are
-    /// saved under.
-    pub auto_folders: Vec<String>,
+    /// Chats left in Ask, by id. A deleted chat's id costs nothing.
+    pub ask_chats: Vec<String>,
+    /// Folders every chat of which asks, by the path the chats are saved under.
+    pub ask_folders: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum RememberScope {
-    /// Each chat keeps its own; a new chat starts in Ask.
+    /// Each chat keeps its own; a new chat starts in Auto.
     #[default]
     Chat,
     /// One choice for every chat in the open folder.
@@ -546,26 +545,26 @@ pub enum RememberScope {
 }
 
 impl ApprovalMemory {
-    /// Whether `chat` in `folder` runs in Auto. A chat not saved yet has no
-    /// id, and under `Chat` asks.
+    /// Whether `chat` in `folder` runs in Auto: everything not left in Ask.
+    /// A chat not saved yet has no id, and starts in Auto too.
     pub fn is_auto(&self, chat: Option<&str>, folder: &str) -> bool {
         match self.remember {
-            RememberScope::Chat => chat.is_some_and(|id| self.auto_chats.iter().any(|c| c == id)),
-            RememberScope::Repository => self.auto_folders.iter().any(|f| f == folder),
+            RememberScope::Chat => !chat.is_some_and(|id| self.ask_chats.iter().any(|c| c == id)),
+            RememberScope::Repository => !self.ask_folders.iter().any(|f| f == folder),
         }
     }
 
-    /// Records the choice where the scope keeps it. `false` when there is
-    /// nowhere yet — a chat with no id — so the caller can record it once
-    /// there is.
+    /// Records the choice where the scope keeps it: Ask is written down, Auto
+    /// leaves no trace. `false` when there is nowhere yet — a chat with no id
+    /// — so the caller can record it once there is.
     pub fn set_auto(&mut self, chat: Option<&str>, folder: &str, auto: bool) -> bool {
         let (list, key) = match (self.remember, chat) {
-            (RememberScope::Chat, Some(id)) => (&mut self.auto_chats, id),
+            (RememberScope::Chat, Some(id)) => (&mut self.ask_chats, id),
             (RememberScope::Chat, None) => return false,
-            (RememberScope::Repository, _) => (&mut self.auto_folders, folder),
+            (RememberScope::Repository, _) => (&mut self.ask_folders, folder),
         };
         list.retain(|k| k != key);
-        if auto {
+        if !auto {
             list.push(key.to_string());
         }
         true
@@ -904,27 +903,31 @@ mod tests {
     }
 
     #[test]
-    fn auto_is_remembered_per_chat_or_per_folder_and_asks_otherwise() {
+    fn auto_is_remembered_per_chat_or_per_folder_and_ask_is_the_exception() {
         let mut memory = ApprovalMemory::default();
-        assert!(!memory.is_auto(Some("c1"), "/repo"), "nothing chosen asks");
-        assert!(!memory.set_auto(None, "/repo", true), "an unsaved chat has nowhere to keep it");
-        assert!(memory.set_auto(Some("c1"), "/repo", true));
-        memory.set_auto(Some("c1"), "/repo", true);
-        assert_eq!(memory.auto_chats, ["c1"], "once");
-        assert!(memory.is_auto(Some("c1"), "/repo"));
-        assert!(!memory.is_auto(Some("c2"), "/repo"), "another chat asks");
-        assert!(!memory.is_auto(None, "/repo"), "a new chat asks");
+        assert!(memory.is_auto(Some("c1"), "/repo"), "nothing chosen runs in Auto");
+        assert!(memory.is_auto(None, "/repo"), "a new chat starts in Auto");
+        assert!(memory.set_auto(Some("c1"), "/repo", true), "Auto leaves no trace, and is kept");
+        assert!(memory.ask_chats.is_empty());
+
+        assert!(!memory.set_auto(None, "/repo", false), "an unsaved chat has nowhere to keep Ask");
+        assert!(memory.set_auto(Some("c1"), "/repo", false));
+        memory.set_auto(Some("c1"), "/repo", false);
+        assert_eq!(memory.ask_chats, ["c1"], "once");
+        assert!(!memory.is_auto(Some("c1"), "/repo"), "the chat left in Ask asks");
+        assert!(memory.is_auto(Some("c2"), "/repo"), "another chat runs in Auto");
+        assert!(memory.is_auto(None, "/repo"), "a new chat starts in Auto");
 
         memory.remember = RememberScope::Repository;
-        assert!(!memory.is_auto(Some("c1"), "/repo"), "the chat's choice is not the folder's");
-        assert!(memory.set_auto(None, "/repo", true));
-        assert!(memory.is_auto(None, "/repo") && memory.is_auto(Some("c9"), "/repo"));
-        assert!(!memory.is_auto(Some("c1"), "/other"));
+        assert!(memory.is_auto(Some("c1"), "/repo"), "the chat's choice is not the folder's");
+        assert!(memory.set_auto(None, "/repo", false));
+        assert!(!memory.is_auto(None, "/repo") && !memory.is_auto(Some("c9"), "/repo"), "the folder asks, and a new chat in it");
+        assert!(memory.is_auto(Some("c1"), "/other"), "another folder runs in Auto");
 
-        memory.set_auto(Some("c1"), "/repo", false);
-        assert!(memory.auto_folders.is_empty(), "back to Ask leaves no trace");
+        memory.set_auto(Some("c1"), "/repo", true);
+        assert!(memory.ask_folders.is_empty(), "back to Auto leaves no trace");
         memory.remember = RememberScope::Chat;
-        assert!(memory.is_auto(Some("c1"), "/repo"), "each scope keeps its own list");
+        assert!(!memory.is_auto(Some("c1"), "/repo"), "each scope keeps its own list");
     }
 
     #[test]

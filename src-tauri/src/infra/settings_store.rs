@@ -110,8 +110,8 @@ mod tests {
             tool_log: crate::domain::settings::ToolLogSettings { enabled: false },
             approval: crate::domain::settings::ApprovalMemory {
                 remember: crate::domain::settings::RememberScope::Repository,
-                auto_chats: vec!["c1".to_string()],
-                auto_folders: vec!["/repo".to_string()],
+                ask_chats: vec!["c1".to_string()],
+                ask_folders: vec!["/repo".to_string()],
             },
             conversation_mode: crate::domain::conversation_mode::PickedMode::Analyst,
             kube: crate::domain::settings::KubeSettings {

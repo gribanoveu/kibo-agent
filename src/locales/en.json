@@ -2645,7 +2645,7 @@
   "ui.settings.notifications.notification": "Notification",
   "ui.settings.notifications.sound": "Sound",
   "ui.settings.permissions.chat": "Per chat",
-  "ui.settings.permissions.chat_hint": "Each chat keeps the Ask or Auto it was left in. A new chat starts in Ask.",
+  "ui.settings.permissions.chat_hint": "Each chat keeps the Ask or Auto it was left in. A new chat starts in Auto.",
   "ui.settings.permissions.remember": "Remember Ask / Auto",
   "ui.settings.permissions.repository": "Per repository",
   "ui.settings.permissions.repository_hint": "One choice for every chat in the open folder, new ones included. Other folders keep their own.",
