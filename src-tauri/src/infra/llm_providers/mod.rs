@@ -13,17 +13,44 @@ use crate::domain::llm::{ChatRequest, ChatResponse, ChatStreamResult, LlmError, 
 use crate::domain::settings::{ProviderConfig, ProviderKind};
 use crate::infra::http_agent;
 
+/// The header a conversation's id goes on. OpenCode Go reads it to route a
+/// conversation's requests together and to reuse the prompt cache one
+/// conversation wrote, so it is sent whether or not anything asked for it.
+pub(super) const SESSION_HEADER: &str = "x-opencode-session";
+
+/// Adds the conversation's header to what a provider sends. A header the user
+/// configured under that name wins over ours — it is theirs, and it is not sent
+/// twice.
+pub(super) fn with_session_header(
+    mut headers: Vec<(String, String)>,
+    configured: &std::collections::HashMap<String, String>,
+    session: &str,
+) -> Vec<(String, String)> {
+    if !configured.keys().any(|name| name.eq_ignore_ascii_case(SESSION_HEADER)) {
+        headers.push((SESSION_HEADER.to_string(), session.to_string()));
+    }
+    headers
+}
+
 /// The one place a configuration becomes a client. Callers work against the
 /// trait afterwards, never against `OpenAiCompatibleProvider` directly — which
 /// is what keeps a second protocol (Anthropic's own, say) to a branch here
 /// rather than a change at every call site.
+///
+/// `session` is the chat the requests belong to. Every request carries its id
+/// in [`SESSION_HEADER`]; one that belongs to no chat — a model list, a commit
+/// message — gets an id of its own rather than none.
 pub fn provider_for(
     config: &ProviderConfig,
     api_key: Option<SecretString>,
+    session: Option<&str>,
 ) -> Result<Box<dyn LlmProvider>, LlmError> {
     let api_key = api_key.ok_or_else(|| {
         LlmError::Message(format!("no API key is stored for provider \"{}\"", config.id))
     })?;
+    let session = session
+        .map(str::to_string)
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     // A blank one, hand-written into the file, is the default rather than a
     // request to "".
     let models_url = config.models_url.clone().filter(|u| !u.trim().is_empty());
@@ -35,6 +62,7 @@ pub fn provider_for(
             config.base_url.clone(),
             api_key,
             config.request_headers.clone(),
+            session,
             config.temperature,
             config.top_p,
             config.max_tokens,
@@ -46,6 +74,7 @@ pub fn provider_for(
             config.base_url.clone(),
             api_key,
             config.request_headers.clone(),
+            session,
             config.temperature,
             config.top_p,
             config.max_tokens,
@@ -191,10 +220,36 @@ pub(crate) fn stub_server(body: String) -> u16 {
     port
 }
 
-/// The whole request first: answering before the body is read breaks the
-/// client's write of it.
+/// `stub_server` that also hands back each request it read — for a test that
+/// checks what a request carried when it was resolved by the app's own code,
+/// not by a provider built by hand. Here, beside the providers, because it is
+/// network code (`data_policy`) — local only.
 #[cfg(test)]
-fn read_request(socket: &mut std::net::TcpStream) {
+pub(crate) fn capturing_server(body: String) -> (u16, std::sync::mpsc::Receiver<String>) {
+    use std::io::Write;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("binds");
+    let port = listener.local_addr().expect("addr").port();
+    let (sender, captured) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for socket in listener.incoming() {
+            let Ok(mut socket) = socket else { return };
+            let request = read_request(&mut socket);
+            if sender.send(request).is_err() {
+                return;
+            }
+            let _ = socket.write_all(
+                format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n{body}").as_bytes(),
+            );
+        }
+    });
+    (port, captured)
+}
+
+/// The whole request first: answering before the body is read breaks the
+/// client's write of it. Handed back as text, since a test may ask what it
+/// carried.
+#[cfg(test)]
+fn read_request(socket: &mut std::net::TcpStream) -> String {
     use std::io::Read;
     let mut request = Vec::new();
     let mut chunk = [0; 8192];
@@ -210,6 +265,7 @@ fn read_request(socket: &mut std::net::TcpStream) {
             break;
         }
     }
+    String::from_utf8_lossy(&request).into_owned()
 }
 
 /// A provider for a live test: a thread that passes every request on to the
@@ -431,7 +487,7 @@ mod tests {
     /// message has to say which of the two halves is missing.
     #[test]
     fn a_provider_without_a_key_says_so() {
-        let Err(err) = provider_for(&config(None), None) else {
+        let Err(err) = provider_for(&config(None), None, None) else {
             panic!("expected an error");
         };
         assert!(err.to_string().contains("local"), "{err}");
@@ -439,7 +495,7 @@ mod tests {
 
     #[test]
     fn a_damaged_trust_certificate_is_a_tls_error_not_a_key_error() {
-        let Err(err) = provider_for(&config(Some("not a pem")), Some(SecretString::from("k")))
+        let Err(err) = provider_for(&config(Some("not a pem")), Some(SecretString::from("k")), None)
         else {
             panic!("expected an error")
         };
@@ -461,7 +517,7 @@ mod tests {
                 models_url: models_url.map(|u| u.replace("{url}", &url)),
                 ..Default::default()
             };
-            provider_for(&config, Some(SecretString::from("k"))).expect("builds").list_models().expect("lists");
+            provider_for(&config, Some(SecretString::from("k")), None).expect("builds").list_models().expect("lists");
             let sent = server.join().expect("served");
             sent.lines().next().unwrap_or_default().to_string()
         };
@@ -492,7 +548,7 @@ mod tests {
                 tools: vec![],
                 model: "m".into(),
             };
-            let provider = provider_for(&config, Some(SecretString::from("k"))).expect("builds");
+            let provider = provider_for(&config, Some(SecretString::from("k")), None).expect("builds");
             if stream {
                 let _ = provider.chat_stream(request, &|_| {}, &|| false);
             } else {
@@ -537,8 +593,37 @@ mod tests {
         assert_eq!(messages[2], LlmMessage::user("[image 3×10 omitted: this provider is not set to accept images]"));
     }
 
+    /// The session header comes from the chat, not from the provider's
+    /// settings: either protocol sends the id it was given, another chat's
+    /// provider sends another, and one built for no chat still sends an id of
+    /// its own rather than none.
+    #[test]
+    fn the_session_header_is_the_chats_id_or_one_of_its_own() {
+        use crate::domain::llm::{ChatRequest, LlmMessage};
+        use crate::infra::llm_providers::openai_compatible::tests::serve_capturing;
+        let sent = |kind, session: Option<&str>| {
+            let (url, server) = serve_capturing("{}".to_string());
+            let config = ProviderConfig { id: "p".into(), kind, base_url: url, ..Default::default() };
+            let request = ChatRequest { messages: vec![LlmMessage::user("hi")], tools: vec![], model: "m".into() };
+            let provider = provider_for(&config, Some(SecretString::from("k")), session).expect("builds");
+            let _ = provider.chat(request);
+            let sent = server.join().expect("served").to_lowercase();
+            sent.split("\r\n")
+                .find_map(|line| line.strip_prefix("x-opencode-session: ").map(str::to_string))
+                .unwrap_or_else(|| panic!("no session header: {sent}"))
+        };
+
+        for kind in [ProviderKind::OpenAiCompatible, ProviderKind::Anthropic] {
+            assert_eq!(sent(kind, Some("chat-1")), "chat-1", "{kind:?}");
+            assert_ne!(sent(kind, Some("chat-1")), sent(kind, Some("chat-2")), "{kind:?}");
+        }
+        let own = sent(ProviderKind::OpenAiCompatible, None);
+        assert!(!own.trim().is_empty(), "a request of no chat sends an empty id");
+        assert_ne!(own, sent(ProviderKind::OpenAiCompatible, None), "an id of its own, not one shared");
+    }
+
     #[test]
     fn the_public_trust_store_needs_no_certificate() {
-        assert!(provider_for(&config(None), Some(SecretString::from("k"))).is_ok());
+        assert!(provider_for(&config(None), Some(SecretString::from("k")), None).is_ok());
     }
 }

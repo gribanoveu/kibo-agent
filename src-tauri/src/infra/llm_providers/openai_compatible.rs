@@ -52,6 +52,10 @@ pub struct OpenAiCompatibleProvider {
     base_url: String,
     api_key: SecretString,
     request_headers: HashMap<String, String>,
+    /// The chat these requests belong to, or an id of the provider's own for
+    /// one that belongs to none. Sent as `x-opencode-session` — see
+    /// `super::SESSION_HEADER`.
+    session: String,
     temperature: Option<f32>,
     top_p: Option<f32>,
     max_tokens: Option<u32>,
@@ -66,6 +70,7 @@ impl OpenAiCompatibleProvider {
         base_url: String,
         api_key: SecretString,
         request_headers: HashMap<String, String>,
+        session: String,
         temperature: Option<f32>,
         top_p: Option<f32>,
         max_tokens: Option<u32>,
@@ -77,6 +82,7 @@ impl OpenAiCompatibleProvider {
             base_url,
             api_key,
             request_headers,
+            session,
             temperature,
             top_p,
             max_tokens,
@@ -139,10 +145,12 @@ impl OpenAiCompatibleProvider {
     /// rather than through a shared helper: ureq's builder is typestate, and a
     /// generic over it costs more than saying this twice.
     fn extra_headers(&self) -> Vec<(String, String)> {
-        self.request_headers
+        let headers: Vec<(String, String)> = self
+            .request_headers
             .iter()
             .map(|(name, value)| (name.clone(), header_value(value)))
-            .collect()
+            .collect();
+        super::with_session_header(headers, &self.request_headers, &self.session)
     }
 }
 
@@ -1183,6 +1191,7 @@ pub(super) mod tests {
             base_url,
             SecretString::from("sk-test"),
             HashMap::new(),
+            "s-test".to_string(),
             None,
             None,
             None,
@@ -1459,6 +1468,87 @@ pub(super) mod tests {
         assert_eq!(header_value("static"), "static");
     }
 
+    /// A provider configured with no headers at all still names this app: a
+    /// gateway that tells its clients apart by `User-Agent` (OpenCode Go asks
+    /// for a name of one's own) sees `Kibo-Agent/{version}`, not the HTTP
+    /// library that carried the request.
+    #[test]
+    fn an_unconfigured_provider_still_names_this_app() {
+        let (url, server) = serve_capturing(sse(&[]));
+        let _ = provider(url).chat_stream(
+            ChatRequest {
+                messages: vec![LlmMessage::user("hi")],
+                tools: Vec::new(),
+                model: "m".into(),
+            },
+            &|_| {},
+            &|| false,
+        );
+        let chat = server.join().expect("served").to_lowercase();
+        assert_eq!(chat.matches("user-agent:").count(), 1, "{chat}");
+        assert!(
+            chat.contains(&format!("user-agent: kibo-agent/{}\r\n", env!("CARGO_PKG_VERSION"))),
+            "{chat}"
+        );
+        assert!(!chat.contains("ureq/"), "the library's name went out: {chat}");
+    }
+
+    /// The conversation's id rides on every request the provider makes — the
+    /// chat and the model list alike, because a gateway that routes a
+    /// conversation by it has to see the same id on all of them.
+    #[test]
+    fn the_session_id_reaches_the_chat_and_the_model_list() {
+        let (url, server) = serve_capturing(sse(&[]));
+        let _ = provider(url).chat_stream(
+            ChatRequest {
+                messages: vec![LlmMessage::user("hi")],
+                tools: Vec::new(),
+                model: "m".into(),
+            },
+            &|_| {},
+            &|| false,
+        );
+        let chat = server.join().expect("served").to_lowercase();
+        assert!(chat.contains("x-opencode-session: s-test\r\n"), "{chat}");
+
+        let (url, server) = serve_capturing(r#"{"data":[]}"#.to_string());
+        provider(url).list_models().expect("lists");
+        let models = server.join().expect("served").to_lowercase();
+        assert!(models.contains("x-opencode-session: s-test\r\n"), "{models}");
+    }
+
+    /// A header the user configured under that name is theirs: it goes out
+    /// once, with their value — whatever spelling of the name they wrote it in.
+    #[test]
+    fn a_configured_session_header_is_not_doubled() {
+        let headers = HashMap::from([("X-OpenCode-Session".to_string(), "mine".to_string())]);
+        let (url, server) = serve_capturing(sse(&[]));
+        let configured = OpenAiCompatibleProvider::new(
+            crate::infra::http_agent::build_agent(None).expect("agent"),
+            url,
+            SecretString::from("sk-test"),
+            headers,
+            "s-test".to_string(),
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
+        let _ = configured.chat_stream(
+            ChatRequest {
+                messages: vec![LlmMessage::user("hi")],
+                tools: Vec::new(),
+                model: "m".into(),
+            },
+            &|_| {},
+            &|| false,
+        );
+        let chat = server.join().expect("served").to_lowercase();
+        assert_eq!(chat.matches("x-opencode-session:").count(), 1, "{chat}");
+        assert!(chat.contains("x-opencode-session: mine\r\n"), "{chat}");
+    }
+
     /// The gateway tells its clients apart by this line, and a version written
     /// into the settings would be yesterday's after the first update: the
     /// version comes from the build, inside a value that names the client.
@@ -1484,6 +1574,7 @@ pub(super) mod tests {
                 url,
                 SecretString::from("sk-test"),
                 headers.clone(),
+                "s-test".to_string(),
                 None,
                 None,
                 None,

@@ -143,7 +143,7 @@ pub(super) fn session() -> LlmSession {
     let context_limit = var("AGENT_BENCH_CONTEXT_LIMIT")
         .map_or(DEFAULT_CONTEXT_LIMIT, |n| n.parse().expect("AGENT_BENCH_CONTEXT_LIMIT is a number"));
     LlmSession {
-        provider: Arc::from(provider_for(&config, Some(key)).expect("a provider from the AGENT_BENCH_* settings")),
+        provider: Arc::from(provider_for(&config, Some(key), None).expect("a provider from the AGENT_BENCH_* settings")),
         provider_id: config.id,
         model,
         debug_logging: false,

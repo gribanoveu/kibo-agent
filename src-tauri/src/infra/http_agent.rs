@@ -45,6 +45,13 @@ pub enum FetchCertError {
     Tls(String),
 }
 
+/// What every request the app makes names itself with. Without it ureq answers
+/// with its own name — `ureq/3.5.2` — which is the HTTP library, not the
+/// client, and a gateway that tells its clients apart (OpenCode Go asks for a
+/// name of one's own) reads it as exactly that. A `User-Agent` configured on a
+/// provider, or on a request, is the user's and wins over this one.
+pub const USER_AGENT: &str = concat!("Kibo-Agent/", env!("CARGO_PKG_VERSION"));
+
 /// Builds an agent, optionally trusting specific certificates.
 ///
 /// When `trusted_cert_pem` is `Some`, those certificates **replace** the trust
@@ -61,7 +68,10 @@ pub fn build_agent(trusted_cert_pem: Option<&str>) -> Result<ureq::Agent, TlsErr
     // *before* the caller can read the response body. That default is what
     // makes a provider's rejection arrive as an undiagnosable "http status:
     // 400" with the explanation still sitting unread in the body.
-    let config = ureq::Agent::config_builder().http_status_as_error(false).build();
+    let config = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .user_agent(USER_AGENT)
+        .build();
 
     let Some(pem) = trusted_cert_pem else {
         return Ok(config.new_agent());

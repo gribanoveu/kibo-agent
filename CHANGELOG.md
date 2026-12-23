@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-23 Providers now see this app name itself in User-Agent as Kibo-Agent/<version> when no header is configured, and every provider request carries its chat's id in `x-opencode-session` — what OpenCode Go asks of a client.
+
 - 2026-12-23 A certificate fetched from a server says only that the connection is not trusted yet and whether this is the server's root; the Self-signed badge sits under the issuer instead of beside the name.
 
 - 2026-12-23 A new chat starts with the approval mode Auto; a chat left in Ask keeps it.
