@@ -87,7 +87,11 @@ pub fn resolve_in(provider_id: Option<&str>, chat: Option<&str>, folder: Option<
     };
 
     let api_key = llm_credentials_store::get_api_key(&config.id).map_err(|e| LlmError::Message(e.to_string()))?;
-    let provider: Arc<dyn LlmProvider> = Arc::from(llm_providers::provider_for(config, api_key)?);
+    // The chat's id goes out on every request as the session header
+    // (`infra::llm_providers::SESSION_HEADER`), so the gateway that reads it
+    // sees the whole conversation — its title and its compaction too — under
+    // one id.
+    let provider: Arc<dyn LlmProvider> = Arc::from(llm_providers::provider_for(config, api_key, chat)?);
     let folder = match folder {
         Some(folder) => Some(folder.to_string()),
         None => chat.and_then(|chat| crate::infra::chat_store::workspace(chat).ok().flatten()),
@@ -154,7 +158,7 @@ pub fn list_models_for(config: &ProviderConfig, api_key: Option<SecretString>) -
         Some(typed) => Some(typed),
         None => llm_credentials_store::get_api_key(&config.id).map_err(|e| LlmError::Message(e.to_string()))?,
     };
-    let provider = llm_providers::provider_for(config, api_key)?;
+    let provider = llm_providers::provider_for(config, api_key, None)?;
     Ok(provider.list_models()?.into_iter().map(|m| m.id).collect())
 }
 
@@ -566,6 +570,34 @@ mod tests {
             let session = resolve_for(None, Some("c1")).unwrap();
             assert_eq!((session.provider_id.as_str(), session.model.as_str()), ("openai", "gpt"));
             assert_eq!(chat_store::model("c1").unwrap(), None, "resolving does not stamp");
+        });
+    }
+
+    /// The chat's id is what its provider sends as `x-opencode-session`: the
+    /// turn, the chat's title and its compaction resolve their own sessions,
+    /// and a gateway that routes a conversation by that header has to see one
+    /// id for all of them. Checked from `resolve_for` down to the wire — a
+    /// provider built by hand in the provider's own tests cannot say this line
+    /// passes the chat along.
+    #[test]
+    fn a_chats_request_carries_its_id_as_the_session_header() {
+        with_app_dir("session-header", || {
+            let (port, captured) =
+                crate::infra::llm_providers::capturing_server(crate::testing::spending_reply("hi", 1, 1));
+            crate::testing::spending_provider_on(port);
+
+            let session = resolve_for(None, Some("chat-1")).unwrap();
+            let request = ChatRequest {
+                messages: vec![crate::domain::llm::LlmMessage::user("hi")],
+                tools: vec![],
+                model: session.model.clone(),
+            };
+            let _ = session.provider.chat(request);
+
+            let sent = captured
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("the request reached the provider");
+            assert!(sent.to_ascii_lowercase().contains("x-opencode-session: chat-1\r\n"), "{sent}");
         });
     }
 

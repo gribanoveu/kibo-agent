@@ -55,6 +55,12 @@ pub struct ProviderConfig {
     /// so that `Kibo-Agent/$appVersion` names the client and its version — the
     /// version of the build that sends it, not of the day the settings were
     /// written.
+    ///
+    /// Not needed for the User-Agent the app sends anyway
+    /// (`infra::http_agent::USER_AGENT`), nor for `x-opencode-session`, which
+    /// carries the chat's id on every provider request
+    /// (`infra::llm_providers::SESSION_HEADER`): a header written here under
+    /// either name replaces what the app would have sent.
     #[serde(default)]
     pub request_headers: HashMap<String, String>,
     /// `None` sends the parameter not at all, which is the only safe default

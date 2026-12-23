@@ -54,6 +54,10 @@ pub struct AnthropicProvider {
     base_url: String,
     api_key: SecretString,
     request_headers: HashMap<String, String>,
+    /// The chat these requests belong to, or an id of the provider's own for
+    /// one that belongs to none. Sent as `x-opencode-session` — see
+    /// `super::SESSION_HEADER`.
+    session: String,
     temperature: Option<f32>,
     top_p: Option<f32>,
     max_tokens: Option<u32>,
@@ -68,13 +72,14 @@ impl AnthropicProvider {
         base_url: String,
         api_key: SecretString,
         request_headers: HashMap<String, String>,
+        session: String,
         temperature: Option<f32>,
         top_p: Option<f32>,
         max_tokens: Option<u32>,
         reasoning_effort: Option<String>,
         models_url: Option<String>,
     ) -> Self {
-        Self { agent, base_url, api_key, request_headers, temperature, top_p, max_tokens, reasoning_effort, models_url }
+        Self { agent, base_url, api_key, request_headers, session, temperature, top_p, max_tokens, reasoning_effort, models_url }
     }
 
     fn url(&self, suffix: &str) -> String {
@@ -96,7 +101,7 @@ impl AnthropicProvider {
         headers.extend(
             self.request_headers.iter().map(|(name, value)| (name.clone(), header_value(value))),
         );
-        headers
+        super::with_session_header(headers, &self.request_headers, &self.session)
     }
 }
 
@@ -601,6 +606,7 @@ mod tests {
             base_url,
             SecretString::from("sk-ant"),
             HashMap::new(),
+            "s-test".to_string(),
             None,
             None,
             None,
@@ -846,7 +852,7 @@ mod tests {
             base_url: format!("{url}/v1/"),
             ..Default::default()
         };
-        crate::infra::llm_providers::provider_for(&config, Some(SecretString::from("sk-ant")))
+        crate::infra::llm_providers::provider_for(&config, Some(SecretString::from("sk-ant")), Some("chat-1"))
             .expect("builds")
             .chat_stream(request(vec![LlmMessage::user("hi")]), &|_| {}, &|| false)
             .expect("streams");
@@ -854,6 +860,9 @@ mod tests {
 
         assert!(sent.starts_with("post /v1/messages "), "{sent}");
         assert!(sent.contains("x-api-key: sk-ant\r\n"), "{sent}");
+        // The chat's id rides along on this wire too — a gateway that routes
+        // a conversation by it serves both protocols.
+        assert!(sent.contains("x-opencode-session: chat-1\r\n"), "{sent}");
         assert!(sent.contains("anthropic-version: 2023-06-01\r\n"), "{sent}");
         assert!(!sent.contains("authorization:"), "{sent}");
     }
@@ -1027,7 +1036,7 @@ mod tests {
                 reasoning_effort: effort.map(str::to_string),
                 ..Default::default()
             };
-            crate::infra::llm_providers::provider_for(&config, Some(SecretString::from("k")))
+            crate::infra::llm_providers::provider_for(&config, Some(SecretString::from("k")), None)
                 .expect("builds")
                 .chat_stream(request(vec![LlmMessage::user("hi")]), &|_| {}, &|| false)
                 .expect("streams");
