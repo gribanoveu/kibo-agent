@@ -38,6 +38,9 @@ afterEach(() => {
   calls.length = 0;
   refuse = false;
   localStorage.clear();
+  // A box keeps its pictures per chat in memory, as it keeps its text in
+  // storage: each test starts with none.
+  for (const key of ["draft", "chat-draft.agent.a", "chat-draft.agent.b", "chat-draft.agent.new"]) forgetKeptPictures(key);
 });
 
 /** The panel the mode, the model and the switches live in. */
@@ -481,6 +484,7 @@ describe("telling the backend", () => {
 
 const { useBackendSetting } = await import("../hooks/useBackendSetting");
 const { chatDraftKey, readChatDraft } = await import("../hooks/useChatDraft");
+const { forgetKeptPictures } = await import("../hooks/useAttachments");
 const { act, renderHook, waitFor } = await import("@testing-library/react");
 
 describe("holding the chosen mode", () => {
@@ -611,6 +615,27 @@ describe("text handed to the box", () => {
 
     rerender(withDraft({ text: "look", seq: 2, images: [picture] }));
     expect(screen.getAllByRole("img")).toHaveLength(1);
+  });
+
+  /// A chat keeps the draft it was given, so opening it again hands the same
+  /// one over: what was typed and attached in it since stays.
+  test("a draft handed again when the chat reopens lands only once", () => {
+    const picture: ImagePart = { mediaType: "image/png", data: "PNG", width: 10, height: 5 };
+    const draft = { text: "try this", seq: 1, images: [picture] };
+    const { rerender } = render(withDraft(null));
+    rerender(withDraft(draft));
+    const box = screen.getByRole("textbox") as HTMLTextAreaElement;
+    expect(box.value).toBe("try this");
+    expect(screen.getAllByRole("img")).toHaveLength(1);
+
+    fireEvent.change(box, { target: { value: "edited" } });
+    fireEvent.click(screen.getByRole("button", { name: "Remove image 1" }));
+    expect(screen.queryAllByRole("img")).toHaveLength(0);
+
+    rerender(withDraft(null));
+    rerender(withDraft(draft));
+    expect(box.value).toBe("edited");
+    expect(screen.queryAllByRole("img")).toHaveLength(0);
   });
 
   /// A draft is the whole of what was there, pictures included: one without

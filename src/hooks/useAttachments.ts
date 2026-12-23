@@ -14,6 +14,43 @@ type Source = { name: string; prepare: () => Promise<ImagePart> };
     and the number of the slot it was attached in: the message takes the slots it was pressed with. */
 export type Attached = { slot: number; image: ImagePart; name: string };
 
+/** What each box held when the screens showed another, by the key of the chat
+ * whose box it is: a chat come back finds its pictures again, as it finds the
+ * text it was typed with (`useChatDraft`). In this window's memory only — a
+ * picture is up to 5 MB after sanitizing, more than the window's storage is
+ * for — so the pictures go when the window does. The most recently left
+ * boxes first in the map, the oldest let go when the whole is over budget.
+ */
+const kept = new Map<string, Attached[]>();
+
+/** How much of the pictures left behind in other chats' boxes is kept: base64
+    text is about the size of what it encodes. The box on screen is not part of
+    it — it is in the box itself — and a picture beyond the budget leaves with
+    the oldest box, never the one just left. */
+const KEPT_BUDGET = 16 * 1024 * 1024;
+
+const dataSize = (list: Attached[]) => list.reduce((total, one) => total + one.image.data.length, 0);
+
+/** Writes a box's pictures down as the most recent, letting the oldest boxes
+    go while everything kept would take more than the budget. */
+function remember(key: string, list: Attached[]) {
+  kept.delete(key);
+  kept.set(key, list);
+  let total = 0;
+  for (const held of kept.values()) total += dataSize(held);
+  for (const old of [...kept.keys()]) {
+    if (total <= KEPT_BUDGET || old === key) continue;
+    const gone = kept.get(old) ?? [];
+    kept.delete(old);
+    total -= dataSize(gone);
+  }
+}
+
+/** The chat is gone: what was attached in it goes with what was said. */
+export function forgetKeptPictures(key: string) {
+  kept.delete(key);
+}
+
 /**
  * The pictures attached to the message being written, each sanitized by the
  * backend as it arrives — what the box shows is what the model gets.
@@ -22,23 +59,24 @@ export type Attached = { slot: number; image: ImagePart; name: string };
  * not, a picture is refused with a sentence saying where to change that.
  *
  * `key` is the box's owner — one chat's unsent pictures do not travel to the
- * next. Files dropped anywhere on the window come here while the box is on
- * screen: a drop aimed at the conversation above it means the same thing.
+ * next, and coming back to it finds what was left in it. Files dropped
+ * anywhere on the window come here while the box is on screen: a drop aimed
+ * at the conversation above it means the same thing.
  */
 export function useAttachments(enabled: boolean, key?: string) {
-  const [images, setImages] = useState<ImagePart[]>([]);
+  const [images, setImages] = useState<ImagePart[]>(() => (key === undefined ? [] : (kept.get(key) ?? []).map((one) => one.image)));
   const [error, setError] = useState<string | null>(null);
   /** Pictures being read and sanitized: one placeholder each, where they land. */
   const [preparing, setPreparing] = useState<number[]>([]);
   /** Numbers for pictures: a placeholder takes one when the file is handed over, and the
-      picture keeps it when it lands. */
-  const slotSeq = useRef(0);
+      picture keeps it when it lands. A box come back continues past the ones it kept. */
+  const slotSeq = useRef((key === undefined ? [] : kept.get(key) ?? []).reduce((max, one) => Math.max(max, one.slot), 0));
   /** Files are being held over the window: the box says it takes them. */
   const [dragging, setDragging] = useState(false);
   // The list as of now, for the checks between awaits: state seen from inside
   // `add` is the render's, not what an earlier picture of the same paste added.
-  const held = useRef<Attached[]>([]);
-  /** The box these pictures belong to; another one starts with nothing. */
+  const held = useRef<Attached[]>(key === undefined ? [] : kept.get(key) ?? []);
+  /** The box these pictures belong to; another one shows its own. */
   const box = useRef(key);
   /** Bumped when the box changes hands: a picture read for the chat before does not land in this one. */
   const epoch = useRef(0);
@@ -46,15 +84,22 @@ export function useAttachments(enabled: boolean, key?: string) {
   const inFlight = useRef(new Set<Promise<unknown>>());
   const hold = (next: Attached[]) => {
     held.current = next;
+    // Written down under the box that holds them, for when the screen moves on.
+    if (box.current !== undefined) remember(box.current, next);
     setImages(next.map((one) => one.image));
   };
 
   useEffect(() => {
     if (box.current === key) return;
+    // The box left stays written down for when it comes back — as the most
+    // recent one, so another box's pictures leave before it does; the one now
+    // on screen takes its own again, each in a slot of its own here.
     box.current = key;
     epoch.current += 1;
-    held.current = [];
-    setImages([]);
+    const back = (key === undefined ? [] : kept.get(key) ?? []).map((one) => ({ ...one, slot: ++slotSeq.current }));
+    if (key !== undefined) remember(key, back);
+    held.current = back;
+    setImages(back.map((one) => one.image));
     setPreparing([]);
     setError(null);
   }, [key]);

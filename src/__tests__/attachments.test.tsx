@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ImagePart } from "../lib/images";
 
 // Pictures pasted or dropped into the box: each goes to the backend to be
@@ -68,7 +68,7 @@ afterAll(() => {
 });
 
 const { Composer } = await import("../components/Composer");
-const { MAX_IMAGES } = await import("../hooks/useAttachments");
+const { MAX_IMAGES, forgetKeptPictures, useAttachments } = await import("../hooks/useAttachments");
 const { readChatDraft } = await import("../hooks/useChatDraft");
 
 afterEach(() => {
@@ -82,6 +82,11 @@ afterEach(() => {
   refusal = null;
   // The box keeps its text per chat, and every box here is the same chat.
   localStorage.clear();
+  // The boxes keep their pictures per chat in memory, as they keep their text
+  // in storage: each test starts with none.
+  for (const key of ["draft", "another-chat", "chat-a", "chat-b", "chat-draft.agent.new"]) forgetKeptPictures(key);
+  for (let n = 0; n < 12; n++) forgetKeptPictures(`kept-chat-${n}`);
+  forgetKeptPictures("kept-chat-huge");
 });
 
 /** A picture whose one byte says which it is, as the mock hands it back. */
@@ -399,6 +404,71 @@ describe("whose pictures the box holds", () => {
 
     rerender(build("another-chat"));
     await waitFor(() => expect(thumbs()).toHaveLength(0));
+  });
+
+  /// A chat come back to finds the pictures it left, as it finds its text —
+  /// and the chat opened in between kept its own.
+  test("a chat come back to finds its pictures, each chat its own", async () => {
+    const { sent, paste, enter, rerender, build } = box({ draftKey: "chat-a" });
+    paste([picture(7)]);
+    await waitFor(() => expect(thumbs()).toHaveLength(1));
+
+    rerender(build("chat-b"));
+    await waitFor(() => expect(thumbs()).toHaveLength(0));
+    paste([picture(8)]);
+    await waitFor(() => expect(thumbs()[0]?.getAttribute("src")).toBe("data:image/png;base64,PNG8"));
+
+    rerender(build("chat-a"));
+    await waitFor(() => expect(thumbs()).toHaveLength(1));
+    expect(thumbs()[0].getAttribute("src")).toBe("data:image/png;base64,PNG7");
+    enter();
+    expect(sent).toEqual([{ text: "", images: [part(7)] }], "the picture it was attached with, and not the other chat's");
+
+    rerender(build("chat-b"));
+    await waitFor(() => expect(thumbs()).toHaveLength(1));
+    expect(thumbs()[0].getAttribute("src")).toBe("data:image/png;base64,PNG8");
+  });
+
+  /// A picture sent is the message's, not the box's: coming back to the chat
+  /// does not bring it back for the next message.
+  test("a chat come back to after sending has an empty box", async () => {
+    const { sent, paste, enter, rerender, build } = box({ draftKey: "chat-a" });
+    paste([picture(9)]);
+    await waitFor(() => expect(thumbs()).toHaveLength(1));
+    enter();
+    expect(sent).toEqual([{ text: "", images: [part(9)] }]);
+
+    rerender(build("chat-b"));
+    await waitFor(() => expect(thumbs()).toHaveLength(0));
+    rerender(build("chat-a"));
+    await waitFor(() => expect(thumbs()).toHaveLength(0));
+  });
+
+  /// What was left in other chats is bounded: a picture beyond the budget
+  /// leaves with the oldest box, never with the one just left.
+  test("pictures left in too many chats let the oldest boxes go", () => {
+    const big = (n: number): ImagePart => ({ mediaType: "image/png", data: String(n).repeat(2_000_000), width: 1, height: 1 });
+    for (let n = 0; n < 10; n++) {
+      const view = renderHook(({ k }: { k: string }) => useAttachments(true, k), { initialProps: { k: `kept-chat-${n}` } });
+      act(() => view.result.current.restore([big(n)], true));
+      view.unmount();
+    }
+    const back = (k: string) => renderHook(({ k }: { k: string }) => useAttachments(true, k), { initialProps: { k } });
+    // 10 boxes of 2 MB are 20 MB kept; the 16 MB budget let the oldest two go.
+    expect(back("kept-chat-0").result.current.images).toHaveLength(0);
+    expect(back("kept-chat-1").result.current.images).toHaveLength(0);
+    expect(back("kept-chat-2").result.current.images).toHaveLength(1);
+    expect(back("kept-chat-9").result.current.images).toHaveLength(1);
+  });
+
+  /// The chat just left is the most recent one: its pictures stay even when on
+  /// their own they are more than the budget.
+  test("a box just left stays, however big it is on its own", () => {
+    const huge: ImagePart = { mediaType: "image/png", data: "H".repeat(17_000_000), width: 1, height: 1 };
+    const view = renderHook(({ k }: { k: string }) => useAttachments(true, k), { initialProps: { k: "kept-chat-huge" } });
+    act(() => view.result.current.restore([huge], true));
+    view.unmount();
+    expect(renderHook(({ k }: { k: string }) => useAttachments(true, k), { initialProps: { k: "kept-chat-huge" } }).result.current.images).toHaveLength(1);
   });
 
   /// A picture still being read when another chat opens belongs to the box it

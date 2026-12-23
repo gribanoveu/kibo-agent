@@ -67,6 +67,7 @@ import { useBackendSetting } from "./hooks/useBackendSetting";
 import { useApprovalMemory } from "./hooks/useApprovalMemory";
 import { useFolderConversation } from "./hooks/useFolderConversation";
 import { chatDraftKey, forgetChatDraft } from "./hooks/useChatDraft";
+import { forgetKeptPictures } from "./hooks/useAttachments";
 import { useTurnAlerts } from "./hooks/useTurnAlerts";
 import { useRunningProcesses } from "./hooks/useProcesses";
 import { DEFAULT_ALERTS, isAlertPrefs } from "./lib/attention";
@@ -355,7 +356,11 @@ export default function App() {
   // A deleted chat takes its unsent message with it — the sidebar's own path
   // and the Artifacts page's prototype, which deletes its chat through the same
   // `plain.remove`.
-  const dropDraft = (mode: "agent" | "chat", id: string) => forgetChatDraft(chatDraftKey(mode, id));
+  const dropDraft = (mode: "agent" | "chat", id: string) => {
+    const key = chatDraftKey(mode, id);
+    forgetChatDraft(key);
+    forgetKeptPictures(key);
+  };
   const sidebarActions = useSidebarActions({ agentMode, agent, plain, history, groups: chatGroups, notify: toast.show, dropDraft });
 
   // What `/name` in the composer runs: the app's own, the user's files, the servers' prompts.

@@ -38,12 +38,16 @@ afterAll(() => {
 
 const { PlainChat } = await import("../components/PlainChat");
 const { chatDraftKey, readChatDraft } = await import("../hooks/useChatDraft");
+const { forgetKeptPictures } = await import("../hooks/useAttachments");
 const { useState } = await import("react");
 
 afterEach(() => {
   calls.length = 0;
   imageReady = undefined;
   localStorage.clear();
+  // A box keeps its pictures per chat in memory, as it keeps its text in
+  // storage: each test starts with none.
+  for (const key of ["chat-draft.chat.a", "chat-draft.chat.b", "chat-draft.chat.k", "chat-draft.chat.new"]) forgetKeptPictures(key);
 });
 
 /** Only what the chat on screen reads: a conversation that has not started. */

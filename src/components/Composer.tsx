@@ -26,6 +26,11 @@ import { LayoutCorrectionHint } from "./LayoutCorrectionHint";
 import { useLayoutCorrection } from "../hooks/useLayoutCorrection";
 import "./Composer.css";
 
+/** Drafts already put into a box. A chat keeps the draft it was given — a
+    branch's, a rewind's — and opening it again hands the same one over; it
+    must not land a second time over what was typed or attached since. */
+const arrivedDrafts = new WeakSet<object>();
+
 type Props = {
   /** Drawn under the box — the folder the message will be worked on. */
   tab?: ReactNode;
@@ -299,6 +304,8 @@ export function Composer({
   }, []);
 
   useArrival(draft, (draft) => {
+    if (arrivedDrafts.has(draft)) return;
+    arrivedDrafts.add(draft);
     setText(draft.text);
     // A draft replaces what was typed, pictures included — a picture left in
     // the box would otherwise ride along with the returned message.
