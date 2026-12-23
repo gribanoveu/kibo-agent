@@ -1,0 +1,274 @@
+# Ранбуки стилей для прототипов: жанр говорит, что строить, направление — как выглядеть
+
+План, предложен 2026-12-23. Роль Prototype получает встроенные памятки-гайды по
+жанрам (лендинг, дашборд, магазин, мобильное приложение, питч-дек…) и визуальным
+направлениям (editorial, brutalist, luxury…). Устройство — как у ранбуков Kubernetes
+(`docs/21-kubernetes-mode.md`, решение 7): в промпт идут только имя и строка «когда
+это читать», сам текст модель читает по требованию инструментом `styleGuide`.
+Пользователь кладёт свои гайды в `~/.kibo/runbooks/prototype/`, они заменяют встроенные
+по имени; гайд из Catalog с ролью `prototype` встаёт туда же. Работа заканчивается
+набором жанров и направлений в бинаре, инструментом, ролью `prototype` в Catalog и
+документом в `docs/31-prototype-role.md`.
+
+Кода в документе нет — только решения.
+
+## Что уже есть
+
+**Ранбуки Kubernetes, всё переиспользуется.**
+
+- `src-tauri/src/domain/runbooks.rs` — `Runbook { name, sign, text, own }`, `parse`
+  (имя из строчных букв, цифр и дефиса; строка `Sign:` или первый не-заголовок; до
+  200 символов), `merged(own)` (свой файл с тем же именем заменяет встроенный, остальные
+  свои идут следом по алфавиту), `listing(&[Runbook])` (в промпт — имена и строки-«sign»,
+  без текстов), `is_built_in(name)`, таблица `BUILT_IN` из семи `include_str!`-файлов
+  `src-tauri/runbooks/kubernetes/*.md`. Тесты: формат каждого встроенного (< 4 КБ,
+  `# `-заголовок, `Sign:` длиннее 20 символов, инструменты существуют, ссылки на другие
+  ранбуки существуют), разбор, слияние, вид списка.
+- `src-tauri/src/infra/runbooks_store.rs` — `dir()` = `<app_dir>/runbooks/kubernetes`,
+  `own()` читает `*.md` до 32 КБ, битые/большие/плохо названные пропускает.
+- `src-tauri/src/services/turn_setup.rs:411` — каждый ход: `merged(store::own())`,
+  результат едет в `ChatTurn.runbooks` (`services/plain_chat.rs:41`) и дальше в
+  `Place::Chat { runbooks, .. }` (`services/llm_chat/calls.rs:304`).
+- `src-tauri/src/domain/prompt.rs:493` — список ранбуков отдельным системным сообщением
+  (`chat_system_messages`), только если у роли в `tools()` есть `KubeRunbook`; список
+  стоит после роли и перед языком, чтобы промпт-кеш провайдера не ломался каждый ход.
+- `src-tauri/src/domain/tools/scope.rs:147` — `ToolScope.runbooks: Vec<Runbook>`: что
+  перечислил промпт, то инструмент и прочтёт.
+- `src-tauri/src/services/ai_tools/tools/runbook.rs` — инструмент `kubeRunbook`
+  (аргумент `{ "name": "…" }`, ответ `ToolResult::Kube { text, summary }`, `summary` —
+  `"built in"` или `"the user's"`, на неизвестное имя — ошибка со списком всех).
+- Места инструмента из таблицы `AGENTS.md`: `ToolName::KubeRunbook` (`domain/tools/mod.rs`:
+  `ALL`, `wire_name`, `loads_up_front`, `is_mutating`, `runs_alongside`, `rewind_sees`,
+  `loop_weight`), `ToolCall::KubeRunbook(KubeRunbookArgs)` (`domain/tools/call.rs`,
+  `kube_args.rs:134`), `parse.rs:64`, `tools/mod.rs` (`DEFINITIONS`, `dispatch`,
+  тест-таблица «каждый ToolCall разбирается»), `domain/tool_call_log.rs:352`,
+  `ChatRole::Kubernetes.tools()`; фронт: `describeTool.ts` (метка `ui.tool.kubeRunbook`,
+  ветка `block.name.startsWith("kube")` — аргумент, `meta` из `summary`, `detail` из
+  `text`), локали `en/ru.json`, иконка в `ChatPanel.tsx` (`TOOL_ICON`/`ShipWheel`),
+  `rewind.ts` (`ACCOUNTED` не содержит kube-инструментов — `rewind_sees` у них `false`).
+- `src-tauri/src/infra/runbooks_store.rs`-тесты, `services/plain_chat.rs:484`
+  (`the_kubernetes_role_is_told_of_the_runbooks_and_reads_one_when_it_asks`),
+  `domain/prompt.rs:1084` (порядок сообщений), `src/__tests__/describeTool.test.ts:835`.
+
+**Где ранбук выбирается по «симптому», а здесь — по брифу.** `docs/21`, решение 7:
+ранбук — короткая памятка «как разбирать один вид сбоя», знание компании в своих файлах
+ценнее встроенного, поэтому в промпте только список.
+
+**Catalog уже знает про роль ранбука.**
+
+- `src-tauri/src/domain/catalog.rs:46` — `RUNBOOK_ROLES = ["kubernetes"]`; запись вида
+  `runbook` обязана назвать роль, `target()` кладёт её в `runbooks/<role>/<id>.md`;
+  `services/catalog.rs:141` — `replaces_built_in` по `runbooks::is_built_in(&item.id)`;
+  `infra/catalog_store.rs` хранит `Installed { role, … }`.
+- Тесты каталога (`rows_say_where_each_kind_goes_and_what_a_runbook_replaces` и др.)
+  читают `runbooks/kubernetes/<id>.md`.
+
+**Роль Prototype.**
+
+- `src-tauri/src/domain/prototype/prompt.md` (в `ChatRole::Prototype.prompt()`) —
+  статический текст: направление (8 слов: editorial, brutalist, luxury, playful,
+  industrial, retro-futuristic, minimal, maximalist), десять шрифтов, токены
+  `theme.css`, композиция, тип/цвет, Motion (`motion/react-sync`), Charts
+  (`react-chartjs-2`/`chart.js`), `By kind` (web/mobile/deck), файлы и импорты.
+- `domain/prototype/canvas.rs` — `Kind { Web, Mobile, Deck }`, `PROVIDED` (шесть
+  разрешённых bare-импортов), граф импортов; `domain/chat_role.rs:170` — инструменты
+  Prototype: readFile, listFiles, writeFile, editFile, delete, present, webSearch,
+  webFetch; своей страницы настроек у роли нет.
+- `ToolResult` помечен `#[serde(tag = "result", rename_all = "camelCase")]` — варианты
+  едут как `"kube"`, `"file"`, …
+- `docs/31-prototype-role.md` — решения 1–8, таблица инструментов, нарезка P-*;
+  `docs/81-prototype-canvas.md` — канвас CV-*.
+
+**Чего нет.** Второй полки ранбуков, второго инструмента чтения памяток, текстов
+гайдов, роли `prototype` в каталоге, страницы настроек Prototype.
+
+## Решения
+
+### 1. Гайд читается по требованию инструментом, а не лежит в промпте
+
+В промпт идёт список «имя — одна строка, когда открывать»; полный текст — за вызовом
+`styleGuide`, один раз на разговор. Гайдов будет полтора десятка по 1.5–3 КБ, а модели
+нужны один жанр и одно направление — класть всё в промпт значит отнимать каждый ход у
+правил холста и размывать внимание. Один лишний вызов инструмента — та же цена, что у
+`kubeRunbook` (`docs/21`, решение 7). Отвергнуто: вставка гайдов по `kind` в промпт
+(жанров больше трёх, и направление ортогонально виду); поле стиля в `canvas.json`
+(стиль выбирает модель, а не пользователь).
+
+### 2. Одна полка `prototype`, в ней два семейства — жанры и направления
+
+Встроенные файлы — `src-tauri/runbooks/prototype/*.md`, свои — `~/.kibo/runbooks/prototype/`.
+**Жанр** отвечает на «что страница должна делать»: `landing`, `dashboard`, `ecommerce`,
+`mobile-app`, `onboarding`, `pitch-deck`, `report-deck`. **Направление** — на «как она
+выглядит»: те же восемь слов, что уже называет промпт (`editorial`, `brutalist`,
+`luxury`, `playful`, `industrial`, `retro-futuristic`, `minimal`, `maximalist`). Модель
+берёт один жанр и, если выбрала направление из списка, одно направление. В таблице
+встроенных у записи есть семейство, поэтому список печатает сначала жанры, потом
+направления. Отвергнуто: две полки и два инструмента (два списка за одну и ту же
+работу); направления внутри жанровых гайдов (дублирование и смешение «что» и «как»).
+
+### 3. Ранбуки обобщаются в полки (`Shelf`), второй модуль не заводится
+
+`domain/runbooks.rs` получает `Shelf { Kubernetes, Prototype }`: у полки своя таблица
+встроенных, папка, маркер строки-«когда» (`Sign:` у Kubernetes, `When:` у Prototype),
+семейство записи (у Kubernetes его нет) и свой вводный текст `listing`. `Runbook`,
+`parse`, `merged`, `is_built_in` становятся общими по полке; `infra/runbooks_store`
+получает `own(shelf)`; `turn_setup` читает полку по роли (`Kubernetes` → кубер,
+`Prototype` → прототип, остальным — пусто). Поле `sign` переименовывается в `when`:
+строка «when to read it» — и признак сбоя, и бриф; фронт `src/lib/kube.ts` и
+`KubeSettings.tsx` переименовываются вместе с ним. Отвергнуто: копия модуля для
+прототипа (два парсера, два слияния, два теста формата); оставить `sign` (в гайде
+«Sign: лендинг» читается как ошибка).
+
+### 4. Инструмент — `styleGuide`, по образцу `kubeRunbook`
+
+Проводное имя `styleGuide`, аргумент `{ "name": "landing" }`, ответ — текст гайда и
+`summary` `"built in"`/`"the user's"`; неизвестное имя — ошибка со списком доступных.
+Читает из того же `ToolScope.runbooks`, что перечислил промпт: в ходе роли Prototype
+там полка `prototype`, в ходе Kubernetes — кубер. Свойства как у `kubeRunbook`: не
+мутирующий, не идёт параллельно, вес 1; `loads_up_front` — **да**: промпт называет
+инструмент с первого шага, а нелистингованный инструмент ждал бы `toolSearch`.
+Отвергнуто: обобщить `kubeRunbook` до `runbook(name, shelf)` (имя в промпте кубера
+уже закреплено, а модель не должна знать про полки; для неё это разные инструменты).
+
+### 5. Ответ обоих инструментов — `ToolResult::Note { text, summary }`
+
+`kubeRunbook` и `styleGuide` возвращают одну и ту же форму «текст памятки + пара слов
+для строки транскрипта»; вариант `Note` (в JSON `"result": "note"`) заменяет
+`ToolResult::Kube` у `kubeRunbook` (у остальных kube-инструментов `Kube` остаётся —
+они отдают таблицы, YAML и логи кластера). Так у фронта одна ветка на обе памятки.
+Отвергнуто: `styleGuide` отдаёт `ToolResult::Kube` (имя врёт) или свой вариант
+(две одинаковые формы).
+
+### 6. Список в промпте — отдельным системным сообщением, как у кубера
+
+`chat_system_messages` добавляет `runbooks::listing(shelf)` после роли, перед языком,
+когда в `role.tools()` есть инструмент этой полки. Вводный текст прототипа: гайды —
+как этот вид страницы строится здесь; при совпадении брифа открой гайд `styleGuide`
+до первого файла и следуй ему; один жанр и, если подходит выбранный вид, одно
+направление; помеченные «(the user's)» — свои, они главнее общего знания. Строки —
+`- landing — <строка When:>`. Промпт `prompt.md` не меняется: правила холста уже
+на месте, а список приходит рядом.
+
+### 7. Catalog: роль `prototype` для ранбуков
+
+`RUNBOOK_ROLES` получает `"prototype"`: запись `runbook` с `"role": "prototype"`
+ставится в `runbooks/prototype/<id>.md` и заменяет встроенный гайд того же имени
+(`is_built_in(shelf, id)` по роли записи). Иначе свои гайды кладутся только вручную,
+а каталог — штатный путь для памяток роли. Тесты каталога: установка в папку
+прототипа, подмена встроенного `landing`, удаление возвращает встроенный.
+
+### 8. Формат гайда и что из него держит тест
+
+```markdown
+# Landing
+
+When: <одна строка — какой бриф открывает этот гайд>
+
+## Structure
+## Type and tokens
+## Motion
+## Don'ts
+## Checklist
+```
+
+Правила те же, что у ранбуков: `# `-заголовок, строка `When:` длиннее 20 и короче 200
+символов, весь файл меньше 4 КБ (гайд читается в разговор целиком), имя — строчные
+буквы, цифры и дефис. Дополнительно к куберу, потому что гайд пишется для холста:
+каждый `font-<имя>` — из десяти вшитых семейств; каждый показанный импорт (`from
+"…"`) — из `canvas::PROVIDED`; ссылка «гайд `имя`» указывает на существующий гайд;
+у каждого из восьми слов направления в `prompt.md` есть гайд-направление. Встроенных
+гайдов прототипа не касаются тесты кубера, но тест формата у обеих полок общий.
+
+### 9. `styleGuide` виден rewind как чтение
+
+В отличие от kube-инструментов, `styleGuide` пишется в `ACCOUNTED` (`src/lib/rewind.ts`,
+комментарий «текст памятки, ничего не записано»), и `rewind_sees()` у него `true`:
+чат Prototype живёт в настоящей папке, и откат к сообщению не должен считать чтение
+гайда «могло что-то записать». Тест `every_tools_rewind_flag_matches_the_window`
+держит пару.
+
+### 10. Показ гайдов пользователю — в `docs/31` и папке, но не в UI
+
+Список гайдов — в `KubeSettings`-подобной вкладке Prototype не появляется: у роли нет
+страницы настроек, а заводить её ради чтения памяток — отдельная работа. Пользователь
+видит свои файлы в `~/.kibo/runbooks/prototype/` и установленные — в Catalog.
+
+## Слои
+
+- `domain/runbooks.rs` — `Shelf`, семейство, `when` вместо `sign`, `parse`/`merged`/
+  `listing`/`is_built_in` по полке; встроенные гайды через `include_str!`.
+- `domain/tools/` — `ToolName::StyleGuide` со всеми свойствами, `ToolCall::StyleGuide
+  (StyleGuideArgs { name })` рядом с `kube_args.rs`, `ToolResult::Note`; `scope.rs` —
+  без изменений формы (`runbooks` — полка роли).
+- `domain/prompt.rs` — список по полке роли; `domain/chat_role.rs` — `StyleGuide` в
+  инструментах Prototype.
+- `infra/runbooks_store.rs` — `own(shelf)`; `src-tauri/runbooks/prototype/*.md`.
+- `services/ai_tools/tools/` — `guide.rs` (или `runbook.rs` с обеими функциями и одним
+  тестом), `parse.rs`, `tools/mod.rs` (`DEFINITIONS`, `dispatch`, тест-таблица);
+  `services/turn_setup.rs` — полка по роли; `services/ai_tools/tools/runbook.rs` —
+  `ToolResult::Note`.
+- `domain/tool_call_log.rs` — `StyleGuide` в списке redaction; `infra/catalog_store`
+  не меняется, каталог — `domain/catalog.rs` (`RUNBOOK_ROLES`) и `services/catalog.rs`
+  (`replaces_built_in` по полке роли).
+- Фронт: `src/lib/describeTool.ts` (метка, ветка kube-чтения), `src/locales/{en,ru}.json`,
+  `src/components/ChatPanel.tsx` (иконка), `src/lib/rewind.ts` (`styleGuide` в
+  `ACCOUNTED`), `src/lib/kube.ts` и `KubeSettings.tsx` (`when` вместо `sign`).
+- Инструмент: все места из таблицы `AGENTS.md`; предлагается только роли Prototype
+  (тест роли), ни одному другому режиму.
+
+## Нарезка
+
+**PS-1. Полка prototype, инструмент `styleGuide` и первый гайд — `landing`.**
+Обобщение `domain/runbooks.rs` на `Shelf` (`Kubernetes`/`Prototype`, маркер `When:`,
+семейство, вводный текст списка, `when` вместо `sign`) с переносом существующих тестов;
+`runbooks_store::own(shelf)`; `turn_setup` — полка по роли; `domain/prompt.rs` — список
+по полке; `ToolName::StyleGuide` во всех местах таблицы `AGENTS.md` (включая
+`ToolResult::Note` для обеих памяток, `ACCOUNTED`, метку, иконку, локали, тесты
+`describeTool.test.ts`); `guide.rs` с инструментом и ошибкой на неизвестное имя;
+`ChatRole::Prototype.tools()` с `StyleGuide`; Catalog: `RUNBOOK_ROLES + "prototype"`,
+`is_built_in`/`replaces_built_in` по полке; первый встроенный гайд
+`runbooks/prototype/landing.md` — Structure, Type and tokens, Motion, Don'ts, Checklist
+по правилам `prompt.md` и нашим библиотекам; общий тест формата для обеих полок,
+тест «у Каждого вида инструмента свои гайды», тест каталога на роль `prototype`, тест
+`plain_chat` «роль Prototype слышит список гайдов и читает один» и «кубер-ранбук
+Prototype не читает». Мутации — на полку, маркер, роль, выдачу инструмента, каталог,
+подмену встроенного.
+
+**PS-2. Жанровые гайды.** `dashboard`, `ecommerce`, `mobile-app`, `onboarding`,
+`pitch-deck`, `report-deck` в таблицу встроенных полки и в `runbooks/prototype/`.
+Тесты: формат (PS-1), у каждого жанра `When:` ловит свой бриф; ссылки на соседние
+гайды и импорты валидны. Кода кроме таблицы нет; мутации — снятая проверка формата
+на новых файлах (существующий тест по `ALL` встроенных).
+
+**PS-3. Направления.** Восемь гайдов-направлений (`editorial`, `brutalist`, `luxury`,
+`playful`, `industrial`, `retro-futuristic`, `minimal`, `maximalist`). Тест-контракт:
+у каждого слова направления в `prompt.md` есть гайд-направление той же полки; список
+печатает жанры перед направлениями. Мутация — удалить строку направления из таблицы
+(тест ссылки/промпта падает).
+
+**PS-4. Документы.** `docs/31-prototype-role.md`: решение 9 «Ранбуки стилей», строка
+`styleGuide` в таблице инструментов, отметка в нарезке; `docs/README.md` — статус;
+`CHANGELOG.md` — строка пользователю; `AGENTS.md` — только если появится место вне
+существующей таблицы (не ожидается). Проверка на живой модели — вручную: два-три
+брифа разных жанров; без неё записать в отчёт.
+
+## Вне плана
+
+- Вкладка гайдов в настройках Prototype и чтение их из окна (решение 10).
+- Свой гайд на чат/папку проекта (как нет проектных ранбуков у кубера).
+- Гайды для роли Api, Assistant или для legacy HTML-страниц отдельно (промпт тот же,
+  инструмент у роли тот же).
+- Живой бенч прототипов с проверкой «выбрала ли модель жанр и направление» — нет
+  такого бенча; ручная проверка в PS-4.
+- Гайды для других библиотек (uPlot и пр.) — библиотека одна, Chart.js.
+
+## Открытые вопросы
+
+1. Список жанров на старте: `landing`, `dashboard`, `ecommerce`, `mobile-app`,
+   `onboarding`, `pitch-deck`, `report-deck`. Нужен ли ещё `pricing` как отдельный
+   жанр или хватит раздела в `landing`?
+2. Направления — ровно восемь слов, которые уже называет `prompt.md`, или нужен
+   девятый-десятый вид (например `organic`/`brutal-technical`)?
+3. Нужно ли ограничивать гайды видом (`mobile-app` только для `mobile`)? Пока в
+   `When:` строке слова «mobile», тест вид не проверяет — гайд для mobile на web-холсте
+   просто не откроют.
