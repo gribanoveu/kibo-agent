@@ -44,11 +44,15 @@ function ChatIcon({ status }: { status?: ChatActivity }) {
 // inside both the actual chat column and the title bar's free space.
 function useChatBounds(column: Props["column"], page?: string) {
   const bar = useRef<HTMLElement>(null);
+  // What the last fit put the row at, kept across a switch to another column:
+  // a step far from it is a jump to slide there.
+  const shown = useRef<{ left: number; width: number } | null>(null);
   useLayoutEffect(() => {
     if (!column) return;
     const chat = (page && column.parentElement?.querySelector(".page-kept:not([hidden]) > .page")) || column;
     const host = bar.current;
     if (!chat || !host) return;
+    let settle = 0;
     const fit = () => {
       const area = host.getBoundingClientRect();
       const bounds = chat.getBoundingClientRect();
@@ -57,6 +61,18 @@ function useChatBounds(column: Props["column"], page?: string) {
       const start = Math.max(area.left, Math.min(bounds.left, end - 164));
       const left = start - area.left;
       const width = Math.max(0, end - start);
+      // Page ↔ chat, or the dock opening, moves the strip across the bar in one
+      // step: slide it there (`.moving` in the CSS) rather than teleporting. A
+      // dragged panel moves it a few pixels at a time, and those steps follow
+      // the pointer as they are.
+      const was = shown.current;
+      const jumped = was !== null && (Math.abs(left - was.left) > 24 || Math.abs(width - was.width) > 24);
+      shown.current = { left, width };
+      if (jumped) {
+        host.classList.add("moving");
+        window.clearTimeout(settle);
+        settle = window.setTimeout(() => host.classList.remove("moving"), 220);
+      }
       host.style.setProperty("--tabs-left", left + "px");
       host.style.setProperty("--tabs-width", width + "px");
     };
@@ -65,6 +81,8 @@ function useChatBounds(column: Props["column"], page?: string) {
     observer.observe(host);
     observer.observe(chat);
     return () => {
+      window.clearTimeout(settle);
+      host.classList.remove("moving");
       observer.disconnect();
       host.style.removeProperty("--tabs-left");
       host.style.removeProperty("--tabs-width");

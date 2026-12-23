@@ -160,3 +160,33 @@ test("one tab aligns with the chat when the title bar mounts before the column",
   expect(bar.style.getPropertyValue("--tabs-left")).toBe("");
   expect(bar.style.getPropertyValue("--tabs-width")).toBe("");
 });
+
+/// A switch to another column — page ↔ chat, the dock opening — moves the
+/// strip across the bar in one step, so it slides there; a dragged panel moves
+/// it a few pixels at a time and those steps follow as they are.
+test("a jump to another column slides the strip, a small step follows at once", () => {
+  const view = (element: HTMLElement | null) => (
+    <ChatSwitcher mode="agent" column={element} activity={{}} chats={chats} activeChat="1"
+      onSelect={() => {}} onNew={() => {}} />
+  );
+  const place = (left: number, width: number) => {
+    const element = document.createElement("main");
+    element.getBoundingClientRect = () => new DOMRect(left, 38, width, 500);
+    return element;
+  };
+  const { container, rerender } = render(view(null));
+  const bar = container.querySelector<HTMLElement>(".chat-switcher")!;
+  bar.getBoundingClientRect = () => new DOMRect(150, 0, 900, 38);
+
+  rerender(view(place(238, 700)));
+  expect(bar.style.getPropertyValue("--tabs-left")).toBe("88px");
+  expect(bar.classList.contains("moving")).toBe(false);
+
+  rerender(view(place(400, 400)));
+  expect(bar.style.getPropertyValue("--tabs-left")).toBe("250px");
+  expect(bar.classList.contains("moving")).toBe(true);
+
+  rerender(view(place(402, 400)));
+  expect(bar.style.getPropertyValue("--tabs-left")).toBe("252px");
+  expect(bar.classList.contains("moving")).toBe(false);
+});

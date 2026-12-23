@@ -14,6 +14,19 @@
   font-size: var(--fs-sm);
   color: var(--text-faint);
 }
+@media (prefers-reduced-motion: no-preference) {
+  /* When the strip moves to another column in one step — page ↔ chat, the dock
+     opening — it slides there. The class is on only for that step, so a dragged
+     panel still follows the pointer without a lag. */
+  .chat-switcher.moving .chat-tab-row {
+    transition: margin-left 180ms ease-out, width 180ms ease-out;
+  }
+  /* A tab opened or closed widens the strip by a whole slot at once: it grows
+     into the room instead of jumping. */
+  .chat-tab-strip {
+    transition: max-width 180ms ease-out;
+  }
+}
 .chat-tab-strip {
   min-width: 0;
   overflow-x: auto;
@@ -27,12 +40,18 @@
   display: none;
 }
 /* Equal slots keep neighbours still when a title changes or a run finishes.
-   Once labels would get too short, keep the strip scrollable. */
+   A tab keeps its slot's width whatever room the bar has: when the column
+   narrows — a page giving way to its chat — the strip is clipped at the right
+   edge and scrolls, so the boundary slides over the tabs instead of squeezing
+   them and shifting every tab left. A tab that is not the open one carries a
+   light grey a step under the hover fill, and the open one the darker fill:
+   no outline — nothing else on the bar is outlined. */
 .chat-tab {
   position: relative;
-  flex: 1 0 min(116px, 100%);
+  flex: 0 0 164px;
   min-width: 0;
   border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--bg-hover) 70%, transparent);
 }
 .chat-tab:hover {
   background: var(--bg-hover);
