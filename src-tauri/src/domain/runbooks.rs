@@ -52,6 +52,12 @@ const KUBERNETES: &[BuiltIn] = &[
 // a guide is read as one of each.
 const PROTOTYPE: &[BuiltIn] = &[
     BuiltIn { name: "landing", family: Some(Family::Genre), text: include_str!("../../runbooks/prototype/landing.md") },
+    BuiltIn { name: "dashboard", family: Some(Family::Genre), text: include_str!("../../runbooks/prototype/dashboard.md") },
+    BuiltIn { name: "ecommerce", family: Some(Family::Genre), text: include_str!("../../runbooks/prototype/ecommerce.md") },
+    BuiltIn { name: "mobile-app", family: Some(Family::Genre), text: include_str!("../../runbooks/prototype/mobile-app.md") },
+    BuiltIn { name: "onboarding", family: Some(Family::Genre), text: include_str!("../../runbooks/prototype/onboarding.md") },
+    BuiltIn { name: "pitch-deck", family: Some(Family::Genre), text: include_str!("../../runbooks/prototype/pitch-deck.md") },
+    BuiltIn { name: "report-deck", family: Some(Family::Genre), text: include_str!("../../runbooks/prototype/report-deck.md") },
 ];
 
 impl Shelf {
@@ -247,6 +253,14 @@ mod tests {
             assert!(cue.chars().count() > 20 && cue.chars().count() <= 200 && !cue.starts_with("When"), "{}: {cue}", guide.name);
             assert_eq!(guide.when, cue, "{}: the listing carries the guide's own cue", guide.name);
             assert!(guide.text.len() < 4_000, "{} is {} bytes", guide.name, guide.text.len());
+            // The sections a guide is written in, in order (decision 8 of
+            // `docs/87-prototype-style-guides.md`).
+            let mut at = 0;
+            for heading in ["## Structure", "## Type and tokens", "## Motion", "## Don'ts", "## Checklist"] {
+                let mark = format!("\n{heading}\n");
+                let found = guide.text[at..].find(&mark).unwrap_or_else(|| panic!("{}: no {heading} after what comes before it", guide.name));
+                at += found + mark.len();
+            }
             // A `font-<name>` utility is one the canvas bundles, a Tailwind
             // weight or generic, or a token the guide declares itself as
             // `--font-<name>` in `theme.css`.
@@ -304,6 +318,60 @@ mod tests {
         assert_eq!(names[..3], [("crashloop", false), ("image-pull", false), ("pending", true)]);
         assert_eq!(names[KUBERNETES.len()..], [("alpha", true), ("zeta", true)]);
         assert_eq!(all[2].when, "ours");
+    }
+
+    /// Each genre's `When:` is the brief it answers: the words a brief of that
+    /// kind carries are in its cue, one cue word picks that guide and no other,
+    /// the guide is of the genre family, and the guides named here and the
+    /// built-in genres are the same list.
+    #[test]
+    fn every_genre_guide_catches_its_own_brief() {
+        // The guide, the word that names its brief and no other's, and the rest
+        // of the words its brief carries.
+        let briefs: &[(&str, &str, &[&str])] = &[
+            ("landing", "marketing", &["product"]),
+            ("dashboard", "dashboard", &["admin", "data"]),
+            ("ecommerce", "basket", &["shop"]),
+            ("mobile-app", "phone", &["app"]),
+            ("onboarding", "first-run", &["steps"]),
+            ("pitch-deck", "investor", &["deck", "slides"]),
+            ("report-deck", "quarterly", &["report", "slides"]),
+        ];
+        let all = merged(Shelf::Prototype, Vec::new());
+        for (name, unique, words) in briefs {
+            let guide = all.iter().find(|guide| guide.name == *name).unwrap_or_else(|| panic!("no genre guide {name}"));
+            assert_eq!(guide.family, Some(Family::Genre), "{name}");
+            let cue = guide.when.to_lowercase();
+            for word in words.iter().chain([unique]) {
+                assert!(cue.contains(word), "{name}: its cue never says {word}: {}", guide.when);
+            }
+            let owners: Vec<&str> = all.iter().filter(|g| g.when.to_lowercase().contains(unique)).map(|g| g.name.as_str()).collect();
+            assert_eq!(owners, [*name], "{name}: '{unique}' does not pick it out of the shelf");
+        }
+        let genres: Vec<&str> = all.iter().filter(|guide| guide.family == Some(Family::Genre)).map(|guide| guide.name.as_str()).collect();
+        let named: Vec<&str> = briefs.iter().map(|(name, _, _)| *name).collect();
+        assert_eq!(genres, named, "the genre guides and the briefs they answer have drifted apart");
+        let cues: std::collections::HashSet<&str> = all.iter().map(|guide| guide.when.as_str()).collect();
+        assert_eq!(cues.len(), all.len(), "two guides answer the same cue");
+    }
+
+    /// Every file in a shelf's folder is one the app ships: a file added there
+    /// without a row in the built-in table would never be listed.
+    #[test]
+    fn every_guide_file_is_a_built_in_one() {
+        for (folder, built_in) in [("kubernetes", KUBERNETES), ("prototype", PROTOTYPE)] {
+            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("runbooks").join(folder);
+            let entries = std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("no notes folder {}: {e}", dir.display()));
+            let mut files: Vec<String> = entries
+                .filter_map(Result::ok)
+                .filter_map(|entry| entry.file_name().into_string().ok())
+                .filter_map(|name| name.strip_suffix(".md").map(str::to_string))
+                .collect();
+            files.sort();
+            let mut listed: Vec<String> = built_in.iter().map(|note| note.name.to_string()).collect();
+            listed.sort();
+            assert_eq!(files, listed, "a note file and the built-in table of {folder} disagree");
+        }
     }
 
     #[test]

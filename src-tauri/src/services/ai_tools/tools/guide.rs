@@ -39,9 +39,9 @@ mod tests {
         };
         let read = |name: &str| style_guide(&StyleGuideArgs { name: name.into() }, &deps);
         assert_eq!(read("landing").unwrap(), ToolResult::Note { text: "# Landing\n\nWhen: our landing\nDo this.".into(), summary: "the user's".into() });
-        let Err(ToolError::InvalidArguments { tool, reason }) = read("dashboard") else { panic!() };
+        let Err(ToolError::InvalidArguments { tool, reason }) = read("pricing") else { panic!() };
         assert_eq!(tool, "styleGuide");
-        assert_eq!(reason, "there is no style guide `dashboard` — there are: landing");
+        assert!(reason.starts_with("there is no style guide `pricing` — there are: landing, dashboard, ecommerce"), "{reason}");
         // No list in the prompt, nothing to read: the error says so rather than
         // listing nothing.
         let empty = style_guide(&StyleGuideArgs { name: "landing".into() }, &ToolDeps::default());

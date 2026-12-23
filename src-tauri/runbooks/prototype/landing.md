@@ -11,7 +11,7 @@ When: a marketing page that sells one product or service to a visitor who decide
 
 ## Type and tokens
 
-- A display face for the headline and a body face for everything else: `font-fraunces` or `font-playfair-display` for editorial warmth, `font-bricolage-grotesque` or `font-unbounded` for loud and playful, `font-manrope` or `font-onest` for a calm product page. Declare them as `--font-display` and `--font-body` in `theme.css`.
+- A display face for the headline and a body face for everything else: `font-fraunces` or `font-playfair-display` for editorial warmth, `font-bricolage-grotesque` or `font-unbounded` for loud and playful, `font-manrope` or `font-onest` for a calm product page (`font-fraunces` and `font-bricolage-grotesque` are Latin only — for Russian copy pick from the eight that carry Cyrillic). Declare them as `--font-display` and `--font-body` in `theme.css`.
 - One accent colour (`--color-accent`) for the primary action and nothing else — links and hovers take the ink colour. Paper and ink are the other two tokens; anything else mixes them at opacity.
 - Sections are separated by space and one hairline, not by cards. One container width (max-w-6xl) and one margin that holds the page at 1440 wide; a long page is one frame that scrolls, with no horizontal scroll at any width it is shown in.
 - Headlines stay large: 56–96px on a web frame with tight tracking; body 17–19px at 1.5 line-height; labels 13–14px uppercase with tracking.
