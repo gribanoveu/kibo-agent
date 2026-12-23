@@ -36,6 +36,15 @@ pub fn unfold(call: &LlmToolCall) -> Result<Option<LlmToolCall>, ToolError> {
         return Err(invalid("callTool inside callTool — name the tool itself"));
     }
     let arguments = args.get("arguments").cloned().unwrap_or_else(|| serde_json::Value::Object(Default::default()));
+    // A model that quotes every scalar sometimes sends the whole object as a
+    // JSON string — the failure `flexible_args` repairs for lists and numbers.
+    // A string that parses as JSON is that value; the check below still refuses
+    // everything but an object or null, and a string that is not JSON stays
+    // itself, for the error to name.
+    let arguments = match arguments {
+        serde_json::Value::String(text) => serde_json::from_str::<serde_json::Value>(&text).unwrap_or(serde_json::Value::String(text)),
+        other => other,
+    };
     if !arguments.is_object() && !arguments.is_null() {
         return Err(invalid(format!("arguments must be a JSON object, got {}", arguments)));
     }
@@ -104,6 +113,35 @@ mod tests {
         ] {
             let e = unfold(&call("callTool", arguments)).expect_err(arguments);
             assert!(format!("{e}").contains(said), "{arguments}: {e}");
+        }
+    }
+
+    /// The whole object sent as a JSON string — the quoting failure
+    /// `flexible_args` repairs for lists and numbers — is that object.
+    #[test]
+    fn a_stringified_object_unfolds_into_the_call_it_names() {
+        let inner = unfold(&call("callTool", r#"{"name":"writePlan","arguments":"{\"content\":\"the plan\"}"}"#)).unwrap().expect("a wrapper");
+        assert_eq!(inner.name, "writePlan");
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&inner.arguments).unwrap(), serde_json::json!({"content": "the plan"}));
+        // A stringified null is no arguments, as a bare null is.
+        let bare = unfold(&call("callTool", r#"{"name":"gitStatus","arguments":"null"}"#)).unwrap().expect("a wrapper");
+        assert_eq!(bare.arguments, "{}");
+    }
+
+    /// A string that is not an object — not JSON, or JSON of another kind —
+    /// is still refused: guessing would call the tool with arguments it never
+    /// sent.
+    #[test]
+    fn a_string_that_is_not_an_object_is_still_refused() {
+        for arguments in [
+            r#"{"name":"readFile","arguments":"7"}"#,
+            r#"{"name":"readFile","arguments":"[1]"}"#,
+            r#"{"name":"readFile","arguments":"\"s\""}"#,
+            r#"{"name":"readFile","arguments":"{broken"}"#,
+            r#"{"name":"readFile","arguments":""}"#,
+        ] {
+            let e = unfold(&call("callTool", arguments)).expect_err(arguments);
+            assert!(format!("{e}").contains("must be a JSON object"), "{arguments}: {e}");
         }
     }
 
