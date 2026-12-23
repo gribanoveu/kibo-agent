@@ -252,6 +252,38 @@ Prototype не читает». Мутации — на полку, маркер,
 существующей таблицы (не ожидается). Проверка на живой модели — вручную: два-три
 брифа разных жанров; без неё записать в отчёт.
 
+**PS-1, 2026-12-23, выполнено.** Полка `prototype` в `domain/runbooks.rs` (`Shelf`,
+`Shelf::ALL`, `Family`, маркер `When:`, поле `when` вместо `sign`, `shelf_for_role`),
+`runbooks_store` по полке, полка по роли в `turn_setup` и `commands/plain_chat.rs::chat_frame`,
+список в промпте по полке; `ToolName::StyleGuide` и `ToolResult::Note` проведены по всем
+местам таблицы `AGENTS.md` (включая `ACCOUNTED`, метку, иконку, локали,
+`describeTool.test.ts`); инструмент в `services/ai_tools/tools/guide.rs` (разбор имени
+общий — `runbook::note`); `ChatRole::Prototype` с `styleGuide`; Catalog — роль
+`prototype`, `is_built_in`/`replaces_built_in` по полке, тест «установил — читается
+свой, снял — снова встроенный», тест «роли каталога — это полки»; первый гайд
+`runbooks/prototype/landing.md` (3419 байт); общий тест формата обеих полок (шрифты —
+только десять вшитых, и список сверен со скриптом сборки; импорты — только
+`canvas::PROVIDED`, ссылки — только на существующие гайды, `When:` меряется по строке
+файла до обрезки); тест соответствия полки инструменту роли, тест `turn_setup` на полку
+по роли, тесты `plain_chat` и `prompt` на список гайдов, чтение и отказ `kubeRunbook`
+роли Prototype. Шрифты, Motion и Chart.js для страниц — отдельным коммитом до этого
+(`prototype: bundled fonts, Motion for React and Chart.js for pages`): на них опираются
+гайд и тест его импортов. `cargo test --lib` — 3688 прошли; `bun test` — 2548 прошли;
+`bun run tsc --noEmit` чисто.
+
+**Мутации: двенадцать, все пойманы.** Маркер полки `When:` → `Sign:`; семейство гайда
+снято; `styleGuide` в ошибке зовёт «runbook»; `replaces_built_in` проверяется только по
+кубер-полке; `Shelf::Prototype` у `shelf_for_role` → `Kubernetes`; `styleGuide` убран из
+`ACCOUNTED` (`rewind.ts`); `styleGuide` убран из `loads_up_front`; папка полки всегда
+`kubernetes`; вводный текст списка зовёт `kubeRunbook`; обе памятки отвечают
+`ToolResult::Kube`; выбор полки в `turn_setup` всегда `Kubernetes`; ветка `styleGuide` в
+`describeTool` снята (`bun test`). Выживших и эквивалентных нет.
+
+Не покрыто тестом отдельно: `commands/plain_chat.rs::chat_frame` — одна строка выбора
+полки по роли через `shelf_for_role`; сама `shelf_for_role` и её применение в `turn_setup`
+и `prompt` проверены (у прежней загрузки кубер-ранбуков в `chat_frame` своего теста
+тоже не было). Живая проверка на модели — в PS-4.
+
 ## Вне плана
 
 - Вкладка гайдов в настройках Prototype и чтение их из окна (решение 10).

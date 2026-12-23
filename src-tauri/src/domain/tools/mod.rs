@@ -100,6 +100,9 @@ pub enum ToolName {
     KubeWaitRollout,
     KubeProbe,
     KubeRunbook,
+    /// One style guide of the Prototype role's shelf, by the name its prompt
+    /// listed (`docs/87-prototype-style-guides.md`). A text already in memory.
+    StyleGuide,
     /// The first of the role's changes (K-5a): replicas, with a backup.
     KubeScale,
     /// Puts a recorded change back from its backup (K-5b).
@@ -208,6 +211,7 @@ impl ToolName {
         ToolName::KubeWaitRollout,
         ToolName::KubeProbe,
         ToolName::KubeRunbook,
+        ToolName::StyleGuide,
         ToolName::KubeScale,
         ToolName::KubeUndo,
         ToolName::KubeSuspend,
@@ -273,6 +277,7 @@ impl ToolName {
             ToolName::KubeWaitRollout => "kubeWaitRollout",
             ToolName::KubeProbe => "kubeProbe",
             ToolName::KubeRunbook => "kubeRunbook",
+            ToolName::StyleGuide => "styleGuide",
             ToolName::KubeScale => "kubeScale",
             ToolName::KubeUndo => "kubeUndo",
             ToolName::KubeSuspend => "kubeSuspend",
@@ -359,6 +364,8 @@ impl ToolName {
                 | ToolName::KubeWaitRollout
                 | ToolName::KubeProbe
                 | ToolName::KubeRunbook
+                // The style guides' listing names this one.
+                | ToolName::StyleGuide
                 | ToolName::KubeScale
                 | ToolName::KubeUndo
                 | ToolName::KubeSuspend
@@ -447,6 +454,8 @@ impl ToolName {
             | ToolName::KubeWaitRollout
             | ToolName::KubeProbe
             | ToolName::KubeRunbook
+            // A guide's text, already in memory.
+            | ToolName::StyleGuide
             | ToolName::WebSearch
             | ToolName::WebFetch
             | ToolName::DeepseekSearch
@@ -534,7 +543,9 @@ impl ToolName {
             // A write to the server, after its own read of the branch.
             | ToolName::PullRequestCreate
             // The cluster's reads wait on it and have a bench of their own to
-            // show they gain; until then, one at a time.
+            // show they gain; until then, one at a time. The guides are read
+            // before the first file and change nothing beside the conversation.
+            | ToolName::StyleGuide
             | ToolName::KubeList
             | ToolName::KubeGet
             | ToolName::KubeEvents
@@ -594,6 +605,8 @@ impl ToolName {
             | ToolName::PullRequestStatus
             // A version kept beside the folder: history, which a rewind leaves.
             | ToolName::Present
+            // A guide's text, read: the Prototype chat's folder is untouched.
+            | ToolName::StyleGuide
             | ToolName::Skill
             | ToolName::WritePlan
             | ToolName::ReadOutput
@@ -712,7 +725,7 @@ impl ToolName {
             // A read or two, and a command or two in the pod.
             ToolName::KubeProbe => 2,
             // A text already in memory.
-            ToolName::KubeRunbook => 1,
+            ToolName::KubeRunbook | ToolName::StyleGuide => 1,
             // A read, a dry run, a backup, the change.
             ToolName::KubeScale
             | ToolName::KubeUndo

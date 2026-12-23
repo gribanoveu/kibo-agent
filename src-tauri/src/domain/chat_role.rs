@@ -178,6 +178,8 @@ impl ChatRole {
                 // Facts for the page's text; the page itself reaches no network.
                 ToolName::WebSearch,
                 ToolName::WebFetch,
+                // The style guides the prompt lists, read before the first file.
+                ToolName::StyleGuide,
             ],
             // The user's stands, as each environment's mode allows; the spec from the
             // web, where the user keeps it, or from the chat.
@@ -407,6 +409,8 @@ mod tests {
                 ToolName::Present,
                 ToolName::WebSearch,
                 ToolName::WebFetch,
+                // The style guides its prompt lists: a text, nothing of the machine.
+                ToolName::StyleGuide,
             ]
         );
         assert!(ChatRole::ALL.contains(&ChatRole::Prototype), "listed in the role menu");

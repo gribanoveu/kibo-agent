@@ -44,6 +44,8 @@ const ACCOUNTED = new Set([
   "pullRequestStatus",
   // A version kept beside a Prototype chat's folder: history, which stays.
   "present",
+  // A guide's text, read: the Prototype chat's folder is untouched.
+  "styleGuide",
   "skill",
   "writePlan",
   // A button under the answer.

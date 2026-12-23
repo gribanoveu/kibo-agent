@@ -13,7 +13,7 @@ use crate::domain::catalog::{self, CatalogError, CatalogItem, Installed, ItemKin
 use crate::domain::hooks::HooksConfig;
 use crate::domain::hooks::HookGroup;
 use crate::domain::mcp::{McpConfig, McpServerConfig};
-use crate::domain::runbooks;
+use crate::domain::runbooks::{self, Shelf};
 use crate::infra::catalog_http::{self, Fetched};
 use crate::infra::catalog_store::{self, CachedIndex};
 use crate::infra::{app_dir, hooks as hooks_file, mcp_config, settings_store};
@@ -138,7 +138,7 @@ fn item_view(item: CatalogItem, source: &str, here: &Here) -> ItemView {
     };
     ItemView {
         target,
-        replaces_built_in: item.kind == ItemKind::Runbook && runbooks::is_built_in(&item.id),
+        replaces_built_in: item.kind == ItemKind::Runbook && item.role.as_deref().and_then(Shelf::parse).is_some_and(|shelf| runbooks::is_built_in(shelf, &item.id)),
         installed_rev: record.filter(|record| record.source == source).map(|record| record.rev.clone()),
         state,
         item,
@@ -719,6 +719,7 @@ mod tests {
             "skills/review/refs/list.md" => Ok(b"- bugs".to_vec()),
             "commands/changelog.md" => Ok(b"Add a line".to_vec()),
             "runbooks/kubernetes/crashloop.md" => Ok(b"Sign: mine".to_vec()),
+            "runbooks/prototype/landing.md" => Ok(b"# Landing\n\nWhen: our own landing\nDo this.".to_vec()),
             "hooks/no-force.json" => Ok(br#"{"hooks": {"PreToolUse": [{"matcher": "runCommand", "hooks": [{"type": "command", "command": "exit 2"}]}]}}"#.to_vec()),
             "mcp/github.json" => Ok(br#"{"url": "https://api.example/mcp/", "headers": {"Authorization": "Bearer ${GITHUB_TOKEN}"}}"#.to_vec()),
             "mcp/kibana.json" => Ok(br#"{"command": "npx", "env": {"KIBANA_SOURCE_CATALOG_PATH": ".kibo/kibana-sources.json"}}"#.to_vec()),
@@ -769,6 +770,38 @@ mod tests {
             // A built-in runbook's name on another kind replaces nothing.
             assert!(!at("probes").replaces_built_in);
             assert!(items.iter().all(|v| v.state == ItemState::Available));
+        });
+    }
+
+    /// A style guide of the Prototype role's shelf goes to its own folder,
+    /// and only one whose name the app ships replaces the app's: installed, it
+    /// is the one read; removed, the app's own is back.
+    #[test]
+    fn a_style_guide_goes_to_the_prototypes_folder_and_replaces_the_apps_by_name() {
+        use crate::domain::runbooks::Shelf;
+        with_app_dir("catalog-guides", || {
+            let views = listed_once(r#"{"version": 1, "items": [
+                {"id": "landing", "kind": "runbook", "role": "prototype", "name": "Landing", "rev": "1", "path": "runbooks/prototype/landing.md"},
+                {"id": "saas-pricing", "kind": "runbook", "role": "prototype", "name": "Pricing", "rev": "1", "path": "runbooks/prototype/saas-pricing.md"}]}"#);
+            let target = |id: &str| views.iter().find(|v| v.item.id == id).unwrap().target.clone().unwrap();
+            assert!(target("landing").ends_with("/runbooks/prototype/landing.md"), "{}", target("landing"));
+            assert!(views[0].replaces_built_in, "a guide of the app's own name takes its place");
+            assert!(!views[1].replaces_built_in, "a guide of the user's own name replaces nothing");
+
+            let read = || {
+                crate::domain::runbooks::merged(Shelf::Prototype, crate::infra::runbooks_store::own(Shelf::Prototype))
+                    .into_iter()
+                    .find(|guide| guide.name == "landing")
+                    .unwrap()
+            };
+            install_with(BASE, ItemKind::Runbook, "landing", &none(), &files).unwrap();
+            assert_eq!(std::fs::read_to_string(here("runbooks/prototype/landing.md")).unwrap(), "# Landing\n\nWhen: our own landing\nDo this.");
+            assert_eq!((read().own, read().when.as_str()), (true, "our own landing"));
+            // The installed layer is read above the app's own: removing it gives
+            // the built-in guide back.
+            remove(BASE, ItemKind::Runbook, "landing").unwrap();
+            assert!(!here("runbooks/prototype/landing.md").exists());
+            assert!(!read().own && read().text.starts_with("# Landing"), "the app's own guide is back");
         });
     }
 

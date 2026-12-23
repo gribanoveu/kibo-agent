@@ -1,0 +1,50 @@
+//! `styleGuide`: the text of one style guide the turn's prompt listed — a note
+//! of the Prototype role's shelf (`domain::runbooks`). It reads no folder.
+
+use crate::domain::llm::LlmToolDefinition;
+use crate::domain::tools::{StyleGuideArgs, ToolDeps, ToolError, ToolResult};
+
+use super::runbook::note;
+
+pub fn style_guide(args: &StyleGuideArgs, deps: &ToolDeps) -> Result<ToolResult, ToolError> {
+    note(&deps.runbooks, "styleGuide", "style guide", &args.name)
+}
+
+pub(super) fn definition() -> LlmToolDefinition {
+    LlmToolDefinition {
+        name: "styleGuide".to_string(),
+        description: "Reads one style guide from the list in your instructions: how this kind of page is built here — \
+                      what it is made of, how it is laid out, which type, colour and motion carry it, and what to avoid. \
+                      Call it once the brief fits a guide and before writing the first file; read one genre guide and, \
+                      where it fits, one direction guide, and no more."
+            .to_string(),
+        parameters: serde_json::json!({
+            "type": "object",
+            "properties": { "name": { "type": "string", "description": "A name from the list of style guides." } },
+            "required": ["name"]
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::runbooks::{merged, parse, Shelf};
+
+    #[test]
+    fn a_guide_is_read_by_name_and_a_wrong_name_is_told_the_right_ones() {
+        let deps = ToolDeps {
+            runbooks: merged(Shelf::Prototype, vec![parse(Shelf::Prototype, "landing", "# Landing\n\nWhen: our landing\nDo this.", true).unwrap()]),
+            ..ToolDeps::default()
+        };
+        let read = |name: &str| style_guide(&StyleGuideArgs { name: name.into() }, &deps);
+        assert_eq!(read("landing").unwrap(), ToolResult::Note { text: "# Landing\n\nWhen: our landing\nDo this.".into(), summary: "the user's".into() });
+        let Err(ToolError::InvalidArguments { tool, reason }) = read("dashboard") else { panic!() };
+        assert_eq!(tool, "styleGuide");
+        assert_eq!(reason, "there is no style guide `dashboard` — there are: landing");
+        // No list in the prompt, nothing to read: the error says so rather than
+        // listing nothing.
+        let empty = style_guide(&StyleGuideArgs { name: "landing".into() }, &ToolDeps::default());
+        assert!(matches!(empty, Err(ToolError::InvalidArguments { ref tool, ref reason }) if tool == "styleGuide" && reason == "there is no style guide — the list in your instructions is empty"), "{empty:?}");
+    }
+}

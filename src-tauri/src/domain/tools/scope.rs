@@ -142,8 +142,8 @@ pub struct ToolDeps<'a> {
     /// The cluster a Kubernetes chat is pinned to; `None` where there is
     /// none, or its kubeconfig could not be read.
     pub kube: Option<crate::domain::kube::PinnedCluster<'a>>,
-    /// The runbooks this turn's prompt listed — the only ones `kubeRunbook`
-    /// reads.
+    /// The runbooks or style guides this turn's prompt listed — the only ones
+    /// `kubeRunbook` or `styleGuide` reads, one shelf per role.
     pub runbooks: Vec<crate::domain::runbooks::Runbook>,
     /// The web a chat's `webSearch` and `webFetch` reach; `None` while web
     /// search is off.

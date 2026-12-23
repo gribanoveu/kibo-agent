@@ -99,8 +99,8 @@ export type KubeChange = {
 /** Mirrors `domain::runbooks::Runbook`. */
 export type Runbook = {
   name: string;
-  /** When the model reads it, in a line. */
-  sign: string;
+  /** When the model reads it, in a line: a failure's sign or a brief. */
+  when: string;
   /** The whole note, Markdown. */
   text: string;
   /** The user's file, not the app's. */

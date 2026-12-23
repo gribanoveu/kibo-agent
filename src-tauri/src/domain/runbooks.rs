@@ -1,95 +1,214 @@
-//! Runbooks (`docs/21-kubernetes-mode.md`, decision 7): a short note on how
-//! to take one kind of failure apart — its sign, what to check and with
-//! which tool, what not to do. The role's prompt lists their names and
-//! signs; the text is read with `kubeRunbook` when the sign is seen. The
-//! app's own are compiled in; the user's replace them by name.
+//! Runbooks (`docs/21-kubernetes-mode.md`, decision 7) and style guides for
+//! the Prototype role (`docs/87-prototype-style-guides.md`): a short note on
+//! how one kind of failure is taken apart, or how one kind of page is built
+//! here — its cue, what to check and do, and what not to do. The role's
+//! prompt lists their names and cues; the text is read with `kubeRunbook` or
+//! `styleGuide` when the cue is seen. The app's own are compiled in; the
+//! user's replace them by name.
 
 use serde::Serialize;
 
-/// The most of a sign the prompt carries: a line, not a paragraph.
-const SIGN_MOST: usize = 200;
+use crate::domain::chat_role::ChatRole;
+
+/// The most of a cue the prompt carries: a line, not a paragraph.
+const CUE_MOST: usize = 200;
+
+/// Which shelf a set of notes lives on: the role that reads it, the folder
+/// under `runbooks/`, and the marker its files put the cue behind (`Sign:` for
+/// a failure, `When:` for a brief).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shelf {
+    Kubernetes,
+    Prototype,
+}
+
+/// What a prototype guide is for: what the page must do (a genre), or how it
+/// looks (a direction). A runbook has none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Family {
+    Genre,
+    Direction,
+}
+
+/// One note the app ships.
+pub struct BuiltIn {
+    pub name: &'static str,
+    pub family: Option<Family>,
+    pub text: &'static str,
+}
+
+const KUBERNETES: &[BuiltIn] = &[
+    BuiltIn { name: "crashloop", family: None, text: include_str!("../../runbooks/kubernetes/crashloop.md") },
+    BuiltIn { name: "image-pull", family: None, text: include_str!("../../runbooks/kubernetes/image-pull.md") },
+    BuiltIn { name: "pending", family: None, text: include_str!("../../runbooks/kubernetes/pending.md") },
+    BuiltIn { name: "oom-killed", family: None, text: include_str!("../../runbooks/kubernetes/oom-killed.md") },
+    BuiltIn { name: "probes", family: None, text: include_str!("../../runbooks/kubernetes/probes.md") },
+    BuiltIn { name: "network", family: None, text: include_str!("../../runbooks/kubernetes/network.md") },
+    BuiltIn { name: "spring-boot", family: None, text: include_str!("../../runbooks/kubernetes/spring-boot.md") },
+];
+
+// Genres first, directions after: the listing prints the table in order, and
+// a guide is read as one of each.
+const PROTOTYPE: &[BuiltIn] = &[
+    BuiltIn { name: "landing", family: Some(Family::Genre), text: include_str!("../../runbooks/prototype/landing.md") },
+];
+
+impl Shelf {
+    /// Every shelf there is — a new one is listed here, and the Catalog's
+    /// runbook roles are held to this list by a test.
+    pub const ALL: [Shelf; 2] = [Self::Kubernetes, Self::Prototype];
+
+    /// The shelf a role or a catalog entry names by its folder, `None` for
+    /// anything else.
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "kubernetes" => Some(Self::Kubernetes),
+            "prototype" => Some(Self::Prototype),
+            _ => None,
+        }
+    }
+
+    /// The folder under `runbooks/`, and the role the shelf is for.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Kubernetes => "kubernetes",
+            Self::Prototype => "prototype",
+        }
+    }
+
+    /// What the cue line of a note of this shelf starts with.
+    fn marker(self) -> &'static str {
+        match self {
+            Self::Kubernetes => "Sign:",
+            Self::Prototype => "When:",
+        }
+    }
+
+    fn built_in(self) -> &'static [BuiltIn] {
+        match self {
+            Self::Kubernetes => KUBERNETES,
+            Self::Prototype => PROTOTYPE,
+        }
+    }
+
+    fn listing_intro(self) -> &'static str {
+        match self {
+            Self::Kubernetes => {
+                "Runbooks — how this kind of failure is taken apart here, step by step and with your tools. When you see a \
+                 sign below, read its runbook with kubeRunbook before you dig, and follow it; read one once per conversation. \
+                 Those marked (the user's) are this company's own and outrank what you know in general."
+            }
+            Self::Prototype => {
+                "Style guides — how this kind of page is built here: what it is made of, the type and tokens that carry it, \
+                 what to animate, and the moves to avoid. When the brief fits one below, read its guide with styleGuide \
+                 before the first file, and follow it: one genre guide for what the page must do, and a direction guide \
+                 when the list has one for the look you settled on. Those marked (the user's) are this company's own and \
+                 outrank what you know in general."
+            }
+        }
+    }
+}
+
+/// The shelf a role reads: the Kubernetes role its runbooks, the Prototype role
+/// its style guides, and a role with no reading tool none. A test holds this
+/// to the tools the role is offered.
+pub fn shelf_for_role(role: ChatRole) -> Option<Shelf> {
+    match role {
+        ChatRole::Kubernetes => Some(Shelf::Kubernetes),
+        ChatRole::Prototype => Some(Shelf::Prototype),
+        _ => None,
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Runbook {
-    /// The file's name without `.md`, and what `kubeRunbook` takes.
+    /// The file's name without `.md`, and what `kubeRunbook` or `styleGuide`
+    /// takes.
     pub name: String,
-    /// When to read it, in a line.
-    pub sign: String,
+    /// When to read it, in a line: a failure's sign or a brief. Stored without
+    /// its `Sign:`/`When:` marker.
+    pub when: String,
     pub text: String,
     /// The user's file, not the app's.
     pub own: bool,
+    /// A prototype guide's family; absent for a runbook and for a guide of the
+    /// user's that is not named as one of ours.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub family: Option<Family>,
 }
 
-const BUILT_IN: &[(&str, &str)] = &[
-    ("crashloop", include_str!("../../runbooks/kubernetes/crashloop.md")),
-    ("image-pull", include_str!("../../runbooks/kubernetes/image-pull.md")),
-    ("pending", include_str!("../../runbooks/kubernetes/pending.md")),
-    ("oom-killed", include_str!("../../runbooks/kubernetes/oom-killed.md")),
-    ("probes", include_str!("../../runbooks/kubernetes/probes.md")),
-    ("network", include_str!("../../runbooks/kubernetes/network.md")),
-    ("spring-boot", include_str!("../../runbooks/kubernetes/spring-boot.md")),
-];
-
-/// Whether the app ships a runbook of this name — a file of the user's by
-/// that name takes its place (`merged`).
-pub fn is_built_in(name: &str) -> bool {
-    BUILT_IN.iter().any(|(built_in, _)| *built_in == name)
+/// Whether the app ships a note of this shelf under this name — a file of the
+/// user's by that name takes its place (`merged`).
+pub fn is_built_in(shelf: Shelf, name: &str) -> bool {
+    shelf.built_in().iter().any(|built_in| built_in.name == name)
 }
 
-/// A runbook from a file's name and text. The sign is the line that starts
-/// with `Sign:`, or else the first line that is not a heading. `None` for a
-/// name that is not lowercase letters, digits and dashes, or a file that
+/// A note from a file's name and text. The cue is the line that starts with
+/// the shelf's marker, or else the first line that is not a heading. `None`
+/// for a name that is not lowercase letters, digits and dashes, or a file that
 /// says nothing.
-pub fn parse(name: &str, text: &str, own: bool) -> Option<Runbook> {
+pub fn parse(shelf: Shelf, name: &str, text: &str, own: bool) -> Option<Runbook> {
     let named = !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
     let lines = || text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#'));
-    let sign = lines().find_map(|line| line.strip_prefix("Sign:")).or_else(|| lines().next())?;
-    let sign: String = sign.trim().chars().take(SIGN_MOST).collect();
-    named.then(|| Runbook { name: name.to_string(), sign, text: text.trim().to_string(), own })
+    let when = lines().find_map(|line| line.strip_prefix(shelf.marker())).or_else(|| lines().next())?;
+    let when: String = when.trim().chars().take(CUE_MOST).collect();
+    let family = shelf.built_in().iter().find(|built_in| built_in.name == name).and_then(|built_in| built_in.family);
+    named.then(|| Runbook { name: name.to_string(), when, text: text.trim().to_string(), own, family })
 }
 
-/// The app's runbooks with the user's: one of theirs takes the place of the
-/// app's of the same name, and the rest of theirs follow, by name.
-pub fn merged(mut own: Vec<Runbook>) -> Vec<Runbook> {
+/// The app's notes of a shelf with the user's: one of theirs takes the place of
+/// the app's of the same name, and the rest of theirs follow, by name.
+pub fn merged(shelf: Shelf, mut own: Vec<Runbook>) -> Vec<Runbook> {
     own.sort_by(|a, b| a.name.cmp(&b.name));
     own.dedup_by(|b, a| a.name == b.name);
-    let mut all: Vec<Runbook> = BUILT_IN.iter().filter_map(|(name, text)| parse(name, text, false)).collect();
-    for runbook in own {
-        match all.iter_mut().find(|built_in| built_in.name == runbook.name) {
-            Some(built_in) => *built_in = runbook,
-            None => all.push(runbook),
+    let mut all: Vec<Runbook> = shelf.built_in().iter().filter_map(|built_in| parse(shelf, built_in.name, built_in.text, false)).collect();
+    for note in own {
+        match all.iter_mut().find(|built_in| built_in.name == note.name) {
+            Some(built_in) => *built_in = note,
+            None => all.push(note),
         }
     }
     all
 }
 
-/// What the role's prompt says of them: the names and signs, not the texts.
-pub fn listing(runbooks: &[Runbook]) -> Option<String> {
+/// What the role's prompt says of them: the names and cues, not the texts.
+pub fn listing(shelf: Shelf, runbooks: &[Runbook]) -> Option<String> {
     if runbooks.is_empty() {
         return None;
     }
-    let lines: Vec<String> = runbooks.iter().map(|runbook| format!("- {}{} — {}", runbook.name, if runbook.own { " (the user's)" } else { "" }, runbook.sign)).collect();
-    Some(format!(
-        "Runbooks — how this kind of failure is taken apart here, step by step and with your tools. When you see a \
-         sign below, read its runbook with kubeRunbook before you dig, and follow it; read one once per conversation. \
-         Those marked (the user's) are this company's own and outrank what you know in general.\n{}",
-        lines.join("\n")
-    ))
+    let lines: Vec<String> = runbooks.iter().map(|runbook| format!("- {}{} — {}", runbook.name, if runbook.own { " (the user's)" } else { "" }, runbook.when)).collect();
+    Some(format!("{}\n{}", shelf.listing_intro(), lines.join("\n")))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// The ten families the canvas bundles, as `scripts/build-prototype-libs.ts`
+    /// writes their tokens — a guide may name no other `font-*` utility.
+    const BUNDLED_FONTS: &[&str] = &[
+        "font-playfair-display",
+        "font-fraunces",
+        "font-manrope",
+        "font-onest",
+        "font-bricolage-grotesque",
+        "font-unbounded",
+        "font-rubik",
+        "font-oswald",
+        "font-jetbrains-mono",
+        "font-caveat",
+    ];
+
     #[test]
     fn every_built_in_runbook_has_a_name_a_sign_and_tools_that_exist() {
-        let all = merged(Vec::new());
-        assert_eq!(all.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), BUILT_IN.iter().map(|(name, _)| *name).collect::<Vec<_>>());
+        let all = merged(Shelf::Kubernetes, Vec::new());
+        assert_eq!(all.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), KUBERNETES.iter().map(|built_in| built_in.name).collect::<Vec<_>>());
         let tools: Vec<&str> = crate::domain::chat_role::ChatRole::Kubernetes.tools().iter().map(|tool| tool.wire_name()).collect();
         for runbook in &all {
             assert!(!runbook.own && runbook.text.starts_with("# ") && runbook.text.contains("\nSign: "), "{}", runbook.name);
-            assert!(runbook.sign.len() > 20 && !runbook.sign.starts_with("Sign"), "{}: {}", runbook.name, runbook.sign);
+            assert!(runbook.when.len() > 20 && !runbook.when.starts_with("Sign"), "{}: {}", runbook.name, runbook.when);
             // Half a page each: they are read whole into the conversation.
             assert!(runbook.text.len() < 4_000, "{} is {} bytes", runbook.name, runbook.text.len());
             for word in runbook.text.split(|c: char| !c.is_ascii_alphanumeric()).filter(|word| word.starts_with("kube") && word.len() > 4) {
@@ -101,33 +220,125 @@ mod tests {
         }
     }
 
+    /// The same shape as a runbook, plus what a guide is written for: the
+    /// canvas's ten fonts, the imports it lets a page make, and guides that
+    /// exist.
     #[test]
-    fn a_runbook_is_its_files_name_and_the_line_that_says_when() {
-        let signed = parse("quota", "# Quota\n\nAt our company.\nSign:  pods are not created  \nThen…", true).unwrap();
-        assert_eq!((signed.name.as_str(), signed.sign.as_str(), signed.own), ("quota", "pods are not created", true));
-        assert_eq!(parse("quota", "\n# Quota\n\nPending is nearly always the quota.\nMore.", true).unwrap().sign, "Pending is nearly always the quota.");
-        assert_eq!(parse("long", &"я".repeat(500), true).unwrap().sign.chars().count(), 200);
-        for (name, text) in [("quota", ""), ("quota", "# Only a heading\n"), ("", "text"), ("My Notes", "text"), ("Quota", "text"), ("../etc", "text"), ("a_b", "text")] {
-            assert_eq!(parse(name, text, true), None, "{name:?} {text:?}");
+    fn every_built_in_guide_says_when_and_names_only_what_the_canvas_has() {
+        let all = merged(Shelf::Prototype, Vec::new());
+        assert!(!all.is_empty(), "the prototype shelf has no guides");
+        assert_eq!(all.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), PROTOTYPE.iter().map(|built_in| built_in.name).collect::<Vec<_>>());
+        // The script that writes the faces is what the list of fonts is held
+        // to: a family added there or dropped shows up here.
+        let script = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/build-prototype-libs.ts")).unwrap();
+        let bundled: Vec<String> = script
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("{ slug: \""))
+            .filter_map(|rest| rest.split('"').next())
+            .map(|slug| format!("font-{slug}"))
+            .collect();
+        assert_eq!(bundled, BUNDLED_FONTS.iter().map(|font| font.to_string()).collect::<Vec<_>>(), "the build script and the list of bundled fonts have drifted");
+        let provided = crate::domain::prototype::canvas::PROVIDED;
+        for guide in &all {
+            assert!(!guide.own && guide.text.starts_with("# ") && guide.text.contains("\nWhen: "), "{}", guide.name);
+            // The file's own `When:` line, before `parse` cuts it to a line for
+            // the listing: one long enough to say when, short enough to read.
+            let cue = guide.text.lines().find_map(|line| line.trim().strip_prefix("When:")).unwrap_or_default().trim();
+            assert!(cue.chars().count() > 20 && cue.chars().count() <= 200 && !cue.starts_with("When"), "{}: {cue}", guide.name);
+            assert_eq!(guide.when, cue, "{}: the listing carries the guide's own cue", guide.name);
+            assert!(guide.text.len() < 4_000, "{} is {} bytes", guide.name, guide.text.len());
+            // A `font-<name>` utility is one the canvas bundles, a Tailwind
+            // weight or generic, or a token the guide declares itself as
+            // `--font-<name>` in `theme.css`.
+            let declared: Vec<String> = guide
+                .text
+                .match_indices("--font-")
+                .map(|(at, _)| format!("font-{}", guide.text[at + "--font-".len()..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-').collect::<String>()))
+                .collect();
+            for (at, _) in guide.text.match_indices("font-").filter(|(at, _)| !guide.text[..*at].ends_with("--")) {
+                let token: String = guide.text[at..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+                let tailwind = ["font-thin", "font-extralight", "font-light", "font-normal", "font-medium", "font-semibold", "font-bold", "font-extrabold", "font-black", "font-sans", "font-serif", "font-mono"];
+                assert!(bundled.contains(&token) || tailwind.contains(&token.as_str()) || declared.contains(&token), "{} names {token}, which is neither bundled nor declared in the guide", guide.name);
+            }
+            for rest in guide.text.split("from \"").skip(1) {
+                let specifier = rest.split('"').next().unwrap();
+                assert!(provided.contains(&specifier), "{} imports {specifier}, which the canvas does not provide", guide.name);
+            }
+            for other in guide.text.split("guide `").skip(1).map(|rest| rest.split('`').next().unwrap()) {
+                assert!(all.iter().any(|g| g.name == other), "{} points at guide {other}", guide.name);
+            }
         }
     }
 
     #[test]
+    fn a_runbook_is_its_files_name_and_the_line_that_says_when() {
+        let signed = parse(Shelf::Kubernetes, "quota", "# Quota\n\nAt our company.\nSign:  pods are not created  \nThen…", true).unwrap();
+        assert_eq!((signed.name.as_str(), signed.when.as_str(), signed.own, signed.family), ("quota", "pods are not created", true, None));
+        assert_eq!(parse(Shelf::Kubernetes, "quota", "\n# Quota\n\nPending is nearly always the quota.\nMore.", true).unwrap().when, "Pending is nearly always the quota.");
+        assert_eq!(parse(Shelf::Kubernetes, "long", &"я".repeat(500), true).unwrap().when.chars().count(), 200);
+        for (name, text) in [("quota", ""), ("quota", "# Only a heading\n"), ("", "text"), ("My Notes", "text"), ("Quota", "text"), ("../etc", "text"), ("a_b", "text")] {
+            assert_eq!(parse(Shelf::Kubernetes, name, text, true), None, "{name:?} {text:?}");
+        }
+    }
+
+    #[test]
+    fn a_guide_is_cued_by_when_and_keeps_the_family_its_name_has() {
+        let guide = parse(Shelf::Prototype, "landing", "# Landing\n\nWhen: a marketing page for one product\nBody.", true).unwrap();
+        assert_eq!((guide.when.as_str(), guide.family), ("a marketing page for one product", Some(Family::Genre)));
+        // A guide of the user's under a name of ours inherits the family; a
+        // name of their own has none, and the listing puts it last.
+        let own = parse(Shelf::Prototype, "saas-pricing", "# Pricing\n\nWhen: our pricing page\nBody.", true).unwrap();
+        assert_eq!(own.family, None);
+        let mixed = merged(Shelf::Prototype, vec![own, guide]);
+        assert_eq!(mixed[0].family, Some(Family::Genre));
+        assert_eq!(mixed.last().map(|note| (note.name.as_str(), note.family)), Some(("saas-pricing", None)));
+        // A guide file is not a runbook and a runbook file is not a guide.
+        assert_eq!(parse(Shelf::Kubernetes, "landing", "# Landing\n\nWhen: a page\nBody.", true).unwrap().when, "When: a page");
+    }
+
+    #[test]
     fn the_users_runbook_replaces_the_apps_of_its_name_and_the_rest_follow() {
-        let own = |name: &str| parse(name, "Sign: ours", true).unwrap();
-        let all = merged(vec![own("zeta"), own("pending"), own("alpha")]);
+        let own = |name: &str| parse(Shelf::Kubernetes, name, "Sign: ours", true).unwrap();
+        let all = merged(Shelf::Kubernetes, vec![own("zeta"), own("pending"), own("alpha")]);
         let names: Vec<(&str, bool)> = all.iter().map(|r| (r.name.as_str(), r.own)).collect();
         assert_eq!(names[..3], [("crashloop", false), ("image-pull", false), ("pending", true)]);
-        assert_eq!(names[BUILT_IN.len()..], [("alpha", true), ("zeta", true)]);
-        assert_eq!(all[2].sign, "ours");
+        assert_eq!(names[KUBERNETES.len()..], [("alpha", true), ("zeta", true)]);
+        assert_eq!(all[2].when, "ours");
+    }
+
+    #[test]
+    fn every_shelf_round_trips_through_its_name() {
+        assert_eq!(Shelf::ALL.len(), 2, "a shelf was added or removed — list it in ALL");
+        for shelf in Shelf::ALL {
+            assert_eq!(Shelf::parse(shelf.name()), Some(shelf), "{shelf:?}");
+        }
+        assert_eq!(Shelf::parse("docker"), None);
+    }
+
+    #[test]
+    fn the_shelf_a_role_reads_is_the_one_its_reading_tool_reads() {
+        use crate::domain::tools::ToolName;
+        for role in ChatRole::ALL {
+            let shelf = shelf_for_role(*role);
+            let kube = role.tools().contains(&ToolName::KubeRunbook);
+            let guide = role.tools().contains(&ToolName::StyleGuide);
+            assert_eq!(shelf == Some(Shelf::Kubernetes), kube, "{role:?}");
+            assert_eq!(shelf == Some(Shelf::Prototype), guide, "{role:?}");
+            assert!(!(kube && guide), "{role:?} reads two shelves, and a turn loads one");
+        }
     }
 
     #[test]
     fn the_prompt_lists_names_and_signs_and_no_text() {
-        let all = merged(vec![parse("quota", "Sign: pods are not created\nThe secret procedure.", true).unwrap()]);
-        let said = listing(&all).unwrap();
+        let all = merged(Shelf::Kubernetes, vec![parse(Shelf::Kubernetes, "quota", "Sign: pods are not created\nThe secret procedure.", true).unwrap()]);
+        let said = listing(Shelf::Kubernetes, &all).unwrap();
         assert!(said.contains("\n- crashloop — a pod in CrashLoopBackOff") && said.ends_with("\n- quota (the user's) — pods are not created"), "{said}");
         assert!(!said.contains("secret procedure") && !said.contains("In order"), "{said}");
-        assert_eq!(listing(&[]), None);
+        assert_eq!(listing(Shelf::Kubernetes, &[]), None);
+        // A guide's listing names its guide tool and nothing of the text.
+        let guides = merged(Shelf::Prototype, vec![parse(Shelf::Prototype, "saas-pricing", "When: our pricing page\nThe secret recipe.", true).unwrap()]);
+        let said = listing(Shelf::Prototype, &guides).unwrap();
+        assert!(said.contains("with styleGuide") && said.contains("\n- landing — ") && said.ends_with("\n- saas-pricing (the user's) — our pricing page"), "{said}");
+        assert!(!said.contains("secret recipe") && !said.contains("kubeRunbook"), "{said}");
     }
 }

@@ -408,7 +408,10 @@ pub fn run_in_chat(
         record(&entry);
     };
     // Read each turn: a runbook the user just wrote is there for this answer.
-    let runbooks = crate::domain::runbooks::merged(crate::infra::runbooks_store::own());
+    let runbooks = match crate::domain::runbooks::shelf_for_role(chat.role) {
+        Some(shelf) => crate::domain::runbooks::merged(shelf, crate::infra::runbooks_store::own(shelf)),
+        None => Vec::new(),
+    };
     let web = web_search::web_for(WebSearchPlace::Chat, &chat.embeddings)?;
     let features = features::enabled();
     let board = Some(chat.board).filter(|_| features.is_on(Feature::Board));
@@ -613,6 +616,68 @@ mod tests {
             assert!(held, "the turn holds its folder");
             assert!(prototype_versions::claim(id).is_ok(), "and lets go of it when it ends");
             assert_eq!(handed(ChatRole::Assistant), (None, true, false));
+        });
+    }
+
+    /// A turn is handed the notes of its role's shelf and no other: the
+    /// Prototype chat reads style guides from its own folder, the Kubernetes
+    /// chat its runbooks, and a role with neither reads none.
+    #[test]
+    fn a_chat_turn_is_handed_the_notes_of_its_roles_shelf() {
+        crate::testing::with_app_dir("turn-setup-notes", || {
+            crate::testing::spending_provider("ok", 10, 2);
+            struct NoModel;
+            impl EmbeddingProvider for NoModel {
+                fn embed(&self, _: &[&str]) -> Result<Vec<crate::domain::embeddings::Embedding>, crate::domain::embeddings::EmbeddingError> {
+                    Err(crate::domain::embeddings::EmbeddingError::Invalid("no model in this test".into()))
+                }
+                fn dimensions(&self) -> usize {
+                    2
+                }
+            }
+            let events: ChatEventSink = Arc::new(|_| {});
+            let no = || false;
+            let guides = crate::infra::runbooks_store::dir(crate::domain::runbooks::Shelf::Prototype).unwrap();
+            std::fs::create_dir_all(&guides).unwrap();
+            std::fs::write(guides.join("landing.md"), "# Landing\n\nWhen: our landing page\nDo this.").unwrap();
+            let kube = crate::infra::runbooks_store::dir(crate::domain::runbooks::Shelf::Kubernetes).unwrap();
+            std::fs::create_dir_all(&kube).unwrap();
+            std::fs::write(kube.join("quota.md"), "Sign: pods are not created\nAsk the platform team.").unwrap();
+            let notes = |role: ChatRole| {
+                let chat = ChatTurnInput {
+                    chat_id: "7a1c3e5f-2b4d-4f6a-8c0e-9d1b3f5a7c9e".into(),
+                    turn_id: "t1".into(),
+                    role,
+                    kube: None,
+                    clusters: Arc::new(Clusters::default()),
+                    board: Arc::new(crate::infra::board_store::Board::new(None, Arc::new(|_| {}))),
+                    mongo: None,
+                    kafka: None,
+                    kafka_waits: None,
+                    http: None,
+                    embeddings: Arc::new(NoModel),
+                    approval: ApprovalPolicy::default(),
+                    events: &events,
+                    cancelled: &no,
+                };
+                let mut seen = None;
+                run_in_chat(chat, |turn| {
+                    seen = Some(turn.runbooks.iter().map(|note| note.name.clone()).collect::<Vec<_>>());
+                    Ok(ChatStreamOutcome::Done(crate::domain::turn::ChatDone {
+                        result: Default::default(),
+                        todos: Vec::new(),
+                        history: Vec::new(),
+                        limit_reached: None,
+                    }))
+                })
+                .unwrap();
+                seen.expect("run was called")
+            };
+            let prototype = notes(ChatRole::Prototype);
+            assert!(prototype.contains(&"landing".to_string()) && !prototype.contains(&"quota".to_string()), "{prototype:?}");
+            let kubernetes = notes(ChatRole::Kubernetes);
+            assert!(kubernetes.contains(&"quota".to_string()) && kubernetes.contains(&"crashloop".to_string()) && !kubernetes.contains(&"landing".to_string()), "{kubernetes:?}");
+            assert!(notes(ChatRole::Assistant).is_empty());
         });
     }
 

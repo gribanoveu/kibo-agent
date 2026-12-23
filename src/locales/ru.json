@@ -3007,6 +3007,7 @@
   "ui.tool.kubeRolloutRestart": "Перезапуск",
   "ui.tool.kubeRolloutUndo": "Откат",
   "ui.tool.kubeRunbook": "Runbook",
+  "ui.tool.styleGuide": "Гайд стиля",
   "ui.tool.kubeScale": "Масштаб",
   "ui.tool.kubeSuspend": "Приостановка",
   "ui.tool.kubeTop": "Нагрузка",

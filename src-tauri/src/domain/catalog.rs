@@ -43,8 +43,9 @@ pub const SKILL_MD: &str = "SKILL.md";
 /// The index format this app reads. A newer one is refused rather than guessed at.
 const INDEX_VERSION: u64 = 1;
 
-/// The roles a runbook may be for — the folders `infra::runbooks_store` reads.
-const RUNBOOK_ROLES: &[&str] = &["kubernetes"];
+/// The roles a runbook may be for — the folders `infra::runbooks_store` reads
+/// and the shelves `domain::runbooks` has.
+const RUNBOOK_ROLES: &[&str] = &["kubernetes", "prototype"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -787,11 +788,25 @@ mod tests {
         assert!(index(&skill(&over.join(","))).problems[0].contains("more than 100 files"));
     }
 
+    /// The roles a runbook may name are exactly the shelves there are: a shelf
+    /// added without a role is a guide the Catalog cannot install, and a role
+    /// the shelves do not have is no runbook's.
+    #[test]
+    fn the_runbook_roles_are_the_shelves() {
+        let shelves: Vec<&str> = crate::domain::runbooks::Shelf::ALL.iter().map(|shelf| shelf.name()).collect();
+        assert_eq!(RUNBOOK_ROLES, shelves);
+        for role in RUNBOOK_ROLES {
+            assert!(crate::domain::runbooks::Shelf::parse(role).is_some(), "{role}");
+            assert!(target(ItemKind::Runbook, "landing", Some(role)).is_some(), "{role}");
+        }
+    }
+
     #[test]
     fn each_kind_goes_to_the_folder_it_is_read_from() {
         assert_eq!(target(ItemKind::Skill, "review", None), Some(PathBuf::from("skills/review")));
         assert_eq!(target(ItemKind::Command, "changelog", None), Some(PathBuf::from("commands/changelog.md")));
         assert_eq!(target(ItemKind::Runbook, "tls", Some("kubernetes")), Some(PathBuf::from("runbooks/kubernetes/tls.md")));
+        assert_eq!(target(ItemKind::Runbook, "landing", Some("prototype")), Some(PathBuf::from("runbooks/prototype/landing.md")));
         assert_eq!(target(ItemKind::Mcp, "github", None), None);
         assert_eq!(target(ItemKind::Hooks, "block", None), None);
         // What an edited installed.json could name instead.

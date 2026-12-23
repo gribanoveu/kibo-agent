@@ -167,7 +167,7 @@ export function KubeSettings({ kube }: { kube: KubeconfigsState }) {
                       {runbook.name}
                       {runbook.own && <span className="kube-row-badge">{t("ui.kube.yours")}</span>}
                     </span>
-                    <span className="kube-row-path">{runbook.sign}</span>
+                    <span className="kube-row-path">{runbook.when}</span>
                   </span>
                   <ChevronRight size={13} className={`kube-runbook-chev${reading === runbook.name ? " open" : ""}`} />
                 </button>

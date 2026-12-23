@@ -62,6 +62,7 @@ pub fn parse_tool_call(call: &LlmToolCall) -> Result<ToolCall, ToolError> {
         "kubeWaitRollout" => ToolCall::KubeWaitRollout(args(call)?),
         "kubeProbe" => ToolCall::KubeProbe(args(call)?),
         "kubeRunbook" => ToolCall::KubeRunbook(args(call)?),
+        "styleGuide" => ToolCall::StyleGuide(args(call)?),
         "kubeScale" => ToolCall::KubeScale(args(call)?),
         "kubeUndo" => ToolCall::KubeUndo(args(call)?),
         "kubeSuspend" => ToolCall::KubeSuspend(args(call)?),

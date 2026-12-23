@@ -246,7 +246,8 @@ fn chat_frame(clusters: &Clusters, role: ChatRole, kube: Option<&KubePin>, chat:
     // Chat mode lives under no folder, saved or not.
     let session = llm_session::resolve_in(None, chat, Some(crate::domain::chat_record::NO_FOLDER)).map_err(UiError::from)?;
     let kube = kubeconfigs::setup(kube, clusters).map_err(UiError::from)?;
-    let frame = context_compaction::chat_request_frame(role, &kube, &runbooks::merged(runbooks_store::own()),
+    let runbooks = runbooks::shelf_for_role(role).map(|shelf| runbooks::merged(shelf, runbooks_store::own(shelf))).unwrap_or_default();
+    let frame = context_compaction::chat_request_frame(role, &kube, &runbooks,
         session.reply_language,
         crate::services::web_search::is_on(crate::domain::settings::WebSearchPlace::Chat),
         &crate::services::features::enabled(),

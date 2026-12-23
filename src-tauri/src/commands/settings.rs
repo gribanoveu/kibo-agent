@@ -372,10 +372,11 @@ pub struct Runbooks {
 
 #[tauri::command]
 pub fn kube_runbooks() -> Result<Runbooks, UiError> {
+    use crate::domain::runbooks::{merged, Shelf};
     use crate::infra::runbooks_store;
     Ok(Runbooks {
-        dir: runbooks_store::dir()?.to_string_lossy().into_owned(),
-        runbooks: crate::domain::runbooks::merged(runbooks_store::own()),
+        dir: runbooks_store::dir(Shelf::Kubernetes)?.to_string_lossy().into_owned(),
+        runbooks: merged(Shelf::Kubernetes, runbooks_store::own(Shelf::Kubernetes)),
     })
 }
 

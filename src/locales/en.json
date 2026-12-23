@@ -2957,6 +2957,7 @@
   "ui.tool.kubeRolloutRestart": "Restart",
   "ui.tool.kubeRolloutUndo": "Roll back",
   "ui.tool.kubeRunbook": "Runbook",
+  "ui.tool.styleGuide": "Style guide",
   "ui.tool.kubeScale": "Scale",
   "ui.tool.kubeSuspend": "Suspend",
   "ui.tool.kubeTop": "Top",

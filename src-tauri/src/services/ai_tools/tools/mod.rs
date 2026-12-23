@@ -45,6 +45,7 @@ pub mod pull_request_create;
 pub mod pull_request_status;
 pub mod cluster;
 pub mod runbook;
+pub mod guide;
 pub mod list_files;
 pub mod move_path;
 pub mod remember;
@@ -117,6 +118,7 @@ const DEFINITIONS: &[ToolDefinitionRow] = &[
     (ToolName::KubeWaitRollout, cluster::wait_rollout_definition),
     (ToolName::KubeProbe, cluster::probe_definition),
     (ToolName::KubeRunbook, runbook::definition),
+    (ToolName::StyleGuide, guide::definition),
     (ToolName::KubeScale, cluster::scale_definition),
     (ToolName::KubeUndo, cluster::undo_definition),
     (ToolName::KubeSuspend, cluster::suspend_definition),
@@ -275,6 +277,7 @@ pub fn dispatch(
         ToolCall::KubeWaitRollout(args) => cluster::kube_wait_rollout(deps.kube, deps.cancelled, args),
         ToolCall::KubeProbe(args) => cluster::kube_probe(deps.kube, args),
         ToolCall::KubeRunbook(args) => runbook::kube_runbook(args, deps),
+        ToolCall::StyleGuide(args) => guide::style_guide(args, deps),
         ToolCall::KubeScale(_)
         | ToolCall::KubeUndo(_)
         | ToolCall::KubeSuspend(_)
@@ -295,7 +298,7 @@ mod definition_tests {
         GrepArgs, ListFilesArgs, MoveArgs, ReadFileArgs, SemanticSearchArgs, SkillArgs, TodoArgs, WritePlanArgs, TodoUpdateStatus,
         WriteFileArgs,
         ProcessArgs, ReadOutputArgs, ReadTerminalArgs,
-        KubeDiagnoseArgs, KubeWaitRolloutArgs, KubeProbeArgs, KubeRunbookArgs, KubeEventsArgs, KubeApplyArgs, KubeDeleteArgs, KubeRolloutRestartArgs, KubeRolloutUndoArgs, KubeScaleArgs, KubeSuspendArgs, KubeUndoArgs, KubeFieldHistoryArgs, KubeGetArgs, KubeListArgs, KubeLogsArgs, KubeTopArgs,
+        KubeDiagnoseArgs, KubeWaitRolloutArgs, KubeProbeArgs, KubeRunbookArgs, StyleGuideArgs, KubeEventsArgs, KubeApplyArgs, KubeDeleteArgs, KubeRolloutRestartArgs, KubeRolloutUndoArgs, KubeScaleArgs, KubeSuspendArgs, KubeUndoArgs, KubeFieldHistoryArgs, KubeGetArgs, KubeListArgs, KubeLogsArgs, KubeTopArgs,
     };
     use crate::services::ai_tools::parse::parse_tool_call;
     use std::collections::BTreeSet;
@@ -600,6 +603,7 @@ mod definition_tests {
                 vec![ToolCall::KubeProbe(KubeProbeArgs { kind: "Deployment".into(), name: "api".into(), container: Some("app".into()), target: "db:5432".into() })],
             ),
             ToolName::KubeRunbook => (r#"{"name":"pending"}"#, vec![ToolCall::KubeRunbook(KubeRunbookArgs { name: "pending".into() })]),
+            ToolName::StyleGuide => (r#"{"name":"landing"}"#, vec![ToolCall::StyleGuide(StyleGuideArgs { name: "landing".into() })]),
             ToolName::KubeScale => (
                 r#"{"kind":"Deployment","name":"api","replicas":0}"#,
                 vec![ToolCall::KubeScale(KubeScaleArgs { kind: "Deployment".into(), name: "api".into(), replicas: Some(0), ..Default::default() })],

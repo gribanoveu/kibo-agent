@@ -253,7 +253,8 @@ pub enum Place<'a> {
         kube: &'a KubeSetup,
         cluster: Option<&'a dyn KubeApi>,
         changes: Option<&'a dyn KubeChanges>,
-        /// The runbooks the prompt lists and `kubeRunbook` reads.
+        /// The runbooks or style guides the prompt lists and `kubeRunbook` or
+        /// `styleGuide` reads — the shelf of the chat's role.
         runbooks: &'a [Runbook],
         /// What `webSearch` and `webFetch` reach; `None` while web search is
         /// off, and then neither is offered.

@@ -439,12 +439,12 @@ fn every_request_carries_the_tool_schemas() {
     let offered: &[LlmToolDefinition] = &requests[0].tools;
     // Every built-in one but a review's own, the features' — the board,
     // DeepSeek's two, MongoDB's and Kafka's two, HTTP's five, the pull requests' two — the Kubernetes role's and the
-    // Prototype role's `present`; MCP tools come from servers, and none
+    // Prototype role's `present` and `styleGuide`; MCP tools come from servers, and none
     // is connected. Those waiting for `toolSearch` are found with it.
     let waiting = waiting_tools(ConversationMode::Agent, false, &Features::default()).len();
     assert_eq!(waiting, 3, "move, gitBlame, readTerminal");
     // And `toolSearch` and `callTool`, which are there for them.
-    assert_eq!(offered.len(), ToolName::ALL.len() - 17 - ChatRole::Kubernetes.tools().len() - waiting + 2);
+    assert_eq!(offered.len(), ToolName::ALL.len() - 18 - ChatRole::Kubernetes.tools().len() - waiting + 2);
 }
 
 /// A waiting set that fits the window's share is declared from the first
