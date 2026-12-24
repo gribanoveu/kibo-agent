@@ -321,9 +321,13 @@ pub fn next_folder_frame(
     context_limit: Option<u32>,
 ) -> (crate::domain::compaction::RequestFrame, Vec<crate::domain::llm::LlmMessage>, Vec<crate::domain::llm::LlmToolDefinition>) {
     let frozen = chat_id.and_then(frozen_known);
+    // The catalog as the folder has it now: `skill` loads from it, so it is
+    // offered only while it has something to load. The prompt lists the
+    // snapshot's own.
+    let live_skills = skills::enabled_catalog(workspace).unwrap_or_default();
     let skills = match &frozen {
         Some(frozen) => frozen.skills.clone(),
-        None => skills::enabled_catalog(workspace).unwrap_or_default(),
+        None => live_skills.clone(),
     };
     let rules = match &frozen {
         Some(frozen) => frozen.rules.clone(),
@@ -337,7 +341,12 @@ pub fn next_folder_frame(
     // No place in the snapshot is no place at all, as in the turn's own prompt.
     let folder = frozen.as_ref().map(|frozen| &frozen.folder).filter(|folder| !folder.workspace.is_empty());
     // And then the turn names its own recorded base, so the frame names it too.
-    let live_base = chat_id.and_then(|id| crate::infra::chat_store::load(id).ok()).and_then(|record| record.worktree_base);
+    // Only where the snapshot has no place: reading the record parses the whole
+    // transcript, and a measurement must not pay for that on every tick.
+    let live_base = match folder {
+        Some(_) => None,
+        None => chat_id.and_then(|id| crate::infra::chat_store::load(id).ok()).and_then(|record| record.worktree_base),
+    };
     let shell = crate::infra::shells::for_commands();
     let shell_described = crate::domain::command_exec::describe_shell(&shell.program, crate::infra::process_runner::probe_shell(&shell).as_ref());
     let today = crate::services::llm_chat::today();
@@ -376,6 +385,7 @@ pub fn next_folder_frame(
         &features,
         history,
         context_limit,
+        !live_skills.is_empty(),
     )
 }
 
@@ -1327,6 +1337,40 @@ mod tests {
                 "the folder the frame is for"
             );
             assert!(!measured.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains("git worktree of"))), "a place with no path claims no worktree");
+        });
+    }
+
+    /// `skill` is offered as the folder's catalog has it now, not as the
+    /// snapshot's: the tool loads from the live list, and the meter's tools
+    /// must be the ones the turn will send — or the anchor stops holding.
+    #[test]
+    fn the_meter_offers_skill_as_the_live_catalog_has_it() {
+        crate::testing::with_app_dir("frozen-skill-tool", || {
+            // The profile the app runs with: the one that combines the file
+            // tools and offers `skill` only beside a catalog.
+            crate::domain::conversation_mode::BENCH_TOOLS.set(crate::domain::conversation_mode::ToolProfile::Focused);
+            let catalog = |name: &str| crate::domain::skills::Skill {
+                meta: crate::domain::skills::SkillMeta { name: name.to_string(), description: "Of the first folder.".to_string() },
+                dir: std::path::PathBuf::from("/skills").join(name),
+            };
+            let offers = |id: &str, workspace: &std::path::Path, frozen: Vec<crate::domain::skills::Skill>| {
+                save_chat(id, &workspace.display().to_string());
+                crate::infra::chat_store::set_frozen(id, &Frozen { skills: frozen, ..Frozen::default() }).unwrap();
+                let (_, measured, tools) = next_folder_frame(Some(id), Some(workspace), ConversationMode::Agent, None, &[], None);
+                (tools.iter().any(|t| t.name == "skill"), measured.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains("frozen-skill"))))
+            };
+
+            // The chat began with a skill; the folder it works in has none.
+            let empty = temp_dir("frozen-skill-tool-empty");
+            let (offered, listed) = offers("frozen-skill-tool-gone", &empty, vec![catalog("frozen-skill")]);
+            assert!(!offered, "a catalog with nothing to load offers no skill");
+            assert!(listed, "the prompt still lists the snapshot's catalog");
+
+            // And the other way: the folder has one the snapshot never saw.
+            crate::infra::skills_store::test_support::write_skill("live-skill", "Of the folder now.", "");
+            let with = temp_dir("frozen-skill-tool-with");
+            let (offered, _) = offers("frozen-skill-tool-appeared", &with, Vec::new());
+            assert!(offered, "the folder's own skill is the turn's to load");
         });
     }
 

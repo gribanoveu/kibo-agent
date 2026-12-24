@@ -44,12 +44,17 @@ pub struct Compacted {
 /// conversation and the session's window, so its tools are the ones the turn
 /// will send (`docs/60`).
 pub fn request_frame(ctx: &prompt::TurnContext, mcp: &McpTools, web: bool, features: &Features) -> RequestFrame {
-    request_parts(ctx, mcp, web, features, &[], None).0
+    request_parts(ctx, mcp, web, features, &[], None, !ctx.skills.is_empty()).0
 }
 
 /// The frame and the very parts it was measured from — the system messages and
 /// the tool definitions in wire order — so a caller can fingerprint the next
 /// request and tell whether the last one's anchor still holds (docs/60).
+///
+/// `live_skills`: whether the folder's catalog has skills now. `ctx.skills` is
+/// the catalog the prompt lists — the chat's snapshot — while `skill` loads
+/// from the live one, so its presence in the array follows the live catalog as
+/// the turn's own does (`llm_chat::offer::offered`).
 pub fn request_parts(
     ctx: &prompt::TurnContext,
     mcp: &McpTools,
@@ -57,6 +62,7 @@ pub fn request_parts(
     features: &Features,
     history: &[LlmMessage],
     context_limit: Option<u32>,
+    live_skills: bool,
 ) -> (RequestFrame, Vec<LlmMessage>, Vec<LlmToolDefinition>) {
     // The prompt and the tools are the turn's own: a waiting set declared up
     // front is named as declared, not as left for a search the turn does not
@@ -83,7 +89,7 @@ pub fn request_parts(
     let tools = tool_definitions_for(ctx.mode, mcp, web, features, history, context_limit);
     let tools = {
         let mut tools = tools;
-        crate::services::llm_chat::focused(&mut tools, ctx.mode, !ctx.skills.is_empty());
+        crate::services::llm_chat::focused(&mut tools, ctx.mode, live_skills);
         tools
     };
     let (mcp_tools, built_in): (Vec<_>, Vec<_>) = tools.clone().into_iter().partition(|definition| match ToolName::from_wire_name(&definition.name) {
@@ -362,7 +368,7 @@ mod tests {
                 language: None,
                 mcp_servers: &[],
             };
-            let (frame, system, tools) = request_parts(&ctx, &McpTools::default(), false, &Features::default(), history, limit);
+            let (frame, system, tools) = request_parts(&ctx, &McpTools::default(), false, &Features::default(), history, limit, !ctx.skills.is_empty());
             let names: Vec<String> = tools.into_iter().map(|t| t.name).collect();
             let said: String = system.iter().filter_map(|m| m.content.clone()).collect::<Vec<_>>().join("\n");
             (frame, names, said)
@@ -401,7 +407,7 @@ mod tests {
                 language: None,
                 mcp_servers: &notes,
             };
-            let (_, system, _) = request_parts(&ctx, &deferred, false, &Features::default(), history, Some(200_000));
+            let (_, system, _) = request_parts(&ctx, &deferred, false, &Features::default(), history, Some(200_000), !ctx.skills.is_empty());
             system.iter().filter_map(|m| m.content.clone()).collect::<Vec<_>>().join("\n")
         };
         assert!(with_notes(&searched).contains("found with toolSearch"), "the search is still the mode");
