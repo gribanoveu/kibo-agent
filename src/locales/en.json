@@ -3247,6 +3247,7 @@
   "updates.install": "the update did not install: {reason}",
   "updates.nothing_downloaded": "there is nothing downloaded to install",
   "viewer.no_file": "this window has no file",
+  "web_search.all_failed": "no service answered — {reason}",
   "web_search.bad_answer": "the search service's answer could not be read: {reason}",
   "web_search.key_refused": "the search service refused the API key — tell the user to check it in Settings → Web search, and answer without searching",
   "web_search.limit_reached": "the search service's usage limit is reached ({plan}) — tell the user, and answer without searching",

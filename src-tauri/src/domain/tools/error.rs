@@ -234,6 +234,11 @@ pub enum ToolError {
     /// of an earlier turn.
     #[error("web search is off — tell the user they can turn it on in Settings → Web search, and answer without searching")]
     NoWebSearch,
+    /// `webFetch` while the chain has a search but no page reader — a chat
+    /// through OpenCode Go with neither DeepSeek nor a search in Settings
+    /// (`docs/89-web-search-chain.md`, decision 4).
+    #[error("no page reader is set up — tell the user that reading a page needs web search in Settings → Web search or the DeepSeek API feature, and answer without the page")]
+    NoWebPageReader,
     /// `deepseekSearch` or `deepseekFetch` with no DeepSeek provider to
     /// take the key from.
     #[error("no DeepSeek provider with an API key is set up — tell the user to add DeepSeek in Settings → Models, and answer without searching")]

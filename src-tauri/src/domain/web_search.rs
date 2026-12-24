@@ -1,7 +1,8 @@
 //! What a chat's `webSearch` and `webFetch` ask of the web, and what comes
-//! back (`docs/24-web-search.md`). The search is `infra::tavily` or
-//! `infra::open_web`, a page always `infra::open_web`; ports, because the
-//! tools' tests answer with a stand-in, not the network.
+//! back (`docs/24-web-search.md`, `docs/89-web-search-chain.md`). A link is
+//! one service — `infra::tavily`, `infra::open_web`, `infra::deepseek_web` or
+//! `infra::opencode_web` — and `chain` walks them; ports, because the tools'
+//! tests answer with a stand-in, not the network.
 
 use std::sync::Arc;
 
@@ -68,6 +69,11 @@ pub enum WebSearchError {
     /// the web, and a page must not be able to point the model at it.
     #[error("not fetched: {0}")]
     NotAllowed(String),
+    /// Every link of the chain refused; the causes in the order they were
+    /// tried (`docs/89-web-search-chain.md`, decision 5). Worded for a search
+    /// and a page read alike.
+    #[error("no service answered — {0}")]
+    AllFailed(String),
 }
 
 impl UiText for WebSearchError {
@@ -83,6 +89,7 @@ impl UiText for WebSearchError {
             Self::PageUnavailable(_) => "web_search.page_unavailable",
             Self::NotReadable(_) => "web_search.not_readable",
             Self::NotAllowed(_) => "web_search.not_allowed",
+            Self::AllFailed(_) => "web_search.all_failed",
         }
     }
 
@@ -94,6 +101,7 @@ impl UiText for WebSearchError {
             }
             Self::PageStatus(status) => vec![("status", status.to_string())],
             Self::NotAllowed(address) => vec![("address", address.clone())],
+            Self::AllFailed(reason) => vec![("reason", reason.clone())],
             Self::KeyRefused | Self::RateLimited => Vec::new(),
         }
     }
@@ -115,6 +123,7 @@ impl WebSearchError {
             Self::PageUnavailable("timeout".into()),
             Self::NotReadable("no text".into()),
             Self::NotAllowed("http://localhost:8080".into()),
+            Self::AllFailed("DeepSeek: the search service is not answering: timeout".into()),
         ]
     }
 }
@@ -192,20 +201,102 @@ pub enum WebSetupError {
     Client(String),
 }
 
-/// What a chat reaches the web with: the search the user chose, and the page
-/// reader, which needs no service.
+/// What a chat reaches the web with: a search — one service, or a chain of
+/// them (`chain`) — and the page reader. `fetch` is `None` when no link reads
+/// pages — OpenCode has no page reader (`docs/89-web-search-chain.md`,
+/// decision 4).
 #[derive(Clone)]
 pub struct Web {
     pub search: WebSearchFn,
-    pub fetch: WebFetchFn,
+    pub fetch: Option<WebFetchFn>,
 }
 
 #[cfg(test)]
 impl Web {
-    /// A search, and a page reader that finds nothing.
+    /// A search, and no page reader.
     pub fn search_only(search: WebSearchFn) -> Self {
-        Web { search, fetch: Arc::new(|_: &PageQuery| Err(WebSearchError::PageStatus(404))) }
+        Web { search, fetch: None }
     }
+}
+
+/// One link of the chain — who is asked, and in what order. The label is the
+/// name in `AllFailed`'s list, the order tried; it never reaches the log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WebStep {
+    Opencode,
+    Deepseek,
+    Settings,
+}
+
+impl WebStep {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Opencode => "OpenCode",
+            Self::Deepseek => "DeepSeek",
+            Self::Settings => "Settings",
+        }
+    }
+}
+
+/// Whether a failed link lets the next one try: a service that did not answer
+/// at all, not an answer it gave (`docs/89-web-search-chain.md`, decision 3).
+/// `NotAllowed` is the address rule's verdict and `PageStatus` the page's own
+/// answer — another link would see the same.
+fn falls_through(error: &WebSearchError) -> bool {
+    !matches!(error, WebSearchError::NotAllowed(_) | WebSearchError::PageStatus(_))
+}
+
+/// The links in the order tried, as one `Web`: a search that walks them until
+/// one answers, and a reader only from those links that have one. One link
+/// failing reports its own error; two or more failing report every cause
+/// (`AllFailed`). `steps` must not be empty — `chain_for` never calls it so.
+pub fn chain(steps: Vec<(WebStep, Web)>) -> Web {
+    let searches: Vec<(WebStep, WebSearchFn)> = steps.iter().map(|(step, web)| (*step, Arc::clone(&web.search))).collect();
+    let fetches: Vec<(WebStep, WebFetchFn)> = steps.iter().filter_map(|(step, web)| web.fetch.clone().map(|fetch| (*step, fetch))).collect();
+    let fetch = if fetches.is_empty() {
+        None
+    } else {
+        Some(Arc::new(move |query: &PageQuery| walk_fetch(&fetches, query)) as WebFetchFn)
+    };
+    let search = Arc::new(move |query: &WebQuery| walk_search(&searches, query)) as WebSearchFn;
+    Web { search, fetch }
+}
+
+fn walk_search(steps: &[(WebStep, WebSearchFn)], query: &WebQuery) -> Result<Vec<WebHit>, WebSearchError> {
+    let mut failures: Vec<(WebStep, WebSearchError)> = Vec::new();
+    for (step, search) in steps {
+        match search(query) {
+            Ok(hits) => return Ok(hits),
+            Err(error) if falls_through(&error) => failures.push((*step, error)),
+            Err(error) => return Err(error),
+        }
+    }
+    Err(give_up(failures))
+}
+
+fn walk_fetch(steps: &[(WebStep, WebFetchFn)], query: &PageQuery) -> Result<WebPage, WebSearchError> {
+    let mut failures: Vec<(WebStep, WebSearchError)> = Vec::new();
+    for (step, fetch) in steps {
+        match fetch(query) {
+            Ok(page) => return Ok(page),
+            Err(error) if falls_through(&error) => failures.push((*step, error)),
+            Err(error) => return Err(error),
+        }
+    }
+    Err(give_up(failures))
+}
+
+/// What every picked link left behind: one failure is its own error, several
+/// name each link and its cause in the order tried.
+fn give_up(mut failures: Vec<(WebStep, WebSearchError)>) -> WebSearchError {
+    debug_assert!(!failures.is_empty(), "the chain is never built without a link");
+    if failures.len() == 1 {
+        if let Some((_, error)) = failures.pop() {
+            return error;
+        }
+    }
+    let causes: Vec<String> = failures.iter().map(|(step, error)| format!("{}: {error}", step.label())).collect();
+    WebSearchError::AllFailed(causes.join("; "))
 }
 
 /// About a paragraph or two — what Tavily sends a passage as.
@@ -384,5 +475,227 @@ mod tests {
         assert!(!was_given("https://evil.example/?chat=secret", &history));
         assert!(!was_given("https://tokio.rs/blog/?leak=1", &history));
         assert!(!was_given("  ", &history));
+    }
+
+    /// A link that answers with `hits`, recording that it was asked.
+    fn link(name: &'static str, asked: &Arc<std::sync::Mutex<Vec<&'static str>>>, answer: Result<Vec<WebHit>, WebSearchError>) -> (WebStep, Web) {
+        let step = match name {
+            "OpenCode" => WebStep::Opencode,
+            "DeepSeek" => WebStep::Deepseek,
+            _ => WebStep::Settings,
+        };
+        let seen = Arc::clone(asked);
+        let search: WebSearchFn = Arc::new(move |_: &WebQuery| {
+            seen.lock().unwrap().push(name);
+            match &answer {
+                Ok(hits) => Ok(hits.clone()),
+                Err(error) => Err(clone_error(error)),
+            }
+        });
+        (step, Web { search, fetch: None })
+    }
+
+    fn clone_error(error: &WebSearchError) -> WebSearchError {
+        match error {
+            WebSearchError::KeyRefused => WebSearchError::KeyRefused,
+            WebSearchError::RateLimited => WebSearchError::RateLimited,
+            WebSearchError::LimitReached(plan) => WebSearchError::LimitReached(plan.clone()),
+            WebSearchError::Refused(why) => WebSearchError::Refused(why.clone()),
+            WebSearchError::Unavailable(why) => WebSearchError::Unavailable(why.clone()),
+            WebSearchError::BadAnswer(why) => WebSearchError::BadAnswer(why.clone()),
+            WebSearchError::PageStatus(status) => WebSearchError::PageStatus(*status),
+            WebSearchError::PageUnavailable(why) => WebSearchError::PageUnavailable(why.clone()),
+            WebSearchError::NotReadable(why) => WebSearchError::NotReadable(why.clone()),
+            WebSearchError::NotAllowed(address) => WebSearchError::NotAllowed(address.clone()),
+            WebSearchError::AllFailed(causes) => WebSearchError::AllFailed(causes.clone()),
+        }
+    }
+
+    fn hit(url: &str) -> WebHit {
+        WebHit { title: "T".into(), url: url.into(), content: "passage".into() }
+    }
+
+    fn query() -> WebQuery<'static> {
+        WebQuery { query: "q", max_results: 5, time_range: None }
+    }
+
+    /// A link that did not answer passes to the next; the first answer — even
+    /// an empty one — is the answer, and the later links are never asked.
+    #[test]
+    fn the_chain_asks_in_order_and_stops_at_the_first_answer() {
+        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let web = chain(vec![
+            link("OpenCode", &asked, Err(WebSearchError::RateLimited)),
+            link("DeepSeek", &asked, Ok(vec![hit("https://ds.example")])),
+            link("Settings", &asked, Ok(vec![hit("https://settings.example")])),
+        ]);
+        let hits = (web.search)(&query()).unwrap();
+        assert_eq!(hits, [hit("https://ds.example")]);
+        assert_eq!(*asked.lock().unwrap(), ["OpenCode", "DeepSeek"]);
+
+        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let web = chain(vec![
+            link("OpenCode", &asked, Ok(Vec::new())),
+            link("DeepSeek", &asked, Ok(vec![hit("https://ds.example")])),
+        ]);
+        assert!((web.search)(&query()).unwrap().is_empty(), "an empty answer is an answer");
+        assert_eq!(*asked.lock().unwrap(), ["OpenCode"], "nothing asked after an empty answer");
+    }
+
+    /// The address rule's verdict and the page's own status are final: the
+    /// next link is not asked, and the error is reported as it is.
+    #[test]
+    fn what_the_address_rule_and_the_page_answer_is_final() {
+        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let web = chain(vec![
+            link("OpenCode", &asked, Err(WebSearchError::NotAllowed("http://localhost:8080".into()))),
+            link("DeepSeek", &asked, Ok(vec![hit("https://ds.example")])),
+        ]);
+        let error = (web.search)(&query()).unwrap_err();
+        assert!(matches!(error, WebSearchError::NotAllowed(ref address) if address == "http://localhost:8080"), "{error}");
+        assert_eq!(*asked.lock().unwrap(), ["OpenCode"], "not asked again");
+
+        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let first: (WebStep, Web) = (
+            WebStep::Deepseek,
+            Web {
+                search: Arc::new(|_| Ok(Vec::new())),
+                fetch: Some(Arc::new(|_: &PageQuery| Err(WebSearchError::PageStatus(404)))),
+            },
+        );
+        let second_step = link("Settings", &asked, Ok(Vec::new()));
+        let second = (
+            second_step.0,
+            Web {
+                search: second_step.1.search,
+                fetch: Some(Arc::new(|q: &PageQuery| Ok(WebPage { title: "T".into(), url: q.url.into(), content: "text".into(), truncated: false }))),
+            },
+        );
+        let web = chain(vec![first, second]);
+        let error = (web.fetch.as_ref().unwrap())(&PageQuery { url: "https://a.example/gone", query: None, max_chars: 100 }).unwrap_err();
+        assert!(matches!(error, WebSearchError::PageStatus(404)), "{error}");
+    }
+
+    /// One link failing reports its own error untouched; two or more report
+    /// every cause in the order tried.
+    #[test]
+    fn one_failure_is_its_own_and_many_name_each_link() {
+        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let web = chain(vec![link("OpenCode", &asked, Err(WebSearchError::RateLimited))]);
+        assert!(matches!((web.search)(&query()).unwrap_err(), WebSearchError::RateLimited));
+
+        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let web = chain(vec![
+            link("OpenCode", &asked, Err(WebSearchError::RateLimited)),
+            link("DeepSeek", &asked, Err(WebSearchError::LimitReached("balance".into()))),
+            link("Settings", &asked, Err(WebSearchError::Unavailable("timeout".into()))),
+        ]);
+        let error = (web.search)(&query()).unwrap_err();
+        let message = error.to_string();
+        assert!(
+            message.starts_with("no service answered — OpenCode: the search service is rate-limiting"),
+            "{message}"
+        );
+        assert!(message.contains("; DeepSeek: the search service's usage limit is reached (balance)"), "{message}");
+        assert!(message.contains("; Settings: the search service is not answering: timeout"), "{message}");
+        assert_eq!(*asked.lock().unwrap(), ["OpenCode", "DeepSeek", "Settings"]);
+    }
+
+    /// The reader comes only from the links that have one — OpenCode has none
+    /// — and none at all means no reader.
+    #[test]
+    fn the_reader_is_the_first_link_that_has_one() {
+        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let failing = link("DeepSeek", &asked, Err(WebSearchError::Unavailable("down".into())));
+        let failing = (
+            failing.0,
+            Web {
+                search: failing.1.search,
+                fetch: Some(Arc::new(|_: &PageQuery| Err(WebSearchError::PageUnavailable("timeout".into())))),
+            },
+        );
+        let settings = link("Settings", &asked, Ok(Vec::new()));
+        let settings = (
+            settings.0,
+            Web {
+                search: settings.1.search,
+                fetch: Some(Arc::new(|q: &PageQuery| Ok(WebPage { title: "S".into(), url: q.url.into(), content: "text".into(), truncated: false }))),
+            },
+        );
+        let opencode = link("OpenCode", &asked, Ok(Vec::new()));
+        let web = chain(vec![opencode, failing, settings]);
+        let page = (web.fetch.as_ref().unwrap())(&PageQuery { url: "https://a.example", query: None, max_chars: 100 }).unwrap();
+        assert_eq!(page.title, "S", "OpenCode has no reader; DeepSeek's failed; Settings read it");
+
+        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let web = chain(vec![link("OpenCode", &asked, Ok(Vec::new()))]);
+        assert!(web.fetch.is_none(), "a search-only chain has no reader");
+    }
+
+    /// A reader that fails hands over — `NotReadable` and `PageUnavailable`
+    /// alike — one reader's failure is its own error and two readers' failures
+    /// name both, in the order tried.
+    #[test]
+    fn a_reader_that_fails_hands_over_and_two_failures_name_both() {
+        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let web = chain(vec![
+            reader("DeepSeek", &asked, Err(WebSearchError::NotReadable("no text".into()))),
+            reader("Settings", &asked, Ok(())),
+        ]);
+        let page = (web.fetch.as_ref().unwrap())(&page_query()).unwrap();
+        assert_eq!(page.title, "Settings");
+        assert_eq!(*asked.lock().unwrap(), ["DeepSeek", "Settings"]);
+
+        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let web = chain(vec![reader("DeepSeek", &asked, Err(WebSearchError::PageUnavailable("timeout".into())))]);
+        let error = (web.fetch.as_ref().unwrap())(&page_query()).unwrap_err();
+        assert!(matches!(error, WebSearchError::PageUnavailable(ref why) if why == "timeout"), "{error}");
+
+        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let web = chain(vec![
+            reader("DeepSeek", &asked, Err(WebSearchError::PageUnavailable("timeout".into()))),
+            reader("Settings", &asked, Err(WebSearchError::NotReadable("no text".into()))),
+        ]);
+        let message = (web.fetch.as_ref().unwrap())(&page_query()).unwrap_err().to_string();
+        assert!(message.starts_with("no service answered — DeepSeek: the page is not answering: timeout"), "{message}");
+        assert!(message.ends_with("; Settings: the page has no text to read: no text"), "{message}");
+        assert_eq!(*asked.lock().unwrap(), ["DeepSeek", "Settings"]);
+    }
+
+    /// A refusal and an unreadable answer pass on to the next link as much as
+    /// a rate limit does.
+    #[test]
+    fn a_refused_or_unreadable_answer_falls_through() {
+        for error in [WebSearchError::Refused("query too long".into()), WebSearchError::BadAnswer("not JSON".into()), WebSearchError::KeyRefused] {
+            let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let web = chain(vec![
+                link("OpenCode", &asked, Err(error)),
+                link("DeepSeek", &asked, Ok(vec![hit("https://ds.example")])),
+            ]);
+            assert_eq!((web.search)(&query()).unwrap(), [hit("https://ds.example")]);
+            assert_eq!(*asked.lock().unwrap(), ["OpenCode", "DeepSeek"]);
+        }
+    }
+
+    fn page_query() -> PageQuery<'static> {
+        PageQuery { url: "https://a.example", query: None, max_chars: 100 }
+    }
+
+    /// A link with a page reader: `Ok(())` reads the page, an error refuses it.
+    fn reader(name: &'static str, asked: &Arc<std::sync::Mutex<Vec<&'static str>>>, answer: Result<(), WebSearchError>) -> (WebStep, Web) {
+        let step = match name {
+            "OpenCode" => WebStep::Opencode,
+            "DeepSeek" => WebStep::Deepseek,
+            _ => WebStep::Settings,
+        };
+        let seen = Arc::clone(asked);
+        let fetch: WebFetchFn = Arc::new(move |q: &PageQuery| {
+            seen.lock().unwrap().push(name);
+            match &answer {
+                Ok(()) => Ok(WebPage { title: name.into(), url: q.url.into(), content: "text".into(), truncated: false }),
+                Err(error) => Err(clone_error(error)),
+            }
+        });
+        (step, Web { search: Arc::new(|_| Ok(Vec::new())), fetch: Some(fetch) })
     }
 }

@@ -35,7 +35,7 @@ const SEARCH_PASSAGES_CHARS: usize = 1_500;
 
 /// The search the user chose, and the page reader beside it.
 pub fn web(search: WebSearchFn, model: Arc<dyn EmbeddingProvider>) -> Result<Web, TlsError> {
-    Ok(Web { search, fetch: fetcher(model)? })
+    Ok(Web { search, fetch: Some(fetcher(model)?) })
 }
 
 /// The search through the SearXNG at `base`: its results, each page read and
@@ -649,10 +649,10 @@ mod tests {
         println!("\npages naming a version: {} of {}", hits.iter().filter(|h| versioned.is_match(&h.content)).count(), hits.len());
         println!("backslashes: {}", hits.iter().map(|h| h.content.matches('\\').count()).sum::<usize>());
 
-        let page = (web.fetch)(&PageQuery { url: &hits[0].url, query: Some("latest version"), max_chars: 4_000 }).unwrap();
+        let page = (web.fetch.as_ref().expect("a reader"))(&PageQuery { url: &hits[0].url, query: Some("latest version"), max_chars: 4_000 }).unwrap();
         println!("\nfetch: {} ({} chars, truncated: {})\n{}", page.title, page.content.chars().count(), page.truncated, page.content.chars().take(600).collect::<String>());
         assert!(!page.content.is_empty());
-        assert!(matches!((web.fetch)(&PageQuery { url: "http://localhost:1420/", query: None, max_chars: 100 }), Err(WebSearchError::NotAllowed(_))));
+        assert!(matches!((web.fetch.as_ref().expect("a reader"))(&PageQuery { url: "http://localhost:1420/", query: None, max_chars: 100 }), Err(WebSearchError::NotAllowed(_))));
     }
 
     #[test]

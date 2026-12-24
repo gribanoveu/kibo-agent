@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 /// The provider's client and the agent it is built on, the MCP servers the
 /// user gave a URL (the SDK's client and the module that points it at that
 /// URL), the cluster of a kubeconfig the user added, and the web search the
-/// user turned on — Tavily, or their SearXNG and the pages it finds — the
+/// user turned on — Tavily, their SearXNG and the pages it finds, or the
+/// OpenCode provider's own Console web search on a chat through Go — the
 /// catalogs the page lists, asked for their index, the MongoDB servers of
 /// the connections the user saved on that page, and the Bitbucket server of
 /// a repository the user pointed it at. Anything
@@ -27,6 +28,7 @@ const NETWORK_ALLOWED: &[&str] = &[
     "src/infra/tavily.rs",
     "src/infra/open_web.rs",
     "src/infra/deepseek_web.rs",
+    "src/infra/opencode_web.rs",
     "src/infra/catalog_http.rs",
     "src/infra/mongo_client.rs",
     "src/infra/kafka_client.rs",

@@ -14,6 +14,9 @@ use super::provider_balance::ProviderBalance;
 const GO_HOST: &str = "opencode.ai";
 const GO_PATH: &str = "/inference/go";
 const GO_USAGE: &str = "https://opencode.ai/inference/go/v1/usage";
+/// OpenCode's Console API — the gateway's own host, which serves the web
+/// search too (`docs/89-web-search-chain.md`).
+pub const OPENCODE_CONSOLE: &str = "https://opencode.ai";
 
 /// The one answer to the one question; `kind` says which it is.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
