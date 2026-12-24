@@ -1,7 +1,8 @@
 //! `webFetch` — one page read whole, or the part of it about a question: what a
 //! search's passages left out (`docs/24-web-search.md`). The page is
-//! `deps.web.fetch`; this is the checking, and the one rule that matters: the
-//! address must already be in the conversation.
+//! `deps.web.fetch`, the readers of the chain (`docs/89-web-search-chain.md`);
+//! this is the checking, and the one rule that matters: the address must
+//! already be in the conversation.
 
 use crate::domain::llm::LlmToolDefinition;
 use crate::domain::tools::{ToolDeps, ToolError, ToolResult, WebFetchArgs};
@@ -17,9 +18,14 @@ pub fn web_fetch(args: &WebFetchArgs, deps: &ToolDeps) -> Result<ToolResult, Too
 }
 
 /// The checking, on whichever web `tool` reaches — the address rule above all.
+/// `Web.fetch` is `None` when no link of the chain reads pages: OpenCode
+/// searches and nothing more (`docs/89-web-search-chain.md`, decision 4).
 pub(super) fn fetch(web: &Web, tool: &str, args: &WebFetchArgs, history: &[LlmMessage]) -> Result<ToolResult, ToolError> {
     let url = args.url.trim();
     let invalid = |reason: String| ToolError::InvalidArguments { tool: tool.into(), reason };
+    // No reader at all is said before the address rule: telling the model to
+    // search for the page first would only buy it a search and the same answer.
+    let read = web.fetch.as_ref().ok_or(ToolError::NoWebPageReader)?;
     if url.is_empty() || url.chars().count() > MAX_URL_CHARS {
         return Err(invalid(format!("`url` must be a web address of at most {MAX_URL_CHARS} characters")));
     }
@@ -30,7 +36,7 @@ or the user's own message; search for the page first"
         )));
     }
     let query = args.query.as_deref().map(str::trim).filter(|q| !q.is_empty());
-    let page = (web.fetch)(&PageQuery { url, query, max_chars: MAX_PAGE_CHARS })?;
+    let page = read(&PageQuery { url, query, max_chars: MAX_PAGE_CHARS })?;
     Ok(ToolResult::WebPage { page })
 }
 
@@ -79,7 +85,7 @@ mod tests {
             seen.lock().unwrap().push((q.url.to_string(), q.query.map(str::to_string), q.max_chars));
             Ok(WebPage { title: "T".into(), url: q.url.into(), content: "text".into(), truncated: false })
         });
-        (Web { search, fetch }, asked)
+        (Web { search, fetch: Some(fetch) }, asked)
     }
 
     fn args(url: &str, query: Option<&str>) -> WebFetchArgs {
@@ -120,9 +126,27 @@ mod tests {
     #[test]
     fn the_pages_refusal_reaches_the_model() {
         let history = [LlmMessage::user("https://a.example")];
-        let web = Web::search_only(Arc::new(|_| Ok(Vec::new())));
+        let web = Web {
+            search: Arc::new(|_| Ok(Vec::new())),
+            fetch: Some(Arc::new(|_: &PageQuery| Err(WebSearchError::PageStatus(404)))),
+        };
         let deps = ToolDeps { web: Some(web), history: &history, ..ToolDeps::default() };
         let error = web_fetch(&args("https://a.example", None), &deps).unwrap_err();
         assert!(matches!(error, ToolError::WebSearch(WebSearchError::PageStatus(404))));
+    }
+
+    /// A chain whose links only search — a chat through OpenCode Go with no
+    /// DeepSeek and no search in Settings — says it has no reader rather than
+    /// reporting the search as off.
+    #[test]
+    fn without_a_reader_it_says_so() {
+        let history = [LlmMessage::user("https://a.example")];
+        let web = Web::search_only(Arc::new(|_| Ok(Vec::new())));
+        let deps = ToolDeps { web: Some(web), history: &history, ..ToolDeps::default() };
+        let error = web_fetch(&args("https://a.example", None), &deps).unwrap_err();
+        assert!(matches!(error, ToolError::NoWebPageReader), "{error}");
+        // Said even for an address the model made up: searching first would not help.
+        let error = web_fetch(&args("https://made.up.example", None), &deps).unwrap_err();
+        assert!(matches!(error, ToolError::NoWebPageReader), "{error}");
     }
 }

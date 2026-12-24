@@ -595,7 +595,7 @@ mod tests {
                 truncated: false,
             })
         });
-        chat.web = Some(Web { search: web_search(vec![page]).0, fetch });
+        chat.web = Some(Web { search: web_search(vec![page]).0, fetch: Some(fetch) });
         let done = done(chat.start(ChatRole::Assistant, vec![LlmMessage::user("when is tokio 2 out?")]));
 
         assert_eq!(*fetched.lock().unwrap(), ["https://tokio.rs/blog/tokio-2"]);

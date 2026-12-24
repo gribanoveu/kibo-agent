@@ -244,7 +244,7 @@ fn pages_are_fetched_at_once_from_the_conversation() {
     let seen = Arc::clone(&gate);
     h.web = Some(Web {
         search: Arc::new(|_: &crate::domain::web_search::WebQuery| Ok(Vec::new())),
-        fetch: Arc::new(move |q: &crate::domain::web_search::PageQuery| {
+        fetch: Some(Arc::new(move |q: &crate::domain::web_search::PageQuery| {
             let (lock, arrived) = &*seen;
             let mut counts = lock.lock().unwrap();
             counts.0 += 1;
@@ -258,7 +258,7 @@ fn pages_are_fetched_at_once_from_the_conversation() {
                 content: format!("page {}", q.url),
                 truncated: false,
             })
-        }),
+        })),
     });
     h.run(|turn| stream(turn, vec![LlmMessage::user("read https://a.example/x and https://b.example/y")], vec![]))
         .expect("turn");

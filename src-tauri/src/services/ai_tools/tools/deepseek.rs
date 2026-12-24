@@ -95,10 +95,10 @@ mod tests {
                 searched.lock().unwrap().push(format!("search {} {} {:?}", q.query, q.max_results, q.time_range));
                 Ok(vec![WebHit { title: "T".into(), url: "https://a.example".into(), content: "sum".into() }])
             }),
-            fetch: Arc::new(move |q: &PageQuery| {
+            fetch: Some(Arc::new(move |q: &PageQuery| {
                 fetched.lock().unwrap().push(format!("fetch {}", q.url));
                 Ok(WebPage { title: "T".into(), url: q.url.into(), content: "text".into(), truncated: false })
-            }),
+            })),
         };
         (web, asked)
     }

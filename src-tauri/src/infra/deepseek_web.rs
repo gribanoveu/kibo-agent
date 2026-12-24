@@ -36,12 +36,12 @@ fn web_at(base: String, key: SecretString, trusted_cert_pem: Option<&str>, model
             let text = post(&search_agent, &format!("{search_base}/v1/tools/search"), &search_key, body, SEARCH_TIMEOUT)?;
             parse_hits(&text)
         }),
-        fetch: Arc::new(move |query: &PageQuery| {
+        fetch: Some(Arc::new(move |query: &PageQuery| {
             let text = post(&agent, &format!("{base}/v1/tools/fetch"), &key, json!({ "url": query.url }), FETCH_TIMEOUT)?;
             let page: Fetched = serde_json::from_str(&text).map_err(|e| WebSearchError::BadAnswer(e.to_string()))?;
             let page = WebPage { title: page.title, url: query.url.to_string(), content: page.content, truncated: false };
             Ok(shape(page, query, model.as_ref()))
-        }),
+        })),
     })
 }
 
@@ -202,7 +202,7 @@ mod tests {
     #[test]
     fn a_page_is_fetched_by_its_address_and_cut_to_the_limit() {
         let (base, server) = serve("200 OK", r##"{"title":"Notes","content":"# Notes\n\nabcdefghij"}"##);
-        let page = (web_on(base).fetch)(&PageQuery { url: "https://a.example/notes", query: None, max_chars: 10 }).unwrap();
+        let page = (web_on(base).fetch.unwrap())(&PageQuery { url: "https://a.example/notes", query: None, max_chars: 10 }).unwrap();
         let sent = server.join().unwrap();
         assert!(sent.starts_with("POST /v1/tools/fetch HTTP/1.1"), "{sent}");
         assert_eq!(body_of(&sent), json!({ "url": "https://a.example/notes" }));
