@@ -72,8 +72,9 @@ describe("the context ring in Chat mode", () => {
     screenWith(true);
     const meter = document.querySelector(".plain-meter");
     expect(meter).toBeTruthy();
-    // With the other numbers of the turn — the model, the balance — as in the
-    // agent's box (Composer.tsx), not among the controls that write and send.
+    // With the other numbers of the turn — the model, and in its panel the
+    // provider's limit — as in the agent's box (Composer.tsx), not among the
+    // controls that write and send.
     expect(meter?.parentElement?.className).toContain("plain-tab");
     expect(document.querySelector(".plain-composer-bar .plain-meter")).toBeNull();
   });

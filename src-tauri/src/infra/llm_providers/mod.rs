@@ -1,5 +1,6 @@
 pub mod anthropic;
 pub mod balance;
+pub mod go_usage;
 pub mod openai_compatible;
 
 use std::io::{BufRead, BufReader};
