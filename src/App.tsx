@@ -8,7 +8,6 @@ import { RuleSheet } from "./components/RuleSheet";
 import { SkillSheet } from "./components/SkillSheet";
 import { Composer } from "./components/Composer";
 import { UsageGlance } from "./components/UsageGlance";
-import { ProviderBalance } from "./components/ProviderBalance";
 import { PlainChat } from "./components/PlainChat";
 import { StartBackdrop } from "./components/StartBackdrop";
 import { FolderTab } from "./components/FolderTab";
@@ -632,7 +631,6 @@ export default function App() {
                 folderFixed={!unstarted}
               />
             }
-            end={<ProviderBalance providerId={models.current?.providerId ?? null} running={agent.turn.status === "running"} />}
             // Today's spend, the week's, and the run of days, under the card —
             // once anything has been counted, and only before the chat starts.
             below={startScreen && workspace.path ? <UsageGlance /> : null}

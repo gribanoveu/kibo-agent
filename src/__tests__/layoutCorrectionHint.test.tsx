@@ -12,6 +12,10 @@ mock.module("@tauri-apps/api/core", () => ({
   },
   transformCallback: (callback: unknown) => callback,
 }));
+// Nothing here listens to backend events: the meter hook subscribes to
+// features being turned on and off.
+mock.module("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
+
 mock.module("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ onDragDropEvent: () => Promise.resolve(() => {}) }) }));
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};

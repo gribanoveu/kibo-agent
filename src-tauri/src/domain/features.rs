@@ -28,6 +28,7 @@ pub enum Feature {
     LayoutCorrection,
     PullRequests,
     Kubernetes,
+    OpencodeGo,
 }
 
 /// Why a choice on the Catalog was not saved.
@@ -61,7 +62,7 @@ pub struct Manifest {
 }
 
 impl Feature {
-    pub const ALL: &'static [Feature] = &[Feature::Board, Feature::DeepseekApi, Feature::MeetingNotes, Feature::VoiceMemory, Feature::Mongodb, Feature::Kafka, Feature::HttpClient, Feature::VoiceInput, Feature::LayoutCorrection, Feature::PullRequests, Feature::Kubernetes];
+    pub const ALL: &'static [Feature] = &[Feature::Board, Feature::DeepseekApi, Feature::MeetingNotes, Feature::VoiceMemory, Feature::Mongodb, Feature::Kafka, Feature::HttpClient, Feature::VoiceInput, Feature::LayoutCorrection, Feature::PullRequests, Feature::Kubernetes, Feature::OpencodeGo];
 
     pub fn manifest(self) -> Manifest {
         match self {
@@ -81,7 +82,7 @@ impl Feature {
                 id: "deepseek-api",
                 name: "DeepSeek API",
                 summary: "What is left on the DeepSeek account, and DeepSeek's own web search and page reader.",
-                description: "For the provider on api.deepseek.com: what is left on the account, beside the model under the message box, \
+                description: "For the provider on api.deepseek.com: what is left on the account, in the model panel beside the model, \
                     read again after each answer — and two tools for the model, deepseekSearch and deepseekFetch, DeepSeek's own \
                     web search and page reader, paid from the DeepSeek account set up in Settings → Models. Apart from the web \
                     search chosen in Settings.",
@@ -207,6 +208,19 @@ impl Feature {
                 within: None,
                 legacy_ids: &[],
             },
+            Feature::OpencodeGo => Manifest {
+                id: "opencode-go",
+                name: "OpenCode Go",
+                summary: "How much of OpenCode Go's allowance is used, in the model panel.",
+                description: "For the provider on OpenCode Go's gateway (opencode.ai/inference/go): how much of the subscription's \
+                    three allowance windows — the five hours, the week's and the month's — is used and when each resets, \
+                    in the model panel beside the model, read again after each answer with the provider's own key.",
+                enabled_by_default: true,
+                tools: &[],
+                data: None,
+                within: None,
+                legacy_ids: &[],
+            },
             Feature::Kubernetes => Manifest {
                 id: "kubernetes",
                 name: "Kubernetes",
@@ -301,7 +315,7 @@ mod tests {
     #[test]
     fn the_ids_are_the_ones_the_window_knows() {
         let ids: Vec<&str> = Feature::ALL.iter().map(|f| f.manifest().id).collect();
-        assert_eq!(ids, ["board", "deepseek-api", "meeting-notes", "voice-memory", "mongodb", "kafka", "http-client", "voice-input", "layout-correction", "pull-requests", "kubernetes"]);
+        assert_eq!(ids, ["board", "deepseek-api", "meeting-notes", "voice-memory", "mongodb", "kafka", "http-client", "voice-input", "layout-correction", "pull-requests", "kubernetes", "opencode-go"]);
     }
 
     /// A feature that is a setting of another names one that is a card itself.
@@ -350,6 +364,7 @@ mod tests {
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::Kafka), "a network client, off until chosen");
         assert!(Features::from_settings(&chosen(&[])).is_on(Feature::LayoutCorrection), "written into the box, on until chosen");
         assert!(Features::from_settings(&chosen(&[])).is_on(Feature::PullRequests), "a token sent to a server, on until chosen");
+        assert!(Features::from_settings(&chosen(&[])).is_on(Feature::OpencodeGo), "a read of the provider's own allowance, on until chosen");
         assert!(!Features::from_settings(&chosen(&[])).is_on(Feature::Kubernetes), "a page over a user's cluster, off until chosen");
         assert!(Features::from_settings(&chosen(&[("board", true)])).is_on(Feature::Board));
         assert!(!Features::from_settings(&chosen(&[("board", false)])).is_on(Feature::Board));

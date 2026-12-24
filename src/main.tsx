@@ -11,8 +11,13 @@ import "@fontsource/jetbrains-mono/600.css";
 import "./styles/tokens.css";
 import { nativeMenu } from "./lib/window";
 import { startLanguage } from "./lib/i18n";
+import { watchFrontendErrors } from "./lib/frontendLog";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 
 document.addEventListener("contextmenu", (e) => nativeMenu(e) || e.preventDefault());
+// Before the first render: an error thrown outside a render, or a promise nobody
+// caught, must leave its reason in the log even when the tree is already gone.
+watchFrontendErrors();
 
 // The interface language, before the first text is drawn (`docs/65`, LC-5):
 // read first, so a window saved in English does not open in the system's
@@ -22,7 +27,9 @@ const language = startLanguage().catch((e: unknown) => console.error("the interf
 void language.then(() =>
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
-      <App />
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
     </React.StrictMode>,
   ),
 );

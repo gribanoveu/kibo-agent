@@ -218,6 +218,8 @@ const SLOW: &[&str] = &[
     "kube_page::",
     // The board is SQLite: its calls by name, the module being behind `State<Arc<Board>>`.
     "board.cards()", "board.change(",
+    // The failures of the window and the backend, in `~/.kibo/logs.db`.
+    "log_store::",
 ];
 
 /// Sync commands that reach one of [`SLOW`] today. Only shrinks.
@@ -414,6 +416,11 @@ fn every_ui_text_variant_has_a_sample() {
 /// `capabilities/` and the commands `build.rs` declares: the main window all
 /// of them, a Markdown viewer only its own — it shows a file and nothing more,
 /// so a page it renders cannot write files or start a turn.
+///
+/// Two commands beyond its own are the viewer's too: reporting a failure of
+/// the window itself and naming the table that takes it. A viewer that loses
+/// its render to an exception gets the same card and the same row as the main
+/// window, and neither command reads or writes anything else.
 #[test]
 fn a_viewer_window_may_call_only_its_own_commands() {
     let mut context: tauri::Context<tauri::test::MockRuntime> = tauri::generate_context!(test = true);
@@ -423,6 +430,7 @@ fn a_viewer_window_may_call_only_its_own_commands() {
     };
     let viewer = format!("{}1", crate::commands::viewer::LABEL);
     let commands = commands();
+    let reports_its_own_failure = ["frontend_log_append", "logs_path"];
 
     // Undeclared, the ACL knows no app command at all — and the runtime then
     // lets every window call every one (`webview/mod.rs`, `has_app_manifest`).
@@ -436,7 +444,8 @@ fn a_viewer_window_may_call_only_its_own_commands() {
         if !allowed(name, "main") {
             failures.push(format!("{name}: refused in the main window"));
         }
-        if allowed(name, &viewer) != name.starts_with("viewer_") {
+        let its_own = name.starts_with("viewer_") || reports_its_own_failure.contains(&name);
+        if allowed(name, &viewer) != its_own {
             failures.push(format!("{name}: {} in a viewer", if allowed(name, &viewer) { "allowed" } else { "refused" }));
         }
     }

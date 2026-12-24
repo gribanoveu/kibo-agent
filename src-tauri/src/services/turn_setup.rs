@@ -6,7 +6,7 @@
 //! nothing else.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -19,6 +19,7 @@ use crate::domain::code_host::AgentPullRequests;
 use crate::domain::http_client::HttpStands;
 use crate::domain::mongo::MongoServers;
 use crate::domain::kafka::{KafkaServers, KafkaWaiters};
+use crate::domain::chat_frozen::FrozenFolder;
 use crate::domain::chat_role::ChatRole;
 use crate::domain::conversation_mode::{self, ConversationMode};
 use crate::domain::embeddings::EmbeddingProvider;
@@ -220,7 +221,23 @@ pub fn run_in_folder(
     let pull_requests = app.pull_requests.filter(|_| features.is_on(Feature::PullRequests));
     let deepseek = app.embeddings.as_ref().and_then(|model| web_search::deepseek_for(&features, model));
     let parallel = crate::domain::prompt::parallel_block(&(folder.parallel)(), folder.mode);
-    let frozen = frozen_for(folder.chat_id, workspace, Frozen { rules: rules.clone(), parallel });
+    let frozen = frozen_for(
+        folder.chat_id,
+        Frozen {
+            rules: rules.clone(),
+            parallel,
+            folder: FrozenFolder {
+                // As the scope spells it: the note about a move compares this
+                // with the live scope's root, and two spellings of one folder
+                // would read as a move once.
+                workspace: scope.root().display().to_string(),
+                worktree_of: worktree_of.as_ref().map(|main| main.display().to_string()),
+                worktree_base: folder.worktree_base.map(str::to_string),
+            },
+            skills: skills.clone(),
+            mcp: Some(mcp.notes().to_vec()),
+        },
+    );
 
     let turn = Turn {
         events: folder.events,
@@ -290,61 +307,149 @@ pub fn run_in_folder(
 /// it, off the event loop): a measured prompt that differs from the sent one
 /// would break the anchor's system hash between turns (docs/60). Without a
 /// folder, the prompt a turn there would have.
+///
+/// With `chat_id`, the parts its snapshot holds — the place, the files, the
+/// catalog, the warning — are read from it, as the turn reads them: a chat
+/// moved to a worktree is measured by the prompt it will send, not by the
+/// folder it now sits in.
 pub fn next_folder_frame(
+    chat_id: Option<&str>,
     workspace: Option<&Path>,
     mode: ConversationMode,
     servers: Option<&McpServers>,
     history: &[crate::domain::llm::LlmMessage],
     context_limit: Option<u32>,
 ) -> (crate::domain::compaction::RequestFrame, Vec<crate::domain::llm::LlmMessage>, Vec<crate::domain::llm::LlmToolDefinition>) {
-    let skills = skills::enabled_catalog(workspace).unwrap_or_default();
-    let rules = workspace.map(project_rules::load).unwrap_or_default();
+    let frozen = chat_id.and_then(frozen_known);
+    // The catalog as the folder has it now: `skill` loads from it, so it is
+    // offered only while it has something to load. The prompt lists the
+    // snapshot's own.
+    let live_skills = skills::enabled_catalog(workspace).unwrap_or_default();
+    let skills = match &frozen {
+        Some(frozen) => frozen.skills.clone(),
+        None => live_skills.clone(),
+    };
+    let rules = match &frozen {
+        Some(frozen) => frozen.rules.clone(),
+        None => workspace.map(project_rules::load).unwrap_or_default(),
+    };
     let mcp = match (workspace, servers_for(servers, mode)) {
         (Some(root), Some(servers)) => servers.running(root),
         _ => McpTools::default(),
     };
     let worktree_of = workspace.and_then(crate::infra::git_head::worktree_of);
+    // No place in the snapshot is no place at all, as in the turn's own prompt.
+    let folder = frozen.as_ref().map(|frozen| &frozen.folder).filter(|folder| !folder.workspace.is_empty());
+    // And then the turn names its own recorded base, so the frame names it too.
+    // Only where the snapshot has no place: reading the record parses the whole
+    // transcript, and a measurement must not pay for that on every tick.
+    let live_base = match folder {
+        Some(_) => None,
+        None => chat_id.and_then(|id| crate::infra::chat_store::load(id).ok()).and_then(|record| record.worktree_base),
+    };
     let shell = crate::infra::shells::for_commands();
     let shell_described = crate::domain::command_exec::describe_shell(&shell.program, crate::infra::process_runner::probe_shell(&shell).as_ref());
     let today = crate::services::llm_chat::today();
     let features = features::enabled();
     let settings = crate::infra::settings_store::load().ok();
+    // The section the chat's prompt names, with the live pool's counts — the
+    // turn reads it the same way (`llm_chat::offer::notes`).
+    let named = frozen.as_ref().and_then(|frozen| frozen.mcp.as_deref()).unwrap_or_else(|| mcp.notes());
+    let section = crate::domain::mcp::with_live_counts(named, mcp.notes());
     crate::services::context_compaction::request_parts(
         &crate::domain::prompt::TurnContext {
             mode,
-            workspace: workspace.unwrap_or(Path::new("")),
+            workspace: folder.map_or_else(|| workspace.unwrap_or(Path::new("")), |folder| Path::new(&folder.workspace)),
             shell: &shell_described,
             today: &today,
             skills: &skills,
             rules: &rules,
-            worktree_of: worktree_of.as_deref(),
-            // Per-chat, and this frame is no chat's: the turn names its own base.
-            worktree_base: None,
-            parallel: None,
+            worktree_of: match folder {
+                Some(folder) => folder.worktree_of.as_deref().map(Path::new),
+                None => worktree_of.as_deref(),
+            },
+            // The chat's own base when this frame is a chat's; without a place
+            // in the snapshot, the base the turn would name.
+            worktree_base: match folder {
+                Some(folder) => folder.worktree_base.as_deref(),
+                None => live_base.as_deref(),
+            },
+            parallel: frozen.as_ref().and_then(|frozen| frozen.parallel.as_deref()),
             // Read like the rest of the frame: as the next turn will read it.
             agent_prompt: settings.as_ref().map(|s| s.llm.agent_prompt).unwrap_or_default(),
             language: settings.map(|s| s.llm.reply_language.name(s.ui_language)),
-            mcp_servers: mcp.notes(),
+            mcp_servers: &section,
         },
         &mcp,
         web_search::is_on(WebSearchPlace::Agent),
         &features,
         history,
         context_limit,
+        !live_skills.is_empty(),
     )
 }
 
-/// The part of each chat's prompt its first turn in a folder read
-/// ([`Frozen`]), by chat and folder.
-// ponytail: in memory, so a restart freezes the files as they are then — one
-// miss on a chat whose files changed before it; kept in chats.db if that shows.
-static FROZEN: Mutex<BTreeMap<(String, PathBuf), Arc<Frozen>>> = Mutex::new(BTreeMap::new());
+/// What each chat's prompt keeps saying ([`Frozen`]), by chat: one snapshot,
+/// taken by its first turn and kept when the chat moves to another folder.
+/// The column in `chats` is the copy that outlives the process.
+// ponytail: the map bridges the turns before the chat's first save — its first
+// turn runs with no row to stamp, and without the map its second turn would
+// read the files again. An entry is dropped once the row takes the snapshot,
+// so a long session does not keep every chat's first-turn files; what is left
+// is cleared by a restart, which the column covers.
+static FROZEN: Mutex<BTreeMap<String, Frozen>> = Mutex::new(BTreeMap::new());
 
-/// What `chat_id`'s prompt says of the files in `workspace`: what its first
-/// turn there read, `now` when this is that turn.
-fn frozen_for(chat_id: &str, workspace: &Path, now: Frozen) -> Arc<Frozen> {
-    let mut frozen = FROZEN.lock().unwrap_or_else(PoisonError::into_inner);
-    Arc::clone(frozen.entry((chat_id.to_string(), workspace.to_path_buf())).or_insert_with(|| Arc::new(now)))
+/// What this process knows of `chat_id`'s snapshot: the row first, then the
+/// bridge for a chat whose first turn ran before its first save. Reading only
+/// — taking and stamping one is the turn's own ([`frozen_for`]), so a
+/// measurement never freezes a chat that has not run a turn.
+fn frozen_known(chat_id: &str) -> Option<Frozen> {
+    if let Some(stored) = crate::infra::chat_store::frozen(chat_id).ok().flatten() {
+        return Some(stored);
+    }
+    FROZEN.lock().unwrap_or_else(PoisonError::into_inner).get(chat_id).cloned()
+}
+
+/// What `chat_id`'s prompt says of the place it began in: what its first turn
+/// read, `now` when this is that turn. A move does not retake it — the new
+/// place reaches the model as a note in the history.
+///
+/// The stamp is tried on every turn that found no row to read: the first turn
+/// of a chat runs before its first save, and the row appears while the chat
+/// goes on. Writing it only where the map was empty would leave that chat's
+/// column empty for as long as the process lives.
+fn frozen_for(chat_id: &str, now: Frozen) -> Frozen {
+    if let Some(stored) = crate::infra::chat_store::frozen(chat_id).ok().flatten() {
+        return stored;
+    }
+    let kept = {
+        let mut frozen = FROZEN.lock().unwrap_or_else(PoisonError::into_inner);
+        frozen.entry(chat_id.to_string()).or_insert(now).clone()
+    };
+    // Outside the lock: the stamp opens the store and waits on its writer,
+    // and no other chat's turn should wait behind that.
+    let _ = crate::infra::chat_store::set_frozen(chat_id, &kept);
+    // The row has it: the bridge has nothing left to hold for this chat, and
+    // keeping it would hold every chat's first-turn files for the process's
+    // life. No row yet — the stamp is tried again on the next turn.
+    if crate::infra::chat_store::frozen(chat_id).ok().flatten().is_some() {
+        FROZEN.lock().unwrap_or_else(PoisonError::into_inner).remove(chat_id);
+    }
+    kept
+}
+
+/// Drops what this process remembers of the chats' snapshots. For tests: the
+/// map is process-global, and a throwaway app directory is another world.
+#[cfg(test)]
+pub(crate) fn forget_frozen() {
+    FROZEN.lock().unwrap_or_else(PoisonError::into_inner).clear();
+}
+
+/// How many chats the bridge still holds. For tests: the row is what should
+/// hold a snapshot once it exists.
+#[cfg(test)]
+fn bridged() -> usize {
+    FROZEN.lock().unwrap_or_else(PoisonError::into_inner).len()
 }
 
 /// What a chat turn is: its role and cluster from the window, the rest from
@@ -994,6 +1099,10 @@ mod tests {
             crate::infra::llm_credentials_store::save_api_key("local", "sk").unwrap();
             let dir = temp_dir("turn-setup-folder-root");
             git2::Repository::init(&dir).unwrap().config().unwrap().set_str("alias.pf", "push --force").unwrap();
+            // A catalog with something in it: an empty one would let a snapshot
+            // that drops the skills pass for the right one. The user's own
+            // folder, which is read by default.
+            crate::infra::skills_store::test_support::write_skill("release", "Ship a version.", "");
 
             let events: ChatEventSink = Arc::new(|_| {});
             let (no, none, zero, keep) = (|| false, Vec::new, || 0, || {});
@@ -1017,7 +1126,7 @@ mod tests {
                     notes_typed: &zero,
                     keep_steering: &keep,
                     parallel: &Vec::<String>::new,
-                    worktree_base: None,
+                    worktree_base: Some("main"),
                 };
                 let board: Arc<dyn TaskBoard> = Arc::new(crate::infra::board_store::Board::new(None, Arc::new(|_| {})));
                 let mut seen = None;
@@ -1043,6 +1152,10 @@ mod tests {
                     assert_eq!(turn.approval.git_aliases.get("pf").map(String::as_str), Some("push --force"));
                     assert_eq!(turn.plan, Some("the plan"));
                     assert!(turn.frozen.is_some_and(|f| f.rules[..] == *turn.rules), "the folder's turn is frozen");
+                    assert_eq!(turn.frozen.map(|f| f.folder.workspace.clone()), Some(crate::infra::paths::canonicalize_plain(&dir).unwrap().display().to_string()), "the snapshot names the place as the scope spells it");
+                    assert_eq!(turn.frozen.and_then(|f| f.folder.worktree_base.clone()).as_deref(), Some("main"), "and the base the move recorded");
+                    assert_eq!(turn.frozen.map(|f| f.skills.clone()), Some(turn.skills.to_vec()), "the catalog the prompt lists");
+                    assert_eq!(turn.frozen.and_then(|f| f.mcp.clone()), Some(turn.mcp.notes().to_vec()), "the servers the prompt names");
                     assert!(matches!(turn.place, Place::Folder { mode: ConversationMode::Analyst, web: None, .. }));
                     seen = Some((turn.board.is_some(), turn.mongo.is_some(), turn.http.is_some(), turn.pull_requests.is_some()));
                     Ok(ChatStreamOutcome::Done(crate::domain::turn::ChatDone {
@@ -1087,17 +1200,280 @@ mod tests {
         });
     }
 
-    /// A chat keeps what its first turn in a folder read; another chat, or
-    /// the same chat in another folder, starts from the files as they are.
+    /// A chat keeps what its first turn read, in another folder too: a move
+    /// does not retake the snapshot. Another chat starts from its own files.
     #[test]
     fn a_chat_keeps_the_files_its_first_turn_read() {
-        use crate::domain::project_rules::RuleFile;
-        let read = |text: &str| Frozen { rules: vec![RuleFile::new("AGENTS.md", text)], parallel: None };
-        let (one, two) = (temp_dir("frozen-one"), temp_dir("frozen-two"));
-        assert_eq!(*frozen_for("frozen-chat", &one, read("first")), read("first"));
-        assert_eq!(*frozen_for("frozen-chat", &one, read("edited")), read("first"), "the chat's own is kept");
-        assert_eq!(*frozen_for("frozen-chat", &two, read("edited")), read("edited"), "another folder is its own");
-        assert_eq!(*frozen_for("frozen-other", &one, read("edited")), read("edited"), "another chat is its own");
+        crate::testing::with_app_dir("frozen-keeps", || {
+            use crate::domain::project_rules::RuleFile;
+            let read = |text: &str| Frozen { rules: vec![RuleFile::new("AGENTS.md", text)], ..Frozen::default() };
+            assert_eq!(frozen_for("frozen-chat", read("first")), read("first"));
+            assert_eq!(frozen_for("frozen-chat", read("edited")), read("first"), "the chat's own is kept");
+            assert_eq!(frozen_for("frozen-other", read("edited")), read("edited"), "another chat is its own");
+        });
+    }
+
+    /// The place is part of the snapshot: a chat moved to a worktree keeps
+    /// saying where it began, and the row keeps that across a restart.
+    #[test]
+    fn a_moved_chat_keeps_the_place_it_began_in() {
+        crate::testing::with_app_dir("frozen-move", || {
+            let place = |path: &str| Frozen {
+                folder: FrozenFolder { workspace: path.to_string(), ..FrozenFolder::default() },
+                ..Frozen::default()
+            };
+            save_chat("frozen-move-chat", "/repo");
+            assert_eq!(frozen_for("frozen-move-chat", place("/repo")), place("/repo"));
+
+            assert_eq!(frozen_for("frozen-move-chat", place("/repo-worktree")), place("/repo"), "the move does not retake it");
+            forget_frozen();
+            assert_eq!(frozen_for("frozen-move-chat", place("/repo-worktree")), place("/repo"), "the row keeps it across a restart");
+        });
+    }
+
+    /// A chat whose first turn ran before its first save has no row to stamp:
+    /// the map holds the snapshot for its next turn, and the row takes one
+    /// once the chat is saved.
+    #[test]
+    fn a_chat_with_no_row_yet_is_stamped_once_it_is_saved() {
+        crate::testing::with_app_dir("frozen-unsaved", || {
+            use crate::domain::project_rules::RuleFile;
+            let read = |text: &str| Frozen { rules: vec![RuleFile::new("AGENTS.md", text)], ..Frozen::default() };
+            assert_eq!(frozen_for("frozen-unsaved-chat", read("first")), read("first"));
+            assert_eq!(crate::infra::chat_store::frozen("frozen-unsaved-chat").unwrap(), None, "no row to write to");
+            assert_eq!(frozen_for("frozen-unsaved-chat", read("edited")), read("first"), "the map bridges the turns");
+
+            save_chat("frozen-unsaved-chat", "/repo");
+            assert_eq!(frozen_for("frozen-unsaved-chat", read("edited")), read("first"), "the turn after the save keeps the first");
+            assert_eq!(crate::infra::chat_store::frozen("frozen-unsaved-chat").unwrap(), Some(read("first")), "and stamps it into the row");
+            forget_frozen();
+            assert_eq!(frozen_for("frozen-unsaved-chat", read("later")), read("first"), "a restart reads the row");
+        });
+    }
+
+    /// The meter measures the prompt the chat will send: a moved chat's frame
+    /// is its snapshot's, not the folder it now sits in — or the anchor's
+    /// system hash stops holding (docs/60).
+    #[test]
+    fn a_moved_chat_is_measured_by_the_prompt_it_will_send() {
+        crate::testing::with_app_dir("frozen-meter", || {
+            let began = temp_dir("frozen-meter-began");
+            let now = temp_dir("frozen-meter-now");
+            std::fs::write(now.join("AGENTS.md"), "rules of the new folder").unwrap();
+            save_chat("frozen-meter-chat", &now.display().to_string());
+            let parallel = crate::domain::prompt::parallel_block(&["a neighbour".to_string()], ConversationMode::Agent);
+            crate::infra::skills_store::test_support::write_skill("live-skill", "Of the folder now.", "");
+            let catalog = |name: &str| crate::domain::skills::Skill {
+                meta: crate::domain::skills::SkillMeta { name: name.to_string(), description: "Of the first folder.".to_string() },
+                dir: std::path::PathBuf::from("/skills").join(name),
+            };
+            crate::infra::chat_store::set_frozen(
+                "frozen-meter-chat",
+                &Frozen {
+                    folder: FrozenFolder {
+                        workspace: began.display().to_string(),
+                        worktree_of: Some("/main".to_string()),
+                        worktree_base: Some("release".to_string()),
+                    },
+                    parallel,
+                    skills: vec![catalog("frozen-skill")],
+                    ..Frozen::default()
+                },
+            )
+            .unwrap();
+
+            let says = |messages: &[crate::domain::llm::LlmMessage], text: &str| {
+                messages.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains(text)))
+            };
+            let (_, measured, _) = next_folder_frame(Some("frozen-meter-chat"), Some(&now), ConversationMode::Agent, None, &[], None);
+            assert!(says(&measured, &format!("- Open folder: {}", began.display())), "the place the chat began in");
+            assert!(!says(&measured, "rules of the new folder"), "the files as they are now are not the prompt");
+            assert!(says(&measured, "git worktree of /main") && says(&measured, "(started from release)"), "the worktree and base of the snapshot");
+            assert!(says(&measured, "a neighbour"), "the warning the chat began with");
+            assert!(says(&measured, "frozen-skill") && !says(&measured, "live-skill"), "the catalog the chat began with");
+
+            let (_, live, _) = next_folder_frame(None, Some(&now), ConversationMode::Agent, None, &[], None);
+            assert!(says(&live, &format!("- Open folder: {}", now.display())), "without a chat, the folder as it is");
+            assert!(says(&live, "rules of the new folder"));
+        });
+    }
+
+    /// The measurement sees the bridge too: a chat whose first turn ran before
+    /// its first save is measured by the snapshot that turn took, not by the
+    /// folder as it is — the row is stamped only by a turn.
+    #[test]
+    fn a_chat_not_saved_yet_is_measured_by_the_bridge() {
+        crate::testing::with_app_dir("frozen-bridge-meter", || {
+            let began = temp_dir("frozen-bridge-began");
+            let now = temp_dir("frozen-bridge-now");
+            let took = Frozen { folder: FrozenFolder { workspace: began.display().to_string(), ..FrozenFolder::default() }, ..Frozen::default() };
+            assert_eq!(frozen_for("frozen-bridge-chat", took.clone()), took, "no row: the bridge holds it");
+
+            let (_, measured, _) = next_folder_frame(Some("frozen-bridge-chat"), Some(&now), ConversationMode::Agent, None, &[], None);
+            assert!(
+                measured.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains(&format!("- Open folder: {}", began.display())))),
+                "the place the first turn read"
+            );
+            assert_eq!(crate::infra::chat_store::frozen("frozen-bridge-chat").unwrap(), None, "a measurement stamps nothing");
+        });
+    }
+
+    /// A snapshot with no place in it — a row damaged from outside — names the
+    /// folder the frame is for, rather than no folder at all.
+    #[test]
+    fn a_snapshot_with_no_place_names_the_live_folder() {
+        crate::testing::with_app_dir("frozen-no-place", || {
+            let now = temp_dir("frozen-no-place-now");
+            save_chat("frozen-no-place-chat", &now.display().to_string());
+            let no_place = Frozen {
+                folder: FrozenFolder { worktree_of: Some("/old".to_string()), worktree_base: Some("x".to_string()), ..FrozenFolder::default() },
+                ..Frozen::default()
+            };
+            crate::infra::chat_store::set_frozen("frozen-no-place-chat", &no_place).unwrap();
+
+            let (_, measured, _) = next_folder_frame(Some("frozen-no-place-chat"), Some(&now), ConversationMode::Agent, None, &[], None);
+            assert!(
+                measured.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains(&format!("- Open folder: {}", now.display())))),
+                "the folder the frame is for"
+            );
+            assert!(!measured.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains("git worktree of"))), "a place with no path claims no worktree");
+        });
+    }
+
+    /// `skill` is offered as the folder's catalog has it now, not as the
+    /// snapshot's: the tool loads from the live list, and the meter's tools
+    /// must be the ones the turn will send — or the anchor stops holding.
+    #[test]
+    fn the_meter_offers_skill_as_the_live_catalog_has_it() {
+        crate::testing::with_app_dir("frozen-skill-tool", || {
+            // The profile the app runs with: the one that combines the file
+            // tools and offers `skill` only beside a catalog.
+            crate::domain::conversation_mode::BENCH_TOOLS.set(crate::domain::conversation_mode::ToolProfile::Focused);
+            let catalog = |name: &str| crate::domain::skills::Skill {
+                meta: crate::domain::skills::SkillMeta { name: name.to_string(), description: "Of the first folder.".to_string() },
+                dir: std::path::PathBuf::from("/skills").join(name),
+            };
+            let offers = |id: &str, workspace: &std::path::Path, frozen: Vec<crate::domain::skills::Skill>| {
+                save_chat(id, &workspace.display().to_string());
+                crate::infra::chat_store::set_frozen(id, &Frozen { skills: frozen, ..Frozen::default() }).unwrap();
+                let (_, measured, tools) = next_folder_frame(Some(id), Some(workspace), ConversationMode::Agent, None, &[], None);
+                (tools.iter().any(|t| t.name == "skill"), measured.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains("frozen-skill"))))
+            };
+
+            // The chat began with a skill; the folder it works in has none.
+            let empty = temp_dir("frozen-skill-tool-empty");
+            let (offered, listed) = offers("frozen-skill-tool-gone", &empty, vec![catalog("frozen-skill")]);
+            assert!(!offered, "a catalog with nothing to load offers no skill");
+            assert!(listed, "the prompt still lists the snapshot's catalog");
+
+            // And the other way: the folder has one the snapshot never saw.
+            crate::infra::skills_store::test_support::write_skill("live-skill", "Of the folder now.", "");
+            let with = temp_dir("frozen-skill-tool-with");
+            let (offered, _) = offers("frozen-skill-tool-appeared", &with, Vec::new());
+            assert!(offered, "the folder's own skill is the turn's to load");
+            crate::domain::conversation_mode::BENCH_TOOLS.set(crate::domain::conversation_mode::ToolProfile::Default);
+        });
+    }
+
+    /// A snapshot with no place, in a chat that moved to a worktree: the frame
+    /// names the base the turn would name, so the meter and the request agree.
+    #[test]
+    fn a_snapshot_with_no_place_names_the_base_the_turn_would() {
+        crate::testing::with_app_dir("frozen-no-place-base", || {
+            let root = temp_dir("frozen-no-place-base-repo");
+            let repo = git2::Repository::init(&root).unwrap();
+            let mut config = repo.config().unwrap();
+            config.set_str("user.name", "Test").unwrap();
+            config.set_str("user.email", "test@example.com").unwrap();
+            std::fs::write(root.join("a.rs"), "one\n").unwrap();
+            crate::infra::git_changes::stage(&root, &["a.rs".into()]).unwrap();
+            crate::infra::git_changes::commit(&root, "first").unwrap();
+            let base = crate::infra::git_head::current_branch(&root).unwrap();
+            let moved = crate::infra::git_branches::add_agent_worktree(&root, &base, "frozen-no-place-base-chat", &temp_dir("frozen-no-place-base-home")).unwrap();
+            let moved = crate::infra::paths::canonicalize_plain(&moved).unwrap();
+
+            let id = "frozen-no-place-base-chat";
+            save_chat(id, &moved.display().to_string());
+            crate::infra::chat_store::relocate(id, &moved.display().to_string(), "release").unwrap();
+            // A snapshot with no place in it, as a row from before the field.
+            crate::infra::chat_store::set_frozen(id, &Frozen::default()).unwrap();
+
+            let (_, measured, _) = next_folder_frame(Some(id), Some(&moved), ConversationMode::Agent, None, &[], None);
+            assert!(
+                measured.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains("(started from release)"))),
+                "the base the turn names: {measured:?}"
+            );
+        });
+    }
+
+    /// The bridge holds a chat only until its row takes the snapshot: a long
+    /// session must not keep every chat's first-turn files in memory.
+    #[test]
+    fn a_row_that_took_the_snapshot_leaves_the_bridge() {
+        crate::testing::with_app_dir("frozen-bridge-drop", || {
+            let now = temp_dir("frozen-bridge-drop-now");
+            let now = now.display().to_string();
+
+            // No row yet: the bridge is all there is.
+            let first = frozen_for("frozen-bridge-drop-chat", Frozen::default());
+            assert_eq!(bridged(), 1, "the turn before the first save is bridged");
+
+            save_chat("frozen-bridge-drop-chat", &now);
+            let second = frozen_for("frozen-bridge-drop-chat", Frozen::default());
+            assert_eq!(second, first, "the same snapshot");
+            assert_eq!(bridged(), 0, "the row has it now");
+            assert_eq!(frozen_known("frozen-bridge-drop-chat"), Some(first), "and reads it back");
+        });
+    }
+
+    /// The meter says the section the chat's prompt says: the servers its
+    /// first turn had, even with no pool running to measure.
+    #[test]
+    fn the_meter_says_the_chat_s_own_mcp_section() {
+        crate::testing::with_app_dir("frozen-mcp-meter", || {
+            let now = temp_dir("frozen-mcp-meter-now");
+            save_chat("frozen-mcp-chat", &now.display().to_string());
+            let note = crate::domain::mcp::ServerNote {
+                server: "tracker".to_string(),
+                instructions: Some("Find before you purge.".to_string()),
+                deferred: 0,
+                search_only: 0,
+            };
+            crate::infra::chat_store::set_frozen(
+                "frozen-mcp-chat",
+                &Frozen { mcp: Some(vec![note.clone()]), ..Frozen::default() },
+            )
+            .unwrap();
+
+            let says = |messages: &[crate::domain::llm::LlmMessage], text: &str| {
+                messages.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains(text)))
+            };
+            let (_, measured, _) = next_folder_frame(Some("frozen-mcp-chat"), Some(&now), ConversationMode::Agent, None, &[], None);
+            assert!(says(&measured, "### tracker\n\nFind before you purge."), "the server the chat began with");
+            // The very block the turn's own section is written with: the
+            // meter and the request must not say two different things.
+            let named = crate::domain::mcp::with_live_counts(std::slice::from_ref(&note), &[]);
+            let expected = crate::domain::prompt::mcp_block(&crate::services::llm_chat::rendered(&named, true)).expect("a section");
+            assert!(measured.iter().any(|m| m.content.as_deref() == Some(expected.as_str())), "measured and sent say the same section");
+
+            let (_, live, _) = next_folder_frame(None, Some(&now), ConversationMode::Agent, None, &[], None);
+            assert!(!says(&live, "## MCP servers"), "no chat, no pool: no section");
+        });
+    }
+
+    /// One saved row, so a stamp has somewhere to go.
+    fn save_chat(id: &str, workspace: &str) {
+        crate::infra::chat_store::save(
+            id,
+            workspace,
+            &[crate::domain::llm::LlmMessage::user("hi")],
+            &serde_json::json!([]),
+            &[],
+            None,
+            None,
+            None,
+        )
+        .unwrap();
     }
 
     /// Each turn reads the folder's git aliases, keeping what the session

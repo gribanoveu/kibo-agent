@@ -302,7 +302,7 @@ pub async fn chat_compact<R: Runtime>(
         // branch compacted before its first turn has no row to read it from.
         let folder_key = workspace.as_ref().map(|p| p.display().to_string());
         let session = llm_session::resolve_in(None, Some(&chat_id), folder_key.as_deref()).map_err(UiError::from)?;
-        let (frame, system, tools) = next_request_frame(&app, &state, workspace, &messages, session.context_limit);
+        let (frame, system, tools) = next_request_frame(&app, &state, &chat_id, workspace, &messages, session.context_limit);
         let anchor = chat_anchor(&state, &chat_id);
         let current = crate::domain::request_marker::fingerprint(&system, &tools, &messages);
         compact_anchored(&session, frame, &messages, force, sink, anchor.as_ref(), &current)
@@ -376,7 +376,7 @@ pub async fn chat_context_usage<R: Runtime>(
         // The chat's own provider: the meter measures the session the turn
         // will actually use (docs/64-chat-model.md).
         let session = llm_session::resolve_for(None, Some(&chat_id)).map_err(UiError::from)?;
-        let (frame, system, tools) = next_request_frame(&app, &state, workspace, &messages, session.context_limit);
+        let (frame, system, tools) = next_request_frame(&app, &state, &chat_id, workspace, &messages, session.context_limit);
         let anchor = chat_anchor(&state, &chat_id);
         let current = crate::domain::request_marker::fingerprint(&system, &tools, &messages);
         Ok::<_, UiError>(context_compaction::anchored_usage(&session, frame, &messages, anchor.as_ref(), &current))
@@ -389,12 +389,13 @@ pub async fn chat_context_usage<R: Runtime>(
 fn next_request_frame<R: Runtime>(
     app: &AppHandle<R>,
     state: &AgentState,
+    chat_id: &str,
     workspace: Option<PathBuf>,
     history: &[LlmMessage],
     context_limit: Option<u32>,
 ) -> (RequestFrame, Vec<LlmMessage>, Vec<crate::domain::llm::LlmToolDefinition>) {
     let servers = app.try_state::<Arc<McpServers>>();
-    turn_setup::next_folder_frame(workspace.as_deref(), state.mode(), servers.as_ref().map(|s| s.as_ref()), history, context_limit)
+    turn_setup::next_folder_frame(Some(chat_id), workspace.as_deref(), state.mode(), servers.as_ref().map(|s| s.as_ref()), history, context_limit)
 }
 
 /// The chat's anchor for the meter: the session's last costed request, or the
@@ -953,6 +954,32 @@ mod tests {
         });
     }
 
+    /// The meter is handed the chat's own snapshot: a chat moved to a worktree
+    /// is measured by the prompt it will send, not by the folder it sits in.
+    #[test]
+    fn the_meter_measures_the_chat_s_own_snapshot() {
+        crate::testing::with_app_dir("cmd-chat-meter-frozen", || {
+            let began = temp_dir("cmd-chat-meter-began");
+            let now = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-chat-meter-now")).unwrap();
+            crate::infra::chat_store::save("c1", &now.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
+            crate::infra::chat_store::set_frozen(
+                "c1",
+                &crate::domain::chat_frozen::Frozen {
+                    folder: crate::domain::chat_frozen::FrozenFolder { workspace: began.display().to_string(), ..Default::default() },
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let state = state();
+            state.set_workspace_for_test(now.clone());
+            let app = tauri::test::mock_app();
+
+            let (_, system, _) = next_request_frame(app.handle(), &state, "c1", Some(now), &[], None);
+            let says = |text: &str| system.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains(text)));
+            assert!(says(&format!("- Open folder: {}", began.display())), "the place the chat began in");
+        });
+    }
+
     #[test]
     fn compaction_measures_the_saved_chats_prompt_not_the_open_folders() {
         crate::testing::with_app_dir("cmd-chat-compact-own-root", || {
@@ -964,8 +991,8 @@ mod tests {
             let state = state();
             state.set_workspace_for_test(other.clone());
             let app = tauri::test::mock_app();
-            let other_frame = next_request_frame(app.handle(), &state, Some(other), &[], None).0;
-            let own_frame = next_request_frame(app.handle(), &state, Some(own), &[], None).0;
+            let other_frame = next_request_frame(app.handle(), &state, "c1", Some(other), &[], None).0;
+            let own_frame = next_request_frame(app.handle(), &state, "c1", Some(own), &[], None).0;
             app.manage(state);
             let mut history: Vec<_> = (0..40).map(|i| if i % 2 == 0 { LlmMessage::user(format!("question {i}")) } else { LlmMessage::assistant(format!("answer {i}")) }).collect();
             // Just under the threshold without the saved folder's rules, just

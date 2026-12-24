@@ -44,12 +44,17 @@ pub struct Compacted {
 /// conversation and the session's window, so its tools are the ones the turn
 /// will send (`docs/60`).
 pub fn request_frame(ctx: &prompt::TurnContext, mcp: &McpTools, web: bool, features: &Features) -> RequestFrame {
-    request_parts(ctx, mcp, web, features, &[], None).0
+    request_parts(ctx, mcp, web, features, &[], None, !ctx.skills.is_empty()).0
 }
 
 /// The frame and the very parts it was measured from — the system messages and
 /// the tool definitions in wire order — so a caller can fingerprint the next
 /// request and tell whether the last one's anchor still holds (docs/60).
+///
+/// `live_skills`: whether the folder's catalog has skills now. `ctx.skills` is
+/// the catalog the prompt lists — the chat's snapshot — while `skill` loads
+/// from the live one, so its presence in the array follows the live catalog as
+/// the turn's own does (`llm_chat::offer::offered`).
 pub fn request_parts(
     ctx: &prompt::TurnContext,
     mcp: &McpTools,
@@ -57,19 +62,17 @@ pub fn request_parts(
     features: &Features,
     history: &[LlmMessage],
     context_limit: Option<u32>,
+    live_skills: bool,
 ) -> (RequestFrame, Vec<LlmMessage>, Vec<LlmToolDefinition>) {
     // The prompt and the tools are the turn's own: a waiting set declared up
     // front is named as declared, not as left for a search the turn does not
     // offer — and the tools are the ones the request will carry, or the
     // meter's anchor stops holding (`docs/69-tool-call-wrapper.md`, decision 9).
     let up_front = crate::services::llm_chat::up_front(ctx.mode, mcp, web, features, history, context_limit);
-    let notes: Vec<crate::domain::mcp::ServerNote> = if up_front {
-        // What a big server keeps for the search is still found there
-        // (`docs/72-tool-count-cap.md`), and the meter must say so.
-        ctx.mcp_servers.iter().map(|note| crate::domain::mcp::ServerNote { deferred: note.search_only, ..note.clone() }).collect()
-    } else {
-        ctx.mcp_servers.to_vec()
-    };
+    // What a big server keeps for the search is still found there
+    // (`docs/72-tool-count-cap.md`), and the meter must say so — by the same
+    // rule the turn's own section is written with.
+    let notes = crate::services::llm_chat::rendered(ctx.mcp_servers, up_front);
     let ctx = prompt::TurnContext { mcp_servers: &notes, ..*ctx };
     let skills = prompt::skills_block(ctx.skills).map_or(0, |list| compaction::estimate_tokens(&[LlmMessage::system(list)]));
     let system_messages = prompt::system_messages(&ctx);
@@ -86,7 +89,7 @@ pub fn request_parts(
     let tools = tool_definitions_for(ctx.mode, mcp, web, features, history, context_limit);
     let tools = {
         let mut tools = tools;
-        crate::services::llm_chat::focused(&mut tools, ctx.mode, !ctx.skills.is_empty());
+        crate::services::llm_chat::focused(&mut tools, ctx.mode, live_skills);
         tools
     };
     let (mcp_tools, built_in): (Vec<_>, Vec<_>) = tools.clone().into_iter().partition(|definition| match ToolName::from_wire_name(&definition.name) {
@@ -365,7 +368,7 @@ mod tests {
                 language: None,
                 mcp_servers: &[],
             };
-            let (frame, system, tools) = request_parts(&ctx, &McpTools::default(), false, &Features::default(), history, limit);
+            let (frame, system, tools) = request_parts(&ctx, &McpTools::default(), false, &Features::default(), history, limit, !ctx.skills.is_empty());
             let names: Vec<String> = tools.into_iter().map(|t| t.name).collect();
             let said: String = system.iter().filter_map(|m| m.content.clone()).collect::<Vec<_>>().join("\n");
             (frame, names, said)
@@ -404,7 +407,7 @@ mod tests {
                 language: None,
                 mcp_servers: &notes,
             };
-            let (_, system, _) = request_parts(&ctx, &deferred, false, &Features::default(), history, Some(200_000));
+            let (_, system, _) = request_parts(&ctx, &deferred, false, &Features::default(), history, Some(200_000), !ctx.skills.is_empty());
             system.iter().filter_map(|m| m.content.clone()).collect::<Vec<_>>().join("\n")
         };
         assert!(with_notes(&searched).contains("found with toolSearch"), "the search is still the mode");
@@ -889,29 +892,34 @@ mod tests {
     /// between turns and the meter falls back to the estimate for good.
     #[test]
     fn the_measured_system_part_is_the_one_a_turn_sends() {
-        let root = crate::testing::temp_dir("measured-prompt");
-        let (_, system, _) = crate::services::turn_setup::next_folder_frame(Some(&root), ConversationMode::Agent, None, &[], None);
-        let shell = crate::infra::shells::for_commands();
-        let described = crate::domain::command_exec::describe_shell(&shell.program, crate::infra::process_runner::probe_shell(&shell).as_ref());
-        let skills = crate::services::skills::enabled_catalog(Some(&root)).unwrap_or_default();
-        let rules = crate::services::project_rules::load(&root);
-        let today = crate::services::llm_chat::today();
-        let sent = prompt::system_messages(&prompt::TurnContext {
-            mode: ConversationMode::Agent,
-            workspace: &root,
-            shell: &described,
-            today: &today,
-            skills: &skills,
-            rules: &rules,
-            worktree_of: None,
-            worktree_base: None,
-            parallel: None,
-            agent_prompt: Default::default(),
-            language: crate::infra::settings_store::load().ok().map(|s| s.llm.reply_language.name(s.ui_language)),
-            mcp_servers: McpTools::default().notes(),
+        // Its own app directory: the catalog and the settings are read twice
+        // here, and another test's directory installed between the reads would
+        // make the two prompts differ for no reason of the code's.
+        crate::testing::with_app_dir("measured-prompt-app", || {
+            let root = crate::testing::temp_dir("measured-prompt");
+            let (_, system, _) = crate::services::turn_setup::next_folder_frame(None, Some(&root), ConversationMode::Agent, None, &[], None);
+            let shell = crate::infra::shells::for_commands();
+            let described = crate::domain::command_exec::describe_shell(&shell.program, crate::infra::process_runner::probe_shell(&shell).as_ref());
+            let skills = crate::services::skills::enabled_catalog(Some(&root)).unwrap_or_default();
+            let rules = crate::services::project_rules::load(&root);
+            let today = crate::services::llm_chat::today();
+            let sent = prompt::system_messages(&prompt::TurnContext {
+                mode: ConversationMode::Agent,
+                workspace: &root,
+                shell: &described,
+                today: &today,
+                skills: &skills,
+                rules: &rules,
+                worktree_of: None,
+                worktree_base: None,
+                parallel: None,
+                agent_prompt: Default::default(),
+                language: crate::infra::settings_store::load().ok().map(|s| s.llm.reply_language.name(s.ui_language)),
+                mcp_servers: McpTools::default().notes(),
+            });
+            let hash = |messages: &[LlmMessage]| crate::domain::request_marker::fingerprint(messages, &[], &[]).system;
+            assert_eq!(hash(&system), hash(&sent));
         });
-        let hash = |messages: &[LlmMessage]| crate::domain::request_marker::fingerprint(messages, &[], &[]).system;
-        assert_eq!(hash(&system), hash(&sent));
     }
 
     /// CU-3: the trigger decides on the anchored total. An estimate that fits

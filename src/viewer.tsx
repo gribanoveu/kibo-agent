@@ -18,8 +18,13 @@ import { useViewerTextSize } from "./hooks/useViewerTextSize";
 import { shortcutText } from "./lib/shortcuts";
 import { nativeFrame, nativeMenu, viewerFile, viewerUiLanguage, windowsFrame } from "./lib/window";
 import { startLanguage, errorText, t, useT } from "./lib/i18n";
+import { watchFrontendErrors } from "./lib/frontendLog";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 
 document.addEventListener("contextmenu", (e) => nativeMenu(e) || e.preventDefault());
+// Before the first render, as the main window does: a failure this window
+// reports to the same table (`~/.kibo/logs.db`) and keeps the same card for.
+watchFrontendErrors();
 
 // This window has its own command for the setting: it may not call the main one.
 void startLanguage(viewerUiLanguage);
@@ -69,6 +74,8 @@ function Viewer() {
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <Viewer />
+    <ErrorBoundary>
+      <Viewer />
+    </ErrorBoundary>
   </React.StrictMode>,
 );

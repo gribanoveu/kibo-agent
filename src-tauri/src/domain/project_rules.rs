@@ -23,8 +23,10 @@ pub const RULE_FILES: &[&str] = &["AGENTS.md", "CLAUDE.md"];
 /// asked for; the cut counts characters, so a line is an estimate.
 pub const MAX_RULE_CHARS: usize = 32_000;
 
-/// One file as the prompt carries it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One file as the prompt carries it. Stored with the chat's snapshot
+/// (`domain::chat_frozen`), so it serializes.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RuleFile {
     /// Relative to the open folder: `AGENTS.md`.
     pub name: String,
