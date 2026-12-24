@@ -35,7 +35,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { useIndexStatus } = await import("../hooks/useIndexStatus");
+const { useIndexStatus } = await import("../hooks/workspace/useIndexStatus");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 describe("the index badge", () => {

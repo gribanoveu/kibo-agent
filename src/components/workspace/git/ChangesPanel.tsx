@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Loader2, Minus, Plus, Sparkles } from "lucide-react";
-import { useStaging } from "../../../hooks/useStaging";
+import { useStaging } from "../../../hooks/workspace/useStaging";
 import type { ChangedFile, FileTarget } from "../../../lib/git";
-import { useGitHistory } from "../../../hooks/useGitHistory";
+import { useGitHistory } from "../../../hooks/workspace/useGitHistory";
 import { HistoryView } from "./HistoryView";
 import { Tabs } from "../../ui/Tabs";
 import "./ChangesPanel.css";

@@ -89,7 +89,7 @@ afterAll(() => {
 });
 
 const { PullRequestStrip } = await import("../components/workspace/git/PullRequestStrip");
-const { usePullRequest } = await import("../hooks/usePullRequest");
+const { usePullRequest } = await import("../hooks/workspace/usePullRequest");
 const { CodeHostServers } = await import("../components/workspace/git/CodeHostServers");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 

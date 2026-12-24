@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Bot, ChevronRight, Square } from "lucide-react";
 import { Markdown } from "../ui/Markdown";
 import { PageSheet } from "../ui/Page";
-import { useAgents } from "../../hooks/useAgents";
+import { useAgents } from "../../hooks/agents/useAgents";
 import { type AgentInfo, agentSpeed, agentStatus, briefTitle, splitStep, tokensSpent } from "../../lib/agents";
 import { toolLabel, type AgentFocus } from "../../lib/describeTool";
 import "./AgentSheet.css";

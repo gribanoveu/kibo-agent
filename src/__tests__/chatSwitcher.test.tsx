@@ -1,4 +1,4 @@
-import { usePages } from "../hooks/usePages";
+import { usePages } from "../hooks/pages/usePages";
 import { pagesShown } from "../components/pages";
 import { beforeEach, expect, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";

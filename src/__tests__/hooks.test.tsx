@@ -33,7 +33,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { useHooks } = await import("../hooks/useHooks");
+const { useHooks } = await import("../hooks/config/useHooks");
 const { HooksList } = await import("../components/panes");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 

@@ -1,6 +1,6 @@
 import { t } from "../../../lib/i18n";
 import { Modal } from "../../ui/Modal";
-import type { SwitchBlock } from "../../../hooks/useFolderSwitch";
+import type { SwitchBlock } from "../../../hooks/workspace/useFolderSwitch";
 import "./FolderSwitchDialog.css";
 
 type Props = {

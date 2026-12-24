@@ -35,7 +35,7 @@ afterEach(() => {
   calls.length = 0;
 });
 
-const { useBranchPicker } = await import("../hooks/useBranchPicker");
+const { useBranchPicker } = await import("../hooks/workspace/useBranchPicker");
 const { FolderTab } = await import("../components/workspace/folder/FolderTab");
 const { BranchConflictDialog } = await import("../components/workspace/git/BranchConflictDialog");
 

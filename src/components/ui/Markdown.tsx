@@ -1,6 +1,6 @@
 import { cloneElement, isValidElement, memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { openExternal } from "../../lib/window";
-import { useCopied } from "../../hooks/useCopied";
+import { useCopied } from "../../hooks/ui/useCopied";
 import { createPortal } from "react-dom";
 import { Check, Code2, Copy, ImageOff, SquareTerminal, Workflow } from "lucide-react";
 import { defaultRemarkPlugins, Streamdown, useIsCodeFenceIncomplete, type Components } from "streamdown";

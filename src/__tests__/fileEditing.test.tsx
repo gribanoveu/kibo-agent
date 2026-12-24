@@ -99,7 +99,7 @@ afterAll(() => {
 });
 
 const { FileViewer } = await import("../components/workspace/files/FileViewer");
-const { useOpenFiles } = await import("../hooks/useOpenFiles");
+const { useOpenFiles } = await import("../hooks/workspace/useOpenFiles");
 const settle = (ms = 0) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 const MOD = IS_MAC ? { metaKey: true } : { ctrlKey: true };
 

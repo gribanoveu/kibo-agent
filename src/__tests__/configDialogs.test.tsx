@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import { useConfigDialogs } from "../hooks/useConfigDialogs";
+import { useConfigDialogs } from "../hooks/config/useConfigDialogs";
 import { McpConfigDialog } from "../components/config/McpConfigDialog";
 import { HooksConfigDialog } from "../components/config/HooksConfigDialog";
 import type { McpView } from "../lib/mcp";

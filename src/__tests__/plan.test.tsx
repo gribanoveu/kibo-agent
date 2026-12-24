@@ -42,7 +42,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { useAgentTurn } = await import("../hooks/useAgentTurn");
+const { useAgentTurn } = await import("../hooks/chat/useAgentTurn");
 const { writtenChecklist, writtenPlan } = await import("../lib/plan");
 const { PlanPanel, currentTask } = await import("../components/chat/plan/PlanPanel");
 const { describeTool } = await import("../lib/describeTool");

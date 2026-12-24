@@ -157,8 +157,9 @@ describe("the interface's words", () => {
       ...new Bun.Glob("**/*.tsx").scanSync({ cwd: `${here}/../components` }).map((name) => `components/${name.replaceAll("\\", "/")}`),
       // A module's properties that carry a label to a screen.
       ...new Bun.Glob("*.ts").scanSync({ cwd: `${here}/../lib` }).map((name) => `lib/${name}`),
-      // A hook's toasts, and the Markdown window's own toolbar.
-      ...new Bun.Glob("*.ts").scanSync({ cwd: `${here}/../hooks` }).map((name) => `hooks/${name}`),
+      // A hook's toasts, and the Markdown window's own toolbar. Recursive:
+      // hooks live in the same feature folders as components.
+      ...new Bun.Glob("**/*.{ts,tsx}").scanSync({ cwd: `${here}/../hooks` }).map((name) => `hooks/${name.replaceAll("\\", "/")}`),
       "App.tsx",
       "viewer.tsx",
     ];

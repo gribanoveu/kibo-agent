@@ -59,7 +59,7 @@ afterAll(() => {
 });
 
 const { CatalogPage } = await import("../components/pages/catalog/CatalogPage");
-const { useFeatures } = await import("../hooks/useFeatures");
+const { useFeatures } = await import("../hooks/pages/catalog/useFeatures");
 const { renderHook } = await import("@testing-library/react");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 

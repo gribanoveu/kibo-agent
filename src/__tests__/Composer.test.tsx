@@ -36,7 +36,7 @@ afterAll(() => {
 
 const { Composer } = await import("../components/chat/composer/Composer");
 const { setConversationMode } = await import("../lib/chat");
-const { modelChoices } = await import("../hooks/useLlmSettings");
+const { modelChoices } = await import("../hooks/settings/useLlmSettings");
 
 afterEach(() => {
   calls.length = 0;
@@ -485,9 +485,9 @@ describe("telling the backend", () => {
   });
 });
 
-const { useBackendSetting } = await import("../hooks/useBackendSetting");
-const { chatDraftKey, readChatDraft } = await import("../hooks/useChatDraft");
-const { forgetKeptPictures } = await import("../hooks/useAttachments");
+const { useBackendSetting } = await import("../hooks/settings/useBackendSetting");
+const { chatDraftKey, readChatDraft } = await import("../hooks/chat/useChatDraft");
+const { forgetKeptPictures } = await import("../hooks/chat/useAttachments");
 const { act, renderHook, waitFor } = await import("@testing-library/react");
 
 describe("holding the chosen mode", () => {

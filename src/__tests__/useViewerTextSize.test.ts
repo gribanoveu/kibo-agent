@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { stepScale, TEXT_SCALE } from "../hooks/useViewerTextSize";
+import { stepScale, TEXT_SCALE } from "../hooks/settings/useViewerTextSize";
 
 test("a step moves by a tenth, without float error", () => {
   expect(stepScale(1.1, 1)).toBe(1.2);

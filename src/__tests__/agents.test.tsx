@@ -35,7 +35,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { useAgents } = await import("../hooks/useAgents");
+const { useAgents } = await import("../hooks/agents/useAgents");
 const { AgentList } = await import("../components/agents/AgentList");
 const { AgentSheet } = await import("../components/agents/AgentSheet");
 const { tokensSpent } = await import("../lib/agents");

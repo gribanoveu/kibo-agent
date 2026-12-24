@@ -67,9 +67,9 @@ import { describeActive, describeHelperStep, describeRun, describeTool, diffStat
 import { highlight, splitLines, type Token } from "../../../lib/highlight";
 import { type AgentInfo, type AgentTokens, agentSpeed, tokensLive, tokensSpent } from "../../../lib/agents";
 import { compactTokens } from "../../../lib/usage";
-import { useAgents } from "../../../hooks/useAgents";
+import { useAgents } from "../../../hooks/agents/useAgents";
 import { FollowThread } from "./FollowThread";
-import { useSteadyValue } from "../../../hooks/useSteadyValue";
+import { useSteadyValue } from "../../../hooks/ui/useSteadyValue";
 import { liveSpeed, type Block, type TurnState, type WaitEndedView } from "../../../lib/chatTurnReducer";
 import type { ImagePart } from "../../../lib/images";
 import { type FileDiffStats, type PendingToolCall, previewCalls, type Task, type ToolCallDecision, type ToolPreview } from "../../../lib/chat";
@@ -77,7 +77,7 @@ import type { McpAnswer } from "../../../lib/mcp";
 import { type ProcessInfo, processStatus } from "../../../lib/processes";
 import { dragOrMaximize } from "../../window/Titlebar";
 import "./ChatPanel.css";
-import { useToolPreviews } from "../../../hooks/useToolPreviews";
+import { useToolPreviews } from "../../../hooks/chat/useToolPreviews";
 import { t, useT, type MessageKey } from "../../../lib/i18n";
 
 const TOOL_ICON: Record<string, typeof FileText> = {

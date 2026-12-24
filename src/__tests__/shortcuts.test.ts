@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderHook } from "@testing-library/react";
-import { useShortcuts } from "../hooks/useShortcuts";
+import { useShortcuts } from "../hooks/ui/useShortcuts";
 import { comboKeys, IS_MAC, matches, shortcutText, SHORTCUTS } from "../lib/shortcuts";
 import { togglePane, type Docks } from "../lib/docks";
 

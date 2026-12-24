@@ -43,8 +43,8 @@ import { render, screen, fireEvent, waitFor, within } from "@testing-library/rea
 import { useState } from "react";
 import { Sidebar } from "../components/window/Sidebar";
 import { PAGES } from "../components/pages";
-import { useChatHistory } from "../hooks/useChatHistory";
-import { useChatGroups } from "../hooks/useChatGroups";
+import { useChatHistory } from "../hooks/chat/useChatHistory";
+import { useChatGroups } from "../hooks/chat/useChatGroups";
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
 afterAll(() => {

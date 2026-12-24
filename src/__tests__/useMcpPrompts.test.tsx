@@ -19,7 +19,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { useMcpPrompts } = await import("../hooks/useMcpPrompts");
+const { useMcpPrompts } = await import("../hooks/chat/useMcpPrompts");
 
 const greet = { server: "a", name: "greet", arguments: [] };
 

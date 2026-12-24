@@ -72,8 +72,8 @@ afterAll(() => {
 });
 
 const { Composer } = await import("../components/chat/composer/Composer");
-const { MAX_IMAGES, forgetKeptPictures, useAttachments } = await import("../hooks/useAttachments");
-const { readChatDraft } = await import("../hooks/useChatDraft");
+const { MAX_IMAGES, forgetKeptPictures, useAttachments } = await import("../hooks/chat/useAttachments");
+const { readChatDraft } = await import("../hooks/chat/useChatDraft");
 
 afterEach(() => {
   prepared.length = 0;

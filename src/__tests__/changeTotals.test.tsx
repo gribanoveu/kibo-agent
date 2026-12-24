@@ -34,7 +34,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { useChangeTotals } = await import("../hooks/useChangeTotals");
+const { useChangeTotals } = await import("../hooks/workspace/useChangeTotals");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 beforeEach(() => {

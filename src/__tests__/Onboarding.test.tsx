@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Onboarding } from "../components/onboarding/Onboarding";
-import { useOnboarding } from "../hooks/useOnboarding";
+import { useOnboarding } from "../hooks/onboarding/useOnboarding";
 import { shouldOnboard, isDeepSeek } from "../lib/onboarding";
 import { IS_MAC } from "../lib/shortcuts";
 import { applyLanguage } from "../lib/i18n";
-import { useShortcuts } from "../hooks/useShortcuts";
+import { useShortcuts } from "../hooks/ui/useShortcuts";
 import { llmSettings, DEFAULT_TURN_LIMITS, type LlmSettings, type ProviderConfig, type ProviderView, type UiLanguage } from "../lib/settings";
 import type { FeatureView } from "../lib/features";
 

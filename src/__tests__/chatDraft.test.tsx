@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
-import { chatDraftKey, forgetChatDraft, readChatDraft, useChatDraft } from "../hooks/useChatDraft";
+import { chatDraftKey, forgetChatDraft, readChatDraft, useChatDraft } from "../hooks/chat/useChatDraft";
 
 // The box's text lives in this window's storage, keyed by the chat it was typed
 // in: the whole point is that a key that changes brings another chat's text,

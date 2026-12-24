@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { Tour } from "../components/onboarding/Tour";
 import { placeCard, placeCentred, TOUR_STEPS } from "../lib/tour";
 import { IS_MAC } from "../lib/shortcuts";
-import { useShortcuts } from "../hooks/useShortcuts";
+import { useShortcuts } from "../hooks/ui/useShortcuts";
 import { applyLanguage } from "../lib/i18n";
 
 const rect = (top: number, left: number, width: number, height: number) =>

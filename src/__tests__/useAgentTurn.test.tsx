@@ -49,8 +49,8 @@ const drawn = () =>
     await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
   });
 
-const { useAgentTurn } = await import("../hooks/useAgentTurn");
-const { useFolderConversation } = await import("../hooks/useFolderConversation");
+const { useAgentTurn } = await import("../hooks/chat/useAgentTurn");
+const { useFolderConversation } = await import("../hooks/chat/useFolderConversation");
 
 /** A turn that answers `text`: its history is what was sent, then the answer. */
 const done = (text: string) => (args: Record<string, unknown>) => ({

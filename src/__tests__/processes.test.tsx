@@ -38,7 +38,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { useProcesses, useRunningProcesses } = await import("../hooks/useProcesses");
+const { useProcesses, useRunningProcesses } = await import("../hooks/agents/useProcesses");
 const { ProcessList } = await import("../components/agents/ProcessList");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 

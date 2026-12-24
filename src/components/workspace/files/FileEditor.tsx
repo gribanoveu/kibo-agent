@@ -10,7 +10,7 @@ import { unifiedMergeView } from "@codemirror/merge";
 import { t } from "../../../lib/i18n";
 import { asciidoc } from "codemirror-asciidoc";
 import { languageOf } from "../../../lib/highlight";
-import { REVEAL_MS, sameText } from "../../../hooks/useOpenFiles";
+import { REVEAL_MS, sameText } from "../../../hooks/workspace/useOpenFiles";
 import { commentKeys, editorColours, editorTheme, searchKeys, selectingClass } from "./CodeEditor";
 import { matches } from "../../../lib/shortcuts";
 import "./FileEditor.css";

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import { isBoolean, useStoredState } from "../hooks/useStoredState";
-import { PANEL_LIMITS, roomFor, usePanelSizes } from "../hooks/usePanelSizes";
-import { useMediaQuery } from "../hooks/useMediaQuery";
+import { isBoolean, useStoredState } from "../hooks/ui/useStoredState";
+import { PANEL_LIMITS, roomFor, usePanelSizes } from "../hooks/window/usePanelSizes";
+import { useMediaQuery } from "../hooks/ui/useMediaQuery";
 import { PanelResizeHandle } from "../components/ui/PanelResizeHandle";
 import { Columns } from "../components/ui/Columns";
 import { isAsideTab } from "../types";

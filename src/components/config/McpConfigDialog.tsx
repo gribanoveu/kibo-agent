@@ -4,7 +4,7 @@ import { t } from "../../lib/i18n";
 import { ConfigFileEditor } from "./ConfigFileEditor";
 import { mergeMcp } from "../../lib/configSnippets";
 import type { McpView } from "../../lib/mcp";
-import type { EntryDialog } from "../../hooks/useConfigDialogs";
+import type { EntryDialog } from "../../hooks/config/useConfigDialogs";
 
 /** The MCP file's dialog: one server's form, or the whole file as JSON. */
 export function McpConfigDialog({

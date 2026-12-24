@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { REVEAL_MS } from "../../../hooks/useOpenFiles";
+import { REVEAL_MS } from "../../../hooks/workspace/useOpenFiles";
 import { diffRows, type DiffRow } from "../../../lib/diffRows";
 import "./DiffView.css";
 

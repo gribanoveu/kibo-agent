@@ -19,7 +19,7 @@ mock.module("../lib/mcp", () => ({
 }));
 afterAll(() => mock.module("../lib/mcp", () => realMcp));
 
-const { useComposerCommands } = await import("../hooks/useComposerCommands");
+const { useComposerCommands } = await import("../hooks/chat/useComposerCommands");
 
 type Over = Partial<{
   status: string;

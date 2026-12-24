@@ -2,7 +2,7 @@ import { Loader2, Mic, MicOff, Square } from "lucide-react";
 import { Dropdown } from "../../ui/Dropdown";
 import { DEFAULT_MIC, micOptions } from "../../../lib/meeting";
 import { t } from "../../../lib/i18n";
-import type { useDictation } from "../../../hooks/useDictation";
+import type { useDictation } from "../../../hooks/chat/useDictation";
 import "./DictateButton.css";
 
 const ICONS = { mic: Mic, refused: MicOff, working: Loader2, stop: Square };

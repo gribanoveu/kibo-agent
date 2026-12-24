@@ -12,18 +12,18 @@ import type { ApprovalMode, ChatUsage, ContextUsage, ConversationMode } from "..
 import { CONVERSATION_MODES } from "../../../lib/chat";
 import { boxTakesPictures, type ImagePart } from "../../../lib/images";
 import type { IndexState } from "../../../lib/indexStatus";
-import type { ModelChoice } from "../../../hooks/useLlmSettings";
-import { useAttachments } from "../../../hooks/useAttachments";
+import type { ModelChoice } from "../../../hooks/settings/useLlmSettings";
+import { useAttachments } from "../../../hooks/chat/useAttachments";
 import { t, useT } from "../../../lib/i18n";
-import { useDictation } from "../../../hooks/useDictation";
-import { useArrival } from "../../../hooks/useArrival";
-import { useChatDraft } from "../../../hooks/useChatDraft";
+import { useDictation } from "../../../hooks/chat/useDictation";
+import { useArrival } from "../../../hooks/chat/useArrival";
+import { useChatDraft } from "../../../hooks/chat/useChatDraft";
 import { DictateButton } from "./DictateButton";
 import { DictationLine } from "./VoiceWave";
 import { ImageThumbs } from "../cards/ImageThumbs";
 import { ErrorNote } from "../../ui/ErrorNote";
 import { LayoutCorrectionHint } from "./LayoutCorrectionHint";
-import { useLayoutCorrection } from "../../../hooks/useLayoutCorrection";
+import { useLayoutCorrection } from "../../../hooks/chat/useLayoutCorrection";
 import "./Composer.css";
 
 /** Drafts already put into a box. A chat keeps the draft it was given — a

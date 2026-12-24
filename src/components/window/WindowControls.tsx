@@ -1,4 +1,4 @@
-import { useWindowMaximized } from "../../hooks/useWindowMaximized";
+import { useWindowMaximized } from "../../hooks/window/useWindowMaximized";
 import { closeWindow, minimizeWindow, nativeFrame, toggleMaximizeWindow, windowsFrame } from "../../lib/window";
 import { t } from "../../lib/i18n";
 import "./WindowControls.css";

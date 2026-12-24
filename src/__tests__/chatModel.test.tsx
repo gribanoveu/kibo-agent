@@ -31,9 +31,9 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { modelChoices, useLlmSettings } = await import("../hooks/useLlmSettings");
-const { usePlainChat } = await import("../hooks/usePlainChat");
-const { useAgentTurn } = await import("../hooks/useAgentTurn");
+const { modelChoices, useLlmSettings } = await import("../hooks/settings/useLlmSettings");
+const { usePlainChat } = await import("../hooks/chat/usePlainChat");
+const { useAgentTurn } = await import("../hooks/chat/useAgentTurn");
 const { policyProvider } = await import("../lib/settings");
 
 afterEach(() => {

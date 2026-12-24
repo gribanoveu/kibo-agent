@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { useUsage } from "../../hooks/useUsage";
+import { useUsage } from "../../hooks/usage/useUsage";
 import { tokensToday, usageStats } from "../../lib/usage";
 import { formatTokens } from "../chat/thread/ChatPanel";
 import { t, useT, type PluralBase } from "../../lib/i18n";

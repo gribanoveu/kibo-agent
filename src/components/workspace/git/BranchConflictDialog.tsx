@@ -1,6 +1,6 @@
 import { t } from "../../../lib/i18n";
 import { Modal } from "../../ui/Modal";
-import type { BranchConflict } from "../../../hooks/useBranchPicker";
+import type { BranchConflict } from "../../../hooks/workspace/useBranchPicker";
 import "./BranchConflictDialog.css";
 
 type Props = {

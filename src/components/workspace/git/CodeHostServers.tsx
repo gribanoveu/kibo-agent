@@ -3,7 +3,7 @@ import { Pencil, Plus, Trash2 } from "lucide-react";
 import { Modal } from "../../ui/Modal";
 import { CodeHostConnect } from "./CodeHostConnect";
 import { t, useT, type PluralBase } from "../../../lib/i18n";
-import { useCodeHosts } from "../../../hooks/useCodeHosts";
+import { useCodeHosts } from "../../../hooks/workspace/useCodeHosts";
 import { certificateCount } from "../../../lib/providerForm";
 import type { CodeHostServer } from "../../../lib/pullRequests";
 import "./CodeHostServers.css";

@@ -43,8 +43,8 @@ afterEach(() => {
   asked = [];
 });
 
-const { useChatHistory } = await import("../hooks/useChatHistory");
-const { useChatGroups } = await import("../hooks/useChatGroups");
+const { useChatHistory } = await import("../hooks/chat/useChatHistory");
+const { useChatGroups } = await import("../hooks/chat/useChatGroups");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 describe("useChatHistory", () => {

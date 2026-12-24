@@ -4,7 +4,7 @@ import type { FileStatus, TreeEntry } from "../../../lib/fileTree";
 import type { FileTarget } from "../../../lib/git";
 import type { Block } from "../../../lib/chatTurnReducer";
 import { touchedFiles, type TouchedFile } from "../../../lib/touchedFiles";
-import { useFileTree } from "../../../hooks/useFileTree";
+import { useFileTree } from "../../../hooks/workspace/useFileTree";
 import { Tabs } from "../../ui/Tabs";
 import "./FilesPanel.css";
 import { t, useT, type MessageKey } from "../../../lib/i18n";

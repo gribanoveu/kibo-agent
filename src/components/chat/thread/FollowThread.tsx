@@ -1,5 +1,5 @@
 import { Component, useLayoutEffect, useRef, type ReactNode } from "react";
-import { useFollowBottom, type FollowBottom } from "../../../hooks/useFollowBottom";
+import { useFollowBottom, type FollowBottom } from "../../../hooks/ui/useFollowBottom";
 import { ScrollToBottomButton } from "./ScrollToBottomButton";
 
 type ContentProps = { follow: FollowBottom; open: string | null; children: ReactNode };

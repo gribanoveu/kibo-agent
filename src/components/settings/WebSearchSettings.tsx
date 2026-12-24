@@ -2,7 +2,7 @@ import { t, type MessageKey } from "../../lib/i18n";
 import { useEffect, useState } from "react";
 import { openExternal } from "../../lib/window";
 import { ExternalLink } from "lucide-react";
-import { useWebSearchKey } from "../../hooks/useWebSearchKey";
+import { useWebSearchKey } from "../../hooks/settings/useWebSearchKey";
 import { describeUsage, type WebSearchBackend, type WebSearchPlace } from "../../lib/settings";
 import "./WebSearchSettings.css";
 import "../ui/Segmented.css";

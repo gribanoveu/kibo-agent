@@ -1,5 +1,5 @@
 import { t } from "../../lib/i18n";
-import { useShellChoice } from "../../hooks/useShellChoice";
+import { useShellChoice } from "../../hooks/settings/useShellChoice";
 import type { ShellKind } from "../../lib/settings";
 import "../ui/Segmented.css";
 

@@ -1,8 +1,8 @@
 import { FileCog, Layers, PencilLine, Server } from "lucide-react";
 import { ComposerPanel, PanelLine, PanelSwitch, panelRow } from "../../chat/composer/ComposerSettings";
 import { Dropdown } from "../../ui/Dropdown";
-import type { KubeconfigsState } from "../../../hooks/useKubeconfigs";
-import { namespaceOptions, useKubeTarget } from "../../../hooks/useKubeTarget";
+import type { KubeconfigsState } from "../../../hooks/pages/kube/useKubeconfigs";
+import { namespaceOptions, useKubeTarget } from "../../../hooks/pages/kube/useKubeTarget";
 import { rememberNamespace, type KubePin } from "../../../lib/kube";
 import "./KubePanel.css";
 import { t, useT } from "../../../lib/i18n";

@@ -9,7 +9,7 @@ import { InfoTip } from "../../ui/InfoTip";
 import { DictateButton } from "../../chat/composer/DictateButton";
 import { DictationLine } from "../../chat/composer/VoiceWave";
 import { ErrorNote } from "../../ui/ErrorNote";
-import { useDictation } from "../../../hooks/useDictation";
+import { useDictation } from "../../../hooks/chat/useDictation";
 import { dueState, localDay, type BoardChange, type Card, type Comment, type OpenColumn } from "../../../lib/board";
 import { matches } from "../../../lib/shortcuts";
 import "./BoardCardSheet.css";

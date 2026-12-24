@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { ArrowLeft, Check, Globe, Search } from "lucide-react";
 import { KiboBrand } from "../ui/KiboBrand";
 import { ProviderLogo } from "../settings/providers/ProviderLogo";
-import { useHeldShortcuts } from "../../hooks/useShortcuts";
+import { useHeldShortcuts } from "../../hooks/ui/useShortcuts";
 import { Field } from "../ui/EntryField";
 import { BUILTIN_PROVIDERS, KNOWN_PROVIDERS, type BuiltinProvider } from "../../lib/builtinProviders";
 import { filterBy } from "../../lib/providerForm";

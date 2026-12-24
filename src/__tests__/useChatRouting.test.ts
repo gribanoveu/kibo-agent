@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test, mock } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
 import { COMMIT_REQUEST, PULL_REQUEST, PULL_REQUEST_ON_SERVER, REVIEW_REQUEST, SYNC_BASE } from "../lib/offer";
 import { withLanguageReminder } from "../lib/settings";
-import { STAY } from "../hooks/useSidebarActions";
+import { STAY } from "../hooks/chat/useSidebarActions";
 
 // Module mocks are global to the run: keep every other export as it is, so a
 // later file's import of these modules still finds what it needs. The spread
@@ -41,7 +41,7 @@ afterAll(() => {
   mock.module("../lib/dialog", () => realDialog);
 });
 
-const { useChatRouting } = await import("../hooks/useChatRouting");
+const { useChatRouting } = await import("../hooks/chat/useChatRouting");
 
 type Over = Partial<{
   agentMode: boolean;

@@ -62,7 +62,7 @@ const drawn: number[] = [];
 /** The drawn screen's selection callback, to select as a user would. */
 let select: (text: string) => void = () => {};
 let cleared = 0;
-mock.module("../hooks/useTerminalScreen", () => ({
+mock.module("../hooks/agents/useTerminalScreen", () => ({
   useTerminalScreen: (id: number, _container: unknown, onSelection: (text: string) => void) => {
     if (drawn.at(-1) !== id) drawn.push(id);
     select = onSelection;
@@ -76,7 +76,7 @@ afterAll(() => {
 });
 
 const { terminalAttach, terminalQuote, terminalTitle } = await import("../lib/terminal");
-const { useTerminals } = await import("../hooks/useTerminals");
+const { useTerminals } = await import("../hooks/agents/useTerminals");
 const { TerminalPanel } = await import("../components/agents/TerminalPanel");
 const { pasteAtPrompt } = await import("../lib/pasteAtPrompt");
 const { Terminal } = await import("@xterm/xterm");

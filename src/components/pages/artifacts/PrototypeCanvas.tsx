@@ -2,8 +2,8 @@ import { bindSlide } from "../../../../src-tauri/src/infra/prototype_export/play
 import { useEffect, useRef, useState, type PointerEvent, type Ref, type RefObject, type ReactNode } from "react";
 import { Background, MarkerType, Position, type Edge, MiniMap, Panel, ReactFlow, useReactFlow, type Node, type NodeProps, type ReactFlowInstance } from "@xyflow/react";
 import { ArrowLeft, Download, ChevronLeft, ChevronRight, Play, X, BatteryFull, GripHorizontal, MessagesSquare, Minus, Plus, Scan, Signal, Wifi, Wrench } from "lucide-react";
-import type { usePrototypeCanvas } from "../../../hooks/usePrototypeCanvas";
-import type { PrototypePreview } from "../../../hooks/usePrototypePreview";
+import type { usePrototypeCanvas } from "../../../hooks/pages/artifacts/usePrototypeCanvas";
+import type { PrototypePreview } from "../../../hooks/pages/artifacts/usePrototypePreview";
 import { pageUrl, type PrototypeCanvas as Canvas } from "../../../lib/prototype";
 import { t } from "../../../lib/i18n";
 import { matches } from "../../../lib/shortcuts";

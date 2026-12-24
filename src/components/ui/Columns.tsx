@@ -1,7 +1,7 @@
 import { t } from "../../lib/i18n";
 import type { ReactElement } from "react";
 import { PanelResizeHandle } from "./PanelResizeHandle";
-import type { usePanelSizes } from "../../hooks/usePanelSizes";
+import type { usePanelSizes } from "../../hooks/window/usePanelSizes";
 import "./Columns.css";
 
 type Props = {

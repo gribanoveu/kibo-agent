@@ -39,15 +39,15 @@ import { ChatMenu } from "../chat/ChatMenu";
 import { Dropdown } from "../ui/Dropdown";
 import { PAGE_GROUPS, type PAGES, type PageDef, type PageGroup, type PageId } from "../pages";
 import { Modal } from "../ui/Modal";
-import { useShortcuts } from "../../hooks/useShortcuts";
-import { isBoolean, useStoredState } from "../../hooks/useStoredState";
+import { useShortcuts } from "../../hooks/ui/useShortcuts";
+import { isBoolean, useStoredState } from "../../hooks/ui/useStoredState";
 import { comboKeys, matches, SHORTCUTS, type ShortcutId } from "../../lib/shortcuts";
 import { errorText, language, t, useT, type MessageKey } from "../../lib/i18n";
 import type { ChatGroup, ChatSummary } from "../../lib/savedChats";
 import type { AvailableUpdate, UpdateState } from "../../lib/updates";
 import { announcementFor, announcementLines, progressFraction, sizeLabel } from "../../lib/updateView";
 import { APP_MODES, type AppMode, type ChatActivity } from "../../types";
-import type { Scheme } from "../../hooks/useTheme";
+import type { Scheme } from "../../hooks/settings/useTheme";
 import "./Sidebar.css";
 
 type Filter = "active" | "archived" | "all";

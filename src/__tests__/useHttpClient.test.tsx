@@ -101,7 +101,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { useHttpClient } = await import("../hooks/useHttpClient");
+const { useHttpClient } = await import("../hooks/pages/http/useHttpClient");
 
 beforeEach(() => {
   localStorage.clear();

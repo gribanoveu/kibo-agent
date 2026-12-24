@@ -104,7 +104,7 @@ describe("the rewind button", () => {
 describe("asking for a rewind", () => {
   test("with a summary the question stays up, and cannot be closed, until the rewind is done", async () => {
     const { renderHook, act } = await import("@testing-library/react");
-    const { useRewind } = await import("../hooks/useRewind");
+    const { useRewind } = await import("../hooks/chat/useRewind");
     let finish = () => {};
     const rewound: [string, boolean | undefined][] = [];
     const { result } = renderHook(() =>
@@ -136,7 +136,7 @@ describe("asking for a rewind", () => {
 
   test("without one it closes at once", async () => {
     const { renderHook, act } = await import("@testing-library/react");
-    const { useRewind } = await import("../hooks/useRewind");
+    const { useRewind } = await import("../hooks/chat/useRewind");
     const rewound: [string, boolean | undefined][] = [];
     const { result } = renderHook(() =>
       useRewind({

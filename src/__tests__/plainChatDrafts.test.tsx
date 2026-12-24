@@ -37,8 +37,8 @@ afterAll(() => {
 });
 
 const { PlainChat } = await import("../components/chat/PlainChat");
-const { chatDraftKey, readChatDraft } = await import("../hooks/useChatDraft");
-const { forgetKeptPictures } = await import("../hooks/useAttachments");
+const { chatDraftKey, readChatDraft } = await import("../hooks/chat/useChatDraft");
+const { forgetKeptPictures } = await import("../hooks/chat/useAttachments");
 const { useState } = await import("react");
 
 afterEach(() => {

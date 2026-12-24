@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { placeCard, placeCentred, TOUR_STEPS, type Box } from "../../lib/tour";
 import { matches } from "../../lib/shortcuts";
 import { t, useT } from "../../lib/i18n";
-import { useHeldShortcuts } from "../../hooks/useShortcuts";
+import { useHeldShortcuts } from "../../hooks/ui/useShortcuts";
 import "./Tour.css";
 
 /** How far the ring stands off what it points at. */

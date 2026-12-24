@@ -45,7 +45,7 @@ const RULES: Rule[] = [
       "components/chat/composer/ThinkingSlider.tsx",
       // PageUp/ArrowUp/Home scroll the box natively; the hook only notices them
       // to let go of the end — the app answers to no shortcut here.
-      "hooks/useFollowBottom.ts",
+      "hooks/ui/useFollowBottom.ts",
     ],
     why: "a key the app answers to is an entry in src/lib/shortcuts.ts, checked with matches(e, id)",
   },

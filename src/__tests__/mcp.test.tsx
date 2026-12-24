@@ -67,7 +67,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { useMcp } = await import("../hooks/useMcp");
+const { useMcp } = await import("../hooks/config/useMcp");
 const { McpList } = await import("../components/panes");
 const { ConfigFileEditor } = await import("../components/config/ConfigFileEditor");
 const McpConfig = (props: { view: McpView; error: string | null; onSave: (text: string) => Promise<boolean>; onClose: () => void }) => (

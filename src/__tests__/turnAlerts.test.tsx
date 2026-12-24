@@ -38,7 +38,7 @@ afterAll(() => {
 });
 
 const { attentionFor, DEFAULT_ALERTS, isAlertPrefs, soundFor } = await import("../lib/attention");
-const { useTurnAlerts } = await import("../hooks/useTurnAlerts");
+const { useTurnAlerts } = await import("../hooks/chat/useTurnAlerts");
 const { renderHook, waitFor } = await import("@testing-library/react");
 
 afterEach(() => {
@@ -62,7 +62,7 @@ describe("what a change of status asks of the user", () => {
   });
 });
 
-type Turn = import("../hooks/useTurnAlerts").TurnAlert;
+type Turn = import("../hooks/chat/useTurnAlerts").TurnAlert;
 type Prefs = Parameters<typeof useTurnAlerts>[0]["prefs"];
 /** The chat on screen, as the cases below move it: one session key at a time. */
 type Props = Turn & { sessionKey: string; prefs: Prefs };

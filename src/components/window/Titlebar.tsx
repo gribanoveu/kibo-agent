@@ -1,6 +1,6 @@
 import type { MouseEvent, ReactNode, Ref } from "react";
 import { WindowControls } from "./WindowControls";
-import { useWindowFullscreen } from "../../hooks/useWindowFullscreen";
+import { useWindowFullscreen } from "../../hooks/window/useWindowFullscreen";
 import { nativeFrame, startWindowDrag, toggleMaximizeWindow, windowsFrame } from "../../lib/window";
 import "./Titlebar.css";
 

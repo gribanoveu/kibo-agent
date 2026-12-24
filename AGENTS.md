@@ -44,7 +44,7 @@ The app is layered; keep new code in the right layer instead of adding logic to 
 ```
 src/                      # React frontend
 ├── components/           # render only — no fetching, no business rules; in feature folders (chat/, workspace/, settings/, pages/…, ui/ for shared primitives)
-├── hooks/                 # frontend application layer: call invoke() wrappers, hold state
+├── hooks/                 # frontend application layer: call invoke() wrappers, hold state; in the same feature folders as components
 └── lib/                    # two things: one typed wrapper per Tauri command, plus shared pure helpers
 
 src-tauri/src/

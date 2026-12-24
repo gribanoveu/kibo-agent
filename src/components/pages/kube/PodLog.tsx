@@ -1,10 +1,10 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownToLine, ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import { t, useT } from "../../../lib/i18n";
-import type { useLiveLog } from "../../../hooks/useLiveLog";
+import type { useLiveLog } from "../../../hooks/pages/kube/useLiveLog";
 import { matches } from "../../../lib/shortcuts";
 import { searchLog } from "../../../lib/logSearch";
-import { useShortcuts } from "../../../hooks/useShortcuts";
+import { useShortcuts } from "../../../hooks/ui/useShortcuts";
 
 /** Measure only the mounted rows. Keep the same line under the reader when
  * a newly mounted row above it wraps to more than its estimated height. */

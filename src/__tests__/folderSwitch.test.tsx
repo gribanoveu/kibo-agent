@@ -35,7 +35,7 @@ afterEach(() => {
   asked = [];
 });
 
-const { turnsIn, useFolderSwitch } = await import("../hooks/useFolderSwitch");
+const { turnsIn, useFolderSwitch } = await import("../hooks/workspace/useFolderSwitch");
 const { FolderSwitchDialog } = await import("../components/workspace/folder/FolderSwitchDialog");
 
 const proc = (id: number, command: string, state: ProcessView["state"]): ProcessView => ({

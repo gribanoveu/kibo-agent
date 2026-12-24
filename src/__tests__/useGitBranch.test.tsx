@@ -35,7 +35,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { useGitBranch, useWorktreeOf } = await import("../hooks/useGitBranch");
+const { useGitBranch, useWorktreeOf } = await import("../hooks/workspace/useGitBranch");
 
 describe("the checked-out branch", () => {
   test("is read for the open folder and again after a turn", async () => {

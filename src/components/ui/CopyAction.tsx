@@ -1,5 +1,5 @@
 import { Check, Copy } from "lucide-react";
-import { useCopied } from "../../hooks/useCopied";
+import { useCopied } from "../../hooks/ui/useCopied";
 import "./CopyAction.css";
 import { t, useT } from "../../lib/i18n";
 

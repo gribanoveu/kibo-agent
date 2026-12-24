@@ -57,7 +57,7 @@ mock.module("../lib/sounds", () => ({
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
 
-const { useDictation } = await import("../hooks/useDictation");
+const { useDictation } = await import("../hooks/chat/useDictation");
 const { DictateButton } = await import("../components/chat/composer/DictateButton");
 const { HOLD_MS } = await import("../lib/dictation");
 const { holdShortcuts } = await import("../lib/shortcuts");

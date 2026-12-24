@@ -32,7 +32,7 @@ import type { BranchRef } from "../../../lib/git";
 import { openExternal } from "../../../lib/window";
 import { addressCommentsRequest, buildText, offersConnect, prTasksOf, readiness, resolveConflictsRequest, reviewWord, reviewersInOrder, reviewsAtAGlance } from "../../../lib/pullRequestView";
 import type { Build, BuildState, PrStrip, PullRequest, ReviewStatus } from "../../../lib/pullRequests";
-import type { PullRequestState } from "../../../hooks/usePullRequest";
+import type { PullRequestState } from "../../../hooks/workspace/usePullRequest";
 import "./PullRequestStrip.css";
 import { errorText, t, useT, type PluralBase } from "../../../lib/i18n";
 

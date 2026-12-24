@@ -1,0 +1,221 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  kafkaConnectionCheck,
+  kafkaConnectionDelete,
+  kafkaConnectionSave,
+  kafkaConnections,
+  kafkaSetFavorite,
+  kafkaTopics,
+  onKafkaChanged,
+  type Connection,
+  type ConnectionView,
+  type TopicView,
+} from "../../../lib/kafka";
+import { errorText } from "../../../lib/i18n";
+
+/** How long a keystroke waits before the broker is asked for the list again. */
+const SEARCH_PAUSE = 300;
+
+/** A failure as the window reads it: the backend's code in the interface's language. */
+const said = (error: unknown) => errorText(error);
+
+/**
+ * The Kafka page's state: the connections, the open one, its topics and the
+ * one topic opened. No channel: only this page changes what it shows, and each
+ * change answers with the list after it or reads again.
+ *
+ * Every answer says which request it answers, and an answer to a request the
+ * page has moved past is dropped: a broker takes seconds, and the last
+ * connection's topic list under the new connection's name is a page that lies.
+ */
+export function useKafka() {
+  const [connections, setConnections] = useState<ConnectionView[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [topics, setTopics] = useState<TopicView[]>([]);
+  const [favorites, setFavorites] = useState<Set<string>>(new Set());
+  const [savingFavorite, setSavingFavorite] = useState(false);
+  const [total, setTotal] = useState(0);
+  /** Bumped by the refresh button: the same question, asked again of the broker. */
+  const [again, setAgain] = useState(0);
+  /** The one read the refresh button asked for to go past the shape cache. */
+  const fresh = useRef(false);
+  const [pageAt, setPageAt] = useState(0);
+  const [search, setSearch] = useState("");
+  const [detail, setDetail] = useState<TopicView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
+  /** Bumped when the model sent a record into the open connection's cluster. */
+  const [changed, setChanged] = useState(0);
+
+  const open = connections.find((connection) => connection.id === selected) ?? null;
+
+  const looking = useRef<string | null>(null);
+  looking.current = selected;
+
+  // The list, read once: nothing outside this window saves a connection.
+  const load = useCallback(async () => {
+    try {
+      const list = await kafkaConnections();
+      setConnections(list);
+      setSelected((current) => (current && list.some((c) => c.id === current) ? current : (list[0]?.id ?? null)));
+      setError(null);
+    } catch (failure) {
+      setError(said(failure));
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // The model sent a record from a turn: the open connection's topics are read
+  // again — the page shows what the record changed.
+  useEffect(() => {
+    let off: (() => void) | null = null;
+    let live = true;
+    void onKafkaChanged((connection) => {
+      if (connection === looking.current) setChanged((n) => n + 1);
+    }).then((un) => {
+      if (live) off = un;
+      else un();
+    });
+    return () => {
+      live = false;
+      off?.();
+    };
+  }, []);
+
+  // The topics of the open connection, searched — after the typing stops.
+  const asked = useRef(0);
+  useEffect(() => {
+    const mine = ++asked.current;
+    // Another connection's topics are not this one's: they go as soon as the
+    // connection does, not when its successor answers.
+    setTopics([]);
+    setTotal(0);
+    setReading(false);
+    // The counter is bumped above, so an answer to the connection that just
+    // went is dropped even when nothing takes its place.
+    if (!selected) return;
+
+    const timer = window.setTimeout(
+      () => {
+        setReading(true);
+        kafkaTopics(selected, search.trim() || null, pageAt, fresh.current)
+          .finally(() => {
+            fresh.current = false;
+          })
+          .then((list) => {
+            if (mine !== asked.current) return;
+            setTopics(list.topics);
+            setFavorites(new Set(list.favorites));
+            setTotal(list.total);
+            setError(null);
+          })
+          .catch((failure) => mine === asked.current && setError(said(failure)))
+          .finally(() => mine === asked.current && setReading(false));
+      },
+      search === "" ? 0 : SEARCH_PAUSE,
+    );
+    return () => window.clearTimeout(timer);
+  }, [selected, search, pageAt, again, changed]);
+
+  /** Saves, and says whether it landed: the form closes only on a yes. */
+  const save = useCallback(async (connection: Connection): Promise<boolean> => {
+    try {
+      const list = await kafkaConnectionSave(connection);
+      setConnections(list);
+      setSelected(connection.id);
+      setDetail(null);
+      setError(null);
+      // Saved settings under the same id are another cluster: the topics of
+      // the old one are not this connection's any more.
+      setAgain((asked) => asked + 1);
+      return true;
+    } catch (failure) {
+      setError(said(failure));
+      return false;
+    }
+  }, []);
+
+  const remove = useCallback(async (id: string) => {
+    try {
+      const list = await kafkaConnectionDelete(id);
+      setConnections(list);
+      // A topic of the connection that went is not the next one's; another
+      // connection deleted leaves the open one as it was.
+      if (looking.current === id) {
+        setSelected(list[0]?.id ?? null);
+        setDetail(null);
+      }
+      setError(null);
+    } catch (failure) {
+      setError(said(failure));
+    }
+  }, []);
+
+  /**
+   * Asks the broker about a saved connection and hands the answer back: it is
+   * the form that shows it, under the fields it belongs to.
+   */
+  const probe = useCallback(async (id: string): Promise<{ ok: boolean; text: string }> => {
+    try {
+      return { ok: true, text: await kafkaConnectionCheck(id) };
+    } catch (failure) {
+      return { ok: false, text: said(failure) };
+    }
+  }, []);
+
+  return {
+    connections,
+    selected,
+    open,
+    topics,
+    favorites,
+    savingFavorite,
+    toggleFavorite: async (name: string) => {
+      if (!selected || savingFavorite) return;
+      setSavingFavorite(true);
+      try {
+        await kafkaSetFavorite(selected, name, !favorites.has(name));
+        if (looking.current !== selected) return;
+        setPageAt(0);
+        setAgain((n) => n + 1);
+      } catch (failure) {
+        if (looking.current === selected) setError(said(failure));
+      } finally {
+        setSavingFavorite(false);
+      }
+    },
+    total,
+    pageAt,
+    search,
+    detail,
+    error,
+    reading,
+    /** How many times the model sent a record while this connection was open. */
+    changed,
+    select: (id: string) => {
+      setSelected(id);
+      setSearch("");
+      setPageAt(0);
+      setDetail(null);
+      setError(null);
+    },
+    setSearch: (text: string) => {
+      setSearch(text);
+      // Another search is another list: it starts at its first page.
+      setPageAt(0);
+    },
+    setPage: setPageAt,
+    refresh: () => {
+      fresh.current = true;
+      setAgain((asked) => asked + 1);
+    },
+    save,
+    remove,
+    probe,
+    openTopic: setDetail,
+    closeTopic: () => setDetail(null),
+  };
+}

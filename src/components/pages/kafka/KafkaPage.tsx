@@ -7,8 +7,8 @@ import { KafkaIcon } from "./KafkaIcon";
 import { Page, PageEmpty, PageSheet } from "../../ui/Page";
 import { Switch } from "../../ui/Switch";
 import { Dropdown } from "../../ui/Dropdown";
-import { useKafka } from "../../../hooks/useKafka";
-import { COUNTS, LIVE_PARTITIONS, useKafkaTopic } from "../../../hooks/useKafkaTopic";
+import { useKafka } from "../../../hooks/pages/kafka/useKafka";
+import { COUNTS, LIVE_PARTITIONS, useKafkaTopic } from "../../../hooks/pages/kafka/useKafkaTopic";
 import { valueText, TOPIC_PAGE, type Connection, type ConnectionView, type MessageView, type ProduceSpec, type SaslMechanism, type TopicView } from "../../../lib/kafka";
 import { useT, type MessageKey, type PluralBase } from "../../../lib/i18n";
 

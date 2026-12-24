@@ -37,7 +37,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { usePlainChat, chatBlocks } = await import("../hooks/usePlainChat");
+const { usePlainChat, chatBlocks } = await import("../hooks/chat/usePlainChat");
 
 afterEach(() => {
   calls.length = 0;

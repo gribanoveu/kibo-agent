@@ -7,9 +7,9 @@ import { Modal } from "../../ui/Modal";
 import { Page, PageEmpty } from "../../ui/Page";
 import { Switch } from "../../ui/Switch";
 import { PodLog } from "./PodLog";
-import { useLiveLog } from "../../../hooks/useLiveLog";
-import { useKubeManifest, useKubePage, useKubePod } from "../../../hooks/useKubePage";
-import { namespaceOptions, useKubeTarget } from "../../../hooks/useKubeTarget";
+import { useLiveLog } from "../../../hooks/pages/kube/useLiveLog";
+import { useKubeManifest, useKubePage, useKubePod } from "../../../hooks/pages/kube/useKubePage";
+import { namespaceOptions, useKubeTarget } from "../../../hooks/pages/kube/useKubeTarget";
 import {
   kubePageApply,
   kubePageApplyPreview,

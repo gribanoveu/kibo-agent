@@ -8,14 +8,14 @@ import { ErrorNote } from "../../ui/ErrorNote";
 import { Modal } from "../../ui/Modal";
 import { Switch } from "../../ui/Switch";
 import { Dropdown } from "../../ui/Dropdown";
-import { useMeetings, type Job } from "../../../hooks/useMeetings";
+import { useMeetings, type Job } from "../../../hooks/pages/meetings/useMeetings";
 import { sizeLabel } from "../../../lib/prototype";
 import { localDay } from "../../../lib/board";
-import { useCopied } from "../../../hooks/useCopied";
-import { useFeatures } from "../../../hooks/useFeatures";
-import { useVoices } from "../../../hooks/useVoices";
-import { usePlayer, type Player } from "../../../hooks/usePlayer";
-import { useRecordingAccess } from "../../../hooks/useRecordingAccess";
+import { useCopied } from "../../../hooks/ui/useCopied";
+import { useFeatures } from "../../../hooks/pages/catalog/useFeatures";
+import { useVoices } from "../../../hooks/pages/meetings/useVoices";
+import { usePlayer, type Player } from "../../../hooks/pages/meetings/usePlayer";
+import { useRecordingAccess } from "../../../hooks/pages/meetings/useRecordingAccess";
 import {
   audioUrl,
   callSilent,

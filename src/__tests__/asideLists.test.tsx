@@ -53,8 +53,8 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { useSkills } = await import("../hooks/useSkills");
-const { useRules } = await import("../hooks/useRules");
+const { useSkills } = await import("../hooks/config/useSkills");
+const { useRules } = await import("../hooks/config/useRules");
 const { RulesList, SkillsList, folderOf } = await import("../components/panes");
 const { RuleSheet } = await import("../components/config/RuleSheet");
 const { SkillSheet } = await import("../components/config/SkillSheet");

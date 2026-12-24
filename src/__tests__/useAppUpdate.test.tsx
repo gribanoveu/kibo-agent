@@ -49,7 +49,7 @@ mock.module("../lib/updates", () => ({
   onUpdateChanged: async () => () => {},
 }));
 
-const { useAppUpdate } = await import("../hooks/useAppUpdate");
+const { useAppUpdate } = await import("../hooks/window/useAppUpdate");
 
 afterAll(() => {
   document.hasFocus = realHasFocus;

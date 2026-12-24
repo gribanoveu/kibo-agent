@@ -38,7 +38,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { useToolLog, PAGE } = await import("../hooks/useToolLog");
+const { useToolLog, PAGE } = await import("../hooks/chat/useToolLog");
 const { ToolLog } = await import("../components/chat/cards/ToolLog");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 

@@ -1,8 +1,8 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { StrictMode } from "react";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
-import { useKafka } from "../hooks/useKafka";
-import { useKafkaTopic } from "../hooks/useKafkaTopic";
+import { useKafka } from "../hooks/pages/kafka/useKafka";
+import { useKafkaTopic } from "../hooks/pages/kafka/useKafkaTopic";
 import { KafkaPage } from "../components/pages/kafka/KafkaPage";
 
 // What the page sends is what the sealed store reads: camelCase keys — a

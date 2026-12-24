@@ -35,7 +35,7 @@ afterEach(() => {
   calls.length = 0;
 });
 
-const { useWorktreeRemoval, describeRemoval } = await import("../hooks/useWorktreeRemoval");
+const { useWorktreeRemoval, describeRemoval } = await import("../hooks/workspace/useWorktreeRemoval");
 const { WorktreeRemoveDialog } = await import("../components/workspace/git/WorktreeRemoveDialog");
 const { FolderTab } = await import("../components/workspace/folder/FolderTab");
 
