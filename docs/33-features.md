@@ -48,7 +48,7 @@
 | `id` | `[a-z0-9-]`, ключ в `settings.json` и в окне | `board` |
 | `name`, `description` | Для карточки в Catalog | «Board», «Cards for later…» |
 | `summary` | Одна строка (≤ 120 знаков) для карточки и верха шторки; полный `description` — в спойлере «More about …» | «Cards for later, written by the model when you ask it to remind you.» |
-| `enabled_by_default` | Что действует, пока пользователь не выбрал | `false` у всех, кроме `board`, `layout-correction` и `pull-requests` — они включены у того, кто ещё не выбирал (решено 2026-11-24) |
+| `enabled_by_default` | Что действует, пока пользователь не выбрал | `false` у всех, кроме `board`, `layout-correction`, `pull-requests` и `opencode-go` — они включены у того, кто ещё не выбирал (решено 2026-11-24; `opencode-go` — 2026-12-24) |
 | `tools` | Какие `ToolName` ей принадлежат. *Где* они предлагаются, решают, как и раньше, роли (`ChatRole::tools`) и режимы (`conversation_mode::tools`); манифест только снимает их, пока функция выключена | `Board` — роль Assistant и режимы Agent, Analyst |
 | `data` | Её файл в папке приложения, для «Delete data» и для карточки | `board.db` |
 | `within` | Id функции, в панели которой этот переключатель, — не отдельная карточка в Catalog. `None` — у функции своей карточки | `None` у всех, кроме `voice-memory`: `Some("meeting-notes")` |
@@ -128,7 +128,7 @@ Tools.
 ## Одна функция вместо двух: DeepSeek API (2026-12-15)
 
 «Баланс провайдера» (`provider-balance`) и «Поиск DeepSeek» (`deepseek-search`) — одна функция
-`deepseek-api` («DeepSeek API»): её включение даёт и чип баланса, и два инструмента
+`deepseek-api` («DeepSeek API»): её включение даёт и остаток на счёте DeepSeek (строкой в панели кольца контекста — раньше чипом в полосе), и два инструмента
 `deepseekSearch`/`deepseekFetch`. Разделить их можно тумблером «Tools for the model»: баланс
 остаётся, инструменты модели не даются. Старые id — в `legacy_ids`: выбор, сделанный под любым
 из них, включает `deepseek-api`, а явный выбор под новым id сильнее.
@@ -145,7 +145,8 @@ Tools.
 пользователь» (решено 2026-11-24). Второго файла умолчаний нет: конфиг — манифест в
 `domain/features.rs`, менять его — пересборка.
 
-Включены по умолчанию (решено 2026-11-24): `board`, `layout-correction`, `pull-requests`.
+Включены по умолчанию (решено 2026-11-24): `board`, `layout-correction`, `pull-requests`;
+с 2026-12-24 и `opencode-go` (квота OpenCode Go в панели кольца, см. [88](88-go-allowance.md)).
 Meeting notes осталась выключенной: распознавание речи включают осознанно.
 
 Шторка показывает умолчание строкой в фактах Settings («On — until you choose otherwise» /

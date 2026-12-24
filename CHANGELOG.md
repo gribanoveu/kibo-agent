@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-24 The context ring's panel now shows what the chosen provider says about its limit: OpenCode Go's allowance — how much of the 5-hour, weekly and monthly windows is used and when each resets, read with the provider's own key after each answer (Catalog feature OpenCode Go) — and DeepSeek's balance, which moves there from beside the model.
 - 2026-12-23 Providers now see this app name itself in User-Agent as Kibo-Agent/<version> when no header is configured, and every provider request carries its chat's id in `x-opencode-session` — what OpenCode Go asks of a client.
 - 2026-12-23 Prototype pages and decks start from a style guide: fifteen built-in guides — seven genres (landing, dashboard, ecommerce, mobile-app, onboarding, pitch-deck, report-deck) and eight looks (editorial, brutalist, luxury, playful, industrial, retro-futuristic, minimal, maximalist) — listed in the prompt and read on demand with the new `styleGuide` tool; your own guides live in `~/.kibo/runbooks/prototype/` and replace a built-in one by name, and the Catalog installs guides with the `prototype` role. A look guide fixes the palette in oklch, the type pair and the hero composition so two briefs no longer land on one template, and when none of the eight fits, the model settles a direction of its own.
 - 2026-12-23 Prototype pages can draw charts with Chart.js — `Line`, `Bar`, `Pie`, `Doughnut`, `Radar`, `Scatter` from `react-chartjs-2` over a bundled `chart.js` already registered, no setup line; a chart's colours and gridlines come from the page's own tokens.
