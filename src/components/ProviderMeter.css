@@ -3,7 +3,7 @@
    set apart from the window below by the space alone, no rule between them. */
 
 .ctx-meter {
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 /* The panel's rows carry their own bottom margin for the button under them; the
    meter's are last in their block. */
@@ -25,66 +25,62 @@
   border: 1.5px solid var(--text-faint);
 }
 
-/* Go's allowance drawn the way the window itself is (§ ctx-head / ctx-bar in
-   ContextMeter.css): one line per window, filled to the share left — full when the
-   window opens, empty when the server closes it. */
-.ctx-allowance {
+/* The meter's lines drawn the way the window itself is (§ ctx-head / ctx-bar /
+   ctx-total in ContextMeter.css): one line per window or currency, filled to its
+   share — a Go window to what is left, a balance against 200 of its currency. */
+.ctx-meter-lines {
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
-.ctx-allowance-head {
+.ctx-meter-head {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  margin-bottom: 10px;
+  margin-bottom: 6px;
   font-size: var(--fs-md);
   font-weight: 500;
   color: var(--text);
 }
-.ctx-allowance-label {
+.ctx-meter-label {
   display: flex;
   align-items: center;
   gap: 7px;
 }
-/* The label's own gap already spaces the ⓘ; the global inline margin would double it. */
-.ctx-allowance-label .info-tip {
-  margin-left: 0;
-}
-.ctx-allowance-percent {
+.ctx-meter-value {
   font-weight: 500;
   color: var(--text-dim);
 }
-.ctx-allowance-percent.spent {
+.ctx-meter-value.spent {
   color: var(--red);
 }
-.ctx-allowance-bar {
+.ctx-meter-bar {
   display: flex;
   height: 6px;
   border-radius: var(--radius-xs);
   overflow: hidden;
   background: var(--bg-active);
 }
-.ctx-allowance-fill {
+.ctx-meter-fill {
   height: 100%;
   border-radius: var(--radius-xs);
   background: var(--accent);
   transition: width 0.3s ease;
 }
-.ctx-allowance-fill.spent {
+.ctx-meter-fill.spent {
   background: var(--red);
 }
 /* The line under the bar, as the window's own total is written (§ ctx-total). */
-.ctx-allowance-total {
-  margin: 6px 0 0;
+.ctx-meter-total {
+  margin: 4px 0 0;
   font-size: var(--fs-xs);
   color: var(--text-faint);
   line-height: 1.45;
 }
-.ctx-allowance-total.spent {
+.ctx-meter-total.spent {
   color: var(--red);
 }
 @media (prefers-reduced-motion: reduce) {
-  .ctx-allowance-fill {
+  .ctx-meter-fill {
     transition: none;
   }
 }

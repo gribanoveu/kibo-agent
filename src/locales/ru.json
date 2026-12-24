@@ -464,6 +464,7 @@
   "ui.attention.done": "Агент закончил.",
   "ui.attention.failed": "Ход завершился ошибкой.",
   "ui.balance.low": "Не хватает на запрос — пополните счёт",
+  "ui.balance.of": "из {limit}",
   "ui.board.add": "Добавить",
   "ui.board.add_card": "Добавить карточку",
   "ui.board.all": "Все",

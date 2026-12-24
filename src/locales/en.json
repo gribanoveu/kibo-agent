@@ -464,6 +464,7 @@
   "ui.attention.done": "The agent has finished.",
   "ui.attention.failed": "The turn failed.",
   "ui.balance.low": "Not enough for a request — top up the account",
+  "ui.balance.of": "of {limit}",
   "ui.board.add": "Add",
   "ui.board.add_card": "Add a card",
   "ui.board.all": "All",

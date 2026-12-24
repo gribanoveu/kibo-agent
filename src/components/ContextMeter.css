@@ -49,7 +49,7 @@
   position: fixed;
   z-index: 30;
   width: 280px;
-  padding: 12px 14px 14px;
+  padding: 10px 12px 12px;
   background: var(--bg-menu);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -61,7 +61,7 @@
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  margin-bottom: 10px;
+  margin-bottom: 6px;
   font-size: var(--fs-md);
   font-weight: 500;
   color: var(--text);
@@ -94,7 +94,7 @@
   background: var(--ctx-conversation);
 }
 .ctx-total {
-  margin: 6px 0 10px;
+  margin: 4px 0 8px;
   font-size: var(--fs-xs);
   color: var(--text-faint);
   line-height: 1.45;
@@ -103,7 +103,7 @@
 .ctx-rows {
   display: grid;
   gap: 5px;
-  margin: 0 0 10px;
+  margin: 0 0 8px;
 }
 .ctx-rows > div {
   display: flex;
@@ -152,7 +152,7 @@
 }
 
 .ctx-note {
-  margin-bottom: 6px;
+  margin-bottom: 4px;
   font-size: var(--fs-xs);
   color: var(--text-faint);
   line-height: 1.45;
@@ -160,7 +160,7 @@
 .ctx-compact {
   width: 100%;
   justify-content: center;
-  margin-top: 6px;
+  margin-top: 4px;
 }
 
 /* A number still being read: a bar where it will stand, about its width, so

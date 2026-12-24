@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import {
   allowanceRows,
-  balanceText,
+  balanceLines,
   balanceTitle,
   resetAt,
   type Allowance,
@@ -91,10 +91,23 @@ describe("ProviderMeterRows", () => {
     const view = ring();
     await settle();
     openPanel();
-    // A heading names the service, the row under it the account's balance.
+    // A heading names the service; under it two lines, one per currency the panel draws
+    // against its own full — 350 ¥ and $50 — the amount on the right and that full
+    // written out under the bar.
     expect(screen.getByText("DeepSeek")).toBeTruthy();
-    expect(screen.getByText("Balance on the account")).toBeTruthy();
+    expect(screen.getAllByText("Balance on the account")).toHaveLength(2);
     expect(screen.getByText("¥110.00")).toBeTruthy();
+    expect(screen.getByText("$0.00")).toBeTruthy();
+    expect(screen.getByText("of 350 ¥")).toBeTruthy();
+    expect(screen.getByText("of 50 $")).toBeTruthy();
+    const bars = screen.getAllByRole("progressbar");
+    expect(bars.map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Balance on the account (CNY)",
+      "Balance on the account (USD)",
+    ]);
+    // 110 of 350 is 31%, and the dollar line has nothing on it.
+    expect(bars.map((b) => b.getAttribute("aria-valuenow"))).toEqual(["31", "0"]);
+    expect(bars.map((b) => (b.firstElementChild as HTMLElement).style.width)).toEqual(["31%", "0%"]);
     expect(asked).toEqual(["go"]);
 
     answer = balance("109.50");
@@ -128,7 +141,7 @@ describe("ProviderMeterRows", () => {
     expect(screen.getByText("¥5.00")).toBeTruthy();
   });
 
-  test("an account that no longer covers a request is marked, and a currency with nothing on it is left out", async () => {
+  test("an account that no longer covers a request is marked red on both lines", async () => {
     answer = {
       kind: "balance",
       available: false,
@@ -140,21 +153,31 @@ describe("ProviderMeterRows", () => {
     ring();
     await settle();
     openPanel();
-    const amount = screen.getByText("$0.00");
-    expect(amount.className).toContain("spent");
-    expect(amount.closest("div")!.getAttribute("title")).toContain("top up");
+    for (const shown of ["$0.00", "¥0.00"]) {
+      const amount = screen.getByText(shown);
+      expect(amount.className).toBe("ctx-meter-value spent");
+      expect(amount.closest(".ctx-meter-line")!.getAttribute("title")).toContain("top up");
+    }
+    // Empty and red bars, the full still written under each in red.
+    for (const bar of screen.getAllByRole("progressbar")) {
+      expect(bar.getAttribute("aria-valuenow")).toBe("0");
+      expect((bar.firstElementChild as HTMLElement).className).toBe("ctx-meter-fill spent");
+    }
+    for (const full of ["of 350 ¥", "of 50 $"]) {
+      expect(screen.getByText(full).className).toBe("ctx-meter-total spent");
+    }
   });
 
-  test("a spent account with no currency at all is a dash, not an empty row", async () => {
+  test("a spent account with no currency at all is a dash, not an empty line", async () => {
     answer = { kind: "balance", available: false, amounts: [] };
     ring();
     await settle();
     openPanel();
-    const row = screen.getByText("Balance on the account").closest("div")!;
-    expect(row.getAttribute("title")).toContain("top up");
-    const value = row.querySelector("dd")!;
-    expect(value.textContent).toBe("—");
-    expect(value.className).toContain("spent");
+    const value = screen.getByText("—");
+    expect(value.className).toBe("ctx-meter-value spent");
+    const line = value.closest(".ctx-meter-line")!;
+    expect(line.getAttribute("title")).toContain("top up");
+    expect(line.textContent).toContain("Not enough for a request — top up the account");
   });
 
   test("Go's allowance is three fill lines, each with its own reset, and the limited one is marked", async () => {
@@ -179,15 +202,15 @@ describe("ProviderMeterRows", () => {
     expect(bars.map((b) => b.getAttribute("aria-valuenow"))).toEqual(["70", "0", "88"]);
     const fills = bars.map((b) => b.firstElementChild as HTMLElement);
     expect(fills.map((f) => f.style.width)).toEqual(["70%", "0%", "88%"]);
-    expect(fills[0]!.className).toBe("ctx-allowance-fill");
-    expect(fills[1]!.className).toBe("ctx-allowance-fill spent");
+    expect(fills[0]!.className).toBe("ctx-meter-fill");
+    expect(fills[1]!.className).toBe("ctx-meter-fill spent");
 
     const limited = screen.getByText("0%");
     expect(limited.className).toContain("spent");
-    expect(limited.closest(".ctx-allowance-window")!.getAttribute("title")).toContain("The limit is used up");
+    expect(limited.closest(".ctx-meter-line")!.getAttribute("title")).toContain("The limit is used up");
     const open = screen.getByText("70%");
-    expect(open.className).toBe("ctx-allowance-percent");
-    expect(open.closest(".ctx-allowance-window")!.getAttribute("title")).toContain("of the limit left");
+    expect(open.className).toBe("ctx-meter-value");
+    expect(open.closest(".ctx-meter-line")!.getAttribute("title")).toContain("of the limit left");
     // The reset is written out by the reader's clock, not as the server's ISO.
     const when = new Date("2026-11-21T15:00:00.000Z").toLocaleString("en-US", {
       day: "numeric",
@@ -195,8 +218,8 @@ describe("ProviderMeterRows", () => {
       hour: "2-digit",
       minute: "2-digit",
     });
-    expect(open.closest(".ctx-allowance-window")!.getAttribute("title")).toContain(when);
-    expect(open.closest(".ctx-allowance-window")!.getAttribute("title")).not.toContain("2026-11-21T15:00:00.000Z");
+    expect(open.closest(".ctx-meter-line")!.getAttribute("title")).toContain(when);
+    expect(open.closest(".ctx-meter-line")!.getAttribute("title")).not.toContain("2026-11-21T15:00:00.000Z");
 
     // Every window writes its own facts out like the window itself does: the reset
     // under the bar, the spent one saying it is closed until then — no ⓘ to reach for.
@@ -209,7 +232,7 @@ describe("ProviderMeterRows", () => {
     expect(screen.getByText(`Resets ${when}`)).toBeTruthy();
     expect(screen.getByText(`Resets ${monthWhen}`)).toBeTruthy();
     const closed = screen.getByText("The limit is used up — the window is closed until the reset");
-    expect(closed.className).toBe("ctx-allowance-total spent");
+    expect(closed.className).toBe("ctx-meter-total spent");
     expect(screen.queryByRole("button", { name: "More info" })).toBeNull();
   });
 
@@ -270,26 +293,55 @@ describe("the meter's words", () => {
     expect(resetAt("2026-11-21T15:00:00.000Z")).not.toBe("2026-11-21T15:00:00.000Z");
   });
 
-  test("the balance row is the amount held, and its title is the amount in its own code", () => {
-    const held = balance("37.70");
-    expect(balanceText(held)).toBe("¥37.70");
-    // The title keeps the amount and its code; how much of it was granted or topped
-    // up is not what the row is read for.
-    expect(balanceTitle(held)).toBe("37.70 CNY");
-    expect(balanceTitle(held)).not.toContain("granted");
-    expect(balanceTitle(balance("0.00", false))).toBe("0.00 CNY\nNot enough for a request — top up the account");
-    expect(balanceText({ kind: "balance", available: true, amounts: [{ currency: "USD", total: "0.00", granted: "0.00", toppedUp: "0.00" }] })).toBe("$0.00");
+  test("the balance is a line each for 350 ¥ and $50, the money in its own sign", () => {
+    const held = balance("100.00");
+    const lines = balanceLines(held);
+    expect(lines.map((l) => [l.value, l.share, l.caption, l.spent])).toEqual([
+      ["¥100.00", 100 / 350, "of 350 ¥", false],
+      ["$0.00", 0, "of 50 $", false],
+    ]);
 
-    // A currency with nothing on it is left out of the row and kept in its title.
-    const mixed: Meter = {
+    // The title keeps the amount and its code; how much of it was granted or topped
+    // up is not what the line is read for.
+    expect(balanceTitle(held)).toBe("100.00 CNY");
+    expect(balanceTitle(held)).not.toContain("granted");
+    const spent = balanceLines(balance("0.00", false));
+    expect(spent.map((l) => l.spent)).toEqual([true, true]);
+    expect(spent[0]!.caption).toBe("of 350 ¥");
+    expect(balanceTitle(balance("0.00", false))).toBe("0.00 CNY\nNot enough for a request — top up the account");
+
+    // Whatever currencies the answer lists, the two lines stand and keep what the
+    // title knows: both currencies on the account, each against its own full.
+    const both: Meter = {
       kind: "balance",
       available: true,
       amounts: [
-        { currency: "USD", total: "0.00", granted: "0.00", toppedUp: "0.00" },
-        { currency: "CNY", total: "37.70", granted: "0.00", toppedUp: "37.70" },
+        { currency: "USD", total: "50.00", granted: "0.00", toppedUp: "50.00" },
+        { currency: "CNY", total: "175.00", granted: "0.00", toppedUp: "175.00" },
       ],
     };
-    expect(balanceText(mixed)).toBe("¥37.70");
-    expect(balanceTitle(mixed)).toContain("0.00 USD");
+    expect(balanceLines(both).map((l) => [l.value, l.share])).toEqual([
+      ["¥175.00", 0.5],
+      ["$50.00", 1],
+    ]);
+
+    // No currency at all is a dash, with the reason under it.
+    const none = balanceLines({ kind: "balance", available: false, amounts: [] });
+    expect(none).toEqual([
+      { key: "none", value: "—", share: 0, caption: "Not enough for a request — top up the account", spent: true },
+    ]);
+    // An amount that is not a number draws an empty line rather than nothing.
+    const odd = balanceLines({ kind: "balance", available: true, amounts: [{ currency: "CNY", total: "n/a", granted: "0", toppedUp: "0" }] });
+    expect(odd[0]!.share).toBe(0);
+  });
+
+  test("a balance past its full fills the bar to the top, not beyond it", async () => {
+    answer = balance("400.00");
+    ring();
+    await settle();
+    openPanel();
+    const bar = screen.getByRole("progressbar", { name: "Balance on the account (CNY)" });
+    expect(bar.getAttribute("aria-valuenow")).toBe("100");
+    expect((bar.firstElementChild as HTMLElement).style.width).toBe("100%");
   });
 });
