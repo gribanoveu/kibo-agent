@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ImageThumbs } from "../components/ImageThumbs";
+import { ImageThumbs } from "../components/chat/cards/ImageThumbs";
 import type { ImagePart } from "../lib/images";
 
 const picture: ImagePart = { mediaType: "image/png", data: "AA==", width: 40, height: 30 };

@@ -118,7 +118,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { MongoPage } = await import("../components/MongoPage");
+const { MongoPage } = await import("../components/pages/mongo/MongoPage");
 const { forgetHistory, isHistory, pageRange, ranAgo, remember, withoutId } = await import("../lib/mongo");
 const { IS_MAC } = await import("../lib/shortcuts");
 const MOD = IS_MAC ? { metaKey: true } : { ctrlKey: true };

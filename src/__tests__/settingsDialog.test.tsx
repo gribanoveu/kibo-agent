@@ -1,7 +1,7 @@
 import { describe, expect, test, mock } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { DEFAULT_ALERTS, type AlertPrefs } from "../lib/attention";
-import { SettingsDialog } from "../components/SettingsDialog";
+import { SettingsDialog } from "../components/settings/SettingsDialog";
 
 const played: string[] = [];
 mock.module("../lib/sounds", () => ({

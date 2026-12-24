@@ -383,7 +383,7 @@
           "q": "dropdown menu closes on a click outside or Escape",
           "expect": [
             {
-              "path": "src/components/Dropdown.tsx"
+              "path": "src/components/ui/Dropdown.tsx"
             }
           ]
         },

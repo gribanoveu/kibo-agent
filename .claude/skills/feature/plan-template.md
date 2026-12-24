@@ -34,7 +34,7 @@
 - `commands/<x>.rs` — тонкие команды, `async` через `commands::blocking`, если ждут I/O;
   событие `<x>:changed`, имя — `pub const` с тестом.
 - Фронт: `src/lib/<x>.ts` (обёртки и `on<X>Changed`), `src/hooks/use<X>.ts`,
-  `src/components/<X>.tsx` + `.css`.
+  `src/components/<группа>/<X>.tsx` + `.css` (группы: chat/, workspace/, settings/, pages/…, ui/).
 - Инструмент агента — все места из таблицы в `AGENTS.md`; где предлагается — режим/роль/фича.
 
 ## Нарезка

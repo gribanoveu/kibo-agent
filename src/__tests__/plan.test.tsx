@@ -44,7 +44,7 @@ afterAll(() => {
 
 const { useAgentTurn } = await import("../hooks/useAgentTurn");
 const { writtenChecklist, writtenPlan } = await import("../lib/plan");
-const { PlanPanel, currentTask } = await import("../components/PlanPanel");
+const { PlanPanel, currentTask } = await import("../components/chat/plan/PlanPanel");
 const { describeTool } = await import("../lib/describeTool");
 
 afterEach(() => {

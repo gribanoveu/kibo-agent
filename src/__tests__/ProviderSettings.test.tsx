@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen, fireEvent, act, cleanup, within } from "@testing-library/react";
-import { ProviderSettings } from "../components/ProviderSettings";
+import { ProviderSettings } from "../components/settings/providers/ProviderSettings";
 import type { LlmSettings, ProviderConfig } from "../lib/settings";
 import { BUILTIN_PROVIDERS, KNOWN_PROVIDERS } from "../lib/builtinProviders";
 

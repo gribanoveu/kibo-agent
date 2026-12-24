@@ -23,7 +23,7 @@ afterAll(() => {
 });
 
 const { errorEntry, rejectionEntry, reportFrontendError, watchFrontendErrors } = await import("../lib/frontendLog");
-const { ErrorBoundary } = await import("../components/ErrorBoundary");
+const { ErrorBoundary } = await import("../components/ui/ErrorBoundary");
 
 /** What the log was sent: one entry per call of the backend's command. */
 const logged = () =>

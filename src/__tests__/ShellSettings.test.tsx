@@ -22,7 +22,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { ShellSettings } = await import("../components/ShellSettings");
+const { ShellSettings } = await import("../components/settings/ShellSettings");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 beforeEach(() => {

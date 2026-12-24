@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ContextMeter, ContextDetails } from "../components/ContextMeter";
+import { ContextMeter, ContextDetails } from "../components/chat/ContextMeter";
 import type { ChatUsage, ContextUsage } from "../lib/chat";
 
 // The ring beside the send button, and the panel it opens: how full the

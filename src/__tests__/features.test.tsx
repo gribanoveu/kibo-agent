@@ -58,7 +58,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { CatalogPage } = await import("../components/CatalogPage");
+const { CatalogPage } = await import("../components/pages/catalog/CatalogPage");
 const { useFeatures } = await import("../hooks/useFeatures");
 const { renderHook } = await import("@testing-library/react");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));

@@ -45,7 +45,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { FilesPanel } = await import("../components/FilesPanel");
+const { FilesPanel } = await import("../components/workspace/files/FilesPanel");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 beforeEach(() => {

@@ -39,7 +39,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { ComposerSettings } = await import("../components/ComposerSettings");
+const { ComposerSettings } = await import("../components/chat/composer/ComposerSettings");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 const balance = (total: string, available = true): Meter => ({

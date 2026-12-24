@@ -21,7 +21,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { PlainChat } = await import("../components/PlainChat");
+const { PlainChat } = await import("../components/chat/PlainChat");
 const { emptyTurn } = await import("../lib/chatTurnReducer");
 
 type Chat = Parameters<typeof PlainChat>[0]["chat"];

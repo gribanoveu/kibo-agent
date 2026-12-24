@@ -56,10 +56,10 @@ afterAll(() => {
 const { useSkills } = await import("../hooks/useSkills");
 const { useRules } = await import("../hooks/useRules");
 const { RulesList, SkillsList, folderOf } = await import("../components/panes");
-const { RuleSheet } = await import("../components/RuleSheet");
-const { SkillSheet } = await import("../components/SkillSheet");
-const { AsidePanel } = await import("../components/AsidePanel");
-const { ContextDetails } = await import("../components/ContextMeter");
+const { RuleSheet } = await import("../components/config/RuleSheet");
+const { SkillSheet } = await import("../components/config/SkillSheet");
+const { AsidePanel } = await import("../components/window/AsidePanel");
+const { ContextDetails } = await import("../components/chat/ContextMeter");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 const skill = (name: string, enabled = true, extra: Partial<SkillListItem> = {}): SkillListItem => ({

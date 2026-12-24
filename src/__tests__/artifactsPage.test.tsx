@@ -51,7 +51,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { ArtifactsPage } = await import("../components/ArtifactsPage");
+const { ArtifactsPage } = await import("../components/pages/artifacts/ArtifactsPage");
 
 const file = (path: string, view: ArtifactFile["view"], bytes = 2048): ArtifactFile => ({ path, view, bytes });
 

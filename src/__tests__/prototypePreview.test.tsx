@@ -53,8 +53,8 @@ afterAll(() => {
 
 const { canvasDiscussions, canvasPoint, prototypeCanvas, savePrototypeLayout, assetsNote, edits, pageUrl, pointedOf, pointNote, presentedOf, restoreNote, sizeLabel, versionsOf } = await import("../lib/prototype");
 const { usePrototypePreview } = await import("../hooks/usePrototypePreview");
-const { PrototypePreview } = await import("../components/PrototypePreview");
-const { Transcript } = await import("../components/ChatPanel");
+const { PrototypePreview } = await import("../components/pages/artifacts/PrototypePreview");
+const { Transcript } = await import("../components/chat/thread/ChatPanel");
 
 type Tool = Extract<Block, { kind: "tool" }>;
 

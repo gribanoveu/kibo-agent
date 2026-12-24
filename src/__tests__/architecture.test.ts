@@ -38,11 +38,11 @@ const RULES: Rule[] = [
     outside: (path) => path === "lib/shortcuts.ts",
     known: [
       // Enter or Space on an element with role="button" is its activation, not a shortcut — stays.
-      "components/CatalogPage.tsx",
+      "components/pages/catalog/CatalogPage.tsx",
       // The arrows of role="slider" are the widget's own keys, as a screen reader
       // expects them: a shortcut for the same arrows would take them from the
       // role chips (roleNext/rolePrev) that share the window.
-      "components/ThinkingSlider.tsx",
+      "components/chat/composer/ThinkingSlider.tsx",
       // PageUp/ArrowUp/Home scroll the box natively; the hook only notices them
       // to let go of the end — the app answers to no shortcut here.
       "hooks/useFollowBottom.ts",
@@ -62,9 +62,9 @@ const RULES: Rule[] = [
     pattern: /\bsetInterval\(/,
     known: [
       // The clock that redraws elapsed time — AGENTS.md says it is not polling.
-      "components/ChatPanel.tsx",
+      "components/chat/thread/ChatPanel.tsx",
       // The same clock for a run's live speed estimate; the data is event-read.
-      "components/AgentSheet.tsx",
+      "components/agents/AgentSheet.tsx",
     ],
     why: "the frontend does not poll the backend: it listens for an event and reads again",
   },

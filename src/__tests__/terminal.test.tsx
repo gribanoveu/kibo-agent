@@ -77,7 +77,7 @@ afterAll(() => {
 
 const { terminalAttach, terminalQuote, terminalTitle } = await import("../lib/terminal");
 const { useTerminals } = await import("../hooks/useTerminals");
-const { TerminalPanel } = await import("../components/TerminalPanel");
+const { TerminalPanel } = await import("../components/agents/TerminalPanel");
 const { pasteAtPrompt } = await import("../lib/pasteAtPrompt");
 const { Terminal } = await import("@xterm/xterm");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { Tour } from "../components/Tour";
+import { Tour } from "../components/onboarding/Tour";
 import { placeCard, placeCentred, TOUR_STEPS } from "../lib/tour";
 import { IS_MAC } from "../lib/shortcuts";
 import { useShortcuts } from "../hooks/useShortcuts";

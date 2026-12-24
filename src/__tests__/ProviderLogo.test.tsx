@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { render } from "@testing-library/react";
-import { ProviderLogo } from "../components/ProviderLogo";
+import { ProviderLogo } from "../components/settings/providers/ProviderLogo";
 
 describe("a provider's mark", () => {
   test("the ones the app carries are drawn, each from its own asset", () => {

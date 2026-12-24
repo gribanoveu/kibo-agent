@@ -50,7 +50,7 @@ mock.module("@tauri-apps/api/core", () => ({
   transformCallback: (callback: unknown) => callback,
 }));
 
-const { CatalogPage } = await import("../components/CatalogPage");
+const { CatalogPage } = await import("../components/pages/catalog/CatalogPage");
 
 const now = Math.floor(Date.now() / 1000);
 

@@ -14,7 +14,7 @@ mock.module("../lib/mermaid", () => ({
   },
 }));
 
-const { Markdown } = await import("../components/Markdown");
+const { Markdown } = await import("../components/ui/Markdown");
 const { highlight, resolveLanguage } = await import("../lib/highlight");
 
 /** The repair of half-written markup drops text to bet on the next delta.

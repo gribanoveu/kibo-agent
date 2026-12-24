@@ -34,7 +34,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { Composer } = await import("../components/Composer");
+const { Composer } = await import("../components/chat/composer/Composer");
 const { setConversationMode } = await import("../lib/chat");
 const { modelChoices } = await import("../hooks/useLlmSettings");
 

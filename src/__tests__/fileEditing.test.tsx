@@ -98,7 +98,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { FileViewer } = await import("../components/FileViewer");
+const { FileViewer } = await import("../components/workspace/files/FileViewer");
 const { useOpenFiles } = await import("../hooks/useOpenFiles");
 const settle = (ms = 0) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 const MOD = IS_MAC ? { metaKey: true } : { ctrlKey: true };

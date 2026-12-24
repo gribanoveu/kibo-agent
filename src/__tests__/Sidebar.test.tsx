@@ -4,7 +4,7 @@ const opened: string[] = [];
 mock.module("@tauri-apps/plugin-opener", () => ({ openUrl: async (url: string) => void opened.push(url) }));
 mock.module("@tauri-apps/api/app", () => ({ getVersion: async () => "9.9.9-1" }));
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
-import { Sidebar, type UpdateAbout } from "../components/Sidebar";
+import { Sidebar, type UpdateAbout } from "../components/window/Sidebar";
 import { PAGES, pagesShown, type PageId } from "../components/pages";
 import type { ChatGroup, ChatSummary } from "../lib/savedChats";
 import { IS_MAC } from "../lib/shortcuts";

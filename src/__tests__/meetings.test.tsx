@@ -146,7 +146,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { MeetingsPage, clock, day } = await import("../components/MeetingsPage");
+const { MeetingsPage, clock, day } = await import("../components/pages/meetings/MeetingsPage");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 const emit = (payload: MeetingEvent) => act(() => listeners.forEach((l) => l({ payload })));
 

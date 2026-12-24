@@ -69,9 +69,9 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { BoardPage } = await import("../components/BoardPage");
+const { BoardPage } = await import("../components/pages/board/BoardPage");
 const { dropChange, dueState, filterOrder, hasAnyTag, localDay, orderOf, tagsOf } = await import("../lib/board");
-const { ago, tagChoices } = await import("../components/BoardCardSheet");
+const { ago, tagChoices } = await import("../components/pages/board/BoardCardSheet");
 const { IS_MAC } = await import("../lib/shortcuts");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 const column = (name: string) => within(screen.getByRole("region", { name }));

@@ -39,7 +39,7 @@ afterAll(() => {
 });
 
 const { useProcesses, useRunningProcesses } = await import("../hooks/useProcesses");
-const { ProcessList } = await import("../components/ProcessList");
+const { ProcessList } = await import("../components/agents/ProcessList");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 beforeEach(() => {

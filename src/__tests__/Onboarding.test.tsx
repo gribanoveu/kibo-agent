@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { Onboarding } from "../components/Onboarding";
+import { Onboarding } from "../components/onboarding/Onboarding";
 import { useOnboarding } from "../hooks/useOnboarding";
 import { shouldOnboard, isDeepSeek } from "../lib/onboarding";
 import { IS_MAC } from "../lib/shortcuts";

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen } from "@testing-library/react";
-import { DataPolicy } from "../components/DataPolicy";
+import { DataPolicy } from "../components/settings/DataPolicy";
 import type { HookItem } from "../lib/agentHooks";
 import type { McpServerItem } from "../lib/mcp";
 import type { ProviderView } from "../lib/settings";

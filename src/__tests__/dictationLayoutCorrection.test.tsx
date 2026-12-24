@@ -1,6 +1,6 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { Composer } from "../components/Composer";
+import { Composer } from "../components/chat/composer/Composer";
 import { IS_MAC } from "../lib/shortcuts";
 
 const calls: { command: string; args?: Record<string, unknown> }[] = [];

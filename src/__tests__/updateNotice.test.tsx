@@ -3,7 +3,7 @@
 // `Details` for About — the bar itself carries no primary button.
 import { test, expect } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { UpdateNotice } from "../components/UpdateNotice";
+import { UpdateNotice } from "../components/window/UpdateNotice";
 import type { AvailableUpdate, UpdateState } from "../lib/updates";
 
 const update = (size: number | null = 368628668): AvailableUpdate => ({

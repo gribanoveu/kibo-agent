@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { OverviewPanel, type OverviewProps } from "../components/OverviewPanel";
+import { OverviewPanel, type OverviewProps } from "../components/workspace/folder/OverviewPanel";
 import type { McpServerItem } from "../lib/mcp";
 
 const server = (name: string, enabled: boolean, state: McpServerItem["state"]): McpServerItem => ({

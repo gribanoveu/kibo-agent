@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { PlanSheet } from "../components/PlanSheet";
+import { PlanSheet } from "../components/chat/plan/PlanSheet";
 
 const PLAN = "# Fix the parser\n\n- read the grammar";
 

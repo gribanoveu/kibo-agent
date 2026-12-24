@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen, fireEvent, within } from "@testing-library/react";
-import { Settings } from "../components/Settings";
+import { Settings } from "../components/settings/Settings";
 import type { AgentPrompt } from "../lib/settings";
 import type { SkillsView } from "../lib/skills";
 import { DEFAULT_ALERTS, type AlertPrefs } from "../lib/attention";

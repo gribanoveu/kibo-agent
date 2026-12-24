@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { render, screen, fireEvent, act } from "@testing-library/react";
-import { ChatPanel, Preview, Transcript, formatDuration, formatTokens } from "../components/ChatPanel";
+import { ChatPanel, Preview, Transcript, formatDuration, formatTokens } from "../components/chat/thread/ChatPanel";
 import { emptyTurn, type Block, type TurnState } from "../lib/chatTurnReducer";
 import type { AgentInfo } from "../lib/agents";
 import { applyLanguage } from "../lib/i18n";

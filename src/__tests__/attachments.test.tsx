@@ -71,7 +71,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { Composer } = await import("../components/Composer");
+const { Composer } = await import("../components/chat/composer/Composer");
 const { MAX_IMAGES, forgetKeptPictures, useAttachments } = await import("../hooks/useAttachments");
 const { readChatDraft } = await import("../hooks/useChatDraft");
 

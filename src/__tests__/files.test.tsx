@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { Block } from "../lib/chatTurnReducer";
 import { touchedFiles } from "../lib/touchedFiles";
-import { FilesPanel } from "../components/FilesPanel";
+import { FilesPanel } from "../components/workspace/files/FilesPanel";
 
 // The Files tab's "In this chat": the files the agent's calls touched, read
 // from the transcript — each once, the latest first, with what was done.

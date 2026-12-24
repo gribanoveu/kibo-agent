@@ -39,7 +39,7 @@ afterAll(() => {
 });
 
 const { useToolLog, PAGE } = await import("../hooks/useToolLog");
-const { ToolLog } = await import("../components/ToolLog");
+const { ToolLog } = await import("../components/chat/cards/ToolLog");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 function row(id: number, extra: Partial<ToolLogRow> = {}): ToolLogRow {

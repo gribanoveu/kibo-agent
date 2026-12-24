@@ -12,13 +12,13 @@ import {
   Store,
   Webhook,
 } from "lucide-react";
-import { ChangesPanel } from "./ChangesPanel";
-import { FilesPanel } from "./FilesPanel";
-import { ItemList } from "./ItemList";
-import { OverviewPanel, type OverviewProps } from "./OverviewPanel";
-import { PullRequestStrip } from "./PullRequestStrip";
+import { ChangesPanel } from "./workspace/git/ChangesPanel";
+import { FilesPanel } from "./workspace/files/FilesPanel";
+import { ItemList } from "./ui/ItemList";
+import { OverviewPanel, type OverviewProps } from "./workspace/folder/OverviewPanel";
+import { PullRequestStrip } from "./workspace/git/PullRequestStrip";
 import type { PullRequestState } from "../hooks/usePullRequest";
-import { PlanPanel } from "./PlanPanel";
+import { PlanPanel } from "./chat/plan/PlanPanel";
 import { useRules } from "../hooks/useRules";
 import { useSkills } from "../hooks/useSkills";
 import { useAgents } from "../hooks/useAgents";
@@ -497,7 +497,7 @@ function FilesPane({ active, workspace, ide, chatBlocks, openFile, onOpenFile }:
 // unreadable, and only one of them is opened often.
 // The terminal brings xterm, a quarter of the app's script, and is opened
 // far less often than the app is: it is loaded the first time it is shown.
-const TerminalPanel = lazy(() => import("./TerminalPanel").then((m) => ({ default: m.TerminalPanel })));
+const TerminalPanel = lazy(() => import("./agents/TerminalPanel").then((m) => ({ default: m.TerminalPanel })));
 
 export const PANES: PaneDef[] = [
   { id: "overview", label: "ui.pane.overview", icon: Info, dock: "right", headless: true, Component: OverviewPane },

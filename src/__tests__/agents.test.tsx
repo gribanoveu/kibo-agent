@@ -36,8 +36,8 @@ afterAll(() => {
 });
 
 const { useAgents } = await import("../hooks/useAgents");
-const { AgentList } = await import("../components/AgentList");
-const { AgentSheet } = await import("../components/AgentSheet");
+const { AgentList } = await import("../components/agents/AgentList");
+const { AgentSheet } = await import("../components/agents/AgentSheet");
 const { tokensSpent } = await import("../lib/agents");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 

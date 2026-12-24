@@ -151,8 +151,10 @@ describe("the interface's words", () => {
   test("every text a screen is shown is asked of the catalog", () => {
     const here = import.meta.dir;
     const files = [
-      // A component's text nodes and attributes.
-      ...new Bun.Glob("*").scanSync({ cwd: `${here}/../components` }).filter((name) => name.endsWith(".tsx")).map((name) => `components/${name}`),
+      // A component's text nodes and attributes. Recursive: components live in
+      // feature folders (chat/, workspace/, pages/…), not only at the top.
+      // Windows scans with backslashes; the finding's path uses forward ones.
+      ...new Bun.Glob("**/*.tsx").scanSync({ cwd: `${here}/../components` }).map((name) => `components/${name.replaceAll("\\", "/")}`),
       // A module's properties that carry a label to a screen.
       ...new Bun.Glob("*.ts").scanSync({ cwd: `${here}/../lib` }).map((name) => `lib/${name}`),
       // A hook's toasts, and the Markdown window's own toolbar.

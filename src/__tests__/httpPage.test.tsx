@@ -269,7 +269,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { HttpPage } = await import("../components/HttpPage");
+const { HttpPage } = await import("../components/pages/http/HttpPage");
 const { IS_MAC } = await import("../lib/shortcuts");
 
 const MOD = IS_MAC ? { metaKey: true } : { ctrlKey: true };

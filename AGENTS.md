@@ -11,7 +11,7 @@ Context for AI coding agents (Claude Code and others) working in this repository
 - Package manager: **bun** — always use `bun`/`bunx`, never `npm`/`pnpm`/`yarn`
 
 Tech stack
-Frontend: React 19 + TypeScript, Vite build, plain CSS files per component (no CSS-in-JS/Tailwind), lucide-react for icons, streamdown + shiki for streamed Markdown and highlighting (`components/Markdown.tsx`). No global state library (Redux/Zustand/Context store) — state lives in custom hooks (`src/hooks/*`, ~20 of them) composed directly into components (e.g. `useAgentTurn`, `useWorkspace`).
+Frontend: React 19 + TypeScript, Vite build, plain CSS files per component (no CSS-in-JS/Tailwind), lucide-react for icons, streamdown + shiki for streamed Markdown and highlighting (`components/ui/Markdown.tsx`). No global state library (Redux/Zustand/Context store) — state lives in custom hooks (`src/hooks/*`, ~20 of them) composed directly into components (e.g. `useAgentTurn`, `useWorkspace`).
 
 `App.tsx` is the composition root: it calls most of those hooks and passes their results down as props. That is where cross-cutting state actually lives — adding a hook that more than one panel needs usually means editing it, and the file grows with every one. Before adding state there, check whether the hook can own it privately, or whether an existing hook already exposes it. React Context is not used at all; keep it that way unless a subtree genuinely needs it.
 
@@ -43,7 +43,7 @@ The app is layered; keep new code in the right layer instead of adding logic to 
 
 ```
 src/                      # React frontend
-├── components/           # render only — no fetching, no business rules
+├── components/           # render only — no fetching, no business rules; in feature folders (chat/, workspace/, settings/, pages/…, ui/ for shared primitives)
 ├── hooks/                 # frontend application layer: call invoke() wrappers, hold state
 └── lib/                    # two things: one typed wrapper per Tauri command, plus shared pure helpers
 
@@ -77,7 +77,7 @@ The AI-agent tool surface lives in `domain/tools/` (tool identity and loop cost 
 | its redaction in `domain/tool_call_log.rs` | test `every_tool_is_redacted` |
 | where it is offered: a mode's set in `domain/conversation_mode.rs`, a role's list in `domain/chat_role.rs` | a deliberate choice; not offered until listed. Analyst and a helper get nothing mutating (test), but for MCP in Analyst: a foreign tool is mutating only because nothing is known about it, an analyst's tracker and wiki live there, and a call goes through the approval gate as in Agent; a Chat role's changes reach only its own place — the Kubernetes role's pinned namespace, the Prototype role's folder, the HTTP stands the API role's environments are open to — and its tests name them |
 | `ACCOUNTED` in `src/lib/rewind.ts` | test `every_tools_rewind_flag_matches_the_window` against `rewind_sees` |
-| its label and summary in `src/lib/describeTool.ts`, its icon in `ChatPanel.tsx` | nobody — without them the call shows its raw name and the default icon |
+| its label and summary in `src/lib/describeTool.ts`, its icon in `components/chat/thread/ChatPanel.tsx` | nobody — without them the call shows its raw name and the default icon |
 | `callTool` — the wrapper of `docs/69-tool-call-wrapper.md`: not a `ToolName` | declared in `llm_chat::offer::tool_definitions_for` beside `toolSearch`, unfolded in `domain::call_tool` before any gate, schema, card or log sees it; the wrapper tests in `services/llm_chat/tests/schema.rs` and `domain::call_tool`'s own |
 
 A sixth kind of place, or a list here that neither the compiler nor a test holds, is the contract breaking. A tool the user turns on from the Catalog belongs to a feature: a row in `domain/features.rs`, and `feature: "<id>"` on its page in `components/pages.tsx` (`docs/33-features.md`); the filters and the Catalog read the manifest.
@@ -130,7 +130,7 @@ A clock that only redraws elapsed time (`ChatPanel`) is not polling.
 
 **Don't use a browser control where the app already draws its own.** The app renders its interactive widgets itself, so a native one arrives with the platform's look — a macOS `<select>` among hand-styled panels reads as something pasted in from another program, and it ignores the theme tokens everything else is built from.
 
-The pattern for a dropdown is a `<button>` trigger plus a `role="listbox"` menu of `role="option"` buttons, dismissed by an outside `pointerdown` or `Escape`. It is written once, in `src/components/Dropdown.tsx` — use that component instead of a second implementation (`Composer`, `Sidebar`, `ChatMenu` and `ToolLog` all do). The same applies to anything else the platform would draw its own way: dialogs go through `src/components/Modal.tsx`, never `alert`/`confirm`.
+The pattern for a dropdown is a `<button>` trigger plus a `role="listbox"` menu of `role="option"` buttons, dismissed by an outside `pointerdown` or `Escape`. It is written once, in `src/components/ui/Dropdown.tsx` — use that component instead of a second implementation (`Composer`, `Sidebar`, `ChatMenu` and `ToolLog` all do). The same applies to anything else the platform would draw its own way: dialogs go through `src/components/ui/Modal.tsx`, never `alert`/`confirm`.
 
 **A key the app answers to is an entry in `src/lib/shortcuts.ts`.** A window-wide one is handled through `useShortcuts({ id: handler })`; a key local to one component checks `matches(e, id)` instead of spelling out `e.key`. The shortcuts dialog and the menus' hints are drawn from that registry, so a key written anywhere else is one the user is never told about.
 

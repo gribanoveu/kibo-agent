@@ -48,8 +48,8 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { ChangesPanel } = await import("../components/ChangesPanel");
-const { ago } = await import("../components/HistoryView");
+const { ChangesPanel } = await import("../components/workspace/git/ChangesPanel");
+const { ago } = await import("../components/workspace/git/HistoryView");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 beforeEach(() => {

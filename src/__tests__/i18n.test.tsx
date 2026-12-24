@@ -184,8 +184,9 @@ describe("the catalogs", () => {
   /// with no forms of its own reads «1 findings» and says nothing about why.
   test("every count a screen asks for has its base and both forms in the catalogs", () => {
     const roots = ["src/components", "src/lib", "src/hooks"];
+    // Recursive: components live in feature folders (chat/, workspace/, pages/…).
     const files = roots.flatMap((root) =>
-      [...new Bun.Glob("*.{ts,tsx}").scanSync({ cwd: `${import.meta.dir}/../${root.replace("src/", "")}` })].map(
+      [...new Bun.Glob("**/*.{ts,tsx}").scanSync({ cwd: `${import.meta.dir}/../${root.replace("src/", "")}` })].map(
         (name) => `${import.meta.dir}/../${root.replace("src/", "")}/${name}`,
       ),
     );
@@ -207,8 +208,10 @@ describe("the catalogs", () => {
   test("every text a screen may show is read by the code", () => {
     const roots = ["components", "lib", "hooks"];
     // `App.tsx` and `main.tsx` stand at the root of `src/`, beside the folders.
+    // The folders are scanned recursively (components live in feature folders);
+    // the root stays flat — a recursive "." would read the tests themselves.
     const sources = [...roots, "."].flatMap((root) =>
-      [...new Bun.Glob("*.{ts,tsx}").scanSync({ cwd: `${import.meta.dir}/../${root}` })].map((name) =>
+      [...new Bun.Glob(root === "." ? "*.{ts,tsx}" : "**/*.{ts,tsx}").scanSync({ cwd: `${import.meta.dir}/../${root}` })].map((name) =>
         require("fs").readFileSync(`${import.meta.dir}/../${root}/${name}`, "utf8"),
       ),
     );

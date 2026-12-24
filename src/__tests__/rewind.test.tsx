@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { changesFrom } from "../lib/rewind";
-import { RewindDialog } from "../components/RewindDialog";
-import { ChatPanel } from "../components/ChatPanel";
+import { RewindDialog } from "../components/chat/RewindDialog";
+import { ChatPanel } from "../components/chat/thread/ChatPanel";
 import { emptyTurn, type Block } from "../lib/chatTurnReducer";
 import type { FileRewind } from "../lib/chat";
 

@@ -41,7 +41,7 @@ mock.module("@tauri-apps/api/app", () => ({ getVersion: async () => "9.9.9-1" })
 
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
-import { Sidebar } from "../components/Sidebar";
+import { Sidebar } from "../components/window/Sidebar";
 import { PAGES } from "../components/pages";
 import { useChatHistory } from "../hooks/useChatHistory";
 import { useChatGroups } from "../hooks/useChatGroups";

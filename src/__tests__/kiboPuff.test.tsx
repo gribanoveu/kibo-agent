@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { render } from "@testing-library/react";
-import { KiboPuff } from "../components/KiboPuff";
+import { KiboPuff } from "../components/chat/thread/KiboPuff";
 
 /** What `prefers-reduced-motion` answers in this test. */
 let reduced = false;

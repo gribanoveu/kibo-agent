@@ -88,9 +88,9 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { PullRequestStrip } = await import("../components/PullRequestStrip");
+const { PullRequestStrip } = await import("../components/workspace/git/PullRequestStrip");
 const { usePullRequest } = await import("../hooks/usePullRequest");
-const { CodeHostServers } = await import("../components/CodeHostServers");
+const { CodeHostServers } = await import("../components/workspace/git/CodeHostServers");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 function pr(over: Partial<PullRequest> = {}): PullRequest {

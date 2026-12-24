@@ -41,7 +41,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { FileViewer } = await import("../components/FileViewer");
+const { FileViewer } = await import("../components/workspace/files/FileViewer");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 const ten = Array.from({ length: 10 }, (_, i) => `${i + 1}`).join("\n") + "\n";

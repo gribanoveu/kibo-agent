@@ -69,7 +69,7 @@ afterAll(() => {
 
 const { useMcp } = await import("../hooks/useMcp");
 const { McpList } = await import("../components/panes");
-const { ConfigFileEditor } = await import("../components/ConfigFileEditor");
+const { ConfigFileEditor } = await import("../components/config/ConfigFileEditor");
 const McpConfig = (props: { view: McpView; error: string | null; onSave: (text: string) => Promise<boolean>; onClose: () => void }) => (
   <ConfigFileEditor label="MCP configuration" text={props.view.text} note="" error={props.error} onSave={props.onSave} onClose={props.onClose} />
 );

@@ -12,7 +12,7 @@ import "./styles/tokens.css";
 import { nativeMenu } from "./lib/window";
 import { startLanguage } from "./lib/i18n";
 import { watchFrontendErrors } from "./lib/frontendLog";
-import { ErrorBoundary } from "./components/ErrorBoundary";
+import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 
 document.addEventListener("contextmenu", (e) => nativeMenu(e) || e.preventDefault());
 // Before the first render: an error thrown outside a render, or a promise nobody

@@ -3,8 +3,8 @@ import { act, fireEvent, render, renderHook, screen } from "@testing-library/rea
 import { isBoolean, useStoredState } from "../hooks/useStoredState";
 import { PANEL_LIMITS, roomFor, usePanelSizes } from "../hooks/usePanelSizes";
 import { useMediaQuery } from "../hooks/useMediaQuery";
-import { PanelResizeHandle } from "../components/PanelResizeHandle";
-import { Columns } from "../components/Columns";
+import { PanelResizeHandle } from "../components/ui/PanelResizeHandle";
+import { Columns } from "../components/ui/Columns";
 import { isAsideTab } from "../types";
 
 afterEach(() => localStorage.clear());

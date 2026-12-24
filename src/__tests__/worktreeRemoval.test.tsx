@@ -36,8 +36,8 @@ afterEach(() => {
 });
 
 const { useWorktreeRemoval, describeRemoval } = await import("../hooks/useWorktreeRemoval");
-const { WorktreeRemoveDialog } = await import("../components/WorktreeRemoveDialog");
-const { FolderTab } = await import("../components/FolderTab");
+const { WorktreeRemoveDialog } = await import("../components/workspace/git/WorktreeRemoveDialog");
+const { FolderTab } = await import("../components/workspace/folder/FolderTab");
 
 const WORKTREE = "/home/.kibo/worktrees/kibo/main-0925-2214";
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));

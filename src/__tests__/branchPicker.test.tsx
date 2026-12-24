@@ -36,8 +36,8 @@ afterEach(() => {
 });
 
 const { useBranchPicker } = await import("../hooks/useBranchPicker");
-const { FolderTab } = await import("../components/FolderTab");
-const { BranchConflictDialog } = await import("../components/BranchConflictDialog");
+const { FolderTab } = await import("../components/workspace/folder/FolderTab");
+const { BranchConflictDialog } = await import("../components/workspace/git/BranchConflictDialog");
 
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 const commands = () => calls.map((call) => call.command);

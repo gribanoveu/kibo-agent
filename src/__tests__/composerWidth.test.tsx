@@ -24,8 +24,8 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { Composer } = await import("../components/Composer");
-const { PlainChat } = await import("../components/PlainChat");
+const { Composer } = await import("../components/chat/composer/Composer");
+const { PlainChat } = await import("../components/chat/PlainChat");
 const { emptyTurn } = await import("../lib/chatTurnReducer");
 
 // What observes what, to fire a width change by hand.

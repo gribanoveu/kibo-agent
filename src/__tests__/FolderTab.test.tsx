@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { FolderTab, folderOptions } from "../components/FolderTab";
+import { FolderTab, folderOptions } from "../components/workspace/folder/FolderTab";
 import type { RecentFolder } from "../lib/chat";
 
 // Under the composer: which folder the next message is worked on, and its branch.

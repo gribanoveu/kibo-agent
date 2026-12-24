@@ -7,7 +7,7 @@ import { render, screen } from "@testing-library/react";
 
 mock.module("@tauri-apps/api/core", () => ({ invoke: () => Promise.resolve(null) }));
 
-const { ChatEmptyState } = await import("../components/ChatEmptyState");
+const { ChatEmptyState } = await import("../components/chat/thread/ChatEmptyState");
 const { greetingsAt } = await import("../lib/chatSuggestions");
 const { applyLanguage, t } = await import("../lib/i18n");
 
