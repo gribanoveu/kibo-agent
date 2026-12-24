@@ -46,14 +46,31 @@ export async function logsPath(): Promise<string | null> {
   }
 }
 
+/**
+ * A thrown value that is not an `Error`, as text. `String(value)` itself throws
+ * on a value with no prototype (`Object.create(null)`) — and a throw inside the
+ * error boundary's own render takes the boundary down with the tree.
+ */
+export function thrownText(error: unknown): string {
+  if (typeof error === "string") return error;
+  try {
+    return String(error);
+  } catch {
+    return Object.prototype.toString.call(error);
+  }
+}
+
 /** A rejection is usually an `Error`, but a promise may reject with anything. */
 function messageOf(reason: unknown): string {
   if (reason instanceof Error) return reason.message || reason.name;
   if (typeof reason === "string") return reason;
   try {
-    return JSON.stringify(reason) ?? String(reason);
+    // A plain object reads best as JSON; one that will not stringify — a
+    // circle, a `toJSON` that throws — falls back to `thrownText`, which is
+    // safe on the value `String` itself cannot take.
+    return JSON.stringify(reason) ?? thrownText(reason);
   } catch {
-    return String(reason);
+    return thrownText(reason);
   }
 }
 

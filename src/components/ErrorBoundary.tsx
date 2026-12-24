@@ -1,25 +1,10 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { t } from "../lib/i18n";
-import { logsPath, reportFrontendError } from "../lib/frontendLog";
+import { logsPath, reportFrontendError, thrownText } from "../lib/frontendLog";
 import "./ErrorBoundary.css";
 
 type Props = { children: ReactNode };
 type State = { error: Error | null; logPath: string | null };
-
-/**
- * A thrown value that is not an `Error`, as text. `String(value)` itself throws
- * on a value with no prototype (`Object.create(null)`), and a throw inside the
- * boundary's own render takes the boundary down with the tree — the blank
- * window again.
- */
-function thrownText(error: unknown): string {
-  if (typeof error === "string") return error;
-  try {
-    return String(error);
-  } catch {
-    return Object.prototype.toString.call(error);
-  }
-}
 
 /**
  * What stands between a render that threw and a window with nothing in it:

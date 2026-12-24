@@ -77,6 +77,14 @@ describe("what the global listeners report", () => {
     circular.self = circular;
     expect(rejectionEntry(circular).message).toBe("[object Object]");
     expect(rejectionEntry(undefined).message).toBe("undefined");
+    // A value `String` cannot take either: no prototype, and a `toJSON` that
+    // throws. It must not take the listener down — the row says what it was.
+    const nasty = Object.assign(Object.create(null) as object, {
+      toJSON() {
+        throw new Error("toJSON blew up");
+      },
+    });
+    expect(rejectionEntry(nasty)).toEqual({ kind: "rejection", message: "[object Object]", stack: undefined });
   });
 
   /// The event's own words are what is kept: an `error` whose `error` is not an

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "viewer",
-  "description": "A Markdown file opened with the app: it reads its file, opens web links and drives its own window, nothing more",
+  "description": "A Markdown file opened with the app: it reads its file, opens web links, drives its own window and reports its own failures, nothing more",
   "windows": ["viewer-*"],
   "permissions": [
     "core:default",
@@ -9,6 +9,8 @@
     "allow-viewer-text-scale-get",
     "allow-viewer-text-scale-set",
     "allow-viewer-ui-language-get",
+    "allow-frontend-log-append",
+    "allow-logs-path",
     "core:window:allow-minimize",
     "core:window:allow-toggle-maximize",
     "core:window:allow-close",
