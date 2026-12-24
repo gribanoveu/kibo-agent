@@ -595,7 +595,8 @@ pub fn system_messages(ctx: &TurnContext) -> Vec<LlmMessage> {
         messages.push(LlmMessage::system(memory));
     }
     // After what changes when a file is edited and before what changes with
-    // the turn: this one changes when the set of servers does.
+    // the turn: this one says the servers the chat began with, and a set that
+    // differs is said in a note instead (`docs/89-mcp-section-frozen.md`).
     if let Some(servers) = mcp_block(ctx.mcp_servers) {
         messages.push(LlmMessage::system(servers));
     }

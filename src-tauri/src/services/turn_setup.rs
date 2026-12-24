@@ -1371,6 +1371,7 @@ mod tests {
             let with = temp_dir("frozen-skill-tool-with");
             let (offered, _) = offers("frozen-skill-tool-appeared", &with, Vec::new());
             assert!(offered, "the folder's own skill is the turn's to load");
+            crate::domain::conversation_mode::BENCH_TOOLS.set(crate::domain::conversation_mode::ToolProfile::Default);
         });
     }
 
