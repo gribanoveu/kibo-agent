@@ -412,6 +412,7 @@
   "ui.allowance.line": "{percent}% лимита осталось — сброс {at}",
   "ui.allowance.monthly": "Месяц",
   "ui.allowance.reached": "Лимит израсходован — окно закрыто до сброса",
+  "ui.allowance.resets": "Сброс {at}",
   "ui.allowance.rolling": "5 часов",
   "ui.allowance.weekly": "Неделя",
   "ui.artifacts.actions": "Действия: {name}",

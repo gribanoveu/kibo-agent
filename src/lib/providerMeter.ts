@@ -54,8 +54,8 @@ export function balanceTitle(balance: ProviderBalance): string {
 }
 
 /** One line of Go's allowance: the window, the share left (what the line is filled
-    to), and what the title says. */
-export type AllowanceRow = { key: keyof Allowance; label: string; left: number; value: string; title: string; spent: boolean };
+    to), the small line under the bar (`caption`), and what the title says. */
+export type AllowanceRow = { key: keyof Allowance; label: string; left: number; value: string; caption: string; title: string; spent: boolean };
 
 const WINDOWS: { key: keyof Allowance; label: "ui.allowance.rolling" | "ui.allowance.weekly" | "ui.allowance.monthly" }[] = [
   { key: "rolling", label: "ui.allowance.rolling" },
@@ -77,8 +77,17 @@ export function allowanceRows(allowance: Allowance): AllowanceRow[] {
   return WINDOWS.map(({ key, label }) => {
     const window = allowance[key];
     const left = Math.max(0, 100 - window.percent);
-    const lines = [t("ui.allowance.line", { percent: left, at: resetAt(window.resetsAt) })];
+    const at = resetAt(window.resetsAt);
+    const lines = [t("ui.allowance.line", { percent: left, at })];
     if (window.rateLimited) lines.push(t("ui.allowance.reached"));
-    return { key, label: t(label), left, value: `${left}%`, title: lines.join("\n"), spent: window.rateLimited };
+    return {
+      key,
+      label: t(label),
+      left,
+      value: `${left}%`,
+      caption: window.rateLimited ? t("ui.allowance.reached") : t("ui.allowance.resets", { at }),
+      title: lines.join("\n"),
+      spent: window.rateLimited,
+    };
   });
 }

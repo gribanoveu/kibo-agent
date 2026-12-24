@@ -198,8 +198,19 @@ describe("ProviderMeterRows", () => {
     expect(open.closest(".ctx-allowance-window")!.getAttribute("title")).toContain(when);
     expect(open.closest(".ctx-allowance-window")!.getAttribute("title")).not.toContain("2026-11-21T15:00:00.000Z");
 
-    // Every window's words are also reachable without a mouse — one tip per window.
-    expect(screen.getAllByRole("button", { name: "More info" })).toHaveLength(3);
+    // Every window writes its own facts out like the window itself does: the reset
+    // under the bar, the spent one saying it is closed until then — no ⓘ to reach for.
+    const monthWhen = new Date("2026-12-01T00:00:00.000Z").toLocaleString("en-US", {
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    expect(screen.getByText(`Resets ${when}`)).toBeTruthy();
+    expect(screen.getByText(`Resets ${monthWhen}`)).toBeTruthy();
+    const closed = screen.getByText("The limit is used up — the window is closed until the reset");
+    expect(closed.className).toBe("ctx-allowance-total spent");
+    expect(screen.queryByRole("button", { name: "More info" })).toBeNull();
   });
 
   test("another provider's own question is asked when the chat's provider changes", async () => {
@@ -246,6 +257,9 @@ describe("the meter's words", () => {
     expect(rows[0]!.title).toContain("70% of the limit left");
     expect(rows[1]!.title).toContain("The limit is used up");
     expect(rows[2]!.title).not.toContain("The limit is used up");
+    expect(rows[0]!.caption).toMatch(/^Resets /);
+    expect(rows[1]!.caption).toBe("The limit is used up — the window is closed until the reset");
+    expect(rows[2]!.caption).toMatch(/^Resets /);
     // A server that says more than 100% used does not draw a negative line.
     const over = allowanceRows({ ...allowance(), rolling: { percent: 120, resetsAt: "2026-11-21T15:00:00.000Z", rateLimited: true } } as Extract<Meter, { kind: "allowance" }>);
     expect(over[0]!.left).toBe(0);

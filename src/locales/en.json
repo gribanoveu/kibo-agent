@@ -412,6 +412,7 @@
   "ui.allowance.line": "{percent}% of the limit left — resets {at}",
   "ui.allowance.monthly": "Month",
   "ui.allowance.reached": "The limit is used up — the window is closed until the reset",
+  "ui.allowance.resets": "Resets {at}",
   "ui.allowance.rolling": "5 hours",
   "ui.allowance.weekly": "Week",
   "ui.artifacts.actions": "Actions for {name}",

@@ -1,14 +1,12 @@
 /* The provider's meter on top of the context ring's panel (`ProviderMeter.tsx`):
-   its own rows, parted from the window below by the rule — they answer another
-   question, and the panel can have both. */
+   its own rows — they answer another question, and the panel can have both —
+   set apart from the window below by the space alone, no rule between them. */
 
 .ctx-meter {
   margin-bottom: 8px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--border);
 }
 /* The panel's rows carry their own bottom margin for the button under them; the
-   meter's are above the rule, so the rule closes them. */
+   meter's are last in their block. */
 .ctx-meter .ctx-rows {
   margin-bottom: 0;
 }
@@ -74,6 +72,16 @@
 }
 .ctx-allowance-fill.spent {
   background: var(--red);
+}
+/* The line under the bar, as the window's own total is written (§ ctx-total). */
+.ctx-allowance-total {
+  margin: 6px 0 0;
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+  line-height: 1.45;
+}
+.ctx-allowance-total.spent {
+  color: var(--red);
 }
 @media (prefers-reduced-motion: reduce) {
   .ctx-allowance-fill {

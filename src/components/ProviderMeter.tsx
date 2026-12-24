@@ -5,13 +5,13 @@ import "./ProviderMeter.css";
 
 /** The provider's meter in the context ring's panel (`docs/88-go-allowance.md`):
     DeepSeek's balance under a heading that names it — as Go's allowance stands under its
-    own — or OpenCode Go's three allowance windows as the line the window itself is drawn
-    with: one bar per window, filled to the share left (the server reports what is used,
-    the line starts full and empties as the window goes). Chosen by the host of the
-    provider; nothing while the read says the provider has none, a dash with the reason
-    when it read failed. What the meter holds beyond its label and number — currencies,
-    the reset time, why it is red — is in the row's `title` and beside the label in an
-    `InfoTip`, which a keyboard can reach. */
+    own — or OpenCode Go's three allowance windows as the window itself is drawn: a head
+    with the share left, the fill bar, and a small line under it with the reset — the
+    server reports what is used, the line starts full and empties as the window goes.
+    Chosen by the host of the provider; nothing while the read says the provider has none,
+    a dash with the reason when it read failed. What a balance holds beyond its label and
+    number — currencies, why it is red — is in its `title` and beside the label in an
+    `InfoTip`, which a keyboard can reach; a window's own facts are written out. */
 export function ProviderMeterRows({ meter, error }: { meter: ProviderMeter | null; error: string | null }) {
   if (error) {
     const why = t("ui.meter.with_error", { reason: error });
@@ -59,10 +59,7 @@ export function ProviderMeterRows({ meter, error }: { meter: ProviderMeter | nul
         {allowanceRows(meter).map((row) => (
           <div key={row.key} className="ctx-allowance-window" title={row.title}>
             <div className="ctx-allowance-head">
-              <span className="ctx-allowance-label">
-                {row.label}
-                <InfoTip text={row.title} />
-              </span>
+              <span className="ctx-allowance-label">{row.label}</span>
               <span className={row.spent ? "ctx-allowance-percent spent" : "ctx-allowance-percent"}>{row.value}</span>
             </div>
             <div
@@ -78,6 +75,7 @@ export function ProviderMeterRows({ meter, error }: { meter: ProviderMeter | nul
                 style={{ width: `${row.left}%` }}
               />
             </div>
+            <p className={row.spent ? "ctx-allowance-total spent" : "ctx-allowance-total"}>{row.caption}</p>
           </div>
         ))}
       </div>
