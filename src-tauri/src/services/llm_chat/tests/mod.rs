@@ -245,6 +245,14 @@ struct Harness {
     background: Option<Arc<BackgroundHelpers>>,
 }
 
+/// The place a snapshot names: the folder the chat began in, spelled as the
+/// app spells it — a turn's scope is canonical, and a snapshot that named the
+/// same folder another way would read as a move.
+fn place_of(root: &std::path::Path) -> crate::domain::chat_frozen::FrozenFolder {
+    let workspace = crate::infra::paths::canonicalize_plain(root).unwrap_or_else(|_| root.to_path_buf());
+    crate::domain::chat_frozen::FrozenFolder { workspace: workspace.display().to_string(), ..Default::default() }
+}
+
 fn harness(label: &str, steps: Vec<Step>) -> Harness {
     let root = temp_dir(label);
     let provider = Scripted::new(steps);

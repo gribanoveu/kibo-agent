@@ -244,7 +244,7 @@ pub(super) fn done_history(outcome: ChatStreamOutcome) -> Vec<LlmMessage> {
 fn a_changed_file_is_a_note_once_and_the_prompt_stays_as_the_chat_began() {
     let mut h = harness("standing-changed", vec![asks(vec![wants("r1", "listFiles", r#"{"path":"."}"#)]), text("done"), text("again")]);
     h.rules = vec![RuleFile::new("AGENTS.md", "Run bun test.")];
-    h.frozen = Some(Frozen { rules: vec![RuleFile::new("AGENTS.md", "Run cargo test.")], parallel: None });
+    h.frozen = Some(Frozen { rules: vec![RuleFile::new("AGENTS.md", "Run cargo test.")], folder: place_of(&h.root), ..Frozen::default() });
 
     let first = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("fix it")], vec![])).expect("finishes"));
     let mut history = first.clone();
@@ -265,13 +265,128 @@ fn a_changed_file_is_a_note_once_and_the_prompt_stays_as_the_chat_began() {
     assert_eq!(&second[..first.len()], &first[..]);
 }
 
+/// A chat moved to a worktree keeps the prompt it began with — the provider's
+/// cache holds — while its tools read the folder it now sits in.
+#[test]
+fn a_moved_chat_keeps_its_prompt_and_reads_the_new_folder() {
+    use crate::domain::chat_frozen::FrozenFolder;
+    let mut h = harness("moved-chat", vec![
+        asks(vec![wants("r1", "readFile", r#"{"path":"a.txt"}"#)]),
+        text("done"),
+        asks(vec![wants("r2", "readFile", r#"{"path":"a.txt"}"#)]),
+        text("again"),
+        text("third"),
+    ]);
+    std::fs::write(h.root.join("a.txt"), "the first folder\n").unwrap();
+    // The chat began in a worktree of its own, with its own catalog: the first
+    // turn's place is the one the snapshot names.
+    let first_main = temp_dir("moved-chat-first-main");
+    h.worktree_of = Some(first_main.clone());
+    h.worktree_base = Some("release".to_string());
+    h.skills = vec![Skill { meta: crate::domain::skills::SkillMeta { name: "live-skill".into(), description: "Of the new folder.".into() }, dir: PathBuf::from("/skills/live-skill") }];
+    h.frozen = Some(Frozen {
+        folder: FrozenFolder {
+            workspace: place_of(&h.root).workspace,
+            worktree_of: Some(first_main.display().to_string()),
+            worktree_base: Some("release".to_string()),
+        },
+        skills: vec![Skill { meta: crate::domain::skills::SkillMeta { name: "frozen-skill".into(), description: "Of the first folder.".into() }, dir: PathBuf::from("/skills/frozen-skill") }],
+        ..Frozen::default()
+    });
+
+    let first = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("read it")], vec![])).expect("finishes"));
+
+    // The move: a worktree of the first folder, on a branch of its own.
+    let moved = temp_dir("moved-chat-worktree");
+    std::fs::write(moved.join("a.txt"), "the worktree\n").unwrap();
+    h.scope = ToolScope::new(&moved).expect("a scope over the worktree");
+    h.worktree_of = Some(h.root.clone());
+    h.worktree_base = Some("main".to_string());
+    let mut history = first;
+    history.push(LlmMessage::user("and again"));
+    let second = done_history(h.run(|turn| stream(turn, history, vec![])).expect("finishes"));
+
+    let requests = h.provider.requests();
+    assert_eq!(requests.len(), 4);
+    let systems = |request: &ChatRequest| request.messages.iter().filter(|m| m.role == LlmRole::System).cloned().collect::<Vec<_>>();
+    assert_eq!(
+        crate::domain::request_marker::fingerprint(&systems(&requests[0]), &requests[0].tools, &[]),
+        crate::domain::request_marker::fingerprint(&systems(&requests[2]), &requests[2].tools, &[]),
+        "the move changed the prefix the provider has cached"
+    );
+    assert!(system_says(&requests[2], &format!("- Open folder: {}", place_of(&h.root).workspace)), "the prompt names the place the chat began in");
+    assert!(!system_says(&requests[2], &moved.display().to_string()), "the new place is not in the prompt");
+    assert!(system_says(&requests[2], &format!("git worktree of {}", first_main.display())), "the worktree it began in");
+    assert!(system_says(&requests[2], "(started from release)"), "and the base of that move");
+    assert!(!system_says(&requests[2], "(started from main)"), "the new move's base is not in the prompt");
+    assert!(system_says(&requests[2], "frozen-skill") && !system_says(&requests[2], "live-skill"), "the catalog the chat began with");
+    assert!(second.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains("the worktree"))), "the tool read the new folder: {second:?}");
+
+    // The move reaches the model as a note: the new place, the worktree it is
+    // one of, and the checkout to keep out of.
+    let notes = notes_of(&second, "Folder");
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains(&format!("- Open folder: {}", h.scope.root().display())), "{}", notes[0]);
+    assert!(notes[0].contains("Every path you pass to a tool is relative to that folder."), "{}", notes[0]);
+    assert!(notes[0].contains(&format!("git worktree of {}", h.root.display())), "{}", notes[0]);
+    assert!(notes[0].contains("(started from main)") && notes[0].contains("do not edit files there"), "{}", notes[0]);
+    assert!(second.iter().any(|m| m.role == LlmRole::User && m.content.as_deref() == Some("and again")), "the user's message is left as written");
+    let skills = notes_of(&second, "Skills");
+    assert_eq!(skills.len(), 1, "{skills:?}");
+    assert!(skills[0].contains("live-skill") && !skills[0].contains("frozen-skill"), "{}", skills[0]);
+
+    // A turn later in the same worktree says nothing again.
+    let mut history = second;
+    history.push(LlmMessage::user("still here"));
+    let third = done_history(h.run(|turn| stream(turn, history, vec![])).expect("finishes"));
+    assert_eq!(notes_of(&third, "Folder").len(), 1, "the move is said once");
+    assert_eq!(notes_of(&third, "Skills").len(), 1);
+}
+
+/// A chat that stayed where it began is told nothing about the folder or the
+/// catalog: a note on every turn would be a new tail on every request.
+#[test]
+fn a_chat_that_never_moved_is_told_nothing_about_the_folder() {
+    let mut h = harness("never-moved", vec![text("one"), text("two")]);
+    h.frozen = Some(Frozen { folder: place_of(&h.root), ..Frozen::default() });
+
+    let first = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes"));
+    let mut history = first;
+    history.push(LlmMessage::user("again"));
+    let second = done_history(h.run(|turn| stream(turn, history, vec![])).expect("finishes"));
+
+    assert!(notes_of(&second, "Folder").is_empty(), "{:?}", notes_of(&second, "Folder"));
+    assert!(notes_of(&second, "Skills").is_empty());
+}
+
+/// A snapshot with no place in it — a row damaged from outside — leaves the
+/// prompt naming the folder the turn works in, not no folder at all.
+#[test]
+fn a_snapshot_with_no_place_names_the_folder_the_turn_works_in() {
+    use crate::domain::chat_frozen::FrozenFolder;
+    let mut h = harness("no-place", vec![text("done")]);
+    // A place with a worktree but no path: no place at all, not a worktree of
+    // somewhere the prompt cannot name.
+    h.frozen = Some(Frozen {
+        folder: FrozenFolder { worktree_of: Some("/old".to_string()), worktree_base: Some("x".to_string()), ..FrozenFolder::default() },
+        ..Frozen::default()
+    });
+
+    let history = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes"));
+
+    let requests = h.provider.requests();
+    assert!(system_says(&requests[0], &format!("- Open folder: {}", h.scope.root().display())), "the folder the turn works in");
+    assert!(!system_says(&requests[0], "git worktree of"), "a place with no path claims no worktree");
+    assert!(notes_of(&history, "Folder").is_empty(), "nothing to say about a place that is not one");
+}
+
 #[test]
 fn parallel_sessions_change_in_notes_not_in_the_frozen_prompt() {
     let first = "first".to_string();
     let second = "second".to_string();
     let mut h = harness("standing-parallel", vec![text("one"), text("two"), text("three"), text("four")]);
     h.parallel = vec![first.clone()];
-    h.frozen = Some(Frozen { rules: Vec::new(), parallel: prompt::parallel_block(&h.parallel, h.mode) });
+    h.frozen = Some(Frozen { rules: Vec::new(), parallel: prompt::parallel_block(&h.parallel, h.mode), folder: place_of(&h.root), ..Frozen::default() });
 
     let one = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes"));
     h.parallel = vec![second.clone()];
@@ -307,7 +422,7 @@ fn parallel_sessions_change_in_notes_not_in_the_frozen_prompt() {
 fn a_mode_change_says_the_neighbour_paragraph_as_the_mode_now_has_it() {
     let mut h = harness("standing-parallel-mode", vec![text("one"), text("two")]);
     h.parallel = vec!["neighbour".to_string()];
-    h.frozen = Some(Frozen { rules: Vec::new(), parallel: prompt::parallel_block(&h.parallel, ConversationMode::Agent) });
+    h.frozen = Some(Frozen { rules: Vec::new(), parallel: prompt::parallel_block(&h.parallel, ConversationMode::Agent), folder: place_of(&h.root), ..Frozen::default() });
 
     let one = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes"));
     h.mode = ConversationMode::Analyst;
@@ -330,7 +445,7 @@ fn a_note_follows_the_files_back_and_nothing_is_said_without_a_change() {
     let rules = vec![RuleFile::new("AGENTS.md", "Run cargo test.")];
     let mut h = harness("standing-back", vec![text("done"), text("done"), text("done")]);
     h.rules = rules.clone();
-    h.frozen = Some(Frozen { rules: rules.clone(), parallel: None });
+    h.frozen = Some(Frozen { rules: rules.clone(), folder: place_of(&h.root), ..Frozen::default() });
 
     let quiet = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes"));
     assert!(notes_of(&quiet, "Project instructions").is_empty(), "{quiet:?}");
@@ -354,7 +469,7 @@ fn a_note_follows_the_files_back_and_nothing_is_said_without_a_change() {
 fn a_shortened_file_is_not_taken_for_the_longer_note() {
     let mut h = harness("standing-shortened", vec![text("done")]);
     h.rules = vec![RuleFile::new("AGENTS.md", "Run bun test.")];
-    h.frozen = Some(Frozen { rules: vec![RuleFile::new("AGENTS.md", "Run cargo test.")], parallel: None });
+    h.frozen = Some(Frozen { rules: vec![RuleFile::new("AGENTS.md", "Run cargo test.")], folder: place_of(&h.root), ..Frozen::default() });
     let longer = standing_note("Project instructions", Some(&prompt::rules_block(&[RuleFile::new("AGENTS.md", "Run bun test.\n\nThen lint.")]).unwrap()));
 
     let history = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user(longer), LlmMessage::user("go")], vec![])).expect("finishes"));
@@ -374,7 +489,7 @@ fn a_note_folded_away_comes_back_after_the_summary() {
     );
     h.session.context_limit = Some(90_000);
     h.rules = vec![RuleFile::new("AGENTS.md", "Run bun test.")];
-    h.frozen = Some(Frozen { rules: vec![RuleFile::new("AGENTS.md", "Run cargo test.")], parallel: None });
+    h.frozen = Some(Frozen { rules: vec![RuleFile::new("AGENTS.md", "Run cargo test.")], folder: place_of(&h.root), ..Frozen::default() });
     std::fs::write(h.root.join("big.txt"), "x".repeat(40_000)).unwrap();
 
     h.run(|turn| stream(turn, long_conversation(), vec![])).expect("turn");
@@ -396,7 +511,7 @@ fn a_note_folded_away_comes_back_after_the_summary() {
 fn a_lost_memory_says_gone() {
     use crate::domain::project_rules::MEMORY_NAME;
     let mut h = harness("standing-gone", vec![text("done")]);
-    h.frozen = Some(Frozen { rules: vec![RuleFile::new(MEMORY_NAME, "- k8s is OrbStack")], parallel: None });
+    h.frozen = Some(Frozen { rules: vec![RuleFile::new(MEMORY_NAME, "- k8s is OrbStack")], folder: place_of(&h.root), ..Frozen::default() });
 
     let history = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes"));
 

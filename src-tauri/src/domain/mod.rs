@@ -11,6 +11,7 @@ pub mod llm_retry;
 pub mod command_exec;
 pub mod chat_record;
 pub mod chat_export;
+pub mod chat_frozen;
 pub mod compaction;
 pub mod result_clearing;
 pub mod loop_guard;
