@@ -13,7 +13,8 @@
 //! panic in a loop costs the disk a couple of megabytes and no more.
 
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, params};
 use thiserror::Error;
@@ -29,8 +30,6 @@ const FILE: &str = "logs.db";
 pub const MAX_ROWS: i64 = 2000;
 
 const SCHEMA: &str = "
-PRAGMA journal_mode = WAL;
-PRAGMA busy_timeout = 3000;
 CREATE TABLE IF NOT EXISTS logs (
   id       INTEGER PRIMARY KEY AUTOINCREMENT,
   ts_ms    INTEGER NOT NULL,
@@ -45,6 +44,12 @@ CREATE TABLE IF NOT EXISTS logs (
 CREATE INDEX IF NOT EXISTS logs_ts ON logs(ts_ms DESC);
 CREATE INDEX IF NOT EXISTS logs_sent_at ON logs(sent_at);
 ";
+
+/// One process's writers queue here. `PRAGMA journal_mode = WAL` is a write to
+/// the database header, and SQLite turns a second connection asking for it on a
+/// fresh file away with `SQLITE_BUSY` whatever `busy_timeout` says — so the
+/// waiting is ours, and the pragma is asked only by the first writer.
+static WRITERS: Mutex<()> = Mutex::new(());
 
 /// Why a row is not in the table. Nobody waits on it: a panic is already on
 /// its way out, an internal failure is being reported to the window, and the
@@ -79,23 +84,56 @@ fn record_into(path: &Path, row: &LogRow, cap: i64) -> Result<(), LogStoreError>
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| LogStoreError::AppDir(format!("{}: {e}", dir.display())))?;
     }
+    let _ours = WRITERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    match write_row(path, row, cap) {
+        // Another process held the file while switching it to WAL, which SQLite
+        // does not wait out (`busy_timeout` is not consulted for it): a short
+        // pause and one more try is all a second app instance needs.
+        Err(LogStoreError::Sqlite(error)) if is_busy(&error) => {
+            std::thread::sleep(Duration::from_millis(50));
+            write_row(path, row, cap)
+        }
+        other => other,
+    }
+}
+
+/// The write itself, on one connection: the database is switched to WAL the
+/// first time someone writes to it, the table is made if it is not there, and
+/// the row and the trim go in one transaction. `sent_at` is left NULL: the row
+/// has not been uploaded anywhere yet.
+fn write_row(path: &Path, row: &LogRow, cap: i64) -> Result<(), LogStoreError> {
     let mut conn = Connection::open(path)?;
+    conn.busy_timeout(Duration::from_millis(3000))?;
+    let mode: String = conn.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
+    if !mode.eq_ignore_ascii_case("wal") {
+        let _: String = conn.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
+    }
     conn.execute_batch(SCHEMA)?;
     let tx = conn.transaction()?;
     tx.execute(
         "INSERT INTO logs (ts_ms, origin, kind, message, stack, location, thread) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![now_ms(), row.origin.as_str(), row.kind.as_str(), row.message, row.stack, row.location, row.thread],
     )?;
-    // `sent_at` is left NULL: the row has not been uploaded anywhere yet.
     tx.execute("DELETE FROM logs WHERE id <= (SELECT MAX(id) FROM logs) - ?1", params![cap])?;
     tx.commit()?;
     Ok(())
 }
 
+fn is_busy(error: &rusqlite::Error) -> bool {
+    matches!(error, rusqlite::Error::SqliteFailure(code, _) if code.code == rusqlite::ErrorCode::DatabaseBusy)
+}
+
 /// What a `UiError::internal` becomes: handed to `domain::ui_error` at startup
 /// (`lib.rs`), so every command's plumbing failure lands here as it is made.
+///
+/// Off the caller's thread: this runs inside `UiError::internal`, which a tokio
+/// worker or the main thread may be building — an SQLite open and an fsync do
+/// not belong there (AGENTS.md, IPC conventions). The row lands a moment later.
 pub fn record_internal(message: &str) {
-    let _ = record(&LogRow::from_backend(&BackendFailure::internal(message)));
+    let message = message.to_string();
+    let _ = std::thread::Builder::new().name("logs-table".to_string()).spawn(move || {
+        let _ = record(&LogRow::from_backend(&BackendFailure::internal(&message)));
+    });
 }
 
 /// Records panics into the table — called once, before anything can panic —
@@ -124,8 +162,16 @@ mod tests {
 
     type Row = (i64, String, String, String, Option<String>, Option<String>, Option<String>, Option<i64>);
 
+    /// The rows so far. Nothing when the table itself is not there yet: a test
+    /// that waits for the background thread's write asks before it happened.
     fn rows(path: &Path) -> Vec<Row> {
         let conn = Connection::open(path).unwrap();
+        let has_table: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'logs'", [], |row| row.get(0))
+            .unwrap();
+        if has_table == 0 {
+            return Vec::new();
+        }
         let mut stmt = conn
             .prepare("SELECT ts_ms, origin, kind, message, stack, location, thread, sent_at FROM logs ORDER BY id")
             .unwrap();
@@ -250,11 +296,23 @@ mod tests {
         with_app_dir("log-store-app-dir", || {
             let file = path().unwrap();
             assert!(file.ends_with("logs.db"), "the table is logs.db in the app directory: {}", file.display());
+            // Written on a thread of its own, off the thread that built the error.
             record_internal("the command's thread failed: boom");
 
-            let messages: Vec<String> = rows(&file).into_iter().map(|row| row.3).collect();
-            assert!(messages.iter().any(|message| message == "the command's thread failed: boom"), "{messages:?}");
+            until("the internal failure's row", || {
+                rows(&file).iter().any(|row| row.3 == "the command's thread failed: boom")
+            });
         });
+    }
+
+    /// Polls for what another thread is about to do — `record_internal` writes
+    /// on a thread of its own, so the row lands after the call returns.
+    fn until(what: &str, mut ready: impl FnMut() -> bool) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !ready() {
+            assert!(std::time::Instant::now() < deadline, "timed out waiting for {what}");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
     }
 
     /// A store that cannot open says so rather than swallowing it here: the

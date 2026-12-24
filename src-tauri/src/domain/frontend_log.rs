@@ -24,11 +24,12 @@ pub enum FrontendErrorKind {
     Render,
 }
 
-/// How much of a message, and of a stack, is kept. A stack is a few kilobytes
-/// at most; a message holding a serialized state is not, and a log the user is
-/// asked to send has to stay readable.
+/// How much of a message, of a stack and of the script's name is kept. A stack
+/// is a few kilobytes at most; a message holding a serialized state is not,
+/// and a log the user is asked to send has to stay readable.
 pub const MAX_MESSAGE: usize = 2000;
 pub const MAX_STACK: usize = 8000;
+pub const MAX_SOURCE: usize = 400;
 
 /// One failure as the window saw it, on its way to the log.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,13 +50,15 @@ pub struct FrontendError {
 }
 
 impl FrontendError {
-    /// The same failure with its message and stack cut to [`MAX_MESSAGE`] and
-    /// [`MAX_STACK`]. The head is what is kept: a stack's first frames are the
-    /// ones nearest the throw, and a message reads from its start.
+    /// The same failure with its message, stack and script name cut to
+    /// [`MAX_MESSAGE`], [`MAX_STACK`] and [`MAX_SOURCE`]. The head is what is
+    /// kept: a stack's first frames are the ones nearest the throw, and a
+    /// message reads from its start.
     pub fn capped(self) -> Self {
         Self {
             message: capped(self.message, MAX_MESSAGE),
             stack: self.stack.map(|stack| capped(stack, MAX_STACK)),
+            source: self.source.map(|source| capped(source, MAX_SOURCE)),
             ..self
         }
     }
@@ -104,6 +107,18 @@ mod tests {
         let kept = error("boom", Some(&stack)).capped();
         assert_eq!(kept.stack.unwrap().chars().count(), MAX_STACK + 1);
         assert_eq!(kept.message, "boom", "the message has its own room");
+    }
+
+    /// The script's name goes into the row's `location`, so it is cut like the
+    /// rest: nothing the window sends is trusted with size.
+    #[test]
+    fn a_long_script_name_is_cut_too() {
+        let mut long = error("boom", None);
+        long.source = Some("s".repeat(MAX_SOURCE * 3));
+        let kept = long.capped();
+        let source = kept.source.unwrap();
+        assert_eq!(source.chars().count(), MAX_SOURCE + 1);
+        assert!(source.ends_with('…'));
     }
 
     /// Cut by characters: a Cyrillic message would be cut inside a letter by a

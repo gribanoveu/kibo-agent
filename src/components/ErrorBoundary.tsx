@@ -7,6 +7,21 @@ type Props = { children: ReactNode };
 type State = { error: Error | null; logPath: string | null };
 
 /**
+ * A thrown value that is not an `Error`, as text. `String(value)` itself throws
+ * on a value with no prototype (`Object.create(null)`), and a throw inside the
+ * boundary's own render takes the boundary down with the tree — the blank
+ * window again.
+ */
+function thrownText(error: unknown): string {
+  if (typeof error === "string") return error;
+  try {
+    return String(error);
+  } catch {
+    return Object.prototype.toString.call(error);
+  }
+}
+
+/**
  * What stands between a render that threw and a window with nothing in it:
  * React 19 unmounts the whole tree on an uncaught exception, and the window is
  * transparent — only the traffic lights were left. Instead the failure goes to
@@ -19,15 +34,15 @@ export class ErrorBoundary extends Component<Props, State> {
   state: State = { error: null, logPath: null };
 
   static getDerivedStateFromError(error: unknown): Partial<State> {
-    return { error: error instanceof Error ? error : new Error(String(error)) };
+    return { error: error instanceof Error ? error : new Error(thrownText(error)) };
   }
 
   componentDidCatch(error: unknown, info: ErrorInfo): void {
     // React hands this lifecycle what was thrown, not the Error that
-    // `getDerivedStateFromError` made of it: a `throw null` must not take this
-    // call down (React unmounts the boundary with the tree), and a thrown
-    // string has no `message` for the log to read.
-    const thrown = error instanceof Error ? error : new Error(String(error));
+    // `getDerivedStateFromError` made of it: `throw null`, a thrown string or a
+    // value with no prototype must neither take this call down (React unmounts
+    // the boundary with the tree) nor reach the command without a message.
+    const thrown = error instanceof Error ? error : new Error(thrownText(error));
     void reportFrontendError({
       kind: "render",
       message: thrown.message || thrown.name,

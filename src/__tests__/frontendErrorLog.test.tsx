@@ -125,6 +125,10 @@ describe("the error boundary", () => {
     throw "just a string";
   }
 
+  function ThrowsUnprintable(): never {
+    throw Object.assign(Object.create(null) as object, { code: 500 });
+  }
+
   test("children draw while nothing has thrown", () => {
     render(
       <ErrorBoundary>
@@ -218,6 +222,29 @@ describe("the error boundary", () => {
       expect(sent.kind).toBe("render");
       expect(sent.message).toBe("just a string");
       expect(String(sent.stack)).toContain("ErrorBoundary");
+    } finally {
+      quiet.mockRestore();
+    }
+  });
+
+  /// A thrown value with no prototype makes `String(value)` throw. Inside the
+  /// boundary's own render that takes the boundary down with the tree — the
+  /// blank window the boundary exists to prevent.
+  test("a value that will not stringify still leaves the card, and a message to log", async () => {
+    const quiet = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      render(
+        <ErrorBoundary>
+          <ThrowsUnprintable />
+        </ErrorBoundary>,
+      );
+
+      await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
+      expect(screen.getByRole("alert").textContent).toContain("Something went wrong");
+      await waitFor(() => expect(logged().length).toBe(1));
+      const sent = logged()[0];
+      expect(sent.kind).toBe("render");
+      expect(sent.message).toBe("[object Object]");
     } finally {
       quiet.mockRestore();
     }

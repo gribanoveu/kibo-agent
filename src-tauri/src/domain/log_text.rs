@@ -1,5 +1,5 @@
-//! The one rule the log files share about their text: cut to a limit, by
-//! characters (`logs/frontend.log`, `logs/backend.log`).
+//! The one rule the log rows share about their text: cut to a limit, by
+//! characters (`~/.kibo/logs.db`, `domain::app_log`).
 
 /// Cut to `limit` characters — characters, not bytes: a message in Russian or
 /// one with an emoji in it is not cut inside a symbol. Text at or under the
