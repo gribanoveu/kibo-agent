@@ -1,5 +1,5 @@
 use super::*;
-use stage::{done_history, system_says};
+use stage::{done_history, notes_of, system_says};
 
 // ------------------------------------------------------------------ MCP
 
@@ -230,6 +230,254 @@ fn the_frozen_section_follows_this_round_s_mode() {
     assert!(said(1_000).contains("### tracker — 1 tool found with toolSearch"), "a narrow window waits for the search");
     assert!(said(200_000).contains("### tracker\n"), "a wide window declares them");
     assert!(!said(200_000).contains("found with toolSearch"), "and does not send the model searching");
+}
+
+/// The set the prompt does not name is said in a note: once, in the history,
+/// while the prompt keeps the prefix the provider has cached.
+#[test]
+fn a_server_connected_mid_chat_is_said_in_a_note() {
+    let server = |name: &str, instructions: &str| crate::domain::mcp::ConnectedServer {
+        name: name.into(),
+        config: Default::default(),
+        client: Arc::new(Echo),
+        tools: vec![crate::domain::mcp::McpTool {
+            name: "find".into(),
+            description: "Finds things.".into(),
+            input_schema: serde_json::json!({"type": "object"}),
+            ..Default::default()
+        }],
+        instructions: Some(instructions.into()),
+    };
+    let mut h = harness("mcp-note-connected", vec![text("one"), text("two"), text("three")]);
+    h.mcp = McpTools::new(vec![server("tracker", "Find before you purge.")]);
+    h.frozen = Some(Frozen { mcp: Some(h.mcp.notes().to_vec()), folder: place_of(&h.root), ..Frozen::default() });
+
+    let first = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes"));
+    assert!(notes_of(&first, "MCP servers").is_empty(), "nothing changed yet");
+
+    h.mcp = McpTools::new(vec![server("tracker", "Find before you purge."), server("wiki", "Read the wiki.")]);
+    let mut history = first;
+    history.push(LlmMessage::user("again"));
+    let second = done_history(h.run(|turn| stream(turn, history, vec![])).expect("finishes"));
+
+    let notes = notes_of(&second, "MCP servers");
+    assert_eq!(notes.len(), 1, "one note, not one per round: {notes:?}");
+    assert!(notes[0].contains("### wiki") && notes[0].contains("Read the wiki."), "{}", notes[0]);
+    assert!(second.iter().any(|m| m.role == LlmRole::User && m.content.as_deref() == Some("again")), "the user's message is left as they wrote it");
+
+    let mut history = second;
+    history.push(LlmMessage::user("once more"));
+    let third = done_history(h.run(|turn| stream(turn, history, vec![])).expect("finishes"));
+    assert_eq!(notes_of(&third, "MCP servers").len(), 1, "the same set is not said twice");
+}
+
+/// A second change of the set is said again: the latest note, not any, is
+/// what the history is compared with.
+#[test]
+fn a_second_change_of_the_set_is_said_again() {
+    let server = |name: &str| crate::domain::mcp::ConnectedServer {
+        name: name.into(),
+        config: Default::default(),
+        client: Arc::new(Echo),
+        tools: vec![crate::domain::mcp::McpTool {
+            name: "find".into(),
+            description: "Finds things.".into(),
+            input_schema: serde_json::json!({"type": "object"}),
+            ..Default::default()
+        }],
+        instructions: Some(format!("Use {name} carefully.")),
+    };
+    let mut h = harness("mcp-note-twice", vec![text("one"), text("two"), text("three")]);
+    h.mcp = McpTools::new(vec![server("tracker")]);
+    h.frozen = Some(Frozen { mcp: Some(h.mcp.notes().to_vec()), folder: place_of(&h.root), ..Frozen::default() });
+
+    let mut names = vec!["tracker"];
+    let mut history = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes"));
+    for name in ["wiki", "jira"] {
+        names.push(name);
+        h.mcp = McpTools::new(names.iter().map(|name| server(name)).collect());
+        history.push(LlmMessage::user("again"));
+        history = done_history(h.run(|turn| stream(turn, history, vec![])).expect("finishes"));
+    }
+
+    let notes = notes_of(&history, "MCP servers");
+    assert_eq!(notes.len(), 2, "each change is said: {notes:?}");
+    assert!(notes[1].contains("### jira"), "the later note says the later set: {}", notes[1]);
+}
+
+/// A flip of the mode says the section again, once — as the neighbour
+/// paragraph does (`a_mode_change_says_the_neighbour_paragraph_as_the_mode_now_has_it`):
+/// the prompt's own section is said in the new mode, so the note that was
+/// said in the old one is stale.
+#[test]
+fn a_mode_flip_says_the_section_again_once() {
+    let server = |name: &str| crate::domain::mcp::ConnectedServer {
+        name: name.into(),
+        config: Default::default(),
+        client: Arc::new(Echo),
+        tools: vec![crate::domain::mcp::McpTool {
+            name: "find".into(),
+            description: "Finds things.".into(),
+            input_schema: serde_json::json!({"type": "object"}),
+            ..Default::default()
+        }],
+        instructions: Some(format!("Use {name} carefully.")),
+    };
+    // A server whose tools wait for the search: its heading is the one the
+    // mode changes, so a flip is visible in the section's text.
+    let waiting = || crate::domain::mcp::ConnectedServer {
+        name: "tracker".into(),
+        config: crate::domain::mcp::McpServerConfig {
+            exposure: Some(crate::domain::mcp::Exposure::Deferred),
+            tool_exposure: [("find".to_string(), crate::domain::mcp::Exposure::Direct)].into(),
+            ..Default::default()
+        },
+        client: Arc::new(Echo),
+        tools: ["find", "list"]
+            .iter()
+            .map(|name| crate::domain::mcp::McpTool {
+                name: (*name).into(),
+                description: "Finds things.".into(),
+                input_schema: serde_json::json!({"type": "object"}),
+                ..Default::default()
+            })
+            .collect(),
+        instructions: Some("Use tracker carefully.".into()),
+    };
+    let mut h = harness("mcp-note-flip", vec![text("one"), text("two"), text("three"), text("four")]);
+    h.session.context_limit = Some(200_000);
+    h.mcp = McpTools::new(vec![waiting()]);
+    h.frozen = Some(Frozen { mcp: Some(h.mcp.notes().to_vec()), folder: place_of(&h.root), ..Frozen::default() });
+
+    let mut history = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes"));
+    h.mcp = McpTools::new(vec![waiting(), server("wiki")]);
+    history.push(LlmMessage::user("again"));
+    history = done_history(h.run(|turn| stream(turn, history, vec![])).expect("finishes"));
+    assert_eq!(notes_of(&history, "MCP servers").len(), 1, "the new server is said");
+
+    // A compacted conversation that keeps a search's mark: the mode flips,
+    // the set does not.
+    let summary = format!(
+        "they were fixing the parser\n\n{}\n\nNo tool is listed here — the search found none.",
+        crate::domain::compaction::DISCOVERED_TOOLS
+    );
+    history.push(crate::domain::compaction::summary_message(&summary));
+    history = done_history(h.run(|turn| stream(turn, history, vec![])).expect("finishes"));
+    let notes = notes_of(&history, "MCP servers");
+    assert_eq!(notes.len(), 2, "the section is said as the mode now has it: {notes:?}");
+    assert!(notes[1].contains("found with toolSearch"), "{}", notes[1]);
+
+    history.push(LlmMessage::user("once more"));
+    history = done_history(h.run(|turn| stream(turn, history, vec![])).expect("finishes"));
+    assert_eq!(notes_of(&history, "MCP servers").len(), 2, "and not again on the next turn");
+}
+
+/// A server's own instructions changed: news, though the set is the same.
+#[test]
+fn a_server_s_new_instructions_are_said_in_a_note() {
+    let server = |instructions: &str| crate::domain::mcp::ConnectedServer {
+        name: "tracker".into(),
+        config: Default::default(),
+        client: Arc::new(Echo),
+        tools: vec![crate::domain::mcp::McpTool {
+            name: "find".into(),
+            description: "Finds things.".into(),
+            input_schema: serde_json::json!({"type": "object"}),
+            ..Default::default()
+        }],
+        instructions: Some(instructions.into()),
+    };
+    let mut h = harness("mcp-note-instructions", vec![text("one"), text("two")]);
+    h.mcp = McpTools::new(vec![server("Find before you purge.")]);
+    h.frozen = Some(Frozen { mcp: Some(h.mcp.notes().to_vec()), folder: place_of(&h.root), ..Frozen::default() });
+
+    let first = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes"));
+    h.mcp = McpTools::new(vec![server("Purge only after a backup.")]);
+    let mut history = first;
+    history.push(LlmMessage::user("again"));
+    let second = done_history(h.run(|turn| stream(turn, history, vec![])).expect("finishes"));
+
+    let notes = notes_of(&second, "MCP servers");
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains("Purge only after a backup.") && !notes[0].contains("Find before you purge."), "{}", notes[0]);
+}
+
+/// A chat whose snapshot predates the field reads the servers live, so there
+/// is nothing for a note to say: the prompt already names them.
+#[test]
+fn a_snapshot_from_before_the_field_gets_no_mcp_note() {
+    let server = |name: &str| crate::domain::mcp::ConnectedServer {
+        name: name.into(),
+        config: Default::default(),
+        client: Arc::new(Echo),
+        tools: vec![crate::domain::mcp::McpTool {
+            name: "find".into(),
+            description: "Finds things.".into(),
+            input_schema: serde_json::json!({"type": "object"}),
+            ..Default::default()
+        }],
+        instructions: Some(format!("Use {name} carefully.")),
+    };
+    let mut h = harness("mcp-note-old", vec![text("one"), text("two")]);
+    h.mcp = McpTools::new(vec![server("tracker")]);
+    h.frozen = Some(Frozen { folder: place_of(&h.root), ..Frozen::default() });
+
+    let first = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes"));
+    h.mcp = McpTools::new(vec![server("tracker"), server("wiki")]);
+    let mut history = first;
+    history.push(LlmMessage::user("again"));
+    let second = done_history(h.run(|turn| stream(turn, history, vec![])).expect("finishes"));
+
+    assert!(notes_of(&second, "MCP servers").is_empty(), "the prompt names them itself");
+    assert!(system_says(h.provider.requests().last().expect("a request"), "### wiki"), "live, as before the field");
+}
+
+/// A server switched off since the first turn: the prompt keeps naming it,
+/// and the note says the section is gone.
+#[test]
+fn a_server_that_went_away_is_said_in_a_note() {
+    let mut h = with_server(harness("mcp-note-gone", vec![text("one"), text("two")]), 3);
+    h.frozen = Some(Frozen { mcp: Some(h.mcp.notes().to_vec()), folder: place_of(&h.root), ..Frozen::default() });
+
+    let first = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes"));
+
+    h.mcp = McpTools::default();
+    let mut history = first;
+    history.push(LlmMessage::user("again"));
+    let second = done_history(h.run(|turn| stream(turn, history, vec![])).expect("finishes"));
+
+    let notes = notes_of(&second, "MCP servers");
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains("Gone: the section no longer applies."), "{}", notes[0]);
+    assert!(system_says(h.provider.requests().last().expect("a request"), "### tracker"), "the prompt keeps the name");
+}
+
+/// A flip of the mode with no earlier note is not news of the set: both
+/// sides are said in this round's mode, so only the tools array moves. Once a
+/// note has been said, the flip says the section again —
+/// `a_mode_flip_says_the_section_again_once`.
+#[test]
+fn a_flip_of_the_mode_is_not_news_about_the_servers() {
+    let mut h = with_deferred(harness("mcp-note-mode", vec![text("one"), text("two")]));
+    h.session.context_limit = Some(200_000);
+    h.frozen = Some(Frozen { mcp: Some(h.mcp.notes().to_vec()), folder: place_of(&h.root), ..Frozen::default() });
+
+    let first = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes"));
+    assert!(system_says(&h.provider.requests()[0], "### tracker\n"), "declared up front");
+    assert!(notes_of(&first, "MCP servers").is_empty());
+
+    // A compacted conversation that keeps a search's mark: the mode flips,
+    // the servers do not.
+    let summary = format!(
+        "they were fixing the parser\n\n{}\n\nNo tool is listed here — the search found none.",
+        crate::domain::compaction::DISCOVERED_TOOLS
+    );
+    let history = vec![LlmMessage::user("go"), crate::domain::compaction::summary_message(&summary)];
+    let second = done_history(h.run(|turn| stream(turn, history, vec![])).expect("finishes"));
+
+    let requests = h.provider.requests();
+    assert!(system_says(requests.last().expect("a request"), "found with toolSearch"), "the section follows the mode");
+    assert!(notes_of(&second, "MCP servers").is_empty(), "a flip of the mode is not news of the set");
 }
 
 /// A tool its server calls destructive asks even under "Always allow",

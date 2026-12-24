@@ -124,6 +124,14 @@ pub(super) fn restore_standing(history: &mut Vec<LlmMessage>, turn: &Turn) {
     // The catalog the prompt lists is the first turn's; a folder with other
     // skills says so here, and `skill` still loads from the live list.
     parts.push(("Skills", prompt::skills_block(&frozen.skills), prompt::skills_block(turn.skills)));
+    // The servers the prompt names are the first turn's; a set that differs
+    // says so here. Both sides are said in this round's mode, so a flip of it
+    // — which the tools array follows — is not news of its own.
+    parts.push((
+        "MCP servers",
+        prompt::mcp_block(&super::offer::notes(turn, history)),
+        prompt::mcp_block(&super::offer::live_notes(turn, history)),
+    ));
     for (name, was, now) in parts {
         let note = standing_note(name, now.as_deref());
         let head = format!("{STANDING_NOTE} {name}.");

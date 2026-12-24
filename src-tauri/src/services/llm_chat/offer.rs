@@ -181,6 +181,13 @@ pub(super) fn notes(turn: &Turn, history: &[LlmMessage]) -> Vec<crate::domain::m
     rendered(&listed, up_front_for(turn, history))
 }
 
+/// The same section over the servers as they are now — what the note about a
+/// changed set says. Rendered for this round's mode as the prompt's own is,
+/// so a flip of the mode moves both alike and is not news.
+pub(super) fn live_notes(turn: &Turn, history: &[LlmMessage]) -> Vec<crate::domain::mcp::ServerNote> {
+    rendered(turn.mcp.notes(), up_front_for(turn, history))
+}
+
 /// Whether this round declares its waiting set up front — the question both
 /// the section and the tools array answer the same way.
 fn up_front_for(turn: &Turn, history: &[LlmMessage]) -> bool {
