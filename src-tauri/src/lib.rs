@@ -601,6 +601,8 @@ pub fn run() {
             commands::tool_log::tool_log_enabled_get,
             commands::tool_log::tool_log_enabled_set,
             commands::metrics::daily_metrics,
+            commands::frontend_log::frontend_log_append,
+            commands::frontend_log::frontend_log_path,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

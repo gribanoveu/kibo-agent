@@ -78,3 +78,4 @@ pub mod ui_error;
 pub mod viewer;
 pub mod workspace;
 pub mod updates;
+pub mod frontend_log;
