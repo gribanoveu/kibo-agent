@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-24 A failure anywhere in the app is now recorded instead of lost: a render that throws keeps a card naming the error, the log's path and a Reload button where the window used to be empty, and an uncaught error, an unhandled rejection, a backend panic (with its file, line and thread) and an internal failure of a command each land as a row in `~/.kibo/logs.db` — the newest 2000 rows, every one with its time and an empty `sent_at` for a future API upload.
 - 2026-12-24 The context ring's panel keeps the window as one bar with its total and no longer lists what the tokens are spent on part by part — that breakdown, and the session's totals, read in Overview.
 - 2026-12-24 The prompt's model panel now shows what the chosen provider says about its limit — OpenCode Go's allowance as a row a window (5 hours, week, month), each showing what is left of it with the reset in its tooltip, and DeepSeek's balance as one row — read with the provider's own key after each answer and before the first message too (Catalog features OpenCode Go and DeepSeek API). The context ring's panel keeps the context window alone.
 - 2026-12-24 Connecting an MCP server no longer resets the provider's prompt cache mid-chat: the "MCP servers" section keeps naming the servers the chat began with, with their own instructions, and a server connected, switched off or saying something else since reaches the model as a note in the history. Its tools work in the current chat as before — the section is what stays put.

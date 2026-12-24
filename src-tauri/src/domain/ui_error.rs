@@ -15,10 +15,22 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
 use super::ui_text::UiText;
+
+/// Where an `internal` failure is reported as it is made — the backend's log,
+/// handed in as the app starts (`infra::backend_log::record_internal`). A
+/// plumbing failure is the one the window says in its own words and keeps
+/// nowhere: without this it is gone once the note is closed.
+static REPORT_INTERNAL: OnceLock<fn(&str)> = OnceLock::new();
+
+/// Hands in where `internal` failures go: once, from `lib.rs` at startup.
+pub fn report_internal_with(report: fn(&str)) {
+    let _ = REPORT_INTERNAL.set(report);
+}
 
 /// `{ code, params, message }` — the whole of it crosses the IPC boundary as
 /// a rejected value, and the frontend's `errorText` renders `code` with
@@ -56,9 +68,13 @@ impl UiError {
     }
 
     /// A failure that is the app's own plumbing rather than the user's —
-    /// a thread that did not finish, say (`docs/65`, decision 6).
+    /// a thread that did not finish, say (`docs/65`, decision 6). Every one of
+    /// them is reported to the installed sink as it is made.
     pub fn internal(message: impl fmt::Display) -> Self {
         let message = message.to_string();
+        if let Some(report) = REPORT_INTERNAL.get() {
+            report(&message);
+        }
         Self {
             code: "internal".to_string(),
             params: BTreeMap::from([("detail".to_string(), message.clone())]),
@@ -178,5 +194,26 @@ mod tests {
                 assert!(text.contains(&format!("{{{name}}}")), "{code}: {text}", code = error.code);
             }
         }
+    }
+
+    /// An `internal` failure is reported as it is made: the window shows it
+    /// once and keeps nothing, so the sink is the only place it survives.
+    ///
+    /// The sink is one per process, as it is in the app — other tests' own
+    /// `internal` calls land in the same list, so the assertion asks whether
+    /// this message is among them, not that it is alone.
+    #[test]
+    fn an_internal_failure_is_reported_as_it_is_made() {
+        static SAID: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+        fn collect(message: &str) {
+            SAID.lock().unwrap().push(message.to_string());
+        }
+        super::report_internal_with(collect);
+
+        let error = UiError::internal("the command's thread failed: boom");
+        assert_eq!(error.code, "internal");
+        assert_eq!(error.message, "the command's thread failed: boom", "the call still builds as it did");
+        let said = SAID.lock().unwrap();
+        assert!(said.iter().any(|line| line == "the command's thread failed: boom"), "{said:?}");
     }
 }

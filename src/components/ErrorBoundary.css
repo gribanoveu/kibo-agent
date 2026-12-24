@@ -1,0 +1,71 @@
+/* The screen a window keeps when its own render threw: a card over the
+   transparent window, where React's tree would have been. */
+.error-boundary {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--bg-window);
+  font-family: var(--font-ui);
+}
+.error-boundary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(560px, 100%);
+  padding: 20px;
+  border: 1px solid color-mix(in srgb, var(--red) 40%, var(--border-soft));
+  border-radius: var(--radius);
+  background: var(--bg-panel);
+}
+.error-boundary-title {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  color: var(--text);
+}
+.error-boundary-hint {
+  margin: 0;
+  font-size: var(--fs-md);
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+/* The error's own words: what the page said, unformatted. */
+.error-boundary-message {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 30vh;
+  overflow: auto;
+  border-radius: var(--radius-md);
+  background: var(--bg-panel-soft);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.error-boundary-log {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+  overflow-wrap: anywhere;
+}
+.error-boundary-reload {
+  align-self: flex-start;
+  height: 30px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.error-boundary-reload:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
