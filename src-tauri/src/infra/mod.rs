@@ -81,5 +81,4 @@ pub mod bitbucket_client;
 pub mod mongo_client;
 pub mod keyboard_layout;
 pub mod updater;
-pub mod frontend_log;
-pub mod backend_log;
+pub mod log_store;

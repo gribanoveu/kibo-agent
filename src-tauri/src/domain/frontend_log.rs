@@ -5,16 +5,14 @@
 //! anybody can open — and one exception in React's tree unmounts all of it,
 //! leaving a transparent window with nothing but its traffic lights. Nothing
 //! else records that failure, so the window sends it here, and
-//! `infra::frontend_log` keeps it in `~/.kibo/logs/frontend.log`.
+//! `infra::log_store` keeps it as a row of `~/.kibo/logs.db` (`domain::app_log`).
 //!
 //! Nothing the window sends is trusted with size: a message or a stack that
-//! arrives absurdly long is cut before it reaches the file.
+//! arrives absurdly long is cut before it reaches the table.
 
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
 
 use super::log_text::capped;
-use super::settings::AppDirError;
 
 /// Which of the three it was: the browser's `error` event, a rejection nobody
 /// handled, or the render that threw.
@@ -61,16 +59,6 @@ impl FrontendError {
             ..self
         }
     }
-}
-
-/// Why the line is not in the file. Never the user's: the window does not wait
-/// on this and has nothing to offer when it fails.
-#[derive(Debug, Error)]
-pub enum FrontendLogError {
-    #[error(transparent)]
-    AppDir(#[from] AppDirError),
-    #[error("could not write {path}: {reason}")]
-    Write { path: String, reason: String },
 }
 
 #[cfg(test)]

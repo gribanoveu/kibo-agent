@@ -9,7 +9,7 @@ import { inTauri } from "./backend";
     handled, or a render that threw. */
 export type FrontendErrorKind = "error" | "rejection" | "render";
 
-/** One failure as the window saw it — one line in `~/.kibo/logs/frontend.log`. */
+/** One failure as the window saw it — one row in `~/.kibo/logs.db` (`domain::app_log`). */
 export type FrontendError = {
   kind: FrontendErrorKind;
   message: string;
@@ -36,11 +36,11 @@ export async function reportFrontendError(error: FrontendError): Promise<void> {
   }
 }
 
-/** The log's path, for the error screen to name so the user can open it. */
-export async function frontendLogPath(): Promise<string | null> {
+/** The table's file, for the error screen to name so the user can open it. */
+export async function logsPath(): Promise<string | null> {
   if (!inTauri()) return null;
   try {
-    return await invoke<string>("frontend_log_path");
+    return await invoke<string>("logs_path");
   } catch {
     return null;
   }

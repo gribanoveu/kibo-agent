@@ -1,6 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { t } from "../lib/i18n";
-import { frontendLogPath, reportFrontendError } from "../lib/frontendLog";
+import { logsPath, reportFrontendError } from "../lib/frontendLog";
 import "./ErrorBoundary.css";
 
 type Props = { children: ReactNode };
@@ -33,7 +33,7 @@ export class ErrorBoundary extends Component<Props, State> {
       message: thrown.message || thrown.name,
       stack: [thrown.stack, info.componentStack].filter(Boolean).join("\n\n"),
     });
-    void frontendLogPath().then((logPath) => this.setState({ logPath }));
+    void logsPath().then((logPath) => this.setState({ logPath }));
   }
 
   render(): ReactNode {

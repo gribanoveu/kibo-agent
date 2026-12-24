@@ -80,4 +80,5 @@ pub mod workspace;
 pub mod updates;
 pub mod frontend_log;
 pub mod backend_log;
+pub mod app_log;
 pub mod log_text;

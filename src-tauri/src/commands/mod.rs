@@ -46,7 +46,7 @@ pub mod rewind;
 pub mod viewer;
 pub mod wake;
 pub mod updates;
-pub mod frontend_log;
+pub mod logs;
 
 /// Runs `work` off the main thread, where a synchronous command runs: for one
 /// that touches SQLite, git, the keychain, the user's files or the network

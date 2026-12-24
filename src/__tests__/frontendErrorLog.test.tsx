@@ -10,7 +10,7 @@ let failAppend = false;
 mock.module("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: unknown) => {
     calls.push({ command, args });
-    if (command === "frontend_log_path") return Promise.resolve("/home/u/.kibo/logs/frontend.log");
+    if (command === "logs_path") return Promise.resolve("/home/u/.kibo/logs.db");
     if (failAppend) return Promise.reject(new Error("disk full"));
     return Promise.resolve(null);
   },
@@ -151,7 +151,7 @@ describe("the error boundary", () => {
       expect(card.textContent).toContain("Something went wrong");
       expect(card.textContent).toContain("render boom");
       expect(screen.getByText("Reload")).toBeTruthy();
-      await waitFor(() => expect(card.textContent).toContain("/home/u/.kibo/logs/frontend.log"));
+      await waitFor(() => expect(card.textContent).toContain("/home/u/.kibo/logs.db"));
     } finally {
       quiet.mockRestore();
     }
