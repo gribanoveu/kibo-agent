@@ -1,4 +1,4 @@
-import { Gauge, Wallet } from "lucide-react";
+import { ClockFading, Gauge, Wallet } from "lucide-react";
 import { t } from "../lib/i18n";
 import { allowanceRows, balanceText, balanceTitle, type ProviderMeter } from "../lib/providerMeter";
 import { InfoTip } from "./InfoTip";
@@ -40,7 +40,7 @@ export function ProviderMeterRows({ meter, error }: { meter: ProviderMeter | nul
     <>
       {allowanceRows(meter).map((row) => (
         <div key={row.key} className="provider-meter-row" title={row.title}>
-          <Gauge size={14} />
+          <ClockFading size={14} />
           <span className="provider-meter-name">{`${t("ui.allowance.quota")} · ${row.label}`}</span>
           <span className={row.spent ? "provider-meter-value spent" : "provider-meter-value"}>{row.value}</span>
         </div>
