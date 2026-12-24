@@ -14,7 +14,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::project_rules::RuleFile;
-use super::skills::SkillMeta;
+use super::skills::Skill;
 
 /// Where the chat's first turn worked: the path the prompt names, the main
 /// working tree when that folder is a linked worktree of it, and the branch
@@ -39,14 +39,15 @@ pub struct Frozen {
     /// The shared-tree warning as this chat's first turn saw it.
     pub parallel: Option<String>,
     pub folder: FrozenFolder,
-    /// The catalog as the prompt lists it — names and descriptions, not the
-    /// folders `skill` reads from: those stay the live folder's.
-    pub skills: Vec<SkillMeta>,
+    /// The catalog as the prompt lists it. The folders it names are the first
+    /// turn's: `skill` loads from the live folder's own list, not from here.
+    pub skills: Vec<Skill>,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::skills::SkillMeta;
 
     /// Stored and read back whole: a snapshot that loses a part on the way to
     /// the store would change the prompt on the next turn.
@@ -60,7 +61,10 @@ mod tests {
                 worktree_of: Some("/main".into()),
                 worktree_base: Some("main".into()),
             },
-            skills: vec![SkillMeta { name: "release".into(), description: "Ship a version".into() }],
+            skills: vec![Skill {
+                meta: SkillMeta { name: "release".into(), description: "Ship a version".into() },
+                dir: "/repo/.claude/skills/release".into(),
+            }],
         };
 
         let text = serde_json::to_string(&frozen).unwrap();

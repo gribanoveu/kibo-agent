@@ -699,22 +699,34 @@ pub(super) fn request_messages(turn: &Turn, history: &[LlmMessage]) -> Vec<LlmMe
     messages
 }
 
-/// What a request in the open folder is told before the conversation.
+/// What a request in the open folder is told before the conversation: the
+/// place, the files and the catalog as the chat's snapshot has them, not as
+/// the folder is now. A chat moved to a worktree keeps the prefix its provider
+/// has cached, and the new place reaches the model as a note in the history
+/// ([`super::notes`]); tools resolve against `scope` regardless.
+///
+/// Without a snapshot — a helper of its own, a bench — the folder as it is.
 pub(super) fn turn_context<'a>(turn: &'a Turn, scope: &'a ToolScope, mode: ConversationMode, today: &'a str) -> prompt::TurnContext<'a> {
-    let rules = match turn.frozen {
-        Some(frozen) => &frozen.rules[..],
-        None => turn.rules,
-    };
+    let frozen = turn.frozen;
+    let folder = frozen.map(|frozen| &frozen.folder);
     prompt::TurnContext {
         mode,
-        workspace: scope.root(),
+        // A snapshot with no place in it — a row damaged from outside — names
+        // the folder the turn works in rather than no folder at all.
+        workspace: folder.filter(|folder| !folder.workspace.is_empty()).map_or_else(|| scope.root(), |folder| std::path::Path::new(&folder.workspace)),
         shell: turn.shell_described,
         today,
-        skills: turn.skills,
-        rules,
-        worktree_of: turn.worktree_of,
-        worktree_base: turn.place.worktree_base(),
-        parallel: turn.frozen.and_then(|frozen| frozen.parallel.as_deref()),
+        skills: frozen.map_or(turn.skills, |frozen| &frozen.skills),
+        rules: frozen.map_or(turn.rules, |frozen| &frozen.rules[..]),
+        worktree_of: match folder {
+            Some(folder) => folder.worktree_of.as_deref().map(std::path::Path::new),
+            None => turn.worktree_of,
+        },
+        worktree_base: match folder {
+            Some(folder) => folder.worktree_base.as_deref(),
+            None => turn.place.worktree_base(),
+        },
+        parallel: frozen.and_then(|frozen| frozen.parallel.as_deref()),
         agent_prompt: turn.session.agent_prompt,
         language: turn.session.reply_language,
         mcp_servers: turn.mcp.notes(),

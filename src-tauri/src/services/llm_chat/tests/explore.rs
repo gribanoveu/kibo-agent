@@ -342,7 +342,7 @@ fn explore_fork_starts_where_the_caller_was_and_only_reads() {
     h.features = Features::all();
     // Its prompt is the caller's frozen one, not the files as they are now.
     h.rules = vec![RuleFile::new("AGENTS.md", "Run bun test.")];
-    h.frozen = Some(Frozen { rules: vec![RuleFile::new("AGENTS.md", "Run cargo test.")], ..Frozen::default() });
+    h.frozen = Some(Frozen { rules: vec![RuleFile::new("AGENTS.md", "Run cargo test.")], folder: place_of(&h.root), ..Frozen::default() });
     let h = with_server(h, 1);
     std::fs::write(h.root.join("a.rs"), "let x = 1;\n").unwrap();
     h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");

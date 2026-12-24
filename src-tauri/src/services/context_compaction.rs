@@ -889,29 +889,34 @@ mod tests {
     /// between turns and the meter falls back to the estimate for good.
     #[test]
     fn the_measured_system_part_is_the_one_a_turn_sends() {
-        let root = crate::testing::temp_dir("measured-prompt");
-        let (_, system, _) = crate::services::turn_setup::next_folder_frame(Some(&root), ConversationMode::Agent, None, &[], None);
-        let shell = crate::infra::shells::for_commands();
-        let described = crate::domain::command_exec::describe_shell(&shell.program, crate::infra::process_runner::probe_shell(&shell).as_ref());
-        let skills = crate::services::skills::enabled_catalog(Some(&root)).unwrap_or_default();
-        let rules = crate::services::project_rules::load(&root);
-        let today = crate::services::llm_chat::today();
-        let sent = prompt::system_messages(&prompt::TurnContext {
-            mode: ConversationMode::Agent,
-            workspace: &root,
-            shell: &described,
-            today: &today,
-            skills: &skills,
-            rules: &rules,
-            worktree_of: None,
-            worktree_base: None,
-            parallel: None,
-            agent_prompt: Default::default(),
-            language: crate::infra::settings_store::load().ok().map(|s| s.llm.reply_language.name(s.ui_language)),
-            mcp_servers: McpTools::default().notes(),
+        // Its own app directory: the catalog and the settings are read twice
+        // here, and another test's directory installed between the reads would
+        // make the two prompts differ for no reason of the code's.
+        crate::testing::with_app_dir("measured-prompt-app", || {
+            let root = crate::testing::temp_dir("measured-prompt");
+            let (_, system, _) = crate::services::turn_setup::next_folder_frame(None, Some(&root), ConversationMode::Agent, None, &[], None);
+            let shell = crate::infra::shells::for_commands();
+            let described = crate::domain::command_exec::describe_shell(&shell.program, crate::infra::process_runner::probe_shell(&shell).as_ref());
+            let skills = crate::services::skills::enabled_catalog(Some(&root)).unwrap_or_default();
+            let rules = crate::services::project_rules::load(&root);
+            let today = crate::services::llm_chat::today();
+            let sent = prompt::system_messages(&prompt::TurnContext {
+                mode: ConversationMode::Agent,
+                workspace: &root,
+                shell: &described,
+                today: &today,
+                skills: &skills,
+                rules: &rules,
+                worktree_of: None,
+                worktree_base: None,
+                parallel: None,
+                agent_prompt: Default::default(),
+                language: crate::infra::settings_store::load().ok().map(|s| s.llm.reply_language.name(s.ui_language)),
+                mcp_servers: McpTools::default().notes(),
+            });
+            let hash = |messages: &[LlmMessage]| crate::domain::request_marker::fingerprint(messages, &[], &[]).system;
+            assert_eq!(hash(&system), hash(&sent));
         });
-        let hash = |messages: &[LlmMessage]| crate::domain::request_marker::fingerprint(messages, &[], &[]).system;
-        assert_eq!(hash(&system), hash(&sent));
     }
 
     /// CU-3: the trigger decides on the anchored total. An estimate that fits

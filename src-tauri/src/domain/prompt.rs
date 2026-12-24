@@ -244,17 +244,40 @@ pub struct TurnContext<'a> {
     pub mcp_servers: &'a [ServerNote],
 }
 
+/// The lines about the place the chat works in: the path, what a tool's paths
+/// are relative to, and the worktree it may be.
+///
+/// Kept whole in the chat's snapshot (`domain::chat_frozen`) and said again as
+/// a note in the history when the chat moves, so the prompt itself never
+/// follows a move: the prefix a provider has cached stays the same.
+pub fn folder_block(workspace: &Path, worktree_of: Option<&Path>, worktree_base: Option<&str>) -> String {
+    let mut text = format!(
+        "- Open folder: {}\n\
+         - Every path you pass to a tool is relative to that folder.",
+        workspace.display(),
+    );
+    if let Some(main) = worktree_of {
+        let from = worktree_base.map(|base| format!(" (started from {base})")).unwrap_or_default();
+        text.push_str(&format!(
+            "\n- The open folder is a git worktree of {}, on a branch of its own{from}. That folder is the \
+             user's own checkout and may hold work in progress: do not edit files there, run commands \
+             in it, or point git at it. Commits made here land on this worktree's branch.",
+            main.display(),
+        ));
+    }
+    text
+}
+
 /// The varying half: what is true at this moment and nowhere else.
 pub fn context_block(ctx: &TurnContext) -> String {
     let mut text = format!(
         "## Right now\n\n\
          - Today: {}\n\
-         - Open folder: {}\n\
-         - Every path you pass to a tool is relative to that folder.\n\
+         {}\n\
          - Shell for commands: {}\n\
          - Platform: {}",
         ctx.today,
-        ctx.workspace.display(),
+        folder_block(ctx.workspace, ctx.worktree_of, ctx.worktree_base),
         ctx.shell,
         std::env::consts::OS,
     );
@@ -266,15 +289,6 @@ pub fn context_block(ctx: &TurnContext) -> String {
             "\n- grep and sed are the BSD ones: grep has \\b and -E but no -P, and with --include it \
              skips a path that does not exist without a word; sed -i needs '' before the script.",
         );
-    }
-    if let Some(main) = ctx.worktree_of {
-        let from = ctx.worktree_base.map(|base| format!(" (started from {base})")).unwrap_or_default();
-        text.push_str(&format!(
-            "\n- The open folder is a git worktree of {}, on a branch of its own{from}. That folder is the \
-             user's own checkout and may hold work in progress: do not edit files there, run commands \
-             in it, or point git at it. Commits made here land on this worktree's branch.",
-            main.display(),
-        ));
     }
     if let Some(parallel) = ctx.parallel {
         text.push('\n');
@@ -891,6 +905,21 @@ mod tests {
 
         let text = context_block(&TurnContext { worktree_of: Some(&main), worktree_base: Some("main"), ..ctx(&workspace) });
         assert!(text.contains("on a branch of its own (started from main)"), "{text}");
+    }
+
+    /// The place is one block: the prompt composes it, and the note a move
+    /// leaves says the same lines — a second copy of them would drift.
+    #[test]
+    fn the_place_in_the_prompt_is_the_folder_block() {
+        let workspace = PathBuf::from("/tmp/wt");
+        let main = PathBuf::from("/work/project");
+        let block = folder_block(&workspace, Some(&main), Some("main"));
+
+        let text = context_block(&TurnContext { worktree_of: Some(&main), worktree_base: Some("main"), ..ctx(&workspace) });
+        assert!(text.contains(&block), "{text}");
+        assert!(block.contains("- Open folder: /tmp/wt"), "{block}");
+        assert!(block.contains("Every path you pass to a tool is relative to that folder."), "{block}");
+        assert_eq!(folder_block(&workspace, None, None), context_block(&ctx(&workspace)).lines().filter(|l| l.starts_with("- Open folder:") || l.starts_with("- Every path")).collect::<Vec<_>>().join("\n"));
     }
 
     /// A mode's paragraph may only name tools that mode offers: telling a mode

@@ -245,6 +245,12 @@ struct Harness {
     background: Option<Arc<BackgroundHelpers>>,
 }
 
+/// The place a snapshot names: the folder the chat began in. A test that sets
+/// a snapshot by hand names its own root, so the prompt names a real folder.
+fn place_of(root: &std::path::Path) -> crate::domain::chat_frozen::FrozenFolder {
+    crate::domain::chat_frozen::FrozenFolder { workspace: root.display().to_string(), ..Default::default() }
+}
+
 fn harness(label: &str, steps: Vec<Step>) -> Harness {
     let root = temp_dir(label);
     let provider = Scripted::new(steps);
