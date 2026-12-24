@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { branchAt, branchPoints } from "../lib/branch";
 import type { Block } from "../lib/chatTurnReducer";
-import type { LlmMessage } from "../lib/chat";
+import type { LlmMessage } from "../lib/chat/chat";
 
 // Where a branch may start, and what it keeps. The transcript and the model's
 // history are two lists; a branch has to cut both at the same place.

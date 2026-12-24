@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { errorText, t } from "../../../lib/i18n";
-import { slideStep, type PrototypeCanvas } from "../../../lib/prototype";
+import { errorText, t } from "../../../lib/ui/i18n";
+import { slideStep, type PrototypeCanvas } from "../../../lib/pages/artifacts/prototype";
 import { matches } from "../../../lib/shortcuts";
 
 /** The device stays full screen as its sandboxed page changes. */

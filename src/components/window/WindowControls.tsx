@@ -1,6 +1,6 @@
 import { useWindowMaximized } from "../../hooks/window/useWindowMaximized";
-import { closeWindow, minimizeWindow, nativeFrame, toggleMaximizeWindow, windowsFrame } from "../../lib/window";
-import { t } from "../../lib/i18n";
+import { closeWindow, minimizeWindow, nativeFrame, toggleMaximizeWindow, windowsFrame } from "../../lib/window/window";
+import { t } from "../../lib/ui/i18n";
 import "./WindowControls.css";
 
 export function WindowControls({ windows = windowsFrame }: { windows?: boolean }) {

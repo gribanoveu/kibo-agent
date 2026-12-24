@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type ChatGroup, type GroupList, createChatGroup, deleteChatGroup, listChatGroups, renameChatGroup } from "../../lib/savedChats";
+import { type ChatGroup, type GroupList, createChatGroup, deleteChatGroup, listChatGroups, renameChatGroup } from "../../lib/chat/savedChats";
 
 const NONE: ChatGroup[] = [];
 

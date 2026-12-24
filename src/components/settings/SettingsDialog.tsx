@@ -1,9 +1,9 @@
 import type { ComponentProps } from "react";
 import { Modal } from "../ui/Modal";
 import { Settings } from "./Settings";
-import { playSound } from "../../lib/sounds";
-import type { AlertPrefs } from "../../lib/attention";
-import { t } from "../../lib/i18n";
+import { playSound } from "../../lib/ui/sounds";
+import type { AlertPrefs } from "../../lib/window/attention";
+import { t } from "../../lib/ui/i18n";
 
 type SettingsProps = ComponentProps<typeof Settings>;
 

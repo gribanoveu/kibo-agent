@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { setShell, shellChoices, type ShellChoices, type ShellKind } from "../../lib/settings";
-import { errorText } from "../../lib/i18n";
+import { setShell, shellChoices, type ShellChoices, type ShellKind } from "../../lib/settings/settings";
+import { errorText } from "../../lib/ui/i18n";
 
 /** Settings → Agent → Shell: what is installed and which one runs, read when the pane opens. */
 export function useShellChoice() {

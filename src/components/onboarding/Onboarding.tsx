@@ -4,14 +4,14 @@ import { KiboBrand } from "../ui/KiboBrand";
 import { ProviderLogo } from "../settings/providers/ProviderLogo";
 import { useHeldShortcuts } from "../../hooks/ui/useShortcuts";
 import { Field } from "../ui/EntryField";
-import { BUILTIN_PROVIDERS, KNOWN_PROVIDERS, type BuiltinProvider } from "../../lib/builtinProviders";
-import { filterBy } from "../../lib/providerForm";
-import { ONBOARDING_STEPS, extrasFor, isDeepSeek } from "../../lib/onboarding";
+import { BUILTIN_PROVIDERS, KNOWN_PROVIDERS, type BuiltinProvider } from "../../lib/settings/builtinProviders";
+import { filterBy } from "../../lib/settings/providerForm";
+import { ONBOARDING_STEPS, extrasFor, isDeepSeek } from "../../lib/window/onboarding";
 import { matches } from "../../lib/shortcuts";
-import { featureText, type FeatureView } from "../../lib/features";
-import type { ProviderConfig, ProviderKind, UiLanguage } from "../../lib/settings";
+import { featureText, type FeatureView } from "../../lib/pages/catalog/features";
+import type { ProviderConfig, ProviderKind, UiLanguage } from "../../lib/settings/settings";
 import "./Onboarding.css";
-import { errorText, t, useT, type MessageKey } from "../../lib/i18n";
+import { errorText, t, useT, type MessageKey } from "../../lib/ui/i18n";
 
 /** Saving a provider and asking one for its models — what Settings' form is given too. */
 export type ProviderOps = {

@@ -1,6 +1,6 @@
-import { t, type PluralBase } from "../../lib/i18n";
+import { t, type PluralBase } from "../../lib/ui/i18n";
 import { Modal } from "../ui/Modal";
-import type { RewindSkip } from "../../lib/chat";
+import type { RewindSkip } from "../../lib/chat/chat";
 import type { RewindAsk } from "../../hooks/chat/useRewind";
 import "./RewindDialog.css";
 

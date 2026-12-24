@@ -1,4 +1,4 @@
-import { describeIndex, type IndexState } from "../../../lib/indexStatus";
+import { describeIndex, type IndexState } from "../../../lib/workspace/indexStatus";
 import "./IndexBadge.css";
 
 /** The open folder's index in a few words; the detail is in the tooltip. */

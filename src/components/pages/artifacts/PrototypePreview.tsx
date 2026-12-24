@@ -6,10 +6,10 @@ import { PrototypeFrame } from "./PrototypeFrame";
 import { PrototypeCanvas } from "./PrototypeCanvas";
 import { usePrototypeCanvas } from "../../../hooks/pages/artifacts/usePrototypeCanvas";
 import type { PrototypePreview as Preview } from "../../../hooks/pages/artifacts/usePrototypePreview";
-import { pickSavePath } from "../../../lib/dialog";
-import { exportPrototype, pointedOf, revealPrototype } from "../../../lib/prototype";
+import { pickSavePath } from "../../../lib/ui/dialog";
+import { exportPrototype, pointedOf, revealPrototype } from "../../../lib/pages/artifacts/prototype";
 import "./PrototypePreview.css";
-import { errorText, t } from "../../../lib/i18n";
+import { errorText, t } from "../../../lib/ui/i18n";
 
 type Props = {
   preview: Preview;

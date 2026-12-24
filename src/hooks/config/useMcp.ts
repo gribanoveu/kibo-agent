@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { connectMcpServer, mcpConfig, type McpView, onMcpChanged, saveMcpConfig, setMcpServerEnabled, setMcpToolShown } from "../../lib/mcp";
-import { errorText } from "../../lib/i18n";
+import { connectMcpServer, mcpConfig, type McpView, onMcpChanged, saveMcpConfig, setMcpServerEnabled, setMcpToolShown } from "../../lib/config/mcp";
+import { errorText } from "../../lib/ui/i18n";
 
 /**
  * The MCP configuration, with each server's state in `workspace` — every open

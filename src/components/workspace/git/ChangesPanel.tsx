@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { Loader2, Minus, Plus, Sparkles } from "lucide-react";
 import { useStaging } from "../../../hooks/workspace/useStaging";
-import type { ChangedFile, FileTarget } from "../../../lib/git";
+import type { ChangedFile, FileTarget } from "../../../lib/workspace/git";
 import { useGitHistory } from "../../../hooks/workspace/useGitHistory";
 import { HistoryView } from "./HistoryView";
 import { Tabs } from "../../ui/Tabs";
 import "./ChangesPanel.css";
-import { errorText, t, useT } from "../../../lib/i18n";
+import { errorText, t, useT } from "../../../lib/ui/i18n";
 
 type Props = {
   /** On screen: the status is read only while it is. */

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { catalogInstall, catalogList, catalogPreview, catalogRemove, catalogUpdate, catalogUpdatePreview, type CatalogKind, type CatalogSource } from "../../../lib/catalog";
-import { errorText } from "../../../lib/i18n";
+import { catalogInstall, catalogList, catalogPreview, catalogRemove, catalogUpdate, catalogUpdatePreview, type CatalogKind, type CatalogSource } from "../../../lib/pages/catalog/catalog";
+import { errorText } from "../../../lib/ui/i18n";
 
 /** Which entry: its source's address, its kind and id — unique across the page. */
 export type EntryKey = { source: string; kind: CatalogKind; id: string };

@@ -6,8 +6,8 @@ import { ThinkingSlider } from "./ThinkingSlider";
 import { matches } from "../../../lib/shortcuts";
 import { choiceKey, type ModelChoice } from "../../../hooks/settings/useLlmSettings";
 import { useProviderMeter } from "../../../hooks/settings/useProviderMeter";
-import { effortOptions } from "../../../lib/providerForm";
-import { t, useT } from "../../../lib/i18n";
+import { effortOptions } from "../../../lib/settings/providerForm";
+import { t, useT } from "../../../lib/ui/i18n";
 import { ProviderMeterRows } from "../../settings/providers/ProviderMeter";
 import "./ComposerSettings.css";
 

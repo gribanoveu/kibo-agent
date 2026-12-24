@@ -4,7 +4,7 @@ import { changesFrom } from "../lib/rewind";
 import { RewindDialog } from "../components/chat/RewindDialog";
 import { ChatPanel } from "../components/chat/thread/ChatPanel";
 import { emptyTurn, type Block } from "../lib/chatTurnReducer";
-import type { FileRewind } from "../lib/chat";
+import type { FileRewind } from "../lib/chat/chat";
 
 const change = (path: string) => ({ path, before: { kind: "absent" as const }, after: { kind: "stored" as const, hash: path } });
 const tool = (id: string, name: string, over: Partial<Extract<Block, { kind: "tool" }>> = {}): Block => ({

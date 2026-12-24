@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { pickImages } from "../../lib/dialog";
-import { type ImagePart, prepareImage, prepareImageFile } from "../../lib/images";
-import { onFileDrop } from "../../lib/window";
-import { errorText, t, type PluralBase } from "../../lib/i18n";
+import { pickImages } from "../../lib/ui/dialog";
+import { type ImagePart, prepareImage, prepareImageFile } from "../../lib/chat/images";
+import { onFileDrop } from "../../lib/window/window";
+import { errorText, t, type PluralBase } from "../../lib/ui/i18n";
 
 /** Past this many a message takes no more: each is up to a megabyte in the chat file. */
 export const MAX_IMAGES = 10;

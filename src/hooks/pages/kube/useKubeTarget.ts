@@ -7,8 +7,8 @@ import {
   type KubeContexts,
   type KubeNamespaces,
   type KubePin,
-} from "../../../lib/kube";
-import { errorText } from "../../../lib/i18n";
+} from "../../../lib/pages/kube/kube";
+import { errorText } from "../../../lib/ui/i18n";
 
 /**
  * What a chat's pin resolves to — its context and namespace, named — and what

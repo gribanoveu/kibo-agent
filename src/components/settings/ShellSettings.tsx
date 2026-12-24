@@ -1,6 +1,6 @@
-import { t } from "../../lib/i18n";
+import { t } from "../../lib/ui/i18n";
 import { useShellChoice } from "../../hooks/settings/useShellChoice";
-import type { ShellKind } from "../../lib/settings";
+import type { ShellKind } from "../../lib/settings/settings";
 import "../ui/Segmented.css";
 
 const LABELS: Record<ShellKind, string> = {

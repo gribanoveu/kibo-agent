@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { setViewerTextScale, viewerTextScale } from "../../lib/window";
+import { setViewerTextScale, viewerTextScale } from "../../lib/window/window";
 
 /** The Markdown viewer's text size, as a factor on the type scale (`.chat-text`, src/styles/tokens.css). */
 export const TEXT_SCALE = { min: 0.7, max: 2, step: 0.1, usual: 1.1 } as const;

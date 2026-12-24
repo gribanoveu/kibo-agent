@@ -1,9 +1,9 @@
 import { ChevronDown, ChevronRight, File, MessageSquarePlus, Plus, Trash2 } from "lucide-react";
 import type { PrototypePreview as Preview } from "../../../hooks/pages/artifacts/usePrototypePreview";
-import { pickImages } from "../../../lib/dialog";
-import { assetUrl, sizeLabel, type Asset } from "../../../lib/prototype";
+import { pickImages } from "../../../lib/ui/dialog";
+import { assetUrl, sizeLabel, type Asset } from "../../../lib/pages/artifacts/prototype";
 import "./PrototypeAssets.css";
-import { errorText, t } from "../../../lib/i18n";
+import { errorText, t } from "../../../lib/ui/i18n";
 
 type Props = {
   preview: Preview;

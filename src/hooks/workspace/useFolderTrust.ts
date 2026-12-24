@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { folderTrust, type FolderTrust, setFolderTrust } from "../../lib/skills";
-import { errorText } from "../../lib/i18n";
+import { folderTrust, type FolderTrust, setFolderTrust } from "../../lib/config/skills";
+import { errorText } from "../../lib/ui/i18n";
 
 /**
  * Whether the open folder is trusted with its own skills and `/` commands,

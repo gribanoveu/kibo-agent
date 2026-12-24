@@ -1,8 +1,8 @@
 import { BookText } from "lucide-react";
 import { Markdown } from "../ui/Markdown";
 import { PageSheet } from "../ui/Page";
-import type { RuleListItem } from "../../lib/skills";
-import { t } from "../../lib/i18n";
+import type { RuleListItem } from "../../lib/config/skills";
+import { t } from "../../lib/ui/i18n";
 import "./RuleSheet.css";
 
 type Props = {

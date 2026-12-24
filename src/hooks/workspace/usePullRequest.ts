@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { gitBranches, onGitChanged, type BranchRef } from "../../lib/git";
+import { gitBranches, onGitChanged, type BranchRef } from "../../lib/workspace/git";
 import {
   codeHostDetect,
   codeHostFetchCert,
@@ -16,8 +16,8 @@ import {
   pullRequestWatch,
   type CodeHostServer,
   type PrStrip,
-} from "../../lib/pullRequests";
-import { errorText } from "../../lib/i18n";
+} from "../../lib/workspace/pullRequests";
+import { errorText } from "../../lib/ui/i18n";
 
 /**
  * The pull request of the open folder (docs/62-bitbucket-prs.md), read once in

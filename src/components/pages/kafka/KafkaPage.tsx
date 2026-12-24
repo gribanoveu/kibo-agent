@@ -9,8 +9,8 @@ import { Switch } from "../../ui/Switch";
 import { Dropdown } from "../../ui/Dropdown";
 import { useKafka } from "../../../hooks/pages/kafka/useKafka";
 import { COUNTS, LIVE_PARTITIONS, useKafkaTopic } from "../../../hooks/pages/kafka/useKafkaTopic";
-import { valueText, TOPIC_PAGE, type Connection, type ConnectionView, type MessageView, type ProduceSpec, type SaslMechanism, type TopicView } from "../../../lib/kafka";
-import { useT, type MessageKey, type PluralBase } from "../../../lib/i18n";
+import { valueText, TOPIC_PAGE, type Connection, type ConnectionView, type MessageView, type ProduceSpec, type SaslMechanism, type TopicView } from "../../../lib/pages/kafka/kafka";
+import { useT, type MessageKey, type PluralBase } from "../../../lib/ui/i18n";
 
 /** A time short enough for the list's column: day and month, hour to the second. */
 const stamp = (at: number) =>

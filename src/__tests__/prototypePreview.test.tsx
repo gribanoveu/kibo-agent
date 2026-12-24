@@ -51,7 +51,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { canvasDiscussions, canvasPoint, prototypeCanvas, savePrototypeLayout, assetsNote, edits, pageUrl, pointedOf, pointNote, presentedOf, restoreNote, sizeLabel, versionsOf } = await import("../lib/prototype");
+const { canvasDiscussions, canvasPoint, prototypeCanvas, savePrototypeLayout, assetsNote, edits, pageUrl, pointedOf, pointNote, presentedOf, restoreNote, sizeLabel, versionsOf } = await import("../lib/pages/artifacts/prototype");
 const { usePrototypePreview } = await import("../hooks/pages/artifacts/usePrototypePreview");
 const { PrototypePreview } = await import("../components/pages/artifacts/PrototypePreview");
 const { Transcript } = await import("../components/chat/thread/ChatPanel");

@@ -1,9 +1,9 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { Block } from "../lib/chatTurnReducer";
-import type { ContextUsage } from "../lib/chat";
-import type { AgentPrompt } from "../lib/settings";
-import { isUiError, rawError } from "../lib/i18n";
+import type { ContextUsage } from "../lib/chat/chat";
+import type { AgentPrompt } from "../lib/settings/settings";
+import { isUiError, rawError } from "../lib/ui/i18n";
 
 // When a conversation is written down, and with what. The interesting part is
 // not the call itself but its timing: a turn that ended is history, a turn

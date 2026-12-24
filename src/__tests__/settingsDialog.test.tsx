@@ -1,10 +1,10 @@
 import { describe, expect, test, mock } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { DEFAULT_ALERTS, type AlertPrefs } from "../lib/attention";
+import { DEFAULT_ALERTS, type AlertPrefs } from "../lib/window/attention";
 import { SettingsDialog } from "../components/settings/SettingsDialog";
 
 const played: string[] = [];
-mock.module("../lib/sounds", () => ({
+mock.module("../lib/ui/sounds", () => ({
   playSound: async (sound: string) => {
     played.push(sound);
   },

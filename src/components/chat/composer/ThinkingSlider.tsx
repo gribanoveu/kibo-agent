@@ -1,7 +1,7 @@
 import { useRef, type CSSProperties } from "react";
 import { Brain } from "lucide-react";
-import { EFFORTS } from "../../../lib/providerForm";
-import { t } from "../../../lib/i18n";
+import { EFFORTS } from "../../../lib/settings/providerForm";
+import { t } from "../../../lib/ui/i18n";
 import { ThinkingField } from "./ThinkingField";
 import "./ThinkingSlider.css";
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { isAsideTab, type AsideTab } from "../../types";
-import { ideDocks, isSavedDocks, openPane, togglePane, type Docks } from "../../lib/docks";
-import { nativeFrame, windowsFrame } from "../../lib/window";
+import { ideDocks, isSavedDocks, openPane, togglePane, type Docks } from "../../lib/window/docks";
+import { nativeFrame, windowsFrame } from "../../lib/window/window";
 import { useMediaQuery } from "../ui/useMediaQuery";
 import { roomFor } from "./usePanelSizes";
 import { useShortcuts } from "../ui/useShortcuts";
@@ -22,7 +22,7 @@ const isBottomTab = (value: unknown): value is AsideTab | null => value === null
  * How the window is laid out: the sidebar, the column of panes right of the
  * chat, the terminal under the message box, and the IDE layout's swap. What
  * fits a narrow window is derived, not stored — wider again, everything comes
- * back as it was left. Where each pane goes is `lib/docks.ts`'s rule; this
+ * back as it was left. Where each pane goes is `lib/window/docks.ts`'s rule; this
  * holds the answer and the room the window has for it.
  */
 export function useDocks({

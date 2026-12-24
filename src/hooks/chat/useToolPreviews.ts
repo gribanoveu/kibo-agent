@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import type { PendingToolCall, ToolPreview } from "../../lib/chat";
-import { errorText } from "../../lib/i18n";
+import type { PendingToolCall, ToolPreview } from "../../lib/chat/chat";
+import { errorText } from "../../lib/ui/i18n";
 
 /**
  * What each of a paused round's calls would do, asked of the backend once per

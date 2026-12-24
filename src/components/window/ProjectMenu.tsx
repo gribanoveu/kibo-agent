@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
-import { t } from "../../lib/i18n";
+import { t } from "../../lib/ui/i18n";
 import { ChatMenu } from "../chat/ChatMenu";
 
 type Props = {

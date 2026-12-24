@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Copy, SquareKanban, Trash2, X } from "lucide-react";
 import { PageSheet } from "../../ui/Page";
-import { t, useT, type MessageKey, locale } from "../../../lib/i18n";
+import { t, useT, type MessageKey, locale } from "../../../lib/ui/i18n";
 import { Dropdown } from "../../ui/Dropdown";
 import { ChatMenu } from "../../chat/ChatMenu";
 import { Markdown } from "../../ui/Markdown";
@@ -10,7 +10,7 @@ import { DictateButton } from "../../chat/composer/DictateButton";
 import { DictationLine } from "../../chat/composer/VoiceWave";
 import { ErrorNote } from "../../ui/ErrorNote";
 import { useDictation } from "../../../hooks/chat/useDictation";
-import { dueState, localDay, type BoardChange, type Card, type Comment, type OpenColumn } from "../../../lib/board";
+import { dueState, localDay, type BoardChange, type Card, type Comment, type OpenColumn } from "../../../lib/pages/board/board";
 import { matches } from "../../../lib/shortcuts";
 import "./BoardCardSheet.css";
 

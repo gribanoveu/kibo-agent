@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { currentBranch, worktreeOf } from "../../lib/chat";
-import { onGitChanged } from "../../lib/git";
+import { currentBranch, worktreeOf } from "../../lib/chat/chat";
+import { onGitChanged } from "../../lib/workspace/git";
 
 /**
  * The branch checked out in the open folder, for the chat header. Read again

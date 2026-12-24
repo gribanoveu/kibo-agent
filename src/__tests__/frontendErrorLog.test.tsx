@@ -22,7 +22,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { errorEntry, rejectionEntry, reportFrontendError, watchFrontendErrors } = await import("../lib/frontendLog");
+const { errorEntry, rejectionEntry, reportFrontendError, watchFrontendErrors } = await import("../lib/window/frontendLog");
 const { ErrorBoundary } = await import("../components/ui/ErrorBoundary");
 
 /** What the log was sent: one entry per call of the backend's command. */

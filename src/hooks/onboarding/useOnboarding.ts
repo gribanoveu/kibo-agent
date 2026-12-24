@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { errorText } from "../../lib/i18n";
-import { shouldOnboard } from "../../lib/onboarding";
-import { setOnboarding, type LlmSettings, type OnboardingStatus } from "../../lib/settings";
+import { errorText } from "../../lib/ui/i18n";
+import { shouldOnboard } from "../../lib/window/onboarding";
+import { setOnboarding, type LlmSettings, type OnboardingStatus } from "../../lib/settings/settings";
 
 export function useOnboarding(settings: LlmSettings | null, notify: (message: string) => void) {
   const [open, setOpen] = useState(false);

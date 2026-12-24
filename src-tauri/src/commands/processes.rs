@@ -136,7 +136,7 @@ mod tests {
         Arc::new(Wake::new(Arc::new(Idle)).expect("the thread starts"))
     }
 
-    /// `src/lib/chat.ts` listens on this name.
+    /// `src/lib/chat/chat.ts` listens on this name.
     #[test]
     fn the_channel_name_is_pinned() {
         assert_eq!(PROCESS_EVENT, "processes:changed");

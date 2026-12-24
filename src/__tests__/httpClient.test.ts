@@ -55,7 +55,7 @@ import {
   type Item,
   type Environment,
   type HttpRequest,
-} from "../lib/httpClient";
+} from "../lib/pages/http/httpClient";
 
 const env: Environment = {
   id: "t",

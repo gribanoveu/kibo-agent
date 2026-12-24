@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type CommandFile, commandFilesList } from "../../lib/skills";
+import { type CommandFile, commandFilesList } from "../../lib/config/skills";
 
 /**
  * The commands the user wrote in `.kibo/commands`, read when another folder

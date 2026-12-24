@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { clearHttpCookies, deleteHttpCookie, listHttpCookies, type HttpCookie } from "../../../lib/httpCommands";
+import { clearHttpCookies, deleteHttpCookie, listHttpCookies, type HttpCookie } from "../../../lib/pages/http/httpCommands";
 
 /** The API page's cookie jar, read when its sheet opens: a send already going ends unseen until the next time. */
 export function useHttpCookies() {

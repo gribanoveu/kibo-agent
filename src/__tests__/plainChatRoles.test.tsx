@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { t } from "../lib/i18n";
+import { t } from "../lib/ui/i18n";
 
 // Who the model is in Chat mode: small chips under the empty card, each its
 // own press. One role per chat — what was said was said to it — so once the

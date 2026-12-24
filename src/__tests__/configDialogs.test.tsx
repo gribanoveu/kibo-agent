@@ -3,8 +3,8 @@ import { act, fireEvent, render, renderHook, screen } from "@testing-library/rea
 import { useConfigDialogs } from "../hooks/config/useConfigDialogs";
 import { McpConfigDialog } from "../components/config/McpConfigDialog";
 import { HooksConfigDialog } from "../components/config/HooksConfigDialog";
-import type { McpView } from "../lib/mcp";
-import type { HooksView } from "../lib/agentHooks";
+import type { McpView } from "../lib/config/mcp";
+import type { HooksView } from "../lib/config/agentHooks";
 
 const mcpView: McpView = { path: "/home/u/.kibo/mcp.json", text: '{"mcpServers":{}}', servers: [] };
 const hooksView: HooksView = { path: "/home/u/.kibo/hooks.json", text: "", hooks: [] };

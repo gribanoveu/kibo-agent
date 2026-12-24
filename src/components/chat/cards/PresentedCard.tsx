@@ -1,6 +1,6 @@
-import { t } from "../../../lib/i18n";
+import { t } from "../../../lib/ui/i18n";
 import { AppWindow, RotateCcw } from "lucide-react";
-import type { Presented } from "../../../lib/prototype";
+import type { Presented } from "../../../lib/pages/artifacts/prototype";
 import "./PresentedCard.css";
 
 type Props = {

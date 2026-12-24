@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { setUiLanguage, uiLanguage, type UiLanguage } from "../../lib/settings";
-import { applyLanguage, errorText } from "../../lib/i18n";
+import { setUiLanguage, uiLanguage, type UiLanguage } from "../../lib/settings/settings";
+import { applyLanguage, errorText } from "../../lib/ui/i18n";
 
 /**
  * The language the app writes its own texts in, as saved, and saving a new

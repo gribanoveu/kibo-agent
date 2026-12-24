@@ -7,10 +7,10 @@ import { ContextMeter } from "./ContextMeter";
 import { Transcript } from "./thread/ChatPanel";
 import { KiboBrand } from "../ui/KiboBrand";
 import { matches } from "../../lib/shortcuts";
-import { greetingsAt, pickSuggestions } from "../../lib/chatSuggestions";
-import type { ChatRoleId } from "../../lib/plainChat";
-import { boxTakesPictures } from "../../lib/images";
-import type { Pointed } from "../../lib/prototype";
+import { greetingsAt, pickSuggestions } from "../../lib/chat/chatSuggestions";
+import type { ChatRoleId } from "../../lib/chat/plainChat";
+import { boxTakesPictures } from "../../lib/chat/images";
+import type { Pointed } from "../../lib/pages/artifacts/prototype";
 import { useAttachments } from "../../hooks/chat/useAttachments";
 import { ImageThumbs } from "./cards/ImageThumbs";
 import { LayoutCorrectionHint } from "./composer/LayoutCorrectionHint";
@@ -26,8 +26,8 @@ import { useDictation } from "../../hooks/chat/useDictation";
 import { useLayoutCorrection } from "../../hooks/chat/useLayoutCorrection";
 import type { KubeconfigsState } from "../../hooks/pages/kube/useKubeconfigs";
 import "./PlainChat.css";
-import { t, useT } from "../../lib/i18n";
-import { roleDescription, roleName } from "../../lib/chatRoleText";
+import { t, useT } from "../../lib/ui/i18n";
+import { roleDescription, roleName } from "../../lib/chat/chatRoleText";
 
 
 /** Each role's sign, on its chip under the message box. */

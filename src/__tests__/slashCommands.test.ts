@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { builtInCommands, commandFor, expandTemplate, fileCommands, mcpPromptCommands, parseCommand, pendingHint, type SlashCommand, suggestCommands } from "../lib/slashCommands";
-import type { CommandFile } from "../lib/skills";
+import { builtInCommands, commandFor, expandTemplate, fileCommands, mcpPromptCommands, parseCommand, pendingHint, type SlashCommand, suggestCommands } from "../lib/chat/slashCommands";
+import type { CommandFile } from "../lib/config/skills";
 
 const command = (name: string): SlashCommand => ({ name, hint: "", run: () => {} });
 const commands = [command("compact"), command("fork")];
@@ -163,7 +163,7 @@ describe("a command file", () => {
 });
 
 // Read as Vite's `?raw` does, through Bun's own loader.
-const initPrompt = (await import("../prompts/init.md", { with: { type: "text" } })).default as string;
+const initPrompt = (await import("../assets/prompts/init.md", { with: { type: "text" } })).default as string;
 
 describe("the /init prompt", () => {
   /// It is sent as it is: frontmatter would reach the model as text, and a
@@ -179,8 +179,8 @@ describe("a command's prompt and the reply language", () => {
   // The prompt is the app's words; what the user typed — the one thing in
   // their language — is not what the model gets, so the prompt says it.
   test("ends by naming the chosen language, and auto names the window's own", async () => {
-    const { withLanguageReminder } = await import("../lib/settings");
-    const { applyLanguage } = await import("../lib/i18n");
+    const { withLanguageReminder } = await import("../lib/settings/settings");
+    const { applyLanguage } = await import("../lib/ui/i18n");
     expect(withLanguageReminder("Write AGENTS.md.", "russian")).toBe("Write AGENTS.md.\n\n[Reply in Russian.]");
     expect(withLanguageReminder("Write AGENTS.md.", "english")).toBe("Write AGENTS.md.\n\n[Reply in English.]");
     // Never nothing: left to guess, the model answered in the wrong language.

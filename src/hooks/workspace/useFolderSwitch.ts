@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
-import { processesList, type ProcessView } from "../../lib/processes";
-import { terminalList, type TerminalInfo } from "../../lib/terminal";
+import { processesList, type ProcessView } from "../../lib/agents/processes";
+import { terminalList, type TerminalInfo } from "../../lib/agents/terminal";
 import type { ChatActivity } from "../../types";
 
 /** What stands between the user and another folder. */

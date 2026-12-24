@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
-import { dropOpen, writtenChecklist, writtenPlan } from "../../lib/plan";
+import { dropOpen, writtenChecklist, writtenPlan } from "../../lib/chat/plan";
 import { branchAt, branchPoints } from "../../lib/branch";
 import { changesFrom, rewoundNotice } from "../../lib/rewind";
 import {
@@ -25,13 +25,13 @@ import {
   type ToolCallDecision,
   type TurnEvent,
   type TurnFailure,
-} from "../../lib/chat";
-import type { ImagePart } from "../../lib/images";
-import type { AgentPrompt } from "../../lib/settings";
+} from "../../lib/chat/chat";
+import type { ImagePart } from "../../lib/chat/images";
+import type { AgentPrompt } from "../../lib/settings/settings";
 import type { WokenNotice } from "../../lib/chatTurnReducer";
-import { answerMcpQuestion, type McpAnswer } from "../../lib/mcp";
+import { answerMcpQuestion, type McpAnswer } from "../../lib/config/mcp";
 import { useChatTokens, useSubagentTokens } from "./useChatTokens";
-import { generateChatTitle, journalBlocks, loadChat, logNextPrompt, nextPromptSent, saveChat, setChatModel, type ChatModel, type ChatRecord, type PausedCard } from "../../lib/savedChats";
+import { generateChatTitle, journalBlocks, loadChat, logNextPrompt, nextPromptSent, saveChat, setChatModel, type ChatModel, type ChatRecord, type PausedCard } from "../../lib/chat/savedChats";
 import { modelIdentity, type ModelChoice } from "../settings/useLlmSettings";
 import {
   acceptEvent,
@@ -48,7 +48,7 @@ import {
   type TurnState,
 } from "../../lib/chatTurnReducer";
 import type { ChatActivity } from "../../types";
-import { errorText, isUiError } from "../../lib/i18n";
+import { errorText, isUiError } from "../../lib/ui/i18n";
 
 // Every open conversation has its own session. The active one is drawn; the
 // others keep their subscriptions, histories and queues, and save themselves.

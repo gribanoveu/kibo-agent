@@ -12,11 +12,11 @@ import { CodeHostServers } from "../../workspace/git/CodeHostServers";
 import { Page, PageEmpty, PageSheet } from "../../ui/Page";
 import { PAGES, type PageContext, type PageDef } from "../../pages";
 import { sameEntry, useCatalog, useCatalogPreview, useCatalogUpdatePreview, type EntryKey } from "../../../hooks/pages/catalog/useCatalog";
-import { t, useT, type MessageKey, type PluralBase } from "../../../lib/i18n";
+import { t, useT, type MessageKey, type PluralBase } from "../../../lib/ui/i18n";
 import { useFeatures } from "../../../hooks/pages/catalog/useFeatures";
 import { Switch } from "../../ui/Switch";
-import { featureText, type FeatureView } from "../../../lib/features";
-import type { CatalogEntry, CatalogKind, CatalogSource } from "../../../lib/catalog";
+import { featureText, type FeatureView } from "../../../lib/pages/catalog/features";
+import type { CatalogEntry, CatalogKind, CatalogSource } from "../../../lib/pages/catalog/catalog";
 import "./CatalogPage.css";
 
 // In the order the page lists them.

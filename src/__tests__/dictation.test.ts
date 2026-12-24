@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { dictationStep, holdKey, HOLD_MS, insertPhrase, micButton, NOT_DICTATING, WAVE_BARS, type DictationAction, type DictationView } from "../lib/dictation";
+import { dictationStep, holdKey, HOLD_MS, insertPhrase, micButton, NOT_DICTATING, WAVE_BARS, type DictationAction, type DictationView } from "../lib/chat/dictation";
 import { comboKeys, matches, released, shortcutText, SHORTCUTS } from "../lib/shortcuts";
 
 const after = (actions: DictationAction[], from: DictationView = NOT_DICTATING) => actions.reduce(dictationStep, from);

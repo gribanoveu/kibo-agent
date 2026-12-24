@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { errorText } from "../../../lib/i18n";
-import { streamPodLog, type KubePin, type KubePodLogs, type LogBatch } from "../../../lib/kube";
+import { errorText } from "../../../lib/ui/i18n";
+import { streamPodLog, type KubePin, type KubePodLogs, type LogBatch } from "../../../lib/pages/kube/kube";
 
 const encoder = new TextEncoder();
 const empty: LogBatch = { lines: [], bytes: 0, count: 0 };

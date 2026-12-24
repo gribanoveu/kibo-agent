@@ -6,10 +6,10 @@ import { Archive, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronU
 import { Page } from "../../ui/Page";
 import { BoardCardSheet } from "./BoardCardSheet";
 import { useBoard } from "../../../hooks/pages/board/useBoard";
-import { t, useT, type MessageKey, type PluralBase, locale } from "../../../lib/i18n";
+import { t, useT, type MessageKey, type PluralBase, locale } from "../../../lib/ui/i18n";
 import { InfoTip } from "../../ui/InfoTip";
 import { useFeatures } from "../../../hooks/pages/catalog/useFeatures";
-import { DONE_KEEP, dropChange, dueState, filterOrder, hasAnyTag, localDay, orderOf, tagsOf, type BoardChange, type Card, type Column, type OpenColumn, type Order } from "../../../lib/board";
+import { DONE_KEEP, dropChange, dueState, filterOrder, hasAnyTag, localDay, orderOf, tagsOf, type BoardChange, type Card, type Column, type OpenColumn, type Order } from "../../../lib/pages/board/board";
 import { matches, SHORTCUTS, type ShortcutId } from "../../../lib/shortcuts";
 import "./BoardPage.css";
 

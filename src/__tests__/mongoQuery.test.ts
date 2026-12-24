@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { apply, erased, knownFields, suggest, typed } from "../lib/mongoQuery";
-import type { MongoDocument } from "../lib/mongo";
+import { apply, erased, knownFields, suggest, typed } from "../lib/pages/mongo/mongoQuery";
+import type { MongoDocument } from "../lib/pages/mongo/mongo";
 
 const value = (text: string, bson: string) => ({ kind: "value" as const, text, bson });
 const FIELDS = [

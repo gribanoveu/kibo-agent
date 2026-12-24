@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { BookOpen, ChevronRight, FolderOpen, History, Server, ShieldAlert, Trash2 } from "lucide-react";
-import { pickFile } from "../../../lib/dialog";
+import { pickFile } from "../../../lib/ui/dialog";
 import type { KubeconfigsState } from "../../../hooks/pages/kube/useKubeconfigs";
 import { useKubeChanges } from "../../../hooks/pages/kube/useKubeChanges";
 import { useKubeRunbooks } from "../../../hooks/pages/kube/useKubeRunbooks";
 import { Markdown } from "../../ui/Markdown";
 import { Tabs, type TabItem } from "../../ui/Tabs";
-import { t, locale } from "../../../lib/i18n";
+import { t, locale } from "../../../lib/ui/i18n";
 import "./KubeSettings.css";
 
 type View = "clusters" | "runbooks" | "changes";

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { errorText } from "../../lib/i18n";
+import { errorText } from "../../lib/ui/i18n";
 
 /**
  * A list the backend owns, read while `on`: when it starts, and again each

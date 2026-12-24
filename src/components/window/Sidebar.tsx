@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { appVersion, openExternal } from "../../lib/window";
+import { appVersion, openExternal } from "../../lib/window/window";
 import {
   AppWindow,
   Archive,
@@ -42,10 +42,10 @@ import { Modal } from "../ui/Modal";
 import { useShortcuts } from "../../hooks/ui/useShortcuts";
 import { isBoolean, useStoredState } from "../../hooks/ui/useStoredState";
 import { comboKeys, matches, SHORTCUTS, type ShortcutId } from "../../lib/shortcuts";
-import { errorText, language, t, useT, type MessageKey } from "../../lib/i18n";
-import type { ChatGroup, ChatSummary } from "../../lib/savedChats";
-import type { AvailableUpdate, UpdateState } from "../../lib/updates";
-import { announcementFor, announcementLines, progressFraction, sizeLabel } from "../../lib/updateView";
+import { errorText, language, t, useT, type MessageKey } from "../../lib/ui/i18n";
+import type { ChatGroup, ChatSummary } from "../../lib/chat/savedChats";
+import type { AvailableUpdate, UpdateState } from "../../lib/window/updates";
+import { announcementFor, announcementLines, progressFraction, sizeLabel } from "../../lib/window/updateView";
 import { APP_MODES, type AppMode, type ChatActivity } from "../../types";
 import type { Scheme } from "../../hooks/settings/useTheme";
 import "./Sidebar.css";

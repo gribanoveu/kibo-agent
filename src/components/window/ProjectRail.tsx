@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
 import { FolderPlus, Plus } from "lucide-react";
 import { ProjectMenu } from "./ProjectMenu";
-import { t } from "../../lib/i18n";
-import type { ChatSummary } from "../../lib/savedChats";
+import { t } from "../../lib/ui/i18n";
+import type { ChatSummary } from "../../lib/chat/savedChats";
 import type { ChatActivity } from "../../types";
 import "./ProjectRail.css";
 

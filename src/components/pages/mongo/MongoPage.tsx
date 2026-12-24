@@ -1,4 +1,4 @@
-import { errorText, t, type PluralBase } from "../../../lib/i18n";
+import { errorText, t, type PluralBase } from "../../../lib/ui/i18n";
 import { InfoTip } from "../../ui/InfoTip";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Copy, CopyPlus, Database, Eye, History, Lightbulb, Loader2, Minus, MoreHorizontal, Pencil, Play, Plus, RefreshCw, Search, Table, Trash2, X } from "lucide-react";
@@ -11,9 +11,9 @@ import { Tabs } from "../../ui/Tabs";
 import { useCopied } from "../../../hooks/ui/useCopied";
 import { useMongoAggregation, useMongoConnections, useMongoDocuments, useMongoForest, useMongoIndexes, type ConnectionTree } from "../../../hooks/pages/mongo/useMongo";
 import { useStoredState } from "../../../hooks/ui/useStoredState";
-import { sizeLabel } from "../../../lib/prototype";
-import { forgetHistory, historyKey, isHistory, mongoConnectionString, newDocument, newObjectId, pageRange, ranAgo, remember, withoutId, type QueryRan, type QueryRun, type FindRequest, type IndexView, type MongoConnection, type FieldChange, type MongoDocument, type MongoTarget, type Shown } from "../../../lib/mongo";
-import { apply, erased, EXAMPLES, knownFields, suggest, typed, type Edit as TextEdit, type KnownField, type QueryKind, type Suggestion } from "../../../lib/mongoQuery";
+import { sizeLabel } from "../../../lib/pages/artifacts/prototype";
+import { forgetHistory, historyKey, isHistory, mongoConnectionString, newDocument, newObjectId, pageRange, ranAgo, remember, withoutId, type QueryRan, type QueryRun, type FindRequest, type IndexView, type MongoConnection, type FieldChange, type MongoDocument, type MongoTarget, type Shown } from "../../../lib/pages/mongo/mongo";
+import { apply, erased, EXAMPLES, knownFields, suggest, typed, type Edit as TextEdit, type KnownField, type QueryKind, type Suggestion } from "../../../lib/pages/mongo/mongoQuery";
 import { matches } from "../../../lib/shortcuts";
 import type { PageContext } from "../../pages";
 import "./MongoPage.css";

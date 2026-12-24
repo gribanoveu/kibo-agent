@@ -48,12 +48,12 @@ import {
 import { ChatEmptyState } from "./ChatEmptyState";
 import { KiboPuff } from "./KiboPuff";
 import { FindingCard, ReviewReport } from "../cards/ReviewCard";
-import { findingOf, reviewOf } from "../../../lib/finding";
-import { offerOf, offersOf, type Offer } from "../../../lib/offer";
+import { findingOf, reviewOf } from "../../../lib/chat/finding";
+import { offerOf, offersOf, type Offer } from "../../../lib/chat/offer";
 import { OfferCards } from "../cards/OfferCards";
-import { presentedOf } from "../../../lib/prototype";
+import { presentedOf } from "../../../lib/pages/artifacts/prototype";
 import { PresentedCard, RestoredCard } from "../cards/PresentedCard";
-import { hasOpen } from "../../../lib/plan";
+import { hasOpen } from "../../../lib/chat/plan";
 import { ChatMenu, type ChatMenuItem } from "../ChatMenu";
 import { DiffView } from "../../workspace/git/DiffView";
 import { PANES } from "../../panes";
@@ -63,22 +63,22 @@ import { CopyAction } from "../../ui/CopyAction";
 import { ImageThumbs } from "../cards/ImageThumbs";
 import { McpQuestionCard } from "../cards/McpQuestionCard";
 import { Markdown } from "../../ui/Markdown";
-import { describeActive, describeHelperStep, describeRun, describeTool, diffStatOf, type AgentFocus } from "../../../lib/describeTool";
-import { highlight, splitLines, type Token } from "../../../lib/highlight";
-import { type AgentInfo, type AgentTokens, agentSpeed, tokensLive, tokensSpent } from "../../../lib/agents";
+import { describeActive, describeHelperStep, describeRun, describeTool, diffStatOf, type AgentFocus } from "../../../lib/chat/describeTool";
+import { highlight, splitLines, type Token } from "../../../lib/ui/highlight";
+import { type AgentInfo, type AgentTokens, agentSpeed, tokensLive, tokensSpent } from "../../../lib/agents/agents";
 import { compactTokens } from "../../../lib/usage";
 import { useAgents } from "../../../hooks/agents/useAgents";
 import { FollowThread } from "./FollowThread";
 import { useSteadyValue } from "../../../hooks/ui/useSteadyValue";
 import { liveSpeed, type Block, type TurnState, type WaitEndedView } from "../../../lib/chatTurnReducer";
-import type { ImagePart } from "../../../lib/images";
-import { type FileDiffStats, type PendingToolCall, previewCalls, type Task, type ToolCallDecision, type ToolPreview } from "../../../lib/chat";
-import type { McpAnswer } from "../../../lib/mcp";
-import { type ProcessInfo, processStatus } from "../../../lib/processes";
+import type { ImagePart } from "../../../lib/chat/images";
+import { type FileDiffStats, type PendingToolCall, previewCalls, type Task, type ToolCallDecision, type ToolPreview } from "../../../lib/chat/chat";
+import type { McpAnswer } from "../../../lib/config/mcp";
+import { type ProcessInfo, processStatus } from "../../../lib/agents/processes";
 import { dragOrMaximize } from "../../window/Titlebar";
 import "./ChatPanel.css";
 import { useToolPreviews } from "../../../hooks/chat/useToolPreviews";
-import { t, useT, type MessageKey } from "../../../lib/i18n";
+import { t, useT, type MessageKey } from "../../../lib/ui/i18n";
 
 const TOOL_ICON: Record<string, typeof FileText> = {
   Read: FileText,

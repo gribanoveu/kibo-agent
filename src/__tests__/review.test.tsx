@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { acceptEvent, appendUserMessage, emptyTurn, type Block } from "../lib/chatTurnReducer";
-import { findingOf, reviewOf, type Finding } from "../lib/finding";
+import { findingOf, reviewOf, type Finding } from "../lib/chat/finding";
 import { FindingCard, ReviewReport } from "../components/chat/cards/ReviewCard";
 import { Transcript } from "../components/chat/thread/ChatPanel";
 

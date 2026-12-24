@@ -4,8 +4,8 @@ import { Background, MarkerType, Position, type Edge, MiniMap, Panel, ReactFlow,
 import { ArrowLeft, Download, ChevronLeft, ChevronRight, Play, X, BatteryFull, GripHorizontal, MessagesSquare, Minus, Plus, Scan, Signal, Wifi, Wrench } from "lucide-react";
 import type { usePrototypeCanvas } from "../../../hooks/pages/artifacts/usePrototypeCanvas";
 import type { PrototypePreview } from "../../../hooks/pages/artifacts/usePrototypePreview";
-import { pageUrl, type PrototypeCanvas as Canvas } from "../../../lib/prototype";
-import { t } from "../../../lib/i18n";
+import { pageUrl, type PrototypeCanvas as Canvas } from "../../../lib/pages/artifacts/prototype";
+import { t } from "../../../lib/ui/i18n";
 import { matches } from "../../../lib/shortcuts";
 import { PrototypeFrame } from "./PrototypeFrame";
 import "@xyflow/react/dist/base.css";

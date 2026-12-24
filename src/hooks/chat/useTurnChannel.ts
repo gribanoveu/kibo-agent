@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
-import { onTurnEvent } from "../../lib/chat";
+import { onTurnEvent } from "../../lib/chat/chat";
 import { acceptEvent, compactionEnded, compactionStarted, type TurnState } from "../../lib/chatTurnReducer";
 
 /**

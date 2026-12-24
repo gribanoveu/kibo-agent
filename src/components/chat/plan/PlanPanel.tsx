@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { ChevronRight, Circle, CircleCheck, CircleDot, CircleX, Pencil } from "lucide-react";
-import type { Task } from "../../../lib/chat";
+import type { Task } from "../../../lib/chat/chat";
 import { Markdown } from "../../ui/Markdown";
 import "./PlanPanel.css";
-import { t, useT, type MessageKey } from "../../../lib/i18n";
+import { t, useT, type MessageKey } from "../../../lib/ui/i18n";
 import { matches } from "../../../lib/shortcuts";
 
 type Props = {

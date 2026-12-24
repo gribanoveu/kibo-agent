@@ -8,9 +8,9 @@ import {
   type RecentFolder,
   recentWorkspaces,
   restoreWorkspaces,
-} from "../../lib/chat";
-import { pickFolder } from "../../lib/dialog";
-import { errorText } from "../../lib/i18n";
+} from "../../lib/chat/chat";
+import { pickFolder } from "../../lib/ui/dialog";
+import { errorText } from "../../lib/ui/i18n";
 
 /**
  * Where the sidebar's sections stay put: a folder keeps its place, and one

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { Decoration, keymap, MatchDecorator, tooltips, ViewPlugin, type DecorationSet, type EditorView, type ViewUpdate } from "@codemirror/view";
 import { Prec, type Extension } from "@codemirror/state";
-import { errorText, t, useT, type MessageKey, type PluralBase } from "../../../lib/i18n";
+import { errorText, t, useT, type MessageKey, type PluralBase } from "../../../lib/ui/i18n";
 import { acceptCompletion, autocompletion, closeCompletion, moveCompletionSelection, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import {
   ArrowDown,
@@ -47,7 +47,7 @@ import {
 } from "lucide-react";
 import { Page, PageSheet } from "../../ui/Page";
 import { CodeEditor } from "../../workspace/files/CodeEditor";
-import { pmCompletions, pmVariableAt, type PmScope } from "../../../lib/pmCompletions";
+import { pmCompletions, pmVariableAt, type PmScope } from "../../../lib/pages/http/pmCompletions";
 import { Dropdown } from "../../ui/Dropdown";
 import { ChatMenu } from "../../chat/ChatMenu";
 import { InfoTip } from "../../ui/InfoTip";
@@ -55,24 +55,24 @@ import { Switch } from "../../ui/Switch";
 import { Modal } from "../../ui/Modal";
 import { PanelResizeHandle } from "../../ui/PanelResizeHandle";
 import { DiffView } from "../../workspace/git/DiffView";
-import { fileRows } from "../../../lib/diffRows";
-import { tabsThatFit } from "../../../lib/tabFit";
-import { windowsFrame } from "../../../lib/window";
+import { fileRows } from "../../../lib/workspace/diffRows";
+import { tabsThatFit } from "../../../lib/pages/http/tabFit";
+import { windowsFrame } from "../../../lib/window/window";
 import { useHttpClient, type Sent } from "../../../hooks/pages/http/useHttpClient";
 import { useCopied } from "../../../hooks/ui/useCopied";
 import { useHttpCookies } from "../../../hooks/pages/http/useHttpCookies";
 import { useHttpCerts } from "../../../hooks/pages/http/useHttpCerts";
 import { useHttpSet } from "../../../hooks/pages/http/useHttpSet";
 import type { SetChanged } from "../../../hooks/pages/http/useHttpSet";
-import type { HttpSet } from "../../../lib/httpCommands";
-import { pemFromBytes } from "../../../lib/providerForm";
+import type { HttpSet } from "../../../lib/pages/http/httpCommands";
+import { pemFromBytes } from "../../../lib/settings/providerForm";
 import { useShortcuts } from "../../../hooks/ui/useShortcuts";
 import { useStoredState } from "../../../hooks/ui/useStoredState";
-import { formatJson, formatXml } from "../../../lib/formatText";
+import { formatJson, formatXml } from "../../../lib/pages/http/formatText";
 import { matches, shortcutText } from "../../../lib/shortcuts";
-import type { HttpDraftReport, HttpHistoryEntry, HttpOutcome, HttpScriptDraft, HttpScriptReport, HttpScriptState, HttpTestResult } from "../../../lib/httpCommands";
+import type { HttpDraftReport, HttpHistoryEntry, HttpOutcome, HttpScriptDraft, HttpScriptReport, HttpScriptState, HttpTestResult } from "../../../lib/pages/http/httpCommands";
 // The handshake's answer: the same shape the Bitbucket form's button shows (`ui.host.*`).
-import type { FetchedCert } from "../../../lib/pullRequests";
+import type { FetchedCert } from "../../../lib/workspace/pullRequests";
 import {
   type AgentAccess,
   requestsUnder,
@@ -123,7 +123,7 @@ import {
   type Item,
   type Pair,
   type Place,
-} from "../../../lib/httpClient";
+} from "../../../lib/pages/http/httpClient";
 import "./HttpPage.css";
 
 /**

@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import type { Build, CodeHostServer, PrStrip, PullRequest, Reviewer } from "../lib/pullRequests";
-import { buildText, offersConnect, reviewsAtAGlance } from "../lib/pullRequestView";
+import type { Build, CodeHostServer, PrStrip, PullRequest, Reviewer } from "../lib/workspace/pullRequests";
+import { buildText, offersConnect, reviewsAtAGlance } from "../lib/workspace/pullRequestView";
 
 // The pull request strip above the Changes list (docs/62-bitbucket-prs.md,
 // BB-4): a state of its own for each folder, buttons only as the server

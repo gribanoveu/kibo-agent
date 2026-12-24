@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import type { Card } from "../lib/board";
+import type { Card } from "../lib/pages/board/board";
 
 // The Board page: the Assistant's cards in three columns, read when the page
 // opens and again on `board:changed`; added to To do and edited in a card's sheet,
@@ -70,7 +70,7 @@ afterAll(() => {
 });
 
 const { BoardPage } = await import("../components/pages/board/BoardPage");
-const { dropChange, dueState, filterOrder, hasAnyTag, localDay, orderOf, tagsOf } = await import("../lib/board");
+const { dropChange, dueState, filterOrder, hasAnyTag, localDay, orderOf, tagsOf } = await import("../lib/pages/board/board");
 const { ago, tagChoices } = await import("../components/pages/board/BoardCardSheet");
 const { IS_MAC } = await import("../lib/shortcuts");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));

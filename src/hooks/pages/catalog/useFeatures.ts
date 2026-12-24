@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { useLiveRead } from "../../ui/useLiveRead";
-import { deleteFeatureData, featuresList, onFeaturesChanged, setFeature, setFeatureLayoutSwitch, setFeatureTools, type FeatureView } from "../../../lib/features";
-import { errorText } from "../../../lib/i18n";
+import { deleteFeatureData, featuresList, onFeaturesChanged, setFeature, setFeatureLayoutSwitch, setFeatureTools, type FeatureView } from "../../../lib/pages/catalog/features";
+import { errorText } from "../../../lib/ui/i18n";
 
 /**
  * The features the Catalog turns on: read once, and again whenever one is

@@ -12,7 +12,7 @@ import {
   type PendingToolCall,
   type ToolCallDecision,
   type TurnEvent,
-} from "../../lib/chat";
+} from "../../lib/chat/chat";
 import type { Attached } from "./useAttachments";
 import {
   type ChatRoleId,
@@ -27,8 +27,8 @@ import {
   plainChatRoles,
   plainChatSave,
   plainChatSend,
-} from "../../lib/plainChat";
-import { type ChatModel, type ChatRecord, type ChatSummary, deleteChat, generateChatTitle, loadChat, setChatArchived, setChatGroup, setChatModel, setChatPinned } from "../../lib/savedChats";
+} from "../../lib/chat/plainChat";
+import { type ChatModel, type ChatRecord, type ChatSummary, deleteChat, generateChatTitle, loadChat, setChatArchived, setChatGroup, setChatModel, setChatPinned } from "../../lib/chat/savedChats";
 import { modelIdentity, type ModelChoice } from "../settings/useLlmSettings";
 import {
   acceptEvent,
@@ -45,13 +45,13 @@ import {
   type Block,
   type TurnState,
 } from "../../lib/chatTurnReducer";
-import type { KubePin } from "../../lib/kube";
-import { addPrototypeAsset, assetsNote, pointNote, restoreNote, restorePrototype, type Asset, type Pointed } from "../../lib/prototype";
+import type { KubePin } from "../../lib/pages/kube/kube";
+import { addPrototypeAsset, assetsNote, pointNote, restoreNote, restorePrototype, type Asset, type Pointed } from "../../lib/pages/artifacts/prototype";
 import { changesFrom, rewoundNotice } from "../../lib/rewind";
 import type { ChatActivity } from "../../types";
 import { useChatTokens } from "./useChatTokens";
 import { useStoredState } from "../ui/useStoredState";
-import { errorText, t } from "../../lib/i18n";
+import { errorText, t } from "../../lib/ui/i18n";
 
 const isId = (value: unknown): value is string | null => value === null || typeof value === "string";
 

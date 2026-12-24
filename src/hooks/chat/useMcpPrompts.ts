@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type McpPromptItem, mcpPrompts, startMcpPrompts } from "../../lib/mcp";
+import { type McpPromptItem, mcpPrompts, startMcpPrompts } from "../../lib/config/mcp";
 
 /** How long a start may take before the menu says it is waiting: servers already running answer at once, and the line would flash. */
 const SAY_STARTING_AFTER_MS = 150;

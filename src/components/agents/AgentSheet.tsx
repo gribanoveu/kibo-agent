@@ -3,10 +3,10 @@ import { Bot, ChevronRight, Square } from "lucide-react";
 import { Markdown } from "../ui/Markdown";
 import { PageSheet } from "../ui/Page";
 import { useAgents } from "../../hooks/agents/useAgents";
-import { type AgentInfo, agentSpeed, agentStatus, briefTitle, splitStep, tokensSpent } from "../../lib/agents";
-import { toolLabel, type AgentFocus } from "../../lib/describeTool";
+import { type AgentInfo, agentSpeed, agentStatus, briefTitle, splitStep, tokensSpent } from "../../lib/agents/agents";
+import { toolLabel, type AgentFocus } from "../../lib/chat/describeTool";
 import "./AgentSheet.css";
-import { t, useT, type PluralBase } from "../../lib/i18n";
+import { t, useT, type PluralBase } from "../../lib/ui/i18n";
 
 /** The tools a run called, oldest first, the one under way marked while it runs; kept scrolled to the newest. */
 function Steps({ steps, running }: { steps: string[]; running: boolean }) {

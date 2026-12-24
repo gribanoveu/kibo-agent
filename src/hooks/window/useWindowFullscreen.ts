@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { onFullscreenChange } from "../../lib/window";
+import { onFullscreenChange } from "../../lib/window/window";
 
 /** Whether the window is full screen, followed only while `enabled`. */
 export function useWindowFullscreen(enabled: boolean): boolean {

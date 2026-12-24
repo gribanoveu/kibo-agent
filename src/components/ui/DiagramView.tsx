@@ -1,4 +1,4 @@
-import { t } from "../../lib/i18n";
+import { t } from "../../lib/ui/i18n";
 import { useRef, useState } from "react";
 import { ZoomIn, ZoomOut } from "lucide-react";
 import { Modal } from "./Modal";

@@ -34,7 +34,7 @@ afterAll(() => {
 const { modelChoices, useLlmSettings } = await import("../hooks/settings/useLlmSettings");
 const { usePlainChat } = await import("../hooks/chat/usePlainChat");
 const { useAgentTurn } = await import("../hooks/chat/useAgentTurn");
-const { policyProvider } = await import("../lib/settings");
+const { policyProvider } = await import("../lib/settings/settings");
 
 afterEach(() => {
   calls.length = 0;

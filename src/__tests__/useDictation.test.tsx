@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { useRef, useState } from "react";
-import type { DictationEvent } from "../lib/dictation";
+import type { DictationEvent } from "../lib/chat/dictation";
 
 const calls: { command: string; args: any }[] = [];
 let refuseMenu = false;
@@ -46,7 +46,7 @@ mock.module("@tauri-apps/api/event", () => ({
   listen: () => Promise.resolve(() => {}),
 }));
 
-mock.module("../lib/sounds", () => ({
+mock.module("../lib/ui/sounds", () => ({
   playTone: (tone: string) => {
     tones.push(tone);
     return Promise.reject(new Error("no output device"));
@@ -59,7 +59,7 @@ mock.module("../lib/sounds", () => ({
 
 const { useDictation } = await import("../hooks/chat/useDictation");
 const { DictateButton } = await import("../components/chat/composer/DictateButton");
-const { HOLD_MS } = await import("../lib/dictation");
+const { HOLD_MS } = await import("../lib/chat/dictation");
 const { holdShortcuts } = await import("../lib/shortcuts");
 const { Composer } = await import("../components/chat/composer/Composer");
 const { PlainChat } = await import("../components/chat/PlainChat");

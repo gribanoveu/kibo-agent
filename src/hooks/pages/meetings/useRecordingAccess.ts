@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { meetingRecordingAccess, meetingRecordingAccessRequest, meetingRecordingAccessSettings, type Access, type RecordingAccess, type Source } from "../../../lib/meeting";
-import { errorText } from "../../../lib/i18n";
+import { meetingRecordingAccess, meetingRecordingAccessRequest, meetingRecordingAccessSettings, type Access, type RecordingAccess, type Source } from "../../../lib/pages/meetings/meeting";
+import { errorText } from "../../../lib/ui/i18n";
 
 /**
  * Whether the system lets the app record each side of a call, read when the

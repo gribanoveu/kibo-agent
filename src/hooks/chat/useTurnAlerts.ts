@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
-import { ATTENTION_TEXT, attentionFor, notifyInBackground, soundFor, type AlertPrefs } from "../../lib/attention";
-import { t } from "../../lib/i18n";
+import { ATTENTION_TEXT, attentionFor, notifyInBackground, soundFor, type AlertPrefs } from "../../lib/window/attention";
+import { t } from "../../lib/ui/i18n";
 import type { TurnStatus } from "../../lib/chatTurnReducer";
-import { playSound, preloadSounds } from "../../lib/sounds";
+import { playSound, preloadSounds } from "../../lib/ui/sounds";
 
 /** One chat's turn, as the alerts follow it. */
 export type TurnAlert = {

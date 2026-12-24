@@ -1,6 +1,6 @@
-import type { CommitSummary, GitHistory } from "../../../lib/git";
+import type { CommitSummary, GitHistory } from "../../../lib/workspace/git";
 import "./HistoryView.css";
-import { t, useT, locale } from "../../../lib/i18n";
+import { t, useT, locale } from "../../../lib/ui/i18n";
 
 /** How long ago, as a person says it: "now", "55m ago", "yesterday", "3d ago", then the date. */
 export function ago(seconds: number, now = Date.now() / 1000) {

@@ -1,7 +1,7 @@
 import { Check, Copy } from "lucide-react";
 import { useCopied } from "../../hooks/ui/useCopied";
 import "./CopyAction.css";
-import { t, useT } from "../../lib/i18n";
+import { t, useT } from "../../lib/ui/i18n";
 
 /** Copies a message's text as written — Markdown source for an answer, not the rendered page. */
 export function CopyAction({ text }: { text: string }) {

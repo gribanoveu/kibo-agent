@@ -1,8 +1,8 @@
 import { InfoTip } from "../../ui/InfoTip";
 import { useRef, useState } from "react";
 import { FileUp } from "lucide-react";
-import { certificateCount, pemFromBytes } from "../../../lib/providerForm";
-import { errorText, t, type PluralBase } from "../../../lib/i18n";
+import { certificateCount, pemFromBytes } from "../../../lib/settings/providerForm";
+import { errorText, t, type PluralBase } from "../../../lib/ui/i18n";
 import "./Certificate.css";
 
 /**

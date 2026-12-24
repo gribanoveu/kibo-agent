@@ -1,7 +1,7 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import type { Block } from "../lib/chatTurnReducer";
-import type { TurnEvent } from "../lib/chat";
+import type { TurnEvent } from "../lib/chat/chat";
 
 // The plan is a document the user reads and edits between turns. What must
 // hold: the agent's newest plan reaches the tab, the user's edit reaches the
@@ -43,9 +43,9 @@ afterAll(() => {
 });
 
 const { useAgentTurn } = await import("../hooks/chat/useAgentTurn");
-const { writtenChecklist, writtenPlan } = await import("../lib/plan");
+const { writtenChecklist, writtenPlan } = await import("../lib/chat/plan");
 const { PlanPanel, currentTask } = await import("../components/chat/plan/PlanPanel");
-const { describeTool } = await import("../lib/describeTool");
+const { describeTool } = await import("../lib/chat/describeTool");
 
 afterEach(() => {
   calls.length = 0;

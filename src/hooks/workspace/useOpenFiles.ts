@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { type FileTarget, fileWrite } from "../../lib/git";
-import { onWindowClose } from "../../lib/window";
+import { type FileTarget, fileWrite } from "../../lib/workspace/git";
+import { onWindowClose } from "../../lib/window/window";
 
 /**
  * The viewer's tabs, in the order they were opened, and the one showing.

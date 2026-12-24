@@ -6,12 +6,12 @@ import { useAgents } from "../../hooks/agents/useAgents";
 import { useProcesses } from "../../hooks/agents/useProcesses";
 import { useTerminals } from "../../hooks/agents/useTerminals";
 import { useTerminalScreen } from "../../hooks/agents/useTerminalScreen";
-import { queuePaste } from "../../lib/pasteAtPrompt";
+import { queuePaste } from "../../lib/agents/pasteAtPrompt";
 import { shortcutText } from "../../lib/shortcuts";
-import { t, useT } from "../../lib/i18n";
-import { terminalQuote, terminalTitle, type TerminalInfo } from "../../lib/terminal";
+import { t, useT } from "../../lib/ui/i18n";
+import { terminalQuote, terminalTitle, type TerminalInfo } from "../../lib/agents/terminal";
 import "./TerminalPanel.css";
-import type { AgentFocus } from "../../lib/describeTool";
+import type { AgentFocus } from "../../lib/chat/describeTool";
 
 type Props = {
   active: boolean;

@@ -5,7 +5,7 @@ import { EditorView } from "@codemirror/view";
 import { language } from "@codemirror/language";
 import { SearchQuery, setSearchQuery } from "@codemirror/search";
 import { IS_MAC } from "../lib/shortcuts";
-import type { FileTarget } from "../lib/git";
+import type { FileTarget } from "../lib/workspace/git";
 
 // Editing a file in the IDE layout's viewer: the edit kept as a draft by
 // path, saved over the version it began from, and what happens when the
@@ -62,7 +62,7 @@ mock.module("@tauri-apps/plugin-opener", () => ({
 
 // The diagram engine is seven megabytes of browser code: here, its source back as an SVG.
 const drawn: string[] = [];
-mock.module("../lib/plantuml", () => ({
+mock.module("../lib/workspace/plantuml", () => ({
   plantumlSvg: (source: string) => {
     drawn.push(source);
     return source.includes("broken") ? Promise.reject(new Error("Syntax error")) : Promise.resolve(`<svg>${source}</svg>`);

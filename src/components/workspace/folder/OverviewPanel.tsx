@@ -1,13 +1,13 @@
-import { t, useT, type PluralBase } from "../../../lib/i18n";
+import { t, useT, type PluralBase } from "../../../lib/ui/i18n";
 import type { ReactNode } from "react";
 import { ChevronRight, GitBranch, Plug, Telescope, TerminalSquare } from "lucide-react";
 import { ContextDetails } from "../../chat/ContextMeter";
-import { type AgentInfo, briefTitle } from "../../../lib/agents";
-import type { ChatUsage, ContextUsage } from "../../../lib/chat";
-import type { AgentFocus } from "../../../lib/describeTool";
-import type { ChangeTotals } from "../../../lib/git";
-import type { McpServerItem, McpServerState } from "../../../lib/mcp";
-import type { ProcessInfo } from "../../../lib/processes";
+import { type AgentInfo, briefTitle } from "../../../lib/agents/agents";
+import type { ChatUsage, ContextUsage } from "../../../lib/chat/chat";
+import type { AgentFocus } from "../../../lib/chat/describeTool";
+import type { ChangeTotals } from "../../../lib/workspace/git";
+import type { McpServerItem, McpServerState } from "../../../lib/config/mcp";
+import type { ProcessInfo } from "../../../lib/agents/processes";
 import type { AsideTab } from "../../../types";
 import "./OverviewPanel.css";
 

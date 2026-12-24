@@ -1,6 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { REVEAL_MS } from "../../../hooks/workspace/useOpenFiles";
-import { diffRows, type DiffRow } from "../../../lib/diffRows";
+import { diffRows, type DiffRow } from "../../../lib/workspace/diffRows";
 import "./DiffView.css";
 
 const SIGN = { context: " ", add: "+", del: "-" } as const;

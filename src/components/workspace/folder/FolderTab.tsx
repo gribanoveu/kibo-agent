@@ -1,9 +1,9 @@
 import { Folder, FolderPlus, GitBranch, GitFork, Trash2, X } from "lucide-react";
 import { Dropdown } from "../../ui/Dropdown";
-import type { RecentFolder } from "../../../lib/chat";
-import type { BranchRef } from "../../../lib/git";
+import type { RecentFolder } from "../../../lib/chat/chat";
+import type { BranchRef } from "../../../lib/workspace/git";
 import "./FolderTab.css";
-import { t, useT } from "../../../lib/i18n";
+import { t, useT } from "../../../lib/ui/i18n";
 
 /** Not a path: no folder is called this. */
 const PICK = "\u0000pick";

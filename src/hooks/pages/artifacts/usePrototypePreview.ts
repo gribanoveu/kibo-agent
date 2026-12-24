@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Block } from "../../../lib/chatTurnReducer";
-import { prepareImageFile } from "../../../lib/images";
-import { errorText } from "../../../lib/i18n";
+import { prepareImageFile } from "../../../lib/chat/images";
+import { errorText } from "../../../lib/ui/i18n";
 import {
   addPrototypeAsset,
   canvasActivity,
@@ -14,7 +14,7 @@ import {
   type Assets,
   type Pointed,
   type Presented,
-} from "../../../lib/prototype";
+} from "../../../lib/pages/artifacts/prototype";
 
 /**
  * The Preview panel beside a Prototype chat (docs/31-prototype-role.md, P-5):

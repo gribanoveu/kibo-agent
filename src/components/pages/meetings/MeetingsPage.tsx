@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { matches } from "../../../lib/shortcuts";
-import { windowsFrame } from "../../../lib/window";
+import { windowsFrame } from "../../../lib/window/window";
 import { AudioLines, Calendar, Volume2, Check, ChevronLeft, ChevronRight, Clock, Copy, FileAudio, FilePlus, FileText, HardDrive, Hourglass, LoaderCircle, MessageSquareText, Mic, MicOff, Pause, Play, Plus, RefreshCw, Settings2, Sparkles, Square, Trash2, Users, X } from "lucide-react";
 import { Page, PageEmpty, PageSheet } from "../../ui/Page";
 import { Markdown } from "../../ui/Markdown";
@@ -9,8 +9,8 @@ import { Modal } from "../../ui/Modal";
 import { Switch } from "../../ui/Switch";
 import { Dropdown } from "../../ui/Dropdown";
 import { useMeetings, type Job } from "../../../hooks/pages/meetings/useMeetings";
-import { sizeLabel } from "../../../lib/prototype";
-import { localDay } from "../../../lib/board";
+import { sizeLabel } from "../../../lib/pages/artifacts/prototype";
+import { localDay } from "../../../lib/pages/board/board";
 import { useCopied } from "../../../hooks/ui/useCopied";
 import { useFeatures } from "../../../hooks/pages/catalog/useFeatures";
 import { useVoices } from "../../../hooks/pages/meetings/useVoices";
@@ -38,9 +38,9 @@ import {
   type Source,
   type Stage,
   type VoiceInfo,
-} from "../../../lib/meeting";
+} from "../../../lib/pages/meetings/meeting";
 import type { PageContext } from "../../pages";
-import { t, useT, type MessageKey, type PluralBase, locale } from "../../../lib/i18n";
+import { t, useT, type MessageKey, type PluralBase, locale } from "../../../lib/ui/i18n";
 import "./MeetingsPage.css";
 
 const STAGES: Record<Stage, MessageKey> = {

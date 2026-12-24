@@ -4,7 +4,7 @@
 import { test, expect } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { UpdateNotice } from "../components/window/UpdateNotice";
-import type { AvailableUpdate, UpdateState } from "../lib/updates";
+import type { AvailableUpdate, UpdateState } from "../lib/window/updates";
 
 const update = (size: number | null = 368628668): AvailableUpdate => ({
   version: "0.17.0",

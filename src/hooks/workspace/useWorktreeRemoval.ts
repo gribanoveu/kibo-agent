@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
-import { gitWorktreeCheck, gitWorktreeRemove, type WorktreeCheck, type WorktreeRemoved } from "../../lib/git";
-import { errorText } from "../../lib/i18n";
+import { gitWorktreeCheck, gitWorktreeRemove, type WorktreeCheck, type WorktreeRemoved } from "../../lib/workspace/git";
+import { errorText } from "../../lib/ui/i18n";
 
 type Deps = {
   notify: (message: string) => void;

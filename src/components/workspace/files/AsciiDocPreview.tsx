@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ComponentProps, type MouseEvent } from "react";
-import { openExternal } from "../../../lib/window";
-import { t } from "../../../lib/i18n";
+import { openExternal } from "../../../lib/window/window";
+import { t } from "../../../lib/ui/i18n";
 import type { Element as HastElement, Nodes } from "hast";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { createPortal } from "react-dom";
@@ -8,13 +8,13 @@ import { parseFragment } from "parse5";
 import { fromParse5 } from "hast-util-from-parse5";
 import { defaultSchema, sanitize, type Schema } from "hast-util-sanitize";
 import { toJsxRuntime } from "hast-util-to-jsx-runtime";
-import { asciidocHtml } from "../../../lib/asciidoc";
-import { fileView } from "../../../lib/git";
-import { plantumlSvg } from "../../../lib/plantuml";
-import { highlight, type Token } from "../../../lib/highlight";
+import { asciidocHtml } from "../../../lib/workspace/asciidoc";
+import { fileView } from "../../../lib/workspace/git";
+import { plantumlSvg } from "../../../lib/workspace/plantuml";
+import { highlight, type Token } from "../../../lib/ui/highlight";
 import { DiagramView } from "../../ui/DiagramView";
 import "./AsciiDocPreview.css";
-import { errorText } from "../../../lib/i18n";
+import { errorText } from "../../../lib/ui/i18n";
 
 // The classes asciidoctor marks its blocks with that the look is drawn by
 // (AsciiDocPreview.css), or that are read below — and no others: the window's

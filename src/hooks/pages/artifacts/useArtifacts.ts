@@ -1,4 +1,4 @@
-import type { MessageKey } from "../../../lib/i18n";
+import type { MessageKey } from "../../../lib/ui/i18n";
 import { useState } from "react";
 import { useLiveRead } from "../../ui/useLiveRead";
 import {
@@ -13,8 +13,8 @@ import {
   type ArtifactFile,
   type ArtifactKind,
   type Collection,
-} from "../../../lib/artifacts";
-import { meetingDelete } from "../../../lib/meeting";
+} from "../../../lib/pages/artifacts/artifacts";
+import { meetingDelete } from "../../../lib/pages/meetings/meeting";
 
 /** Where the page is: the top, a kind, a collection, a folder inside it. */
 export type Place = { kind: ArtifactKind | null; id: string | null; folder: string };

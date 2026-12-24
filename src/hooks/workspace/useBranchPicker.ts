@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
-import { type BranchRef, gitBranches, gitCheckout, gitWorktreeAdd } from "../../lib/git";
-import { errorText } from "../../lib/i18n";
+import { type BranchRef, gitBranches, gitCheckout, gitWorktreeAdd } from "../../lib/workspace/git";
+import { errorText } from "../../lib/ui/i18n";
 
 /** A switch refused because it would overwrite these files; held until the user decides. */
 export type BranchConflict = { branch: string; paths: string[] };

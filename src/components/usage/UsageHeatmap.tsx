@@ -15,7 +15,7 @@ import {
   type UsageRange,
 } from "../../lib/usage";
 import { formatTokens } from "../chat/thread/ChatPanel";
-import { t, useT, locale, type MessageKey, type PluralBase } from "../../lib/i18n";
+import { t, useT, locale, type MessageKey, type PluralBase } from "../../lib/ui/i18n";
 import "./UsageHeatmap.css";
 
 const RANGES: { value: UsageRange; label: MessageKey }[] = [

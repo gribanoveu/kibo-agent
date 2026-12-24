@@ -1,5 +1,5 @@
 // The transcript's own types live in `lib/chatTurnReducer.ts`, beside the code
-// that builds them, and a saved chat's in `lib/chat.ts`, beside the commands
+// that builds them, and a saved chat's in `lib/chat/chat.ts`, beside the commands
 // that carry it. What stays here is what the panels around the chat are still
 // drawn from.
 

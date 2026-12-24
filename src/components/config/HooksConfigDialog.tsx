@@ -1,9 +1,9 @@
-import { t } from "../../lib/i18n";
+import { t } from "../../lib/ui/i18n";
 import { Modal } from "../ui/Modal";
 import { HookForm } from "./ConfigEntryForm";
 import { ConfigFileEditor } from "./ConfigFileEditor";
 import { mergeHooks } from "../../lib/configSnippets";
-import type { HooksView } from "../../lib/agentHooks";
+import type { HooksView } from "../../lib/config/agentHooks";
 import type { EntryDialog } from "../../hooks/config/useConfigDialogs";
 
 /** The hooks file's dialog: one hook's form, or the whole file as JSON. */

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, MoreVertical } from "lucide-react";
 import "./ChatMenu.css";
-import { t, useT } from "../../lib/i18n";
+import { t, useT } from "../../lib/ui/i18n";
 import { matches } from "../../lib/shortcuts";
 
 /**

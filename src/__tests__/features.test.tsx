@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import type { FeatureView } from "../lib/features";
+import type { FeatureView } from "../lib/pages/catalog/features";
 
 // The app's own features on the Catalog page (docs/33-features.md): a card
 // beside the catalog's entries, turned on and off, its data deleted only

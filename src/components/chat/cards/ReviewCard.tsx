@@ -1,6 +1,6 @@
-import { t, type PluralBase } from "../../../lib/i18n";
+import { t, type PluralBase } from "../../../lib/ui/i18n";
 import { Bot, ChevronRight, SearchCheck, Wrench } from "lucide-react";
-import type { Finding, Review } from "../../../lib/finding";
+import type { Finding, Review } from "../../../lib/chat/finding";
 import { Markdown } from "../../ui/Markdown";
 import "./ReviewCard.css";
 

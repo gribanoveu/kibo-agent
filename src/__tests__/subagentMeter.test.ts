@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type AgentInfo, agentSpeed, tokensLive } from "../lib/agents";
+import { type AgentInfo, agentSpeed, tokensLive } from "../lib/agents/agents";
 
 // The helper card's live meter: the chat's own estimate (`liveSpeed`) applied
 // to a run's streamed characters.

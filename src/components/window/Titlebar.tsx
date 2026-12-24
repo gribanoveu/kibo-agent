@@ -1,7 +1,7 @@
 import type { MouseEvent, ReactNode, Ref } from "react";
 import { WindowControls } from "./WindowControls";
 import { useWindowFullscreen } from "../../hooks/window/useWindowFullscreen";
-import { nativeFrame, startWindowDrag, toggleMaximizeWindow, windowsFrame } from "../../lib/window";
+import { nativeFrame, startWindowDrag, toggleMaximizeWindow, windowsFrame } from "../../lib/window/window";
 import "./Titlebar.css";
 
 // Titlebar drag: single press drags the window, double press zooms it — the macOS

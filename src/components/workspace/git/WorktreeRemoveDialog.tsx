@@ -1,6 +1,6 @@
-import { t, type PluralBase } from "../../../lib/i18n";
+import { t, type PluralBase } from "../../../lib/ui/i18n";
 import { Modal } from "../../ui/Modal";
-import type { WorktreeCheck } from "../../../lib/git";
+import type { WorktreeCheck } from "../../../lib/workspace/git";
 import "./WorktreeRemoveDialog.css";
 
 type Props = {

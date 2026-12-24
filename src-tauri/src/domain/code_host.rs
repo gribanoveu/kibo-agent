@@ -1171,7 +1171,7 @@ mod tests {
         assert!(!PrStrip::NoRemote.building());
     }
 
-    /// The window's `PrStrip` union in `src/lib/pullRequests.ts` reads these
+    /// The window's `PrStrip` union in `src/lib/workspace/pullRequests.ts` reads these
     /// names: a tag of `state`, camelCase inside each.
     #[test]
     fn a_strip_reaches_the_window_in_the_shape_it_reads() {

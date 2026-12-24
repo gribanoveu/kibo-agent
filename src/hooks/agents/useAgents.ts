@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { useLiveRead } from "../ui/useLiveRead";
-import { type AgentInfo, agentsList, onAgentChanged, stopAgent } from "../../lib/agents";
-import { errorText } from "../../lib/i18n";
+import { type AgentInfo, agentsList, onAgentChanged, stopAgent } from "../../lib/agents/agents";
+import { errorText } from "../../lib/ui/i18n";
 
 /**
  * The helper agents' runs the open chat started, read while the Agents tab or

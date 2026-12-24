@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { kafkaLiveStart, kafkaLiveStop, kafkaMessages, kafkaProduce, type LiveBatch, type MessageView, type ProduceSpec, type TopicView } from "../../../lib/kafka";
-import { errorText, t } from "../../../lib/i18n";
+import { kafkaLiveStart, kafkaLiveStop, kafkaMessages, kafkaProduce, type LiveBatch, type MessageView, type ProduceSpec, type TopicView } from "../../../lib/pages/kafka/kafka";
+import { errorText, t } from "../../../lib/ui/i18n";
 
 /** How many messages one answer carries, as the menu offers them. */
 export const COUNTS = [50, 100];

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { activeKubeconfig, chosenContext, chosenNamespace } from "../lib/kube";
+import { activeKubeconfig, chosenContext, chosenNamespace } from "../lib/pages/kube/kube";
 import { appendLog } from "../hooks/pages/kube/useLiveLog";
 import { namespaceOptions } from "../hooks/pages/kube/useKubeTarget";
 

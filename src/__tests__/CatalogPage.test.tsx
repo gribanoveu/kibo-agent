@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { CatalogEntry, CatalogSource } from "../lib/catalog";
+import type { CatalogEntry, CatalogSource } from "../lib/pages/catalog/catalog";
 
 let answer: CatalogSource[] = [];
 let asked = 0;

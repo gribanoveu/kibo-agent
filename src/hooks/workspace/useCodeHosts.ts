@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { codeHostDelete, codeHostDetect, codeHostFetchCert, codeHosts, codeHostSave, type CodeHostServer } from "../../lib/pullRequests";
-import { errorText } from "../../lib/i18n";
+import { codeHostDelete, codeHostDetect, codeHostFetchCert, codeHosts, codeHostSave, type CodeHostServer } from "../../lib/workspace/pullRequests";
+import { errorText } from "../../lib/ui/i18n";
 
 /**
  * The Bitbucket servers the user added, for the Bitbucket feature's panel

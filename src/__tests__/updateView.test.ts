@@ -2,8 +2,8 @@
 // closed release hides, and the numbers the bar draws (`docs/71-auto-update.md`,
 // decisions 5 and 6).
 import { test, expect } from "bun:test";
-import { announcementFor, announcementLines, latestUpdate, notificationFor, progressFraction, shownUpdate, sizeLabel, stateVersion } from "../lib/updateView";
-import type { AvailableUpdate, UpdateState } from "../lib/updates";
+import { announcementFor, announcementLines, latestUpdate, notificationFor, progressFraction, shownUpdate, sizeLabel, stateVersion } from "../lib/window/updateView";
+import type { AvailableUpdate, UpdateState } from "../lib/window/updates";
 
 const update = (version = "0.17.0", notesRu: string | null = "- Что нового"): AvailableUpdate => ({
   version,

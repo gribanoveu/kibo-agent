@@ -3,7 +3,7 @@ import { pagesShown } from "../components/pages";
 import { beforeEach, expect, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { ChatSwitcher } from "../components/chat/ChatSwitcher";
-import type { ChatSummary } from "../lib/savedChats";
+import type { ChatSummary } from "../lib/chat/savedChats";
 
 const chats: ChatSummary[] = Array.from({ length: 12 }, (_, i) => ({
   id: String(i + 1), title: "Chat " + (i + 1), updatedAt: 0,

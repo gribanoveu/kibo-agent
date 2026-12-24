@@ -7,8 +7,8 @@ import {
   saveKubeconfig,
   setKubeconfigProduction,
   type KubeSettings,
-} from "../../../lib/kube";
-import { errorText } from "../../../lib/i18n";
+} from "../../../lib/pages/kube/kube";
+import { errorText } from "../../../lib/ui/i18n";
 
 /** The kubeconfig files of Settings → Kubernetes, and the one the chat's panel picked. */
 export function useKubeconfigs(visible = true) {

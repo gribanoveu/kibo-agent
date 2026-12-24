@@ -3,9 +3,9 @@ import { ComposerPanel, PanelLine, PanelSwitch, panelRow } from "../../chat/comp
 import { Dropdown } from "../../ui/Dropdown";
 import type { KubeconfigsState } from "../../../hooks/pages/kube/useKubeconfigs";
 import { namespaceOptions, useKubeTarget } from "../../../hooks/pages/kube/useKubeTarget";
-import { rememberNamespace, type KubePin } from "../../../lib/kube";
+import { rememberNamespace, type KubePin } from "../../../lib/pages/kube/kube";
 import "./KubePanel.css";
-import { t, useT } from "../../../lib/i18n";
+import { t, useT } from "../../../lib/ui/i18n";
 
 // Not a kubeconfig's name: the menu's last row, which opens Settings instead.
 const MANAGE_KUBECONFIGS = "\u0000manage";

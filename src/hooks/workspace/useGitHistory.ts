@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { gitHistory, type GitHistory, onGitChanged } from "../../lib/git";
-import { errorText } from "../../lib/i18n";
+import { gitHistory, type GitHistory, onGitChanged } from "../../lib/workspace/git";
+import { errorText } from "../../lib/ui/i18n";
 
 /** Commits asked for at a time: the first screen, then each "Load more". */
 const PAGE = 50;

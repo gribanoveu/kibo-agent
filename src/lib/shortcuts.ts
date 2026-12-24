@@ -1,5 +1,5 @@
 import type { AsideTab } from "../types";
-import type { MessageKey } from "./i18n";
+import type { MessageKey } from "./ui/i18n";
 
 /**
  * A key and its modifiers. `code` is the physical key (`KeyB`, `Digit1`), not

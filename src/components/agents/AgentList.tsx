@@ -1,9 +1,9 @@
 import { Bot, ChevronRight, Square } from "lucide-react";
-import { type AgentInfo, agentStatus, briefTitle, splitStep } from "../../lib/agents";
-import { toolLabel, type AgentFocus } from "../../lib/describeTool";
+import { type AgentInfo, agentStatus, briefTitle, splitStep } from "../../lib/agents/agents";
+import { toolLabel, type AgentFocus } from "../../lib/chat/describeTool";
 import { PageEmpty } from "../ui/Page";
 import "./AgentList.css";
-import { t, useT } from "../../lib/i18n";
+import { t, useT } from "../../lib/ui/i18n";
 
 type Props = {
   agents: AgentInfo[];

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { pickRecording } from "../../../lib/dialog";
+import { pickRecording } from "../../../lib/ui/dialog";
 import {
   hearLevels,
   meetingAutoProcessGet,
@@ -33,8 +33,8 @@ import {
   type Microphone,
   type Recording,
   type RecordingInfo,
-} from "../../../lib/meeting";
-import { errorText } from "../../../lib/i18n";
+} from "../../../lib/pages/meetings/meeting";
+import { errorText } from "../../../lib/ui/i18n";
 
 export type Job = MeetingJob;
 

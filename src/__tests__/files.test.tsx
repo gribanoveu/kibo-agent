@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { Block } from "../lib/chatTurnReducer";
-import { touchedFiles } from "../lib/touchedFiles";
+import { touchedFiles } from "../lib/workspace/touchedFiles";
 import { FilesPanel } from "../components/workspace/files/FilesPanel";
 
 // The Files tab's "In this chat": the files the agent's calls touched, read

@@ -1,9 +1,9 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
-import type { ApprovalMode } from "../lib/chat";
-import type { ImagePart } from "../lib/images";
-import type { IndexState } from "../lib/indexStatus";
+import type { ApprovalMode } from "../lib/chat/chat";
+import type { ImagePart } from "../lib/chat/images";
+import type { IndexState } from "../lib/workspace/indexStatus";
 
 // The panel is the only way to reach `chat_set_mode`, and what it says has to
 // be what the backend was actually told — a label reading "Analyst" over a turn
@@ -35,7 +35,7 @@ afterAll(() => {
 });
 
 const { Composer } = await import("../components/chat/composer/Composer");
-const { setConversationMode } = await import("../lib/chat");
+const { setConversationMode } = await import("../lib/chat/chat");
 const { modelChoices } = await import("../hooks/settings/useLlmSettings");
 
 afterEach(() => {
@@ -571,7 +571,7 @@ describe("holding the chosen mode", () => {
   /// The chip the prototype drew and nobody connected. The command existed on
   /// the backend for two stages with no way to reach it.
   test("the permission chip reaches the policy that enforces it", async () => {
-    const { setApprovalMode } = await import("../lib/chat");
+    const { setApprovalMode } = await import("../lib/chat/chat");
     await setApprovalMode("full", "c1");
     expect(calls).toEqual([
       { command: "approval_set_mode", args: { mode: "full", chatId: "c1" } },

@@ -1,4 +1,4 @@
-import { t } from "../../lib/i18n";
+import { t } from "../../lib/ui/i18n";
 import { useEffect, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { jsonError, type Merged } from "../../lib/configSnippets";
 import { matches } from "../../lib/shortcuts";

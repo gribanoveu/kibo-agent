@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { HttpResponseView, HttpScriptState } from "../lib/httpCommands";
+import type { HttpResponseView, HttpScriptState } from "../lib/pages/http/httpCommands";
 
 // The API page's state over the backend (docs/45-http-client.md): what is open
 // outlives a restart, a tab reads its saved response, the latest send wins, and

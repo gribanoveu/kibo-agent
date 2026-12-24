@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type RuleListItem, rulesList, setRuleEnabled } from "../../lib/skills";
-import { errorText } from "../../lib/i18n";
+import { type RuleListItem, rulesList, setRuleEnabled } from "../../lib/config/skills";
+import { errorText } from "../../lib/ui/i18n";
 
 /**
  * The open folder's instruction files, re-read when the tab opens or the

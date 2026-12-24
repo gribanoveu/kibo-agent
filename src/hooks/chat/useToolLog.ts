@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { setToolLogEnabled, toolLogClear, toolLogEnabled, type ToolLogFilter, toolLogQuery, type ToolLogRow } from "../../lib/toolLog";
-import { errorText } from "../../lib/i18n";
+import { setToolLogEnabled, toolLogClear, toolLogEnabled, type ToolLogFilter, toolLogQuery, type ToolLogRow } from "../../lib/chat/toolLog";
+import { errorText } from "../../lib/ui/i18n";
 
 export const PAGE = 100;
 

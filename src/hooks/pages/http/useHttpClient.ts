@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { pickFile, pickSavePath } from "../../../lib/dialog";
+import { pickFile, pickSavePath } from "../../../lib/ui/dialog";
 import {
   addHttpItem,
   applyHttpDraft,
@@ -34,7 +34,7 @@ import {
   type HttpImported,
   type HttpResponseView,
   onHttpChanged,
-} from "../../../lib/httpCommands";
+} from "../../../lib/pages/http/httpCommands";
 import {
   addItem,
   addRequest,
@@ -55,9 +55,9 @@ import {
   type EnvVariable,
   type Environment,
   type HttpRequest,
-} from "../../../lib/httpClient";
+} from "../../../lib/pages/http/httpClient";
 import { useStoredState } from "../../ui/useStoredState";
-import { errorText } from "../../../lib/i18n";
+import { errorText } from "../../../lib/ui/i18n";
 
 /** A request's state on the page: its last answer, whether it is out now, and a refusal before sending. */
 export type Sent = { busy: boolean; view?: HttpResponseView; notSent?: string };

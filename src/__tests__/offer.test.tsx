@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { Transcript } from "../components/chat/thread/ChatPanel";
 import { emptyTurn, type Block, type TurnState } from "../lib/chatTurnReducer";
-import { offerOf, offersOf, type Offer, type OfferKind } from "../lib/offer";
+import { offerOf, offersOf, type Offer, type OfferKind } from "../lib/chat/offer";
 
 type Tool = Extract<Block, { kind: "tool" }>;
 

@@ -655,7 +655,7 @@ gxvaf8JES4ZQc67yzeks3IKB5uhP+V2w2QD5KrA=\n\
     /// match — a replaced certificate changes both.
     #[test]
     fn the_bundled_certificate_is_the_banks_root() {
-        let pem = include_str!("../../../src/lib/certs/alfa-bank-st-ca-root.pem");
+        let pem = include_str!("../../../src/assets/alfagen.pem");
         let certs = parse_trusted_certs(pem).expect("the bundled certificate parses");
         assert_eq!(certs.len(), 1, "one certificate, not a chain");
         assert_eq!(

@@ -7,12 +7,12 @@ import { Page, PageEmpty, PageSheet } from "../../ui/Page";
 import { PrototypeFrame } from "./PrototypeFrame";
 import { KIND_NAMES, useArtifacts, type Place, type Row } from "../../../hooks/pages/artifacts/useArtifacts";
 import { useLiveRead } from "../../../hooks/ui/useLiveRead";
-import { artifactRead, artifactUrl, onArtifactsChanged, type ArtifactFile, type ArtifactKind, type Collection, type FileView } from "../../../lib/artifacts";
-import { sizeLabel } from "../../../lib/prototype";
+import { artifactRead, artifactUrl, onArtifactsChanged, type ArtifactFile, type ArtifactKind, type Collection, type FileView } from "../../../lib/pages/artifacts/artifacts";
+import { sizeLabel } from "../../../lib/pages/artifacts/prototype";
 import { matches } from "../../../lib/shortcuts";
 import type { PageContext } from "../../pages";
 import "./ArtifactsPage.css";
-import { errorText, t, useT, locale } from "../../../lib/i18n";
+import { errorText, t, useT, locale } from "../../../lib/ui/i18n";
 
 const FILE_ICONS: Record<FileView, typeof File> = {
   markdown: FileText,

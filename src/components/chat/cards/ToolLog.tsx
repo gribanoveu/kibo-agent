@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { Dropdown } from "../../ui/Dropdown";
-import { LABELS, toolLabel } from "../../../lib/describeTool";
-import type { CallStatus, ToolLogFilter, ToolLogRow } from "../../../lib/toolLog";
+import { LABELS, toolLabel } from "../../../lib/chat/describeTool";
+import type { CallStatus, ToolLogFilter, ToolLogRow } from "../../../lib/chat/toolLog";
 import "./ToolLog.css";
-import { t, useT, type MessageKey, locale } from "../../../lib/i18n";
+import { t, useT, type MessageKey, locale } from "../../../lib/ui/i18n";
 import "../../ui/Segmented.css";
 
 type Props = {

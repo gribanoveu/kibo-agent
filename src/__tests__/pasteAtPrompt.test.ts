@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Terminal } from "@xterm/xterm";
-import { pasteAtPrompt, queuePaste, type Clock } from "../lib/pasteAtPrompt";
+import { pasteAtPrompt, queuePaste, type Clock } from "../lib/agents/pasteAtPrompt";
 
 // Real xterm.js screens: `sent` is what one hands its shell, and `shell`
 // plays what the shell writes back to it. The quiet wait runs on a clock the

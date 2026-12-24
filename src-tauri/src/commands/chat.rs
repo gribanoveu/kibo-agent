@@ -48,7 +48,7 @@ use super::agent_state::{AgentState, SessionHandle, RunningTurn};
 
 /// What a start or a resume refuses with: a failure (admission, a closed
 /// folder), or a turn that failed with work to keep. Untagged, so the window
-/// tells the two apart by `recovery` (`src/lib/chat.ts`).
+/// tells the two apart by `recovery` (`src/lib/chat/chat.ts`).
 #[derive(Debug, serde::Serialize)]
 #[serde(untagged)]
 pub enum ChatTurnError {

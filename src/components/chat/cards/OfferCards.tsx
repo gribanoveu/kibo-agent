@@ -1,6 +1,6 @@
 import { CornerDownLeft, GitCommitHorizontal, GitFork, GitPullRequest, ListChecks, MessageSquarePlus, RefreshCw, SearchCheck, Trash2 } from "lucide-react";
-import type { Offer, OfferKind } from "../../../lib/offer";
-import { t, type MessageKey } from "../../../lib/i18n";
+import type { Offer, OfferKind } from "../../../lib/chat/offer";
+import { t, type MessageKey } from "../../../lib/ui/i18n";
 import "./OfferCards.css";
 
 const LOOK: Record<OfferKind, { label: MessageKey; icon: typeof SearchCheck }> = {

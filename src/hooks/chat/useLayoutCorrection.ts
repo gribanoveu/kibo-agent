@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
-import { countLayoutCorrection, detectLayoutCorrection, dominantLayout, type LayoutCorrection } from "../../lib/layoutCorrection";
-import { keyboardLayoutSet } from "../../lib/keyboardLayout";
-import { errorText } from "../../lib/i18n";
+import { countLayoutCorrection, detectLayoutCorrection, dominantLayout, type LayoutCorrection } from "../../lib/chat/layoutCorrection";
+import { keyboardLayoutSet } from "../../lib/chat/keyboardLayout";
+import { errorText } from "../../lib/ui/i18n";
 
 type Options = {
   on: boolean;

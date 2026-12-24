@@ -2,7 +2,7 @@ import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Composer } from "../components/chat/composer/Composer";
 import { IS_MAC } from "../lib/shortcuts";
-import { layoutCorrectionMetrics } from "../lib/layoutCorrection";
+import { layoutCorrectionMetrics } from "../lib/chat/layoutCorrection";
 
 const calls: { command: string; args?: Record<string, unknown> }[] = [];
 mock.module("@tauri-apps/api/core", () => ({

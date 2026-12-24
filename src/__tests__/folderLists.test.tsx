@@ -1,6 +1,6 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { act, renderHook } from "@testing-library/react";
-import type { ChatGroup, ChatSummary } from "../lib/savedChats";
+import type { ChatGroup, ChatSummary } from "../lib/chat/savedChats";
 
 // F-8.6: the sidebar lists every open folder's chats and chat folders, each
 // read from its own folder, and a chat is known by the folder it is listed in.

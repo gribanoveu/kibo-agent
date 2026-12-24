@@ -1,11 +1,11 @@
-import { t } from "../../lib/i18n";
+import { t } from "../../lib/ui/i18n";
 import { useEffect, useReducer, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
-import { dictationCancel, dictationStart, dictationStep, dictationStop, holdKey, insertPhrase, micButton, NOT_DICTATING, type DictationEvent } from "../../lib/dictation";
-import { meetingMicrophoneGet, meetingMicrophones, meetingMicrophoneSet, type Microphone } from "../../lib/meeting";
+import { dictationCancel, dictationStart, dictationStep, dictationStop, holdKey, insertPhrase, micButton, NOT_DICTATING, type DictationEvent } from "../../lib/chat/dictation";
+import { meetingMicrophoneGet, meetingMicrophones, meetingMicrophoneSet, type Microphone } from "../../lib/pages/meetings/meeting";
 import { matches, released, shortcutsHeld } from "../../lib/shortcuts";
-import { playTone, type Tone } from "../../lib/sounds";
+import { playTone, type Tone } from "../../lib/ui/sounds";
 import { useRecordingAccess } from "../pages/meetings/useRecordingAccess";
-import { errorText } from "../../lib/i18n";
+import { errorText } from "../../lib/ui/i18n";
 
 /** One dictation, from the press on. */
 type Session = {

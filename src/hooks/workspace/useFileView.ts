@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { type FileTarget, type FileView, fileView, onFolderChanged } from "../../lib/git";
-import { errorText } from "../../lib/i18n";
+import { type FileTarget, type FileView, fileView, onFolderChanged } from "../../lib/workspace/git";
+import { errorText } from "../../lib/ui/i18n";
 
 /**
  * The two versions of the file the viewer shows, read when it opens and again

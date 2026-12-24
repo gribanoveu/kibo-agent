@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { X } from "lucide-react";
-import { t } from "../../lib/i18n";
+import { t } from "../../lib/ui/i18n";
 import "./NoticeBar.css";
 
 /** How a notice reads: what it is about, not how loud it is. */

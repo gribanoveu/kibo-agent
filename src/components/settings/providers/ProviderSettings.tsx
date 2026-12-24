@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { Check, Circle, CircleDot, Plus, RefreshCw, Search, X } from "lucide-react";
-import type { KeyStore, LlmSettings, ProviderConfig, ProviderKind } from "../../../lib/settings";
-import { EFFORTS, filterBy, filterModels, freeName } from "../../../lib/providerForm";
+import type { KeyStore, LlmSettings, ProviderConfig, ProviderKind } from "../../../lib/settings/settings";
+import { EFFORTS, filterBy, filterModels, freeName } from "../../../lib/settings/providerForm";
 import { Certificate } from "./Certificate";
-import { builtinSourceOf, isBuiltIn, KNOWN_PROVIDERS, type BuiltinProvider } from "../../../lib/builtinProviders";
+import { builtinSourceOf, isBuiltIn, KNOWN_PROVIDERS, type BuiltinProvider } from "../../../lib/settings/builtinProviders";
 import "./ProviderSettings.css";
 import { InfoTip } from "../../ui/InfoTip";
 import "../../ui/Segmented.css";
 import { matches } from "../../../lib/shortcuts";
-import { errorText, t, useT, type MessageKey } from "../../../lib/i18n";
+import { errorText, t, useT, type MessageKey } from "../../../lib/ui/i18n";
 
 // The provider form. Segmented controls rather than the app's dropdown,
 // because a popup menu is clipped by the modal's own overflow — the same
@@ -493,7 +493,7 @@ export function ProviderSettings({
  * as distrust — and after every update, for an ad-hoc signed build.
  */
 /** The note beside the key: how the keys are kept, said once, in the tip. */
-function keyStoreText(t: typeof import("../../../lib/i18n").t, store: KeyStore): string {
+function keyStoreText(t: typeof import("../../../lib/ui/i18n").t, store: KeyStore): string {
   return store === "keychain" ? t("ui.prov.keys.keychain") : t("ui.prov.keys.file");
 }
 

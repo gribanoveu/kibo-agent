@@ -133,7 +133,7 @@ pub async fn kafka_produce(connection: String, spec: ProduceSpec, clients: Clien
 mod tests {
     use super::KAFKA_EVENT;
 
-    /// `src/lib/kafka.ts` listens on this name.
+    /// `src/lib/pages/kafka/kafka.ts` listens on this name.
     #[test]
     fn the_channel_name_is_pinned() {
         assert_eq!(KAFKA_EVENT, "kafka:changed");

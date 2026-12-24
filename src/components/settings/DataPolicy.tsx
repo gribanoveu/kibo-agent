@@ -1,7 +1,7 @@
-import { t, type PluralBase } from "../../lib/i18n";
-import type { HookItem } from "../../lib/agentHooks";
-import type { McpServerItem } from "../../lib/mcp";
-import type { ProviderView } from "../../lib/settings";
+import { t, type PluralBase } from "../../lib/ui/i18n";
+import type { HookItem } from "../../lib/config/agentHooks";
+import type { McpServerItem } from "../../lib/config/mcp";
+import type { ProviderView } from "../../lib/settings/settings";
 import "./DataPolicy.css";
 
 // Where the workspace's contents can go, drawn from what is configured right

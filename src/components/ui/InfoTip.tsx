@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Info } from "lucide-react";
 import { matches } from "../../lib/shortcuts";
-import { t } from "../../lib/i18n";
+import { t } from "../../lib/ui/i18n";
 import "./InfoTip.css";
 
 /** The tip's own width (`InfoTip.css`), and the room kept between it and the icon. */

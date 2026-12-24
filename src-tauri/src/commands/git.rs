@@ -333,7 +333,7 @@ mod tests {
         assert!(removable("/no/such/folder", &[], &recent).is_err());
     }
 
-    /// `src/lib/chat.ts` listens on this name.
+    /// `src/lib/chat/chat.ts` listens on this name.
     #[test]
     fn the_channel_name_is_pinned() {
         assert_eq!(GIT_EVENT, "workspace-git:changed");

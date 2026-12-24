@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { kubeChanges, type KubeChange } from "../../../lib/kube";
+import { kubeChanges, type KubeChange } from "../../../lib/pages/kube/kube";
 
 /** Settings → Kubernetes → Changes: read when the pane opens. */
 export function useKubeChanges() {

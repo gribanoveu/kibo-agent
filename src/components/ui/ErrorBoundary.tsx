@@ -1,6 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
-import { t } from "../../lib/i18n";
-import { logsPath, reportFrontendError, thrownText } from "../../lib/frontendLog";
+import { t } from "../../lib/ui/i18n";
+import { logsPath, reportFrontendError, thrownText } from "../../lib/window/frontendLog";
 import "./ErrorBoundary.css";
 
 type Props = { children: ReactNode };

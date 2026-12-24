@@ -1,13 +1,13 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { ChevronRight, File, Folder, FolderOpen } from "lucide-react";
-import type { FileStatus, TreeEntry } from "../../../lib/fileTree";
-import type { FileTarget } from "../../../lib/git";
+import type { FileStatus, TreeEntry } from "../../../lib/workspace/fileTree";
+import type { FileTarget } from "../../../lib/workspace/git";
 import type { Block } from "../../../lib/chatTurnReducer";
-import { touchedFiles, type TouchedFile } from "../../../lib/touchedFiles";
+import { touchedFiles, type TouchedFile } from "../../../lib/workspace/touchedFiles";
 import { useFileTree } from "../../../hooks/workspace/useFileTree";
 import { Tabs } from "../../ui/Tabs";
 import "./FilesPanel.css";
-import { t, useT, type MessageKey } from "../../../lib/i18n";
+import { t, useT, type MessageKey } from "../../../lib/ui/i18n";
 
 type Props = {
   /** On screen: the folder is read only while it is. */

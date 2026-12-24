@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
-import { openExternal } from "../../lib/window";
+import { openExternal } from "../../lib/window/window";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
-import { pasteAtPrompt } from "../../lib/pasteAtPrompt";
-import { terminalAttach, terminalResize, terminalWrite } from "../../lib/terminal";
+import { pasteAtPrompt } from "../../lib/agents/pasteAtPrompt";
+import { terminalAttach, terminalResize, terminalWrite } from "../../lib/agents/terminal";
 import "@xterm/xterm/css/xterm.css";
-import { errorText } from "../../lib/i18n";
+import { errorText } from "../../lib/ui/i18n";
 
 /**
  * How long the size has to hold still before the shell is told it. xterm.js

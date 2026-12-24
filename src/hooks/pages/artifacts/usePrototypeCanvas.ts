@@ -1,7 +1,7 @@
 import { usePrototypePlayer } from "./usePrototypePlayer";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { errorText, t } from "../../../lib/i18n";
-import { canvasPoint, type Discussion, type Pointed, prototypeCanvas, savePrototypeLayout, slideStep, type CanvasLayout, type PrototypeCanvas } from "../../../lib/prototype";
+import { errorText, t } from "../../../lib/ui/i18n";
+import { canvasPoint, type Discussion, type Pointed, prototypeCanvas, savePrototypeLayout, slideStep, type CanvasLayout, type PrototypeCanvas } from "../../../lib/pages/artifacts/prototype";
 import type { PrototypePreview } from "./usePrototypePreview";
 import { matches } from "../../../lib/shortcuts";
 

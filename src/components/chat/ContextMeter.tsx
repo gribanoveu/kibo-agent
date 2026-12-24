@@ -1,7 +1,7 @@
-import { t, useT, type MessageKey } from "../../lib/i18n";
+import { t, useT, type MessageKey } from "../../lib/ui/i18n";
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { ChatUsage, ContextUsage } from "../../lib/chat";
+import type { ChatUsage, ContextUsage } from "../../lib/chat/chat";
 import { InfoTip } from "../ui/InfoTip";
 import "./ContextMeter.css";
 import { compactTokens } from "../../lib/usage";

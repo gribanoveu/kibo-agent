@@ -1,16 +1,16 @@
 import { cloneElement, isValidElement, memo, useEffect, useMemo, useState, type ReactNode } from "react";
-import { openExternal } from "../../lib/window";
+import { openExternal } from "../../lib/window/window";
 import { useCopied } from "../../hooks/ui/useCopied";
 import { createPortal } from "react-dom";
 import { Check, Code2, Copy, ImageOff, SquareTerminal, Workflow } from "lucide-react";
 import { defaultRemarkPlugins, Streamdown, useIsCodeFenceIncomplete, type Components } from "streamdown";
-import { highlight, splitLines, type Token } from "../../lib/highlight";
-import { renderMermaid } from "../../lib/mermaid";
+import { highlight, splitLines, type Token } from "../../lib/ui/highlight";
+import { renderMermaid } from "../../lib/ui/mermaid";
 import { DiagramView } from "./DiagramView";
-import { wrapAsciiTrees } from "../../lib/wrapAsciiTrees";
+import { wrapAsciiTrees } from "../../lib/ui/wrapAsciiTrees";
 import "streamdown/styles.css";
 import "./Markdown.css";
-import { errorText, t, useT } from "../../lib/i18n";
+import { errorText, t, useT } from "../../lib/ui/i18n";
 
 /** A fenced block's text, back out of the React children Streamdown made of it. */
 function textOf(node: ReactNode): string {

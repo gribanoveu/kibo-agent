@@ -10,8 +10,8 @@ import {
   type Connection,
   type ConnectionView,
   type TopicView,
-} from "../../../lib/kafka";
-import { errorText } from "../../../lib/i18n";
+} from "../../../lib/pages/kafka/kafka";
+import { errorText } from "../../../lib/ui/i18n";
 
 /** How long a keystroke waits before the broker is asked for the list again. */
 const SEARCH_PAUSE = 300;

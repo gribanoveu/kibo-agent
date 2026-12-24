@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { setWindowGlass, setWindowTheme } from "../../lib/window";
+import { setWindowGlass, setWindowTheme } from "../../lib/window/window";
 
 /** Each palette in src/styles/tokens.css, and whether it is light or dark. */
 export const SCHEMES = {

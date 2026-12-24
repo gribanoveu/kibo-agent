@@ -39,7 +39,7 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { artifactSaveAs, artifactUrl, onArtifactsChanged, onCollectionsChanged } = await import("../lib/artifacts");
+const { artifactSaveAs, artifactUrl, onArtifactsChanged, onCollectionsChanged } = await import("../lib/pages/artifacts/artifacts");
 
 beforeEach(() => {
   calls = [];

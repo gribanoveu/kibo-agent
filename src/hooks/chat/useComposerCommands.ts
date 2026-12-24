@@ -1,7 +1,7 @@
-import { builtInCommands, expandTemplate, fileCommands, mcpPromptCommands, typedCommand, type SlashCommand } from "../../lib/slashCommands";
-import { mcpPromptGet } from "../../lib/mcp";
-import initPrompt from "../../prompts/init.md?raw";
-import reviewPrompt from "../../prompts/review.md?raw";
+import { builtInCommands, expandTemplate, fileCommands, mcpPromptCommands, typedCommand, type SlashCommand } from "../../lib/chat/slashCommands";
+import { mcpPromptGet } from "../../lib/config/mcp";
+import initPrompt from "../../assets/prompts/init.md?raw";
+import reviewPrompt from "../../assets/prompts/review.md?raw";
 import type { useAgentTurn } from "./useAgentTurn";
 import type { useCommandFiles } from "./useCommandFiles";
 import type { useMcpPrompts } from "./useMcpPrompts";

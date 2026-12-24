@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { type AgentPrompt, type KeyStore, listModels, llmSettings, type LlmSettings, probeModels, type ProviderConfig, removeProvider, type ReplyLanguage, saveApiKey, saveProvider, setActiveProvider, setAgentPrompt, setDebugLogging, setKeyStore, setReplyLanguage, setTurnLimits, type TurnLimits } from "../../lib/settings";
-import type { ChatModel } from "../../lib/savedChats";
-import { errorText } from "../../lib/i18n";
+import { type AgentPrompt, type KeyStore, listModels, llmSettings, type LlmSettings, probeModels, type ProviderConfig, removeProvider, type ReplyLanguage, saveApiKey, saveProvider, setActiveProvider, setAgentPrompt, setDebugLogging, setKeyStore, setReplyLanguage, setTurnLimits, type TurnLimits } from "../../lib/settings/settings";
+import type { ChatModel } from "../../lib/chat/savedChats";
+import { errorText } from "../../lib/ui/i18n";
 
 /** Which provider a turn talks to, and what it needs to get there. */
 export function useLlmSettings() {

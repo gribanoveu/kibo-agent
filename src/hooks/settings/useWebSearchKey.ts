@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { saveSearxngUrl, saveWebSearchKey, searxngUrl, setWebSearchBackend, webSearchBackend, type WebSearchBackend, webSearchKeyStatus, type WebSearchPlace, webSearchUsage, type WebUsage } from "../../lib/settings";
-import { errorText } from "../../lib/i18n";
+import { saveSearxngUrl, saveWebSearchKey, searxngUrl, setWebSearchBackend, webSearchBackend, type WebSearchBackend, webSearchKeyStatus, type WebSearchPlace, webSearchUsage, type WebUsage } from "../../lib/settings/settings";
+import { errorText } from "../../lib/ui/i18n";
 
 /**
  * Settings → Web search: which search a chat and an agent use, where SearXNG is,

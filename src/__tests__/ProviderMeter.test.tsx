@@ -7,7 +7,7 @@ import {
   resetAt,
   type Allowance,
   type ProviderMeter as Meter,
-} from "../lib/providerMeter";
+} from "../lib/settings/providerMeter";
 
 // The provider's limit in the model panel (`docs/88-go-allowance.md`): DeepSeek's
 // balance or OpenCode Go's three allowance windows, read for the chosen model's

@@ -24,8 +24,8 @@ import {
   type KubePin,
   type KubePlace,
   type KubePodRow,
-} from "../../../lib/kube";
-import { errorText, isUiError, t, useT } from "../../../lib/i18n";
+} from "../../../lib/pages/kube/kube";
+import { errorText, isUiError, t, useT } from "../../../lib/ui/i18n";
 import type { PageContext } from "../../pages";
 import "./KubePage.css";
 

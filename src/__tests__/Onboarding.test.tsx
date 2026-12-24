@@ -2,12 +2,12 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Onboarding } from "../components/onboarding/Onboarding";
 import { useOnboarding } from "../hooks/onboarding/useOnboarding";
-import { shouldOnboard, isDeepSeek } from "../lib/onboarding";
+import { shouldOnboard, isDeepSeek } from "../lib/window/onboarding";
 import { IS_MAC } from "../lib/shortcuts";
-import { applyLanguage } from "../lib/i18n";
+import { applyLanguage } from "../lib/ui/i18n";
 import { useShortcuts } from "../hooks/ui/useShortcuts";
-import { llmSettings, DEFAULT_TURN_LIMITS, type LlmSettings, type ProviderConfig, type ProviderView, type UiLanguage } from "../lib/settings";
-import type { FeatureView } from "../lib/features";
+import { llmSettings, DEFAULT_TURN_LIMITS, type LlmSettings, type ProviderConfig, type ProviderView, type UiLanguage } from "../lib/settings/settings";
+import type { FeatureView } from "../lib/pages/catalog/features";
 
 const provider = (id: string): ProviderView => ({ id, baseUrl: "https://example.test/v1", hasApiKey: false });
 

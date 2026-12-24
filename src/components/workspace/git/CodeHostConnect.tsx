@@ -4,9 +4,9 @@ import { Modal } from "../../ui/Modal";
 import { Certificate } from "../../settings/providers/Certificate";
 import { InfoTip } from "../../ui/InfoTip";
 import { CopyAction } from "../../ui/CopyAction";
-import type { CodeHostServer, FetchedCert } from "../../../lib/pullRequests";
+import type { CodeHostServer, FetchedCert } from "../../../lib/workspace/pullRequests";
 import "./CodeHostConnect.css";
-import { errorText, t, useT } from "../../../lib/i18n";
+import { errorText, t, useT } from "../../../lib/ui/i18n";
 
 type Props = {
   open: boolean;

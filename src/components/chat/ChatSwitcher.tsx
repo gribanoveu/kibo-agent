@@ -2,8 +2,8 @@ import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { CircleCheck, Loader2, MessageCircleQuestion, MessageSquare, X } from "lucide-react";
 import type { usePages } from "../../hooks/pages/usePages";
 import { useStoredState } from "../../hooks/ui/useStoredState";
-import { t, useT } from "../../lib/i18n";
-import type { ChatSummary } from "../../lib/savedChats";
+import { t, useT } from "../../lib/ui/i18n";
+import type { ChatSummary } from "../../lib/chat/savedChats";
 import type { AppMode, ChatActivity } from "../../types";
 import "./ChatSwitcher.css";
 

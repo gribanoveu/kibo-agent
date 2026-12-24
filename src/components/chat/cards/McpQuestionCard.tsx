@@ -1,9 +1,9 @@
-import { t, type MessageKey } from "../../../lib/i18n";
+import { t, type MessageKey } from "../../../lib/ui/i18n";
 import { useState } from "react";
-import { openExternal } from "../../../lib/window";
+import { openExternal } from "../../../lib/window/window";
 import { MessageCircleQuestion } from "lucide-react";
 import { Dropdown } from "../../ui/Dropdown";
-import type { McpAnswer, McpField } from "../../../lib/mcp";
+import type { McpAnswer, McpField } from "../../../lib/config/mcp";
 import type { Block } from "../../../lib/chatTurnReducer";
 import "./McpQuestionCard.css";
 

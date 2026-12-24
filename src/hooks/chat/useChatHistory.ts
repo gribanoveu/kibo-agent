@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type ChatSummary, deleteChat, listChats, setChatArchived, setChatGroup, setChatPinned } from "../../lib/savedChats";
+import { type ChatSummary, deleteChat, listChats, setChatArchived, setChatGroup, setChatPinned } from "../../lib/chat/savedChats";
 
 const NONE: ChatSummary[] = [];
 

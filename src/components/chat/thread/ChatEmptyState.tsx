@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { KiboBrand } from "../../ui/KiboBrand";
-import { greetingsAt, pickSuggestions } from "../../../lib/chatSuggestions";
-import { t, useT } from "../../../lib/i18n";
+import { greetingsAt, pickSuggestions } from "../../../lib/chat/chatSuggestions";
+import { t, useT } from "../../../lib/ui/i18n";
 import "./ChatEmptyState.css";
 
 type Props = {

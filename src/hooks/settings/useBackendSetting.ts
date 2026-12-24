@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { errorText } from "../../lib/i18n";
+import { errorText } from "../../lib/ui/i18n";
 
 /**
  * A control whose value lives on the backend, and the one rule about changing

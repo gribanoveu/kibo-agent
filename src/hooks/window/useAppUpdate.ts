@@ -7,11 +7,11 @@ import {
   appUpdateStatus,
   onUpdateChanged,
   type UpdateState,
-} from "../../lib/updates";
-import { latestUpdate, notificationFor, shownUpdate, stateVersion } from "../../lib/updateView";
-import { notify, notifyInBackground } from "../../lib/attention";
-import { t } from "../../lib/i18n";
-import { inTauri } from "../../lib/backend";
+} from "../../lib/window/updates";
+import { latestUpdate, notificationFor, shownUpdate, stateVersion } from "../../lib/window/updateView";
+import { notify, notifyInBackground } from "../../lib/window/attention";
+import { t } from "../../lib/ui/i18n";
+import { inTauri } from "../../lib/ui/backend";
 import { useLiveRead } from "../ui/useLiveRead";
 import { useStoredState } from "../ui/useStoredState";
 

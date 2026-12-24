@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { deleteHttpSet, deleteHttpSetRow, listHttpSet, renameHttpSet, renameHttpSetKey, saveHttpSetRow, type HttpSet } from "../../../lib/httpCommands";
-import { errorText } from "../../../lib/i18n";
+import { deleteHttpSet, deleteHttpSetRow, listHttpSet, renameHttpSet, renameHttpSetKey, saveHttpSetRow, type HttpSet } from "../../../lib/pages/http/httpCommands";
+import { errorText } from "../../../lib/ui/i18n";
 
 /** What the page gives the sheet for the sets' changes: what was typed is written first, and then
  * what is read again — a value only its variables, a renamed set or key every collection. */

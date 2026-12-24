@@ -2,10 +2,10 @@ import { useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { Modal } from "../../ui/Modal";
 import { CodeHostConnect } from "./CodeHostConnect";
-import { t, useT, type PluralBase } from "../../../lib/i18n";
+import { t, useT, type PluralBase } from "../../../lib/ui/i18n";
 import { useCodeHosts } from "../../../hooks/workspace/useCodeHosts";
-import { certificateCount } from "../../../lib/providerForm";
-import type { CodeHostServer } from "../../../lib/pullRequests";
+import { certificateCount } from "../../../lib/settings/providerForm";
+import type { CodeHostServer } from "../../../lib/workspace/pullRequests";
 import "./CodeHostServers.css";
 
 const NEW: CodeHostServer = { id: "", baseUrl: "", hosts: [], trustedCertPem: null, tokenSet: false };

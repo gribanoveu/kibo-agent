@@ -16,9 +16,9 @@ import { AArrowDown, AArrowUp } from "lucide-react";
 import { useShortcuts } from "./hooks/ui/useShortcuts";
 import { useViewerTextSize } from "./hooks/settings/useViewerTextSize";
 import { shortcutText } from "./lib/shortcuts";
-import { nativeFrame, nativeMenu, viewerFile, viewerUiLanguage, windowsFrame } from "./lib/window";
-import { startLanguage, errorText, t, useT } from "./lib/i18n";
-import { watchFrontendErrors } from "./lib/frontendLog";
+import { nativeFrame, nativeMenu, viewerFile, viewerUiLanguage, windowsFrame } from "./lib/window/window";
+import { startLanguage, errorText, t, useT } from "./lib/ui/i18n";
+import { watchFrontendErrors } from "./lib/window/frontendLog";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
 
 document.addEventListener("contextmenu", (e) => nativeMenu(e) || e.preventDefault());

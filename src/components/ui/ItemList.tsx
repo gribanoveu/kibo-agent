@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { ChevronRight, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import type { PanelItem } from "../../types";
 import "./ItemList.css";
-import { t, useT } from "../../lib/i18n";
+import { t, useT } from "../../lib/ui/i18n";
 import { matches } from "../../lib/shortcuts";
 
 /** A list short enough to see whole needs no field over it. */

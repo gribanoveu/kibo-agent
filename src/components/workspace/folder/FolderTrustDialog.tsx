@@ -1,6 +1,6 @@
 import { Modal } from "../../ui/Modal";
-import type { FolderTrust } from "../../../lib/skills";
-import { t } from "../../../lib/i18n";
+import type { FolderTrust } from "../../../lib/config/skills";
+import { t } from "../../../lib/ui/i18n";
 import "./FolderTrustDialog.css";
 
 type Props = {

@@ -34,8 +34,8 @@ import {
   type MongoConnection,
   type MongoDocument,
   type MongoTarget,
-} from "../../../lib/mongo";
-import { errorText } from "../../../lib/i18n";
+} from "../../../lib/pages/mongo/mongo";
+import { errorText } from "../../../lib/ui/i18n";
 
 // No channel: only this page changes what it shows, and each change answers
 // with the list after it or reads again.

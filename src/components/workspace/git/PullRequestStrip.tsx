@@ -28,13 +28,13 @@ import { ChatMenu, type ChatMenuItem } from "../../chat/ChatMenu";
 import { Dropdown } from "../../ui/Dropdown";
 import { Switch } from "../../ui/Switch";
 import { matches } from "../../../lib/shortcuts";
-import type { BranchRef } from "../../../lib/git";
-import { openExternal } from "../../../lib/window";
-import { addressCommentsRequest, buildText, offersConnect, prTasksOf, readiness, resolveConflictsRequest, reviewWord, reviewersInOrder, reviewsAtAGlance } from "../../../lib/pullRequestView";
-import type { Build, BuildState, PrStrip, PullRequest, ReviewStatus } from "../../../lib/pullRequests";
+import type { BranchRef } from "../../../lib/workspace/git";
+import { openExternal } from "../../../lib/window/window";
+import { addressCommentsRequest, buildText, offersConnect, prTasksOf, readiness, resolveConflictsRequest, reviewWord, reviewersInOrder, reviewsAtAGlance } from "../../../lib/workspace/pullRequestView";
+import type { Build, BuildState, PrStrip, PullRequest, ReviewStatus } from "../../../lib/workspace/pullRequests";
 import type { PullRequestState } from "../../../hooks/workspace/usePullRequest";
 import "./PullRequestStrip.css";
-import { errorText, t, useT, type PluralBase } from "../../../lib/i18n";
+import { errorText, t, useT, type PluralBase } from "../../../lib/ui/i18n";
 
 type Props = PullRequestState & { onNotify: (msg: string) => void; onTask?: (text: string) => void };
 type Ready = Extract<PrStrip, { state: "ready" }>;

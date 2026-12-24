@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type FolderListing, workspaceList } from "../../lib/fileTree";
-import { onFolderChanged } from "../../lib/git";
-import { errorText } from "../../lib/i18n";
+import { type FolderListing, workspaceList } from "../../lib/workspace/fileTree";
+import { onFolderChanged } from "../../lib/workspace/git";
+import { errorText } from "../../lib/ui/i18n";
 
 /**
  * The open folder as a tree, one folder read at a time as it is unfolded —

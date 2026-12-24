@@ -1,4 +1,4 @@
-import { WAVE_BARS, type DictationView } from "../../../lib/dictation";
+import { WAVE_BARS, type DictationView } from "../../../lib/chat/dictation";
 import "./VoiceWave.css";
 
 /** How loud it has been, newest at the right; the empty bars keep it from growing as it starts. */

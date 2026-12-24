@@ -1,8 +1,8 @@
 import { describe, expect, test, afterEach } from "bun:test";
 import { act, render } from "@testing-library/react";
 import { memo, useState } from "react";
-import { applyLanguage, errorText, language, locale, resolveLanguage, systemChange, t, useT } from "../lib/i18n";
-import { TOUR_STEPS } from "../lib/tour";
+import { applyLanguage, errorText, language, locale, resolveLanguage, systemChange, t, useT } from "../lib/ui/i18n";
+import { TOUR_STEPS } from "../lib/window/tour";
 import en from "../locales/en.json";
 import ru from "../locales/ru.json";
 

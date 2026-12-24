@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { dailyMetrics, METRICS, type DailyMetric } from "../../lib/usage";
-import { appVersion } from "../../lib/window";
-import { errorText } from "../../lib/i18n";
+import { appVersion } from "../../lib/window/window";
+import { errorText } from "../../lib/ui/i18n";
 
 /**
  * Settings → Usage: every counter of every day, read once when the

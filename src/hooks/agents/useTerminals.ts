@@ -5,8 +5,8 @@ import {
   terminalList,
   terminalOpen,
   type TerminalInfo,
-} from "../../lib/terminal";
-import { errorText } from "../../lib/i18n";
+} from "../../lib/agents/terminal";
+import { errorText } from "../../lib/ui/i18n";
 
 /**
  * The shells of the folder `workspace`, read while the Terminal tab is open: when it opens,

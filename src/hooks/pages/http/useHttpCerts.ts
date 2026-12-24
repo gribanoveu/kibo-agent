@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { pickSavePath } from "../../../lib/dialog";
-import { addHttpCert, deleteHttpCert, exportHttpCert, fetchHttpCert, listHttpCerts, type TrustedCert } from "../../../lib/httpCommands";
+import { pickSavePath } from "../../../lib/ui/dialog";
+import { addHttpCert, deleteHttpCert, exportHttpCert, fetchHttpCert, listHttpCerts, type TrustedCert } from "../../../lib/pages/http/httpCommands";
 
 /**
  * An environment's certificates, a file each on the backend. Only the form changes

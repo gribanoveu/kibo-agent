@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { onFeaturesChanged } from "../../lib/features";
-import { providerMeter, type ProviderMeter } from "../../lib/providerMeter";
-import { errorText } from "../../lib/i18n";
+import { onFeaturesChanged } from "../../lib/pages/catalog/features";
+import { providerMeter, type ProviderMeter } from "../../lib/settings/providerMeter";
+import { errorText } from "../../lib/ui/i18n";
 
 /**
  * What `providerId` says about its limit — DeepSeek's balance, OpenCode Go's

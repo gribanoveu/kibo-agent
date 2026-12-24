@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { gitChanges, gitCommit, gitCommitMessage, gitStage, gitUnstage, onFolderChanged, type WorkingChanges } from "../../lib/git";
-import { errorText } from "../../lib/i18n";
+import { gitChanges, gitCommit, gitCommitMessage, gitStage, gitUnstage, onFolderChanged, type WorkingChanges } from "../../lib/workspace/git";
+import { errorText } from "../../lib/ui/i18n";
 
 const none: WorkingChanges = { staged: [], unstaged: [] };
 

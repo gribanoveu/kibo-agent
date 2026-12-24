@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { act, fireEvent, render } from "@testing-library/react";
 import { DiffView, rowAt, rowStarts } from "../components/workspace/git/DiffView";
-import { fileRows } from "../lib/diffRows";
+import { fileRows } from "../lib/workspace/diffRows";
 
 // The viewer's DiffView draws only the rows in view: a file thousands of lines
 // long is a few dozen elements, placed where they would be.

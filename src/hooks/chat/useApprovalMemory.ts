@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { type ApprovalMode, getRememberScope, type RememberScope, restoreApprovalMode, setApprovalMode, setRememberScope } from "../../lib/chat";
-import { errorText } from "../../lib/i18n";
+import { type ApprovalMode, getRememberScope, type RememberScope, restoreApprovalMode, setApprovalMode, setRememberScope } from "../../lib/chat/chat";
+import { errorText } from "../../lib/ui/i18n";
 
 /**
  * The composer's Ask / Auto / Full access, remembered per chat or per folder

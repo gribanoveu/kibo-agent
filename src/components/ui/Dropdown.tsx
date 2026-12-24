@@ -1,4 +1,4 @@
-import { t } from "../../lib/i18n";
+import { t } from "../../lib/ui/i18n";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, ChevronRight } from "lucide-react";

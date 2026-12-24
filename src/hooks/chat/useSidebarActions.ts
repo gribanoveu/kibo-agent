@@ -2,7 +2,7 @@ import type { useAgentTurn } from "./useAgentTurn";
 import type { useChatGroups } from "./useChatGroups";
 import type { useChatHistory } from "./useChatHistory";
 import type { usePlainChat } from "./usePlainChat";
-import { errorText, t } from "../../lib/i18n";
+import { errorText, t } from "../../lib/ui/i18n";
 
 /** Why the open chat cannot be left: its turn would land in the next one. */
 export const STAY = (): string => t("ui.sidebar.stay_leaving");

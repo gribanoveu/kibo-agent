@@ -1,7 +1,7 @@
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import type { ProcessView } from "../lib/processes";
-import type { TerminalInfo } from "../lib/terminal";
+import type { ProcessView } from "../lib/agents/processes";
+import type { TerminalInfo } from "../lib/agents/terminal";
 
 // Closing a folder stops its background processes and closes its terminals,
 // and waits for the turns working in it; the user is told before any of it.

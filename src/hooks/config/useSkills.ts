@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { setSkillEnabled, setSkillSourceEnabled, skillsList, type SkillSourceItem, type SkillsView } from "../../lib/skills";
-import { errorText } from "../../lib/i18n";
+import { setSkillEnabled, setSkillSourceEnabled, skillsList, type SkillSourceItem, type SkillsView } from "../../lib/config/skills";
+import { errorText } from "../../lib/ui/i18n";
 
 /**
  * The skills — the open folder's and the user's — re-read whenever the tab

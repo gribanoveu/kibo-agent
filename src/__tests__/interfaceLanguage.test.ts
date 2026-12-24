@@ -155,8 +155,9 @@ describe("the interface's words", () => {
       // feature folders (chat/, workspace/, pages/…), not only at the top.
       // Windows scans with backslashes; the finding's path uses forward ones.
       ...new Bun.Glob("**/*.tsx").scanSync({ cwd: `${here}/../components` }).map((name) => `components/${name.replaceAll("\\", "/")}`),
-      // A module's properties that carry a label to a screen.
-      ...new Bun.Glob("*.ts").scanSync({ cwd: `${here}/../lib` }).map((name) => `lib/${name}`),
+      // A module's properties that carry a label to a screen. Recursive: lib
+      // lives in domain folders (chat/, workspace/, pages/…).
+      ...new Bun.Glob("**/*.ts").scanSync({ cwd: `${here}/../lib` }).map((name) => `lib/${name.replaceAll("\\", "/")}`),
       // A hook's toasts, and the Markdown window's own toolbar. Recursive:
       // hooks live in the same feature folders as components.
       ...new Bun.Glob("**/*.{ts,tsx}").scanSync({ cwd: `${here}/../hooks` }).map((name) => `hooks/${name.replaceAll("\\", "/")}`),

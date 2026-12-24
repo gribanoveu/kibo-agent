@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formatJson, formatXml, stripJsonComments } from "../lib/formatText";
+import { formatJson, formatXml, stripJsonComments } from "../lib/pages/http/formatText";
 
 describe("formatting a body", () => {
   test("JSON is indented one value per line, keeping digits, variables and strings as written", () => {

@@ -1,9 +1,9 @@
 import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { useState } from "react";
-import type { AgentInfo } from "../lib/agents";
-import type { AgentFocus } from "../lib/describeTool";
-import type { TerminalInfo } from "../lib/terminal";
+import type { AgentInfo } from "../lib/agents/agents";
+import type { AgentFocus } from "../lib/chat/describeTool";
+import type { TerminalInfo } from "../lib/agents/terminal";
 
 // The Terminal tab: the user's own shells, a tab each, and the agent's
 // background processes as the last tab. xterm.js itself is not drawn here —
@@ -75,10 +75,10 @@ afterAll(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 });
 
-const { terminalAttach, terminalQuote, terminalTitle } = await import("../lib/terminal");
+const { terminalAttach, terminalQuote, terminalTitle } = await import("../lib/agents/terminal");
 const { useTerminals } = await import("../hooks/agents/useTerminals");
 const { TerminalPanel } = await import("../components/agents/TerminalPanel");
-const { pasteAtPrompt } = await import("../lib/pasteAtPrompt");
+const { pasteAtPrompt } = await import("../lib/agents/pasteAtPrompt");
 const { Terminal } = await import("@xterm/xterm");
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 const asked = (command: string) => calls.filter((c) => c.command === command);

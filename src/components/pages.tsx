@@ -10,7 +10,7 @@ import { MeetingsPage } from "./pages/meetings/MeetingsPage";
 import { KafkaPage } from "./pages/kafka/KafkaPage";
 import { MongoPage } from "./pages/mongo/MongoPage";
 import type { AsideTab } from "../types";
-import type { MessageKey } from "../lib/i18n";
+import type { MessageKey } from "../lib/ui/i18n";
 import "./pages.css";
 
 /** What a page gets from the window. */
@@ -48,7 +48,7 @@ export type PageDef = {
   /** The panes' column stays beside the page (MCP, Skills…), in either mode;
       without it the page takes everything right of the sidebar. */
   dock: boolean;
-  /** The feature it belongs to (`lib/features.ts`): listed only while that is on. */
+  /** The feature it belongs to (`lib/pages/catalog/features.ts`): listed only while that is on. */
   feature?: string;
   /** The sidebar menu it folds under (`PAGE_GROUPS`) when more than one page
       of the group is listed; alone on screen it stays a plain row. */

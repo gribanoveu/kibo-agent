@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { hooksConfig, type HooksView, saveHooksConfig } from "../../lib/agentHooks";
-import { errorText } from "../../lib/i18n";
+import { hooksConfig, type HooksView, saveHooksConfig } from "../../lib/config/agentHooks";
+import { errorText } from "../../lib/ui/i18n";
 
 /** The hooks file, re-read whenever the tab or the editor opens: it is the user's, and may change outside the app. */
 export function useHooks(visible: boolean) {

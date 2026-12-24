@@ -18,8 +18,8 @@ import {
   type KubePodDetail,
   type KubePodLogs,
   type KubePodRow,
-} from "../../../lib/kube";
-import { errorText } from "../../../lib/i18n";
+} from "../../../lib/pages/kube/kube";
+import { errorText } from "../../../lib/ui/i18n";
 import { useKubeconfigs } from "./useKubeconfigs";
 
 function targetScope(setup: KubePageSetup | null) {

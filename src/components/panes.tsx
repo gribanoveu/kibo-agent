@@ -1,4 +1,4 @@
-import { t, type MessageKey, type PluralBase } from "../lib/i18n";
+import { t, type MessageKey, type PluralBase } from "../lib/ui/i18n";
 import { lazy, Suspense, type ReactNode } from "react";
 import {
   BookText,
@@ -23,14 +23,14 @@ import { useRules } from "../hooks/config/useRules";
 import { useSkills } from "../hooks/config/useSkills";
 import { useAgents } from "../hooks/agents/useAgents";
 import { useProcesses } from "../hooks/agents/useProcesses";
-import type { Task } from "../lib/chat";
-import type { HooksView } from "../lib/agentHooks";
-import type { FileTarget } from "../lib/git";
-import type { McpServerItem, McpServerState, McpToolInfo, McpView } from "../lib/mcp";
-import type { RuleListItem, SkillListItem, SkillsView } from "../lib/skills";
+import type { Task } from "../lib/chat/chat";
+import type { HooksView } from "../lib/config/agentHooks";
+import type { FileTarget } from "../lib/workspace/git";
+import type { McpServerItem, McpServerState, McpToolInfo, McpView } from "../lib/config/mcp";
+import type { RuleListItem, SkillListItem, SkillsView } from "../lib/config/skills";
 import type { AsideTab, PanelItem } from "../types";
 import type { Block } from "../lib/chatTurnReducer";
-import type { AgentFocus } from "../lib/describeTool";
+import type { AgentFocus } from "../lib/chat/describeTool";
 
 /**
  * What every pane is drawn from. A pane that only it needs reads its own data

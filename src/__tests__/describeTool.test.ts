@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { collapseRedraws, describeActive, describeRun, describeTool, diffStatOf } from "../lib/describeTool";
+import { collapseRedraws, describeActive, describeRun, describeTool, diffStatOf } from "../lib/chat/describeTool";
 import type { Block } from "../lib/chatTurnReducer";
-import { briefTitle } from "../lib/agents";
+import { briefTitle } from "../lib/agents/agents";
 
 // What a tool call looks like in the transcript. Rendering, so the tests are
 // about what reads well — and about not falling over on arguments that are

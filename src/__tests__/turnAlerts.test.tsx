@@ -5,7 +5,7 @@ import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 // while the window is in the background — each moment and each way switched on its own.
 
 const played: string[] = [];
-mock.module("../lib/sounds", () => ({
+mock.module("../lib/ui/sounds", () => ({
   playSound: (sound: string) => {
     played.push(sound);
     return Promise.resolve();
@@ -37,7 +37,7 @@ afterAll(() => {
   document.hasFocus = realHasFocus;
 });
 
-const { attentionFor, DEFAULT_ALERTS, isAlertPrefs, soundFor } = await import("../lib/attention");
+const { attentionFor, DEFAULT_ALERTS, isAlertPrefs, soundFor } = await import("../lib/window/attention");
 const { useTurnAlerts } = await import("../hooks/chat/useTurnAlerts");
 const { renderHook, waitFor } = await import("@testing-library/react");
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { indexStatus, onIndexEvent } from "../../lib/chat";
-import { applyIndexEvent, fromSnapshot, type IndexState } from "../../lib/indexStatus";
+import { indexStatus, onIndexEvent } from "../../lib/chat/chat";
+import { applyIndexEvent, fromSnapshot, type IndexState } from "../../lib/workspace/indexStatus";
 
 /**
  * The index of the folder at `path`, kept current from its events.

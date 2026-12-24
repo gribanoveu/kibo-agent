@@ -1,5 +1,5 @@
-import { t } from "../../../lib/i18n";
-import type { SlashCommand } from "../../../lib/slashCommands";
+import { t } from "../../../lib/ui/i18n";
+import type { SlashCommand } from "../../../lib/chat/slashCommands";
 import { shortcutText } from "../../../lib/shortcuts";
 import "./SlashMenu.css";
 

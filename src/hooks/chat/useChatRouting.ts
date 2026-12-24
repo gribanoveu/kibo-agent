@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ImagePart } from "../../lib/images";
-import { COMMIT_REQUEST, type Offer, PULL_REQUEST, PULL_REQUEST_ON_SERVER, REVIEW_REQUEST, SYNC_BASE } from "../../lib/offer";
-import { continueInWorktree, exportChat, moveChatToWorktree } from "../../lib/savedChats";
-import { pickSavePath } from "../../lib/dialog";
-import { withLanguageReminder, type ReplyLanguage } from "../../lib/settings";
-import type { ConversationMode } from "../../lib/chat";
+import type { ImagePart } from "../../lib/chat/images";
+import { COMMIT_REQUEST, type Offer, PULL_REQUEST, PULL_REQUEST_ON_SERVER, REVIEW_REQUEST, SYNC_BASE } from "../../lib/chat/offer";
+import { continueInWorktree, exportChat, moveChatToWorktree } from "../../lib/chat/savedChats";
+import { pickSavePath } from "../../lib/ui/dialog";
+import { withLanguageReminder, type ReplyLanguage } from "../../lib/settings/settings";
+import type { ConversationMode } from "../../lib/chat/chat";
 import { STAY } from "./useSidebarActions";
 import type { useAgentTurn } from "./useAgentTurn";
 import type { useChatHistory } from "./useChatHistory";
 import type { useFolderSwitch } from "../workspace/useFolderSwitch";
 import type { usePlainChat } from "./usePlainChat";
 import type { useWorkspace } from "../workspace/useWorkspace";
-import { errorText, t } from "../../lib/i18n";
+import { errorText, t } from "../../lib/ui/i18n";
 
 /** What "Implement in Agent mode" says on the user's behalf. Shown in the transcript like anything they type. */
 const IMPLEMENT_PLAN = "Implement the plan above. Work through the checklist in order.";

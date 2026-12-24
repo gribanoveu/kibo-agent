@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
-import { type FileTarget, type FileView, fileWrite } from "../../lib/git";
+import { type FileTarget, type FileView, fileWrite } from "../../lib/workspace/git";
 import { sameText, type Edits } from "./useOpenFiles";
-import { errorText } from "../../lib/i18n";
+import { errorText } from "../../lib/ui/i18n";
 
 /**
  * Writing the file viewer's edits: one save at a time, the files whose last

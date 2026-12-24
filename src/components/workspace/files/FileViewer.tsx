@@ -1,11 +1,11 @@
-import { t, useT, type MessageKey } from "../../../lib/i18n";
+import { t, useT, type MessageKey } from "../../../lib/ui/i18n";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { useFileSave } from "../../../hooks/workspace/useFileSave";
 import { useFileView } from "../../../hooks/workspace/useFileView";
-import { fileRows, paintRows, type Painted } from "../../../lib/diffRows";
-import { highlight, languageOf } from "../../../lib/highlight";
-import type { FileSide, FileTarget } from "../../../lib/git";
+import { fileRows, paintRows, type Painted } from "../../../lib/workspace/diffRows";
+import { highlight, languageOf } from "../../../lib/ui/highlight";
+import type { FileSide, FileTarget } from "../../../lib/workspace/git";
 import { DiffView } from "../git/DiffView";
 import { Markdown } from "../../ui/Markdown";
 import { AsciiDocPreview, PlantumlPreview } from "./AsciiDocPreview";

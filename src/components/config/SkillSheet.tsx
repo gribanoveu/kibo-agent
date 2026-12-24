@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { Sparkles } from "lucide-react";
 import { Markdown } from "../ui/Markdown";
 import { PageSheet } from "../ui/Page";
-import { skillRead, type SkillListItem } from "../../lib/skills";
-import { errorText, t } from "../../lib/i18n";
+import { skillRead, type SkillListItem } from "../../lib/config/skills";
+import { errorText, t } from "../../lib/ui/i18n";
 import "./SkillSheet.css";
 
 type Props = {

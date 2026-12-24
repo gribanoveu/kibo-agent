@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { useLiveRead } from "../ui/useLiveRead";
-import { onProcessChanged, processesList, processesRunning, type ProcessInfo, type ProcessView, stopProcess } from "../../lib/processes";
-import { errorText } from "../../lib/i18n";
+import { onProcessChanged, processesList, processesRunning, type ProcessInfo, type ProcessView, stopProcess } from "../../lib/agents/processes";
+import { errorText } from "../../lib/ui/i18n";
 
 /**
  * The background processes the open chat started, read while the Terminal

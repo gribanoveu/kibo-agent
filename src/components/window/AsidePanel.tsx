@@ -3,7 +3,7 @@ import { ArrowLeft, X } from "lucide-react";
 import { PANES, type Dock, type PaneContext } from "../panes";
 import type { AsideTab } from "../../types";
 import "./AsidePanel.css";
-import { t, useT } from "../../lib/i18n";
+import { t, useT } from "../../lib/ui/i18n";
 
 type Props = {
   /** Which pane is showing. It is picked from the chat header's "⋮". */

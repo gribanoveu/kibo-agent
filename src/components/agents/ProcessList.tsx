@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight, Folder, Square, TerminalSquare } from "lucide-react";
-import { processStatus, type ProcessView } from "../../lib/processes";
+import { processStatus, type ProcessView } from "../../lib/agents/processes";
 import { PageEmpty } from "../ui/Page";
 import "./ProcessList.css";
-import { t } from "../../lib/i18n";
+import { t } from "../../lib/ui/i18n";
 
 type Props = {
   processes: ProcessView[];
