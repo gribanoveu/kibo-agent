@@ -160,7 +160,7 @@
 }
 
 /* Where the message is worked on, and what it goes out with. The folder side
-   and the settings give up width together; the balance keeps its own. */
+   and the settings give up width together. */
 .composer-strip {
   /* The settings panel hangs from here: this row spans the box, where the chip
      it was opened from sits near the row's middle — a panel anchored to the
@@ -184,9 +184,6 @@
   flex: 1 1 200px;
   /* The folder stays read: it is where the message is worked on. */
   min-width: 80px;
-}
-.composer-strip > .provider-balance {
-  flex: none;
 }
 
 .composer-wrap {

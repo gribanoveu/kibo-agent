@@ -3,6 +3,8 @@ import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef,
 import { createPortal } from "react-dom";
 import type { ChatUsage, ContextUsage } from "../lib/chat";
 import { InfoTip } from "./InfoTip";
+import { ProviderMeterRows } from "./ProviderMeter";
+import { useProviderMeter } from "../hooks/useProviderMeter";
 import "./ContextMeter.css";
 import { compactTokens } from "../lib/usage";
 import { matches } from "../lib/shortcuts";
@@ -174,10 +176,14 @@ type Props = {
   up?: boolean;
   /** The session's total, as a row — Chat mode's; the agent's is on the Overview. */
   spent?: number | null;
+  /** The provider the chat's turns go to: what it says about its limit — a balance,
+      or Go's allowance windows — is read and shown in the panel (`docs/88-go-allowance.md`). */
+  providerId?: string | null;
 };
 
-export function ContextMeter({ context, usage, running, onCompact, up = false, spent }: Props) {
+export function ContextMeter({ context, usage, running, onCompact, up = false, spent, providerId }: Props) {
   useT();
+  const { meter, error } = useProviderMeter(providerId ?? null, running);
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const pop = useRef<HTMLDivElement>(null);
@@ -275,6 +281,7 @@ export function ContextMeter({ context, usage, running, onCompact, up = false, s
                 {t("ui.ctx.cost", { tokens: compactTokens(usage.promptTokens), cache: cacheNote(usage) })}
               </p>
             )}
+            <ProviderMeterRows meter={meter} error={error} />
             <button
               type="button"
               className="btn btn-ghost ctx-compact"

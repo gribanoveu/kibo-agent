@@ -63,6 +63,7 @@ pub mod http_scripts;
 pub mod keyboard_layout;
 pub mod postman;
 pub mod provider_balance;
+pub mod provider_meter;
 pub mod background;
 pub mod terminal;
 pub mod command_risk;

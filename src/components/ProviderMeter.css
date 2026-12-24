@@ -1,0 +1,23 @@
+/* The provider's meter in the context ring's panel (`ProviderMeter.tsx`): its own
+   rows, apart from the window's by a rule — they answer another question, and
+   the panel can have both. */
+
+.ctx-meter {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.ctx-meter .ctx-note {
+  color: var(--text-dim);
+  font-weight: 500;
+}
+/* A window the server calls rate-limited, and an account that no longer covers
+   a request: the same red the ring goes at its fullest. */
+.ctx-meter dd.spent {
+  color: var(--red);
+}
+/* Not a part of the window's bar, so not one of its colours: the same hollow dot. */
+.ctx-dot--meter {
+  box-sizing: border-box;
+  border: 1.5px solid var(--text-faint);
+}

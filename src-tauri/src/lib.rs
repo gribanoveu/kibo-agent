@@ -470,7 +470,7 @@ pub fn run() {
             commands::kube_page::kube_page_unfollow,
             commands::settings::llm_models_list,
             commands::settings::llm_models_probe,
-            commands::settings::provider_balance,
+            commands::settings::provider_meter,
             commands::skills::skills_list,
             commands::skills::skill_read,
             commands::catalog::catalog_list,

@@ -1,6 +1,7 @@
-//! What is left on the account a provider bills, for the chip beside the
-//! model — `Feature::DeepseekApi`, turned on from the Catalog. Only
-//! DeepSeek says it today, at `/user/balance` on its own host.
+//! What is left on the account a provider bills, shown as a row of the context
+//! ring's panel (`docs/88-go-allowance.md`) — `Feature::DeepseekApi`, turned on
+//! from the Catalog. Only DeepSeek says it today, at `/user/balance` on its own
+//! host.
 
 use serde::Serialize;
 use url::Url;

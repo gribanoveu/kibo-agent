@@ -4,7 +4,6 @@ import { AttachImagesButton } from "./AttachImagesButton";
 import { ComposerSettings } from "./ComposerSettings";
 import { KubePanel } from "./KubePanel";
 import { ContextMeter } from "./ContextMeter";
-import { ProviderBalance } from "./ProviderBalance";
 import { Transcript } from "./ChatPanel";
 import { KiboBrand } from "./KiboBrand";
 import { matches } from "../lib/shortcuts";
@@ -315,16 +314,23 @@ export function PlainChat({
         <KubePanel pin={chat.kube} onPin={chat.setPin} kube={kube} onSetUpKube={onSetUpKube} />
       )}
       <ComposerSettings models={models} onModel={onModel} onEffort={onEffort} onLoadModels={onLoadModels} />
-      {/* What the chat costs, with the rest of its numbers — the model, the
-          balance — rather than among the controls that write and send: the
-          agent's box keeps its ring here too. It waits for the first message:
-          an empty chat's prompt and schemas are read in Overview. */}
+      {/* What the chat costs, with the rest of its numbers — the model, and in
+          its panel the provider's limit — rather than among the controls that
+          write and send: the agent's box keeps its ring here too. It waits for
+          the first message: an empty chat's prompt and schemas are read in Overview. */}
       {!empty && chat.context && (
         <span className="plain-meter">
-          <ContextMeter context={chat.context} usage={chat.turn.usage} running={chat.busy} onCompact={onCompact} up spent={chat.spent} />
+          <ContextMeter
+            context={chat.context}
+            usage={chat.turn.usage}
+            running={chat.busy}
+            onCompact={onCompact}
+            up
+            spent={chat.spent}
+            providerId={models.current?.providerId ?? null}
+          />
         </span>
       )}
-      <ProviderBalance providerId={models.current?.providerId ?? null} running={chat.busy} />
     </div>
   );
 

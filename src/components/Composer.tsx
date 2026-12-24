@@ -34,8 +34,6 @@ const arrivedDrafts = new WeakSet<object>();
 type Props = {
   /** Drawn under the box — the folder the message will be worked on. */
   tab?: ReactNode;
-  /** At the right end of the line under the box — the provider's balance. */
-  end?: ReactNode;
   /** Under that line — what a new chat offers to start with; gone once it has. */
   below?: ReactNode;
   /** The open folder's index, said in the settings panel; `null` until anything is known about it. */
@@ -119,7 +117,6 @@ type Props = {
 
 export function Composer({
   tab,
-  end,
   below,
   index = null,
   onSend,
@@ -471,15 +468,21 @@ export function Composer({
         status={index && <IndexBadge state={index} />}
       />
       {/* What the turn costs, with the rest of its numbers — the model, its
-          thinking, the balance — rather than among the controls that write and
-          send: a ring at zero is a glyph that tells nothing, and an empty chat's
-          prompt and schemas are read in Overview. */}
+          thinking, and in its panel the provider's limit — rather than among the
+          controls that write and send: a ring at zero is a glyph that tells
+          nothing, and an empty chat's prompt and schemas are read in Overview. */}
       {context && context.total > 0 && (
         <span className="composer-meter">
-          <ContextMeter context={context} usage={usage} running={running} onCompact={onCompact} up />
+          <ContextMeter
+            context={context}
+            usage={usage}
+            running={running}
+            onCompact={onCompact}
+            up
+            providerId={models.current?.providerId ?? null}
+          />
         </span>
       )}
-      {end}
     </div>
   );
 

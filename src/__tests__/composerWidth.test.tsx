@@ -16,7 +16,7 @@ mock.module("@tauri-apps/api/core", () => ({
   transformCallback: (callback: unknown) => callback,
 }));
 mock.module("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ onDragDropEvent: () => Promise.resolve(() => {}) }) }));
-// The balance chip beside the model listens for features being switched.
+// The context ring's provider meter listens for features being switched.
 mock.module("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
