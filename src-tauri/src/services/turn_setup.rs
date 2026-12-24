@@ -6,7 +6,7 @@
 //! nothing else.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -19,6 +19,7 @@ use crate::domain::code_host::AgentPullRequests;
 use crate::domain::http_client::HttpStands;
 use crate::domain::mongo::MongoServers;
 use crate::domain::kafka::{KafkaServers, KafkaWaiters};
+use crate::domain::chat_frozen::FrozenFolder;
 use crate::domain::chat_role::ChatRole;
 use crate::domain::conversation_mode::{self, ConversationMode};
 use crate::domain::embeddings::EmbeddingProvider;
@@ -220,7 +221,19 @@ pub fn run_in_folder(
     let pull_requests = app.pull_requests.filter(|_| features.is_on(Feature::PullRequests));
     let deepseek = app.embeddings.as_ref().and_then(|model| web_search::deepseek_for(&features, model));
     let parallel = crate::domain::prompt::parallel_block(&(folder.parallel)(), folder.mode);
-    let frozen = frozen_for(folder.chat_id, workspace, Frozen { rules: rules.clone(), parallel });
+    let frozen = frozen_for(
+        folder.chat_id,
+        Frozen {
+            rules: rules.clone(),
+            parallel,
+            folder: FrozenFolder {
+                workspace: workspace.display().to_string(),
+                worktree_of: worktree_of.as_ref().map(|main| main.display().to_string()),
+                worktree_base: folder.worktree_base.map(str::to_string),
+            },
+            skills: skills.iter().map(|skill| skill.meta.clone()).collect(),
+        },
+    );
 
     let turn = Turn {
         events: folder.events,
@@ -334,17 +347,41 @@ pub fn next_folder_frame(
     )
 }
 
-/// The part of each chat's prompt its first turn in a folder read
-/// ([`Frozen`]), by chat and folder.
-// ponytail: in memory, so a restart freezes the files as they are then — one
-// miss on a chat whose files changed before it; kept in chats.db if that shows.
-static FROZEN: Mutex<BTreeMap<(String, PathBuf), Arc<Frozen>>> = Mutex::new(BTreeMap::new());
+/// What each chat's prompt keeps saying ([`Frozen`]), by chat: one snapshot,
+/// taken by its first turn and kept when the chat moves to another folder.
+/// The column in `chats` is the copy that outlives the process.
+// ponytail: the map bridges the turns before the chat's first save — its first
+// turn runs with no row to stamp, and without the map its second turn would
+// read the files again. Cleared by a restart, which the column covers.
+static FROZEN: Mutex<BTreeMap<String, Frozen>> = Mutex::new(BTreeMap::new());
 
-/// What `chat_id`'s prompt says of the files in `workspace`: what its first
-/// turn there read, `now` when this is that turn.
-fn frozen_for(chat_id: &str, workspace: &Path, now: Frozen) -> Arc<Frozen> {
-    let mut frozen = FROZEN.lock().unwrap_or_else(PoisonError::into_inner);
-    Arc::clone(frozen.entry((chat_id.to_string(), workspace.to_path_buf())).or_insert_with(|| Arc::new(now)))
+/// What `chat_id`'s prompt says of the place it began in: what its first turn
+/// read, `now` when this is that turn. A move does not retake it — the new
+/// place reaches the model as a note in the history.
+///
+/// The stamp is tried on every turn that found no row to read: the first turn
+/// of a chat runs before its first save, and the row appears while the chat
+/// goes on. Writing it only where the map was empty would leave that chat's
+/// column empty for as long as the process lives.
+fn frozen_for(chat_id: &str, now: Frozen) -> Frozen {
+    if let Some(stored) = crate::infra::chat_store::frozen(chat_id).ok().flatten() {
+        return stored;
+    }
+    let kept = {
+        let mut frozen = FROZEN.lock().unwrap_or_else(PoisonError::into_inner);
+        frozen.entry(chat_id.to_string()).or_insert(now).clone()
+    };
+    // Outside the lock: the stamp opens the store and waits on its writer,
+    // and no other chat's turn should wait behind that.
+    let _ = crate::infra::chat_store::set_frozen(chat_id, &kept);
+    kept
+}
+
+/// Drops what this process remembers of the chats' snapshots. For tests: the
+/// map is process-global, and a throwaway app directory is another world.
+#[cfg(test)]
+pub(crate) fn forget_frozen() {
+    FROZEN.lock().unwrap_or_else(PoisonError::into_inner).clear();
 }
 
 /// What a chat turn is: its role and cluster from the window, the rest from
@@ -994,6 +1031,10 @@ mod tests {
             crate::infra::llm_credentials_store::save_api_key("local", "sk").unwrap();
             let dir = temp_dir("turn-setup-folder-root");
             git2::Repository::init(&dir).unwrap().config().unwrap().set_str("alias.pf", "push --force").unwrap();
+            // A catalog with something in it: an empty one would let a snapshot
+            // that drops the skills pass for the right one. The user's own
+            // folder, which is read by default.
+            crate::infra::skills_store::test_support::write_skill("release", "Ship a version.", "");
 
             let events: ChatEventSink = Arc::new(|_| {});
             let (no, none, zero, keep) = (|| false, Vec::new, || 0, || {});
@@ -1017,7 +1058,7 @@ mod tests {
                     notes_typed: &zero,
                     keep_steering: &keep,
                     parallel: &Vec::<String>::new,
-                    worktree_base: None,
+                    worktree_base: Some("main"),
                 };
                 let board: Arc<dyn TaskBoard> = Arc::new(crate::infra::board_store::Board::new(None, Arc::new(|_| {})));
                 let mut seen = None;
@@ -1043,6 +1084,9 @@ mod tests {
                     assert_eq!(turn.approval.git_aliases.get("pf").map(String::as_str), Some("push --force"));
                     assert_eq!(turn.plan, Some("the plan"));
                     assert!(turn.frozen.is_some_and(|f| f.rules[..] == *turn.rules), "the folder's turn is frozen");
+                    assert_eq!(turn.frozen.map(|f| f.folder.workspace.clone()), Some(dir.display().to_string()), "the snapshot names the place");
+                    assert_eq!(turn.frozen.and_then(|f| f.folder.worktree_base.clone()).as_deref(), Some("main"), "and the base the move recorded");
+                    assert_eq!(turn.frozen.map(|f| f.skills.clone()), Some(turn.skills.iter().map(|s| s.meta.clone()).collect::<Vec<_>>()), "the catalog the prompt lists");
                     assert!(matches!(turn.place, Place::Folder { mode: ConversationMode::Analyst, web: None, .. }));
                     seen = Some((turn.board.is_some(), turn.mongo.is_some(), turn.http.is_some(), turn.pull_requests.is_some()));
                     Ok(ChatStreamOutcome::Done(crate::domain::turn::ChatDone {
@@ -1087,17 +1131,70 @@ mod tests {
         });
     }
 
-    /// A chat keeps what its first turn in a folder read; another chat, or
-    /// the same chat in another folder, starts from the files as they are.
+    /// A chat keeps what its first turn read, in another folder too: a move
+    /// does not retake the snapshot. Another chat starts from its own files.
     #[test]
     fn a_chat_keeps_the_files_its_first_turn_read() {
-        use crate::domain::project_rules::RuleFile;
-        let read = |text: &str| Frozen { rules: vec![RuleFile::new("AGENTS.md", text)], parallel: None };
-        let (one, two) = (temp_dir("frozen-one"), temp_dir("frozen-two"));
-        assert_eq!(*frozen_for("frozen-chat", &one, read("first")), read("first"));
-        assert_eq!(*frozen_for("frozen-chat", &one, read("edited")), read("first"), "the chat's own is kept");
-        assert_eq!(*frozen_for("frozen-chat", &two, read("edited")), read("edited"), "another folder is its own");
-        assert_eq!(*frozen_for("frozen-other", &one, read("edited")), read("edited"), "another chat is its own");
+        crate::testing::with_app_dir("frozen-keeps", || {
+            use crate::domain::project_rules::RuleFile;
+            let read = |text: &str| Frozen { rules: vec![RuleFile::new("AGENTS.md", text)], ..Frozen::default() };
+            assert_eq!(frozen_for("frozen-chat", read("first")), read("first"));
+            assert_eq!(frozen_for("frozen-chat", read("edited")), read("first"), "the chat's own is kept");
+            assert_eq!(frozen_for("frozen-other", read("edited")), read("edited"), "another chat is its own");
+        });
+    }
+
+    /// The place is part of the snapshot: a chat moved to a worktree keeps
+    /// saying where it began, and the row keeps that across a restart.
+    #[test]
+    fn a_moved_chat_keeps_the_place_it_began_in() {
+        crate::testing::with_app_dir("frozen-move", || {
+            let place = |path: &str| Frozen {
+                folder: FrozenFolder { workspace: path.to_string(), ..FrozenFolder::default() },
+                ..Frozen::default()
+            };
+            save_chat("frozen-move-chat", "/repo");
+            assert_eq!(frozen_for("frozen-move-chat", place("/repo")), place("/repo"));
+
+            assert_eq!(frozen_for("frozen-move-chat", place("/repo-worktree")), place("/repo"), "the move does not retake it");
+            forget_frozen();
+            assert_eq!(frozen_for("frozen-move-chat", place("/repo-worktree")), place("/repo"), "the row keeps it across a restart");
+        });
+    }
+
+    /// A chat whose first turn ran before its first save has no row to stamp:
+    /// the map holds the snapshot for its next turn, and the row takes one
+    /// once the chat is saved.
+    #[test]
+    fn a_chat_with_no_row_yet_is_stamped_once_it_is_saved() {
+        crate::testing::with_app_dir("frozen-unsaved", || {
+            use crate::domain::project_rules::RuleFile;
+            let read = |text: &str| Frozen { rules: vec![RuleFile::new("AGENTS.md", text)], ..Frozen::default() };
+            assert_eq!(frozen_for("frozen-unsaved-chat", read("first")), read("first"));
+            assert_eq!(crate::infra::chat_store::frozen("frozen-unsaved-chat").unwrap(), None, "no row to write to");
+            assert_eq!(frozen_for("frozen-unsaved-chat", read("edited")), read("first"), "the map bridges the turns");
+
+            save_chat("frozen-unsaved-chat", "/repo");
+            assert_eq!(frozen_for("frozen-unsaved-chat", read("edited")), read("first"), "the turn after the save keeps the first");
+            assert_eq!(crate::infra::chat_store::frozen("frozen-unsaved-chat").unwrap(), Some(read("first")), "and stamps it into the row");
+            forget_frozen();
+            assert_eq!(frozen_for("frozen-unsaved-chat", read("later")), read("first"), "a restart reads the row");
+        });
+    }
+
+    /// One saved row, so a stamp has somewhere to go.
+    fn save_chat(id: &str, workspace: &str) {
+        crate::infra::chat_store::save(
+            id,
+            workspace,
+            &[crate::domain::llm::LlmMessage::user("hi")],
+            &serde_json::json!([]),
+            &[],
+            None,
+            None,
+            None,
+        )
+        .unwrap();
     }
 
     /// Each turn reads the folder's git aliases, keeping what the session

@@ -244,7 +244,7 @@ pub(super) fn done_history(outcome: ChatStreamOutcome) -> Vec<LlmMessage> {
 fn a_changed_file_is_a_note_once_and_the_prompt_stays_as_the_chat_began() {
     let mut h = harness("standing-changed", vec![asks(vec![wants("r1", "listFiles", r#"{"path":"."}"#)]), text("done"), text("again")]);
     h.rules = vec![RuleFile::new("AGENTS.md", "Run bun test.")];
-    h.frozen = Some(Frozen { rules: vec![RuleFile::new("AGENTS.md", "Run cargo test.")], parallel: None });
+    h.frozen = Some(Frozen { rules: vec![RuleFile::new("AGENTS.md", "Run cargo test.")], ..Frozen::default() });
 
     let first = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("fix it")], vec![])).expect("finishes"));
     let mut history = first.clone();
@@ -271,7 +271,7 @@ fn parallel_sessions_change_in_notes_not_in_the_frozen_prompt() {
     let second = "second".to_string();
     let mut h = harness("standing-parallel", vec![text("one"), text("two"), text("three"), text("four")]);
     h.parallel = vec![first.clone()];
-    h.frozen = Some(Frozen { rules: Vec::new(), parallel: prompt::parallel_block(&h.parallel, h.mode) });
+    h.frozen = Some(Frozen { rules: Vec::new(), parallel: prompt::parallel_block(&h.parallel, h.mode), ..Frozen::default() });
 
     let one = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes"));
     h.parallel = vec![second.clone()];
@@ -307,7 +307,7 @@ fn parallel_sessions_change_in_notes_not_in_the_frozen_prompt() {
 fn a_mode_change_says_the_neighbour_paragraph_as_the_mode_now_has_it() {
     let mut h = harness("standing-parallel-mode", vec![text("one"), text("two")]);
     h.parallel = vec!["neighbour".to_string()];
-    h.frozen = Some(Frozen { rules: Vec::new(), parallel: prompt::parallel_block(&h.parallel, ConversationMode::Agent) });
+    h.frozen = Some(Frozen { rules: Vec::new(), parallel: prompt::parallel_block(&h.parallel, ConversationMode::Agent), ..Frozen::default() });
 
     let one = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes"));
     h.mode = ConversationMode::Analyst;
@@ -330,7 +330,7 @@ fn a_note_follows_the_files_back_and_nothing_is_said_without_a_change() {
     let rules = vec![RuleFile::new("AGENTS.md", "Run cargo test.")];
     let mut h = harness("standing-back", vec![text("done"), text("done"), text("done")]);
     h.rules = rules.clone();
-    h.frozen = Some(Frozen { rules: rules.clone(), parallel: None });
+    h.frozen = Some(Frozen { rules: rules.clone(), ..Frozen::default() });
 
     let quiet = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes"));
     assert!(notes_of(&quiet, "Project instructions").is_empty(), "{quiet:?}");
@@ -354,7 +354,7 @@ fn a_note_follows_the_files_back_and_nothing_is_said_without_a_change() {
 fn a_shortened_file_is_not_taken_for_the_longer_note() {
     let mut h = harness("standing-shortened", vec![text("done")]);
     h.rules = vec![RuleFile::new("AGENTS.md", "Run bun test.")];
-    h.frozen = Some(Frozen { rules: vec![RuleFile::new("AGENTS.md", "Run cargo test.")], parallel: None });
+    h.frozen = Some(Frozen { rules: vec![RuleFile::new("AGENTS.md", "Run cargo test.")], ..Frozen::default() });
     let longer = standing_note("Project instructions", Some(&prompt::rules_block(&[RuleFile::new("AGENTS.md", "Run bun test.\n\nThen lint.")]).unwrap()));
 
     let history = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user(longer), LlmMessage::user("go")], vec![])).expect("finishes"));
@@ -374,7 +374,7 @@ fn a_note_folded_away_comes_back_after_the_summary() {
     );
     h.session.context_limit = Some(90_000);
     h.rules = vec![RuleFile::new("AGENTS.md", "Run bun test.")];
-    h.frozen = Some(Frozen { rules: vec![RuleFile::new("AGENTS.md", "Run cargo test.")], parallel: None });
+    h.frozen = Some(Frozen { rules: vec![RuleFile::new("AGENTS.md", "Run cargo test.")], ..Frozen::default() });
     std::fs::write(h.root.join("big.txt"), "x".repeat(40_000)).unwrap();
 
     h.run(|turn| stream(turn, long_conversation(), vec![])).expect("turn");
@@ -396,7 +396,7 @@ fn a_note_folded_away_comes_back_after_the_summary() {
 fn a_lost_memory_says_gone() {
     use crate::domain::project_rules::MEMORY_NAME;
     let mut h = harness("standing-gone", vec![text("done")]);
-    h.frozen = Some(Frozen { rules: vec![RuleFile::new(MEMORY_NAME, "- k8s is OrbStack")], parallel: None });
+    h.frozen = Some(Frozen { rules: vec![RuleFile::new(MEMORY_NAME, "- k8s is OrbStack")], ..Frozen::default() });
 
     let history = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes"));
 

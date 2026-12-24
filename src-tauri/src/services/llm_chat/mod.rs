@@ -205,21 +205,11 @@ pub struct Turn<'a> {
     pub background: Option<Arc<BackgroundHelpers>>,
 }
 
-/// The part of a folder's prompt that the files behind it can change in the
-/// middle of a chat: the instruction files, the memory among them.
-///
-/// Kept as the chat's first turn read it. The system prompt comes first in
-/// every request, so a change to it is a cache miss on the whole
-/// conversation behind it: an agent that kept `AGENTS.md` up to date after
-/// each step paid for a 290k history in full on ten turns of thirteen. Said
-/// in the prompt as it was, and as it is now in a note at the end of the
-/// history, a change costs the note.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Frozen {
-    pub rules: Vec<RuleFile>,
-    /// The shared-tree warning as this chat's first turn saw it.
-    pub parallel: Option<String>,
-}
+/// What this chat's prompt keeps saying: the files, the warning about the
+/// chats beside it, the place it began in and the skills catalog, as its first
+/// turn read them (`domain::chat_frozen`). A change since reaches the model as
+/// a note in the history ([`notes`]), never as a new prefix.
+pub use crate::domain::chat_frozen::Frozen;
 
 
 /// Where a turn works, which decides what the model is told and what it may
