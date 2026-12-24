@@ -336,6 +336,8 @@ pub fn next_folder_frame(
     let worktree_of = workspace.and_then(crate::infra::git_head::worktree_of);
     // No place in the snapshot is no place at all, as in the turn's own prompt.
     let folder = frozen.as_ref().map(|frozen| &frozen.folder).filter(|folder| !folder.workspace.is_empty());
+    // And then the turn names its own recorded base, so the frame names it too.
+    let live_base = chat_id.and_then(|id| crate::infra::chat_store::load(id).ok()).and_then(|record| record.worktree_base);
     let shell = crate::infra::shells::for_commands();
     let shell_described = crate::domain::command_exec::describe_shell(&shell.program, crate::infra::process_runner::probe_shell(&shell).as_ref());
     let today = crate::services::llm_chat::today();
@@ -357,9 +359,12 @@ pub fn next_folder_frame(
                 Some(folder) => folder.worktree_of.as_deref().map(Path::new),
                 None => worktree_of.as_deref(),
             },
-            // The chat's own base when this frame is a chat's; without one, the
-            // turn names its own.
-            worktree_base: folder.and_then(|folder| folder.worktree_base.as_deref()),
+            // The chat's own base when this frame is a chat's; without a place
+            // in the snapshot, the base the turn would name.
+            worktree_base: match folder {
+                Some(folder) => folder.worktree_base.as_deref(),
+                None => live_base.as_deref(),
+            },
             parallel: frozen.as_ref().and_then(|frozen| frozen.parallel.as_deref()),
             // Read like the rest of the frame: as the next turn will read it.
             agent_prompt: settings.as_ref().map(|s| s.llm.agent_prompt).unwrap_or_default(),
@@ -379,7 +384,9 @@ pub fn next_folder_frame(
 /// The column in `chats` is the copy that outlives the process.
 // ponytail: the map bridges the turns before the chat's first save — its first
 // turn runs with no row to stamp, and without the map its second turn would
-// read the files again. Cleared by a restart, which the column covers.
+// read the files again. An entry is dropped once the row takes the snapshot,
+// so a long session does not keep every chat's first-turn files; what is left
+// is cleared by a restart, which the column covers.
 static FROZEN: Mutex<BTreeMap<String, Frozen>> = Mutex::new(BTreeMap::new());
 
 /// What this process knows of `chat_id`'s snapshot: the row first, then the
@@ -412,6 +419,12 @@ fn frozen_for(chat_id: &str, now: Frozen) -> Frozen {
     // Outside the lock: the stamp opens the store and waits on its writer,
     // and no other chat's turn should wait behind that.
     let _ = crate::infra::chat_store::set_frozen(chat_id, &kept);
+    // The row has it: the bridge has nothing left to hold for this chat, and
+    // keeping it would hold every chat's first-turn files for the process's
+    // life. No row yet — the stamp is tried again on the next turn.
+    if crate::infra::chat_store::frozen(chat_id).ok().flatten().is_some() {
+        FROZEN.lock().unwrap_or_else(PoisonError::into_inner).remove(chat_id);
+    }
     kept
 }
 
@@ -420,6 +433,13 @@ fn frozen_for(chat_id: &str, now: Frozen) -> Frozen {
 #[cfg(test)]
 pub(crate) fn forget_frozen() {
     FROZEN.lock().unwrap_or_else(PoisonError::into_inner).clear();
+}
+
+/// How many chats the bridge still holds. For tests: the row is what should
+/// hold a snapshot once it exists.
+#[cfg(test)]
+fn bridged() -> usize {
+    FROZEN.lock().unwrap_or_else(PoisonError::into_inner).len()
 }
 
 /// What a chat turn is: its role and cluster from the window, the rest from
@@ -1307,6 +1327,57 @@ mod tests {
                 "the folder the frame is for"
             );
             assert!(!measured.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains("git worktree of"))), "a place with no path claims no worktree");
+        });
+    }
+
+    /// A snapshot with no place, in a chat that moved to a worktree: the frame
+    /// names the base the turn would name, so the meter and the request agree.
+    #[test]
+    fn a_snapshot_with_no_place_names_the_base_the_turn_would() {
+        crate::testing::with_app_dir("frozen-no-place-base", || {
+            let root = temp_dir("frozen-no-place-base-repo");
+            let repo = git2::Repository::init(&root).unwrap();
+            let mut config = repo.config().unwrap();
+            config.set_str("user.name", "Test").unwrap();
+            config.set_str("user.email", "test@example.com").unwrap();
+            std::fs::write(root.join("a.rs"), "one\n").unwrap();
+            crate::infra::git_changes::stage(&root, &["a.rs".into()]).unwrap();
+            crate::infra::git_changes::commit(&root, "first").unwrap();
+            let base = crate::infra::git_head::current_branch(&root).unwrap();
+            let moved = crate::infra::git_branches::add_agent_worktree(&root, &base, "frozen-no-place-base-chat", &temp_dir("frozen-no-place-base-home")).unwrap();
+            let moved = crate::infra::paths::canonicalize_plain(&moved).unwrap();
+
+            let id = "frozen-no-place-base-chat";
+            save_chat(id, &moved.display().to_string());
+            crate::infra::chat_store::relocate(id, &moved.display().to_string(), "release").unwrap();
+            // A snapshot with no place in it, as a row from before the field.
+            crate::infra::chat_store::set_frozen(id, &Frozen::default()).unwrap();
+
+            let (_, measured, _) = next_folder_frame(Some(id), Some(&moved), ConversationMode::Agent, None, &[], None);
+            assert!(
+                measured.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains("(started from release)"))),
+                "the base the turn names: {measured:?}"
+            );
+        });
+    }
+
+    /// The bridge holds a chat only until its row takes the snapshot: a long
+    /// session must not keep every chat's first-turn files in memory.
+    #[test]
+    fn a_row_that_took_the_snapshot_leaves_the_bridge() {
+        crate::testing::with_app_dir("frozen-bridge-drop", || {
+            let now = temp_dir("frozen-bridge-drop-now");
+            let now = now.display().to_string();
+
+            // No row yet: the bridge is all there is.
+            let first = frozen_for("frozen-bridge-drop-chat", Frozen::default());
+            assert_eq!(bridged(), 1, "the turn before the first save is bridged");
+
+            save_chat("frozen-bridge-drop-chat", &now);
+            let second = frozen_for("frozen-bridge-drop-chat", Frozen::default());
+            assert_eq!(second, first, "the same snapshot");
+            assert_eq!(bridged(), 0, "the row has it now");
+            assert_eq!(frozen_known("frozen-bridge-drop-chat"), Some(first), "and reads it back");
         });
     }
 

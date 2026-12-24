@@ -730,7 +730,9 @@ pub(super) fn turn_context<'a>(turn: &'a Turn, scope: &'a ToolScope, mode: Conve
         parallel: frozen.and_then(|frozen| frozen.parallel.as_deref()),
         agent_prompt: turn.session.agent_prompt,
         language: turn.session.reply_language,
-        mcp_servers: turn.mcp.notes(),
+        // Both callers fill this with the round's own notes (`offer::notes`):
+        // the servers the chat's prompt names, said in this round's mode.
+        mcp_servers: &[],
     }
 }
 
