@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-24 A panic in the backend and an internal failure of a command are now kept in `~/.kibo/logs/backend.log` — what was thrown, the file and line, and the thread of a panic, and the message a command's own plumbing failed with. The file moves aside to `backend.log.1` once it passes a megabyte, so a panic in a loop costs at most two files.
 - 2026-12-24 A failure in the window's own code no longer leaves a blank window: a render that throws keeps a card naming the error, the log's path and a Reload button where the window used to be empty, and every uncaught error and unhandled rejection is appended to `~/.kibo/logs/frontend.log`.
 - 2026-12-24 Connecting an MCP server no longer resets the provider's prompt cache mid-chat: the "MCP servers" section keeps naming the servers the chat began with, with their own instructions, and a server connected, switched off or saying something else since reaches the model as a note in the history. Its tools work in the current chat as before — the section is what stays put.
 - 2026-12-24 Moving a chat to a worktree no longer resets the provider's prompt cache: the system prompt keeps the folder, the project instructions, the memory and the skills catalog the chat began with, and the new place reaches the model as a note in the history — the way changed instructions already do. The snapshot is kept in the chat's own row, so a restart does not retake it, and the context meter measures the prompt the chat will actually send.

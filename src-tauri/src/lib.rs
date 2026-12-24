@@ -67,6 +67,11 @@ fn open_launch(app: &tauri::AppHandle, files: Vec<std::path::PathBuf>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // The backend's own failures, before anything can make one: a panic goes
+    // to a stderr a release build does not keep, and an `internal` failure of
+    // a command is shown once and forgotten.
+    infra::backend_log::install_panic_hook();
+    domain::ui_error::report_internal_with(infra::backend_log::record_internal);
     // `{{$randomEmail}}` and the rest of Postman's dynamic variables, by Postman's own code.
     domain::http_client::make_dynamic_with(infra::postman_dynamic::make);
     let builder = commands::meeting::register(commands::prototype::register(tauri::Builder::default()));

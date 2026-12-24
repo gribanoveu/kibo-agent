@@ -13,6 +13,7 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::log_text::capped;
 use super::settings::AppDirError;
 
 /// Which of the three it was: the browser's `error` event, a rejection nobody
@@ -60,17 +61,6 @@ impl FrontendError {
             ..self
         }
     }
-}
-
-/// Cut to `limit` characters — characters, not bytes: a message in Russian or
-/// one with an emoji in it is not cut inside a symbol.
-fn capped(text: String, limit: usize) -> String {
-    if text.chars().count() <= limit {
-        return text;
-    }
-    let mut cut: String = text.chars().take(limit).collect();
-    cut.push('…');
-    cut
 }
 
 /// Why the line is not in the file. Never the user's: the window does not wait
