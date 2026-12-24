@@ -5,8 +5,10 @@ import { Switch } from "./Switch";
 import { ThinkingSlider } from "./ThinkingSlider";
 import { matches } from "../lib/shortcuts";
 import { choiceKey, type ModelChoice } from "../hooks/useLlmSettings";
+import { useProviderMeter } from "../hooks/useProviderMeter";
 import { effortOptions } from "../lib/providerForm";
 import { t, useT } from "../lib/i18n";
+import { ProviderMeterRows } from "./ProviderMeter";
 import "./ComposerSettings.css";
 
 /** A row of a panel: for a `Dropdown`'s `label`, stretched across the panel. */
@@ -113,14 +115,19 @@ type Props = {
   onEffort: (effort: string | null) => void;
   /** Asks the providers what they serve; called when the model menu opens. */
   onLoadModels: () => void;
+  /** Mid-turn the history is the turn's: the provider's meter waits for the answer. */
+  running: boolean;
   /** The folder's index, at the panel's end: read, not set. */
   status?: ReactNode;
 };
 
 /** What the next message goes out with: the model and its thinking level — the
- *  mode and who approves are at the box's own row. */
-export function ComposerSettings({ models, onModel, onEffort, onLoadModels, status }: Props) {
+ *  mode and who approves are at the box's own row. The provider's limit — a
+ *  balance, or Go's allowance windows — is read for the chosen model's provider
+ *  (`docs/88-go-allowance.md`) and stands as rows beside the model. */
+export function ComposerSettings({ models, onModel, onEffort, onLoadModels, running, status }: Props) {
   useT();
+  const { meter, error } = useProviderMeter(models.current?.providerId ?? null, running);
   const effort = models.effort ?? "";
   // What the line under the box says: the scale's own words, a level typed by
   // hand said as it was typed.
@@ -140,7 +147,11 @@ export function ComposerSettings({ models, onModel, onEffort, onLoadModels, stat
         </>
       }
     >
-      {/* The folder's index first: it is what a new chat waits on before an
+      {/* The provider's limit at the top of the panel — read for the chosen model's
+          provider, and there before the chat starts: the ring waits for the first
+          message, and the provider is chosen here. */}
+      <ProviderMeterRows meter={meter} error={error} />
+      {/* The folder's index under it: it is what a new chat waits on before an
           answer can name a file, and the two things under it are set once. */}
       {status && (
         <div className="composer-settings-status">

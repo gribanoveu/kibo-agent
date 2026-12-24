@@ -1,0 +1,296 @@
+import { afterAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import {
+  allowanceRows,
+  balanceText,
+  balanceTitle,
+  resetAt,
+  type Allowance,
+  type ProviderMeter as Meter,
+} from "../lib/providerMeter";
+
+// The provider's limit in the model panel (`docs/88-go-allowance.md`): DeepSeek's
+// balance or OpenCode Go's three allowance windows, read for the chosen model's
+// provider as the panel mounts — before the chat starts, too — again when a turn
+// ends and when a feature is switched; never while a turn runs.
+
+let answer: Meter | null | Error;
+let asked: unknown[] = [];
+
+mock.module("@tauri-apps/api/core", () => ({
+  invoke: (command: string, args?: Record<string, unknown>) => {
+    if (command !== "provider_meter") return Promise.resolve(null);
+    asked.push(args?.id);
+    return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+  },
+  transformCallback: (callback: unknown) => callback,
+}));
+
+const listeners = new Set<() => void>();
+mock.module("@tauri-apps/api/event", () => ({
+  listen: (channel: string, handler: () => void) => {
+    if (channel === "features:changed") listeners.add(handler);
+    return Promise.resolve(() => listeners.delete(handler));
+  },
+}));
+
+(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+afterAll(() => {
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+});
+
+const { ComposerSettings } = await import("../components/ComposerSettings");
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+const balance = (total: string, available = true): Meter => ({
+  kind: "balance",
+  available,
+  amounts: [{ currency: "CNY", total, granted: "0.00", toppedUp: total }],
+});
+
+const allowance = (over: Partial<Record<keyof Allowance, Partial<Allowance[keyof Allowance]>>> = {}): Meter => ({
+  kind: "allowance",
+  rolling: { percent: 30, resetsAt: "2026-11-21T15:00:00.000Z", rateLimited: false, ...over.rolling },
+  weekly: { percent: 100, resetsAt: "2026-11-23T00:00:00.000Z", rateLimited: true, ...over.weekly },
+  monthly: { percent: 12, resetsAt: "2026-12-01T00:00:00.000Z", rateLimited: false, ...over.monthly },
+});
+
+const model = { providerId: "go", model: "m1", label: "go/m1" };
+
+const panel = (over: { providerId?: string | null; running?: boolean } = {}) => {
+  const at = (running: boolean, providerId: string | null) => (
+    <ComposerSettings
+      models={{
+        choices: [model],
+        current: providerId === null ? null : { ...model, providerId },
+        effort: null,
+      }}
+      onModel={() => {}}
+      onEffort={() => {}}
+      onLoadModels={() => {}}
+      running={running}
+      status={<span>Indexed</span>}
+    />
+  );
+  const view = render(at(over.running ?? false, over.providerId === undefined ? "go" : over.providerId));
+  return {
+    ...view,
+    rerenderPanel: (running: boolean, providerId = "go") => view.rerender(at(running, providerId)),
+  };
+};
+
+const openPanel = () => fireEvent.click(screen.getByTitle("Model and thinking"));
+
+beforeEach(() => {
+  asked = [];
+  answer = balance("110.00");
+});
+
+describe("ProviderMeterRows", () => {
+  test("the balance stands as a row at the top of the panel, read before the chat has started", async () => {
+    panel();
+    // No turn, no ring, no context: the panel reads for the chosen model's provider
+    // as it mounts — there is no first message to wait for.
+    await settle();
+    expect(asked).toEqual(["go"]);
+    openPanel();
+    const row = screen.getByTitle("110.00 CNY");
+    expect(row.className).toBe("provider-meter-row");
+    expect(row.parentElement?.className).toBe("composer-settings-panel");
+    expect(row.firstElementChild?.tagName).toBe("svg");
+    // The rows stand above the folder's index, as the panel's first items.
+    expect(row.parentElement?.firstElementChild).toBe(row);
+    const index = screen.getByText("Index").closest(".composer-settings-status")!;
+    expect(row.compareDocumentPosition(index) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("Balance on the account")).toBeTruthy();
+    const value = screen.getByText("¥110.00");
+    expect(value.className).toBe("provider-meter-value");
+    // No bars here: the panel is where a provider is picked, not a dashboard.
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
+  test("is read again when the turn ends, and not while it runs", async () => {
+    const view = panel();
+    await settle();
+    openPanel();
+    expect(screen.getByText("¥110.00")).toBeTruthy();
+
+    answer = balance("109.50");
+    view.rerenderPanel(true);
+    await settle();
+    expect(asked).toHaveLength(1);
+    expect(screen.getByText("¥110.00")).toBeTruthy();
+
+    view.rerenderPanel(false);
+    await settle();
+    expect(asked).toHaveLength(2);
+    expect(screen.getByText("¥109.50")).toBeTruthy();
+  });
+
+  test("nothing while the provider says nothing, and it appears once a feature is switched", async () => {
+    answer = null;
+    panel();
+    await settle();
+    openPanel();
+    expect(screen.queryByText("Balance on the account")).toBeNull();
+    expect(screen.queryByText("Provider limit")).toBeNull();
+
+    answer = balance("5.00");
+    act(() => listeners.forEach((changed) => changed()));
+    await settle();
+    expect(screen.getByText("¥5.00")).toBeTruthy();
+  });
+
+  test("an account that no longer covers a request is red, and its title says why", async () => {
+    answer = {
+      kind: "balance",
+      available: false,
+      amounts: [
+        { currency: "USD", total: "0.00", granted: "0.00", toppedUp: "0.00" },
+        { currency: "CNY", total: "0.00", granted: "0.00", toppedUp: "0.00" },
+      ],
+    };
+    panel();
+    await settle();
+    openPanel();
+    const value = screen.getByText("$0.00");
+    expect(value.className).toBe("provider-meter-value spent");
+    const row = value.closest(".provider-meter-row")!;
+    expect(row.getAttribute("title")).toContain("0.00 CNY");
+    expect(row.getAttribute("title")).toContain("top up");
+  });
+
+  test("a spent account with no currency at all is a dash, not an empty row", async () => {
+    answer = { kind: "balance", available: false, amounts: [] };
+    panel();
+    await settle();
+    openPanel();
+    const value = screen.getByText("—");
+    expect(value.className).toBe("provider-meter-value spent");
+    expect(value.closest(".provider-meter-row")!.getAttribute("title")).toContain("top up");
+  });
+
+  test("Go's allowance is a row a window — the share left, the reset in the title — and the limited one is marked", async () => {
+    answer = allowance();
+    panel();
+    await settle();
+    openPanel();
+    for (const label of ["Quota · 5 hours", "Quota · Week", "Quota · Month"]) {
+      expect(screen.getByText(label)).toBeTruthy();
+    }
+    // A window wears a clock that fades with what is left of it — not the generic gauge.
+    const windowIcon = screen.getByText("Quota · 5 hours").closest(".provider-meter-row")!.querySelector("svg")!;
+    expect(windowIcon.getAttribute("class")).toContain("lucide-clock-fading");
+    for (const value of ["70%", "0%", "88%"]) expect(screen.getByText(value)).toBeTruthy();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+
+    const open = screen.getByText("70%");
+    expect(open.className).toBe("provider-meter-value");
+    const openRow = open.closest(".provider-meter-row")!;
+    expect(openRow.getAttribute("title")).toContain("70% of the limit left");
+    // The reset is written out by the reader's clock, not as the server's ISO.
+    const when = new Date("2026-11-21T15:00:00.000Z").toLocaleString("en-US", {
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    expect(openRow.getAttribute("title")).toContain(when);
+    expect(openRow.getAttribute("title")).not.toContain("2026-11-21T15:00:00.000Z");
+
+    const limited = screen.getByText("0%");
+    expect(limited.className).toBe("provider-meter-value spent");
+    expect(limited.closest(".provider-meter-row")!.getAttribute("title")).toContain("The limit is used up");
+    // A window has no ⓘ: its words are in the title, as the folder's index is read.
+    expect(screen.queryByRole("button", { name: "More info" })).toBeNull();
+  });
+
+  test("another provider's own question is asked when the model's provider changes", async () => {
+    const view = panel({ providerId: "ds" });
+    await settle();
+    expect(asked).toEqual(["ds"]);
+
+    answer = allowance();
+    view.rerenderPanel(false, "go");
+    await settle();
+    expect(asked).toEqual(["ds", "go"]);
+    openPanel();
+    expect(screen.getByText("70%")).toBeTruthy();
+  });
+
+  test("a failed read says so beside the name, not as a number", async () => {
+    answer = new Error("403 Forbidden");
+    panel();
+    await settle();
+    openPanel();
+    const row = screen.getByTitle("Provider limit: 403 Forbidden");
+    expect(row.textContent).toContain("—");
+    expect(row.textContent).toContain("Provider limit");
+    // The reason is reachable from the keyboard: an ⓘ beside the name carries it.
+    expect(screen.getByRole("button", { name: "More info" })).toBeTruthy();
+  });
+
+  test("nothing is read without a provider", async () => {
+    panel({ providerId: null });
+    await settle();
+    openPanel();
+    expect(asked).toEqual([]);
+  });
+});
+
+describe("the meter's words", () => {
+  test("Go's three windows come in order, as the share left of the server's used percent", () => {
+    const rows = allowanceRows(allowance() as Extract<Meter, { kind: "allowance" }>);
+    expect(rows.map((r) => r.key)).toEqual(["rolling", "weekly", "monthly"]);
+    expect(rows.map((r) => r.label)).toEqual(["5 hours", "Week", "Month"]);
+    expect(rows.map((r) => r.value)).toEqual(["70%", "0%", "88%"]);
+    expect(rows.map((r) => r.spent)).toEqual([false, true, false]);
+    expect(rows[0]!.title).toContain("70% of the limit left");
+    expect(rows[1]!.title).toContain("The limit is used up");
+    expect(rows[2]!.title).not.toContain("The limit is used up");
+    // A server that says more than 100% used does not draw a negative share.
+    const over = allowanceRows({ ...allowance(), rolling: { percent: 120, resetsAt: "2026-11-21T15:00:00.000Z", rateLimited: true } } as Extract<Meter, { kind: "allowance" }>);
+    expect(over[0]!.value).toBe("0%");
+  });
+
+  test("a reset the server wrote as something that is not a date is shown as written", () => {
+    expect(resetAt("soon")).toBe("soon");
+    expect(resetAt("2026-11-21T15:00:00.000Z")).not.toBe("2026-11-21T15:00:00.000Z");
+  });
+
+  test("the balance row is the amount held, and its title is the amount in its own code", () => {
+    const held = balance("37.70");
+    expect(balanceText(held)).toBe("¥37.70");
+    // The title keeps the amount and its code; how much of it was granted or topped
+    // up is not what the row is read for.
+    expect(balanceTitle(held)).toBe("37.70 CNY");
+    expect(balanceTitle(held)).not.toContain("granted");
+    expect(balanceTitle(balance("0.00", false))).toBe("0.00 CNY\nNot enough for a request — top up the account");
+    expect(balanceText({ kind: "balance", available: true, amounts: [{ currency: "USD", total: "0.00", granted: "0.00", toppedUp: "0.00" }] })).toBe("$0.00");
+
+    // A currency with nothing on it is left out of the row and kept in its title;
+    // two currencies held are both written, in the answer's order.
+    const mixed: Meter = {
+      kind: "balance",
+      available: true,
+      amounts: [
+        { currency: "USD", total: "0.00", granted: "0.00", toppedUp: "0.00" },
+        { currency: "CNY", total: "37.70", granted: "0.00", toppedUp: "37.70" },
+      ],
+    };
+    expect(balanceText(mixed)).toBe("¥37.70");
+    expect(balanceTitle(mixed)).toContain("0.00 USD");
+    const both: Meter = {
+      kind: "balance",
+      available: true,
+      amounts: [
+        { currency: "USD", total: "2.50", granted: "0.00", toppedUp: "2.50" },
+        { currency: "CNY", total: "37.70", granted: "0.00", toppedUp: "37.70" },
+      ],
+    };
+    expect(balanceText(both)).toBe("$2.50 · ¥37.70");
+
+    // No currency at all is nothing to write — the row draws its dash.
+    expect(balanceText({ kind: "balance", available: false, amounts: [] })).toBe("");
+  });
+});

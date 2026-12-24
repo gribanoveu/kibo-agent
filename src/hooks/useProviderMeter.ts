@@ -1,15 +1,16 @@
 import { useEffect, useState } from "react";
 import { onFeaturesChanged } from "../lib/features";
-import { providerBalance, type ProviderBalance } from "../lib/providerBalance";
+import { providerMeter, type ProviderMeter } from "../lib/providerMeter";
 import { errorText } from "../lib/i18n";
 
 /**
- * What is left on `providerId`'s account: read when the provider changes, when
- * a feature is turned on or off, and when a turn ends — an answer is what
+ * What `providerId` says about its limit — DeepSeek's balance, OpenCode Go's
+ * allowance windows (`docs/88-go-allowance.md`): read when the provider changes,
+ * when a feature is turned on or off, and when a turn ends — an answer is what
  * spends it. Nothing is read while a turn runs; the last value stays.
  */
-export function useProviderBalance(providerId: string | null, running: boolean) {
-  const [balance, setBalance] = useState<ProviderBalance | null>(null);
+export function useProviderMeter(providerId: string | null, running: boolean) {
+  const [meter, setMeter] = useState<ProviderMeter | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [switched, setSwitched] = useState(0);
 
@@ -26,20 +27,20 @@ export function useProviderBalance(providerId: string | null, running: boolean) 
   useEffect(() => {
     if (running) return;
     if (!providerId) {
-      setBalance(null);
+      setMeter(null);
       setError(null);
       return;
     }
     let live = true;
-    providerBalance(providerId).then(
+    providerMeter(providerId).then(
       (next) => {
         if (!live) return;
-        setBalance(next);
+        setMeter(next);
         setError(null);
       },
       (e) => {
         if (!live) return;
-        setBalance(null);
+        setMeter(null);
         setError(errorText(e));
       },
     );
@@ -48,5 +49,5 @@ export function useProviderBalance(providerId: string | null, running: boolean) 
     };
   }, [providerId, running, switched]);
 
-  return { balance, error };
+  return { meter, error };
 }

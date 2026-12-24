@@ -426,7 +426,6 @@ describe("the folder and settings line", () => {
       <Composer
         stacked={stacked}
         tab={<span>the folder</span>}
-        end={<span>the balance</span>}
         draftKey="draft"
         onSend={() => {}}
         onStop={() => {}}
@@ -458,13 +457,13 @@ describe("the folder and settings line", () => {
     expect(strip.nextElementSibling?.className).toBe("composer");
   });
 
-  test("holds the folder, the settings and the balance, in that order", () => {
+  test("holds the folder and the settings, in that order", () => {
     line(true);
     const strip = document.querySelector(".composer-strip");
-    const [folder, settings, balance] = [...(strip?.children ?? [])];
+    const [folder, settings] = [...(strip?.children ?? [])];
     expect(folder.textContent).toBe("the folder");
     expect(settings.className).toBe("composer-settings");
-    expect(balance.textContent).toBe("the balance");
+    expect(strip?.children.length).toBe(2);
   });
 });
 
@@ -973,7 +972,7 @@ describe("the model row", () => {
   });
 
   /// The ring is a number about the turn, so it stands with the other numbers of
-  /// it — the model, its thinking, the balance — and not among the controls that
+  /// it — the model, its thinking — and not among the controls that
   /// write and send.
   test("the context ring sits on the line under the box, beside the model", () => {
     render(

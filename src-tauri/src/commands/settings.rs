@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use crate::domain::command_exec::{ShellKind, ShellOption};
 use crate::domain::kube::{KubeContexts, KubePin};
-use crate::domain::provider_balance::ProviderBalance;
+use crate::domain::provider_meter::ProviderMeter;
 use crate::domain::settings::{OnboardingStatus, SettingsError};
 use crate::domain::settings::{AgentPrompt, KubeSettings, Kubeconfig, ProviderConfig, ReplyLanguage, TurnLimits, UiLanguage, WebSearchBackend, WebSearchPlace};
 use crate::infra::kube_client::Clusters;
@@ -419,11 +419,13 @@ pub async fn llm_models_probe(provider: ProviderConfig, api_key: Option<String>)
     .map_err(|e| UiError::internal(format!("the request thread failed: {e}")))?
 }
 
-/// What is left on `id`'s account; `null` while the feature is off or the
-/// provider does not say. A live call, read again after each answer.
+/// What the provider `id` is says about its limit — DeepSeek's balance, OpenCode
+/// Go's allowance windows (`docs/88-go-allowance.md`); `null` while the feature
+/// is off or the provider does not say. A live call, read again after each
+/// answer.
 #[tauri::command]
-pub async fn provider_balance(id: String) -> Result<Option<ProviderBalance>, UiError> {
-    super::blocking(move || crate::services::provider_balance::balance(&id)).await
+pub async fn provider_meter(id: String) -> Result<Option<ProviderMeter>, UiError> {
+    super::blocking(move || crate::services::provider_meter::meter(&id)).await
 }
 
 #[cfg(test)]

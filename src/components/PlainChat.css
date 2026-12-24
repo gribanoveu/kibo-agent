@@ -156,9 +156,6 @@
   color: var(--text-faint);
 }
 
-.plain-tab > .provider-balance {
-  flex: none;
-}
 /* Outside the card, above it (a new chat), as the agent's strip (Composer.css). */
 .plain-tab.above {
   margin: 0 14px 6px;

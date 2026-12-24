@@ -43,7 +43,7 @@ pub mod image_sanitize;
 pub mod web_search;
 pub mod turn_setup;
 pub mod folder_open;
-pub mod provider_balance;
+pub mod provider_meter;
 pub mod dictation;
 pub mod meeting_notes;
 pub mod mongo;
