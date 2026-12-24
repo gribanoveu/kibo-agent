@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 2026-12-24 A failure in the window's own code no longer leaves a blank window: a render that throws keeps a card naming the error, the log's path and a Reload button where the window used to be empty, and every uncaught error and unhandled rejection is appended to `~/.kibo/logs/frontend.log`.
 - 2026-12-24 Connecting an MCP server no longer resets the provider's prompt cache mid-chat: the "MCP servers" section keeps naming the servers the chat began with, with their own instructions, and a server connected, switched off or saying something else since reaches the model as a note in the history. Its tools work in the current chat as before — the section is what stays put.
 - 2026-12-24 Moving a chat to a worktree no longer resets the provider's prompt cache: the system prompt keeps the folder, the project instructions, the memory and the skills catalog the chat began with, and the new place reaches the model as a note in the history — the way changed instructions already do. The snapshot is kept in the chat's own row, so a restart does not retake it, and the context meter measures the prompt the chat will actually send.
 - 2026-12-23 Providers now see this app name itself in User-Agent as Kibo-Agent/<version> when no header is configured, and every provider request carries its chat's id in `x-opencode-session` — what OpenCode Go asks of a client.
