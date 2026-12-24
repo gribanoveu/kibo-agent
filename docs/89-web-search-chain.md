@@ -246,10 +246,12 @@ TCP-стенде (как у `deepseek_web`): путь, `Authorization: Bearer`, 
 **WS-2. Цепочка как значение.** `domain/web_search.rs`: `Web.fetch: Option<WebFetchFn>`
 (`open_web::web` и `deepseek_web::web` дают `Some`, `search_only` — `None`), `WebStep`,
 `AllFailed` (+ `UiText`-код и локали), `chain(steps)` с правилами решения 3 и списком
-причин решения 5. `services/web_search.rs`: `steps_for(place, base_url, features,
-embeddings)` и `chain_for`; звено OpenCode — по `is_opencode_go` и `features.is_on(opencode-go)`,
-звено DeepSeek — по `is_deepseek` и `features.offers(DeepseekSearch)`, звено настроек —
-`web_for`. Тесты: порядок звеньев для хода на Go, на DeepSeek, на третьем провайдере;
+причин решения 5; `ToolError::NoWebPageReader` и отказ `web_fetch::fetch` на `web.fetch ==
+None` (поэтому вариант ошибки входит сюда, а не в WS-3). `services/web_search.rs`:
+`steps_for(place, base_url, features, embeddings)` и `chain_for`; звено OpenCode — по
+`is_opencode_go` и `features.is_on(opencode-go)`, звено DeepSeek — по `is_deepseek` и
+`features.offers(DeepseekSearch)`, звено настроек — `web_for`; `deepseek_for` пока
+остаётся (ход его ещё зовёт). Тесты: порядок звеньев для хода на Go, на DeepSeek, на третьем провайдере;
 выключенная фича и отсутствие ключа убирают звено; `web_for` Off не даёт звена настроек;
 фолбэк на отказ, отсутствие фолбэка на пустую выдачу, `NotAllowed`, `PageStatus`; одна
 ошибка при одном звене, `AllFailed` с причинами при двух и больше; поиск без читалки
@@ -260,7 +262,7 @@ embeddings)` и `chain_for`; звено OpenCode — по `is_opencode_go` и `f
 `ChatTurn.deepseek`, `ToolDeps.deepseek`, `deepseek_for` убраны; `tools/deepseek.rs` ведёт
 старые имена в `web_search`/`web_fetch`; `offered_here` и `tool_definitions_for*` получают
 `Option<&Web>`; `deepseekSearch`/`deepseekFetch` сняты с `conversation_mode::offers`, ролей и
-`waits()`; `NoWebPageReader` и правило `web_fetch::fetch`; заметка `NO_WEB_SEARCH` по пустой
+`waits()`; `deepseek_for` удалён; заметка `NO_WEB_SEARCH` по пустой
 цепочке; описания `webSearch`/`webFetch`, манифесты `features.rs` и каталоги (описания фич,
 `web_search.all_failed`), удаление `NoDeepseek` и его упоминаний. Тесты: `webSearch` есть в
 чате на Go без настроек, `webFetch` — нет; на DeepSeek-ходе `webFetch` есть; старые имена
@@ -286,11 +288,9 @@ embeddings)` и `chain_for`; звено OpenCode — по `is_opencode_go` и `f
 
 ## Открытые вопросы
 
-1. **Порядок на третьем провайдере** (ход на OpenAI, Anthropic, локальной модели — «своего»
-   поиска нет). Предлагается DeepSeek → OpenCode → настройки; альтернатива — OpenCode →
-   DeepSeek → настройки (подписка Go с фиксированным лимитом против предоплаченного
-   баланса DeepSeek) или сразу настройки. От ответа зависит только порядок списка в
-   `steps_for` для этого случая; на WS-1 и WS-2 не влияет (WS-2 ставит предложенный
-   порядок и называет его в плане).
-2. **`opencode-go` включена по умолчанию и теперь тратит квоту на `webSearch`** — так и
-   задумано (в рамках фичи), или ищем отдельный переключатель поиска OpenCode?
+1. ~~**Порядок на третьем провайдере** (ход на OpenAI, Anthropic, локальной модели — «своего»
+   поиска нет): DeepSeek → OpenCode → настройки или OpenCode → DeepSeek → настройки?~~ —
+   **решено 2026-12-24**: DeepSeek → OpenCode → настройки, как предлагалось.
+2. ~~**`opencode-go` включена по умолчанию и теперь тратит квоту на `webSearch`** — так и
+   задумано (в рамках фичи), или ищем отдельный переключатель поиска OpenCode?~~ —
+   **решено 2026-12-24**: оставляем в фиче `opencode-go`, отдельного переключателя нет.
