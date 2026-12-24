@@ -30,6 +30,9 @@ export function ProviderMeterRows({ meter, error }: { meter: ProviderMeter | nul
   if (!meter) return null;
   if (meter.kind === "balance") {
     const detail = balanceTitle(meter);
+    // A spent account can come back with no currency at all (`balance_infos: []`):
+    // the row stays, with the panel's dash where a number would be.
+    const held = balanceText(meter) || "—";
     return (
       <div className="ctx-meter">
         <dl className="ctx-rows">
@@ -39,7 +42,7 @@ export function ProviderMeterRows({ meter, error }: { meter: ProviderMeter | nul
               {t("ui.ctx.balance")}
               <InfoTip text={detail} />
             </dt>
-            <dd className={meter.available ? undefined : "spent"}>{balanceText(meter)}</dd>
+            <dd className={meter.available ? undefined : "spent"}>{held}</dd>
           </div>
         </dl>
       </div>

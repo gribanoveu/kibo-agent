@@ -142,6 +142,18 @@ describe("ProviderMeterRows", () => {
     expect(amount.closest("div")!.getAttribute("title")).toContain("top up");
   });
 
+  test("a spent account with no currency at all is a dash, not an empty row", async () => {
+    answer = { kind: "balance", available: false, amounts: [] };
+    ring();
+    await settle();
+    openPanel();
+    const row = screen.getByText("Balance").closest("div")!;
+    expect(row.getAttribute("title")).toContain("top up");
+    const value = row.querySelector("dd")!;
+    expect(value.textContent).toBe("—");
+    expect(value.className).toContain("spent");
+  });
+
   test("Go's allowance is three rows, each with its own reset, and the limited one is marked", async () => {
     answer = allowance();
     ring();
