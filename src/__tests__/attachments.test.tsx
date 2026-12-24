@@ -38,6 +38,10 @@ mock.module("@tauri-apps/api/core", () => ({
 // The window's own drag and drop: what the test emits is what Tauri would.
 type Drop = { payload: { type: "enter" | "over" | "drop" | "leave"; paths?: string[] } };
 let onDrop: ((event: Drop) => void) | null = null;
+// Nothing here listens to backend events: the meter hook subscribes to
+// features being turned on and off.
+mock.module("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
+
 mock.module("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({
     onDragDropEvent: (handler: (event: Drop) => void) => {
