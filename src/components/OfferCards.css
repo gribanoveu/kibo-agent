@@ -1,25 +1,33 @@
 /* The agent's offered next steps, under its answer: one card per step, the
    chat's width, each taking its step when pressed — a message sent, or the
    plan opened. */
+
 .offer-cards {
   display: grid;
-  gap: 6px;
-  margin: 12px 0 4px;
+  gap: 8px;
+  margin: 14px 0 4px;
 }
+
+/* A section's heading, as every panel writes one, so the group reads as a part
+   of the answer and not as another line of it. */
 .offer-cards-caption {
-  color: var(--text-faint);
-  font-size: var(--fs-xs);
+  color: var(--text-box-hint);
+  font-size: var(--fs-2xs);
+  font-weight: 500;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
 }
+
 .offer-card {
   --tint: var(--accent);
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 10px 10px 10px 12px;
   border: 1px solid var(--border-soft);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius);
   background: var(--bg-panel);
   color: var(--text);
   font: inherit;
@@ -29,64 +37,125 @@
     border-color 0.12s,
     background-color 0.12s;
 }
+
 .offer-card.commit {
   --tint: var(--green);
 }
+
 .offer-card:hover {
   border-color: color-mix(in srgb, var(--tint) 45%, var(--border-soft));
-  background: color-mix(in srgb, var(--tint) 5%, var(--bg-panel));
+  background: color-mix(in srgb, var(--tint) 6%, var(--bg-panel));
 }
+
+/* Held down: the card is the step being taken, so it stays tinted while the
+   press lasts rather than snapping back to rest. */
+.offer-card:active {
+  border-color: color-mix(in srgb, var(--tint) 60%, var(--border-soft));
+  background: color-mix(in srgb, var(--tint) 12%, var(--bg-panel));
+}
+
 .offer-card:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+
 .offer-card-icon {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-sm);
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--tint) 14%, transparent);
   color: var(--tint);
 }
+
 .offer-card-text {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
 }
+
+/* The label and, on a worktree, the branch it starts from — a chip beside the
+   words rather than a line of its own, so every card of the group keeps the
+   same height. */
+.offer-card-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .offer-card-label {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
-  font-size: var(--fs-sm);
+  font-size: var(--fs-md);
   font-weight: 500;
+  line-height: 1.3;
 }
+
 .offer-card-base {
-  color: var(--text-faint);
-  font-size: var(--fs-xs);
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-panel-soft);
+  color: var(--text-dim);
   font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  white-space: nowrap;
 }
+
 .offer-card-reason {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
   color: var(--text-dim);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
 }
+
 .offer-card-reason::first-letter {
   text-transform: uppercase;
 }
+
+/* The arrow that says a press takes the step: a control of its own at the
+   card's edge, waking on hover and focus. A screen with no pointer to hover
+   with, a touch screen or a keyboard alone, shows it at rest. */
 .offer-card-send {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-sm);
   color: var(--text-faint);
   opacity: 0;
-  transition: opacity 0.12s;
+  transition:
+    opacity 0.12s,
+    background-color 0.12s,
+    color 0.12s;
 }
+
+@media (hover: none) {
+  .offer-card-send {
+    opacity: 1;
+  }
+}
+
 .offer-card:hover .offer-card-send,
 .offer-card:focus-visible .offer-card-send {
-  opacity: 1;
+  background: color-mix(in srgb, var(--tint) 14%, transparent);
   color: var(--tint);
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .offer-card,
+  .offer-card-send {
+    transition: none;
+  }
 }
