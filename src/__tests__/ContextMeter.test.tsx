@@ -35,13 +35,20 @@ const openMeter = () => fireEvent.click(screen.getByRole("button", { name: /Cont
 
 describe("the context meter", () => {
   /// Without the window, a number of tokens says nothing: 8k is nothing on a
-  /// 200k model and the end of the road on a 8k one.
+  /// 200k model and the end of the road on a 8k one. The panel keeps the window
+  /// as one bar with its total; the breakdown by part is Overview's.
   test("shows how much of the window is gone, once the window is known", () => {
     meter({ context: { limit: 200_000, compactsAt: 160_000 } });
 
     expect(screen.getByRole("button", { name: "Context usage: 8%" })).toBeTruthy();
     openMeter();
-    expect(screen.getByText("16k of 200k tokens")).toBeTruthy();
+    const dialog = screen.getByRole("dialog", { name: "Context" });
+    expect(dialog.textContent).toContain("Context window");
+    expect(dialog.textContent).toContain("16k of 200k tokens");
+    expect(dialog.textContent).toContain("Folds the older part on its own at 160k.");
+    // No sub-items here — the parts read in Overview.
+    expect(screen.queryByText("Conversation")).toBeNull();
+    expect(screen.queryByText("Instructions and rules")).toBeNull();
   });
 
   test("opens upwards by the ring, kept inside the window, and asks for a compaction", () => {
@@ -72,18 +79,15 @@ describe("the context meter", () => {
 
   /// Folding the conversation moves one of the numbers, and skills and MCP
   /// servers are the user's to switch off. Showing only the total hides which
-  /// one a click would help with.
-  test("says what the tokens are spent on, part by part", () => {
-    meter({ context: { limit: 200_000, compactsAt: 160_000 } });
-
-    openMeter();
-    const text = screen.getByRole("dialog", { name: "Context" }).textContent ?? "";
+  /// one a click would help with — so Overview says it, part by part.
+  test("says what the tokens are spent on, part by part, in Overview", () => {
+    render(<ContextDetails context={context({ limit: 200_000, compactsAt: 160_000 })} />);
+    const text = document.body.textContent ?? "";
     expect(text).toContain("Instructions and rules1k");
     expect(text).toContain("Built-in tools3k");
     expect(text).toContain("Skills2k");
     expect(text).toContain("MCP servers6k");
     expect(text).toContain("Conversation4k");
-    expect(text).toContain("at 160k");
   });
 
   /// This is an estimate. When the provider has said what the last request
@@ -106,10 +110,7 @@ describe("the context meter", () => {
   /// A session's spend runs into millions; 2040k is a number to count digits in.
   test("says millions as millions", () => {
     const spent = (n: number) => {
-      const { unmount } = render(
-        <ContextMeter context={context()} usage={null} running={false} onCompact={() => {}} spent={n} />,
-      );
-      openMeter();
+      const { unmount } = render(<ContextDetails context={context()} spent={n} />);
       const shown = screen.getByText("Session tokens").nextElementSibling?.textContent;
       unmount();
       return shown;
@@ -160,12 +161,12 @@ describe("the context meter", () => {
     openMeter();
     expect(screen.queryByText(/provider's count/)).toBeNull();
     expect(screen.queryByText(/estimate from the text/)).toBeNull();
-    // The rows are what is said, and an anchored total does not change them.
-    expect(screen.getByText("Conversation")).toBeTruthy();
     opened.unmount();
 
-    const overview = render(<ContextDetails context={context()} />);
+    const overview = render(<ContextDetails context={context({ limit: 200_000 })} />);
     expect(overview.queryByText(/estimate from the text/)).toBeNull();
+    // The rows are what is said, and an anchored total does not change them.
+    expect(overview.getByText("Conversation")).toBeTruthy();
     overview.unmount();
     const anchored = render(<ContextDetails context={context({ anchored: true })} />);
     expect(anchored.queryByText(/provider's count/)).toBeNull();

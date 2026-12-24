@@ -326,7 +326,6 @@ export function PlainChat({
             running={chat.busy}
             onCompact={onCompact}
             up
-            spent={chat.spent}
             providerId={models.current?.providerId ?? null}
           />
         </span>

@@ -11,12 +11,11 @@ import { matches } from "../lib/shortcuts";
 import type { AsideTab } from "../types";
 
 // How full the model's window is, as a ring beside the send button; a click opens
-// what the tokens are spent on and the one thing to do about it — fold the
-// older part of the conversation into a summary.
+// the provider's meter, the window as one bar with its total, and the one thing to
+// do about it — fold the older part of the conversation into a summary. The parts
+// the window is spent on are not listed here: Overview breaks it down, and the
+// panel stays short beside the quota lines.
 //
-// The parts are shown apart because they behave differently: folding moves
-// the conversation and leaves the rest exactly where it was, and skills and
-// MCP servers are the user's to switch off — each row is something to do.
 // This is the backend's estimate; the provider's own count for the last
 // request goes next to it rather than implying the two agree.
 
@@ -53,11 +52,11 @@ const CIRCUMFERENCE = 2 * Math.PI * R;
 // filling against a guess.
 const shareOf = (context: ContextUsage) => (context.limit ? Math.min(1, context.total / context.limit) : null);
 
-/** What the tokens are spent on: the ring's panel, and the Overview pane's. `cache` adds the
-    last request's cache hit as a row (the Overview's — the ring says it in a sentence); `above`
-    goes on top of the panel, before the window itself (the provider's meter — `ProviderMeter`);
-    `children` go under the rows. `spent` adds what the whole session has cost, every model call
-    of it; `subagents` the share of it the chat's subagents spent, under it.
+/** What the tokens are spent on: the Overview pane's, and the ring's panel in brief (`rows` off —
+    one bar and the total, `docs/88-go-allowance.md`). `above` goes on top of the panel, before
+    the window (the provider's meter — `ProviderMeter`); `cache` adds the last request's cache
+    hit as a row; `children` go under the rows. `spent` adds what the whole session has cost,
+    every model call of it; `subagents` the share of it the chat's subagents spent, under it.
     `onOpenPane` makes a part's row a link to the pane it is made in. A `null` context is one
     still being read: the same rows with placeholders where the numbers go, so nothing moves
     when they arrive. */
@@ -68,6 +67,7 @@ export function ContextDetails({
   subagents,
   onOpenPane,
   above,
+  rows = true,
   children,
 }: {
   context: ContextUsage | null;
@@ -76,6 +76,8 @@ export function ContextDetails({
   subagents?: number | null;
   onOpenPane?: (pane: AsideTab) => void;
   above?: ReactNode;
+  /** The part-by-part rows under the window — the ring's panel leaves them out. */
+  rows?: boolean;
   children?: ReactNode;
 }) {
   useT();
@@ -116,54 +118,56 @@ export function ContextDetails({
         </p>
       )}
 
-      <dl className="ctx-rows">
-        {PARTS.map(({ key, label }) => {
-          const pane = PANE_OF[key];
-          return (
-            <div key={key}>
+      {rows && (
+        <dl className="ctx-rows">
+          {PARTS.map(({ key, label }) => {
+            const pane = PANE_OF[key];
+            return (
+              <div key={key}>
+                <dt>
+                  <i className={`ctx-dot ctx-part--${key}`} />
+                  {pane && onOpenPane ? (
+                    <button type="button" className="ctx-link" onClick={() => onOpenPane(pane)}>
+                      {t(label as MessageKey)}
+                    </button>
+                  ) : (
+                    t(label as MessageKey)
+                  )}
+                </dt>
+                <dd>{context ? compactTokens(context[key]) : reading}</dd>
+              </div>
+            );
+          })}
+          {cache !== undefined && (
+            <div>
               <dt>
-                <i className={`ctx-dot ctx-part--${key}`} />
-                {pane && onOpenPane ? (
-                  <button type="button" className="ctx-link" onClick={() => onOpenPane(pane)}>
-                    {t(label as MessageKey)}
-                  </button>
-                ) : (
-                  t(label as MessageKey)
-                )}
+                <i className="ctx-dot ctx-dot--cache" />
+                {t("ui.ctx.cache")}
               </dt>
-              <dd>{context ? compactTokens(context[key]) : reading}</dd>
+              <dd>{cache ? cacheShare(cache) : context ? "—" : reading}</dd>
             </div>
-          );
-        })}
-        {cache !== undefined && (
-          <div>
-            <dt>
-              <i className="ctx-dot ctx-dot--cache" />
-              {t("ui.ctx.cache")}
-            </dt>
-            <dd>{cache ? cacheShare(cache) : context ? "—" : reading}</dd>
-          </div>
-        )}
-        {spent !== undefined && (
-          <div title={t("ui.ctx.session.hint")}>
-            <dt>
-              <i className="ctx-dot ctx-dot--spent" />
-              {t("ui.ctx.session")}
-            </dt>
-            <dd>{spent !== null ? compactTokens(spent) : context ? "—" : reading}</dd>
-          </div>
-        )}
-        {subagents !== undefined && (
-          <div>
-            <dt>
-              <i className="ctx-dot ctx-dot--subagents" />
-              {t("ui.ctx.subagents")}
-              <InfoTip text={t("ui.ctx.subagents.hint")} />
-            </dt>
-            <dd>{subagents !== null ? compactTokens(subagents) : context ? "—" : reading}</dd>
-          </div>
-        )}
-      </dl>
+          )}
+          {spent !== undefined && (
+            <div title={t("ui.ctx.session.hint")}>
+              <dt>
+                <i className="ctx-dot ctx-dot--spent" />
+                {t("ui.ctx.session")}
+              </dt>
+              <dd>{spent !== null ? compactTokens(spent) : context ? "—" : reading}</dd>
+            </div>
+          )}
+          {subagents !== undefined && (
+            <div>
+              <dt>
+                <i className="ctx-dot ctx-dot--subagents" />
+                {t("ui.ctx.subagents")}
+                <InfoTip text={t("ui.ctx.subagents.hint")} />
+              </dt>
+              <dd>{subagents !== null ? compactTokens(subagents) : context ? "—" : reading}</dd>
+            </div>
+          )}
+        </dl>
+      )}
 
       {children}
     </>
@@ -178,14 +182,12 @@ type Props = {
   onCompact: () => void;
   /** Opens the panel upwards — for a meter at the bottom of the window. */
   up?: boolean;
-  /** The session's total, as a row — Chat mode's; the agent's is on the Overview. */
-  spent?: number | null;
   /** The provider the chat's turns go to: what it says about its limit — a balance,
       or Go's allowance windows — is read and shown in the panel (`docs/88-go-allowance.md`). */
   providerId?: string | null;
 };
 
-export function ContextMeter({ context, usage, running, onCompact, up = false, spent, providerId }: Props) {
+export function ContextMeter({ context, usage, running, onCompact, up = false, providerId }: Props) {
   useT();
   const { meter, error } = useProviderMeter(providerId ?? null, running);
   const [open, setOpen] = useState(false);
@@ -276,7 +278,7 @@ export function ContextMeter({ context, usage, running, onCompact, up = false, s
       {open &&
         createPortal(
         <div ref={pop} className="ctx-pop" style={place ?? undefined} role="dialog" aria-label={t("ui.ctx.aria")}>
-          <ContextDetails context={context} spent={spent} above={<ProviderMeterRows meter={meter} error={error} />}>
+          <ContextDetails context={context} above={<ProviderMeterRows meter={meter} error={error} />} rows={false}>
             {context.compactsAt && (
               <p className="ctx-note">{t("ui.ctx.folds_at", { at: compactTokens(context.compactsAt) })}</p>
             )}

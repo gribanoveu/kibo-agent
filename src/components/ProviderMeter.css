@@ -27,46 +27,46 @@
   border: 1.5px solid var(--text-faint);
 }
 
-/* Go's allowance drawn the way the window itself is: one line per window, filled
-   to the share left — full when the window opens, empty when the server closes it. */
+/* Go's allowance drawn the way the window itself is (§ ctx-head / ctx-bar in
+   ContextMeter.css): one line per window, filled to the share left — full when the
+   window opens, empty when the server closes it. */
 .ctx-allowance {
   display: grid;
-  gap: 9px;
+  gap: 10px;
 }
 .ctx-allowance-head {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  margin-bottom: 4px;
+  margin-bottom: 10px;
+  font-size: var(--fs-md);
+  font-weight: 500;
+  color: var(--text);
 }
 .ctx-allowance-label {
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: var(--fs-xs);
-  color: var(--text-dim);
 }
 /* The label's own gap already spaces the ⓘ; the global inline margin would double it. */
 .ctx-allowance-label .info-tip {
   margin-left: 0;
 }
 .ctx-allowance-percent {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  color: var(--text-dim);
 }
 .ctx-allowance-percent.spent {
   color: var(--red);
 }
 .ctx-allowance-bar {
+  display: flex;
   height: 6px;
   border-radius: var(--radius-xs);
   overflow: hidden;
   background: var(--bg-active);
 }
 .ctx-allowance-fill {
-  display: block;
   height: 100%;
   border-radius: var(--radius-xs);
   background: var(--accent);

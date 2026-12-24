@@ -162,9 +162,12 @@ describe("ProviderMeterRows", () => {
     ring();
     await settle();
     openPanel();
-    // The meter stands on top of the panel, above the window's own heading.
+    // The meter stands on top of the panel, above the window's bar; the window's
+    // sub-items are not here.
     const dialog = screen.getByRole("dialog", { name: "Context" });
     expect(dialog.firstElementChild?.className).toBe("ctx-meter");
+    expect(screen.getByText("Context window")).toBeTruthy();
+    expect(screen.queryByText("Conversation")).toBeNull();
     expect(screen.getByText("OpenCode Go allowance")).toBeTruthy();
     for (const label of ["5 hours", "Week", "Month"]) expect(screen.getByText(label)).toBeTruthy();
     for (const value of ["70%", "0%", "88%"]) expect(screen.getByText(value)).toBeTruthy();
