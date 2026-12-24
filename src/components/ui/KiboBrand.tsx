@@ -1,6 +1,6 @@
 /** Kibo's wordmark, in the theme's ink, since the logo file's own navy would
     vanish on a dark panel, and in the logo's own orange, which no palette
-    recolours. The paths are `logo.svg` at the root, cropped to the letters'
+    recolours. The paths are `docs/logo.svg`, cropped to the letters'
     bounds with a few units to spare: cut flush, the smoothed edge of the
     letters' feet is clipped. */
 import "./KiboBrand.css";
