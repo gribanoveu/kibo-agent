@@ -22,11 +22,16 @@ export class ErrorBoundary extends Component<Props, State> {
     return { error: error instanceof Error ? error : new Error(String(error)) };
   }
 
-  componentDidCatch(error: Error, info: ErrorInfo): void {
+  componentDidCatch(error: unknown, info: ErrorInfo): void {
+    // React hands this lifecycle what was thrown, not the Error that
+    // `getDerivedStateFromError` made of it: a `throw null` must not take this
+    // call down (React unmounts the boundary with the tree), and a thrown
+    // string has no `message` for the log to read.
+    const thrown = error instanceof Error ? error : new Error(String(error));
     void reportFrontendError({
       kind: "render",
-      message: error.message || error.name,
-      stack: [error.stack, info.componentStack].filter(Boolean).join("\n\n"),
+      message: thrown.message || thrown.name,
+      stack: [thrown.stack, info.componentStack].filter(Boolean).join("\n\n"),
     });
     void frontendLogPath().then((logPath) => this.setState({ logPath }));
   }

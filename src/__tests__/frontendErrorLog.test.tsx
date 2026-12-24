@@ -117,6 +117,14 @@ describe("the error boundary", () => {
     throw new Error("render boom");
   }
 
+  function ThrowsNull(): never {
+    throw null;
+  }
+
+  function ThrowsString(): never {
+    throw "just a string";
+  }
+
   test("children draw while nothing has thrown", () => {
     render(
       <ErrorBoundary>
@@ -164,6 +172,52 @@ describe("the error boundary", () => {
       expect(sent.message).toBe("render boom");
       expect(String(sent.stack)).toContain("ErrorBoundary");
       expect(String(sent.stack)).toContain("render boom");
+    } finally {
+      quiet.mockRestore();
+    }
+  });
+
+  /// React hands `componentDidCatch` what was thrown, not the Error that
+  /// `getDerivedStateFromError` made of it: a `throw null` must not crash the
+  /// lifecycle itself, or React unmounts the boundary with the rest of the tree.
+  test("a component that throws null keeps the card, and the log says what was thrown", async () => {
+    const quiet = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      render(
+        <ErrorBoundary>
+          <ThrowsNull />
+        </ErrorBoundary>,
+      );
+
+      await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
+      expect(screen.getByRole("alert").textContent).toContain("Something went wrong");
+      await waitFor(() => expect(logged().length).toBe(1));
+      const sent = logged()[0];
+      expect(sent.kind).toBe("render");
+      expect(sent.message).toBe("null");
+    } finally {
+      quiet.mockRestore();
+    }
+  });
+
+  /// A thrown string or object has no `message` to read: an entry without one
+  /// the backend refuses, and the failure is in no log at all.
+  test("a component that throws a string is logged with its message, as an Error would be", async () => {
+    const quiet = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      render(
+        <ErrorBoundary>
+          <ThrowsString />
+        </ErrorBoundary>,
+      );
+
+      await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
+      expect(screen.getByRole("alert").textContent).toContain("just a string");
+      await waitFor(() => expect(logged().length).toBe(1));
+      const sent = logged()[0];
+      expect(sent.kind).toBe("render");
+      expect(sent.message).toBe("just a string");
+      expect(String(sent.stack)).toContain("ErrorBoundary");
     } finally {
       quiet.mockRestore();
     }
