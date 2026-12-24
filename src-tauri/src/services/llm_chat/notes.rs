@@ -90,11 +90,40 @@ pub(super) fn restore_standing(history: &mut Vec<LlmMessage>, turn: &Turn) {
         Place::Folder { parallel, .. } => prompt::parallel_block(&parallel(), mode),
         Place::Chat { .. } => None,
     };
-    let parts = [
+    // The place the chat works in now, against the one its prompt names. A
+    // move to a worktree is this note: the prompt keeps the prefix the
+    // provider has cached, and the new folder — with the worktree it is one
+    // of, and the checkout to keep out of — is said here.
+    let folder = match turn.place {
+        Place::Folder { scope, .. } => {
+            let now = prompt::folder_block(scope.root(), turn.worktree_of, turn.place.worktree_base());
+            // A snapshot with no place in it names the live folder in the
+            // prompt too ([`super::round::turn_context`]), so there is nothing
+            // to say about it.
+            let was = if frozen.folder.workspace.is_empty() {
+                now.clone()
+            } else {
+                prompt::folder_block(
+                    std::path::Path::new(&frozen.folder.workspace),
+                    frozen.folder.worktree_of.as_deref().map(std::path::Path::new),
+                    frozen.folder.worktree_base.as_deref(),
+                )
+            };
+            Some((was, now))
+        }
+        Place::Chat { .. } => None,
+    };
+    let mut parts = vec![
         ("Project instructions", prompt::rules_block(&frozen.rules), prompt::rules_block(turn.rules)),
         ("Memory", prompt::memory_block(&frozen.rules), prompt::memory_block(turn.rules)),
         ("Parallel sessions", frozen.parallel.clone(), parallel),
     ];
+    if let Some((was, now)) = folder {
+        parts.push(("Folder", Some(was), Some(now)));
+    }
+    // The catalog the prompt lists is the first turn's; a folder with other
+    // skills says so here, and `skill` still loads from the live list.
+    parts.push(("Skills", prompt::skills_block(&frozen.skills), prompt::skills_block(turn.skills)));
     for (name, was, now) in parts {
         let note = standing_note(name, now.as_deref());
         let head = format!("{STANDING_NOTE} {name}.");

@@ -708,12 +708,13 @@ pub(super) fn request_messages(turn: &Turn, history: &[LlmMessage]) -> Vec<LlmMe
 /// Without a snapshot — a helper of its own, a bench — the folder as it is.
 pub(super) fn turn_context<'a>(turn: &'a Turn, scope: &'a ToolScope, mode: ConversationMode, today: &'a str) -> prompt::TurnContext<'a> {
     let frozen = turn.frozen;
-    let folder = frozen.map(|frozen| &frozen.folder);
+    // A snapshot with no place in it — a row damaged from outside — is no
+    // place at all: the prompt names the folder the turn works in, and claims
+    // no worktree of a folder it cannot name. The note's guard is the same.
+    let folder = frozen.map(|frozen| &frozen.folder).filter(|folder| !folder.workspace.is_empty());
     prompt::TurnContext {
         mode,
-        // A snapshot with no place in it — a row damaged from outside — names
-        // the folder the turn works in rather than no folder at all.
-        workspace: folder.filter(|folder| !folder.workspace.is_empty()).map_or_else(|| scope.root(), |folder| std::path::Path::new(&folder.workspace)),
+        workspace: folder.map_or_else(|| scope.root(), |folder| std::path::Path::new(&folder.workspace)),
         shell: turn.shell_described,
         today,
         skills: frozen.map_or(turn.skills, |frozen| &frozen.skills),

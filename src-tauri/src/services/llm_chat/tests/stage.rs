@@ -275,14 +275,18 @@ fn a_moved_chat_keeps_its_prompt_and_reads_the_new_folder() {
         text("done"),
         asks(vec![wants("r2", "readFile", r#"{"path":"a.txt"}"#)]),
         text("again"),
+        text("third"),
     ]);
     std::fs::write(h.root.join("a.txt"), "the first folder\n").unwrap();
-    // The chat began in a worktree of its own, with its own catalog.
+    // The chat began in a worktree of its own, with its own catalog: the first
+    // turn's place is the one the snapshot names.
     let first_main = temp_dir("moved-chat-first-main");
+    h.worktree_of = Some(first_main.clone());
+    h.worktree_base = Some("release".to_string());
     h.skills = vec![Skill { meta: crate::domain::skills::SkillMeta { name: "live-skill".into(), description: "Of the new folder.".into() }, dir: PathBuf::from("/skills/live-skill") }];
     h.frozen = Some(Frozen {
         folder: FrozenFolder {
-            workspace: h.root.display().to_string(),
+            workspace: place_of(&h.root).workspace,
             worktree_of: Some(first_main.display().to_string()),
             worktree_base: Some("release".to_string()),
         },
@@ -310,26 +314,70 @@ fn a_moved_chat_keeps_its_prompt_and_reads_the_new_folder() {
         crate::domain::request_marker::fingerprint(&systems(&requests[2]), &requests[2].tools, &[]),
         "the move changed the prefix the provider has cached"
     );
-    assert!(system_says(&requests[2], &format!("- Open folder: {}", h.root.display())), "the prompt names the place the chat began in");
+    assert!(system_says(&requests[2], &format!("- Open folder: {}", place_of(&h.root).workspace)), "the prompt names the place the chat began in");
     assert!(!system_says(&requests[2], &moved.display().to_string()), "the new place is not in the prompt");
     assert!(system_says(&requests[2], &format!("git worktree of {}", first_main.display())), "the worktree it began in");
     assert!(system_says(&requests[2], "(started from release)"), "and the base of that move");
     assert!(!system_says(&requests[2], "(started from main)"), "the new move's base is not in the prompt");
     assert!(system_says(&requests[2], "frozen-skill") && !system_says(&requests[2], "live-skill"), "the catalog the chat began with");
     assert!(second.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains("the worktree"))), "the tool read the new folder: {second:?}");
+
+    // The move reaches the model as a note: the new place, the worktree it is
+    // one of, and the checkout to keep out of.
+    let notes = notes_of(&second, "Folder");
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains(&format!("- Open folder: {}", h.scope.root().display())), "{}", notes[0]);
+    assert!(notes[0].contains("Every path you pass to a tool is relative to that folder."), "{}", notes[0]);
+    assert!(notes[0].contains(&format!("git worktree of {}", h.root.display())), "{}", notes[0]);
+    assert!(notes[0].contains("(started from main)") && notes[0].contains("do not edit files there"), "{}", notes[0]);
+    assert!(second.iter().any(|m| m.role == LlmRole::User && m.content.as_deref() == Some("and again")), "the user's message is left as written");
+    let skills = notes_of(&second, "Skills");
+    assert_eq!(skills.len(), 1, "{skills:?}");
+    assert!(skills[0].contains("live-skill") && !skills[0].contains("frozen-skill"), "{}", skills[0]);
+
+    // A turn later in the same worktree says nothing again.
+    let mut history = second;
+    history.push(LlmMessage::user("still here"));
+    let third = done_history(h.run(|turn| stream(turn, history, vec![])).expect("finishes"));
+    assert_eq!(notes_of(&third, "Folder").len(), 1, "the move is said once");
+    assert_eq!(notes_of(&third, "Skills").len(), 1);
+}
+
+/// A chat that stayed where it began is told nothing about the folder or the
+/// catalog: a note on every turn would be a new tail on every request.
+#[test]
+fn a_chat_that_never_moved_is_told_nothing_about_the_folder() {
+    let mut h = harness("never-moved", vec![text("one"), text("two")]);
+    h.frozen = Some(Frozen { folder: place_of(&h.root), ..Frozen::default() });
+
+    let first = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes"));
+    let mut history = first;
+    history.push(LlmMessage::user("again"));
+    let second = done_history(h.run(|turn| stream(turn, history, vec![])).expect("finishes"));
+
+    assert!(notes_of(&second, "Folder").is_empty(), "{:?}", notes_of(&second, "Folder"));
+    assert!(notes_of(&second, "Skills").is_empty());
 }
 
 /// A snapshot with no place in it — a row damaged from outside — leaves the
 /// prompt naming the folder the turn works in, not no folder at all.
 #[test]
 fn a_snapshot_with_no_place_names_the_folder_the_turn_works_in() {
+    use crate::domain::chat_frozen::FrozenFolder;
     let mut h = harness("no-place", vec![text("done")]);
-    h.frozen = Some(Frozen::default());
+    // A place with a worktree but no path: no place at all, not a worktree of
+    // somewhere the prompt cannot name.
+    h.frozen = Some(Frozen {
+        folder: FrozenFolder { worktree_of: Some("/old".to_string()), worktree_base: Some("x".to_string()), ..FrozenFolder::default() },
+        ..Frozen::default()
+    });
 
-    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+    let history = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes"));
 
     let requests = h.provider.requests();
     assert!(system_says(&requests[0], &format!("- Open folder: {}", h.scope.root().display())), "the folder the turn works in");
+    assert!(!system_says(&requests[0], "git worktree of"), "a place with no path claims no worktree");
+    assert!(notes_of(&history, "Folder").is_empty(), "nothing to say about a place that is not one");
 }
 
 #[test]

@@ -227,7 +227,10 @@ pub fn run_in_folder(
             rules: rules.clone(),
             parallel,
             folder: FrozenFolder {
-                workspace: workspace.display().to_string(),
+                // As the scope spells it: the note about a move compares this
+                // with the live scope's root, and two spellings of one folder
+                // would read as a move once.
+                workspace: scope.root().display().to_string(),
                 worktree_of: worktree_of.as_ref().map(|main| main.display().to_string()),
                 worktree_base: folder.worktree_base.map(str::to_string),
             },
@@ -330,7 +333,8 @@ pub fn next_folder_frame(
         _ => McpTools::default(),
     };
     let worktree_of = workspace.and_then(crate::infra::git_head::worktree_of);
-    let folder = frozen.as_ref().map(|frozen| &frozen.folder);
+    // No place in the snapshot is no place at all, as in the turn's own prompt.
+    let folder = frozen.as_ref().map(|frozen| &frozen.folder).filter(|folder| !folder.workspace.is_empty());
     let shell = crate::infra::shells::for_commands();
     let shell_described = crate::domain::command_exec::describe_shell(&shell.program, crate::infra::process_runner::probe_shell(&shell).as_ref());
     let today = crate::services::llm_chat::today();
@@ -339,7 +343,7 @@ pub fn next_folder_frame(
     crate::services::context_compaction::request_parts(
         &crate::domain::prompt::TurnContext {
             mode,
-            workspace: folder.filter(|folder| !folder.workspace.is_empty()).map_or_else(|| workspace.unwrap_or(Path::new("")), |folder| Path::new(&folder.workspace)),
+            workspace: folder.map_or_else(|| workspace.unwrap_or(Path::new("")), |folder| Path::new(&folder.workspace)),
             shell: &shell_described,
             today: &today,
             skills: &skills,
@@ -1113,7 +1117,7 @@ mod tests {
                     assert_eq!(turn.approval.git_aliases.get("pf").map(String::as_str), Some("push --force"));
                     assert_eq!(turn.plan, Some("the plan"));
                     assert!(turn.frozen.is_some_and(|f| f.rules[..] == *turn.rules), "the folder's turn is frozen");
-                    assert_eq!(turn.frozen.map(|f| f.folder.workspace.clone()), Some(dir.display().to_string()), "the snapshot names the place");
+                    assert_eq!(turn.frozen.map(|f| f.folder.workspace.clone()), Some(crate::infra::paths::canonicalize_plain(&dir).unwrap().display().to_string()), "the snapshot names the place as the scope spells it");
                     assert_eq!(turn.frozen.and_then(|f| f.folder.worktree_base.clone()).as_deref(), Some("main"), "and the base the move recorded");
                     assert_eq!(turn.frozen.map(|f| f.skills.clone()), Some(turn.skills.to_vec()), "the catalog the prompt lists");
                     assert!(matches!(turn.place, Place::Folder { mode: ConversationMode::Analyst, web: None, .. }));
@@ -1285,13 +1289,18 @@ mod tests {
         crate::testing::with_app_dir("frozen-no-place", || {
             let now = temp_dir("frozen-no-place-now");
             save_chat("frozen-no-place-chat", &now.display().to_string());
-            crate::infra::chat_store::set_frozen("frozen-no-place-chat", &Frozen::default()).unwrap();
+            let no_place = Frozen {
+                folder: FrozenFolder { worktree_of: Some("/old".to_string()), worktree_base: Some("x".to_string()), ..FrozenFolder::default() },
+                ..Frozen::default()
+            };
+            crate::infra::chat_store::set_frozen("frozen-no-place-chat", &no_place).unwrap();
 
             let (_, measured, _) = next_folder_frame(Some("frozen-no-place-chat"), Some(&now), ConversationMode::Agent, None, &[], None);
             assert!(
                 measured.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains(&format!("- Open folder: {}", now.display())))),
                 "the folder the frame is for"
             );
+            assert!(!measured.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains("git worktree of"))), "a place with no path claims no worktree");
         });
     }
 
