@@ -221,12 +221,27 @@ OpenCode для webSearch».
 
 **WS-1. Клиент OpenCode Web Search — без кода приложения, кроме infra.** `infra/opencode_web.rs`
 (`search(key, trusted_cert_pem) -> Result<WebSearchFn, TlsError>` и `search_at(base, …)` для
-тестов), модуль в `infra/mod.rs`, путь в `data_policy::NETWORK_ALLOWED`. Тесты на местном
+тестов), база `OPENCODE_CONSOLE` в `domain/provider_meter.rs`, модуль в `infra/mod.rs`, путь
+в `data_policy::NETWORK_ALLOWED` и строка «OpenCode Web Search» в `docs/08-data-policy.md`
+(политика говорит раньше списка). Тесты на местном
 TCP-стенде (как у `deepseek_web`): путь, `Authorization: Bearer`, тело `{"query": …}` без
-лишних полей; разбор `results[]` с `title`/`content` и без них; обрезка до `max_results`;
+лишних полей; разбор `results[]` с `title`/`content`, без них и с `null` (оба — пустые
+строки, `Option<String>`); обрезка до `max_results`; `query` уходит без пробелов по краям;
 коды 401 (текст называет Settings → Models), 403 (называет Models › Request), 404
 (называет воркспейс), 400, 429 → `RateLimited`, 500 → `Unavailable`; отказ доходит до
-вызывающего с причиной. В ход ещё не подключён.
+вызывающего с причиной; длинное и многобайтовое тело ошибки режется по `ERROR_CHARS`.
+В ход ещё не подключён.
+
+*Сделано 2026-12-24.* **Мутационная проверка: 16 мутантов, все пойманы** — путь и хост,
+ключ в заголовке, лишнее поле в теле, нетрим, обрезка (снята и на один больше), 429/401/403/404
+без своей ветки, пустая выдача как ошибка, выдуманные `title`/`content`, тело ошибки без
+обрезки и без трима. Ревью сабагентом нашло: пустой строки в data-policy не было (добавлена
+сюда же, а не в WS-4), `null` в `title`/`content` ломал разбор (стало `Option<String>`),
+`said` не резалось тестом и несло ветку `error.message` от DeepSeek без подтверждения
+(убрана), `query` не тримился в модуле, хост дублировал доменную константу. Отклонено:
+общий `post`/`said` с `deepseek_web` — дублирование с `tavily.rs` здесь уже принятый
+паттерн, а трогать `deepseek_web` — расширять этап. Живым ключом не проверено: ответ 200
+собирается по документации.
 
 **WS-2. Цепочка как значение.** `domain/web_search.rs`: `Web.fetch: Option<WebFetchFn>`
 (`open_web::web` и `deepseek_web::web` дают `Some`, `search_only` — `None`), `WebStep`,
@@ -252,9 +267,9 @@ embeddings)` и `chain_for`; звено OpenCode — по `is_opencode_go` и `f
 не предлагаются нигде, но вызываются и идут в цепочку; заметка в промпте по пустой цепочке;
 предложение ролей и режимов.
 
-**WS-4. Документы.** `docs/08-data-policy.md` (строка OpenCode Web Search; правки строк
-Tavily, SearXNG, DeepSeek — они звенья цепочки), отметка в `docs/24-web-search.md`,
-`docs/README.md`, строка `CHANGELOG.md` под `## Unreleased`.
+**WS-4. Документы.** `docs/08-data-policy.md` (правки строк Tavily, SearXNG, DeepSeek —
+они звенья цепочки; строка OpenCode Web Search уже в WS-1), отметка в
+`docs/24-web-search.md`, `docs/README.md`, строка `CHANGELOG.md` под `## Unreleased`.
 
 ## Вне плана
 
