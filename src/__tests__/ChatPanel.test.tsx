@@ -921,6 +921,25 @@ describe("a notice", () => {
     expect(screen.queryByText("Agent")).toBeNull();
   });
 
+  /// A turn that ran in Auto says so in the saved transcript; the chat shows
+  /// the mode in the composer's chip instead, so the line stays out of the
+  /// thread — before or after the answer, without leaving a gap.
+  test("the mode a turn ran under is kept for the record and not drawn", () => {
+    panel(
+      state([
+        { kind: "user", id: "u0", text: "hi" },
+        { kind: "notice", id: "n0", text: "", code: "ui.chat.turn_auto" },
+        { kind: "message", id: "m1", round: 1, text: "done" },
+      ]),
+    );
+
+    expect(document.querySelector(".notice")).toBeNull();
+    expect(screen.queryByText(/Auto/)).toBeNull();
+    expect(screen.getByText("done")).toBeTruthy();
+    // One agent label: the skipped notice did not split the answer in two.
+    expect(screen.getAllByText("Agent")).toHaveLength(1);
+  });
+
   /// A recovered turn's notice carries a code and a count, so the window says
   /// it in its own language, with the right form for the number.
   test("a recovered turn is said in the window's language, in the right form", async () => {

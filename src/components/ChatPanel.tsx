@@ -711,6 +711,18 @@ const emptyTool = {
  */
 type Group = { role: "user" | "agent" | "notice"; blocks: Block[]; start: number };
 
+/**
+ * A notice the transcript keeps in the record and does not draw. The mode a
+ * turn ran under is written into the saved history so the record says the
+ * turn changed files without asking; the chat does not say it again — the
+ * composer's chip already shows what mode is on. `ui.chat.turn_full` is not
+ * here on purpose: what asks nothing at all, even what cannot be undone, is
+ * worth saying on screen.
+ */
+function recordOnly(block: Block): boolean {
+  return block.kind === "notice" && block.code === "ui.chat.turn_auto";
+}
+
 function group(blocks: Block[]): Group[] {
   const groups: Group[] = [];
   // Where the next group would begin. Counted rather than summed from the
@@ -718,6 +730,13 @@ function group(blocks: Block[]): Group[] {
   // a square of the chat's length in the path this work exists to keep cheap.
   let at = 0;
   for (const block of blocks) {
+    // Skipped rather than grouped and drawn empty: an empty group would still
+    // take the thread's spacing. `at` counts it all the same — these are the
+    // transcript's own indices, and the window cuts by them.
+    if (recordOnly(block)) {
+      at += 1;
+      continue;
+    }
     // A notice is nobody's turn — it is the app saying what it did — so it
     // stands alone rather than appearing under "Agent" as something said. A
     // process that ended is news of the same kind.
