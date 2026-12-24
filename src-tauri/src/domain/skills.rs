@@ -60,8 +60,11 @@ pub struct SkillSourceItem {
 }
 
 /// A skill a turn may load: what the model is shown, and the folder the
-/// `skill` tool reads it from — which is not always the user's.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// `skill` tool reads it from — which is not always the user's. Stored with
+/// the chat's snapshot (`domain::chat_frozen`), which keeps the catalog the
+/// prompt lists; the tool reads from the live folder's own list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Skill {
     pub meta: SkillMeta,
     pub dir: PathBuf,

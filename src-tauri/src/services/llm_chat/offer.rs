@@ -167,14 +167,44 @@ fn declared_otherwise(mode: ConversationMode, mcp: &McpTools, web: bool, feature
 /// server's, which wait anyway (`docs/72-tool-count-cap.md`) — and the prompt
 /// must not say otherwise (`docs/69-tool-call-wrapper.md`, CW-5 review).
 pub(super) fn notes(turn: &Turn, history: &[LlmMessage]) -> Vec<crate::domain::mcp::ServerNote> {
-    let up_front = match turn.place {
+    // The servers the chat's prompt names are the ones its first turn had
+    // (`docs/89-mcp-section-frozen.md`): connecting one mid-chat must not
+    // rewrite the prefix the provider has cached. What it says about reaching
+    // them follows this round's mode — the tools array follows it too.
+    let named = match turn.frozen.and_then(|frozen| frozen.mcp.as_deref()) {
+        Some(named) => named,
+        None => turn.mcp.notes(),
+    };
+    // The names and the instructions are the chat's; how its tools are
+    // reached is the live pool's word, as the tools array is.
+    let listed = crate::domain::mcp::with_live_counts(named, turn.mcp.notes());
+    rendered(&listed, up_front_for(turn, history))
+}
+
+/// The same section over the servers as they are now — what the note about a
+/// changed set says. Rendered for this round's mode as the prompt's own is,
+/// so a flip of the mode moves both alike and is not news.
+pub(super) fn live_notes(turn: &Turn, history: &[LlmMessage]) -> Vec<crate::domain::mcp::ServerNote> {
+    rendered(turn.mcp.notes(), up_front_for(turn, history))
+}
+
+/// Whether this round declares its waiting set up front — the question both
+/// the section and the tools array answer the same way.
+fn up_front_for(turn: &Turn, history: &[LlmMessage]) -> bool {
+    match turn.place {
         Place::Folder { mode, web, .. } => up_front(mode, turn.mcp, web.is_some(), &turn.features, history, turn.session.context_limit),
         Place::Chat { .. } => false,
-    };
-    if !up_front {
-        return turn.mcp.notes().to_vec();
     }
-    turn.mcp.notes().iter().map(|note| crate::domain::mcp::ServerNote { deferred: note.search_only, ..note.clone() }).collect()
+}
+
+/// `listed` as this round's mode says it: declared up front, only a big
+/// server's tools are left for the search. The one place the rule is written
+/// — the meter's frame says it the same way (`context_compaction::request_parts`).
+pub(crate) fn rendered(listed: &[crate::domain::mcp::ServerNote], up_front: bool) -> Vec<crate::domain::mcp::ServerNote> {
+    if !up_front {
+        return listed.to_vec();
+    }
+    listed.iter().map(|note| crate::domain::mcp::ServerNote { deferred: note.search_only, ..note.clone() }).collect()
 }
 
 /// Whether `mode` offers `tool` with the web and the features as they are.

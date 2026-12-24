@@ -824,7 +824,8 @@ pub struct ConnectedServer {
 /// left for `toolSearch` to find. A server with neither is not mentioned.
 /// `search_only` is how many of those wait even where the rest of the waiting
 /// set is declared up front — a server past [`MAX_TOOLS_PER_SERVER`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ServerNote {
     pub server: String,
     pub instructions: Option<String>,
@@ -835,6 +836,25 @@ pub struct ServerNote {
 /// A server's instructions ride in every request of every turn; one that
 /// sends a manual is cut here.
 pub const MAX_INSTRUCTION_CHARS: usize = 2000;
+
+/// The servers a prompt names, with what the live pool says about reaching
+/// them. The names and the instructions are the chat's own — its first turn's
+/// (`crate::domain::chat_frozen::Frozen`) — while the counts are the servers'
+/// now, and a departed one has none.
+///
+/// The counts cannot be frozen with the names: they decide whether the
+/// request declares `toolSearch` at all (`McpTools::has_search_only`), and a
+/// section that sent the model to a search the request does not offer would
+/// be a call refused (`docs/89-mcp-section-frozen.md`, decision 3).
+pub fn with_live_counts(named: &[ServerNote], live: &[ServerNote]) -> Vec<ServerNote> {
+    named
+        .iter()
+        .map(|note| match live.iter().find(|now| now.server == note.server) {
+            Some(now) => ServerNote { deferred: now.deferred, search_only: now.search_only, ..note.clone() },
+            None => ServerNote { deferred: 0, search_only: 0, ..note.clone() },
+        })
+        .collect()
+}
 
 /// One tool as the turn sees it: the name the model calls it by, and where
 /// the call goes.

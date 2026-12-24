@@ -14,9 +14,11 @@ use crate::domain::skills::SkillError;
 use crate::domain::tools::{SkillArgs, ToolDeps, ToolError, ToolResult};
 use crate::infra::skills_store;
 
-/// Only a skill the turn's prompt listed. The folder may hold more — one the
-/// user switched off, one added mid-turn — and a name the model guessed or
-/// remembered from an earlier chat must not reach past the switch.
+/// Only a skill the turn's own catalog lists — the folder's as it is now, not
+/// the one the prompt names (that is the chat's snapshot,
+/// `docs/89-mcp-section-frozen.md`): a skill added mid-chat loads, one the user
+/// switched off does not, and a name the model guessed or remembered from an
+/// earlier chat must not reach past the switch.
 /// Loaded from the folder the catalog found it in: a repository's skill from
 /// the repository, the user's from theirs.
 pub fn skill(args: &SkillArgs, deps: &ToolDeps) -> Result<ToolResult, ToolError> {

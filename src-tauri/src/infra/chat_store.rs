@@ -26,6 +26,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
 use crate::domain::chat_export;
+use crate::domain::chat_frozen::Frozen;
 use crate::domain::compaction::SUMMARY_PREFIX;
 use crate::domain::chat_record::{
     self, ChatError, ChatGroup, ChatModel, ChatRecord, ChatSummary, GroupList, CHAT_SCHEMA_VERSION, NO_FOLDER,
@@ -146,6 +147,10 @@ pub(crate) fn open() -> Result<Connection, ChatError> {
     // review counts as "this chat's work". NULL for rows saved before the
     // column and for chats begun before their folder's first commit.
     add_column(&conn, "head_at_start", "TEXT")?;
+    // What this chat's prompt keeps saying, as its first turn read it: the
+    // files, the warning, the place, the skills. NULL for rows saved before
+    // the column and until a turn stamps it; written once, like a start.
+    add_column(&conn, "frozen", "TEXT")?;
     // The provider and model this chat speaks with — its own pin, so a pick
     // in another chat never moves it. NULL for rows saved before the columns
     // and until the first save stamps them; a NULL `model` under a provider
@@ -391,6 +396,50 @@ pub fn head_at_start(id: &str) -> Result<Option<String>, ChatError> {
         .optional()
         .map(|found| found.flatten())
         .map_err(store)
+}
+
+/// What this chat's prompt keeps saying — one column, no transcript. `None`
+/// for a chat whose first turn has not stamped it: one saved before the
+/// column existed, or one that has not run a turn yet.
+pub fn frozen(id: &str) -> Result<Option<Frozen>, ChatError> {
+    chat_record::check_id(id)?;
+    let stored: Option<String> = open()?
+        .query_row("SELECT frozen FROM chats WHERE id = ?1", params![id], |row| row.get(0))
+        .optional()
+        .map_err(store)?
+        .flatten();
+    match stored {
+        Some(text) => serde_json::from_str(&text).map(Some).map_err(ChatError::Parse),
+        None => Ok(None),
+    }
+}
+
+/// Stamps the snapshot once. A chat's prompt says what its first turn read,
+/// however often the chat is saved or moved afterwards — so a row that has
+/// one keeps it, and a chat with no row yet (its first turn runs before its
+/// first save) is stamped by the turn that follows.
+///
+/// A stored value this build cannot read is not a snapshot: it is replaced,
+/// so a damaged row costs one new snapshot rather than one on every turn.
+/// One writer per chat — a chat runs one turn at a time — so the read and the
+/// write need no lock between them.
+pub fn set_frozen(id: &str, frozen: &Frozen) -> Result<(), ChatError> {
+    chat_record::check_id(id)?;
+    let text = serde_json::to_string(frozen).map_err(ChatError::Parse)?;
+    let conn = open()?;
+    let stored: Option<String> = conn
+        .query_row("SELECT frozen FROM chats WHERE id = ?1", params![id], |row| row.get(0))
+        .optional()
+        .map_err(store)?
+        .flatten();
+    let writable = match stored {
+        None => true,
+        Some(kept) => serde_json::from_str::<Frozen>(&kept).is_err(),
+    };
+    if writable {
+        conn.execute("UPDATE chats SET frozen = ?1 WHERE id = ?2", params![text, id]).map_err(store)?;
+    }
+    Ok(())
 }
 
 /// The provider and model this chat speaks with — one column pair, no
@@ -1783,6 +1832,79 @@ mod tests {
             commit_to(&repo, None);
             save_one("one", &root, "after the folder's first commit");
             assert_eq!(head_at_start("one").unwrap(), None, "still none: only the first save writes");
+        });
+    }
+
+    /// The prompt's snapshot is the first turn's: a second stamp, a later save
+    /// and a move to a worktree all leave it as it was.
+    #[test]
+    fn a_snapshot_is_written_once_and_kept_through_a_move() {
+        with_app_dir("chat-store-frozen", || {
+            let snapshot = |text: &str| Frozen {
+                rules: vec![crate::domain::project_rules::RuleFile::new("AGENTS.md", text)],
+                ..Frozen::default()
+            };
+            save_one("one", "/repo", "first");
+            assert_eq!(frozen("one").unwrap(), None, "nothing stamped yet");
+
+            set_frozen("one", &snapshot("first")).unwrap();
+            set_frozen("one", &snapshot("second")).unwrap();
+            save_one("one", "/repo", "saved again");
+            relocate("one", "/repo-worktree", "main").unwrap();
+
+            assert_eq!(frozen("one").unwrap(), Some(snapshot("first")));
+        });
+    }
+
+    /// A stored value this build cannot read is not a snapshot: it is taken
+    /// again once, rather than on every turn for as long as the row lives.
+    #[test]
+    fn a_damaged_snapshot_is_replaced() {
+        with_app_dir("chat-store-frozen-damaged", || {
+            save_one("one", "/repo", "first");
+            open().unwrap().execute("UPDATE chats SET frozen = '{ not json' WHERE id = 'one'", []).unwrap();
+            assert!(matches!(frozen("one"), Err(ChatError::Parse(_))), "the damage is reported, not hidden");
+
+            set_frozen("one", &Frozen::default()).unwrap();
+            assert_eq!(frozen("one").unwrap(), Some(Frozen::default()));
+        });
+    }
+
+    /// A database from before the column opens, and the next turn stamps it:
+    /// the column is added on open, like the others.
+    #[test]
+    fn a_database_from_before_the_snapshot_column_opens() {
+        with_app_dir("chat-store-frozen-upgrade", || {
+            let path = app_dir::ensure().unwrap().join(FILE);
+            Connection::open(&path)
+                .unwrap()
+                .execute_batch(
+                    "CREATE TABLE chats (
+                       id TEXT PRIMARY KEY, workspace TEXT NOT NULL, schema_version INTEGER NOT NULL,
+                       title TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+                       branched_from TEXT, body TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0);
+                     INSERT INTO chats VALUES ('old', '/repo', 1, 'old', 1, 1, NULL, '{}', 0);",
+                )
+                .unwrap();
+
+            assert_eq!(frozen("old").unwrap(), None);
+            set_frozen("old", &Frozen::default()).unwrap();
+            assert_eq!(frozen("old").unwrap(), Some(Frozen::default()));
+        });
+    }
+
+    /// A stamp for a chat with no row is not an error: its first turn runs
+    /// before its first save, and the turn that follows stamps it.
+    #[test]
+    fn a_stamp_for_a_chat_with_no_row_waits_for_the_row() {
+        with_app_dir("chat-store-frozen-unsaved", || {
+            let snapshot = Frozen::default();
+            set_frozen("not-saved", &snapshot).unwrap();
+            assert_eq!(frozen("not-saved").unwrap(), None);
+
+            save_one("not-saved", "/repo", "saved at last");
+            set_frozen("not-saved", &snapshot).unwrap();
+            assert_eq!(frozen("not-saved").unwrap(), Some(snapshot));
         });
     }
 

@@ -616,6 +616,40 @@ mod tests {
         PathBuf::from("/work")
     }
 
+    /// FP-4: what a move to another folder offers. The config is the app's own
+    /// (`mcp.json`, no folder in it), so the new folder's pool starts the same
+    /// servers and `for_turn` waits for them: the turn after a move carries the
+    /// same tools, and the provider's cached prefix holds. A server that does
+    /// not start there is a real change of `tools` — the marker names it.
+    ///
+    /// The double starts the same process every time: the scripted one above
+    /// offers a newer process more tools, which is its own story, not a move's.
+    #[test]
+    fn a_move_to_another_folder_offers_the_same_tools() {
+        // A pool whose server starts everywhere, or refuses in one folder —
+        // the same config either way, so only the folder differs.
+        let pool = |refuses: Option<PathBuf>| {
+            let start: Start = Arc::new(move |_: &McpServerConfig, cwd: &Path, _: &dyn Fn() -> bool| match &refuses {
+                Some(path) if path == cwd => Err(McpError::NotStarted("cannot start here".into())),
+                _ => Ok(Process::started(1)),
+            });
+            McpServers::new(start, Arc::new(|_| {}))
+        };
+        let names = |tools: &McpTools| tools.definitions().into_iter().map(|d| d.name).collect::<Vec<_>>();
+        let wanted = config(&[("a", "ok")]);
+        let moved = PathBuf::from("/work-moved");
+
+        let steady = pool(None);
+        let first = steady.for_turn(&wanted, &cwd(), NO);
+        let second = steady.for_turn(&wanted, &moved, NO);
+        assert!(!names(&first).is_empty(), "the first folder's turn has tools");
+        assert_eq!(names(&first), names(&second), "the move offers the same tools");
+
+        let fails_there = pool(Some(moved.clone()));
+        assert!(!names(&fails_there.for_turn(&wanted, &cwd(), NO)).is_empty(), "it starts where the chat began");
+        assert!(names(&fails_there.for_turn(&wanted, &moved, NO)).is_empty(), "a server that did not start in the new folder gives no tools");
+    }
+
     /// Servers that count how often they told the tab something changed.
     fn told() -> (McpServers, impl Fn() -> usize) {
         let told = Arc::new(AtomicUsize::new(0));

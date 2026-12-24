@@ -63,6 +63,9 @@ pub fn with_app_dir<T>(label: &str, f: impl FnOnce() -> T) -> T {
     let _guard = crate::infra::app_dir::test_support::lock();
     crate::infra::app_dir::test_support::install(temp_dir(label));
     crate::infra::master_key::install_working_keychain_for_tests();
+    // The chats' snapshots are keyed by chat alone, so one test's "c1" would
+    // otherwise answer for another's in its own folder.
+    crate::services::turn_setup::forget_frozen();
     f()
 }
 
