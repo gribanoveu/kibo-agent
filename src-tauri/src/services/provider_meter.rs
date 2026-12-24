@@ -1,4 +1,4 @@
-//! The rows in the context ring's panel (`docs/88-go-allowance.md`): what the
+//! The rows in the model panel (`docs/88-go-allowance.md`): what the
 //! provider `provider_id` is says about its limit — DeepSeek's balance while
 //! `Feature::DeepseekApi` is on, OpenCode Go's allowance while
 //! `Feature::OpencodeGo` is on — and nothing while the feature is off or the

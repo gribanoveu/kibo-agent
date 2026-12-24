@@ -465,22 +465,16 @@ export function Composer({
         onModel={onModel}
         onEffort={onEffort}
         onLoadModels={onLoadModels}
+        running={running}
         status={index && <IndexBadge state={index} />}
       />
-      {/* What the turn costs, with the rest of its numbers — the model, its
-          thinking, and in its panel the provider's limit — rather than among the
-          controls that write and send: a ring at zero is a glyph that tells
+      {/* How full the model's window is — the turn's own number, not the
+          provider's (its limit is in the model panel above) — rather than among
+          the controls that write and send: a ring at zero is a glyph that tells
           nothing, and an empty chat's prompt and schemas are read in Overview. */}
       {context && context.total > 0 && (
         <span className="composer-meter">
-          <ContextMeter
-            context={context}
-            usage={usage}
-            running={running}
-            onCompact={onCompact}
-            up
-            providerId={models.current?.providerId ?? null}
-          />
+          <ContextMeter context={context} usage={usage} running={running} onCompact={onCompact} up />
         </span>
       )}
     </div>

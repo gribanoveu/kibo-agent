@@ -1,5 +1,5 @@
-//! What is left on the account a provider bills, shown as a row of the context
-//! ring's panel (`docs/88-go-allowance.md`) — `Feature::DeepseekApi`, turned on
+//! What is left on the account a provider bills, shown as a row of the model
+//! panel (`docs/88-go-allowance.md`) — `Feature::DeepseekApi`, turned on
 //! from the Catalog. Only DeepSeek says it today, at `/user/balance` on its own
 //! host.
 

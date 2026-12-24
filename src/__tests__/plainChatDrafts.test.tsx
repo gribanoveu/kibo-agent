@@ -26,7 +26,7 @@ mock.module("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ onDragDropEvent: () => Promise.resolve(() => {}) }),
 }));
 
-// The context ring's provider meter listens for features being switched.
+// The model panel's provider meter listens for features being switched.
 mock.module("@tauri-apps/api/event", () => ({
   listen: () => Promise.resolve(() => {}),
 }));

@@ -313,11 +313,18 @@ export function PlainChat({
       {chat.role === "kubernetes" && (
         <KubePanel pin={chat.kube} onPin={chat.setPin} kube={kube} onSetUpKube={onSetUpKube} />
       )}
-      <ComposerSettings models={models} onModel={onModel} onEffort={onEffort} onLoadModels={onLoadModels} />
-      {/* What the chat costs, with the rest of its numbers — the model, and in
-          its panel the provider's limit — rather than among the controls that
-          write and send: the agent's box keeps its ring here too. It waits for
-          the first message: an empty chat's prompt and schemas are read in Overview. */}
+      <ComposerSettings
+        models={models}
+        onModel={onModel}
+        onEffort={onEffort}
+        onLoadModels={onLoadModels}
+        running={chat.busy}
+      />
+      {/* How full the model's window is — the turn's own number, not the
+          provider's (its limit is in the model panel above) — rather than among
+          the controls that write and send: the agent's box keeps its ring here
+          too. It waits for the first message: an empty chat's prompt and schemas
+          are read in Overview. */}
       {!empty && chat.context && (
         <span className="plain-meter">
           <ContextMeter
@@ -326,7 +333,6 @@ export function PlainChat({
             running={chat.busy}
             onCompact={onCompact}
             up
-            providerId={models.current?.providerId ?? null}
           />
         </span>
       )}

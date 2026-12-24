@@ -3,18 +3,17 @@ import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef,
 import { createPortal } from "react-dom";
 import type { ChatUsage, ContextUsage } from "../lib/chat";
 import { InfoTip } from "./InfoTip";
-import { ProviderMeterRows } from "./ProviderMeter";
-import { useProviderMeter } from "../hooks/useProviderMeter";
 import "./ContextMeter.css";
 import { compactTokens } from "../lib/usage";
 import { matches } from "../lib/shortcuts";
 import type { AsideTab } from "../types";
 
 // How full the model's window is, as a ring beside the send button; a click opens
-// the provider's meter, the window as one bar with its total, and the one thing to
-// do about it — fold the older part of the conversation into a summary. The parts
-// the window is spent on are not listed here: Overview breaks it down, and the
-// panel stays short beside the quota lines.
+// the window as one bar with its total, and the one thing to do about it — fold the
+// older part of the conversation into a summary. The parts the window is spent on
+// are not listed here: Overview breaks it down, and the panel stays short. The
+// provider's own limit is not here either: it belongs to the provider, and stands
+// in the model panel (`ProviderMeter`, `docs/88-go-allowance.md`).
 //
 // This is the backend's estimate; the provider's own count for the last
 // request goes next to it rather than implying the two agree.
@@ -53,8 +52,7 @@ const CIRCUMFERENCE = 2 * Math.PI * R;
 const shareOf = (context: ContextUsage) => (context.limit ? Math.min(1, context.total / context.limit) : null);
 
 /** What the tokens are spent on: the Overview pane's, and the ring's panel in brief (`rows` off —
-    one bar and the total, `docs/88-go-allowance.md`). `above` goes on top of the panel, before
-    the window (the provider's meter — `ProviderMeter`); `cache` adds the last request's cache
+    one bar and the total, `docs/88-go-allowance.md`). `cache` adds the last request's cache
     hit as a row; `children` go under the rows. `spent` adds what the whole session has cost,
     every model call of it; `subagents` the share of it the chat's subagents spent, under it.
     `onOpenPane` makes a part's row a link to the pane it is made in. A `null` context is one
@@ -66,7 +64,6 @@ export function ContextDetails({
   spent,
   subagents,
   onOpenPane,
-  above,
   rows = true,
   children,
 }: {
@@ -75,7 +72,6 @@ export function ContextDetails({
   spent?: number | null;
   subagents?: number | null;
   onOpenPane?: (pane: AsideTab) => void;
-  above?: ReactNode;
   /** The part-by-part rows under the window — the ring's panel leaves them out. */
   rows?: boolean;
   children?: ReactNode;
@@ -86,7 +82,6 @@ export function ContextDetails({
   const reading = <span className="ctx-skeleton" />;
   return (
     <>
-      {above}
       <div className="ctx-head">
         <span>{t("ui.ctx.window")}</span>
         {percent !== null && <span className="ctx-percent">{percent}%</span>}
@@ -182,14 +177,10 @@ type Props = {
   onCompact: () => void;
   /** Opens the panel upwards — for a meter at the bottom of the window. */
   up?: boolean;
-  /** The provider the chat's turns go to: what it says about its limit — a balance,
-      or Go's allowance windows — is read and shown in the panel (`docs/88-go-allowance.md`). */
-  providerId?: string | null;
 };
 
-export function ContextMeter({ context, usage, running, onCompact, up = false, providerId }: Props) {
+export function ContextMeter({ context, usage, running, onCompact, up = false }: Props) {
   useT();
-  const { meter, error } = useProviderMeter(providerId ?? null, running);
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const pop = useRef<HTMLDivElement>(null);
@@ -278,7 +269,7 @@ export function ContextMeter({ context, usage, running, onCompact, up = false, p
       {open &&
         createPortal(
         <div ref={pop} className="ctx-pop" style={place ?? undefined} role="dialog" aria-label={t("ui.ctx.aria")}>
-          <ContextDetails context={context} above={<ProviderMeterRows meter={meter} error={error} />} rows={false}>
+          <ContextDetails context={context} rows={false}>
             {context.compactsAt && (
               <p className="ctx-note">{t("ui.ctx.folds_at", { at: compactTokens(context.compactsAt) })}</p>
             )}

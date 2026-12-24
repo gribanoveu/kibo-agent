@@ -82,7 +82,7 @@ impl Feature {
                 id: "deepseek-api",
                 name: "DeepSeek API",
                 summary: "What is left on the DeepSeek account, and DeepSeek's own web search and page reader.",
-                description: "For the provider on api.deepseek.com: what is left on the account, beside the model under the message box, \
+                description: "For the provider on api.deepseek.com: what is left on the account, in the model panel beside the model, \
                     read again after each answer — and two tools for the model, deepseekSearch and deepseekFetch, DeepSeek's own \
                     web search and page reader, paid from the DeepSeek account set up in Settings → Models. Apart from the web \
                     search chosen in Settings.",
@@ -211,10 +211,10 @@ impl Feature {
             Feature::OpencodeGo => Manifest {
                 id: "opencode-go",
                 name: "OpenCode Go",
-                summary: "How much of OpenCode Go's allowance is used, inside the context ring.",
+                summary: "How much of OpenCode Go's allowance is used, in the model panel.",
                 description: "For the provider on OpenCode Go's gateway (opencode.ai/inference/go): how much of the subscription's \
                     three allowance windows — the five hours, the week's and the month's — is used and when each resets, \
-                    in the context ring's panel beside the model, read again after each answer with the provider's own key.",
+                    in the model panel beside the model, read again after each answer with the provider's own key.",
                 enabled_by_default: true,
                 tools: &[],
                 data: None,

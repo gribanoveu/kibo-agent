@@ -35,57 +35,28 @@ export async function providerMeter(id: string): Promise<ProviderMeter | null> {
 
 const SIGNS: Record<string, string> = { CNY: "¥", USD: "$" };
 
-/** The money as the panel writes it: `¥110.00`, or `37.70 AUD` for a currency with no sign. */
+/** The money as the row writes it: `¥110.00`, or `37.70 AUD` for a currency with no sign. */
 const money = (a: { currency: string; total: string }) =>
   SIGNS[a.currency] ? `${SIGNS[a.currency]}${a.total}` : `${a.total} ${a.currency}`;
 
-/** What fills a balance line to the top, per currency: DeepSeek names no limit, and the
-    panel draws against 350 ¥ and $50 — a scale of its own (`docs/88-go-allowance.md`,
-    decision 2). */
-export const BALANCE_FULL: Record<string, number> = { CNY: 350, USD: 50 };
-
-/** The currencies the balance shows, a line each, in this order. */
-const BALANCE_SHOWN = ["CNY", "USD"] as const;
-
-/** One currency of the balance drawn as a line of the meter: the money, the share of its
-    full that fills the bar, and the small line under it. */
-export type BalanceLine = { key: string; value: string; share: number; caption: string; spent: boolean };
-
-/** The balance as the lines the meter shows: a line each for 350 ¥ and $50, both even when
-    the account has only one of them; and a spent account with no currency at all
-    (`balance_infos: []`) is one line, a dash. */
-export function balanceLines(balance: ProviderBalance): BalanceLine[] {
-  if (balance.amounts.length === 0) {
-    return [
-      { key: "none", value: "—", share: 0, caption: balance.available ? "" : t("ui.balance.low"), spent: !balance.available },
-    ];
-  }
-  return BALANCE_SHOWN.map((currency) => {
-    const held = balance.amounts.find((a) => a.currency === currency);
-    const total = held ? Number(held.total) : 0;
-    const full = BALANCE_FULL[currency] ?? 1;
-    return {
-      key: currency,
-      value: money(held ?? { currency, total: "0.00" }),
-      share: Number.isFinite(total) ? Math.max(0, total / full) : 0,
-      caption: t("ui.balance.of", { limit: `${full} ${SIGNS[currency]}` }),
-      spent: !balance.available,
-    };
-  });
+/** `¥110.00 · $2.50` — the balance row. A currency with nothing on it is left
+    out (the title still has it), unless every one is empty. */
+export function balanceText(balance: ProviderBalance): string {
+  const held = balance.amounts.filter((a) => Number(a.total) !== 0);
+  return (held.length > 0 ? held : balance.amounts.slice(0, 1)).map(money).join(" · ");
 }
 
 /** The balance row's title: every currency in full with its own code, and why it is
     red. Neither how much was granted or topped up nor a heading of its own — the row's
-    heading and label say that (`docs/88-go-allowance.md`, decision 2). */
+    label says that (`docs/88-go-allowance.md`, decision 2). */
 export function balanceTitle(balance: ProviderBalance): string {
   const lines = balance.amounts.map((a) => `${a.total} ${a.currency}`);
   if (!balance.available) lines.push(t("ui.balance.low"));
   return lines.join("\n");
 }
 
-/** One line of Go's allowance: the window, the share left (what the line is filled
-    to), the small line under the bar (`caption`), and what the title says. */
-export type AllowanceRow = { key: keyof Allowance; label: string; left: number; value: string; caption: string; title: string; spent: boolean };
+/** One row of Go's allowance: the window, what is left of it, and what the title says. */
+export type AllowanceRow = { key: keyof Allowance; label: string; value: string; title: string; spent: boolean };
 
 const WINDOWS: { key: keyof Allowance; label: "ui.allowance.rolling" | "ui.allowance.weekly" | "ui.allowance.monthly" }[] = [
   { key: "rolling", label: "ui.allowance.rolling" },
@@ -100,24 +71,15 @@ export function resetAt(iso: string): string {
   return at.toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
-/** Go's three windows as the panel's lines: one per window in the order the window
+/** Go's three windows as the meter's rows: one per window in the order the window
     shows — the 5-hour one, the week's, the month's. The server reports what is used;
-    the line shows what is left, so it starts full and empties as the window goes. */
+    the row shows what is left, and the reset when it is spelled out. */
 export function allowanceRows(allowance: Allowance): AllowanceRow[] {
   return WINDOWS.map(({ key, label }) => {
     const window = allowance[key];
     const left = Math.max(0, 100 - window.percent);
-    const at = resetAt(window.resetsAt);
-    const lines = [t("ui.allowance.line", { percent: left, at })];
+    const lines = [t("ui.allowance.line", { percent: left, at: resetAt(window.resetsAt) })];
     if (window.rateLimited) lines.push(t("ui.allowance.reached"));
-    return {
-      key,
-      label: t(label),
-      left,
-      value: `${left}%`,
-      caption: window.rateLimited ? t("ui.allowance.reached") : t("ui.allowance.resets", { at }),
-      title: lines.join("\n"),
-      spent: window.rateLimited,
-    };
+    return { key, label: t(label), value: `${left}%`, title: lines.join("\n"), spent: window.rateLimited };
   });
 }

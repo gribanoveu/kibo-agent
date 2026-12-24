@@ -1,86 +1,40 @@
-/* The provider's meter on top of the context ring's panel (`ProviderMeter.tsx`):
-   its own rows — they answer another question, and the panel can have both —
-   set apart from the window below by the space alone, no rule between them. */
+/* The provider's limit inside the model panel (`ProviderMeter.tsx`): rows in the
+   panel's own manner — an icon, the name, the figure at the right — as the folder's
+   index stands beside them, and no bars: the panel answers what the next message
+   goes out with. */
 
-.ctx-meter {
-  margin-bottom: 6px;
+.provider-meter-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-sm);
+  color: var(--text);
 }
-/* The panel's rows carry their own bottom margin for the button under them; the
-   meter's are last in their block. */
-.ctx-meter .ctx-rows {
-  margin-bottom: 0;
+.provider-meter-row > svg {
+  flex: none;
+  color: var(--text-faint);
 }
-.ctx-meter .ctx-note {
-  color: var(--text-dim);
-  font-weight: 500;
+.provider-meter-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* The name's own gap would double the global inline margin. */
+.provider-meter-name .info-tip {
+  margin-left: 6px;
 }
 /* A window the server calls rate-limited, and an account that no longer covers
    a request: the same red the ring goes at its fullest. */
-.ctx-meter dd.spent {
-  color: var(--red);
-}
-/* Not a part of the window's bar, so not one of its colours: the same hollow dot. */
-.ctx-dot--meter {
-  box-sizing: border-box;
-  border: 1.5px solid var(--text-faint);
-}
-
-/* The meter's lines drawn the way the window itself is (§ ctx-head / ctx-bar /
-   ctx-total in ContextMeter.css): one line per window or currency, filled to its
-   share — a Go window to what is left, a balance against 200 of its currency. */
-.ctx-meter-lines {
-  display: grid;
-  gap: 8px;
-}
-.ctx-meter-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  margin-bottom: 6px;
-  font-size: var(--fs-md);
-  font-weight: 500;
-  color: var(--text);
-}
-.ctx-meter-label {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-.ctx-meter-value {
-  font-weight: 500;
+.provider-meter-value {
+  flex: none;
   color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
 }
-.ctx-meter-value.spent {
+.provider-meter-value.spent {
   color: var(--red);
-}
-.ctx-meter-bar {
-  display: flex;
-  height: 6px;
-  border-radius: var(--radius-xs);
-  overflow: hidden;
-  background: var(--bg-active);
-}
-.ctx-meter-fill {
-  height: 100%;
-  border-radius: var(--radius-xs);
-  background: var(--accent);
-  transition: width 0.3s ease;
-}
-.ctx-meter-fill.spent {
-  background: var(--red);
-}
-/* The line under the bar, as the window's own total is written (§ ctx-total). */
-.ctx-meter-total {
-  margin: 4px 0 0;
-  font-size: var(--fs-xs);
-  color: var(--text-faint);
-  line-height: 1.45;
-}
-.ctx-meter-total.spent {
-  color: var(--red);
-}
-@media (prefers-reduced-motion: reduce) {
-  .ctx-meter-fill {
-    transition: none;
-  }
 }

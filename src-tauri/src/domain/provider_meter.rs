@@ -1,5 +1,5 @@
 //! What the provider chosen says about the limits of the account its turns are
-//! billed to, for the rows in the context ring's panel: DeepSeek's balance and
+//! billed to, for the rows in the model panel: DeepSeek's balance and
 //! OpenCode Go's three allowance windows (`docs/88-go-allowance.md`). Which one
 //! is asked is decided by the host of `base_url`, not by the provider's name —
 //! the name is the user's, and a gateway in front of either has none of its own
