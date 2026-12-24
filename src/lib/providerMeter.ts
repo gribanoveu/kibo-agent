@@ -44,17 +44,18 @@ export function balanceText(balance: ProviderBalance): string {
     .join(" · ");
 }
 
-/** The balance row's title: each currency in full, and why it is red. */
+/** The balance row's title: every currency in full with its own code, and why it is
+    red. Neither how much was granted or topped up nor a heading of its own — the row's
+    heading and label say that (`docs/88-go-allowance.md`, decision 2). */
 export function balanceTitle(balance: ProviderBalance): string {
-  const lines = balance.amounts.map((a) =>
-    t("ui.balance.line", { total: a.total, currency: a.currency, granted: a.granted, topped_up: a.toppedUp }),
-  );
+  const lines = balance.amounts.map((a) => `${a.total} ${a.currency}`);
   if (!balance.available) lines.push(t("ui.balance.low"));
-  return [t("ui.balance.title"), ...lines].join("\n");
+  return lines.join("\n");
 }
 
-/** One row of Go's allowance: the window, its share used, and what the title says. */
-export type AllowanceRow = { key: keyof Allowance; label: string; value: string; title: string; spent: boolean };
+/** One line of Go's allowance: the window, the share left (what the line is filled
+    to), and what the title says. */
+export type AllowanceRow = { key: keyof Allowance; label: string; left: number; value: string; title: string; spent: boolean };
 
 const WINDOWS: { key: keyof Allowance; label: "ui.allowance.rolling" | "ui.allowance.weekly" | "ui.allowance.monthly" }[] = [
   { key: "rolling", label: "ui.allowance.rolling" },
@@ -69,13 +70,15 @@ export function resetAt(iso: string): string {
   return at.toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
-/** Go's three windows as the panel's rows: the server's own percent, one row per
-    window in the order the window shows — the 5-hour one, the week's, the month's. */
+/** Go's three windows as the panel's lines: one per window in the order the window
+    shows — the 5-hour one, the week's, the month's. The server reports what is used;
+    the line shows what is left, so it starts full and empties as the window goes. */
 export function allowanceRows(allowance: Allowance): AllowanceRow[] {
   return WINDOWS.map(({ key, label }) => {
     const window = allowance[key];
-    const lines = [t("ui.allowance.line", { percent: window.percent, at: resetAt(window.resetsAt) })];
+    const left = Math.max(0, 100 - window.percent);
+    const lines = [t("ui.allowance.line", { percent: left, at: resetAt(window.resetsAt) })];
     if (window.rateLimited) lines.push(t("ui.allowance.reached"));
-    return { key, label: t(label), value: `${window.percent}%`, title: lines.join("\n"), spent: window.rateLimited };
+    return { key, label: t(label), left, value: `${left}%`, title: lines.join("\n"), spent: window.rateLimited };
   });
 }

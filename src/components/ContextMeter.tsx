@@ -54,9 +54,10 @@ const CIRCUMFERENCE = 2 * Math.PI * R;
 const shareOf = (context: ContextUsage) => (context.limit ? Math.min(1, context.total / context.limit) : null);
 
 /** What the tokens are spent on: the ring's panel, and the Overview pane's. `cache` adds the
-    last request's cache hit as a row (the Overview's — the ring says it in a sentence); `children`
-    go under the rows. `spent` adds what the whole session has cost, every model call of it;
-    `subagents` the share of it the chat's subagents spent, under it.
+    last request's cache hit as a row (the Overview's — the ring says it in a sentence); `above`
+    goes on top of the panel, before the window itself (the provider's meter — `ProviderMeter`);
+    `children` go under the rows. `spent` adds what the whole session has cost, every model call
+    of it; `subagents` the share of it the chat's subagents spent, under it.
     `onOpenPane` makes a part's row a link to the pane it is made in. A `null` context is one
     still being read: the same rows with placeholders where the numbers go, so nothing moves
     when they arrive. */
@@ -66,6 +67,7 @@ export function ContextDetails({
   spent,
   subagents,
   onOpenPane,
+  above,
   children,
 }: {
   context: ContextUsage | null;
@@ -73,6 +75,7 @@ export function ContextDetails({
   spent?: number | null;
   subagents?: number | null;
   onOpenPane?: (pane: AsideTab) => void;
+  above?: ReactNode;
   children?: ReactNode;
 }) {
   useT();
@@ -81,6 +84,7 @@ export function ContextDetails({
   const reading = <span className="ctx-skeleton" />;
   return (
     <>
+      {above}
       <div className="ctx-head">
         <span>{t("ui.ctx.window")}</span>
         {percent !== null && <span className="ctx-percent">{percent}%</span>}
@@ -272,7 +276,7 @@ export function ContextMeter({ context, usage, running, onCompact, up = false, s
       {open &&
         createPortal(
         <div ref={pop} className="ctx-pop" style={place ?? undefined} role="dialog" aria-label={t("ui.ctx.aria")}>
-          <ContextDetails context={context} spent={spent}>
+          <ContextDetails context={context} spent={spent} above={<ProviderMeterRows meter={meter} error={error} />}>
             {context.compactsAt && (
               <p className="ctx-note">{t("ui.ctx.folds_at", { at: compactTokens(context.compactsAt) })}</p>
             )}
@@ -281,7 +285,6 @@ export function ContextMeter({ context, usage, running, onCompact, up = false, s
                 {t("ui.ctx.cost", { tokens: compactTokens(usage.promptTokens), cache: cacheNote(usage) })}
               </p>
             )}
-            <ProviderMeterRows meter={meter} error={error} />
             <button
               type="button"
               className="btn btn-ghost ctx-compact"

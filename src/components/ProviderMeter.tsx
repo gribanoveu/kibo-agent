@@ -3,12 +3,15 @@ import { allowanceRows, balanceText, balanceTitle, type ProviderMeter } from "..
 import { InfoTip } from "./InfoTip";
 import "./ProviderMeter.css";
 
-/** The provider's meter as rows of the context ring's panel (`docs/88-go-allowance.md`):
-    DeepSeek's balance or OpenCode Go's three allowance windows, decided by the host of
-    the provider chosen; nothing while the read says the provider has none, a dash with
-    the reason when the read failed. What a row holds beyond its label and number —
-    currencies, the reset time, why it is red — is in the row's `title` and beside the
-    label in an `InfoTip`, which a keyboard can reach. */
+/** The provider's meter in the context ring's panel (`docs/88-go-allowance.md`):
+    DeepSeek's balance under a heading that names it — as Go's allowance stands under its
+    own — or OpenCode Go's three allowance windows as the line the window itself is drawn
+    with: one bar per window, filled to the share left (the server reports what is used,
+    the line starts full and empties as the window goes). Chosen by the host of the
+    provider; nothing while the read says the provider has none, a dash with the reason
+    when it read failed. What the meter holds beyond its label and number — currencies,
+    the reset time, why it is red — is in the row's `title` and beside the label in an
+    `InfoTip`, which a keyboard can reach. */
 export function ProviderMeterRows({ meter, error }: { meter: ProviderMeter | null; error: string | null }) {
   if (error) {
     const why = t("ui.meter.with_error", { reason: error });
@@ -35,6 +38,7 @@ export function ProviderMeterRows({ meter, error }: { meter: ProviderMeter | nul
     const held = balanceText(meter) || "—";
     return (
       <div className="ctx-meter">
+        <p className="ctx-note">{t("ui.ctx.deepseek")}</p>
         <dl className="ctx-rows">
           <div title={detail}>
             <dt>
@@ -51,18 +55,32 @@ export function ProviderMeterRows({ meter, error }: { meter: ProviderMeter | nul
   return (
     <div className="ctx-meter">
       <p className="ctx-note">{t("ui.ctx.allowance")}</p>
-      <dl className="ctx-rows">
+      <div className="ctx-allowance">
         {allowanceRows(meter).map((row) => (
-          <div key={row.key} title={row.title}>
-            <dt>
-              <i className="ctx-dot ctx-dot--meter" />
-              {row.label}
-              <InfoTip text={row.title} />
-            </dt>
-            <dd className={row.spent ? "spent" : undefined}>{row.value}</dd>
+          <div key={row.key} className="ctx-allowance-window" title={row.title}>
+            <div className="ctx-allowance-head">
+              <span className="ctx-allowance-label">
+                {row.label}
+                <InfoTip text={row.title} />
+              </span>
+              <span className={row.spent ? "ctx-allowance-percent spent" : "ctx-allowance-percent"}>{row.value}</span>
+            </div>
+            <div
+              className="ctx-allowance-bar"
+              role="progressbar"
+              aria-label={row.label}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={row.left}
+            >
+              <span
+                className={row.spent ? "ctx-allowance-fill spent" : "ctx-allowance-fill"}
+                style={{ width: `${row.left}%` }}
+              />
+            </div>
           </div>
         ))}
-      </dl>
+      </div>
     </div>
   );
 }

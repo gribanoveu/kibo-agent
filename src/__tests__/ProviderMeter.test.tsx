@@ -91,7 +91,9 @@ describe("ProviderMeterRows", () => {
     const view = ring();
     await settle();
     openPanel();
-    expect(screen.getByText("Balance")).toBeTruthy();
+    // A heading names the service, the row under it the account's balance.
+    expect(screen.getByText("DeepSeek")).toBeTruthy();
+    expect(screen.getByText("Balance on the account")).toBeTruthy();
     expect(screen.getByText("¥110.00")).toBeTruthy();
     expect(asked).toEqual(["go"]);
 
@@ -116,7 +118,8 @@ describe("ProviderMeterRows", () => {
     await settle();
     openPanel();
     expect(screen.queryByText("Provider limit")).toBeNull();
-    expect(screen.queryByText("Balance")).toBeNull();
+    expect(screen.queryByText("DeepSeek")).toBeNull();
+    expect(screen.queryByText("Balance on the account")).toBeNull();
     expect(screen.queryByText("OpenCode Go allowance")).toBeNull();
 
     answer = balance("5.00");
@@ -147,28 +150,41 @@ describe("ProviderMeterRows", () => {
     ring();
     await settle();
     openPanel();
-    const row = screen.getByText("Balance").closest("div")!;
+    const row = screen.getByText("Balance on the account").closest("div")!;
     expect(row.getAttribute("title")).toContain("top up");
     const value = row.querySelector("dd")!;
     expect(value.textContent).toBe("—");
     expect(value.className).toContain("spent");
   });
 
-  test("Go's allowance is three rows, each with its own reset, and the limited one is marked", async () => {
+  test("Go's allowance is three fill lines, each with its own reset, and the limited one is marked", async () => {
     answer = allowance();
     ring();
     await settle();
     openPanel();
+    // The meter stands on top of the panel, above the window's own heading.
+    const dialog = screen.getByRole("dialog", { name: "Context" });
+    expect(dialog.firstElementChild?.className).toBe("ctx-meter");
     expect(screen.getByText("OpenCode Go allowance")).toBeTruthy();
     for (const label of ["5 hours", "Week", "Month"]) expect(screen.getByText(label)).toBeTruthy();
-    for (const value of ["30%", "100%", "12%"]) expect(screen.getByText(value)).toBeTruthy();
+    for (const value of ["70%", "0%", "88%"]) expect(screen.getByText(value)).toBeTruthy();
 
-    const limited = screen.getByText("100%");
+    // Each window is a line filled to the share left — the server's used percent
+    // turned around — so a fresh window is full and a spent one is empty.
+    const bars = screen.getAllByRole("progressbar");
+    expect(bars.map((b) => b.getAttribute("aria-label"))).toEqual(["5 hours", "Week", "Month"]);
+    expect(bars.map((b) => b.getAttribute("aria-valuenow"))).toEqual(["70", "0", "88"]);
+    const fills = bars.map((b) => b.firstElementChild as HTMLElement);
+    expect(fills.map((f) => f.style.width)).toEqual(["70%", "0%", "88%"]);
+    expect(fills[0]!.className).toBe("ctx-allowance-fill");
+    expect(fills[1]!.className).toBe("ctx-allowance-fill spent");
+
+    const limited = screen.getByText("0%");
     expect(limited.className).toContain("spent");
-    expect(limited.closest("div")!.getAttribute("title")).toContain("The limit is used up");
-    const open = screen.getByText("30%");
-    expect(open.className).toBe("");
-    expect(open.closest("div")!.getAttribute("title")).toContain("of the limit used");
+    expect(limited.closest(".ctx-allowance-window")!.getAttribute("title")).toContain("The limit is used up");
+    const open = screen.getByText("70%");
+    expect(open.className).toBe("ctx-allowance-percent");
+    expect(open.closest(".ctx-allowance-window")!.getAttribute("title")).toContain("of the limit left");
     // The reset is written out by the reader's clock, not as the server's ISO.
     const when = new Date("2026-11-21T15:00:00.000Z").toLocaleString("en-US", {
       day: "numeric",
@@ -176,10 +192,10 @@ describe("ProviderMeterRows", () => {
       hour: "2-digit",
       minute: "2-digit",
     });
-    expect(open.closest("div")!.getAttribute("title")).toContain(when);
-    expect(open.closest("div")!.getAttribute("title")).not.toContain("2026-11-21T15:00:00.000Z");
+    expect(open.closest(".ctx-allowance-window")!.getAttribute("title")).toContain(when);
+    expect(open.closest(".ctx-allowance-window")!.getAttribute("title")).not.toContain("2026-11-21T15:00:00.000Z");
 
-    // Every row's words are also reachable without a mouse — one tip per window.
+    // Every window's words are also reachable without a mouse — one tip per window.
     expect(screen.getAllByRole("button", { name: "More info" })).toHaveLength(3);
   });
 
@@ -195,7 +211,7 @@ describe("ProviderMeterRows", () => {
     await settle();
     expect(asked).toEqual(["ds", "go"]);
     openPanel();
-    expect(screen.getByText("30%")).toBeTruthy();
+    expect(screen.getByText("70%")).toBeTruthy();
   });
 
   test("a failed read says so in the title, not as a number", async () => {
@@ -217,15 +233,19 @@ describe("ProviderMeterRows", () => {
 });
 
 describe("the meter's words", () => {
-  test("Go's three windows come in order, in the server's own numbers", () => {
+  test("Go's three windows come in order, as the share left of the server's used percent", () => {
     const rows = allowanceRows(allowance() as Extract<Meter, { kind: "allowance" }>);
     expect(rows.map((r) => r.key)).toEqual(["rolling", "weekly", "monthly"]);
     expect(rows.map((r) => r.label)).toEqual(["5 hours", "Week", "Month"]);
-    expect(rows.map((r) => r.value)).toEqual(["30%", "100%", "12%"]);
+    expect(rows.map((r) => r.left)).toEqual([70, 0, 88]);
+    expect(rows.map((r) => r.value)).toEqual(["70%", "0%", "88%"]);
     expect(rows.map((r) => r.spent)).toEqual([false, true, false]);
-    expect(rows[0]!.title).toContain("30% of the limit used");
+    expect(rows[0]!.title).toContain("70% of the limit left");
     expect(rows[1]!.title).toContain("The limit is used up");
     expect(rows[2]!.title).not.toContain("The limit is used up");
+    // A server that says more than 100% used does not draw a negative line.
+    const over = allowanceRows({ ...allowance(), rolling: { percent: 120, resetsAt: "2026-11-21T15:00:00.000Z", rateLimited: true } } as Extract<Meter, { kind: "allowance" }>);
+    expect(over[0]!.left).toBe(0);
   });
 
   test("a reset the server wrote as something that is not a date is shown as written", () => {
@@ -233,11 +253,14 @@ describe("the meter's words", () => {
     expect(resetAt("2026-11-21T15:00:00.000Z")).not.toBe("2026-11-21T15:00:00.000Z");
   });
 
-  test("the balance row is the amount held, and its title is every currency in full", () => {
+  test("the balance row is the amount held, and its title is the amount in its own code", () => {
     const held = balance("37.70");
     expect(balanceText(held)).toBe("¥37.70");
-    expect(balanceTitle(held)).toContain("37.70 CNY");
-    expect(balanceTitle(balance("0.00", false))).toContain("top up");
+    // The title keeps the amount and its code; how much of it was granted or topped
+    // up is not what the row is read for.
+    expect(balanceTitle(held)).toBe("37.70 CNY");
+    expect(balanceTitle(held)).not.toContain("granted");
+    expect(balanceTitle(balance("0.00", false))).toBe("0.00 CNY\nNot enough for a request — top up the account");
     expect(balanceText({ kind: "balance", available: true, amounts: [{ currency: "USD", total: "0.00", granted: "0.00", toppedUp: "0.00" }] })).toBe("$0.00");
 
     // A currency with nothing on it is left out of the row and kept in its title.
