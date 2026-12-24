@@ -235,6 +235,7 @@ pub fn run_in_folder(
                 worktree_base: folder.worktree_base.map(str::to_string),
             },
             skills: skills.clone(),
+            mcp: Some(mcp.notes().to_vec()),
         },
     );
 
@@ -340,6 +341,10 @@ pub fn next_folder_frame(
     let today = crate::services::llm_chat::today();
     let features = features::enabled();
     let settings = crate::infra::settings_store::load().ok();
+    // The section the chat's prompt names, with the live pool's counts — the
+    // turn reads it the same way (`llm_chat::offer::notes`).
+    let named = frozen.as_ref().and_then(|frozen| frozen.mcp.as_deref()).unwrap_or_else(|| mcp.notes());
+    let section = crate::domain::mcp::with_live_counts(named, mcp.notes());
     crate::services::context_compaction::request_parts(
         &crate::domain::prompt::TurnContext {
             mode,
@@ -359,7 +364,7 @@ pub fn next_folder_frame(
             // Read like the rest of the frame: as the next turn will read it.
             agent_prompt: settings.as_ref().map(|s| s.llm.agent_prompt).unwrap_or_default(),
             language: settings.map(|s| s.llm.reply_language.name(s.ui_language)),
-            mcp_servers: mcp.notes(),
+            mcp_servers: &section,
         },
         &mcp,
         web_search::is_on(WebSearchPlace::Agent),
@@ -1120,6 +1125,7 @@ mod tests {
                     assert_eq!(turn.frozen.map(|f| f.folder.workspace.clone()), Some(crate::infra::paths::canonicalize_plain(&dir).unwrap().display().to_string()), "the snapshot names the place as the scope spells it");
                     assert_eq!(turn.frozen.and_then(|f| f.folder.worktree_base.clone()).as_deref(), Some("main"), "and the base the move recorded");
                     assert_eq!(turn.frozen.map(|f| f.skills.clone()), Some(turn.skills.to_vec()), "the catalog the prompt lists");
+                    assert_eq!(turn.frozen.and_then(|f| f.mcp.clone()), Some(turn.mcp.notes().to_vec()), "the servers the prompt names");
                     assert!(matches!(turn.place, Place::Folder { mode: ConversationMode::Analyst, web: None, .. }));
                     seen = Some((turn.board.is_some(), turn.mongo.is_some(), turn.http.is_some(), turn.pull_requests.is_some()));
                     Ok(ChatStreamOutcome::Done(crate::domain::turn::ChatDone {
@@ -1301,6 +1307,41 @@ mod tests {
                 "the folder the frame is for"
             );
             assert!(!measured.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains("git worktree of"))), "a place with no path claims no worktree");
+        });
+    }
+
+    /// The meter says the section the chat's prompt says: the servers its
+    /// first turn had, even with no pool running to measure.
+    #[test]
+    fn the_meter_says_the_chat_s_own_mcp_section() {
+        crate::testing::with_app_dir("frozen-mcp-meter", || {
+            let now = temp_dir("frozen-mcp-meter-now");
+            save_chat("frozen-mcp-chat", &now.display().to_string());
+            let note = crate::domain::mcp::ServerNote {
+                server: "tracker".to_string(),
+                instructions: Some("Find before you purge.".to_string()),
+                deferred: 0,
+                search_only: 0,
+            };
+            crate::infra::chat_store::set_frozen(
+                "frozen-mcp-chat",
+                &Frozen { mcp: Some(vec![note.clone()]), ..Frozen::default() },
+            )
+            .unwrap();
+
+            let says = |messages: &[crate::domain::llm::LlmMessage], text: &str| {
+                messages.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains(text)))
+            };
+            let (_, measured, _) = next_folder_frame(Some("frozen-mcp-chat"), Some(&now), ConversationMode::Agent, None, &[], None);
+            assert!(says(&measured, "### tracker\n\nFind before you purge."), "the server the chat began with");
+            // The very block the turn's own section is written with: the
+            // meter and the request must not say two different things.
+            let named = crate::domain::mcp::with_live_counts(std::slice::from_ref(&note), &[]);
+            let expected = crate::domain::prompt::mcp_block(&crate::services::llm_chat::rendered(&named, true)).expect("a section");
+            assert!(measured.iter().any(|m| m.content.as_deref() == Some(expected.as_str())), "measured and sent say the same section");
+
+            let (_, live, _) = next_folder_frame(None, Some(&now), ConversationMode::Agent, None, &[], None);
+            assert!(!says(&live, "## MCP servers"), "no chat, no pool: no section");
         });
     }
 

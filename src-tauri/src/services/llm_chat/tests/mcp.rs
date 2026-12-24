@@ -1,4 +1,5 @@
 use super::*;
+use stage::{done_history, system_says};
 
 // ------------------------------------------------------------------ MCP
 
@@ -50,6 +51,185 @@ fn a_servers_instructions_are_in_the_prompt() {
     let sent = &h.provider.requests()[0].messages;
     let said = sent.iter().filter_map(|m| m.content.as_deref()).find(|c| c.contains("## MCP servers")).expect("said");
     assert!(said.contains("### tracker\n\nFind before you purge."), "{said}");
+}
+
+/// A server connected while the chat goes on leaves the prompt's section as
+/// the chat began it — the provider's cached prefix holds — and its tools are
+/// offered anyway: the section is frozen, the calls are not
+/// (`docs/89-mcp-section-frozen.md`).
+#[test]
+fn a_server_connected_mid_chat_leaves_the_section_alone() {
+    let server = |name: &str, instructions: &str| crate::domain::mcp::ConnectedServer {
+        name: name.into(),
+        config: Default::default(),
+        client: Arc::new(Echo),
+        tools: vec![crate::domain::mcp::McpTool {
+            name: "find".into(),
+            description: "Finds things.".into(),
+            input_schema: serde_json::json!({"type": "object"}),
+            ..Default::default()
+        }],
+        instructions: Some(instructions.into()),
+    };
+    let mut h = harness("mcp-section-frozen", vec![text("one"), text("two"), text("three")]);
+    h.mcp = McpTools::new(vec![server("tracker", "Find before you purge.")]);
+    h.frozen = Some(Frozen { mcp: Some(h.mcp.notes().to_vec()), folder: place_of(&h.root), ..Frozen::default() });
+
+    let first = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes"));
+
+    h.mcp = McpTools::new(vec![server("tracker", "Find before you purge."), server("wiki", "Read the wiki.")]);
+    let mut history = first;
+    history.push(LlmMessage::user("again"));
+    let second = done_history(h.run(|turn| stream(turn, history, vec![])).expect("finishes"));
+
+    let requests = h.provider.requests();
+    let systems = |request: &ChatRequest| request.messages.iter().filter(|m| m.role == LlmRole::System).cloned().collect::<Vec<_>>();
+    assert_eq!(
+        crate::domain::request_marker::fingerprint(&systems(&requests[0]), &[], &[]).system,
+        crate::domain::request_marker::fingerprint(&systems(&requests[1]), &[], &[]).system,
+        "connecting a server rewrote the prefix"
+    );
+    assert!(system_says(&requests[1], "### tracker"), "the server the chat began with");
+    assert!(!system_says(&requests[1], "### wiki"), "the new one is not in the prompt");
+    assert!(tool_names(&requests[1]).iter().any(|name| name == "mcp__wiki__find"), "its tools are offered anyway");
+
+    // The server's own instructions change while the chat goes on: the
+    // section keeps saying what the first turn read.
+    h.mcp = McpTools::new(vec![server("tracker", "Purge only after a backup."), server("wiki", "Read the wiki.")]);
+    let mut history = second;
+    history.push(LlmMessage::user("once more"));
+    h.run(|turn| stream(turn, history, vec![])).expect("finishes");
+
+    let requests = h.provider.requests();
+    assert_eq!(
+        crate::domain::request_marker::fingerprint(&systems(&requests[0]), &[], &[]).system,
+        crate::domain::request_marker::fingerprint(&systems(&requests[2]), &[], &[]).system,
+        "changed instructions rewrote the prefix"
+    );
+    assert!(system_says(&requests[2], "Find before you purge.") && !system_says(&requests[2], "Purge only after a backup."));
+}
+
+/// A big server the chat began with, switched off since: the section keeps
+/// its name and its instructions, but does not send the model to a search the
+/// request no longer declares — the counts are the live pool's word.
+#[test]
+fn a_departed_server_does_not_send_the_model_to_a_search_it_cannot_call() {
+    let big = crate::domain::mcp::ConnectedServer {
+        name: "big".into(),
+        config: Default::default(),
+        client: Arc::new(Echo),
+        tools: (0..11)
+            .map(|i| crate::domain::mcp::McpTool {
+                name: format!("t{i}"),
+                description: "Does a thing.".into(),
+                input_schema: serde_json::json!({"type": "object"}),
+                ..Default::default()
+            })
+            .collect(),
+        instructions: Some("Read before you write.".into()),
+    };
+    let mut h = harness("mcp-section-departed", vec![text("one"), text("two")]);
+    h.session.context_limit = Some(200_000);
+    h.mcp = McpTools::new(vec![big]);
+    h.frozen = Some(Frozen { mcp: Some(h.mcp.notes().to_vec()), folder: place_of(&h.root), ..Frozen::default() });
+
+    let first = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes"));
+    let requests = h.provider.requests();
+    assert!(system_says(&requests[0], "found with toolSearch"), "a big server waits for the search");
+    assert!(tool_names(&requests[0]).iter().any(|name| name == "toolSearch"), "and the search is declared");
+
+    h.mcp = McpTools::default();
+    let mut history = first;
+    history.push(LlmMessage::user("again"));
+    h.run(|turn| stream(turn, history, vec![])).expect("finishes");
+
+    let requests = h.provider.requests();
+    let last = requests.last().expect("a second request");
+    assert!(system_says(last, "### big"), "the name the chat began with stays");
+    assert!(system_says(last, "Read before you write."), "its instructions stay");
+    assert!(!system_says(last, "found with toolSearch"), "no search it cannot call");
+    assert!(!tool_names(last).iter().any(|name| name == "toolSearch"), "the request does not declare it");
+}
+
+/// A server that grew past the per-server ceiling between turns: the section
+/// says its tools wait for the search, as the request declares them — the
+/// counts are the live pool's word, not the first turn's.
+#[test]
+fn a_server_that_grew_says_its_tools_wait_for_the_search() {
+    let server = |count: usize| crate::domain::mcp::ConnectedServer {
+        name: "tracker".into(),
+        config: Default::default(),
+        client: Arc::new(Echo),
+        tools: (0..count)
+            .map(|i| crate::domain::mcp::McpTool {
+                name: format!("t{i}"),
+                description: "Does a thing.".into(),
+                input_schema: serde_json::json!({"type": "object"}),
+                ..Default::default()
+            })
+            .collect(),
+        instructions: Some("Find before you purge.".into()),
+    };
+    let mut h = harness("mcp-section-grew", vec![text("one"), text("two")]);
+    h.session.context_limit = Some(200_000);
+    h.mcp = McpTools::new(vec![server(2)]);
+    h.frozen = Some(Frozen { mcp: Some(h.mcp.notes().to_vec()), folder: place_of(&h.root), ..Frozen::default() });
+
+    let first = done_history(h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes"));
+    assert!(!system_says(&h.provider.requests()[0], "found with toolSearch"), "two tools are declared as they are");
+
+    h.mcp = McpTools::new(vec![server(11)]);
+    let mut history = first;
+    history.push(LlmMessage::user("again"));
+    h.run(|turn| stream(turn, history, vec![])).expect("finishes");
+
+    let requests = h.provider.requests();
+    let last = requests.last().expect("a second request");
+    assert!(system_says(last, "### tracker — 11 tools found with toolSearch"), "the section says what the pool says now");
+    assert!(tool_names(last).iter().any(|name| name == "toolSearch"), "and the search is declared");
+}
+
+/// A snapshot taken before the field existed reads the servers live: an old
+/// chat must not lose the instructions of the servers it works with.
+#[test]
+fn a_snapshot_from_before_the_field_reads_the_servers_live() {
+    let mut h = with_server(harness("mcp-section-old", vec![text("one")]), 3);
+    h.frozen = Some(Frozen { folder: place_of(&h.root), ..Frozen::default() });
+
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+
+    assert!(system_says(&h.provider.requests()[0], "### tracker\n\nFind before you purge."));
+}
+
+/// A chat that began with no servers is not given a section later: the
+/// snapshot says none, and none is what the prompt says.
+#[test]
+fn a_chat_that_began_without_servers_is_not_given_a_section() {
+    let mut h = with_server(harness("mcp-section-none", vec![text("one")]), 3);
+    h.frozen = Some(Frozen { mcp: Some(Vec::new()), folder: place_of(&h.root), ..Frozen::default() });
+
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+
+    let requests = h.provider.requests();
+    assert!(!system_says(&requests[0], "## MCP servers"), "no section");
+    assert!(tool_names(&requests[0]).iter().any(|name| name.starts_with("mcp__tracker__")), "the tools are offered anyway");
+}
+
+/// The frozen list is said in this round's mode: declared up front, the
+/// section does not send the model to a search for tools it already has.
+#[test]
+fn the_frozen_section_follows_this_round_s_mode() {
+    let said = |limit: u32| {
+        let mut h = with_deferred(harness(&format!("mcp-section-mode-{limit}"), vec![text("one")]));
+        h.session.context_limit = Some(limit);
+        h.frozen = Some(Frozen { mcp: Some(h.mcp.notes().to_vec()), folder: place_of(&h.root), ..Frozen::default() });
+        h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+        h.provider.requests()[0].messages.iter().filter_map(|m| m.content.as_deref()).find(|c| c.contains("## MCP servers")).expect("the section").to_string()
+    };
+
+    assert!(said(1_000).contains("### tracker — 1 tool found with toolSearch"), "a narrow window waits for the search");
+    assert!(said(200_000).contains("### tracker\n"), "a wide window declares them");
+    assert!(!said(200_000).contains("found with toolSearch"), "and does not send the model searching");
 }
 
 /// A tool its server calls destructive asks even under "Always allow",

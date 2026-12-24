@@ -13,6 +13,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::mcp::ServerNote;
 use super::project_rules::RuleFile;
 use super::skills::Skill;
 
@@ -42,6 +43,16 @@ pub struct Frozen {
     /// The catalog as the prompt lists it. The folders it names are the first
     /// turn's: `skill` loads from the live folder's own list, not from here.
     pub skills: Vec<Skill>,
+    /// What the "MCP servers" section names: the servers worth naming on the
+    /// first turn — one with instructions or tools behind the search — and
+    /// their own instructions. `None` — a snapshot taken before this field
+    /// existed, whose section is read live; `Some([])` — none worth naming
+    /// then, and none named later however many are connected.
+    ///
+    /// The counts are not frozen with the names, and neither are the tools:
+    /// an entry carries the server's process, and a call goes to the live
+    /// pool (`docs/89-mcp-section-frozen.md`).
+    pub mcp: Option<Vec<ServerNote>>,
 }
 
 #[cfg(test)]
@@ -65,6 +76,7 @@ mod tests {
                 meta: SkillMeta { name: "release".into(), description: "Ship a version".into() },
                 dir: "/repo/.claude/skills/release".into(),
             }],
+            mcp: Some(vec![ServerNote { server: "tracker".into(), instructions: Some("Find before you purge.".into()), deferred: 2, search_only: 0 }]),
         };
 
         let text = serde_json::to_string(&frozen).unwrap();

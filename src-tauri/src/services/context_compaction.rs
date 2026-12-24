@@ -63,13 +63,10 @@ pub fn request_parts(
     // offer — and the tools are the ones the request will carry, or the
     // meter's anchor stops holding (`docs/69-tool-call-wrapper.md`, decision 9).
     let up_front = crate::services::llm_chat::up_front(ctx.mode, mcp, web, features, history, context_limit);
-    let notes: Vec<crate::domain::mcp::ServerNote> = if up_front {
-        // What a big server keeps for the search is still found there
-        // (`docs/72-tool-count-cap.md`), and the meter must say so.
-        ctx.mcp_servers.iter().map(|note| crate::domain::mcp::ServerNote { deferred: note.search_only, ..note.clone() }).collect()
-    } else {
-        ctx.mcp_servers.to_vec()
-    };
+    // What a big server keeps for the search is still found there
+    // (`docs/72-tool-count-cap.md`), and the meter must say so — by the same
+    // rule the turn's own section is written with.
+    let notes = crate::services::llm_chat::rendered(ctx.mcp_servers, up_front);
     let ctx = prompt::TurnContext { mcp_servers: &notes, ..*ctx };
     let skills = prompt::skills_block(ctx.skills).map_or(0, |list| compaction::estimate_tokens(&[LlmMessage::system(list)]));
     let system_messages = prompt::system_messages(&ctx);

@@ -79,7 +79,7 @@ use notes::*;
 use offer::*;
 use round::*;
 pub use round::estimate_request;
-pub(crate) use offer::{tool_definitions_for, tool_definitions_for_role, up_front, waiting_tools};
+pub(crate) use offer::{rendered, tool_definitions_for, tool_definitions_for_role, up_front, waiting_tools};
 
 /// Everything one turn needs that is not the conversation itself.
 ///
