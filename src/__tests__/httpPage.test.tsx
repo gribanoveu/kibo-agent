@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import { closeCompletion, currentCompletions } from "@codemirror/autocomplete";
 import type { HttpHistoryEntry, HttpResponseView, HttpScriptDraft, HttpScriptState } from "../lib/pages/http/httpCommands";
@@ -270,6 +270,7 @@ afterAll(() => {
 });
 
 const { HttpPage } = await import("../components/pages/http/HttpPage");
+const { useHttpClient } = await import("../hooks/pages/http/useHttpClient");
 const { IS_MAC } = await import("../lib/shortcuts");
 
 const MOD = IS_MAC ? { metaKey: true } : { ctrlKey: true };
@@ -1949,5 +1950,33 @@ describe("the API page", () => {
     expect(screen.getByText(/kept from Postman as it came/)).toBeDefined();
     await act(async () => fireEvent.click(sendButton()));
     expect(await screen.findByText("a graphql body is kept from Postman and not sent yet")).toBeDefined();
+  });
+});
+
+describe("the API page's memory", () => {
+  test("a closed tab's response goes with it; reopening reads it afresh", async () => {
+    stored = reported({});
+    const { result } = renderHook(() => useHttpClient());
+    await waitFor(() => expect(result.current.collections.length).toBe(1));
+    act(() => result.current.open("r2"));
+    await waitFor(() => expect(result.current.sent["r2"]?.view).toBeTruthy());
+    const reads = called("http_response_last").length;
+
+    act(() => result.current.close("r2"));
+    await waitFor(() => expect(result.current.sent["r2"]).toBeUndefined());
+
+    act(() => result.current.open("r2"));
+    await waitFor(() => expect(called("http_response_last").length).toBe(reads + 1));
+    await waitFor(() => expect(result.current.sent["r2"]?.view).toBeTruthy());
+  });
+
+  test("the history goes when its sheet closes, and is read afresh when it opens", async () => {
+    const { result, rerender } = renderHook(({ shown }) => useHttpClient(shown), { initialProps: { shown: true } });
+    await waitFor(() => expect(result.current.history).not.toBeNull());
+    const reads = called("http_history_list").length;
+    rerender({ shown: false });
+    await waitFor(() => expect(result.current.history).toBeNull());
+    rerender({ shown: true });
+    await waitFor(() => expect(called("http_history_list").length).toBe(reads + 1));
   });
 });

@@ -121,7 +121,7 @@ export async function kafkaProduce(connection: string, spec: ProduceSpec): Promi
 }
 
 /** One tick of a live read (mirrors `domain::pages::kafka::LiveBatch`). */
-export type LiveBatch = { messages: MessageView[]; more: number; failed: string | null };
+export type LiveBatch = { messages: MessageView[]; more: number; missed: number; failed: string | null };
 
 /** Starts a live read; batches arrive at `onBatch`. Answers the id that stops it. */
 export async function kafkaLiveStart(connection: string, topic: string, onBatch: (batch: LiveBatch) => void): Promise<string> {

@@ -1515,6 +1515,7 @@
   "ui.kafka.key": "Key",
   "ui.kafka.last_count": "Last {count}",
   "ui.kafka.live": "Live",
+  "ui.kafka.live_missed": "{count} records were dropped — the topic is faster than the window reads.",
   "ui.kafka.live_waiting": "Live mode is on, and nothing has arrived yet. As soon as the topic gets a message, it will show up here.",
   "ui.kafka.many_partitions": "This topic has {count} partitions and one answer spans the first {span}.",
   "ui.kafka.mechanism": "Mechanism",

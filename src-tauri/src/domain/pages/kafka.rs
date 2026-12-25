@@ -461,26 +461,34 @@ impl ProduceSpec {
 }
 
 /// One tick of a live read: what arrived since the last one. `more` is the
-/// count still waiting for the next tick — records are never dropped, only
-/// carried — and `failed` is the end of the read, said where it can be seen.
+/// count still waiting for the next tick, `missed` the count this tick dropped
+/// past [`LIVE_KEPT`] — a broker faster than the ticks can carry must not grow
+/// the buffer without end — and `failed` is the end of the read, said where it
+/// can be seen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LiveBatch {
     pub messages: Vec<MessageView>,
     pub more: usize,
+    pub missed: usize,
     pub failed: Option<String>,
 }
 
 /// What one tick takes: the messages waiting, in order, up to
-/// [`LIVE_PER_TICK`], and the rest to carry into the next tick. A rule of the
-/// window's own, so it can be checked without a broker.
-pub fn live_tick(mut waiting: Vec<Message>, per_tick: usize) -> (Vec<Message>, Vec<Message>) {
+/// [`LIVE_PER_TICK`], the rest to carry into the next tick, and how many of
+/// the oldest went past [`LIVE_KEPT`]. A rule of the window's own, so it can
+/// be checked without a broker.
+pub fn live_tick(mut waiting: Vec<Message>, per_tick: usize) -> (Vec<Message>, Vec<Message>, usize) {
     waiting.sort_by_key(|message| (message.partition, message.offset));
+    let missed = waiting.len().saturating_sub(LIVE_KEPT);
+    if missed > 0 {
+        waiting.drain(..missed);
+    }
     if waiting.len() <= per_tick {
-        return (waiting, Vec::new());
+        return (waiting, Vec::new(), missed);
     }
     let rest = waiting.split_off(per_tick);
-    (waiting, rest)
+    (waiting, rest, missed)
 }
 
 /// Where a live read reports: the window's channel, adapted in `commands/`.
@@ -491,6 +499,9 @@ pub type LiveSink = std::sync::Arc<dyn Fn(LiveBatch) -> bool + Send + Sync>;
 /// How many messages one tick carries, and how often a tick is.
 pub const LIVE_PER_TICK: usize = 200;
 pub const LIVE_TICK: std::time::Duration = std::time::Duration::from_millis(100);
+/// How many a live read keeps waiting: ten ticks' worth. Past it the oldest
+/// go, counted in `missed` — the window shows the last 50 anyway.
+pub const LIVE_KEPT: usize = 2000;
 
 /// Where a sent record landed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1731,15 +1742,30 @@ mod tests {
     fn a_tick_takes_its_share_and_carries_the_rest() {
         let message = |partition: i32, offset: i64| Message { partition, offset, timestamp: 0, key: None, value: None, headers: vec![] };
         let few = vec![message(1, 5), message(0, 2)];
-        let (took, rest) = live_tick(few, 10);
+        let (took, rest, missed) = live_tick(few, 10);
         assert_eq!(rest.len(), 0);
+        assert_eq!(missed, 0);
         assert_eq!(took.iter().map(|m| (m.partition, m.offset)).collect::<Vec<_>>(), vec![(0, 2), (1, 5)], "in order, partition then offset");
 
         let many: Vec<Message> = (0..250).map(|offset| message(0, offset)).collect();
-        let (took, rest) = live_tick(many, 200);
+        let (took, rest, missed) = live_tick(many, 200);
         assert_eq!(took.len(), 200);
-        assert_eq!(rest.len(), 50, "nothing is dropped: the overflow waits");
+        assert_eq!(missed, 0);
+        assert_eq!(rest.len(), 50, "under the cap nothing is dropped: the overflow waits");
         assert_eq!(rest[0].offset, 200);
+    }
+
+    /// A broker faster than the ticks can carry: the buffer keeps the newest
+    /// ten ticks' worth, the oldest go and are counted — not carried forever.
+    #[test]
+    fn a_flood_past_the_cap_drops_the_oldest_and_says_how_many() {
+        let message = |partition: i32, offset: i64| Message { partition, offset, timestamp: 0, key: None, value: None, headers: vec![] };
+        let flood: Vec<Message> = (0..(LIVE_KEPT as i64 + 500)).map(|offset| message(0, offset)).collect();
+        let (took, rest, missed) = live_tick(flood, LIVE_PER_TICK);
+        assert_eq!(missed, 500, "the oldest went");
+        assert_eq!(took.len(), LIVE_PER_TICK);
+        assert_eq!(took[0].offset, 500, "the newest stay");
+        assert_eq!(rest.len(), LIVE_KEPT - LIVE_PER_TICK);
     }
 
     #[test]

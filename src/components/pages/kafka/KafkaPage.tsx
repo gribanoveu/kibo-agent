@@ -413,6 +413,7 @@ function Messages({ messages, topic, readOnly }: { messages: ReturnType<typeof u
       {messages.error && <p className="kafka-error" role="alert">{messages.error}</p>}
       {messages.sent && <p className="kafka-ok">{messages.sent}</p>}
       {messages.living && messages.waiting > 0 && <p className="kafka-quiet">{t("ui.kafka.arrived_more", { count: messages.waiting })}</p>}
+      {messages.living && messages.missed > 0 && <p className="kafka-quiet">{t("ui.kafka.live_missed", { count: messages.missed })}</p>}
       {messages.living && topic.partitions.length > LIVE_PARTITIONS && (
         <p className="kafka-quiet">{t("ui.kafka.following_first", { span: LIVE_PARTITIONS, count: topic.partitions.length })}</p>
       )}

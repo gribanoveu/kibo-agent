@@ -241,6 +241,29 @@ export function useHttpClient(historyShown = false) {
     );
   }, [active, collections, saved]);
 
+  // A response body is the window's to hold only while its tab is open: the
+  // backend keeps it sealed, and a tab reads it afresh when it opens again.
+  // Both ways a tab goes — the close button and the fifteenth pushing one out —
+  // land here. A send still out for a gone tab is overtaken: its answer, when
+  // it lands, writes nothing.
+  useEffect(() => {
+    const keep = new Set(tabs);
+    const gone = new Set(
+      [...Object.keys(saved), ...Object.keys(busy), ...Object.keys(notSent), ...asked.current].filter((id) => !keep.has(id)),
+    );
+    if (gone.size === 0) return;
+    for (const id of gone) {
+      asked.current.delete(id);
+      latest.current[id] = (latest.current[id] ?? 0) + 1;
+    }
+    const left = <T,>(record: Record<string, T>) => Object.fromEntries(Object.entries(record).filter(([id]) => keep.has(id)));
+    setSaved(left);
+    setBusy(left);
+    setNotSent(left);
+    // What is pruned is read from the tabs alone; the records are this render's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tabs]);
+
   // Only a request there is: a deleted one's id, from the history, opens nothing.
   const open = useCallback(
     (id: string) => {
@@ -495,6 +518,12 @@ export function useHttpClient(historyShown = false) {
     }
   }, []);
   const historyRead = history !== null;
+
+  // The log is the sheet's: closed, its entries go — reopened, they are read
+  // afresh, as a tab's response is.
+  useEffect(() => {
+    if (!historyShown) setHistory(null);
+  }, [historyShown]);
 
   // While the log is on screen: read once listening, so that a send landing in between is in it.
   useEffect(() => {
