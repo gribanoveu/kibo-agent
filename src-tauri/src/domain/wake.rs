@@ -234,7 +234,7 @@ impl Notice {
             .collect();
         let kinds = usize::from(helps > 0) + usize::from(!processes.is_empty()) + usize::from(!waits.is_empty());
         let subject = match (moves, kinds, helps > 0, processes.is_empty(), waits.is_empty()) {
-            // A move is told in a turn of its own (`services::wake` keeps it
+            // A move is told in a turn of its own (`services::agents::wake` keeps it
             // apart); with anything else, the move is what opens the turn.
             (moves, _, _, _, _) if moves > 0 => Subject::Moved,
             (_, 1, true, _, _) => Subject::Helpers,

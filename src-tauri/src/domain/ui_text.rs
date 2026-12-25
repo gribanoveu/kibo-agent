@@ -99,11 +99,11 @@ mod tests {
         check(crate::domain::mcp::McpConfigError::ui_samples(), &mut codes);
         check(crate::domain::mcp::McpError::ui_samples(), &mut codes);
         check(crate::infra::index_store::IndexStoreError::ui_samples(), &mut codes);
-        check(crate::services::repo_index::RepoSyncError::ui_samples(), &mut codes);
-        check(crate::services::workspace_index::WorkspaceIndexError::ui_samples(), &mut codes);
+        check(crate::services::index::repo_index::RepoSyncError::ui_samples(), &mut codes);
+        check(crate::services::index::workspace_index::WorkspaceIndexError::ui_samples(), &mut codes);
         check(crate::domain::turn::DecisionError::ui_samples(), &mut codes);
-        check(crate::services::llm_chat::TurnError::ui_samples(), &mut codes);
-        check(crate::services::turn_setup::TurnSetupError::ui_samples(), &mut codes);
+        check(crate::services::chat::llm_chat::TurnError::ui_samples(), &mut codes);
+        check(crate::services::chat::turn_setup::TurnSetupError::ui_samples(), &mut codes);
         check(crate::domain::chat_record::ChatError::ui_samples(), &mut codes);
         check(crate::domain::git_branches::WorktreeError::ui_samples(), &mut codes);
         check(crate::domain::turn::TurnBusy::ui_samples(), &mut codes);

@@ -95,7 +95,7 @@ pub struct FindSpec {
 /// The servers as the agent's `mongo` tool reads them (`docs/44-mongodb.md`,
 /// M-8): saved connections by id, and what is in them. Reads only; which
 /// connections the agent may use is the tool's to decide, from `agent`.
-/// `services::mongo::Servers` over the app's clients; a test's own in memory.
+/// `services::pages::mongo::Servers` over the app's clients; a test's own in memory.
 pub trait MongoServers: Send + Sync {
     fn connections(&self) -> Result<Vec<ConnectionView>, MongoError>;
     fn databases(&self, connection: &str) -> Result<Vec<DatabaseInfo>, MongoError>;

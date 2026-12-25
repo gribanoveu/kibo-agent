@@ -1,4 +1,4 @@
-//! The MongoDB page (`docs/44-mongodb.md`), through `services::mongo`. No
+//! The MongoDB page (`docs/44-mongodb.md`), through `services::pages::mongo`. No
 //! channel of its own: only the page changes what it shows, and each change
 //! answers with what it changed — the list of connections after a save, a
 //! count after an insert — or the page reads again.
@@ -9,7 +9,7 @@ use tauri::State;
 
 use crate::domain::mongo::{add_condition, CollectionInfo, ConnectionDraft, ConnectionView, DatabaseInfo, FieldChange, IndexView};
 use crate::infra::mongo_client::MongoClients;
-use crate::services::mongo::{self, Aggregated, FindPage, FindRequest, Inserted, Target};
+use crate::services::pages::mongo::{self, Aggregated, FindPage, FindRequest, Inserted, Target};
 use crate::domain::ui_error::UiError;
 
 use crate::commands::blocking;

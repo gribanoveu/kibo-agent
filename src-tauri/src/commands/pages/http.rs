@@ -1,4 +1,4 @@
-//! The HTTP page (`docs/45-http-client.md`), through `services::http_client`.
+//! The HTTP page (`docs/45-http-client.md`), through `services::pages::http_client`.
 //! Each command answers with what it did; [`HTTP_EVENT`] is for what the page
 //! did not ask for, the agent's sends.
 
@@ -14,7 +14,7 @@ use crate::domain::http_draft::{DraftShown, ScriptDraft};
 use crate::domain::postman::HeaderSet;
 use crate::infra::{http_certs, http_collections, http_cookies, http_env_store};
 use crate::domain::ui_error::UiError;
-use crate::services::http_client::{self, CollectionView, Environments, ImportedAs, ScriptState};
+use crate::services::pages::http_client::{self, CollectionView, Environments, ImportedAs, ScriptState};
 
 use crate::commands::blocking;
 

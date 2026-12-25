@@ -4,7 +4,7 @@
 //! names it, and `krafka::` anywhere else fails that test.
 //!
 //! It carries no rules of its own: what a page holds, how many topics, in what
-//! order — `services::kafka`. Here are the calls and their translation into
+//! order — `services::pages::kafka`. Here are the calls and their translation into
 //! `domain::kafka` types.
 
 use std::collections::{HashMap, HashSet};

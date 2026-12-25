@@ -65,7 +65,7 @@ pub fn with_app_dir<T>(label: &str, f: impl FnOnce() -> T) -> T {
     crate::infra::master_key::install_working_keychain_for_tests();
     // The chats' snapshots are keyed by chat alone, so one test's "c1" would
     // otherwise answer for another's in its own folder.
-    crate::services::turn_setup::forget_frozen();
+    crate::services::chat::turn_setup::forget_frozen();
     f()
 }
 
@@ -117,7 +117,7 @@ pub fn chat_tokens(chat: &str) -> u64 {
 /// A model that answers a chat turn from a script, one reply per request: for the
 /// checks of a live test's or a bench's check, which must pass the right turn and
 /// fail the wrong ones without a provider.
-pub fn scripted_session(replies: Vec<crate::domain::llm::ChatStreamResult>) -> crate::services::llm_session::LlmSession {
+pub fn scripted_session(replies: Vec<crate::domain::llm::ChatStreamResult>) -> crate::services::chat::llm_session::LlmSession {
     use crate::domain::llm::{ChatRequest, ChatResponse, ChatStreamResult, LlmError, LlmModelInfo, LlmProvider, StreamEvent};
     use std::collections::VecDeque;
     use std::sync::Mutex;
@@ -138,7 +138,7 @@ pub fn scripted_session(replies: Vec<crate::domain::llm::ChatStreamResult>) -> c
         }
     }
 
-    crate::services::llm_session::LlmSession {
+    crate::services::chat::llm_session::LlmSession {
         provider: std::sync::Arc::new(Scripted(Mutex::new(replies.into()))),
         provider_id: "test".into(),
         model: "m".into(),

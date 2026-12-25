@@ -9,8 +9,8 @@ use tauri::{AppHandle, Manager, Runtime, State};
 use crate::domain::workspace::WorkspaceError;
 use crate::infra::background::Processes;
 use crate::infra::terminal::Terminals;
-use crate::services::mcp_servers::McpServers;
-use crate::services::workspace_index::WorkspaceIndex;
+use crate::services::agents::mcp_servers::McpServers;
+use crate::services::index::workspace_index::WorkspaceIndex;
 use crate::domain::ui_error::UiError;
 
 use crate::commands::workspace::workspace_events::index_event_sink;
@@ -52,7 +52,7 @@ pub async fn workspaces_restore<R: Runtime>(
 }
 
 /// Out of the open set and `workspaces.json`, and everything of it stopped
-/// (`services::folder_open::close`) off the UI thread. Refused while a turn
+/// (`services::workspace::folder_open::close`) off the UI thread. Refused while a turn
 /// runs in it (invariant 5) — checked with the registry held, so no turn
 /// starts in it between the check and the close (`unregister_if_idle`).
 async fn close_folder<R: Runtime>(
@@ -70,7 +70,7 @@ async fn close_folder<R: Runtime>(
     let mcp = app.try_state::<Arc<McpServers>>().map(|mcp| Arc::clone(&mcp));
     let index = Arc::clone(index);
     let _ = tauri::async_runtime::spawn_blocking(move || {
-        crate::services::folder_open::close(&root, processes.as_deref(), terminals.as_deref(), mcp.as_deref(), &index)
+        crate::services::workspace::folder_open::close(&root, processes.as_deref(), terminals.as_deref(), mcp.as_deref(), &index)
     })
     .await;
     Ok(())
@@ -146,7 +146,7 @@ async fn activate<R: Runtime>(
     crate::commands::workspace::git::watch_git(app, git_watch, &root, shown.clone());
     let index = Arc::clone(index);
     let sink = index_event_sink(app, shown.clone());
-    let _ = tauri::async_runtime::spawn_blocking(move || crate::services::folder_open::open(&root, &index, sink)).await;
+    let _ = tauri::async_runtime::spawn_blocking(move || crate::services::workspace::folder_open::open(&root, &index, sink)).await;
     Ok(shown)
 }
 

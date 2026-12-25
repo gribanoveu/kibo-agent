@@ -17,7 +17,8 @@ use crate::domain::git_branches::{BranchRef, CheckoutOutcome, WorktreeState};
 use crate::domain::git_changes::{ChangeTotals, FileSide, FileView, GitChangesError, GitHistory, WorkingChanges};
 use crate::infra::file_watcher::FileWatcher;
 use crate::infra::{chat_store, git_branches, git_changes};
-use crate::services::{commit_message, llm_session};
+use crate::services::workspace::commit_message;
+use crate::services::chat::llm_session;
 use crate::domain::ui_error::UiError;
 
 /// The open folder's repository changed its index, HEAD or refs.
@@ -233,7 +234,7 @@ fn remove_with_chats(target: &Path) -> Result<WorktreeRemoved, UiError> {
     let branch_kept = git_branches::remove_worktree(target).map_err(UiError::from)?;
     let chats = chat_store::delete_in(&saved_under)
         .map_err(|e| UiError::internal(format!("the worktree is removed, but its chats are not: {e}")))?;
-    if let Err(e) = crate::services::http_client::forget_drafts_of(&chats) {
+    if let Err(e) = crate::services::pages::http_client::forget_drafts_of(&chats) {
         eprintln!("http: the drafts of deleted chats are kept: {e}");
     }
     Ok(WorktreeRemoved { branch_kept, chats_removed: chats.len() })

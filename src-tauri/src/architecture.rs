@@ -55,7 +55,7 @@ const RULES: &[Rule] = &[
         except: &[],
         // The tools are I/O adapters (`docs/03-architecture.md` §3.5) — an
         // exception to write down rather than a move (#9).
-        known: &[("services/ai_tools/tools/git.rs", "git2::")],
+        known: &[("services/agents/ai_tools/tools/git.rs", "git2::")],
         why: "git2 belongs in infra/",
     },
     Rule {
@@ -106,7 +106,7 @@ fn code_lines(path: &Path) -> Vec<String> {
 
 /// Every `.rs` file under `src/<dir>`, as its path under `src/` and its code.
 /// A `tests.rs` file or a `tests/` folder is a `#[cfg(test)] mod tests;` moved
-/// out of its module (`domain/tools/tests.rs`, `services/llm_chat/tests/`),
+/// out of its module (`domain/tools/tests.rs`, `services/chat/llm_chat/tests/`),
 /// and is left out like the inline one.
 fn sources(dir: &str) -> Vec<(String, Vec<String>)> {
     let src = crate_dir().join("src");
@@ -361,11 +361,11 @@ fn every_ui_text_variant_has_a_sample() {
         ("domain/mcp.rs", "pub enum McpConfigError", "McpConfigError", crate::domain::mcp::McpConfigError::ui_samples().len()),
         ("domain/mcp.rs", "pub enum McpError", "McpError", crate::domain::mcp::McpError::ui_samples().len()),
         ("infra/index_store.rs", "pub enum IndexStoreError", "IndexStoreError", crate::infra::index_store::IndexStoreError::ui_samples().len()),
-        ("services/repo_index.rs", "pub enum RepoSyncError", "RepoSyncError", crate::services::repo_index::RepoSyncError::ui_samples().len()),
-        ("services/workspace_index.rs", "pub enum WorkspaceIndexError", "WorkspaceIndexError", crate::services::workspace_index::WorkspaceIndexError::ui_samples().len()),
+        ("services/index/repo_index.rs", "pub enum RepoSyncError", "RepoSyncError", crate::services::index::repo_index::RepoSyncError::ui_samples().len()),
+        ("services/index/workspace_index.rs", "pub enum WorkspaceIndexError", "WorkspaceIndexError", crate::services::index::workspace_index::WorkspaceIndexError::ui_samples().len()),
         ("domain/turn.rs", "pub enum DecisionError", "DecisionError", crate::domain::turn::DecisionError::ui_samples().len()),
-        ("services/llm_chat/mod.rs", "pub enum TurnError", "TurnError", crate::services::llm_chat::TurnError::ui_samples().len()),
-        ("services/turn_setup.rs", "pub enum TurnSetupError", "TurnSetupError", crate::services::turn_setup::TurnSetupError::ui_samples().len()),
+        ("services/chat/llm_chat/mod.rs", "pub enum TurnError", "TurnError", crate::services::chat::llm_chat::TurnError::ui_samples().len()),
+        ("services/chat/turn_setup.rs", "pub enum TurnSetupError", "TurnSetupError", crate::services::chat::turn_setup::TurnSetupError::ui_samples().len()),
         ("domain/chat_record.rs", "pub enum ChatError", "ChatError", crate::domain::chat_record::ChatError::ui_samples().len()),
         ("domain/git_branches.rs", "pub enum WorktreeError", "WorktreeError", crate::domain::git_branches::WorktreeError::ui_samples().len()),
         ("domain/turn.rs", "pub enum TurnBusy", "TurnBusy", crate::domain::turn::TurnBusy::ui_samples().len()),

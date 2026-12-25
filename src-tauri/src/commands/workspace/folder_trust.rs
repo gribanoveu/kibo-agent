@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::services::folder_trust::{self, FolderTrustView};
+use crate::services::workspace::folder_trust::{self, FolderTrustView};
 use crate::domain::ui_error::UiError;
 
 /// `None` while `workspace` is `None` (Chat mode); otherwise the view of the

@@ -1,5 +1,5 @@
 //! What a search of the open folder's code answers with. The ranking is
-//! `services::code_search`; these are the shapes the model and the window
+//! `services::index::code_search`; these are the shapes the model and the window
 //! read.
 
 use serde::{Deserialize, Serialize};

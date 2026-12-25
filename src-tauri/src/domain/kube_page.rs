@@ -1,6 +1,6 @@
 //! The Kubernetes page's view of a cluster (`docs/82-kubernetes-page.md`):
 //! rows of pods and deployments, one pod's containers and findings, and the
-//! YAML a deployment is edited as. Pure: `services::kube_page` fetches, this
+//! YAML a deployment is edited as. Pure: `services::pages::kube_page` fetches, this
 //! shapes — with the words the role's tables already use (`kube_view`), so
 //! the page and a chat call the same pod `CrashLoopBackOff`.
 

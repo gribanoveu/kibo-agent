@@ -1,6 +1,6 @@
 //! The event name the index reports on, and the adapter that puts it there.
 //!
-//! Same split as `commands::chat::chat_events`: `services::workspace_index` reports
+//! Same split as `commands::chat::chat_events`: `services::index::workspace_index` reports
 //! through an `IndexEventSink` and knows nothing about Tauri; this is the one
 //! place those reports become events.
 

@@ -1,4 +1,4 @@
-//! The Kafka page (`docs/83-kafka.md`), through `services::kafka`. Each command
+//! The Kafka page (`docs/83-kafka.md`), through `services::pages::kafka`. Each command
 //! answers with what it changed; [`KAFKA_EVENT`] is for what changes the page
 //! did not do itself — a record the model sent from a turn.
 
@@ -10,9 +10,9 @@ use crate::domain::ui_error::UiError;
 use crate::domain::kafka::{Connection, ConnectionView, LiveBatch, LiveSink, ProduceSpec, Produced, MessageView, ReadSpec, TopicList, WaitEvent, WaitEventSink};
 use crate::infra::kafka_client::KafkaClients;
 use crate::infra::kafka_waiters::Waits;
-use crate::services::kafka;
-use crate::services::kafka::KafkaLive;
-use crate::services::wake::Wake;
+use crate::services::pages::kafka;
+use crate::services::pages::kafka::KafkaLive;
+use crate::services::agents::wake::Wake;
 
 use crate::commands::blocking;
 

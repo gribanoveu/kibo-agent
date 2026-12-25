@@ -14,8 +14,9 @@ use crate::domain::tools::Task;
 use crate::domain::turn::{PendingApproval, TurnBusy};
 use crate::domain::turn_journal::is_card;
 use crate::infra::chat_store;
-use crate::services::chat_recovery::{self, Mode};
-use crate::services::{chat_title, llm_session};
+use crate::services::chat::chat_recovery::{self, Mode};
+use crate::services::chat::chat_title;
+use crate::services::chat::llm_session;
 use crate::domain::ui_error::UiError;
 
 use crate::commands::blocking;
@@ -38,7 +39,7 @@ pub async fn chat_list(
 
 /// One conversation, restored. A turn that died with the app left its
 /// journal: with no turn of this chat running, the journal is replayed over
-/// the record and saved back at once (`services::chat_recovery`). A turn that
+/// the record and saved back at once (`services::chat::chat_recovery`). A turn that
 /// waits for its card is replayed the same way but keeps its journal, and the
 /// card comes back with it — a window that went away does not leave the chat
 /// refusing every start with the question gone.
@@ -201,7 +202,7 @@ pub async fn chat_save(
         // save stamps it, later ones are a no-op. Best effort — the chat is
         // saved; an unpinned chat speaks through the active provider, as
         // every chat did before pins.
-        let _ = crate::services::chat_model::stamp_if_absent(&id);
+        let _ = crate::services::chat::chat_model::stamp_if_absent(&id);
         if first {
             crate::commands::chat::approval::remember_new_chat(&state, &id);
         }
@@ -216,7 +217,7 @@ pub async fn chat_save(
 #[tauri::command]
 pub async fn chat_move_to_worktree(id: String, base: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<String, UiError> {
     let state = Arc::clone(&state);
-    blocking(move || crate::services::chat_move::move_to_worktree(&id, base.as_deref(), &|chat| state.ensure_chat_movable(chat))).await
+    blocking(move || crate::services::chat::chat_move::move_to_worktree(&id, base.as_deref(), &|chat| state.ensure_chat_movable(chat))).await
 }
 
 /// Asks the app to go on with the work in the chat's new worktree. The press
@@ -231,14 +232,14 @@ pub async fn chat_continue_in_worktree<R: tauri::Runtime>(
     state: State<'_, Arc<AgentState>>,
 ) -> Result<(), UiError> {
     use tauri::Manager;
-    let Some(wake) = app.try_state::<Arc<crate::services::wake::Wake>>() else {
+    let Some(wake) = app.try_state::<Arc<crate::services::agents::wake::Wake>>() else {
         return Err(UiError::internal("the wake executor is not running"));
     };
     let wake = Arc::clone(&wake);
     let state = Arc::clone(&state);
     // Off the loop: the record is a store file, and says whether a turn
     // already holds the chat.
-    blocking(move || crate::services::chat_move::continue_in_worktree(&id, &wake, &|chat| state.ensure_chat_movable(chat))).await
+    blocking(move || crate::services::chat::chat_move::continue_in_worktree(&id, &wake, &|chat| state.ensure_chat_movable(chat))).await
 }
 
 /// Names a new chat with the active provider's model, from its first message.
@@ -321,7 +322,7 @@ pub async fn chat_delete(
     let processes = Arc::clone(&processes);
     blocking(move || {
         cleanup_worktree(&id, &state)?;
-        crate::services::plain_chat::delete_chat(&id, &processes).map_err(UiError::from)
+        crate::services::chat::plain_chat::delete_chat(&id, &processes).map_err(UiError::from)
     })
     .await?;
     // Its HTTP drafts went with it: the page reads them again.
@@ -393,7 +394,7 @@ mod tests {
     /// The move as the command runs it: the service with this state's idle
     /// check.
     fn move_to_worktree(id: &str, base: Option<&str>, state: &AgentState) -> Result<String, UiError> {
-        crate::services::chat_move::move_to_worktree(id, base, &|chat| state.ensure_chat_movable(chat))
+        crate::services::chat::chat_move::move_to_worktree(id, base, &|chat| state.ensure_chat_movable(chat))
     }
 
     fn git_repo(label: &str) -> (PathBuf, String) {
@@ -601,7 +602,7 @@ mod tests {
             save_agent("taken", &root);
             let shown = crate::infra::paths::canonicalize_plain(&root).unwrap().display().to_string();
             let asked = std::cell::Cell::new(0u32);
-            let refused = crate::services::chat_move::move_to_worktree("taken", None, &|_| {
+            let refused = crate::services::chat::chat_move::move_to_worktree("taken", None, &|_| {
                 asked.set(asked.get() + 1);
                 if asked.get() == 1 {
                     Ok(())
@@ -710,7 +711,7 @@ mod tests {
             save_agent("stayed", &root);
             let port = Arc::new(RecordingPort::default());
             let wake = Arc::new(
-                crate::services::wake::Wake::new(Arc::clone(&port) as Arc<dyn crate::domain::wake::WakePort>).expect("the executor starts"),
+                crate::services::agents::wake::Wake::new(Arc::clone(&port) as Arc<dyn crate::domain::wake::WakePort>).expect("the executor starts"),
             );
             let app = tauri::test::mock_builder()
                 .manage(Arc::clone(&wake))

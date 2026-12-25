@@ -183,7 +183,7 @@ pub const MAX_TOOLS_PER_SERVER: usize = 10;
 /// search mode carries `toolSearch` and `callTool` besides. What is left is
 /// what the servers declare together, in server-name order — so the request
 /// stays inside the ceiling however many servers the user marked `Direct`
-/// (`docs/72-tool-count-cap.md`). A test in `services::llm_chat` holds it
+/// (`docs/72-tool-count-cap.md`). A test in `services::chat::llm_chat` holds it
 /// against the widest set that exists.
 pub const DECLARED_RESERVE: usize = 40;
 

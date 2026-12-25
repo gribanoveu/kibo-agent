@@ -4,7 +4,7 @@
 //! ## This is the tool that ends containment
 //!
 //! Every other tool resolves its paths against the workspace root, and that
-//! root is a real boundary (`services::ai_tools::resolve`). A command line is
+//! root is a real boundary (`services::agents::ai_tools::resolve`). A command line is
 //! not: `cat ../../.ssh/id_rsa` is a perfectly ordinary command, and no amount
 //! of checking the working directory changes that. So `cwd` is resolved inside
 //! the root for the same reason a `cd` is convenient, **not** as a security

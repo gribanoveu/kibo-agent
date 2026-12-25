@@ -8,7 +8,7 @@
 //! behind a trait and a `HashMap`, and the builder in a service because it
 //! read the file through the repository index; neither needs anything but the
 //! text and the symbols, so neither leaves the domain here. Reading the file —
-//! the size limit, the binary check — is `services::chunk_text`.
+//! the size limit, the binary check — is `services::index::chunk_text`.
 //!
 //! No embeddings here and no search. This layer answers "what are the pieces",
 //! and nothing about what is done with them.
@@ -38,7 +38,7 @@ pub const DEFAULT_MAX_FILE_BYTES: u64 = 1_048_576;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ChunkBuildOptions {
     pub max_chunk_bytes: usize,
-    /// Enforced by `services::chunk_text::read_source` **before** the file is
+    /// Enforced by `services::index::chunk_text::read_source` **before** the file is
     /// read, not by the builder after — by then the megabytes are in memory.
     pub max_file_bytes: u64,
 }

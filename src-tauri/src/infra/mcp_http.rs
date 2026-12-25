@@ -40,7 +40,7 @@ pub fn start(config: &McpServerConfig, cancelled: &dyn Fn() -> bool) -> Result<R
     // app's is ring, as for the model provider and the cluster.
     let _ = rustls::crypto::ring::default_provider().install_default();
     // A forgotten session is not quietly replaced: the call that met it
-    // fails, and `services::mcp_servers` starts the server again — once a
+    // fails, and `services::agents::mcp_servers` starts the server again — once a
     // turn, like a process that exited.
     let transport = StreamableHttpClientTransportConfig::with_uri(url)
         .custom_headers(headers)
@@ -505,7 +505,7 @@ mod tests {
     }
 
     /// The server forgot the session: this call fails, the server counts as
-    /// gone, and the restart in `services::mcp_servers` starts a new one.
+    /// gone, and the restart in `services::agents::mcp_servers` starts a new one.
     #[test]
     fn a_forgotten_session_ends_the_connection() {
         let (url, _log) = serve(|request| match request.body["method"].as_str() {
@@ -524,7 +524,7 @@ mod tests {
 
     /// The SDK can replace a forgotten session by itself and send the call
     /// again; it is told not to. The rule is the app's — a failed call is
-    /// never repeated — and a restart belongs to `services::mcp_servers`,
+    /// never repeated — and a restart belongs to `services::agents::mcp_servers`,
     /// once a turn.
     #[test]
     fn a_call_that_met_a_forgotten_session_is_not_sent_again() {
@@ -631,7 +631,7 @@ mod tests {
 
     /// A stream that ends without the answer took the call with it: reported
     /// at once, and the server counts as gone — the restart in
-    /// `services::mcp_servers` starts a new conversation.
+    /// `services::agents::mcp_servers` starts a new conversation.
     #[test]
     fn a_stream_that_ends_without_the_answer_ends_the_connection() {
         let (url, _log) = serve(|request| match request.body["method"].as_str() {

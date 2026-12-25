@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use tauri::ipc::{InvokeBody, Request};
 
 use crate::domain::image::ImagePart;
-use crate::services::image_sanitize;
+use crate::services::chat::image_sanitize;
 use crate::domain::ui_error::UiError;
 
 /// The picture's bytes arrive as the raw request body — a `Uint8Array`, not a

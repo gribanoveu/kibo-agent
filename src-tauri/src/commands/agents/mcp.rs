@@ -9,7 +9,7 @@ use tauri::{AppHandle, Emitter, Runtime, State};
 use crate::commands::agents::agent_state::AgentState;
 use crate::domain::mcp::{self, McpChanged, McpConfig, McpEventSink, McpServerItem, McpServerState};
 use crate::infra::mcp_config;
-use crate::services::mcp_servers::McpServers;
+use crate::services::agents::mcp_servers::McpServers;
 use crate::domain::ui_error::UiError;
 
 /// A server started, ended, stopped or listed its tools anew: the tab reads

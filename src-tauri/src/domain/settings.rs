@@ -40,7 +40,7 @@ pub struct ProviderConfig {
     pub models_url: Option<String>,
     /// The model to send. `None` means "whichever the provider lists first",
     /// resolved once and then written back here — see
-    /// `services::llm_session::effective_model`.
+    /// `services::chat::llm_session::effective_model`.
     #[serde(default)]
     pub model: Option<String>,
     /// A certificate authority to trust *instead of* the public roots, for a
@@ -78,7 +78,7 @@ pub struct ProviderConfig {
     pub max_tokens: Option<u32>,
     /// How big this model's context window is, in tokens. `None` means it
     /// was never set, and the session then assumes `DEFAULT_CONTEXT_LIMIT`
-    /// (see `services::llm_session::resolve`).
+    /// (see `services::chat::llm_session::resolve`).
     #[serde(default)]
     pub context_limit: Option<u32>,
     /// How hard a reasoning model should think — `"low"`/`"medium"`/`"high"`
@@ -295,7 +295,7 @@ pub struct AppSettings {
     /// Skills switched off, by name.
     pub skills: OptOut,
     /// Skills folders not read at all, by id: `project`, `app`, `agents`,
-    /// `claude` — see `services::skills::SOURCES`. Claude Code's is off by
+    /// `claude` — see `services::agents::skills::SOURCES`. Claude Code's is off by
     /// default (`SkillSources`).
     pub skill_sources: SkillSources,
     /// Project instruction files switched off, by canonical path — per
@@ -613,7 +613,7 @@ impl OptOut {
     }
 }
 
-/// Claude Code's skills folder (`~/.claude/skills`), as `services::skills`
+/// Claude Code's skills folder (`~/.claude/skills`), as `services::agents::skills`
 /// names the source.
 pub const CLAUDE_SKILLS_SOURCE: &str = "claude";
 

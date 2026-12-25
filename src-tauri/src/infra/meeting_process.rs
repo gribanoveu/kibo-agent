@@ -11,7 +11,7 @@ use crate::domain::meeting::{MeetingError, Recognized, SidecarLine, Sound, Stage
 
 /// The process while one runs, for [`Running::stop`] to kill, and whether the
 /// job was stopped — a stop before the process starts keeps it from starting.
-/// One job at a time is the caller's to keep (`services::meeting_notes`).
+/// One job at a time is the caller's to keep (`services::pages::meeting_notes`).
 #[derive(Default)]
 pub struct Running {
     child: Mutex<Option<Child>>,

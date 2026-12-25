@@ -196,7 +196,7 @@ pub fn manifest(files: &Path) -> Result<Option<Manifest>, PrototypeError> {
 
 /// Writes the chat's `prototype.json`, whole or not at all. Its writers — a
 /// turn's `present`, a rename — hold the folder's claim
-/// (`services::prototype_versions::claim`), so they do not cross.
+/// (`services::pages::prototype_versions::claim`), so they do not cross.
 pub fn write_manifest(files: &Path, manifest: &Manifest) -> Result<(), PrototypeError> {
     let path = chat_of(files).ok_or_else(|| PrototypeError::NotAChatFolder(files.display().to_string()))?.join(MANIFEST);
     let bytes = serde_json::to_vec_pretty(manifest).map_err(|e| io(&path, std::io::Error::other(e)))?;

@@ -17,7 +17,7 @@ use super::image::ImagePart;
 /// One tool call as the model produced it — a name and a JSON string it
 /// generated, neither of which is trusted to be well-formed.
 ///
-/// Turning this into a typed `ToolCall` is `services::ai_tools::parse`'s job.
+/// Turning this into a typed `ToolCall` is `services::agents::ai_tools::parse`'s job.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LlmToolCall {
@@ -68,7 +68,7 @@ pub struct LlmMessage {
     /// ignores it and uses the fields above, which always agree with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native_content: Option<serde_json::Value>,
-    /// Pictures the user attached, sanitized (`services::image_sanitize`).
+    /// Pictures the user attached, sanitized (`services::chat::image_sanitize`).
     /// Only ever on a `User` message: DeepSeek refuses a picture in an
     /// assistant's. Each wire sends them before `content`. Absent from every
     /// message without one, so those serialize exactly as they did before.

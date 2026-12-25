@@ -10,7 +10,7 @@ use crate::domain::meeting::{JobState, Meeting, MeetingEvent, MeetingEventSink, 
 use crate::domain::recording::{Access, Microphone, RecordingAccess, RecordingInfo, RecordingState, Source};
 use crate::domain::voices::VoiceInfo;
 use crate::infra::{meeting_audio, meeting_store, microphone, recording_access, settings_store, speech};
-use crate::services::meeting_notes::{self, MeetingNotes};
+use crate::services::pages::meeting_notes::{self, MeetingNotes};
 use crate::domain::ui_error::UiError;
 
 use crate::commands::blocking;

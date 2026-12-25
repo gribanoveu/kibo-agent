@@ -1,7 +1,7 @@
 //! The skills and rules tabs: what the model is given besides the
 //! conversation, and which of it is switched on.
 
-use crate::services::skills::{self, SkillsView};
+use crate::services::agents::skills::{self, SkillsView};
 use crate::domain::ui_error::UiError;
 
 /// The folder's skills and the user's; only the user's while `workspace` is
@@ -47,10 +47,10 @@ pub fn rules_list(
     state: tauri::State<'_, std::sync::Arc<crate::commands::agents::agent_state::AgentState>>,
 ) -> Result<Vec<crate::domain::project_rules::RuleListItem>, UiError> {
     let workspace = state.ui_workspace(&workspace)?;
-    Ok(workspace.map(|root| crate::services::project_rules::list(&root)).unwrap_or_default())
+    Ok(workspace.map(|root| crate::services::agents::project_rules::list(&root)).unwrap_or_default())
 }
 
 #[tauri::command]
 pub fn rules_set_enabled(path: String, enabled: bool) -> Result<(), UiError> {
-    crate::services::project_rules::set_enabled(&path, enabled).map_err(UiError::from)
+    crate::services::agents::project_rules::set_enabled(&path, enabled).map_err(UiError::from)
 }

@@ -291,7 +291,7 @@ pub fn parse(text: &str) -> Result<ChatRecord, ChatError> {
 /// A name for a conversation, taken from the first thing the user said.
 ///
 /// The name the window starts with, and the one kept when asking the model
-/// for a better one fails — see `services::chat_title`.
+/// for a better one fails — see `services::chat::chat_title`.
 pub fn derive_title(messages: &[LlmMessage], blocks: &Value) -> String {
     let first = first_question(messages, blocks).unwrap_or("");
     let line = first.lines().map(str::trim).find(|line| !line.is_empty());

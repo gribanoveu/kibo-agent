@@ -16,7 +16,7 @@ use super::*;
 /// still in it is not a boundary.
 #[derive(Debug, Clone)]
 ///
-/// Built by `ToolScope::new` in `services::ai_tools::resolve`, which resolves
+/// Built by `ToolScope::new` in `services::agents::ai_tools::resolve`, which resolves
 /// the root on disk — I/O this layer does not do.
 pub struct ToolScope {
     pub(crate) root: PathBuf,
@@ -24,7 +24,7 @@ pub struct ToolScope {
 
 impl ToolScope {
     /// The canonical root. Every path a tool touches has to resolve under it —
-    /// enforced in one place, `services::ai_tools::resolve`, rather than by
+    /// enforced in one place, `services::agents::ai_tools::resolve`, rather than by
     /// each tool remembering to check.
     pub fn root(&self) -> &Path {
         &self.root

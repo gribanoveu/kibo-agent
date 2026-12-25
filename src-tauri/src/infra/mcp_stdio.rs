@@ -280,7 +280,7 @@ mod tests {
         assert_eq!((lines[0], lines[STDERR_LINES - 1]), ("line 11", "line 30"));
     }
 
-    /// What the restart in `services::mcp_servers` goes by: a server that
+    /// What the restart in `services::agents::mcp_servers` goes by: a server that
     /// died on a call is known dead before the next one is sent.
     #[cfg(unix)]
     #[test]

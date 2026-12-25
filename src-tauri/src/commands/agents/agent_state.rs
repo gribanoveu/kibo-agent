@@ -13,7 +13,7 @@ use crate::domain::workspace::WorkspaceError;
 use crate::domain::tools::ApprovalPolicy;
 use crate::domain::next_prompt::{FinishedTurn, TurnFeatures};
 use crate::domain::turn::{ChatEventPayload, ChatStreamOutcome, PausedTurn};
-use crate::services::llm_chat::SteeringQueue;
+use crate::services::chat::llm_chat::SteeringQueue;
 use crate::domain::ui_error::UiError;
 
 /// What a running turn of one chat is reached through while it runs: its stop
@@ -215,7 +215,7 @@ pub struct AgentState {
     /// The helpers left running after their turn ended, which read their
     /// folders still. Set once the app is built, as a helper is started
     /// through the app's state.
-    pub(crate) helpers: std::sync::OnceLock<Arc<crate::services::llm_chat::background_helpers::BackgroundHelpers>>,
+    pub(crate) helpers: std::sync::OnceLock<Arc<crate::services::chat::llm_chat::background_helpers::BackgroundHelpers>>,
 }
 
 impl AgentState {
@@ -295,7 +295,7 @@ impl AgentState {
     }
 
     /// The helpers left running after their turn ended, told once at startup.
-    pub(crate) fn attach_helpers(&self, helpers: Arc<crate::services::llm_chat::background_helpers::BackgroundHelpers>) {
+    pub(crate) fn attach_helpers(&self, helpers: Arc<crate::services::chat::llm_chat::background_helpers::BackgroundHelpers>) {
         let _ = self.helpers.set(helpers);
     }
 
@@ -774,7 +774,7 @@ mod tests {
     /// has ended: the folder cannot be switched or closed under it.
     #[test]
     fn a_folder_a_background_helper_reads_is_busy() {
-        use crate::services::llm_chat::background_helpers::BackgroundHelpers;
+        use crate::services::chat::llm_chat::background_helpers::BackgroundHelpers;
         let state = state();
         let helpers = std::sync::Arc::new(BackgroundHelpers::new(None));
         state.attach_helpers(std::sync::Arc::clone(&helpers));

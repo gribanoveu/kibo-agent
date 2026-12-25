@@ -20,12 +20,15 @@ use crate::domain::runbooks;
 use crate::infra::runbooks_store;
 use crate::domain::tools::{ApprovalPolicy, ToolPreview};
 use crate::domain::turn::{ChatStreamOutcome, PendingApproval, PendingToolCall, ToolCallDecision};
-use crate::services::llm_chat::TurnError;
-use crate::services::llm_session::LlmSession;
+use crate::services::chat::llm_chat::TurnError;
+use crate::services::chat::llm_session::LlmSession;
 use crate::infra::chat_store;
 use crate::domain::compaction::{ContextUsage, RequestFrame};
-use crate::services::turn_setup::{self, ChatTurnInput};
-use crate::services::{context_compaction, kubeconfigs, llm_session, plain_chat};
+use crate::services::chat::turn_setup::{self, ChatTurnInput};
+use crate::services::chat::context_compaction;
+use crate::services::pages::kubeconfigs;
+use crate::services::chat::llm_session;
+use crate::services::chat::plain_chat;
 use crate::domain::ui_error::UiError;
 
 use crate::commands::chat::chat::CompactedHistory;
@@ -178,7 +181,7 @@ where
     let events = chat_event_sink(&app, turn_id.clone());
     let clusters = app.state::<Arc<Clusters>>().inner().clone();
     let board: Arc<dyn crate::domain::board::TaskBoard> = app.state::<Arc<crate::infra::board_store::Board>>().inner().clone();
-    let embeddings = app.state::<Arc<crate::services::workspace_index::WorkspaceIndex>>().embeddings();
+    let embeddings = app.state::<Arc<crate::services::index::workspace_index::WorkspaceIndex>>().embeddings();
     let mongo = crate::commands::chat::chat::mongo_servers_of(&app);
     let kafka = crate::commands::chat::chat::kafka_servers_of(&app);
     let kafka_waits = crate::commands::chat::chat::kafka_waits_of(&app);
@@ -249,8 +252,8 @@ fn chat_frame(clusters: &Clusters, role: ChatRole, kube: Option<&KubePin>, chat:
     let runbooks = runbooks::shelf_for_role(role).map(|shelf| runbooks::merged(shelf, runbooks_store::own(shelf))).unwrap_or_default();
     let frame = context_compaction::chat_request_frame(role, &kube, &runbooks,
         session.reply_language,
-        crate::services::web_search::is_on(crate::domain::settings::WebSearchPlace::Chat),
-        &crate::services::features::enabled(),
+        crate::services::pages::web_search::is_on(crate::domain::settings::WebSearchPlace::Chat),
+        &crate::services::pages::features::enabled(),
     );
     Ok((session, frame))
 }
@@ -303,7 +306,7 @@ pub async fn plain_chat_save(
         // The chat speaks through the provider it was begun on, as the
         // agent's does: the first save stamps it, later ones are a no-op.
         // Best effort — the chat is saved either way.
-        let _ = crate::services::chat_model::stamp_if_absent(&id);
+        let _ = crate::services::chat::chat_model::stamp_if_absent(&id);
         Ok(saved)
     })
     .await

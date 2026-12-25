@@ -1,5 +1,5 @@
 //! The pull request strip in Changes and its servers (`docs/62-bitbucket-prs.md`),
-//! through `services::pull_requests`. Everything here reaches a server, the
+//! through `services::pages::pull_requests`. Everything here reaches a server, the
 //! keychain or git, so every command but the watch's switches is `async`.
 
 use std::sync::Arc;
@@ -10,7 +10,7 @@ use tauri::{AppHandle, Emitter, Runtime, State};
 use crate::commands::agents::agent_state::AgentState;
 use crate::domain::code_host::{CodeHostServer, FetchedCert, PrStrip, PullRequest, PullRequestChanged, PullRequestEventSink};
 use crate::infra::code_host_store;
-use crate::services::pull_requests::PullRequests;
+use crate::services::pages::pull_requests::PullRequests;
 use crate::domain::ui_error::UiError;
 
 use crate::commands::blocking;

@@ -30,16 +30,16 @@ use crate::domain::turn::{
     ChatEventPayload, ChatEventSink, ChatStreamOutcome, ChatTurnEvent, PausedTurn, PendingApproval, PendingToolCall, SteeringNote,
     ToolCallDecision, TurnBusy, TurnFailure, TurnRecovery,
 };
-use crate::services::ai_tools::preview;
-use crate::services::llm_chat::{self, Turn, TurnError};
-use crate::services::context_compaction;
-use crate::services::mcp_questions::McpQuestions;
-use crate::services::mcp_servers::McpServers;
+use crate::services::agents::ai_tools::preview;
+use crate::services::chat::llm_chat::{self, Turn, TurnError};
+use crate::services::chat::context_compaction;
+use crate::services::agents::mcp_questions::McpQuestions;
+use crate::services::agents::mcp_servers::McpServers;
 use crate::domain::mcp::McpAnswer;
 use crate::infra::background::Processes;
-use crate::services::llm_session;
-use crate::services::turn_setup::{self, FolderHandles, FolderTurn, TurnSetupError};
-use crate::services::workspace_index::WorkspaceIndex;
+use crate::services::chat::llm_session;
+use crate::services::chat::turn_setup::{self, FolderHandles, FolderTurn, TurnSetupError};
+use crate::services::index::workspace_index::WorkspaceIndex;
 use crate::domain::ui_error::UiError;
 
 use crate::commands::chat::chat_events::chat_event_sink;
@@ -178,7 +178,7 @@ pub async fn chat_start<R: Runtime>(
     state.still_open(&workspace)?;
     // The user wrote: turns this chat starts on its own count from zero, and
     // what their cap held goes out.
-    if let Some(wake) = app.try_state::<Arc<crate::services::wake::Wake>>() {
+    if let Some(wake) = app.try_state::<Arc<crate::services::agents::wake::Wake>>() {
         wake.user_turn(&chat_id);
     }
     // An unsaved chat stays in this folder when the window moves to another.
@@ -514,19 +514,19 @@ fn terminals_of<R: Runtime>(app: &AppHandle<R>, workspace: &std::path::Path) -> 
 
 /// The HTTP page's environments, as this chat's HTTP tools reach them.
 pub(crate) fn http_stands_of<R: Runtime>(app: &AppHandle<R>, chat_id: &str) -> Arc<dyn crate::domain::http_client::HttpStands> {
-    Arc::new(crate::services::http_client::Stands { changed: crate::commands::pages::http::http_event_sink(app), chat: chat_id.to_string() })
+    Arc::new(crate::services::pages::http_client::Stands { changed: crate::commands::pages::http::http_event_sink(app), chat: chat_id.to_string() })
 }
 
 /// The MongoDB page's clients, as the agent's `mongo` tool reads through them.
 pub(crate) fn mongo_servers_of<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<dyn crate::domain::mongo::MongoServers>> {
     let clients = app.try_state::<Arc<crate::infra::mongo_client::MongoClients>>()?;
-    Some(Arc::new(crate::services::mongo::Servers(Arc::clone(&clients))))
+    Some(Arc::new(crate::services::pages::mongo::Servers(Arc::clone(&clients))))
 }
 
 /// The Kafka page's clients, as the agent's `kafka` tool reads through them.
 pub(crate) fn kafka_servers_of<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<dyn crate::domain::kafka::KafkaServers>> {
     let clients = app.try_state::<Arc<crate::infra::kafka_client::KafkaClients>>()?;
-    Some(Arc::new(crate::services::kafka::Servers::new(
+    Some(Arc::new(crate::services::pages::kafka::Servers::new(
         Arc::clone(&clients),
         Some(crate::commands::pages::kafka::kafka_event_sink(app)),
     )))
@@ -616,7 +616,7 @@ where
         kafka_waits: kafka_waits_of(&app),
         http: Some(http_stands_of(&app, &chat_id)),
         pull_requests: app
-            .try_state::<Arc<crate::services::pull_requests::PullRequests>>()
+            .try_state::<Arc<crate::services::pages::pull_requests::PullRequests>>()
             .map(|prs| Arc::clone(&prs) as Arc<dyn crate::domain::code_host::AgentPullRequests>),
         markers: Some(Arc::new(ChatMarkers {
             session: Arc::clone(&session),
@@ -626,7 +626,7 @@ where
         // Built on the turn's thread below: its count is read from the store.
         journal: None,
         background: app
-            .try_state::<Arc<crate::services::llm_chat::background_helpers::BackgroundHelpers>>()
+            .try_state::<Arc<crate::services::chat::llm_chat::background_helpers::BackgroundHelpers>>()
             .map(|helpers| Arc::clone(&helpers)),
     };
 
@@ -1697,7 +1697,7 @@ mod tests {
             }
             let told = Arc::new(Mutex::new(Vec::new()));
             let wake = Arc::new(
-                crate::services::wake::Wake::paced(
+                crate::services::agents::wake::Wake::paced(
                     Arc::new(Recorder(Arc::clone(&state), Arc::clone(&told))),
                     std::time::Duration::from_millis(5),
                     std::time::Duration::from_millis(50),

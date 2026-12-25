@@ -11,10 +11,10 @@ use crate::domain::ui_error::UiError;
 use crate::infra::kafka_client::KafkaClients;
 use crate::infra::kafka_waiters::Waits;
 use crate::infra::mongo_client::MongoClients;
-use crate::services::dictation::Dictation;
-use crate::services::features::{self, FeatureView};
-use crate::services::kafka::KafkaLive;
-use crate::services::meeting_notes::MeetingNotes;
+use crate::services::chat::dictation::Dictation;
+use crate::services::pages::features::{self, FeatureView};
+use crate::services::pages::kafka::KafkaLive;
+use crate::services::pages::meeting_notes::MeetingNotes;
 
 /// A feature was turned on or off.
 pub const FEATURES_EVENT: &str = "features:changed";

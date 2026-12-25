@@ -4,7 +4,7 @@
 //! cache miss on the whole conversation behind it: an agent that kept
 //! `AGENTS.md` up to date after each step paid for a 290k history in full on
 //! ten turns of thirteen. Said in the prompt as it was, and as it is now in a
-//! note at the end of the history (`services::llm_chat::notes`), a change
+//! note at the end of the history (`services::chat::llm_chat::notes`), a change
 //! costs the note.
 //!
 //! The folder is part of it for the same reason: a chat moved to a worktree

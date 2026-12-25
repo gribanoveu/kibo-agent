@@ -18,7 +18,7 @@
 //!   turn here runs in an open folder.
 //!
 //! No I/O — the folders are `infra::skills_store`, and which skill of a name
-//! wins is `services::skills`.
+//! wins is `services::agents::skills`.
 
 use std::path::PathBuf;
 

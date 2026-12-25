@@ -1,7 +1,7 @@
 //! A picture the user attached for the model, after sanitizing — and the ways
 //! sanitizing refuses one.
 //!
-//! An `ImagePart` is only ever made by `services::image_sanitize`: pixels
+//! An `ImagePart` is only ever made by `services::chat::image_sanitize`: pixels
 //! decoded from the user's file and encoded again by us, with nothing of the
 //! original file carried over. `media_type` admits PNG and JPEG and nothing
 //! else, so a saved chat edited by hand cannot slip another format past it.

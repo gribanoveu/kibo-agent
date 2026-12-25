@@ -11,7 +11,7 @@ use crate::domain::background::{ProcessEvent, ProcessEventSink, ProcessInfo, Pro
 use crate::domain::command_exec::collapse_redraws;
 use crate::infra::background::Processes;
 use crate::domain::ui_error::UiError;
-use crate::services::wake::Wake;
+use crate::services::agents::wake::Wake;
 
 /// A background process started, wrote, ended or was stopped.
 pub const PROCESS_EVENT: &str = "processes:changed";

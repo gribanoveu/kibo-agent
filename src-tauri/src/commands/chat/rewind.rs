@@ -1,5 +1,5 @@
 //! Rewinding a chat's files to before a message — the window sends the
-//! changes its blocks recorded; see `services::rewind`. The agent's chat
+//! changes its blocks recorded; see `services::chat::rewind`. The agent's chat
 //! rewinds the open folder; a Prototype chat its own folder, named by its id.
 
 use std::path::PathBuf;
@@ -11,7 +11,7 @@ use crate::domain::prototype::PrototypeError;
 use crate::domain::rewind::{FileChange, FileRewind};
 use crate::domain::tools::ToolScope;
 use crate::infra::prototype_store;
-use crate::services::rewind;
+use crate::services::chat::rewind;
 use crate::domain::ui_error::UiError;
 
 use crate::commands::blocking;
@@ -60,7 +60,7 @@ pub async fn rewind_apply(
 
 /// The rewind itself; a chat's folder is held against its turns and restores meanwhile.
 fn apply(chat_id: Option<&str>, scope: &ToolScope, changes: &[FileChange]) -> Result<Vec<FileRewind>, PrototypeError> {
-    let _claim = chat_id.map(crate::services::prototype_versions::claim).transpose()?;
+    let _claim = chat_id.map(crate::services::pages::prototype_versions::claim).transpose()?;
     Ok(rewind::apply(scope, changes))
 }
 
@@ -113,7 +113,7 @@ mod prototype_tests {
                 before: crate::domain::rewind::FileState::Absent,
                 after: crate::domain::rewind::FileState::Absent,
             };
-            let turn = crate::services::prototype_versions::claim(id).unwrap();
+            let turn = crate::services::pages::prototype_versions::claim(id).unwrap();
             assert!(matches!(apply(Some(id), &scope, &[change.clone()]), Err(PrototypeError::Busy)));
             assert!(apply(None, &scope, &[change.clone()]).is_ok());
             drop(turn);

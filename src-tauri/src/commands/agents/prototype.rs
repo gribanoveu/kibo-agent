@@ -9,10 +9,10 @@ use crate::domain::ui_error::UiError;
 use crate::commands::blocking;
 
 /// Puts a Prototype chat's folder back to version `version`, as a new version
-/// (`services::prototype_versions`).
+/// (`services::pages::prototype_versions`).
 #[tauri::command]
 pub async fn prototype_restore(chat_id: String, version: u32) -> Result<crate::domain::prototype::Restored, UiError> {
-    blocking(move || crate::services::prototype_versions::restore_chat(&chat_id, version)).await
+    blocking(move || crate::services::pages::prototype_versions::restore_chat(&chat_id, version)).await
 }
 
 /// Shows a Prototype chat's working folder in Finder or Explorer.
@@ -43,7 +43,7 @@ pub async fn prototype_export(
 /// The pictures in a Prototype chat's `assets/`, for the Preview panel's drawer.
 #[tauri::command]
 pub async fn prototype_assets(chat_id: String) -> Result<crate::domain::prototype::Assets, UiError> {
-    blocking(move || crate::services::prototype_assets::list(&chat_id)).await
+    blocking(move || crate::services::pages::prototype_assets::list(&chat_id)).await
 }
 
 /// Puts an attached picture into the chat's `assets/`, named after `name`.
@@ -53,13 +53,13 @@ pub async fn prototype_asset_add(
     name: String,
     image: crate::domain::image::ImagePart,
 ) -> Result<crate::domain::prototype::Asset, UiError> {
-    blocking(move || crate::services::prototype_assets::add(&chat_id, &name, &image)).await
+    blocking(move || crate::services::pages::prototype_assets::add(&chat_id, &name, &image)).await
 }
 
 /// Deletes the picture `name` from the chat's `assets/`.
 #[tauri::command]
 pub async fn prototype_asset_remove(chat_id: String, name: String) -> Result<(), UiError> {
-    blocking(move || crate::services::prototype_assets::remove(&chat_id, &name)).await
+    blocking(move || crate::services::pages::prototype_assets::remove(&chat_id, &name)).await
 }
 
 /// Where the protocol and "Save as" read from.
@@ -85,12 +85,12 @@ pub fn register<R: Runtime>(builder: Builder<R>) -> Builder<R> {
 pub async fn prototype_canvas(
     chat_id: String,
     version: Option<u32>,
-    legacy: Option<crate::services::prototype_canvas::Legacy>,
-) -> Result<crate::services::prototype_canvas::View, UiError> {
-    blocking(move || crate::services::prototype_canvas::read(&chat_id, version, legacy)).await
+    legacy: Option<crate::services::pages::prototype_canvas::Legacy>,
+) -> Result<crate::services::pages::prototype_canvas::View, UiError> {
+    blocking(move || crate::services::pages::prototype_canvas::read(&chat_id, version, legacy)).await
 }
 
 #[tauri::command]
 pub async fn prototype_layout_save(chat_id: String, layout: crate::domain::prototype::canvas::Layout) -> Result<(), UiError> {
-    blocking(move || crate::services::prototype_canvas::save(&chat_id, &layout)).await
+    blocking(move || crate::services::pages::prototype_canvas::save(&chat_id, &layout)).await
 }

@@ -40,7 +40,7 @@
 //! is gone.
 //!
 //! The rules only; applying them, and what else has to forget the cleared
-//! results, is `services::llm_chat`'s.
+//! results, is `services::chat::llm_chat`'s.
 
 use super::compaction::{estimate_text_tokens, estimate_tokens};
 use super::llm::{LlmMessage, LlmRole};

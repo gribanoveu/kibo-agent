@@ -110,9 +110,9 @@ pub fn run() {
         // and the Kubernetes page's watch would keep asking the cluster with
         // no page to show it in.
         if matches!(event, tauri::WindowEvent::Destroyed) {
-            window.state::<std::sync::Arc<services::dictation::Dictation>>().cancel();
+            window.state::<std::sync::Arc<services::chat::dictation::Dictation>>().cancel();
             window.state::<commands::pages::kube_page::LogStreams>().stop();
-            window.state::<std::sync::Arc<services::kube_page::Following>>().stop();
+            window.state::<std::sync::Arc<services::pages::kube_page::Following>>().stop();
         }
         if matches!(event, tauri::WindowEvent::Focused(false) | tauri::WindowEvent::CloseRequested { .. }) {
             if let Err(e) = window.app_handle().save_window_state(window_state()) {
@@ -161,19 +161,19 @@ pub fn run() {
         // thread that outlives the command call that started it.
         .manage(std::sync::Arc::new(commands::agents::agent_state::AgentState::restored()))
         // The questions MCP servers are waiting on the user for.
-        .manage(std::sync::Arc::new(services::mcp_questions::McpQuestions::default()))
+        .manage(std::sync::Arc::new(services::agents::mcp_questions::McpQuestions::default()))
         .manage(std::sync::Arc::new(commands::chat::plain_chat::PlainChatState::default()))
         .manage(commands::pages::kube_page::LogStreams::default())
         .manage(std::sync::Arc::new(infra::kube_client::Clusters::default()))
         .manage(commands::workspace::git::GitWatch::default())
         .manage(std::sync::Arc::new(commands::window::viewer::Viewers::default()))
-        .manage(std::sync::Arc::new(services::meeting_notes::MeetingNotes::default()))
-        .manage(std::sync::Arc::new(services::dictation::Dictation::default()))
+        .manage(std::sync::Arc::new(services::pages::meeting_notes::MeetingNotes::default()))
+        .manage(std::sync::Arc::new(services::chat::dictation::Dictation::default()))
         // The MongoDB page's clients, one per connection string, kept.
         .manage(std::sync::Arc::new(infra::mongo_client::MongoClients::default()))
         // The Kafka page's pools, one per saved connection, kept.
         .manage(std::sync::Arc::new(infra::kafka_client::KafkaClients::default()))
-        .manage(std::sync::Arc::new(services::kafka::KafkaLive::default()))
+        .manage(std::sync::Arc::new(services::pages::kafka::KafkaLive::default()))
         // The index of the open folder, and the one embedding model every
         // folder shares. Built in `setup` because the model's location is
         // Tauri's to know: the resource directory of the installed app.
@@ -184,7 +184,7 @@ pub fn run() {
             let runs: std::sync::Arc<dyn domain::runs::RunLog> = std::sync::Arc::new(infra::run_store::RunStore);
             // The MCP servers, kept running between turns. Here because their
             // starts and ends go out through the app.
-            app.manage(std::sync::Arc::new(services::mcp_servers::McpServers::new(
+            app.manage(std::sync::Arc::new(services::agents::mcp_servers::McpServers::new(
                 std::sync::Arc::new(|config, cwd, cancelled| {
                     Ok(match config.url {
                         Some(_) => std::sync::Arc::new(infra::mcp_http::start(config, cancelled)?)
@@ -196,7 +196,7 @@ pub fn run() {
             )));
             // The pull request strip's server reads and its watcher. Here
             // because what changes goes out through the app.
-            app.manage(std::sync::Arc::new(services::pull_requests::PullRequests::new(
+            app.manage(std::sync::Arc::new(services::pages::pull_requests::PullRequests::new(
                 std::sync::Arc::new(infra::bitbucket_client::Bitbucket),
                 commands::workspace::pull_requests::pull_request_event_sink(app.handle()),
             )));
@@ -204,7 +204,7 @@ pub fn run() {
             // polls its target's lists and says so when they would differ —
             // here because that goes out through the app.
             let clusters = app.state::<std::sync::Arc<infra::kube_client::Clusters>>().inner().clone();
-            app.manage(std::sync::Arc::new(services::kube_page::Following::new(
+            app.manage(std::sync::Arc::new(services::pages::kube_page::Following::new(
                 clusters,
                 commands::pages::kube_page::kube_page_event_sink(app.handle()),
             )));
@@ -223,8 +223,8 @@ pub fn run() {
                 app.state::<std::sync::Arc<commands::agents::agent_state::AgentState>>().inner().clone(),
                 std::sync::Arc::clone(&offers),
             ));
-            let wake = std::sync::Arc::new(services::wake::Wake::new(port)?);
-            let helpers = std::sync::Arc::new(services::llm_chat::background_helpers::BackgroundHelpers::new(Some(std::sync::Arc::clone(&wake))));
+            let wake = std::sync::Arc::new(services::agents::wake::Wake::new(port)?);
+            let helpers = std::sync::Arc::new(services::chat::llm_chat::background_helpers::BackgroundHelpers::new(Some(std::sync::Arc::clone(&wake))));
             app.state::<std::sync::Arc<commands::agents::agent_state::AgentState>>().attach_helpers(std::sync::Arc::clone(&helpers));
             app.manage(helpers);
             // Background processes the agent started; they outlive turns.
@@ -254,13 +254,13 @@ pub fn run() {
             // The update the strip offers and the plugin behind it. Off in a
             // dev build: its product name is the release's, and it has no
             // version of its own to be newer than.
-            app.manage(std::sync::Arc::new(services::app_update::AppUpdate::new(
+            app.manage(std::sync::Arc::new(services::pages::app_update::AppUpdate::new(
                 std::sync::Arc::new(infra::updater::Plugin::new(commands::window::updates::updater_factory(app.handle()))),
                 commands::window::updates::update_event_sink(app.handle()),
                 !tauri::is_dev(),
             )));
             // Its six-hour clock, for a window left open all day.
-            let updates = app.state::<std::sync::Arc<services::app_update::AppUpdate>>().inner().clone();
+            let updates = app.state::<std::sync::Arc<services::pages::app_update::AppUpdate>>().inner().clone();
             updates.watch();
             let resources = app.path().resource_dir().ok();
             let model = infra::local_embeddings::LocalEmbeddings::new(
@@ -268,7 +268,7 @@ pub fn run() {
                 infra::local_embeddings::DEFAULT_IDLE_UNLOAD,
             );
             let index_dir = infra::app_dir::ensure()?.join("index");
-            app.manage(std::sync::Arc::new(services::workspace_index::WorkspaceIndex::new(
+            app.manage(std::sync::Arc::new(services::index::workspace_index::WorkspaceIndex::new(
                 index_dir,
                 std::sync::Arc::new(model),
             )));
@@ -630,13 +630,13 @@ pub fn run() {
             // and exit, and this does not leave that to them.
             if let tauri::RunEvent::Exit = event {
                 use tauri::Manager;
-                app.state::<std::sync::Arc<services::mcp_servers::McpServers>>().stop_all();
+                app.state::<std::sync::Arc<services::agents::mcp_servers::McpServers>>().stop_all();
                 app.state::<std::sync::Arc<infra::background::Processes>>().stop_all();
                 app.state::<std::sync::Arc<infra::terminal::Terminals>>().close_all();
                 // The recognition process would also see its stdin close; a kill is
                 // now. A recording gets its sizes put in, or it reads as nothing.
-                app.state::<std::sync::Arc<services::meeting_notes::MeetingNotes>>().stop_all();
-                app.state::<std::sync::Arc<services::dictation::Dictation>>().close();
+                app.state::<std::sync::Arc<services::pages::meeting_notes::MeetingNotes>>().stop_all();
+                app.state::<std::sync::Arc<services::chat::dictation::Dictation>>().close();
             }
         });
 }

@@ -697,7 +697,7 @@ pub struct FileDiffStats {
 }
 
 /// One anchored replacement. `old` must occur exactly once in the file's
-/// current content — see `services::ai_tools::tools::edit_file`, where not
+/// current content — see `services::agents::ai_tools::tools::edit_file`, where not
 /// matching, matching more than once, and two edits overlapping all reject the
 /// whole call before anything is written.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -783,7 +783,7 @@ pub struct SemanticSearchArgs {
     pub exclude: Option<String>,
 }
 
-/// Search of the open folder's code — `services::code_search::search` behind a
+/// Search of the open folder's code — `services::index::code_search::search` behind a
 /// port, because the tools live below the service that owns the index.
 /// `None` in [`ToolDeps`] when no folder's index is open.
 pub type CodeSearchFn = std::sync::Arc<

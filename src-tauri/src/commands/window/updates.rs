@@ -1,5 +1,5 @@
 //! The update strip's commands and its one event (`docs/71-auto-update.md`,
-//! AU-2). Each is a call into `services::app_update`, which holds the rules;
+//! AU-2). Each is a call into `services::pages::app_update`, which holds the rules;
 //! the restart after an install is the only thing decided here.
 
 use std::sync::Arc;
@@ -8,7 +8,7 @@ use tauri::{AppHandle, Emitter, State};
 
 use crate::domain::ui_error::UiError;
 use crate::domain::updates::{UpdateEventSink, UpdateState};
-use crate::services::app_update::AppUpdate;
+use crate::services::pages::app_update::AppUpdate;
 
 use crate::commands::blocking;
 
@@ -53,7 +53,7 @@ pub async fn app_update_check(updates: State<'_, Arc<AppUpdate>>, force: bool) -
 }
 
 /// The window's "check automatically" preference: the service's own tick is
-/// what it switches (`services::app_update::AppUpdate::set_auto`), since the
+/// what it switches (`services::pages::app_update::AppUpdate::set_auto`), since the
 /// frontend does not poll the backend.
 #[tauri::command]
 pub fn app_update_auto(updates: State<'_, Arc<AppUpdate>>, on: bool) {

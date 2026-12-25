@@ -21,7 +21,10 @@ use crate::domain::settings::{AgentPrompt, KubeSettings, Kubeconfig, ProviderCon
 use crate::infra::kube_client::Clusters;
 use crate::infra::master_key::{self, KeyStore};
 use crate::infra::{http_agent, llm_credentials_store, settings_store};
-use crate::services::{kube_changes, kubeconfigs, llm_session, web_search};
+use crate::services::pages::kube_changes;
+use crate::services::pages::kubeconfigs;
+use crate::services::chat::llm_session;
+use crate::services::pages::web_search;
 use crate::domain::ui_error::UiError;
 
 /// The interface language was saved: every window re-reads it and rewrites
@@ -142,7 +145,7 @@ fn save_api_key(id: &str, key: &str) -> Result<(), UiError> {
     llm_credentials_store::save_api_key(id, key.trim()).map_err(UiError::from)
 }
 
-/// Which search `webSearch` asks in `place` (`services::web_search::backend`).
+/// Which search `webSearch` asks in `place` (`services::pages::web_search::backend`).
 #[tauri::command]
 pub async fn web_search_backend_get(place: WebSearchPlace) -> Result<WebSearchBackend, UiError> {
     // Whether a Tavily key is saved may be asked of the key store.
@@ -425,7 +428,7 @@ pub async fn llm_models_probe(provider: ProviderConfig, api_key: Option<String>)
 /// answer.
 #[tauri::command]
 pub async fn provider_meter(id: String) -> Result<Option<ProviderMeter>, UiError> {
-    crate::commands::blocking(move || crate::services::provider_meter::meter(&id)).await
+    crate::commands::blocking(move || crate::services::pages::provider_meter::meter(&id)).await
 }
 
 #[cfg(test)]

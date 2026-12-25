@@ -1,5 +1,5 @@
 //! Writing a commit message from what is staged: what the model is shown, and
-//! what is kept of its reply. The request itself is `services::commit_message`.
+//! what is kept of its reply. The request itself is `services::workspace::commit_message`.
 //!
 //! The convention is not configured anywhere. The repository's own recent
 //! subjects are the example — `feat(KEY-123): …` in one project, `area: …` in

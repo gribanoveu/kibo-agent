@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::domain::slash_commands::CommandFile;
 use crate::infra::slash_commands_store;
-use crate::services::folder_trust;
+use crate::services::workspace::folder_trust;
 use crate::domain::ui_error::UiError;
 
 /// The folder's command files and the user's; only the user's while

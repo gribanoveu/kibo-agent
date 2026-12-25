@@ -8,7 +8,7 @@ use super::*;
 /// of functions, which buys one place to check permissions, one place to
 /// serialize at the model boundary, one place to log and redact, and a wire
 /// shape a test can pin. Adding a tool is a variant here, a variant in
-/// [`ToolResult`], a module under `services::ai_tools::tools`, and an arm in
+/// [`ToolResult`], a module under `services::agents::ai_tools::tools`, and an arm in
 /// the dispatcher — nowhere else.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "tool", content = "args", rename_all = "camelCase")]

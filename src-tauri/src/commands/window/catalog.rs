@@ -7,8 +7,8 @@ use tauri::State;
 
 use crate::domain::catalog::ItemKind;
 use crate::infra::mcp_config;
-use crate::services::catalog::{self, Preview, SourceView, UpdatePreview};
-use crate::services::mcp_servers::McpServers;
+use crate::services::pages::catalog::{self, Preview, SourceView, UpdatePreview};
+use crate::services::agents::mcp_servers::McpServers;
 use crate::domain::ui_error::UiError;
 
 use crate::commands::blocking;

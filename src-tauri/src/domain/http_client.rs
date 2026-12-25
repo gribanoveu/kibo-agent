@@ -866,7 +866,7 @@ impl AgentReply {
 }
 
 /// The environments as the agent's `http*` tools reach them.
-/// `services::http_client::Stands` over the stores; a test's own in memory.
+/// `services::pages::http_client::Stands` over the stores; a test's own in memory.
 pub trait HttpStands: Send + Sync {
     /// The ones not off: another is not named to the model, in a list or an error.
     fn open(&self) -> Result<Vec<OpenStand>, HttpError>;

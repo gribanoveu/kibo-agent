@@ -15,9 +15,9 @@ use crate::domain::kube::KubePin;
 use crate::domain::kube_page::{ChangeDone, ChangePreview, DeploymentRow, KubePageChanged, KubePageEventSink, PageSetup, PodDetail, PodLogs, PodRow};
 use crate::domain::ui_error::UiError;
 use crate::infra::kube_client::Clusters;
-use crate::services::kube_page::live::{self, Batch};
-use crate::services::kube_page::{self, Following};
-use crate::services::kubeconfigs;
+use crate::services::pages::kube_page::live::{self, Batch};
+use crate::services::pages::kube_page::{self, Following};
+use crate::services::pages::kubeconfigs;
 
 use crate::commands::blocking;
 

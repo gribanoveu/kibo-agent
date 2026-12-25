@@ -29,7 +29,7 @@ use crate::domain::turn::{ChatEventPayload, ChatStreamOutcome, ChatTurnEvent, Tu
 use crate::domain::ui_error::UiError;
 use crate::domain::wake::{Notice, Subject, WakeError, WakePort};
 use crate::infra::chat_store;
-use crate::services::chat_recovery;
+use crate::services::chat::chat_recovery;
 
 /// The id a woken turn of `chat` runs under. The chat is read back from it
 /// when a window asks for a turn that is no longer on offer.
@@ -163,7 +163,7 @@ async fn run_turn<R: Runtime>(
     let mut messages = record.messages;
     messages.push(LlmMessage::user(note));
     run_off_the_event_loop(app, state, session, running, turn_id, chat, workspace, worktree_base, record.plan, move |turn| {
-        crate::services::llm_chat::stream(turn, messages, record.todos)
+        crate::services::chat::llm_chat::stream(turn, messages, record.todos)
     })
     .await
 }
@@ -1086,9 +1086,9 @@ mod tests {
             let offers = Arc::new(Offers::default());
             app.manage(Arc::clone(&offers));
             let port: Arc<dyn crate::domain::wake::WakePort> = Arc::new(AppWake::new(app.handle().clone(), Arc::clone(&state), Arc::clone(&offers)));
-            let wake = Arc::new(crate::services::wake::Wake::new(port).expect("the wake thread starts"));
+            let wake = Arc::new(crate::services::agents::wake::Wake::new(port).expect("the wake thread starts"));
             app.manage(Arc::clone(&wake));
-            let helpers = Arc::new(crate::services::llm_chat::background_helpers::BackgroundHelpers::new(Some(Arc::clone(&wake))));
+            let helpers = Arc::new(crate::services::chat::llm_chat::background_helpers::BackgroundHelpers::new(Some(Arc::clone(&wake))));
             app.manage(Arc::clone(&helpers));
             state.attach_helpers(Arc::clone(&helpers));
             chat_store::save("c1", &root.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap();
@@ -1238,7 +1238,7 @@ mod tests {
             let offers = Arc::new(Offers::default());
             app.manage(Arc::clone(&offers));
             let port: Arc<dyn crate::domain::wake::WakePort> = Arc::new(AppWake::new(app.handle().clone(), Arc::clone(&state), Arc::clone(&offers)));
-            let wake = Arc::new(crate::services::wake::Wake::new(port).expect("the wake thread starts"));
+            let wake = Arc::new(crate::services::agents::wake::Wake::new(port).expect("the wake thread starts"));
             app.manage(Arc::clone(&wake));
             // The processes, whose ends wake the chat that started them — the
             // app's own sink, wired as `lib.rs` wires it.

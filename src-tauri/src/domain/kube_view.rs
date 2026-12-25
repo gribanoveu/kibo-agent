@@ -1,7 +1,7 @@
 //! What the Kubernetes role's read tools make of the cluster's JSON
 //! (`docs/21-kubernetes-mode.md`, K-3): noise cut, Secrets kept in the app,
 //! lists as tables, logs merged and squeezed — decisions 5 and 6 of the plan.
-//! Pure: `services::ai_tools::tools::kube` fetches, this shapes.
+//! Pure: `services::agents::ai_tools::tools::kube` fetches, this shapes.
 
 use chrono::{DateTime, Utc};
 use serde_json::{Map, Value};
