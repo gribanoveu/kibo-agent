@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-25 Closing a chat tab — or the tenth tab pushing an older one out — frees that chat's memory in the window: an idle chat is read afresh when opened again, while a running turn, a turn waiting on an approval card and an unsent draft keep their session.
+
 - 2026-12-25 Long command output no longer piles up in the window: the live stream shows the head of each stream (the settled result keeps head and tail, the whole stays in the file), and reopening an old chat trims the output its record kept whole — several long chats in tabs cost a fraction of the memory they did.
 
 - 2026-12-25 The Markdown viewer shows the document's own pictures: a relative image path (plain, reference-style or a raw `<img>`) loads from the document's folder, including subfolders and dot-folders; pictures outside it and outside images stay refused.

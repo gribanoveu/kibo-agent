@@ -827,6 +827,7 @@ export default function App() {
             activity={agentMode ? agent.chatActivity : plain.chatActivity}
             onSelect={selectChat}
             onNew={newChat}
+            onDrop={agentMode ? agent.drop : plain.drop}
           />
         }
         leading={

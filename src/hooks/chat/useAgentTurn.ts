@@ -866,6 +866,23 @@ export function useAgentTurn({
     [reset, stop],
   );
 
+  /** A tab closed or pushed out of the strip: an idle chat's session goes,
+      its record stays — opening it reads afresh. What is in flight keeps it:
+      the chat on screen (or under a page), a running or paused turn, an
+      unwritten save, a draft handed back to the box. */
+  const drop = useCallback(
+    (id: string) => {
+      const session = sessions.current.get(id);
+      if (!session || session === active.current) return;
+      if (session.turn.status === "running" || session.turn.status === "awaitingApproval") return;
+      if (session.unsaved || session.writes.size > 0 || session.draft) return;
+      stop(session);
+      sessions.current.delete(id);
+      redraw();
+    },
+    [stop],
+  );
+
   const queue = useCallback(
     (text: string, images: ImagePart[] = []) => {
       const trimmed = text.trim();
@@ -1182,6 +1199,7 @@ export function useAgentTurn({
     open,
     reset,
     discard,
+    drop,
     compact: (force: boolean) => compactSession(active.current, force),
     plan: livePlan ?? current.plan,
     editPlan,

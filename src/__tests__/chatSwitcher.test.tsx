@@ -55,6 +55,19 @@ test("revisiting a chat protects it from eviction without moving the tab", () =>
   expect(screen.queryByRole("listbox")).toBeNull();
 });
 
+test("a chat leaving the strip — evicted by the limit or closed — is offered for release", () => {
+  const dropped: string[] = [];
+  const view = (active: string) => (
+    <ChatSwitcher mode="agent" column={column} activity={{}} chats={chats} activeChat={active}
+      onSelect={() => {}} onNew={() => {}} onDrop={(id) => dropped.push(id)} />
+  );
+  const { rerender } = render(view("1"));
+  for (let i = 2; i <= 11; i++) rerender(view(String(i)));
+  expect(dropped).toEqual(["1"]);
+  fireEvent.click(screen.getByTitle("Close tab Chat 3"));
+  expect(dropped).toEqual(["1", "3"]);
+});
+
 test("closing the active chat returns to the last visited one; closing another leaves it alone", () => {
   const { rerender } = render(view("1"));
   rerender(view("2"));

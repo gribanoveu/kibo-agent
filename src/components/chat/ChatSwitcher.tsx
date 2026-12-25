@@ -23,6 +23,9 @@ type Props = {
   onSelect: (id: string) => void;
   /** Closing the last tab starts a chat; the "+" itself lives in the title bar. */
   onNew: () => void;
+  /** A chat left the strip — closed or pushed out by the limit: its session
+      may go, the record stays. The hook keeps what is in flight. */
+  onDrop?: (id: string) => void;
 };
 
 /** The chat's own sign, or what its turn is doing, at the tab's left: the
@@ -98,7 +101,7 @@ function visit(ids: string[], active: string) {
   return next.slice(-LIMIT);
 }
 
-export function ChatSwitcher({ pageTabs, mode, chats, column, activeChat, activity, onSelect, onNew }: Props) {
+export function ChatSwitcher({ pageTabs, mode, chats, column, activeChat, activity, onSelect, onNew, onDrop }: Props) {
   useT();
   const page = pageTabs?.onPage;
   const bar = useChatBounds(column, page?.id);
@@ -127,6 +130,15 @@ export function ChatSwitcher({ pageTabs, mode, chats, column, activeChat, activi
       setIds((old) => visit(old, active));
     }
   }, [active, page, setIds]);
+
+  // Both ways out of the strip — the close button and the limit's eviction —
+  // land here: an id that was kept and is not anymore.
+  const had = useRef(ids);
+  useLayoutEffect(() => {
+    const gone = had.current.filter((id) => !ids.includes(id));
+    had.current = ids;
+    for (const id of gone) onDrop?.(id);
+  }, [ids, onDrop]);
 
   const count = tabs.length + (pageTabs?.openPages.length ?? 0);
 

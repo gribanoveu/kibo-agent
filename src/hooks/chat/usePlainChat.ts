@@ -707,6 +707,17 @@ export function usePlainChat(
     return true;
   };
 
+  /** A tab closed or pushed out of the strip: an idle chat's session goes,
+      its record stays — the same guards as the agent's `drop`. */
+  const drop = (id: string) => {
+    const session = sessions.current.get(id);
+    if (!session || session === active.current) return;
+    if (session.turn.status === "running" || session.turn.status === "awaitingApproval") return;
+    if (session.unsaved || session.savingAssets || session.writes.size > 0 || session.draft) return;
+    stopListening(session);
+    sessions.current.delete(id);
+  };
+
   const archive = async (id: string, archived: boolean) => {
     try {
       await setChatArchived(id, archived);
@@ -781,6 +792,7 @@ export function usePlainChat(
     rewind,
     draft: current.draft,
     remove,
+    drop,
     archive,
     pin,
     move,
