@@ -279,6 +279,9 @@ export function useMongoForest(connections: MongoConnection[], servers: Record<s
   };
 }
 
+/** How many pages of one find the window keeps; the oldest go past it. */
+const KEPT_PAGES = 10;
+
 /**
  * A collection's documents: the query bar's last find, read a page at a time
  * from a find the backend keeps open, so the next page goes on where the last
@@ -286,8 +289,6 @@ export function useMongoForest(connections: MongoConnection[], servers: Record<s
  * nothing, past them reads afresh. The total is counted only when asked: on a
  * view it runs the whole pipeline.
  */
-/** How many pages of one find the window keeps; the oldest go past it. */
-const KEPT_PAGES = 10;
 export function useMongoDocuments(target: MongoTarget | null) {
   const key = keyOf(target);
   const { busy, error, setError, call } = useCalls(key);

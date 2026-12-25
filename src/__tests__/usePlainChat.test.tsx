@@ -926,3 +926,73 @@ describe("deleting a chat", () => {
     expect(removed).toBe(true);
   });
 });
+
+describe("a closed tab's session in Chat mode", () => {
+  const done = { status: "done", value: { text: "ok", history: [], todos: [] } };
+  const card = {
+    status: "pendingApproval",
+    value: { history: [], round: 1, budgetUsed: 1, eventSeq: 3, calls: [{ id: "c1", name: "deleteFile", arguments: "{}", requiresConfirmation: true }], todos: [], reads: {} },
+  };
+  const twoChats = async () => {
+    results.chat_load = (args: Record<string, unknown>) => ({ record: { id: args.id, messages: [], blocks: [], role: "assistant", kube: null } });
+    const { result } = renderHook(() => usePlainChat());
+    await act(async () => { await result.current.open("a"); });
+    await act(async () => { await result.current.open("b"); });
+    return result;
+  };
+  const loadsOf = (id: string) => called("chat_load").filter((c) => c.args.id === id).length;
+  /** A kept session is not read again on reopen; a dropped one is. */
+  const survivesDrop = async (result: Awaited<ReturnType<typeof twoChats>>, id: string) => {
+    const before = loadsOf(id);
+    act(() => result.current.drop(id));
+    await act(async () => { await result.current.open(id); });
+    expect(loadsOf(id)).toBe(before);
+  };
+
+  test("a running turn keeps its session", async () => {
+    results.plain_chat_send = () => new Promise(() => {});
+    const result = await twoChats();
+    act(() => { void result.current.send("hi"); });
+    await waitFor(() => expect(result.current.chatActivity["b"]).toBe("running"));
+    await act(async () => { await result.current.open("a"); });
+    await survivesDrop(result, "b");
+  });
+
+  test("a turn waiting on its card keeps its session", async () => {
+    results.plain_chat_send = card;
+    const result = await twoChats();
+    await act(async () => { await result.current.send("delete it"); });
+    expect(result.current.chatActivity["b"]).toBe("awaitingApproval");
+    await act(async () => { await result.current.open("a"); });
+    await survivesDrop(result, "b");
+  });
+
+  test("a fold under way keeps its session", async () => {
+    results.plain_chat_compact = () => new Promise(() => {});
+    const result = await twoChats();
+    act(() => { void result.current.compact(true); });
+    await waitFor(() => expect(result.current.busy).toBe(true));
+    await act(async () => { await result.current.open("a"); });
+    await survivesDrop(result, "b");
+  });
+
+  test("an unwritten save keeps its session", async () => {
+    results.plain_chat_send = done;
+    let saves = 0;
+    // The first save is the chat's own before the turn; the one at rest is held.
+    results.plain_chat_save = () => (saves++ === 0 ? Promise.resolve(null) : new Promise(() => {}));
+    const result = await twoChats();
+    await act(async () => { await result.current.send("hi"); });
+    await waitFor(() => expect(result.current.turn.status).toBe("done"));
+    await act(async () => { await result.current.open("a"); });
+    await survivesDrop(result, "b");
+  });
+
+  test("dropping a background session redraws the sidebar's marks", async () => {
+    const result = await twoChats();
+    await act(async () => { await result.current.open("a"); });
+    const before = result.current;
+    act(() => result.current.drop("b"));
+    expect(result.current).not.toBe(before);
+  });
+});

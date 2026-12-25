@@ -254,6 +254,31 @@ test("Chat mode clears the mark when the closed chat is reopened", async () => {
   expect(loads.filter((id) => id === "a").length).toBe(before);
 });
 
+test("unread notes of a turn keep their background session", async () => {
+  const { result } = renderHook(() => useAgentTurn());
+  await open(result, "a");
+  await open(result, "b");
+  holdStart = true;
+  act(() => {
+    void result.current.send("hi");
+  });
+  await waitFor(() => expect(result.current.turns["b"].turn.status).toBe("running"));
+  // A second message while the turn runs is a note to it.
+  act(() => {
+    void result.current.send("a note");
+  });
+  await open(result, "a");
+
+  await act(async () => {
+    heldStart?.(DONE);
+  });
+  await waitFor(() => expect(result.current.turns["b"].turn.status).toBe("done"));
+  await act(async () => {});
+
+  act(() => result.current.drop("b"));
+  expect(result.current.turns["b"]).toBeTruthy();
+});
+
 test("a draft handed back to the box keeps its session", async () => {
   const { result } = renderHook(() => useAgentTurn());
   await open(result, "a");

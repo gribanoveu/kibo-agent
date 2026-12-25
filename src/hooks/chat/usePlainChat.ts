@@ -744,6 +744,7 @@ export function usePlainChat(
     }
     stopListening(session);
     sessions.current.delete(id);
+    redraw();
   };
 
   const archive = async (id: string, archived: boolean) => {

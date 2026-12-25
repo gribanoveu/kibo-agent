@@ -2027,6 +2027,62 @@ describe("the API page's memory", () => {
     await waitFor(() => expect(result.current.sent["r2"]?.view).toBeTruthy());
   });
 
+  test("a read overtaken by close and reopen writes nothing", async () => {
+    holdResponse = true;
+    const { result } = renderHook(() => useHttpClient());
+    await waitFor(() => expect(result.current.collections.length).toBe(1));
+    act(() => result.current.open("r2"));
+    await waitFor(() => expect(heldResponses.length).toBe(1));
+    act(() => result.current.close("r2"));
+    act(() => result.current.open("r2"));
+    await waitFor(() => expect(heldResponses.length).toBe(2));
+
+    // The old read lands first, the reopen's own after it: the fresh one wins.
+    await act(async () => {
+      heldResponses[0]?.({ ...reported({}), body: "stale" });
+    });
+    await act(async () => {
+      heldResponses[1]?.({ ...reported({}), body: "fresh" });
+    });
+    expect(result.current.sent["r2"]?.view?.body).toBe("fresh");
+  });
+
+  test("a send landing while another tab closes keeps its answer", async () => {
+    stored = reported({});
+    const { result } = renderHook(() => useHttpClient());
+    await waitFor(() => expect(result.current.collections.length).toBe(1));
+    act(() => result.current.open("r1"));
+    await waitFor(() => expect(result.current.sent["r1"]?.view).toBeTruthy());
+    holdSends = true;
+    act(() => result.current.open("r2"));
+    act(() => result.current.send("r2"));
+    await waitFor(() => expect(heldSends.length).toBe(1));
+    act(() => result.current.close("r1"));
+
+    await act(async () => {
+      heldSends.shift()?.(reported({}));
+    });
+    await waitFor(() => expect(result.current.sent["r2"]?.view).toBeTruthy());
+  });
+
+  test("a history read overtaken by close and reopen writes nothing", async () => {
+    holdHistory = true;
+    const { result, rerender } = renderHook(({ shown }) => useHttpClient(shown), { initialProps: { shown: true } });
+    await waitFor(() => expect(heldHistories.length).toBe(1));
+    rerender({ shown: false });
+    rerender({ shown: true });
+    await waitFor(() => expect(heldHistories.length).toBe(2));
+
+    // The reopen's list lands first, the old empty one after it.
+    await act(async () => {
+      heldHistories[1]?.([ENTRY]);
+    });
+    await act(async () => {
+      heldHistories[0]?.([]);
+    });
+    expect(result.current.history?.length).toBe(1);
+  });
+
   test("history that lands after its sheet closed does not refill the window", async () => {
     holdHistory = true;
     const { result, rerender } = renderHook(({ shown }) => useHttpClient(shown), { initialProps: { shown: true } });
