@@ -247,7 +247,9 @@ export default function App() {
   const models = modelChoices(llm.settings, llm.served, agentMode ? agent.chatModel : plain.chatModel);
   // Counted in the chat beside the turn's clock: they outlive the turn.
   const runningProcesses = useRunningProcesses(agent.chatId);
-  const approval = useApprovalMemory(agent.chatId, workspace.path, () =>
+  // Full access belongs to the chat it was turned on in, so a fresh chat
+  // names itself by its session key, the id it is saved under.
+  const approval = useApprovalMemory(agent.sessionKey, workspace.path, () =>
     toast.show(t("ui.chat.auto_on")),
   );
   const branch = useGitBranch(workspace.path, agent.turn.status);

@@ -255,6 +255,7 @@ fn drive(
         session: &kit.session,
         place: Place::Folder { scope: &kit.scope, mode, web, parallel, worktree_base: None },
         approval,
+        approval_now: None,
         cancelled: &stopped,
         sleep,
         shell: &kit.shell,
@@ -551,7 +552,7 @@ pub(super) fn run_review(
     // says: a helper has no card to answer, and what would ask is refused
     // before it runs (`preflight`) — so nothing past undoing may pass as
     // "not asking".
-    let approval = turn.approval.without_full_access();
+    let approval = turn.policy().without_full_access();
     let (agents, id, outcome) = run_helper(&kit, Live::of(turn), Some(progress), brief, None, ConversationMode::Review, Some(Arc::clone(&desk)), &approval, call)?;
     let (state, answer, close) = match outcome {
         Ok(ChatStreamOutcome::Done(done)) if done.limit_reached.is_some() => (AgentState::Done, Some(done.result.text), Close::Rounds),

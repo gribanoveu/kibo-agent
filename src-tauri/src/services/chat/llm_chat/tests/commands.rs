@@ -496,3 +496,28 @@ fn a_review_under_full_access_refuses_what_cannot_be_undone() {
     assert!(h.root.join("victim").exists(), "the command past undoing was refused, not run");
     assert_eq!(text, "Done.", "the review went on from the refusal");
 }
+
+/// The review helper asks the chip again too: under a live Auto a command
+/// that the turn's own snapshot (Ask) would refuse runs.
+#[test]
+fn a_review_mid_turn_follows_the_chips_mode() {
+    let auto = ApprovalPolicy { skip_all: true, ..ApprovalPolicy::default() };
+    let live = Arc::new(Mutex::new(auto));
+    let mut h = harness(
+        "review-live-mode",
+        vec![asks(vec![wants("c1", "runCommand", r#"{"command":"touch built"}"#)]), text("Done.")],
+    );
+    h.approval = asking();
+    h.live_approval = Some(Arc::clone(&live));
+    git2::Repository::init(&h.root).unwrap();
+    std::fs::write(h.root.join("a.rs"), "let x = y / 0;\n").unwrap();
+    let (brief, desk, range) = review_parts(&h.root);
+
+    let result = h.run(|turn| {
+        let progress = command_output_sink(turn.events, 0, "r1");
+        run_review(turn, &brief, desk, range, &progress, "r1")
+    });
+
+    assert!(matches!(result, Ok(ToolResult::Reviewed { .. })), "{result:?}");
+    assert!(h.root.join("built").exists(), "under the chip's Auto the review's command ran");
+}

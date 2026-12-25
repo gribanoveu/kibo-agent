@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-25 Full access stays with the chat it was turned on in when you switch to another chat tab and back, and a mode picked in the composer reaches the turn that is already running: its next decision follows the new mode, and the transcript says so, instead of waiting for the next turn or the answer to an approval card.
+
 - 2026-12-25 The Markdown viewer shows the document's own pictures: a relative image path (plain, reference-style or a raw `<img>`) loads from the document's folder, including subfolders and dot-folders; pictures outside it and outside images stay refused.
 
 - 2026-12-24 A failure anywhere in the app is now recorded instead of lost: a render that throws keeps a card naming the error, the log's path and a Reload button where the window used to be empty, and an uncaught error, an unhandled rejection, a backend panic (with its file, line and thread) and an internal failure of a command each land as a row in `~/.kibo/logs.db` — the newest 2000 rows, every one with its time and an empty `sent_at` for a future API upload.

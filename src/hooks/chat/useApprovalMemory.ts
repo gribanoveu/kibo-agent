@@ -6,7 +6,9 @@ import { errorText } from "../../lib/ui/i18n";
  * The composer's Ask / Auto / Full access, remembered per chat or per folder
  * (Settings says which), and put back whenever the chat, the folder or that
  * choice changes. Full access is never put back from memory: the backend
- * keeps it for the chat it was turned on in, until the chat or folder changes.
+ * keeps it for the chat it was turned on in, and asking about another chat
+ * leaves it there, until that chat picks another mode, the folder closes or
+ * the app ends.
  *
  * The backend holds and enforces it; this follows. `onRestoredAuto` is told
  * when Auto comes back on by itself — the next write happens without anyone
