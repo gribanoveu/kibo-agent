@@ -19,8 +19,8 @@ const heldSaves: ((value: unknown) => void)[] = [];
 const record = (id: string) => ({
   id,
   title: id,
-  messages: [{ role: "user", content: "hello" }],
-  blocks: [{ kind: "user", id: "user:0", text: "hello" }],
+  messages: id === "empty" ? [] : [{ role: "user", content: "hello" }],
+  blocks: id === "empty" ? [] : [{ kind: "user", id: "user:0", text: "hello" }],
   todos: [],
   plan: null,
 });
@@ -277,6 +277,36 @@ test("unread notes of a turn keep their background session", async () => {
 
   act(() => result.current.drop("b"));
   expect(result.current.turns["b"]).toBeTruthy();
+});
+
+test("a new chat sweeps the empty one it replaces", async () => {
+  const { result } = renderHook(() => useAgentTurn());
+  const first = result.current.sessionKey;
+  act(() => result.current.reset());
+  expect(result.current.sessionKey).not.toBe(first);
+  // The empty fresh chat is gone, not lingering beside the new one.
+  expect(Object.keys(result.current.turns)).toHaveLength(1);
+  act(() => result.current.reset());
+  expect(Object.keys(result.current.turns)).toHaveLength(1);
+});
+
+test("a saved chat with no blocks survives a new chat", async () => {
+  const { result } = renderHook(() => useAgentTurn());
+  await open(result, "empty");
+  act(() => result.current.reset());
+  expect(result.current.turns["empty"]).toBeTruthy();
+});
+
+test("a running fresh turn survives a new chat", async () => {
+  const { result } = renderHook(() => useAgentTurn());
+  holdStart = true;
+  act(() => {
+    void result.current.send("hi");
+  });
+  await waitFor(() => expect(result.current.turn.status).toBe("running"));
+  const running = result.current.sessionKey;
+  act(() => result.current.reset());
+  expect(result.current.turns[running]?.turn.status).toBe("running");
 });
 
 test("a draft handed back to the box keeps its session", async () => {

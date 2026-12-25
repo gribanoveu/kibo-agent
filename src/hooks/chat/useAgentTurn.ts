@@ -744,11 +744,18 @@ export function useAgentTurn({
 
   const reset = useCallback(() => {
     active.current.journaled = null;
+    // An empty fresh chat left behind — by "+" or a folder switch — has no
+    // record and no tab to evict it: it goes now, not into the map to linger.
+    const previous = active.current;
+    if (previous.chatId === null && previous.turn.blocks.length === 0 && !inFlight(previous)) {
+      stop(previous);
+      sessions.current.delete(previous.key);
+    }
     const session = fresh();
     sessions.current.set(session.key, session);
     activate(session);
     return true;
-  }, [activate]);
+  }, [activate, stop]);
 
   /** Opens a chat, and says whether it is the one on screen now: `false`
       when a newer open took over while it loaded, or its record could not be

@@ -988,6 +988,31 @@ describe("a closed tab's session in Chat mode", () => {
     await survivesDrop(result, "b");
   });
 
+  test("the saved chat on screen survives a new chat", async () => {
+    const result = await twoChats();
+    const before = loadsOf("b");
+    act(() => result.current.newChat());
+    await act(async () => { await result.current.open("b"); });
+    // Kept, not swept: reopening reads nothing.
+    expect(loadsOf("b")).toBe(before);
+  });
+
+  test("a finished chat survives a new chat", async () => {
+    let release: ((value: unknown) => void) | undefined;
+    results.plain_chat_send = () => new Promise((resolve) => { release = resolve; });
+    const result = await twoChats();
+    act(() => { void result.current.send("hi"); });
+    await waitFor(() => expect(result.current.chatActivity["b"]).toBe("running"));
+    await act(async () => { await result.current.open("a"); });
+    // The turn ends in the background: its chat wears the finished mark.
+    await act(async () => { release?.(done); });
+    await waitFor(() => expect(result.current.chatActivity["b"]).toBe("finished"));
+    act(() => result.current.newChat());
+    // The saved chat is not the empty fresh one the sweep takes.
+    expect(result.current.chatActivity["b"]).toBe("finished");
+    expect(result.current.chatId).toBeNull();
+  });
+
   test("dropping a background session redraws the sidebar's marks", async () => {
     const result = await twoChats();
     await act(async () => { await result.current.open("a"); });

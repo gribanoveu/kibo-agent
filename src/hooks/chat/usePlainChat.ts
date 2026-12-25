@@ -451,11 +451,16 @@ export function usePlainChat(
     // The role goes on, unless its feature was turned off: the menu no longer lists it.
     const needs = roles.find((r) => r.id === previous.role)?.feature;
     const role = needs && !featureOn(needs) ? "assistant" : previous.role;
+    // An empty fresh chat left behind has no record and no tab to evict it.
+    if (previous.chatId === null && previous.turn.blocks.length === 0 && !inFlight(previous)) {
+      stopListening(previous);
+      sessions.current.delete(previous.key);
+    }
     const session = fresh(crypto.randomUUID(), role, pinned);
     sessions.current.set(session.key, session);
     activate(session);
     return true;
-  }, [activate, roles, featureOn]);
+  }, [activate, roles, featureOn, stopListening]);
 
   const setRole = (next: ChatRoleId) => {
     const session = active.current;
