@@ -4,7 +4,7 @@
 
 - 2026-12-25 The feature pages keep less in the window: the API page holds a response body only while its tab is open and the history only while its sheet is open (both are read afresh from the sealed store on reopen); a Kafka live read faster than the window can show drops the oldest records past a cap and says how many went; Mongo keeps the last ten pages of a find, and going back past them reads afresh.
 
-- 2026-12-25 Closing a chat tab — or the tenth tab pushing an older one out — frees that chat's memory in the window: an idle chat is read afresh when opened again, while a running turn, a turn waiting on an approval card and an unsent draft keep their session.
+- 2026-12-25 Closing a chat tab — or the tenth tab pushing an older one out — frees that chat's memory in the window: an idle chat is read afresh when opened again, while a running turn, a turn waiting on an approval card, an unsent draft and messages queued for the next turn keep their session.
 
 - 2026-12-25 Long command output no longer piles up in the window: the live stream shows the head of each stream (the settled result keeps head and tail, the whole stays in the file), and reopening an old chat trims the output its record kept whole — several long chats in tabs cost a fraction of the memory they did.
 

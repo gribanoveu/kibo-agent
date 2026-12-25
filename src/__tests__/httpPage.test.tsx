@@ -69,6 +69,11 @@ let savedTo: string | null = null;
 let saveDialog: { defaultPath?: string; filters?: { extensions: string[] }[] } | null = null;
 /** What `http_response_last` hands back when a tab or a save asks; null is nothing kept. */
 let stored: HttpResponseView | null = null;
+/** Reads held in flight, so a test can close the tab or the sheet first. */
+let holdResponse = false;
+const heldResponses: ((view: unknown) => void)[] = [];
+let holdHistory = false;
+const heldHistories: ((entries: unknown) => void)[] = [];
 /** A chat's post-response draft of "Create order", run on a send of it. */
 const DRAFT: HttpScriptDraft = {
   collection: "c",
@@ -116,7 +121,7 @@ mock.module("@tauri-apps/api/core", () => ({
     if (command === "http_collection_list")
       return Promise.resolve([{ id: "c", file: { ...structuredClone(FILE), variable: [...structuredClone(FILE.variable), ...structuredClone(collectionVariables)] }, error: null }]);
     if (command === "http_environment_list") return Promise.resolve({ environments: [forWindow(stage)], globals: [] });
-    if (command === "http_history_list") return Promise.resolve([ENTRY]);
+    if (command === "http_history_list") return holdHistory ? new Promise((resolve) => heldHistories.push(resolve)) : Promise.resolve([ENTRY]);
     if (command === "http_scripts") return Promise.resolve(structuredClone(states));
     if (command === "http_script_save" && scriptSaves) return new Promise((done) => scriptSaves!.push(() => done(null)));
     if (command === "http_script_save") {
@@ -160,7 +165,7 @@ mock.module("@tauri-apps/api/core", () => ({
       if (args!.requestId === "r3") return Promise.reject("a graphql body is kept from Postman and not sent yet");
       return holdSends ? new Promise<HttpResponseView>(() => {}) : Promise.resolve(answer);
     }
-    if (command === "http_response_last") return Promise.resolve(stored);
+    if (command === "http_response_last") return holdResponse ? new Promise((resolve) => heldResponses.push(resolve)) : Promise.resolve(stored);
     if (command === "http_set") {
       // As the backend: `hdr.<set>.<key>` rows by set — not a secret one — each with its count.
       const sets: { name: string; rows: { key: string; value: string; uses: number }[] }[] = [];
@@ -301,6 +306,10 @@ beforeEach(() => {
   savedTo = null;
   saveDialog = null;
   stored = null;
+  holdResponse = false;
+  heldResponses.length = 0;
+  holdHistory = false;
+  heldHistories.length = 0;
   collectionVariables = [];
   answer = reported({});
 });
@@ -1968,6 +1977,34 @@ describe("the API page's memory", () => {
     act(() => result.current.open("r2"));
     await waitFor(() => expect(called("http_response_last").length).toBe(reads + 1));
     await waitFor(() => expect(result.current.sent["r2"]?.view).toBeTruthy());
+  });
+
+  test("a response that lands after its tab closed does not refill the window", async () => {
+    stored = reported({});
+    holdResponse = true;
+    const { result } = renderHook(() => useHttpClient());
+    await waitFor(() => expect(result.current.collections.length).toBe(1));
+    act(() => result.current.open("r2"));
+    await waitFor(() => expect(heldResponses.length).toBe(1));
+    act(() => result.current.close("r2"));
+    await waitFor(() => expect(result.current.tabs).not.toContain("r2"));
+
+    await act(async () => {
+      heldResponses.shift()?.(stored);
+    });
+    expect(result.current.sent["r2"]).toBeUndefined();
+  });
+
+  test("history that lands after its sheet closed does not refill the window", async () => {
+    holdHistory = true;
+    const { result, rerender } = renderHook(({ shown }) => useHttpClient(shown), { initialProps: { shown: true } });
+    await waitFor(() => expect(heldHistories.length).toBe(1));
+    rerender({ shown: false });
+
+    await act(async () => {
+      heldHistories.shift()?.([ENTRY]);
+    });
+    expect(result.current.history).toBeNull();
   });
 
   test("the history goes when its sheet closes, and is read afresh when it opens", async () => {

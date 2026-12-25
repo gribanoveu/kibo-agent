@@ -131,7 +131,20 @@ type Session = {
    * and saves until the chat is opened again — and then it is read afresh.
    */
   stale: boolean;
+  /** Its tab closed while it was on screen: it goes when the next chat lands. */
+  dropping: boolean;
 };
+
+/** What keeps a closed tab's session: a turn in flight, an unwritten save,
+    words for the box — a draft, a queue, notes the turn never read. */
+const inFlight = (session: Session) =>
+  session.turn.status === "running" ||
+  session.turn.status === "awaitingApproval" ||
+  session.unsaved ||
+  session.writes.size > 0 ||
+  session.draft !== null ||
+  session.queued.length > 0 ||
+  session.sentNotes.length > 0;
 
 /** Whether a refusal says the agent went on with this chat on its own. */
 const isChanged = (e: unknown) => isUiError(e) && e.code === "turn.changed";
@@ -173,6 +186,7 @@ const fresh = (key: string = crypto.randomUUID()): Session => ({
   chatModel: null,
   pausedTurnId: null,
   stale: false,
+  dropping: false,
 });
 
 const restored = (record: ChatRecord, paused?: PausedCard | null): Session => {
@@ -704,13 +718,26 @@ export function useAgentTurn({
   // A folder switch can be followed by another pick before the first load
   // finishes. Only activation makes the visible chat current again.
   const leavingFolder = useRef(false);
-  const activate = useCallback((session: Session) => {
-    leavingFolder.current = false;
-    openRequest.current += 1;
-    session.finished = false;
-    active.current = session;
-    redraw();
-  }, []);
+  const activate = useCallback(
+    (session: Session) => {
+      leavingFolder.current = false;
+      openRequest.current += 1;
+      // A chat whose tab closed while it was on screen goes now, once its
+      // replacement is here — unless a wake started a turn on it meanwhile.
+      const previous = active.current;
+      if (previous !== session && previous.dropping) {
+        previous.dropping = false;
+        if (!inFlight(previous)) {
+          stop(previous);
+          sessions.current.delete(previous.key);
+        }
+      }
+      session.finished = false;
+      active.current = session;
+      redraw();
+    },
+    [stop],
+  );
 
   const reset = useCallback(() => {
     active.current.journaled = null;
@@ -873,9 +900,13 @@ export function useAgentTurn({
   const drop = useCallback(
     (id: string) => {
       const session = sessions.current.get(id);
-      if (!session || session === active.current) return;
-      if (session.turn.status === "running" || session.turn.status === "awaitingApproval") return;
-      if (session.unsaved || session.writes.size > 0 || session.draft) return;
+      if (!session || inFlight(session)) return;
+      if (session === active.current) {
+        // The fallback chat is still loading: this one is on screen until it
+        // lands, and `activate` lets it go then.
+        session.dropping = true;
+        return;
+      }
       stop(session);
       sessions.current.delete(id);
       redraw();

@@ -92,6 +92,9 @@ export function useHttpClient(historyShown = false) {
   const [busy, setBusy] = useState<Record<string, boolean>>({});
   const [notSent, setNotSent] = useState<Record<string, string>>({});
   const [history, setHistory] = useState<HttpHistoryEntry[] | null>(null);
+  /** Whether the sheet is open now: a read that lands after it closed writes nothing. */
+  const historyOpen = useRef(historyShown);
+  historyOpen.current = historyShown;
   // Each collection's scripts and whether they run, by collection id (HC-11a).
   const [scripts, setScripts] = useState<Record<string, HttpScriptState[]>>({});
   // The model's script drafts waiting for the user (HC-11d).
@@ -235,9 +238,12 @@ export function useHttpClient(historyShown = false) {
     if (!found) return;
     asked.current.add(active);
     lastHttpResponse(found.collection.id, active).then(
-      // A send that answered meanwhile is newer.
-      (view) => setSaved((s) => (active in s ? s : { ...s, [active]: view })),
-      (e) => setNotSent((n) => ({ ...n, [active]: `The saved response did not open: ${errorText(e)}` })),
+      // A send that answered meanwhile is newer; a tab closed while this read
+      // was out is pruned, and its answer must not refill what went.
+      (view) => setSaved((s) => (active in s || !asked.current.has(active) ? s : { ...s, [active]: view })),
+      (e) => {
+        if (asked.current.has(active)) setNotSent((n) => ({ ...n, [active]: `The saved response did not open: ${errorText(e)}` }));
+      },
     );
   }, [active, collections, saved]);
 
@@ -512,9 +518,10 @@ export function useHttpClient(historyShown = false) {
 
   const loadHistory = useCallback(async () => {
     try {
-      setHistory((await listHttpHistory()).reverse());
+      const entries = (await listHttpHistory()).reverse();
+      if (historyOpen.current) setHistory(entries);
     } catch (e) {
-      setProblem(`The history did not open: ${errorText(e)}`);
+      if (historyOpen.current) setProblem(`The history did not open: ${errorText(e)}`);
     }
   }, []);
   const historyRead = history !== null;

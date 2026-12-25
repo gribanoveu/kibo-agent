@@ -123,6 +123,8 @@ type Session = {
   /** The provider and model this chat speaks with — its own pin; `null` until
    * the first save stamps it, and for chats saved before pins existed. */
   chatModel: ChatModel | null;
+  /** Its tab closed while it was on screen: it goes when the next chat lands. */
+  dropping: boolean;
 };
 
 const fresh = (key: string = crypto.randomUUID(), role: ChatRoleId = "assistant", pinned: KubePin | null = null): Session => ({
@@ -150,6 +152,7 @@ const fresh = (key: string = crypto.randomUUID(), role: ChatRoleId = "assistant"
   writeTail: Promise.resolve(),
   finished: false,
   chatModel: null,
+  dropping: false,
 });
 
 const restored = (record: ChatRecord): Session => ({
@@ -373,12 +376,25 @@ export function usePlainChat(
   const activate = useCallback(
     (session: Session) => {
       openRequest.current += 1;
+      // A chat whose tab closed while it was on screen goes now, once its
+      // replacement is here — the same rule as the agent's `activate`.
+      const previous = active.current;
+      if (previous !== session && previous.dropping) {
+        previous.dropping = false;
+        if (
+          previous.turn.status !== "running" && previous.turn.status !== "awaitingApproval" &&
+          !previous.unsaved && !previous.savingAssets && previous.writes.size === 0 && !previous.draft
+        ) {
+          stopListening(previous);
+          sessions.current.delete(previous.key);
+        }
+      }
       session.finished = false;
       active.current = session;
       setOpenId(session.chatId);
       redraw();
     },
-    [setOpenId],
+    [setOpenId, stopListening],
   );
 
   const open = useCallback(
@@ -711,9 +727,13 @@ export function usePlainChat(
       its record stays — the same guards as the agent's `drop`. */
   const drop = (id: string) => {
     const session = sessions.current.get(id);
-    if (!session || session === active.current) return;
+    if (!session) return;
     if (session.turn.status === "running" || session.turn.status === "awaitingApproval") return;
     if (session.unsaved || session.savingAssets || session.writes.size > 0 || session.draft) return;
+    if (session === active.current) {
+      session.dropping = true;
+      return;
+    }
     stopListening(session);
     sessions.current.delete(id);
   };
