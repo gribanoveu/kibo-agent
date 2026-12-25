@@ -39,12 +39,11 @@ unattended. The copied repository is not a shell sandbox. Compare runs
 with the same `approvalMode`.
 
 With `AGENT_BENCH_TOOLS=integrated`, the default is
-[Variant 1](../../src/domain/agent_prompt_original.md). Select it explicitly
+[Variant 1](../../src/domain/agents/agent_prompt_original.md) — the prompt the app
+sends. Select it explicitly
 with `AGENT_BENCH_PROMPT=variant-1` or the previous name `original-minimal`.
 Set `AGENT_BENCH_PROMPT=variant-2` to benchmark
-[Variant 2](../../src/domain/agent_prompt_variant_2.md).
-Set `AGENT_BENCH_PROMPT=agent-quality` to compare with
-[variant A](../../src/domain/agent_prompt.md) using the same tools and dynamic context.
+[Variant 2](../../src/domain/agents/agent_prompt_variant_2.md).
 
 Set `AGENT_BENCH_PROMPT=progress-only` to replace the standard instructions
 and the Agent mode message with just the original progress and failure

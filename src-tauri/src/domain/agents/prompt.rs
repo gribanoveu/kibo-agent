@@ -533,7 +533,6 @@ pub(crate) enum BenchPrompt {
     Default,
     ProgressOnly,
     Agent(AgentPrompt),
-    AgentQuality,
 }
 
 #[cfg(test)]
@@ -582,7 +581,6 @@ pub fn system_messages(ctx: &TurnContext) -> Vec<LlmMessage> {
             BenchPrompt::Default => {}
             BenchPrompt::ProgressOnly => messages = vec![LlmMessage::system(progress_only())],
             BenchPrompt::Agent(prompt) => messages = agent_instructions(prompt),
-            BenchPrompt::AgentQuality => messages = vec![LlmMessage::system(include_str!("agent_prompt.md").trim_end())],
         }
     }
     if let Some(skills) = skills_block(ctx.skills) {
@@ -1023,21 +1021,6 @@ mod tests {
         assert!(mode.contains("Find `writePlan` via `toolSearch`") && !mode.contains("`todo` and `writePlan`"), "{mode}");
         assert!(base.contains(crate::domain::chat::compaction::SUMMARY_PREFIX));
         assert!(base.contains(crate::domain::chat::result_clearing::STUB_PREFIX));
-        BENCH_PROMPT.set(BenchPrompt::AgentQuality);
-        let alternate = system_messages(&agent);
-        assert_eq!(texts(&system_messages(&analyst)), texts(&other));
-        BENCH_PROMPT.set(BenchPrompt::Default);
-        let instructions = alternate[0].content.as_deref().unwrap();
-        assert_eq!(instructions, include_str!("agent_prompt.md").trim_end());
-        for rule in ["fileEdit", "chat rewind", "Before claiming success", "writePlan via toolSearch", "Co-authored-by: Kibo"] {
-            assert!(instructions.contains(rule), "missing Agent guidance: {rule}");
-        }
-        assert!(!instructions.contains("editFile") && !instructions.contains("writeFile"));
-        assert!(instructions.contains(crate::domain::chat::compaction::SUMMARY_PREFIX));
-        assert!(instructions.contains(crate::domain::chat::result_clearing::STUB_PREFIX));
-        let evidence = INSTRUCTIONS.split_once("## Evidence").unwrap().1.split_once("## Reporting").unwrap().0;
-        assert!(instructions.contains(evidence) && base.contains(evidence));
-        assert_eq!(texts(&alternate[1..]), texts(&baseline[2..]));
         let localized = system_messages(&TurnContext { language: Some("Russian"), ..agent });
         let language = localized.iter().filter_map(|m| m.content.as_deref())
             .find(|text| text.starts_with("## Language")).unwrap();

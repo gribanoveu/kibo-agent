@@ -27,7 +27,8 @@
 //! - `AGENT_BENCH_TRUSTED_CERT` — path to a PEM file, for a gateway with its
 //!   own certificate or a proxy with its own CA; replaces the trust store, as
 //!   the provider setting does.
-//! - `AGENT_BENCH_PROMPT` — `default`, `progress-only`, `variant-1`, `variant-2` or `agent-quality` (integrated tools).
+//! - `AGENT_BENCH_PROMPT` — `default`, `progress-only`, `variant-1` or `variant-2` (integrated tools);
+//!   `default` with integrated tools is Variant 1, the prompt the app sends.
 //! - `AGENT_BENCH_DESCRIPTIONS` — `default` or `compact` for alternative tool descriptions.
 //! - `AGENT_BENCH_TOOLS` — `integrated` for the app, `default` for the legacy control, or `five`, `hybrid`, `combined`, `focused`.
 //! - `AGENT_BENCH_REWIND=1` — also check file rewind in a disposable copy.
@@ -326,7 +327,6 @@ impl Run {
             "fileChangeCalls": self.file_change_calls,
             "promptVariant": match crate::domain::agents::prompt::BENCH_PROMPT.get() {
                 crate::domain::agents::prompt::BenchPrompt::ProgressOnly => "progress-only",
-                crate::domain::agents::prompt::BenchPrompt::AgentQuality => "agent-quality",
                 crate::domain::agents::prompt::BenchPrompt::Agent(AgentPrompt::Variant2) => "variant-2",
                 crate::domain::agents::prompt::BenchPrompt::Agent(AgentPrompt::Variant1) => "variant-1",
                 _ if ToolProfile::integrated() => "variant-1",
@@ -905,10 +905,6 @@ fn run_bench() {
         Some("variant-2") => {
             assert!(ToolProfile::integrated(), "variant-2 requires AGENT_BENCH_TOOLS=integrated");
             BenchPrompt::Agent(AgentPrompt::Variant2)
-        }
-        Some("agent-quality") => {
-            assert!(ToolProfile::integrated(), "agent-quality requires AGENT_BENCH_TOOLS=integrated");
-            BenchPrompt::AgentQuality
         }
         Some(other) => panic!("unknown AGENT_BENCH_PROMPT: {other}"),
     });

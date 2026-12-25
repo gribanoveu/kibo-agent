@@ -175,3 +175,7 @@ keyboard_layout, open_web, updater (общие для окна и приложе
   (`services/spellcheck.rs`, `commands/project.rs`…) и не тронуты.
 - **Фронт держит Rust-пути не только комментарием:** сырые импорты player.js/player.html и
   frame/pointer-скриптов, чтение манифеста features в i18n-тесте — переехали вместе с infra.
+- **После переноса, тем же PR:** бенч-эксперимент `agent-quality` удалён вместе с
+  `agent_prompt.md` (ветка `BenchPrompt::AgentQuality`, env-значение, отчётная ветка и тест-блок);
+  дефолт бенча с integrated-инструментами — Variant 1, промпт, который шлёт приложение.
+  README бенча заодно получил ссылки на переехавшие промпты.
