@@ -38,9 +38,9 @@ use thiserror::Error;
 
 use crate::domain::workspace::chunk_index::{build_chunks, ChunkBuildOptions};
 use crate::domain::workspace::repo_index::{detect_language, FileId, FileMetadata};
-use crate::infra::index_store::{IndexStore, IndexStoreError};
-use crate::infra::language_indexers::indexer_for;
-use crate::infra::workspace_scanner::scan_files;
+use crate::infra::stores::index_store::{IndexStore, IndexStoreError};
+use crate::infra::llm::language_indexers::indexer_for;
+use crate::infra::git::workspace_scanner::scan_files;
 use crate::services::index::chunk_text::{read_source, SourceSkip};
 
 /// What one sync did — including, one by one, what it would not take.

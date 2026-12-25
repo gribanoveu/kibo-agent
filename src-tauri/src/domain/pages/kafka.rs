@@ -10,7 +10,7 @@
 //! message only if it parses as one; otherwise it is text (when it reads as
 //! UTF-8) or escaped bytes.
 //!
-//! No client types here: `infra::kafka_client` turns krafka's records into
+//! No client types here: `infra::kafka::kafka_client` turns krafka's records into
 //! [`Message`], and a record to send back into krafka's.
 
 use std::collections::BTreeSet;

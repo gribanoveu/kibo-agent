@@ -67,15 +67,15 @@ pub struct ChatTurn<'a> {
 /// and with it a Prototype chat's folder — any other chat has none — and its HTTP
 /// script drafts. What it left running is stopped first: no tab would list it any
 /// more, and a stop saved after the delete would bring a row back.
-pub fn delete_chat(id: &str, processes: &crate::infra::background::Processes) -> Result<(), crate::domain::pages::prototype::PrototypeError> {
+pub fn delete_chat(id: &str, processes: &crate::infra::process::background::Processes) -> Result<(), crate::domain::pages::prototype::PrototypeError> {
     processes.stop_chat(id);
-    crate::infra::chat_store::delete(id)?;
+    crate::infra::stores::chat_store::delete(id)?;
     // A drafts file that does not open keeps no chat from being deleted: what it holds
     // runs nowhere, and the newest 200 push the rest out.
     if let Err(e) = crate::services::pages::http_client::forget_drafts_of(&[id.to_string()]) {
         eprintln!("http: the drafts of a deleted chat are kept: {e}");
     }
-    crate::infra::prototype_store::remove(id)
+    crate::infra::prototype::prototype_store::remove(id)
 }
 
 /// A fresh turn on `messages`, the whole conversation so far.
@@ -155,7 +155,7 @@ fn in_place<T>(chat: &ChatTurn, run: impl FnOnce(&Turn) -> T) -> T {
         rules: &[],
         frozen: None,
         log_call: Arc::clone(&chat.log_call),
-        count_round: Arc::new(crate::infra::daily_metrics::record_round),
+        count_round: Arc::new(crate::infra::stores::daily_metrics::record_round),
         plan: None,
         worktree_of: None,
         chat_head: None,
@@ -344,7 +344,7 @@ mod tests {
     #[test]
     fn the_assistant_puts_a_reminder_on_the_board_without_asking() {
         let dir = crate::testing::temp_dir("plain-chat-board");
-        let board = Arc::new(crate::infra::board_store::Board::new(Some(dir), Arc::new(|_| {})));
+        let board = Arc::new(crate::infra::stores::board_store::Board::new(Some(dir), Arc::new(|_| {})));
         let mut chat = chat(
             vec![calls("board", r#"{"op":"add","title":"Заявка на память в wlbuh"}"#), said("Записал на доску.")],
             None,
@@ -380,7 +380,7 @@ mod tests {
     #[test]
     fn a_board_call_while_the_feature_is_off_is_refused_and_says_where_to_turn_it_on() {
         let dir = crate::testing::temp_dir("plain-chat-board-off");
-        let board = Arc::new(crate::infra::board_store::Board::new(Some(dir.clone()), Arc::new(|_| {})));
+        let board = Arc::new(crate::infra::stores::board_store::Board::new(Some(dir.clone()), Arc::new(|_| {})));
         let mut chat = chat(vec![calls("board", r#"{"op":"add","title":"x"}"#), said("Доска выключена.")], None);
         chat.board = Some(board);
         let done = done(chat.start(ChatRole::Assistant, vec![LlmMessage::user("напомни")]));
@@ -395,7 +395,7 @@ mod tests {
     #[test]
     fn a_board_call_with_its_tools_kept_is_refused_and_says_where_to_give_them_back() {
         let dir = crate::testing::temp_dir("plain-chat-board-kept");
-        let board = Arc::new(crate::infra::board_store::Board::new(Some(dir.clone()), Arc::new(|_| {})));
+        let board = Arc::new(crate::infra::stores::board_store::Board::new(Some(dir.clone()), Arc::new(|_| {})));
         let mut chat = chat(vec![calls("board", r#"{"op":"add","title":"x"}"#), said("No board here.")], None);
         chat.board = Some(board);
         let kept = crate::domain::ui::settings::OptOut { disabled: vec!["board".to_string()] };
@@ -1014,9 +1014,9 @@ mod tests {
         use crate::domain::pages::background::BackgroundProcesses;
         crate::testing::with_app_dir("chat-delete-processes", || {
             let id = "6a1d3e2f-0b8c-4d4e-9f70-2b3c4d5e6f70";
-            crate::infra::chat_store::save_plain(id, ChatRole::Assistant, None, &[LlmMessage::user("hi")], &serde_json::json!([]))
+            crate::infra::stores::chat_store::save_plain(id, ChatRole::Assistant, None, &[LlmMessage::user("hi")], &serde_json::json!([]))
                 .unwrap();
-            let processes = std::sync::Arc::new(crate::infra::background::Processes::default());
+            let processes = std::sync::Arc::new(crate::infra::process::background::Processes::default());
             let dir = crate::testing::temp_dir("chat-delete-processes");
             let shell = crate::domain::chat::command_exec::Shell::default();
             processes.for_chat(id, &dir).start(&shell, "sleep 30", None, &dir, ".").unwrap();
@@ -1034,19 +1034,19 @@ mod tests {
     fn deleting_a_chat_takes_its_folder_with_it() {
         crate::testing::with_app_dir("chat-delete-folder", || {
             let id = "5f0c2d1e-9a7b-4c3d-8e6f-1a2b3c4d5e6f";
-            crate::infra::chat_store::save_plain(id, ChatRole::Prototype, None, &[LlmMessage::user("a page")], &serde_json::json!([]))
+            crate::infra::stores::chat_store::save_plain(id, ChatRole::Prototype, None, &[LlmMessage::user("a page")], &serde_json::json!([]))
                 .unwrap();
-            let folder = crate::infra::prototype_store::files_dir(id).unwrap();
+            let folder = crate::infra::prototype::prototype_store::files_dir(id).unwrap();
             std::fs::write(folder.join("index.html"), "<p>hi</p>").unwrap();
 
             use crate::domain::pages::http_draft::ScriptDraft;
-            use crate::infra::http_collections::{drafts, save_draft};
+            use crate::infra::http::http_collections::{drafts, save_draft};
             save_draft(ScriptDraft::of_chat(id)).unwrap();
             save_draft(ScriptDraft::of_chat("other")).unwrap();
 
-            delete_chat(id, &crate::infra::background::Processes::default()).unwrap();
+            delete_chat(id, &crate::infra::process::background::Processes::default()).unwrap();
             assert!(!folder.parent().unwrap().exists());
-            assert!(crate::infra::chat_store::load(id).is_err(), "the row goes too");
+            assert!(crate::infra::stores::chat_store::load(id).is_err(), "the row goes too");
             assert_eq!(drafts().unwrap(), [ScriptDraft::of_chat("other")], "and its HTTP drafts");
         });
     }

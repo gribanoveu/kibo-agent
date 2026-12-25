@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::domain::chat::slash_commands::CommandFile;
-use crate::infra::slash_commands_store;
+use crate::infra::stores::slash_commands_store;
 use crate::services::workspace::folder_trust;
 use crate::domain::ui::ui_error::UiError;
 

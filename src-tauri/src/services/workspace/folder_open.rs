@@ -4,8 +4,8 @@
 use std::path::Path;
 
 use crate::domain::workspace::workspace_index::IndexEventSink;
-use crate::infra::background::Processes;
-use crate::infra::terminal::Terminals;
+use crate::infra::process::background::Processes;
+use crate::infra::process::terminal::Terminals;
 use crate::services::agents::mcp_servers::McpServers;
 use crate::services::index::workspace_index::WorkspaceIndex;
 
@@ -18,7 +18,7 @@ use crate::services::index::workspace_index::WorkspaceIndex;
 pub fn open(root: &Path, index: &WorkspaceIndex, sink: IndexEventSink) {
     // Only a convenience for the next launch: a folder that opened stays open
     // even if the list could not be written.
-    if let Err(e) = crate::infra::recent_workspaces::record(&root.display().to_string()) {
+    if let Err(e) = crate::infra::stores::recent_workspaces::record(&root.display().to_string()) {
         eprintln!("recent folders not saved: {e}");
     }
     // Reported through the sink; see above.

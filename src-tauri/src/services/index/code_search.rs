@@ -23,7 +23,7 @@ use crate::domain::workspace::search_query::{
     SearchMetaInput, absent_from_workspace, extract_search_tokens, fts5_query, is_documentation,
     looks_like_identifier, path_segment_matches, query_words, weak_search_hint,
 };
-use crate::infra::index_store::IndexStoreError;
+use crate::infra::stores::index_store::IndexStoreError;
 use crate::services::index::chunk_text::resolve_chunk;
 use crate::services::index::index_sync::RepoIndexer;
 

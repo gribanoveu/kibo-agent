@@ -42,7 +42,7 @@ use thiserror::Error;
 use crate::domain::workspace::chunk_index::{ChunkId, ChunkMetadata};
 use crate::domain::workspace::embeddings::{EmbeddingError, EmbeddingProvider, QuantizedVector};
 use crate::domain::workspace::repo_index::FileId;
-use crate::infra::index_store::{IndexStore, IndexStoreError};
+use crate::infra::stores::index_store::{IndexStore, IndexStoreError};
 
 /// Appended to the model id under which vectors are stored: what is embedded,
 /// not only by which weights. Change it with [`embedded_text`], so the index

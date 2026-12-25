@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::pages::prototype::canvas::{Canvas, Edge, Kind, Layout, Position, Source, StatusBar};
 use crate::domain::pages::prototype::PrototypeError;
-use crate::infra::{jsx_modules, prototype_store as store};
+use crate::infra::prototype::jsx_modules;
+use crate::infra::prototype::prototype_store as store;
 
 #[derive(Deserialize)]
 pub struct Legacy {

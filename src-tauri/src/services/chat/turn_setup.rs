@@ -34,9 +34,9 @@ use crate::domain::chat::tool_call_log::ToolCallLogEntry;
 use crate::domain::chat::tools::{ApprovalPolicy, CodeSearchFn, ToolError, ToolScope};
 use crate::domain::chat::turn::{ChatEventSink, ChatStreamOutcome, SteeringNote};
 use crate::domain::pages::web_search::WebSetupError;
-use crate::infra::kube_changes::ChangeStore;
-use crate::infra::kube_client::{ClusterApi, Clusters};
-use crate::infra::prototype_store;
+use crate::infra::kube::kube_changes::ChangeStore;
+use crate::infra::kube::kube_client::{ClusterApi, Clusters};
+use crate::infra::prototype::prototype_store;
 use crate::services::chat::llm_chat::{Frozen, Place, Turn, TurnError};
 use crate::services::agents::mcp_questions::McpQuestions;
 use crate::services::agents::mcp_servers::McpServers;
@@ -183,10 +183,10 @@ pub fn run_in_folder(
     let session = llm_session::resolve_in(None, Some(folder.chat_id), Some(&folder_key))?;
     let scope = ToolScope::new(workspace)?;
     let sleep = |d: Duration| std::thread::sleep(d);
-    let shell = crate::infra::shells::for_commands();
+    let shell = crate::infra::process::shells::for_commands();
     let shell_described = crate::domain::chat::command_exec::describe_shell(
         &shell.program,
-        crate::infra::process_runner::probe_shell(&shell).as_ref(),
+        crate::infra::process::process_runner::probe_shell(&shell).as_ref(),
     );
     // A skills folder that cannot be read costs the turn its skills, not
     // the turn itself: nothing the user asked for depends on it existing.
@@ -194,25 +194,25 @@ pub fn run_in_folder(
     let rules = project_rules::load(workspace);
     // The prompt variant the turn runs with, where the Agent's own prompt is in use.
     let prompt = (folder.mode == ConversationMode::Agent).then_some(session.agent_prompt);
-    let record = crate::infra::tool_call_log::recorder(prompt);
+    let record = crate::infra::stores::tool_call_log::recorder(prompt);
     let (chat_id, turn_id) = (folder.chat_id.to_string(), folder.turn_id.to_string());
     let log_call = move |mut entry: ToolCallLogEntry| {
         entry.chat_id = chat_id.clone();
         entry.turn_id = turn_id.clone();
         record(&entry);
     };
-    let hooks = crate::infra::hooks::load()
-        .map(|config| Hooks::new(config, Arc::new(crate::infra::hooks::run)))
+    let hooks = crate::infra::process::hooks::load()
+        .map(|config| Hooks::new(config, Arc::new(crate::infra::process::hooks::run)))
         .map_err(|error| TurnSetupError::Hooks {
             error,
-            path: crate::infra::hooks::path().map(|p| p.display().to_string()).unwrap_or_default(),
+            path: crate::infra::process::hooks::path().map(|p| p.display().to_string()).unwrap_or_default(),
         })?;
     let mcp = mcp_for_turn(app.mcp_servers.as_deref(), folder.mode, workspace, folder.cancelled);
-    let worktree_of = crate::infra::git_head::worktree_of(workspace);
+    let worktree_of = crate::infra::git::git_head::worktree_of(workspace);
     // What this chat's first save saw — a review's base once the tree is
     // clean. One column, and a chat without the marker is a fact, not an
     // error: the review then reads the branch against its upstream.
-    let chat_head = crate::infra::chat_store::head_at_start(folder.chat_id).ok().flatten();
+    let chat_head = crate::infra::stores::chat_store::head_at_start(folder.chat_id).ok().flatten();
     // Read each turn, as the chat's is: a search turned on in Settings is
     // there for the next answer.
     let web = match app.embeddings.as_ref() {
@@ -270,7 +270,7 @@ pub fn run_in_folder(
         rules: &rules,
         frozen: Some(&frozen),
         log_call: Arc::new(log_call),
-        count_round: Arc::new(crate::infra::daily_metrics::record_round),
+        count_round: Arc::new(crate::infra::stores::daily_metrics::record_round),
         markers: app.markers.as_deref(),
         journal: app.journal.as_deref(),
         plan: folder.plan,
@@ -301,7 +301,7 @@ pub fn run_in_folder(
     // function, and the run that ends it is the one counted.
     if let Some(prompt) = prompt {
         if !matches!(outcome, Ok(ChatStreamOutcome::PendingApproval(_))) {
-            crate::infra::daily_metrics::record(&[(crate::domain::ui::metrics::Metric::AgentPromptTurns, prompt.as_str(), 1)]);
+            crate::infra::stores::daily_metrics::record(&[(crate::domain::ui::metrics::Metric::AgentPromptTurns, prompt.as_str(), 1)]);
         }
     }
     Ok(outcome?)
@@ -344,7 +344,7 @@ pub fn next_folder_frame(
         (Some(root), Some(servers)) => servers.running(root),
         _ => McpTools::default(),
     };
-    let worktree_of = workspace.and_then(crate::infra::git_head::worktree_of);
+    let worktree_of = workspace.and_then(crate::infra::git::git_head::worktree_of);
     // No place in the snapshot is no place at all, as in the turn's own prompt.
     let folder = frozen.as_ref().map(|frozen| &frozen.folder).filter(|folder| !folder.workspace.is_empty());
     // And then the turn names its own recorded base, so the frame names it too.
@@ -352,13 +352,13 @@ pub fn next_folder_frame(
     // transcript, and a measurement must not pay for that on every tick.
     let live_base = match folder {
         Some(_) => None,
-        None => chat_id.and_then(|id| crate::infra::chat_store::load(id).ok()).and_then(|record| record.worktree_base),
+        None => chat_id.and_then(|id| crate::infra::stores::chat_store::load(id).ok()).and_then(|record| record.worktree_base),
     };
-    let shell = crate::infra::shells::for_commands();
-    let shell_described = crate::domain::chat::command_exec::describe_shell(&shell.program, crate::infra::process_runner::probe_shell(&shell).as_ref());
+    let shell = crate::infra::process::shells::for_commands();
+    let shell_described = crate::domain::chat::command_exec::describe_shell(&shell.program, crate::infra::process::process_runner::probe_shell(&shell).as_ref());
     let today = crate::services::chat::llm_chat::today();
     let features = features::enabled();
-    let settings = crate::infra::settings_store::load().ok();
+    let settings = crate::infra::stores::settings_store::load().ok();
     // The section the chat's prompt names, with the live pool's counts — the
     // turn reads it the same way (`llm_chat::offer::notes`).
     let named = frozen.as_ref().and_then(|frozen| frozen.mcp.as_deref()).unwrap_or_else(|| mcp.notes());
@@ -411,7 +411,7 @@ static FROZEN: Mutex<BTreeMap<String, Frozen>> = Mutex::new(BTreeMap::new());
 /// — taking and stamping one is the turn's own ([`frozen_for`]), so a
 /// measurement never freezes a chat that has not run a turn.
 fn frozen_known(chat_id: &str) -> Option<Frozen> {
-    if let Some(stored) = crate::infra::chat_store::frozen(chat_id).ok().flatten() {
+    if let Some(stored) = crate::infra::stores::chat_store::frozen(chat_id).ok().flatten() {
         return Some(stored);
     }
     FROZEN.lock().unwrap_or_else(PoisonError::into_inner).get(chat_id).cloned()
@@ -426,7 +426,7 @@ fn frozen_known(chat_id: &str) -> Option<Frozen> {
 /// goes on. Writing it only where the map was empty would leave that chat's
 /// column empty for as long as the process lives.
 fn frozen_for(chat_id: &str, now: Frozen) -> Frozen {
-    if let Some(stored) = crate::infra::chat_store::frozen(chat_id).ok().flatten() {
+    if let Some(stored) = crate::infra::stores::chat_store::frozen(chat_id).ok().flatten() {
         return stored;
     }
     let kept = {
@@ -435,11 +435,11 @@ fn frozen_for(chat_id: &str, now: Frozen) -> Frozen {
     };
     // Outside the lock: the stamp opens the store and waits on its writer,
     // and no other chat's turn should wait behind that.
-    let _ = crate::infra::chat_store::set_frozen(chat_id, &kept);
+    let _ = crate::infra::stores::chat_store::set_frozen(chat_id, &kept);
     // The row has it: the bridge has nothing left to hold for this chat, and
     // keeping it would hold every chat's first-turn files for the process's
     // life. No row yet — the stamp is tried again on the next turn.
-    if crate::infra::chat_store::frozen(chat_id).ok().flatten().is_some() {
+    if crate::infra::stores::chat_store::frozen(chat_id).ok().flatten().is_some() {
         FROZEN.lock().unwrap_or_else(PoisonError::into_inner).remove(chat_id);
     }
     kept
@@ -512,7 +512,7 @@ pub fn run_in_chat(
         }
         _ => None,
     };
-    let record = crate::infra::tool_call_log::recorder(None);
+    let record = crate::infra::stores::tool_call_log::recorder(None);
     let (chat_id, turn_id) = (chat.chat_id.clone(), chat.turn_id.clone());
     let log_call = move |mut entry: ToolCallLogEntry| {
         entry.chat_id = chat_id.clone();
@@ -521,7 +521,7 @@ pub fn run_in_chat(
     };
     // Read each turn: a runbook the user just wrote is there for this answer.
     let runbooks = match crate::domain::pages::runbooks::shelf_for_role(chat.role) {
-        Some(shelf) => crate::domain::pages::runbooks::merged(shelf, crate::infra::runbooks_store::own(shelf)),
+        Some(shelf) => crate::domain::pages::runbooks::merged(shelf, crate::infra::stores::runbooks_store::own(shelf)),
         None => Vec::new(),
     };
     let web = web_search::web_for(WebSearchPlace::Chat, &chat.embeddings)?;
@@ -574,7 +574,7 @@ fn mcp_for_turn(
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> McpTools {
     match servers_for(servers, mode) {
-        Some(servers) => servers.for_turn(&crate::infra::mcp_config::load().unwrap_or_default(), workspace, cancelled),
+        Some(servers) => servers.for_turn(&crate::infra::mcp::mcp_config::load().unwrap_or_default(), workspace, cancelled),
         None => McpTools::default(),
     }
 }
@@ -582,7 +582,7 @@ fn mcp_for_turn(
 /// The turn's policy with the workspace's git aliases in it. Read per turn:
 /// an alias added in a terminal a minute ago counts.
 fn with_git_aliases(mut policy: ApprovalPolicy, workspace: &Path) -> ApprovalPolicy {
-    policy.git_aliases = crate::infra::git_aliases::read(workspace);
+    policy.git_aliases = crate::infra::git::git_aliases::read(workspace);
     policy
 }
 
@@ -597,15 +597,15 @@ mod tests {
     #[test]
     fn a_chat_turn_gets_the_board_and_the_databases_only_while_they_are_on() {
         crate::testing::with_app_dir("turn-setup-chat", || {
-            let mut settings = crate::infra::settings_store::load().unwrap();
+            let mut settings = crate::infra::stores::settings_store::load().unwrap();
             settings.llm.providers = vec![crate::domain::ui::settings::ProviderConfig {
                 id: "local".into(),
                 base_url: "https://local.example/v1".into(),
                 model: Some("qwen".into()),
                 ..Default::default()
             }];
-            crate::infra::settings_store::save(&settings).unwrap();
-            crate::infra::llm_credentials_store::save_api_key("local", "sk").unwrap();
+            crate::infra::stores::settings_store::save(&settings).unwrap();
+            crate::infra::llm::llm_credentials_store::save_api_key("local", "sk").unwrap();
 
             struct NoModel;
             impl EmbeddingProvider for NoModel {
@@ -619,7 +619,7 @@ mod tests {
             let events: ChatEventSink = Arc::new(|_| {});
             let no = || false;
             let handed = |on: bool| {
-                crate::infra::settings_store::update(|s| {
+                crate::infra::stores::settings_store::update(|s| {
                     s.features.insert("board".into(), on);
                     s.features.insert("mongodb".into(), on);
                     s.features.insert("kafka".into(), on);
@@ -632,7 +632,7 @@ mod tests {
                     role: ChatRole::Assistant,
                     kube: None,
                     clusters: Arc::new(Clusters::default()),
-                    board: Arc::new(crate::infra::board_store::Board::new(None, Arc::new(|_| {}))),
+                    board: Arc::new(crate::infra::stores::board_store::Board::new(None, Arc::new(|_| {}))),
                     mongo: Some(Arc::new(crate::services::pages::mongo::Servers(Arc::default()))),
                     kafka: Some(Arc::new(crate::services::pages::kafka::Servers::new(Arc::default(), None))),
                     kafka_waits: None,
@@ -666,15 +666,15 @@ mod tests {
     #[test]
     fn a_prototype_chat_turn_gets_its_folder_and_writes_without_a_card() {
         crate::testing::with_app_dir("turn-setup-prototype", || {
-            let mut settings = crate::infra::settings_store::load().unwrap();
+            let mut settings = crate::infra::stores::settings_store::load().unwrap();
             settings.llm.providers = vec![crate::domain::ui::settings::ProviderConfig {
                 id: "local".into(),
                 base_url: "https://local.example/v1".into(),
                 model: Some("qwen".into()),
                 ..Default::default()
             }];
-            crate::infra::settings_store::save(&settings).unwrap();
-            crate::infra::llm_credentials_store::save_api_key("local", "sk").unwrap();
+            crate::infra::stores::settings_store::save(&settings).unwrap();
+            crate::infra::llm::llm_credentials_store::save_api_key("local", "sk").unwrap();
 
             struct NoModel;
             impl EmbeddingProvider for NoModel {
@@ -695,7 +695,7 @@ mod tests {
                     role,
                     kube: None,
                     clusters: Arc::new(Clusters::default()),
-                    board: Arc::new(crate::infra::board_store::Board::new(None, Arc::new(|_| {}))),
+                    board: Arc::new(crate::infra::stores::board_store::Board::new(None, Arc::new(|_| {}))),
                     mongo: None,
                     kafka: None,
                     kafka_waits: None,
@@ -749,10 +749,10 @@ mod tests {
             }
             let events: ChatEventSink = Arc::new(|_| {});
             let no = || false;
-            let guides = crate::infra::runbooks_store::dir(crate::domain::pages::runbooks::Shelf::Prototype).unwrap();
+            let guides = crate::infra::stores::runbooks_store::dir(crate::domain::pages::runbooks::Shelf::Prototype).unwrap();
             std::fs::create_dir_all(&guides).unwrap();
             std::fs::write(guides.join("landing.md"), "# Landing\n\nWhen: our landing page\nDo this.").unwrap();
-            let kube = crate::infra::runbooks_store::dir(crate::domain::pages::runbooks::Shelf::Kubernetes).unwrap();
+            let kube = crate::infra::stores::runbooks_store::dir(crate::domain::pages::runbooks::Shelf::Kubernetes).unwrap();
             std::fs::create_dir_all(&kube).unwrap();
             std::fs::write(kube.join("quota.md"), "Sign: pods are not created\nAsk the platform team.").unwrap();
             let notes = |role: ChatRole| {
@@ -762,7 +762,7 @@ mod tests {
                     role,
                     kube: None,
                     clusters: Arc::new(Clusters::default()),
-                    board: Arc::new(crate::infra::board_store::Board::new(None, Arc::new(|_| {}))),
+                    board: Arc::new(crate::infra::stores::board_store::Board::new(None, Arc::new(|_| {}))),
                     mongo: None,
                     kafka: None,
                     kafka_waits: None,
@@ -820,7 +820,7 @@ mod tests {
             };
             run_in_folder(folder, FolderHandles::default(), |turn| {
                 (turn.log_call)(ToolCallLogEntry {
-                    ts_ms: crate::infra::tool_call_log::now_ms(),
+                    ts_ms: crate::infra::stores::tool_call_log::now_ms(),
                     repo_root: String::new(),
                     chat_id: String::new(),
                     turn_id: String::new(),
@@ -843,7 +843,7 @@ mod tests {
             })
             .unwrap();
 
-            let page = crate::infra::tool_call_log::query(&crate::domain::chat::tool_call_log::ToolCallLogFilter::default()).unwrap();
+            let page = crate::infra::stores::tool_call_log::query(&crate::domain::chat::tool_call_log::ToolCallLogFilter::default()).unwrap();
             assert_eq!(page.total, 1);
             assert_eq!(page.rows[0].entry.chat_id, "c9");
             assert_eq!(page.rows[0].entry.turn_id, "c9/turn-3");
@@ -909,7 +909,7 @@ mod tests {
                 role: ChatRole::Assistant,
                 kube: None,
                 clusters: Arc::new(Clusters::default()),
-                board: Arc::new(crate::infra::board_store::Board::new(None, Arc::new(|_| {}))),
+                board: Arc::new(crate::infra::stores::board_store::Board::new(None, Arc::new(|_| {}))),
                 mongo: None,
                 kafka: None,
                 kafka_waits: None,
@@ -931,12 +931,12 @@ mod tests {
 
             // Neither chat is saved yet: the folder comes from the setup,
             // the folder's own path and Chat mode's none.
-            let folders = crate::infra::daily_metrics::read(&[crate::domain::ui::metrics::Metric::FolderTokens]).unwrap();
+            let folders = crate::infra::stores::daily_metrics::read(&[crate::domain::ui::metrics::Metric::FolderTokens]).unwrap();
             let counted: Vec<_> = folders.iter().map(|r| (r.key.as_str(), r.value)).collect();
             assert_eq!(counted, [("", 24), (dir.display().to_string().as_str(), 12)]);
 
             // An Analyst turn's prompt is not the Agent's: no variant counted.
-            let turns = crate::infra::daily_metrics::read(&[crate::domain::ui::metrics::Metric::AgentPromptTurns]).unwrap();
+            let turns = crate::infra::stores::daily_metrics::read(&[crate::domain::ui::metrics::Metric::AgentPromptTurns]).unwrap();
             assert_eq!(turns, []);
         });
     }
@@ -948,9 +948,9 @@ mod tests {
     fn an_agent_turn_is_counted_under_its_prompt_variant() {
         crate::testing::with_app_dir("turn-setup-prompt-turns", || {
             crate::testing::spending_provider("ok", 10, 2);
-            let mut settings = crate::infra::settings_store::load().unwrap();
+            let mut settings = crate::infra::stores::settings_store::load().unwrap();
             settings.llm.agent_prompt = crate::domain::ui::settings::AgentPrompt::Variant2;
-            crate::infra::settings_store::save(&settings).unwrap();
+            crate::infra::stores::settings_store::save(&settings).unwrap();
             let events: ChatEventSink = Arc::new(|_| {});
             let (no, none, zero, keep) = (|| false, Vec::new, || 0, || {});
             let dir = temp_dir("turn-setup-prompt-turns-root");
@@ -981,7 +981,7 @@ mod tests {
                 }))
             };
             let turns = || {
-                let rows = crate::infra::daily_metrics::read(&[crate::domain::ui::metrics::Metric::AgentPromptTurns]).unwrap();
+                let rows = crate::infra::stores::daily_metrics::read(&[crate::domain::ui::metrics::Metric::AgentPromptTurns]).unwrap();
                 rows.iter().map(|r| (r.key.clone(), r.value)).collect::<Vec<_>>()
             };
 
@@ -1018,15 +1018,15 @@ mod tests {
     #[test]
     fn a_turn_learns_the_head_its_chat_started_at() {
         crate::testing::with_app_dir("turn-setup-chat-head", || {
-            let mut settings = crate::infra::settings_store::load().unwrap();
+            let mut settings = crate::infra::stores::settings_store::load().unwrap();
             settings.llm.providers = vec![crate::domain::ui::settings::ProviderConfig {
                 id: "local".into(),
                 base_url: "https://local.example/v1".into(),
                 model: Some("qwen".into()),
                 ..Default::default()
             }];
-            crate::infra::settings_store::save(&settings).unwrap();
-            crate::infra::llm_credentials_store::save_api_key("local", "sk").unwrap();
+            crate::infra::stores::settings_store::save(&settings).unwrap();
+            crate::infra::llm::llm_credentials_store::save_api_key("local", "sk").unwrap();
 
             let dir = temp_dir("turn-setup-chat-head-repo");
             let repo = git2::Repository::init(&dir).unwrap();
@@ -1041,7 +1041,7 @@ mod tests {
             let root = dir.display().to_string();
             let blocks = serde_json::json!([]);
             for (chat, workspace) in [("marked", root.as_str()), ("unmarked", "/no/repo/here")] {
-                crate::infra::chat_store::save(
+                crate::infra::stores::chat_store::save(
                     chat,
                     workspace,
                     &[crate::domain::llm::llm::LlmMessage::user("hi")],
@@ -1095,31 +1095,31 @@ mod tests {
     #[test]
     fn a_folder_turn_carries_what_the_folder_and_settings_say() {
         crate::testing::with_app_dir("turn-setup-folder", || {
-            let mut settings = crate::infra::settings_store::load().unwrap();
+            let mut settings = crate::infra::stores::settings_store::load().unwrap();
             settings.llm.providers = vec![crate::domain::ui::settings::ProviderConfig {
                 id: "local".into(),
                 base_url: "https://local.example/v1".into(),
                 model: Some("qwen".into()),
                 ..Default::default()
             }];
-            crate::infra::settings_store::save(&settings).unwrap();
-            crate::infra::llm_credentials_store::save_api_key("local", "sk").unwrap();
+            crate::infra::stores::settings_store::save(&settings).unwrap();
+            crate::infra::llm::llm_credentials_store::save_api_key("local", "sk").unwrap();
             let dir = temp_dir("turn-setup-folder-root");
             git2::Repository::init(&dir).unwrap().config().unwrap().set_str("alias.pf", "push --force").unwrap();
             // A catalog with something in it: an empty one would let a snapshot
             // that drops the skills pass for the right one. The user's own
             // folder, which is read by default.
-            crate::infra::skills_store::test_support::write_skill("release", "Ship a version.", "");
+            crate::infra::stores::skills_store::test_support::write_skill("release", "Ship a version.", "");
 
             let events: ChatEventSink = Arc::new(|_| {});
             let (no, none, zero, keep) = (|| false, Vec::new, || 0, || {});
             let turn = |on: bool| {
-                let mut settings = crate::infra::settings_store::load().unwrap();
+                let mut settings = crate::infra::stores::settings_store::load().unwrap();
                 settings.features.insert("board".into(), on);
                 settings.features.insert("mongodb".into(), on);
                 settings.features.insert("http-client".into(), on);
                 settings.features.insert("pull-requests".into(), on);
-                crate::infra::settings_store::save(&settings).unwrap();
+                crate::infra::stores::settings_store::save(&settings).unwrap();
                 let folder = FolderTurn {
                     chat_id: "c1",
                     turn_id: "t1",
@@ -1135,7 +1135,7 @@ mod tests {
                     parallel: &Vec::<String>::new,
                     worktree_base: Some("main"),
                 };
-                let board: Arc<dyn TaskBoard> = Arc::new(crate::infra::board_store::Board::new(None, Arc::new(|_| {})));
+                let board: Arc<dyn TaskBoard> = Arc::new(crate::infra::stores::board_store::Board::new(None, Arc::new(|_| {})));
                 let mut seen = None;
                 let http: Arc<dyn crate::domain::pages::http_client::HttpStands> = Arc::new(crate::services::pages::http_client::Stands { changed: Arc::new(|_| {}), chat: "c1".into() });
                 struct NoPullRequests;
@@ -1177,7 +1177,7 @@ mod tests {
             assert_eq!(turn(false).unwrap(), (false, false, false, false), "the board, MongoDB, HTTP and pull requests are off until their features are");
             assert_eq!(turn(true).unwrap(), (true, true, true, true));
 
-            std::fs::write(crate::infra::hooks::path().unwrap(), "{ not json").unwrap();
+            std::fs::write(crate::infra::process::hooks::path().unwrap(), "{ not json").unwrap();
             let refused = turn(true).expect_err("hooks that do not parse").to_string();
             assert!(refused.contains("fix or remove"), "{refused}");
         });
@@ -1186,7 +1186,7 @@ mod tests {
     #[test]
     fn only_a_mode_with_their_tools_starts_mcp_servers() {
         crate::testing::with_app_dir("cmd-mcp-mode", || {
-            crate::infra::mcp_config::save_text(r#"{"mcpServers":{"a":{"command":"x"}}}"#).unwrap();
+            crate::infra::mcp::mcp_config::save_text(r#"{"mcpServers":{"a":{"command":"x"}}}"#).unwrap();
             let root = temp_dir("cmd-mcp-mode-root");
             let starts = |mode| {
                 let starts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -1247,12 +1247,12 @@ mod tests {
             use crate::domain::agents::project_rules::RuleFile;
             let read = |text: &str| Frozen { rules: vec![RuleFile::new("AGENTS.md", text)], ..Frozen::default() };
             assert_eq!(frozen_for("frozen-unsaved-chat", read("first")), read("first"));
-            assert_eq!(crate::infra::chat_store::frozen("frozen-unsaved-chat").unwrap(), None, "no row to write to");
+            assert_eq!(crate::infra::stores::chat_store::frozen("frozen-unsaved-chat").unwrap(), None, "no row to write to");
             assert_eq!(frozen_for("frozen-unsaved-chat", read("edited")), read("first"), "the map bridges the turns");
 
             save_chat("frozen-unsaved-chat", "/repo");
             assert_eq!(frozen_for("frozen-unsaved-chat", read("edited")), read("first"), "the turn after the save keeps the first");
-            assert_eq!(crate::infra::chat_store::frozen("frozen-unsaved-chat").unwrap(), Some(read("first")), "and stamps it into the row");
+            assert_eq!(crate::infra::stores::chat_store::frozen("frozen-unsaved-chat").unwrap(), Some(read("first")), "and stamps it into the row");
             forget_frozen();
             assert_eq!(frozen_for("frozen-unsaved-chat", read("later")), read("first"), "a restart reads the row");
         });
@@ -1269,12 +1269,12 @@ mod tests {
             std::fs::write(now.join("AGENTS.md"), "rules of the new folder").unwrap();
             save_chat("frozen-meter-chat", &now.display().to_string());
             let parallel = crate::domain::agents::prompt::parallel_block(&["a neighbour".to_string()], ConversationMode::Agent);
-            crate::infra::skills_store::test_support::write_skill("live-skill", "Of the folder now.", "");
+            crate::infra::stores::skills_store::test_support::write_skill("live-skill", "Of the folder now.", "");
             let catalog = |name: &str| crate::domain::agents::skills::Skill {
                 meta: crate::domain::agents::skills::SkillMeta { name: name.to_string(), description: "Of the first folder.".to_string() },
                 dir: std::path::PathBuf::from("/skills").join(name),
             };
-            crate::infra::chat_store::set_frozen(
+            crate::infra::stores::chat_store::set_frozen(
                 "frozen-meter-chat",
                 &Frozen {
                     folder: FrozenFolder {
@@ -1321,7 +1321,7 @@ mod tests {
                 measured.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains(&format!("- Open folder: {}", began.display())))),
                 "the place the first turn read"
             );
-            assert_eq!(crate::infra::chat_store::frozen("frozen-bridge-chat").unwrap(), None, "a measurement stamps nothing");
+            assert_eq!(crate::infra::stores::chat_store::frozen("frozen-bridge-chat").unwrap(), None, "a measurement stamps nothing");
         });
     }
 
@@ -1336,7 +1336,7 @@ mod tests {
                 folder: FrozenFolder { worktree_of: Some("/old".to_string()), worktree_base: Some("x".to_string()), ..FrozenFolder::default() },
                 ..Frozen::default()
             };
-            crate::infra::chat_store::set_frozen("frozen-no-place-chat", &no_place).unwrap();
+            crate::infra::stores::chat_store::set_frozen("frozen-no-place-chat", &no_place).unwrap();
 
             let (_, measured, _) = next_folder_frame(Some("frozen-no-place-chat"), Some(&now), ConversationMode::Agent, None, &[], None);
             assert!(
@@ -1362,7 +1362,7 @@ mod tests {
             };
             let offers = |id: &str, workspace: &std::path::Path, frozen: Vec<crate::domain::agents::skills::Skill>| {
                 save_chat(id, &workspace.display().to_string());
-                crate::infra::chat_store::set_frozen(id, &Frozen { skills: frozen, ..Frozen::default() }).unwrap();
+                crate::infra::stores::chat_store::set_frozen(id, &Frozen { skills: frozen, ..Frozen::default() }).unwrap();
                 let (_, measured, tools) = next_folder_frame(Some(id), Some(workspace), ConversationMode::Agent, None, &[], None);
                 (tools.iter().any(|t| t.name == "skill"), measured.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains("frozen-skill"))))
             };
@@ -1374,7 +1374,7 @@ mod tests {
             assert!(listed, "the prompt still lists the snapshot's catalog");
 
             // And the other way: the folder has one the snapshot never saw.
-            crate::infra::skills_store::test_support::write_skill("live-skill", "Of the folder now.", "");
+            crate::infra::stores::skills_store::test_support::write_skill("live-skill", "Of the folder now.", "");
             let with = temp_dir("frozen-skill-tool-with");
             let (offered, _) = offers("frozen-skill-tool-appeared", &with, Vec::new());
             assert!(offered, "the folder's own skill is the turn's to load");
@@ -1393,17 +1393,17 @@ mod tests {
             config.set_str("user.name", "Test").unwrap();
             config.set_str("user.email", "test@example.com").unwrap();
             std::fs::write(root.join("a.rs"), "one\n").unwrap();
-            crate::infra::git_changes::stage(&root, &["a.rs".into()]).unwrap();
-            crate::infra::git_changes::commit(&root, "first").unwrap();
-            let base = crate::infra::git_head::current_branch(&root).unwrap();
-            let moved = crate::infra::git_branches::add_agent_worktree(&root, &base, "frozen-no-place-base-chat", &temp_dir("frozen-no-place-base-home")).unwrap();
+            crate::infra::git::git_changes::stage(&root, &["a.rs".into()]).unwrap();
+            crate::infra::git::git_changes::commit(&root, "first").unwrap();
+            let base = crate::infra::git::git_head::current_branch(&root).unwrap();
+            let moved = crate::infra::git::git_branches::add_agent_worktree(&root, &base, "frozen-no-place-base-chat", &temp_dir("frozen-no-place-base-home")).unwrap();
             let moved = crate::infra::paths::canonicalize_plain(&moved).unwrap();
 
             let id = "frozen-no-place-base-chat";
             save_chat(id, &moved.display().to_string());
-            crate::infra::chat_store::relocate(id, &moved.display().to_string(), "release").unwrap();
+            crate::infra::stores::chat_store::relocate(id, &moved.display().to_string(), "release").unwrap();
             // A snapshot with no place in it, as a row from before the field.
-            crate::infra::chat_store::set_frozen(id, &Frozen::default()).unwrap();
+            crate::infra::stores::chat_store::set_frozen(id, &Frozen::default()).unwrap();
 
             let (_, measured, _) = next_folder_frame(Some(id), Some(&moved), ConversationMode::Agent, None, &[], None);
             assert!(
@@ -1446,7 +1446,7 @@ mod tests {
                 deferred: 0,
                 search_only: 0,
             };
-            crate::infra::chat_store::set_frozen(
+            crate::infra::stores::chat_store::set_frozen(
                 "frozen-mcp-chat",
                 &Frozen { mcp: Some(vec![note.clone()]), ..Frozen::default() },
             )
@@ -1470,7 +1470,7 @@ mod tests {
 
     /// One saved row, so a stamp has somewhere to go.
     fn save_chat(id: &str, workspace: &str) {
-        crate::infra::chat_store::save(
+        crate::infra::stores::chat_store::save(
             id,
             workspace,
             &[crate::domain::llm::llm::LlmMessage::user("hi")],

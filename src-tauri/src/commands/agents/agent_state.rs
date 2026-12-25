@@ -223,7 +223,7 @@ impl AgentState {
     /// turn does not depend on the window having asked. Settings that cannot
     /// be read leave the default, which still asks before it writes.
     pub fn restored() -> Self {
-        let mode = crate::infra::settings_store::load().map(|s| s.conversation_mode).unwrap_or_default();
+        let mode = crate::infra::stores::settings_store::load().map(|s| s.conversation_mode).unwrap_or_default();
         Self { mode: Mutex::new(mode), ..Self::default() }
     }
 
@@ -279,7 +279,7 @@ impl AgentState {
             .map(|(id, _)| id.clone())
             .collect();
         drop(sessions);
-        running.into_iter().map(|id| crate::infra::chat_store::title(&id).ok().flatten().unwrap_or(id)).collect()
+        running.into_iter().map(|id| crate::infra::stores::chat_store::title(&id).ok().flatten().unwrap_or(id)).collect()
     }
 
     /// A chat is moved only when no turn of its own holds it — running, or
@@ -484,7 +484,7 @@ impl AgentState {
     /// backend made active while the message was on its way. A folder closed
     /// meanwhile is refused, like any folder from the window (invariant 1).
     pub(crate) fn chat_workspace_in(&self, chat_id: &str, typed_in: Option<&str>) -> Result<(PathBuf, Option<String>), UiError> {
-        let record = match crate::infra::chat_store::load(chat_id) {
+        let record = match crate::infra::stores::chat_store::load(chat_id) {
             Ok(record) => Some(record),
             Err(crate::domain::chat::chat_record::ChatError::NotFound(_)) => None,
             Err(e) => return Err(e.into()),
@@ -528,7 +528,7 @@ impl AgentState {
     /// Prompt measuring also works before any folder is open, as it did for
     /// an unsaved chat; a saved chat still reads only its own checkout.
     pub(crate) fn chat_prompt_workspace(&self, chat_id: &str) -> Result<Option<PathBuf>, UiError> {
-        match crate::infra::chat_store::load(chat_id) {
+        match crate::infra::stores::chat_store::load(chat_id) {
             Ok(_) => self.chat_workspace(chat_id).map(|(root, _)| Some(root)),
             Err(crate::domain::chat::chat_record::ChatError::NotFound(_)) => Ok(self.unsaved_home(chat_id).or_else(|| self.workspace().ok())),
             Err(e) => Err(e.into()),

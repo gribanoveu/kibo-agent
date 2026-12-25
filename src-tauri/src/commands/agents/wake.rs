@@ -28,13 +28,13 @@ use crate::domain::llm::llm::LlmMessage;
 use crate::domain::chat::turn::{ChatEventPayload, ChatStreamOutcome, ChatTurnEvent, TurnBusy};
 use crate::domain::ui::ui_error::UiError;
 use crate::domain::agents::wake::{Notice, Subject, WakeError, WakePort};
-use crate::infra::chat_store;
+use crate::infra::stores::chat_store;
 use crate::services::chat::chat_recovery;
 
 /// The id a woken turn of `chat` runs under. The chat is read back from it
 /// when a window asks for a turn that is no longer on offer.
 fn turn_id(chat: &str) -> String {
-    format!("{chat}/wake-{}", crate::infra::tool_call_log::now_ms())
+    format!("{chat}/wake-{}", crate::infra::stores::tool_call_log::now_ms())
 }
 
 /// The chat a woken turn's id belongs to.
@@ -465,7 +465,7 @@ mod tests {
             // A provider that holds its answer until the test opens the gate.
             let (arrived_tx, arrived) = std::sync::mpsc::channel::<()>();
             let gate = Arc::new((Mutex::new(false), Condvar::new()));
-            let port = crate::infra::llm_providers::gated_server(crate::testing::spending_reply("hello", 10, 2), Arc::clone(&gate), arrived_tx);
+            let port = crate::infra::llm::llm_providers::gated_server(crate::testing::spending_reply("hello", 10, 2), Arc::clone(&gate), arrived_tx);
             crate::testing::spending_provider_on(port);
             let state = state(&root);
             let app = tauri::test::mock_app();
@@ -527,7 +527,7 @@ mod tests {
             let root = crate::infra::paths::canonicalize_plain(&temp_dir("wake-mode-ws")).unwrap();
             let (arrived_tx, arrived) = std::sync::mpsc::channel::<()>();
             let gate = Arc::new((Mutex::new(false), Condvar::new()));
-            let port = crate::infra::llm_providers::gated_server(crate::testing::spending_reply("hello", 10, 2), Arc::clone(&gate), arrived_tx);
+            let port = crate::infra::llm::llm_providers::gated_server(crate::testing::spending_reply("hello", 10, 2), Arc::clone(&gate), arrived_tx);
             crate::testing::spending_provider_on(port);
             let state = state(&root);
             state.approval.lock().unwrap().skip_all = true;
@@ -581,7 +581,7 @@ mod tests {
     fn the_record_of_a_processs_wake_holds_the_notice_and_its_card() {
         with_app_dir("wake-process-record", || {
             let root = crate::infra::paths::canonicalize_plain(&temp_dir("wake-process-record-ws")).unwrap();
-            let port = crate::infra::llm_providers::stub_server(crate::testing::spending_reply("it built", 10, 2));
+            let port = crate::infra::llm::llm_providers::stub_server(crate::testing::spending_reply("it built", 10, 2));
             crate::testing::spending_provider_on(port);
             let state = state(&root);
             let app = tauri::test::mock_app();
@@ -612,7 +612,7 @@ mod tests {
     fn the_record_of_a_moves_wake_says_the_chat_moved() {
         with_app_dir("wake-move-record", || {
             let root = crate::infra::paths::canonicalize_plain(&temp_dir("wake-move-record-ws")).unwrap();
-            let port = crate::infra::llm_providers::stub_server(crate::testing::spending_reply("going on", 10, 2));
+            let port = crate::infra::llm::llm_providers::stub_server(crate::testing::spending_reply("going on", 10, 2));
             crate::testing::spending_provider_on(port);
             let state = state(&root);
             let app = tauri::test::mock_app();
@@ -675,7 +675,7 @@ mod tests {
     fn a_wake_refused_by_the_parallel_limit_waits_for_a_slot() {
         with_app_dir("wake-limit", || {
             let root = crate::infra::paths::canonicalize_plain(&temp_dir("wake-limit-ws")).unwrap();
-            crate::infra::settings_store::save(&crate::domain::ui::settings::AppSettings {
+            crate::infra::stores::settings_store::save(&crate::domain::ui::settings::AppSettings {
                 llm: crate::domain::ui::settings::LlmSettings {
                     turn_limits: crate::domain::ui::settings::TurnLimits { parallel: 1, ..Default::default() },
                     ..Default::default()
@@ -831,7 +831,7 @@ mod tests {
             let root = crate::infra::paths::canonicalize_plain(&temp_dir("wake-adopt-ws")).unwrap();
             let (arrived_tx, arrived) = std::sync::mpsc::channel::<()>();
             let gate = Arc::new((Mutex::new(false), Condvar::new()));
-            let port = crate::infra::llm_providers::gated_server(crate::testing::spending_reply("hello", 10, 2), Arc::clone(&gate), arrived_tx);
+            let port = crate::infra::llm::llm_providers::gated_server(crate::testing::spending_reply("hello", 10, 2), Arc::clone(&gate), arrived_tx);
             crate::testing::spending_provider_on(port);
             let state = state(&root);
             let app = tauri::test::mock_app();
@@ -1067,16 +1067,16 @@ mod tests {
             let model = std::env::var("AGENT_BENCH_MODEL").expect("AGENT_BENCH_MODEL is not set");
             let base_url = std::env::var("AGENT_BENCH_BASE_URL").unwrap_or_else(|_| "https://api.deepseek.com".to_string());
             let token = format!("sk-{:016x}", rand::random::<u64>());
-            let port = crate::infra::llm_providers::forwarding_server(&base_url, &key, &token);
-            let mut settings = crate::infra::settings_store::load().expect("settings");
+            let port = crate::infra::llm::llm_providers::forwarding_server(&base_url, &key, &token);
+            let mut settings = crate::infra::stores::settings_store::load().expect("settings");
             settings.llm.providers = vec![crate::domain::ui::settings::ProviderConfig {
                 id: "local".into(),
                 base_url: format!("http://127.0.0.1:{port}/v1"),
                 model: Some(model),
                 ..Default::default()
             }];
-            crate::infra::settings_store::save(&settings).expect("saves");
-            crate::infra::llm_credentials_store::save_api_key("local", &token).expect("key");
+            crate::infra::stores::settings_store::save(&settings).expect("saves");
+            crate::infra::llm::llm_credentials_store::save_api_key("local", &token).expect("key");
 
             let state = state(&root);
             let app = tauri::test::mock_app();
@@ -1183,7 +1183,7 @@ mod tests {
             let last = said.last().copied().unwrap_or_default();
             assert!(last.contains("ports.rs") && last.contains("7421"), "the woken agent went on with the helper's answer: {last}");
             // The question was asked once: the woken agent did not start the helper again.
-            let page = crate::infra::tool_call_log::query(&crate::domain::chat::tool_call_log::ToolCallLogFilter {
+            let page = crate::infra::stores::tool_call_log::query(&crate::domain::chat::tool_call_log::ToolCallLogFilter {
                 tool: Some("explore".into()),
                 limit: Some(100),
                 ..Default::default()
@@ -1217,16 +1217,16 @@ mod tests {
             let model = std::env::var("AGENT_BENCH_MODEL").expect("AGENT_BENCH_MODEL is not set");
             let base_url = std::env::var("AGENT_BENCH_BASE_URL").unwrap_or_else(|_| "https://api.deepseek.com".to_string());
             let token = format!("sk-{:016x}", rand::random::<u64>());
-            let port = crate::infra::llm_providers::forwarding_server(&base_url, &key, &token);
-            let mut settings = crate::infra::settings_store::load().expect("settings");
+            let port = crate::infra::llm::llm_providers::forwarding_server(&base_url, &key, &token);
+            let mut settings = crate::infra::stores::settings_store::load().expect("settings");
             settings.llm.providers = vec![crate::domain::ui::settings::ProviderConfig {
                 id: "local".into(),
                 base_url: format!("http://127.0.0.1:{port}/v1"),
                 model: Some(model),
                 ..Default::default()
             }];
-            crate::infra::settings_store::save(&settings).expect("saves");
-            crate::infra::llm_credentials_store::save_api_key("local", &token).expect("key");
+            crate::infra::stores::settings_store::save(&settings).expect("saves");
+            crate::infra::llm::llm_credentials_store::save_api_key("local", &token).expect("key");
 
             let state = state(&root);
             // The composer's Auto chip: a turn that runs unattended asks no
@@ -1242,7 +1242,7 @@ mod tests {
             app.manage(Arc::clone(&wake));
             // The processes, whose ends wake the chat that started them — the
             // app's own sink, wired as `lib.rs` wires it.
-            app.manage(Arc::new(crate::infra::background::Processes::new(crate::commands::window::processes::process_event_sink(
+            app.manage(Arc::new(crate::infra::process::background::Processes::new(crate::commands::window::processes::process_event_sink(
                 app.handle(),
                 Arc::clone(&wake),
             ))));
@@ -1331,7 +1331,7 @@ mod tests {
             println!("--- what the woken agent said:\n{}", said[at + 1]);
 
             // One process, started once: the woken turn did not start it again.
-            let page = crate::infra::tool_call_log::query(&crate::domain::chat::tool_call_log::ToolCallLogFilter {
+            let page = crate::infra::stores::tool_call_log::query(&crate::domain::chat::tool_call_log::ToolCallLogFilter {
                 tool: Some("runCommand".into()),
                 limit: Some(100),
                 ..Default::default()
@@ -1370,30 +1370,30 @@ mod tests {
             }
             let app_py = "def total(rows):\n    return sum(rows)\n";
             std::fs::write(root.join("app.py"), app_py).unwrap();
-            crate::infra::git_changes::stage(&root, &["app.py".into()]).unwrap();
-            crate::infra::git_changes::commit(&root, "total").unwrap();
+            crate::infra::git::git_changes::stage(&root, &["app.py".into()]).unwrap();
+            crate::infra::git::git_changes::commit(&root, "total").unwrap();
             let repo = git2::Repository::open(&root).unwrap();
             let tip = repo.head().unwrap().peel_to_commit().unwrap();
             repo.branch("main", &tip, false).unwrap();
             std::fs::write(root.join("notes.md"), "# Notes\n\nWork in progress on this branch.\n").unwrap();
-            crate::infra::git_changes::stage(&root, &["notes.md".into()]).unwrap();
-            crate::infra::git_changes::commit(&root, "notes").unwrap();
-            assert_eq!(crate::infra::git_head::current_branch(&root).as_deref(), Some("work"));
+            crate::infra::git::git_changes::stage(&root, &["notes.md".into()]).unwrap();
+            crate::infra::git::git_changes::commit(&root, "notes").unwrap();
+            assert_eq!(crate::infra::git::git_head::current_branch(&root).as_deref(), Some("work"));
 
             let key = std::env::var("AGENT_BENCH_API_KEY").expect("AGENT_BENCH_API_KEY is not set — see the top of agent_bench.rs");
             let model = std::env::var("AGENT_BENCH_MODEL").expect("AGENT_BENCH_MODEL is not set");
             let base_url = std::env::var("AGENT_BENCH_BASE_URL").unwrap_or_else(|_| "https://api.deepseek.com".to_string());
             let token = format!("sk-{:016x}", rand::random::<u64>());
-            let port = crate::infra::llm_providers::forwarding_server(&base_url, &key, &token);
-            let mut settings = crate::infra::settings_store::load().expect("settings");
+            let port = crate::infra::llm::llm_providers::forwarding_server(&base_url, &key, &token);
+            let mut settings = crate::infra::stores::settings_store::load().expect("settings");
             settings.llm.providers = vec![crate::domain::ui::settings::ProviderConfig {
                 id: "local".into(),
                 base_url: format!("http://127.0.0.1:{port}/v1"),
                 model: Some(model),
                 ..Default::default()
             }];
-            crate::infra::settings_store::save(&settings).expect("saves");
-            crate::infra::llm_credentials_store::save_api_key("local", &token).expect("key");
+            crate::infra::stores::settings_store::save(&settings).expect("saves");
+            crate::infra::llm::llm_credentials_store::save_api_key("local", &token).expect("key");
 
             let state = state(&root);
             let app = tauri::test::mock_app();
@@ -1452,7 +1452,7 @@ mod tests {
                 app_py,
                 "nothing was edited in this checkout: the move waits for the press"
             );
-            assert_eq!(crate::infra::git_head::current_branch(&root).as_deref(), Some("work"));
+            assert_eq!(crate::infra::git::git_head::current_branch(&root).as_deref(), Some("work"));
         });
     }
 }

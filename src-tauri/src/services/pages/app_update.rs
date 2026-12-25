@@ -11,7 +11,7 @@ use crate::domain::ui::updates::{AvailableUpdate, UpdateError, UpdateEventSink, 
 
 /// How often the progress reaches the window: a chunk is a few kilobytes, and
 /// the strip asks for a tenth of a second at most — as the background
-/// processes' `watch` does (`infra/background.rs`).
+/// processes' `watch` does (`infra/process/background.rs`).
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
 
 pub struct AppUpdate {

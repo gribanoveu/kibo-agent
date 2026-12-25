@@ -15,8 +15,10 @@ use tauri::{AppHandle, Emitter, Runtime, State};
 use crate::commands::agents::agent_state::AgentState;
 use crate::domain::workspace::git_branches::{BranchRef, CheckoutOutcome, WorktreeState};
 use crate::domain::workspace::git_changes::{ChangeTotals, FileSide, FileView, GitChangesError, GitHistory, WorkingChanges};
-use crate::infra::file_watcher::FileWatcher;
-use crate::infra::{chat_store, git_branches, git_changes};
+use crate::infra::git::file_watcher::FileWatcher;
+use crate::infra::stores::chat_store;
+use crate::infra::git::git_branches;
+use crate::infra::git::git_changes;
 use crate::services::workspace::commit_message;
 use crate::services::chat::llm_session;
 use crate::domain::ui::ui_error::UiError;
@@ -191,7 +193,7 @@ fn removable(path: &str, open: &[PathBuf], recent: &[String]) -> Result<PathBuf,
 }
 
 fn removable_now(path: &str, state: &AgentState) -> Result<PathBuf, UiError> {
-    removable(path, &state.open_folders(), &crate::infra::recent_workspaces::load())
+    removable(path, &state.open_folders(), &crate::infra::stores::recent_workspaces::load())
 }
 
 #[tauri::command]
@@ -296,7 +298,7 @@ mod tests {
             save("in-worktree", &shown(&path));
             save("in-main", &shown(&main));
             use crate::domain::pages::http_draft::ScriptDraft;
-            use crate::infra::http_collections::{drafts, save_draft};
+            use crate::infra::http::http_collections::{drafts, save_draft};
             save_draft(ScriptDraft::of_chat("in-worktree")).unwrap();
             save_draft(ScriptDraft::of_chat("in-main")).unwrap();
 

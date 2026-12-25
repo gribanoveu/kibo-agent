@@ -38,7 +38,7 @@ pub const FTS_PREFIX_MIN_CHARS: usize = 4;
 /// ...cut to at most this many. `unicode61` case-folds Cyrillic but does not
 /// stem it, so `уведомления` has to meet `уведомление` at a shared prefix.
 /// The schema's `prefix = '4 5 6'` builds an index for exactly the lengths
-/// these two produce, and a test in `infra::index_store` keeps them in step.
+/// these two produce, and a test in `infra::stores::index_store` keeps them in step.
 pub const FTS_STEM_PREFIX_CHARS: usize = 6;
 
 /// The query as an FTS5 `MATCH` expression, or `None` when no word in it is
@@ -180,7 +180,7 @@ pub fn english_stem(token: &str) -> String {
 }
 
 /// Whether a directory or file name in `relative_path` is, or contains, the
-/// token — `workspace_scanner` finds `src-tauri/src/infra/workspace_scanner.rs`.
+/// token — `workspace_scanner` finds `src-tauri/src/infra/git/workspace_scanner.rs`.
 pub fn path_segment_matches(relative_path: &str, token: &str) -> bool {
     let token_lower = token.to_ascii_lowercase();
     let stem = english_stem(token);
@@ -497,8 +497,8 @@ mod tests {
 
     #[test]
     fn a_path_matches_by_directory_file_name_or_stem() {
-        assert!(path_segment_matches("src-tauri/src/infra/workspace_scanner.rs", "workspace_scanner"));
-        assert!(path_segment_matches("src-tauri/src/infra/workspace_scanner.rs", "infra"));
+        assert!(path_segment_matches("src-tauri/src/infra/git/workspace_scanner.rs", "workspace_scanner"));
+        assert!(path_segment_matches("src-tauri/src/infra/git/workspace_scanner.rs", "infra"));
         assert!(path_segment_matches("src/main/java/CollectNotificationService.java", "notifications"));
         assert!(!path_segment_matches("src/foo/Bar.java", "xyz"));
         assert!(!path_segment_matches("src/lib/chat.ts", "at"), "a short token is not a substring search");

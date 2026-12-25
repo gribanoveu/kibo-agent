@@ -14,7 +14,7 @@ use regex::RegexBuilder;
 
 use crate::domain::workspace::search_query::PathFilter;
 use crate::domain::chat::tools::{GrepArgs, GrepMatch, ToolError, ToolResult, ToolScope};
-use crate::infra::workspace_scanner;
+use crate::infra::git::workspace_scanner;
 
 use super::super::resolve::{relative_to_root, resolve_existing};
 

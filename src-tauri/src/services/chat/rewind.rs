@@ -5,7 +5,7 @@ use std::fs;
 
 use crate::domain::chat::rewind::{self, FileChange, FileRewind, FileState, Skip};
 use crate::domain::chat::tools::ToolScope;
-use crate::infra::file_history;
+use crate::infra::stores::file_history;
 use crate::services::agents::ai_tools::resolve::resolve_writable;
 
 /// What a rewind of `changes` would do, file by file, touching nothing.

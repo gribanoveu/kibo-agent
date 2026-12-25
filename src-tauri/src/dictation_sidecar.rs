@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 pub use crate::domain::chat::dictation::SIDECAR_FLAG as FLAG;
 use crate::domain::chat::dictation::{spoken, DictationError, DictationLine, Frame, PartialPasses, PhraseDetector, PhraseRecognizer};
 use crate::domain::pages::recording::RATE;
-use crate::infra::speech;
+use crate::infra::speech::speech;
 
 /// VAD says a phrase has begun a little after it has: this much sound before.
 const LOOKBACK: usize = RATE as usize / 2;

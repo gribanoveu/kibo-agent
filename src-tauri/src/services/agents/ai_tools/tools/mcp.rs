@@ -4,7 +4,7 @@
 use crate::domain::chat::command_exec::{truncate_output, MAX_OUTPUT_CHARS};
 use crate::domain::agents::mcp::McpError;
 use crate::domain::chat::tools::{McpCallArgs, ToolDeps, ToolError, ToolResult};
-use crate::infra::command_output_store;
+use crate::infra::stores::command_output_store;
 
 /// Past this, a result keeps its beginning and its end and loses the middle,
 /// as a command's output does: one answer the size of a table dump would

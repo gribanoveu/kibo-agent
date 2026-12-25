@@ -36,7 +36,7 @@ use crate::services::chat::context_compaction;
 use crate::services::agents::mcp_questions::McpQuestions;
 use crate::services::agents::mcp_servers::McpServers;
 use crate::domain::agents::mcp::McpAnswer;
-use crate::infra::background::Processes;
+use crate::infra::process::background::Processes;
 use crate::services::chat::llm_session;
 use crate::services::chat::turn_setup::{self, FolderHandles, FolderTurn, TurnSetupError};
 use crate::services::index::workspace_index::WorkspaceIndex;
@@ -93,7 +93,7 @@ impl crate::domain::llm::request_marker::RequestMarkers for ChatMarkers {
         if let Some(anchor) = crate::domain::llm::request_marker::Anchor::of(&record) {
             *self.session.last_anchor.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(anchor);
         }
-        crate::infra::tool_call_log::append_request(&self.chat_id, &self.turn_id, &record);
+        crate::infra::stores::tool_call_log::append_request(&self.chat_id, &self.turn_id, &record);
     }
 
     fn last_anchor(&self) -> Option<crate::domain::llm::request_marker::Anchor> {
@@ -118,7 +118,7 @@ impl ChatJournal {
     /// gives no journal at all for this turn — counting from zero would
     /// journal the whole history as a tail and duplicate it on recovery.
     fn new(chat_id: String, turn_id: String) -> Option<Self> {
-        let count = crate::infra::chat_store::journal_message_count(&chat_id, &turn_id).ok()?;
+        let count = crate::infra::stores::chat_store::journal_message_count(&chat_id, &turn_id).ok()?;
         Some(Self { chat_id, turn_id, len: AtomicUsize::new(count) })
     }
 }
@@ -135,14 +135,14 @@ impl crate::domain::chat::turn_journal::TurnJournal for ChatJournal {
         // A row that cannot be serialized is not written and not counted:
         // a null body the replay would skip must not move the tail past it.
         let Ok(body) = serde_json::to_value(messages) else { return };
-        if crate::infra::chat_store::journal_append(&self.chat_id, &self.turn_id, "append", &body, messages.len()).is_ok() {
+        if crate::infra::stores::chat_store::journal_append(&self.chat_id, &self.turn_id, "append", &body, messages.len()).is_ok() {
             self.len.fetch_add(messages.len(), Ordering::SeqCst);
         }
     }
 
     fn snapshot(&self, history: &[LlmMessage]) {
         let Ok(body) = serde_json::to_value(history) else { return };
-        if crate::infra::chat_store::journal_append(&self.chat_id, &self.turn_id, "snapshot", &body, history.len()).is_ok() {
+        if crate::infra::stores::chat_store::journal_append(&self.chat_id, &self.turn_id, "snapshot", &body, history.len()).is_ok() {
             self.len.store(history.len(), Ordering::SeqCst);
         }
     }
@@ -190,7 +190,7 @@ pub async fn chat_start<R: Runtime>(
     // The prompt is counted even if the turn's setup then fails. The counter
     // opens SQLite and waits on its lock, so it runs off the loop, detached:
     // best-effort, and nothing downstream reads it.
-    tauri::async_runtime::spawn_blocking(|| crate::infra::daily_metrics::record(&crate::domain::ui::metrics::of_prompt(env!("CARGO_PKG_VERSION"))));
+    tauri::async_runtime::spawn_blocking(|| crate::infra::stores::daily_metrics::record(&crate::domain::ui::metrics::of_prompt(env!("CARGO_PKG_VERSION"))));
     run_off_the_event_loop(app, state, session, running, turn_id, chat_id, workspace, worktree_base, plan, move |turn| {
         llm_chat::stream(turn, messages, todos)
     })
@@ -407,7 +407,7 @@ fn chat_anchor(state: &AgentState, chat_id: &str) -> Option<crate::domain::llm::
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone()
-        .or_else(|| crate::infra::tool_call_log::last_anchor(chat_id))
+        .or_else(|| crate::infra::stores::tool_call_log::last_anchor(chat_id))
 }
 
 /// Journals the turn `turn_id` for the next-prompt model: its input, built
@@ -425,13 +425,13 @@ pub async fn next_prompt_log(
         return Ok(None);
     };
     let input = finished.model_input(&user, &home());
-    crate::commands::blocking(move || crate::infra::next_prompt_log::record(&chat_id, &input).map(Some)).await
+    crate::commands::blocking(move || crate::infra::stores::next_prompt_log::record(&chat_id, &input).map(Some)).await
 }
 
 /// What the user sent after the journaled turn `id`.
 #[tauri::command]
 pub async fn next_prompt_sent(id: String, text: String) -> Result<(), UiError> {
-    crate::commands::blocking(move || crate::infra::next_prompt_log::record_sent(&id, &next_prompt::clean(&text, &home()))).await
+    crate::commands::blocking(move || crate::infra::stores::next_prompt_log::record_sent(&id, &next_prompt::clean(&text, &home()))).await
 }
 
 fn home() -> String {
@@ -508,7 +508,7 @@ fn searcher_of<R: Runtime>(app: &AppHandle<R>, workspace: &std::path::Path) -> O
 /// The chat folder's shells, for the turn's terminal tool — not another open
 /// folder's (F-8.3).
 fn terminals_of<R: Runtime>(app: &AppHandle<R>, workspace: &std::path::Path) -> Option<Arc<dyn crate::domain::pages::terminal::UserTerminals>> {
-    let terminals = app.try_state::<Arc<crate::infra::terminal::Terminals>>()?;
+    let terminals = app.try_state::<Arc<crate::infra::process::terminal::Terminals>>()?;
     Some(Arc::new(terminals.for_workspace(workspace)))
 }
 
@@ -519,13 +519,13 @@ pub(crate) fn http_stands_of<R: Runtime>(app: &AppHandle<R>, chat_id: &str) -> A
 
 /// The MongoDB page's clients, as the agent's `mongo` tool reads through them.
 pub(crate) fn mongo_servers_of<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<dyn crate::domain::pages::mongo::MongoServers>> {
-    let clients = app.try_state::<Arc<crate::infra::mongo_client::MongoClients>>()?;
+    let clients = app.try_state::<Arc<crate::infra::mongo::mongo_client::MongoClients>>()?;
     Some(Arc::new(crate::services::pages::mongo::Servers(Arc::clone(&clients))))
 }
 
 /// The Kafka page's clients, as the agent's `kafka` tool reads through them.
 pub(crate) fn kafka_servers_of<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<dyn crate::domain::pages::kafka::KafkaServers>> {
-    let clients = app.try_state::<Arc<crate::infra::kafka_client::KafkaClients>>()?;
+    let clients = app.try_state::<Arc<crate::infra::kafka::kafka_client::KafkaClients>>()?;
     Some(Arc::new(crate::services::pages::kafka::Servers::new(
         Arc::clone(&clients),
         Some(crate::commands::pages::kafka::kafka_event_sink(app)),
@@ -534,7 +534,7 @@ pub(crate) fn kafka_servers_of<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<dyn
 
 /// The Kafka waits the agent's `kafka` tool starts (`op: wait`).
 pub(crate) fn kafka_waits_of<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<dyn crate::domain::pages::kafka::KafkaWaiters>> {
-    let waits = app.try_state::<Arc<crate::infra::kafka_waiters::Waits>>()?;
+    let waits = app.try_state::<Arc<crate::infra::kafka::kafka_waiters::Waits>>()?;
     Some(Arc::clone(&waits) as Arc<dyn crate::domain::pages::kafka::KafkaWaiters>)
 }
 
@@ -560,7 +560,7 @@ fn chats_own(
 /// How many turns may run at once, from the settings. An unreadable settings
 /// file costs the user's chosen limit, not the turn — the default stands in.
 pub(crate) fn parallel_limit() -> u32 {
-    crate::infra::settings_store::load()
+    crate::infra::stores::settings_store::load()
         .map(|settings| settings.llm.turn_limits.parallel)
         .unwrap_or_else(|_| crate::domain::ui::settings::TurnLimits::default().parallel)
 }
@@ -609,7 +609,7 @@ where
         questions: app.try_state::<Arc<McpQuestions>>().map(|questions| Arc::clone(&questions)),
         terminals: terminals_of(&app, &workspace),
         board: app
-            .try_state::<Arc<crate::infra::board_store::Board>>()
+            .try_state::<Arc<crate::infra::stores::board_store::Board>>()
             .map(|board| Arc::clone(&board) as Arc<dyn crate::domain::pages::board::TaskBoard>),
         mongo: mongo_servers_of(&app),
         kafka: kafka_servers_of(&app),
@@ -698,7 +698,7 @@ mod tests {
     fn a_turn_in_a_folder_not_open_is_refused() {
         crate::testing::with_app_dir("cmd-chat-closed-folder", || {
             let closed = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-chat-closed")).unwrap();
-            crate::infra::chat_store::save("c1", &closed.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None)
+            crate::infra::stores::chat_store::save("c1", &closed.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None)
                 .unwrap();
             let state = state();
             state.set_workspace_for_test(temp_dir("cmd-chat-closed-active"));
@@ -744,7 +744,7 @@ mod tests {
     #[test]
     fn a_turn_reads_its_folders_shells_only() {
         let app = tauri::test::mock_app();
-        let terminals = Arc::new(crate::infra::terminal::Terminals::with_shell("/bin/sh"));
+        let terminals = Arc::new(crate::infra::process::terminal::Terminals::with_shell("/bin/sh"));
         tauri::Manager::manage(&app, Arc::clone(&terminals));
         let (mine, theirs) = (temp_dir("cmd-shells-mine"), temp_dir("cmd-shells-theirs"));
         let size = crate::domain::pages::terminal::TerminalSize::new(80, 24).unwrap();
@@ -787,7 +787,7 @@ mod tests {
                 context_limit: Some(limit),
                 ..Default::default()
             };
-            crate::infra::settings_store::save(&AppSettings {
+            crate::infra::stores::settings_store::save(&AppSettings {
                 llm: LlmSettings {
                     active_provider_id: Some("b".into()),
                     providers: vec![provider("a", 111_111), provider("b", 222_222)],
@@ -796,10 +796,10 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
-            crate::infra::llm_credentials_store::save_api_key("a", "sk-a").unwrap();
+            crate::infra::llm::llm_credentials_store::save_api_key("a", "sk-a").unwrap();
             let root = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-chat-meter-pin-root")).unwrap();
-            crate::infra::chat_store::save("c1", &root.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
-            crate::infra::chat_store::set_model("c1", &crate::domain::chat::chat_record::ChatModel { provider: "a".into(), model: Some("m".into()) }).unwrap();
+            crate::infra::stores::chat_store::save("c1", &root.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
+            crate::infra::stores::chat_store::set_model("c1", &crate::domain::chat::chat_record::ChatModel { provider: "a".into(), model: Some("m".into()) }).unwrap();
             let state = state();
             state.register_open(root);
             let app = tauri::test::mock_app();
@@ -831,7 +831,7 @@ mod tests {
             assert_eq!(crate::testing::chat_tokens("c8"), 46);
             // The chat is not saved yet: the folder comes from the state,
             // and the summary's tokens count under it too.
-            let folders = crate::infra::daily_metrics::read(&[crate::domain::ui::metrics::Metric::FolderTokens]).unwrap();
+            let folders = crate::infra::stores::daily_metrics::read(&[crate::domain::ui::metrics::Metric::FolderTokens]).unwrap();
             let counted: Vec<_> = folders.iter().map(|r| (r.key.as_str(), r.value)).collect();
             assert_eq!(counted, [(root.display().to_string().as_str(), 46)]);
         });
@@ -876,7 +876,7 @@ mod tests {
         crate::testing::with_app_dir("cmd-chat-save-own-root", || {
             let own = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-chat-save-own")).unwrap();
             let other = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-chat-save-other")).unwrap();
-            crate::infra::chat_store::save("c1", &own.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
+            crate::infra::stores::chat_store::save("c1", &own.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
             let state = state();
             state.set_workspace_for_test(other);
             let app = tauri::test::mock_app();
@@ -894,7 +894,7 @@ mod tests {
                 None,
             ))
             .unwrap();
-            assert_eq!(crate::infra::chat_store::load("c1").unwrap().workspace, own.display().to_string());
+            assert_eq!(crate::infra::stores::chat_store::load("c1").unwrap().workspace, own.display().to_string());
         });
     }
 
@@ -906,7 +906,7 @@ mod tests {
             let other = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-chat-resume-other")).unwrap();
             std::fs::write(own.join("a.txt"), "own\n").unwrap();
             std::fs::write(other.join("a.txt"), "other\n").unwrap();
-            crate::infra::chat_store::save("c1", &own.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
+            crate::infra::stores::chat_store::save("c1", &own.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
             let state = state();
             // Open beside the active folder, as every chat's folder is (F-8).
             state.register_open(own.clone());
@@ -961,8 +961,8 @@ mod tests {
         crate::testing::with_app_dir("cmd-chat-meter-frozen", || {
             let began = temp_dir("cmd-chat-meter-began");
             let now = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-chat-meter-now")).unwrap();
-            crate::infra::chat_store::save("c1", &now.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
-            crate::infra::chat_store::set_frozen(
+            crate::infra::stores::chat_store::save("c1", &now.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
+            crate::infra::stores::chat_store::set_frozen(
                 "c1",
                 &crate::domain::chat::chat_frozen::Frozen {
                     folder: crate::domain::chat::chat_frozen::FrozenFolder { workspace: began.display().to_string(), ..Default::default() },
@@ -987,7 +987,7 @@ mod tests {
             let own = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-chat-compact-own")).unwrap();
             let other = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-chat-compact-other")).unwrap();
             std::fs::write(own.join("AGENTS.md"), "x".repeat(1_000_000)).unwrap();
-            crate::infra::chat_store::save("c1", &own.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
+            crate::infra::stores::chat_store::save("c1", &own.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
             let state = state();
             state.set_workspace_for_test(other.clone());
             let app = tauri::test::mock_app();
@@ -1147,7 +1147,7 @@ mod tests {
                 None,
             ))
             .unwrap();
-            assert_eq!(crate::infra::chat_store::load("c1").unwrap().workspace, a.display().to_string(), "filed under A");
+            assert_eq!(crate::infra::stores::chat_store::load("c1").unwrap().workspace, a.display().to_string(), "filed under A");
         });
     }
 
@@ -1179,7 +1179,7 @@ mod tests {
                 None,
             ))
             .unwrap();
-            assert_eq!(crate::infra::chat_store::load("n1").unwrap().workspace, a.display().to_string(), "saved under A");
+            assert_eq!(crate::infra::stores::chat_store::load("n1").unwrap().workspace, a.display().to_string(), "saved under A");
 
             let start = |chat: &str, folder: Option<String>| {
                 tauri::async_runtime::block_on(chat_start(
@@ -1311,18 +1311,18 @@ mod tests {
         use crate::domain::chat::turn_journal::TurnJournal;
         crate::testing::with_app_dir("cmd-journal-adapter", || {
             let msg = |text: &str| serde_json::to_value(vec![LlmMessage::user(text)]).unwrap();
-            crate::infra::chat_store::journal_append("c1", "t1", "snapshot", &msg("go"), 1).unwrap();
-            crate::infra::chat_store::journal_append("c1", "t1", "append", &msg("a"), 1).unwrap();
-            crate::infra::chat_store::journal_append("c1", "t1", "append", &msg("b"), 1).unwrap();
+            crate::infra::stores::chat_store::journal_append("c1", "t1", "snapshot", &msg("go"), 1).unwrap();
+            crate::infra::stores::chat_store::journal_append("c1", "t1", "append", &msg("a"), 1).unwrap();
+            crate::infra::stores::chat_store::journal_append("c1", "t1", "append", &msg("b"), 1).unwrap();
 
             let journal = ChatJournal::new("c1".into(), "t1".into()).expect("the store reads");
             assert_eq!(journal.len(), 3, "the pause left three messages journaled");
             journal.append(&[LlmMessage::user("next")]);
             assert_eq!(journal.len(), 4);
-            assert_eq!(crate::infra::chat_store::journal_message_count("c1", "t1").unwrap(), 4);
+            assert_eq!(crate::infra::stores::chat_store::journal_message_count("c1", "t1").unwrap(), 4);
             journal.snapshot(&[LlmMessage::user("folded")]);
             assert_eq!(journal.len(), 1);
-            assert_eq!(crate::infra::chat_store::journal_message_count("c1", "t1").unwrap(), 1);
+            assert_eq!(crate::infra::stores::chat_store::journal_message_count("c1", "t1").unwrap(), 1);
         });
     }
 
@@ -1390,7 +1390,7 @@ mod tests {
                 fingerprint: RequestFingerprint { system: "s".into(), tools: "t".into(), messages: vec![] },
                 cause: None,
             };
-            crate::infra::tool_call_log::append_request("c1", "t1", &record);
+            crate::infra::stores::tool_call_log::append_request("c1", "t1", &record);
             assert_eq!(chat_anchor(&state, "c1").map(|a| a.prompt_tokens), Some(500));
             let markers = ChatMarkers { session: state.session("c1"), chat_id: "c1".into(), turn_id: "c1/turn-2".into() };
             markers.record(RequestRecord { usage: Some(ChatUsage { prompt_tokens: 700, ..record.usage.unwrap() }), ..record.clone() });
@@ -1598,7 +1598,7 @@ mod tests {
         fn start() -> Self {
             let (arrived_tx, arrived) = std::sync::mpsc::channel::<()>();
             let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
-            let port = crate::infra::llm_providers::gated_server(
+            let port = crate::infra::llm::llm_providers::gated_server(
                 crate::testing::spending_reply("hello", 10, 2),
                 Arc::clone(&gate),
                 arrived_tx,
@@ -1851,7 +1851,7 @@ mod tests {
         crate::testing::with_app_dir("cmd-parallel-limit", || {
             let provider = HeldProvider::start();
             provider.install();
-            crate::infra::settings_store::update(|s| s.llm.turn_limits.parallel = 1).expect("settings");
+            crate::infra::stores::settings_store::update(|s| s.llm.turn_limits.parallel = 1).expect("settings");
             let state = state();
             state.set_workspace_for_test(crate::infra::paths::canonicalize_plain(&temp_dir("cmd-parallel-limit-ws")).unwrap());
             let app = tauri::test::mock_app();
@@ -1897,7 +1897,7 @@ mod tests {
             ))
             .unwrap();
             assert_eq!(saved.git_branch.as_deref(), Some("feature"));
-            let listed = crate::infra::chat_store::list(&root.display().to_string()).unwrap();
+            let listed = crate::infra::stores::chat_store::list(&root.display().to_string()).unwrap();
             assert_eq!(listed[0].git_branch.as_deref(), Some("feature"));
         });
     }

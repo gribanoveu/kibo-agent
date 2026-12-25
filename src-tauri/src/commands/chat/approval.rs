@@ -42,7 +42,7 @@ pub fn chat_set_mode(
 /// Written first: a choice that cannot be kept is refused whole, and the chip,
 /// which moves when this says yes, never shows what the backend is not doing.
 fn set_mode(state: &AgentState, mode: PickedMode) -> Result<(), UiError> {
-    crate::infra::settings_store::update(|s| s.conversation_mode = mode).map_err(UiError::from)?;
+    crate::infra::stores::settings_store::update(|s| s.conversation_mode = mode).map_err(UiError::from)?;
     *state.mode.lock().map_err(|_| "mode lock poisoned".to_string())? = mode;
     Ok(())
 }
@@ -82,7 +82,7 @@ fn set_approval_mode(state: &AgentState, mode: ApprovalMode, chat_id: Option<&st
     // costs the memory, not the choice made for this turn.
     // No folder, nothing to remember it for.
     let Some(folder) = folder else { return Ok(()) };
-    crate::infra::settings_store::update(|s| s.approval.set_auto(chat_id, &folder.display().to_string(), mode == ApprovalMode::Auto))
+    crate::infra::stores::settings_store::update(|s| s.approval.set_auto(chat_id, &folder.display().to_string(), mode == ApprovalMode::Auto))
         .map_err(UiError::from)?;
     Ok(())
 }
@@ -109,7 +109,7 @@ pub async fn approval_restore(chat_id: Option<String>, state: State<'_, Arc<Agen
 }
 
 fn restore_approval_mode(state: &AgentState, chat_id: Option<&str>) -> Result<ApprovalMode, UiError> {
-    let settings = crate::infra::settings_store::load().map_err(UiError::from)?;
+    let settings = crate::infra::stores::settings_store::load().map_err(UiError::from)?;
     let folder = auto_folder(state, chat_id);
     let auto = folder.as_ref().is_some_and(|folder| settings.approval.is_auto(chat_id, &folder.display().to_string()));
     // Full access lives until the chat or the folder changes, and keeps Auto
@@ -127,13 +127,13 @@ fn restore_approval_mode(state: &AgentState, chat_id: Option<&str>) -> Result<Ap
 
 #[tauri::command]
 pub fn approval_remember_get() -> Result<RememberScope, UiError> {
-    Ok(crate::infra::settings_store::load().map_err(UiError::from)?.approval.remember)
+    Ok(crate::infra::stores::settings_store::load().map_err(UiError::from)?.approval.remember)
 }
 
 /// Refuses on settings it cannot read, rather than saving defaults over them.
 #[tauri::command]
 pub fn approval_remember_set(remember: RememberScope) -> Result<(), UiError> {
-    crate::infra::settings_store::update(|s| s.approval.remember = remember).map_err(UiError::from)
+    crate::infra::stores::settings_store::update(|s| s.approval.remember = remember).map_err(UiError::from)
 }
 
 /// A chat switched to Ask before its first save had no id to be remembered
@@ -151,7 +151,7 @@ pub(crate) fn remember_new_chat(state: &AgentState, id: &str) {
     if !asks {
         return;
     }
-    let _ = crate::infra::settings_store::update(|s| {
+    let _ = crate::infra::stores::settings_store::update(|s| {
         s.approval.remember == RememberScope::Chat && s.approval.set_auto(Some(id), "", false)
     });
 }
@@ -181,7 +181,7 @@ mod tests {
     fn the_mode_picked_outlives_the_window() {
         crate::testing::with_app_dir("chat-mode-kept", || {
             assert_eq!(AgentState::restored().picked(), PickedMode::Agent, "nothing picked yet");
-            std::fs::write(crate::infra::settings_store::path().unwrap(), "{}").unwrap();
+            std::fs::write(crate::infra::stores::settings_store::path().unwrap(), "{}").unwrap();
             assert_eq!(AgentState::restored().picked(), PickedMode::Agent, "a file from before the choice");
             let state = state();
             set_mode(&state, PickedMode::Analyst).unwrap();
@@ -197,7 +197,7 @@ mod tests {
         crate::testing::with_app_dir("chat-mode-unwritable", || {
             let state = state();
             set_mode(&state, PickedMode::Analyst).unwrap();
-            std::fs::write(crate::infra::settings_store::path().unwrap(), "not json").unwrap();
+            std::fs::write(crate::infra::stores::settings_store::path().unwrap(), "not json").unwrap();
             assert!(set_mode(&state, PickedMode::Agent).is_err());
             assert_eq!(state.picked(), PickedMode::Analyst);
             assert_eq!(AgentState::restored().picked(), PickedMode::Agent);
@@ -238,15 +238,15 @@ mod tests {
             assert_eq!(restore_approval_mode(&state, Some("c4")).unwrap(), ApprovalMode::Auto, "saved under Auto, it runs in Auto");
 
             // Per repository, one choice for every chat, a new one included.
-            let mut settings = crate::infra::settings_store::load().unwrap();
+            let mut settings = crate::infra::stores::settings_store::load().unwrap();
             settings.approval.remember = RememberScope::Repository;
-            crate::infra::settings_store::save(&settings).unwrap();
+            crate::infra::stores::settings_store::save(&settings).unwrap();
             assert_eq!(restore_approval_mode(&state, Some("c1")).unwrap(), ApprovalMode::Auto, "the chat's choice is not the folder's");
             set_approval_mode(&state, ApprovalMode::Ask, Some("c1")).unwrap();
             assert_eq!(restore_approval_mode(&state, None).unwrap(), ApprovalMode::Ask);
-            let before = crate::infra::settings_store::load().unwrap().approval;
+            let before = crate::infra::stores::settings_store::load().unwrap().approval;
             remember_new_chat(&state, "c5");
-            assert_eq!(crate::infra::settings_store::load().unwrap().approval, before, "the folder already holds it");
+            assert_eq!(crate::infra::stores::settings_store::load().unwrap().approval, before, "the folder already holds it");
         });
     }
 
@@ -260,13 +260,13 @@ mod tests {
             let plain = |label| crate::infra::paths::canonicalize_plain(&temp_dir(label)).unwrap();
             let (a, b) = (plain("cmd-approval-full-a"), plain("cmd-approval-full-b"));
             let saved = |id: &str, root: &std::path::Path| {
-                crate::infra::chat_store::save(id, &root.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap()
+                crate::infra::stores::chat_store::save(id, &root.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap()
             };
             let mode = |root: &std::path::Path| {
                 let policy = state.approval(root).unwrap();
                 (policy.full_access, policy.skip_all)
             };
-            let remembered = || crate::infra::settings_store::load().unwrap().approval;
+            let remembered = || crate::infra::stores::settings_store::load().unwrap().approval;
 
             // No folder to lose: refused whole, and nothing changes.
             assert_eq!(set_approval_mode(&state, ApprovalMode::Full, None).unwrap_err().code, "workspace.no_folder_open");
@@ -349,14 +349,14 @@ mod tests {
             let state = state();
             let plain = |label| crate::infra::paths::canonicalize_plain(&temp_dir(label)).unwrap();
             let (home, active) = (plain("cmd-approval-home"), plain("cmd-approval-active"));
-            crate::infra::chat_store::save("saved", &home.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None)
+            crate::infra::stores::chat_store::save("saved", &home.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None)
                 .unwrap();
             state.set_workspace_for_test(active.clone());
-            crate::infra::settings_store::update(|s| s.approval.remember = RememberScope::Repository).unwrap();
+            crate::infra::stores::settings_store::update(|s| s.approval.remember = RememberScope::Repository).unwrap();
 
             set_approval_mode(&state, ApprovalMode::Ask, Some("saved")).unwrap();
 
-            let approval = crate::infra::settings_store::load().unwrap().approval;
+            let approval = crate::infra::stores::settings_store::load().unwrap().approval;
             assert!(!approval.is_auto(None, &home.display().to_string()), "kept under the chat's folder");
             assert!(approval.is_auto(None, &active.display().to_string()), "not under the active one");
             assert_eq!(restore_approval_mode(&state, None).unwrap(), ApprovalMode::Auto, "the active folder runs in Auto");
@@ -430,7 +430,7 @@ mod tests {
             assert!(state.approval(&b).unwrap().requires_approval(ToolName::WriteFile, true));
 
             // A saved chat of B, answered while A is the active folder.
-            crate::infra::chat_store::save("in-b", &b.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap();
+            crate::infra::stores::chat_store::save("in-b", &b.display().to_string(), &[], &serde_json::json!([]), &[], None, None, None).unwrap();
             tauri::async_runtime::block_on(approval_always_allow("delete".into(), "in-b".into(), app.state())).unwrap();
             assert!(!state.approval(&b).unwrap().requires_approval(ToolName::Delete, true), "B's chat answers for B");
             assert!(state.approval(&a).unwrap().requires_approval(ToolName::Delete, true), "not for the active folder");

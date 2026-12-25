@@ -17,7 +17,7 @@
 //! - **`requires-project`.** It hid a skill while no project was open; every
 //!   turn here runs in an open folder.
 //!
-//! No I/O — the folders are `infra::skills_store`, and which skill of a name
+//! No I/O — the folders are `infra::stores::skills_store`, and which skill of a name
 //! wins is `services::agents::skills`.
 
 use std::path::PathBuf;

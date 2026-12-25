@@ -13,7 +13,7 @@ use crate::domain::llm::llm::LlmMessage;
 use crate::domain::chat::tools::Task;
 use crate::domain::chat::turn::{PendingApproval, TurnBusy};
 use crate::domain::chat::turn_journal::is_card;
-use crate::infra::chat_store;
+use crate::infra::stores::chat_store;
 use crate::services::chat::chat_recovery::{self, Mode};
 use crate::services::chat::chat_title;
 use crate::services::chat::llm_session;
@@ -168,7 +168,7 @@ pub async fn chat_save(
             return Err(TurnBusy::Changed.into());
         }
         let first = !chat_store::exists(&id).map_err(UiError::from)?;
-        let branch = crate::infra::git_head::current_branch(&workspace);
+        let branch = crate::infra::git::git_head::current_branch(&workspace);
         let saved = if mid_turn {
             chat_store::save_keep_journal(
                 &id,
@@ -316,7 +316,7 @@ pub async fn chat_delete(
     app: tauri::AppHandle,
     id: String,
     state: State<'_, Arc<AgentState>>,
-    processes: State<'_, Arc<crate::infra::background::Processes>>,
+    processes: State<'_, Arc<crate::infra::process::background::Processes>>,
 ) -> Result<(), UiError> {
     let state = Arc::clone(&state);
     let processes = Arc::clone(&processes);
@@ -358,7 +358,7 @@ fn cleanup_worktree(id: &str, state: &AgentState) -> Result<(), UiError> {
     }
     // A dirty or locked worktree is deliberately left whole. Its transcript
     // can still be deleted without risking the files.
-    let _ = crate::infra::git_branches::remove_worktree(&root);
+    let _ = crate::infra::git::git_branches::remove_worktree(&root);
     Ok(())
 }
 
@@ -405,9 +405,9 @@ mod tests {
         config.set_str("user.name", "Test").unwrap();
         config.set_str("user.email", "test@example.com").unwrap();
         std::fs::write(root.join("a.rs"), "one\n").unwrap();
-        crate::infra::git_changes::stage(&root, &["a.rs".into()]).unwrap();
-        crate::infra::git_changes::commit(&root, "first").unwrap();
-        let base = crate::infra::git_head::current_branch(&root).unwrap();
+        crate::infra::git::git_changes::stage(&root, &["a.rs".into()]).unwrap();
+        crate::infra::git::git_changes::commit(&root, "first").unwrap();
+        let base = crate::infra::git::git_head::current_branch(&root).unwrap();
         (root, base)
     }
 
@@ -440,20 +440,20 @@ mod tests {
     fn a_chat_moves_to_a_worktree_started_from_the_named_base() {
         crate::testing::with_app_dir("chat-move-base", || {
             let (root, branch) = git_repo("chat-move-base-repo");
-            let first = crate::infra::git_head::current_commit(&root).unwrap();
+            let first = crate::infra::git::git_head::current_commit(&root).unwrap();
             let repo = git2::Repository::open(&root).unwrap();
             repo.branch("base-branch", &repo.find_commit(first.parse().unwrap()).unwrap(), false).unwrap();
             std::fs::write(root.join("b.rs"), "two\n").unwrap();
-            crate::infra::git_changes::stage(&root, &["b.rs".into()]).unwrap();
-            crate::infra::git_changes::commit(&root, "second").unwrap();
-            assert_ne!(crate::infra::git_head::current_commit(&root).unwrap(), first, "the chat's branch went on: {branch}");
+            crate::infra::git::git_changes::stage(&root, &["b.rs".into()]).unwrap();
+            crate::infra::git::git_changes::commit(&root, "second").unwrap();
+            assert_ne!(crate::infra::git::git_head::current_commit(&root).unwrap(), first, "the chat's branch went on: {branch}");
 
             let state = AgentState::default();
             save_agent("from-base", &root);
             let path = PathBuf::from(move_to_worktree("from-base", Some("base-branch"), &state).unwrap());
             let record = chat_store::load("from-base").unwrap();
             assert_eq!(record.worktree_base.as_deref(), Some("base-branch"));
-            assert_eq!(crate::infra::git_head::current_commit(&path).unwrap(), first, "the base's commit, not the branch's");
+            assert_eq!(crate::infra::git::git_head::current_commit(&path).unwrap(), first, "the base's commit, not the branch's");
             assert!(!path.join("b.rs").exists());
         });
     }
@@ -465,7 +465,7 @@ mod tests {
     fn a_remote_base_is_recorded_as_the_local_branch_it_starts() {
         crate::testing::with_app_dir("chat-move-base-name", || {
             let (root, _) = git_repo("chat-move-base-name-repo");
-            let first = crate::infra::git_head::current_commit(&root).unwrap();
+            let first = crate::infra::git::git_head::current_commit(&root).unwrap();
             let repo = git2::Repository::open(&root).unwrap();
             repo.remote("origin", "https://example.invalid/r.git").unwrap();
             repo.reference("refs/remotes/origin/trunk", first.parse().unwrap(), false, "").unwrap();
@@ -475,7 +475,7 @@ mod tests {
             save_agent("remote-base", &root);
             let path = PathBuf::from(move_to_worktree("remote-base", Some("origin/trunk"), &state).unwrap());
             assert_eq!(chat_store::load("remote-base").unwrap().worktree_base.as_deref(), Some("trunk"));
-            assert_eq!(crate::infra::git_head::current_commit(&path).unwrap(), first);
+            assert_eq!(crate::infra::git::git_head::current_commit(&path).unwrap(), first);
             let made = repo.find_branch("trunk", git2::BranchType::Local).unwrap();
             assert_eq!(made.upstream().unwrap().name().unwrap(), Some("origin/trunk"));
 
@@ -646,12 +646,12 @@ mod tests {
     fn the_move_command_starts_from_the_base_the_window_sends() {
         crate::testing::with_app_dir("chat-move-command-base", || {
             let (root, branch) = git_repo("chat-move-command-base-repo");
-            let first = crate::infra::git_head::current_commit(&root).unwrap();
+            let first = crate::infra::git::git_head::current_commit(&root).unwrap();
             let repo = git2::Repository::open(&root).unwrap();
             repo.branch("base-branch", &repo.find_commit(first.parse().unwrap()).unwrap(), false).unwrap();
             std::fs::write(root.join("b.rs"), "two\n").unwrap();
-            crate::infra::git_changes::stage(&root, &["b.rs".into()]).unwrap();
-            crate::infra::git_changes::commit(&root, "second").unwrap();
+            crate::infra::git::git_changes::stage(&root, &["b.rs".into()]).unwrap();
+            crate::infra::git::git_changes::commit(&root, "second").unwrap();
             save_agent("cmd-base", &root);
             save_agent("cmd-branch", &root);
 
@@ -664,7 +664,7 @@ mod tests {
                 .expect("the move command answered");
             let named = chat_store::load("cmd-base").unwrap();
             assert_eq!(named.worktree_base.as_deref(), Some("base-branch"));
-            assert_eq!(crate::infra::git_head::current_commit(Path::new(&named.workspace)).unwrap(), first, "the base's commit, not {branch}'s");
+            assert_eq!(crate::infra::git::git_head::current_commit(Path::new(&named.workspace)).unwrap(), first, "the base's commit, not {branch}'s");
 
             tauri::async_runtime::block_on(chat_move_to_worktree("cmd-branch".into(), None, app.state())).unwrap();
             assert_eq!(chat_store::load("cmd-branch").unwrap().worktree_base.as_deref(), Some(branch.as_str()));
@@ -950,7 +950,7 @@ mod tests {
                 },
                 ..Default::default()
             };
-            crate::infra::settings_store::save(&settings("a")).unwrap();
+            crate::infra::stores::settings_store::save(&settings("a")).unwrap();
             let save = || tauri::async_runtime::block_on(chat_save(
                 app.state(), "c1".into(), vec![LlmMessage::user("go")], serde_json::json!([]), vec![], None, None, None, None,
             )).unwrap();
@@ -958,7 +958,7 @@ mod tests {
             save();
             assert_eq!(chat_store::model("c1").unwrap(), Some(ChatModel { provider: "a".into(), model: Some("ma".into()) }));
 
-            crate::infra::settings_store::save(&settings("b")).unwrap();
+            crate::infra::stores::settings_store::save(&settings("b")).unwrap();
             save();
             assert_eq!(chat_store::model("c1").unwrap().unwrap().provider, "a", "a later save does not move the pin");
 
@@ -979,7 +979,7 @@ mod tests {
         crate::testing::with_app_dir("cmd-pause-reopened", || {
             let call = serde_json::json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"w1","function":{"name":"writeFile","arguments":"{\"path\":\"new.txt\",\"content\":\"x\\n\"}"}}]}}]});
             let usage = serde_json::json!({"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}});
-            crate::testing::spending_provider_on(crate::infra::llm_providers::stub_server(format!("data: {call}\n\ndata: {usage}\n\ndata: [DONE]\n\n")));
+            crate::testing::spending_provider_on(crate::infra::llm::llm_providers::stub_server(format!("data: {call}\n\ndata: {usage}\n\ndata: [DONE]\n\n")));
             let root = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-pause-reopened-root")).unwrap();
             chat_store::save("c1", &root.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([{ "kind": "user", "id": "user:0", "text": "hi" }]), &[], None, None, None).unwrap();
             let state = Arc::new(AgentState::default());
@@ -1114,7 +1114,7 @@ mod tests {
         crate::testing::with_app_dir("cmd-pause-no-blocks", || {
             let call = serde_json::json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"w1","function":{"name":"writeFile","arguments":"{\"path\":\"new.txt\",\"content\":\"x\"}"}}]}}]});
             let usage = serde_json::json!({"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}});
-            crate::testing::spending_provider_on(crate::infra::llm_providers::stub_server(format!("data: {call}\n\ndata: {usage}\n\ndata: [DONE]\n\n")));
+            crate::testing::spending_provider_on(crate::infra::llm::llm_providers::stub_server(format!("data: {call}\n\ndata: {usage}\n\ndata: [DONE]\n\n")));
             let root = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-pause-no-blocks-root")).unwrap();
             let blocks = serde_json::json!([
                 { "kind": "user", "id": "user:0", "text": "first" },

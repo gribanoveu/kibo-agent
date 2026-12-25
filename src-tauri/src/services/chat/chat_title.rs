@@ -8,7 +8,8 @@
 
 use crate::domain::chat::chat_record::{self, ChatError, TITLE_PROMPT, TITLE_QUESTION_CHARS};
 use crate::domain::llm::llm::{ChatRequest, LlmMessage};
-use crate::infra::{chat_store, llm_debug_log};
+use crate::infra::stores::chat_store;
+use crate::infra::llm::llm_debug_log;
 use crate::services::chat::llm_session::LlmSession;
 
 /// Names chat `id` from its first message. `None` when there was nothing to

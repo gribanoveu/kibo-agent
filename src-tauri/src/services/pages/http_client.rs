@@ -16,10 +16,14 @@ use crate::domain::pages::http_draft::{AgentDraft, DraftShown, ScriptDraft};
 use crate::domain::pages::http_client::{agent_hidden, credential_literals, hiding, AgentReply, AgentSave, AgentSaved, AgentSend, AgentSent, Environment, HistoryEntry, HttpChanged, HttpError, HttpEventSink, HttpStands, OpenStand, Outcome, Outgoing, Prepared, Reach, ResponseView, SavedResponse, Scope, StandView, Variable};
 use crate::domain::pages::http_scripts::{changes, overlaid, request_after, request_for_script, request_sent, response_for, ScriptReport, ScriptVars};
 use crate::domain::pages::postman::{environment_to_postman, read_import, script_hash, Auth, Collection, HeaderSet, Imported};
-use crate::infra::http_client::NoCookies;
-use crate::infra::http_cookies::StoredJar;
-use crate::infra::postman_sandbox::{Ran, Sandbox, LIMITS};
-use crate::infra::{chat_store, http_client, http_collections, http_env_store, settings_store};
+use crate::infra::http::http_client::NoCookies;
+use crate::infra::http::http_cookies::StoredJar;
+use crate::infra::http::postman_sandbox::{Ran, Sandbox, LIMITS};
+use crate::infra::stores::chat_store;
+use crate::infra::http::http_client;
+use crate::infra::http::http_collections;
+use crate::infra::http::http_env_store;
+use crate::infra::stores::settings_store;
 
 /// Sends a collection's request — `edited`, the page's unsaved `request`, in
 /// place of the stored one — into `environment`. What came back is on disk, as
@@ -48,7 +52,7 @@ pub fn send(collection_id: &str, request_id: &str, edited: Option<Value>, enviro
 /// button the Bitbucket form has (BB-10), on the API page; what comes back is not trusted —
 /// the form shows it, and the user adds it to the environment's certificates.
 pub fn fetch_cert(address: &str) -> Result<FetchedCert, HttpError> {
-    use crate::infra::http_agent::FetchCertError;
+    use crate::infra::http::http_agent::FetchCertError;
     // What the user typed, kept whole: the refusal quotes it back. A certificate comes over
     // TLS and nowhere else, so an `http` stand has none to hand over.
     let typed = address.trim();
@@ -56,7 +60,7 @@ pub fn fetch_cert(address: &str) -> Result<FetchedCert, HttpError> {
     if !typed.to_ascii_lowercase().starts_with("https://") {
         return Err(HttpError::NotHttps(typed.to_string()));
     }
-    crate::infra::http_agent::fetch_cert(typed).map_err(|e| {
+    crate::infra::http::http_agent::fetch_cert(typed).map_err(|e| {
         let why = match e {
             FetchCertError::Unreachable(why) | FetchCertError::Tls(why) => why,
         };
@@ -943,14 +947,14 @@ mod tests {
     use super::*;
     use crate::domain::pages::http_client::{AgentAccess, AgentEdits, CookieJar as _, Environment, Outcome, Variable};
     use crate::domain::pages::postman::Collection;
-    use crate::infra::http_client::tests::{closed_port, reply, serve, Seen};
-    use crate::infra::http_cookies;
+    use crate::infra::http::http_client::tests::{closed_port, reply, serve, Seen};
+    use crate::infra::http::http_cookies;
     use crate::testing::with_app_dir;
     use serde_json::json;
     use std::sync::mpsc::Receiver;
     use std::sync::Arc;
 
-    const PROBE: &str = include_str!("../../infra/testdata/postman/probe.postman_collection.json");
+    const PROBE: &str = include_str!("../../infra/http/testdata/postman/probe.postman_collection.json");
 
     /// One `GET {{baseUrl}}/res` under `auth`.
     fn guarded(auth: Value) -> String {
@@ -1730,8 +1734,8 @@ mod tests {
 
     #[test]
     fn an_environments_certificates_are_its_files_never_the_windows_nor_the_sealed_stores() {
-        use crate::infra::http_agent::tests::CA;
-        use crate::infra::http_certs;
+        use crate::infra::http::http_agent::tests::CA;
+        use crate::infra::http::http_certs;
         with_app_dir("http-env-cert", || {
             let form: Environment = serde_json::from_value(json!({"id": "e", "name": "E", "variables": [], "trustedCert": "from the window"})).unwrap();
             assert_eq!(form.trusted_cert, None, "the window does not set it");
@@ -1739,7 +1743,7 @@ mod tests {
             assert_eq!(http_env_store::get("e").unwrap().trusted_cert, None, "none: the public roots");
             http_certs::add("e", "ca", CA).unwrap();
             let sent = http_env_store::get("e").unwrap();
-            assert_eq!(crate::infra::http_agent::parse_trusted_certs(sent.trusted_cert.as_deref().unwrap()).unwrap().len(), 1, "sent with it");
+            assert_eq!(crate::infra::http::http_agent::parse_trusted_certs(sent.trusted_cert.as_deref().unwrap()).unwrap().len(), 1, "sent with it");
             assert!(serde_json::to_string(&sent).unwrap().find("BEGIN CERTIFICATE").is_none(), "nor in what is written or listed");
             http_env_store::delete("e").unwrap();
             assert_eq!(http_certs::list("e").unwrap(), vec![], "gone with the environment");
@@ -1857,7 +1861,7 @@ mod tests {
     #[test]
     fn postmans_random_values_are_made_as_the_request_goes() {
         with_app_dir("http-send-faker", || {
-            crate::domain::pages::http_client::make_dynamic_with(crate::infra::postman_dynamic::make);
+            crate::domain::pages::http_client::make_dynamic_with(crate::infra::http::postman_dynamic::make);
             let (port, seen) = serve_once("HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
             let collection = shop();
             let env = stage(format!("http://127.0.0.1:{port}"));
@@ -1891,7 +1895,7 @@ mod tests {
 
     #[test]
     fn the_environment_wins_over_the_collection_and_brings_its_certificate() {
-        use crate::infra::http_agent::tests::{serve_tls_with, CA, LEAF, LEAF_KEY};
+        use crate::infra::http::http_agent::tests::{serve_tls_with, CA, LEAF, LEAF_KEY};
         with_app_dir("http-send-env", || {
             let port = serve_tls_with(LEAF, LEAF_KEY, "HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
             let collection = shop();
@@ -1908,7 +1912,7 @@ mod tests {
     /// own certificate comes back by a handshake alone, and it is what trusts that stand.
     #[test]
     fn a_stands_certificate_is_taken_over_tls_and_is_what_trusts_it() {
-        use crate::infra::http_agent::tests::{serve_tls_with, LEAF, LEAF_KEY};
+        use crate::infra::http::http_agent::tests::{serve_tls_with, LEAF, LEAF_KEY};
         let port = serve_tls_with(LEAF, LEAF_KEY, "HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok");
         let address = format!("https://127.0.0.1:{port}");
         // A certificate comes over TLS and nowhere else, and the refusal quotes what was typed.
@@ -2663,7 +2667,7 @@ mod tests {
         with_app_dir("http-stands-send", || {
             let (port, seen) = serve_once("HTTP/1.1 200 OK\r\nset-cookie: sid=1\r\nx-echo: s3cr3t-t0k\r\ncontent-length: 21\r\nconnection: close\r\n\r\n{\"you\":\"s3cr3t-t0k\"}\r\n");
             let shop = agent_stage(format!("http://127.0.0.1:{port}/v1"), AgentAccess::ReadOnly);
-            crate::infra::chat_store::save_plain("c1", crate::domain::chat::chat_role::ChatRole::Api, None, &[crate::domain::llm::llm::LlmMessage::user("check the stand")], &json!([])).unwrap();
+            crate::infra::stores::chat_store::save_plain("c1", crate::domain::chat::chat_role::ChatRole::Api, None, &[crate::domain::llm::llm::LlmMessage::user("check the stand")], &json!([])).unwrap();
             let (stands, told) = stands("c1");
             let edits = AgentEdits { path: Some("/orders/{{n}}".into()), query: Some("expand=items".into()), headers: vec![("X-Case".into(), Some("{{n}}".into()))], ..AgentEdits::default() };
             let sent = stands.send("stage", &AgentSend { variables: vec![("n".into(), "2".into())], ..agent_with("list", edits) }).unwrap();
@@ -2841,7 +2845,7 @@ mod tests {
                 "item": [{"id": "list", "name": "List", "request": {"method": "GET", "url": "{{baseUrl}}/orders?appid=w1tt3n-k3y"}}]
             });
             let id = http_collections::add(&Collection::parse(&root.to_string()).unwrap()).unwrap();
-            crate::infra::chat_store::save_plain("c1", crate::domain::chat::chat_role::ChatRole::Api, None, &[crate::domain::llm::llm::LlmMessage::user("check")], &json!([])).unwrap();
+            crate::infra::stores::chat_store::save_plain("c1", crate::domain::chat::chat_role::ChatRole::Api, None, &[crate::domain::llm::llm::LlmMessage::user("check")], &json!([])).unwrap();
             let (stands, _) = stands("c1");
             // Nothing marks it yet: the model reads it.
             assert!(body_of(&stands.send("stage", &agent("list")).unwrap()).contains("w1tt3n-k3y"));
@@ -2958,7 +2962,7 @@ mod tests {
             let (port, _seen) = serve_once("HTTP/1.1 200 OK\r\ncontent-length: 31\r\nconnection: close\r\n\r\n{\"id\":7,\"token\":\"s3cr3t-t0k\"}\r\n");
             let shop = agent_stage(format!("http://127.0.0.1:{port}/v1"), AgentAccess::ReadOnly);
             // Its title is not its id: the send is found by the id.
-            crate::infra::chat_store::save_plain("c1", crate::domain::chat::chat_role::ChatRole::Api, None, &[crate::domain::llm::llm::LlmMessage::user("check the stand")], &json!([])).unwrap();
+            crate::infra::stores::chat_store::save_plain("c1", crate::domain::chat::chat_role::ChatRole::Api, None, &[crate::domain::llm::llm::LlmMessage::user("check the stand")], &json!([])).unwrap();
             let (stands, _) = stands("c1");
             let sent = stands.send("stage", &agent("list")).unwrap();
             let (elsewhere, reached) = serve_once("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n");
@@ -3202,7 +3206,7 @@ mod tests {
             agent_stage(base, AgentAccess::ReadOnly);
             stands("c").0.send("stage", &agent("list")).unwrap();
             assert!(!wire(&seen).to_ascii_lowercase().contains("cookie:"), "the user's session is not the agent's to send or to echo");
-            let names: Vec<String> = crate::infra::http_cookies::list().unwrap().into_iter().map(|c| c.name).collect();
+            let names: Vec<String> = crate::infra::http::http_cookies::list().unwrap().into_iter().map(|c| c.name).collect();
             assert_eq!(names, ["session"], "nor to change");
         });
     }
@@ -3223,7 +3227,7 @@ mod tests {
 
     #[test]
     fn a_stand_on_its_own_certificate_answers_the_agent_as_it_does_the_page() {
-        use crate::infra::http_agent::tests::{serve_tls_with, CA, LEAF, LEAF_KEY};
+        use crate::infra::http::http_agent::tests::{serve_tls_with, CA, LEAF, LEAF_KEY};
         with_app_dir("http-stands-tls", || {
             let port = serve_tls_with(LEAF, LEAF_KEY, "HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
             agent_stage(format!("https://127.0.0.1:{port}"), AgentAccess::ReadOnly);
@@ -3328,10 +3332,10 @@ mod tests {
         });
     }
 
-    /// The live test's stand (HC-9) is `infra::http_client::tests::live_stand`; here, what it is opened with.
+    /// The live test's stand (HC-9) is `infra::http::http_client::tests::live_stand`; here, what it is opened with.
     mod live {
         use super::*;
-        pub(crate) use crate::infra::http_client::tests::live_stand::{stand, Hit, TOKEN};
+        pub(crate) use crate::infra::http::http_client::tests::live_stand::{stand, Hit, TOKEN};
 
         /// Stage, open to the agent read only, with the token secret; a collection
         /// whose one request reads order 42 with it.

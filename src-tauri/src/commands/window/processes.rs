@@ -9,7 +9,7 @@ use crate::commands::agents::agent_state::AgentState;
 use crate::commands::blocking;
 use crate::domain::pages::background::{ProcessEvent, ProcessEventSink, ProcessInfo, ProcessView};
 use crate::domain::chat::command_exec::collapse_redraws;
-use crate::infra::background::Processes;
+use crate::infra::process::background::Processes;
 use crate::domain::ui::ui_error::UiError;
 use crate::services::agents::wake::Wake;
 

@@ -14,15 +14,15 @@ use tauri::{AppHandle, Manager, Runtime, State};
 use crate::domain::chat::chat_record::{ChatSummary, NO_FOLDER};
 use crate::domain::chat::chat_role::ChatRole;
 use crate::domain::pages::kube::{KubeApi, KubePin, KubeSetup};
-use crate::infra::kube_client::{ClusterApi, Clusters};
+use crate::infra::kube::kube_client::{ClusterApi, Clusters};
 use crate::domain::llm::llm::{LlmMessage, LlmToolCall};
 use crate::domain::pages::runbooks;
-use crate::infra::runbooks_store;
+use crate::infra::stores::runbooks_store;
 use crate::domain::chat::tools::{ApprovalPolicy, ToolPreview};
 use crate::domain::chat::turn::{ChatStreamOutcome, PendingApproval, PendingToolCall, ToolCallDecision};
 use crate::services::chat::llm_chat::TurnError;
 use crate::services::chat::llm_session::LlmSession;
-use crate::infra::chat_store;
+use crate::infra::stores::chat_store;
 use crate::domain::chat::compaction::{ContextUsage, RequestFrame};
 use crate::services::chat::turn_setup::{self, ChatTurnInput};
 use crate::services::chat::context_compaction;
@@ -130,7 +130,7 @@ pub async fn plain_chat_send<R: Runtime>(
     session.cancel.store(false, Ordering::SeqCst);
     // Counted even if the turn's setup then fails; off the loop, detached —
     // the counter opens SQLite and waits on its lock (see chat_start).
-    tauri::async_runtime::spawn_blocking(|| crate::infra::daily_metrics::record(&crate::domain::ui::metrics::of_prompt(env!("CARGO_PKG_VERSION"))));
+    tauri::async_runtime::spawn_blocking(|| crate::infra::stores::daily_metrics::record(&crate::domain::ui::metrics::of_prompt(env!("CARGO_PKG_VERSION"))));
     run_turn(app, state, session, running, turn_id, chat_id, role, kube, move |chat| plain_chat::start(chat, messages)).await
 }
 
@@ -180,7 +180,7 @@ where
 {
     let events = chat_event_sink(&app, turn_id.clone());
     let clusters = app.state::<Arc<Clusters>>().inner().clone();
-    let board: Arc<dyn crate::domain::pages::board::TaskBoard> = app.state::<Arc<crate::infra::board_store::Board>>().inner().clone();
+    let board: Arc<dyn crate::domain::pages::board::TaskBoard> = app.state::<Arc<crate::infra::stores::board_store::Board>>().inner().clone();
     let embeddings = app.state::<Arc<crate::services::index::workspace_index::WorkspaceIndex>>().embeddings();
     let mongo = crate::commands::chat::chat::mongo_servers_of(&app);
     let kafka = crate::commands::chat::chat::kafka_servers_of(&app);
@@ -370,7 +370,7 @@ mod tests {
             assert!(compacted.expect("compacted").is_some());
             assert_eq!(crate::testing::chat_tokens("p8"), 46);
             // The chat is not saved yet: Chat mode counts under no folder.
-            let folders = crate::infra::daily_metrics::read(&[crate::domain::ui::metrics::Metric::FolderTokens]).unwrap();
+            let folders = crate::infra::stores::daily_metrics::read(&[crate::domain::ui::metrics::Metric::FolderTokens]).unwrap();
             let counted: Vec<_> = folders.iter().map(|r| (r.key.as_str(), r.value)).collect();
             assert_eq!(counted, [("", 46)]);
         });
@@ -389,7 +389,7 @@ mod tests {
                 context_limit: Some(limit),
                 ..Default::default()
             };
-            crate::infra::settings_store::save(&AppSettings {
+            crate::infra::stores::settings_store::save(&AppSettings {
                 llm: LlmSettings {
                     active_provider_id: Some("b".into()),
                     providers: vec![provider("a", 111_111), provider("b", 222_222)],
@@ -398,7 +398,7 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
-            crate::infra::llm_credentials_store::save_api_key("a", "sk-a").unwrap();
+            crate::infra::llm::llm_credentials_store::save_api_key("a", "sk-a").unwrap();
             chat_store::save_plain("p1", ChatRole::Assistant, None, &[LlmMessage::user("hi")], &serde_json::json!([])).unwrap();
             chat_store::set_model("p1", &crate::domain::chat::chat_record::ChatModel { provider: "a".into(), model: Some("m".into()) }).unwrap();
             let app = tauri::test::mock_app();

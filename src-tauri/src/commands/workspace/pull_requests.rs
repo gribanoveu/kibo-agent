@@ -9,7 +9,7 @@ use tauri::{AppHandle, Emitter, Runtime, State};
 
 use crate::commands::agents::agent_state::AgentState;
 use crate::domain::workspace::code_host::{CodeHostServer, FetchedCert, PrStrip, PullRequest, PullRequestChanged, PullRequestEventSink};
-use crate::infra::code_host_store;
+use crate::infra::stores::code_host_store;
 use crate::services::pages::pull_requests::PullRequests;
 use crate::domain::ui::ui_error::UiError;
 

@@ -21,7 +21,7 @@ pub const MAX_FINISHED: usize = 20;
 
 /// A run's streamed characters are signalled at most this often: deltas
 /// arrive every few milliseconds, and each signal is the window re-reading
-/// the list. Throttled where it changes, as `infra::background` does.
+/// the list. Throttled where it changes, as `infra::process::background` does.
 pub const STREAM_SIGNAL_MS: u64 = 100;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

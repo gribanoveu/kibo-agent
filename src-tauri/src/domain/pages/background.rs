@@ -7,7 +7,7 @@
 //! a dev server the agent started has to be there when the next message
 //! asks it something.
 //!
-//! The port is here and the processes are in `infra::background`, because
+//! The port is here and the processes are in `infra::process::background`, because
 //! `ToolDeps` carries it and `domain` does not reach into `infra`.
 
 use std::path::{Path, PathBuf};

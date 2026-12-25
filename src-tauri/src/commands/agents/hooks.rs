@@ -3,7 +3,7 @@
 use serde::Serialize;
 
 use crate::domain::agents::hooks::{self, HookItem, HooksConfig};
-use crate::infra::hooks as hooks_file;
+use crate::infra::process::hooks as hooks_file;
 use crate::domain::ui::ui_error::UiError;
 
 #[derive(Debug, Serialize)]

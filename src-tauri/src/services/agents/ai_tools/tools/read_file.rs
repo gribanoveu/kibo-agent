@@ -24,7 +24,7 @@ use std::fs;
 use crate::domain::workspace::chunk_index::qualified_name;
 use crate::domain::workspace::repo_index::{detect_language, extension_of, Language, Symbol};
 use crate::domain::chat::tools::{ReadOne, OutlineEntry, ReadFileArgs, ReadFiles, ToolError, ToolResult, ToolScope};
-use crate::infra::language_indexers::indexer_for;
+use crate::infra::llm::language_indexers::indexer_for;
 
 use super::super::resolve::{relative_to_root, resolve_existing};
 

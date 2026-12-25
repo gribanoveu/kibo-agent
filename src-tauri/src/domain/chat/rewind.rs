@@ -2,7 +2,7 @@
 //! and the plan that undoes it.
 //!
 //! Every write the agent makes records, per file, the content before and the
-//! content after — as hashes, the bytes kept in `infra::file_history`. A
+//! content after — as hashes, the bytes kept in `infra::stores::file_history`. A
 //! rewind takes the changes made after a message, oldest first, and for each
 //! file aims at the state before the first of them. It never writes over what
 //! it did not write: a file whose chain of changes does not join up was

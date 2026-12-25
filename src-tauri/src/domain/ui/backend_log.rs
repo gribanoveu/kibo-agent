@@ -3,7 +3,7 @@
 //!
 //! Both are lost without this. A release build prints a panic to a stderr
 //! nobody keeps, and the window says an internal failure once in its own
-//! words — then it is gone. `infra::log_store` keeps them as rows of
+//! words — then it is gone. `infra::stores::log_store` keeps them as rows of
 //! `~/.kibo/logs.db` (`domain::ui::app_log`).
 
 use std::any::Any;

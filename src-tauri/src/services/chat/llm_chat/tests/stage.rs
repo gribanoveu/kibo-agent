@@ -115,14 +115,14 @@ fn a_turn_searches_through_the_search_it_was_given() {
 #[test]
 fn every_request_lists_the_turns_skills_and_the_tool_loads_them() {
     crate::testing::with_app_dir("turn-skills", || {
-        crate::infra::skills_store::test_support::write_skill("release", "Cuts a release.", "Bump the version.");
+        crate::infra::stores::skills_store::test_support::write_skill("release", "Cuts a release.", "Bump the version.");
         let mut h = harness(
             "turn-skills",
             vec![asks(vec![wants("k1", "skill", r#"{"name":"release"}"#)]), text("done")],
         );
         h.skills = vec![Skill {
             meta: crate::domain::agents::skills::SkillMeta { name: "release".into(), description: "Cuts a release.".into() },
-            dir: crate::infra::skills_store::dir().unwrap().join("release"),
+            dir: crate::infra::stores::skills_store::dir().unwrap().join("release"),
         }];
 
         h.run(|turn| stream(turn, vec![LlmMessage::user("ship it")], vec![])).expect("finishes");

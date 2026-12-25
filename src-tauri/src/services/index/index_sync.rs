@@ -39,7 +39,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use crate::domain::workspace::chunk_index::{ChunkBuildOptions, ChunkId};
 use crate::domain::workspace::embeddings::{EmbeddingError, EmbeddingProvider, LOCAL_MODEL_ID};
 use crate::domain::workspace::workspace_index::{IndexEvent, IndexEventSink};
-use crate::infra::index_store::{IndexStore, IndexStoreError};
+use crate::infra::stores::index_store::{IndexStore, IndexStoreError};
 use crate::services::index::embedding_index::{EmbeddingIndex, EMBEDDED_TEXT_VERSION};
 use crate::services::index::repo_index::{self, RepoSyncError};
 
@@ -182,12 +182,12 @@ impl RepoIndexer {
         if self.embeddings.is_empty() {
             return HashSet::new();
         }
-        let Some(head) = crate::infra::git_history::head(&self.root) else {
+        let Some(head) = crate::infra::git::git_history::head(&self.root) else {
             return HashSet::new();
         };
         let mut history = self.history.lock().unwrap_or_else(PoisonError::into_inner);
         if history.as_ref().is_none_or(|h| h.head != head) {
-            let notes = crate::infra::git_history::recent_commits(&self.root, HISTORY_COMMITS, HISTORY_MAX_FILES);
+            let notes = crate::infra::git::git_history::recent_commits(&self.root, HISTORY_COMMITS, HISTORY_MAX_FILES);
             let messages: Vec<&str> = notes.iter().map(|n| n.message.as_str()).collect();
             let Ok(vectors) = self.provider.embed(&messages) else {
                 return HashSet::new();
@@ -549,7 +549,7 @@ mod tests {
         let (sink, _) = recorder();
         let (synced_tx, synced) = mpsc::channel();
         let watched = Arc::clone(&indexer);
-        let _watcher = crate::infra::file_watcher::FileWatcher::start(&root, move || {
+        let _watcher = crate::infra::git::file_watcher::FileWatcher::start(&root, move || {
             let _ = synced_tx.send(watched.sync(&sink).map(|status| status.is_some()));
         })
         .unwrap();

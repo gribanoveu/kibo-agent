@@ -12,7 +12,7 @@ use crate::domain::llm::request_marker::{Anchor, RequestFingerprint};
 use crate::domain::agents::mcp::McpTools;
 use crate::domain::agents::prompt;
 use crate::domain::chat::tools::ToolName;
-use crate::infra::llm_debug_log;
+use crate::infra::llm::llm_debug_log;
 use crate::domain::chat::chat_role::ChatRole;
 use crate::domain::pages::kube::KubeSetup;
 use crate::domain::pages::runbooks::Runbook;
@@ -898,8 +898,8 @@ mod tests {
         crate::testing::with_app_dir("measured-prompt-app", || {
             let root = crate::testing::temp_dir("measured-prompt");
             let (_, system, _) = crate::services::chat::turn_setup::next_folder_frame(None, Some(&root), ConversationMode::Agent, None, &[], None);
-            let shell = crate::infra::shells::for_commands();
-            let described = crate::domain::chat::command_exec::describe_shell(&shell.program, crate::infra::process_runner::probe_shell(&shell).as_ref());
+            let shell = crate::infra::process::shells::for_commands();
+            let described = crate::domain::chat::command_exec::describe_shell(&shell.program, crate::infra::process::process_runner::probe_shell(&shell).as_ref());
             let skills = crate::services::agents::skills::enabled_catalog(Some(&root)).unwrap_or_default();
             let rules = crate::services::agents::project_rules::load(&root);
             let today = crate::services::chat::llm_chat::today();
@@ -914,7 +914,7 @@ mod tests {
                 worktree_base: None,
                 parallel: None,
                 agent_prompt: Default::default(),
-                language: crate::infra::settings_store::load().ok().map(|s| s.llm.reply_language.name(s.ui_language)),
+                language: crate::infra::stores::settings_store::load().ok().map(|s| s.llm.reply_language.name(s.ui_language)),
                 mcp_servers: McpTools::default().notes(),
             });
             let hash = |messages: &[LlmMessage]| crate::domain::llm::request_marker::fingerprint(messages, &[], &[]).system;

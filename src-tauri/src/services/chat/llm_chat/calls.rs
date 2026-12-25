@@ -592,7 +592,7 @@ pub(super) fn log_call(
     started: Instant,
 ) {
     (turn.log_call)(ToolCallLogEntry {
-        ts_ms: crate::infra::tool_call_log::now_ms(),
+        ts_ms: crate::infra::stores::tool_call_log::now_ms(),
         // Empty for a chat, which works in no folder.
         repo_root: turn.place.scope().map(|scope| scope.root().display().to_string()).unwrap_or_default(),
         // The adapter that wires `log_call` names the chat and turn.

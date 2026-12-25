@@ -15,8 +15,8 @@ use std::sync::Arc;
 
 use crate::domain::pages::mongo::{Shape, self, CollectionInfo, Connection, ConnectionDraft, ConnectionView, DatabaseInfo, FieldChange, FindSpec, IndexView, MongoError, MongoServers};
 pub use crate::domain::pages::mongo::Target;
-use crate::infra::mongo_client::{self, Found, MongoClients, Place};
-use crate::infra::mongo_store;
+use crate::infra::mongo::mongo_client::{self, Found, MongoClients, Place};
+use crate::infra::mongo::mongo_store;
 
 /// Most documents a page of a find shows.
 pub const MAX_PAGE: i64 = 500;
@@ -524,7 +524,7 @@ mod tests {
     }
 
     /// The agent's reads on a real server, at `KIBO_MONGO_URI` as
-    /// `infra::mongo_client`'s: a find leaves nothing open, a sample comes back.
+    /// `infra::mongo::mongo_client`'s: a find leaves nothing open, a sample comes back.
     #[test]
     #[ignore = "needs a MongoDB server — set KIBO_MONGO_URI"]
     fn live_server_for_the_agent() {

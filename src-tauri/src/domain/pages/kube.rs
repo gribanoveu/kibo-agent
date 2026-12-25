@@ -1,6 +1,6 @@
 //! Which cluster a chat of the Kubernetes role works with, and what the app
 //! found there — the part of `docs/21-kubernetes-mode.md` (K-2) that is data
-//! and rules. Talking to the cluster is `infra::kube_client`'s.
+//! and rules. Talking to the cluster is `infra::kube::kube_client`'s.
 
 use serde::{Deserialize, Serialize};
 
@@ -185,7 +185,7 @@ pub struct LogQuery {
 
 /// A cluster the chat is pinned to, as the tools read it: its kubeconfig and
 /// context already chosen, so no call can name another. Implemented by
-/// `infra::kube_client::ClusterApi`; a test's double answers from JSON.
+/// `infra::kube::kube_client::ClusterApi`; a test's double answers from JSON.
 pub trait KubeApi: Send + Sync {
     /// Every kind the server serves that can be listed.
     fn kinds(&self) -> Result<Vec<KubeKind>, KubeError>;

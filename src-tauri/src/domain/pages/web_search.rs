@@ -1,5 +1,5 @@
 //! What a chat's `webSearch` and `webFetch` ask of the web, and what comes
-//! back (`docs/24-web-search.md`). The search is `infra::tavily` or
+//! back (`docs/24-web-search.md`). The search is `infra::llm::tavily` or
 //! `infra::open_web`, a page always `infra::open_web`; ports, because the
 //! tools' tests answer with a stand-in, not the network.
 

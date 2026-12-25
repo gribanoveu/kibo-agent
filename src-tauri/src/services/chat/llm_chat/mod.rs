@@ -50,7 +50,7 @@ use crate::domain::chat::turn::{
     PendingApproval, PendingToolCall, SteeringNote, ToolCallDecision, ToolCallEvent,
     ToolResultEvent,
 };
-use crate::infra::llm_debug_log;
+use crate::infra::llm::llm_debug_log;
 use crate::services::agents::ai_tools::parse::{parse_tool_call, preflight_chat_call, preflight_paths, preflight_tool_call};
 use crate::services::agents::ai_tools::model_text::for_model;
 use crate::services::agents::ai_tools::resolve::{relative_to_root, resolve_existing};
@@ -137,7 +137,7 @@ pub struct Turn<'a> {
     /// One completed round of the user's own turn, for the Usage pane: its
     /// rounds-per-prompt and, where the round is the Agent's (`Some`), what
     /// that turn's system prompt variant spent (see
-    /// `infra::daily_metrics::record_round`). A closure like `log_call`: a
+    /// `infra::stores::daily_metrics::record_round`). A closure like `log_call`: a
     /// helper wires nothing, and the harness counts into its own ledger
     /// rather than the process-global metrics store.
     pub count_round: Arc<dyn Fn(Option<crate::domain::ui::settings::AgentPrompt>, Option<&ChatUsage>) + Send + Sync>,

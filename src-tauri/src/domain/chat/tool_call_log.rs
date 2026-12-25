@@ -2,7 +2,7 @@
 //! content taken out before it is written (CA-12.1).
 //!
 //! Ported from Alfa Atlas `domain/chat/tool_call_log.rs` plus the redaction half
-//! of `infra/tool_call_log.rs`, which is pure and so belongs here.
+//! of `infra/stores/tool_call_log.rs`, which is pure and so belongs here.
 //!
 //! **Redaction is by field name, over the whole value, not per tool.**
 //! Upstream listed, tool by tool, which fields carry text; a tool added

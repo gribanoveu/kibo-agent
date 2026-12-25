@@ -70,10 +70,10 @@ pub fn run() {
     // The backend's own failures, before anything can make one: a panic goes
     // to a stderr a release build does not keep, and an `internal` failure of
     // a command is shown once and forgotten.
-    infra::log_store::install_panic_hook();
-    domain::ui::ui_error::report_internal_with(infra::log_store::record_internal);
+    infra::stores::log_store::install_panic_hook();
+    domain::ui::ui_error::report_internal_with(infra::stores::log_store::record_internal);
     // `{{$randomEmail}}` and the rest of Postman's dynamic variables, by Postman's own code.
-    domain::pages::http_client::make_dynamic_with(infra::postman_dynamic::make);
+    domain::pages::http_client::make_dynamic_with(infra::http::postman_dynamic::make);
     let builder = commands::agents::meeting::register(commands::agents::prototype::register(tauri::Builder::default()));
     // First, as the plugin requires: plugins start in the order they were
     // added, and a second launch must be turned away before anything else
@@ -164,15 +164,15 @@ pub fn run() {
         .manage(std::sync::Arc::new(services::agents::mcp_questions::McpQuestions::default()))
         .manage(std::sync::Arc::new(commands::chat::plain_chat::PlainChatState::default()))
         .manage(commands::pages::kube_page::LogStreams::default())
-        .manage(std::sync::Arc::new(infra::kube_client::Clusters::default()))
+        .manage(std::sync::Arc::new(infra::kube::kube_client::Clusters::default()))
         .manage(commands::workspace::git::GitWatch::default())
         .manage(std::sync::Arc::new(commands::window::viewer::Viewers::default()))
         .manage(std::sync::Arc::new(services::pages::meeting_notes::MeetingNotes::default()))
         .manage(std::sync::Arc::new(services::chat::dictation::Dictation::default()))
         // The MongoDB page's clients, one per connection string, kept.
-        .manage(std::sync::Arc::new(infra::mongo_client::MongoClients::default()))
+        .manage(std::sync::Arc::new(infra::mongo::mongo_client::MongoClients::default()))
         // The Kafka page's pools, one per saved connection, kept.
-        .manage(std::sync::Arc::new(infra::kafka_client::KafkaClients::default()))
+        .manage(std::sync::Arc::new(infra::kafka::kafka_client::KafkaClients::default()))
         .manage(std::sync::Arc::new(services::pages::kafka::KafkaLive::default()))
         // The index of the open folder, and the one embedding model every
         // folder shares. Built in `setup` because the model's location is
@@ -181,15 +181,15 @@ pub fn run() {
             use tauri::Manager;
             // A chat's processes and helper runs are kept in `chats.db` as well,
             // so a chat reopened after a restart still lists them.
-            let runs: std::sync::Arc<dyn domain::chat::runs::RunLog> = std::sync::Arc::new(infra::run_store::RunStore);
+            let runs: std::sync::Arc<dyn domain::chat::runs::RunLog> = std::sync::Arc::new(infra::stores::run_store::RunStore);
             // The MCP servers, kept running between turns. Here because their
             // starts and ends go out through the app.
             app.manage(std::sync::Arc::new(services::agents::mcp_servers::McpServers::new(
                 std::sync::Arc::new(|config, cwd, cancelled| {
                     Ok(match config.url {
-                        Some(_) => std::sync::Arc::new(infra::mcp_http::start(config, cancelled)?)
+                        Some(_) => std::sync::Arc::new(infra::mcp::mcp_http::start(config, cancelled)?)
                             as std::sync::Arc<dyn domain::agents::mcp::McpClient>,
-                        None => std::sync::Arc::new(infra::mcp_stdio::start(config, cwd, cancelled)?),
+                        None => std::sync::Arc::new(infra::mcp::mcp_stdio::start(config, cwd, cancelled)?),
                     })
                 }),
                 commands::agents::mcp::mcp_event_sink(app.handle()),
@@ -197,13 +197,13 @@ pub fn run() {
             // The pull request strip's server reads and its watcher. Here
             // because what changes goes out through the app.
             app.manage(std::sync::Arc::new(services::pages::pull_requests::PullRequests::new(
-                std::sync::Arc::new(infra::bitbucket_client::Bitbucket),
+                std::sync::Arc::new(infra::git::bitbucket_client::Bitbucket),
                 commands::workspace::pull_requests::pull_request_event_sink(app.handle()),
             )));
             // The Kubernetes page's watcher: while the page is on screen it
             // polls its target's lists and says so when they would differ —
             // here because that goes out through the app.
-            let clusters = app.state::<std::sync::Arc<infra::kube_client::Clusters>>().inner().clone();
+            let clusters = app.state::<std::sync::Arc<infra::kube::kube_client::Clusters>>().inner().clone();
             app.manage(std::sync::Arc::new(services::pages::kube_page::Following::new(
                 clusters,
                 commands::pages::kube_page::kube_page_event_sink(app.handle()),
@@ -230,25 +230,25 @@ pub fn run() {
             // Background processes the agent started; they outlive turns.
             // Here because what they report goes out through the app, and
             // because their ends wake the chat that started them.
-            app.manage(std::sync::Arc::new(infra::background::Processes::with_log(
+            app.manage(std::sync::Arc::new(infra::process::background::Processes::with_log(
                 commands::window::processes::process_event_sink(app.handle(), std::sync::Arc::clone(&wake)),
                 runs,
             )));
             // Kafka waits the agent started (`op: wait`): their end wakes the
             // chat that started them, and stops with the feature or the app.
-            let kafka_clients = app.state::<std::sync::Arc<infra::kafka_client::KafkaClients>>().inner().clone();
-            app.manage(std::sync::Arc::new(infra::kafka_waiters::Waits::new(
+            let kafka_clients = app.state::<std::sync::Arc<infra::kafka::kafka_client::KafkaClients>>().inner().clone();
+            app.manage(std::sync::Arc::new(infra::kafka::kafka_waiters::Waits::new(
                 kafka_clients,
                 commands::pages::kafka::kafka_wait_sink(std::sync::Arc::clone(&wake)),
             )));
             app.manage(wake);
             app.manage(offers);
             // The Assistant's board, for its `board` tool and the Board page.
-            app.manage(std::sync::Arc::new(infra::board_store::Board::in_app_dir(
+            app.manage(std::sync::Arc::new(infra::stores::board_store::Board::in_app_dir(
                 commands::pages::board::board_event_sink(app.handle()),
             )));
             // The user's own shells, in the Terminal tab.
-            app.manage(std::sync::Arc::new(infra::terminal::Terminals::new(
+            app.manage(std::sync::Arc::new(infra::process::terminal::Terminals::new(
                 commands::window::terminal::terminal_event_sink(app.handle()),
             )));
             // The update the strip offers and the plugin behind it. Off in a
@@ -263,9 +263,9 @@ pub fn run() {
             let updates = app.state::<std::sync::Arc<services::pages::app_update::AppUpdate>>().inner().clone();
             updates.watch();
             let resources = app.path().resource_dir().ok();
-            let model = infra::local_embeddings::LocalEmbeddings::new(
-                infra::local_embeddings::bundled_model_dir(resources.as_deref()),
-                infra::local_embeddings::DEFAULT_IDLE_UNLOAD,
+            let model = infra::llm::local_embeddings::LocalEmbeddings::new(
+                infra::llm::local_embeddings::bundled_model_dir(resources.as_deref()),
+                infra::llm::local_embeddings::DEFAULT_IDLE_UNLOAD,
             );
             let index_dir = infra::app_dir::ensure()?.join("index");
             app.manage(std::sync::Arc::new(services::index::workspace_index::WorkspaceIndex::new(
@@ -631,8 +631,8 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 use tauri::Manager;
                 app.state::<std::sync::Arc<services::agents::mcp_servers::McpServers>>().stop_all();
-                app.state::<std::sync::Arc<infra::background::Processes>>().stop_all();
-                app.state::<std::sync::Arc<infra::terminal::Terminals>>().close_all();
+                app.state::<std::sync::Arc<infra::process::background::Processes>>().stop_all();
+                app.state::<std::sync::Arc<infra::process::terminal::Terminals>>().close_all();
                 // The recognition process would also see its stdin close; a kill is
                 // now. A recording gets its sizes put in, or it reads as nothing.
                 app.state::<std::sync::Arc<services::pages::meeting_notes::MeetingNotes>>().stop_all();

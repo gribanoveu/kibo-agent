@@ -11,7 +11,8 @@
 use crate::domain::workspace::code_host::RemoteRepo;
 use crate::domain::llm::llm::LlmToolDefinition;
 use crate::domain::chat::tools::{PullRequestCreateArgs, ToolDeps, ToolError, ToolPreview, ToolResult, ToolScope};
-use crate::infra::{git_head, repository_identity};
+use crate::infra::git::git_head;
+use crate::infra::git::repository_identity;
 
 pub fn pull_request_create(scope: &ToolScope, args: &PullRequestCreateArgs, deps: &ToolDeps) -> Result<ToolResult, ToolError> {
     let prs = deps.pull_requests.as_deref().ok_or_else(|| ToolError::FeatureOff {

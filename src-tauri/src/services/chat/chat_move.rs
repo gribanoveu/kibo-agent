@@ -7,7 +7,11 @@
 use crate::domain::workspace::git_branches::WorktreeError;
 use crate::domain::ui::ui_error::UiError;
 use crate::domain::agents::wake::Moved;
-use crate::infra::{app_dir, chat_store, git_branches, git_head, paths};
+use crate::infra::app_dir;
+use crate::infra::stores::chat_store;
+use crate::infra::git::git_branches;
+use crate::infra::git::git_head;
+use crate::infra::paths;
 use crate::services::agents::wake::Wake;
 
 /// Moves one saved agent chat to a clean worktree from its current branch,

@@ -7,7 +7,7 @@ use base64::Engine;
 
 use crate::domain::chat::image::{ImageMediaType, ImagePart};
 use crate::domain::pages::prototype::{Asset, Assets, PrototypeError};
-use crate::infra::prototype_store;
+use crate::infra::prototype::prototype_store;
 use crate::services::pages::prototype_versions::claim;
 
 /// What the chat's `assets/` holds — nothing, for a chat with no folder yet,

@@ -43,7 +43,7 @@ pub const SKILL_MD: &str = "SKILL.md";
 /// The index format this app reads. A newer one is refused rather than guessed at.
 const INDEX_VERSION: u64 = 1;
 
-/// The roles a runbook may be for — the folders `infra::runbooks_store` reads
+/// The roles a runbook may be for — the folders `infra::stores::runbooks_store` reads
 /// and the shelves `domain::pages::runbooks` has.
 const RUNBOOK_ROLES: &[&str] = &["kubernetes", "prototype"];
 

@@ -20,7 +20,9 @@ use crate::domain::workspace::code_host::{
     CodeHost, CodeHostError, CodeHostServer, FetchedCert, PrStrip, PullRequest, PullRequestChanged, PullRequestEventSink, AgentPullRequests, RemoteRepo,
     Snapshot,
 };
-use crate::infra::{code_host_store, git_head, repository_identity};
+use crate::infra::stores::code_host_store;
+use crate::infra::git::git_head;
+use crate::infra::git::repository_identity;
 
 /// How often the watcher asks while nothing is running — a read is seven
 /// requests of under a second each on the probed server (BB-0, step 4).
@@ -304,7 +306,7 @@ impl PullRequests {
     ///
     /// https only: an `http` address has no certificate to fetch.
     pub fn fetch_cert(base_url: &str) -> Result<FetchedCert, CodeHostError> {
-        use crate::infra::http_agent::FetchCertError;
+        use crate::infra::http::http_agent::FetchCertError;
         // What the user typed, kept whole: the refusal quotes it back, and a bare
         // `https://` is an address with no host — not a shorter spelling of itself.
         let typed = base_url.trim();
@@ -314,7 +316,7 @@ impl PullRequests {
         // A mistyped address, a name that does not resolve, a connection refused:
         // nothing about a certificate is wrong there, and sending the user to a CA
         // would send them to fix the wrong thing.
-        crate::infra::http_agent::fetch_cert(typed).map_err(|e| match e {
+        crate::infra::http::http_agent::fetch_cert(typed).map_err(|e| match e {
             FetchCertError::Unreachable(why) => CodeHostError::Unreachable(why),
             FetchCertError::Tls(why) => CodeHostError::Tls(why),
         })
@@ -925,7 +927,7 @@ mod tests {
             assert_eq!(branch, "release/1.2");
             service.status(&root, Some("")).unwrap();
             service.status(&root, None).unwrap();
-            let checked_out = crate::infra::git_head::checked_out_branch(&root).unwrap();
+            let checked_out = crate::infra::git::git_head::checked_out_branch(&root).unwrap();
             assert_eq!(*lock(&double.branches), ["release/1.2".to_string(), checked_out.clone(), checked_out]);
             assert!(!serde_json::to_string(&read).unwrap().contains("t0k-secret"));
 

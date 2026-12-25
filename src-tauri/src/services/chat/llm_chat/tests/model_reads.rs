@@ -429,7 +429,7 @@ fn every_request_carries_the_tool_schemas() {
     let mut h = harness("loop-tools", vec![text("hi")]);
     // A chat's turn owns background processes; a helper's does not, and is
     // offered two tools fewer.
-    h.processes = Some(Arc::new(crate::infra::background::Processes::default()));
+    h.processes = Some(Arc::new(crate::infra::process::background::Processes::default()));
     // A narrow window keeps the waiting tools behind the search.
     h.session.context_limit = Some(1_000);
 
@@ -638,7 +638,7 @@ fn a_write_in_the_loop_reports_what_it_changed() {
                 .unwrap()
         };
         assert!(changes("r").is_empty());
-        let stored = |content: &[u8]| crate::domain::chat::rewind::FileState::Stored { hash: crate::infra::file_history::hash(content) };
+        let stored = |content: &[u8]| crate::domain::chat::rewind::FileState::Stored { hash: crate::infra::stores::file_history::hash(content) };
         assert_eq!(changes("w"), [FileChange { path: "a.rs".into(), before: stored(b"old"), after: stored(b"new") }]);
     });
 }

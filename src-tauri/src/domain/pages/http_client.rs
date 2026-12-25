@@ -464,7 +464,7 @@ pub struct Environment {
     pub variables: Vec<Variable>,
     /// PEM of the servers' own certificates, or their CAs': a stand on a self-signed
     /// certificate is trusted this way, never by turning the check off. Each is a file
-    /// of its own (`infra::http_certs`), put together here by `http_env_store::get`;
+    /// of its own (`infra::http::http_certs`), put together here by `http_env_store::get`;
     /// never in the sealed store, nor from or to the window.
     #[serde(skip)]
     pub trusted_cert: Option<String>,
@@ -1190,7 +1190,7 @@ impl Scope {
 }
 
 /// The rest of Postman's dynamic variables — `{{$randomEmail}}` and on — made by Postman's
-/// own code, which the app hands in as it starts (`infra::postman_dynamic`). Not handed
+/// own code, which the app hands in as it starts (`infra::http::postman_dynamic`). Not handed
 /// in — this module's tests — such a variable is an error by name.
 static MORE_DYNAMIC: std::sync::OnceLock<fn(&str) -> Option<String>> = std::sync::OnceLock::new();
 

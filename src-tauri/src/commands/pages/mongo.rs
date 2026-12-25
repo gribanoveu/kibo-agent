@@ -8,7 +8,7 @@ use std::sync::Arc;
 use tauri::State;
 
 use crate::domain::pages::mongo::{add_condition, CollectionInfo, ConnectionDraft, ConnectionView, DatabaseInfo, FieldChange, IndexView};
-use crate::infra::mongo_client::MongoClients;
+use crate::infra::mongo::mongo_client::MongoClients;
 use crate::services::pages::mongo::{self, Aggregated, FindPage, FindRequest, Inserted, Target};
 use crate::domain::ui::ui_error::UiError;
 

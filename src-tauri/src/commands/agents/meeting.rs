@@ -9,7 +9,12 @@ use tauri::{AppHandle, Builder, Emitter, Manager, Runtime, State};
 use crate::domain::pages::meeting::{JobState, Meeting, MeetingEvent, MeetingEventSink, MeetingInfo};
 use crate::domain::pages::recording::{Access, Microphone, RecordingAccess, RecordingInfo, RecordingState, Source};
 use crate::domain::chat::voices::VoiceInfo;
-use crate::infra::{meeting_audio, meeting_store, microphone, recording_access, settings_store, speech};
+use crate::infra::speech::meeting_audio;
+use crate::infra::speech::meeting_store;
+use crate::infra::speech::microphone;
+use crate::infra::speech::recording_access;
+use crate::infra::stores::settings_store;
+use crate::infra::speech::speech;
 use crate::services::pages::meeting_notes::{self, MeetingNotes};
 use crate::domain::ui::ui_error::UiError;
 

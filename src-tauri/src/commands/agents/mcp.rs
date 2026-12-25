@@ -8,7 +8,7 @@ use tauri::{AppHandle, Emitter, Runtime, State};
 
 use crate::commands::agents::agent_state::AgentState;
 use crate::domain::agents::mcp::{self, McpChanged, McpConfig, McpEventSink, McpServerItem, McpServerState};
-use crate::infra::mcp_config;
+use crate::infra::mcp::mcp_config;
 use crate::services::agents::mcp_servers::McpServers;
 use crate::domain::ui::ui_error::UiError;
 

@@ -98,7 +98,7 @@ mod tests {
         check(crate::domain::llm::llm::LlmError::ui_samples(), &mut codes);
         check(crate::domain::agents::mcp::McpConfigError::ui_samples(), &mut codes);
         check(crate::domain::agents::mcp::McpError::ui_samples(), &mut codes);
-        check(crate::infra::index_store::IndexStoreError::ui_samples(), &mut codes);
+        check(crate::infra::stores::index_store::IndexStoreError::ui_samples(), &mut codes);
         check(crate::services::index::repo_index::RepoSyncError::ui_samples(), &mut codes);
         check(crate::services::index::workspace_index::WorkspaceIndexError::ui_samples(), &mut codes);
         check(crate::domain::chat::turn::DecisionError::ui_samples(), &mut codes);
@@ -124,8 +124,8 @@ mod tests {
         check(crate::domain::pages::http_client::HttpError::ui_samples(), &mut codes);
         check(crate::domain::pages::http_client::StandFailure::ui_samples(), &mut codes);
         check(crate::domain::ui::updates::UpdateError::ui_samples(), &mut codes);
-        check(crate::infra::daily_metrics::DailyMetricsError::ui_samples(), &mut codes);
-        check(crate::infra::tool_call_log::ToolCallLogError::ui_samples(), &mut codes);
+        check(crate::infra::stores::daily_metrics::DailyMetricsError::ui_samples(), &mut codes);
+        check(crate::infra::stores::tool_call_log::ToolCallLogError::ui_samples(), &mut codes);
         check(crate::domain::pages::kube::KubeError::ui_samples(), &mut codes);
         check(crate::domain::pages::kube_page::KubePageError::ui_samples(), &mut codes);
         check(crate::domain::pages::web_search::WebSearchError::ui_samples(), &mut codes);

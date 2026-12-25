@@ -12,7 +12,9 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::domain::ui::settings::SettingsError;
-use crate::infra::{settings_store, skills_store, slash_commands_store};
+use crate::infra::stores::settings_store;
+use crate::infra::stores::skills_store;
+use crate::infra::stores::slash_commands_store;
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

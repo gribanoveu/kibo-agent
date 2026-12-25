@@ -8,7 +8,7 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime, State};
 
 use crate::domain::chat::dictation::{DictationEvent, DictationEventSink};
-use crate::infra::speech;
+use crate::infra::speech::speech;
 use crate::services::chat::dictation::Dictation;
 use crate::domain::ui::ui_error::UiError;
 

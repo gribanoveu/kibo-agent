@@ -1,9 +1,12 @@
 //! The preview's protocol, `artifact://`, handed to the builder; what it
-//! serves and with what rules is `infra::prototype_protocol`'s.
+//! serves and with what rules is `infra::prototype::prototype_protocol`'s.
 
 use tauri::{AppHandle, Builder, Manager, Runtime};
 
-use crate::infra::{app_dir, prototype_export, prototype_protocol, prototype_store};
+use crate::infra::app_dir;
+use crate::infra::prototype::prototype_export;
+use crate::infra::prototype::prototype_protocol;
+use crate::infra::prototype::prototype_store;
 use crate::domain::ui::ui_error::UiError;
 
 use crate::commands::blocking;
@@ -27,7 +30,7 @@ pub async fn prototype_reveal(chat_id: String) -> Result<(), UiError> {
 
 /// Saves the page the panel shows — of the working folder, or of `version` —
 /// as one HTML file at `path`, from the system's save dialog
-/// (`infra::prototype_export`).
+/// (`infra::prototype::prototype_export`).
 #[tauri::command]
 pub async fn prototype_export(
     app: AppHandle,

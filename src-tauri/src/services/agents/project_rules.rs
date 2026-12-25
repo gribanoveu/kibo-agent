@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 
 use crate::domain::agents::project_rules::{MEMORY_NAME, RULE_FILES, RuleFile, RuleListItem};
 use crate::domain::ui::settings::SettingsError;
-use crate::infra::{app_dir, settings_store};
+use crate::infra::app_dir;
+use crate::infra::stores::settings_store;
 
 /// A rule file found at the root: where it really is, and its text or why
 /// there is none.

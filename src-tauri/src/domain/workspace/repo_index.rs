@@ -44,7 +44,7 @@ pub const INDEX_VERSION: u32 = 1;
 /// ## Where the grammars come from
 ///
 /// The official grammar crates, one dependency each, read by a single generic
-/// tree walk in `infra::language_indexers`. A language is a crate plus a row
+/// tree walk in `infra::llm::language_indexers`. A language is a crate plus a row
 /// naming the nodes worth keeping.
 ///
 /// Upstream could not do that. Its set is Java, JSON, YAML, Markdown and
@@ -87,7 +87,7 @@ pub enum Language {
 
 impl Language {
     /// Every variant, for tests that need to visit each one. The two places
-    /// that map a language to behaviour — `infra::language_indexers::indexer_for`
+    /// that map a language to behaviour — `infra::llm::language_indexers::indexer_for`
     /// and `chunk_index::spans_for` — are exhaustive `match`es, so a new
     /// variant cannot be forgotten there; this list can, which is what
     /// `all_is_complete` is for.
@@ -197,7 +197,7 @@ pub enum RepoIndexError {
 /// is exactly when someone is most likely to search for it.
 ///
 /// Implementors do not report which language they are: that mapping lives in
-/// `infra::language_indexers` and nowhere else.
+/// `infra::llm::language_indexers` and nowhere else.
 pub trait LanguageIndexer: Send + Sync {
     fn index(&self, content: &str) -> Vec<Symbol>;
 }

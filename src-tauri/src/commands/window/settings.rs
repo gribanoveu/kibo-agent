@@ -18,9 +18,11 @@ use crate::domain::pages::kube::{KubeContexts, KubePin};
 use crate::domain::llm::provider_meter::ProviderMeter;
 use crate::domain::ui::settings::{OnboardingStatus, SettingsError};
 use crate::domain::ui::settings::{AgentPrompt, KubeSettings, Kubeconfig, ProviderConfig, ReplyLanguage, TurnLimits, UiLanguage, WebSearchBackend, WebSearchPlace};
-use crate::infra::kube_client::Clusters;
-use crate::infra::master_key::{self, KeyStore};
-use crate::infra::{http_agent, llm_credentials_store, settings_store};
+use crate::infra::kube::kube_client::Clusters;
+use crate::infra::stores::master_key::{self, KeyStore};
+use crate::infra::http::http_agent;
+use crate::infra::llm::llm_credentials_store;
+use crate::infra::stores::settings_store;
 use crate::services::pages::kube_changes;
 use crate::services::pages::kubeconfigs;
 use crate::services::chat::llm_session;
@@ -167,7 +169,7 @@ pub struct ShellChoices {
 
 #[tauri::command]
 pub fn shell_choices_get() -> ShellChoices {
-    let options = crate::infra::shells::available();
+    let options = crate::infra::process::shells::available();
     let chosen = ShellOption::pick(settings_store::load().ok().and_then(|s| s.shell), &options).map(|o| o.kind);
     ShellChoices { options, chosen }
 }
@@ -196,13 +198,13 @@ pub fn web_search_searxng_url_set(url: String) -> Result<String, UiError> {
 /// of it (`docs/24-web-search.md`).
 #[tauri::command]
 pub async fn web_search_key_status() -> Result<bool, UiError> {
-    crate::commands::blocking(crate::infra::tavily::has_saved_key).await
+    crate::commands::blocking(crate::infra::llm::tavily::has_saved_key).await
 }
 
 /// Seals the Tavily key beside the providers'; an empty one deletes it.
 #[tauri::command]
 pub async fn web_search_key_save(key: String) -> Result<(), UiError> {
-    crate::commands::blocking(move || save_api_key(crate::infra::tavily::KEY_ID, &key)).await
+    crate::commands::blocking(move || save_api_key(crate::infra::llm::tavily::KEY_ID, &key)).await
 }
 
 /// What the saved key has spent, asked of Tavily; `None` without a key. A
@@ -210,7 +212,7 @@ pub async fn web_search_key_save(key: String) -> Result<(), UiError> {
 #[tauri::command]
 pub async fn web_search_usage() -> Result<Option<crate::domain::pages::web_search::WebUsage>, UiError> {
     use crate::domain::pages::web_search::WebSearchError;
-    let asked = tauri::async_runtime::spawn_blocking(crate::infra::tavily::saved_usage)
+    let asked = tauri::async_runtime::spawn_blocking(crate::infra::llm::tavily::saved_usage)
         .await
         .map_err(|e| UiError::internal(format!("the usage thread failed: {e}")))?;
     match asked {
@@ -376,7 +378,7 @@ pub struct Runbooks {
 #[tauri::command]
 pub fn kube_runbooks() -> Result<Runbooks, UiError> {
     use crate::domain::pages::runbooks::{merged, Shelf};
-    use crate::infra::runbooks_store;
+    use crate::infra::stores::runbooks_store;
     Ok(Runbooks {
         dir: runbooks_store::dir(Shelf::Kubernetes)?.to_string_lossy().into_owned(),
         runbooks: merged(Shelf::Kubernetes, runbooks_store::own(Shelf::Kubernetes)),
@@ -554,17 +556,17 @@ mod tests {
         with_app_dir("web-search-key", || {
             wait(llm_api_key_save("openai".into(), "sk-provider".into())).unwrap();
             assert!(!wait(web_search_key_status()).unwrap());
-            assert!(crate::infra::tavily::saved().unwrap().is_none());
+            assert!(crate::infra::llm::tavily::saved().unwrap().is_none());
 
             wait(web_search_key_save("  tvly-key  ".into())).unwrap();
             assert!(wait(web_search_key_status()).unwrap());
-            assert!(crate::infra::tavily::saved().unwrap().is_some());
-            let stored = llm_credentials_store::get_api_key(crate::infra::tavily::KEY_ID).unwrap().unwrap();
+            assert!(crate::infra::llm::tavily::saved().unwrap().is_some());
+            let stored = llm_credentials_store::get_api_key(crate::infra::llm::tavily::KEY_ID).unwrap().unwrap();
             assert_eq!(secrecy::ExposeSecret::expose_secret(&stored), "tvly-key");
 
             wait(web_search_key_save(" ".into())).unwrap();
             assert!(!wait(web_search_key_status()).unwrap());
-            assert!(crate::infra::tavily::saved().unwrap().is_none());
+            assert!(crate::infra::llm::tavily::saved().unwrap().is_none());
             assert!(llm_credentials_store::has_api_key("openai").unwrap());
         });
     }

@@ -1,5 +1,5 @@
 //! One row for every failure of the whole app — the window's own and the
-//! backend's — kept in `<app dir>/logs.db` (`infra::log_store`).
+//! backend's — kept in `<app dir>/logs.db` (`infra::stores::log_store`).
 //!
 //! Two things the files it replaces could not do. The row is a record, not a
 //! line in a text file: SQLite serialises the writers itself, so a panic on

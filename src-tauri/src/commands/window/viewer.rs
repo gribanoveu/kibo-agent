@@ -199,7 +199,7 @@ pub fn viewer_text_scale_get() -> Result<Option<f64>, UiError> {
 /// README must open even with a damaged settings.json.
 #[tauri::command]
 pub fn viewer_ui_language_get() -> UiLanguage {
-    crate::infra::settings_store::load().unwrap_or_default().ui_language
+    crate::infra::stores::settings_store::load().unwrap_or_default().ui_language
 }
 
 #[tauri::command]
@@ -249,9 +249,9 @@ mod tests {
     fn the_viewer_reads_the_interface_language_and_defaults_on_a_broken_file() {
         crate::testing::with_app_dir("viewer-ui-language", || {
             assert_eq!(viewer_ui_language_get(), UiLanguage::Auto);
-            crate::infra::settings_store::update(|s| s.ui_language = UiLanguage::Russian).unwrap();
+            crate::infra::stores::settings_store::update(|s| s.ui_language = UiLanguage::Russian).unwrap();
             assert_eq!(viewer_ui_language_get(), UiLanguage::Russian);
-            std::fs::write(crate::infra::settings_store::path().unwrap(), b"not json").unwrap();
+            std::fs::write(crate::infra::stores::settings_store::path().unwrap(), b"not json").unwrap();
             assert_eq!(viewer_ui_language_get(), UiLanguage::Auto);
         });
     }

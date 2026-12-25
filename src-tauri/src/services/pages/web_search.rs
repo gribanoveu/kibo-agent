@@ -9,7 +9,11 @@ use crate::domain::ui::settings::{CredentialsError, WebSearchBackend, WebSearchP
 use crate::domain::pages::web_search::{searxng_base, Web, WebSetupError};
 use crate::domain::ui::features::{Feature, Features};
 use crate::domain::llm::provider_balance::is_deepseek;
-use crate::infra::{deepseek_web, llm_credentials_store, open_web, settings_store, tavily};
+use crate::infra::llm::deepseek_web;
+use crate::infra::llm::llm_credentials_store;
+use crate::infra::open_web;
+use crate::infra::stores::settings_store;
+use crate::infra::llm::tavily;
 
 /// Which search `webSearch` asks in `place`: the one chosen, or, never chosen,
 /// what `AppSettings::web_search_in` says. An unreadable settings file is the
@@ -49,7 +53,7 @@ pub fn is_on(place: WebSearchPlace) -> bool {
 /// it: quietly without the tools, the model only says it cannot search, and
 /// nobody learns why.
 pub fn web_for(place: WebSearchPlace, embeddings: &Arc<dyn EmbeddingProvider>) -> Result<Option<Web>, WebSetupError> {
-    let client = |e: crate::infra::http_agent::TlsError| WebSetupError::Client(e.to_string());
+    let client = |e: crate::infra::http::http_agent::TlsError| WebSetupError::Client(e.to_string());
     let search = match backend(place)? {
         WebSearchBackend::Off => return Ok(None),
         WebSearchBackend::Searxng => {

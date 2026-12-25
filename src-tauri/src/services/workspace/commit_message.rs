@@ -7,7 +7,9 @@ use std::path::Path;
 use crate::domain::workspace::commit_message::{self, CommitContext, CommitMessageError, RECENT_SUBJECTS};
 use crate::domain::workspace::git_changes::GitChangesError;
 use crate::domain::llm::llm::{ChatRequest, LlmMessage};
-use crate::infra::{git_changes, git_head, llm_debug_log};
+use crate::infra::git::git_changes;
+use crate::infra::git::git_head;
+use crate::infra::llm::llm_debug_log;
 use crate::services::chat::llm_session::LlmSession;
 use crate::services::agents::project_rules;
 

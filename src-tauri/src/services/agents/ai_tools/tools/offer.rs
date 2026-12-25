@@ -10,7 +10,8 @@
 use crate::domain::llm::llm::LlmToolDefinition;
 use crate::domain::chat::review;
 use crate::domain::chat::tools::{OfferArgs, OfferKind, ToolDeps, ToolError, ToolResult, ToolScope};
-use crate::infra::{git_branches, git_changes};
+use crate::infra::git::git_branches;
+use crate::infra::git::git_changes;
 
 /// A suggestion is a phrase or two, not a letter.
 const MESSAGE_MAX: usize = 300;
@@ -87,7 +88,7 @@ pub fn offer(scope: &ToolScope, args: &OfferArgs, deps: &ToolDeps) -> Result<Too
                     git_branches::resolve_base(scope.root(), base).map_err(|e| ToolError::Command(e.to_string()))?;
                 }
                 None => {
-                    if crate::infra::git_head::checked_out_branch(scope.root()).is_none() {
+                    if crate::infra::git::git_head::checked_out_branch(scope.root()).is_none() {
                         return Err(ToolError::Command("a worktree is offered only from a folder on a git branch".into()));
                     }
                 }
@@ -221,8 +222,8 @@ mod tests {
         fs::write(dir.join("a.rs"), "one\n").unwrap();
         git_changes::stage(&dir, &["a.rs".into()]).unwrap();
         git_changes::commit(&dir, "first").unwrap();
-        let first = crate::infra::git_head::current_commit(&dir).unwrap();
-        let branch = crate::infra::git_head::current_branch(&dir).unwrap();
+        let first = crate::infra::git::git_head::current_commit(&dir).unwrap();
+        let branch = crate::infra::git::git_head::current_branch(&dir).unwrap();
         // An upstream one commit behind: HEAD is ahead, nothing is uncommitted.
         repo.remote("origin", "https://example.invalid/upstream.git").unwrap();
         config.set_str(&format!("branch.{branch}.remote"), "origin").unwrap();
@@ -252,8 +253,8 @@ mod tests {
         fs::write(dir.join("a.rs"), "one\n").unwrap();
         git_changes::stage(&dir, &["a.rs".into()]).unwrap();
         git_changes::commit(&dir, "first").unwrap();
-        let first = crate::infra::git_head::current_commit(&dir).unwrap();
-        let branch = crate::infra::git_head::current_branch(&dir).unwrap();
+        let first = crate::infra::git::git_head::current_commit(&dir).unwrap();
+        let branch = crate::infra::git::git_head::current_branch(&dir).unwrap();
         // Pushed as well: nothing uncommitted, HEAD not ahead — only the
         // marker says the second commit is this chat's.
         repo.remote("origin", "https://example.invalid/upstream.git").unwrap();
@@ -262,7 +263,7 @@ mod tests {
         fs::write(dir.join("a.rs"), "two\n").unwrap();
         git_changes::stage(&dir, &["a.rs".into()]).unwrap();
         git_changes::commit(&dir, "second").unwrap();
-        let head = crate::infra::git_head::current_commit(&dir).unwrap();
+        let head = crate::infra::git::git_head::current_commit(&dir).unwrap();
         repo.reference(&format!("refs/remotes/origin/{branch}"), head.parse().unwrap(), false, "").unwrap();
 
         let scope = ToolScope::new(&dir).unwrap();
@@ -298,7 +299,7 @@ mod tests {
             ToolResult::Offered { kind: OfferKind::Worktree }
         );
 
-        let base = crate::infra::git_head::current_branch(scope.root()).unwrap();
+        let base = crate::infra::git::git_head::current_branch(scope.root()).unwrap();
         let path = git_branches::add_agent_worktree(scope.root(), &base, "chat-1", &temp_dir("offer-worktree-home")).unwrap();
         let inside = ToolScope::new(&path).unwrap();
         // No chat record says the move happened: the folder alone refuses it.
@@ -325,7 +326,7 @@ mod tests {
     fn a_worktree_base_must_be_a_branch_the_repository_has() {
         let (dir, scope) = folder("offer-worktree-base");
         let repo = git2::Repository::open(&dir).unwrap();
-        let first = crate::infra::git_head::current_commit(&dir).unwrap();
+        let first = crate::infra::git::git_head::current_commit(&dir).unwrap();
         repo.branch("base-branch", &repo.find_commit(first.parse().unwrap()).unwrap(), false).unwrap();
         repo.remote("origin", "https://example.invalid/r.git").unwrap();
         repo.reference("refs/remotes/origin/trunk", first.parse().unwrap(), false, "").unwrap();
@@ -389,7 +390,7 @@ mod tests {
         let refused = offer(&scope, &args(OfferKind::PullRequest, "publish it"), &ToolDeps::default()).unwrap_err();
         assert!(refused.to_string().contains("moved"), "{refused}");
 
-        let base = crate::infra::git_head::current_branch(&dir).unwrap();
+        let base = crate::infra::git::git_head::current_branch(&dir).unwrap();
         let path = git_branches::add_agent_worktree(&dir, &base, "chat-1", &temp_dir("offer-pr-home")).unwrap();
         let scope = ToolScope::new(&path).unwrap();
         let deps = ToolDeps { worktree_base: Some(&base), ..ToolDeps::default() };
@@ -410,7 +411,7 @@ mod tests {
         let refused = offer(&scope, &args(OfferKind::SyncBase, "the base moved"), &ToolDeps::default()).unwrap_err();
         assert!(refused.to_string().contains("moved"), "{refused}");
 
-        let base = crate::infra::git_head::current_branch(&dir).unwrap();
+        let base = crate::infra::git::git_head::current_branch(&dir).unwrap();
         let path = git_branches::add_agent_worktree(&dir, &base, "chat-1", &temp_dir("offer-sync-base-home")).unwrap();
         let scope = ToolScope::new(&path).unwrap();
         let deps = ToolDeps { worktree_base: Some(&base), ..ToolDeps::default() };
@@ -436,7 +437,7 @@ mod tests {
         let refused = offer(&scope, &args(OfferKind::Cleanup, "done"), &ToolDeps::default()).unwrap_err();
         assert!(refused.to_string().contains("worktree"), "{refused}");
 
-        let base = crate::infra::git_head::current_branch(&dir).unwrap();
+        let base = crate::infra::git::git_head::current_branch(&dir).unwrap();
         let path = git_branches::add_agent_worktree(&dir, &base, "chat-1", &temp_dir("offer-cleanup-home")).unwrap();
         let scope = ToolScope::new(&path).unwrap();
         // A fresh worktree has nothing of its own: an abandoned attempt goes.
@@ -453,8 +454,8 @@ mod tests {
         assert!(refused.to_string().contains("publish or merge"), "{refused}");
 
         let repo = git2::Repository::open(&path).unwrap();
-        let head = crate::infra::git_head::current_commit(&path).unwrap();
-        let branch = crate::infra::git_head::current_branch(&path).unwrap();
+        let head = crate::infra::git::git_head::current_commit(&path).unwrap();
+        let branch = crate::infra::git::git_head::current_branch(&path).unwrap();
         repo.remote("origin", "https://example.invalid/r.git").unwrap();
         repo.reference(&format!("refs/remotes/origin/{branch}"), head.parse().unwrap(), false, "").unwrap();
         assert_eq!(

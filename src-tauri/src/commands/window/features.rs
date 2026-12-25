@@ -8,9 +8,9 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::domain::ui::features::Feature;
 use crate::domain::ui::ui_error::UiError;
-use crate::infra::kafka_client::KafkaClients;
-use crate::infra::kafka_waiters::Waits;
-use crate::infra::mongo_client::MongoClients;
+use crate::infra::kafka::kafka_client::KafkaClients;
+use crate::infra::kafka::kafka_waiters::Waits;
+use crate::infra::mongo::mongo_client::MongoClients;
 use crate::services::chat::dictation::Dictation;
 use crate::services::pages::features::{self, FeatureView};
 use crate::services::pages::kafka::KafkaLive;

@@ -12,7 +12,7 @@ use tauri::{AppHandle, Emitter, Runtime, State};
 
 use crate::commands::agents::agent_state::AgentState;
 use crate::domain::pages::terminal::{TerminalChanged, TerminalEventSink, TerminalInfo, TerminalOutputSink, TerminalSize};
-use crate::infra::terminal::Terminals;
+use crate::infra::process::terminal::Terminals;
 use crate::domain::ui::ui_error::UiError;
 
 /// A terminal opened, its shell ended, or it was closed.

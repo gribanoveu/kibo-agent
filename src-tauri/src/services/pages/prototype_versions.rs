@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use crate::domain::pages::prototype::{PrototypeError, Restored};
-use crate::infra::prototype_store;
+use crate::infra::prototype::prototype_store;
 
 /// The chats whose folder a turn, a restore or a rewind is working in now.
 static IN_USE: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
@@ -156,7 +156,7 @@ mod tests {
     fn a_rewind_puts_the_folder_back_and_leaves_the_versions() {
         crate::testing::with_app_dir("rewind-prototype", || {
             use crate::domain::chat::rewind::{FileChange, FileState};
-            use crate::infra::file_history;
+            use crate::infra::stores::file_history;
             let (files, versions) = chat("rewind-prototype-chat");
             fs::write(files.join("index.html"), "before the message").unwrap();
             let before = file_history::keep(b"before the message").unwrap();

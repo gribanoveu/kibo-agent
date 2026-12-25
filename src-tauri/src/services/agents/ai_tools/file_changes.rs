@@ -1,6 +1,6 @@
 //! What a writing call did to each file it touched, as `domain::chat::rewind` reads
 //! it: the file before the call and after, its content kept in
-//! `infra::file_history`.
+//! `infra::stores::file_history`.
 //!
 //! The files are known from the call's own arguments — a path, or every file
 //! under a directory being moved or deleted. A command is not here: see the
@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use crate::domain::chat::rewind::{FileChange, FileState};
 use crate::domain::chat::tools::{ToolCall, ToolScope};
-use crate::infra::file_history;
+use crate::infra::stores::file_history;
 
 use super::resolve::{relative_to_root, resolve_existing, resolve_writable};
 use super::tools::move_path::files_under;

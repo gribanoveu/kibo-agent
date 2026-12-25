@@ -731,7 +731,7 @@ fn the_wrappers_beside_a_big_server_are_counted_with_the_waiting_set() {
         let mut h = harness(&format!("mcp-mixed-{waiting}"), vec![text("hi")]);
         // A chat's turn, which owns background processes: a helper's is
         // offered `readOutput` and `stopProcess` fewer.
-        h.processes = Some(Arc::new(crate::infra::background::Processes::default()));
+        h.processes = Some(Arc::new(crate::infra::process::background::Processes::default()));
         // Past the per-server ceiling: the search's, and the search comes with
         // it whatever the rest of the set does.
         let mut servers = vec![server("big".into(), 11, Exposure::Direct)];

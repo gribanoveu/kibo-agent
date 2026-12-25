@@ -12,7 +12,7 @@
 use crate::domain::llm::llm::LlmToolDefinition;
 use crate::domain::agents::skills::SkillError;
 use crate::domain::chat::tools::{SkillArgs, ToolDeps, ToolError, ToolResult};
-use crate::infra::skills_store;
+use crate::infra::stores::skills_store;
 
 /// Only a skill the turn's own catalog lists — the folder's as it is now, not
 /// the one the prompt names (that is the chat's snapshot,
@@ -90,7 +90,7 @@ Without path, returns the skill's instructions and the files it keeps beside the
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::infra::skills_store::test_support::{write_skill, write_skill_in};
+    use crate::infra::stores::skills_store::test_support::{write_skill, write_skill_in};
     use crate::domain::agents::skills::{Skill, SkillMeta};
     use crate::testing::{temp_dir, with_app_dir};
 
@@ -184,7 +184,7 @@ mod tests {
     fn a_skill_the_prompt_did_not_list_is_not_loaded() {
         with_app_dir("skill-tool-unlisted", || {
             write_skill("release", "Cuts a release.", "Bump the version.\n");
-            std::fs::write(crate::infra::skills_store::dir().unwrap().join("release/notes.md"), "x").unwrap();
+            std::fs::write(crate::infra::stores::skills_store::dir().unwrap().join("release/notes.md"), "x").unwrap();
             // The one that is listed is on disk too: asking for another must
             // not come back with it.
             let review = write_skill("review", "Reviews a diff.", "Read the diff.\n");

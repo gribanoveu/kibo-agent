@@ -238,7 +238,7 @@ mod tests {
         // wire/09: Postman's answer to this challenge, `response` and all.
         let challenge = r#"Digest realm="probe", nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093", qop="auth", algorithm=MD5"#;
         let answer = digest_answer(challenge, "digestuser", "digestpass", "GET", "/api/digest/protected", "ExdcBIwJ").unwrap();
-        let wire = String::from_utf8(std::fs::read(format!("{}/src/infra/testdata/postman/wire/09-digest-answer.http", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap();
+        let wire = String::from_utf8(std::fs::read(format!("{}/src/infra/http/testdata/postman/wire/09-digest-answer.http", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap();
         let sent = wire.lines().find_map(|l| l.strip_prefix("Authorization: ")).unwrap().trim_end();
         assert_eq!(answer, sent);
     }

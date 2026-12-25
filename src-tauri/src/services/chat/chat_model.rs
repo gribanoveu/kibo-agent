@@ -8,7 +8,8 @@
 
 use crate::domain::chat::chat_record::{ChatError, ChatModel};
 use crate::domain::ui::settings::LlmSettings;
-use crate::infra::{chat_store, settings_store};
+use crate::infra::stores::chat_store;
+use crate::infra::stores::settings_store;
 
 /// The chat's effective pin, or `None` when it has none.
 ///
@@ -48,7 +49,7 @@ pub fn stamp_if_absent(chat: &str) -> Result<(), ChatError> {
 mod tests {
     use super::*;
     use crate::domain::ui::settings::{AppSettings, ProviderConfig};
-    use crate::infra::chat_store;
+    use crate::infra::stores::chat_store;
     use crate::testing::with_app_dir;
 
     fn llm(providers: &[(&str, Option<&str>)], active: Option<&str>) -> LlmSettings {

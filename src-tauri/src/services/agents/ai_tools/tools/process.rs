@@ -104,7 +104,7 @@ mod tests {
     use crate::domain::pages::background::{BackgroundError, ProcessOutput, ProcessState};
     use crate::domain::chat::command_exec::CommandRequest;
     use crate::domain::chat::tools::{ReadFiles, ToolCall, ToolScope};
-    use crate::infra::background::Processes;
+    use crate::infra::process::background::Processes;
     use crate::services::agents::ai_tools::tools::execute_tool;
     use crate::testing::temp_dir;
     use std::sync::Arc;

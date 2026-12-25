@@ -6,7 +6,7 @@
 //! The agent reaches them through [`UserTerminals`]: it reads what a screen
 //! shows and types a command into one, never more.
 //!
-//! The shells are in `infra::terminal`.
+//! The shells are in `infra::process::terminal`.
 
 use std::collections::VecDeque;
 use std::sync::Arc;

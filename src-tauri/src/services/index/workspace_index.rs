@@ -26,9 +26,9 @@ use crate::domain::workspace::chunk_index::ChunkBuildOptions;
 use crate::domain::workspace::embeddings::EmbeddingProvider;
 use crate::domain::chat::tools::CodeSearchFn;
 use crate::domain::workspace::workspace_index::{IndexEvent, IndexEventSink};
-use crate::infra::file_watcher::FileWatcher;
-use crate::infra::index_store::IndexStoreError;
-use crate::infra::repository_identity::repository_id;
+use crate::infra::git::file_watcher::FileWatcher;
+use crate::infra::stores::index_store::IndexStoreError;
+use crate::infra::git::repository_identity::repository_id;
 use crate::services::index::code_search;
 use crate::services::index::index_sync::RepoIndexer;
 

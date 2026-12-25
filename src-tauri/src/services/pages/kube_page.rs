@@ -1,6 +1,6 @@
 //! The Kubernetes page (`docs/82-kubernetes-page.md`): what it reads from the
 //! cluster its own pin names, and what it changes there. One path to the
-//! cluster as everywhere else — `KubeApi` over `infra::kube_client`, the four
+//! cluster as everywhere else — `KubeApi` over `infra::kube::kube_client`, the four
 //! words `resolve_kind` uses, and the change path of the role's tools. Where
 //! the pin does not resolve to a cluster, the answer is the state
 //! `kubeconfigs::setup` found it in, said as `NotReady`.
@@ -20,8 +20,8 @@ use crate::domain::pages::kube_page::{
 };
 use crate::domain::chat::tools::{KubeApplyArgs, KubeRolloutRestartArgs, KubeScaleArgs, ToolCall, ToolError, ToolResult};
 use crate::domain::ui::ui_text::UiText;
-use crate::infra::kube_changes::ChangeStore;
-use crate::infra::kube_client::{ClusterApi, Clusters};
+use crate::infra::kube::kube_changes::ChangeStore;
+use crate::infra::kube::kube_client::{ClusterApi, Clusters};
 use crate::services::agents::ai_tools::tools::cluster;
 use crate::services::pages::kubeconfigs::{self, Resolution, Resolved};
 

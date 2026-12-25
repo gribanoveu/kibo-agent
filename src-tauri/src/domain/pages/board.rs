@@ -3,7 +3,7 @@
 //! own cards and moves of them on the Board page. Done holds the last few finished; the
 //! ones before go to the archive, which the page shows on request.
 //!
-//! The rules live here, the file in `infra::board_store`: one [`apply`] for
+//! The rules live here, the file in `infra::stores::board_store`: one [`apply`] for
 //! both the model's `board` tool and the page, so neither can do what the
 //! other refuses.
 

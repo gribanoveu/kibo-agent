@@ -14,9 +14,12 @@ use crate::domain::agents::hooks::HooksConfig;
 use crate::domain::agents::hooks::HookGroup;
 use crate::domain::agents::mcp::{McpConfig, McpServerConfig};
 use crate::domain::pages::runbooks::{self, Shelf};
-use crate::infra::catalog_http::{self, Fetched};
-use crate::infra::catalog_store::{self, CachedIndex};
-use crate::infra::{app_dir, hooks as hooks_file, mcp_config, settings_store};
+use crate::infra::llm::catalog_http::{self, Fetched};
+use crate::infra::stores::catalog_store::{self, CachedIndex};
+use crate::infra::app_dir;
+use crate::infra::process::hooks as hooks_file;
+use crate::infra::mcp::mcp_config;
+use crate::infra::stores::settings_store;
 use crate::services::workspace::text_diff;
 
 /// An entry as its row shows it.
@@ -789,7 +792,7 @@ mod tests {
             assert!(!views[1].replaces_built_in, "a guide of the user's own name replaces nothing");
 
             let read = || {
-                crate::domain::pages::runbooks::merged(Shelf::Prototype, crate::infra::runbooks_store::own(Shelf::Prototype))
+                crate::domain::pages::runbooks::merged(Shelf::Prototype, crate::infra::stores::runbooks_store::own(Shelf::Prototype))
                     .into_iter()
                     .find(|guide| guide.name == "landing")
                     .unwrap()

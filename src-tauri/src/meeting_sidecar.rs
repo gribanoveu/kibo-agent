@@ -1,4 +1,4 @@
-//! The recognition process: this same exe, started by `infra::meeting_process`
+//! The recognition process: this same exe, started by `infra::speech::meeting_process`
 //! as `<exe> --meeting-sidecar <audio> <models> <keep> [--call | --call-denoised]`. `main.rs` comes here before
 //! any window or Tauri is up.
 //!
@@ -11,7 +11,7 @@ use std::path::Path;
 
 pub use crate::domain::pages::meeting::SIDECAR_FLAG as FLAG;
 use crate::domain::pages::meeting::{SidecarLine, Sound, CALL_FLAG, DENOISED_CALL_FLAG};
-use crate::infra::speech;
+use crate::infra::speech::speech;
 
 /// The process's exit code.
 pub fn main(args: &[String]) -> i32 {

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use tauri::State;
 
 use crate::domain::ui::catalog::ItemKind;
-use crate::infra::mcp_config;
+use crate::infra::mcp::mcp_config;
 use crate::services::pages::catalog::{self, Preview, SourceView, UpdatePreview};
 use crate::services::agents::mcp_servers::McpServers;
 use crate::domain::ui::ui_error::UiError;

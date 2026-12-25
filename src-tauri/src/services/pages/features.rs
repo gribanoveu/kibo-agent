@@ -10,7 +10,9 @@ use crate::domain::chat::chat_role::ChatRole;
 use crate::domain::chat::conversation_mode::{self, PickedMode};
 use crate::domain::ui::features::{Feature, FeatureError, Features};
 use crate::domain::ui::settings::AppSettings;
-use crate::infra::{app_dir, settings_store, voices_store};
+use crate::infra::app_dir;
+use crate::infra::stores::settings_store;
+use crate::infra::speech::voices_store;
 use crate::services::agents::ai_tools::tools::tool_definitions;
 
 /// One feature as its Catalog card shows it.
@@ -94,7 +96,7 @@ pub fn delete_data(id: &str) -> Result<(), String> {
     }
     // A database is more than its one file, and a board kept before it may lie beside it.
     if feature == Feature::Board {
-        return app_dir::dir().map_or(Ok(()), |dir| crate::infra::board_store::delete(&dir).map_err(|e| e.to_string()));
+        return app_dir::dir().map_or(Ok(()), |dir| crate::infra::stores::board_store::delete(&dir).map_err(|e| e.to_string()));
     }
     let Some(path) = data_path(feature, app_dir::dir().ok().as_deref()) else {
         return Ok(());
@@ -140,7 +142,7 @@ fn views(settings: &AppSettings, app_dir: Option<&Path>) -> Vec<FeatureView> {
                 within: manifest.within.map(str::to_string),
                 has_data: match (feature, app_dir) {
                     // A board.json not yet taken in is data too: the database comes with the first read.
-                    (Feature::Board, Some(dir)) => crate::infra::board_store::has_data(dir),
+                    (Feature::Board, Some(dir)) => crate::infra::stores::board_store::has_data(dir),
                     _ => data_path(feature, app_dir).is_some_and(|path| path.exists()),
                 },
             }

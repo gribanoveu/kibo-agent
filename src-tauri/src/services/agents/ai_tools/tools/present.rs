@@ -3,7 +3,7 @@
 use crate::domain::llm::llm::LlmToolDefinition;
 use crate::domain::pages::prototype::Manifest;
 use crate::domain::chat::tools::{PresentArgs, ToolError, ToolResult, ToolScope};
-use crate::infra::prototype_store;
+use crate::infra::prototype::prototype_store;
 use crate::services::agents::ai_tools::resolve::{relative_to_root, resolve_existing};
 
 /// A card's name, not a sentence.

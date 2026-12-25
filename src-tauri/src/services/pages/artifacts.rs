@@ -9,8 +9,12 @@ use std::path::{Path, PathBuf};
 use crate::domain::pages::artifacts::{self, ArtifactError, ArtifactFile, ArtifactKind, Collection, FileView, AUDIO};
 use crate::domain::ui::features::{Feature, Features};
 use crate::domain::pages::prototype::{Manifest, PrototypeError};
-use crate::infra::prototype_protocol::Roots;
-use crate::infra::{app_dir, chat_store, meeting_store, prototype_export, prototype_store};
+use crate::infra::prototype::prototype_protocol::Roots;
+use crate::infra::app_dir;
+use crate::infra::stores::chat_store;
+use crate::infra::speech::meeting_store;
+use crate::infra::prototype::prototype_export;
+use crate::infra::prototype::prototype_store;
 use crate::services::pages::meeting_notes;
 use crate::services::pages::prototype_versions;
 
@@ -128,7 +132,7 @@ pub fn folder(kind: ArtifactKind, id: &str) -> Result<PathBuf, ArtifactError> {
 
 /// A collection's file written at `dest`, from the system's save dialog: a
 /// meeting's as the page shows it, its recording as it is; a prototype's page
-/// as one HTML file any browser opens (`infra::prototype_export`), its other
+/// as one HTML file any browser opens (`infra::prototype::prototype_export`), its other
 /// files as they are. `dest` is the user's choice, with two refusals: a path
 /// that is not a file's full path, and the app's own folder.
 pub fn save_as(roots: &Roots, kind: ArtifactKind, id: &str, path: &str, dest: &Path) -> Result<(), ArtifactError> {

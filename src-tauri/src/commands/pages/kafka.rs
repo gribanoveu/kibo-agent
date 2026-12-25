@@ -8,8 +8,8 @@ use tauri::{AppHandle, Emitter, Runtime, State};
 
 use crate::domain::ui::ui_error::UiError;
 use crate::domain::pages::kafka::{Connection, ConnectionView, LiveBatch, LiveSink, ProduceSpec, Produced, MessageView, ReadSpec, TopicList, WaitEvent, WaitEventSink};
-use crate::infra::kafka_client::KafkaClients;
-use crate::infra::kafka_waiters::Waits;
+use crate::infra::kafka::kafka_client::KafkaClients;
+use crate::infra::kafka::kafka_waiters::Waits;
 use crate::services::pages::kafka;
 use crate::services::pages::kafka::KafkaLive;
 use crate::services::agents::wake::Wake;
@@ -74,7 +74,7 @@ pub async fn kafka_connection_check(id: String, clients: Clients<'_>) -> Result<
 
 #[tauri::command]
 pub async fn kafka_set_favorite(connection: String, topic: String, favorite: bool) -> Result<(), UiError> {
-    blocking(move || crate::infra::kafka_store::set_favorite(&connection, topic, favorite)).await
+    blocking(move || crate::infra::kafka::kafka_store::set_favorite(&connection, topic, favorite)).await
 }
 
 /// A page of topics — `name` searches part of a name, any case; `page` counts

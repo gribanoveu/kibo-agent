@@ -8,7 +8,8 @@ use tauri::State;
 use crate::commands::agents::agent_state::AgentState;
 use crate::domain::workspace::file_tree::FolderListing;
 use crate::domain::chat::file_write::FileSave;
-use crate::infra::{file_tree, file_write};
+use crate::infra::git::file_tree;
+use crate::infra::git::file_write;
 use crate::domain::ui::ui_error::UiError;
 
 /// `dir` is relative to the folder; empty for the folder itself. `workspace`

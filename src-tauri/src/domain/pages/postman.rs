@@ -1656,10 +1656,10 @@ mod tests {
     use crate::domain::pages::http_client::{HistoryEntry, Outcome};
     use serde_json::json;
 
-    const PROBE: &str = include_str!("../../infra/testdata/postman/probe.postman_collection.json");
+    const PROBE: &str = include_str!("../../infra/http/testdata/postman/probe.postman_collection.json");
 
     fn wire(name: &str) -> String {
-        let path = format!("{}/src/infra/testdata/postman/wire/{name}.http", env!("CARGO_MANIFEST_DIR"));
+        let path = format!("{}/src/infra/http/testdata/postman/wire/{name}.http", env!("CARGO_MANIFEST_DIR"));
         String::from_utf8(std::fs::read(path).expect("wire file")).expect("utf-8")
     }
 

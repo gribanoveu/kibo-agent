@@ -11,7 +11,10 @@ use secrecy::SecretString;
 
 use crate::domain::llm::llm::{ChatRequest, ChatResponse, ChatStreamResult, LlmError, LlmModelInfo, LlmProvider, StreamEvent};
 use crate::domain::ui::settings::{AgentPrompt, ProviderConfig, ReplyLanguage, SettingsError, TurnLimits, DEFAULT_CONTEXT_LIMIT};
-use crate::infra::{daily_metrics, llm_credentials_store, llm_providers, settings_store};
+use crate::infra::stores::daily_metrics;
+use crate::infra::llm::llm_credentials_store;
+use crate::infra::llm::llm_providers;
+use crate::infra::stores::settings_store;
 
 #[derive(Clone)]
 pub struct LlmSession {
@@ -88,13 +91,13 @@ pub fn resolve_in(provider_id: Option<&str>, chat: Option<&str>, folder: Option<
 
     let api_key = llm_credentials_store::get_api_key(&config.id).map_err(|e| LlmError::Message(e.to_string()))?;
     // The chat's id goes out on every request as the session header
-    // (`infra::llm_providers::SESSION_HEADER`), so the gateway that reads it
+    // (`infra::llm::llm_providers::SESSION_HEADER`), so the gateway that reads it
     // sees the whole conversation — its title and its compaction too — under
     // one id.
     let provider: Arc<dyn LlmProvider> = Arc::from(llm_providers::provider_for(config, api_key, chat)?);
     let folder = match folder {
         Some(folder) => Some(folder.to_string()),
-        None => chat.and_then(|chat| crate::infra::chat_store::workspace(chat).ok().flatten()),
+        None => chat.and_then(|chat| crate::infra::stores::chat_store::workspace(chat).ok().flatten()),
     };
     // An explicit model on the pin is the chat's choice; "auto" and an
     // unpinned chat follow the provider's own pin, discovered once and
@@ -323,7 +326,8 @@ mod tests {
     use crate::domain::ui::metrics::{DailyMetric, Metric};
     use crate::domain::chat::chat_record::ChatModel;
     use crate::domain::ui::settings::{AppSettings, LlmSettings};
-    use crate::infra::{chat_store, llm_credentials_store};
+    use crate::infra::stores::chat_store;
+use crate::infra::llm::llm_credentials_store;
     use crate::testing::with_app_dir;
 
     /// A provider that answers `list_models` and nothing else — enough for
@@ -583,7 +587,7 @@ mod tests {
     fn a_chats_request_carries_its_id_as_the_session_header() {
         with_app_dir("session-header", || {
             let (port, captured) =
-                crate::infra::llm_providers::capturing_server(crate::testing::spending_reply("hi", 1, 1));
+                crate::infra::llm::llm_providers::capturing_server(crate::testing::spending_reply("hi", 1, 1));
             crate::testing::spending_provider_on(port);
 
             let session = resolve_for(None, Some("chat-1")).unwrap();

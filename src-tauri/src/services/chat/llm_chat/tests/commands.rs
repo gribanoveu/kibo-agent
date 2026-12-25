@@ -11,7 +11,7 @@ fn a_background_start_in_the_loop_reaches_the_registry() {
         "bg-loop",
         vec![asks(vec![wants("b1", "runCommand", r#"{"command":"sleep 30","background":true}"#)]), text("ok")],
     );
-    let processes = Arc::new(crate::infra::background::Processes::default());
+    let processes = Arc::new(crate::infra::process::background::Processes::default());
     h.processes = Some(processes.clone());
     h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
 
@@ -33,7 +33,7 @@ fn a_note_typed_during_a_command_is_answered_while_it_runs() {
             text("all fine, still building"),
         ],
     );
-    let processes = Arc::new(crate::infra::background::Processes::default());
+    let processes = Arc::new(crate::infra::process::background::Processes::default());
     h.processes = Some(processes.clone());
     let steering = h.steering.clone();
     std::thread::spawn(move || {
@@ -364,7 +364,7 @@ fn the_review_card_output_tells_what_it_read_and_spent() {
 /// What a review runs with: the brief, the desk and the range, built from
 /// a real change in `root` the way `run_review_tool` builds them.
 pub(super) fn review_parts(root: &std::path::Path) -> (String, Arc<crate::domain::chat::review::ReviewDesk>, crate::domain::chat::review::ReviewRange) {
-    let files = crate::infra::git_changes::review_diffs(root, None, None).unwrap();
+    let files = crate::infra::git::git_changes::review_diffs(root, None, None).unwrap();
     let (kept, excluded) = crate::domain::chat::review::select(files);
     let range = crate::domain::chat::review::ReviewRange {
         root: root.display().to_string(),

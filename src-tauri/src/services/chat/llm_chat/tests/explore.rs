@@ -180,7 +180,7 @@ fn a_helper_is_offered_no_background_process_tools() {
         "helper-no-background",
         vec![asks(vec![wants("r1", "review", "{}")]), text("Nothing."), text("Done.")],
     );
-    h.processes = Some(Arc::new(crate::infra::background::Processes::default()));
+    h.processes = Some(Arc::new(crate::infra::process::background::Processes::default()));
     git2::Repository::init(&h.root).unwrap();
     std::fs::write(h.root.join("a.rs"), "let x = y / 0;\n").unwrap();
 
@@ -604,14 +604,14 @@ fn a_helpers_spend_is_counted_under_its_chat() {
         let mut h = harness("explore-subagent-tokens", script());
         h.agents = Some(Arc::new(Agents::default().for_chat("c-sub")));
         h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
-        let rows = crate::infra::daily_metrics::read(&[Metric::SubagentTokens]).unwrap();
+        let rows = crate::infra::stores::daily_metrics::read(&[Metric::SubagentTokens]).unwrap();
         assert_eq!(rows.iter().map(|r| (r.key.as_str(), r.value)).collect::<Vec<_>>(), [("c-sub", 1520)]);
 
         // The same helper outside a chat: nothing is counted under an empty key.
         let mut h = harness("explore-subagent-tokens-nochat", script());
         h.agents = Some(Arc::new(Agents::default()));
         h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
-        let rows = crate::infra::daily_metrics::read(&[Metric::SubagentTokens]).unwrap();
+        let rows = crate::infra::stores::daily_metrics::read(&[Metric::SubagentTokens]).unwrap();
         assert_eq!(rows.iter().map(|r| (r.key.as_str(), r.value)).collect::<Vec<_>>(), [("c-sub", 1520)]);
     });
 }
@@ -690,7 +690,7 @@ fn a_turns_rounds_are_counted_under_its_prompt_variant_and_helpers_apart() {
         h.session.agent_prompt = AgentPrompt::Variant2;
         h.agents = Some(Arc::new(Agents::default().for_chat("c-helper")));
         h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
-        let rows = crate::infra::daily_metrics::read(&[Metric::AgentPromptHelperTokens]).unwrap();
+        let rows = crate::infra::stores::daily_metrics::read(&[Metric::AgentPromptHelperTokens]).unwrap();
         let mine: Vec<u64> = rows.iter().filter(|r| r.key == "variant-2").map(|r| r.value).collect();
         assert_eq!(mine, [1520], "the helper's spend under the variant the calling turn ran with");
     });
@@ -700,7 +700,7 @@ fn a_turns_rounds_are_counted_under_its_prompt_variant_and_helpers_apart() {
         h.session.agent_prompt = AgentPrompt::Variant2;
         h.agents = Some(Arc::new(Agents::default().for_chat("c-helper-analyst")));
         h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
-        let rows = crate::infra::daily_metrics::read(&[Metric::AgentPromptHelperTokens]).unwrap();
+        let rows = crate::infra::stores::daily_metrics::read(&[Metric::AgentPromptHelperTokens]).unwrap();
         assert_eq!(rows, [], "an Analyst's helper is not the Agent's prompt");
     });
 }

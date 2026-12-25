@@ -117,7 +117,7 @@ mod tests {
     #[test]
     fn a_line_typed_is_read_back() {
         let root = temp_dir("tool-term-real");
-        let terminals = Arc::new(crate::infra::terminal::Terminals::with_shell("/bin/sh"));
+        let terminals = Arc::new(crate::infra::process::terminal::Terminals::with_shell("/bin/sh"));
         let size = crate::domain::pages::terminal::TerminalSize { cols: 80, rows: 24 };
         let id = terminals.open(&root, size).unwrap().id;
         terminals.write(id, b"echo typed-$((6*7))\r".to_vec()).unwrap();

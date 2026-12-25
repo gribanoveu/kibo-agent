@@ -12,8 +12,8 @@ use serde::Serialize;
 
 use crate::domain::ui::settings::{OptOut, SkillSources};
 use crate::domain::agents::skills::{Skill, SkillError, SkillListItem, SkillSource, SkillSourceItem};
-use crate::infra::skills_store::{self, SkillEntry};
-use crate::infra::settings_store;
+use crate::infra::stores::skills_store::{self, SkillEntry};
+use crate::infra::stores::settings_store;
 
 /// The folders skills come from, as Settings switches them: the repository's
 /// (every `.claude/skills` and `.agents/skills` up to its root), then the
@@ -183,7 +183,7 @@ pub fn set_enabled(name: &str, enabled: bool) -> Result<(), SkillError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::infra::skills_store::test_support::{write_skill, write_skill_in};
+    use crate::infra::stores::skills_store::test_support::{write_skill, write_skill_in};
     use crate::testing::{temp_dir, with_app_dir};
 
     fn names(skills: &[Skill]) -> Vec<&str> {

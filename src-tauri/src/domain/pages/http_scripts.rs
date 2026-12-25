@@ -1,5 +1,5 @@
 //! A collection's scripts (`docs/45-http-client.md`, decision 8): what they are
-//! given, what they change and what they report. `infra::postman_sandbox` runs them;
+//! given, what they change and what they report. `infra::http::postman_sandbox` runs them;
 //! this is the JSON on either side of it.
 
 use serde::{Deserialize, Serialize};

@@ -14,7 +14,8 @@
 
 use crate::domain::chat::chat_record::{ChatError, ChatRecord};
 use crate::domain::chat::turn_journal;
-use crate::infra::{chat_store, settings_store};
+use crate::infra::stores::chat_store;
+use crate::infra::stores::settings_store;
 
 /// How the loading window finds the chat's turn, and so what its journal is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -122,7 +123,7 @@ mod tests {
 
     /// One live provider, so a pin naming it stands on opening.
     fn configured(id: &str, model: &str) {
-        crate::infra::settings_store::save(&crate::domain::ui::settings::AppSettings {
+        crate::infra::stores::settings_store::save(&crate::domain::ui::settings::AppSettings {
             llm: crate::domain::ui::settings::LlmSettings {
                 providers: vec![crate::domain::ui::settings::ProviderConfig {
                     id: id.into(),

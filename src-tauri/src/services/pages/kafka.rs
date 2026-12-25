@@ -1,11 +1,11 @@
 //! The Kafka page's scenarios (`docs/83-kafka.md`): a saved connection checked,
 //! the topic list with its search, one topic opened. The calls are
-//! `infra::kafka_client`; the store is `infra::kafka_store`. What is decided
+//! `infra::kafka::kafka_client`; the store is `infra::kafka::kafka_store`. What is decided
 //! here is how much one answer carries and in what order.
 
 use crate::domain::pages::kafka::{page, Connection, ConnectionView, KafkaChangeSink, KafkaChanged, KafkaError, KafkaServers, LiveSink, MessagePage, MessageView, ProduceSpec, Produced, ReadSpec, ScanPage, ScanSpec, TopicDetail, TopicList, TopicView};
-use crate::infra::kafka_client::{self, KafkaClients};
-use crate::infra::kafka_store;
+use crate::infra::kafka::kafka_client::{self, KafkaClients};
+use crate::infra::kafka::kafka_store;
 use crate::sync::lock;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};

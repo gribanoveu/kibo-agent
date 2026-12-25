@@ -11,8 +11,9 @@ use crate::domain::pages::http_client::{credential_literals, DraftPlan, HttpErro
 use crate::domain::pages::http_draft::{draft_writes, fingerprint, hidden_named, masked_places, masked_strings, request_changes, AgentDraft, DraftReport, DraftSend, ScriptDraft, NOT_SENT};
 use crate::domain::pages::http_scripts::{request_after, request_for_script, request_sent, response_for, ScriptVars};
 use crate::domain::pages::postman::Collection;
-use crate::infra::postman_sandbox::{Sandbox, LIMITS};
-use crate::infra::{http_collections, http_env_store};
+use crate::infra::http::postman_sandbox::{Sandbox, LIMITS};
+use crate::infra::http::http_collections;
+use crate::infra::http::http_env_store;
 
 /// Runs `draft` for the chat `chat` into the environment `environment_id`, and keeps it.
 pub(crate) fn run(chat: &str, chat_title: &str, environment_id: &str, draft: &AgentDraft) -> Result<ScriptDraft, HttpError> {

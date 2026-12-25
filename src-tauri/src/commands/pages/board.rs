@@ -6,7 +6,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Runtime, State};
 
 use crate::domain::pages::board::{BoardChange, BoardChanged, BoardEventSink, Card, TaskBoard};
-use crate::infra::board_store::Board;
+use crate::infra::stores::board_store::Board;
 use crate::domain::ui::ui_error::UiError;
 
 /// A card added, moved or removed — by the model or on the page.

@@ -13,9 +13,9 @@ use std::time::{Duration, Instant};
 
 use crate::domain::chat::dictation::{self, DictationError, DictationEvent, DictationEventSink, DictationLine, EndReason, Frame, Recognition, SoundIn, LONGEST_AUDIO};
 use crate::domain::ui::features::Feature;
-use crate::infra::dictation_process::Process;
-use crate::infra::microphone::Capture;
-use crate::infra::settings_store;
+use crate::infra::speech::dictation_process::Process;
+use crate::infra::speech::microphone::Capture;
+use crate::infra::stores::settings_store;
 use crate::services::pages::features;
 use crate::sync::lock;
 

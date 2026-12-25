@@ -3,7 +3,7 @@
 //! sent and the tools called — read by the Usage pane.
 //!
 //! One name per counter rather than a column each, so the store
-//! (`infra/daily_metrics.rs`) holds a new one without a migration: a counter
+//! (`infra/stores/daily_metrics.rs`) holds a new one without a migration: a counter
 //! is a variant here and a call to `record` where it happens. A counter kept
 //! per something — tokens per model, chats per folder — says which in its
 //! `key`; the rest leave it empty.

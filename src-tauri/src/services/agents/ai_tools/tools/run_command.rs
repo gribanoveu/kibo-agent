@@ -3,7 +3,7 @@
 use crate::domain::chat::command_exec::{CommandError, CommandRequest, MAX_OUTPUT_CHARS};
 use crate::domain::llm::llm::LlmToolDefinition;
 use crate::domain::chat::tools::{ToolDeps, ToolError, ToolResult, ToolScope};
-use crate::infra::process_runner::{self, Ran};
+use crate::infra::process::process_runner::{self, Ran};
 
 use super::super::resolve::resolve_existing;
 

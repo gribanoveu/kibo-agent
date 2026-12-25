@@ -340,10 +340,10 @@ pub fn git_blame(scope: &ToolScope, args: &GitBlameArgs) -> Result<ToolResult, T
             })
             .collect(),
         // A commit by an author with no name or email: libgit2 cannot blame
-        // past it (`infra::git_cli`), `git` can.
+        // past it (`infra::git::git_cli`), `git` can.
         Err(e) if e.message().contains("empty name or email") => {
             let workdir = repo.workdir().ok_or_else(|| ToolError::Git("a bare repository has no files to blame".into()))?;
-            crate::infra::git_cli::blame(workdir, &repo_rel, start, end)
+            crate::infra::git::git_cli::blame(workdir, &repo_rel, start, end)
                 .map_err(|why| ToolError::Git(format!("{} — and git could not blame it either: {why}", e.message())))?
                 .into_iter()
                 .filter_map(|h| Some((git2::Oid::from_str(&h.commit).ok()?, h.start_line, h.line_count, h.author)))

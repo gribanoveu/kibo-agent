@@ -10,7 +10,7 @@ use tauri::State;
 use crate::domain::pages::prototype::PrototypeError;
 use crate::domain::chat::rewind::{FileChange, FileRewind};
 use crate::domain::chat::tools::ToolScope;
-use crate::infra::prototype_store;
+use crate::infra::prototype::prototype_store;
 use crate::services::chat::rewind;
 use crate::domain::ui::ui_error::UiError;
 
@@ -91,7 +91,7 @@ mod prototype_tests {
         crate::testing::with_app_dir("rewind-agent-root", || {
             let own = crate::testing::temp_dir("rewind-agent-own");
             let other = crate::testing::temp_dir("rewind-agent-other");
-            crate::infra::chat_store::save("c1", &own.display().to_string(), &[crate::domain::llm::llm::LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
+            crate::infra::stores::chat_store::save("c1", &own.display().to_string(), &[crate::domain::llm::llm::LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
             let state = crate::commands::agents::agent_state::AgentState::default();
             state.set_workspace_for_test(other);
 

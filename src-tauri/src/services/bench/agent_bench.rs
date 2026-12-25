@@ -86,9 +86,9 @@ use crate::domain::chat::tool_call_log::{CallStatus, ToolCallLogEntry};
 use crate::domain::chat::tools::{ApprovalPolicy, CodeSearchFn, ToolScope};
 use crate::domain::chat::turn::{ChatEventPayload, ChatEventSink, ChatStreamOutcome, ChatTurnEvent};
 use crate::domain::workspace::workspace_index::IndexEventSink;
-use crate::infra::llm_providers::provider_for;
-use crate::infra::local_embeddings::{DEFAULT_IDLE_UNLOAD, LocalEmbeddings, bundled_model_dir};
-use crate::infra::process_runner::probe_shell;
+use crate::infra::llm::llm_providers::provider_for;
+use crate::infra::llm::local_embeddings::{DEFAULT_IDLE_UNLOAD, LocalEmbeddings, bundled_model_dir};
+use crate::infra::process::process_runner::probe_shell;
 use crate::services::agents::ai_tools::tools::compact_descriptions::COMPACT;
 use crate::services::index::code_search;
 use crate::services::index::index_sync::RepoIndexer;
@@ -479,7 +479,7 @@ fn check_rewind(original: &Path, work: &Path, changes: &[crate::domain::chat::re
                 std::fs::create_dir_all(dest.parent().unwrap())?;
                 std::fs::write(dest, &bytes)?;
             }
-            files.insert(relative.to_owned(), crate::infra::file_history::hash(&bytes));
+            files.insert(relative.to_owned(), crate::infra::stores::file_history::hash(&bytes));
         }
         Ok(files)
     }
@@ -505,7 +505,7 @@ fn rewind_verifies_the_copy_and_detects_shell_writes() {
     let change = FileChange {
         path: "new.txt".into(),
         before: FileState::Absent,
-        after: FileState::Stored { hash: crate::infra::file_history::hash(b"new") },
+        after: FileState::Stored { hash: crate::infra::stores::file_history::hash(b"new") },
     };
     assert!(!check_rewind(&original, &work, &[]));
     assert!(check_rewind(&original, &work, std::slice::from_ref(&change)));

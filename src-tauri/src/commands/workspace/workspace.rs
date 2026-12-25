@@ -7,8 +7,8 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime, State};
 
 use crate::domain::workspace::workspace::WorkspaceError;
-use crate::infra::background::Processes;
-use crate::infra::terminal::Terminals;
+use crate::infra::process::background::Processes;
+use crate::infra::process::terminal::Terminals;
 use crate::services::agents::mcp_servers::McpServers;
 use crate::services::index::workspace_index::WorkspaceIndex;
 use crate::domain::ui::ui_error::UiError;
@@ -35,8 +35,8 @@ pub async fn workspaces_restore<R: Runtime>(
     if let Ok(active) = state.workspace() {
         return Ok(Some(active.display().to_string()));
     }
-    let Some(saved) = crate::infra::open_folders::saved() else {
-        let Some(last) = crate::infra::recent_workspaces::load().into_iter().next() else { return Ok(None) };
+    let Some(saved) = crate::infra::stores::open_folders::saved() else {
+        let Some(last) = crate::infra::stores::recent_workspaces::load().into_iter().next() else { return Ok(None) };
         return add(last, &app, &state, &index, &git_watch).await.map(Some);
     };
     let folders: Vec<PathBuf> = saved
@@ -77,7 +77,7 @@ async fn close_folder<R: Runtime>(
 }
 
 fn forget_open(root: &Path) {
-    if let Err(e) = crate::infra::open_folders::remove(&root.display().to_string()) {
+    if let Err(e) = crate::infra::stores::open_folders::remove(&root.display().to_string()) {
         eprintln!("open folders not saved: {e}");
     }
 }
@@ -122,7 +122,7 @@ async fn add<R: Runtime>(
     state.register_open(resolved.clone());
     // Only a convenience for the next launch: an open folder stays open even
     // if the list could not be written.
-    if let Err(e) = crate::infra::open_folders::record(&resolved.display().to_string()) {
+    if let Err(e) = crate::infra::stores::open_folders::record(&resolved.display().to_string()) {
         eprintln!("open folders not saved: {e}");
     }
     activate(resolved, app, state, index, git_watch).await
@@ -210,7 +210,7 @@ fn open_folders(open: Vec<PathBuf>, active: Option<&Path>) -> Vec<OpenFolder> {
     open.into_iter()
         .map(|path| OpenFolder {
             active: active == Some(path.as_path()),
-            worktree_of: crate::infra::git_head::worktree_of(&path).map(|main| main.display().to_string()),
+            worktree_of: crate::infra::git::git_head::worktree_of(&path).map(|main| main.display().to_string()),
             path: path.display().to_string(),
         })
         .collect()
@@ -228,7 +228,7 @@ pub struct RecentFolder {
 /// Folders opened lately that still exist, the last one first.
 #[tauri::command]
 pub fn workspace_recent() -> Vec<RecentFolder> {
-    recent_folders(crate::infra::recent_workspaces::load())
+    recent_folders(crate::infra::stores::recent_workspaces::load())
 }
 
 /// Drops a folder from the list the window offers at launch. Nothing on disk
@@ -236,14 +236,14 @@ pub fn workspace_recent() -> Vec<RecentFolder> {
 /// may be dropped too: it stays open, and the next launch opens another one.
 #[tauri::command]
 pub fn workspace_forget(path: String) -> Result<(), UiError> {
-    crate::infra::recent_workspaces::forget(&path).map_err(UiError::from)
+    crate::infra::stores::recent_workspaces::forget(&path).map_err(UiError::from)
 }
 
 fn recent_folders(paths: Vec<String>) -> Vec<RecentFolder> {
     paths
         .into_iter()
         .map(|path| {
-            let worktree_of = crate::infra::git_head::worktree_of(std::path::Path::new(&path));
+            let worktree_of = crate::infra::git::git_head::worktree_of(std::path::Path::new(&path));
             RecentFolder { worktree_of: worktree_of.map(|main| main.display().to_string()), path }
         })
         .collect()
@@ -264,7 +264,7 @@ pub fn workspace_current(state: State<'_, Arc<AgentState>>) -> Option<String> {
 #[tauri::command]
 pub async fn workspace_branch(workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<Option<String>, UiError> {
     let Some(root) = state.ui_workspace(&workspace)? else { return Ok(None) };
-    crate::commands::blocking(move || Ok::<_, UiError>(crate::infra::git_head::current_branch(&root))).await
+    crate::commands::blocking(move || Ok::<_, UiError>(crate::infra::git::git_head::current_branch(&root))).await
 }
 
 /// The main working tree when the open folder is a worktree of it; `None`
@@ -272,7 +272,7 @@ pub async fn workspace_branch(workspace: Option<String>, state: State<'_, Arc<Ag
 #[tauri::command]
 pub async fn workspace_worktree_of(workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<Option<String>, UiError> {
     let Some(root) = state.ui_workspace(&workspace)? else { return Ok(None) };
-    crate::commands::blocking(move || Ok::<_, UiError>(crate::infra::git_head::worktree_of(&root).map(|path| path.display().to_string())))
+    crate::commands::blocking(move || Ok::<_, UiError>(crate::infra::git::git_head::worktree_of(&root).map(|path| path.display().to_string())))
         .await
 }
 
@@ -331,7 +331,7 @@ mod tests {
         repo.commit(Some("HEAD"), &sig, &sig, "c", &tree, &[]).unwrap();
         let head = repo.head().unwrap().shorthand().unwrap().to_string();
         let linked =
-            crate::infra::git_branches::add_worktree(&main, &head, "t", &temp_dir("cmd-recent-home")).unwrap();
+            crate::infra::git::git_branches::add_worktree(&main, &head, "t", &temp_dir("cmd-recent-home")).unwrap();
 
         let folders = recent_folders(vec![linked.display().to_string(), main.display().to_string()]);
         let shown = |path: &str| std::path::Path::new(path).canonicalize().unwrap();
@@ -548,10 +548,10 @@ mod tests {
             let restore = || {
                 tauri::async_runtime::block_on(workspaces_restore(app.handle().clone(), app.state(), app.state(), app.state())).unwrap()
             };
-            let file = crate::infra::open_folders::saved();
+            let file = crate::infra::stores::open_folders::saved();
             assert_eq!(restore(), Some(a.display().to_string()), "the folder activated last is active");
             assert_eq!(state.open_folders(), vec![a.clone(), b.clone()], "every folder still on disk, in its order");
-            assert_eq!(crate::infra::open_folders::saved(), file, "the file is left as it was");
+            assert_eq!(crate::infra::stores::open_folders::saved(), file, "the file is left as it was");
             assert!(index.indexer(&a).is_some(), "the active folder is indexed once restored");
             assert!(index.indexer(&b).is_none(), "a folder in the background stays cold until a turn runs in it");
             assert!(app.state::<crate::commands::workspace::git::GitWatch>().is_watching(), "the active folder's .git is watched");
@@ -562,8 +562,8 @@ mod tests {
 
             // Every folder closed by hand: none comes back, not even the recent one.
             let (app, _, _) = folder_app();
-            crate::infra::open_folders::remove(&a.display().to_string()).unwrap();
-            crate::infra::open_folders::remove(&b.display().to_string()).unwrap();
+            crate::infra::stores::open_folders::remove(&a.display().to_string()).unwrap();
+            crate::infra::stores::open_folders::remove(&b.display().to_string()).unwrap();
             let none = tauri::async_runtime::block_on(workspaces_restore(app.handle().clone(), app.state(), app.state(), app.state()));
             assert_eq!(none, Ok(None), "every folder was closed");
         });
@@ -580,7 +580,7 @@ mod tests {
         let sig = git2::Signature::now("Test", "test@example.com").unwrap();
         repo.commit(Some("HEAD"), &sig, &sig, "init", &tree, &[]).unwrap();
         let home = crate::infra::paths::canonicalize_plain(&temp_dir("ws-open-wt-home")).unwrap();
-        let linked = crate::infra::paths::canonicalize_plain(&crate::infra::git_branches::add_worktree(&main, "main", "fix", &home).unwrap()).unwrap();
+        let linked = crate::infra::paths::canonicalize_plain(&crate::infra::git::git_branches::add_worktree(&main, "main", "fix", &home).unwrap()).unwrap();
         let plain = crate::infra::paths::canonicalize_plain(&temp_dir("ws-open-wt-plain")).unwrap();
 
         let listed = open_folders(vec![linked.clone(), main.clone(), plain.clone()], Some(&main));
@@ -593,7 +593,7 @@ mod tests {
     fn a_launch_with_no_open_set_saved_reopens_the_recent_folder() {
         crate::testing::with_app_dir("ws-restore-recent", || {
             let a = crate::infra::paths::canonicalize_plain(&temp_dir("ws-restore-recent-a")).unwrap();
-            crate::infra::recent_workspaces::record(&a.display().to_string()).unwrap();
+            crate::infra::stores::recent_workspaces::record(&a.display().to_string()).unwrap();
             let (app, state, _) = folder_app();
             let restored = tauri::async_runtime::block_on(workspaces_restore(app.handle().clone(), app.state(), app.state(), app.state()));
             assert_eq!(restored, Ok(Some(a.display().to_string())));

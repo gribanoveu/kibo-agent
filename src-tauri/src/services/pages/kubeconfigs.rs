@@ -8,8 +8,8 @@ use serde::Serialize;
 
 use crate::domain::pages::kube::{KubeContexts, KubePin, KubeSetup, KubeTarget};
 use crate::domain::ui::settings::{KubeSettings, Kubeconfig, SettingsError};
-use crate::infra::kube_client::{self, Clusters};
-use crate::infra::settings_store;
+use crate::infra::kube::kube_client::{self, Clusters};
+use crate::infra::stores::settings_store;
 
 pub fn list() -> Result<KubeSettings, SettingsError> {
     Ok(settings_store::load()?.kube)

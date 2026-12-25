@@ -12,7 +12,7 @@ use std::fs;
 
 use crate::domain::llm::llm::LlmToolCall;
 use crate::domain::chat::tools::{ToolCall, ToolPreview, ToolScope};
-use crate::infra::workspace_scanner;
+use crate::infra::git::workspace_scanner;
 use crate::services::workspace::text_diff::diff_stats;
 
 use super::parse::parse_tool_call;

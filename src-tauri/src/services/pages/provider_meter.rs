@@ -9,7 +9,9 @@ use crate::domain::ui::features::{Feature, Features};
 use crate::domain::llm::llm::LlmError;
 use crate::domain::llm::provider_balance::balance_url;
 use crate::domain::llm::provider_meter::{usage_url, ProviderMeter};
-use crate::infra::{llm_credentials_store, llm_providers, settings_store};
+use crate::infra::llm::llm_credentials_store;
+use crate::infra::llm::llm_providers;
+use crate::infra::stores::settings_store;
 use crate::services::pages::features;
 
 /// The one question about `base_url`, while its feature is on.

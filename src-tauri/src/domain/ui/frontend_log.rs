@@ -5,7 +5,7 @@
 //! anybody can open — and one exception in React's tree unmounts all of it,
 //! leaving a transparent window with nothing but its traffic lights. Nothing
 //! else records that failure, so the window sends it here, and
-//! `infra::log_store` keeps it as a row of `~/.kibo/logs.db` (`domain::ui::app_log`).
+//! `infra::stores::log_store` keeps it as a row of `~/.kibo/logs.db` (`domain::ui::app_log`).
 //!
 //! Nothing the window sends is trusted with size: a message or a stack that
 //! arrives absurdly long is cut before it reaches the table.

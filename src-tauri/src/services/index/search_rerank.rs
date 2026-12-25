@@ -11,7 +11,7 @@ use std::sync::Arc;
 use crate::domain::workspace::code_search::CodeMatch;
 use crate::domain::llm::llm::{ChatRequest, LlmMessage};
 use crate::domain::chat::tools::CodeSearchFn;
-use crate::infra::llm_debug_log;
+use crate::infra::llm::llm_debug_log;
 use crate::services::chat::llm_session::LlmSession;
 
 /// How many of the index's results the model is shown.

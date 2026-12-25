@@ -1,7 +1,7 @@
 //! A chat's helper runs and background processes, kept past the registries
-//! that hold them while they run (`domain::agents::agents`, `infra::background`): a
+//! that hold them while they run (`domain::agents::agents`, `infra::process::background`): a
 //! chat reopened later — or after a restart — still shows what its helpers
-//! did and how its commands ended. The store is `infra::run_store`.
+//! did and how its commands ended. The store is `infra::stores::run_store`.
 
 use crate::domain::agents::agents::{AgentInfo, AgentState};
 use crate::domain::pages::background::{ProcessState, ProcessView};

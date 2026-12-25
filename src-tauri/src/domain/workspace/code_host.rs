@@ -1,6 +1,6 @@
 //! A pull request for the open folder's branch, in words that name no host.
 //!
-//! The Bitbucket Data Center adapter is `infra::bitbucket_client` and the JSON
+//! The Bitbucket Data Center adapter is `infra::git::bitbucket_client` and the JSON
 //! it reads stops there; what a strip needs from any host is here: where the
 //! repository sits on a server, which configured server it belongs to, what a
 //! snapshot holds, and what that snapshot allows. Decided by the probe recorded
@@ -449,7 +449,7 @@ pub fn alias_to_remember(server: &CodeHostServer, remote: &RemoteRepo) -> Option
 
 /// One request's worth of what a server needs: where it is, the repository in
 /// it, and the token. Not `Serialize` — the token is in here, and only
-/// `infra::code_host_store` ever reads it back off the disk.
+/// `infra::stores::code_host_store` ever reads it back off the disk.
 pub struct Call<'a> {
     pub server: &'a CodeHostServer,
     pub token: &'a str,
@@ -458,7 +458,7 @@ pub struct Call<'a> {
 
 /// What a strip asks of a server, in words that name no host: the reads the
 /// snapshot is assembled from, and the three actions its buttons send.
-/// `infra::bitbucket_client` implements it; a test's own double stands in for
+/// `infra::git::bitbucket_client` implements it; a test's own double stands in for
 /// it where the service is tested (BB-3).
 pub trait CodeHost: Send + Sync {
     /// What the server says it is, asked without a token — the connect form's

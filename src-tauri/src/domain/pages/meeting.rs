@@ -3,7 +3,7 @@
 //!
 //! The rules live here: recognized tokens into words, words to speakers,
 //! speakers found by spectral clustering of voice embeddings. The sound, the
-//! models and the process they run in are `infra::speech` and
+//! models and the process they run in are `infra::speech::speech` and
 //! `meeting_sidecar`.
 
 use std::collections::BTreeMap;
@@ -281,7 +281,7 @@ impl MeetingError {
     }
 }
 
-/// A recording made into notes. Its sound is kept beside it (`infra::meeting_store`).
+/// A recording made into notes. Its sound is kept beside it (`infra::speech::meeting_store`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Meeting {

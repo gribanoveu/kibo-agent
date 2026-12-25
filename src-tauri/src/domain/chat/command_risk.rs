@@ -31,7 +31,7 @@ use std::collections::HashMap;
 
 use tree_sitter::{Node, Parser};
 
-/// `git config alias.*`, name to value — see `infra::git_aliases`.
+/// `git config alias.*`, name to value — see `infra::git::git_aliases`.
 pub type GitAliases = HashMap<String, String>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

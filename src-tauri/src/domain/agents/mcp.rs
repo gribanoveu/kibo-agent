@@ -546,8 +546,8 @@ fn last_output(stderr: &str) -> String {
 }
 
 /// A connected server. The port between the loop and a transport: a process
-/// (`infra::mcp_stdio`) and a URL (`infra::mcp_http`), both over the SDK in
-/// `infra::mcp_rmcp` — nothing above this trait learns which, or that there
+/// (`infra::mcp::mcp_stdio`) and a URL (`infra::mcp::mcp_http`), both over the SDK in
+/// `infra::mcp::mcp_rmcp` — nothing above this trait learns which, or that there
 /// is an SDK.
 ///
 /// Blocking, like `LlmProvider`, and for the same reasons.

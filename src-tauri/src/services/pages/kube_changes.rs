@@ -3,7 +3,7 @@
 //! Read only — a change is undone by asking the model, `kubeUndo`.
 
 use crate::domain::pages::kube::KubeChange;
-use crate::infra::kube_changes;
+use crate::infra::kube::kube_changes;
 
 /// The changes that can still be undone, newest first: those whose backup
 /// is kept. One past its thirty days is gone from here with it.
@@ -17,8 +17,8 @@ mod tests {
     use super::*;
     use crate::domain::pages::kube::{KubeApi, KubeChanges, PinnedCluster};
     use crate::domain::chat::tools::{KubeScaleArgs, KubeUndoArgs, ToolCall, ToolError};
-    use crate::infra::kube_changes::ChangeStore;
-    use crate::infra::kube_client::{ClusterApi, Clusters};
+    use crate::infra::kube::kube_changes::ChangeStore;
+    use crate::infra::kube::kube_client::{ClusterApi, Clusters};
     use crate::services::agents::ai_tools::tools::cluster;
     use crate::testing::with_app_dir;
     use serde_json::json;

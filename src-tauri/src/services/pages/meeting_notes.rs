@@ -12,9 +12,12 @@ use crate::domain::llm::llm::{ChatRequest, LlmMessage, StreamEvent};
 use crate::domain::pages::meeting::{self, JobKind, JobState, Meeting, MeetingError, MeetingEvent, MeetingEventSink, Sound, Stage};
 use crate::domain::pages::recording::{self, RecordingInfo, RecordingState};
 use crate::domain::chat::voices::VoiceInfo;
-use crate::infra::meeting_process::{self, Running};
-use crate::infra::meeting_recorder::{self, Recorder};
-use crate::infra::{meeting_store, settings_store, speech, voices_store};
+use crate::infra::speech::meeting_process::{self, Running};
+use crate::infra::speech::meeting_recorder::{self, Recorder};
+use crate::infra::speech::meeting_store;
+use crate::infra::stores::settings_store;
+use crate::infra::speech::speech;
+use crate::infra::speech::voices_store;
 use crate::services::pages::features;
 use crate::services::chat::llm_session::{self, LlmSession};
 

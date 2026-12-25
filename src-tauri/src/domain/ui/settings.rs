@@ -2,7 +2,7 @@
 //! produce.
 //!
 //! One file, `settings.json`, under `infra::app_dir`. Never any secret: an
-//! API key lives sealed in `infra::llm_credentials_store`, keyed by the
+//! API key lives sealed in `infra::llm::llm_credentials_store`, keyed by the
 //! provider id stored here. The split is what makes `settings.json` safe to
 //! read, diff, back up and paste into a bug report.
 
@@ -50,16 +50,16 @@ pub struct ProviderConfig {
     pub trusted_cert_pem: Option<String>,
     /// Extra headers on every request to this provider — a gateway's own
     /// tracing or routing headers. Two placeholders are replaced per request
-    /// (see `infra::llm_providers::openai_compatible`): `$uuid`, which stands
+    /// (see `infra::llm::llm_providers::openai_compatible`): `$uuid`, which stands
     /// for the whole value, and `$appVersion`, which is replaced where it stands
     /// so that `Kibo-Agent/$appVersion` names the client and its version — the
     /// version of the build that sends it, not of the day the settings were
     /// written.
     ///
     /// Not needed for the User-Agent the app sends anyway
-    /// (`infra::http_agent::USER_AGENT`), nor for `x-opencode-session`, which
+    /// (`infra::http::http_agent::USER_AGENT`), nor for `x-opencode-session`, which
     /// carries the chat's id on every provider request
-    /// (`infra::llm_providers::SESSION_HEADER`): a header written here under
+    /// (`infra::llm::llm_providers::SESSION_HEADER`): a header written here under
     /// either name replaces what the app would have sent.
     #[serde(default)]
     pub request_headers: HashMap<String, String>,
@@ -139,7 +139,7 @@ pub struct LlmSettings {
     pub providers: Vec<ProviderConfig>,
     /// Off by default: a conversation carries the contents of whatever files
     /// the agent read, and that is not something to write to disk unasked.
-    /// See `infra::llm_debug_log`.
+    /// See `infra::llm::llm_debug_log`.
     pub debug_logging: bool,
     /// What the model writes its replies in.
     pub reply_language: ReplyLanguage,

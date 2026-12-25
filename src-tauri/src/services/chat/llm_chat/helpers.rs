@@ -209,7 +209,7 @@ fn drive(
                         counts.push((crate::domain::ui::metrics::Metric::AgentPromptHelperTokens, prompt.as_str(), spent));
                     }
                     if !counts.is_empty() {
-                        crate::infra::daily_metrics::record(&counts);
+                        crate::infra::stores::daily_metrics::record(&counts);
                     }
                 }
                 // The live meter's quantities: characters as they stream, the
@@ -607,11 +607,11 @@ pub(super) fn run_review_tool(
     // The turn's folder, never the app's global one: a chat working in a
     // worktree reviews the worktree.
     let scope = turn.place.scope().ok_or_else(|| crate::domain::chat::tools::ToolError::NoFolder("review".to_string()))?;
-    let facts = crate::infra::git_changes::review_facts(scope.root(), args.to.as_deref(), turn.chat_head)
+    let facts = crate::infra::git::git_changes::review_facts(scope.root(), args.to.as_deref(), turn.chat_head)
         .map_err(|e| crate::domain::chat::tools::ToolError::Git(e.to_string()))?;
     let planned = crate::domain::chat::review::plan(args.from.as_deref(), args.to.as_deref(), &facts)
         .map_err(|e| crate::domain::chat::tools::ToolError::Command(e.to_string()))?;
-    let files = crate::infra::git_changes::review_diffs(scope.root(), planned.from.as_deref(), planned.to.as_deref())
+    let files = crate::infra::git::git_changes::review_diffs(scope.root(), planned.from.as_deref(), planned.to.as_deref())
         .map_err(|e| crate::domain::chat::tools::ToolError::Git(e.to_string()))?;
     let (kept, excluded) = crate::domain::chat::review::select(files);
     if kept.is_empty() {

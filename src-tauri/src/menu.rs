@@ -42,7 +42,7 @@ const MENU_KEYS: &[&str] = &[
 
 /// The menu in the language the setting picks, `auto` following the system.
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
-    let language = crate::infra::settings_store::load().unwrap_or_default().ui_language;
+    let language = crate::infra::stores::settings_store::load().unwrap_or_default().ui_language;
     build_in(app, language.resolve(sys_locale::get_locale().as_deref()))
 }
 

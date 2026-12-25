@@ -62,7 +62,7 @@ fn run_root() -> &'static Path {
 pub fn with_app_dir<T>(label: &str, f: impl FnOnce() -> T) -> T {
     let _guard = crate::infra::app_dir::test_support::lock();
     crate::infra::app_dir::test_support::install(temp_dir(label));
-    crate::infra::master_key::install_working_keychain_for_tests();
+    crate::infra::stores::master_key::install_working_keychain_for_tests();
     // The chats' snapshots are keyed by chat alone, so one test's "c1" would
     // otherwise answer for another's in its own folder.
     crate::services::chat::turn_setup::forget_frozen();
@@ -84,15 +84,15 @@ pub fn spending_reply(reply: &str, prompt: u32, completion: u32) -> String {
 /// `port`, with a key for it. For tests that hold the provider's answer —
 /// a turn mid-flight is theirs to release.
 pub fn spending_provider_on(port: u16) {
-    let mut settings = crate::infra::settings_store::load().expect("settings");
+    let mut settings = crate::infra::stores::settings_store::load().expect("settings");
     settings.llm.providers = vec![crate::domain::ui::settings::ProviderConfig {
         id: "local".into(),
         base_url: format!("http://127.0.0.1:{port}/v1"),
         model: Some("qwen".into()),
         ..Default::default()
     }];
-    crate::infra::settings_store::save(&settings).expect("saves");
-    crate::infra::llm_credentials_store::save_api_key("local", "sk").expect("key");
+    crate::infra::stores::settings_store::save(&settings).expect("saves");
+    crate::infra::llm::llm_credentials_store::save_api_key("local", "sk").expect("key");
 }
 
 /// Makes `local` the only provider, served by a thread on this machine that
@@ -100,13 +100,13 @@ pub fn spending_provider_on(port: u16) {
 /// tokens. Call it inside `with_app_dir`: it writes the settings and the key.
 /// For tests of what a call is counted under — none of them reaches a network.
 pub fn spending_provider(reply: &str, prompt: u32, completion: u32) {
-    spending_provider_on(crate::infra::llm_providers::stub_server(spending_reply(reply, prompt, completion)));
+    spending_provider_on(crate::infra::llm::llm_providers::stub_server(spending_reply(reply, prompt, completion)));
 }
 
 /// What `chat` has been counted as spending, every day together.
 pub fn chat_tokens(chat: &str) -> u64 {
     use crate::domain::ui::metrics::Metric;
-    crate::infra::daily_metrics::read(&[Metric::ChatTokens])
+    crate::infra::stores::daily_metrics::read(&[Metric::ChatTokens])
         .expect("metrics")
         .into_iter()
         .filter(|row| row.key == chat)

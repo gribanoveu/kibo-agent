@@ -113,7 +113,7 @@ mod tests {
     use super::*;
     use crate::domain::workspace::chunk_index::{build_chunks, ChunkBuildOptions};
     use crate::domain::workspace::repo_index::{detect_language, FileId};
-    use crate::infra::language_indexers::indexer_for;
+    use crate::infra::llm::language_indexers::indexer_for;
     use crate::testing::temp_dir;
 
     // ---------------------------------------------------------- read_source
