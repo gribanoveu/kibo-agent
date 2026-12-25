@@ -26,12 +26,12 @@
 
 | Что | Где | Как пригодится |
 |---|---|---|
-| Инструкции по требованию | `skill` (`services/ai_tools/tools/skill.rs`), каталог навыков в системной части агента | Тот же приём для промпта: каталог — строка на режим, полный текст — по вызову |
-| Инструменты по требованию | `toolSearch` и `domain::mcp::loaded_tools(history)`; `tool_definitions_for` берёт `history` | Список инструментов раунда уже бывает выведен из разговора, а не задан до хода |
+| Инструкции по требованию | `skill` (`services/agents/ai_tools/tools/skill.rs`), каталог навыков в системной части агента | Тот же приём для промпта: каталог — строка на режим, полный текст — по вызову |
+| Инструменты по требованию | `toolSearch` и `domain::agents::mcp::loaded_tools(history)`; `tool_definitions_for` берёт `history` | Список инструментов раунда уже бывает выведен из разговора, а не задан до хода |
 | Отказ непредложенному | `preflight_chat_call` → `ToolError::NotOfferedInChat` (`ai_tools/parse.rs`) | Папку чата можно готовить заранее: файловый инструмент до включения режима всё равно отказан |
 | Состояние из транскрипта | версии Prototype (`lib/prototype.ts`, `versionsOf`) — по блокам `present`, без своего хранилища | Тот же источник для «режим включён» |
-| Роль, папка, подтверждения | `ChatRole::{tools, prompt, workspace, approval}`, `services::turn_setup::run_in_chat` | Это и есть описание режима — его надо отвязать от роли |
-| Функции в Catalog | `domain/features.rs`, [33-features.md](33-features.md) | Может решать, доступен ли режим вообще (открытый вопрос 6) |
+| Роль, папка, подтверждения | `ChatRole::{tools, prompt, workspace, approval}`, `services::chat::turn_setup::run_in_chat` | Это и есть описание режима — его надо отвязать от роли |
+| Функции в Catalog | `domain/ui/features.rs`, [33-features.md](33-features.md) | Может решать, доступен ли режим вообще (открытый вопрос 6) |
 
 ## Решения
 

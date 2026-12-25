@@ -13,7 +13,7 @@
       "cwd": "src-tauri",                    // откуда её запускать
       "timeout": 600,                        // секунд на мутанта
       "mutants": [
-        {"file": "src-tauri/src/services/ai_tools/resolve.rs",
+        {"file": "src-tauri/src/services/agents/ai_tools/resolve.rs",
          "find":  "if !p.starts_with(root)",
          "replace": "if false",
          "note": "снятая проверка выхода за корень"}

@@ -4,7 +4,7 @@ import type { ChatRoleId } from "./plainChat";
 
 // Pictures for the model, sanitized by the backend before anything else sees them.
 
-/** Mirrors `domain::image::ImagePart`: a picture after sanitizing, `data` base64. */
+/** Mirrors `domain::chat::image::ImagePart`: a picture after sanitizing, `data` base64. */
 export type ImagePart = { mediaType: "image/png" | "image/jpeg"; data: string; width: number; height: number };
 
 /**

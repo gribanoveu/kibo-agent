@@ -17,7 +17,7 @@
 
 **Ранбуки Kubernetes, всё переиспользуется.**
 
-- `src-tauri/src/domain/runbooks.rs` — `Runbook { name, sign, text, own }`, `parse`
+- `src-tauri/src/domain/pages/runbooks.rs` — `Runbook { name, sign, text, own }`, `parse`
   (имя из строчных букв, цифр и дефиса; строка `Sign:` или первый не-заголовок; до
   200 символов), `merged(own)` (свой файл с тем же именем заменяет встроенный, остальные
   свои идут следом по алфавиту), `listing(&[Runbook])` (в промпт — имена и строки-«sign»,
@@ -25,31 +25,31 @@
   `src-tauri/runbooks/kubernetes/*.md`. Тесты: формат каждого встроенного (< 4 КБ,
   `# `-заголовок, `Sign:` длиннее 20 символов, инструменты существуют, ссылки на другие
   ранбуки существуют), разбор, слияние, вид списка.
-- `src-tauri/src/infra/runbooks_store.rs` — `dir()` = `<app_dir>/runbooks/kubernetes`,
+- `src-tauri/src/infra/stores/runbooks_store.rs` — `dir()` = `<app_dir>/runbooks/kubernetes`,
   `own()` читает `*.md` до 32 КБ, битые/большие/плохо названные пропускает.
-- `src-tauri/src/services/turn_setup.rs:411` — каждый ход: `merged(store::own())`,
-  результат едет в `ChatTurn.runbooks` (`services/plain_chat.rs:41`) и дальше в
-  `Place::Chat { runbooks, .. }` (`services/llm_chat/calls.rs:304`).
-- `src-tauri/src/domain/prompt.rs:493` — список ранбуков отдельным системным сообщением
+- `src-tauri/src/services/chat/turn_setup.rs:411` — каждый ход: `merged(store::own())`,
+  результат едет в `ChatTurn.runbooks` (`services/chat/plain_chat.rs:41`) и дальше в
+  `Place::Chat { runbooks, .. }` (`services/chat/llm_chat/calls.rs:304`).
+- `src-tauri/src/domain/agents/prompt.rs:493` — список ранбуков отдельным системным сообщением
   (`chat_system_messages`), только если у роли в `tools()` есть `KubeRunbook`; список
   стоит после роли и перед языком, чтобы промпт-кеш провайдера не ломался каждый ход.
-- `src-tauri/src/domain/tools/scope.rs:147` — `ToolScope.runbooks: Vec<Runbook>`: что
+- `src-tauri/src/domain/chat/tools/scope.rs:147` — `ToolScope.runbooks: Vec<Runbook>`: что
   перечислил промпт, то инструмент и прочтёт.
-- `src-tauri/src/services/ai_tools/tools/runbook.rs` — инструмент `kubeRunbook`
+- `src-tauri/src/services/agents/ai_tools/tools/runbook.rs` — инструмент `kubeRunbook`
   (аргумент `{ "name": "…" }`, ответ `ToolResult::Kube { text, summary }`, `summary` —
   `"built in"` или `"the user's"`, на неизвестное имя — ошибка со списком всех).
-- Места инструмента из таблицы `AGENTS.md`: `ToolName::KubeRunbook` (`domain/tools/mod.rs`:
+- Места инструмента из таблицы `AGENTS.md`: `ToolName::KubeRunbook` (`domain/chat/tools/mod.rs`:
   `ALL`, `wire_name`, `loads_up_front`, `is_mutating`, `runs_alongside`, `rewind_sees`,
-  `loop_weight`), `ToolCall::KubeRunbook(KubeRunbookArgs)` (`domain/tools/call.rs`,
+  `loop_weight`), `ToolCall::KubeRunbook(KubeRunbookArgs)` (`domain/chat/tools/call.rs`,
   `kube_args.rs:134`), `parse.rs:64`, `tools/mod.rs` (`DEFINITIONS`, `dispatch`,
-  тест-таблица «каждый ToolCall разбирается»), `domain/tool_call_log.rs:352`,
+  тест-таблица «каждый ToolCall разбирается»), `domain/chat/tool_call_log.rs:352`,
   `ChatRole::Kubernetes.tools()`; фронт: `describeTool.ts` (метка `ui.tool.kubeRunbook`,
   ветка `block.name.startsWith("kube")` — аргумент, `meta` из `summary`, `detail` из
   `text`), локали `en/ru.json`, иконка в `ChatPanel.tsx` (`TOOL_ICON`/`ShipWheel`),
   `rewind.ts` (`ACCOUNTED` не содержит kube-инструментов — `rewind_sees` у них `false`).
-- `src-tauri/src/infra/runbooks_store.rs`-тесты, `services/plain_chat.rs:484`
+- `src-tauri/src/infra/stores/runbooks_store.rs`-тесты, `services/chat/plain_chat.rs:484`
   (`the_kubernetes_role_is_told_of_the_runbooks_and_reads_one_when_it_asks`),
-  `domain/prompt.rs:1084` (порядок сообщений), `src/__tests__/describeTool.test.ts:835`.
+  `domain/agents/prompt.rs:1084` (порядок сообщений), `src/__tests__/describeTool.test.ts:835`.
 
 **Где ранбук выбирается по «симптому», а здесь — по брифу.** `docs/21`, решение 7:
 ранбук — короткая памятка «как разбирать один вид сбоя», знание компании в своих файлах
@@ -57,22 +57,22 @@
 
 **Catalog уже знает про роль ранбука.**
 
-- `src-tauri/src/domain/catalog.rs:46` — `RUNBOOK_ROLES = ["kubernetes"]`; запись вида
+- `src-tauri/src/domain/ui/catalog.rs:46` — `RUNBOOK_ROLES = ["kubernetes"]`; запись вида
   `runbook` обязана назвать роль, `target()` кладёт её в `runbooks/<role>/<id>.md`;
-  `services/catalog.rs:141` — `replaces_built_in` по `runbooks::is_built_in(&item.id)`;
-  `infra/catalog_store.rs` хранит `Installed { role, … }`.
+  `services/pages/catalog.rs:141` — `replaces_built_in` по `runbooks::is_built_in(&item.id)`;
+  `infra/stores/catalog_store.rs` хранит `Installed { role, … }`.
 - Тесты каталога (`rows_say_where_each_kind_goes_and_what_a_runbook_replaces` и др.)
   читают `runbooks/kubernetes/<id>.md`.
 
 **Роль Prototype.**
 
-- `src-tauri/src/domain/prototype/prompt.md` (в `ChatRole::Prototype.prompt()`) —
+- `src-tauri/src/domain/pages/prototype/prompt.md` (в `ChatRole::Prototype.prompt()`) —
   статический текст: направление (8 слов: editorial, brutalist, luxury, playful,
   industrial, retro-futuristic, minimal, maximalist), десять шрифтов, токены
   `theme.css`, композиция, тип/цвет, Motion (`motion/react-sync`), Charts
   (`react-chartjs-2`/`chart.js`), `By kind` (web/mobile/deck), файлы и импорты.
-- `domain/prototype/canvas.rs` — `Kind { Web, Mobile, Deck }`, `PROVIDED` (шесть
-  разрешённых bare-импортов), граф импортов; `domain/chat_role.rs:170` — инструменты
+- `domain/pages/prototype/canvas.rs` — `Kind { Web, Mobile, Deck }`, `PROVIDED` (шесть
+  разрешённых bare-импортов), граф импортов; `domain/chat/chat_role.rs:170` — инструменты
   Prototype: readFile, listFiles, writeFile, editFile, delete, present, webSearch,
   webFetch; своей страницы настроек у роли нет.
 - `ToolResult` помечен `#[serde(tag = "result", rename_all = "camelCase")]` — варианты
@@ -109,7 +109,7 @@
 
 ### 3. Ранбуки обобщаются в полки (`Shelf`), второй модуль не заводится
 
-`domain/runbooks.rs` получает `Shelf { Kubernetes, Prototype }`: у полки своя таблица
+`domain/pages/runbooks.rs` получает `Shelf { Kubernetes, Prototype }`: у полки своя таблица
 встроенных, папка, маркер строки-«когда» (`Sign:` у Kubernetes, `When:` у Prototype),
 семейство записи (у Kubernetes его нет) и свой вводный текст `listing`. `Runbook`,
 `parse`, `merged`, `is_built_in` становятся общими по полке; `infra/runbooks_store`
@@ -196,20 +196,20 @@ When: <одна строка — какой бриф открывает этот
 
 ## Слои
 
-- `domain/runbooks.rs` — `Shelf`, семейство, `when` вместо `sign`, `parse`/`merged`/
+- `domain/pages/runbooks.rs` — `Shelf`, семейство, `when` вместо `sign`, `parse`/`merged`/
   `listing`/`is_built_in` по полке; встроенные гайды через `include_str!`.
-- `domain/tools/` — `ToolName::StyleGuide` со всеми свойствами, `ToolCall::StyleGuide
+- `domain/chat/tools/` — `ToolName::StyleGuide` со всеми свойствами, `ToolCall::StyleGuide
   (StyleGuideArgs { name })` рядом с `kube_args.rs`, `ToolResult::Note`; `scope.rs` —
   без изменений формы (`runbooks` — полка роли).
-- `domain/prompt.rs` — список по полке роли; `domain/chat_role.rs` — `StyleGuide` в
+- `domain/agents/prompt.rs` — список по полке роли; `domain/chat/chat_role.rs` — `StyleGuide` в
   инструментах Prototype.
-- `infra/runbooks_store.rs` — `own(shelf)`; `src-tauri/runbooks/prototype/*.md`.
-- `services/ai_tools/tools/` — `guide.rs` (или `runbook.rs` с обеими функциями и одним
+- `infra/stores/runbooks_store.rs` — `own(shelf)`; `src-tauri/runbooks/prototype/*.md`.
+- `services/agents/ai_tools/tools/` — `guide.rs` (или `runbook.rs` с обеими функциями и одним
   тестом), `parse.rs`, `tools/mod.rs` (`DEFINITIONS`, `dispatch`, тест-таблица);
-  `services/turn_setup.rs` — полка по роли; `services/ai_tools/tools/runbook.rs` —
+  `services/chat/turn_setup.rs` — полка по роли; `services/agents/ai_tools/tools/runbook.rs` —
   `ToolResult::Note`.
-- `domain/tool_call_log.rs` — `StyleGuide` в списке redaction; `infra/catalog_store`
-  не меняется, каталог — `domain/catalog.rs` (`RUNBOOK_ROLES`) и `services/catalog.rs`
+- `domain/chat/tool_call_log.rs` — `StyleGuide` в списке redaction; `infra/catalog_store`
+  не меняется, каталог — `domain/ui/catalog.rs` (`RUNBOOK_ROLES`) и `services/pages/catalog.rs`
   (`replaces_built_in` по полке роли).
 - Фронт: `src/lib/describeTool.ts` (метка, ветка kube-чтения), `src/locales/{en,ru}.json`,
   `src/components/ChatPanel.tsx` (иконка), `src/lib/rewind.ts` (`styleGuide` в
@@ -220,9 +220,9 @@ When: <одна строка — какой бриф открывает этот
 ## Нарезка
 
 **PS-1. Полка prototype, инструмент `styleGuide` и первый гайд — `landing`.**
-Обобщение `domain/runbooks.rs` на `Shelf` (`Kubernetes`/`Prototype`, маркер `When:`,
+Обобщение `domain/pages/runbooks.rs` на `Shelf` (`Kubernetes`/`Prototype`, маркер `When:`,
 семейство, вводный текст списка, `when` вместо `sign`) с переносом существующих тестов;
-`runbooks_store::own(shelf)`; `turn_setup` — полка по роли; `domain/prompt.rs` — список
+`runbooks_store::own(shelf)`; `turn_setup` — полка по роли; `domain/agents/prompt.rs` — список
 по полке; `ToolName::StyleGuide` во всех местах таблицы `AGENTS.md` (включая
 `ToolResult::Note` для обеих памяток, `ACCOUNTED`, метку, иконку, локали, тесты
 `describeTool.test.ts`); `guide.rs` с инструментом и ошибкой на неизвестное имя;
@@ -253,12 +253,12 @@ Prototype не читает». Мутации — на полку, маркер,
 существующей таблицы (не ожидается). Проверка на живой модели — вручную: два-три
 брифа разных жанров; без неё записать в отчёт.
 
-**PS-1, 2026-12-23, выполнено.** Полка `prototype` в `domain/runbooks.rs` (`Shelf`,
+**PS-1, 2026-12-23, выполнено.** Полка `prototype` в `domain/pages/runbooks.rs` (`Shelf`,
 `Shelf::ALL`, `Family`, маркер `When:`, поле `when` вместо `sign`, `shelf_for_role`),
-`runbooks_store` по полке, полка по роли в `turn_setup` и `commands/plain_chat.rs::chat_frame`,
+`runbooks_store` по полке, полка по роли в `turn_setup` и `commands/chat/plain_chat.rs::chat_frame`,
 список в промпте по полке; `ToolName::StyleGuide` и `ToolResult::Note` проведены по всем
 местам таблицы `AGENTS.md` (включая `ACCOUNTED`, метку, иконку, локали,
-`describeTool.test.ts`); инструмент в `services/ai_tools/tools/guide.rs` (разбор имени
+`describeTool.test.ts`); инструмент в `services/agents/ai_tools/tools/guide.rs` (разбор имени
 общий — `runbook::note`); `ChatRole::Prototype` с `styleGuide`; Catalog — роль
 `prototype`, `is_built_in`/`replaces_built_in` по полке, тест «установил — читается
 свой, снял — снова встроенный», тест «роли каталога — это полки»; первый гайд
@@ -290,7 +290,7 @@ Prototype не читает». Мутации — на полку, маркер,
 `every_genre_guide_catches_its_own_brief` (слово брифа есть в `When:` и выбирает ровно
 один гайд, семейство `Genre`, список жанров совпадает с таблицей, кью не повторяются)
 и `every_guide_file_is_a_built_in_one` (каждый `.md` в папках обеих полок есть в
-таблице). `cargo test --lib` — 3690 прошли (один флейк `services::wake` на первом
+таблице). `cargo test --lib` — 3690 прошли (один флейк `services::agents::wake` на первом
 прогоне, одиночный перезапуск зелёный); `bun test` — 2548 прошли; `bun run tsc --noEmit`
 чисто.
 
@@ -332,7 +332,7 @@ Prototype не читает». Мутации — на полку, маркер,
 рецепт; процесс не требовал прочитать гайд направления; пример `@theme` в промпте был
 готовой палитрой. Исправлено:
 
-- Процесс в `src-tauri/src/domain/prototype/prompt.md`: до первого файла — два гайда через
+- Процесс в `src-tauri/src/domain/pages/prototype/prompt.md`: до первого файла — два гайда через
   `styleGuide` (жанр + направление), выбор и причина — первой строкой ответа; направление
   решает палитру, пару шрифтов, героя и моушен; пример `@theme` помечен «синтаксис, не
   палитра, не копировать»; если ни одно из восьми не подходит — модель придумывает своё
@@ -355,7 +355,7 @@ Prototype не читает». Мутации — на полку, маркер,
   в описании). Меню шрифтов в жанровых гайдах как «если направления нет» тестом не держится —
   только порядком слов. Живая проверка на модели не проводилась (нет ключа бенча).
 
-Не покрыто тестом отдельно: `commands/plain_chat.rs::chat_frame` — одна строка выбора
+Не покрыто тестом отдельно: `commands/chat/plain_chat.rs::chat_frame` — одна строка выбора
 полки по роли через `shelf_for_role`; сама `shelf_for_role` и её применение в `turn_setup`
 и `prompt` проверены (у прежней загрузки кубер-ранбуков в `chat_frame` своего теста
 тоже не было). Живая проверка на модели — в PS-4.

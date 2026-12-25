@@ -10,30 +10,30 @@
 
 ## Что уже есть
 
-- `src-tauri/src/domain/tools/approval.rs` — `ApprovalPolicy` с двумя послаблениями: наборы
+- `src-tauri/src/domain/chat/tools/approval.rs` — `ApprovalPolicy` с двумя послаблениями: наборы
   «always allow» (по инструменту и по имени MCP-инструмента) и `skip_all` (Авто). Гейт
   `requires_approval_for`: `runCommand` — по классу риска команды, `pullRequestCreate` — если
   не Авто, рекурсивный `delete` — всегда, остальные — если инструмент меняет и не разрешён.
-- `src-tauri/src/domain/command_risk.rs` — четыре класса: `ReadOnly` (без карточки), `Ask`
+- `src-tauri/src/domain/chat/command_risk.rs` — четыре класса: `ReadOnly` (без карточки), `Ask`
   (всё меняющее), `AlwaysAsk` (сеть, система, секреты, сброс ветки — Авто их заглушает),
   `Unrecoverable` (`rm -rf`, `rm -r`, `dd of=`, `mkfs*`, `git reset --hard`, `git clean -f`,
   `git stash drop`, `git checkout -f`, `git restore`, `find -delete`… — спрашивает и в Авто).
-- `src-tauri/src/services/llm_chat/calls.rs` (`needs_approval`) — вторая половина ворот:
+- `src-tauri/src/services/chat/llm_chat/calls.rs` (`needs_approval`) — вторая половина ворот:
   продакшен-кластер, `httpSaveRequest` и стенд HTTP «Ask for writes» спрашивают в любом
   режиме; MCP-инструмент, помеченный сервером как разрушительный, — если не Авто.
-- `src-tauri/src/commands/agent_state.rs` — `approval` (общий на приложение, в нём `skip_all`)
+- `src-tauri/src/commands/agents/agent_state.rs` — `approval` (общий на приложение, в нём `skip_all`)
   и `allowed` (по папке: наборы «always allow», только в памяти, сбрасываются с папкой);
   `approval(root)` собирает политику хода из обоих.
-- `src-tauri/src/commands/approval.rs` — `approval_set_unattended(bool)`, `approval_restore`,
+- `src-tauri/src/commands/chat/approval.rs` — `approval_set_unattended(bool)`, `approval_restore`,
   `approval_remember_get` / `approval_remember_set`, `remember_new_chat`. Память выбора —
-  `ApprovalMemory` в `src-tauri/src/domain/settings.rs`: `ask_chats`, `ask_folders` (исключения:
+  `ApprovalMemory` в `src-tauri/src/domain/ui/settings.rs`: `ask_chats`, `ask_folders` (исключения:
   кто оставлен в «Спросит»; см. правку 2026-12-23), область запоминания (чат или репозиторий).
 - Фронт: чип в `src/components/Composer.tsx` (две опции, `ShieldCheck` / `MessageSquare`),
   `src/hooks/useApprovalMemory.ts` (булев `unattended`; при смене чата, папки или области
   запоминания зовёт `approval_restore`), обёртки в `src/lib/chat.ts`, тексты
   `ui.composer.approval.*` и `ui.composer.unattended*` в `src/locales/{en,ru}.json`, тосты
   `ui.chat.auto_now` / `ui.chat.auto_on`. В настройках — только область запоминания.
-- Хелперы (`src-tauri/src/services/llm_chat/helpers.rs`): `explore` идёт под политикой по
+- Хелперы (`src-tauri/src/services/chat/llm_chat/helpers.rs`): `explore` идёт под политикой по
   умолчанию, ревью — под политикой вызывающего хода.
 - Транскрипт не помечает ход, шедший без подтверждений, хотя комментарий в `approval.rs`
   прямо этого требует.
@@ -86,11 +86,11 @@
 
 ## Слои
 
-- `src-tauri/src/domain/tools/approval.rs` — флаг и гейт; тесты рядом.
-- `src-tauri/src/domain/turn.rs` — событие режима хода.
-- `src-tauri/src/commands/agent_state.rs`, `src-tauri/src/commands/approval.rs` — состояние по
+- `src-tauri/src/domain/chat/tools/approval.rs` — флаг и гейт; тесты рядом.
+- `src-tauri/src/domain/chat/turn.rs` — событие режима хода.
+- `src-tauri/src/commands/agents/agent_state.rs`, `src-tauri/src/commands/chat/approval.rs` — состояние по
   папке и команды.
-- `src-tauri/src/services/llm_chat/helpers.rs` — потолок ревью.
+- `src-tauri/src/services/chat/llm_chat/helpers.rs` — потолок ревью.
 - Фронт: `src/lib/chat.ts`, `src/hooks/useApprovalMemory.ts`, `src/components/Composer.tsx` и
   `Composer.css`, `src/locales/{en,ru}.json`.
 
@@ -188,8 +188,8 @@ Auto; чат без папки по-прежнему «Спросит»: без 
 Auto — у них не было записано выбора. Это и есть просьба: новый (и всякий не выбранный) чат
 идёт в Auto, «Спросит» — то, что надо выбрать.
 
-Тесты: `domain::settings` — `auto_is_remembered_per_chat_or_per_folder_and_ask_is_the_exception`;
-`commands::approval` — `ask_or_auto_is_remembered_and_put_back`,
+Тесты: `domain::ui::settings` — `auto_is_remembered_per_chat_or_per_folder_and_ask_is_the_exception`;
+`commands::chat::approval` — `ask_or_auto_is_remembered_and_put_back`,
 `a_saved_chats_ask_is_kept_under_its_own_folder`, `full_access_belongs_to_one_chat_and_is_remembered_nowhere`
 (другой чат и другая папка теперь Auto, не Ask). Мутации: 8 (4 домен + 4 команды), все пойманы:
 инверсия облака (чат / репозиторий); в список пишется Auto; несохранённый чат пишется под пустым id;

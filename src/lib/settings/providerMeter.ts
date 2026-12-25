@@ -2,7 +2,7 @@ import { locale, t } from "../ui/i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { inTauri } from "../ui/backend";
 
-/** `domain::provider_balance::ProviderBalance`: what is left on a provider's account. */
+/** `domain::llm::provider_balance::ProviderBalance`: what is left on a provider's account. */
 export type ProviderBalance = {
   /** The provider's word on whether it still covers a request. */
   available: boolean;
@@ -10,7 +10,7 @@ export type ProviderBalance = {
   amounts: { currency: string; total: string; granted: string; toppedUp: string }[];
 };
 
-/** `domain::provider_meter::AllowanceWindow`: one of OpenCode Go's three windows. */
+/** `domain::llm::provider_meter::AllowanceWindow`: one of OpenCode Go's three windows. */
 export type AllowanceWindow = {
   /** Out of 100, as the server rounds it. */
   percent: number;
@@ -23,7 +23,7 @@ export type AllowanceWindow = {
 /** Go's three windows over one allowance (`docs/88-go-allowance.md`). */
 export type Allowance = { rolling: AllowanceWindow; weekly: AllowanceWindow; monthly: AllowanceWindow };
 
-/** `domain::provider_meter::ProviderMeter`: the one answer to what the provider says about its
+/** `domain::llm::provider_meter::ProviderMeter`: the one answer to what the provider says about its
     limit — `kind` names which. `null` while the feature is off or the provider says nothing. */
 export type ProviderMeter = ({ kind: "balance" } & ProviderBalance) | ({ kind: "allowance" } & Allowance);
 

@@ -17,8 +17,8 @@
 ## Что уже есть
 
 - **Переменные коллекции в области видимости.** `Collection::variables` читает `variable`
-  файла (`src-tauri/src/domain/postman.rs:574`), `Scope::new` кладёт их между globals и
-  окружением (`src-tauri/src/domain/http_client.rs:1091`), `scope()` на странице — тем же
+  файла (`src-tauri/src/domain/pages/postman.rs:574`), `Scope::new` кладёт их между globals и
+  окружением (`src-tauri/src/domain/pages/http_client.rs:1091`), `scope()` на странице — тем же
   порядком (`src/lib/httpClient.ts:132`). Значит `{{hdr.clientType}}` разрешается на отправке,
   в Preview, cURL и у агента без единой новой строки — и `type: secret` у такой переменной
   маскируется как всё остальное (`collectionFrom`, `httpClient.ts:686`).
@@ -114,12 +114,12 @@ N запросов и расходится с файлом, правленым �
 
 ## Слои
 
-- `domain/postman.rs` — `header_sets` (наборы и их строки с числом запросов), `set_row_save`,
+- `domain/pages/postman.rs` — `header_sets` (наборы и их строки с числом запросов), `set_row_save`,
   `set_row_delete`, `set_key_rename`, `set_rename`, `set_delete`; переписывание ссылок — один
   проход по JSON (`rename_references` с функцией «имя → новое имя»), всё через `Collection::change`.
   Ошибки `HttpError`: `BadSetName`, `BadSetKey`, `SetKeyTaken`, `NoSetKey`, `NoSet`.
-- `services/http_client.rs` — те же шесть сценариев; канал `http:changed` уже есть.
-- `commands/http.rs` — `http_set`, `http_set_row_save`, `http_set_row_delete`,
+- `services/pages/http_client.rs` — те же шесть сценариев; канал `http:changed` уже есть.
+- `commands/pages/http.rs` — `http_set`, `http_set_row_save`, `http_set_row_delete`,
   `http_set_key_rename`, `http_set_rename`, `http_set_delete`; обёртки в `src/lib/httpCommands.ts`.
 - `src/lib/httpClient.ts` — `setsIn`, `setName`, `setRef`, `setNamesOf`, `addSetRows`, `withoutSetRow`.
 - `src/components/HttpPage.tsx` (+ CSS) — лист наборов (блоки с линией, счётчик, переименование

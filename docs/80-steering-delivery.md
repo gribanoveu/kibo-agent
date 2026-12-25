@@ -42,22 +42,22 @@
   `turns[key].failed` (звуки и уведомления) — это тоже `error !== null`.
 - `src/lib/chat.ts` — `steer(text, shown, chatId, images)` → команда `chat_steer` возвращает id
   заметки; `cancelSteer(id, chatId)` → `chat_cancel_steer` возвращает `bool`.
-- `src-tauri/src/commands/chat.rs` — `chat_steer` создаёт `SteeringNote::user(text)` (uuid внутри)
+- `src-tauri/src/commands/chat/chat.rs` — `chat_steer` создаёт `SteeringNote::user(text)` (uuid внутри)
   и кладёт в `session.steering` (очередь на чат, `SessionHandle`); `chat_cancel_steer` зовёт
   `SteeringQueue::cancel`. `chat_start` кладёт `FolderTurn` и запускает `llm_chat::stream`;
   `chat_resume` — `llm_chat::resume`.
-- `src-tauri/src/services/llm_chat/mod.rs` — `SteeringQueue` (`push`, `take`, `cancel`, `typed`),
+- `src-tauri/src/services/chat/llm_chat/mod.rs` — `SteeringQueue` (`push`, `take`, `cancel`, `typed`),
   `Turn.take_steering`, `Turn.notes_typed`; `stream` начинается с `let _ = take_steering()` —
   выбрасывает всё, что набрано до старта; `resume` очередь не трогает. `round.rs` —
   `prepare_round` применяет накопленные заметки (`apply_steering`) **до** запроса раунда,
-  `without_calls` — при завершающем ответе. `domain/turn.rs` — `SteeringNote { id, text, shown,
+  `without_calls` — при завершающем ответе. `domain/chat/turn.rs` — `SteeringNote { id, text, shown,
   images }` и событие `SteeringApplied { id, text, images }`.
 - `src/components/ChatPanel.tsx` — `UnreadNote`: строка ожидающей заметки с кнопкой «Вернуть»;
   `steered` и `onWithdraw` приходят из `useAgentTurn`.
 - Тесты: `src/__tests__/attachments.test.tsx` (вложения и ожидание), `Composer.test.tsx` (поле,
   черновики, свёртка), `useAgentTurn.test.tsx` (очередь, заметки, отзыв, параллельные сессии,
-  ходы, начатые бэкендом), `src-tauri/src/services/llm_chat/tests/steering.rs` (скриптованный
-  провайдер и `SteeringQueue`), тесты команд в `commands/chat.rs`.
+  ходы, начатые бэкендом), `src-tauri/src/services/chat/llm_chat/tests/steering.rs` (скриптованный
+  провайдер и `SteeringQueue`), тесты команд в `commands/chat/chat.rs`.
 
 ## Решения
 
@@ -156,12 +156,12 @@
 
 ## Слои
 
-- `src-tauri/src/domain/turn.rs` — `SteeringNote.turn_id` (`Option<String>`, в serde — только
+- `src-tauri/src/domain/chat/turn.rs` — `SteeringNote.turn_id` (`Option<String>`, в serde — только
   когда есть).
-- `src-tauri/src/services/llm_chat/mod.rs` — `SteeringQueue::retain_turn`, порт `Turn` для начала
+- `src-tauri/src/services/chat/llm_chat/mod.rs` — `SteeringQueue::retain_turn`, порт `Turn` для начала
   хода, `stream` и `resume` зовут его.
-- `src-tauri/src/services/turn_setup.rs` — то же поле в `FolderTurn` и передача в `Turn`.
-- `src-tauri/src/commands/chat.rs` — `chat_steer(..., turn_id)`, замыкание для `keep_steering`.
+- `src-tauri/src/services/chat/turn_setup.rs` — то же поле в `FolderTurn` и передача в `Turn`.
+- `src-tauri/src/commands/chat/chat.rs` — `chat_steer(..., turn_id)`, замыкание для `keep_steering`.
 - Прочие сборки `Turn`/`FolderTurn` (`helpers.rs`, `plain_chat.rs`, `agent_bench.rs`,
   `llm_chat/tests/mod.rs`, тестовые `FolderTurn` в `turn_setup.rs`) — компилятор назовёт все.
 - `src/lib/chat.ts` — `steer` несёт `turnId`.
@@ -174,7 +174,7 @@
 - `src/components/ChatPanel.tsx` — `UnreadNote` блокирует кнопку, пока строка ждёт.
 - `src/locales/{en,ru}.json` — `ui.chat.steer_failed`, `ui.chat.withdraw_failed`.
 - Тесты: `src/__tests__/attachments.test.tsx`, `Composer.test.tsx`, `useAgentTurn.test.tsx`,
-  `ChatPanel.test.tsx`; Rust — `llm_chat/tests/steering.rs`, `commands/chat.rs`.
+  `ChatPanel.test.tsx`; Rust — `llm_chat/tests/steering.rs`, `commands/chat/chat.rs`.
 
 ## Нарезка
 

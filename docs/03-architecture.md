@@ -28,7 +28,7 @@
 > `Arc<dyn Fn(Event) + Send + Sync>`, тип события живёт в `domain/`, и только слой
 > команд превращает это в Tauri-события.
 
-Агентный цикл (`services::llm_chat`) не импортирует `tauri::` ничего, кроме
+Агентный цикл (`services::chat::llm_chat`) не импортирует `tauri::` ничего, кроме
 `async_runtime::spawn_blocking` в качестве пула потоков. Десктоп подставляет sink,
 который эмитит IPC-события; тест подставляет sink, который пишет в вектор. Ядро в обоих
 случаях одно и то же — и именно поэтому цикл проверяется без окна.
@@ -82,7 +82,7 @@ src-tauri/src/
 
 ## 3.4 Состав `ResumePoint`
 
-Из Atlas ([services/llm_chat/](../src-tauri/src/services/llm_chat/mod.rs)) — список
+Из Atlas ([services/chat/llm_chat/](../src-tauri/src/services/chat/llm_chat/mod.rs)) — список
 полей, который стоит воспроизвести, потому что каждое из них уже есть ответ на
 конкретный баг:
 
@@ -149,4 +149,4 @@ enum'ах + ветка в `match`. Задумывалось «больше ни�
 
 Исключение — клиенты, которые есть только асинхронными: Kubernetes (`kube`) и MCP-SDK
 (`rmcp`). Их вызовы завёрнуты в `tauri::async_runtime::block_on` в одном модуле каждый
-(`infra/kube_client.rs`, `infra/mcp_rmcp.rs`), и наружу они синхронны.
+(`infra/kube/kube_client.rs`, `infra/mcp/mcp_rmcp.rs`), и наружу они синхронны.

@@ -1,6 +1,6 @@
 # Rust-модули src-tauri/src по папкам признаков
 
-План, предложен 2026-12-25. Четыре слоя бэкенда лежат плоскими списками: `commands/` — 40
+Сделано RF-1…RF-5 (2026-12-25; живой запуск приложения не делался — перенос не меняет поведения). Четыре слоя бэкенда лежат плоскими списками: `commands/` — 40
 модулей, `services/` — 49 файлов и 4 папки, `domain/` — 85 файлов и 3 папки, `infra/` — 80
 файлов и 3 папки. Найти «всё про HTTP» или «всё про чат» можно только grep'ом; фронт уже
 разложен по папкам признаков (#192), бэкенд — нет. Раскладываем файлы каждого слоя по
@@ -8,20 +8,20 @@
 
 ## Что уже есть
 
-- Папки-модули в репозитории уже есть и они настоящие сегменты пути: `domain/tools/`,
-  `domain/tool_schema/`, `domain/prototype/`, `services/ai_tools/`, `services/llm_chat/`,
-  `services/kube_page/`, `infra/llm_providers/`, `infra/prototype_export/`. Прецедента
+- Папки-модули в репозитории уже есть и они настоящие сегменты пути: `domain/chat/tools/`,
+  `domain/chat/tool_schema/`, `domain/pages/prototype/`, `services/agents/ai_tools/`, `services/chat/llm_chat/`,
+  `services/pages/kube_page/`, `infra/llm/llm_providers/`, `infra/prototype/prototype_export/`. Прецедента
   `pub use`-фасадов в `mod.rs` слоёв нет (0 во всех четырёх).
 - `architecture.rs` ходит по слоям рекурсивно (`sources(dir)`), поэтому подпапки ему не
-  мешают; пути файлов он держит только в двух исключениях (`domain/background.rs`,
-  `services/ai_tools/tools/git.rs`). Списки `SLOW`/`SLOW_HELPERS` матчат текст вызова
+  мешают; пути файлов он держит только в двух исключениях (`domain/pages/background.rs`,
+  `services/agents/ai_tools/tools/git.rs`). Списки `SLOW`/`SLOW_HELPERS` матчат текст вызова
   (`chat_store::`, `kube_page::`), а не путь модуля — переезд их не трогает.
 - Связи путей: 1521 строка `use crate::…`, ~660 `super::…` внутри слоёв, 61 вложенное
   use-дерево `use crate::<слой>::{…}`; `generate_handler![]` в `lib.rs` именует команды
   путём `commands::<модуль>::<fn>`; `build.rs` читает этот список и генерирует permissions.
 - `include_str!`/`include_bytes!` (~25 мест) резолвятся от положения файла: ассеты лежат
-  рядом (`domain/agent_prompt*.md`, `infra/postman_prelude.js`, `infra/prototype_frame.js`,
-  `infra/testdata/`, `infra/prototype_export/player.*`) или через `../../../src/lib/*.json`.
+  рядом (`domain/agent_prompt*.md`, `infra/http/postman_prelude.js`, `infra/prototype/prototype_frame.js`,
+  `infra/http/testdata/`, `infra/prototype/prototype_export/player.*`) или через `../../../src/lib/*.json`.
 - Указатели на Rust-пути вне кода: `AGENTS.md` (8), `CLAUDE.md` (16), ~200 в `docs/*.md`,
   комментарий в `scripts/tauri.ts`, пути в `src-tauri/bench/search-queries.json` (часть уже
   устарела сама по себе — `commands/project.rs` не существует).
@@ -31,7 +31,7 @@
 
 ### 1. Папка — сегмент пути модуля, пути переписываются
 
-Как во фронте (#192) и как существующие папки бэкенда: `services/http_client.rs` →
+Как во фронте (#192) и как существующие папки бэкенда: `services/pages/http_client.rs` →
 `services/pages/http_client.rs`, и все обращения становятся `crate::services::pages::http_client`.
 Один модуль — один путь; компилятор держит каждую перепись.
 
@@ -121,17 +121,23 @@ keyboard_layout, open_web, updater (общие для окна и приложе
 
 ## Нарезка
 
-- **RF-1. commands/.** Карта слоя, `mod.rs`, перепись путей и `generate_handler!`,
-  исключения architecture.rs если тронуты. Проверки: cargo check, cargo test, bun test.
-- **RF-2. services/.** То же; `SLOW`-тексты не меняются (матч по имени вызова).
-- **RF-3. domain/.** То же + переезд `agent_prompt*.md` и `tool_schema/`, `tools/`,
-  `prototype/` как сегментов.
-- **RF-4. infra/.** То же + ассеты и `testdata/`; ссылки `../../../src/lib/*.json`.
-- **RF-5. Указатели.** AGENTS.md, CLAUDE.md, docs/*.md, scripts/tauri.ts,
-  search-queries.json (только пути, которые переехали); статус плана, docs/README.md.
-  CHANGELOG не получает строки: рефакторинг, не видимый пользователю.
+- **RF-1. commands/ — сделано.** 40 модулей в 5 папок; 382 переписи путей, 97 super,
+  `generate_handler!` и fences следуют карте. cargo test 3771 pass, bun test 2587 pass.
+- **RF-2. services/ — сделано.** 49 плоских + 4 папки-модуля в 6 папок (136 файлов);
+  7 use-деревьев раскрыты. cargo test 3771 pass.
+- **RF-3. domain/ — сделано.** 85 плоских + 3 папки в 6 папок (96 файлов); промпт-markdown
+  переехал с prompt.rs; 2370 переписей путей, 27 include-ссылок. cargo test 3771 pass.
+- **RF-4. infra/ — сделано.** 80 плоских + 3 папки в 11 папок (84 файла); testdata, prelude и
+  frame/pointer-скрипты переехали; include и runtime fs-пути следуют; фронтовые сырые импорты
+  и i18n-манифест тоже. cargo test 3771 pass, bun test 2587 pass, tsc чисто.
+- **RF-5. Указатели — сделано.** 104 файла, 1321 замена: AGENTS.md, CLAUDE.md, docs/*.md,
+  scripts (включая фильтр bench-kibo-branch.py), комментарии src/lib и viewer.tsx,
+  search-queries.json (все переехавшие пути существуют; остаточные устаревшие — до переноса).
+  Ревью сабагентом по всему диффу: 2 medium (обвязка бенчей) — обе исправлены здесь;
+  байты ассетов сверены с main (blob-хэши wire-фикстур идентичны).
 
-Каждый этап — свой коммит; ревью сабагентом — по всему диффу после RF-4, до RF-5.
+Мутаций нет: чистый перенос, новых правил нет (прецеденты #192, #193). Страховка — компилятор,
+полный cargo test (3771, включая architecture.rs и data_policy.rs) и bun test (2587) на каждом этапе.
 
 ## Риски
 
@@ -143,6 +149,29 @@ keyboard_layout, open_web, updater (общие для окна и приложе
 
 ## Открытые вопросы
 
-- Карта групп (решение 5): имена папок и принадлежность каждого файла — утвердить или поправить.
-  Рекомендация: как в карте; спорные места — `dictation`/`voices` в chat (голос композера),
-  `meeting_*` в pages/speech, `bench/` отдельной папкой services.
+- ~~Карта групп (решение 5)~~ — решено: утверждена пользователем 2026-12-25 («да давай»),
+  перенос шёл по карте без остановок.
+
+## Ход реализации: что уточнилось против плана
+
+- **Перепись — только однопроходными альтерациями.** Повторные проходы по именам
+  переписывали и вставленный сегмент группы (`agents::agents::…`, `chat/chat/…` в
+  файловых путях). Один проход с альтерацией имён — и вставленный текст не трогается.
+- **`super::` значит разное в разных местах файла.** На верхнем уровне плоского модуля
+  super — корень слоя; во встроенном `mod tests` — сам модуль (`use super::*;` остаётся);
+  `super::super::m` в тестах — корень слоя; в файлах внутри переехавшей папки super — сама
+  папка и не трогается. Первые прогоны ломали 1263 тестовые ссылки, пока это не учли.
+- **Видимость.** `pub(super)` плоского модуля доставал до всего слоя; на уровень глубже он
+  достал бы только до группы — расширяется до `pub(crate)` (прежний охват; тест слоёв по-прежнему
+  запрещает называть его из других слоёв). Приватные `mod` в group mod.rs — так же.
+- **Ассеты байт-в-байт.** Правило `-text` в `.gitattributes` назвало старую папку wire-фикстур,
+  и git нормализовал их CRLF в LF при коммите; правило переехало вместе с папкой, фикстуры
+  перезаписаны своими байтами. Снимок промпта variant-2 возвращён к содержимому main:
+  чистый перенос не редактирует то, что переносит.
+- **Обвязка бенчей (находки ревью, обе medium).** `scripts/bench-kibo-branch.py` фильтровал
+  тест старым полным именем `services::agent_bench::agent_bench` (0 матчей, бенч падал без
+  отчёта); `bench/search-queries.json` ждал 21 переехавший путь. Оба указателя переписаны
+  картой RF-5; остаточные несуществующие пути в search-queries были устаревшими до переноса
+  (`services/spellcheck.rs`, `commands/project.rs`…) и не тронуты.
+- **Фронт держит Rust-пути не только комментарием:** сырые импорты player.js/player.html и
+  frame/pointer-скриптов, чтение манифеста features в i18n-тесте — переехали вместе с infra.

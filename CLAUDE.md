@@ -32,7 +32,7 @@ cd src-tauri && cargo test              # all
 cd src-tauri && cargo test resolve      # by name substring
 ```
 
-Tests that load the bundled embedding model (`infra/local_embeddings.rs`) are
+Tests that load the bundled embedding model (`infra/llm/local_embeddings.rs`) are
 `#[ignore]`d: they cost seconds and most of a gigabyte per run, which a mutation run
 pays once per mutant. Run them after touching the model, its loading, or embedding:
 
@@ -44,7 +44,7 @@ The default run still checks that the weights are real files and not Git LFS poi
 
 Search quality has its own bench, ignored by default because it indexes real
 repositories (`src-tauri/bench/search-queries.json` lists them and the questions).
-Run it after touching ranking in `services/code_search.rs`:
+Run it after touching ranking in `services/index/code_search.rs`:
 
 ```bash
 cd src-tauri && cargo test --release search_bench -- --ignored --nocapture
@@ -54,7 +54,7 @@ The agent as a whole has one too: small broken repositories in `src-tauri/bench/
 a real model working on each, a hidden check of the result, and pass rate, rounds, tool
 errors and tokens per run. Run it after touching the loop, the prompt or a tool, with
 the same model as before — the provider comes from `AGENT_BENCH_*` variables, listed
-at the top of `services/agent_bench.rs`:
+at the top of `services/bench/agent_bench.rs`:
 
 ```bash
 cd src-tauri && AGENT_BENCH_API_KEY=… AGENT_BENCH_MODEL=… AGENT_BENCH_RUNS=3 cargo test --release agent_bench -- --ignored --nocapture
@@ -67,8 +67,8 @@ window is open. The provider comes from the environment, as the agent bench's do
 (`AGENT_BENCH_API_KEY` and `AGENT_BENCH_MODEL` are required, `AGENT_BENCH_BASE_URL` is an
 OpenAI-compatible endpoint, DeepSeek by default); the key stays in the test process's
 memory — a thread of its own adds it to the request, so the app's credential store never
-sees it. Run it after touching `explore`'s description, `domain/wake.rs`,
-`services/wake.rs` or `commands/wake.rs`:
+sees it. Run it after touching `explore`'s description, `domain/agents/wake.rs`,
+`services/agents/wake.rs` or `commands/agents/wake.rs`:
 
 ```bash
 cd src-tauri && AGENT_BENCH_BASE_URL=https://api.deepseek.com AGENT_BENCH_MODEL=deepseek-flash AGENT_BENCH_API_KEY=… cargo test background_explore_live -- --ignored --nocapture
@@ -79,8 +79,8 @@ turn there, a real model makes the one `runCommand` call with `background: true`
 the process ends; the app wakes the agent with what it left — the exit code, the last of its
 output and the file the whole of it is in — and the woken turn answers. The provider is the
 same, and the turn runs unattended (the composer's Auto): no window asks for approval. Run
-it after touching a background process's end (`infra/background.rs`), `services/wake.rs`,
-`commands/wake.rs` or what `runCommand` and `readOutput` say about waiting:
+it after touching a background process's end (`infra/process/background.rs`), `services/agents/wake.rs`,
+`commands/agents/wake.rs` or what `runCommand` and `readOutput` say about waiting:
 
 ```bash
 cd src-tauri && AGENT_BENCH_BASE_URL=https://api.deepseek.com AGENT_BENCH_MODEL=deepseek-flash AGENT_BENCH_API_KEY=… cargo test background_process_live -- --ignored --nocapture
@@ -90,9 +90,9 @@ The worktree offer has one: a real model, a repository on a branch of its own wi
 behind it, and an ask to move the chat to a worktree from `main` and go on with the work
 there — the calls are read-only at most, the last is `offer` with `kind: worktree` and
 `base: main`, nothing is edited or moved, and the turn ends at the offer. The test lives in
-`commands/wake.rs` beside the wake
+`commands/agents/wake.rs` beside the wake
 live tests because the harness is theirs; the provider is the same (`AGENT_BENCH_*`). Run it
-after touching `offer`'s description or what `domain/prompt.rs` says about the move:
+after touching `offer`'s description or what `domain/agents/prompt.rs` says about the move:
 
 ```bash
 cd src-tauri && AGENT_BENCH_BASE_URL=https://api.deepseek.com AGENT_BENCH_MODEL=deepseek-flash AGENT_BENCH_API_KEY=… cargo test worktree_offer_live -- --ignored --nocapture
@@ -117,7 +117,7 @@ cd src-tauri && cargo test kube_fixtures -- --ignored --nocapture
 Sending a picture has a live test too: a phone photo with GPS and a turn in its EXIF,
 sanitized and sent through the app's own wire to a real model, must be seen the right way
 up. The provider is the agent bench's (`AGENT_BENCH_*`). Run it after touching
-`services/image_sanitize.rs` or how a provider sends `images`:
+`services/chat/image_sanitize.rs` or how a provider sends `images`:
 
 ```bash
 cd src-tauri && AGENT_BENCH_KIND=openai AGENT_BENCH_BASE_URL=https://api.deepseek.com AGENT_BENCH_MODEL=deepseek-flash AGENT_BENCH_API_KEY=… cargo test vision_live -- --ignored --nocapture
@@ -125,7 +125,7 @@ cd src-tauri && AGENT_BENCH_KIND=openai AGENT_BENCH_BASE_URL=https://api.deepsee
 
 The MongoDB page's driver has a live test against a real server — a scratch collection
 written, read, indexed and dropped. It needs a MongoDB at `KIBO_MONGO_URI` (default
-`mongodb://localhost:27017`); run it after touching `infra/mongo_client.rs`:
+`mongodb://localhost:27017`); run it after touching `infra/mongo/mongo_client.rs`:
 
 ```bash
 cd src-tauri && KIBO_MONGO_URI=mongodb://localhost:27017 cargo test live_server -- --ignored --nocapture
@@ -141,7 +141,7 @@ docker run -d --rm --name kibo-mongo-rs -p 27018:27017 mongo:7.0 --replSet rs0 &
 
 The Kubernetes client has a live test against the local cluster (OrbStack's, context
 `orbstack` in `~/.kube/config`), ignored because it needs that cluster running. Run it
-after touching `infra/kube_client.rs`:
+after touching `infra/kube/kube_client.rs`:
 
 ```bash
 cd src-tauri && cargo test live_cluster -- --ignored --nocapture
@@ -178,7 +178,7 @@ cd src-tauri && cargo test api_fixtures -- --ignored --nocapture
 
 Recording a call has a live test on the real microphone and output: a few seconds with a
 voice playing (`say`), checked to be a whole stereo WAV. Run it after touching
-`infra/meeting_recorder.rs` or `infra/microphone.rs`. From a terminal macOS asks for the
+`infra/speech/meeting_recorder.rs` or `infra/speech/microphone.rs`. From a terminal macOS asks for the
 microphone, and the call's track records as silence — System Audio Recording goes to the
 `.app`, whose `Info.plist` asks for it. The same filter runs `record_live_reopened`: the microphone's stream marked
 broken and opened again on the default, its track ending where the time is:
@@ -187,7 +187,7 @@ broken and opened again on the default, its track ending where the time is:
 cd src-tauri && cargo test record_live -- --ignored --nocapture
 ```
 
-The microphone's denoiser (`infra/speech.rs`, DPDFNet-2) has one too: noise under a tone,
+The microphone's denoiser (`infra/speech/speech.rs`, DPDFNet-2) has one too: noise under a tone,
 taken down by about the 12 dB limit and not further, the length kept. It needs the models
 (`bun scripts/fetch-meeting-models.ts`); run it after touching the denoiser or its chunks:
 
@@ -199,8 +199,8 @@ Dictation has one too: a phrase in a macOS voice through GigaAM and Silero, the 
 says "speak" opening no phrase and the one that says "heard" adding none, a thrown-away
 dictation leaving nothing in the next, the same voice through the service and the real process twice, the second time warm, and the real
 microphone at 16 kHz. It needs the models (`bun scripts/fetch-meeting-models.ts`) and the built
-exe; run it after touching `dictation_sidecar.rs`, `services/dictation.rs`,
-`infra/dictation_process.rs` or dictation's models in `infra/speech.rs`:
+exe; run it after touching `dictation_sidecar.rs`, `services/chat/dictation.rs`,
+`infra/speech/dictation_process.rs` or dictation's models in `infra/speech/speech.rs`:
 
 ```bash
 cd src-tauri && cargo build && cargo test dictation_live -- --ignored --nocapture --test-threads=1

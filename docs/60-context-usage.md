@@ -34,33 +34,33 @@
 
 ## Что уже есть
 
-- **Метр — чистая оценка.** `domain/compaction.rs`: `estimate_message_tokens` считает
+- **Метр — чистая оценка.** `domain/chat/compaction.rs`: `estimate_message_tokens` считает
   `content`, id вызова, вызовы и картинки по 4 символа на токен; `native_content`
   (рассуждения, которые уходят провайдеру обратно) не считается вовсе; кириллица занижена —
   это названо в док-комментарии `estimate_tokens`. `ContextUsage::new(frame, history, limit)`
   раскладывает оценку на части (instructions/skills/tools/mcp/conversation);
   `estimate_tool_schema_tokens` сериализует схемы инструментов.
-- **Два пути числа в UI.** Между ходами — `chat_context_usage` (`commands/chat.rs:309`) →
-  `context_compaction::usage` (`services/context_compaction.rs:89`). Во время хода —
-  событие `ContextEstimate` в начале раунда (`services/llm_chat/round.rs:107`,
+- **Два пути числа в UI.** Между ходами — `chat_context_usage` (`commands/chat/chat.rs:309`) →
+  `context_compaction::usage` (`services/chat/context_compaction.rs:89`). Во время хода —
+  событие `ContextEstimate` в начале раунда (`services/chat/llm_chat/round.rs:107`,
   `request_usage` на 506). Фронт выбирает: `useAgentTurn.ts:819` — `busy ? turn.estimate :
   session.context`; `ContextMeter.tsx` и `OverviewPanel.tsx` рисуют `context.total`.
 - **Реальный счёт API уже приходит каждый раунд** — событие `ContextUsage { usage, cause }`
   (`round.rs:120`). `ChatUsage.prompt_tokens` — входная сторона контекста: Anthropic-адаптер
-  суммирует input + cache_read + cache_creation (`infra/llm_providers/anthropic.rs:547`),
+  суммирует input + cache_read + cache_creation (`infra/llm/llm_providers/anthropic.rs:547`),
   OpenAI-совместимый берёт `prompt_tokens` (включает закешированное). Это строже pi-шного
   `totalTokens` (тот включает и output) — для «занятости контекста» правильнее. Но в UI это
   только фраза в попапе и строка «Cache hit»; заголовок метра его не использует.
 - **Отпечаток запроса уже несёт длину истории и хэши частей** — `RequestFingerprint`
-  (`domain/request_marker.rs`): system, tools и по хэшу на сообщение истории;
+  (`domain/llm/request_marker.rs`): system, tools и по хэшу на сообщение истории;
   `compare(previous, current)` даёт `System` / `Tools` / `History{from,of}` / `Unchanged`
   (префикс вырос, ничего не менялось). Снимается в `ask_the_model` (`round.rs:352`) до
   запроса; строка с usage пишется в `requests` (`tool_calls.db`) после попытки, включая
   неудачную (TJ-3).
-- **Состояние на чат через ходы — `SessionHandle`** (`commands/agent_state.rs:20`):
+- **Состояние на чат через ходы — `SessionHandle`** (`commands/agents/agent_state.rs:20`):
   `last_request` — отпечаток последнего запроса. Порт `RequestMarkers`
-  (`domain/request_marker.rs:115`) проведён через `turn_setup`; адаптер `ChatMarkers`
-  (`commands/chat.rs:78`) пишет строку и помнит отпечаток; `RequestRecord` несёт `usage`.
+  (`domain/llm/request_marker.rs:115`) проведён через `turn_setup`; адаптер `ChatMarkers`
+  (`commands/chat/chat.rs:78`) пишет строку и помнит отпечаток; `RequestRecord` несёт `usage`.
   У помощника, Chat-режима и теста маркеров нет (`None`).
 - **Компакция решает той же оценкой.** `should_compact` — 90% окна (`TRIGGER_PERCENT`);
   `compact_if_needed` (`context_compaction.rs:100`) читает `ContextUsage::new(...).total`;
@@ -70,7 +70,7 @@
 - **Живой случай.** Чат `e1d1053f`: оценка 175k (conversation 136k), провайдер 222k —
   русская переписка плюс рассуждения в `native_content`. Занижение ~27%.
 - **Метр помощника** (docs/53) — та же формула по символам стрима, якоря по раундам нет.
-  **Chat-режим** — `plain_chat_context_usage` (`commands/plain_chat.rs:191`) зовёт тот же
+  **Chat-режим** — `plain_chat_context_usage` (`commands/chat/plain_chat.rs:191`) зовёт тот же
   `usage()`, но `SessionHandle` и маркеров у него нет.
 
 ## Решения
@@ -155,16 +155,16 @@ request» не нужна: заголовок и есть она.
 
 ## Слои
 
-- `domain/compaction.rs` — чистое: вес не-ASCII, `native_content`; функция гибридного итога
+- `domain/chat/compaction.rs` — чистое: вес не-ASCII, `native_content`; функция гибридного итога
   (якорь + хвост по длине отпечатка, fallback-оценка); нормировка частей к итогу.
-- `domain/request_marker.rs` — чистое: `Anchor` (prompt_tokens + отпечаток + модель/провайдер),
+- `domain/llm/request_marker.rs` — чистое: `Anchor` (prompt_tokens + отпечаток + модель/провайдер),
   правило достоверности через `compare` и смену модели; `last_anchor()` на порту.
-- `services/llm_chat/round.rs` — `request_usage` считает гибрид по якорю порта.
-- `services/context_compaction.rs` — `usage()` и `compact_if_needed` с гибридным итогом.
-- `commands/agent_state.rs` — якорь рядом с `last_request` в `SessionHandle`;
-  `commands/chat.rs` — `ChatMarkers` сохраняет usage, `chat_context_usage`/`chat_compact`
+- `services/chat/llm_chat/round.rs` — `request_usage` считает гибрид по якорю порта.
+- `services/chat/context_compaction.rs` — `usage()` и `compact_if_needed` с гибридным итогом.
+- `commands/agents/agent_state.rs` — якорь рядом с `last_request` в `SessionHandle`;
+  `commands/chat/chat.rs` — `ChatMarkers` сохраняет usage, `chat_context_usage`/`chat_compact`
   читают якорь (при открытии — из `requests`); `plain_chat` не тронут (вне плана).
-- `infra/tool_call_log.rs` — чтение последней строки `requests` чата (prompt_tokens + хэши).
+- `infra/stores/tool_call_log.rs` — чтение последней строки `requests` чата (prompt_tokens + хэши).
 - Фронт: `src/lib/chat.ts` (тип `ContextUsage` + признак якорности), `src/lib/usage.ts` —
   нормировка частей под итог; `ContextMeter.tsx`, `OverviewPanel.tsx` (заголовок и
   формулировки «по последнему запросу» / «оценка»). `useAgentTurn` отдаёт сведённое число.

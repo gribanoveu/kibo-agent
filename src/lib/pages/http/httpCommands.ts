@@ -4,10 +4,10 @@ import { inTauri, requireBackend } from "../../ui/backend";
 import type { Environment, EnvVariable } from "./httpClient";
 import type { UiError } from "../../ui/i18n";
 // The handshake's answer has one shape, whoever asks for it: the Bitbucket form's button
-// and the API page's read `domain::code_host::FetchedCert`.
+// and the API page's read `domain::workspace::code_host::FetchedCert`.
 import type { FetchedCert } from "../../workspace/pullRequests";
 
-// The API page's commands (docs/45-http-client.md). Mirrors `services::http_client`.
+// The API page's commands (docs/45-http-client.md). Mirrors `services::pages::http_client`.
 
 export const HTTP_EVENT = "http:changed";
 

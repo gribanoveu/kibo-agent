@@ -113,7 +113,7 @@ export function pageUrl(chatId: string, version: number | null, path: string, wi
   return `${root}/${encodeURIComponent(chatId)}/${where}/${path.split("/").map(encodeURIComponent).join("/")}`;
 }
 
-/** What restoring a version did: mirrors `domain::prototype::Restored`. */
+/** What restoring a version did: mirrors `domain::pages::prototype::Restored`. */
 export type Restored = { from: number; version: number; before: number | null };
 
 /** Puts the chat's folder back to `version`; the result is a new version, and nothing is lost. */
@@ -251,10 +251,10 @@ export function pointNote(pointed: Pointed, index = 0): string {
   ].join("\n");
 }
 
-/** A file in the chat's `assets/`: mirrors `domain::prototype::Asset`. */
+/** A file in the chat's `assets/`: mirrors `domain::pages::prototype::Asset`. */
 export type Asset = { name: string; bytes: number; width: number | null; height: number | null };
 
-/** What `assets/` holds, and how full the folder is: mirrors `domain::prototype::Assets`. */
+/** What `assets/` holds, and how full the folder is: mirrors `domain::pages::prototype::Assets`. */
 export type Assets = { assets: Asset[]; folderBytes: number; limitBytes: number };
 
 export async function prototypeAssets(chatId: string): Promise<Assets> {

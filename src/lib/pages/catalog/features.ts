@@ -5,7 +5,7 @@ import { inTauri } from "../../ui/backend";
 import { forgetHistory } from "../mongo/mongo";
 
 /** A feature built into the app that the user turns on from the Catalog
-    (`domain::features`, docs/33-features.md). Its id is what a page's `feature` names. */
+    (`domain::ui::features`, docs/33-features.md). Its id is what a page's `feature` names. */
 export type FeatureView = {
   id: string;
   name: string;

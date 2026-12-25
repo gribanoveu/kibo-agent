@@ -8,23 +8,23 @@
 Кода в документе нет — только решения.
 
 Сейчас (проверено по коду): провайдер — одна настройка на приложение
-(`LlmSettings::active_provider_id`, `src-tauri/src/domain/settings.rs:105`), модель — пин на
+(`LlmSettings::active_provider_id`, `src-tauri/src/domain/ui/settings.rs:105`), модель — пин на
 провайдере (`ProviderConfig::model`, `:43`; пишется обратно первым ответом в
-`services/llm_session.rs:107-129`). Все резолвы сессии идут одним входом —
-`llm_session::resolve_for(provider_id, chat)` (`src-tauri/src/services/llm_session.rs:50`), — и все
+`services/chat/llm_session.rs:107-129`). Все резолвы сессии идут одним входом —
+`llm_session::resolve_for(provider_id, chat)` (`src-tauri/src/services/chat/llm_session.rs:50`), — и все
 места передают `None` для провайдера, а `chat` служит только ключом для счётчика токенов
-(`services/turn_setup.rs:120` и `:299`, `commands/plain_chat.rs:233`, `commands/chat.rs:275`,
-`:322`, `commands/chat_history.rs:176`). Два счётчика контекста чат не передавали вовсе
+(`services/chat/turn_setup.rs:120` и `:299`, `commands/chat/plain_chat.rs:233`, `commands/chat/chat.rs:275`,
+`:322`, `commands/chat/chat_history.rs:176`). Два счётчика контекста чат не передавали вовсе
 (уточнено при CM-2): `chat_context_usage` звал `resolve(None)`, а `plain_chat_context_usage`
-не принимал id чата — оба исправлены в CM-2, id проброшен из `usePlainChat`. Хелперы (`services/llm_chat/helpers.rs:40`) ходят
+не принимал id чата — оба исправлены в CM-2, id проброшен из `usePlainChat`. Хелперы (`services/chat/llm_chat/helpers.rs:40`) ходят
 сессией хода, поэтому поедут за чатом без отдельной правки.
 
 ## Что уже есть
 
-- `ChatRecord` (`src-tauri/src/domain/chat_record.rs:89-152`) — то, что у чата своё: `role`, `kube`,
+- `ChatRecord` (`src-tauri/src/domain/chat/chat_record.rs:89-152`) — то, что у чата своё: `role`, `kube`,
   `worktree_base`, `git_branch`, `head_at_start`. Поля чата, а не приложения. Модели среди них нет.
   Тест `the_stored_shape_is_the_documented_one` держит список ключей тела — правка формата видна.
-- Таблица `chats` (`src-tauri/src/infra/chat_store.rs:53-66`) держит и «околочатовое» колонками:
+- Таблица `chats` (`src-tauri/src/infra/stores/chat_store.rs:53-66`) держит и «околочатовое» колонками:
   `archived`, `pinned`, `group_id`, `role`, `git_branch`, `generated_title`, `head_at_start`.
   Колонки добавляет `add_column` при открытии (`:130-160`), `upsert` (`:545-620`) их не переписывает
   — `ON CONFLICT DO UPDATE` их просто не называет, поэтому никакое сохранение их не теряет.
@@ -32,7 +32,7 @@
   то, что сказано в чате», и список в сайдбаре не переезжает.
 - `chat_store::load` (`:277`) читает и разбирает **всё тело** записи; отдельного дешёвого чтения
   одной колонки нет, но `title`/`head_at_start` (`:365`, `:377`) — ровно такой узкий `SELECT`.
-- Резолв сессии (`src-tauri/src/services/llm_session.rs:50-78`) уже выбирает провайдера
+- Резолв сессии (`src-tauri/src/services/chat/llm_session.rs:50-78`) уже выбирает провайдера
   (`Some(id)` — по id, `None` — активный) и берёт модель из пина провайдера. `llm_session` уже в
   списке медленных в `src-tauri/src/architecture.rs:211`, так что чтение хранилища оттуда не
   делает синхронной ни одну команду.
@@ -48,15 +48,15 @@
 - Запись чата приходит в окно одним `chat_load` → `ChatRecord`; `src/lib/savedChats.ts` держит
   зеркало типа, `useAgentTurn`/`usePlainChat` восстанавливают из него сессию
   (`src/hooks/useAgentTurn.ts:511`, `src/hooks/usePlainChat.ts:326`).
-- Первое сохранение — то, чем чат появляется: `commands/chat_history.rs:78-140` (там уже есть
-  `let first = !chat_store::exists(&id)`), у Chat mode — `commands/plain_chat.rs:279`, через
+- Первое сохранение — то, чем чат появляется: `commands/chat/chat_history.rs:78-140` (там уже есть
+  `let first = !chat_store::exists(&id)`), у Chat mode — `commands/chat/plain_chat.rs:279`, через
   `chat_store::save_plain`. Оба пути строят запись из частей, поэтому поле, которое нельзя
   потерять, не должно зависеть от того, помнит ли его каждый писатель.
-- Удаление провайдера (`src-tauri/src/services/llm_session.rs:170-183`) — убрать из списка и снять
+- Удаление провайдера (`src-tauri/src/services/chat/llm_session.rs:170-183`) — убрать из списка и снять
   глобальный пин. Никакой чат на него не ссылается, поэтому и «переключать» сейчас нечего.
 - Что чат уже помнит про провайдера: строки `requests`/`tool_calls` с `chat_id, provider_id, model`
-  (`src-tauri/src/infra/tool_call_log.rs:45-62`) — по ним маркер замечает смену модели
-  (`src-tauri/src/domain/request_marker.rs:164`). Этот механизм остаётся как есть.
+  (`src-tauri/src/infra/stores/tool_call_log.rs:45-62`) — по ним маркер замечает смену модели
+  (`src-tauri/src/domain/llm/request_marker.rs:164`). Этот механизм остаётся как есть.
 - Политика данных обещает провайдера, «которого выбрал пользователь»
   (`docs/08-data-policy.md:12`), а панель называет **активного** (`src/components/DataPolicy.tsx:39`,
   `src/App.tsx:851`).
@@ -108,7 +108,7 @@
 
 - **Начало чата.** Первое сохранение (`chat_save`, `plain_chat_save`) закрепляет за чатом
   активного провайдера и его модель — то, что чип показывал мгновением раньше. Делает это
-  `services::chat_model::stamp_if_absent` одним `UPDATE … WHERE model_provider IS NULL`: повторные
+  `services::chat::chat_model::stamp_if_absent` одним `UPDATE … WHERE model_provider IS NULL`: повторные
   сохранения — no-op, а чат, закреплённый до фичи, не переписывается.
 - **Переключение.** Новый выбор в чипе при открытом чате пишется в чат новой командой
   `chat_model_set` (тонкая, `async` через `commands::blocking`: это SQLite) и в обёртку
@@ -125,9 +125,9 @@
 
 ### 4. Удалённого провайдера чат меняет один раз, и это записывается
 
-`services::chat_model::pin(chat)` отдаёт действующую пару: пина нет — `None`; провайдер пина есть в
+`services::chat::chat_model::pin(chat)` отдаёт действующую пару: пина нет — `None`; провайдер пина есть в
 настройках — пин; провайдера больше нет — активный провайдер с его моделью, **записанный в чат**.
-Зовут его двое: `llm_session::resolve_for` (ход) и `services::chat_recovery::load` (открытие чата),
+Зовут его двое: `llm_session::resolve_for` (ход) и `services::chat::chat_recovery::load` (открытие чата),
 поэтому чип и ход видят одно и то же, а возвращённый провайдер под тем же id позже уже не тянет
 старые чаты назад. Запись подстановки условная (уточнено ревью CM-2): `UPDATE … WHERE
 model_provider = <старый id>` — выбор, сделанный в чипе между чтением и записью, не затирается;
@@ -177,16 +177,16 @@ model_provider = <старый id>` — выбор, сделанный в чип
 
 ## Слои
 
-- `domain/chat_record.rs` — `ChatModel`, поле `ChatRecord::model` (`#[serde(skip)]`).
-- `infra/chat_store.rs` — две колонки через `add_column`; `model(id)`, `set_model(id, …)`,
+- `domain/chat/chat_record.rs` — `ChatModel`, поле `ChatRecord::model` (`#[serde(skip)]`).
+- `infra/stores/chat_store.rs` — две колонки через `add_column`; `model(id)`, `set_model(id, …)`,
   `stamp_model_if_absent(id, …)`; `load` заполняет поле.
-- `services/chat_model.rs` — `pin` (с подстановкой удалённого провайдера), `stamp_if_absent`;
+- `services/chat/chat_model.rs` — `pin` (с подстановкой удалённого провайдера), `stamp_if_absent`;
   единственное место, где это правило записано. Отдельного `set` нет (уточнено при CM-2):
   `chat_model_set` — один вызов без правила, команда зовёт `chat_store::set_model` сама, как
   `chat_set_pinned`.
-- `services/llm_session.rs` — `resolve_for` спрашивает `chat_model::pin`; `services/chat_recovery.rs` —
+- `services/chat/llm_session.rs` — `resolve_for` спрашивает `chat_model::pin`; `services/chat/chat_recovery.rs` —
   тоже, при открытии.
-- `commands/chat_history.rs`, `commands/plain_chat.rs` — `chat_model_set`, закрепление при первом
+- `commands/chat/chat_history.rs`, `commands/chat/plain_chat.rs` — `chat_model_set`, закрепление при первом
   сохранении, применение подстановки при `chat_load`.
 - Фронт: `src/lib/savedChats.ts` (тип + `setChatModel`), `src/hooks/useLlmSettings.ts`
   (`modelChoices`, `pickEffort`), `src/hooks/useAgentTurn.ts` и `src/hooks/usePlainChat.ts` (пин
@@ -213,7 +213,7 @@ model_provider = <старый id>` — выбор, сделанный в чип
 миграция колонки). Ревью сабагентом — без находок. Проверки: `cargo test` 2705, `bun test` 1807,
 `tsc` чистый. В запущенном приложении не проверялось — поведение появится в CM-2/CM-3.
 
-**CM-2. Ход идёт провайдером чата.** `services/chat_model.rs`, `resolve_for`, `chat_recovery::load`,
+**CM-2. Ход идёт провайдером чата.** `services/chat/chat_model.rs`, `resolve_for`, `chat_recovery::load`,
 закрепление при первом сохранении, команда `chat_model_set` + обёртка + `generate_handler!`. Тесты:
 ход закреплённого чата уходит его провайдеру и модели; чат без пина — активному; явный `Some(id)`
 главнее пина; провайдер пина удалён — ход идёт активным, и в чате записан именно он (повторное

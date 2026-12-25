@@ -1,5 +1,5 @@
 // A Markdown file opened with the app, in a window of its own
-// (src-tauri/src/commands/viewer.rs). Only the Markdown and the theme come
+// (src-tauri/src/commands/window/viewer.rs). Only the Markdown and the theme come
 // along: none of App's hooks, so no folder, index or agent starts for it.
 import React, { useEffect, useState, type CSSProperties } from "react";
 import ReactDOM from "react-dom/client";

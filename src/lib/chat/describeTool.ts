@@ -148,7 +148,7 @@ const num = (value: unknown) => (typeof value === "number" ? value : undefined);
  * Output as a terminal would leave it: a carriage return goes back to the
  * start of the line and what follows writes over it — a countdown shows its
  * last value. The backend does the same to what it settles
- * (`domain::command_exec::collapse_redraws`); this is for the live stream.
+ * (`domain::chat::command_exec::collapse_redraws`); this is for the live stream.
  */
 export function collapseRedraws(text: string): string {
   if (!text.includes("\r")) return text;

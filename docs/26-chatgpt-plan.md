@@ -126,14 +126,14 @@ base64url без паддинга — около 15 строк, либо пря�
 
 | Что | Где | Зачем здесь |
 |---|---|---|
-| Трейт провайдера и фабрика | `domain::llm::LlmProvider`, `infra/llm_providers/mod.rs::provider_for` | Новый `ProviderKind::ChatGpt` — ветка в `match` и модуль рядом с `anthropic.rs` |
+| Трейт провайдера и фабрика | `domain::llm::llm::LlmProvider`, `infra/llm/llm_providers/mod.rs::provider_for` | Новый `ProviderKind::ChatGpt` — ветка в `match` и модуль рядом с `anthropic.rs` |
 | Поток строк SSE с отменой | `llm_providers::StreamLines` | Чтение событий Responses API тем же способом |
-| `native_content` в `LlmMessage` | `domain/llm.rs` | Элементы `reasoning` (если C-0 покажет `encrypted_content`) возвращаются в следующий раунд дословно, как thinking у Anthropic |
-| Повтор при лимите и 5xx | `domain::llm_retry` (`RateLimited`, `Unavailable`) | `usage_unavailable` → `Unavailable`; **`usage_limit_exceeded` сюда не попадает** (решение 4) |
-| Зашифрованное хранилище | `infra/secret_store.rs`, `master_key`, `app_dir` | Новое назначение `SecretPurpose::ChatGptSession`, файл `chatgpt_sessions.enc` |
-| HTTP-агент | `infra/http_agent.rs::build_agent` | Запросы и к `auth.openai.com`, и к `api.openai.com` |
+| `native_content` в `LlmMessage` | `domain/llm/llm.rs` | Элементы `reasoning` (если C-0 покажет `encrypted_content`) возвращаются в следующий раунд дословно, как thinking у Anthropic |
+| Повтор при лимите и 5xx | `domain::llm::llm_retry` (`RateLimited`, `Unavailable`) | `usage_unavailable` → `Unavailable`; **`usage_limit_exceeded` сюда не попадает** (решение 4) |
+| Зашифрованное хранилище | `infra/stores/secret_store.rs`, `master_key`, `app_dir` | Новое назначение `SecretPurpose::ChatGptSession`, файл `chatgpt_sessions.enc` |
+| HTTP-агент | `infra/http/http_agent.rs::build_agent` | Запросы и к `auth.openai.com`, и к `api.openai.com` |
 | Системный браузер | `tauri-plugin-opener` | Ссылка входа и «Manage usage» |
-| Сессия на ход | `services::llm_session::resolve` | Провайдер собирается заново на каждый ход и берёт токен у источника, а не строку ключа |
+| Сессия на ход | `services::chat::llm_session::resolve` | Провайдер собирается заново на каждый ход и берёт токен у источника, а не строку ключа |
 | Форма провайдера | `src/components/ProviderSettings.tsx` (сегменты `KINDS`) | Третий вид — ChatGPT, без полей адреса и ключа |
 | Диалоги | `src/components/Modal.tsx` | Приветственное окно и окно «лимит исчерпан» |
 
@@ -158,10 +158,10 @@ base64url без паддинга — около 15 строк, либо пря�
 нарушается.
 
 Обновления идут через один `Mutex` на сессию в `infra`, и одновременно выполняется только
-одно. Помощники (`domain::agents`) работают параллельно и могут упереться в обновление
+одно. Помощники (`domain::agents::agents`) работают параллельно и могут упереться в обновление
 одновременно; без блокировки это ровно `refresh_token_reused`.
 
-### 3. Протокол — отдельный модуль `infra/llm_providers/chatgpt.rs`
+### 3. Протокол — отдельный модуль `infra/llm/llm_providers/chatgpt.rs`
 
 Отдельный модуль, а не флаг в `openai_compatible.rs`: у Responses API другие и запрос, и
 поток.
@@ -184,7 +184,7 @@ base64url без паддинга — около 15 строк, либо пря�
 
 ### 4. Исчерпанный лимит — не `RateLimited`
 
-`RateLimited` повторяется автоматически (`domain::llm_retry`). На недельном лимите это
+`RateLimited` повторяется автоматически (`domain::llm::llm_retry`). На недельном лимите это
 бесполезные запросы и задержка до того, как пользователь увидит, в чём дело. Нужен
 отдельный вариант `LlmError::PlanLimit`: без повтора, а в UI — окно с «Manage usage».
 `invalid_user`, `invalid_grant` и подобные дают `LlmError::SignInRequired`: провайдер
@@ -259,7 +259,7 @@ base64url без паддинга — около 15 строк, либо пря�
 - два параллельных запроса токена дают одно обновление;
 - `refresh_token_reused` стирает сессию.
 
-### C-3 — провайдер (`infra/llm_providers/chatgpt.rs`)
+### C-3 — провайдер (`infra/llm/llm_providers/chatgpt.rs`)
 
 - `ProviderKind::ChatGpt`, ветка в `provider_for`, источник токена из
   `llm_session::resolve`;

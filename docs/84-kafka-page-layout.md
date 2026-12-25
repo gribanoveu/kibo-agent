@@ -26,9 +26,9 @@
 - каталог: ключи `ui.kafka.groups*` и всё, что читал только раздел (group/state/members/lag…
   committed/end/no_commit/no_commits/not_read/lag_not_read/unread_brokers.count), а также
   название страницы без потребителей;
-- бэкенд: `domain::kafka::{LagView, GroupView, GroupList, is_consumer_group}` и их тесты,
-  `infra::kafka_client::groups` с потолками и живой проверкой `probe-group`,
-  `services::kafka::groups`, команда `kafka_groups` и её регистрация в `lib.rs`;
+- бэкенд: `domain::pages::kafka::{LagView, GroupView, GroupList, is_consumer_group}` и их тесты,
+  `infra::kafka::kafka_client::groups` с потолками и живой проверкой `probe-group`,
+  `services::pages::kafka::groups`, команда `kafka_groups` и её регистрация в `lib.rs`;
 - доки: `docs/83-kafka.md` — K-8.1 и K-8.2 помечены «убрано 2026-12-14»; `08-data-policy.md`,
   `CHANGELOG.md` (невыпущенные строки), индекс `docs/README.md`.
 

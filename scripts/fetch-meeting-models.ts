@@ -7,7 +7,7 @@
 //
 //   bun scripts/fetch-meeting-models.ts [out dir]   (default: src-tauri/models/meeting)
 //
-// The names here are the ones `infra::speech::MODEL_FILES`, `DICTATION_FILES`
+// The names here are the ones `infra::speech::speech::MODEL_FILES`, `DICTATION_FILES`
 // and `DIARIZATION_MODEL` read.
 
 import { mkdirSync, renameSync, existsSync, rmSync } from "node:fs";
@@ -33,7 +33,7 @@ const sileroVad = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-m
 const silero = "https://raw.githubusercontent.com/snakers4/silero-vad/066409f3d9db45a30d21dfcbf9147826ffdd7052";
 // pyannote's segmentation ships as a .tar.bz2 with export scripts and a second,
 // int8 weight beside it; only `model.onnx` and its licence are kept, under the
-// flat name `infra::speech::DIARIZATION_MODEL` reads. The hash of what comes out
+// flat name `infra::speech::speech::DIARIZATION_MODEL` reads. The hash of what comes out
 // is what holds it, as with the release assets above. MIT, as the archive's
 // LICENSE says.
 const segmentation = "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2";

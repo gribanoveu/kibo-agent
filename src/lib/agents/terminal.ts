@@ -2,16 +2,16 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { inTauri } from "../ui/backend";
 
-// The user's own shells, in the Terminal tab — `src-tauri/src/commands/terminal.rs`.
+// The user's own shells, in the Terminal tab — `src-tauri/src/commands/window/terminal.rs`.
 
-/** Mirrors `domain::terminal::TerminalState`. `code` is null when a signal ended the shell. */
+/** Mirrors `domain::pages::terminal::TerminalState`. `code` is null when a signal ended the shell. */
 export type TerminalState = { state: "running" } | { state: "exited"; code: number | null };
 
-/** Mirrors `domain::terminal::TerminalInfo`. `shell` is what runs in it: `zsh`, `cmd`. */
+/** Mirrors `domain::pages::terminal::TerminalInfo`. `shell` is what runs in it: `zsh`, `cmd`. */
 export type TerminalInfo = { id: number; shell: string; state: TerminalState };
 
 /**
- * The other half of `TERMINAL_EVENT` in `commands/terminal.rs`: one opened,
+ * The other half of `TERMINAL_EVENT` in `commands/window/terminal.rs`: one opened,
  * its shell ended, or it was closed. A signal to read the list again.
  */
 export const TERMINAL_EVENT = "terminals:changed";

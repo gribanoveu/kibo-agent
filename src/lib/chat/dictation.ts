@@ -4,7 +4,7 @@ import { inTauri } from "../ui/backend";
 import type { Access } from "../pages/meetings/meeting";
 import { shortcutText } from "../shortcuts";
 
-/** What the message box hears of a dictation (`domain::dictation::DictationEvent`). */
+/** What the message box hears of a dictation (`domain::chat::dictation::DictationEvent`). */
 export type DictationEvent =
   | { kind: "preparing" }
   | { kind: "listening" }

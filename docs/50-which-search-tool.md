@@ -15,12 +15,12 @@
 
 | Где | Что сказано | Что из этого следует |
 |---|---|---|
-| `INSTRUCTIONS` ([prompt.rs:47](../src-tauri/src/domain/prompt.rs#L47)) | «`grep` is the repository's own search… **Use it to find where something is in the code**, one `grep` per name in the same response.» | Единственный поиск, названный в постоянно присутствующем тексте, назван с директивой |
+| `INSTRUCTIONS` ([prompt.rs:47](../src-tauri/src/domain/agents/prompt.rs#L47)) | «`grep` is the repository's own search… **Use it to find where something is in the code**, one `grep` per name in the same response.» | Единственный поиск, названный в постоянно присутствующем тексте, назван с директивой |
 | там же | `semanticSearch` **не упоминается вовсе**; про `listFiles` — одна строка | Поиск по смыслу модель видит только в списке инструментов |
-| описание `semanticSearch` ([semantic_search.rs:57](../src-tauri/src/services/ai_tools/tools/semantic_search.rs#L57)) | Первая фраза: «Find code by what it does or what it is called, when you do not know the file». **Предпоследняя**: «For every occurrence of an exact string, use grep»; после неё только «At most N matches» | Разрешение в первой фразе, императив — почти в самом конце: последнее, что модель читает, и выигрывает |
-| описание `grep` ([grep.rs:209](../src-tauri/src/services/ai_tools/tools/grep.rs#L209)) | «Use it when you know what the code says; use listFiles when you know where it lives» | Альтернатива названа одна — `listFiles`, не поиск по смыслу |
-| результат `grep` при нуле ([model_text.rs:370](../src-tauri/src/services/ai_tools/model_text.rs#L370)) | «No matches. Git-ignored paths (build output, dependencies) are not searched — use runCommand to search them.» | В момент, когда гипотеза провалилась, совет ведёт в `runCommand`, а не к поиску по смыслу |
-| подсказки самого поиска ([code_search.rs:261](../src-tauri/src/services/code_search.rs#L261)–347) | `meta.hint`: слова нет в индексе, документация не включена, фильтр отсёк, язык не тот | Механизм «подсказать в момент неудачи» здесь уже есть и работает |
+| описание `semanticSearch` ([semantic_search.rs:57](../src-tauri/src/services/agents/ai_tools/tools/semantic_search.rs#L57)) | Первая фраза: «Find code by what it does or what it is called, when you do not know the file». **Предпоследняя**: «For every occurrence of an exact string, use grep»; после неё только «At most N matches» | Разрешение в первой фразе, императив — почти в самом конце: последнее, что модель читает, и выигрывает |
+| описание `grep` ([grep.rs:209](../src-tauri/src/services/agents/ai_tools/tools/grep.rs#L209)) | «Use it when you know what the code says; use listFiles when you know where it lives» | Альтернатива названа одна — `listFiles`, не поиск по смыслу |
+| результат `grep` при нуле ([model_text.rs:370](../src-tauri/src/services/agents/ai_tools/model_text.rs#L370)) | «No matches. Git-ignored paths (build output, dependencies) are not searched — use runCommand to search them.» | В момент, когда гипотеза провалилась, совет ведёт в `runCommand`, а не к поиску по смыслу |
+| подсказки самого поиска ([code_search.rs:261](../src-tauri/src/services/index/code_search.rs#L261)–347) | `meta.hint`: слова нет в индексе, документация не включена, фильтр отсёк, язык не тот | Механизм «подсказать в момент неудачи» здесь уже есть и работает |
 
 Схема `semanticSearch` при этом стоит 701 токен — самая дорогая из встроенных
 (там же, [agent-tools-count.md](reports/agent-tools-count.md)), то есть платим за неё в
@@ -30,7 +30,7 @@
 
 С 2026-10-27 `semanticSearch` — это **два** запроса: индекс отдаёт 30 кандидатов, и активная
 модель чата одним запросом без инструментов и без истории называет лучшие
-(`services/search_rerank.rs`, коммит `08da499b`). Это подняло сразу и качество, и цену
+(`services/index/search_rerank.rs`, коммит `08da499b`). Это подняло сразу и качество, и цену
 (`13-reranker-research.md`, `search_bench`, 93 вопроса):
 
 | | MRR | file@1 |
@@ -102,7 +102,7 @@
 
 ### 4. Одна строка в `INSTRUCTIONS`
 
-В абзац про `grep` ([prompt.rs:57](../src-tauri/src/domain/prompt.rs#L57)):
+В абзац про `grep` ([prompt.rs:57](../src-tauri/src/domain/agents/prompt.rs#L57)):
 
 > `grep` and `semanticSearch` answer different questions: `grep` when you can name the
 > string and need every occurrence, `semanticSearch` when you know the behaviour but not
@@ -115,8 +115,8 @@
 
 ## Что не меняется
 
-- **Ранжирование** (`services/code_search.rs`) и **переранжирование моделью**
-  (`services/search_rerank.rs`) — ни весов, ни порогов, ни `meta.hint`, ни `POOL`:
+- **Ранжирование** (`services/index/code_search.rs`) и **переранжирование моделью**
+  (`services/index/search_rerank.rs`) — ни весов, ни порогов, ни `meta.hint`, ни `POOL`:
   это `search_bench`, отдельная работа; правки ниже меняют только выбор инструмента.
   Замер качества после любой такой работы — с `SEARCH_BENCH_RERANK=1`, иначе меряется
   индекс без модели, а не то, что видит агент.
@@ -189,7 +189,7 @@
 добавив счётчик в `search_rerank`), иначе «после» будет выглядеть дешевле, чем есть.
 
 Бенч зовёт **настоящий** `semanticSearch` — тот, что с переранжированием: обёртка собирается в
-`execute_call` ([llm_chat.rs:1028](../src-tauri/src/services/llm_chat.rs#L1028)), а не в бенче. Поэтому
+`execute_call` ([llm_chat.rs:1028](../src-tauri/src/services/chat/llm_chat.rs#L1028)), а не в бенче. Поэтому
 `seconds` прогона включает и этот запрос, а `tokensIn` — нет (см. выше).
 
 Скрипта сравнения в репозитории нет (`scripts/agent-bench-diff.ts` из

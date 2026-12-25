@@ -12,8 +12,8 @@ ASSETS = ROOT / "scripts/kibo-bench"
 SNAPSHOT = "90a85ca1fd8fb9a704540bc87fea363efc093c38"
 CONFIG_BEFORE = "7fb75c6f65463dff06d1bb08a561fa3fd8421958"
 BEFORE = "fbac582e673a1338a298a0f580f2eeb91e5f18c1"  # parent of b35f04d1
-SEARCH = "src-tauri/src/domain/search_query.rs"
-METRICS = "src-tauri/src/domain/metrics.rs"
+SEARCH = "src-tauri/src/domain/workspace/search_query.rs"
+METRICS = "src-tauri/src/domain/ui/metrics.rs"
 USAGE = "src/lib/usage.ts"
 ENTRIES = "src/lib/configEntries.ts"
 SNIPPETS = "src/lib/configSnippets.ts"
@@ -199,7 +199,7 @@ def prepare(task, snapshot):
 
 
 def run(root, selected):
-    command = ["cargo", "test", "--lib", "services::agent_bench::agent_bench",
+    command = ["cargo", "test", "--lib", "services::bench::agent_bench::agent_bench",
                "--", "--ignored", "--exact", "--nocapture"]
     env = dict(os.environ, AGENT_BENCH_TASK_DIR=str(root), AGENT_BENCH_TASKS=",".join(selected))
     report = None

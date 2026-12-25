@@ -16,10 +16,10 @@ window storage; реестр открытых папок (F-8, [10-multi-workspa
   (`useWorkspace.ts:14-24`) держит уже показанные папки на местах, новые добавляет в
   конец — список не двигается под курсором при переключении чатов.
 - Бэкенд-источник: реестр открытых в памяти `open: Mutex<Vec<PathBuf>>`
-  (`src-tauri/src/commands/agent_state.rs:116`), `register_open` вставляет в начало
+  (`src-tauri/src/commands/agents/agent_state.rs:116`), `register_open` вставляет в начало
   (:266-270); файл `workspaces.json` — «последняя добавленная первой»
-  (`src-tauri/src/infra/open_folders.rs`). `workspaces_list`
-  (`src-tauri/src/commands/workspace.rs:197-205`) отдаёт порядок реестра как есть;
+  (`src-tauri/src/infra/stores/open_folders.rs`). `workspaces_list`
+  (`src-tauri/src/commands/workspace/workspace.rs:197-205`) отдаёт порядок реестра как есть;
   `workspaces_restore` (:26-50) регистрирует сохранённые папки в обратном порядке, так
   что после запуска реестр повторяет порядок файла. Экранный порядок — обратный к
   файловому (это делает `keepOrder` при первом чтении).

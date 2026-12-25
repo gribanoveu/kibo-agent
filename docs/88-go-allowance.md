@@ -13,13 +13,13 @@
 ## Что уже есть
 
 - **Счётчик провайдера и всё, что его читает** (`docs/33-features.md`, коммит `021e27ac`):
-  `domain/provider_balance.rs` — типы `ProviderBalance`/`BalanceAmount`, узнавание хоста
-  `is_deepseek` и `balance_url`; `infra/llm_providers/balance.rs` —
+  `domain/llm/provider_balance.rs` — типы `ProviderBalance`/`BalanceAmount`, узнавание хоста
+  `is_deepseek` и `balance_url`; `infra/llm/llm_providers/balance.rs` —
   `GET https://api.deepseek.com/user/balance` с ключом провайдера через
-  `infra/http_agent.rs` (свой сертификат провайдера тоже); `services/provider_balance.rs` —
+  `infra/http/http_agent.rs` (свой сертификат провайдера тоже); `services/provider_balance.rs` —
   гейт `Feature::DeepseekApi`, выбор провайдера по `base_url`, ключ из
   `llm_credentials_store::get_api_key`; команда `provider_balance`
-  (`commands/settings.rs`, `lib.rs`); фронт — `src/lib/providerBalance.ts`,
+  (`commands/window/settings.rs`, `lib.rs`); фронт — `src/lib/providerBalance.ts`,
   `src/hooks/useProviderBalance.ts`, `src/components/ProviderBalance.tsx` + `.css`.
   Правила чтения в хуке: при смене провайдера чата, в конце хода (ответ и есть то, что
   тратит счётчик), при переключении функции в Catalog; пока ход идёт — не читается,
@@ -35,14 +35,14 @@
   Строка — `div` с `dt` (точка `ctx-dot` и подпись) и `dd` (значение моноширинным).
   Стоит кольцо в `Composer` (`context && context.total > 0`) и в `PlainChat`
   (`!empty && chat.context`) — у нового чата его нет.
-- **Функции Catalog**: вариант в `domain/features.rs`, строка в `Feature::manifest`,
+- **Функции Catalog**: вариант в `domain/ui/features.rs`, строка в `Feature::manifest`,
   переводы `ui.feature.<id>.{name,summary,description}` в обоих каталогах (держится тестом
   `i18n.test.tsx`), иконка — в `CatalogPage.tsx` (по умолчанию `Puzzle`).
 - **Каталог провайдеров** (`src/lib/providerCatalog.json`): строка `opencode-go` —
   `https://opencode.ai/inference/go/openai/v1`; рядом `opencode` —
   `https://opencode.ai/inference/openai/v1` (без `go`, подписки нет).
 - **Политика данных** (`docs/08-data-policy.md`, `data_policy::NETWORK_ALLOWED`):
-  `src/infra/llm_providers/` уже в списке — новый запрос оттуда ничего не ломает, но
+  `src/infra/llm/llm_providers/` уже в списке — новый запрос оттуда ничего не ломает, но
   строку про чтение квоты в документ добавить надо.
 
 Чего нет: ничего про Go, кроме `x-opencode-session` (коммит `a48af4ba`, 2026-12-23) — тот
@@ -171,19 +171,19 @@ API (`deepseek-api`, выключена: там платные инструме�
 
 ## Слои
 
-- `domain/provider_balance.rs` — без изменений.
-- `domain/provider_meter.rs` — `ProviderMeter { Balance, Allowance }`, `Allowance`
+- `domain/llm/provider_balance.rs` — без изменений.
+- `domain/llm/provider_meter.rs` — `ProviderMeter { Balance, Allowance }`, `Allowance`
   (три окна `rolling`/`weekly`/`monthly`: `percent`, `resetsAt`, `rateLimited`),
   `is_opencode_go` и `usage_url`; `#[serde(tag = "kind")]`, поля camelCase. Незнакомый
   статус окна читается как «не исчерпано», чтобы новая формулировка сервера не гасила
   строки.
-- `domain/features.rs` — вариант `OpencodeGo`, `enabled_by_default: true`, без
+- `domain/ui/features.rs` — вариант `OpencodeGo`, `enabled_by_default: true`, без
   инструментов.
-- `infra/llm_providers/go_usage.rs` — `GET` с `Authorization: Bearer`, разбор ответа
+- `infra/llm/llm_providers/go_usage.rs` — `GET` с `Authorization: Bearer`, разбор ответа
   через `ok_or_status_error` (как `balance.rs`), тест через `serve_capturing`.
-- `services/provider_meter.rs` (переименован из `provider_balance.rs`) — `meter(id)`:
+- `services/pages/provider_meter.rs` (переименован из `provider_balance.rs`) — `meter(id)`:
   гейт по функции каждого счётчика, выбор по хосту, ключ, ошибка без ключа.
-- `commands/settings.rs` — `provider_meter`; `lib.rs` — в `generate_handler!`.
+- `commands/window/settings.rs` — `provider_meter`; `lib.rs` — в `generate_handler!`.
 - Фронт: `src/lib/providerMeter.ts` (обёртка `providerMeter(id)`, `balanceText` /
   `balanceTitle`, `allowanceRows` и `resetAt` — значения, `title` и признак исчерпания),
   `src/hooks/useProviderMeter.ts`; `src/components/ProviderMeter.tsx` + `ProviderMeter.css`
@@ -227,9 +227,9 @@ API (`deepseek-api`, выключена: там платные инструме�
 **GA-1. Счётчик провайдера в панели кольца — бэкенд и фронт одним коммитом — сделано.**
 Почему одним: форма ответа команды меняется (`provider_balance` → `provider_meter`,
 перечисление с `kind`), и коммит с новым бэкендом и старым чипом — это сломанный чип. Что
-вошло: `domain/provider_meter.rs`, `infra/llm_providers/go_usage.rs`,
-`services/provider_meter.rs` (из `provider_balance.rs`), `Feature::OpencodeGo` с
-манифестом и словами в двух каталогах, команда `provider_meter` в `commands/settings.rs`
+вошло: `domain/llm/provider_meter.rs`, `infra/llm/llm_providers/go_usage.rs`,
+`services/pages/provider_meter.rs` (из `provider_balance.rs`), `Feature::OpencodeGo` с
+манифестом и словами в двух каталогах, команда `provider_meter` в `commands/window/settings.rs`
 и `lib.rs`; на фронте — `lib/providerMeter.ts`, `hooks/useProviderMeter.ts`,
 `components/ProviderMeter.tsx` + `.css`, проп `providerId` у кольца, чип убран из
 `Composer`/`PlainChat` (`end`, `.provider-balance`, файлы `ProviderBalance.*` удалены),
@@ -272,7 +272,7 @@ API (`deepseek-api`, выключена: там платные инструме�
 
 Ревью помощником с чистым контекстом — что поправлено после него: мёртвое правило
 `.plain-tab > .provider-balance` в `PlainChat.css` (его правка раньше не легла); док
-`domain/provider_balance.rs` всё ещё говорил про чип; в `docs/33-features.md` — «чип
+`domain/llm/provider_balance.rs` всё ещё говорил про чип; в `docs/33-features.md` — «чип
 баланса» и список включённых по умолчанию без `opencode-go`; тег `kind: "balance"` ни
 один тест не держал (добавлен); причина 403 в `go_usage.rs` терялась из-за `||` в
 проверке (теперь оба: 403 и слова сервера); не было проверки, что в чтение не уходит
@@ -334,7 +334,7 @@ API (`deepseek-api`, выключена: там платные инструме�
 чате до первого сообщения. Убраны: `providerId` и хук у `ContextMeter`, проп `above` у
 `ContextDetails`, `balanceLines`/`BALANCE_FULL`, полосы и заголовки; вернулись
 `balanceText` и `allowanceRows` без `left`/`caption`; `ui.allowance.quota` добавлен,
-четыре ключа удалены; описания фич в `domain/features.rs` и каталогах поправлены на
+четыре ключа удалены; описания фич в `domain/ui/features.rs` и каталогах поправлены на
 «в панели модели». Мутации на это, 6 из 6 (фронт): счётчик не читается (провайдер не
 передан); во время хода тоже читается; пустой счёт не краснеет; у окон нет слова «Квота»;
 исчерпанное окно не краснеет; пункты счётчика опущены под индекс.

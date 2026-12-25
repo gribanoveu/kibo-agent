@@ -33,17 +33,17 @@ NeMo CTC, обновлённые доки, live-тесты диктовки/за
 
 ## Что уже есть
 
-- `src-tauri/src/infra/speech.rs` — весь пайплайн: `MODEL_FILES` (6 файлов), `has_models`,
+- `src-tauri/src/infra/speech/speech.rs` — весь пайплайн: `MODEL_FILES` (6 файлов), `has_models`,
   `DICTATION_FILES` (5), `dictation_models` (Silero = `DICTATION_FILES[4]`), `recognizer`
   (nemo_transducer), `transcribe` (окна 24 с / перекрытие 4 с — не трогаем),
   campplus = `MODEL_FILES[4]`, dpdfnet = `MODEL_FILES[5]`. Тесты на состав бандла — рядом.
-- `src-tauri/src/domain/meeting.rs` — `words_of` уже склеивает SentencePiece-токены
+- `src-tauri/src/domain/pages/meeting.rs` — `words_of` уже склеивает SentencePiece-токены
   (`▁` начинает слово, пунктуация остаётся с предыдущим) — для CTC-E2E подходит без правки.
   `TOKEN_SECONDS = 0.08` предполагает кадр 40 мс — проба сверяет шаг таймстампов v4.
 - `scripts/fetch-meeting-models.ts` — пиннинг commit + sha256, докачка только
   изменившегося; меняются константа `gigaam` и первые 5 строк массива `files`.
 - `src-tauri/src/dictation_sidecar.rs` — тест пишет `DICTATION_FILES[..4]` (файлы GigaAM).
-- `src-tauri/src/services/meeting_notes.rs` — тест пишет все `MODEL_FILES`
+- `src-tauri/src/services/pages/meeting_notes.rs` — тест пишет все `MODEL_FILES`
   (переживёт смену списка сам).
 - `experiments/dictation-probe/src/main.rs` — свой `recognizer()` с тем же
   transducer-конфигом; обновить вместе с основным.

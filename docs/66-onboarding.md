@@ -22,7 +22,7 @@
   OpenAI, Anthropic, DeepSeek, Ollama) и `KNOWN_PROVIDERS` (+ каталог models.dev);
   `src/lib/providerForm.ts` — `freeName`, `filterBy`. Форма в `ProviderSettings.tsx` уже так и
   заполняет черновик при выборе карточки.
-- `llm_models_probe` с пустым ключом работает как «без ключа» (`src-tauri/src/commands/settings.rs`),
+- `llm_models_probe` с пустым ключом работает как «без ключа» (`src-tauri/src/commands/window/settings.rs`),
   поэтому локальная Ollama проходит проверку без ключа.
 - Окно — колонка из `.titlebar` (38px, он же ручка перетаскивания и место кнопок окна,
   `src/components/Titlebar.tsx`) и `.body` (`src/App.css`). Словоформ для приветствия —
@@ -108,7 +108,7 @@ Keyboard layout correction, Bitbucket) не спрашиваются: это о�
 
 DeepSeek API спрашивается только когда подключён сам DeepSeek: он ходит на его собственные
 адреса, и с другим провайдером был бы выключателем, который ничего не меняет. DeepSeek узнаётся
-по хосту `api.deepseek.com`, как в бэкенде (`domain::provider_balance::is_deepseek`) — по имени
+по хосту `api.deepseek.com`, как в бэкенде (`domain::llm::provider_balance::is_deepseek`) — по имени
 провайдера нельзя, имя даёт пользователь. Из Catalog остаётся доступен всегда: там видно, почему
 он не работает.
 

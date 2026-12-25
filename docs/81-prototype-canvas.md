@@ -20,17 +20,17 @@
 
 | Что | Где | Что из него берётся |
 |---|---|---|
-| Папка на чат, файловые инструменты в ней, без подтверждения | `infra/prototype_store.rs`, `ChatRole::Prototype` в `domain/chat_role.rs` | Как есть: компоненты и фреймы — файлы в той же папке |
-| `present`: проверка страницы, снимок папки, манифест | `services/ai_tools/tools/present.rs`, `domain::prototype::Manifest` | Расширяется: проверяет канвас и переводит все модули |
-| Версии и восстановление | `services/prototype_versions.rs` | Как есть: снимается вся папка, значит и канвас |
-| Протокол `artifact://`, CSP превью, `/lib/` | `infra/prototype_protocol.rs` | Отдаёт ещё оболочку фрейма и `.jsx`, переведённый в JS |
+| Папка на чат, файловые инструменты в ней, без подтверждения | `infra/prototype/prototype_store.rs`, `ChatRole::Prototype` в `domain/chat/chat_role.rs` | Как есть: компоненты и фреймы — файлы в той же папке |
+| `present`: проверка страницы, снимок папки, манифест | `services/agents/ai_tools/tools/present.rs`, `domain::pages::prototype::Manifest` | Расширяется: проверяет канвас и переводит все модули |
+| Версии и восстановление | `services/pages/prototype_versions.rs` | Как есть: снимается вся папка, значит и канвас |
+| Протокол `artifact://`, CSP превью, `/lib/` | `infra/prototype/prototype_protocol.rs` | Отдаёт ещё оболочку фрейма и `.jsx`, переведённый в JS |
 | Скрипты панели в каждой странице (ошибки, указка) | `PANEL_SCRIPTS` в `prototype_protocol.rs` | Сюда же — переходы, клавиши презентации, источник элемента |
 | Изолированный фрейм — одно место с правилами `sandbox` | `components/PrototypeFrame.tsx` | Каждый фрейм на канвасе — он |
 | Панель, версии, указка, «Развернуть», ассеты | `PrototypePreview.tsx`, `usePrototypePreview.ts`, `PrototypeAssets.tsx` | Шапка и логика остаются, тело — канвас вместо одного фрейма |
 | Перерисовка по `chat:turn-event` | `usePrototypePreview` | Тот же сигнал: правка модуля перезагружает фреймы, которые его импортируют |
 | React 19, lucide, Motion (`motion/react-sync`), Chart.js (`react-chartjs-2`), Tailwind в `/lib/` | `scripts/build-prototype-libs.ts`, `prototype_protocol::IMPORT_MAP` | Как есть; Babel остаётся только ради страниц v1 |
 | Шрифты в `/lib/fonts/` и `fonts.css` | `scripts/build-prototype-libs.ts`, `prototype_protocol::fonts_css`, `prototype_export::fonts` | Как есть: `fonts.css` идёт впереди темы каждого фрейма, экспорт вшивает только названные семейства |
-| Экспорт: библиотеки как `data:`-URL в import map | `infra/prototype_export.rs` | Тем же способом встраиваются и модули модели |
+| Экспорт: библиотеки как `data:`-URL в import map | `infra/prototype/prototype_export.rs` | Тем же способом встраиваются и модули модели |
 | Стили (core-ds) — предложено | план стилей из исходной ветки (в текущей ветке отсутствует) | Библиотека стиля — ещё один разрешённый импорт |
 
 Чего нет: React Flow (`@xyflow/react` 12.12.1, MIT, тянет `zustand` и `classcat` — это
@@ -157,7 +157,7 @@ Flow. Переходы — рёбра. Мини-карта и `fitView` — из
   через `onUncaughtError` в `createRoot` оболочки, туда же.
 - **`present` переводит все модули канваса** и возвращает модели все ошибки разом, до
   показа: синтаксис, импорт вне разрешённого, `frames/<id>.jsx` без `export default`.
-- **Где живёт.** `infra/jsx_modules.rs`: это обёртка над сторонним парсером, не правило
+- **Где живёт.** `infra/prototype/jsx_modules.rs`: это обёртка над сторонним парсером, не правило
   домена. Протокол и `present` вызывают её одинаково.
 - Отвергнуто: **перевод в браузере** — оболочка переводит Babel'ем все модули, делает
   `blob:`-URL и вставляет import map до первого модуля. Работает без крейта, но Babel
@@ -237,18 +237,18 @@ Flow. Переходы — рёбра. Мини-карта и `fitView` — из
 
 ## Слои
 
-- `domain/prototype.rs` — `Canvas` (вид, фреймы), его проверка с ошибками для модели,
+- `domain/pages/prototype.rs` — `Canvas` (вид, фреймы), его проверка с ошибками для модели,
   правила импорта, рёбра по собранным `data-goto` и импортам, раскладка по умолчанию.
   Чистое, тестируется без диска и без парсера.
-- `infra/jsx_modules.rs` — `oxc`: перевод модуля, его импорты и `data-goto`,
+- `infra/prototype/jsx_modules.rs` — `oxc`: перевод модуля, его импорты и `data-goto`,
   `data-kibo-src`, ошибка со строкой и столбцом.
-- `infra/prototype_store.rs` — чтение `canvas.json` и `layout.json`, запись раскладки.
-- `infra/prototype_protocol.rs` — оболочка фрейма, `.jsx` как JS, модуль-ошибка;
+- `infra/prototype/prototype_store.rs` — чтение `canvas.json` и `layout.json`, запись раскладки.
+- `infra/prototype/prototype_protocol.rs` — оболочка фрейма, `.jsx` как JS, модуль-ошибка;
   `PANEL_SCRIPTS`: `goto`, клавиши презентации, `--safe-*`.
-- `services/ai_tools/tools/present.rs` — проверка канваса и всех модулей, `path`
+- `services/agents/ai_tools/tools/present.rs` — проверка канваса и всех модулей, `path`
   необязателен.
-- `infra/prototype_export.rs` — модули в import map, плеер и презентация в одной странице.
-- `commands/prototype.rs` — `prototype_canvas` (фреймы, рёбра, раскладка, ошибки),
+- `infra/prototype/prototype_export.rs` — модули в import map, плеер и презентация в одной странице.
+- `commands/agents/prototype.rs` — `prototype_canvas` (фреймы, рёбра, раскладка, ошибки),
   `prototype_layout_save`; оба `async` через `commands::blocking`. Нового канала событий
   нет: `chat:turn-event` уже говорит, что файл изменился.
 - Фронт: `src/lib/prototype.ts` (обёртки), `usePrototypeCanvas` (свой хук, не в
@@ -334,7 +334,7 @@ React, lucide-react или переданной приложением библ�
 позже на macOS они прошли вместе с CV-2 (см. ниже). Подключение к приложению
 предусмотрено в CV-2…CV-5.
 
-**CV-2. Модули.** `infra/jsx_modules.rs` на `oxc`: перевод, импорты, `data-goto`,
+**CV-2. Модули.** `infra/prototype/jsx_modules.rs` на `oxc`: перевод, импорты, `data-goto`,
 `data-kibo-src`, ошибка со строкой и столбцом. Тесты: JSX уходит в `react/jsx-runtime`,
 `data-goto` только со строковым значением, атрибут источника у элементов разметки и не у
 компонентов, позиция ошибки.
@@ -371,7 +371,7 @@ React, lucide-react или переданной приложением библ�
 из меток выбирается первичная, иначе последняя — так дубль объявления указывает на дубль,
 а не на первое объявление (находка ревью, закрыта тестом).
 
-Тесты `infra::jsx_modules`: 11, добавились перевод в `react/jsx-runtime`, позиции ошибок
+Тесты `infra::prototype::jsx_modules`: 11, добавились перевод в `react/jsx-runtime`, позиции ошибок
 после меток и юникода, ошибки разбора, семантики и трансформера, отображение смещений.
 Мутационная проверка: 10 мутаций, 9 пойманы; одна эквивалентная (`JsxOptions::default()`
 совпадает с `enable()`), её замена на `disable()` тоже поймана; после исправления по
@@ -469,7 +469,7 @@ Fullscreen API имитировался, в Tauri не проверено. [От
 изолированно, работа в Tauri не проверена. [Отчёт CV-8](reports/prototype-canvas.md#cv-8--указка-и-комментарии).
 
 **CV-9. Промпт — сделано, проверка на двух моделях остаётся.**
-[Промпт](../src-tauri/src/domain/prototype/prompt.md) описывает канвас, общий компонент
+[Промпт](../src-tauri/src/domain/pages/prototype/prompt.md) описывает канвас, общий компонент
 экрана с безопасными отступами и продолжение старого HTML-чата. Пример из промпта
 проходит через `present`. Тесты поймали 24 из 24 мутаций, ревью не выявило дефектов.
 Без доступа к моделям не проверена генерация презентации на шесть слайдов,

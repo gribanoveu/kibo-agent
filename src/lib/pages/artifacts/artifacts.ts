@@ -9,7 +9,7 @@ import { windowsFrame } from "../../window/window";
 
 // The Artifacts page: what the app made, as folders —
 // a kind, its collections (a meeting, a prototype), their files. Mirrors
-// `domain::artifacts`.
+// `domain::pages::artifacts`.
 
 export type ArtifactKind = "meetings" | "prototypes";
 

@@ -127,7 +127,7 @@ function fill(text: string, params: Params): string {
   return text.replace(/\{(\w+)\}/g, (whole, name: string) => (name in params ? String(params[name]) : whole));
 }
 
-/** A failure as it crosses the IPC boundary (`domain::ui_error::UiError`). */
+/** A failure as it crosses the IPC boundary (`domain::ui::ui_error::UiError`). */
 export type UiError = { code: string; params?: Record<string, string>; message?: string };
 
 /**

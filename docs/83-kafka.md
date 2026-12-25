@@ -31,14 +31,14 @@
 |---|---|---|
 | Страница с соединениями, деревом и панелью | `src/components/pages.tsx`, `Page.tsx` (`Page`/`PageSheet`), `MongoPage.tsx` | Каркас: список соединений с формой, дерево, панель по правой стороне |
 | Хук страницы, перечитывающий по событию | `src/hooks/useMongo.ts` (411 строк) | Форма хука: соединения, дерево, панель, busy/ошибка |
-| Запечатанные секреты | `infra/secret_store.rs` (`SecretPurpose`), `infra/mongo_store.rs` (228 строк) | Файл соединений под мастер-ключом; своё назначение шифрования |
-| Клиенты в состоянии приложения, ключ — строка подключения | `infra/mongo_client.rs` (`MongoClients`) | Пул клиентов по хешу строки; изменённое соединение получает новый |
-| Поток в окно | `commands/terminal.rs` (`ipc::Channel`, attach/detach по id канала), `lib/terminal.ts` | Форма живого режима: подписка на канал, отписка при уходе со страницы |
-| Троттлинг на источнике | `infra/background.rs` (`watch`, 100 мс) | Живой режим не гонит больше одного батча за тик |
-| Свой разбор формата в домене | `domain/mongo.rs` — разбор и печать mongosh (1431 строка) | Прецедент: декодер protobuf пишем сами, а не тянем библиотеку |
-| Эвристика скрытия секретных полей | `domain::mongo::redact_document`, `domain::kube_view::redact_text` | Для JSON-вида сообщений; для protobuf не применима (ниже) |
-| Функция в Catalog | `domain/features.rs` (манифест, `tools`, `data`) | Вариант + строка манифеста; фильтры и карточка читают её сами |
-| Контракт инструмента агенту | `AGENTS.md` (таблица мест), `services/ai_tools/tools/mongo.rs` | Двенадцать мест на инструмент; `mongo` — образец читающего, `kubeApply` — пишущего |
+| Запечатанные секреты | `infra/stores/secret_store.rs` (`SecretPurpose`), `infra/mongo/mongo_store.rs` (228 строк) | Файл соединений под мастер-ключом; своё назначение шифрования |
+| Клиенты в состоянии приложения, ключ — строка подключения | `infra/mongo/mongo_client.rs` (`MongoClients`) | Пул клиентов по хешу строки; изменённое соединение получает новый |
+| Поток в окно | `commands/window/terminal.rs` (`ipc::Channel`, attach/detach по id канала), `lib/terminal.ts` | Форма живого режима: подписка на канал, отписка при уходе со страницы |
+| Троттлинг на источнике | `infra/process/background.rs` (`watch`, 100 мс) | Живой режим не гонит больше одного батча за тик |
+| Свой разбор формата в домене | `domain/pages/mongo.rs` — разбор и печать mongosh (1431 строка) | Прецедент: декодер protobuf пишем сами, а не тянем библиотеку |
+| Эвристика скрытия секретных полей | `domain::pages::mongo::redact_document`, `domain::pages::kube_view::redact_text` | Для JSON-вида сообщений; для protobuf не применима (ниже) |
+| Функция в Catalog | `domain/ui/features.rs` (манифест, `tools`, `data`) | Вариант + строка манифеста; фильтры и карточка читают её сами |
+| Контракт инструмента агенту | `AGENTS.md` (таблица мест), `services/agents/ai_tools/tools/mongo.rs` | Двенадцать мест на инструмент; `mongo` — образец читающего, `kubeApply` — пишущего |
 | Политика данных | `08-data-policy.md`, `data_policy::NETWORK_ALLOWED`, `architecture.rs` (`SLOW`) | Модуль в списки и строка в таблицу — до кода |
 
 Чего нет: ничего про Kafka в зависимостях и в коде (проверено по `Cargo.toml`,
@@ -140,7 +140,7 @@ committed / end / lag и отдаёт `lag: None` там, где коммита 
 - **`read` с ключом — это скан, а не поиск.** В Kafka нет индекса по ключу: ключ — часть сообщения, и сервер умеет отдавать только по оффсетам. Поэтому `key` — фильтр по окну с честными рамками: до 20 000 сообщений или 5 с на партицию или 8 МиБ значений, что раньше; ответ говорит «просканировано 20 000, не найдено» и что делать дальше. В описании инструмента это сказано прямо, иначе модель будет думать, что ключ индексирован.
 - **Пагинация — оффсетами, а не номером страницы.** Ответ `read` отдаёт `next` — с какого оффсета продолжать по каждой партиции: номер страницы в Kafka не стабилен, начало топика удаляет retention, и «страница 2» после чистки — уже другое место. Окно можно задать и явно (`from`).
 - **`op: wait` — фон, а не блокировка хода (решено 2026-11-10).** Ожидание устроено как фоновый процесс: `op: wait` сразу возвращает номер ожидания и стартовые оффсеты, и модель продолжает работать. Механизм — тот же, что у фоновых процессов (`Wake`/`WakePort`, на 2026-12-14; на 2026-11-10 это было `take_ended` перед запросом): когда сообщение пришло или время вышло, `WaitEnded::note()` — «в топике X партиция 3 оффсет 812 — сообщение с ключом Y, прочитай его `op: read` с `from` 812» — уходит в историю нового хода один раз, и окно получает `TurnStarted` с `waits`. Ожидание переживает конец хода; таймаут 30 с по умолчанию, 120 максимум; в кластере следов нет — `assign`, а не `subscribe`.
-- **`op: waited` — чтение результата, по форме `readOutput`** (`services/ai_tools/tools/process.rs`): `id` и `waitSeconds` до 600; ждёт конца ожидания, но обрывается, когда пользователь пишет (`notes_typed`) или ход остановлен (`cancelled`); без `id` — что сейчас ждёт. Это единственное место, где ход стоит, и он ограничен.
+- **`op: waited` — чтение результата, по форме `readOutput`** (`services/agents/ai_tools/tools/process.rs`): `id` и `waitSeconds` до 600; ждёт конца ожидания, но обрывается, когда пользователь пишет (`notes_typed`) или ход остановлен (`cancelled`); без `id` — что сейчас ждёт. Это единственное место, где ход стоит, и он ограничен.
 - **Фильтр только по ключу** — по телу значения нет: найденное модель читает сама.
 - **Где предлагаются.** `kafka` — как `mongo`: все режимы папки и ассистент в Chat, пока
   функция включена; ждёт `toolSearch`, в каждый запрос не попадает. `kafkaProduce` —
@@ -167,7 +167,7 @@ committed / end / lag и отдаёт `lag: None` там, где коммита 
 `<redacted>` повесить не на что. Это записывается в [08-data-policy.md](08-data-policy.md)
 дословно: содержимое protobuf-сообщений уходит провайдеру как есть, защита — потолок,
 флажок «Open to the agent» и то, что пользователь сам открыл соединение. Для JSON-значений
-эвристика по ключам переиспользуется (`domain::mongo::redact_document`).
+эвристика по ключам переиспользуется (`domain::pages::mongo::redact_document`).
 
 Лог вызовов: аргументы пишутся (топик, фильтр по имени), значения сообщений вырезаются.
 
@@ -204,28 +204,28 @@ committed / end / lag и отдаёт `lag: None` там, где коммита 
 
 ## Слои
 
-- `domain/kafka.rs` — соединение и его вид для окна, вид топика и партиции, вид сообщения,
+- `domain/pages/kafka.rs` — соединение и его вид для окна, вид топика и партиции, вид сообщения,
   декодер protobuf, выбор вида значения, `ReadSpec`/`ScanSpec`/`ProduceSpec` с потолками,
   живое чтение (`LiveBatch`, `LiveSink`), ожидание (`WaitSpec`, `WaitStarted`,
   `WaitOutcome`, `WaitEnded`, `WaitEvent`, `WaitEventSink`, трейт `KafkaWaiters`,
   `wait_seconds`/`waited_seconds`), `KafkaChanged`/`KafkaChangeSink`, трейт `KafkaServers`
   (включая `produce`), ошибки (`thiserror`, `UiText`). Без I/O.
-- `domain/wake.rs` — `Woken::Wait`, `Subject::Waits` (`ui.chat.wokenWait`), `Notice.waits`,
+- `domain/agents/wake.rs` — `Woken::Wait`, `Subject::Waits` (`ui.chat.wokenWait`), `Notice.waits`,
   `WaitEnded::note()` рядом с `ProcessEnded::note()`.
-- `infra/kafka_store.rs` — запечатанный файл соединений, `SecretPurpose::KafkaConnections`.
-- `infra/kafka_client.rs` — единственный модуль с сетью к брокеру: клиенты по строке
+- `infra/kafka/kafka_store.rs` — запечатанный файл соединений, `SecretPurpose::KafkaConnections`.
+- `infra/kafka/kafka_client.rs` — единственный модуль с сетью к брокеру: клиенты по строке
   подключения, метаданные, чтение, скан, живое чтение, ожидание (`starting_offsets`, `wait`),
   продюсер; в `data_policy::NETWORK_ALLOWED` и в `architecture.rs::SLOW` (`kafka::`).
-- `infra/kafka_waiters.rs` — ожидания: слот на id (старт, итог, флаг остановки), поток с
+- `infra/kafka/kafka_waiters.rs` — ожидания: слот на id (старт, итог, флаг остановки), поток с
   `assign`-потребителем (`kafka_client::wait`), конец — в sink один раз; `stop_all` при
   смене/удалении соединения и выключении фичи; `waited`/`list` — только своего чата.
-- `services/kafka.rs` — сценарии страницы (проверка соединения, топики, сообщения,
+- `services/pages/kafka.rs` — сценарии страницы (проверка соединения, топики, сообщения,
   отправка, живой режим `KafkaLive`) и `Servers` для тулов: чтение плюс `produce`, который
   после удачной отправки зовёт `KafkaChangeSink`.
-- `services/wake.rs`, `commands/wake.rs` — конец ожидания (`Wake::wait`, `Wake::forget_wait`)
+- `services/agents/wake.rs`, `commands/agents/wake.rs` — конец ожидания (`Wake::wait`, `Wake::forget_wait`)
   будит чат новым ходом, как фоновые процессы; `Turn.chat_id`/`kafka_waits` и `ToolDeps.chat`/
   `kafka_waits` доносят чат и ожидания до тула.
-- `commands/kafka.rs` — тонкие команды, все `async` через `commands::blocking`; канал
+- `commands/pages/kafka.rs` — тонкие команды, все `async` через `commands::blocking`; канал
   `kafka:changed` (`KAFKA_EVENT`) с адаптером `kafka_event_sink` и тестом-пином имени;
   `kafka_wait_sink` (Ended → `wake.wait`, Read → `wake.forget_wait`).
 - Фронт: `src/lib/kafka.ts` (обёртки, `onKafkaChanged`), `src/hooks/useKafka.ts` (подписка на
@@ -234,8 +234,8 @@ committed / end / lag и отдаёт `lag: None` там, где коммита 
   `src/components/ChatPanel.tsx` (карточки `processEnded`/`waitEnded`, иконки инструментов),
   `src/lib/describeTool.ts` (карточка `kafkaProduce`), `src/lib/chatTurnReducer.ts`
   (`wokenWait`, `waitEnded`).
-- Инструменты агента: `services/ai_tools/tools/kafka.rs` (`topic`/`read`/`wait`/`waited`) и
-  `services/ai_tools/tools/kafka_produce.rs` (`kafkaProduce`), все двенадцать мест из таблицы
+- Инструменты агента: `services/agents/ai_tools/tools/kafka.rs` (`topic`/`read`/`wait`/`waited`) и
+  `services/agents/ai_tools/tools/kafka_produce.rs` (`kafkaProduce`), все двенадцать мест из таблицы
   `AGENTS.md`. Где предлагаются: `kafka` — `base_tools` (Agent, Analyst) и ассистент в Chat;
   `kafkaProduce` — Agent и ассистент в Chat (не Analyst, не Review, не Explore); фича `kafka`
   в манифесте называет оба, поэтому фильтр по функции работает сам.
@@ -259,7 +259,7 @@ committed / end / lag и отдаёт `lag: None` там, где коммита 
 length-delimited, что считать текстом, кавычка и перевод строки в дампе, обрезка hex-вида,
 обрезка лага по нулю, наличие пароля, механизм SASL в виде соединения, только чтение,
 `last(N)`, незакрытая группа, десятый байт varint, закрытие группы чужим полем, порядок
-fixed, обрезка внутри символа. `domain/kafka.rs`: `Connection`/`ConnectionView`/`Sasl`/
+fixed, обрезка внутри символа. `domain/pages/kafka.rs`: `Connection`/`ConnectionView`/`Sasl`/
 `SaslMechanism`, `TopicView`/`PartitionView` с `last(N)` (и `LagView` с `lag = None` без
 коммита — убран 2026-12-14), `Message`/`MessageView`/`ValueView`, выбор вида и сырой декодер. Отличия от плана:
 звёздочек `•••` в виде соединения нет — пароль отдельное поле, и окно получает
@@ -285,7 +285,7 @@ fixed, обрезка внутри символа. `domain/kafka.rs`: `Connectio
 номера 19000–19999 не проверяются — только верхняя граница; группа за пределом глубины
 роняет дамп, а не становится байтами: у группы нет длины, из которой можно сделать байты.
 
-**K-2. Хранилище соединений. Сделано 2026-11-10.** `infra/kafka_store.rs`: файл
+**K-2. Хранилище соединений. Сделано 2026-11-10.** `infra/kafka/kafka_store.rs`: файл
 `kafka_connections.enc` под своим назначением `SecretPurpose::KafkaConnections`, один
 блоб на список; `list` отдаёт только `ConnectionView` (пароля нет, есть `has_password`),
 `get` — соединение целиком для клиента и никогда в окно, `put` добавляет или заменяет по
@@ -301,13 +301,13 @@ id, `delete`. Пароли стираются `zeroize` при замене, у�
 
 **K-3. Клиент, сервис, команды: метаданные и топики. Сделано 2026-11-10.** Сначала —
 [08-data-policy.md](08-data-policy.md) (строка «Сервер Kafka») и `NETWORK_ALLOWED`;
-`kafka::`, `kafka_client::`, `kafka_store::` — в `SLOW`. `infra/kafka_client.rs` — единственный
+`kafka::`, `kafka_client::`, `kafka_store::` — в `SLOW`. `infra/kafka/kafka_client.rs` — единственный
 сетевой модуль: пул `KafkaClients` по id соединения и отпечатку настроек (брокеры, TLS, CA,
 механизм, логин, хеш пароля), пул пересоздаётся после правки соединения и забывается при
 удалении; 6 с на подключение, 15 с на запрос. Функции: `cluster` (id и число брокеров),
 `names`, `topics` (партиции, реплики, ISR и водарки — начало и конец двумя вызовами), `configs`
-(четыре ключа). `services/kafka.rs` — сценарии и решения: поиск по части имени, порядок,
-потолок `MAX_TOPICS` = 200 с счётчиком «ещё N», снятие пула при save/delete. `commands/kafka.rs` —
+(четыре ключа). `services/pages/kafka.rs` — сценарии и решения: поиск по части имени, порядок,
+потолок `MAX_TOPICS` = 200 с счётчиком «ещё N», снятие пула при save/delete. `commands/pages/kafka.rs` —
 шесть команд, все `async` через `commands::blocking`; зарегистрированы в `lib.rs` и в
 `generate_handler!`, пул в состоянии приложения. Мутационная проверка: **3 мутанта, все
 пойманы** (пароль вне ключа пула, регистр в поиске, снятый потолок). Тестов: 4 обычных
@@ -380,9 +380,9 @@ Save), черновик из формы будет, если он понадоб
 страницу» держится фильтром `pagesShown` по `isOn`, у него свои тесты. Черновик формы
 вместо сохранённого соединения — K-6+, если понадобится.
 
-**K-5. Сообщения топика. Сделано 2026-11-10.** `domain::kafka::ReadSpec` (+`clamped`:
+**K-5. Сообщения топика. Сделано 2026-11-10.** `domain::pages::kafka::ReadSpec` (+`clamped`:
 потолок 20 партиций и 100 сообщений) и `MessagePage { messages, partitions, more }` для агента;
-`infra::kafka_client::read` — **без группы**: `assign`, а не `subscribe`, ничего не остаётся
+`infra::kafka::kafka_client::read` — **без группы**: `assign`, а не `subscribe`, ничего не остаётся
 в кластере. `from` — оффсет; `None` — «последние N», считается от водарков (`max(earliest,
 latest − count)` на партицию); пустой список партиций — все, но не больше 20. Поллинг
 ограничен: два пустых ответа или 16 итераций по 500 мс, потом ответ; `more` — счётчик
@@ -451,11 +451,11 @@ latest − count)` на партицию); пустой список парти�
 отказ оффсета, гонка двух чтений), мутантов по K-5 — 7, все пойманы (два выживших после
 первого прогона закрыты теми самыми двумя тестами страницы).
 
-**K-6. Отправка со страницы. Сделано 2026-11-11.** `domain::kafka::ProduceSpec` (+`checked`:
+**K-6. Отправка со страницы. Сделано 2026-11-11.** `domain::pages::kafka::ProduceSpec` (+`checked`:
 тема тримится, партиция ≥ 0, до 64 заголовков, и **вся запись** — ключ, заголовки, значение —
 не больше `MAX_SENT` 1 МиБ, потому что `max.message.bytes` считает запись) и `Produced`.
 Отказ read-only — `Connection::producing`, одно правило с K-1 (`writable` из первой версии
-удалён как дубль). `infra::kafka_client::produce` создаёт продюсера на запись, `services::kafka::send`
+удалён как дубль). `infra::kafka::kafka_client::produce` создаёт продюсера на запись, `services::pages::kafka::send`
 зовёт `producing()` до брокера, команда `kafka_produce` зарегистрирована. Страница: кнопка
 `Send…` в полосе сообщений (у read-only она неактивна и рядом строка почему), диалог с
 партицией (пусто — партиционер), ключом, заголовками построчно и значением-`textarea`;
@@ -475,7 +475,7 @@ read-only, предел значения, отрицательная парти�
 значение — теперь ручной, со `•••`; таймаут отправки теперь говорит, что запись могла пройти;
 диалог закрывался во время отправки; заметка висела над другим окном; read-only было видно
 только в `title` неактивной кнопки (на macOS её подсказку не показывают) — теперь строкой.
-Не проверено: теста на `services::kafka::send` нет — путь через хранилище требует keychain;
+Не проверено: теста на `services::pages::kafka::send` нет — путь через хранилище требует keychain;
 продюсер на каждую запись (пул только для клиентов) — при потоке отправок это лишние
 round trips, вынесено в K-11 одной строкой `ponytail:`.
 
@@ -484,10 +484,10 @@ round trips, вынесено в K-11 одной строкой `ponytail:`.
 ответ — партиция и оффсет. Тесты: пустое значение разрешено; отправка в несуществующий
 топик — ошибка брокера дословно; у соединения «только чтение» формы отправки нет.
 
-**K-7. Живой режим. Сделано 2026-11-11.** `domain::kafka::{LiveBatch, LiveSink}`,
-`LIVE_TICK` 100 мс и `LIVE_PER_TICK` 200; `infra::kafka_client::live` — `assign` без группы,
+**K-7. Живой режим. Сделано 2026-11-11.** `domain::pages::kafka::{LiveBatch, LiveSink}`,
+`LIVE_TICK` 100 мс и `LIVE_PER_TICK` 200; `infra::kafka::kafka_client::live` — `assign` без группы,
 `seek_to_end`, и **батч уходит в канал на каждом тике**: первая версия копила
-батчи до конца и отдавала их разом, то есть живым режимом не была. `services::kafka::KafkaLive`
+батчи до конца и отдавала их разом, то есть живым режимом не была. `services::pages::kafka::KafkaLive`
 держит по флагу остановки на чтение (`start`/`stop`/`stop_all`, флаг — `AtomicBool`, поток —
 `spawn_blocking`, `stop` убирает запись из карты, `stop_all` гасит все флаги), команды
 `kafka_live_start` (с `tauri::ipc::Channel<LiveBatch>`) и `kafka_live_stop`, состояние в
@@ -500,7 +500,7 @@ round trips, вынесено в K-11 одной строкой `ponytail:`.
 тест смотрел на карту, а не на флаг — переписан), `Live` не останавливает чтение.
 **Ревью.** Настоящих дефектов семь, все исправлены: остаток тика выбрасывался
 (`truncate` после `poll` — записи терялись молча), правило тика жило в infra и не было
-покрыто — теперь `domain::kafka::live_tick` с тестом на перенос остатка; ошибка чтения
+покрыто — теперь `domain::pages::kafka::live_tick` с тестом на перенос остатка; ошибка чтения
 уходила в `eprintln`, и чип `Live` висел вечно — теперь `LiveBatch.failed` приносит её в окно,
 и `Live` гаснет; `cut` в `more` рисовал фразу статического чтения — теперь `LiveBatch.more`
 это число «сколько ещё в пути», отдельной строкой; старт и уход с вкладки гонялись (`gone`),
@@ -528,9 +528,9 @@ round trips, вынесено в K-11 одной строкой `ponytail:`.
 **K-8.1. Группы и лаг, чтение из кластера. Сделано 2026-11-11, убрано 2026-12-14.** Убрано
 вместе с K-8.2 по решению пользователя: сняты `GroupView`/`LagView`/`GroupList`,
 `is_consumer_group`, `kafka_client::groups`, `kafka::groups`, команда `kafka_groups`, её
-обёртка и ключи `ui.kafka.groups*`. Ниже — история работы. `domain::kafka::GroupView`
+обёртка и ключи `ui.kafka.groups*`. Ниже — история работы. `domain::pages::kafka::GroupView`
 (`new` считает `total_lag` только по партициям с коммитом: группа без коммита — «нет данных»,
-а не «догнала»), `infra::kafka_client::groups` — `list_consumer_groups` (по ответу на брокера,
+а не «догнала»), `infra::kafka::kafka_client::groups` — `list_consumer_groups` (по ответу на брокера,
 только `consumer`), `describe_consumer_groups` для состояния и числа участников,
 `consumer_group_lag` для committed/end/lag по партициям (`lag: None` без коммита; партиция,
 на которую брокер не ответил, показывается без данных, а не нулём). Потолки: 100 групп в
@@ -590,10 +590,10 @@ committed-оффсета, показывается как «нет данных�
 «Open to the agent», адресов и строк подключения модель не видит. Пагинация — `next` по
 оффсетам партиций, а не номером страницы.
 
-Места: `domain::kafka::{KafkaServers, MessagePage, ScanSpec, ScanPage, MAX_SCAN, SCAN_BYTES,
+Места: `domain::pages::kafka::{KafkaServers, MessagePage, ScanSpec, ScanPage, MAX_SCAN, SCAN_BYTES,
 SCAN_TIME, scan_over, key_is, reached_end}` — трейт, чтобы инструмент тестировался без
-брокера, а сокет оставался в `infra`; `services::kafka::Servers` — сценарии страницы как
-трейт, `infra::kafka_client::{records, scan}` — тот же `assign` без группы; `records` вынут
+брокера, а сокет оставался в `infra`; `services::pages::kafka::Servers` — сценарии страницы как
+трейт, `infra::kafka::kafka_client::{records, scan}` — тот же `assign` без группы; `records` вынут
 из `read`, чтобы инструмент выбирал вид значения сам и скрывал поля до отдачи модели.
 Двенадцать мест из таблицы `AGENTS.md` — все (`ToolName::Kafka`, `ALL` 54, пять методов
 (`is_mutating: false`, `rewind_sees: true`, `runs_alongside: true`, вес 2, ждёт
@@ -602,7 +602,7 @@ SCAN_TIME, scan_over, key_is, reached_end}` — трейт, чтобы инст�
 режимы папки) и `chat_role` (ассистент Chat), `ACCOUNTED` в `src/lib/rewind.ts`, подпись и
 строка в `describeTool.ts`, значок `Layers` в `ChatPanel.tsx`); `tools: &[ToolName::Kafka]`
 в манифесте функции. `ToolDeps.kafka`/`Turn.kafka`/`FolderHandles.kafka` доходят от
-`commands/chat.rs` до цикла, включаются только при включённой функции.
+`commands/chat/chat.rs` до цикла, включаются только при включённой функции.
 
 Тесты: 20 в модуле инструмента (потолок списка, регистр и часть имени, карточка, «ничего
 не найдено» без открытия топика, потолок `count`, `from` и пустое окно, `next`,
@@ -623,7 +623,7 @@ SCAN_TIME, scan_over, key_is, reached_end}` — трейт, чтобы инст�
 
 **Ревью двумя агентами.** Настоящим дефектом оказался главный ответ скана: «Not found —
 that is everything stored» выводилось из двух пустых `poll` по 500 мс, то есть из тишины
-брокера, а не из конца лога — теперь `domain::kafka::reached_end` сравнивает последний
+брокера, а не из конца лога — теперь `domain::pages::kafka::reached_end` сравнивает последний
 прочитанный оффсет каждой партиции с водарком, и `more` значит «в партиции было что-то,
 чего никто не смотрел»; фраза про потолки называет и четвёртый (100 совпадений), а не три.
 Партиция, у которой брокер не дал водарков, больше не попадает ни в `assign`, ни в ответ
@@ -641,7 +641,7 @@ null` — законный по схеме вызов — терял весь в
 новое поле `ScanPage`, отдельная работа, если понадобится продолжать скан); «топик
 перечислен, но не описан» как отдельный ответ (`ListTopics` отдаёт только те, что учётка
 может описать, а имя, которое брокер дал и не описал, — это удалённый топик, и K-3 уже
-решил его не показывать); дубль `Servers::messages`/`scan` с `services::kafka::messages`
+решил его не показывать); дубль `Servers::messages`/`scan` с `services::pages::kafka::messages`
 (там сразу вид значения, здесь байты — разные ответы).
 Не проверено руками: живой `scan` — `a_real_broker_is_read_when_one_answers` гоняет
 топики, чтение, группы и отправку, но не скан; цикл скана проверен чистыми
@@ -667,22 +667,22 @@ read`); остановленное `stop_all` ожидание получает 
 (2026-12-14: переписано под нынешний wake-образец — «вычерпывания
 `take_ended` перед запросом» больше нет, концы фоновой работы идут через `Wake`/`WakePort`.)
 
-`domain::kafka`: `WaitSpec` (топик, партиции, ключ), `WaitStarted` (id, стартовые оффсеты по
+`domain::pages::kafka`: `WaitSpec` (топик, партиции, ключ), `WaitStarted` (id, стартовые оффсеты по
 партициям, секунды), `WaitOutcome::{Arrived{partition,offset,key}, TimedOut, Failed{reason}}`,
 `WaitEnded` (кому — чат, и итог), `WaitEvent::{Ended, Read}` + `WaitEventSink` (как у
 процессов), трейт `KafkaWaiters` (`start`/`waited`/`list`/`read`), `wait_seconds` (30 по
 умолчанию, 1..=120) и `waited_seconds` (0..=600). `WaitEnded::note()` — рядом с
-`ProcessEnded::note()` в `domain/wake.rs`: пришло — «A Kafka message you were waiting for has
+`ProcessEnded::note()` в `domain/agents/wake.rs`: пришло — «A Kafka message you were waiting for has
 arrived: a message with key `Y` in topic `X` — partition 3, offset 812 … op `read`, from 812»;
 время вышло — «ended with nothing after 30 s: nothing arrived on partition 0 from offset 10,
 … That is an answer, not an error»; ошибка — причина. `domain/wake`: `Woken::Wait`, `Subject::
 Waits` (`ui.chat.wokenWait`), `Notice.waits`; `Mixed` (`ui.chat.wokenMixed`) становится общим
-для любой смеси. `infra/kafka_waiters.rs`: `Waits` — слот на ожидание (старт, итог, флаг
+для любой смеси. `infra/kafka/kafka_waiters.rs`: `Waits` — слот на ожидание (старт, итог, флаг
 остановки), поток зовёт `kafka_client::wait` (`assign` без группы, seek на стартовые оффсеты,
 опрос 100 мс, ключ через `key_is`), на исходе кладёт итог в слот и шлёт `WaitEvent::Ended`
 один раз; `start` отвечает сразу, стартовые оффсеты — `kafka_client::starting` (watermarks);
 `read` шлёт `WaitEvent::Read`; `stop_all` — при удалении/сохранении соединения и выключении
-фичи. `services::kafka::wait_start`; `commands::kafka::kafka_wait_sink` (Ended → `wake.wait`,
+фичи. `services::pages::kafka::wait_start`; `commands::pages::kafka::kafka_wait_sink` (Ended → `wake.wait`,
 Read → `wake.forget_wait`), `Waits` в состоянии приложения (`lib.rs`), `Turn`/`ToolDeps`
 получают `chat_id`/`chat` и `kafka_waits`; `op: wait` (connection, topic, partitions, key,
 seconds) и `op: waited` (id, waitSeconds — ждёт с обрывом на `notes_typed`/`cancelled`, как
@@ -706,8 +706,8 @@ Explore (PickedMode только Agent и Analyst). Аргументы закр�
 значения в байтах UTF-8 и первые 40 символов; после отправки строка показывает `summary`
 (партиция и оффсет) и `detail`. В логе вызовов значение — `<string, N chars>`, заголовки —
 только имена, ключ и соединение остаются. Канал `kafka:changed` с `{connection}`:
-`Servers` в `services::kafka` держит sink (`KafkaChangeSink`), команда адаптирует его
-(`commands::kafka::kafka_event_sink`) и пинит имя тестом; `useKafka` слушает
+`Servers` в `services::pages::kafka` держит sink (`KafkaChangeSink`), команда адаптирует его
+(`commands::pages::kafka::kafka_event_sink`) и пинит имя тестом; `useKafka` слушает
 (`onKafkaChanged`), перечитывает топики и, если открыт топик и не идёт живой режим,
 сообщения (`nudge` в `Topic`; живое окно получает запись своим каналом). Описание фичи в
 манифесте и каталоге переписано: агент читает, ждёт, отправляет запись через карточку,
@@ -818,13 +818,13 @@ K-10…K-12 и итог фичи ниже.
 Ветка писалась до того, как в main разъехались поверхность инструментов и тексты окна;
 сведена 2026-12-13, и фича приведена к тому, как это делается сейчас.
 
-- **Инструменты.** `domain/tools.rs` на main распилен на каталог: вариант `ToolName::Kafka`,
+- **Инструменты.** `domain/chat/tools.rs` на main распилен на каталог: вариант `ToolName::Kafka`,
   его `wire_name`, вес, `is_mutating`/`runs_alongside`/`rewind_sees`, `KafkaArgs`/`KafkaOp`,
   `ToolCall::Kafka`, `ToolResult::Kafka`, `ToolError::Kafka` и `ToolDeps::kafka` живут в
-  `domain/tools/{mod,call,args,error,scope}.rs` — по строке в каждом, как у `mongo`.
+  `domain/chat/tools/{mod,call,args,error,scope}.rs` — по строке в каждом, как у `mongo`.
   Тест «ждёт `toolSearch`» и счётчик `ALL` (58) обновлены там же; тест про предложение
   инструмента по фиче переписан в нынешнюю двустороннюю форму (объявлен впереди при широком
-  окне, за `toolSearch` при узком) — `services/llm_chat/tests/model_reads.rs`.
+  окне, за `toolSearch` при узком) — `services/chat/llm_chat/tests/model_reads.rs`.
 - **Граница.** Команды отвечают `UiError`, а не `String`: у `KafkaError` есть `UiText` с
   кодами `kafka.no_connection`, `kafka.read_only`, `kafka.store`, `kafka.broker`,
   `kafka.none_open`, `kafka.not_open`, `kafka.same_name` и образцами для каталога;

@@ -68,7 +68,7 @@ export type ChatUsage = {
 
 /** Why the shared prefix was paid for again, as far as the backend's
     request marker can say — the notice's answer to "why did the cache
-    miss". Mirrors `domain::request_marker::MissCause`. `history.from` is
+    miss". Mirrors `domain::llm::request_marker::MissCause`. `history.from` is
     0-based; the notice shows it 1-based. */
 export type MissCause =
   | { kind: "system" }
@@ -96,10 +96,10 @@ export type Outcome =
 
 /** What a failed turn hands back: the history as of its last completed
     round — every call answered, valid to send on — with its checklist and
-    plan. Mirrors `domain::turn::TurnRecovery`. */
+    plan. Mirrors `domain::chat::turn::TurnRecovery`. */
 export type TurnRecovery = { history: LlmMessage[]; todos: Task[]; plan: string | null };
 
-/** A turn that failed with work to keep. Mirrors `domain::turn::TurnFailure`. */
+/** A turn that failed with work to keep. Mirrors `domain::chat::turn::TurnFailure`. */
 export type TurnFailure = { message: UiError; recovery?: TurnRecovery };
 
 /**
@@ -146,14 +146,14 @@ export type TurnEvent = { turnId: string; seq: number; round: number; targetId?:
 
 /**
  * The other half of a contract whose first half is `CHAT_TURN_EVENT` in
- * `src-tauri/src/commands/chat_events.rs`; `architecture.rs` checks the two
+ * `src-tauri/src/commands/chat/chat_events.rs`; `architecture.rs` checks the two
  * match — a mismatch would show as a window where nothing ever happens.
  */
 export const CHAT_TURN_EVENT = "chat:turn-event";
 
 // ------------------------------------------------------------- the commands
 
-/** An open folder. Mirrors `commands::workspace::OpenFolder`. */
+/** An open folder. Mirrors `commands::workspace::workspace::OpenFolder`. */
 export type OpenFolder = {
   path: string;
   active: boolean;
@@ -203,7 +203,7 @@ export async function worktreeOf(workspace: string | null): Promise<string | nul
 }
 
 /** Folders opened lately that still exist, the last one first. */
-/** Mirrors `commands::chat::RecentFolder`: `worktreeOf` is the main folder when this one is a git worktree of it. */
+/** Mirrors `commands::chat::chat::RecentFolder`: `worktreeOf` is the main folder when this one is a git worktree of it. */
 export type RecentFolder = { path: string; worktreeOf: string | null };
 
 export async function recentWorkspaces(): Promise<RecentFolder[]> {
@@ -221,7 +221,7 @@ export async function forgetWorkspace(path: string): Promise<void> {
 
 /**
  * The channel the open folder's index reports on. Pinned on the Rust side by
- * `the_channel_name_is_pinned` in `commands/workspace_events.rs`.
+ * `the_channel_name_is_pinned` in `commands/workspace/workspace_events.rs`.
  */
 export const INDEX_EVENT = "workspace-index:event";
 
@@ -376,7 +376,7 @@ export async function setRememberScope(remember: RememberScope): Promise<void> {
  * What the next request will cost, split into the parts that behave
  * differently: compacting shortens `conversation` and nothing else.
  *
- * Mirrors `domain::compaction::ContextUsage`. An estimate, and the one the
+ * Mirrors `domain::chat::compaction::ContextUsage`. An estimate, and the one the
  * backend actually decides on — which is the point of asking for it rather
  * than counting characters here.
  */
@@ -405,7 +405,7 @@ export async function contextUsage(chatId: string, messages: LlmMessage[]): Prom
   return invoke<ContextUsage>("chat_context_usage", { chatId, messages });
 }
 
-/** What the agent is allowed to be. Mirrors `domain::conversation_mode::PickedMode`. */
+/** What the agent is allowed to be. Mirrors `domain::chat::conversation_mode::PickedMode`. */
 export type ConversationMode = "agent" | "analyst";
 
 /** The modes as the user sees them, in the composer's panel. The values are what `PickedMode` deserializes. */
@@ -516,13 +516,13 @@ export async function previewCalls(chatId: string, calls: PendingToolCall[]): Pr
 
 // ---------------------------------------------------------------- rewind
 
-/** Mirrors `domain::rewind::FileState`: a file's content at one moment, by hash. */
+/** Mirrors `domain::chat::rewind::FileState`: a file's content at one moment, by hash. */
 export type FileState = { kind: "absent" } | { kind: "stored"; hash: string } | { kind: "unstored" };
-/** Mirrors `domain::rewind::FileChange`: what one call did to one file. */
+/** Mirrors `domain::chat::rewind::FileChange`: what one call did to one file. */
 export type FileChange = { path: string; before: FileState; after: FileState };
-/** Why a file is left as it is — `domain::rewind::Skip`. */
+/** Why a file is left as it is — `domain::chat::rewind::Skip`. */
 export type RewindSkip = "notKept" | "expired" | "changedBetween" | "changedSince" | "unsafePath" | "writeFailed";
-/** One file's part of a rewind — `domain::rewind::FileRewind`. */
+/** One file's part of a rewind — `domain::chat::rewind::FileRewind`. */
 export type FileRewind = {
   path: string;
   action: "created" | "modified" | "deleted";

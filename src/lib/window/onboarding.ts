@@ -17,7 +17,7 @@ export function shouldOnboard(settings: LlmSettings | null): boolean {
 
 /**
  * Whether the provider at `baseUrl` is DeepSeek itself — the host only, as
- * `domain::provider_balance::is_deepseek` reads it: the name is the user's, and
+ * `domain::llm::provider_balance::is_deepseek` reads it: the name is the user's, and
  * a gateway in front of DeepSeek has none of its own endpoints.
  */
 export function isDeepSeek(baseUrl: string): boolean {
