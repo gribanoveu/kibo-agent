@@ -36,6 +36,13 @@
         "frame-src": "artifact: http://artifact.localhost",
         "base-uri": "'self'",
         "form-action": "'none'"
+      },
+      "assetProtocol": {
+        "enable": true,
+        "scope": {
+          "allow": [],
+          "requireLiteralLeadingDot": false
+        }
       }
     },
     "macOSPrivateApi": true
