@@ -155,6 +155,9 @@ pub struct FolderTurn<'a> {
     pub workspace: &'a Path,
     pub mode: ConversationMode,
     pub approval: ApprovalPolicy,
+    /// The policy as the state holds it now, asked again at each decision so a
+    /// mode picked mid-turn reaches the next gate; `None` keeps `approval`.
+    pub approval_now: Option<&'a (dyn Fn() -> ApprovalPolicy + Sync)>,
     pub plan: Option<&'a str>,
     pub events: &'a ChatEventSink,
     pub cancelled: &'a (dyn Fn() -> bool + Sync),
@@ -178,6 +181,12 @@ pub fn run_in_folder(
 ) -> Result<ChatStreamOutcome, TurnSetupError> {
     let workspace = folder.workspace;
     let approval = with_git_aliases(folder.approval, workspace);
+    // The live source carries the aliases read for this turn, as the snapshot
+    // does: a pick mid-turn must not lose them.
+    let aliases = approval.git_aliases.clone();
+    let live: Option<Box<dyn Fn() -> ApprovalPolicy + Sync>> = folder
+        .approval_now
+        .map(|now| Box::new(move || ApprovalPolicy { git_aliases: aliases.clone(), ..now() }) as Box<dyn Fn() -> ApprovalPolicy + Sync>);
     // The folder is known here even for a chat's first turn, before its save.
     let folder_key = workspace.display().to_string();
     let session = llm_session::resolve_in(None, Some(folder.chat_id), Some(&folder_key))?;
@@ -258,6 +267,7 @@ pub fn run_in_folder(
             worktree_base: folder.worktree_base,
         },
         approval: &approval,
+        approval_now: live.as_deref(),
         cancelled: folder.cancelled,
         sleep: &sleep,
         take_steering: folder.take_steering,
@@ -809,6 +819,7 @@ mod tests {
                 workspace: &dir,
                 mode: ConversationMode::Agent,
                 approval: ApprovalPolicy::default(),
+                approval_now: None,
                 plan: None,
                 events: &events,
                 cancelled: &no,
@@ -879,6 +890,7 @@ mod tests {
                 workspace: &dir,
                 mode: ConversationMode::Analyst,
                 approval: ApprovalPolicy::default(),
+                approval_now: None,
                 plan: None,
                 events: &events,
                 cancelled: &no,
@@ -961,6 +973,7 @@ mod tests {
                     workspace: &dir,
                     mode: ConversationMode::Agent,
                     approval: ApprovalPolicy::default(),
+                    approval_now: None,
                     plan: None,
                     events: &events,
                     cancelled: &no,
@@ -1064,6 +1077,7 @@ mod tests {
                     workspace: &dir,
                     mode: ConversationMode::Agent,
                     approval: ApprovalPolicy::default(),
+                    approval_now: None,
                     plan: None,
                     events: &events,
                     cancelled: &no,
@@ -1120,12 +1134,14 @@ mod tests {
                 settings.features.insert("http-client".into(), on);
                 settings.features.insert("pull-requests".into(), on);
                 crate::infra::stores::settings_store::save(&settings).unwrap();
+                let live = || ApprovalPolicy::default();
                 let folder = FolderTurn {
                     chat_id: "c1",
                     turn_id: "t1",
                     workspace: &dir,
                     mode: ConversationMode::Analyst,
                     approval: ApprovalPolicy::default(),
+                    approval_now: Some(&live),
                     plan: Some("the plan"),
                     events: &events,
                     cancelled: &no,
@@ -1157,6 +1173,7 @@ mod tests {
                 run_in_folder(folder, handles, |turn| {
                     assert_eq!(turn.session.provider_id, "local");
                     assert_eq!(turn.approval.git_aliases.get("pf").map(String::as_str), Some("push --force"));
+                    assert_eq!(turn.policy().git_aliases.get("pf").map(String::as_str), Some("push --force"), "the live policy carries the aliases too");
                     assert_eq!(turn.plan, Some("the plan"));
                     assert!(turn.frozen.is_some_and(|f| f.rules[..] == *turn.rules), "the folder's turn is frozen");
                     assert_eq!(turn.frozen.map(|f| f.folder.workspace.clone()), Some(crate::infra::paths::canonicalize_plain(&dir).unwrap().display().to_string()), "the snapshot names the place as the scope spells it");

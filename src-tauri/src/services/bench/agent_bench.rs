@@ -549,6 +549,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
         session,
         place: llm_chat::Place::Folder { scope: &scope, mode: ConversationMode::Agent, web: None, parallel: &no_parallel, worktree_base: None },
         approval,
+        approval_now: None,
         cancelled: &cancelled,
         sleep: &sleep,
         shell: &shell,

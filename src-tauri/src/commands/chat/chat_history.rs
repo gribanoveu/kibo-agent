@@ -157,7 +157,6 @@ pub async fn chat_save(
     // the folder it was typed in (`workspace`).
     let (workspace, _) = state.chat_workspace_in(&id, workspace.as_deref())?;
     let session = state.session(&id);
-    let state = Arc::clone(&state);
     blocking(move || {
         // Read here, beside the write, not before the queue: the next turn
         // may start while this save waits, and its journal must survive.
@@ -167,7 +166,6 @@ pub async fn chat_save(
             // on its own would write the old conversation over the new one.
             return Err(TurnBusy::Changed.into());
         }
-        let first = !chat_store::exists(&id).map_err(UiError::from)?;
         let branch = crate::infra::git::git_head::current_branch(&workspace);
         let saved = if mid_turn {
             chat_store::save_keep_journal(
@@ -203,9 +201,6 @@ pub async fn chat_save(
         // saved; an unpinned chat speaks through the active provider, as
         // every chat did before pins.
         let _ = crate::services::chat::chat_model::stamp_if_absent(&id);
-        if first {
-            crate::commands::chat::approval::remember_new_chat(&state, &id);
-        }
         Ok::<_, UiError>(summary)
     })
     .await

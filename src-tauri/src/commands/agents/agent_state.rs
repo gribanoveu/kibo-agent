@@ -2,7 +2,7 @@
 //! the open folder, the approval policy and the mode — and who may start a turn.
 
 use crate::domain::chat::turn::TurnBusy;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -196,14 +196,13 @@ pub struct AgentState {
     /// released a month ago and forgotten — and dropped with the folder
     /// (invariant 4). Locked after `open`, never before.
     pub(crate) allowed: Mutex<HashMap<PathBuf, ApprovalPolicy>>,
-    /// Full access, as the folder it was turned on in and the chat it was
-    /// turned on in — a chat with no id yet is named when it is first saved.
-    /// It belongs to that one chat, not to the app: `approval` gives it to a
-    /// turn in that folder only while it is on. Dropped when the folder
-    /// closes, by a mode picked since, and by a restore for any other chat or
-    /// folder. Not persisted — a saved "never ask me" is a brake released a
-    /// month ago and forgotten.
-    pub(crate) full_access: Mutex<Option<(PathBuf, Option<String>)>>,
+    /// Full access, per folder and chat: the chat it was turned on in keeps
+    /// it, and no other chat's turns get it. It belongs to that chat and not
+    /// to the app, and another chat's restore leaves it where it was turned
+    /// on — switching tabs takes nothing away. Dropped when the folder closes
+    /// and when that chat picks another mode. Not persisted — a saved "never
+    /// ask me" is a brake released a month ago and forgotten.
+    pub(crate) full_access: Mutex<HashSet<(PathBuf, Option<String>)>>,
     /// What the composer's panel says right now. Resident rather than sent
     /// with each turn for the same reason as the approval policy: a paused
     /// turn is resumed from a checkpoint that predates the choice, and a mode
@@ -373,9 +372,7 @@ impl AgentState {
         open.retain(|known| known != root);
         self.allowed.lock().unwrap_or_else(PoisonError::into_inner).remove(root);
         let mut full = self.full_access.lock().unwrap_or_else(PoisonError::into_inner);
-        if full.as_ref().is_some_and(|(folder, _)| folder == root) {
-            *full = None;
-        }
+        full.retain(|(folder, _)| folder != root);
         true
     }
 
@@ -400,38 +397,29 @@ impl AgentState {
         if !open.iter().any(|known| known == root) {
             return Err(WorkspaceError::NotOpen { path: root.display().to_string() }.into());
         }
-        *self.full_access.lock().unwrap_or_else(PoisonError::into_inner) = Some((root.to_path_buf(), chat.map(str::to_string)));
+        self.full_access.lock().unwrap_or_else(PoisonError::into_inner).insert((root.to_path_buf(), chat.map(str::to_string)));
         Ok(())
     }
 
-    /// Full access as it stands once the window has moved to `chat` in `root`
-    /// (`None` when there is no folder): kept only where it was turned on, so
-    /// that a chat or a folder left behind does not keep it. Says whether it
-    /// is still on.
-    pub(crate) fn full_access_left_for(&self, root: Option<&std::path::Path>, chat: Option<&str>) -> bool {
+    /// Takes Full access back from `chat` (in `root` when there is one): the
+    /// chat chose another mode. Another chat's grant is not this pick's to
+    /// drop.
+    pub(crate) fn revoke_full_access(&self, root: Option<&std::path::Path>, chat: Option<&str>) {
         let mut full = self.full_access.lock().unwrap_or_else(PoisonError::into_inner);
-        let mine = full.as_ref().is_some_and(|(folder, owner)| Some(folder.as_path()) == root && owner.as_deref() == chat);
-        if !mine {
-            *full = None;
-        }
-        mine
+        full.retain(|(folder, owner)| {
+            let same_chat = owner.as_deref() == chat;
+            let same_folder = match root {
+                Some(root) => folder == root,
+                None => true,
+            };
+            !(same_chat && same_folder)
+        });
     }
 
-    /// Whether Full access is on anywhere.
-    pub(crate) fn full_access_is_on(&self) -> bool {
-        self.full_access.lock().unwrap_or_else(PoisonError::into_inner).is_some()
-    }
-
-    /// A chat that had no id when Full access was turned on in it has one
-    /// now, and keeps it. Says whether there was such a chat.
-    pub(crate) fn name_full_access_chat(&self, id: &str) -> bool {
-        let mut full = self.full_access.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some((_, owner)) = full.as_mut() else { return false };
-        if owner.is_some() {
-            return false;
-        }
-        *owner = Some(id.to_string());
-        true
+    /// Whether `chat` has Full access in `root`. Read only: another chat's
+    /// restore asks its own question and takes nothing from this one.
+    pub(crate) fn full_access_for(&self, root: &std::path::Path, chat: Option<&str>) -> bool {
+        self.full_access.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|(folder, owner)| folder == root && owner.as_deref() == chat)
     }
 
     /// A turn just admitted in `root` may run only while `root` is open:
@@ -544,10 +532,11 @@ impl AgentState {
         self.picked().into()
     }
 
-    /// The policy a turn in `root` runs under: Auto as the app has it,
-    /// "always allow" as given in that folder, and Full access as turned on
-    /// in that folder.
-    pub(crate) fn approval(&self, root: &std::path::Path) -> Result<ApprovalPolicy, UiError> {
+    /// The policy a turn of `chat` in `root` runs under: Auto as the app has
+    /// it, "always allow" as given in that folder, and Full access as turned
+    /// on in that chat. Full access is Auto and more, so the turn runs
+    /// unattended even while the chip shows another chat's Ask.
+    pub(crate) fn approval(&self, root: &std::path::Path, chat: Option<&str>) -> Result<ApprovalPolicy, UiError> {
         let mut policy = self
             .approval
             .lock()
@@ -557,7 +546,10 @@ impl AgentState {
         let here = allowed.get(root);
         policy.always_allowed = here.map(|here| here.always_allowed.clone()).unwrap_or_default();
         policy.always_allowed_mcp = here.map(|here| here.always_allowed_mcp.clone()).unwrap_or_default();
-        policy.full_access = self.full_access.lock().unwrap_or_else(PoisonError::into_inner).as_ref().is_some_and(|(folder, _)| folder == root);
+        policy.full_access = self.full_access_for(root, chat);
+        if policy.full_access {
+            policy.skip_all = true;
+        }
         Ok(policy)
     }
 }

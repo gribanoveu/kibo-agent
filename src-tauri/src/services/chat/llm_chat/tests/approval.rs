@@ -391,6 +391,20 @@ fn the_turn_says_the_mode_it_ran_under() {
     assert!(payloads(&h.events()).iter().all(|said| !said.starts_with("approvalMode")), "asking says nothing");
 }
 
+/// A mode already said is not said again in the next round of the same turn.
+#[test]
+fn a_said_mode_is_not_said_again_next_round() {
+    let h = harness(
+        "loop-mode-once",
+        vec![asks(vec![wants("l1", "listFiles", "{}")]), text("ok")],
+    );
+
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+
+    let said: Vec<String> = payloads(&h.events()).into_iter().filter(|p| p.starts_with("approvalMode")).collect();
+    assert_eq!(said, ["approvalMode:Auto"]);
+}
+
 /// A resumed pass says the mode it runs under: the chip may have moved while
 /// the card was up, and the rest of the turn is what it says now.
 #[test]
@@ -418,6 +432,124 @@ fn a_resumed_pass_says_the_mode_it_runs_under() {
 
     let said: Vec<String> = payloads(&h.events()).into_iter().filter(|p| p.starts_with("approvalMode")).collect();
     assert_eq!(said, ["approvalMode:Full"]);
+}
+
+/// A pick made while the turn runs reaches its next decision: the gate reads
+/// the composer's policy again instead of the one the turn started with.
+#[test]
+fn a_pick_while_the_turn_runs_reaches_its_next_decision() {
+    let live = Arc::new(Mutex::new(asking()));
+    let mut h = harness(
+        "loop-live-auto",
+        vec![
+            Step::ReplyWhileTheModeMoves(
+                ChatStreamResult {
+                    tool_calls: vec![wants("w1", "writeFile", r#"{"path":"a.rs","content":"x"}"#)],
+                    ..Default::default()
+                },
+                Arc::clone(&live),
+                ApprovalPolicy { skip_all: true, ..ApprovalPolicy::default() },
+            ),
+            text("written"),
+        ],
+    );
+    h.approval = asking();
+    h.live_approval = Some(Arc::clone(&live));
+
+    let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![]));
+
+    assert!(matches!(outcome, Ok(ChatStreamOutcome::Done(_))), "Auto picked mid-round lets the write run: {outcome:?}");
+    assert_eq!(std::fs::read_to_string(h.root.join("a.rs")).unwrap(), "x");
+    let said: Vec<String> = payloads(&h.events()).into_iter().filter(|p| p.starts_with("approvalMode")).collect();
+    assert_eq!(said, ["approvalMode:Auto"], "the transcript says Auto from the round after the pick");
+}
+
+/// Full access picked mid-turn runs what cannot be undone, in that turn.
+#[test]
+fn a_pick_to_full_mid_turn_runs_what_cannot_be_undone() {
+    let auto = ApprovalPolicy { skip_all: true, ..ApprovalPolicy::default() };
+    let live = Arc::new(Mutex::new(auto.clone()));
+    let full = ApprovalPolicy { skip_all: true, full_access: true, ..ApprovalPolicy::default() };
+    let mut h = harness(
+        "loop-live-full",
+        vec![
+            Step::ReplyWhileTheModeMoves(
+                ChatStreamResult {
+                    tool_calls: vec![wants("x1", "runCommand", r#"{"command":"rm -rf victim"}"#)],
+                    ..Default::default()
+                },
+                Arc::clone(&live),
+                full,
+            ),
+            text("removed"),
+        ],
+    );
+    h.approval = auto;
+    h.live_approval = Some(Arc::clone(&live));
+    std::fs::write(h.root.join("victim"), "keep\n").unwrap();
+
+    let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![]));
+
+    assert!(matches!(outcome, Ok(ChatStreamOutcome::Done(_))), "Full access lets it run instead of pausing: {outcome:?}");
+    assert!(!h.root.join("victim").exists(), "the command ran");
+}
+
+/// A pick back to Ask mid-turn asks at the next gate: the turn stops on a
+/// card for a write it would have run under Auto.
+#[test]
+fn a_pick_to_ask_mid_turn_asks_at_the_next_gate() {
+    let auto = ApprovalPolicy { skip_all: true, ..ApprovalPolicy::default() };
+    let live = Arc::new(Mutex::new(auto.clone()));
+    let mut h = harness(
+        "loop-live-ask",
+        vec![Step::ReplyWhileTheModeMoves(
+            ChatStreamResult {
+                tool_calls: vec![wants("w1", "writeFile", r#"{"path":"a.rs","content":"x"}"#)],
+                ..Default::default()
+            },
+            Arc::clone(&live),
+            asking(),
+        )],
+    );
+    h.approval = auto;
+    h.live_approval = Some(Arc::clone(&live));
+
+    let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![]));
+
+    let ChatStreamOutcome::PendingApproval(pending) = outcome.expect("pauses") else {
+        panic!("expected a pause");
+    };
+    assert!(pending.calls.iter().any(|c| c.requires_confirmation), "{pending:?}");
+    assert!(!h.root.join("a.rs").exists());
+}
+
+/// The transcript says the mode again when a pick moved it mid-turn: Auto
+/// at the first round, Full at the next.
+#[test]
+fn the_transcript_says_a_mode_picked_mid_turn() {
+    let auto = ApprovalPolicy { skip_all: true, ..ApprovalPolicy::default() };
+    let live = Arc::new(Mutex::new(auto.clone()));
+    let mut h = harness(
+        "loop-live-said",
+        vec![
+            Step::ReplyWhileTheModeMoves(
+                ChatStreamResult {
+                    tool_calls: vec![wants("l1", "listFiles", "{}")],
+                    ..Default::default()
+                },
+                Arc::clone(&live),
+                ApprovalPolicy { skip_all: true, full_access: true, ..ApprovalPolicy::default() },
+            ),
+            text("ok"),
+        ],
+    );
+    h.approval = auto;
+    h.live_approval = Some(Arc::clone(&live));
+
+    h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
+
+    let said: Vec<String> = payloads(&h.events()).into_iter().filter(|p| p.starts_with("approvalMode")).collect();
+    assert_eq!(said, ["approvalMode:Auto", "approvalMode:Full"]);
 }
 
 /// One turn, one stream of numbers: a listener that reconnects after the

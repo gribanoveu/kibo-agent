@@ -217,7 +217,7 @@ impl<R: Runtime> WakePort for AppWake<R> {
         let prepared = Self::prepare(&self.state, chat)?;
         // No window drew this turn, so the line saying it ran without asking
         // is added to the record here. Read now, as the loop reads the policy.
-        let mode = self.state.approval(&prepared.workspace).ok().map(|policy| policy.mode());
+        let mode = self.state.approval(&prepared.workspace, Some(chat)).ok().map(|policy| policy.mode());
         // No window drew this turn: a window still holding the chat from
         // before must not write its older copy over what this one leaves.
         prepared.session.mark_changed();
@@ -545,6 +545,29 @@ mod tests {
             let blocks = record.blocks.as_array().unwrap();
             let codes: Vec<&str> = blocks.iter().filter_map(|block| block["code"].as_str()).collect();
             assert_eq!(codes, ["ui.chat.turn_auto", "ui.chat.woken"], "{blocks:?}");
+        });
+    }
+
+    /// Full access is its chat's: a turn woken for the chat it was turned on
+    /// in says so in its record, and one of another chat does not.
+    #[test]
+    fn a_woken_turn_under_full_access_says_so_in_its_record() {
+        with_app_dir("wake-mode-full", || {
+            let root = crate::infra::paths::canonicalize_plain(&temp_dir("wake-mode-full-ws")).unwrap();
+            let port = crate::infra::llm::llm_providers::stub_server(crate::testing::spending_reply("hello", 10, 2));
+            crate::testing::spending_provider_on(port);
+            let state = state(&root);
+            state.grant_full_access(&root, Some("c1")).unwrap();
+            let app = tauri::test::mock_app();
+            let wake = AppWake::new(app.handle().clone(), Arc::clone(&state), Arc::new(Offers::default()));
+            chat_store::save("c1", &root.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
+
+            wake.start("c1", "the helper answered", helpers(1)).expect("the turn starts and ends");
+
+            let record = chat_store::load("c1").unwrap();
+            let blocks = record.blocks.as_array().unwrap();
+            let codes: Vec<&str> = blocks.iter().filter_map(|block| block["code"].as_str()).collect();
+            assert_eq!(codes, ["ui.chat.turn_full", "ui.chat.woken"], "{blocks:?}");
         });
     }
 

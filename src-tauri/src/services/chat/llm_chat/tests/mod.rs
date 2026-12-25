@@ -27,6 +27,8 @@ enum Step {
     /// Answers, and the user types while it does. The only way to queue a
     /// note *during* a turn when the provider is synchronous.
     ReplyWhileTheUserTypes(ChatStreamResult, SteeringNote),
+    /// Answers, and the user picks another approval mode while it does.
+    ReplyWhileTheModeMoves(ChatStreamResult, Arc<Mutex<ApprovalPolicy>>, ApprovalPolicy),
     /// Streams calls as providers do — each chunk every call of the
     /// round, its arguments whole so far — then answers.
     ReplyStreamingCalls(Vec<Vec<(&'static str, &'static str, &'static str)>>, ChatStreamResult),
@@ -182,6 +184,13 @@ impl LlmProvider for Scripted {
                 }
                 Ok(result)
             }
+            Step::ReplyWhileTheModeMoves(result, live, next) => {
+                *live.lock().unwrap() = next;
+                if !result.text.is_empty() {
+                    on_event(StreamEvent::Text(&result.text));
+                }
+                Ok(result)
+            }
         }
     }
 
@@ -200,6 +209,9 @@ struct Harness {
     events: ChatEventSink,
     log: Arc<Mutex<Vec<ChatTurnEvent>>>,
     approval: ApprovalPolicy,
+    /// The composer's policy a live turn asks again at each decision; `None`
+    /// keeps `approval` as the snapshot it starts with.
+    live_approval: Option<Arc<Mutex<ApprovalPolicy>>>,
     mode: ConversationMode,
     /// A chat's role instead of the folder and the mode: `Place::Chat`.
     chat: Option<ChatRole>,
@@ -283,6 +295,7 @@ fn harness(label: &str, steps: Vec<Step>) -> Harness {
             skip_all: true,
             ..ApprovalPolicy::default()
         },
+        live_approval: None,
         mode: ConversationMode::Agent,
         chat: None,
         kube: KubeSetup::NotSet,
@@ -357,6 +370,8 @@ impl Harness {
             *self.parallel_calls.lock().unwrap() += 1;
             self.parallel.clone()
         };
+        let live = self.live_approval.clone();
+        let policy_now = move || live.as_ref().expect("a live policy").lock().unwrap().clone();
         let turn = Turn {
             events: &self.events,
             chat_id: "c1",
@@ -367,6 +382,11 @@ impl Harness {
                 None => Place::Folder { scope: &self.scope, mode: self.mode, web: self.web.as_ref(), parallel: &parallel, worktree_base: self.worktree_base.as_deref() },
             },
             approval: &self.approval,
+            approval_now: if self.live_approval.is_some() {
+                Some(&policy_now as &(dyn Fn() -> ApprovalPolicy + Sync))
+            } else {
+                None
+            },
             cancelled: &cancelled,
             sleep: &sleep,
             take_steering: &take_steering,

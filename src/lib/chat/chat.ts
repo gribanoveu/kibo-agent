@@ -343,17 +343,17 @@ export async function alwaysAllow(tool: string, chatId: string): Promise<void> {
 export type ApprovalMode = "ask" | "auto" | "full";
 
 /**
- * Ask, Auto or Full access for the turns from now on. Full access holds in
- * the chat's folder until the chat or the folder changes, and is remembered
- * nowhere; Ask and Auto are remembered for `chatId` or for the open folder —
- * whichever Settings says.
+ * Ask, Auto or Full access for the turns from now on. Full access belongs
+ * to `chatId` in the chat's folder and is remembered nowhere: another chat,
+ * a mode picked there or a closed folder takes it away. Ask and Auto are
+ * remembered for `chatId` or for the open folder — whichever Settings says.
  */
 export async function setApprovalMode(mode: ApprovalMode, chatId: string | null = null): Promise<void> {
   requireBackend();
   return invoke<void>("approval_set_mode", { mode, chatId });
 }
 
-/** Puts back what was chosen for this chat or folder, and says which mode it is. */
+/** Puts back what was chosen for this chat or folder, and says which mode it is. Asking about a chat leaves another chat's Full access where it was turned on. */
 export async function restoreApprovalMode(chatId: string | null): Promise<ApprovalMode> {
   requireBackend();
   return invoke<ApprovalMode>("approval_restore", { chatId });

@@ -520,7 +520,9 @@ pub(super) fn ask_user(
 /// allow" says (`docs/21-kubernetes-mode.md`, K-5e): there, a card skipped is
 /// the accident.
 pub(super) fn needs_approval(turn: &Turn, call: &LlmToolCall) -> (bool, Option<String>) {
-    let policy = turn.approval;
+    // Read now rather than at the turn's start: a mode picked while the turn
+    // runs is what this call's card — or its absence — follows.
+    let policy = turn.policy();
     let Ok(parsed) = parse_tool_call(call) else { return (false, None) };
 
     let production = matches!(turn.place, Place::Chat { kube: KubeSetup::Pinned(target), .. } if target.config.production);
