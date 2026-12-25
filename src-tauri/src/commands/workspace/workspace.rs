@@ -6,12 +6,12 @@ use std::sync::Arc;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime, State};
 
-use crate::domain::workspace::WorkspaceError;
+use crate::domain::workspace::workspace::WorkspaceError;
 use crate::infra::background::Processes;
 use crate::infra::terminal::Terminals;
 use crate::services::agents::mcp_servers::McpServers;
 use crate::services::index::workspace_index::WorkspaceIndex;
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 
 use crate::commands::workspace::workspace_events::index_event_sink;
 use crate::commands::agents::agent_state::AgentState;
@@ -317,7 +317,7 @@ fn snapshot(index: &WorkspaceIndex, root: &Path) -> Option<IndexSnapshot> {
 mod tests {
     use super::*;
     use std::sync::Mutex;
-    use crate::domain::mcp::{McpCallResult, McpClient, McpConfig, McpError, McpServerConfig, McpTool};
+    use crate::domain::agents::mcp::{McpCallResult, McpClient, McpConfig, McpError, McpServerConfig, McpTool};
     
     use crate::testing::temp_dir;
     
@@ -344,7 +344,7 @@ mod tests {
     /// search by meaning is off once a sync has found out.
     #[test]
     fn the_index_snapshot_speaks_for_the_open_folder() {
-        use crate::domain::embeddings::{Embedding, EmbeddingError, EmbeddingProvider};
+        use crate::domain::workspace::embeddings::{Embedding, EmbeddingError, EmbeddingProvider};
         struct NoModel;
         impl EmbeddingProvider for NoModel {
             fn embed(&self, _: &[&str]) -> Result<Vec<Embedding>, EmbeddingError> {
@@ -366,7 +366,7 @@ mod tests {
             .activate(
                 &root,
                 Arc::new(move |event| {
-                    if matches!(event, crate::domain::workspace_index::IndexEvent::SyncFinished { .. }) {
+                    if matches!(event, crate::domain::workspace::workspace_index::IndexEvent::SyncFinished { .. }) {
                         let _ = tx.lock().unwrap().send(());
                     }
                 }),
@@ -641,9 +641,9 @@ mod tests {
     }
 
     struct Flat;
-    impl crate::domain::embeddings::EmbeddingProvider for Flat {
-        fn embed(&self, texts: &[&str]) -> Result<Vec<crate::domain::embeddings::Embedding>, crate::domain::embeddings::EmbeddingError> {
-            Ok(texts.iter().map(|_| crate::domain::embeddings::Embedding(vec![1.0, 0.0])).collect())
+    impl crate::domain::workspace::embeddings::EmbeddingProvider for Flat {
+        fn embed(&self, texts: &[&str]) -> Result<Vec<crate::domain::workspace::embeddings::Embedding>, crate::domain::workspace::embeddings::EmbeddingError> {
+            Ok(texts.iter().map(|_| crate::domain::workspace::embeddings::Embedding(vec![1.0, 0.0])).collect())
         }
         fn dimensions(&self) -> usize {
             2

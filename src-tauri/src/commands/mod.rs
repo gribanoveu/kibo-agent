@@ -5,7 +5,7 @@
 //! wire, calls one service, and hands the error over as `UiError` — a code and
 //! its parameters, which the window translates (`docs/65`, LC-5).
 
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 
 pub mod chat;
 pub mod workspace;

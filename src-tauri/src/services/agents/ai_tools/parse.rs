@@ -11,10 +11,10 @@
 
 use serde::de::DeserializeOwned;
 
-use crate::domain::chat_role::ChatRole;
-use crate::domain::conversation_mode::{self, ConversationMode};
-use crate::domain::llm::LlmToolCall;
-use crate::domain::tools::{McpCallArgs, ReadFiles, ToolCall, ToolError, ToolScope, WriteBlocked, MCP_PREFIX};
+use crate::domain::chat::chat_role::ChatRole;
+use crate::domain::chat::conversation_mode::{self, ConversationMode};
+use crate::domain::llm::llm::LlmToolCall;
+use crate::domain::chat::tools::{McpCallArgs, ReadFiles, ToolCall, ToolError, ToolScope, WriteBlocked, MCP_PREFIX};
 
 use super::resolve::resolve_writable;
 
@@ -151,7 +151,7 @@ pub fn preflight_paths(scope: &ToolScope, reads: &ReadFiles, parsed: &ToolCall) 
         ToolCall::Delete(a) => &[&a.path],
         ToolCall::Move(a) => &[&a.path, &a.new_path],
         // The working directory only. What the command line then names is
-        // beyond any check here — see `domain::command_exec`.
+        // beyond any check here — see `domain::chat::command_exec`.
         ToolCall::RunCommand(request) => match &request.cwd {
             Some(cwd) if !cwd.is_empty() && cwd != "." => {
                 command_cwd = [cwd.as_str()];
@@ -230,7 +230,7 @@ fn lenient_json_object<T: DeserializeOwned>(input: &str) -> Result<T, String> {
 /// `expected a sequence` describe Rust types the model has no reason to know;
 /// the observed consequence of one was a model retrying the identical call and
 /// then dropping the parameter rather than unquoting it. Quoted scalars are
-/// handled before this point by `domain::flexible_args`, so whatever reaches
+/// handled before this point by `domain::chat::flexible_args`, so whatever reaches
 /// here is a real mistake — it should at least name the shape actually wanted.
 fn humanize_serde_error(reason: &str) -> String {
     reason
@@ -244,7 +244,7 @@ fn humanize_serde_error(reason: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::tools::{ReadFileArgs, TodoArgs, TodoUpdateStatus, ToolName};
+    use crate::domain::chat::tools::{ReadFileArgs, TodoArgs, TodoUpdateStatus, ToolName};
     use crate::testing::temp_dir;
     use std::path::PathBuf;
 

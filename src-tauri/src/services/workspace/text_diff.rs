@@ -6,7 +6,7 @@
 
 use similar::{ChangeTag, TextDiff};
 
-use crate::domain::tools::FileDiffStats;
+use crate::domain::chat::tools::FileDiffStats;
 
 /// Caps the rendered diff so neither the model's context nor a detail view has
 /// to carry an unbounded one. The counts stay exact regardless.

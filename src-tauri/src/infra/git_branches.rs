@@ -15,7 +15,7 @@ use git2::{
     WorktreeAddOptions, WorktreeLockStatus, WorktreePruneOptions,
 };
 
-use crate::domain::git_branches::{
+use crate::domain::workspace::git_branches::{
     keeps_branch, worktree_name, BranchRef, CheckoutOutcome, GitBranchError, WorktreeState,
     AGENT_WORKTREE_BRANCH_PREFIX, WORKTREE_BRANCH_PREFIX,
 };

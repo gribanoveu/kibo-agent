@@ -5,9 +5,9 @@
 //! (`docs/69-tool-call-wrapper.md`), so the `tools` array of a request never
 //! changes.
 
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::mcp::match_score;
-use crate::domain::tools::{FoundTool, ToolDeps, ToolError, ToolResult, ToolSearchArgs};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::agents::mcp::match_score;
+use crate::domain::chat::tools::{FoundTool, ToolDeps, ToolError, ToolResult, ToolSearchArgs};
 
 use super::semantic_search::shorten;
 
@@ -110,7 +110,7 @@ object. Returns at most {MAX_LIMIT}."
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::mcp::{ConnectedServer, Exposure, McpCallResult, McpClient, McpError, McpServerConfig, McpTool, McpTools};
+    use crate::domain::agents::mcp::{ConnectedServer, Exposure, McpCallResult, McpClient, McpError, McpServerConfig, McpTool, McpTools};
     use std::sync::Arc;
 
     struct Idle;

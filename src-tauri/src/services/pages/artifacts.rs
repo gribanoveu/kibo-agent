@@ -6,9 +6,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::domain::artifacts::{self, ArtifactError, ArtifactFile, ArtifactKind, Collection, FileView, AUDIO};
-use crate::domain::features::{Feature, Features};
-use crate::domain::prototype::{Manifest, PrototypeError};
+use crate::domain::pages::artifacts::{self, ArtifactError, ArtifactFile, ArtifactKind, Collection, FileView, AUDIO};
+use crate::domain::ui::features::{Feature, Features};
+use crate::domain::pages::prototype::{Manifest, PrototypeError};
 use crate::infra::prototype_protocol::Roots;
 use crate::infra::{app_dir, chat_store, meeting_store, prototype_export, prototype_store};
 use crate::services::pages::meeting_notes;
@@ -209,8 +209,8 @@ fn prototype(id: &str) -> Result<Collection, ArtifactError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::meeting::{Meeting, MeetingDocument, MeetingError, Utterance};
-    use crate::domain::prototype::Manifest;
+    use crate::domain::pages::meeting::{Meeting, MeetingDocument, MeetingError, Utterance};
+    use crate::domain::pages::prototype::Manifest;
     use crate::testing::with_app_dir;
 
     const CHAT: &str = "3c5e7a9b-1d2f-4a6c-8e0b-2d4f6a8c0e1a";
@@ -288,7 +288,7 @@ mod tests {
     fn a_prototype_without_a_manifest_is_named_as_its_chat() {
         with_app_dir("artifacts-old-prototype", || {
             let said = "Сделай лендинг кофейни";
-            chat_store::save(OLD, "/repo", &[crate::domain::llm::LlmMessage::user(said)], &serde_json::json!([{ "kind": "user", "id": "user:0", "text": said }]), &[], None, None, None).unwrap();
+            chat_store::save(OLD, "/repo", &[crate::domain::llm::llm::LlmMessage::user(said)], &serde_json::json!([{ "kind": "user", "id": "user:0", "text": said }]), &[], None, None, None).unwrap();
             let old = prototype_of(OLD);
             let orphan = prototype_of(ORPHAN);
             fs::remove_file(orphan.join("index.html")).unwrap();

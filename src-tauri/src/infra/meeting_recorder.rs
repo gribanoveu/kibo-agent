@@ -1,7 +1,7 @@
 //! Recording a call: the microphone chosen, else the default, and the default output's sound —
 //! cpal's loopback, a Core Audio process tap on macOS 14.6+ and WASAPI loopback
 //! on Windows — into one stereo WAV, L the microphone and R the call, 16 kHz
-//! (`domain::recording`, `docs/36-meeting-notes-research.md`).
+//! (`domain::pages::recording`, `docs/36-meeting-notes-research.md`).
 //!
 //! The streams live on a thread of their own, which also writes: a tenth of a
 //! second at a time, each track brought to 16 kHz and the two put side by
@@ -21,8 +21,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use crate::domain::meeting::MeetingError;
-use crate::domain::recording::{self, Levels, RecordingState, Source, CHANNELS, HEADER_BYTES, RATE};
+use crate::domain::pages::meeting::MeetingError;
+use crate::domain::pages::recording::{self, Levels, RecordingState, Source, CHANNELS, HEADER_BYTES, RATE};
 use crate::infra::microphone::{parse_chosen, Input, CHECK};
 
 /// How often what the devices gave is written, and its levels told: ten a

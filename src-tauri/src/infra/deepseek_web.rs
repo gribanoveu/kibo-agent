@@ -9,9 +9,9 @@ use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::domain::embeddings::EmbeddingProvider;
-use crate::domain::provider_balance::DEEPSEEK_API;
-use crate::domain::web_search::{PageQuery, Web, WebHit, WebPage, WebQuery, WebSearchError};
+use crate::domain::workspace::embeddings::EmbeddingProvider;
+use crate::domain::llm::provider_balance::DEEPSEEK_API;
+use crate::domain::pages::web_search::{PageQuery, Web, WebHit, WebPage, WebQuery, WebSearchError};
 use crate::infra::http_agent::{self, TlsError};
 use crate::infra::open_web::shape;
 
@@ -129,8 +129,8 @@ mod tests {
 
     struct NoModel;
     impl EmbeddingProvider for NoModel {
-        fn embed(&self, _: &[&str]) -> Result<Vec<crate::domain::embeddings::Embedding>, crate::domain::embeddings::EmbeddingError> {
-            Err(crate::domain::embeddings::EmbeddingError::Invalid("no model in this test".into()))
+        fn embed(&self, _: &[&str]) -> Result<Vec<crate::domain::workspace::embeddings::Embedding>, crate::domain::workspace::embeddings::EmbeddingError> {
+            Err(crate::domain::workspace::embeddings::EmbeddingError::Invalid("no model in this test".into()))
         }
         fn dimensions(&self) -> usize {
             2

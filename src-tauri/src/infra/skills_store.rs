@@ -11,7 +11,7 @@
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use crate::domain::skills::{ParsedSkill, SkillError, parse_skill_md};
+use crate::domain::agents::skills::{ParsedSkill, SkillError, parse_skill_md};
 use crate::infra::app_dir;
 
 const SKILL_MD: &str = "SKILL.md";

@@ -3,7 +3,7 @@
 //! strip current (`docs/62-bitbucket-prs.md`, BB-3).
 //!
 //! The server is the one the user added (`code_host_store`), found by the
-//! folder's remote (`domain::code_host::server_for`); the host is reached only
+//! folder's remote (`domain::workspace::code_host::server_for`); the host is reached only
 //! through [`CodeHost`]. What changes goes out through a
 //! [`PullRequestEventSink`] — a signal to read again, never the snapshot.
 
@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use secrecy::{ExposeSecret, SecretString};
 
-use crate::domain::code_host::{
+use crate::domain::workspace::code_host::{
     alias_to_remember, approved_by, can_approve, canonical_remote, host_of, latest_build, merge_blocked, open_comments, server_for, Call,
     CodeHost, CodeHostError, CodeHostServer, FetchedCert, PrStrip, PullRequest, PullRequestChanged, PullRequestEventSink, AgentPullRequests, RemoteRepo,
     Snapshot,
@@ -533,7 +533,7 @@ fn target(root: &Path, branch: Option<&str>) -> Result<Found, CodeHostError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::code_host::{Build, BuildState, Comment, MergeCheck, ReviewStatus, Reviewer};
+    use crate::domain::workspace::code_host::{Build, BuildState, Comment, MergeCheck, ReviewStatus, Reviewer};
     use crate::testing::{temp_dir, with_app_dir};
     use std::sync::Condvar;
     use std::time::Instant;

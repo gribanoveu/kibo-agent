@@ -10,8 +10,8 @@
 //! plan here lives with the chat, beside the checklist, rather than in a
 //! second store with a second list of steps.
 
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::tools::{ToolError, ToolResult, WritePlanArgs};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::tools::{ToolError, ToolResult, WritePlanArgs};
 
 /// A plan is something a person reads through; past this it is a spec, and
 /// every request would carry it.

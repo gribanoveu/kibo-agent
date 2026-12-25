@@ -646,7 +646,7 @@ impl DeploymentPlan {
 pub(crate) fn prepare_deployment(cluster: &PinnedCluster, call: &ToolCall) -> Result<DeploymentPlan, ToolError> {
     // Only the local editor sees the same literal values as in its YAML.
     // The chat path above always renders through the redacting `shown`.
-    let (plans, _) = planned_with(cluster, call, |_, object| crate::domain::kube_page::manifest_yaml(object))?;
+    let (plans, _) = planned_with(cluster, call, |_, object| crate::domain::pages::kube_page::manifest_yaml(object))?;
     let preview = describe(cluster, &plans, None);
     let [mut plan]: [Plan; 1] = plans.try_into().map_err(|_| invalid("Deployment", "expected a single deployment"))?;
     let metadata = &plan.object["metadata"];

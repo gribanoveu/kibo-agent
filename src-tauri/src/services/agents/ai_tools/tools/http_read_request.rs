@@ -8,9 +8,9 @@ use serde_json::json;
 
 use super::http_send::stand;
 use super::mcp::fit;
-use crate::domain::http_client::HttpError;
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::tools::{HttpReadRequestArgs, ToolDeps, ToolError, ToolResult};
+use crate::domain::pages::http_client::HttpError;
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::tools::{HttpReadRequestArgs, ToolDeps, ToolError, ToolResult};
 
 /// A request with long scripts is still one read.
 const MOST: usize = 12000;
@@ -50,9 +50,9 @@ pub fn http_read_request(args: &HttpReadRequestArgs, deps: &ToolDeps) -> Result<
 mod tests {
     use super::*;
     use crate::services::agents::ai_tools::tools::http_send::tests::{opened_as, reading};
-    use crate::domain::http_client::AgentAccess;
+    use crate::domain::pages::http_client::AgentAccess;
 
-    fn deps(http: Option<std::sync::Arc<dyn crate::domain::http_client::HttpStands>>) -> ToolDeps<'static> {
+    fn deps(http: Option<std::sync::Arc<dyn crate::domain::pages::http_client::HttpStands>>) -> ToolDeps<'static> {
         ToolDeps { http, ..ToolDeps::default() }
     }
 

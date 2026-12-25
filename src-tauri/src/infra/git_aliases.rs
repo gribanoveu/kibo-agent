@@ -10,7 +10,7 @@ use std::path::Path;
 
 use git2::{Config, Repository};
 
-use crate::domain::command_risk::GitAliases;
+use crate::domain::chat::command_risk::GitAliases;
 
 pub fn read(workspace: &Path) -> GitAliases {
     let config = match Repository::discover(workspace) {

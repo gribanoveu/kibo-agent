@@ -9,14 +9,14 @@ use std::sync::Mutex;
 
 use zeroize::Zeroizing;
 
-use crate::domain::kafka::{Connection, ConnectionView, KafkaError};
+use crate::domain::pages::kafka::{Connection, ConnectionView, KafkaError};
 use crate::infra::app_dir;
 use crate::infra::master_key;
 use crate::infra::secret_store::{self, SecretPurpose};
 use crate::sync::lock;
 
 /// The file's name under the app directory — the feature's data, which
-/// "Delete data" removes (`domain::features`).
+/// "Delete data" removes (`domain::ui::features`).
 pub const FILE: &str = "kafka_connections.enc";
 const PURPOSE: SecretPurpose = SecretPurpose::KafkaConnections;
 
@@ -30,7 +30,7 @@ fn path() -> Result<PathBuf, KafkaError> {
 
 /// No file is none saved; a file that does not open says so, rather than
 /// reading as an empty list the next save would write over. Every password in
-/// it is wiped when the list drops (`domain::kafka::Sasl`).
+/// it is wiped when the list drops (`domain::pages::kafka::Sasl`).
 fn load() -> Result<Vec<Connection>, KafkaError> {
     let path = path()?;
     let shown = path.display();
@@ -111,7 +111,7 @@ pub fn delete(id: &str) -> Result<(), KafkaError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::kafka::{Sasl, SaslMechanism};
+    use crate::domain::pages::kafka::{Sasl, SaslMechanism};
     use crate::testing::with_app_dir;
 
     fn connection(id: &str, brokers: &str) -> Connection {
@@ -149,7 +149,7 @@ mod tests {
     /// "Delete data" in the Catalog removes this file.
     #[test]
     fn the_file_is_the_features_data() {
-        use crate::domain::features::Feature;
+        use crate::domain::ui::features::Feature;
         assert_eq!(Feature::Kafka.manifest().data, Some(FILE));
     }
 

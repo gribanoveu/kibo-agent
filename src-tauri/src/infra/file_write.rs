@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Component, Path};
 
-use crate::domain::file_write::{in_endings, line_ending, FileSave, FileWriteError};
+use crate::domain::chat::file_write::{in_endings, line_ending, FileSave, FileWriteError};
 
 /// Writes `content` to `path`, relative to `root`, if the file still holds
 /// `expected` — the text it was opened with; `None` writes whatever is there,

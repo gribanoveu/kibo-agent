@@ -8,15 +8,15 @@
 //!
 //! The agent never merges or approves: those are the user's buttons.
 
-use crate::domain::code_host::RemoteRepo;
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::tools::{PullRequestCreateArgs, ToolDeps, ToolError, ToolPreview, ToolResult, ToolScope};
+use crate::domain::workspace::code_host::RemoteRepo;
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::tools::{PullRequestCreateArgs, ToolDeps, ToolError, ToolPreview, ToolResult, ToolScope};
 use crate::infra::{git_head, repository_identity};
 
 pub fn pull_request_create(scope: &ToolScope, args: &PullRequestCreateArgs, deps: &ToolDeps) -> Result<ToolResult, ToolError> {
     let prs = deps.pull_requests.as_deref().ok_or_else(|| ToolError::FeatureOff {
         tool: "pullRequestCreate".to_string(),
-        feature: crate::domain::features::Feature::PullRequests.manifest().name.to_string(),
+        feature: crate::domain::ui::features::Feature::PullRequests.manifest().name.to_string(),
     })?;
     let title = title(args)?;
     let description = args.body.as_deref().unwrap_or("");
@@ -118,7 +118,7 @@ pub(super) fn definition() -> LlmToolDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::code_host::{AgentPullRequests, CodeHostError, PrStrip, PullRequest};
+    use crate::domain::workspace::code_host::{AgentPullRequests, CodeHostError, PrStrip, PullRequest};
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
 

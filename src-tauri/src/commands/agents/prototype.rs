@@ -4,14 +4,14 @@
 use tauri::{AppHandle, Builder, Manager, Runtime};
 
 use crate::infra::{app_dir, prototype_export, prototype_protocol, prototype_store};
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 
 use crate::commands::blocking;
 
 /// Puts a Prototype chat's folder back to version `version`, as a new version
 /// (`services::pages::prototype_versions`).
 #[tauri::command]
-pub async fn prototype_restore(chat_id: String, version: u32) -> Result<crate::domain::prototype::Restored, UiError> {
+pub async fn prototype_restore(chat_id: String, version: u32) -> Result<crate::domain::pages::prototype::Restored, UiError> {
     blocking(move || crate::services::pages::prototype_versions::restore_chat(&chat_id, version)).await
 }
 
@@ -42,7 +42,7 @@ pub async fn prototype_export(
 
 /// The pictures in a Prototype chat's `assets/`, for the Preview panel's drawer.
 #[tauri::command]
-pub async fn prototype_assets(chat_id: String) -> Result<crate::domain::prototype::Assets, UiError> {
+pub async fn prototype_assets(chat_id: String) -> Result<crate::domain::pages::prototype::Assets, UiError> {
     blocking(move || crate::services::pages::prototype_assets::list(&chat_id)).await
 }
 
@@ -51,8 +51,8 @@ pub async fn prototype_assets(chat_id: String) -> Result<crate::domain::prototyp
 pub async fn prototype_asset_add(
     chat_id: String,
     name: String,
-    image: crate::domain::image::ImagePart,
-) -> Result<crate::domain::prototype::Asset, UiError> {
+    image: crate::domain::chat::image::ImagePart,
+) -> Result<crate::domain::pages::prototype::Asset, UiError> {
     blocking(move || crate::services::pages::prototype_assets::add(&chat_id, &name, &image)).await
 }
 
@@ -91,6 +91,6 @@ pub async fn prototype_canvas(
 }
 
 #[tauri::command]
-pub async fn prototype_layout_save(chat_id: String, layout: crate::domain::prototype::canvas::Layout) -> Result<(), UiError> {
+pub async fn prototype_layout_save(chat_id: String, layout: crate::domain::pages::prototype::canvas::Layout) -> Result<(), UiError> {
     blocking(move || crate::services::pages::prototype_canvas::save(&chat_id, &layout)).await
 }

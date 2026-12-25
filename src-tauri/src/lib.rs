@@ -71,9 +71,9 @@ pub fn run() {
     // to a stderr a release build does not keep, and an `internal` failure of
     // a command is shown once and forgotten.
     infra::log_store::install_panic_hook();
-    domain::ui_error::report_internal_with(infra::log_store::record_internal);
+    domain::ui::ui_error::report_internal_with(infra::log_store::record_internal);
     // `{{$randomEmail}}` and the rest of Postman's dynamic variables, by Postman's own code.
-    domain::http_client::make_dynamic_with(infra::postman_dynamic::make);
+    domain::pages::http_client::make_dynamic_with(infra::postman_dynamic::make);
     let builder = commands::agents::meeting::register(commands::agents::prototype::register(tauri::Builder::default()));
     // First, as the plugin requires: plugins start in the order they were
     // added, and a second launch must be turned away before anything else
@@ -181,14 +181,14 @@ pub fn run() {
             use tauri::Manager;
             // A chat's processes and helper runs are kept in `chats.db` as well,
             // so a chat reopened after a restart still lists them.
-            let runs: std::sync::Arc<dyn domain::runs::RunLog> = std::sync::Arc::new(infra::run_store::RunStore);
+            let runs: std::sync::Arc<dyn domain::chat::runs::RunLog> = std::sync::Arc::new(infra::run_store::RunStore);
             // The MCP servers, kept running between turns. Here because their
             // starts and ends go out through the app.
             app.manage(std::sync::Arc::new(services::agents::mcp_servers::McpServers::new(
                 std::sync::Arc::new(|config, cwd, cancelled| {
                     Ok(match config.url {
                         Some(_) => std::sync::Arc::new(infra::mcp_http::start(config, cancelled)?)
-                            as std::sync::Arc<dyn domain::mcp::McpClient>,
+                            as std::sync::Arc<dyn domain::agents::mcp::McpClient>,
                         None => std::sync::Arc::new(infra::mcp_stdio::start(config, cwd, cancelled)?),
                     })
                 }),
@@ -209,7 +209,7 @@ pub fn run() {
                 commands::pages::kube_page::kube_page_event_sink(app.handle()),
             )));
             // Every `explore` run, for the Agents tab; the record outlives the run.
-            app.manage(std::sync::Arc::new(domain::agents::Agents::with_log(
+            app.manage(std::sync::Arc::new(domain::agents::agents::Agents::with_log(
                 commands::agents::agents::agent_event_sink(app.handle()),
                 std::sync::Arc::clone(&runs),
             )));
@@ -218,7 +218,7 @@ pub fn run() {
             // the executor starts a turn through; their folders stay busy
             // meanwhile, which the state of turns is told here.
             let offers = std::sync::Arc::new(commands::agents::wake::Offers::default());
-            let port: std::sync::Arc<dyn domain::wake::WakePort> = std::sync::Arc::new(commands::agents::wake::AppWake::new(
+            let port: std::sync::Arc<dyn domain::agents::wake::WakePort> = std::sync::Arc::new(commands::agents::wake::AppWake::new(
                 app.handle().clone(),
                 app.state::<std::sync::Arc<commands::agents::agent_state::AgentState>>().inner().clone(),
                 std::sync::Arc::clone(&offers),

@@ -1,16 +1,16 @@
 //! The failures the app keeps for afterwards: the window reports its own, and
 //! the table is a file the error screen can name — `~/.kibo/logs.db`, always
-//! on (`domain::app_log`, `infra::log_store`).
+//! on (`domain::ui::app_log`, `infra::log_store`).
 //!
 //! Best effort: the window has already lost its interface when it calls this,
 //! so a row that cannot be written is the app's plumbing failing and changes
 //! nothing for the user — `UiError::internal`, not a text the screen offers.
 //! (That failure is itself reported to the same table: the sink of
-//! `domain::ui_error` is on by then.)
+//! `domain::ui::ui_error` is on by then.)
 
-use crate::domain::app_log::LogRow;
-use crate::domain::frontend_log::FrontendError;
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::app_log::LogRow;
+use crate::domain::ui::frontend_log::FrontendError;
+use crate::domain::ui::ui_error::UiError;
 use crate::infra::log_store;
 
 use crate::commands::blocking;

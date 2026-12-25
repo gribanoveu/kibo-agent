@@ -16,10 +16,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::domain::chunk_index::{ChunkId, ChunkMetadata};
-use crate::domain::code_search::{CodeMatch, CodeSearchResult, MatchSource, SearchFilter, SearchMeta};
-use crate::domain::repo_index::Language;
-use crate::domain::search_query::{
+use crate::domain::workspace::chunk_index::{ChunkId, ChunkMetadata};
+use crate::domain::workspace::code_search::{CodeMatch, CodeSearchResult, MatchSource, SearchFilter, SearchMeta};
+use crate::domain::workspace::repo_index::Language;
+use crate::domain::workspace::search_query::{
     SearchMetaInput, absent_from_workspace, extract_search_tokens, fts5_query, is_documentation,
     looks_like_identifier, path_segment_matches, query_words, weak_search_hint,
 };
@@ -492,9 +492,9 @@ fn fuse_rrf(lists: impl IntoIterator<Item = (Vec<ChunkId>, MatchSource, f32)>) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::chunk_index::ChunkBuildOptions;
-    use crate::domain::embeddings::{Embedding, EmbeddingError, EmbeddingProvider};
-    use crate::domain::workspace_index::IndexEventSink;
+    use crate::domain::workspace::chunk_index::ChunkBuildOptions;
+    use crate::domain::workspace::embeddings::{Embedding, EmbeddingError, EmbeddingProvider};
+    use crate::domain::workspace::workspace_index::IndexEventSink;
     use crate::testing::temp_dir;
     use std::fs;
     use std::path::PathBuf;
@@ -667,7 +667,7 @@ mod tests {
     /// says it was the filter, not an absence.
     #[test]
     fn a_path_filter_keeps_what_it_allows_and_says_when_nothing_passed() {
-        use crate::domain::search_query::PathFilter;
+        use crate::domain::workspace::search_query::PathFilter;
         let indexer = indexed(
             "search-paths",
             &[("a.rs", "fn a() { gizmo }\n"), ("b.java", "class B { void gizmo() {} }\n")],
@@ -936,7 +936,7 @@ mod tests {
     /// for current ones after an update, and never rebuilt.
     #[test]
     fn vectors_are_stored_under_the_model_and_the_embedded_text() {
-        use crate::domain::embeddings::LOCAL_MODEL_ID;
+        use crate::domain::workspace::embeddings::LOCAL_MODEL_ID;
         use crate::services::index::embedding_index::EMBEDDED_TEXT_VERSION;
         let indexer = indexed("search-model-id", &[("a.rs", "fn a() {}\n")], Arc::default());
         let store = indexer.store();
@@ -970,7 +970,7 @@ mod tests {
     /// the search empty-handed: filtered, each ranking brings in more.
     #[test]
     fn a_path_filter_widens_the_pool_it_filters() {
-        use crate::domain::search_query::PathFilter;
+        use crate::domain::workspace::search_query::PathFilter;
         let indexer = indexed(
             "search-paths-crowd",
             &[

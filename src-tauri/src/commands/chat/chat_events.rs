@@ -9,7 +9,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Runtime};
 
-use crate::domain::turn::{ChatEventSink, ChatTurnEvent};
+use crate::domain::chat::turn::{ChatEventSink, ChatTurnEvent};
 
 /// Everything one turn reports, on one ordered channel.
 ///
@@ -59,8 +59,8 @@ pub fn chat_event_sink<R: Runtime>(app: &AppHandle<R>, turn_id: String) -> ChatE
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::command_exec::OutputStream;
-    use crate::domain::turn::{ChatEventPayload, ToolCallEvent};
+    use crate::domain::chat::command_exec::OutputStream;
+    use crate::domain::chat::turn::{ChatEventPayload, ToolCallEvent};
     use tauri::Listener;
 
     fn on_the_wire(event: ChatTurnEvent) -> serde_json::Value {
@@ -202,13 +202,13 @@ mod tests {
                 serde_json::json!("c1"),
             ),
             (
-                ChatEventPayload::ApprovalMode { mode: crate::domain::tools::ApprovalMode::Full },
+                ChatEventPayload::ApprovalMode { mode: crate::domain::chat::tools::ApprovalMode::Full },
                 "approvalMode",
                 serde_json::Value::Null,
             ),
         ];
         // The mode crosses the wire as the word the chip shows.
-        let mode = on_the_wire(event(1, ChatEventPayload::ApprovalMode { mode: crate::domain::tools::ApprovalMode::Full }));
+        let mode = on_the_wire(event(1, ChatEventPayload::ApprovalMode { mode: crate::domain::chat::tools::ApprovalMode::Full }));
         assert_eq!(mode["payload"]["mode"], "full");
 
         for (payload, expected_type, expected_id) in cases {

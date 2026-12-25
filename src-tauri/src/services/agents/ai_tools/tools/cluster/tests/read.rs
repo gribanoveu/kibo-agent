@@ -65,7 +65,7 @@ fn a_rollout_that_is_not_done_says_how_it_stands_and_is_diagnosed() {
 pub(super) fn probing(programs: &[(&str, i32, &str)]) -> Fake {
     let pod = |name: &str, phase: &str| json!({"metadata": {"name": name, "namespace": "orders", "labels": {"app": "api"}}, "status": {"phase": phase}});
     let kinds = [("apps", "Deployment", "deployments"), ("", "Pod", "pods"), ("", "ConfigMap", "configmaps"), ("networking.k8s.io", "NetworkPolicy", "networkpolicies")];
-    let programs = programs.iter().map(|(program, code, stderr)| (program.to_string(), crate::domain::kube::ExecOutput { code: *code, stderr: stderr.to_string(), ..Default::default() }));
+    let programs = programs.iter().map(|(program, code, stderr)| (program.to_string(), crate::domain::pages::kube::ExecOutput { code: *code, stderr: stderr.to_string(), ..Default::default() }));
     let fake = Fake::with(&kinds)
         .object("deployments", rolling(3, 3))
         .object("pods", pod("api-new", "Pending"))

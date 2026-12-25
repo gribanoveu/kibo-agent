@@ -11,9 +11,9 @@
 
 use serde_json::json;
 
-use crate::domain::kafka::{ConnectionView, KafkaError, ProduceSpec};
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::tools::{KafkaProduceArgs, ToolDeps, ToolError, ToolResult};
+use crate::domain::pages::kafka::{ConnectionView, KafkaError, ProduceSpec};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::tools::{KafkaProduceArgs, ToolDeps, ToolError, ToolResult};
 
 use super::kafka::{missing, pick_connection};
 
@@ -83,8 +83,8 @@ pub(super) fn definition() -> LlmToolDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::kafka::{KafkaServers, MessagePage, Produced, ReadSpec, ScanPage, ScanSpec, TopicDetail, TopicList};
-    use crate::domain::tools::ToolName;
+    use crate::domain::pages::kafka::{KafkaServers, MessagePage, Produced, ReadSpec, ScanPage, ScanSpec, TopicDetail, TopicList};
+    use crate::domain::chat::tools::ToolName;
     use std::sync::{Arc, Mutex};
 
     /// A broker the tool is tested against: what was sent, and what it answers.
@@ -248,14 +248,14 @@ mod tests {
         assert!(ToolName::KafkaProduce.is_mutating());
         assert!(!ToolName::KafkaProduce.runs_alongside());
         assert!(!ToolName::KafkaProduce.rewind_sees(), "a cluster is beyond the folder's rewind");
-        use crate::domain::conversation_mode::{offers, ConversationMode};
+        use crate::domain::chat::conversation_mode::{offers, ConversationMode};
         assert!(offers(ConversationMode::Agent, ToolName::KafkaProduce));
         // The plan's "not in Plan and not in Ask": today those turns are the
         // Analyst mode, Review and the explore helper — none writes.
         for quiet in [ConversationMode::Analyst, ConversationMode::Review, ConversationMode::Explore] {
             assert!(!offers(quiet, ToolName::KafkaProduce), "{quiet:?} changes nothing");
         }
-        use crate::domain::chat_role::ChatRole;
+        use crate::domain::chat::chat_role::ChatRole;
         assert!(ChatRole::Assistant.tools().contains(&ToolName::KafkaProduce), "the assistant sends one record");
         for role in ChatRole::ALL.iter().filter(|role| **role != ChatRole::Assistant) {
             assert!(!role.tools().contains(&ToolName::KafkaProduce), "{}: nothing writes there", role.name());

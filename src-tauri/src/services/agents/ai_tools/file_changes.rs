@@ -1,16 +1,16 @@
-//! What a writing call did to each file it touched, as `domain::rewind` reads
+//! What a writing call did to each file it touched, as `domain::chat::rewind` reads
 //! it: the file before the call and after, its content kept in
 //! `infra::file_history`.
 //!
 //! The files are known from the call's own arguments — a path, or every file
 //! under a directory being moved or deleted. A command is not here: see the
-//! module doc of `domain::rewind`.
+//! module doc of `domain::chat::rewind`.
 
 use std::fs;
 use std::path::PathBuf;
 
-use crate::domain::rewind::{FileChange, FileState};
-use crate::domain::tools::{ToolCall, ToolScope};
+use crate::domain::chat::rewind::{FileChange, FileState};
+use crate::domain::chat::tools::{ToolCall, ToolScope};
 use crate::infra::file_history;
 
 use super::resolve::{relative_to_root, resolve_existing, resolve_writable};
@@ -107,7 +107,7 @@ fn states(files: &[(String, PathBuf)]) -> Vec<FileState> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::tools::{DeleteArgs, MoveArgs, WriteFileArgs};
+    use crate::domain::chat::tools::{DeleteArgs, MoveArgs, WriteFileArgs};
     use crate::testing::{temp_dir, with_app_dir};
 
     fn stored(content: &[u8]) -> FileState {

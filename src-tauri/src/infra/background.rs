@@ -1,4 +1,4 @@
-//! The background processes themselves — see `domain::background`.
+//! The background processes themselves — see `domain::pages::background`.
 //!
 //! Each runs in a process group of its own, like a `runCommand` command, so
 //! stopping it stops what it started too: `npm run dev` is a tree. Its two
@@ -21,12 +21,12 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::domain::background::{
+use crate::domain::pages::background::{
     BackgroundError, BackgroundProcesses, Ended, Feed, OutputBuffer, ProcessChanged, ProcessEnded, ProcessEvent, ProcessEventSink, ProcessInfo, ProcessRead,
     ProcessOutput, ProcessState, ProcessView, MAX_FINISHED, MAX_RUNNING, TAIL_BYTES,
 };
-use crate::domain::runs::{self, NoLog, RunKind, RunLog};
-use crate::domain::command_exec::{truncate_output, Shell, MAX_OUTPUT_CHARS};
+use crate::domain::chat::runs::{self, NoLog, RunKind, RunLog};
+use crate::domain::chat::command_exec::{truncate_output, Shell, MAX_OUTPUT_CHARS};
 use crate::sync::lock;
 
 use super::command_output_store::{self, Stream};
@@ -671,7 +671,7 @@ mod tests {
     /// back after a restart, and numbered on.
     #[test]
     fn a_chats_processes_are_saved_and_listed_back_after_a_restart() {
-        use crate::domain::runs::{MemoryLog, RunLog};
+        use crate::domain::chat::runs::{MemoryLog, RunLog};
         let log = Arc::new(MemoryLog::default());
         let dir = temp_dir("bg-log");
         let states = |chat| log.processes(chat).iter().map(|p| (p.info.id, p.info.state)).collect::<Vec<_>>();

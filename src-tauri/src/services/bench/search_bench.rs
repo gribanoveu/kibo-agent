@@ -28,10 +28,10 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
-use crate::domain::chunk_index::ChunkBuildOptions;
-use crate::domain::code_search::{CodeMatch, SearchFilter};
-use crate::domain::embeddings::{Embedding, EmbeddingError, EmbeddingProvider};
-use crate::domain::workspace_index::IndexEventSink;
+use crate::domain::workspace::chunk_index::ChunkBuildOptions;
+use crate::domain::workspace::code_search::{CodeMatch, SearchFilter};
+use crate::domain::workspace::embeddings::{Embedding, EmbeddingError, EmbeddingProvider};
+use crate::domain::workspace::workspace_index::IndexEventSink;
 use crate::infra::local_embeddings::{DEFAULT_IDLE_UNLOAD, DIMENSIONS, LocalEmbeddings, bundled_model_dir};
 use crate::services::index::code_search;
 use crate::services::index::index_sync::RepoIndexer;

@@ -33,7 +33,7 @@ use pulldown_cmark::{Event, Options, Parser as MarkdownParser, Tag, TagEnd};
 use tree_sitter::{Node, Parser};
 use tree_sitter_language::LanguageFn;
 
-use crate::domain::repo_index::{Language, LanguageIndexer, Symbol};
+use crate::domain::workspace::repo_index::{Language, LanguageIndexer, Symbol};
 
 /// The indexer for `language` — the only place that mapping is written.
 ///

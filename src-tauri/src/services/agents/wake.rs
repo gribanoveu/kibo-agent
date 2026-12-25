@@ -1,14 +1,14 @@
 //! Waking an agent: what each chat is waiting to be told, and the thread
-//! that tells it. The rules are `domain::wake`'s; this only carries them out.
+//! that tells it. The rules are `domain::agents::wake`'s; this only carries them out.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use crate::domain::background::ProcessEnded;
-use crate::domain::kafka::WaitEnded;
-use crate::domain::wake::{self, Finished, Moved, Notice, WakeError, WakePort, Woken, MAX_WOKEN_TURNS, OFFER_TIMEOUT};
+use crate::domain::pages::background::ProcessEnded;
+use crate::domain::pages::kafka::WaitEnded;
+use crate::domain::agents::wake::{self, Finished, Moved, Notice, WakeError, WakePort, Woken, MAX_WOKEN_TURNS, OFFER_TIMEOUT};
 
 /// How often a chat that is busy or unsettled is looked at again. A chat's
 /// freedom is only observable by asking — nothing signals it.
@@ -362,8 +362,8 @@ fn deliver(shared: &Arc<Shared>, chat: &str, tick: Duration, settle: Duration, o
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::background::{Ended, ProcessInfo, ProcessState};
-    use crate::domain::wake::{Moved, Outcome, Subject};
+    use crate::domain::pages::background::{Ended, ProcessInfo, ProcessState};
+    use crate::domain::agents::wake::{Moved, Outcome, Subject};
     use std::sync::atomic::AtomicUsize;
 
     /// A port whose answers the test sets.
@@ -786,7 +786,7 @@ mod tests {
         assert_eq!(fake.noticed.lock().unwrap().last(), Some(&Notice { subject: Subject::Processes, count: 1, processes: vec![ended_info(3)], waits: Vec::new() }));
     }
 
-    fn wait_ended(outcome: crate::domain::kafka::WaitOutcome) -> WaitEnded {
+    fn wait_ended(outcome: crate::domain::pages::kafka::WaitOutcome) -> WaitEnded {
         WaitEnded { chat: "c1".into(), id: "w-1".into(), topic: "orders".into(), key: Some("user-1".into()), seconds: 30, starting: vec![(0, 10)], outcome }
     }
 
@@ -794,7 +794,7 @@ mod tests {
     fn a_wait_that_ends_starts_one_turn_with_where_to_read_and_once() {
         let fake = Arc::new(Fake::default());
         let wake = executor(&fake);
-        wake.wait(wait_ended(crate::domain::kafka::WaitOutcome::Arrived { partition: 3, offset: 812, key: Some("user-1".into()) }));
+        wake.wait(wait_ended(crate::domain::pages::kafka::WaitOutcome::Arrived { partition: 3, offset: 812, key: Some("user-1".into()) }));
         assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
         pause();
         assert_eq!(started(&fake).len(), 1, "once: {:?}", started(&fake));
@@ -809,7 +809,7 @@ mod tests {
     fn a_wait_timeout_is_a_note_and_not_an_error() {
         let fake = Arc::new(Fake::default());
         let wake = executor(&fake);
-        wake.wait(wait_ended(crate::domain::kafka::WaitOutcome::TimedOut));
+        wake.wait(wait_ended(crate::domain::pages::kafka::WaitOutcome::TimedOut));
         assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
         let (_, note) = started(&fake).remove(0);
         assert!(note.contains("nothing arrived in 30 s") && note.contains("not an error"), "{note}");
@@ -822,7 +822,7 @@ mod tests {
         let fake = Arc::new(Fake::default());
         fake.busy.store(true, Ordering::SeqCst);
         let wake = executor(&fake);
-        wake.wait(wait_ended(crate::domain::kafka::WaitOutcome::TimedOut));
+        wake.wait(wait_ended(crate::domain::pages::kafka::WaitOutcome::TimedOut));
         pause();
         wake.forget_wait("c1", "w-1");
         fake.busy.store(false, Ordering::SeqCst);
@@ -830,7 +830,7 @@ mod tests {
         assert!(started(&fake).is_empty() && fake.offered.lock().unwrap().is_empty(), "the model read it in its own turn");
 
         // A second wait ends untold: the chat is woken as before.
-        let mut next = wait_ended(crate::domain::kafka::WaitOutcome::TimedOut);
+        let mut next = wait_ended(crate::domain::pages::kafka::WaitOutcome::TimedOut);
         next.id = "w-2".into();
         wake.wait(next);
         assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
@@ -843,12 +843,12 @@ mod tests {
         let fake = Arc::new(Fake::default());
         let wake = executor(&fake);
         wake.forget_wait("c1", "w-1");
-        wake.wait(wait_ended(crate::domain::kafka::WaitOutcome::TimedOut));
+        wake.wait(wait_ended(crate::domain::pages::kafka::WaitOutcome::TimedOut));
         pause();
         assert!(started(&fake).is_empty() && fake.offered.lock().unwrap().is_empty(), "the model read it before it was told");
 
         // Another wait, another id: the mark is that one's own.
-        let mut next = wait_ended(crate::domain::kafka::WaitOutcome::TimedOut);
+        let mut next = wait_ended(crate::domain::pages::kafka::WaitOutcome::TimedOut);
         next.id = "w-2".into();
         wake.wait(next);
         assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));
@@ -860,7 +860,7 @@ mod tests {
         fake.busy.store(true, Ordering::SeqCst);
         let wake = executor(&fake);
         wake.process(process(Ended::Exited(Some(0))));
-        wake.wait(wait_ended(crate::domain::kafka::WaitOutcome::TimedOut));
+        wake.wait(wait_ended(crate::domain::pages::kafka::WaitOutcome::TimedOut));
         pause();
         fake.busy.store(false, Ordering::SeqCst);
         assert!(until(|| started(&fake).len() == 1), "{:?}", started(&fake));

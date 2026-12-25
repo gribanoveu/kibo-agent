@@ -1,6 +1,6 @@
 //! A recording into utterances: symphonia reads the sound, GigaAM v4 CTC (through
 //! sherpa-onnx) recognizes it, campplus embeds the voice, and
-//! `domain::meeting` does the rest. Runs only inside the recognition process
+//! `domain::pages::meeting` does the rest. Runs only inside the recognition process
 //! (`meeting_sidecar`) — a native crash here must not take the window with it.
 
 use std::fs::File;
@@ -22,9 +22,9 @@ use symphonia::core::formats::{FormatOptions, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 
-use crate::domain::dictation::{DictationError, PhraseDetector, PhraseRecognizer};
-use crate::domain::meeting::{self, MeetingError, Recognized, Segment, Sound, Stage, Word};
-use crate::domain::recording;
+use crate::domain::chat::dictation::{DictationError, PhraseDetector, PhraseRecognizer};
+use crate::domain::pages::meeting::{self, MeetingError, Recognized, Segment, Sound, Stage, Word};
+use crate::domain::pages::recording;
 use crate::infra::app_dir;
 
 const SAMPLE_RATE: u32 = recording::RATE;
@@ -526,7 +526,7 @@ fn voices_told_apart(labels: Option<Vec<usize>>) -> Option<Vec<usize>> {
 }
 
 /// The segmentation model, when the bundle carries it: a build without it
-/// groups the voices by their embeddings, which `domain::meeting` does. Its
+/// groups the voices by their embeddings, which `domain::pages::meeting` does. Its
 /// absence is answered here, before sherpa is asked to load a file that is
 /// not there.
 fn diarization_model(models: &Path) -> Option<PathBuf> {

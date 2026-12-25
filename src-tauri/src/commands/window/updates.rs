@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use tauri::{AppHandle, Emitter, State};
 
-use crate::domain::ui_error::UiError;
-use crate::domain::updates::{UpdateEventSink, UpdateState};
+use crate::domain::ui::ui_error::UiError;
+use crate::domain::ui::updates::{UpdateEventSink, UpdateState};
 use crate::services::pages::app_update::AppUpdate;
 
 use crate::commands::blocking;

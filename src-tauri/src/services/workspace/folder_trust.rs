@@ -1,5 +1,5 @@
 //! Whether the open folder's own skills and `/` commands are read: only once
-//! the user trusts it (`domain::settings::FolderTrust`). The folder asked about
+//! the user trusts it (`domain::ui::settings::FolderTrust`). The folder asked about
 //! is the repository's root — what those skills must stay inside — or the open
 //! folder outside git.
 //!
@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::domain::settings::SettingsError;
+use crate::domain::ui::settings::SettingsError;
 use crate::infra::{settings_store, skills_store, slash_commands_store};
 
 #[derive(Debug, PartialEq, Serialize)]

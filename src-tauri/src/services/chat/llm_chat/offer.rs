@@ -3,8 +3,8 @@
 use super::*;
 
 #[cfg(test)]
-use crate::domain::conversation_mode::BENCH_TOOLS;
-use crate::domain::conversation_mode::ToolProfile;
+use crate::domain::chat::conversation_mode::BENCH_TOOLS;
+use crate::domain::chat::conversation_mode::ToolProfile;
 
 /// Agent always keeps the waiting set behind search, with direct MCP
 /// tools up front. Other modes use the adaptive policy described below.
@@ -22,7 +22,7 @@ use crate::domain::conversation_mode::ToolProfile;
 /// more than they save — and otherwise neither is declared: `toolSearch`
 /// finds them, the schema comes back in its result, and `callTool` calls them
 /// (decisions 2 and 9). A server of more than
-/// [`crate::domain::mcp::MAX_TOOLS_PER_SERVER`] tools waits for the search
+/// [`crate::domain::agents::mcp::MAX_TOOLS_PER_SERVER`] tools waits for the search
 /// either way, beside a set the rest of which may be declared (`docs/72-tool-count-cap.md`).
 /// `history` is the conversation: one that has searched
 /// stays in search mode, so the set never flips back under a cached prefix.
@@ -74,7 +74,7 @@ pub(crate) fn tool_definitions_for(
 /// Whether `name` is one of the two wrappers a request declares beside the
 /// waiting set it leaves behind the search (`docs/69-tool-call-wrapper.md`).
 pub(crate) fn is_wrapper(name: &str) -> bool {
-    name == crate::domain::mcp::TOOL_SEARCH || name == crate::domain::call_tool::CALL_TOOL
+    name == crate::domain::agents::mcp::TOOL_SEARCH || name == crate::domain::chat::call_tool::CALL_TOOL
 }
 
 /// Whether the transcript shows a search: a wrapper call that ran, or a
@@ -166,7 +166,7 @@ fn declared_otherwise(mode: ConversationMode, mcp: &McpTools, web: bool, feature
 /// none of a server's tools is left for `toolSearch` to find — except a big
 /// server's, which wait anyway (`docs/72-tool-count-cap.md`) — and the prompt
 /// must not say otherwise (`docs/69-tool-call-wrapper.md`, CW-5 review).
-pub(super) fn notes(turn: &Turn, history: &[LlmMessage]) -> Vec<crate::domain::mcp::ServerNote> {
+pub(super) fn notes(turn: &Turn, history: &[LlmMessage]) -> Vec<crate::domain::agents::mcp::ServerNote> {
     // The servers the chat's prompt names are the ones its first turn had
     // (`docs/89-mcp-section-frozen.md`): connecting one mid-chat must not
     // rewrite the prefix the provider has cached. What it says about reaching
@@ -177,14 +177,14 @@ pub(super) fn notes(turn: &Turn, history: &[LlmMessage]) -> Vec<crate::domain::m
     };
     // The names and the instructions are the chat's; how its tools are
     // reached is the live pool's word, as the tools array is.
-    let listed = crate::domain::mcp::with_live_counts(named, turn.mcp.notes());
+    let listed = crate::domain::agents::mcp::with_live_counts(named, turn.mcp.notes());
     rendered(&listed, up_front_for(turn, history))
 }
 
 /// The same section over the servers as they are now — what the note about a
 /// changed set says. Rendered for this round's mode as the prompt's own is,
 /// so a flip of the mode moves both alike and is not news.
-pub(super) fn live_notes(turn: &Turn, history: &[LlmMessage]) -> Vec<crate::domain::mcp::ServerNote> {
+pub(super) fn live_notes(turn: &Turn, history: &[LlmMessage]) -> Vec<crate::domain::agents::mcp::ServerNote> {
     rendered(turn.mcp.notes(), up_front_for(turn, history))
 }
 
@@ -200,11 +200,11 @@ fn up_front_for(turn: &Turn, history: &[LlmMessage]) -> bool {
 /// `listed` as this round's mode says it: declared up front, only a big
 /// server's tools are left for the search. The one place the rule is written
 /// — the meter's frame says it the same way (`context_compaction::request_parts`).
-pub(crate) fn rendered(listed: &[crate::domain::mcp::ServerNote], up_front: bool) -> Vec<crate::domain::mcp::ServerNote> {
+pub(crate) fn rendered(listed: &[crate::domain::agents::mcp::ServerNote], up_front: bool) -> Vec<crate::domain::agents::mcp::ServerNote> {
     if !up_front {
         return listed.to_vec();
     }
-    listed.iter().map(|note| crate::domain::mcp::ServerNote { deferred: note.search_only, ..note.clone() }).collect()
+    listed.iter().map(|note| crate::domain::agents::mcp::ServerNote { deferred: note.search_only, ..note.clone() }).collect()
 }
 
 /// Whether `mode` offers `tool` with the web and the features as they are.
@@ -334,7 +334,7 @@ fn hybrid_keeps_explore_and_rewindable_tools_direct() {
 }
 
 pub(super) fn wrong_file_interface(turn: &Turn, call: &LlmToolCall, target: &LlmToolCall) -> bool {
-    use crate::domain::file_change;
+    use crate::domain::chat::file_change;
     let focused = matches!(turn.place, Place::Folder { mode: ConversationMode::Agent, .. })
         && ToolProfile::current().combines_files();
     if file_change::is_name(&call.name) {
@@ -348,7 +348,7 @@ pub(crate) fn focused(defs: &mut Vec<LlmToolDefinition>, mode: ConversationMode,
     if mode != ConversationMode::Agent || !ToolProfile::current().combines_files() {
         return;
     }
-    crate::domain::file_change::combine(defs);
+    crate::domain::chat::file_change::combine(defs);
     #[cfg(test)]
     if BENCH_TOOLS.get() == ToolProfile::Combined {
         // Keep the hybrid wording except for references to the replaced tools.
@@ -384,7 +384,7 @@ pub(crate) fn focused(defs: &mut Vec<LlmToolDefinition>, mode: ConversationMode,
             "semanticSearch" => "Find code by behavior when names are unclear. Returns ranked snippets and ranges for targeted reads, keeping unrelated files out of context. Describe behavior in the code's language and put known identifiers in fts.",
             "skill" => "Load a matching listed skill before starting its task. Follow its instructions and load referenced files as needed.",
             "remember" => {
-                d.description = format!("Save one durable project fact or user preference for later chats, especially when asked. Max {} characters. Skip secrets, task progress and facts evident in code. Respect refusals.", crate::domain::project_rules::MAX_FACT_CHARS);
+                d.description = format!("Save one durable project fact or user preference for later chats, especially when asked. Max {} characters. Skip secrets, task progress and facts evident in code. Respect refusals.", crate::domain::agents::project_rules::MAX_FACT_CHARS);
                 continue;
             }
             "offer" => r#"Show a next-step button after your answer. Call before the final reply. Nothing runs until clicked. Give a brief reason in the user's language. After a requested plan use {"kind":"plan","reason":"Implement the proposed changes"}. For a Git diff use review after substantial edits or commit after checks if the user wants help committing. For another concrete step use message with the exact request in text (up to 300 characters). Only message takes text. For worktrees use worktree before moving, syncBase if behind, pullRequest after committing, cleanup only when safely finished."#,
@@ -404,7 +404,7 @@ fn focused_direct_tools_and_conditional_skills() {
     for name in ["fileEdit","grep","readFile","listFiles","runCommand","semanticSearch","explore","remember","offer","todo","webSearch","skill","toolSearch","callTool"] {
         assert!(names.contains(&name), "{name} missing from {names:?}");
     }
-    assert!(!names.iter().any(|name| crate::domain::file_change::replaces(name)));
+    assert!(!names.iter().any(|name| crate::domain::chat::file_change::replaces(name)));
     let change = defs.iter().find(|d| d.name == "fileEdit").unwrap();
     for field in ["path","edits","content","newPath","recursive"] {
         assert!(change.parameters["properties"][field].is_object(), "{field}");
@@ -455,7 +455,7 @@ fn combined_only_changes_file_tools_and_their_references() {
     assert_eq!(combined.len() + 3, hybrid.len());
     assert!(combined.iter().any(|d| d.name == "fileEdit"));
     for def in &hybrid {
-        if crate::domain::file_change::replaces(&def.name) {
+        if crate::domain::chat::file_change::replaces(&def.name) {
             assert!(!combined.iter().any(|d| d.name == def.name));
         } else if matches!(def.name.as_str(), "runCommand" | "readFile") {
             let new = combined.iter().find(|d| d.name == def.name).unwrap();

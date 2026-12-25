@@ -6,12 +6,12 @@ use std::sync::Arc;
 
 use tauri::{AppHandle, Builder, Emitter, Manager, Runtime, State};
 
-use crate::domain::meeting::{JobState, Meeting, MeetingEvent, MeetingEventSink, MeetingInfo};
-use crate::domain::recording::{Access, Microphone, RecordingAccess, RecordingInfo, RecordingState, Source};
-use crate::domain::voices::VoiceInfo;
+use crate::domain::pages::meeting::{JobState, Meeting, MeetingEvent, MeetingEventSink, MeetingInfo};
+use crate::domain::pages::recording::{Access, Microphone, RecordingAccess, RecordingInfo, RecordingState, Source};
+use crate::domain::chat::voices::VoiceInfo;
 use crate::infra::{meeting_audio, meeting_store, microphone, recording_access, settings_store, speech};
 use crate::services::pages::meeting_notes::{self, MeetingNotes};
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 
 use crate::commands::blocking;
 
@@ -162,7 +162,7 @@ pub async fn meeting_recording_access_request(source: Source) -> Result<Access, 
 /// System Settings opened where `source` is turned on — for one refused, which no prompt asks again.
 #[tauri::command]
 pub fn meeting_recording_access_settings(source: Source) -> Result<(), UiError> {
-    let url = recording_access::settings_url(source).ok_or(crate::domain::meeting::MeetingError::NoSystemSetting)?;
+    let url = recording_access::settings_url(source).ok_or(crate::domain::pages::meeting::MeetingError::NoSystemSetting)?;
     tauri_plugin_opener::open_url(url, None::<&str>).map_err(UiError::raw)
 }
 

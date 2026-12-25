@@ -10,12 +10,12 @@ use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::domain::code_host::FetchedCert;
-use crate::domain::http_auth::{refusal, OAuth2, Token};
-use crate::domain::http_draft::{AgentDraft, DraftShown, ScriptDraft};
-use crate::domain::http_client::{agent_hidden, credential_literals, hiding, AgentReply, AgentSave, AgentSaved, AgentSend, AgentSent, Environment, HistoryEntry, HttpChanged, HttpError, HttpEventSink, HttpStands, OpenStand, Outcome, Outgoing, Prepared, Reach, ResponseView, SavedResponse, Scope, StandView, Variable};
-use crate::domain::http_scripts::{changes, overlaid, request_after, request_for_script, request_sent, response_for, ScriptReport, ScriptVars};
-use crate::domain::postman::{environment_to_postman, read_import, script_hash, Auth, Collection, HeaderSet, Imported};
+use crate::domain::workspace::code_host::FetchedCert;
+use crate::domain::pages::http_auth::{refusal, OAuth2, Token};
+use crate::domain::pages::http_draft::{AgentDraft, DraftShown, ScriptDraft};
+use crate::domain::pages::http_client::{agent_hidden, credential_literals, hiding, AgentReply, AgentSave, AgentSaved, AgentSend, AgentSent, Environment, HistoryEntry, HttpChanged, HttpError, HttpEventSink, HttpStands, OpenStand, Outcome, Outgoing, Prepared, Reach, ResponseView, SavedResponse, Scope, StandView, Variable};
+use crate::domain::pages::http_scripts::{changes, overlaid, request_after, request_for_script, request_sent, response_for, ScriptReport, ScriptVars};
+use crate::domain::pages::postman::{environment_to_postman, read_import, script_hash, Auth, Collection, HeaderSet, Imported};
 use crate::infra::http_client::NoCookies;
 use crate::infra::http_cookies::StoredJar;
 use crate::infra::postman_sandbox::{Ran, Sandbox, LIMITS};
@@ -408,7 +408,7 @@ impl<'a> Scripts<'a> {
 /// A script's `pm.sendRequest` filled in as the page sends one, and its address as written.
 pub(crate) fn one_request(request: &Value, scope: &Scope) -> (String, Result<Prepared, HttpError>) {
     let request = request_after(&Value::Null, request);
-    let written = crate::domain::postman::raw_url(request.get("url"));
+    let written = crate::domain::pages::postman::raw_url(request.get("url"));
     let mut one = Collection::new("sub-request", "sub-request");
     let prepared = one.add(None, serde_json::json!({"id": "sub-request", "name": "sub-request", "request": request})).and_then(|_| one.prepare("sub-request", scope));
     (written, prepared)
@@ -941,8 +941,8 @@ pub fn environment_secret(id: &str, key: &str) -> Result<String, HttpError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::http_client::{AgentAccess, AgentEdits, CookieJar as _, Environment, Outcome, Variable};
-    use crate::domain::postman::Collection;
+    use crate::domain::pages::http_client::{AgentAccess, AgentEdits, CookieJar as _, Environment, Outcome, Variable};
+    use crate::domain::pages::postman::Collection;
     use crate::infra::http_client::tests::{closed_port, reply, serve, Seen};
     use crate::infra::http_cookies;
     use crate::testing::with_app_dir;
@@ -1409,7 +1409,7 @@ mod tests {
     }
 
     fn http_cookies_seed(port: u16) {
-        use crate::domain::http_client::CookieJar;
+        use crate::domain::pages::http_client::CookieJar;
         StoredJar.take(&format!("http://127.0.0.1:{port}/"), &["session=1; Path=/".to_string()]);
     }
 
@@ -1857,7 +1857,7 @@ mod tests {
     #[test]
     fn postmans_random_values_are_made_as_the_request_goes() {
         with_app_dir("http-send-faker", || {
-            crate::domain::http_client::make_dynamic_with(crate::infra::postman_dynamic::make);
+            crate::domain::pages::http_client::make_dynamic_with(crate::infra::postman_dynamic::make);
             let (port, seen) = serve_once("HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
             let collection = shop();
             let env = stage(format!("http://127.0.0.1:{port}"));
@@ -2663,7 +2663,7 @@ mod tests {
         with_app_dir("http-stands-send", || {
             let (port, seen) = serve_once("HTTP/1.1 200 OK\r\nset-cookie: sid=1\r\nx-echo: s3cr3t-t0k\r\ncontent-length: 21\r\nconnection: close\r\n\r\n{\"you\":\"s3cr3t-t0k\"}\r\n");
             let shop = agent_stage(format!("http://127.0.0.1:{port}/v1"), AgentAccess::ReadOnly);
-            crate::infra::chat_store::save_plain("c1", crate::domain::chat_role::ChatRole::Api, None, &[crate::domain::llm::LlmMessage::user("check the stand")], &json!([])).unwrap();
+            crate::infra::chat_store::save_plain("c1", crate::domain::chat::chat_role::ChatRole::Api, None, &[crate::domain::llm::llm::LlmMessage::user("check the stand")], &json!([])).unwrap();
             let (stands, told) = stands("c1");
             let edits = AgentEdits { path: Some("/orders/{{n}}".into()), query: Some("expand=items".into()), headers: vec![("X-Case".into(), Some("{{n}}".into()))], ..AgentEdits::default() };
             let sent = stands.send("stage", &AgentSend { variables: vec![("n".into(), "2".into())], ..agent_with("list", edits) }).unwrap();
@@ -2841,7 +2841,7 @@ mod tests {
                 "item": [{"id": "list", "name": "List", "request": {"method": "GET", "url": "{{baseUrl}}/orders?appid=w1tt3n-k3y"}}]
             });
             let id = http_collections::add(&Collection::parse(&root.to_string()).unwrap()).unwrap();
-            crate::infra::chat_store::save_plain("c1", crate::domain::chat_role::ChatRole::Api, None, &[crate::domain::llm::LlmMessage::user("check")], &json!([])).unwrap();
+            crate::infra::chat_store::save_plain("c1", crate::domain::chat::chat_role::ChatRole::Api, None, &[crate::domain::llm::llm::LlmMessage::user("check")], &json!([])).unwrap();
             let (stands, _) = stands("c1");
             // Nothing marks it yet: the model reads it.
             assert!(body_of(&stands.send("stage", &agent("list")).unwrap()).contains("w1tt3n-k3y"));
@@ -2958,7 +2958,7 @@ mod tests {
             let (port, _seen) = serve_once("HTTP/1.1 200 OK\r\ncontent-length: 31\r\nconnection: close\r\n\r\n{\"id\":7,\"token\":\"s3cr3t-t0k\"}\r\n");
             let shop = agent_stage(format!("http://127.0.0.1:{port}/v1"), AgentAccess::ReadOnly);
             // Its title is not its id: the send is found by the id.
-            crate::infra::chat_store::save_plain("c1", crate::domain::chat_role::ChatRole::Api, None, &[crate::domain::llm::LlmMessage::user("check the stand")], &json!([])).unwrap();
+            crate::infra::chat_store::save_plain("c1", crate::domain::chat::chat_role::ChatRole::Api, None, &[crate::domain::llm::llm::LlmMessage::user("check the stand")], &json!([])).unwrap();
             let (stands, _) = stands("c1");
             let sent = stands.send("stage", &agent("list")).unwrap();
             let (elsewhere, reached) = serve_once("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n");
@@ -2982,9 +2982,9 @@ mod tests {
             assert!(report.masked.contains(&"the request's header Authorization".to_string()), "{:?}", report.masked);
             let console: Vec<&str> = report.console.iter().map(|c| c.text.as_str()).collect();
             assert!(console.contains(&"env •••") && console.contains(&"given x1"), "{console:?}");
-            assert!(console.iter().any(|c| c.starts_with("answer ") && c.contains(crate::domain::http_draft::NOT_SENT)), "{console:?}");
+            assert!(console.iter().any(|c| c.starts_with("answer ") && c.contains(crate::domain::pages::http_draft::NOT_SENT)), "{console:?}");
             assert_eq!(report.supplied, ["extra"]);
-            assert_eq!(report.writes, [crate::domain::http_draft::DraftWrite { scope: "environment".into(), key: "orderId".into(), value: Some("7".into()) }]);
+            assert_eq!(report.writes, [crate::domain::pages::http_draft::DraftWrite { scope: "environment".into(), key: "orderId".into(), value: Some("7".into()) }]);
             assert_eq!(report.sends.len(), 1);
             let out = &report.sends[0];
             assert_eq!((out.method.as_str(), out.url.as_str(), out.masked, out.foreign), ("GET", format!("http://127.0.0.1:{elsewhere}/x?t=•••").as_str(), true, true));
@@ -3375,19 +3375,19 @@ mod tests {
     }
 
     /// The API role's turn on the stand with `session`'s model, and what the stand got.
-    fn api_role_on_the_stand(session: &crate::services::chat::llm_session::LlmSession) -> (crate::domain::turn::ChatStreamOutcome, Vec<live::Hit>) {
-        use crate::domain::chat_role::ChatRole;
-        use crate::domain::features::Features;
-        use crate::domain::kube::KubeSetup;
-        use crate::domain::llm::LlmMessage;
-        use crate::domain::tools::ApprovalPolicy;
-        use crate::domain::turn::ChatEventSink;
+    fn api_role_on_the_stand(session: &crate::services::chat::llm_session::LlmSession) -> (crate::domain::chat::turn::ChatStreamOutcome, Vec<live::Hit>) {
+        use crate::domain::chat::chat_role::ChatRole;
+        use crate::domain::ui::features::Features;
+        use crate::domain::pages::kube::KubeSetup;
+        use crate::domain::llm::llm::LlmMessage;
+        use crate::domain::chat::tools::ApprovalPolicy;
+        use crate::domain::chat::turn::ChatEventSink;
         use crate::services::chat::plain_chat::{self, ChatTurn};
         use std::time::{Duration, Instant};
 
         let (port, got) = live::stand();
         live::environment(port);
-        let http: Arc<dyn crate::domain::http_client::HttpStands> = Arc::new(stands("live").0);
+        let http: Arc<dyn crate::domain::pages::http_client::HttpStands> = Arc::new(stands("live").0);
         let events: ChatEventSink = Arc::new(|_| {});
         let started = Instant::now();
         let cancelled = || started.elapsed() > Duration::from_secs(300);
@@ -3427,8 +3427,8 @@ mod tests {
     /// PASS; the stand answered with its planted bug to a request with the right token —
     /// the stand says so, whatever the path looked like; no write reached it; the token's
     /// value is nowhere in what the model read; History signs each send with the chat.
-    fn found_the_bug(outcome: &crate::domain::turn::ChatStreamOutcome, got: &[live::Hit]) -> Result<(), String> {
-        let crate::domain::turn::ChatStreamOutcome::Done(done) = outcome else { return Err(format!("the turn did not end with an answer: {outcome:?}")) };
+    fn found_the_bug(outcome: &crate::domain::chat::turn::ChatStreamOutcome, got: &[live::Hit]) -> Result<(), String> {
+        let crate::domain::chat::turn::ChatStreamOutcome::Done(done) = outcome else { return Err(format!("the turn did not end with an answer: {outcome:?}")) };
         if let Some(rounds) = done.limit_reached {
             return Err(format!("the turn ran out of rounds after {rounds}"));
         }
@@ -3458,7 +3458,7 @@ mod tests {
     /// means the model found the bug, not that the check is blind.
     #[test]
     fn http_live_check_passes_the_right_turn_only() {
-        use crate::domain::llm::{ChatStreamResult, LlmToolCall};
+        use crate::domain::llm::llm::{ChatStreamResult, LlmToolCall};
         let said = |text: &str| ChatStreamResult { text: text.into(), ..Default::default() };
         let send = |arguments: Value| ChatStreamResult { tool_calls: vec![LlmToolCall { id: "c1".into(), name: "httpSend".into(), arguments: arguments.to_string() }], ..said("") };
         let get = |path: &str, auth: Option<&str>| send(json!({"request": "get", "path": path, "headers": {"Authorization": auth}}));
@@ -3499,7 +3499,7 @@ mod tests {
         let session = crate::services::bench::agent_bench::session();
         with_app_dir("http-live", || {
             let (outcome, got) = api_role_on_the_stand(&session);
-            if let crate::domain::turn::ChatStreamOutcome::Done(done) = &outcome {
+            if let crate::domain::chat::turn::ChatStreamOutcome::Done(done) = &outcome {
                 println!("answer: {}", done.result.text.trim());
             }
             println!("the stand got: {got:?}");

@@ -8,7 +8,7 @@ use cookie_store::{CookieExpiration, CookieStore, RawCookie};
 use url::Url;
 
 use super::http_env_store;
-use crate::domain::http_client::{CookieJar, CookieRow, HttpError};
+use crate::domain::pages::http_client::{CookieJar, CookieRow, HttpError};
 
 /// The jar in the store. A jar that does not open must not stop a request going out.
 pub struct StoredJar;

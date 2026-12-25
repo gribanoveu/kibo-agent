@@ -12,13 +12,13 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use secrecy::SecretString;
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::domain::mongo::{Connection, ConnectionView, MongoError};
+use crate::domain::pages::mongo::{Connection, ConnectionView, MongoError};
 use crate::infra::app_dir;
 use crate::infra::master_key;
 use crate::infra::secret_store::{self, SecretPurpose};
 
 /// The file's name under the app directory — the feature's data, which
-/// "Delete data" removes (`domain::features`).
+/// "Delete data" removes (`domain::ui::features`).
 pub const FILE: &str = "mongo_connections.enc";
 const PURPOSE: SecretPurpose = SecretPurpose::MongoConnections;
 
@@ -141,7 +141,7 @@ mod tests {
     /// "Delete data" in the Catalog removes this file.
     #[test]
     fn the_file_is_the_features_data() {
-        use crate::domain::features::Feature;
+        use crate::domain::ui::features::Feature;
         assert_eq!(Feature::Mongodb.manifest().data, Some(FILE));
     }
 

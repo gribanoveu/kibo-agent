@@ -6,10 +6,10 @@
 //! read the old content, write, return the diff — plus the guard that Atlas
 //! did not have.
 
-use crate::domain::llm::LlmToolDefinition;
+use crate::domain::llm::llm::LlmToolDefinition;
 use std::fs;
 
-use crate::domain::tools::{
+use crate::domain::chat::tools::{
     ReadFiles, ToolError, ToolResult, ToolScope, WriteBlocked, WriteFileArgs,
 };
 use crate::services::workspace::text_diff;
@@ -93,7 +93,7 @@ pub(super) fn definition() -> LlmToolDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::tools::{ReadFileArgs, ToolCall, ToolDeps};
+    use crate::domain::chat::tools::{ReadFileArgs, ToolCall, ToolDeps};
     use crate::services::agents::ai_tools::tools::{execute_tool, read_file::read_file};
     use crate::testing::temp_dir;
     use std::path::{Path, PathBuf};
@@ -349,7 +349,7 @@ mod tests {
 
         assert_eq!(
             reads.check("a.txt", "whole edited", true),
-            Err(crate::domain::tools::WriteBlocked::ReadInPart)
+            Err(crate::domain::chat::tools::WriteBlocked::ReadInPart)
         );
         assert_eq!(reads.check("a.txt", "whole edited", false), Ok(()));
     }

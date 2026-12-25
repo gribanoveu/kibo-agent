@@ -3,8 +3,8 @@
 //! `infra::deepseek_web`). The checking, the address rule and the results are
 //! theirs; only the web and the schema differ.
 
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::tools::{DeepseekSearchArgs, ToolDeps, ToolError, ToolResult, WebFetchArgs, WebSearchArgs};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::tools::{DeepseekSearchArgs, ToolDeps, ToolError, ToolResult, WebFetchArgs, WebSearchArgs};
 
 use super::web_fetch::{self, MAX_PAGE_CHARS};
 use super::web_search::{self, DEFAULT_RESULTS, MAX_RESULTS};
@@ -81,8 +81,8 @@ Say which address each fact you use comes from."
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::llm::LlmMessage;
-    use crate::domain::web_search::{PageQuery, Web, WebHit, WebPage};
+    use crate::domain::llm::llm::LlmMessage;
+    use crate::domain::pages::web_search::{PageQuery, Web, WebHit, WebPage};
     use std::sync::{Arc, Mutex};
 
     type Asked = Arc<Mutex<Vec<String>>>;

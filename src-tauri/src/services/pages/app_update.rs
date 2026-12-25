@@ -6,8 +6,8 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use crate::domain::ui_error::UiError;
-use crate::domain::updates::{AvailableUpdate, UpdateError, UpdateEventSink, UpdateSource, UpdateState, CHECK_EVERY};
+use crate::domain::ui::ui_error::UiError;
+use crate::domain::ui::updates::{AvailableUpdate, UpdateError, UpdateEventSink, UpdateSource, UpdateState, CHECK_EVERY};
 
 /// How often the progress reaches the window: a chunk is a few kilobytes, and
 /// the strip asks for a tenth of a second at most — as the background

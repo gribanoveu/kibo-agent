@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::domain::chat_role::ChatRole;
-use crate::domain::conversation_mode::{self, PickedMode};
-use crate::domain::features::{Feature, FeatureError, Features};
-use crate::domain::settings::AppSettings;
+use crate::domain::chat::chat_role::ChatRole;
+use crate::domain::chat::conversation_mode::{self, PickedMode};
+use crate::domain::ui::features::{Feature, FeatureError, Features};
+use crate::domain::ui::settings::AppSettings;
 use crate::infra::{app_dir, settings_store, voices_store};
 use crate::services::agents::ai_tools::tools::tool_definitions;
 
@@ -149,7 +149,7 @@ fn views(settings: &AppSettings, app_dir: Option<&Path>) -> Vec<FeatureView> {
 }
 
 /// "Assistant chat", then the user's modes in a folder that list any of `tools`.
-fn places(tools: &[crate::domain::tools::ToolName]) -> Vec<String> {
+fn places(tools: &[crate::domain::chat::tools::ToolName]) -> Vec<String> {
     let roles = ChatRole::ALL
         .iter()
         .filter(|role| tools.iter().any(|tool| role.tools().contains(tool)))
@@ -203,7 +203,7 @@ mod tests {
     /// is the agent's alone, and no chat role has it.
     #[test]
     fn the_places_are_where_the_tools_are_listed() {
-        use crate::domain::tools::ToolName;
+        use crate::domain::chat::tools::ToolName;
         assert_eq!(places(&[ToolName::RunCommand]), ["Agent"]);
         assert_eq!(places(&[ToolName::KubeList]), ["Kubernetes chat"]);
         assert_eq!(places(&[ToolName::HttpSend]), ["API chat", "Agent"], "not the Assistant's");
@@ -211,7 +211,7 @@ mod tests {
 
     #[test]
     fn the_tools_are_kept_from_the_model_and_the_feature_stays_on() {
-        use crate::domain::tools::ToolName;
+        use crate::domain::chat::tools::ToolName;
         crate::testing::with_app_dir("features-tools", || {
             set("mongodb", true).unwrap();
             assert!(enabled().offers(ToolName::Mongo));

@@ -11,14 +11,14 @@
 //! boundary in both directions — reported relative to the scope root like every
 //! other tool, resolved relative to the repository for git itself.
 
-use crate::domain::llm::LlmToolDefinition;
+use crate::domain::llm::llm::LlmToolDefinition;
 use std::fs;
 use std::path::Path;
 
 use chrono::{Local, TimeZone};
 use git2::{BlameOptions, Repository, Status, StatusOptions};
 
-use crate::domain::tools::{
+use crate::domain::chat::tools::{
     BlameHunk, FileDiffStats, GitBlameArgs, GitDiffArgs, GitFileDiff, GitFileStatus, GitLogArgs, GitUpstream,
     LogCommit, ToolError,
     ToolResult, ToolScope,
@@ -711,7 +711,7 @@ pub(super) fn blame_definition() -> LlmToolDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::tools::ToolCall;
+    use crate::domain::chat::tools::ToolCall;
     use crate::testing::temp_dir;
     use git2::{IndexAddOption, Signature};
     use std::path::PathBuf;

@@ -12,7 +12,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use crate::domain::mcp::{self, McpConfig, McpConfigError};
+use crate::domain::agents::mcp::{self, McpConfig, McpConfigError};
 use crate::infra::app_dir;
 
 const FILE: &str = "mcp.json";

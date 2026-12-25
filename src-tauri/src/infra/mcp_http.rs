@@ -14,7 +14,7 @@ use std::time::Duration;
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use rmcp::transport::StreamableHttpClientTransport;
 
-use crate::domain::mcp::{McpError, McpServerConfig};
+use crate::domain::agents::mcp::{McpError, McpServerConfig};
 use crate::infra::mcp_rmcp::{Failure, RmcpClient};
 use crate::sync::lock;
 
@@ -109,7 +109,7 @@ fn refusal(text: &str) -> Option<McpError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::mcp::{McpAnswer, McpClient, McpQuestion};
+    use crate::domain::agents::mcp::{McpAnswer, McpClient, McpQuestion};
     use serde_json::Value;
     use std::collections::BTreeMap;
     use serde_json::json;

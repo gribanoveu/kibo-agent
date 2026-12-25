@@ -1,8 +1,8 @@
 //! Present a checked canvas or legacy HTML page and keep its version.
 
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::prototype::Manifest;
-use crate::domain::tools::{PresentArgs, ToolError, ToolResult, ToolScope};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::pages::prototype::Manifest;
+use crate::domain::chat::tools::{PresentArgs, ToolError, ToolResult, ToolScope};
 use crate::infra::prototype_store;
 use crate::services::agents::ai_tools::resolve::{relative_to_root, resolve_existing};
 
@@ -152,7 +152,7 @@ mod tests {
     /// broken imports, an unknown destination or a missing default fails here.
     #[test]
     fn prototype_prompt_example_presents_both_screens_and_keeps_legacy_html() {
-        use crate::domain::chat_role::ChatRole;
+        use crate::domain::chat::chat_role::ChatRole;
         let prompt = ChatRole::Prototype.prompt();
         let (scope, files) = chat("prototype-prompt");
         let calls: Vec<PresentArgs> = prompt.split('`')

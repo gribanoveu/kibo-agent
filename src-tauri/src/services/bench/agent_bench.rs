@@ -74,18 +74,18 @@ use std::time::{Duration, Instant};
 use secrecy::SecretString;
 use serde_json::json;
 
-use crate::domain::chunk_index::ChunkBuildOptions;
-use crate::domain::command_exec::{Shell, describe_shell};
-use crate::domain::embeddings::EmbeddingProvider;
-use crate::domain::conversation_mode::{BENCH_TOOLS, ToolProfile, ConversationMode};
-use crate::domain::hooks::Hooks;
-use crate::domain::llm::LlmMessage;
-use crate::domain::result_clearing::STUB_PREFIX;
-use crate::domain::settings::{AgentPrompt, DEFAULT_CONTEXT_LIMIT, ProviderConfig, ProviderKind};
-use crate::domain::tool_call_log::{CallStatus, ToolCallLogEntry};
-use crate::domain::tools::{ApprovalPolicy, CodeSearchFn, ToolScope};
-use crate::domain::turn::{ChatEventPayload, ChatEventSink, ChatStreamOutcome, ChatTurnEvent};
-use crate::domain::workspace_index::IndexEventSink;
+use crate::domain::workspace::chunk_index::ChunkBuildOptions;
+use crate::domain::chat::command_exec::{Shell, describe_shell};
+use crate::domain::workspace::embeddings::EmbeddingProvider;
+use crate::domain::chat::conversation_mode::{BENCH_TOOLS, ToolProfile, ConversationMode};
+use crate::domain::agents::hooks::Hooks;
+use crate::domain::llm::llm::LlmMessage;
+use crate::domain::chat::result_clearing::STUB_PREFIX;
+use crate::domain::ui::settings::{AgentPrompt, DEFAULT_CONTEXT_LIMIT, ProviderConfig, ProviderKind};
+use crate::domain::chat::tool_call_log::{CallStatus, ToolCallLogEntry};
+use crate::domain::chat::tools::{ApprovalPolicy, CodeSearchFn, ToolScope};
+use crate::domain::chat::turn::{ChatEventPayload, ChatEventSink, ChatStreamOutcome, ChatTurnEvent};
+use crate::domain::workspace::workspace_index::IndexEventSink;
 use crate::infra::llm_providers::provider_for;
 use crate::infra::local_embeddings::{DEFAULT_IDLE_UNLOAD, LocalEmbeddings, bundled_model_dir};
 use crate::infra::process_runner::probe_shell;
@@ -245,8 +245,8 @@ struct Run {
     ended: String,
     check_exit_code: Option<i32>,
     rewind_passed: Option<bool>,
-    helpers: Vec<crate::domain::agents::AgentTokens>,
-    approval_mode: crate::domain::tools::ApprovalMode,
+    helpers: Vec<crate::domain::agents::agents::AgentTokens>,
+    approval_mode: crate::domain::chat::tools::ApprovalMode,
     pending: Option<serde_json::Value>,
     retry_rounds: Vec<u32>,
     partial_output_round: Option<u32>,
@@ -257,10 +257,10 @@ struct Run {
     /// Calls with the same tool and arguments as an earlier one in the run —
     /// a sign the model did not understand, or lost, the first result.
     repeats: usize,
-    /// Old results the turn replaced with stubs (`domain::result_clearing`).
+    /// Old results the turn replaced with stubs (`domain::chat::result_clearing`).
     cleared: usize,
     /// Whether the loop guard told the model it was going round in circles
-    /// (`domain::loop_guard`) — at most once a turn.
+    /// (`domain::chat::loop_guard`) — at most once a turn.
     loop_reminded: bool,
     tokens_in: u64,
     /// The part of `tokens_in` the provider served from its prompt cache —
@@ -274,7 +274,7 @@ struct Run {
     per_round: Vec<serde_json::Value>,
     turn_starts: Vec<u32>,
     /// Each request's fingerprint comparison: what changed and why the
-    /// provider's cache missed (`domain::request_marker`) — the second
+    /// provider's cache missed (`domain::llm::request_marker`) — the second
     /// measurement source beside the cached share.
     markers: Vec<serde_json::Value>,
     seconds: f64,
@@ -286,27 +286,27 @@ struct Run {
 /// line in the jsonl is where they go.
 #[derive(Default)]
 struct BenchMarkers {
-    previous: std::sync::Mutex<Option<crate::domain::request_marker::RequestFingerprint>>,
-    records: std::sync::Mutex<Vec<crate::domain::request_marker::RequestRecord>>,
+    previous: std::sync::Mutex<Option<crate::domain::llm::request_marker::RequestFingerprint>>,
+    records: std::sync::Mutex<Vec<crate::domain::llm::request_marker::RequestRecord>>,
 }
 
-impl crate::domain::request_marker::RequestMarkers for BenchMarkers {
-    fn previous(&self) -> Option<crate::domain::request_marker::RequestFingerprint> {
+impl crate::domain::llm::request_marker::RequestMarkers for BenchMarkers {
+    fn previous(&self) -> Option<crate::domain::llm::request_marker::RequestFingerprint> {
         self.previous.lock().unwrap().clone()
     }
 
-    fn record(&self, record: crate::domain::request_marker::RequestRecord) {
+    fn record(&self, record: crate::domain::llm::request_marker::RequestRecord) {
         *self.previous.lock().unwrap() = Some(record.fingerprint.clone());
         self.records.lock().unwrap().push(record);
     }
 
-    fn last_anchor(&self) -> Option<crate::domain::request_marker::Anchor> {
+    fn last_anchor(&self) -> Option<crate::domain::llm::request_marker::Anchor> {
         self.records
             .lock()
             .unwrap()
             .iter()
             .rev()
-            .find_map(crate::domain::request_marker::Anchor::of)
+            .find_map(crate::domain::llm::request_marker::Anchor::of)
     }
 }
 
@@ -324,11 +324,11 @@ impl Run {
             "descriptionVariant": if COMPACT.get() { "compact" } else { "default" },
             "toolVariant": BENCH_TOOLS.get(),
             "fileChangeCalls": self.file_change_calls,
-            "promptVariant": match crate::domain::prompt::BENCH_PROMPT.get() {
-                crate::domain::prompt::BenchPrompt::ProgressOnly => "progress-only",
-                crate::domain::prompt::BenchPrompt::AgentQuality => "agent-quality",
-                crate::domain::prompt::BenchPrompt::Agent(AgentPrompt::Variant2) => "variant-2",
-                crate::domain::prompt::BenchPrompt::Agent(AgentPrompt::Variant1) => "variant-1",
+            "promptVariant": match crate::domain::agents::prompt::BENCH_PROMPT.get() {
+                crate::domain::agents::prompt::BenchPrompt::ProgressOnly => "progress-only",
+                crate::domain::agents::prompt::BenchPrompt::AgentQuality => "agent-quality",
+                crate::domain::agents::prompt::BenchPrompt::Agent(AgentPrompt::Variant2) => "variant-2",
+                crate::domain::agents::prompt::BenchPrompt::Agent(AgentPrompt::Variant1) => "variant-1",
                 _ if ToolProfile::integrated() => "variant-1",
                 _ => "default",
             },
@@ -378,7 +378,7 @@ impl Run {
 
 // A paused batch has no call log yet. Keep the decision, never the
 // arguments or free-form reason (either can name private files).
-fn pending_batch(round: u32, calls: &[crate::domain::turn::PendingToolCall]) -> serde_json::Value {
+fn pending_batch(round: u32, calls: &[crate::domain::chat::turn::PendingToolCall]) -> serde_json::Value {
     json!({
         "round": round,
         "calls": calls.iter().map(|call| {
@@ -396,7 +396,7 @@ fn pending_batch(round: u32, calls: &[crate::domain::turn::PendingToolCall]) -> 
 
 #[test]
 fn pending_batch_distinguishes_the_blocker_without_copying_private_details() {
-    let call = |name: &str, requires_confirmation| crate::domain::turn::PendingToolCall {
+    let call = |name: &str, requires_confirmation| crate::domain::chat::turn::PendingToolCall {
         name: name.into(), id: "private".into(), arguments: "private".into(),
         reason: Some("private".into()), note: None, requires_confirmation,
     };
@@ -413,10 +413,10 @@ fn written_plan(history: &[LlmMessage]) -> Option<String> {
         .iter()
         .rev()
         .flat_map(|message| message.tool_calls.iter().rev())
-        .map(crate::domain::call_tool::resolved)
+        .map(crate::domain::chat::call_tool::resolved)
         .find_map(|call| {
-            (call.name == crate::domain::tools::ToolName::WritePlan.wire_name())
-                .then(|| serde_json::from_str::<crate::domain::tools::WritePlanArgs>(&call.arguments).ok())
+            (call.name == crate::domain::chat::tools::ToolName::WritePlan.wire_name())
+                .then(|| serde_json::from_str::<crate::domain::chat::tools::WritePlanArgs>(&call.arguments).ok())
                 .flatten()
                 .map(|args| args.content)
         })
@@ -425,7 +425,7 @@ fn written_plan(history: &[LlmMessage]) -> Option<String> {
 /// A plan rewritten in a turn is the plan the check reads.
 #[test]
 fn the_check_reads_the_last_plan() {
-    let call = |id: &str, name: &str, arguments: &str| crate::domain::llm::LlmToolCall {
+    let call = |id: &str, name: &str, arguments: &str| crate::domain::llm::llm::LlmToolCall {
         id: id.into(),
         name: name.into(),
         arguments: arguments.into(),
@@ -449,7 +449,7 @@ fn bench_approval(mode: Option<&str>) -> ApprovalPolicy {
 
 #[test]
 fn full_access_requires_an_explicit_bench_setting() {
-    use crate::domain::tools::ApprovalMode;
+    use crate::domain::chat::tools::ApprovalMode;
     assert_eq!(bench_approval(None).mode(), ApprovalMode::Auto);
     assert_eq!(bench_approval(Some("auto")).mode(), ApprovalMode::Auto);
     assert_eq!(bench_approval(Some("full")).mode(), ApprovalMode::Full);
@@ -457,7 +457,7 @@ fn full_access_requires_an_explicit_bench_setting() {
 
 // Compare file names and bytes with the original fixture, including files
 // created outside the tracked tools. Never follow links out of the copy.
-fn check_rewind(original: &Path, work: &Path, changes: &[crate::domain::rewind::FileChange]) -> bool {
+fn check_rewind(original: &Path, work: &Path, changes: &[crate::domain::chat::rewind::FileChange]) -> bool {
     type FileHashes = BTreeMap<PathBuf, String>;
     fn files(root: &Path, copy: Option<&Path>) -> std::io::Result<FileHashes> {
         let mut files = BTreeMap::new();
@@ -497,7 +497,7 @@ fn check_rewind(original: &Path, work: &Path, changes: &[crate::domain::rewind::
 
 #[test]
 fn rewind_verifies_the_copy_and_detects_shell_writes() {
-    use crate::domain::rewind::{FileChange, FileState};
+    use crate::domain::chat::rewind::{FileChange, FileState};
     let original = temp_dir("bench-original");
     let work = temp_dir("bench-work");
     let added = work.join("new.txt");
@@ -539,7 +539,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
     let stub = mcp_stub::load(&task.dir, &work);
     let mcp = stub.as_ref().map(|(tools, _)| tools.clone()).unwrap_or_default();
     let hooks = Hooks::default();
-    let agents = Arc::new(crate::domain::agents::Agents::default());
+    let agents = Arc::new(crate::domain::agents::agents::Agents::default());
     let no_parallel = Vec::new;
     // Why each request missed, as the app's own marker would say it.
     let markers = BenchMarkers::default();
@@ -661,7 +661,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
     };
     let file_change_calls = match &outcome {
         Ok(ChatStreamOutcome::Done(done) | ChatStreamOutcome::Cancelled(done)) => Some(
-            done.history.iter().flat_map(|m| &m.tool_calls).filter(|c| crate::domain::file_change::is_name(&c.name)).count()
+            done.history.iter().flat_map(|m| &m.tool_calls).filter(|c| crate::domain::chat::file_change::is_name(&c.name)).count()
         ),
         _ => None,
     };
@@ -686,7 +686,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
     // Only a successful button for the latest saved plan counts.
     let mut plan_offered = false;
     for event in events_seen.lock().unwrap().iter() {
-        use crate::domain::tools::{OfferKind, ToolResult};
+        use crate::domain::chat::tools::{OfferKind, ToolResult};
         if let ChatEventPayload::ToolResult(r) = &event.event {
             match &r.result {
                 Some(ToolResult::PlanWritten { .. }) => plan_offered = false,
@@ -722,7 +722,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
             // Bytes before repeat suppression. Measure the rendered request
             // material, not the size of the JSON sent to the window.
             ChatEventPayload::ToolResult(event) => {
-                use crate::domain::tools::ToolResult;
+                use crate::domain::chat::tools::ToolResult;
                 if let Some(result @ (ToolResult::File { .. } | ToolResult::Files { .. } | ToolResult::FileOutline { .. })) = &event.result {
                     *read_bytes.entry(e.round).or_default() += crate::services::agents::ai_tools::model_text::for_model(result).len();
                 }
@@ -813,7 +813,7 @@ fn run_task(session: &LlmSession, model: &Arc<dyn EmbeddingProvider>, task: &Tas
 /// What a run cost — in, of it cached, out: every request the turn made,
 /// and its helpers' too. Delegating is not free because the chat's meter
 /// does not show it.
-fn tokens_spent(events: &[ChatTurnEvent], helpers: &[crate::domain::agents::AgentInfo]) -> (u64, u64, u64) {
+fn tokens_spent(events: &[ChatTurnEvent], helpers: &[crate::domain::agents::agents::AgentInfo]) -> (u64, u64, u64) {
     let helped = helpers.iter().fold((0u64, 0u64, 0u64), |(i, c, o), run| {
         (i + run.tokens.prompt, c + run.tokens.cached, o + run.tokens.completion)
     });
@@ -828,8 +828,8 @@ fn tokens_spent(events: &[ChatTurnEvent], helpers: &[crate::domain::agents::Agen
 /// A run that delegated is charged for its helpers.
 #[test]
 fn a_run_costs_its_own_requests_and_its_helpers() {
-    use crate::domain::agents::{AgentInfo, AgentState, AgentTokens};
-    use crate::domain::llm::ChatUsage;
+    use crate::domain::agents::agents::{AgentInfo, AgentState, AgentTokens};
+    use crate::domain::llm::llm::ChatUsage;
     let usage = |prompt: u32, cached: u32, completion: u32| ChatTurnEvent {
         seq: 0,
         round: 1,
@@ -894,7 +894,7 @@ fn run_bench() {
         Some("focused") => ToolProfile::Focused,
         Some(other) => panic!("unknown AGENT_BENCH_TOOLS: {other}"),
     });
-    use crate::domain::prompt::{BenchPrompt, BENCH_PROMPT};
+    use crate::domain::agents::prompt::{BenchPrompt, BENCH_PROMPT};
     BENCH_PROMPT.set(match var("AGENT_BENCH_PROMPT").as_deref() {
         None | Some("default") => BenchPrompt::Default,
         Some("progress-only") => BenchPrompt::ProgressOnly,

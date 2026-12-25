@@ -9,8 +9,8 @@ use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::domain::settings::CredentialsError;
-use crate::domain::web_search::{TimeRange, WebHit, WebQuery, WebSearchError, WebSearchFn, WebUsage};
+use crate::domain::ui::settings::CredentialsError;
+use crate::domain::pages::web_search::{TimeRange, WebHit, WebQuery, WebSearchError, WebSearchFn, WebUsage};
 use crate::infra::http_agent::{self, TlsError};
 
 const ENDPOINT: &str = "https://api.tavily.com/search";

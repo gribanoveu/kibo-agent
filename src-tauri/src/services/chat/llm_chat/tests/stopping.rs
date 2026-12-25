@@ -237,7 +237,7 @@ fn a_turn_that_never_finishes_is_cut_off_at_the_set_rounds() {
         })
         .collect();
     let mut h = harness("loop-ceiling", steps);
-    h.session.limits = crate::domain::settings::TurnLimits { rounds: 3, budget: 250, parallel: 3 };
+    h.session.limits = crate::domain::ui::settings::TurnLimits { rounds: 3, budget: 250, parallel: 3 };
 
     let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("loop forever")], vec![])).expect("ends");
 
@@ -260,7 +260,7 @@ fn a_turn_is_cut_off_at_the_set_budget() {
         .map(|i| asks((0..2).map(|j| wants(&format!("c{i}-{j}"), "writeFile", &format!(r#"{{"path":"d{i}-{j}","content":"x"}}"#))).collect()))
         .collect();
     let mut h = harness("budget-ceiling", steps);
-    h.session.limits = crate::domain::settings::TurnLimits { rounds: 60, budget: 5, parallel: 3 };
+    h.session.limits = crate::domain::ui::settings::TurnLimits { rounds: 60, budget: 5, parallel: 3 };
 
     let outcome = h.run(|turn| stream(turn, vec![LlmMessage::user("loop forever")], vec![])).expect("ends");
 

@@ -4,7 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use crate::domain::settings::{AppSettings, SettingsError};
+use crate::domain::ui::settings::{AppSettings, SettingsError};
 use crate::infra::app_dir;
 
 const FILE: &str = "settings.json";
@@ -72,12 +72,12 @@ pub fn update<T>(change: impl FnOnce(&mut AppSettings) -> T) -> Result<T, Settin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::settings::{LlmSettings, ProviderConfig};
+    use crate::domain::ui::settings::{LlmSettings, ProviderConfig};
     use crate::testing::with_app_dir;
 
     fn settings() -> AppSettings {
         AppSettings {
-            onboarding: Some(crate::domain::settings::OnboardingStatus::Finished),
+            onboarding: Some(crate::domain::ui::settings::OnboardingStatus::Finished),
             llm: LlmSettings {
                 active_provider_id: Some("local".to_string()),
                 providers: vec![ProviderConfig {
@@ -87,15 +87,15 @@ mod tests {
                     ..Default::default()
                 }],
                 debug_logging: true,
-                reply_language: crate::domain::settings::ReplyLanguage::Russian,
-                agent_prompt: crate::domain::settings::AgentPrompt::Variant2,
-                turn_limits: crate::domain::settings::TurnLimits { rounds: 120, budget: 600, parallel: 4 },
+                reply_language: crate::domain::ui::settings::ReplyLanguage::Russian,
+                agent_prompt: crate::domain::ui::settings::AgentPrompt::Variant2,
+                turn_limits: crate::domain::ui::settings::TurnLimits { rounds: 120, budget: 600, parallel: 4 },
             },
-            skills: crate::domain::settings::OptOut { disabled: vec!["release".to_string()] },
-            skill_sources: crate::domain::settings::SkillSources(crate::domain::settings::OptOut { disabled: vec!["agents".to_string()] }),
-            rules: crate::domain::settings::OptOut { disabled: vec!["/repo/AGENTS.md".to_string()] },
+            skills: crate::domain::ui::settings::OptOut { disabled: vec!["release".to_string()] },
+            skill_sources: crate::domain::ui::settings::SkillSources(crate::domain::ui::settings::OptOut { disabled: vec!["agents".to_string()] }),
+            rules: crate::domain::ui::settings::OptOut { disabled: vec!["/repo/AGENTS.md".to_string()] },
             features: [("board".to_string(), true)].into(),
-            feature_tools: crate::domain::settings::OptOut { disabled: vec!["mongodb".to_string()] },
+            feature_tools: crate::domain::ui::settings::OptOut { disabled: vec!["mongodb".to_string()] },
             layout_correction_switch: true,
             meeting_auto_process: true,
             meeting_denoise: Some(false),
@@ -103,38 +103,38 @@ mod tests {
             http_script_trust: [("c".to_string(), "h".to_string())].into(),
             http_scripts_on: [("c".to_string(), ["s".to_string()].into())].into(),
             folder_trust: {
-                let mut trust = crate::domain::settings::FolderTrust::default();
+                let mut trust = crate::domain::ui::settings::FolderTrust::default();
                 trust.set(std::path::Path::new("/repo"), true);
                 trust
             },
-            tool_log: crate::domain::settings::ToolLogSettings { enabled: false },
-            approval: crate::domain::settings::ApprovalMemory {
-                remember: crate::domain::settings::RememberScope::Repository,
+            tool_log: crate::domain::ui::settings::ToolLogSettings { enabled: false },
+            approval: crate::domain::ui::settings::ApprovalMemory {
+                remember: crate::domain::ui::settings::RememberScope::Repository,
                 ask_chats: vec!["c1".to_string()],
                 ask_folders: vec!["/repo".to_string()],
             },
-            conversation_mode: crate::domain::conversation_mode::PickedMode::Analyst,
-            kube: crate::domain::settings::KubeSettings {
-                configs: vec![crate::domain::settings::Kubeconfig {
+            conversation_mode: crate::domain::chat::conversation_mode::PickedMode::Analyst,
+            kube: crate::domain::ui::settings::KubeSettings {
+                configs: vec![crate::domain::ui::settings::Kubeconfig {
                     name: "prod".to_string(),
                     path: "/home/me/.kube/prod".to_string(),
                     production: true,
                 }],
                 active: Some("prod".to_string()),
                 typed_namespaces: [("prod".to_string(), vec!["payments".to_string()])].into(),
-                page: Some(crate::domain::kube::KubePin {
+                page: Some(crate::domain::pages::kube::KubePin {
                     kubeconfig: "prod".to_string(),
                     context: Some("eks".to_string()),
                     namespace: Some("orders".to_string()),
                     writes: false,
                 }),
             },
-            web_search: Some(crate::domain::settings::WebSearchBackend::Searxng),
+            web_search: Some(crate::domain::ui::settings::WebSearchBackend::Searxng),
             searxng_url: Some("http://searx.lan:8888/".to_string()),
-            shell: Some(crate::domain::command_exec::ShellKind::GitBash),
+            shell: Some(crate::domain::chat::command_exec::ShellKind::GitBash),
             catalog_sources: vec!["https://cat.example/".to_string()],
-            web_search_agent: Some(crate::domain::settings::WebSearchBackend::Tavily),
-            ui_language: crate::domain::settings::UiLanguage::Russian,
+            web_search_agent: Some(crate::domain::ui::settings::WebSearchBackend::Tavily),
+            ui_language: crate::domain::ui::settings::UiLanguage::Russian,
         }
     }
 

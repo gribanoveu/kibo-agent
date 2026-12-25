@@ -8,16 +8,16 @@ use std::sync::Arc;
 use serde_json::Value;
 use tauri::State;
 
-use crate::domain::chat_record::{ChatGroup, ChatModel, ChatRecord, ChatSummary, GroupList};
-use crate::domain::llm::LlmMessage;
-use crate::domain::tools::Task;
-use crate::domain::turn::{PendingApproval, TurnBusy};
-use crate::domain::turn_journal::is_card;
+use crate::domain::chat::chat_record::{ChatGroup, ChatModel, ChatRecord, ChatSummary, GroupList};
+use crate::domain::llm::llm::LlmMessage;
+use crate::domain::chat::tools::Task;
+use crate::domain::chat::turn::{PendingApproval, TurnBusy};
+use crate::domain::chat::turn_journal::is_card;
 use crate::infra::chat_store;
 use crate::services::chat::chat_recovery::{self, Mode};
 use crate::services::chat::chat_title;
 use crate::services::chat::llm_session;
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 
 use crate::commands::blocking;
 use crate::commands::agents::agent_state::AgentState;
@@ -326,7 +326,7 @@ pub async fn chat_delete(
     })
     .await?;
     // Its HTTP drafts went with it: the page reads them again.
-    crate::commands::pages::http::http_event_sink(&app)(crate::domain::http_client::HttpChanged);
+    crate::commands::pages::http::http_event_sink(&app)(crate::domain::pages::http_client::HttpChanged);
     Ok(())
 }
 
@@ -365,7 +365,7 @@ fn cleanup_worktree(id: &str, state: &AgentState) -> Result<(), UiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::turn::PausedTurn;
+    use crate::domain::chat::turn::PausedTurn;
     use crate::testing::temp_dir;
     use std::path::{Path, PathBuf};
 
@@ -607,7 +607,7 @@ mod tests {
                 if asked.get() == 1 {
                     Ok(())
                 } else {
-                    Err(crate::domain::chat_record::ChatError::TurnRunning.into())
+                    Err(crate::domain::chat::chat_record::ChatError::TurnRunning.into())
                 }
             })
             .unwrap_err();
@@ -675,17 +675,17 @@ mod tests {
     /// every offer at once, so no turn is ever started by it.
     #[derive(Default)]
     struct RecordingPort {
-        offered: std::sync::Mutex<Vec<(String, String, crate::domain::wake::Notice)>>,
+        offered: std::sync::Mutex<Vec<(String, String, crate::domain::agents::wake::Notice)>>,
     }
 
-    impl crate::domain::wake::WakePort for RecordingPort {
+    impl crate::domain::agents::wake::WakePort for RecordingPort {
         fn busy(&self, _: &str) -> bool {
             false
         }
         fn unsettled(&self, _: &str) -> bool {
             false
         }
-        fn offer(&self, chat: &str, note: &str, notice: crate::domain::wake::Notice) -> Result<String, crate::domain::wake::WakeError> {
+        fn offer(&self, chat: &str, note: &str, notice: crate::domain::agents::wake::Notice) -> Result<String, crate::domain::agents::wake::WakeError> {
             self.offered.lock().unwrap().push((chat.to_string(), note.to_string(), notice));
             Ok(format!("{chat}/wake-1"))
         }
@@ -695,7 +695,7 @@ mod tests {
         fn withdraw(&self, _: &str) -> bool {
             false
         }
-        fn start(&self, _: &str, _: &str, _: crate::domain::wake::Notice) -> Result<(), crate::domain::wake::WakeError> {
+        fn start(&self, _: &str, _: &str, _: crate::domain::agents::wake::Notice) -> Result<(), crate::domain::agents::wake::WakeError> {
             Ok(())
         }
     }
@@ -711,7 +711,7 @@ mod tests {
             save_agent("stayed", &root);
             let port = Arc::new(RecordingPort::default());
             let wake = Arc::new(
-                crate::services::agents::wake::Wake::new(Arc::clone(&port) as Arc<dyn crate::domain::wake::WakePort>).expect("the executor starts"),
+                crate::services::agents::wake::Wake::new(Arc::clone(&port) as Arc<dyn crate::domain::agents::wake::WakePort>).expect("the executor starts"),
             );
             let app = tauri::test::mock_builder()
                 .manage(Arc::clone(&wake))
@@ -736,7 +736,7 @@ mod tests {
             let (chat, note, notice) = &offered[0];
             assert_eq!(chat, "moved");
             assert!(note.contains(&root.display().to_string()) && note.contains("started from main"), "{note}");
-            assert_eq!((notice.subject, notice.count), (crate::domain::wake::Subject::Moved, 1));
+            assert_eq!((notice.subject, notice.count), (crate::domain::agents::wake::Subject::Moved, 1));
             assert!(notice.processes.is_empty());
 
             // A chat a card holds, or with a turn of its own, is not woken:
@@ -809,7 +809,7 @@ mod tests {
             .unwrap();
             let entries = chat_store::journal_entries("c1").unwrap();
             assert_eq!(entries.len(), 1);
-            assert!(matches!(entries[0], crate::domain::turn_journal::JournalEntry::Blocks { .. }));
+            assert!(matches!(entries[0], crate::domain::chat::turn_journal::JournalEntry::Blocks { .. }));
         });
     }
 
@@ -929,7 +929,7 @@ mod tests {
     #[test]
     fn the_first_save_pins_the_chat_to_the_active_provider() {
         use tauri::Manager;
-        use crate::domain::settings::{AppSettings, LlmSettings, ProviderConfig};
+        use crate::domain::ui::settings::{AppSettings, LlmSettings, ProviderConfig};
         crate::testing::with_app_dir("cmd-chat-model-stamp", || {
             let app = tauri::test::mock_app();
             let state = Arc::new(AgentState::default());
@@ -998,7 +998,7 @@ mod tests {
                 None,
                 None,
             ));
-            let Ok(crate::domain::turn::ChatStreamOutcome::PendingApproval(_)) = paused else {
+            let Ok(crate::domain::chat::turn::ChatStreamOutcome::PendingApproval(_)) = paused else {
                 panic!("expected a pause: {paused:?}")
             };
             // The window journals its half of the turn before the card shows.
@@ -1033,7 +1033,7 @@ mod tests {
                 card.turn_id.clone(),
                 "c1".into(),
                 card.checkpoint,
-                vec![crate::domain::turn::ToolCallDecision { id: "w1".into(), approved: true, reason: None }],
+                vec![crate::domain::chat::turn::ToolCallDecision { id: "w1".into(), approved: true, reason: None }],
                 None,
             ));
             assert!(resumed.is_ok(), "{resumed:?}");
@@ -1137,7 +1137,7 @@ mod tests {
                 None,
                 None,
             ));
-            assert!(matches!(paused, Ok(crate::domain::turn::ChatStreamOutcome::PendingApproval(_))), "{paused:?}");
+            assert!(matches!(paused, Ok(crate::domain::chat::turn::ChatStreamOutcome::PendingApproval(_))), "{paused:?}");
 
             let loaded = tauri::async_runtime::block_on(chat_load("c2".into(), app.state())).unwrap();
             let card = loaded.paused.expect("the question is handed back");

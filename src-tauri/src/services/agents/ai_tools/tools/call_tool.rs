@@ -7,7 +7,7 @@
 //! the call is unfolded into the inner tool before anything else sees it, so
 //! the gates, the card, the log and the result are the inner tool's.
 
-use crate::domain::llm::LlmToolDefinition;
+use crate::domain::llm::llm::LlmToolDefinition;
 
 pub fn definition() -> LlmToolDefinition {
     LlmToolDefinition {

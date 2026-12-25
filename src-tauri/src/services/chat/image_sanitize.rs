@@ -18,7 +18,7 @@ use image::imageops::FilterType;
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, RgbImage};
 
-use crate::domain::image::{ImageError, ImageMediaType, ImagePart};
+use crate::domain::chat::image::{ImageError, ImageMediaType, ImagePart};
 
 /// The sizes sanitizing holds a picture to. A parameter rather than constants
 /// so a test can exercise each with a picture of a few kilobytes.
@@ -515,7 +515,7 @@ mod tests {
     #[test]
     #[ignore]
     fn vision_live_a_turned_photo_is_seen_upright() {
-        use crate::domain::llm::{ChatRequest, LlmMessage};
+        use crate::domain::llm::llm::{ChatRequest, LlmMessage};
         let session = crate::services::bench::agent_bench::session();
         // 400×200, red left and blue right, stored the way a phone stores a
         // shot held upright: orientation 6. Upright, red is on top.

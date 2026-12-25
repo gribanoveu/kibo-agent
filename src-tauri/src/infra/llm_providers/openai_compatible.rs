@@ -25,7 +25,7 @@ use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::domain::llm::{ChatRequest, ChatResponse, ChatStreamResult, ChatUsage, LlmError, LlmMessage, LlmModelInfo, LlmProvider, LlmRole, LlmToolCall, StreamEvent};
+use crate::domain::llm::llm::{ChatRequest, ChatResponse, ChatStreamResult, ChatUsage, LlmError, LlmMessage, LlmModelInfo, LlmProvider, LlmRole, LlmToolCall, StreamEvent};
 
 /// Placeholder a configured request header can carry to get a fresh
 /// correlation id per request — several corporate gateways require one.
@@ -779,7 +779,7 @@ impl ToolCallAccumulator {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use crate::domain::llm::LlmToolDefinition;
+    use crate::domain::llm::llm::LlmToolDefinition;
     use std::io::Write;
     use std::net::TcpListener;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -914,8 +914,8 @@ pub(super) mod tests {
         assert!(none.get("reasoning_content").is_none() && none.get("reasoning").is_none());
     }
 
-    fn image(width: u32) -> crate::domain::image::ImagePart {
-        use crate::domain::image::{ImageMediaType, ImagePart};
+    fn image(width: u32) -> crate::domain::chat::image::ImagePart {
+        use crate::domain::chat::image::{ImageMediaType, ImagePart};
         ImagePart { media_type: ImageMediaType::Png, data: format!("PNG{width}"), width, height: 1 }
     }
 
@@ -929,7 +929,7 @@ pub(super) mod tests {
     #[test]
     fn a_message_with_pictures_is_sent_as_parts() {
         let mut photo = image(2);
-        photo.media_type = crate::domain::image::ImageMediaType::Jpeg;
+        photo.media_type = crate::domain::chat::image::ImageMediaType::Jpeg;
         let wire = wire_of(LlmMessage::user_with_images("what is this?", vec![image(1), photo]));
         assert_eq!(
             wire["content"],

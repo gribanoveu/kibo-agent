@@ -15,10 +15,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::domain::meeting::{Meeting, MeetingError, MeetingInfo};
+use crate::domain::pages::meeting::{Meeting, MeetingError, MeetingInfo};
 use crate::infra::app_dir;
 
-/// Under the app directory; the feature's `data` in `domain::features`.
+/// Under the app directory; the feature's `data` in `domain::ui::features`.
 pub const DIR: &str = "meetings";
 const MEETING: &str = "meeting.json";
 const AUDIO: &str = "audio.wav";
@@ -142,7 +142,7 @@ pub fn delete(id: &str) -> Result<(), MeetingError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::meeting::Utterance;
+    use crate::domain::pages::meeting::Utterance;
     use crate::testing::with_app_dir;
 
     fn meeting(id: &str, created: &str) -> Meeting {
@@ -195,7 +195,7 @@ mod tests {
 
     #[test]
     fn the_folder_is_the_one_delete_data_removes() {
-        use crate::domain::features::Feature;
+        use crate::domain::ui::features::Feature;
         assert_eq!(Feature::MeetingNotes.manifest().data, Some(DIR));
         assert_eq!(Feature::VoiceMemory.manifest().data, Some(crate::infra::voices_store::FILE));
     }

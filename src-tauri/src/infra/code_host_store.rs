@@ -14,7 +14,7 @@ use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroize;
 
-use crate::domain::code_host::{CodeHostError, CodeHostServer};
+use crate::domain::workspace::code_host::{CodeHostError, CodeHostServer};
 use crate::infra::app_dir;
 use crate::infra::master_key;
 use crate::infra::secret_store::{self, SecretPurpose};
@@ -173,7 +173,7 @@ mod tests {
     /// The Catalog's "Delete data" for the pull request strip removes this file.
     #[test]
     fn the_feature_s_data_is_this_file() {
-        use crate::domain::features::Feature;
+        use crate::domain::ui::features::Feature;
         assert_eq!(Feature::PullRequests.manifest().data, Some(FILE));
     }
 

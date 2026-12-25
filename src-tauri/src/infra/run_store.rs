@@ -1,5 +1,5 @@
 //! The `runs` table in `chats.db`: a chat's helper runs and background
-//! processes (`domain::runs`), one row each, written when it starts and again
+//! processes (`domain::chat::runs`), one row each, written when it starts and again
 //! when it ends.
 //!
 //! As in `chats`, the listing columns are real columns and the record is JSON
@@ -9,10 +9,10 @@
 use rusqlite::{params, OptionalExtension};
 use serde::{de::DeserializeOwned, Serialize};
 
-use crate::domain::agents::AgentInfo;
-use crate::domain::background::ProcessView;
-use crate::domain::chat_record::ChatError;
-use crate::domain::runs::{RunKind, RunLog, MAX_STORED_LISTED};
+use crate::domain::agents::agents::AgentInfo;
+use crate::domain::pages::background::ProcessView;
+use crate::domain::chat::chat_record::ChatError;
+use crate::domain::chat::runs::{RunKind, RunLog, MAX_STORED_LISTED};
 use crate::infra::chat_store::{now, open, store};
 
 /// The `body` format. A row from a newer build is not listed.
@@ -94,7 +94,7 @@ impl RunLog for RunStore {
     }
 
     fn save_agent(&self, chat: &str, run: &AgentInfo) {
-        let running = run.state == crate::domain::agents::AgentState::Running;
+        let running = run.state == crate::domain::agents::agents::AgentState::Running;
         reported("save a helper run", save(chat, RunKind::Agent, run.id, running, run));
     }
 
@@ -114,8 +114,8 @@ impl RunLog for RunStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::agents::{AgentProgress, AgentState, AgentTimed, AgentTokens};
-    use crate::domain::background::{ProcessInfo, ProcessState};
+    use crate::domain::agents::agents::{AgentProgress, AgentState, AgentTimed, AgentTokens};
+    use crate::domain::pages::background::{ProcessInfo, ProcessState};
     use crate::testing::with_app_dir;
 
     fn agent(id: u32, state: AgentState) -> AgentInfo {

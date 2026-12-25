@@ -10,8 +10,8 @@
 
 use std::fs;
 
-use crate::domain::llm::LlmToolCall;
-use crate::domain::tools::{ToolCall, ToolPreview, ToolScope};
+use crate::domain::llm::llm::LlmToolCall;
+use crate::domain::chat::tools::{ToolCall, ToolPreview, ToolScope};
 use crate::infra::workspace_scanner;
 use crate::services::workspace::text_diff::diff_stats;
 
@@ -104,7 +104,7 @@ pub fn preview_round(scope: &ToolScope, calls: &[LlmToolCall], worktree_base: Op
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::tools::FileDiffStats;
+    use crate::domain::chat::tools::FileDiffStats;
     use crate::testing::temp_dir;
     use std::path::Path;
 

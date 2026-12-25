@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 
-use crate::domain::http_client::{cert_file_stem, is_der_sequence, HttpError, TrustedCert};
-use crate::domain::postman::is_safe_id;
+use crate::domain::pages::http_client::{cert_file_stem, is_der_sequence, HttpError, TrustedCert};
+use crate::domain::pages::postman::is_safe_id;
 use crate::infra::http_agent::parse_trusted_certs;
 
 const EXTENSION: &str = "pem";

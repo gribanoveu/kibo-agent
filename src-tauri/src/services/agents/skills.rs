@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use crate::domain::settings::{OptOut, SkillSources};
-use crate::domain::skills::{Skill, SkillError, SkillListItem, SkillSource, SkillSourceItem};
+use crate::domain::ui::settings::{OptOut, SkillSources};
+use crate::domain::agents::skills::{Skill, SkillError, SkillListItem, SkillSource, SkillSourceItem};
 use crate::infra::skills_store::{self, SkillEntry};
 use crate::infra::settings_store;
 
@@ -19,9 +19,9 @@ use crate::infra::settings_store;
 /// (every `.claude/skills` and `.agents/skills` up to its root), then the
 /// user's in `skills_store::user_dirs` order. On unless switched off — and
 /// Claude Code's folder is switched off to begin with
-/// (`domain::settings::SkillSources`).
+/// (`domain::ui::settings::SkillSources`).
 pub const PROJECT_SOURCE: &str = "project";
-const USER_SOURCES: [&str; 3] = ["app", "agents", crate::domain::settings::CLAUDE_SKILLS_SOURCE];
+const USER_SOURCES: [&str; 3] = ["app", "agents", crate::domain::ui::settings::CLAUDE_SKILLS_SOURCE];
 
 /// One skill folder, from wherever it was found.
 struct Found {
@@ -159,7 +159,7 @@ pub fn read_body(workspace: Option<&Path>, path: &str) -> Result<String, SkillEr
         .ok_or_else(|| SkillError::Io(format!("no skill folder at {path:?}")))?;
     let text = std::fs::read_to_string(Path::new(&skill.path).join("SKILL.md"))
         .map_err(|e| SkillError::Io(e.to_string()))?;
-    Ok(crate::domain::skills::parse_skill_md(&text, &skill.name)?.body)
+    Ok(crate::domain::agents::skills::parse_skill_md(&text, &skill.name)?.body)
 }
 
 /// A folder skills are read from, switched on or off for every repository.
@@ -168,7 +168,7 @@ pub fn set_source_enabled(id: &str, enabled: bool) -> Result<(), SkillError> {
     if id != PROJECT_SOURCE && !USER_SOURCES.contains(&id) {
         return Err(SkillError::Io(format!("no skills folder called {id:?}")));
     }
-    let io = |e: crate::domain::settings::SettingsError| SkillError::Io(e.to_string());
+    let io = |e: crate::domain::ui::settings::SettingsError| SkillError::Io(e.to_string());
     settings_store::update(|s| s.skill_sources.set_enabled(id, enabled)).map_err(io)
 }
 
@@ -176,7 +176,7 @@ pub fn set_source_enabled(id: &str, enabled: bool) -> Result<(), SkillError> {
 /// one does fail on settings it cannot read: saving over them would replace
 /// the user's whole configuration with the defaults.
 pub fn set_enabled(name: &str, enabled: bool) -> Result<(), SkillError> {
-    let io = |e: crate::domain::settings::SettingsError| SkillError::Io(e.to_string());
+    let io = |e: crate::domain::ui::settings::SettingsError| SkillError::Io(e.to_string());
     settings_store::update(|s| s.skills.set_enabled(name, enabled)).map_err(io)
 }
 

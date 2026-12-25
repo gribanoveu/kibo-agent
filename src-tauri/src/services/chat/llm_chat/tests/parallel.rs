@@ -243,8 +243,8 @@ fn pages_are_fetched_at_once_from_the_conversation() {
     let gate = Arc::new((Mutex::new((0usize, 0usize)), std::sync::Condvar::new()));
     let seen = Arc::clone(&gate);
     h.web = Some(Web {
-        search: Arc::new(|_: &crate::domain::web_search::WebQuery| Ok(Vec::new())),
-        fetch: Arc::new(move |q: &crate::domain::web_search::PageQuery| {
+        search: Arc::new(|_: &crate::domain::pages::web_search::WebQuery| Ok(Vec::new())),
+        fetch: Arc::new(move |q: &crate::domain::pages::web_search::PageQuery| {
             let (lock, arrived) = &*seen;
             let mut counts = lock.lock().unwrap();
             counts.0 += 1;
@@ -252,7 +252,7 @@ fn pages_are_fetched_at_once_from_the_conversation() {
             arrived.notify_all();
             let (mut counts, _) = arrived.wait_timeout_while(counts, Duration::from_millis(400), |c| c.0 < 2).unwrap();
             counts.0 -= 1;
-            Ok(crate::domain::web_search::WebPage {
+            Ok(crate::domain::pages::web_search::WebPage {
                 title: String::new(),
                 url: q.url.to_string(),
                 content: format!("page {}", q.url),

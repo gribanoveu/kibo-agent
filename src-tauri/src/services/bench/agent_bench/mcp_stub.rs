@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::domain::mcp::{
+use crate::domain::agents::mcp::{
     ConnectedServer, Exposure, McpCallResult, McpClient, McpError, McpServerConfig, McpTool,
     McpToolHints, McpTools,
 };

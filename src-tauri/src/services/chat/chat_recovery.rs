@@ -10,10 +10,10 @@
 //! A turn waiting for its card replays the same way, but its journal stays:
 //! the resume counts its tail from it, and folding it here would journal the
 //! history twice. Its window draws the card again from the checkpoint the
-//! process kept (`domain::turn::PausedTurn`).
+//! process kept (`domain::chat::turn::PausedTurn`).
 
-use crate::domain::chat_record::{ChatError, ChatRecord};
-use crate::domain::turn_journal;
+use crate::domain::chat::chat_record::{ChatError, ChatRecord};
+use crate::domain::chat::turn_journal;
 use crate::infra::{chat_store, settings_store};
 
 /// How the loading window finds the chat's turn, and so what its journal is.
@@ -34,7 +34,7 @@ pub enum Mode {
 
 /// A chat as it should open, and where the turn's own blocks begin in it
 /// when a journal was replayed — counted in the blocks the window draws, a
-/// card a saved record holds aside (`domain::turn_journal::is_card`). `None`
+/// card a saved record holds aside (`domain::chat::turn_journal::is_card`). `None`
 /// for a running turn, whose journal is not this load's to read.
 pub struct Loaded {
     pub record: ChatRecord,
@@ -112,7 +112,7 @@ pub fn settle(id: &str) -> Result<ChatRecord, ChatError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::llm::LlmMessage;
+    use crate::domain::llm::llm::LlmMessage;
     use crate::testing::with_app_dir;
     use serde_json::json;
 
@@ -122,9 +122,9 @@ mod tests {
 
     /// One live provider, so a pin naming it stands on opening.
     fn configured(id: &str, model: &str) {
-        crate::infra::settings_store::save(&crate::domain::settings::AppSettings {
-            llm: crate::domain::settings::LlmSettings {
-                providers: vec![crate::domain::settings::ProviderConfig {
+        crate::infra::settings_store::save(&crate::domain::ui::settings::AppSettings {
+            llm: crate::domain::ui::settings::LlmSettings {
+                providers: vec![crate::domain::ui::settings::ProviderConfig {
                     id: id.into(),
                     base_url: format!("https://{id}.example/v1"),
                     model: Some(model.into()),
@@ -146,7 +146,7 @@ mod tests {
             saved("c1");
             let added = vec![
                 LlmMessage::assistant("reading"),
-                LlmMessage { role: crate::domain::llm::LlmRole::Tool, content: Some("the file".into()), tool_call_id: Some("r1".into()), tool_calls: vec![], native_content: None, images: Vec::new() },
+                LlmMessage { role: crate::domain::llm::llm::LlmRole::Tool, content: Some("the file".into()), tool_call_id: Some("r1".into()), tool_calls: vec![], native_content: None, images: Vec::new() },
             ];
             chat_store::journal_append("c1", "c1/turn-1", "snapshot", &json!([LlmMessage::user("go")]), 1).unwrap();
             chat_store::journal_append("c1", "c1/turn-1", "append", &serde_json::to_value(&added).unwrap(), 2).unwrap();
@@ -224,7 +224,7 @@ mod tests {
         with_app_dir("recovery-model", || {
             saved("c1");
             configured("p", "m");
-            let pin = crate::domain::chat_record::ChatModel { provider: "p".into(), model: Some("m".into()) };
+            let pin = crate::domain::chat::chat_record::ChatModel { provider: "p".into(), model: Some("m".into()) };
             chat_store::set_model("c1", &pin).unwrap();
             chat_store::journal_append("c1", "c1/turn-1", "append", &json!([LlmMessage::assistant("working")]), 1).unwrap();
 
@@ -243,11 +243,11 @@ mod tests {
         with_app_dir("recovery-model-substitute", || {
             saved("c1");
             configured("local", "qwen");
-            chat_store::set_model("c1", &crate::domain::chat_record::ChatModel { provider: "gone".into(), model: Some("m".into()) }).unwrap();
+            chat_store::set_model("c1", &crate::domain::chat::chat_record::ChatModel { provider: "gone".into(), model: Some("m".into()) }).unwrap();
 
             let record = load("c1", Mode::Crashed).unwrap().record;
 
-            let expected = crate::domain::chat_record::ChatModel { provider: "local".into(), model: Some("qwen".into()) };
+            let expected = crate::domain::chat::chat_record::ChatModel { provider: "local".into(), model: Some("qwen".into()) };
             assert_eq!(record.model, Some(expected.clone()));
             assert_eq!(chat_store::model("c1").unwrap(), Some(expected), "written, not computed each open");
         });

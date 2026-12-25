@@ -9,7 +9,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Runtime};
 
-use crate::domain::workspace_index::{IndexEvent, IndexEventSink};
+use crate::domain::workspace::workspace_index::{IndexEvent, IndexEventSink};
 
 /// Everything the index of an open folder reports, on one channel.
 pub const INDEX_EVENT: &str = "workspace-index:event";

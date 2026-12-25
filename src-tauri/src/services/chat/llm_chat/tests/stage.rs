@@ -81,12 +81,12 @@ fn a_git_diff_reaches_the_model_as_a_diff() {
 /// "unavailable" and a pointer to grep.
 #[test]
 fn a_turn_searches_through_the_search_it_was_given() {
-    use crate::domain::code_search::{CodeMatch, CodeSearchResult, MatchSource, SearchMeta};
+    use crate::domain::workspace::code_search::{CodeMatch, CodeSearchResult, MatchSource, SearchMeta};
     let mut h = harness(
         "turn-search",
         vec![asks(vec![wants("s1", "semanticSearch", r#"{"query":"where sync lives"}"#)]), text("found it")],
     );
-    h.search = Some(Arc::new(|_: &[&str], _: Option<&[String]>, _: usize, _: &crate::domain::code_search::SearchFilter| {
+    h.search = Some(Arc::new(|_: &[&str], _: Option<&[String]>, _: usize, _: &crate::domain::workspace::code_search::SearchFilter| {
         let at = |path: &str| CodeMatch {
             path: path.into(),
             start_line: 1,
@@ -121,7 +121,7 @@ fn every_request_lists_the_turns_skills_and_the_tool_loads_them() {
             vec![asks(vec![wants("k1", "skill", r#"{"name":"release"}"#)]), text("done")],
         );
         h.skills = vec![Skill {
-            meta: crate::domain::skills::SkillMeta { name: "release".into(), description: "Cuts a release.".into() },
+            meta: crate::domain::agents::skills::SkillMeta { name: "release".into(), description: "Cuts a release.".into() },
             dir: crate::infra::skills_store::dir().unwrap().join("release"),
         }];
 
@@ -269,7 +269,7 @@ fn a_changed_file_is_a_note_once_and_the_prompt_stays_as_the_chat_began() {
 /// cache holds — while its tools read the folder it now sits in.
 #[test]
 fn a_moved_chat_keeps_its_prompt_and_reads_the_new_folder() {
-    use crate::domain::chat_frozen::FrozenFolder;
+    use crate::domain::chat::chat_frozen::FrozenFolder;
     let mut h = harness("moved-chat", vec![
         asks(vec![wants("r1", "readFile", r#"{"path":"a.txt"}"#)]),
         text("done"),
@@ -283,14 +283,14 @@ fn a_moved_chat_keeps_its_prompt_and_reads_the_new_folder() {
     let first_main = temp_dir("moved-chat-first-main");
     h.worktree_of = Some(first_main.clone());
     h.worktree_base = Some("release".to_string());
-    h.skills = vec![Skill { meta: crate::domain::skills::SkillMeta { name: "live-skill".into(), description: "Of the new folder.".into() }, dir: PathBuf::from("/skills/live-skill") }];
+    h.skills = vec![Skill { meta: crate::domain::agents::skills::SkillMeta { name: "live-skill".into(), description: "Of the new folder.".into() }, dir: PathBuf::from("/skills/live-skill") }];
     h.frozen = Some(Frozen {
         folder: FrozenFolder {
             workspace: place_of(&h.root).workspace,
             worktree_of: Some(first_main.display().to_string()),
             worktree_base: Some("release".to_string()),
         },
-        skills: vec![Skill { meta: crate::domain::skills::SkillMeta { name: "frozen-skill".into(), description: "Of the first folder.".into() }, dir: PathBuf::from("/skills/frozen-skill") }],
+        skills: vec![Skill { meta: crate::domain::agents::skills::SkillMeta { name: "frozen-skill".into(), description: "Of the first folder.".into() }, dir: PathBuf::from("/skills/frozen-skill") }],
         ..Frozen::default()
     });
 
@@ -310,8 +310,8 @@ fn a_moved_chat_keeps_its_prompt_and_reads_the_new_folder() {
     assert_eq!(requests.len(), 4);
     let systems = |request: &ChatRequest| request.messages.iter().filter(|m| m.role == LlmRole::System).cloned().collect::<Vec<_>>();
     assert_eq!(
-        crate::domain::request_marker::fingerprint(&systems(&requests[0]), &requests[0].tools, &[]),
-        crate::domain::request_marker::fingerprint(&systems(&requests[2]), &requests[2].tools, &[]),
+        crate::domain::llm::request_marker::fingerprint(&systems(&requests[0]), &requests[0].tools, &[]),
+        crate::domain::llm::request_marker::fingerprint(&systems(&requests[2]), &requests[2].tools, &[]),
         "the move changed the prefix the provider has cached"
     );
     assert!(system_says(&requests[2], &format!("- Open folder: {}", place_of(&h.root).workspace)), "the prompt names the place the chat began in");
@@ -363,7 +363,7 @@ fn a_chat_that_never_moved_is_told_nothing_about_the_folder() {
 /// prompt naming the folder the turn works in, not no folder at all.
 #[test]
 fn a_snapshot_with_no_place_names_the_folder_the_turn_works_in() {
-    use crate::domain::chat_frozen::FrozenFolder;
+    use crate::domain::chat::chat_frozen::FrozenFolder;
     let mut h = harness("no-place", vec![text("done")]);
     // A place with a worktree but no path: no place at all, not a worktree of
     // somewhere the prompt cannot name.
@@ -509,7 +509,7 @@ fn a_note_folded_away_comes_back_after_the_summary() {
 /// mid-chat is a note, not a prompt that changed silently.
 #[test]
 fn a_lost_memory_says_gone() {
-    use crate::domain::project_rules::MEMORY_NAME;
+    use crate::domain::agents::project_rules::MEMORY_NAME;
     let mut h = harness("standing-gone", vec![text("done")]);
     h.frozen = Some(Frozen { rules: vec![RuleFile::new(MEMORY_NAME, "- k8s is OrbStack")], folder: place_of(&h.root), ..Frozen::default() });
 

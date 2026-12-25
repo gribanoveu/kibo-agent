@@ -3,12 +3,12 @@
 //! `Feature::DeepseekApi` is on, OpenCode Go's allowance while
 //! `Feature::OpencodeGo` is on — and nothing while the feature is off or the
 //! provider does not say. Which is asked is the host's to say
-//! (`domain::provider_meter`), never the provider's name.
+//! (`domain::llm::provider_meter`), never the provider's name.
 
-use crate::domain::features::{Feature, Features};
-use crate::domain::llm::LlmError;
-use crate::domain::provider_balance::balance_url;
-use crate::domain::provider_meter::{usage_url, ProviderMeter};
+use crate::domain::ui::features::{Feature, Features};
+use crate::domain::llm::llm::LlmError;
+use crate::domain::llm::provider_balance::balance_url;
+use crate::domain::llm::provider_meter::{usage_url, ProviderMeter};
 use crate::infra::{llm_credentials_store, llm_providers, settings_store};
 use crate::services::pages::features;
 
@@ -54,7 +54,7 @@ pub fn meter(provider_id: &str) -> Result<Option<ProviderMeter>, LlmError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::settings::{AppSettings, LlmSettings, ProviderConfig};
+    use crate::domain::ui::settings::{AppSettings, LlmSettings, ProviderConfig};
     use crate::testing::with_app_dir;
 
     fn configure(base_url: &str, features: &[(&str, bool)]) {

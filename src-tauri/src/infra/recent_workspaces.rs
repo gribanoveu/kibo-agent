@@ -8,7 +8,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::domain::settings::RecentFoldersError;
+use crate::domain::ui::settings::RecentFoldersError;
 use crate::infra::app_dir;
 
 const FILE: &str = "recent.json";

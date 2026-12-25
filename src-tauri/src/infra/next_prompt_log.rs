@@ -7,7 +7,7 @@
 
 use rusqlite::params;
 
-use crate::domain::chat_record::{self, ChatError};
+use crate::domain::chat::chat_record::{self, ChatError};
 use crate::infra::chat_store::{now, open, store};
 
 /// Writes a turn's input; the id is what [`record_sent`] is given later.

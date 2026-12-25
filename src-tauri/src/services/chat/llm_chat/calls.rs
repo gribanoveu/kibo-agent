@@ -148,17 +148,17 @@ pub(super) fn run_calls(
                     // changed while another call's card waited (HC-8). It goes
                     // only through a card of its own.
                     if decision.is_none() && needs_approval(turn, call).0 {
-                        return Err(crate::domain::tools::ToolError::AsksNow);
+                        return Err(crate::domain::chat::tools::ToolError::AsksNow);
                     }
                     if let Some(reason) = pre_tool_use(turn, &events, round, call) {
-                        return Err(crate::domain::tools::ToolError::BlockedByHook(reason));
+                        return Err(crate::domain::chat::tools::ToolError::BlockedByHook(reason));
                     }
                     // Around the call, not inside the tool: one place sees
                     // every write, and no tool has to remember to report.
                     let watched = turn.place.scope().and_then(|scope| file_changes::before(scope, &parsed));
                     let plan = state.written_plan.as_deref().or(turn.plan);
                     let result = execute_call(turn, round, call, &parsed, &state.history, plan, &mut state.reads, &mut state.todos);
-                    if let (Ok(_), crate::domain::tools::ToolCall::WritePlan(written)) = (&result, &parsed) {
+                    if let (Ok(_), crate::domain::chat::tools::ToolCall::WritePlan(written)) = (&result, &parsed) {
                         state.written_plan = Some(written.content.trim().to_string());
                     }
                     changes = watched.map(file_changes::after).unwrap_or_default();
@@ -259,31 +259,31 @@ pub(super) fn execute_call(
     turn: &Turn,
     round: u32,
     call: &LlmToolCall,
-    parsed: &crate::domain::tools::ToolCall,
+    parsed: &crate::domain::chat::tools::ToolCall,
     history: &[LlmMessage],
     plan: Option<&str>,
     reads: &mut ReadFiles,
     todos: &mut Vec<Task>,
-) -> Result<ToolResult, crate::domain::tools::ToolError> {
+) -> Result<ToolResult, crate::domain::chat::tools::ToolError> {
     let tree_change = match parsed {
-        crate::domain::tools::ToolCall::RunCommand(request) => {
-            crate::domain::command_risk::git_tree_change(&request.command, &turn.approval.git_aliases)
+        crate::domain::chat::tools::ToolCall::RunCommand(request) => {
+            crate::domain::chat::command_risk::git_tree_change(&request.command, &turn.approval.git_aliases)
         }
         _ => None,
     };
     // Approval may have paused for long enough for a neighbour to start. Check
     // again at the point of effect; for a tree mutation, hold the same lock as
     // turn admission so a neighbour cannot appear between this check and exec.
-    let _tree = tree_change.as_ref().map(|_| crate::domain::command_risk::git_tree_lock());
+    let _tree = tree_change.as_ref().map(|_| crate::domain::chat::command_risk::git_tree_lock());
     preflight(turn, reads, call)?;
 
     // Built per call, because the id is what pairs a line of output with the
     // call that produced it — a round may have started more than one.
     let output = command_output_sink(turn.events, round, &call.id);
-    let explore = |args: &crate::domain::tools::ExploreArgs| run_explore(turn, args, history, &output, &call.id);
-    let review_run = |args: &crate::domain::tools::ReviewArgs| run_review_tool(turn, args, &output, &call.id);
+    let explore = |args: &crate::domain::chat::tools::ExploreArgs| run_explore(turn, args, history, &output, &call.id);
+    let review_run = |args: &crate::domain::chat::tools::ReviewArgs| run_review_tool(turn, args, &output, &call.id);
     let check = |prompt: &str, text: &str| check_with(turn.session, prompt, text);
-    let ask = |server: &str, question: &crate::domain::mcp::McpQuestion| ask_user(turn, round, &call.id, server, question);
+    let ask = |server: &str, question: &crate::domain::agents::mcp::McpQuestion| ask_user(turn, round, &call.id, server, question);
     let deps = ToolDeps {
         shell: turn.shell.clone(),
         output: Some(output.clone()),
@@ -330,23 +330,23 @@ pub(super) fn execute_call(
 
 /// The half of the gate the model cannot see: in a folder, the mode and
 /// containment; in a chat, the role's own tools and nothing else.
-pub(super) fn preflight(turn: &Turn, reads: &ReadFiles, call: &LlmToolCall) -> Result<(), crate::domain::tools::ToolError> {
+pub(super) fn preflight(turn: &Turn, reads: &ReadFiles, call: &LlmToolCall) -> Result<(), crate::domain::chat::tools::ToolError> {
     // Before the place's own gate: a call from memory of a turn when the
     // feature was on is told where to turn it on, not that the tool is unknown.
     if let Some(tool) = ToolName::from_wire_name(&call.name).filter(|&tool| !turn.features.offers(tool)) {
-        let owner = crate::domain::features::Feature::owning(tool);
+        let owner = crate::domain::ui::features::Feature::owning(tool);
         let (tool, feature) = (call.name.clone(), owner.map(|f| f.manifest().name).unwrap_or_default().to_string());
         return Err(match owner.is_some_and(|f| turn.features.is_on(f)) {
-            true => crate::domain::tools::ToolError::ToolsKept { tool, feature },
-            false => crate::domain::tools::ToolError::FeatureOff { tool, feature },
+            true => crate::domain::chat::tools::ToolError::ToolsKept { tool, feature },
+            false => crate::domain::chat::tools::ToolError::FeatureOff { tool, feature },
         });
     }
     match turn.place {
         Place::Folder { scope, mode, parallel, .. } => {
             if call.name == ToolName::RunCommand.wire_name() && !parallel().is_empty() {
-                if let Ok(crate::domain::tools::ToolCall::RunCommand(request)) = parse_tool_call(call) {
-                    if let Some(subcommand) = crate::domain::command_risk::git_tree_change(&request.command, &turn.approval.git_aliases) {
-                        return Err(crate::domain::tools::ToolError::GitTreeDuringParallel(subcommand));
+                if let Ok(crate::domain::chat::tools::ToolCall::RunCommand(request)) = parse_tool_call(call) {
+                    if let Some(subcommand) = crate::domain::chat::command_risk::git_tree_change(&request.command, &turn.approval.git_aliases) {
+                        return Err(crate::domain::chat::tools::ToolError::GitTreeDuringParallel(subcommand));
                     }
                 }
             }
@@ -361,7 +361,7 @@ pub(super) fn preflight(turn: &Turn, reads: &ReadFiles, call: &LlmToolCall) -> R
                     && !matches!(tool, ToolName::DeepseekSearch | ToolName::DeepseekFetch)
             };
             if turn.fork && !ToolName::from_wire_name(&call.name).is_some_and(reads_only) {
-                return Err(crate::domain::tools::ToolError::Command(format!(
+                return Err(crate::domain::chat::tools::ToolError::Command(format!(
                     "`{}` is not for a fork, which only searches and reads. Answer from what you can read",
                     call.name
                 )));
@@ -370,7 +370,7 @@ pub(super) fn preflight(turn: &Turn, reads: &ReadFiles, call: &LlmToolCall) -> R
             // A review runs as a helper, with nobody to answer a card: what
             // would ask is refused rather than paused on.
             if mode == ConversationMode::Review && needs_approval(turn, call).0 {
-                return Err(crate::domain::tools::ToolError::Command(
+                return Err(crate::domain::chat::tools::ToolError::Command(
                     "this needs the user's approval, and a review runs on its own with nobody to ask. Leave it, and say in your answer what it would have settled".to_string(),
                 ));
             }
@@ -396,7 +396,7 @@ pub const MAX_PARALLEL_CALLS: usize = 4;
 
 /// A call already run, for the round's loop to take in its turn.
 pub(super) struct Early {
-    result: Result<ToolResult, crate::domain::tools::ToolError>,
+    result: Result<ToolResult, crate::domain::chat::tools::ToolError>,
     started: Instant,
     /// What it read, for the round to gather when it takes the result.
     reads: ReadFiles,
@@ -422,7 +422,7 @@ pub(super) fn side_by_side(
     history: &[LlmMessage],
 ) -> HashMap<String, Early> {
     let mut early = HashMap::new();
-    let reads: Vec<(&LlmToolCall, crate::domain::tools::ToolCall)> = calls
+    let reads: Vec<(&LlmToolCall, crate::domain::chat::tools::ToolCall)> = calls
         .iter()
         .map_while(|call| match parse_tool_call(call) {
             _ if decisions.iter().any(|d| d.id == call.id && !d.approved) => None,
@@ -439,7 +439,7 @@ pub(super) fn side_by_side(
         let started = Instant::now();
         match pre_tool_use(turn, events, round, call) {
             Some(reason) => {
-                let result = Err(crate::domain::tools::ToolError::BlockedByHook(reason));
+                let result = Err(crate::domain::chat::tools::ToolError::BlockedByHook(reason));
                 early.insert(call.id.clone(), Early { result, started, reads: ReadFiles::default() });
             }
             None => runnable.push((call, parsed, started)),
@@ -451,10 +451,10 @@ pub(super) fn side_by_side(
                 .iter()
                 .map(|(call, parsed, started)| {
                     #[cfg(test)]
-                    let profile = crate::domain::conversation_mode::BENCH_TOOLS.get();
+                    let profile = crate::domain::chat::conversation_mode::BENCH_TOOLS.get();
                     scope.spawn(move || {
                         #[cfg(test)]
-                        crate::domain::conversation_mode::BENCH_TOOLS.set(profile);
+                        crate::domain::chat::conversation_mode::BENCH_TOOLS.set(profile);
                         // The todo list is not touched by a read; the round's
                         // own stays with the loop.
                         let mut reads = ReadFiles::default();
@@ -469,10 +469,10 @@ pub(super) fn side_by_side(
                 .map(|(handle, (call, parsed, started))| {
                     handle.join().unwrap_or_else(|_| {
                         let result = Err(match parsed {
-                            crate::domain::tools::ToolCall::Explore(_) => {
-                                crate::domain::tools::ToolError::Explore("the helper failed".to_string())
+                            crate::domain::chat::tools::ToolCall::Explore(_) => {
+                                crate::domain::chat::tools::ToolError::Explore("the helper failed".to_string())
                             }
-                            _ => crate::domain::tools::ToolError::Io(std::io::Error::other("the tool failed")),
+                            _ => crate::domain::chat::tools::ToolError::Io(std::io::Error::other("the tool failed")),
                         });
                         (call.id.clone(), Early { result, started: *started, reads: ReadFiles::default() })
                     })
@@ -493,9 +493,9 @@ pub(super) fn ask_user(
     round: u32,
     call_id: &str,
     server: &str,
-    question: &crate::domain::mcp::McpQuestion,
-) -> crate::domain::mcp::McpAnswer {
-    let Some(questions) = &turn.questions else { return crate::domain::mcp::McpAnswer::Decline };
+    question: &crate::domain::agents::mcp::McpQuestion,
+) -> crate::domain::agents::mcp::McpAnswer {
+    let Some(questions) = &turn.questions else { return crate::domain::agents::mcp::McpAnswer::Decline };
     let id = uuid::Uuid::new_v4().to_string();
     let say = |event: ChatEventPayload| {
         (turn.events)(ChatTurnEvent { seq: 0, round, target_id: Some(format!("round:{round}:tool:{call_id}")), event })
@@ -532,7 +532,7 @@ pub(super) fn needs_approval(turn: &Turn, call: &LlmToolCall) -> (bool, Option<S
     // (HC-10c). One not open, or refused before the network, asks nothing: the tool
     // says so, and there is nothing to approve. Stores that could not be read leave
     // the method or the mode unknown: a write asks.
-    if let crate::domain::tools::ToolCall::HttpSend(args) = &parsed {
+    if let crate::domain::chat::tools::ToolCall::HttpSend(args) = &parsed {
         use crate::services::agents::ai_tools::tools::http_send;
         let Some(stands) = turn.http.as_deref() else { return (false, None) };
         let unknown = || {
@@ -546,13 +546,13 @@ pub(super) fn needs_approval(turn: &Turn, call: &LlmToolCall) -> (bool, Option<S
                 (true, reason) => (true, Some(reason.map_or_else(|| what.clone(), |r| format!("{what} — {r}")))),
                 no => no,
             },
-            Err(crate::domain::http_client::HttpError::Store(_)) => unknown(),
+            Err(crate::domain::pages::http_client::HttpError::Store(_)) => unknown(),
             Err(_) => (false, None),
         };
     }
     // A case added to the user's collections asks every time, whatever "Always allow"
     // and Auto say (HC-10e): what lands there is theirs to keep, and they see it first.
-    if let crate::domain::tools::ToolCall::HttpSaveRequest(args) = &parsed {
+    if let crate::domain::chat::tools::ToolCall::HttpSaveRequest(args) = &parsed {
         return match turn.http {
             Some(_) => (true, Some(format!("it adds \"{}\" to your HTTP collections — every save asks", args.name.trim()))),
             None => (false, None),
@@ -561,7 +561,7 @@ pub(super) fn needs_approval(turn: &Turn, call: &LlmToolCall) -> (bool, Option<S
     // What a server says about its own tool is its word (`McpToolHints`):
     // "destructive" asks whatever "Always allow" says, "only reads" is put
     // on the card and lifts nothing.
-    if let crate::domain::tools::ToolCall::Mcp(args) = &parsed {
+    if let crate::domain::chat::tools::ToolCall::Mcp(args) = &parsed {
         let hints = turn.mcp.hints(&args.name);
         if hints.destructive && !policy.skip_all {
             return (true, Some("its server marks this tool as destructive — every call to it asks".to_string()));

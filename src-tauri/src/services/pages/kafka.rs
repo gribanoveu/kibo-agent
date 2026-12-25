@@ -3,7 +3,7 @@
 //! `infra::kafka_client`; the store is `infra::kafka_store`. What is decided
 //! here is how much one answer carries and in what order.
 
-use crate::domain::kafka::{page, Connection, ConnectionView, KafkaChangeSink, KafkaChanged, KafkaError, KafkaServers, LiveSink, MessagePage, MessageView, ProduceSpec, Produced, ReadSpec, ScanPage, ScanSpec, TopicDetail, TopicList, TopicView};
+use crate::domain::pages::kafka::{page, Connection, ConnectionView, KafkaChangeSink, KafkaChanged, KafkaError, KafkaServers, LiveSink, MessagePage, MessageView, ProduceSpec, Produced, ReadSpec, ScanPage, ScanSpec, TopicDetail, TopicList, TopicView};
 use crate::infra::kafka_client::{self, KafkaClients};
 use crate::infra::kafka_store;
 use crate::sync::lock;

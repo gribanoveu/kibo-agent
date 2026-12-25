@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use crate::domain::workspace_index::IndexEventSink;
+use crate::domain::workspace::workspace_index::IndexEventSink;
 use crate::infra::background::Processes;
 use crate::infra::terminal::Terminals;
 use crate::services::agents::mcp_servers::McpServers;
@@ -50,11 +50,11 @@ pub fn close(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::background::{BackgroundProcesses, ProcessState};
-    use crate::domain::command_exec::Shell;
-    use crate::domain::embeddings::{Embedding, EmbeddingError, EmbeddingProvider};
-    use crate::domain::mcp::{McpCallResult, McpClient, McpConfig, McpError, McpServerConfig, McpTool};
-    use crate::domain::terminal::{TerminalSize, TerminalState};
+    use crate::domain::pages::background::{BackgroundProcesses, ProcessState};
+    use crate::domain::chat::command_exec::Shell;
+    use crate::domain::workspace::embeddings::{Embedding, EmbeddingError, EmbeddingProvider};
+    use crate::domain::agents::mcp::{McpCallResult, McpClient, McpConfig, McpError, McpServerConfig, McpTool};
+    use crate::domain::pages::terminal::{TerminalSize, TerminalState};
     use crate::testing::temp_dir;
     use std::sync::Arc;
 

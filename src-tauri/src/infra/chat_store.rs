@@ -3,7 +3,7 @@
 //! The listing columns (`workspace`, `title`, `updated_at`, `branched_from`)
 //! are real columns, so the sidebar is one indexed query and never parses a
 //! transcript. The record itself is stored whole as JSON in `body`, in the
-//! `domain::chat_record` format — that file stays the contract.
+//! `domain::chat::chat_record` format — that file stays the contract.
 //!
 //! `archived`, `pinned`, `group_id` and `generated_title` are the columns not
 //! taken from the body: where the chat is filed, whether it is held above the
@@ -25,16 +25,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
-use crate::domain::chat_export;
-use crate::domain::chat_frozen::Frozen;
-use crate::domain::compaction::SUMMARY_PREFIX;
-use crate::domain::chat_record::{
+use crate::domain::chat::chat_export;
+use crate::domain::chat::chat_frozen::Frozen;
+use crate::domain::chat::compaction::SUMMARY_PREFIX;
+use crate::domain::chat::chat_record::{
     self, ChatError, ChatGroup, ChatModel, ChatRecord, ChatSummary, GroupList, CHAT_SCHEMA_VERSION, NO_FOLDER,
 };
-use crate::domain::chat_role::ChatRole;
-use crate::domain::kube::KubePin;
-use crate::domain::llm::LlmMessage;
-use crate::domain::tools::Task;
+use crate::domain::chat::chat_role::ChatRole;
+use crate::domain::pages::kube::KubePin;
+use crate::domain::llm::llm::LlmMessage;
+use crate::domain::chat::tools::Task;
 use crate::infra::app_dir;
 
 const FILE: &str = "chats.db";
@@ -300,7 +300,7 @@ pub fn load(id: &str) -> Result<ChatRecord, ChatError> {
     Ok(record)
 }
 
-/// One row of a turn's journal (`domain::turn_journal`): the history's
+/// One row of a turn's journal (`domain::chat::turn_journal`): the history's
 /// tail or whole, or the window's transcript. `seq` is handed out by the
 /// insert itself: one `INSERT … SELECT MAX(seq)+1` is a single statement,
 /// and SQLite lets one writer at a time, so two writers never share a
@@ -320,7 +320,7 @@ pub fn journal_append(chat_id: &str, turn_id: &str, kind: &str, body: &Value, ms
 /// The chat's journal in the order it was written, parsed. A row that does
 /// not parse is skipped: a damaged line costs what it carried, not the
 /// recovery.
-pub fn journal_entries(chat_id: &str) -> Result<Vec<crate::domain::turn_journal::JournalEntry>, ChatError> {
+pub fn journal_entries(chat_id: &str) -> Result<Vec<crate::domain::chat::turn_journal::JournalEntry>, ChatError> {
     chat_record::check_id(chat_id)?;
     let conn = open()?;
     let mut stmt = conn
@@ -333,7 +333,7 @@ pub fn journal_entries(chat_id: &str) -> Result<Vec<crate::domain::turn_journal:
     for row in rows {
         let (kind, body) = row.map_err(store)?;
         if let Ok(value) = serde_json::from_str::<Value>(&body) {
-            if let Some(entry) = crate::domain::turn_journal::JournalEntry::parse(&kind, &value) {
+            if let Some(entry) = crate::domain::chat::turn_journal::JournalEntry::parse(&kind, &value) {
                 entries.push(entry);
             }
         }
@@ -695,7 +695,7 @@ fn upsert(mut record: ChatRecord, fold_journal: bool, fold_turn: Option<&str>) -
     record.created_at = stored.as_ref().map_or(record.updated_at, |s| s.0);
     if stored.is_none() {
         // A chat's first save is its start: one session, for the Usage pane.
-        crate::infra::daily_metrics::record(&[(crate::domain::metrics::Metric::Sessions, &record.workspace, 1)]);
+        crate::infra::daily_metrics::record(&[(crate::domain::ui::metrics::Metric::Sessions, &record.workspace, 1)]);
     }
     let (archived, generated, pinned, group) = stored.map_or((false, None, false, None), |s| (s.1, s.2, s.3, s.4));
 
@@ -980,9 +980,9 @@ pub fn delete_in(workspace: &str) -> Result<Vec<String>, ChatError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::agents::{AgentInfo, AgentState};
-    use crate::domain::background::{ProcessInfo, ProcessState, ProcessView};
-    use crate::domain::runs::RunLog;
+    use crate::domain::agents::agents::{AgentInfo, AgentState};
+    use crate::domain::pages::background::{ProcessInfo, ProcessState, ProcessView};
+    use crate::domain::chat::runs::RunLog;
     use crate::infra::run_store::RunStore;
     use crate::testing::with_app_dir;
 
@@ -1038,7 +1038,7 @@ mod tests {
             save_one("a", "/repo", "hi again");
             save_one("b", "/other", "hello");
 
-            let sessions = crate::infra::daily_metrics::read(&[crate::domain::metrics::Metric::Sessions]).unwrap();
+            let sessions = crate::infra::daily_metrics::read(&[crate::domain::ui::metrics::Metric::Sessions]).unwrap();
             let counted: Vec<_> = sessions.iter().map(|r| (r.key.as_str(), r.value)).collect();
             assert_eq!(counted, [("/other", 1), ("/repo", 1)]);
         });
@@ -1841,7 +1841,7 @@ mod tests {
     fn a_snapshot_is_written_once_and_kept_through_a_move() {
         with_app_dir("chat-store-frozen", || {
             let snapshot = |text: &str| Frozen {
-                rules: vec![crate::domain::project_rules::RuleFile::new("AGENTS.md", text)],
+                rules: vec![crate::domain::agents::project_rules::RuleFile::new("AGENTS.md", text)],
                 ..Frozen::default()
             };
             save_one("one", "/repo", "first");
@@ -1923,8 +1923,8 @@ mod tests {
 
             let entries = journal_entries("one").unwrap();
             assert_eq!(entries.len(), 5);
-            assert!(matches!(entries[0], crate::domain::turn_journal::JournalEntry::Snapshot(_)));
-            assert!(matches!(entries[2], crate::domain::turn_journal::JournalEntry::Blocks { .. }));
+            assert!(matches!(entries[0], crate::domain::chat::turn_journal::JournalEntry::Snapshot(_)));
+            assert!(matches!(entries[2], crate::domain::chat::turn_journal::JournalEntry::Blocks { .. }));
             assert_eq!(journal_message_count("one", "t1").unwrap(), 3);
             assert_eq!(journal_message_count("one", "t2").unwrap(), 1, "another turn's rows are its own");
             // A damaged row is skipped, not fatal.

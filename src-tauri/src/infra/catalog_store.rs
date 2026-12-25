@@ -13,7 +13,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::domain::catalog::{content_hash, Installed};
+use crate::domain::ui::catalog::{content_hash, Installed};
 use crate::infra::app_dir;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -228,7 +228,7 @@ pub fn remove(target: &Path, folder: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::catalog::ItemKind;
+    use crate::domain::ui::catalog::ItemKind;
     use crate::testing::{temp_dir, with_app_dir};
 
     #[test]

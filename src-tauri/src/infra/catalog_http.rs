@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use url::Url;
 
-use crate::domain::catalog::{self, CatalogError};
+use crate::domain::ui::catalog::{self, CatalogError};
 use crate::infra::http_agent;
 
 /// A static file answers in well under a second; this is a host that is not coming.

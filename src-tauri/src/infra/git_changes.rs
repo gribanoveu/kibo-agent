@@ -9,9 +9,9 @@ use std::path::{Component, Path};
 
 use git2::{Diff, DiffFormat, DiffOptions, ErrorCode, Repository, Signature};
 
-use crate::domain::commit_message::StagedPatch;
-use crate::domain::review::{FileDiff, FileStatus, NewLine};
-use crate::domain::git_changes::{
+use crate::domain::workspace::commit_message::StagedPatch;
+use crate::domain::chat::review::{FileDiff, FileStatus, NewLine};
+use crate::domain::workspace::git_changes::{
     ChangeTotals, ChangedFile, CommitSummary, FileSide, FileView, GitChangesError, GitHistory, Unviewable, WorkingChanges,
 };
 
@@ -399,7 +399,7 @@ fn rev_tree<'a>(repo: &'a Repository, rev: &str) -> Result<git2::Tree<'a>, GitCh
 /// of, the base of the range's far end, and where the chat's marker stands.
 /// `end` is the range's far end as named by the caller — `None` means
 /// `HEAD`, and only that case has an upstream.
-pub fn review_facts(root: &Path, end: Option<&str>, marker: Option<&str>) -> Result<crate::domain::review::ReviewFacts, GitChangesError> {
+pub fn review_facts(root: &Path, end: Option<&str>, marker: Option<&str>) -> Result<crate::domain::chat::review::ReviewFacts, GitChangesError> {
     let repo = open(root)?;
     // Bound before use: the references borrow `repo`.
     let head = repo.head().ok().and_then(|head| head.target().map(|id| id.to_string()));
@@ -427,7 +427,7 @@ pub fn review_facts(root: &Path, end: Option<&str>, marker: Option<&str>) -> Res
         let end = far_end?;
         (end != commit.id() && repo.graph_descendant_of(end, commit.id()).unwrap_or(false)).then(|| commit.id().to_string())
     });
-    Ok(crate::domain::review::ReviewFacts { head, uncommitted, upstream, merge_base, marker })
+    Ok(crate::domain::chat::review::ReviewFacts { head, uncommitted, upstream, merge_base, marker })
 }
 
 /// The upstream branch's tip, and only when the far end is strictly ahead of
@@ -961,8 +961,8 @@ mod tests {
         commit(&linked, "worktree change").unwrap();
 
         let facts = review_facts(&linked, None, Some(&base)).unwrap();
-        let planned = crate::domain::review::plan(None, None, &facts).unwrap();
-        assert_eq!(planned.why, crate::domain::review::RangeWhy::ChatWork, "the marker is where the worktree started");
+        let planned = crate::domain::chat::review::plan(None, None, &facts).unwrap();
+        assert_eq!(planned.why, crate::domain::chat::review::RangeWhy::ChatWork, "the marker is where the worktree started");
         let files = review_diffs(&linked, planned.from.as_deref(), planned.to.as_deref()).unwrap();
         assert_eq!(files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["a.rs"]);
         assert!(files[0].lines.iter().any(|l| l.added && l.text == "two"));

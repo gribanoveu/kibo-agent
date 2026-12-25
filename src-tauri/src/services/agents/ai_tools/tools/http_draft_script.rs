@@ -7,10 +7,10 @@
 use serde_json::json;
 
 use super::mcp::fit;
-use crate::domain::http_client::HttpError;
-use crate::domain::http_draft::{AgentDraft, ScriptDraft};
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::tools::{HttpDraftScriptArgs, ToolDeps, ToolError, ToolResult};
+use crate::domain::pages::http_client::HttpError;
+use crate::domain::pages::http_draft::{AgentDraft, ScriptDraft};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::tools::{HttpDraftScriptArgs, ToolDeps, ToolError, ToolResult};
 
 /// The most of a report the model gets at once.
 const MOST: usize = 8000;
@@ -136,9 +136,9 @@ fn report_text(draft: &ScriptDraft, supplied: &[(String, String)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::http_client::HttpStands;
-    use crate::domain::http_draft::{DraftReport, DraftSend, DraftWrite, RequestChange};
-    use crate::domain::http_scripts::{ConsoleLine, TestResult};
+    use crate::domain::pages::http_client::HttpStands;
+    use crate::domain::pages::http_draft::{DraftReport, DraftSend, DraftWrite, RequestChange};
+    use crate::domain::pages::http_scripts::{ConsoleLine, TestResult};
     use crate::services::agents::ai_tools::tools::http_send::tests::{reading, Canned};
     use std::sync::Arc;
 

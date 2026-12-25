@@ -26,7 +26,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
-use crate::domain::llm::{ChatRequest, LlmError};
+use crate::domain::llm::llm::{ChatRequest, LlmError};
 use crate::infra::app_dir;
 
 const FILE: &str = "llm.jsonl";
@@ -129,8 +129,8 @@ fn append<T: Serialize>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::llm::ChatStreamResult;
-    use crate::domain::llm::LlmMessage;
+    use crate::domain::llm::llm::ChatStreamResult;
+    use crate::domain::llm::llm::LlmMessage;
     use crate::testing::{temp_dir, with_app_dir};
 
     fn request() -> ChatRequest {
@@ -212,11 +212,11 @@ mod tests {
     /// A picture is logged by its type and size, never by its pixels.
     #[test]
     fn a_picture_is_logged_without_its_pixels() {
-        use crate::domain::image::{ImageMediaType, ImagePart};
+        use crate::domain::chat::image::{ImageMediaType, ImagePart};
         with_app_dir("debug-log-pixels", || {
             let picture = ImagePart { media_type: ImageMediaType::Png, data: "PIXELS".repeat(1000), width: 40, height: 30 };
             let mut sent = request();
-            sent.messages.push(crate::domain::llm::LlmMessage::user_with_images("look", vec![picture]));
+            sent.messages.push(crate::domain::llm::llm::LlmMessage::user_with_images("look", vec![picture]));
             log_request(true, "local", 1, &sent);
 
             let line = std::fs::read_to_string(log_path().unwrap()).unwrap();

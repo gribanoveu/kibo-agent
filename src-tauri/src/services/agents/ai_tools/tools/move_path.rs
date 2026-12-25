@@ -9,10 +9,10 @@
 //! No read-registry check: a move destroys nothing. The destination must be
 //! free, so there is nothing to overwrite, and the source keeps its content.
 
-use crate::domain::llm::LlmToolDefinition;
+use crate::domain::llm::llm::LlmToolDefinition;
 use std::fs;
 
-use crate::domain::tools::{MoveArgs, ReadFiles, ToolError, ToolResult, ToolScope};
+use crate::domain::chat::tools::{MoveArgs, ReadFiles, ToolError, ToolResult, ToolScope};
 
 use super::super::resolve::{relative_to_root, resolve_existing, resolve_writable};
 
@@ -88,7 +88,7 @@ pub(super) fn definition() -> LlmToolDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::tools::{ReadFileArgs, ReadFiles, ToolCall, ToolDeps};
+    use crate::domain::chat::tools::{ReadFileArgs, ReadFiles, ToolCall, ToolDeps};
     use crate::services::agents::ai_tools::tools::{execute_tool, read_file::read_file};
     use crate::testing::temp_dir;
     use std::path::PathBuf;

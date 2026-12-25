@@ -9,9 +9,9 @@
 //! when the remote names no server the user added — and the token never
 //! reaches what the model reads.
 
-use crate::domain::code_host::{BuildState, PrStrip, ReviewStatus, Snapshot};
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::tools::{PullRequestStatusArgs, ToolDeps, ToolError, ToolResult, ToolScope};
+use crate::domain::workspace::code_host::{BuildState, PrStrip, ReviewStatus, Snapshot};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::tools::{PullRequestStatusArgs, ToolDeps, ToolError, ToolResult, ToolScope};
 
 /// Most builds listed; a commit built by many jobs says how many more.
 const BUILDS: usize = 10;
@@ -19,7 +19,7 @@ const BUILDS: usize = 10;
 pub fn pull_request_status(scope: &ToolScope, args: &PullRequestStatusArgs, deps: &ToolDeps) -> Result<ToolResult, ToolError> {
     let reader = deps.pull_requests.as_deref().ok_or_else(|| ToolError::FeatureOff {
         tool: "pullRequestStatus".to_string(),
-        feature: crate::domain::features::Feature::PullRequests.manifest().name.to_string(),
+        feature: crate::domain::ui::features::Feature::PullRequests.manifest().name.to_string(),
     })?;
     let strip = reader.status(scope.root(), args.branch.as_deref())?;
     let (text, summary) = describe(&strip)?;
@@ -29,7 +29,7 @@ pub fn pull_request_status(scope: &ToolScope, args: &PullRequestStatusArgs, deps
 /// What the model reads, and the transcript's few words. A folder with nothing
 /// to ask a server about is an error the model can pass on as it is.
 fn describe(strip: &PrStrip) -> Result<(String, String), ToolError> {
-    use crate::domain::code_host::CodeHostError;
+    use crate::domain::workspace::code_host::CodeHostError;
     let (branch, snapshot, merge_blocked) = match strip {
         PrStrip::Ready { branch, snapshot, merge_blocked, .. } => (branch, snapshot, merge_blocked),
         PrStrip::NoRemote => return Err(CodeHostError::NoRemote.into()),
@@ -163,7 +163,7 @@ pub(super) fn definition() -> LlmToolDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::code_host::{
+    use crate::domain::workspace::code_host::{
         Build, CodeHostError, MergeCheck, PullRequest, AgentPullRequests, RemoteRepo, Reviewer,
     };
     use std::path::Path;
@@ -180,8 +180,8 @@ mod tests {
             self.asked.lock().unwrap().push((root.to_path_buf(), branch.map(str::to_string)));
             self.answer.clone()
         }
-        fn create(&self, _: &std::path::Path, _: &str, _: &str, _: Option<&str>, _: bool) -> Result<crate::domain::code_host::PullRequest, crate::domain::code_host::CodeHostError> {
-            Err(crate::domain::code_host::CodeHostError::NoRemote)
+        fn create(&self, _: &std::path::Path, _: &str, _: &str, _: Option<&str>, _: bool) -> Result<crate::domain::workspace::code_host::PullRequest, crate::domain::workspace::code_host::CodeHostError> {
+            Err(crate::domain::workspace::code_host::CodeHostError::NoRemote)
         }
     }
 
@@ -206,7 +206,7 @@ mod tests {
     }
 
     fn ready(pr: Option<PullRequest>, merge: Option<MergeCheck>, builds: Vec<Build>) -> PrStrip {
-        let merge_blocked = merge.as_ref().and_then(crate::domain::code_host::merge_blocked);
+        let merge_blocked = merge.as_ref().and_then(crate::domain::workspace::code_host::merge_blocked);
         PrStrip::Ready {
             server_id: "s".to_string(),
             repo: "tax-api".to_string(),
@@ -220,8 +220,8 @@ mod tests {
         }
     }
 
-    fn remark(id: u64, task: bool, resolved: bool, path: Option<&str>, line: Option<u64>) -> crate::domain::code_host::Comment {
-        crate::domain::code_host::Comment {
+    fn remark(id: u64, task: bool, resolved: bool, path: Option<&str>, line: Option<u64>) -> crate::domain::workspace::code_host::Comment {
+        crate::domain::workspace::code_host::Comment {
             id,
             author: "u_reviewer".to_string(),
             author_name: "Rita Reviewer".to_string(),
@@ -234,9 +234,9 @@ mod tests {
     }
 
     /// A strip with remarks, as the service hands it: the open count computed.
-    fn remarked(comments: Vec<crate::domain::code_host::Comment>) -> PrStrip {
+    fn remarked(comments: Vec<crate::domain::workspace::code_host::Comment>) -> PrStrip {
         let PrStrip::Ready { snapshot, .. } = ready(Some(pr(Some(false))), None, Vec::new()) else { unreachable!() };
-        let open_comments = crate::domain::code_host::open_comments(&comments);
+        let open_comments = crate::domain::workspace::code_host::open_comments(&comments);
         PrStrip::Ready {
             server_id: "s".to_string(),
             repo: "tax-api".to_string(),
@@ -403,7 +403,7 @@ mod tests {
         // The name it sends the model to is the Catalog card's, not one copied here:
         // renamed there, this refusal still names a card that exists.
         assert!(
-            matches!(&error, ToolError::FeatureOff { feature, .. } if feature == crate::domain::features::Feature::PullRequests.manifest().name),
+            matches!(&error, ToolError::FeatureOff { feature, .. } if feature == crate::domain::ui::features::Feature::PullRequests.manifest().name),
             "{error}"
         );
     }

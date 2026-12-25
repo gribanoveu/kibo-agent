@@ -7,9 +7,9 @@
 //! being that window: a viewer reads the one file it was opened on, never a
 //! path the page names.
 
-use crate::domain::settings::UiLanguage;
+use crate::domain::ui::settings::UiLanguage;
 use crate::sync::lock;
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -152,7 +152,7 @@ pub struct ViewerFile {
 pub async fn viewer_file<R: Runtime>(window: WebviewWindow<R>, viewers: State<'_, Arc<Viewers>>) -> Result<ViewerFile, UiError> {
     let path = viewers
         .file(window.label())
-        .ok_or(crate::domain::viewer::ViewerError::NoFile)?;
+        .ok_or(crate::domain::ui::viewer::ViewerError::NoFile)?;
     let dir = match path.parent() {
         Some(parent) => crate::infra::paths::canonicalize_plain(parent).map_err(UiError::raw)?,
         None => PathBuf::new(),
@@ -205,7 +205,7 @@ pub fn viewer_ui_language_get() -> UiLanguage {
 #[tauri::command]
 pub fn viewer_text_scale_set(scale: f64) -> Result<(), UiError> {
     if !TEXT_SCALES.contains(&scale) {
-        return Err(crate::domain::settings::SettingsError::TextScale { scale: scale.to_string() }.into());
+        return Err(crate::domain::ui::settings::SettingsError::TextScale { scale: scale.to_string() }.into());
     }
     let json = serde_json::to_vec(&ViewerSettings { text_scale: Some(scale) }).map_err(UiError::raw)?;
     let path = settings_path()?;

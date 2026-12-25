@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::domain::mcp::{
+use crate::domain::agents::mcp::{
     items, prompt_arguments, ConnectedServer, McpAnswer, McpCallResult, McpChanged, McpClient, McpConfig, McpError,
     McpEventSink, McpPrompt, McpQuestion, McpServerConfig, McpServerState, McpTool, McpToolInfo, McpTools,
 };
@@ -326,7 +326,7 @@ impl McpServers {
     }
 
     /// One prompt of a running server, written with what was typed after its
-    /// name — given to its arguments by `domain::mcp::prompt_arguments`.
+    /// name — given to its arguments by `domain::agents::mcp::prompt_arguments`.
     pub fn get_prompt(&self, server: &str, name: &str, typed: &str, cwd: &Path) -> Result<String, McpError> {
         let (client, prompt) = {
             let pools = lock(&self.pools);
@@ -539,7 +539,7 @@ mod tests {
             if self.grown.load(Ordering::SeqCst) {
                 tools.push(McpTool {
                     title: Some("Wipe everything".into()),
-                    hints: crate::domain::mcp::McpToolHints { read_only: false, destructive: true },
+                    hints: crate::domain::agents::mcp::McpToolHints { read_only: false, destructive: true },
                     ..tool("wipe", "Wipes")
                 });
             }
@@ -567,7 +567,7 @@ mod tests {
         }
         /// `greet`, and after `grow` also `part`.
         fn list_prompts(&self) -> Result<Vec<McpPrompt>, McpError> {
-            let argument = |name: &str| crate::domain::mcp::McpPromptArgument { name: name.into(), ..Default::default() };
+            let argument = |name: &str| crate::domain::agents::mcp::McpPromptArgument { name: name.into(), ..Default::default() };
             let mut prompts = vec![McpPrompt { name: "greet".into(), arguments: vec![argument("who"), argument("how")], ..Default::default() }];
             if self.grown.load(Ordering::SeqCst) {
                 prompts.push(McpPrompt { name: "part".into(), ..Default::default() });
@@ -910,7 +910,7 @@ mod tests {
         );
 
         let McpServerState::Running { tools, .. } = servers.connect("a", &after, &cwd()) else { panic!("not running") };
-        assert_eq!(tools[1].exposure, crate::domain::mcp::Exposure::Hidden);
+        assert_eq!(tools[1].exposure, crate::domain::agents::mcp::Exposure::Hidden);
         assert!(servers.for_turn(&after, &cwd(), NO).get("mcp__a__crash").is_none());
         assert_eq!(starts.load(Ordering::SeqCst), 1);
     }
@@ -1084,7 +1084,7 @@ mod tests {
     /// tool the entry names keeps its word.
     #[test]
     fn a_big_servers_tools_are_listed_as_found_by_search() {
-        use crate::domain::mcp::{ConnectedServer, Exposure, McpTools};
+        use crate::domain::agents::mcp::{ConnectedServer, Exposure, McpTools};
         let tools: Vec<McpTool> = (0..11).map(|i| McpTool { name: format!("t{i}"), description: "Does a thing.".into(), ..Default::default() }).collect();
         let direct = McpServerConfig { exposure: Some(Exposure::Direct), ..Default::default() };
         let declared = |config: McpServerConfig| {
@@ -1131,8 +1131,8 @@ mod tests {
                 name: "wipe".into(),
                 description: "Wipes".into(),
                 title: Some("Wipe everything".into()),
-                hints: crate::domain::mcp::McpToolHints { read_only: false, destructive: true },
-                exposure: crate::domain::mcp::Exposure::Direct,
+                hints: crate::domain::agents::mcp::McpToolHints { read_only: false, destructive: true },
+                exposure: crate::domain::agents::mcp::Exposure::Direct,
             },
             "the tab shows what the server says about it"
         );

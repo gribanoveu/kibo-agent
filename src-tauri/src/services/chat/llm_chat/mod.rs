@@ -9,7 +9,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use crate::domain::features::Features;
+use crate::domain::ui::features::Features;
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -19,33 +19,33 @@ use std::time::{Duration, Instant};
 
 use chrono::Local;
 
-use crate::domain::llm::{ChatRequest, ChatStreamResult, ChatUsage, LlmError, LlmMessage, LlmRole, LlmToolCall, LlmToolDefinition, sanitize_tool_call_arguments, StreamEvent};
-use crate::domain::llm_retry::{MAX_ATTEMPTS, retry_delay};
-use crate::domain::compaction::{self, KEEP_TAIL_PERCENT, RETRY_KEEP_TAIL_PERCENT};
-use crate::domain::result_clearing;
-use crate::domain::explore_answer;
-use crate::domain::web_search::Web;
-use crate::domain::loop_guard::{self, Loop, LoopGuard, Settled};
-use crate::domain::chat_role::ChatRole;
-use crate::domain::kube::{KubeApi, KubeChanges, KubeSetup, PinnedCluster};
-use crate::domain::runbooks::Runbook;
+use crate::domain::llm::llm::{ChatRequest, ChatStreamResult, ChatUsage, LlmError, LlmMessage, LlmRole, LlmToolCall, LlmToolDefinition, sanitize_tool_call_arguments, StreamEvent};
+use crate::domain::llm::llm_retry::{MAX_ATTEMPTS, retry_delay};
+use crate::domain::chat::compaction::{self, KEEP_TAIL_PERCENT, RETRY_KEEP_TAIL_PERCENT};
+use crate::domain::chat::result_clearing;
+use crate::domain::agents::explore_answer;
+use crate::domain::pages::web_search::Web;
+use crate::domain::chat::loop_guard::{self, Loop, LoopGuard, Settled};
+use crate::domain::chat::chat_role::ChatRole;
+use crate::domain::pages::kube::{KubeApi, KubeChanges, KubeSetup, PinnedCluster};
+use crate::domain::pages::runbooks::Runbook;
 
-use crate::domain::conversation_mode::{self, ConversationMode};
-use crate::domain::prompt::{self, CHECKLIST_LEGEND};
-use crate::domain::request_marker::{self, MissCause, RequestMarkers, RequestRecord};
-use crate::domain::turn_journal::TurnJournal;
-use crate::domain::tool_call_log::{self, CallStatus, ToolCallLogEntry};
-use crate::domain::project_rules::RuleFile;
-use crate::domain::skills::Skill;
-use crate::domain::mcp::McpTools;
-use crate::domain::hooks::{HookEvent, Hooks, MAX_STOP_BLOCKS};
-use crate::domain::background::BackgroundProcesses;
-use crate::domain::command_exec::{CommandEvent, CommandSink, Shell};
-use crate::domain::tools::{
+use crate::domain::chat::conversation_mode::{self, ConversationMode};
+use crate::domain::agents::prompt::{self, CHECKLIST_LEGEND};
+use crate::domain::llm::request_marker::{self, MissCause, RequestMarkers, RequestRecord};
+use crate::domain::chat::turn_journal::TurnJournal;
+use crate::domain::chat::tool_call_log::{self, CallStatus, ToolCallLogEntry};
+use crate::domain::agents::project_rules::RuleFile;
+use crate::domain::agents::skills::Skill;
+use crate::domain::agents::mcp::McpTools;
+use crate::domain::agents::hooks::{HookEvent, Hooks, MAX_STOP_BLOCKS};
+use crate::domain::pages::background::BackgroundProcesses;
+use crate::domain::chat::command_exec::{CommandEvent, CommandSink, Shell};
+use crate::domain::chat::tools::{
     ApprovalPolicy, CodeSearchFn, ReadFiles, Task, ToolDeps, ToolName, ToolResult, ToolScope,
     AFTER_DENIAL, TOOL_DENIED_PREFIX, TOOL_ERROR_PREFIX, TOOL_NOT_RUN_PREFIX,
 };
-use crate::domain::turn::{
+use crate::domain::chat::turn::{
     ChatDone, ChatEventPayload, ChatEventSink, ChatStreamOutcome, ChatTurnEvent, DecisionError,
     PendingApproval, PendingToolCall, SteeringNote, ToolCallDecision, ToolCallEvent,
     ToolResultEvent,
@@ -54,7 +54,7 @@ use crate::infra::llm_debug_log;
 use crate::services::agents::ai_tools::parse::{parse_tool_call, preflight_chat_call, preflight_paths, preflight_tool_call};
 use crate::services::agents::ai_tools::model_text::for_model;
 use crate::services::agents::ai_tools::resolve::{relative_to_root, resolve_existing};
-use crate::domain::rewind::FileChange;
+use crate::domain::chat::rewind::FileChange;
 use crate::services::agents::ai_tools::file_changes;
 use crate::services::agents::ai_tools::tools::{dispatch, tool_definitions};
 use crate::services::chat::context_compaction;
@@ -101,9 +101,9 @@ pub struct Turn<'a> {
     /// effect during the wait rather than after it.
     pub sleep: &'a (dyn Fn(Duration) + Sync),
     /// Which shell runs a command line. A setting, not a search of `PATH` —
-    /// see `domain::command_exec`.
+    /// see `domain::chat::command_exec`.
     pub shell: &'a Shell,
-    /// How the prompt names it — `domain::command_exec::describe_shell`.
+    /// How the prompt names it — `domain::chat::command_exec::describe_shell`.
     pub shell_described: &'a str,
     /// Takes whatever the user has typed since it was last called. Draining
     /// rather than reading is deliberate: a note handed to the model must
@@ -140,13 +140,13 @@ pub struct Turn<'a> {
     /// `infra::daily_metrics::record_round`). A closure like `log_call`: a
     /// helper wires nothing, and the harness counts into its own ledger
     /// rather than the process-global metrics store.
-    pub count_round: Arc<dyn Fn(Option<crate::domain::settings::AgentPrompt>, Option<&ChatUsage>) + Send + Sync>,
+    pub count_round: Arc<dyn Fn(Option<crate::domain::ui::settings::AgentPrompt>, Option<&ChatUsage>) + Send + Sync>,
     /// Where each request's marker goes: the chat's previous fingerprint in
     /// memory and the row on disk. `None` for a helper's turn, a chat-mode
     /// turn and a test without one — their requests are not marked.
     pub markers: Option<&'a dyn RequestMarkers>,
     /// Where the turn's history goes after each completed round, so a crash
-    /// does not take the turn's work (`domain::turn_journal`). `None` for a
+    /// does not take the turn's work (`domain::chat::turn_journal`). `None` for a
     /// helper, a chat-mode turn and a test without one.
     pub journal: Option<&'a dyn TurnJournal>,
     /// The chat's plan as the window holds it — the user's edits included.
@@ -158,7 +158,7 @@ pub struct Turn<'a> {
     pub worktree_of: Option<&'a std::path::Path>,
     /// The commit `HEAD` pointed at when this chat was first saved; `None`
     /// for a chat without the marker. A review reads it as its base when
-    /// the working tree is clean (`domain::review`'s table, rule 3).
+    /// the working tree is clean (`domain::chat::review`'s table, rule 3).
     pub chat_head: Option<&'a str>,
     /// The connected MCP servers' tools. Read once per turn, like the
     /// skills: the tools a model was shown must not change between rounds.
@@ -168,34 +168,34 @@ pub struct Turn<'a> {
     /// Background processes, which outlive the turn; `None` has none.
     pub processes: Option<Arc<dyn BackgroundProcesses>>,
     /// The user's own terminals; `None` has none.
-    pub terminals: Option<Arc<dyn crate::domain::terminal::UserTerminals>>,
+    pub terminals: Option<Arc<dyn crate::domain::pages::terminal::UserTerminals>>,
     /// A review worker's files and findings; `None` outside a review.
-    pub review: Option<Arc<crate::domain::review::ReviewDesk>>,
+    pub review: Option<Arc<crate::domain::chat::review::ReviewDesk>>,
     /// The Agents tab's record of `explore` runs; `None` keeps a throwaway one.
-    pub agents: Option<Arc<crate::domain::agents::Agents>>,
+    pub agents: Option<Arc<crate::domain::agents::agents::Agents>>,
     /// Where an MCP server's question waits for the user's answer; `None`
     /// where there is no window to ask in, and the question is declined.
     pub questions: Option<Arc<crate::services::agents::mcp_questions::McpQuestions>>,
     /// The board `board` keeps cards on; `None` has none.
-    pub board: Option<Arc<dyn crate::domain::board::TaskBoard>>,
+    pub board: Option<Arc<dyn crate::domain::pages::board::TaskBoard>>,
     /// The MongoDB servers `mongo` reads; `None` while the feature is off.
-    pub mongo: Option<Arc<dyn crate::domain::mongo::MongoServers>>,
+    pub mongo: Option<Arc<dyn crate::domain::pages::mongo::MongoServers>>,
     /// The Kafka connections `kafka` reads; `None` while the feature is off.
-    pub kafka: Option<Arc<dyn crate::domain::kafka::KafkaServers>>,
+    pub kafka: Option<Arc<dyn crate::domain::pages::kafka::KafkaServers>>,
     /// The Kafka waits a chat started (`op: wait`), and the chat they wake.
-    pub kafka_waits: Option<Arc<dyn crate::domain::kafka::KafkaWaiters>>,
+    pub kafka_waits: Option<Arc<dyn crate::domain::pages::kafka::KafkaWaiters>>,
     /// The chat's id: the chat a wait started in this turn wakes when it ends.
     pub chat_id: &'a str,
     /// The environments the `http*` tools reach, while that feature is on.
-    pub http: Option<std::sync::Arc<dyn crate::domain::http_client::HttpStands>>,
+    pub http: Option<std::sync::Arc<dyn crate::domain::pages::http_client::HttpStands>>,
     /// The pull requests `pullRequestStatus` reads and `pullRequestCreate` opens; `None` while the feature is off.
-    pub pull_requests: Option<Arc<dyn crate::domain::code_host::AgentPullRequests>>,
+    pub pull_requests: Option<Arc<dyn crate::domain::workspace::code_host::AgentPullRequests>>,
     /// DeepSeek's search and page reader, for `deepseekSearch` and
     /// `deepseekFetch`; `None` while the feature is off or there is no key.
     pub deepseek: Option<Web>,
     /// The features the user has on, read once a turn: a tool of one that is
-    /// off is neither offered nor run (`domain::features`).
-    pub features: crate::domain::features::Features,
+    /// off is neither offered nor run (`domain::ui::features`).
+    pub features: crate::domain::ui::features::Features,
     /// A forked `explore` helper: the calling turn's prompt and tools, so its
     /// start is read from the provider's cache, and of the tools only what
     /// Explore mode offers runs (`preflight`).
@@ -207,9 +207,9 @@ pub struct Turn<'a> {
 
 /// What this chat's prompt keeps saying: the files, the warning about the
 /// chats beside it, the place it began in and the skills catalog, as its first
-/// turn read them (`domain::chat_frozen`). A change since reaches the model as
+/// turn read them (`domain::chat::chat_frozen`). A change since reaches the model as
 /// a note in the history ([`notes`]), never as a new prefix.
-pub use crate::domain::chat_frozen::Frozen;
+pub use crate::domain::chat::chat_frozen::Frozen;
 
 
 /// Where a turn works, which decides what the model is told and what it may
@@ -357,7 +357,7 @@ pub enum TurnError {
     Decision(#[from] DecisionError),
 }
 
-impl crate::domain::ui_text::UiText for TurnError {
+impl crate::domain::ui::ui_text::UiText for TurnError {
     fn code(&self) -> &'static str {
         match self {
             Self::Provider(e) => e.code(),
@@ -371,7 +371,7 @@ impl crate::domain::ui_text::UiText for TurnError {
         match self {
             Self::Provider(e) => e.params(),
             Self::Failed { error, .. } => error.params(),
-            Self::BadResume(detail) => crate::domain::ui_text::reason(detail),
+            Self::BadResume(detail) => crate::domain::ui::ui_text::reason(detail),
             Self::Decision(e) => e.params(),
         }
     }
@@ -583,7 +583,7 @@ struct Pass {
     stop_blocks: u32,
     /// Empty replies answered with a note; see `MAX_EMPTY_NUDGES`.
     empty_nudges: u32,
-    /// Rounds going in circles; see `domain::loop_guard`.
+    /// Rounds going in circles; see `domain::chat::loop_guard`.
     guard: LoopGuard,
     /// The calls of the round before, for the guard.
     settled: Vec<Settled>,
@@ -636,7 +636,7 @@ fn run(
         if (turn.cancelled)() {
             return Ok(ChatStreamOutcome::Cancelled(ended(state, ChatStreamResult::default())));
         }
-        // The ceilings are the user's (`domain::settings::TurnLimits`).
+        // The ceilings are the user's (`domain::ui::settings::TurnLimits`).
         let limits = turn.session.limits;
         // Checked at the top of a round, so every call the last round asked
         // for has run and been answered: the history is whole.

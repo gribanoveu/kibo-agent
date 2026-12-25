@@ -22,10 +22,10 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
-use crate::domain::chunk_index::ChunkBuildOptions;
-use crate::domain::embeddings::EmbeddingProvider;
-use crate::domain::tools::CodeSearchFn;
-use crate::domain::workspace_index::{IndexEvent, IndexEventSink};
+use crate::domain::workspace::chunk_index::ChunkBuildOptions;
+use crate::domain::workspace::embeddings::EmbeddingProvider;
+use crate::domain::chat::tools::CodeSearchFn;
+use crate::domain::workspace::workspace_index::{IndexEvent, IndexEventSink};
 use crate::infra::file_watcher::FileWatcher;
 use crate::infra::index_store::IndexStoreError;
 use crate::infra::repository_identity::repository_id;
@@ -40,7 +40,7 @@ pub enum WorkspaceIndexError {
     Watch(#[from] notify::Error),
 }
 
-impl crate::domain::ui_text::UiText for WorkspaceIndexError {
+impl crate::domain::ui::ui_text::UiText for WorkspaceIndexError {
     fn code(&self) -> &'static str {
         match self {
             Self::Store(_) => "index.open",
@@ -50,8 +50,8 @@ impl crate::domain::ui_text::UiText for WorkspaceIndexError {
 
     fn params(&self) -> Vec<(&'static str, String)> {
         match self {
-            Self::Store(e) => crate::domain::ui_text::reason(e),
-            Self::Watch(e) => crate::domain::ui_text::reason(e),
+            Self::Store(e) => crate::domain::ui::ui_text::reason(e),
+            Self::Watch(e) => crate::domain::ui::ui_text::reason(e),
         }
     }
 }
@@ -214,7 +214,7 @@ impl WorkspaceIndex {
     /// a thread of its own — if it is not open and still in use once the store
     /// is read. Opening a folder that is open changes nothing.
     fn open(&self, root: &Path, sink: &IndexEventSink) -> Result<(), WorkspaceIndexError> {
-        self.try_open(root, sink).inspect_err(|error| sink(IndexEvent::Failed { error: crate::domain::ui_error::UiError::of(error) }))
+        self.try_open(root, sink).inspect_err(|error| sink(IndexEvent::Failed { error: crate::domain::ui::ui_error::UiError::of(error) }))
     }
 
     fn try_open(&self, root: &Path, sink: &IndexEventSink) -> Result<(), WorkspaceIndexError> {
@@ -288,8 +288,8 @@ impl WorkspaceIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::embeddings::{Embedding, EmbeddingError};
-    use crate::domain::search_query::fts5_query;
+    use crate::domain::workspace::embeddings::{Embedding, EmbeddingError};
+    use crate::domain::workspace::search_query::fts5_query;
     use crate::testing::temp_dir;
     use std::fs;
     use std::sync::mpsc::{self, Receiver};

@@ -1,4 +1,4 @@
-//! `<app dir>/metrics.db`: the counters of `domain::metrics`, one row per
+//! `<app dir>/metrics.db`: the counters of `domain::ui::metrics`, one row per
 //! local day, metric and key, kept forever.
 //!
 //! A file of its own rather than a table in `tool_calls.db`: that log keeps
@@ -11,9 +11,9 @@ use std::path::PathBuf;
 use rusqlite::{Connection, params};
 use thiserror::Error;
 
-use crate::domain::ui_text::UiText;
+use crate::domain::ui::ui_text::UiText;
 
-use crate::domain::metrics::{Count, DailyMetric, Metric};
+use crate::domain::ui::metrics::{Count, DailyMetric, Metric};
 use crate::infra::app_dir;
 
 const FILE: &str = "metrics.db";
@@ -86,10 +86,10 @@ pub fn record(counts: &[Count]) {
 /// system prompt variant that answered it spent. The turn loop reaches it
 /// through its `count_round` port, so a test's harness counts into its own
 /// ledger instead.
-pub fn record_round(prompt: Option<crate::domain::settings::AgentPrompt>, usage: Option<&crate::domain::llm::ChatUsage>) {
-    let mut counts: Vec<Count> = vec![(crate::domain::metrics::Metric::Rounds, "", 1)];
+pub fn record_round(prompt: Option<crate::domain::ui::settings::AgentPrompt>, usage: Option<&crate::domain::llm::llm::ChatUsage>) {
+    let mut counts: Vec<Count> = vec![(crate::domain::ui::metrics::Metric::Rounds, "", 1)];
     if let Some(prompt) = prompt {
-        counts.extend(crate::domain::metrics::of_agent_prompt_round(prompt, usage));
+        counts.extend(crate::domain::ui::metrics::of_agent_prompt_round(prompt, usage));
     }
     record(&counts);
 }
@@ -195,8 +195,8 @@ mod tests {
     #[test]
     fn an_agent_round_counts_under_its_prompt_variant() {
         with_app_dir("metrics-round-variant", || {
-            let usage = crate::domain::llm::ChatUsage { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, cached_tokens: 90, reasoning_tokens: 0 };
-            record_round(Some(crate::domain::settings::AgentPrompt::Variant2), Some(&usage));
+            let usage = crate::domain::llm::llm::ChatUsage { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, cached_tokens: 90, reasoning_tokens: 0 };
+            record_round(Some(crate::domain::ui::settings::AgentPrompt::Variant2), Some(&usage));
             let today = chrono::Local::now().format("%Y-%m-%d").to_string();
             assert_eq!(read(&[Metric::Rounds]).unwrap(), [row(&today, Metric::Rounds, "", 1)]);
             assert_eq!(read(&[Metric::AgentPromptTokens]).unwrap(), [row(&today, Metric::AgentPromptTokens, "variant-2", 120)]);

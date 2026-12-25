@@ -7,11 +7,11 @@
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
-use crate::domain::features::Feature;
-use crate::domain::llm::{ChatRequest, LlmMessage, StreamEvent};
-use crate::domain::meeting::{self, JobKind, JobState, Meeting, MeetingError, MeetingEvent, MeetingEventSink, Sound, Stage};
-use crate::domain::recording::{self, RecordingInfo, RecordingState};
-use crate::domain::voices::VoiceInfo;
+use crate::domain::ui::features::Feature;
+use crate::domain::llm::llm::{ChatRequest, LlmMessage, StreamEvent};
+use crate::domain::pages::meeting::{self, JobKind, JobState, Meeting, MeetingError, MeetingEvent, MeetingEventSink, Sound, Stage};
+use crate::domain::pages::recording::{self, RecordingInfo, RecordingState};
+use crate::domain::chat::voices::VoiceInfo;
 use crate::infra::meeting_process::{self, Running};
 use crate::infra::meeting_recorder::{self, Recorder};
 use crate::infra::{meeting_store, settings_store, speech, voices_store};
@@ -325,7 +325,7 @@ pub fn rename_speaker(id: &str, speaker: usize, name: &str) -> Result<Meeting, M
 }
 
 /// Meeting `id` called `title` by the user: notes written again keep it.
-/// The title comes checked (`domain::artifacts::title`).
+/// The title comes checked (`domain::pages::artifacts::title`).
 pub fn rename_meeting(id: &str, title: &str) -> Result<Meeting, MeetingError> {
     let mut meeting = meeting_store::get(id)?;
     meeting.title = Some(title.to_string());
@@ -449,8 +449,8 @@ fn write_over(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::llm::{ChatResponse, ChatStreamResult, LlmError, LlmModelInfo, LlmProvider};
-    use crate::domain::meeting::Utterance;
+    use crate::domain::llm::llm::{ChatResponse, ChatStreamResult, LlmError, LlmModelInfo, LlmProvider};
+    use crate::domain::pages::meeting::Utterance;
     use std::sync::{Arc, Mutex};
 
     struct Notes {
@@ -711,7 +711,7 @@ mod tests {
         crate::testing::with_app_dir("meeting-voice-delete", || {
             assert_eq!(delete_voice("x").unwrap(), [], "no book is no voices");
             voices_store::update(true, |b| {
-                b.hear("a1", &[vec![1.0, 0.0]], &[crate::domain::voices::Speech { seconds: 60.0, words: 100 }]);
+                b.hear("a1", &[vec![1.0, 0.0]], &[crate::domain::chat::voices::Speech { seconds: 60.0, words: 100 }]);
                 b.learn("a1", 0, "Илья");
             })
             .unwrap();

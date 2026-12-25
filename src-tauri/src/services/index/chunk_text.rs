@@ -18,7 +18,7 @@ use std::path::Path;
 
 use thiserror::Error;
 
-use crate::domain::chunk_index::ChunkMetadata;
+use crate::domain::workspace::chunk_index::ChunkMetadata;
 
 /// A NUL in the first block means binary — the same sniff the `grep` tool
 /// uses, so the two agree on what is text.
@@ -111,8 +111,8 @@ pub fn resolve_chunk(repo_root: &Path, metadata: &ChunkMetadata) -> Result<Resol
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::chunk_index::{build_chunks, ChunkBuildOptions};
-    use crate::domain::repo_index::{detect_language, FileId};
+    use crate::domain::workspace::chunk_index::{build_chunks, ChunkBuildOptions};
+    use crate::domain::workspace::repo_index::{detect_language, FileId};
     use crate::infra::language_indexers::indexer_for;
     use crate::testing::temp_dir;
 
@@ -186,7 +186,7 @@ mod tests {
 
     // -------------------------------------------------------- resolve_chunk
 
-    fn chunks_of(dir: &Path, path: &str, content: &str) -> Vec<crate::domain::chunk_index::Chunk> {
+    fn chunks_of(dir: &Path, path: &str, content: &str) -> Vec<crate::domain::workspace::chunk_index::Chunk> {
         fs::write(dir.join(path), content).unwrap();
         let language = detect_language(path);
         let symbols = indexer_for(language).index(content);

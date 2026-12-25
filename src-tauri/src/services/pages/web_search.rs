@@ -4,11 +4,11 @@
 
 use std::sync::Arc;
 
-use crate::domain::embeddings::EmbeddingProvider;
-use crate::domain::settings::{CredentialsError, WebSearchBackend, WebSearchPlace, DEFAULT_SEARXNG_URL};
-use crate::domain::web_search::{searxng_base, Web, WebSetupError};
-use crate::domain::features::{Feature, Features};
-use crate::domain::provider_balance::is_deepseek;
+use crate::domain::workspace::embeddings::EmbeddingProvider;
+use crate::domain::ui::settings::{CredentialsError, WebSearchBackend, WebSearchPlace, DEFAULT_SEARXNG_URL};
+use crate::domain::pages::web_search::{searxng_base, Web, WebSetupError};
+use crate::domain::ui::features::{Feature, Features};
+use crate::domain::llm::provider_balance::is_deepseek;
 use crate::infra::{deepseek_web, llm_credentials_store, open_web, settings_store, tavily};
 
 /// Which search `webSearch` asks in `place`: the one chosen, or, never chosen,
@@ -87,9 +87,9 @@ mod tests {
     use crate::testing::with_app_dir;
 
     struct NoModel;
-    impl crate::domain::embeddings::EmbeddingProvider for NoModel {
-        fn embed(&self, _: &[&str]) -> Result<Vec<crate::domain::embeddings::Embedding>, crate::domain::embeddings::EmbeddingError> {
-            Err(crate::domain::embeddings::EmbeddingError::Invalid("no model in this test".into()))
+    impl crate::domain::workspace::embeddings::EmbeddingProvider for NoModel {
+        fn embed(&self, _: &[&str]) -> Result<Vec<crate::domain::workspace::embeddings::Embedding>, crate::domain::workspace::embeddings::EmbeddingError> {
+            Err(crate::domain::workspace::embeddings::EmbeddingError::Invalid("no model in this test".into()))
         }
         fn dimensions(&self) -> usize {
             2
@@ -139,7 +139,7 @@ mod tests {
     #[test]
     fn deepseeks_web_needs_the_feature_and_a_deepseek_key() {
         with_app_dir("web-deepseek", || {
-            use crate::domain::settings::ProviderConfig;
+            use crate::domain::ui::settings::ProviderConfig;
             let model: Arc<dyn EmbeddingProvider> = Arc::new(NoModel);
             let provider = |id: &str, base_url: &str| ProviderConfig { id: id.into(), base_url: base_url.into(), ..Default::default() };
             settings_store::update(|s| {

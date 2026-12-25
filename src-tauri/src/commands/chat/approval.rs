@@ -5,11 +5,11 @@ use std::sync::Arc;
 
 use tauri::State;
 
-use crate::domain::conversation_mode::PickedMode;
-use crate::domain::settings::RememberScope;
-use crate::domain::tools::ApprovalMode;
-use crate::domain::ui_error::UiError;
-use crate::domain::workspace::WorkspaceError;
+use crate::domain::chat::conversation_mode::PickedMode;
+use crate::domain::ui::settings::RememberScope;
+use crate::domain::chat::tools::ApprovalMode;
+use crate::domain::ui::ui_error::UiError;
+use crate::domain::workspace::workspace::WorkspaceError;
 
 use crate::commands::agents::agent_state::AgentState;
 
@@ -164,8 +164,8 @@ fn set_skip_all(state: &AgentState, unattended: bool) -> Result<(), UiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::conversation_mode::ConversationMode;
-    use crate::domain::tools::ToolName;
+    use crate::domain::chat::conversation_mode::ConversationMode;
+    use crate::domain::chat::tools::ToolName;
     use crate::testing::temp_dir;
     
 

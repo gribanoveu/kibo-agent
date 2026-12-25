@@ -2,9 +2,9 @@
 
 use serde::Serialize;
 
-use crate::domain::hooks::{self, HookItem, HooksConfig};
+use crate::domain::agents::hooks::{self, HookItem, HooksConfig};
 use crate::infra::hooks as hooks_file;
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]

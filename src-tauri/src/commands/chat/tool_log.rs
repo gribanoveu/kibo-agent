@@ -1,8 +1,8 @@
 //! The tool-call log window: reading it, emptying it, switching it off.
 
-use crate::domain::tool_call_log::{ToolCallLogFilter, ToolCallLogPage};
+use crate::domain::chat::tool_call_log::{ToolCallLogFilter, ToolCallLogPage};
 use crate::infra::{settings_store, tool_call_log};
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 
 use crate::commands::blocking;
 

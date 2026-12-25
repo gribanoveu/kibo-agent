@@ -8,12 +8,12 @@ use std::sync::Arc;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Runtime};
 
-use crate::domain::code_host::FetchedCert;
-use crate::domain::http_client::{parse_curl, CookieRow, Environment, HistoryEntry, HttpChanged, HttpEventSink, ResponseView, TrustedCert};
-use crate::domain::http_draft::{DraftShown, ScriptDraft};
-use crate::domain::postman::HeaderSet;
+use crate::domain::workspace::code_host::FetchedCert;
+use crate::domain::pages::http_client::{parse_curl, CookieRow, Environment, HistoryEntry, HttpChanged, HttpEventSink, ResponseView, TrustedCert};
+use crate::domain::pages::http_draft::{DraftShown, ScriptDraft};
+use crate::domain::pages::postman::HeaderSet;
 use crate::infra::{http_certs, http_collections, http_cookies, http_env_store};
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 use crate::services::pages::http_client::{self, CollectionView, Environments, ImportedAs, ScriptState};
 
 use crate::commands::blocking;

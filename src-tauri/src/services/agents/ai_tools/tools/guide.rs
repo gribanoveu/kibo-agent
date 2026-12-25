@@ -1,8 +1,8 @@
 //! `styleGuide`: the text of one style guide the turn's prompt listed — a note
-//! of the Prototype role's shelf (`domain::runbooks`). It reads no folder.
+//! of the Prototype role's shelf (`domain::pages::runbooks`). It reads no folder.
 
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::tools::{StyleGuideArgs, ToolDeps, ToolError, ToolResult};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::tools::{StyleGuideArgs, ToolDeps, ToolError, ToolResult};
 
 use super::runbook::note;
 
@@ -30,7 +30,7 @@ pub(super) fn definition() -> LlmToolDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::runbooks::{merged, parse, Shelf};
+    use crate::domain::pages::runbooks::{merged, parse, Shelf};
 
     #[test]
     fn a_guide_is_read_by_name_and_a_wrong_name_is_told_the_right_ones() {

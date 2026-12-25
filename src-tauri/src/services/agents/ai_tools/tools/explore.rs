@@ -6,8 +6,8 @@
 //! instead of a brief, and reads the same way. Running it needs the model, which the tool layer
 //! does not have — `ToolDeps::explore` is the loop's port for it.
 
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::tools::{ExploreArgs, ToolDeps, ToolError, ToolResult};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::tools::{ExploreArgs, ToolDeps, ToolError, ToolResult};
 
 pub fn explore(args: &ExploreArgs, deps: &ToolDeps) -> Result<ToolResult, ToolError> {
     if args.task.trim().is_empty() {

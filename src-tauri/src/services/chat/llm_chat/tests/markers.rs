@@ -198,7 +198,7 @@ fn the_second_rounds_estimate_is_anchored_on_the_firsts_usage() {
     // The second round asked with the first round's calls and results joined;
     // the final assistant text is the round's own answer, not yet in history.
     let round_two_history = &done.history[..done.history.len() - 1];
-    assert_eq!(estimates[1], 1000 + crate::domain::compaction::estimate_tokens(&round_two_history[1..]));
+    assert_eq!(estimates[1], 1000 + crate::domain::chat::compaction::estimate_tokens(&round_two_history[1..]));
 }
 
 /// A failed request is a request too: its marker is written with no usage,

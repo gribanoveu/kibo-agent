@@ -5,8 +5,8 @@ use stage::{done_history, notes_of, system_says};
 
 /// A server that answers every call with its name and arguments.
 pub(super) struct Echo;
-impl crate::domain::mcp::McpClient for Echo {
-    fn list_tools(&self) -> Result<Vec<crate::domain::mcp::McpTool>, crate::domain::mcp::McpError> {
+impl crate::domain::agents::mcp::McpClient for Echo {
+    fn list_tools(&self) -> Result<Vec<crate::domain::agents::mcp::McpTool>, crate::domain::agents::mcp::McpError> {
         Ok(vec![])
     }
     fn call_tool(
@@ -14,13 +14,13 @@ impl crate::domain::mcp::McpClient for Echo {
         name: &str,
         arguments: serde_json::Value,
         _: &dyn Fn() -> bool,
-    ) -> Result<crate::domain::mcp::McpCallResult, crate::domain::mcp::McpError> {
-        Ok(crate::domain::mcp::McpCallResult { text: format!("{name} got {arguments}"), is_error: false })
+    ) -> Result<crate::domain::agents::mcp::McpCallResult, crate::domain::agents::mcp::McpError> {
+        Ok(crate::domain::agents::mcp::McpCallResult { text: format!("{name} got {arguments}"), is_error: false })
     }
 }
 
 pub(super) fn with_server(mut h: Harness, weight: u32) -> Harness {
-    use crate::domain::mcp::{McpTool, McpToolHints};
+    use crate::domain::agents::mcp::{McpTool, McpToolHints};
     let tool = |name: &str, hints: McpToolHints| McpTool {
         name: name.into(),
         description: "Finds issues.".into(),
@@ -28,9 +28,9 @@ pub(super) fn with_server(mut h: Harness, weight: u32) -> Harness {
         hints,
         ..Default::default()
     };
-    h.mcp = McpTools::new(vec![crate::domain::mcp::ConnectedServer {
+    h.mcp = McpTools::new(vec![crate::domain::agents::mcp::ConnectedServer {
         name: "tracker".into(),
-        config: crate::domain::mcp::McpServerConfig { weight: Some(weight), ..Default::default() },
+        config: crate::domain::agents::mcp::McpServerConfig { weight: Some(weight), ..Default::default() },
         client: Arc::new(Echo),
         tools: vec![
             tool("find", McpToolHints::default()),
@@ -59,11 +59,11 @@ fn a_servers_instructions_are_in_the_prompt() {
 /// (`docs/89-mcp-section-frozen.md`).
 #[test]
 fn a_server_connected_mid_chat_leaves_the_section_alone() {
-    let server = |name: &str, instructions: &str| crate::domain::mcp::ConnectedServer {
+    let server = |name: &str, instructions: &str| crate::domain::agents::mcp::ConnectedServer {
         name: name.into(),
         config: Default::default(),
         client: Arc::new(Echo),
-        tools: vec![crate::domain::mcp::McpTool {
+        tools: vec![crate::domain::agents::mcp::McpTool {
             name: "find".into(),
             description: "Finds things.".into(),
             input_schema: serde_json::json!({"type": "object"}),
@@ -85,8 +85,8 @@ fn a_server_connected_mid_chat_leaves_the_section_alone() {
     let requests = h.provider.requests();
     let systems = |request: &ChatRequest| request.messages.iter().filter(|m| m.role == LlmRole::System).cloned().collect::<Vec<_>>();
     assert_eq!(
-        crate::domain::request_marker::fingerprint(&systems(&requests[0]), &[], &[]).system,
-        crate::domain::request_marker::fingerprint(&systems(&requests[1]), &[], &[]).system,
+        crate::domain::llm::request_marker::fingerprint(&systems(&requests[0]), &[], &[]).system,
+        crate::domain::llm::request_marker::fingerprint(&systems(&requests[1]), &[], &[]).system,
         "connecting a server rewrote the prefix"
     );
     assert!(system_says(&requests[1], "### tracker"), "the server the chat began with");
@@ -102,8 +102,8 @@ fn a_server_connected_mid_chat_leaves_the_section_alone() {
 
     let requests = h.provider.requests();
     assert_eq!(
-        crate::domain::request_marker::fingerprint(&systems(&requests[0]), &[], &[]).system,
-        crate::domain::request_marker::fingerprint(&systems(&requests[2]), &[], &[]).system,
+        crate::domain::llm::request_marker::fingerprint(&systems(&requests[0]), &[], &[]).system,
+        crate::domain::llm::request_marker::fingerprint(&systems(&requests[2]), &[], &[]).system,
         "changed instructions rewrote the prefix"
     );
     assert!(system_says(&requests[2], "Find before you purge.") && !system_says(&requests[2], "Purge only after a backup."));
@@ -114,12 +114,12 @@ fn a_server_connected_mid_chat_leaves_the_section_alone() {
 /// request no longer declares — the counts are the live pool's word.
 #[test]
 fn a_departed_server_does_not_send_the_model_to_a_search_it_cannot_call() {
-    let big = crate::domain::mcp::ConnectedServer {
+    let big = crate::domain::agents::mcp::ConnectedServer {
         name: "big".into(),
         config: Default::default(),
         client: Arc::new(Echo),
         tools: (0..11)
-            .map(|i| crate::domain::mcp::McpTool {
+            .map(|i| crate::domain::agents::mcp::McpTool {
                 name: format!("t{i}"),
                 description: "Does a thing.".into(),
                 input_schema: serde_json::json!({"type": "object"}),
@@ -156,12 +156,12 @@ fn a_departed_server_does_not_send_the_model_to_a_search_it_cannot_call() {
 /// counts are the live pool's word, not the first turn's.
 #[test]
 fn a_server_that_grew_says_its_tools_wait_for_the_search() {
-    let server = |count: usize| crate::domain::mcp::ConnectedServer {
+    let server = |count: usize| crate::domain::agents::mcp::ConnectedServer {
         name: "tracker".into(),
         config: Default::default(),
         client: Arc::new(Echo),
         tools: (0..count)
-            .map(|i| crate::domain::mcp::McpTool {
+            .map(|i| crate::domain::agents::mcp::McpTool {
                 name: format!("t{i}"),
                 description: "Does a thing.".into(),
                 input_schema: serde_json::json!({"type": "object"}),
@@ -236,11 +236,11 @@ fn the_frozen_section_follows_this_round_s_mode() {
 /// while the prompt keeps the prefix the provider has cached.
 #[test]
 fn a_server_connected_mid_chat_is_said_in_a_note() {
-    let server = |name: &str, instructions: &str| crate::domain::mcp::ConnectedServer {
+    let server = |name: &str, instructions: &str| crate::domain::agents::mcp::ConnectedServer {
         name: name.into(),
         config: Default::default(),
         client: Arc::new(Echo),
-        tools: vec![crate::domain::mcp::McpTool {
+        tools: vec![crate::domain::agents::mcp::McpTool {
             name: "find".into(),
             description: "Finds things.".into(),
             input_schema: serde_json::json!({"type": "object"}),
@@ -275,11 +275,11 @@ fn a_server_connected_mid_chat_is_said_in_a_note() {
 /// what the history is compared with.
 #[test]
 fn a_second_change_of_the_set_is_said_again() {
-    let server = |name: &str| crate::domain::mcp::ConnectedServer {
+    let server = |name: &str| crate::domain::agents::mcp::ConnectedServer {
         name: name.into(),
         config: Default::default(),
         client: Arc::new(Echo),
-        tools: vec![crate::domain::mcp::McpTool {
+        tools: vec![crate::domain::agents::mcp::McpTool {
             name: "find".into(),
             description: "Finds things.".into(),
             input_schema: serde_json::json!({"type": "object"}),
@@ -311,11 +311,11 @@ fn a_second_change_of_the_set_is_said_again() {
 /// said in the old one is stale.
 #[test]
 fn a_mode_flip_says_the_section_again_once() {
-    let server = |name: &str| crate::domain::mcp::ConnectedServer {
+    let server = |name: &str| crate::domain::agents::mcp::ConnectedServer {
         name: name.into(),
         config: Default::default(),
         client: Arc::new(Echo),
-        tools: vec![crate::domain::mcp::McpTool {
+        tools: vec![crate::domain::agents::mcp::McpTool {
             name: "find".into(),
             description: "Finds things.".into(),
             input_schema: serde_json::json!({"type": "object"}),
@@ -325,17 +325,17 @@ fn a_mode_flip_says_the_section_again_once() {
     };
     // A server whose tools wait for the search: its heading is the one the
     // mode changes, so a flip is visible in the section's text.
-    let waiting = || crate::domain::mcp::ConnectedServer {
+    let waiting = || crate::domain::agents::mcp::ConnectedServer {
         name: "tracker".into(),
-        config: crate::domain::mcp::McpServerConfig {
-            exposure: Some(crate::domain::mcp::Exposure::Deferred),
-            tool_exposure: [("find".to_string(), crate::domain::mcp::Exposure::Direct)].into(),
+        config: crate::domain::agents::mcp::McpServerConfig {
+            exposure: Some(crate::domain::agents::mcp::Exposure::Deferred),
+            tool_exposure: [("find".to_string(), crate::domain::agents::mcp::Exposure::Direct)].into(),
             ..Default::default()
         },
         client: Arc::new(Echo),
         tools: ["find", "list"]
             .iter()
-            .map(|name| crate::domain::mcp::McpTool {
+            .map(|name| crate::domain::agents::mcp::McpTool {
                 name: (*name).into(),
                 description: "Finds things.".into(),
                 input_schema: serde_json::json!({"type": "object"}),
@@ -359,9 +359,9 @@ fn a_mode_flip_says_the_section_again_once() {
     // the set does not.
     let summary = format!(
         "they were fixing the parser\n\n{}\n\nNo tool is listed here — the search found none.",
-        crate::domain::compaction::DISCOVERED_TOOLS
+        crate::domain::chat::compaction::DISCOVERED_TOOLS
     );
-    history.push(crate::domain::compaction::summary_message(&summary));
+    history.push(crate::domain::chat::compaction::summary_message(&summary));
     history = done_history(h.run(|turn| stream(turn, history, vec![])).expect("finishes"));
     let notes = notes_of(&history, "MCP servers");
     assert_eq!(notes.len(), 2, "the section is said as the mode now has it: {notes:?}");
@@ -375,11 +375,11 @@ fn a_mode_flip_says_the_section_again_once() {
 /// A server's own instructions changed: news, though the set is the same.
 #[test]
 fn a_server_s_new_instructions_are_said_in_a_note() {
-    let server = |instructions: &str| crate::domain::mcp::ConnectedServer {
+    let server = |instructions: &str| crate::domain::agents::mcp::ConnectedServer {
         name: "tracker".into(),
         config: Default::default(),
         client: Arc::new(Echo),
-        tools: vec![crate::domain::mcp::McpTool {
+        tools: vec![crate::domain::agents::mcp::McpTool {
             name: "find".into(),
             description: "Finds things.".into(),
             input_schema: serde_json::json!({"type": "object"}),
@@ -406,11 +406,11 @@ fn a_server_s_new_instructions_are_said_in_a_note() {
 /// is nothing for a note to say: the prompt already names them.
 #[test]
 fn a_snapshot_from_before_the_field_gets_no_mcp_note() {
-    let server = |name: &str| crate::domain::mcp::ConnectedServer {
+    let server = |name: &str| crate::domain::agents::mcp::ConnectedServer {
         name: name.into(),
         config: Default::default(),
         client: Arc::new(Echo),
-        tools: vec![crate::domain::mcp::McpTool {
+        tools: vec![crate::domain::agents::mcp::McpTool {
             name: "find".into(),
             description: "Finds things.".into(),
             input_schema: serde_json::json!({"type": "object"}),
@@ -470,9 +470,9 @@ fn a_flip_of_the_mode_is_not_news_about_the_servers() {
     // the servers do not.
     let summary = format!(
         "they were fixing the parser\n\n{}\n\nNo tool is listed here — the search found none.",
-        crate::domain::compaction::DISCOVERED_TOOLS
+        crate::domain::chat::compaction::DISCOVERED_TOOLS
     );
-    let history = vec![LlmMessage::user("go"), crate::domain::compaction::summary_message(&summary)];
+    let history = vec![LlmMessage::user("go"), crate::domain::chat::compaction::summary_message(&summary)];
     let second = done_history(h.run(|turn| stream(turn, history, vec![])).expect("finishes"));
 
     let requests = h.provider.requests();
@@ -520,17 +520,17 @@ fn a_tool_its_server_calls_read_only_still_asks_and_the_card_says_whose_word_it_
 
 /// The same server, deferred but for `find`, and `purge` hidden.
 pub(super) fn with_deferred(h: Harness) -> Harness {
-    use crate::domain::mcp::Exposure;
+    use crate::domain::agents::mcp::Exposure;
     let mut h = h;
-    let tool = |name: &str| crate::domain::mcp::McpTool {
+    let tool = |name: &str| crate::domain::agents::mcp::McpTool {
         name: name.into(),
         description: format!("{name}s issues."),
         input_schema: serde_json::json!({"type": "object"}),
         ..Default::default()
     };
-    h.mcp = McpTools::new(vec![crate::domain::mcp::ConnectedServer {
+    h.mcp = McpTools::new(vec![crate::domain::agents::mcp::ConnectedServer {
         name: "tracker".into(),
-        config: crate::domain::mcp::McpServerConfig {
+        config: crate::domain::agents::mcp::McpServerConfig {
             exposure: Some(Exposure::Deferred),
             tool_exposure: [("find".to_string(), Exposure::Direct), ("purge".to_string(), Exposure::Hidden)].into(),
             ..Default::default()
@@ -606,7 +606,7 @@ fn a_refused_wrapper_is_not_a_search() {
     assert!(requests[0].tools.iter().all(|t| t.name != "toolSearch"), "nothing waited: {:?}", tool_names(&requests[0]));
     assert_eq!(tool_names(&requests[0]), tool_names(&requests[1]), "the tools changed for a call that never ran");
     let refused = requests[1].messages.iter().find(|m| m.tool_call_id.as_deref() == Some("c1")).expect("the refusal");
-    assert!(refused.content.as_deref().unwrap_or_default().starts_with(crate::domain::tools::TOOL_ERROR_PREFIX), "{:?}", refused.content);
+    assert!(refused.content.as_deref().unwrap_or_default().starts_with(crate::domain::chat::tools::TOOL_ERROR_PREFIX), "{:?}", refused.content);
 }
 
 /// A deferred server's tools are declared up front while they fit the
@@ -628,8 +628,8 @@ fn a_deferred_server_is_declared_up_front_while_it_fits() {
 
 /// `count` servers of ten tools each — the per-server ceiling exactly, so
 /// that the count of the whole request is what decides.
-fn ten_tool_servers(prefix: &str, exposure: crate::domain::mcp::Exposure, count: usize) -> Vec<crate::domain::mcp::ConnectedServer> {
-    use crate::domain::mcp::{ConnectedServer, McpServerConfig, McpTool};
+fn ten_tool_servers(prefix: &str, exposure: crate::domain::agents::mcp::Exposure, count: usize) -> Vec<crate::domain::agents::mcp::ConnectedServer> {
+    use crate::domain::agents::mcp::{ConnectedServer, McpServerConfig, McpTool};
     (0..count)
         .map(|s| ConnectedServer {
             name: format!("{prefix}{s}"),
@@ -654,11 +654,11 @@ fn ten_tool_servers(prefix: &str, exposure: crate::domain::mcp::Exposure, count:
 /// fits is declared whole.
 #[test]
 fn a_waiting_set_that_would_fill_the_request_past_the_cap_waits_for_the_search() {
-    use crate::domain::compaction::MAX_DECLARED_TOOLS;
+    use crate::domain::chat::compaction::MAX_DECLARED_TOOLS;
     // A tenth of 200k is far more than these small schemas cost: only the count decides here.
     let declared = |label: &str, servers: usize| {
         let mut h = harness(label, vec![text("hi")]);
-        h.mcp = McpTools::new(ten_tool_servers("w", crate::domain::mcp::Exposure::Deferred, servers));
+        h.mcp = McpTools::new(ten_tool_servers("w", crate::domain::agents::mcp::Exposure::Deferred, servers));
         h.session.context_limit = Some(200_000);
         h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
         tool_names(&h.provider.requests()[0])
@@ -682,12 +682,12 @@ fn a_waiting_set_that_would_fill_the_request_past_the_cap_waits_for_the_search()
 /// is put against.
 #[test]
 fn the_direct_servers_tools_are_counted_with_the_waiting_set() {
-    use crate::domain::compaction::MAX_DECLARED_TOOLS;
-    use crate::domain::mcp::DECLARED_RESERVE;
+    use crate::domain::chat::compaction::MAX_DECLARED_TOOLS;
+    use crate::domain::agents::mcp::DECLARED_RESERVE;
     let declared = |label: &str, direct_servers: usize, waiting_servers: usize| {
         let mut h = harness(label, vec![text("hi")]);
-        let mut servers = ten_tool_servers("d", crate::domain::mcp::Exposure::Direct, direct_servers);
-        servers.extend(ten_tool_servers("w", crate::domain::mcp::Exposure::Deferred, waiting_servers));
+        let mut servers = ten_tool_servers("d", crate::domain::agents::mcp::Exposure::Direct, direct_servers);
+        servers.extend(ten_tool_servers("w", crate::domain::agents::mcp::Exposure::Deferred, waiting_servers));
         h.mcp = McpTools::new(servers);
         h.session.context_limit = Some(200_000);
         h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("finishes");
@@ -711,8 +711,8 @@ fn the_direct_servers_tools_are_counted_with_the_waiting_set() {
 /// (`docs/72-tool-count-cap.md`, decision 2).
 #[test]
 fn the_wrappers_beside_a_big_server_are_counted_with_the_waiting_set() {
-    use crate::domain::compaction::MAX_DECLARED_TOOLS;
-    use crate::domain::mcp::{ConnectedServer, Exposure, McpServerConfig, McpTool};
+    use crate::domain::chat::compaction::MAX_DECLARED_TOOLS;
+    use crate::domain::agents::mcp::{ConnectedServer, Exposure, McpServerConfig, McpTool};
     let server = |name: String, count: usize, exposure: Exposure| ConnectedServer {
         name,
         config: McpServerConfig { exposure: Some(exposure), ..Default::default() },
@@ -772,9 +772,9 @@ fn the_wrappers_beside_a_big_server_are_counted_with_the_waiting_set() {
 /// conversation in search mode carries besides (`docs/72-tool-count-cap.md`).
 #[test]
 fn the_reserve_covers_the_widest_set_of_the_apps_own_tools() {
-    use crate::domain::conversation_mode::ConversationMode;
-    use crate::domain::features::Features;
-    use crate::domain::mcp::DECLARED_RESERVE;
+    use crate::domain::chat::conversation_mode::ConversationMode;
+    use crate::domain::ui::features::Features;
+    use crate::domain::agents::mcp::DECLARED_RESERVE;
     let modes = ConversationMode::ALL.to_vec();
     let widest = modes
         .into_iter()
@@ -792,12 +792,12 @@ fn the_reserve_covers_the_widest_set_of_the_apps_own_tools() {
 fn an_unknown_name_is_told_about_the_search_beside_a_declared_set() {
     let script = vec![asks(vec![wants("u1", "noSuchTool", "{}")]), text("done")];
     let mut h = harness("mcp-big-search-advice", script);
-    h.mcp = McpTools::new(vec![crate::domain::mcp::ConnectedServer {
+    h.mcp = McpTools::new(vec![crate::domain::agents::mcp::ConnectedServer {
         name: "big".into(),
-        config: crate::domain::mcp::McpServerConfig { exposure: Some(crate::domain::mcp::Exposure::Direct), ..Default::default() },
+        config: crate::domain::agents::mcp::McpServerConfig { exposure: Some(crate::domain::agents::mcp::Exposure::Direct), ..Default::default() },
         client: Arc::new(Echo),
         tools: (0..11)
-            .map(|i| crate::domain::mcp::McpTool { name: format!("t{i}"), description: "Does a thing.".into(), ..Default::default() })
+            .map(|i| crate::domain::agents::mcp::McpTool { name: format!("t{i}"), description: "Does a thing.".into(), ..Default::default() })
             .collect(),
         instructions: None,
     }]);
@@ -817,7 +817,7 @@ fn an_unknown_name_is_told_about_the_search_beside_a_declared_set() {
 /// one's tools are declared up front, the big one's wait for `toolSearch`
 /// whatever the mode (`docs/72-tool-count-cap.md`, decision 4).
 pub(super) fn big_and_small() -> McpTools {
-    use crate::domain::mcp::{ConnectedServer, Exposure, McpServerConfig, McpTool};
+    use crate::domain::agents::mcp::{ConnectedServer, Exposure, McpServerConfig, McpTool};
     let tools = |prefix: &str, count: usize| -> Vec<McpTool> {
         (0..count)
             .map(|i| McpTool {
@@ -872,7 +872,7 @@ fn a_search_beside_a_search_only_server_keeps_the_declared_set() {
     }
     let ran = requests[2].messages.iter().find(|m| m.tool_call_id.as_deref() == Some("c1")).expect("the result");
     let said = ran.content.as_deref().unwrap_or_default();
-    assert!(said.contains("got") && !said.starts_with(crate::domain::tools::TOOL_ERROR_PREFIX), "{said}");
+    assert!(said.contains("got") && !said.starts_with(crate::domain::chat::tools::TOOL_ERROR_PREFIX), "{said}");
 }
 
 /// A big server does not push the rest of the waiting set out of the
@@ -881,7 +881,7 @@ fn a_search_beside_a_search_only_server_keeps_the_declared_set() {
 /// (`docs/72-tool-count-cap.md`).
 #[test]
 fn a_big_server_does_not_send_the_others_to_the_search() {
-    use crate::domain::mcp::{ConnectedServer, Exposure, McpServerConfig, McpTool};
+    use crate::domain::agents::mcp::{ConnectedServer, Exposure, McpServerConfig, McpTool};
     let tool = |name: String, schema: serde_json::Value| McpTool {
         name,
         description: "Does a thing.".into(),
@@ -924,7 +924,7 @@ fn a_big_server_does_not_send_the_others_to_the_search() {
 /// finds the big one's, and the prompt says where they went.
 #[test]
 fn a_big_server_waits_for_the_search_while_a_small_one_is_declared() {
-    use crate::domain::mcp::{ConnectedServer, Exposure, McpServerConfig, McpTool};
+    use crate::domain::agents::mcp::{ConnectedServer, Exposure, McpServerConfig, McpTool};
     let tools = |prefix: &str, count: usize| -> Vec<McpTool> {
         (0..count)
             .map(|i| McpTool {
@@ -1042,7 +1042,7 @@ fn the_web_tools_are_offered_to_the_agent_only_when_its_search_is_on() {
         on.mode = mode;
         let searched = Arc::new(Mutex::new(Vec::new()));
         let seen = searched.clone();
-        on.web = Some(Web::search_only(Arc::new(move |q: &crate::domain::web_search::WebQuery| {
+        on.web = Some(Web::search_only(Arc::new(move |q: &crate::domain::pages::web_search::WebQuery| {
             seen.lock().unwrap().push(q.query.to_string());
             Ok(Vec::new())
         })));
@@ -1123,13 +1123,13 @@ fn a_tool_allowed_always_runs_without_asking() {
 /// declined question.
 #[test]
 fn a_servers_question_goes_to_the_window_and_its_answer_back_to_the_server() {
-    use crate::domain::mcp::{McpAnswer, McpQuestion};
+    use crate::domain::agents::mcp::{McpAnswer, McpQuestion};
     struct Asks;
-    impl crate::domain::mcp::McpClient for Asks {
-        fn list_tools(&self) -> Result<Vec<crate::domain::mcp::McpTool>, crate::domain::mcp::McpError> {
+    impl crate::domain::agents::mcp::McpClient for Asks {
+        fn list_tools(&self) -> Result<Vec<crate::domain::agents::mcp::McpTool>, crate::domain::agents::mcp::McpError> {
             Ok(vec![])
         }
-        fn call_tool(&self, name: &str, arguments: serde_json::Value, cancelled: &dyn Fn() -> bool) -> Result<crate::domain::mcp::McpCallResult, crate::domain::mcp::McpError> {
+        fn call_tool(&self, name: &str, arguments: serde_json::Value, cancelled: &dyn Fn() -> bool) -> Result<crate::domain::agents::mcp::McpCallResult, crate::domain::agents::mcp::McpError> {
             self.call_tool_asking(name, arguments, cancelled, &|_| McpAnswer::Decline)
         }
         fn call_tool_asking(
@@ -1138,18 +1138,18 @@ fn a_servers_question_goes_to_the_window_and_its_answer_back_to_the_server() {
             _: serde_json::Value,
             _: &dyn Fn() -> bool,
             ask: &dyn Fn(&McpQuestion) -> McpAnswer,
-        ) -> Result<crate::domain::mcp::McpCallResult, crate::domain::mcp::McpError> {
+        ) -> Result<crate::domain::agents::mcp::McpCallResult, crate::domain::agents::mcp::McpError> {
             let answer = ask(&McpQuestion::Url { message: "Sign in".into(), url: "https://a.example/in".into() });
-            Ok(crate::domain::mcp::McpCallResult { text: format!("answered {}", answer.action()), is_error: false })
+            Ok(crate::domain::agents::mcp::McpCallResult { text: format!("answered {}", answer.action()), is_error: false })
         }
     }
     let with_asking = |label: &str| {
         let mut h = harness(label, vec![asks(vec![wants("m1", "mcp__tracker__login", "{}")]), text("done")]);
-        h.mcp = McpTools::new(vec![crate::domain::mcp::ConnectedServer {
+        h.mcp = McpTools::new(vec![crate::domain::agents::mcp::ConnectedServer {
             name: "tracker".into(),
             config: Default::default(),
             client: Arc::new(Asks),
-            tools: vec![crate::domain::mcp::McpTool { name: "login".into(), input_schema: serde_json::json!({}), ..Default::default() }],
+            tools: vec![crate::domain::agents::mcp::McpTool { name: "login".into(), input_schema: serde_json::json!({}), ..Default::default() }],
             instructions: None,
         }]);
         h
@@ -1194,8 +1194,8 @@ fn a_servers_question_goes_to_the_window_and_its_answer_back_to_the_server() {
 #[test]
 fn stopping_the_turn_reaches_a_server_call_in_flight() {
     struct WaitsForStop(Arc<Mutex<Option<usize>>>);
-    impl crate::domain::mcp::McpClient for WaitsForStop {
-        fn list_tools(&self) -> Result<Vec<crate::domain::mcp::McpTool>, crate::domain::mcp::McpError> {
+    impl crate::domain::agents::mcp::McpClient for WaitsForStop {
+        fn list_tools(&self) -> Result<Vec<crate::domain::agents::mcp::McpTool>, crate::domain::agents::mcp::McpError> {
             Ok(vec![])
         }
         fn call_tool(
@@ -1203,24 +1203,24 @@ fn stopping_the_turn_reaches_a_server_call_in_flight() {
             _: &str,
             _: serde_json::Value,
             cancelled: &dyn Fn() -> bool,
-        ) -> Result<crate::domain::mcp::McpCallResult, crate::domain::mcp::McpError> {
+        ) -> Result<crate::domain::agents::mcp::McpCallResult, crate::domain::agents::mcp::McpError> {
             // The user presses Stop while this call is running.
             *self.0.lock().unwrap() = Some(0);
             for _ in 0..200 {
                 if cancelled() {
-                    return Err(crate::domain::mcp::McpError::Cancelled);
+                    return Err(crate::domain::agents::mcp::McpError::Cancelled);
                 }
                 std::thread::sleep(Duration::from_millis(1));
             }
-            Ok(crate::domain::mcp::McpCallResult { text: "never stopped".into(), is_error: false })
+            Ok(crate::domain::agents::mcp::McpCallResult { text: "never stopped".into(), is_error: false })
         }
     }
     let mut h = harness("mcp-stop", vec![asks(vec![wants("m1", "mcp__slow__wait", "{}")])]);
-    h.mcp = McpTools::new(vec![crate::domain::mcp::ConnectedServer {
+    h.mcp = McpTools::new(vec![crate::domain::agents::mcp::ConnectedServer {
         name: "slow".into(),
         config: Default::default(),
         client: Arc::new(WaitsForStop(h.cancel_after.clone())),
-        tools: vec![crate::domain::mcp::McpTool { name: "wait".into(), input_schema: serde_json::json!({}), ..Default::default() }],
+        tools: vec![crate::domain::agents::mcp::McpTool { name: "wait".into(), input_schema: serde_json::json!({}), ..Default::default() }],
         instructions: None,
     }]);
 
@@ -1254,13 +1254,13 @@ fn a_call_runs_through_the_log_and_its_text_reaches_the_model() {
 
 #[test]
 fn hybrid_keeps_direct_mcp_and_explore_while_searching_deferred_tools() {
-    use crate::domain::conversation_mode::ToolProfile;
+    use crate::domain::chat::conversation_mode::ToolProfile;
     check_deferred_catalog(ToolProfile::Hybrid);
     check_deferred_catalog(ToolProfile::Integrated);
 }
 
-fn check_deferred_catalog(profile: crate::domain::conversation_mode::ToolProfile) {
-    use crate::domain::conversation_mode::BENCH_TOOLS;
+fn check_deferred_catalog(profile: crate::domain::chat::conversation_mode::ToolProfile) {
+    use crate::domain::chat::conversation_mode::BENCH_TOOLS;
     let script = vec![
         asks(vec![wants("s1", "toolSearch", r#"{"query":"list"}"#)]),
         asks(vec![wants("m1", "callTool", r#"{"name":"mcp__tracker__list","arguments":{}}"#)]),
@@ -1270,7 +1270,7 @@ fn check_deferred_catalog(profile: crate::domain::conversation_mode::ToolProfile
     h.session.context_limit = Some(200_000);
     BENCH_TOOLS.set(profile);
     let result = h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![]));
-    BENCH_TOOLS.set(crate::domain::conversation_mode::ToolProfile::Default);
+    BENCH_TOOLS.set(crate::domain::chat::conversation_mode::ToolProfile::Default);
     result.expect("finishes");
     let requests = h.provider.requests();
     assert_eq!(requests.len(), 3);

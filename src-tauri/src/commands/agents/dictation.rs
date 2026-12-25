@@ -7,10 +7,10 @@ use std::sync::Arc;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime, State};
 
-use crate::domain::dictation::{DictationEvent, DictationEventSink};
+use crate::domain::chat::dictation::{DictationEvent, DictationEventSink};
 use crate::infra::speech;
 use crate::services::chat::dictation::Dictation;
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 
 use crate::commands::blocking;
 

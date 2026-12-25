@@ -15,11 +15,11 @@ pub(super) fn hooked(
     let seen = Arc::clone(&inputs);
     h.hooks = Hooks::new(
         serde_json::from_value(config).unwrap(),
-        Arc::new(move |hook: &crate::domain::hooks::HookCommand, input: &str, _: &std::path::Path| {
+        Arc::new(move |hook: &crate::domain::agents::hooks::HookCommand, input: &str, _: &std::path::Path| {
             let input: serde_json::Value = serde_json::from_str(input).unwrap();
             let (code, stderr) = answer(&hook.command, &input);
             seen.lock().unwrap().push((hook.command.clone(), input));
-            Ok(crate::domain::command_exec::CommandOutput {
+            Ok(crate::domain::chat::command_exec::CommandOutput {
                 stdout: String::new(),
                 stderr: stderr.into(),
                 exit_code: Some(code),

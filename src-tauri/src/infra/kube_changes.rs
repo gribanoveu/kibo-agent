@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use zeroize::Zeroizing;
 
-use crate::domain::kube::{KubeChange, KubeChanges};
+use crate::domain::pages::kube::{KubeChange, KubeChanges};
 use crate::infra::secret_store::{self, SecretPurpose};
 use crate::infra::{app_dir, master_key};
 

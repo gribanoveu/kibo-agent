@@ -1,8 +1,8 @@
 //! `runCommand` — the one tool that is not a filesystem operation.
 
-use crate::domain::command_exec::{CommandError, CommandRequest, MAX_OUTPUT_CHARS};
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::tools::{ToolDeps, ToolError, ToolResult, ToolScope};
+use crate::domain::chat::command_exec::{CommandError, CommandRequest, MAX_OUTPUT_CHARS};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::tools::{ToolDeps, ToolError, ToolResult, ToolScope};
 use crate::infra::process_runner::{self, Ran};
 
 use super::super::resolve::resolve_existing;
@@ -21,7 +21,7 @@ pub fn run_command(
 
     // The one path this tool has, resolved like every other. It keeps `cd`
     // honest; it does not contain the command, and nothing here should be read
-    // as claiming otherwise — see `domain::command_exec`.
+    // as claiming otherwise — see `domain::chat::command_exec`.
     let cwd = match &request.cwd {
         Some(path) if !path.is_empty() && path != "." => resolve_existing(scope, path)?,
         _ => scope.root().to_path_buf(),
@@ -132,7 +132,7 @@ fn build(background: bool) -> LlmToolDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::tools::{ReadFiles, ToolCall};
+    use crate::domain::chat::tools::{ReadFiles, ToolCall};
     use crate::services::agents::ai_tools::tools::execute_tool;
     use crate::testing::temp_dir;
     use std::path::Path;
@@ -158,7 +158,7 @@ mod tests {
         )
     }
 
-    fn output(result: ToolResult) -> crate::domain::command_exec::CommandOutput {
+    fn output(result: ToolResult) -> crate::domain::chat::command_exec::CommandOutput {
         match result {
             ToolResult::CommandRan(output) => output,
             other => panic!("expected a command result, got {other:?}"),

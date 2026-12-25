@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use secrecy::SecretString;
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::domain::settings::CredentialsError;
+use crate::domain::ui::settings::CredentialsError;
 use crate::infra::app_dir;
 use crate::infra::master_key;
 use crate::infra::secret_store::{self, SecretPurpose};

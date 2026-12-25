@@ -1,13 +1,13 @@
 //! `reportFinding` — how a review says something is wrong.
 //!
 //! Checked here, at once, against the change under review
-//! (`domain::review::ReviewDesk`): a finding on a file the change did not
+//! (`domain::chat::review::ReviewDesk`): a finding on a file the change did not
 //! touch, or quoting code it did not add, comes back as an error the agent
 //! can correct, rather than reaching the user misplaced.
 
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::review::FindingArgs;
-use crate::domain::tools::{ToolDeps, ToolError, ToolResult};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::review::FindingArgs;
+use crate::domain::chat::tools::{ToolDeps, ToolError, ToolResult};
 
 pub fn report_finding(args: &FindingArgs, deps: &ToolDeps) -> Result<ToolResult, ToolError> {
     let desk = deps
@@ -46,7 +46,7 @@ pub(super) fn definition() -> LlmToolDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::review::{FileDiff, FileStatus, NewLine, ReviewDesk};
+    use crate::domain::chat::review::{FileDiff, FileStatus, NewLine, ReviewDesk};
     use std::sync::Arc;
 
     fn deps() -> ToolDeps<'static> {

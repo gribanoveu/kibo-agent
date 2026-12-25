@@ -2,7 +2,7 @@
 //! (`docs/21-kubernetes-mode.md`, K-5b): the list in Settings → Kubernetes.
 //! Read only — a change is undone by asking the model, `kubeUndo`.
 
-use crate::domain::kube::KubeChange;
+use crate::domain::pages::kube::KubeChange;
 use crate::infra::kube_changes;
 
 /// The changes that can still be undone, newest first: those whose backup
@@ -15,8 +15,8 @@ pub fn list() -> Result<Vec<KubeChange>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::kube::{KubeApi, KubeChanges, PinnedCluster};
-    use crate::domain::tools::{KubeScaleArgs, KubeUndoArgs, ToolCall, ToolError};
+    use crate::domain::pages::kube::{KubeApi, KubeChanges, PinnedCluster};
+    use crate::domain::chat::tools::{KubeScaleArgs, KubeUndoArgs, ToolCall, ToolError};
     use crate::infra::kube_changes::ChangeStore;
     use crate::infra::kube_client::{ClusterApi, Clusters};
     use crate::services::agents::ai_tools::tools::cluster;
@@ -73,7 +73,7 @@ mod tests {
         with_app_dir("kube-changes-live", || {
             let api = ClusterApi::new(Arc::new(Clusters::default()), &path, "orbstack");
             let place = PinnedCluster { api: &api, namespace, kubeconfig: "local", context: "orbstack", writes: true, production: false, changes: Some(&ChangeStore) };
-            let kind = crate::domain::kube::resolve_kind(&api.kinds().unwrap(), "deploy").unwrap().clone();
+            let kind = crate::domain::pages::kube::resolve_kind(&api.kinds().unwrap(), "deploy").unwrap().clone();
             let replicas = || api.get(&kind, namespace, name).unwrap()["spec"]["replicas"].as_u64().unwrap() as u32;
             let set = |to: u32| api.patch(&kind, namespace, name, &json!({"spec": {"replicas": to}}), false).unwrap();
             let scale = |to: u32| {
@@ -104,7 +104,7 @@ mod tests {
     #[test]
     #[ignore]
     fn live_cluster_suspends_rolls_back_and_restarts() {
-        use crate::domain::tools::{KubeRolloutRestartArgs, KubeRolloutUndoArgs, KubeSuspendArgs};
+        use crate::domain::chat::tools::{KubeRolloutRestartArgs, KubeRolloutUndoArgs, KubeSuspendArgs};
         let Ok(target) = std::env::var("KIBO_TEST_DEPLOYMENT") else { return };
         let (namespace, _) = target.split_once('/').expect("namespace/name");
         let path = dirs::home_dir().unwrap().join(".kube/config");
@@ -112,7 +112,7 @@ mod tests {
             let api = ClusterApi::new(Arc::new(Clusters::default()), &path, "orbstack");
             let place = PinnedCluster { api: &api, namespace, kubeconfig: "local", context: "orbstack", writes: true, production: false, changes: Some(&ChangeStore) };
             let kinds = api.kinds().unwrap();
-            let read = |kind: &str, name: &str| api.get(crate::domain::kube::resolve_kind(&kinds, kind).unwrap(), namespace, name).unwrap();
+            let read = |kind: &str, name: &str| api.get(crate::domain::pages::kube::resolve_kind(&kinds, kind).unwrap(), namespace, name).unwrap();
             let run = |call: ToolCall| {
                 cluster::change(Some(place), &call).unwrap();
                 list().unwrap()[0].id.clone()
@@ -144,8 +144,8 @@ mod tests {
     #[test]
     #[ignore]
     fn live_cluster_applies_deletes_and_undoes_both() {
-        use crate::domain::kube::KubeError;
-        use crate::domain::tools::{KubeApplyArgs, KubeDeleteArgs, ToolPreview};
+        use crate::domain::pages::kube::KubeError;
+        use crate::domain::chat::tools::{KubeApplyArgs, KubeDeleteArgs, ToolPreview};
         let Ok(target) = std::env::var("KIBO_TEST_DEPLOYMENT") else { return };
         let (namespace, _) = target.split_once('/').expect("namespace/name");
         let path = dirs::home_dir().unwrap().join(".kube/config");
@@ -161,7 +161,7 @@ mod tests {
             let api = ClusterApi::new(Arc::new(Clusters::default()), &path, "orbstack");
             let place = PinnedCluster { api: &api, namespace, kubeconfig: "local", context: "orbstack", writes: true, production: false, changes: Some(&ChangeStore) };
             let kinds = api.kinds().unwrap();
-            let read = |kind: &str| api.get(crate::domain::kube::resolve_kind(&kinds, kind).unwrap(), namespace, "kibo-live");
+            let read = |kind: &str| api.get(crate::domain::pages::kube::resolve_kind(&kinds, kind).unwrap(), namespace, "kibo-live");
             let run = |call: ToolCall| cluster::change(Some(place), &call);
             let apply = |beta: &str| ToolCall::KubeApply(KubeApplyArgs { manifest: manifest(beta) });
             let undo = |id: &str| run(ToolCall::KubeUndo(KubeUndoArgs { change_id: id.into() }));
@@ -207,7 +207,7 @@ mod tests {
     #[test]
     #[ignore]
     fn live_cluster_names_the_autoscaler_on_a_scales_card() {
-        use crate::domain::tools::{KubeApplyArgs, KubeDeleteArgs, ToolPreview};
+        use crate::domain::chat::tools::{KubeApplyArgs, KubeDeleteArgs, ToolPreview};
         let Ok(target) = std::env::var("KIBO_TEST_DEPLOYMENT") else { return };
         let (namespace, _) = target.split_once('/').expect("namespace/name");
         let path = dirs::home_dir().unwrap().join(".kube/config");
@@ -233,13 +233,13 @@ mod tests {
     #[test]
     #[ignore]
     fn live_cluster_waits_for_a_rollout_and_says_why_it_is_not_done() {
-        use crate::domain::kube::KubeApi;
-        use crate::domain::tools::{KubeWaitRolloutArgs, ToolResult};
+        use crate::domain::pages::kube::KubeApi;
+        use crate::domain::chat::tools::{KubeWaitRolloutArgs, ToolResult};
         let Ok(target) = std::env::var("KIBO_TEST_DEPLOYMENT") else { return };
         let (namespace, _) = target.split_once('/').expect("namespace/name");
         let path = dirs::home_dir().unwrap().join(".kube/config");
         let api = ClusterApi::new(Arc::new(Clusters::default()), &path, "orbstack");
-        let deployments = crate::domain::kube::resolve_kind(&api.kinds().unwrap(), "deploy").unwrap().clone();
+        let deployments = crate::domain::pages::kube::resolve_kind(&api.kinds().unwrap(), "deploy").unwrap().clone();
         let place = PinnedCluster { api: &api, namespace, kubeconfig: "local", context: "orbstack", writes: false, production: false, changes: None };
         let never_ready = serde_json::json!({
             "apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "kibo-live-wait"},
@@ -267,14 +267,14 @@ mod tests {
     #[test]
     #[ignore]
     fn live_cluster_probes_from_inside_a_pod() {
-        use crate::domain::kube::KubeApi;
-        use crate::domain::kube_view::{rollout, Rollout};
-        use crate::domain::tools::{KubeProbeArgs, ToolResult};
+        use crate::domain::pages::kube::KubeApi;
+        use crate::domain::pages::kube_view::{rollout, Rollout};
+        use crate::domain::chat::tools::{KubeProbeArgs, ToolResult};
         let Ok(target) = std::env::var("KIBO_TEST_DEPLOYMENT") else { return };
         let (namespace, _) = target.split_once('/').expect("namespace/name");
         let path = dirs::home_dir().unwrap().join(".kube/config");
         let api = ClusterApi::new(Arc::new(Clusters::default()), &path, "orbstack");
-        let deployments = crate::domain::kube::resolve_kind(&api.kinds().unwrap(), "deploy").unwrap().clone();
+        let deployments = crate::domain::pages::kube::resolve_kind(&api.kinds().unwrap(), "deploy").unwrap().clone();
         let place = PinnedCluster { api: &api, namespace, kubeconfig: "local", context: "orbstack", writes: false, production: false, changes: None };
         let scale = |name: &str, replicas: i64| {
             api.patch(&deployments, namespace, name, &serde_json::json!({"spec": {"replicas": replicas}}), false).unwrap();

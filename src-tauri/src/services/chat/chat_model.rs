@@ -6,8 +6,8 @@
 //! provider, as every chat did before. The turn's resolution and the chat's
 //! opening both ask here, so the chip and the turn say the same thing.
 
-use crate::domain::chat_record::{ChatError, ChatModel};
-use crate::domain::settings::LlmSettings;
+use crate::domain::chat::chat_record::{ChatError, ChatModel};
+use crate::domain::ui::settings::LlmSettings;
 use crate::infra::{chat_store, settings_store};
 
 /// The chat's effective pin, or `None` when it has none.
@@ -47,7 +47,7 @@ pub fn stamp_if_absent(chat: &str) -> Result<(), ChatError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::settings::{AppSettings, ProviderConfig};
+    use crate::domain::ui::settings::{AppSettings, ProviderConfig};
     use crate::infra::chat_store;
     use crate::testing::with_app_dir;
 

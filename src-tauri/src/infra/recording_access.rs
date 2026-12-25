@@ -7,7 +7,7 @@
 //! microphone switches in Settings are read from the registry, and its loopback
 //! needs no leave. Elsewhere the system does not say.
 
-use crate::domain::recording::{Access, RecordingAccess, Source};
+use crate::domain::pages::recording::{Access, RecordingAccess, Source};
 
 pub fn status() -> RecordingAccess {
     RecordingAccess { microphone: imp::status(Source::Microphone), call: imp::status(Source::Call) }
@@ -53,7 +53,7 @@ mod imp {
     use objc2::runtime::{AnyObject, Bool};
     use objc2::{class, msg_send};
 
-    use crate::domain::recording::{Access, Source};
+    use crate::domain::pages::recording::{Access, Source};
 
     #[link(name = "AVFoundation", kind = "framework")]
     extern "C" {
@@ -142,7 +142,7 @@ mod imp {
     use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
     use winreg::{RegKey, HKEY};
 
-    use crate::domain::recording::{Access, Source};
+    use crate::domain::pages::recording::{Access, Source};
 
     const STORE: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone";
 
@@ -171,7 +171,7 @@ mod imp {
 
 #[cfg(not(any(target_os = "macos", windows)))]
 mod imp {
-    use crate::domain::recording::{Access, Source};
+    use crate::domain::pages::recording::{Access, Source};
 
     pub fn status(_: Source) -> Access {
         Access::Unknown

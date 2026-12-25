@@ -7,11 +7,11 @@ use std::path::Path;
 
 use tauri::AppHandle;
 
-use crate::domain::artifacts::{ArtifactFile, ArtifactKind, Collection};
+use crate::domain::pages::artifacts::{ArtifactFile, ArtifactKind, Collection};
 use crate::infra::app_dir;
 use crate::services::pages::artifacts;
 use crate::services::pages::features;
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 
 use crate::commands::blocking;
 

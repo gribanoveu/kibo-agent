@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use tauri::{AppHandle, Emitter, Runtime, State};
 
-use crate::domain::ui_error::UiError;
-use crate::domain::kafka::{Connection, ConnectionView, LiveBatch, LiveSink, ProduceSpec, Produced, MessageView, ReadSpec, TopicList, WaitEvent, WaitEventSink};
+use crate::domain::ui::ui_error::UiError;
+use crate::domain::pages::kafka::{Connection, ConnectionView, LiveBatch, LiveSink, ProduceSpec, Produced, MessageView, ReadSpec, TopicList, WaitEvent, WaitEventSink};
 use crate::infra::kafka_client::KafkaClients;
 use crate::infra::kafka_waiters::Waits;
 use crate::services::pages::kafka;
@@ -20,7 +20,7 @@ use crate::commands::blocking;
 pub const KAFKA_EVENT: &str = "kafka:changed";
 
 /// Where a produced record is reported to the window.
-pub fn kafka_event_sink<R: Runtime>(app: &AppHandle<R>) -> crate::domain::kafka::KafkaChangeSink {
+pub fn kafka_event_sink<R: Runtime>(app: &AppHandle<R>) -> crate::domain::pages::kafka::KafkaChangeSink {
     let app = app.clone();
     Arc::new(move |changed| {
         let _ = app.emit(KAFKA_EVENT, changed);

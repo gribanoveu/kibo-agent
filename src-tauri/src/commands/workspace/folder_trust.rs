@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::services::workspace::folder_trust::{self, FolderTrustView};
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 
 /// `None` while `workspace` is `None` (Chat mode); otherwise the view of the
 /// folder the window named — canonicalized, accepted only as an open folder
@@ -24,6 +24,6 @@ pub fn folder_trust_set(
 ) -> Result<(), UiError> {
     let workspace = state
         .ui_workspace(&workspace)?
-        .ok_or_else(|| UiError::from(crate::domain::workspace::WorkspaceError::NoFolderOpen))?;
+        .ok_or_else(|| UiError::from(crate::domain::workspace::workspace::WorkspaceError::NoFolderOpen))?;
     folder_trust::set(&workspace, trusted).map_err(UiError::from)
 }

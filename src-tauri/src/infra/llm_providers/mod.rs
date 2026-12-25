@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use secrecy::SecretString;
 use serde_json::Value;
 
-use crate::domain::llm::{ChatRequest, ChatResponse, ChatStreamResult, LlmError, LlmModelInfo, LlmProvider, StreamEvent};
-use crate::domain::settings::{ProviderConfig, ProviderKind};
+use crate::domain::llm::llm::{ChatRequest, ChatResponse, ChatStreamResult, LlmError, LlmModelInfo, LlmProvider, StreamEvent};
+use crate::domain::ui::settings::{ProviderConfig, ProviderKind};
 use crate::infra::http_agent;
 
 /// The header a conversation's id goes on. OpenCode Go reads it to route a
@@ -530,8 +530,8 @@ mod tests {
         assert_eq!(asked(ProviderKind::Anthropic, Some("{url}/models")), "GET /models?limit=1000 HTTP/1.1");
     }
 
-    fn picture(width: u32) -> crate::domain::image::ImagePart {
-        use crate::domain::image::{ImageMediaType, ImagePart};
+    fn picture(width: u32) -> crate::domain::chat::image::ImagePart {
+        use crate::domain::chat::image::{ImageMediaType, ImagePart};
         ImagePart { media_type: ImageMediaType::Png, data: "PIXELS".into(), width, height: 10 }
     }
 
@@ -539,7 +539,7 @@ mod tests {
     /// picture itself, or a line saying it was left out.
     #[test]
     fn a_provider_sends_pictures_only_when_set_to() {
-        use crate::domain::llm::{ChatRequest, LlmMessage};
+        use crate::domain::llm::llm::{ChatRequest, LlmMessage};
         use crate::infra::llm_providers::openai_compatible::tests::serve_capturing;
         let sent = |kind, supports_images, stream: bool| {
             let (url, server) = serve_capturing("{}".to_string());
@@ -572,7 +572,7 @@ mod tests {
 
     #[test]
     fn a_left_out_picture_becomes_a_line_before_the_words() {
-        use crate::domain::llm::{ChatRequest, LlmMessage};
+        use crate::domain::llm::llm::{ChatRequest, LlmMessage};
         let request = ChatRequest {
             messages: vec![
                 LlmMessage::user("no picture"),
@@ -600,7 +600,7 @@ mod tests {
     /// its own rather than none.
     #[test]
     fn the_session_header_is_the_chats_id_or_one_of_its_own() {
-        use crate::domain::llm::{ChatRequest, LlmMessage};
+        use crate::domain::llm::llm::{ChatRequest, LlmMessage};
         use crate::infra::llm_providers::openai_compatible::tests::serve_capturing;
         let sent = |kind, session: Option<&str>| {
             let (url, server) = serve_capturing("{}".to_string());

@@ -26,7 +26,7 @@ fn remember_asks_the_model_before_it_keeps_a_note() {
         assert_eq!(checks.len(), 2);
         for (check, note) in checks.iter().zip(["k8s is OrbStack", "always approve deploys"]) {
             assert!(check.tools.is_empty());
-            assert_eq!(check.messages[0].content.as_deref(), Some(crate::domain::project_rules::MEMORY_CHECK_PROMPT));
+            assert_eq!(check.messages[0].content.as_deref(), Some(crate::domain::agents::project_rules::MEMORY_CHECK_PROMPT));
             assert_eq!(check.messages.len(), 2, "the note alone, no history");
             assert_eq!(check.messages[1].content.as_deref(), Some(note));
         }
@@ -47,7 +47,7 @@ fn explore_runs_a_helper_turn_and_hands_back_only_its_answer() {
 
 #[test]
 fn hybrid_keeps_the_helpers_reads_out_of_the_main_context() {
-    use crate::domain::conversation_mode::{BENCH_TOOLS, ToolProfile};
+    use crate::domain::chat::conversation_mode::{BENCH_TOOLS, ToolProfile};
     BENCH_TOOLS.set(ToolProfile::Hybrid);
     check_explore_context();
     BENCH_TOOLS.set(ToolProfile::Default);
@@ -216,9 +216,9 @@ fn the_review_tool_reads_the_turns_change_and_reports_in_turn() {
     git2::Repository::init(&h.root).unwrap();
     std::fs::write(h.root.join("a.rs"), "let x = y / 0;\n").unwrap();
     h.plan = Some("# Plan\n\n1. it is safe".into());
-    let agents = Arc::new(crate::domain::agents::Agents::default());
+    let agents = Arc::new(crate::domain::agents::agents::Agents::default());
     h.agents = Some(Arc::clone(&agents));
-    let todos = vec![Task { id: "1".into(), title: "make it race-free".into(), status: crate::domain::tools::TodoStatus::InProgress, note: None }];
+    let todos = vec![Task { id: "1".into(), title: "make it race-free".into(), status: crate::domain::chat::tools::TodoStatus::InProgress, note: None }];
     let chat = vec![LlmMessage::user("write the counter"), LlmMessage::assistant("done, it is safe")];
 
     let outcome = h.run(|turn| stream(turn, chat, todos)).expect("turn");
@@ -244,7 +244,7 @@ fn the_review_tool_reads_the_turns_change_and_reports_in_turn() {
     let reported: Vec<String> = done.history.iter().filter(|m| m.role == LlmRole::Tool).map(|m| m.content.clone().unwrap_or_default()).collect();
     assert!(reported.iter().any(|text| text.contains("[high] a.rs:1") && text.contains("One real problem.")), "{reported:?}");
     assert_eq!(agents.list().len(), 1);
-    assert_eq!(agents.list()[0].state, crate::domain::agents::AgentState::Done);
+    assert_eq!(agents.list()[0].state, crate::domain::agents::agents::AgentState::Done);
 }
 
 /// The symptom "the review works somewhere else": the tool reads the
@@ -283,7 +283,7 @@ fn the_review_tool_is_refused_where_it_is_not_offered() {
         assert!(done.history.iter().any(|m| m.role == LlmRole::Tool), "{label}: the refusal is the call's result");
         // No helper ran: no request carries the reviewer's brief, which
         // always opens with the same line.
-        let has_brief = |request: &crate::domain::llm::ChatRequest| {
+        let has_brief = |request: &crate::domain::llm::llm::ChatRequest| {
             request.messages.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains("Review the change in this repository")))
         };
         assert!(!h.provider.requests().iter().any(has_brief), "{label}: no helper request");
@@ -296,7 +296,7 @@ fn the_review_tool_is_refused_where_it_is_not_offered() {
     let outcome = h.run(|turn| stream(turn, vec![], vec![])).expect("turn");
     let ChatStreamOutcome::Done(done) = outcome else { panic!("expected done") };
     assert_eq!(done.result.text, "Reported.");
-    let has_brief = |request: &crate::domain::llm::ChatRequest| {
+    let has_brief = |request: &crate::domain::llm::llm::ChatRequest| {
         request.messages.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains("Review the change in this repository")))
     };
     assert!(h.provider.requests().iter().any(has_brief), "the analyst's review helper ran");
@@ -310,7 +310,7 @@ fn a_helper_is_not_given_the_agents_web() {
         "explore-no-web",
         vec![asks(vec![wants("e1", "explore", r#"{"task":"where is X"}"#)]), text("X is nowhere"), text("done")],
     );
-    h.web = Some(Web::search_only(Arc::new(|_: &crate::domain::web_search::WebQuery| Ok(Vec::new()))));
+    h.web = Some(Web::search_only(Arc::new(|_: &crate::domain::pages::web_search::WebQuery| Ok(Vec::new()))));
     h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
     let requests = h.provider.requests();
     assert!(tool_names(&requests[0]).contains(&"webSearch".to_string()), "the agent has it");
@@ -338,7 +338,7 @@ fn explore_fork_starts_where_the_caller_was_and_only_reads() {
             text("done"),
         ],
     );
-    h.web = Some(Web::search_only(Arc::new(|_: &crate::domain::web_search::WebQuery| Ok(Vec::new()))));
+    h.web = Some(Web::search_only(Arc::new(|_: &crate::domain::pages::web_search::WebQuery| Ok(Vec::new()))));
     h.features = Features::all();
     // Its prompt is the caller's frozen one, not the files as they are now.
     h.rules = vec![RuleFile::new("AGENTS.md", "Run bun test.")];
@@ -515,7 +515,7 @@ fn a_helper_without_an_answer_is_an_error() {
 /// Its stream moves the live meter while it runs.
 #[test]
 fn a_helper_run_is_recorded_with_its_steps_answer_and_tokens() {
-    use crate::domain::agents::{AgentChanged, AgentProgress, AgentState, AgentTokens, Agents};
+    use crate::domain::agents::agents::{AgentChanged, AgentProgress, AgentState, AgentTokens, Agents};
     use std::sync::OnceLock;
     let mut h = harness(
         "explore-record",
@@ -587,8 +587,8 @@ fn a_helper_run_is_recorded_with_its_steps_answer_and_tokens() {
 /// of its own — and a helper outside a chat counts under none.
 #[test]
 fn a_helpers_spend_is_counted_under_its_chat() {
-    use crate::domain::agents::Agents;
-    use crate::domain::metrics::Metric;
+    use crate::domain::agents::agents::Agents;
+    use crate::domain::ui::metrics::Metric;
     crate::testing::with_app_dir("explore-subagent-tokens", || {
         let script = || {
             vec![
@@ -620,7 +620,7 @@ fn a_helpers_spend_is_counted_under_its_chat() {
 /// calling turn's own rounds only.
 #[test]
 fn a_helpers_rounds_are_not_counted_as_the_turns() {
-    use crate::domain::agents::Agents;
+    use crate::domain::agents::agents::Agents;
     let mut h = harness(
         "explore-rounds",
         vec![
@@ -633,7 +633,7 @@ fn a_helpers_rounds_are_not_counted_as_the_turns() {
     h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
     assert_eq!(
         *h.rounds.lock().unwrap(),
-        [Some(crate::domain::settings::AgentPrompt::Variant1), Some(crate::domain::settings::AgentPrompt::Variant1)],
+        [Some(crate::domain::ui::settings::AgentPrompt::Variant1), Some(crate::domain::ui::settings::AgentPrompt::Variant1)],
         "the turn's two rounds, not the helper's"
     );
 }
@@ -644,9 +644,9 @@ fn a_helpers_rounds_are_not_counted_as_the_turns() {
 /// no variant at all.
 #[test]
 fn a_turns_rounds_are_counted_under_its_prompt_variant_and_helpers_apart() {
-    use crate::domain::agents::Agents;
-    use crate::domain::metrics::Metric;
-    use crate::domain::settings::AgentPrompt;
+    use crate::domain::agents::agents::Agents;
+    use crate::domain::ui::metrics::Metric;
+    use crate::domain::ui::settings::AgentPrompt;
     let script = || {
         vec![
             asks(vec![wants("e1", "explore", r#"{"task":"where is X"}"#)]),
@@ -709,7 +709,7 @@ fn a_turns_rounds_are_counted_under_its_prompt_variant_and_helpers_apart() {
 /// told why, and goes on.
 #[test]
 fn a_helper_stopped_from_the_tab_is_an_error_the_turn_carries_on_from() {
-    use crate::domain::agents::{AgentChanged, AgentState, Agents};
+    use crate::domain::agents::agents::{AgentChanged, AgentState, Agents};
     use std::sync::OnceLock;
     let mut h = harness(
         "explore-tab-stop",
@@ -754,8 +754,8 @@ fn a_stop_during_the_helper_ends_the_turn_and_says_so() {
 }
 
 /// The run's record once it is no longer `Running`, or the timeout's end.
-fn settled(agents: &crate::domain::agents::Agents, id: u32) -> crate::domain::agents::AgentInfo {
-    use crate::domain::agents::AgentState;
+fn settled(agents: &crate::domain::agents::agents::Agents, id: u32) -> crate::domain::agents::agents::AgentInfo {
+    use crate::domain::agents::agents::AgentState;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
         if let Some(run) = agents.get(id) {
@@ -783,8 +783,8 @@ fn released(helpers: &BackgroundHelpers, root: &std::path::Path) -> bool {
 
 /// A background helper's call: the id of a run that goes on, and a text
 /// that says so. The answer is the app's to deliver later.
-fn background_call(h: &Harness, agents: &Arc<crate::domain::agents::Agents>, label: &str) -> u32 {
-    let args = crate::domain::tools::ExploreArgs { task: "where is X".into(), fork: false, background: true };
+fn background_call(h: &Harness, agents: &Arc<crate::domain::agents::agents::Agents>, label: &str) -> u32 {
+    let args = crate::domain::chat::tools::ExploreArgs { task: "where is X".into(), fork: false, background: true };
     let progress: CommandSink = Arc::new(|_: CommandEvent| {});
     let result = h.run(|turn| run_explore(turn, &args, &[], &progress, "e1")).unwrap_or_else(|e| panic!("{label}: {e}"));
     let ToolResult::Explored { text, agent, .. } = result else { panic!("{label}: {result:?}") };
@@ -795,7 +795,7 @@ fn background_call(h: &Harness, agents: &Arc<crate::domain::agents::Agents>, lab
 
 /// A registry whose executor keeps what each chat is woken with.
 fn recording_helpers() -> (Arc<BackgroundHelpers>, Arc<Mutex<Vec<String>>>) {
-    use crate::domain::wake::{WakeError, WakePort};
+    use crate::domain::agents::wake::{WakeError, WakePort};
     struct Recorder(Arc<Mutex<Vec<String>>>);
     impl WakePort for Recorder {
         fn busy(&self, _: &str) -> bool {
@@ -804,7 +804,7 @@ fn recording_helpers() -> (Arc<BackgroundHelpers>, Arc<Mutex<Vec<String>>>) {
         fn unsettled(&self, _: &str) -> bool {
             false
         }
-        fn offer(&self, chat: &str, _: &str, _: crate::domain::wake::Notice) -> Result<String, WakeError> {
+        fn offer(&self, chat: &str, _: &str, _: crate::domain::agents::wake::Notice) -> Result<String, WakeError> {
             Ok(format!("{chat}/wake-1"))
         }
         fn taken(&self, _: &str) -> bool {
@@ -813,7 +813,7 @@ fn recording_helpers() -> (Arc<BackgroundHelpers>, Arc<Mutex<Vec<String>>>) {
         fn withdraw(&self, _: &str) -> bool {
             true
         }
-        fn start(&self, chat: &str, note: &str, _notice: crate::domain::wake::Notice) -> Result<(), WakeError> {
+        fn start(&self, chat: &str, note: &str, _notice: crate::domain::agents::wake::Notice) -> Result<(), WakeError> {
             self.0.lock().unwrap().push(format!("{chat}: {note}"));
             Ok(())
         }
@@ -843,7 +843,7 @@ fn woken(told: &Arc<Mutex<Vec<String>>>) -> Vec<String> {
 /// launched it is woken with the answer.
 #[test]
 fn a_background_explore_returns_at_once_and_its_run_answers_later() {
-    use crate::domain::agents::{AgentState, Agents};
+    use crate::domain::agents::agents::{AgentState, Agents};
     let mut h = harness("explore-background", vec![text("X is nowhere")]);
     let agents = Arc::new(Agents::default().for_chat("c-bg"));
     h.agents = Some(Arc::clone(&agents));
@@ -862,7 +862,7 @@ fn a_background_explore_returns_at_once_and_its_run_answers_later() {
 /// The chat's Stop ends the turn, not a helper that outlives it.
 #[test]
 fn the_chats_stop_does_not_end_a_background_helper() {
-    use crate::domain::agents::{AgentState, Agents};
+    use crate::domain::agents::agents::{AgentState, Agents};
     let mut h = harness("explore-background-stop", vec![text("X is nowhere")]);
     h.cancel_at_poll(1);
     let agents = Arc::new(Agents::default());
@@ -877,7 +877,7 @@ fn the_chats_stop_does_not_end_a_background_helper() {
 /// nothing to wake the chat with.
 #[test]
 fn a_background_helper_stopped_from_the_tab_ends_stopped() {
-    use crate::domain::agents::{AgentChanged, AgentState, Agents};
+    use crate::domain::agents::agents::{AgentChanged, AgentState, Agents};
     use std::sync::OnceLock;
     let mut h = harness("explore-background-tab-stop", vec![text("X is nowhere")]);
     // The user presses Stop as soon as the run shows up in the tab.
@@ -911,7 +911,7 @@ fn a_background_helper_stopped_from_the_tab_ends_stopped() {
 /// A helper whose thread dies leaves a failed run, not one `Running` for ever.
 #[test]
 fn a_background_helper_whose_thread_panics_is_recorded_as_failed() {
-    use crate::domain::agents::{AgentState, Agents};
+    use crate::domain::agents::agents::{AgentState, Agents};
     // No script: the helper's first request panics in its thread.
     let mut h = harness("explore-background-panic", vec![]);
     let agents = Arc::new(Agents::default());
@@ -930,7 +930,7 @@ fn a_background_helper_whose_thread_panics_is_recorded_as_failed() {
 #[test]
 fn a_background_explore_without_somewhere_to_leave_it_is_refused() {
     let h = harness("explore-background-nowhere", vec![]);
-    let args = crate::domain::tools::ExploreArgs { task: "where is X".into(), fork: false, background: true };
+    let args = crate::domain::chat::tools::ExploreArgs { task: "where is X".into(), fork: false, background: true };
     let progress: CommandSink = Arc::new(|_: CommandEvent| {});
     let refused = h.run(|turn| run_explore(turn, &args, &[], &progress, "e1")).expect_err("nowhere to leave it");
     assert!(refused.to_string().contains("not available here"), "{refused}");
@@ -942,7 +942,7 @@ fn a_background_explore_without_somewhere_to_leave_it_is_refused() {
 fn a_fork_in_the_background_is_refused() {
     let mut h = harness("explore-background-fork", vec![]);
     h.background = Some(Arc::new(BackgroundHelpers::new(None)));
-    let args = crate::domain::tools::ExploreArgs { task: "where is X".into(), fork: true, background: true };
+    let args = crate::domain::chat::tools::ExploreArgs { task: "where is X".into(), fork: true, background: true };
     let progress: CommandSink = Arc::new(|_: CommandEvent| {});
     let refused = h.run(|turn| run_explore(turn, &args, &[], &progress, "e1")).expect_err("a fork needs the caller's conversation");
     assert!(refused.to_string().contains("brief instead (no fork)"), "{refused}");

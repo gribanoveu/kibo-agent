@@ -39,9 +39,9 @@ use std::sync::{PoisonError, RwLock};
 
 use thiserror::Error;
 
-use crate::domain::chunk_index::{ChunkId, ChunkMetadata};
-use crate::domain::embeddings::{EmbeddingError, EmbeddingProvider, QuantizedVector};
-use crate::domain::repo_index::FileId;
+use crate::domain::workspace::chunk_index::{ChunkId, ChunkMetadata};
+use crate::domain::workspace::embeddings::{EmbeddingError, EmbeddingProvider, QuantizedVector};
+use crate::domain::workspace::repo_index::FileId;
 use crate::infra::index_store::{IndexStore, IndexStoreError};
 
 /// Appended to the model id under which vectors are stored: what is embedded,
@@ -281,8 +281,8 @@ mod tests {
     /// is not taken for an extension.
     #[test]
     fn a_chunk_is_embedded_under_its_path_in_words() {
-        use crate::domain::chunk_index::{ChunkBuildOptions, build_chunks};
-        use crate::domain::repo_index::{FileId, Language};
+        use crate::domain::workspace::chunk_index::{ChunkBuildOptions, build_chunks};
+        use crate::domain::workspace::repo_index::{FileId, Language};
         let chunk_at = |path: &str| {
             build_chunks(&FileId(path.into()), Language::PlainText, "body\n", &[], &ChunkBuildOptions::default())
                 .into_iter()
@@ -297,8 +297,8 @@ mod tests {
         assert_eq!(super::embedded_text(&chunk_at(".github/workflows/ci"), "body"), "github workflows ci\nbody");
     }
     use super::*;
-    use crate::domain::chunk_index::ChunkBuildOptions;
-    use crate::domain::embeddings::Embedding;
+    use crate::domain::workspace::chunk_index::ChunkBuildOptions;
+    use crate::domain::workspace::embeddings::Embedding;
     use crate::services::index::repo_index;
     use crate::testing::temp_dir;
     use std::sync::atomic::{AtomicUsize, Ordering};

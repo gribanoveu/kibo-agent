@@ -289,7 +289,7 @@ pub(super) fn weighing(label: &str, rounds: u32) -> Harness {
     let mut steps: Vec<Step> = (0..rounds).map(heavy).collect();
     steps.push(text("done"));
     let mut h = harness(label, steps);
-    h.session.limits = crate::domain::settings::TurnLimits { rounds: 60, budget: 250, parallel: 3 };
+    h.session.limits = crate::domain::ui::settings::TurnLimits { rounds: 60, budget: 250, parallel: 3 };
     h
 }
 
@@ -302,7 +302,7 @@ pub(super) fn wrap_ups(h: &Harness) -> Vec<String> {
 /// and an agent's turn never is.
 #[test]
 fn a_long_review_is_asked_once_to_wrap_up_and_an_agent_turn_never() {
-    let limit = crate::domain::settings::TurnLimits::default().rounds * crate::domain::review::WRAP_UP_AT_PERCENT / 100;
+    let limit = crate::domain::ui::settings::TurnLimits::default().rounds * crate::domain::chat::review::WRAP_UP_AT_PERCENT / 100;
     let mut review = reading("chat-wrap-up-review", limit + 2);
     review.mode = ConversationMode::Review;
     review.run(|turn| stream(turn, vec![LlmMessage::user("review")], vec![])).expect("turn");
@@ -343,7 +343,7 @@ fn the_review_card_output_tells_what_it_read_and_spent() {
     );
     git2::Repository::init(&h.root).unwrap();
     std::fs::write(h.root.join("a.rs"), "let x = y / 0;\n").unwrap();
-    h.session.limits = crate::domain::settings::TurnLimits { rounds: 60, budget: 250, parallel: 3 };
+    h.session.limits = crate::domain::ui::settings::TurnLimits { rounds: 60, budget: 250, parallel: 3 };
     h.run(|turn| stream(turn, vec![], vec![])).expect("turn");
 
     let chunks: Vec<String> = h
@@ -363,18 +363,18 @@ fn the_review_card_output_tells_what_it_read_and_spent() {
 
 /// What a review runs with: the brief, the desk and the range, built from
 /// a real change in `root` the way `run_review_tool` builds them.
-pub(super) fn review_parts(root: &std::path::Path) -> (String, Arc<crate::domain::review::ReviewDesk>, crate::domain::review::ReviewRange) {
+pub(super) fn review_parts(root: &std::path::Path) -> (String, Arc<crate::domain::chat::review::ReviewDesk>, crate::domain::chat::review::ReviewRange) {
     let files = crate::infra::git_changes::review_diffs(root, None, None).unwrap();
-    let (kept, excluded) = crate::domain::review::select(files);
-    let range = crate::domain::review::ReviewRange {
+    let (kept, excluded) = crate::domain::chat::review::select(files);
+    let range = crate::domain::chat::review::ReviewRange {
         root: root.display().to_string(),
         from: "HEAD".into(),
         to: "working tree".into(),
         files: kept.len(),
         excluded,
     };
-    let brief = crate::domain::review::review_message(&kept, &range, None, None);
-    (brief, Arc::new(crate::domain::review::ReviewDesk::new(kept)), range)
+    let brief = crate::domain::chat::review::review_message(&kept, &range, None, None);
+    (brief, Arc::new(crate::domain::chat::review::ReviewDesk::new(kept)), range)
 }
 
 /// A range the caller named with nothing between its ends is told apart
@@ -395,7 +395,7 @@ fn a_named_empty_range_says_so() {
         let progress = command_output_sink(turn.events, 0, "r1");
         run_review_tool(
             turn,
-            &crate::domain::tools::ReviewArgs { from: Some("HEAD".into()), to: Some("HEAD".into()), focus: None },
+            &crate::domain::chat::tools::ReviewArgs { from: Some("HEAD".into()), to: Some("HEAD".into()), focus: None },
             &progress,
             "r1",
         )
@@ -444,7 +444,7 @@ fn a_stopped_review_keeps_its_findings() {
 #[test]
 fn a_review_out_of_rounds_keeps_its_findings() {
     let mut h = harness("review-partial-rounds", vec![found("f1"), text("Never answered.")]);
-    h.session.limits = crate::domain::settings::TurnLimits { rounds: 1, budget: 250, parallel: 3 };
+    h.session.limits = crate::domain::ui::settings::TurnLimits { rounds: 1, budget: 250, parallel: 3 };
     git2::Repository::init(&h.root).unwrap();
     std::fs::write(h.root.join("a.rs"), "let x = y / 0;\n").unwrap();
     let (brief, desk, range) = review_parts(&h.root);

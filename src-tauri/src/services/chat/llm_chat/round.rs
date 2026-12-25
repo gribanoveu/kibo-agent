@@ -150,9 +150,9 @@ fn prepare_round(turn: &Turn, events: &Events, round: u32, state: &mut State, pa
         );
     }
     if turn.place.mode() == Some(ConversationMode::Review) {
-        let used = crate::domain::review::Budget { rounds: round - 1, weight: state.budget_used };
-        let limit = crate::domain::review::Budget { rounds: limits.rounds, weight: limits.budget };
-        if let Some(said) = crate::domain::review::wrap_up(used, limit, &state.history) {
+        let used = crate::domain::chat::review::Budget { rounds: round - 1, weight: state.budget_used };
+        let limit = crate::domain::chat::review::Budget { rounds: limits.rounds, weight: limits.budget };
+        if let Some(said) = crate::domain::chat::review::wrap_up(used, limit, &state.history) {
             state.history.push(note(turn, said.clone()));
             events.emit(
                 round,
@@ -287,12 +287,12 @@ fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass:
     let mut checked: Vec<LlmToolCall> = Vec::new();
     let mut runnable: Vec<LlmToolCall> = Vec::new();
     let mut targets: Vec<LlmToolCall> = Vec::new();
-    let mut refusals: Vec<(LlmToolCall, crate::domain::tools::ToolError)> = Vec::new();
+    let mut refusals: Vec<(LlmToolCall, crate::domain::chat::tools::ToolError)> = Vec::new();
     for call in &result.tool_calls {
         // A `callTool` is unfolded first: the gates, the schema, the card, the
         // log and the cost below see the inner call, while the history keeps
         // the wrapper the model wrote (decision 4).
-        let inner = match crate::domain::call_tool::unfold(call) {
+        let inner = match crate::domain::chat::call_tool::unfold(call) {
             Ok(inner) => inner,
             Err(e) => {
                 // A wrapper that cannot be read is still a call the model
@@ -319,25 +319,25 @@ fn with_calls(turn: &Turn, events: &Events, round: u32, state: &mut State, pass:
         match checked_call(turn, &target).and_then(|(ran, note)| preflight(turn, &state.reads, &ran).map(|()| (ran, note))) {
             Ok(_) if wrong_file_interface => {
                 checked.push(call.clone());
-                let reason = if crate::domain::file_change::is_name(&call.name) {
+                let reason = if crate::domain::chat::file_change::is_name(&call.name) {
                     "fileEdit is unavailable in this mode."
                 } else {
                     "Use fileEdit directly for workspace changes. Set op to edit, write, move or delete."
                 };
-                refusals.push((call.clone(), crate::domain::tools::ToolError::InvalidArguments {
+                refusals.push((call.clone(), crate::domain::chat::tools::ToolError::InvalidArguments {
                     tool: call.name.clone(), reason: reason.into(),
                 }));
             }
             Ok(_) if unoffered_wrapper => {
                 checked.push(call.clone());
-                refusals.push((call.clone(), crate::domain::tools::ToolError::WrapperNotOffered(call.name.clone())));
+                refusals.push((call.clone(), crate::domain::chat::tools::ToolError::WrapperNotOffered(call.name.clone())));
             }
             Ok((ran, note)) => {
                 if let Some(note) = note {
                     state.repairs.insert(ran.id.clone(), note);
                 }
                 checked.push(match &inner {
-                    Some(_) => crate::domain::call_tool::rewrap(call, &ran),
+                    Some(_) => crate::domain::chat::call_tool::rewrap(call, &ran),
                     None => ran.clone(),
                 });
                 runnable.push(ran);
@@ -411,7 +411,7 @@ fn refuse(
     state: &mut State,
     pass: &mut Pass,
     call: &LlmToolCall,
-    e: &crate::domain::tools::ToolError,
+    e: &crate::domain::chat::tools::ToolError,
     round_truncated: bool,
 ) {
     report_call(events, round, call);
@@ -420,7 +420,7 @@ fn refuse(
     let mut message = format!("{TOOL_ERROR_PREFIX}{e}");
     // A name no tool has is what a `callTool` with a wrong name looks like;
     // the way to it is the search (`docs/69-tool-call-wrapper.md`, decision 5).
-    if matches!(e, crate::domain::tools::ToolError::UnknownTool(_)) && offers_search(turn, &state.history) {
+    if matches!(e, crate::domain::chat::tools::ToolError::UnknownTool(_)) && offers_search(turn, &state.history) {
         message.push_str(" — find it with `toolSearch` first, and call it through `callTool`.");
     }
     pass.settled.push(Settled {
@@ -453,7 +453,7 @@ fn offers_search(turn: &Turn, history: &[LlmMessage]) -> bool {
 /// built-in's definition otherwise. `None` — a name no schema covers — lets
 /// the call go as sent, as it did before the check existed.
 fn schema_of(turn: &Turn, name: &str) -> Option<serde_json::Value> {
-    if name.starts_with(crate::domain::tools::MCP_PREFIX) {
+    if name.starts_with(crate::domain::chat::tools::MCP_PREFIX) {
         return turn.mcp.get(name).map(|entry| entry.tool.input_schema.clone());
     }
     let tool = ToolName::from_wire_name(name)?;
@@ -463,12 +463,12 @@ fn schema_of(turn: &Turn, name: &str) -> Option<serde_json::Value> {
 /// The call as it will run, and the note the model is owed when the check
 /// repaired its arguments. Arguments that are not JSON are left to the
 /// preflight, whose wording a severed call already has.
-fn checked_call(turn: &Turn, call: &LlmToolCall) -> Result<(LlmToolCall, Option<String>), crate::domain::tools::ToolError> {
+fn checked_call(turn: &Turn, call: &LlmToolCall) -> Result<(LlmToolCall, Option<String>), crate::domain::chat::tools::ToolError> {
     let Some(schema) = schema_of(turn, &call.name) else { return Ok((call.clone(), None)) };
     let Ok(arguments) = serde_json::from_str::<serde_json::Value>(&call.arguments) else {
         return Ok((call.clone(), None));
     };
-    match crate::domain::tool_schema::check(&schema, arguments) {
+    match crate::domain::chat::tool_schema::check(&schema, arguments) {
         Ok(checked) if checked.repairs.is_empty() => Ok((call.clone(), None)),
         Ok(checked) => {
             let mut repaired = call.clone();
@@ -478,7 +478,7 @@ fn checked_call(turn: &Turn, call: &LlmToolCall) -> Result<(LlmToolCall, Option<
             let note = format!("[The arguments were repaired against the tool's schema: {}]\n", checked.repairs.join("; "));
             Ok((repaired, Some(note)))
         }
-        Err(invalid) => Err(crate::domain::tools::ToolError::InvalidArguments {
+        Err(invalid) => Err(crate::domain::chat::tools::ToolError::InvalidArguments {
             tool: call.name.clone(),
             reason: format!("{invalid}\n\nIts schema:\n{schema}"),
         }),
@@ -486,7 +486,7 @@ fn checked_call(turn: &Turn, call: &LlmToolCall) -> Result<(LlmToolCall, Option<
 }
 
 /// Replaces old tool results with stubs once the history has grown — the
-/// rules, and why they suit a prompt cache, are `domain::result_clearing`'s —
+/// rules, and why they suit a prompt cache, are `domain::chat::result_clearing`'s —
 /// and makes the turn forget them as well. A repeat of a cleared call must
 /// come back in full rather than as "already above", and a file whose text
 /// the model no longer has must be read again before it is replaced whole.
@@ -507,7 +507,7 @@ pub(super) fn clear_stale_results(turn: &Turn, state: &mut State, seen_results: 
         // A path that no longer resolves has nothing left to forget.
         let Some(scope) = scope else { continue };
         let args = serde_json::from_str(&cleared.arguments).unwrap_or_default();
-        for path in crate::domain::tools::read_paths(&args) {
+        for path in crate::domain::chat::tools::read_paths(&args) {
             if let Ok(relative) = resolve_existing(scope, &path).and_then(|resolved| relative_to_root(scope, &resolved)) {
                 state.reads.forget_whole(&relative);
             }
@@ -739,7 +739,7 @@ pub(super) fn turn_context<'a>(turn: &'a Turn, scope: &'a ToolScope, mode: Conve
 /// The next request's cost by part, as `context_compaction::usage` reports it
 /// to the meter between turns — the same arithmetic, over the turn's own
 /// history.
-pub(super) fn request_usage(turn: &Turn, history: &[LlmMessage]) -> crate::domain::compaction::ContextUsage {
+pub(super) fn request_usage(turn: &Turn, history: &[LlmMessage]) -> crate::domain::chat::compaction::ContextUsage {
     let (frame, current) = match turn.place {
         Place::Folder { scope, mode, web, .. } => {
             let today = today();

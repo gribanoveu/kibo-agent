@@ -13,11 +13,11 @@ use tauri::{AppHandle, Emitter, Runtime, State};
 
 use std::path::{Path, PathBuf};
 
-use crate::domain::command_exec::{ShellKind, ShellOption};
-use crate::domain::kube::{KubeContexts, KubePin};
-use crate::domain::provider_meter::ProviderMeter;
-use crate::domain::settings::{OnboardingStatus, SettingsError};
-use crate::domain::settings::{AgentPrompt, KubeSettings, Kubeconfig, ProviderConfig, ReplyLanguage, TurnLimits, UiLanguage, WebSearchBackend, WebSearchPlace};
+use crate::domain::chat::command_exec::{ShellKind, ShellOption};
+use crate::domain::pages::kube::{KubeContexts, KubePin};
+use crate::domain::llm::provider_meter::ProviderMeter;
+use crate::domain::ui::settings::{OnboardingStatus, SettingsError};
+use crate::domain::ui::settings::{AgentPrompt, KubeSettings, Kubeconfig, ProviderConfig, ReplyLanguage, TurnLimits, UiLanguage, WebSearchBackend, WebSearchPlace};
 use crate::infra::kube_client::Clusters;
 use crate::infra::master_key::{self, KeyStore};
 use crate::infra::{http_agent, llm_credentials_store, settings_store};
@@ -25,7 +25,7 @@ use crate::services::pages::kube_changes;
 use crate::services::pages::kubeconfigs;
 use crate::services::chat::llm_session;
 use crate::services::pages::web_search;
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 
 /// The interface language was saved: every window re-reads it and rewrites
 /// its own texts (`docs/65-interface-language.md`).
@@ -187,7 +187,7 @@ pub fn web_search_searxng_url_get() -> String {
 /// Saves the SearXNG address, as the base its `/search` is joined to.
 #[tauri::command]
 pub fn web_search_searxng_url_set(url: String) -> Result<String, UiError> {
-    let base = crate::domain::web_search::searxng_base(&url).map_err(UiError::raw)?;
+    let base = crate::domain::pages::web_search::searxng_base(&url).map_err(UiError::raw)?;
     settings_store::update(|s| s.searxng_url = Some(base.to_string())).map_err(UiError::from)?;
     Ok(base.to_string())
 }
@@ -208,8 +208,8 @@ pub async fn web_search_key_save(key: String) -> Result<(), UiError> {
 /// What the saved key has spent, asked of Tavily; `None` without a key. A
 /// refused key says so here, where the user can fix it.
 #[tauri::command]
-pub async fn web_search_usage() -> Result<Option<crate::domain::web_search::WebUsage>, UiError> {
-    use crate::domain::web_search::WebSearchError;
+pub async fn web_search_usage() -> Result<Option<crate::domain::pages::web_search::WebUsage>, UiError> {
+    use crate::domain::pages::web_search::WebSearchError;
     let asked = tauri::async_runtime::spawn_blocking(crate::infra::tavily::saved_usage)
         .await
         .map_err(|e| UiError::internal(format!("the usage thread failed: {e}")))?;
@@ -303,7 +303,7 @@ pub fn kubeconfig_save(name: String, path: String) -> Result<(), UiError> {
     if name.is_empty() {
         return Err(SettingsError::KubeconfigNeedsName.into());
     }
-    let path = expand_home(path.trim()).ok_or(SettingsError::AppDir(crate::domain::settings::AppDirError::NoHome))?;
+    let path = expand_home(path.trim()).ok_or(SettingsError::AppDir(crate::domain::ui::settings::AppDirError::NoHome))?;
     if !path.is_absolute() {
         return Err(SettingsError::KubeconfigNeedsPath.into());
     }
@@ -361,7 +361,7 @@ pub fn kube_namespace_remember(kubeconfig: String, namespace: String) -> Result<
 
 /// What the app changed in the user's clusters and can still put back, newest first.
 #[tauri::command]
-pub fn kube_changes() -> Result<Vec<crate::domain::kube::KubeChange>, UiError> {
+pub fn kube_changes() -> Result<Vec<crate::domain::pages::kube::KubeChange>, UiError> {
     kube_changes::list().map_err(UiError::from)
 }
 
@@ -370,12 +370,12 @@ pub fn kube_changes() -> Result<Vec<crate::domain::kube::KubeChange>, UiError> {
 #[derive(serde::Serialize)]
 pub struct Runbooks {
     dir: String,
-    runbooks: Vec<crate::domain::runbooks::Runbook>,
+    runbooks: Vec<crate::domain::pages::runbooks::Runbook>,
 }
 
 #[tauri::command]
 pub fn kube_runbooks() -> Result<Runbooks, UiError> {
-    use crate::domain::runbooks::{merged, Shelf};
+    use crate::domain::pages::runbooks::{merged, Shelf};
     use crate::infra::runbooks_store;
     Ok(Runbooks {
         dir: runbooks_store::dir(Shelf::Kubernetes)?.to_string_lossy().into_owned(),
@@ -539,7 +539,7 @@ mod tests {
             assert_eq!(web_search_searxng_url_get(), "http://localhost:8080/");
             assert_eq!(web_search_searxng_url_set(" http://searx.lan:8888/searx?q=x#top ".into()).unwrap(), "http://searx.lan:8888/searx/");
             assert_eq!(web_search_searxng_url_get(), "http://searx.lan:8888/searx/");
-            assert_eq!(crate::domain::web_search::searxng_base("http://localhost:8080").unwrap().join("search").unwrap().as_str(), "http://localhost:8080/search");
+            assert_eq!(crate::domain::pages::web_search::searxng_base("http://localhost:8080").unwrap().join("search").unwrap().as_str(), "http://localhost:8080/search");
             for bad in ["localhost:8080", "ftp://searx.lan/", "not a url", "file:///etc/"] {
                 assert!(web_search_searxng_url_set(bad.into()).is_err(), "{bad}");
             }

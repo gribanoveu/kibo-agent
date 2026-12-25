@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use percent_encoding::percent_decode_str;
 use tauri::http::Response;
 
-use crate::domain::prototype::canvas::{relative_module, Canvas, Kind, Source};
+use crate::domain::pages::prototype::canvas::{relative_module, Canvas, Kind, Source};
 use crate::infra::jsx_modules::{self, Target};
 use crate::infra::prototype_store;
 
@@ -59,7 +59,7 @@ pub fn libs_dir(resource_dir: Option<&Path>) -> Option<PathBuf> {
 const LIBS: &str = "prototype-libs";
 
 /// What a frame's import map resolves: the bare specifiers
-/// [`crate::domain::prototype::canvas::PROVIDED`] lets a page import, and the
+/// [`crate::domain::pages::prototype::canvas::PROVIDED`] lets a page import, and the
 /// file each one is. Two specifiers over one library name the same file, so
 /// the browser instantiates it once.
 pub const IMPORT_MAP: &[(&str, &str)] = &[
@@ -630,7 +630,7 @@ mod tests {
     /// one list only is a page that fails at present or at load.
     #[test]
     fn the_specifiers_a_frame_accepts_are_the_ones_its_import_map_resolves() {
-        let provided = crate::domain::prototype::canvas::PROVIDED;
+        let provided = crate::domain::pages::prototype::canvas::PROVIDED;
         let mapped: Vec<&str> = IMPORT_MAP.iter().map(|(specifier, _)| *specifier).collect();
         for specifier in provided {
             assert!(mapped.contains(specifier), "{specifier} is accepted but never mapped");

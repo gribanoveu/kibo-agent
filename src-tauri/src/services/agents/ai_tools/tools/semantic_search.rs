@@ -2,10 +2,10 @@
 //! ranking is `services::index::code_search`; this is the wrapper: the default size,
 //! how much text each match carries, and the schema.
 
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::code_search::SearchFilter;
-use crate::domain::search_query::PathFilter;
-use crate::domain::tools::{SemanticSearchArgs, ToolDeps, ToolError, ToolResult};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::workspace::code_search::SearchFilter;
+use crate::domain::workspace::search_query::PathFilter;
+use crate::domain::chat::tools::{SemanticSearchArgs, ToolDeps, ToolError, ToolResult};
 use crate::services::index::code_search::{DEFAULT_TOP_K, MAX_QUERIES, MAX_TOP_K};
 
 /// Text per match by default. The result lands in the model's context, and
@@ -109,7 +109,7 @@ For every occurrence of an exact string, use grep. At most {MAX_TOP_K} matches."
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::code_search::{CodeMatch, CodeSearchResult, MatchSource, SearchMeta};
+    use crate::domain::workspace::code_search::{CodeMatch, CodeSearchResult, MatchSource, SearchMeta};
     use std::sync::{Arc, Mutex};
 
     type Asked = Arc<Mutex<Vec<(String, Option<Vec<String>>, usize, bool)>>>;

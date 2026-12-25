@@ -53,8 +53,8 @@ pub(super) fn restore_plan(history: &mut Vec<LlmMessage>, plan: Option<&str>) {
 pub(super) fn latest_plan_is(history: &[LlmMessage], plan: &str) -> bool {
     for message in history.iter().rev() {
         // Through the wrapper: a plan written by a found tool is still a plan.
-        let written = message.tool_calls.iter().rev().map(crate::domain::call_tool::resolved).filter(|c| c.name == ToolName::WritePlan.wire_name()).find_map(|call| {
-            serde_json::from_str::<crate::domain::tools::WritePlanArgs>(&call.arguments).ok()
+        let written = message.tool_calls.iter().rev().map(crate::domain::chat::call_tool::resolved).filter(|c| c.name == ToolName::WritePlan.wire_name()).find_map(|call| {
+            serde_json::from_str::<crate::domain::chat::tools::WritePlanArgs>(&call.arguments).ok()
         });
         if let Some(written) = written {
             return written.content.trim() == plan;

@@ -15,7 +15,7 @@ use std::path::Path;
 
 use base64::Engine as _;
 
-use crate::domain::prototype::{PrototypeError, ASSETS};
+use crate::domain::pages::prototype::{PrototypeError, ASSETS};
 use crate::infra::prototype_protocol::{self, Roots};
 
 /// The preview's rules, carried into the file: nothing the page loads, fetches

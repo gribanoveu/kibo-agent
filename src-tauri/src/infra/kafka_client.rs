@@ -5,7 +5,7 @@
 //!
 //! It carries no rules of its own: what a page holds, how many topics, in what
 //! order — `services::pages::kafka`. Here are the calls and their translation into
-//! `domain::kafka` types.
+//! `domain::pages::kafka` types.
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -19,7 +19,7 @@ use krafka::producer::Record;
 use krafka::Kafka;
 
 use crate::sync::lock;
-use crate::domain::kafka::{
+use crate::domain::pages::kafka::{
     fresh, key_is, live_tick, quota, reached_end, scan_over, scan_time, starting, ConfigView, Connection, KafkaError, LiveBatch, LiveSink, Message,
     MessagePage, MessageView, PartitionView, ProduceSpec, Produced, ReadSpec, SaslMechanism, ScanPage, ScanSpec, TopicView, LIVE_PER_TICK, LIVE_TICK, MAX_READ_COUNT, MAX_READ_PARTITIONS, WaitSpec};
 
@@ -390,7 +390,7 @@ fn has_more(logs: &[(i32, i64, i64)], read: &HashMap<i32, (i64, usize)>) -> bool
 /// scan reads, and leaves the cluster as it was. Kafka indexes nothing by key
 /// — the key is part of the record, and the broker hands out offsets — so this
 /// walks the log from `from`, or from its oldest offset still stored, and stops
-/// at whichever of `domain::kafka::scan_over`'s ceilings comes first.
+/// at whichever of `domain::pages::kafka::scan_over`'s ceilings comes first.
 pub fn scan(clients: &KafkaClients, connection: &Connection, spec: &ScanSpec) -> Result<ScanPage, KafkaError> {
     let topic = spec.topic.as_str();
     let partitions = read_partitions(clients, connection, topic, &spec.partitions)?;
@@ -684,7 +684,7 @@ async fn deadline<T, E: std::fmt::Display>(what: &str, allowed: Duration, future
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::kafka::{Sasl, SaslMechanism};
+    use crate::domain::pages::kafka::{Sasl, SaslMechanism};
 
     #[test]
     fn more_depends_on_each_partitions_last_kept_offset() {

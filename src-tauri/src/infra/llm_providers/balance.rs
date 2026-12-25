@@ -4,8 +4,8 @@ use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 
 use super::openai_compatible::ok_or_status_error;
-use crate::domain::llm::LlmError;
-use crate::domain::provider_balance::{BalanceAmount, ProviderBalance};
+use crate::domain::llm::llm::LlmError;
+use crate::domain::llm::provider_balance::{BalanceAmount, ProviderBalance};
 use crate::infra::http_agent;
 
 #[derive(Deserialize)]

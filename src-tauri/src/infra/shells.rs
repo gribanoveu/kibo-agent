@@ -6,7 +6,7 @@
 //! as `bash.exe` on `PATH`: `System32\bash.exe` is WSL's, a Linux machine with
 //! its own files, not a shell in this folder.
 
-use crate::domain::command_exec::{Shell, ShellOption};
+use crate::domain::chat::command_exec::{Shell, ShellOption};
 
 /// What the agent's commands and the hooks run under: the shell picked, or
 /// [`Shell::default`] where there is nothing to pick.
@@ -33,7 +33,7 @@ pub fn available() -> Vec<ShellOption> {
 
 #[cfg(windows)]
 pub fn available() -> Vec<ShellOption> {
-    use crate::domain::command_exec::ShellKind;
+    use crate::domain::chat::command_exec::ShellKind;
     use std::path::{Path, PathBuf};
 
     let env = |name: &str| std::env::var_os(name).map(PathBuf::from);
@@ -77,7 +77,7 @@ pub fn available() -> Vec<ShellOption> {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
-    use crate::domain::command_exec::ShellKind;
+    use crate::domain::chat::command_exec::ShellKind;
 
     /// Windows itself has these two; the CI runner has Git Bash besides.
     #[test]

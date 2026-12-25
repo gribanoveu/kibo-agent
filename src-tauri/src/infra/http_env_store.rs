@@ -9,15 +9,15 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::domain::http_auth::Token;
-use crate::domain::http_client::{Environment, HttpError, Variable};
-use crate::domain::http_scripts::{apply, Change};
+use crate::domain::pages::http_auth::Token;
+use crate::domain::pages::http_client::{Environment, HttpError, Variable};
+use crate::domain::pages::http_scripts::{apply, Change};
 use crate::infra::app_dir;
 use crate::infra::http_certs;
 use crate::infra::master_key;
 use crate::infra::secret_store::{self, SecretPurpose};
 
-/// Under the feature's data folder, which "Delete data" removes (`domain::features`).
+/// Under the feature's data folder, which "Delete data" removes (`domain::ui::features`).
 const FILE: &str = "environments.enc";
 const PURPOSE: SecretPurpose = SecretPurpose::HttpEnvironments;
 
@@ -253,7 +253,7 @@ mod tests {
 
     #[test]
     fn the_file_is_under_the_features_data() {
-        use crate::domain::features::Feature;
+        use crate::domain::ui::features::Feature;
         with_app_dir("http-env-data", || {
             let data = app_dir::dir().unwrap().join(Feature::HttpClient.manifest().data.unwrap());
             assert!(path().unwrap().starts_with(data));

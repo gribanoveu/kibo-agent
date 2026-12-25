@@ -9,9 +9,9 @@ use ureq::{AsSendBody, Body};
 use url::Url;
 
 use super::http_agent::build_agent;
-use crate::domain::http_auth::{digest_answer, is_digest};
-use crate::domain::ui_error::UiError;
-use crate::domain::http_client::{CookieJar, Outcome, Outgoing, StandFailure};
+use crate::domain::pages::http_auth::{digest_answer, is_digest};
+use crate::domain::ui::ui_error::UiError;
+use crate::domain::pages::http_client::{CookieJar, Outcome, Outgoing, StandFailure};
 
 /// The page waits this long for the whole of a response, redirects and body included.
 pub const TIMEOUT: Duration = Duration::from_secs(30);
@@ -198,7 +198,7 @@ fn exchange(request: &Outgoing, trusted_cert: Option<&str>, jar: &dyn CookieJar,
 /// The address as a browser would send it: spaces and the rest percent-encoded,
 /// and `http://` when it names no scheme, as Postman takes `localhost:3000/x`.
 fn address(url: &str) -> Result<String, Failed> {
-    let url = crate::domain::http_client::with_scheme(url);
+    let url = crate::domain::pages::http_client::with_scheme(url);
     Url::parse(&url).map(String::from).map_err(|e| StandFailure::NotAnAddress { address: url.to_string(), reason: e.to_string() }.into())
 }
 

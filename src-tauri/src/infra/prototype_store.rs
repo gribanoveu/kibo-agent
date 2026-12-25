@@ -7,7 +7,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::domain::prototype::{self, Asset, Assets, Manifest, PrototypeError, ASSETS};
+use crate::domain::pages::prototype::{self, Asset, Assets, Manifest, PrototypeError, ASSETS};
 use crate::infra::app_dir;
 
 const DIR: &str = "prototypes";

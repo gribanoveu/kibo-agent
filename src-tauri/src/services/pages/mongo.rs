@@ -1,6 +1,6 @@
 //! The MongoDB page's use cases (`docs/44-mongodb.md`): a connection saved,
 //! tested and forgotten; a collection browsed, queried and edited. The page's
-//! text is read here (`domain::mongo`), the URI comes from the sealed store,
+//! text is read here (`domain::pages::mongo`), the URI comes from the sealed store,
 //! and the driver gets both — the window sees only the mask (the full string
 //! crosses once, for the explicit copy), and the driver never sees the
 //! window's text.
@@ -13,8 +13,8 @@ use serde_json::{Map, Value};
 
 use std::sync::Arc;
 
-use crate::domain::mongo::{Shape, self, CollectionInfo, Connection, ConnectionDraft, ConnectionView, DatabaseInfo, FieldChange, FindSpec, IndexView, MongoError, MongoServers};
-pub use crate::domain::mongo::Target;
+use crate::domain::pages::mongo::{Shape, self, CollectionInfo, Connection, ConnectionDraft, ConnectionView, DatabaseInfo, FieldChange, FindSpec, IndexView, MongoError, MongoServers};
+pub use crate::domain::pages::mongo::Target;
 use crate::infra::mongo_client::{self, Found, MongoClients, Place};
 use crate::infra::mongo_store;
 
@@ -189,7 +189,7 @@ pub struct Inserted {
     pub count: usize,
     /// Why it stopped, as a code the window translates — a sentence here would
     /// reach a Russian window in English.
-    pub refused: Option<crate::domain::ui_error::UiError>,
+    pub refused: Option<crate::domain::ui::ui_error::UiError>,
     pub rest: Option<String>,
 }
 

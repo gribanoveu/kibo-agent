@@ -13,13 +13,13 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Runtime, State};
 
 use crate::commands::agents::agent_state::AgentState;
-use crate::domain::git_branches::{BranchRef, CheckoutOutcome, WorktreeState};
-use crate::domain::git_changes::{ChangeTotals, FileSide, FileView, GitChangesError, GitHistory, WorkingChanges};
+use crate::domain::workspace::git_branches::{BranchRef, CheckoutOutcome, WorktreeState};
+use crate::domain::workspace::git_changes::{ChangeTotals, FileSide, FileView, GitChangesError, GitHistory, WorkingChanges};
 use crate::infra::file_watcher::FileWatcher;
 use crate::infra::{chat_store, git_branches, git_changes};
 use crate::services::workspace::commit_message;
 use crate::services::chat::llm_session;
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 
 /// The open folder's repository changed its index, HEAD or refs.
 pub const GIT_EVENT: &str = "workspace-git:changed";
@@ -69,7 +69,7 @@ async fn in_repo<T: Send + 'static, E: Into<UiError> + Send + 'static>(
     workspace: &Option<String>,
     op: impl FnOnce(PathBuf) -> Result<T, E> + Send + 'static,
 ) -> Result<T, UiError> {
-    let root = state.ui_workspace(workspace)?.ok_or_else(|| UiError::from(crate::domain::workspace::WorkspaceError::NoFolderOpen))?;
+    let root = state.ui_workspace(workspace)?.ok_or_else(|| UiError::from(crate::domain::workspace::workspace::WorkspaceError::NoFolderOpen))?;
     crate::commands::blocking(move || op(root)).await
 }
 
@@ -109,7 +109,7 @@ pub async fn git_commit(message: String, workspace: Option<String>, state: State
 /// model; `draft` is what the box already holds.
 #[tauri::command]
 pub async fn git_commit_message(draft: String, workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<String, UiError> {
-    let root = state.ui_workspace(&workspace)?.ok_or_else(|| UiError::from(crate::domain::workspace::WorkspaceError::NoFolderOpen))?;
+    let root = state.ui_workspace(&workspace)?.ok_or_else(|| UiError::from(crate::domain::workspace::workspace::WorkspaceError::NoFolderOpen))?;
     // A request to the provider, which would freeze the IPC loop for its duration.
     tauri::async_runtime::spawn_blocking(move || {
         let session = llm_session::resolve(None).map_err(UiError::from)?;
@@ -144,7 +144,7 @@ pub async fn git_branches(workspace: Option<String>, state: State<'_, Arc<AgentS
 /// one around or inside it, holds it (F-8); one in an unrelated folder does not.
 #[tauri::command]
 pub async fn git_checkout(branch: String, workspace: Option<String>, state: State<'_, Arc<AgentState>>) -> Result<CheckoutOutcome, UiError> {
-    let root = state.ui_workspace(&workspace)?.ok_or_else(|| UiError::from(crate::domain::workspace::WorkspaceError::NoFolderOpen))?;
+    let root = state.ui_workspace(&workspace)?.ok_or_else(|| UiError::from(crate::domain::workspace::workspace::WorkspaceError::NoFolderOpen))?;
     state.ensure_folder_idle(&root)?;
     crate::commands::blocking(move || git_branches::checkout(&root, &branch)).await
 }
@@ -176,16 +176,16 @@ fn removable(path: &str, open: &[PathBuf], recent: &[String]) -> Result<PathBuf,
     // Plain (no `\\?\` on Windows): the target's chats are found and deleted
     // by the spelling they were saved under.
     let plain = crate::infra::paths::canonicalize_plain;
-    let target = plain(Path::new(path)).map_err(|e| crate::domain::workspace::WorkspaceError::CannotOpen {
+    let target = plain(Path::new(path)).map_err(|e| crate::domain::workspace::workspace::WorkspaceError::CannotOpen {
         path: path.to_string(),
         reason: e.to_string(),
     })?;
     let same = |folder: &Path| plain(folder).is_ok_and(|folder| folder == target);
     if open.iter().any(|folder| same(folder)) {
-        return Err(crate::domain::git_branches::WorktreeError::StillOpen.into());
+        return Err(crate::domain::workspace::git_branches::WorktreeError::StillOpen.into());
     }
     if !recent.iter().any(|folder| same(Path::new(folder))) {
-        return Err(crate::domain::git_branches::WorktreeError::NotOpened { path: path.to_string() }.into());
+        return Err(crate::domain::workspace::git_branches::WorktreeError::NotOpened { path: path.to_string() }.into());
     }
     Ok(target)
 }
@@ -222,7 +222,7 @@ pub async fn git_worktree_remove(app: AppHandle, path: String, state: State<'_, 
     let removed = tauri::async_runtime::spawn_blocking(move || remove_with_chats(&target))
         .await
         .map_err(UiError::raw)??;
-    crate::commands::pages::http::http_event_sink(&app)(crate::domain::http_client::HttpChanged);
+    crate::commands::pages::http::http_event_sink(&app)(crate::domain::pages::http_client::HttpChanged);
     Ok(removed)
 }
 
@@ -295,7 +295,7 @@ mod tests {
             };
             save("in-worktree", &shown(&path));
             save("in-main", &shown(&main));
-            use crate::domain::http_draft::ScriptDraft;
+            use crate::domain::pages::http_draft::ScriptDraft;
             use crate::infra::http_collections::{drafts, save_draft};
             save_draft(ScriptDraft::of_chat("in-worktree")).unwrap();
             save_draft(ScriptDraft::of_chat("in-main")).unwrap();

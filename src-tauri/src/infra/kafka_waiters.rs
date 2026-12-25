@@ -9,8 +9,8 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use crate::domain::kafka::{Connection, KafkaError, KafkaWaiters, Message, WaitEnded, WaitEvent, WaitEventSink, WaitOutcome, WaitRead, WaitSeen, WaitSpec, WaitStarted};
-use crate::domain::kube_view::redact_text;
+use crate::domain::pages::kafka::{Connection, KafkaError, KafkaWaiters, Message, WaitEnded, WaitEvent, WaitEventSink, WaitOutcome, WaitRead, WaitSeen, WaitSpec, WaitStarted};
+use crate::domain::pages::kube_view::redact_text;
 use crate::infra::kafka_client::{self, KafkaClients};
 use crate::infra::kafka_store;
 use crate::sync::lock;
@@ -198,7 +198,7 @@ impl KafkaWaiters for Waits {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::kafka::WaitOutcome;
+    use crate::domain::pages::kafka::WaitOutcome;
     use std::time::{Duration, Instant};
 
     /// What the sink was told, in order.
@@ -360,7 +360,7 @@ mod tests {
         };
         let key = key.clone().unwrap_or_default();
         assert!(!key.contains("hunter2"), "the secret is redacted: {key}");
-        assert_eq!(key, crate::domain::kube_view::redact_text("user password=hunter2"));
+        assert_eq!(key, crate::domain::pages::kube_view::redact_text("user password=hunter2"));
     }
 
     /// A stop that lands while the thread is failing still wakes nobody.

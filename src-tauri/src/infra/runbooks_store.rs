@@ -7,7 +7,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use crate::domain::runbooks::{self, Runbook, Shelf};
+use crate::domain::pages::runbooks::{self, Runbook, Shelf};
 use crate::infra::app_dir;
 
 /// Past this a file is not a note someone wrote by hand, and all of it would

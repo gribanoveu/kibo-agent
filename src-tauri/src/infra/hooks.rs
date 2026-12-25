@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::domain::command_exec::{CommandError, CommandOutput, CommandRequest};
-use crate::domain::hooks::{self, HookCommand, HookGroup, HooksConfig, HooksConfigError};
+use crate::domain::chat::command_exec::{CommandError, CommandOutput, CommandRequest};
+use crate::domain::agents::hooks::{self, HookCommand, HookGroup, HooksConfig, HooksConfigError};
 use crate::infra::{app_dir, process_runner};
 
 const FILE: &str = "hooks.json";
@@ -111,7 +111,7 @@ pub fn run(hook: &HookCommand, input: &str, cwd: &Path) -> Result<CommandOutput,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::hooks::{outcome, HookOutcome};
+    use crate::domain::agents::hooks::{outcome, HookOutcome};
     use crate::testing::{temp_dir, with_app_dir};
 
     #[test]
@@ -208,7 +208,7 @@ mod tests {
     fn a_hook_runs_in_the_shell_picked() {
         with_app_dir("hooks-shell", || {
             let mut settings = crate::infra::settings_store::load().unwrap();
-            settings.shell = Some(crate::domain::command_exec::ShellKind::WindowsPowershell);
+            settings.shell = Some(crate::domain::chat::command_exec::ShellKind::WindowsPowershell);
             crate::infra::settings_store::save(&settings).unwrap();
             let hook = HookCommand {
                 kind: "command".into(),

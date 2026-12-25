@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use tauri::{AppHandle, Emitter, Runtime, State};
 
-use crate::domain::agents::{AgentChanged, AgentEventSink, AgentInfo, Agents};
-use crate::domain::ui_error::UiError;
+use crate::domain::agents::agents::{AgentChanged, AgentEventSink, AgentInfo, Agents};
+use crate::domain::ui::ui_error::UiError;
 
 /// A helper agent started, took a step, spent tokens or ended.
 pub const AGENT_EVENT: &str = "agents:changed";

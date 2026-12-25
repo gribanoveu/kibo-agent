@@ -14,8 +14,8 @@
 //! same hash as within a turn — the refusal is then "changed on disk", which
 //! is what happened.
 
-use crate::domain::llm::LlmMessage;
-use crate::domain::tools::{whole_reads, ReadFiles, ToolScope};
+use crate::domain::llm::llm::LlmMessage;
+use crate::domain::chat::tools::{whole_reads, ReadFiles, ToolScope};
 
 use super::resolve::{relative_to_root, resolve_existing};
 
@@ -37,8 +37,8 @@ pub fn reads_from_history(scope: &ToolScope, history: &[LlmMessage]) -> ReadFile
 mod tests {
     use super::*;
 
-    use crate::domain::llm::LlmRole;
-    use crate::domain::tools::{ReadFileArgs, WriteBlocked};
+    use crate::domain::llm::llm::LlmRole;
+    use crate::domain::chat::tools::{ReadFileArgs, WriteBlocked};
     use crate::services::agents::ai_tools::model_text::for_model;
     use crate::services::agents::ai_tools::tools::read_file::read_file;
     use crate::testing::temp_dir;
@@ -61,7 +61,7 @@ mod tests {
                 role: LlmRole::Assistant,
                 content: None,
                 tool_call_id: None,
-                tool_calls: vec![crate::domain::llm::LlmToolCall {
+                tool_calls: vec![crate::domain::llm::llm::LlmToolCall {
                     id: "r1".to_string(),
                     name: "readFile".to_string(),
                     arguments: format!(r#"{{"path":"{path}"}}"#),
@@ -131,7 +131,7 @@ mod tests {
                 role: LlmRole::Assistant,
                 content: None,
                 tool_call_id: None,
-                tool_calls: vec![crate::domain::llm::LlmToolCall {
+                tool_calls: vec![crate::domain::llm::llm::LlmToolCall {
                     id: "r1".to_string(),
                     name: "readFile".to_string(),
                     arguments: r#"{"path":"a.txt","startLine":1,"endLine":10}"#.to_string(),

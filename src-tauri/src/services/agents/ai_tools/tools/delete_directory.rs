@@ -9,7 +9,7 @@
 
 use std::fs;
 
-use crate::domain::tools::{DeleteArgs, ToolError, ToolResult, ToolScope};
+use crate::domain::chat::tools::{DeleteArgs, ToolError, ToolResult, ToolScope};
 
 use super::super::resolve::{relative_to_root, resolve_existing};
 
@@ -53,7 +53,7 @@ pub fn delete_directory(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::tools::{ReadFiles, ToolCall, ToolDeps};
+    use crate::domain::chat::tools::{ReadFiles, ToolCall, ToolDeps};
     use crate::services::agents::ai_tools::tools::execute_tool;
     use crate::testing::temp_dir;
     use std::path::PathBuf;

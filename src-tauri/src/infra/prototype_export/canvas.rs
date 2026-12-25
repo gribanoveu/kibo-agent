@@ -4,7 +4,7 @@ use super::{
     data_url, picture, prototype_protocol, unshimmed, with_assets, PrototypeError, Roots, CSP,
     REACT_ALL_NAME,
 };
-use crate::domain::prototype::canvas::{relative_module, Canvas, Kind, Source, PROVIDED};
+use crate::domain::pages::prototype::canvas::{relative_module, Canvas, Kind, Source, PROVIDED};
 use crate::infra::{
     jsx_modules::{prepare, Target},
     prototype_store,

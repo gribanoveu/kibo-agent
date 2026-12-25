@@ -11,9 +11,9 @@ use tokio::sync::mpsc;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Runtime, State};
 
-use crate::domain::kube::KubePin;
-use crate::domain::kube_page::{ChangeDone, ChangePreview, DeploymentRow, KubePageChanged, KubePageEventSink, PageSetup, PodDetail, PodLogs, PodRow};
-use crate::domain::ui_error::UiError;
+use crate::domain::pages::kube::KubePin;
+use crate::domain::pages::kube_page::{ChangeDone, ChangePreview, DeploymentRow, KubePageChanged, KubePageEventSink, PageSetup, PodDetail, PodLogs, PodRow};
+use crate::domain::ui::ui_error::UiError;
 use crate::infra::kube_client::Clusters;
 use crate::services::pages::kube_page::live::{self, Batch};
 use crate::services::pages::kube_page::{self, Following};

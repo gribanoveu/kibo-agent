@@ -5,10 +5,10 @@
 //! whole-file requirement applies here too — a partial read is no basis for
 //! removing the parts that were never seen.
 
-use crate::domain::llm::LlmToolDefinition;
+use crate::domain::llm::llm::LlmToolDefinition;
 use std::fs;
 
-use crate::domain::tools::{DeleteArgs, ReadFiles, ToolError, ToolResult, ToolScope, WriteBlocked};
+use crate::domain::chat::tools::{DeleteArgs, ReadFiles, ToolError, ToolResult, ToolScope, WriteBlocked};
 use crate::services::workspace::text_diff;
 
 use super::super::resolve::{relative_to_root, resolve_existing};
@@ -75,7 +75,7 @@ pub(super) fn definition() -> LlmToolDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::tools::{ReadFileArgs, ReadFiles, ToolCall, ToolDeps};
+    use crate::domain::chat::tools::{ReadFileArgs, ReadFiles, ToolCall, ToolDeps};
     use crate::services::agents::ai_tools::tools::{execute_tool, read_file::read_file};
     use crate::testing::temp_dir;
     use std::path::PathBuf;

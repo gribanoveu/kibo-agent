@@ -9,10 +9,10 @@
 use serde_json::json;
 
 use super::mcp::fit;
-use crate::domain::http_client::{AgentEdits, AgentSend, HttpError, OpenStand, Outcome};
-use crate::domain::http_scripts::ScriptReport;
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::tools::{ChangeDiff, HttpSendArgs, ToolDeps, ToolError, ToolPreview, ToolResult};
+use crate::domain::pages::http_client::{AgentEdits, AgentSend, HttpError, OpenStand, Outcome};
+use crate::domain::pages::http_scripts::ScriptReport;
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::tools::{ChangeDiff, HttpSendArgs, ToolDeps, ToolError, ToolPreview, ToolResult};
 use crate::services::workspace::text_diff::diff_stats;
 
 /// The most of a response the model gets at once; the rest waits in a file.
@@ -164,9 +164,9 @@ fn body_text(body: &[u8]) -> Option<String> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::domain::http_client::{acts_as, AgentAccess, AgentReply, AgentSent, HttpStands, StandView};
-    use crate::domain::http_scripts::{ConsoleLine, TestResult};
-    use crate::domain::tools::{ToolCall, ToolName};
+    use crate::domain::pages::http_client::{acts_as, AgentAccess, AgentReply, AgentSent, HttpStands, StandView};
+    use crate::domain::pages::http_scripts::{ConsoleLine, TestResult};
+    use crate::domain::chat::tools::{ToolCall, ToolName};
     use std::sync::{Arc, Mutex};
 
     /// Its environments, one canned reply, and what it was asked. Two saved
@@ -179,9 +179,9 @@ pub(crate) mod tests {
         view: Option<StandView>,
         asked: Mutex<Vec<String>>,
         sends: Mutex<Vec<AgentSend>>,
-        saves: Mutex<Vec<crate::domain::http_client::AgentSave>>,
+        saves: Mutex<Vec<crate::domain::pages::http_client::AgentSave>>,
         /// What a draft's run reports.
-        draft: crate::domain::http_draft::DraftReport,
+        draft: crate::domain::pages::http_draft::DraftReport,
         /// The environments' file could not be read.
         unreadable: bool,
     }
@@ -191,7 +191,7 @@ pub(crate) mod tests {
             self.asked.lock().unwrap().clone()
         }
 
-        pub(crate) fn saves(&self) -> Vec<crate::domain::http_client::AgentSave> {
+        pub(crate) fn saves(&self) -> Vec<crate::domain::pages::http_client::AgentSave> {
             self.saves.lock().unwrap().clone()
         }
 
@@ -201,7 +201,7 @@ pub(crate) mod tests {
         }
 
         /// Environments by `names`, a draft's run reporting `report`.
-        pub(crate) fn drafting(names: &[&str], report: crate::domain::http_draft::DraftReport) -> Self {
+        pub(crate) fn drafting(names: &[&str], report: crate::domain::pages::http_draft::DraftReport) -> Self {
             Canned { draft: report, ..Canned::opened(names) }
         }
 
@@ -251,20 +251,20 @@ pub(crate) mod tests {
             Ok(AgentSent { method, url, reply: self.reply.clone().unwrap(), scripts: self.scripts.clone(), exchange: Some("e7".into()) })
         }
 
-        fn save(&self, id: &str, save: &crate::domain::http_client::AgentSave) -> Result<crate::domain::http_client::AgentSaved, HttpError> {
+        fn save(&self, id: &str, save: &crate::domain::pages::http_client::AgentSave) -> Result<crate::domain::pages::http_client::AgentSaved, HttpError> {
             self.asked.lock().unwrap().push(format!("save {id} {} as {:?} in {:?}", save.request, save.name, save.folder));
             self.saves.lock().unwrap().push(save.clone());
             let (method, url, _) = Self::template(&save.request)?;
             let url = save.edits.path.as_deref().map_or(url.to_string(), |p| format!("{{{{baseUrl}}}}{p}"));
             let place = save.folder.as_deref().map_or_else(|| "Shop".to_string(), |f| format!("Shop / {f}"));
-            Ok(crate::domain::http_client::AgentSaved { id: "n1".into(), place, method: method.into(), url })
+            Ok(crate::domain::pages::http_client::AgentSaved { id: "n1".into(), place, method: method.into(), url })
         }
 
         /// Kept as asked, with the report canned; any request but `r1` and `w1` is not there.
-        fn draft(&self, id: &str, draft: &crate::domain::http_draft::AgentDraft) -> Result<crate::domain::http_draft::ScriptDraft, HttpError> {
+        fn draft(&self, id: &str, draft: &crate::domain::pages::http_draft::AgentDraft) -> Result<crate::domain::pages::http_draft::ScriptDraft, HttpError> {
             self.asked.lock().unwrap().push(format!("draft {id} {} {}", draft.request, draft.listen));
             let (_, _, name) = Self::template(&draft.request)?;
-            Ok(crate::domain::http_draft::ScriptDraft {
+            Ok(crate::domain::pages::http_draft::ScriptDraft {
                 collection: "shop".into(),
                 request: draft.request.clone(),
                 name: name.into(),

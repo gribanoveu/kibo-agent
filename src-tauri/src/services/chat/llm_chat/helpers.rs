@@ -8,7 +8,7 @@ use std::path::PathBuf;
 /// the turn's model with no tools and no history, as a chat's name is asked
 /// for (`services::chat::chat_title`). The verdict is SAVE or REFUSE either way.
 pub(super) fn check_with(session: &LlmSession, prompt: &str, text: &str) -> Result<(), String> {
-    use crate::domain::project_rules::memory_verdict;
+    use crate::domain::agents::project_rules::memory_verdict;
     let request = ChatRequest {
         messages: vec![LlmMessage::system(prompt), LlmMessage::user(text)],
         tools: Vec::new(),
@@ -32,7 +32,7 @@ pub(super) struct HelperKit {
     mcp: McpTools,
     features: Features,
     frozen: Option<Frozen>,
-    agents: Option<Arc<crate::domain::agents::Agents>>,
+    agents: Option<Arc<crate::domain::agents::agents::Agents>>,
     shell: Shell,
     shell_described: String,
     search: Option<CodeSearchFn>,
@@ -41,18 +41,18 @@ pub(super) struct HelperKit {
     hooks: Hooks,
     log_call: Arc<dyn Fn(ToolCallLogEntry) + Send + Sync>,
     worktree_of: Option<PathBuf>,
-    terminals: Option<Arc<dyn crate::domain::terminal::UserTerminals>>,
-    mongo: Option<Arc<dyn crate::domain::mongo::MongoServers>>,
-    kafka: Option<Arc<dyn crate::domain::kafka::KafkaServers>>,
-    pull_requests: Option<Arc<dyn crate::domain::code_host::AgentPullRequests>>,
+    terminals: Option<Arc<dyn crate::domain::pages::terminal::UserTerminals>>,
+    mongo: Option<Arc<dyn crate::domain::pages::mongo::MongoServers>>,
+    kafka: Option<Arc<dyn crate::domain::pages::kafka::KafkaServers>>,
+    pull_requests: Option<Arc<dyn crate::domain::workspace::code_host::AgentPullRequests>>,
 }
 
 impl HelperKit {
     /// The calling turn's, as a helper needs it. `tool` names the refusal
     /// where the turn has no folder.
-    pub(super) fn of(turn: &Turn, tool: &str) -> Result<Self, crate::domain::tools::ToolError> {
+    pub(super) fn of(turn: &Turn, tool: &str) -> Result<Self, crate::domain::chat::tools::ToolError> {
         let Some(scope) = turn.place.scope() else {
-            return Err(crate::domain::tools::ToolError::NoFolder(tool.to_string()));
+            return Err(crate::domain::chat::tools::ToolError::NoFolder(tool.to_string()));
         };
         Ok(Self {
             session: turn.session.clone(),
@@ -104,7 +104,7 @@ impl<'a> Live<'a> {
 /// Opens the run's record — a throwaway one where the app keeps none, so a
 /// run is counted the same way either way — and names the call that started
 /// it: the calling card finds its own run by that while it is still running.
-fn begin(kit: &HelperKit, brief: &str, call: &str) -> (Arc<crate::domain::agents::Agents>, u32) {
+fn begin(kit: &HelperKit, brief: &str, call: &str) -> (Arc<crate::domain::agents::agents::Agents>, u32) {
     let agents = kit.agents.clone().unwrap_or_default();
     let id = agents.start(brief);
     agents.link_call(id, call);
@@ -138,10 +138,10 @@ pub(super) fn run_helper(
     brief: &str,
     fork: Option<&[LlmMessage]>,
     mode: ConversationMode,
-    review: Option<Arc<crate::domain::review::ReviewDesk>>,
+    review: Option<Arc<crate::domain::chat::review::ReviewDesk>>,
     approval: &ApprovalPolicy,
     call: &str,
-) -> Result<(Arc<crate::domain::agents::Agents>, u32, Result<ChatStreamOutcome, TurnError>), crate::domain::tools::ToolError> {
+) -> Result<(Arc<crate::domain::agents::agents::Agents>, u32, Result<ChatStreamOutcome, TurnError>), crate::domain::chat::tools::ToolError> {
     let (agents, id) = begin(kit, brief, call);
     let outcome = drive(kit, live, progress, brief, fork, mode, review, approval, &agents, id);
     Ok((agents, id, outcome))
@@ -156,9 +156,9 @@ fn drive(
     brief: &str,
     fork: Option<&[LlmMessage]>,
     mode: ConversationMode,
-    review: Option<Arc<crate::domain::review::ReviewDesk>>,
+    review: Option<Arc<crate::domain::chat::review::ReviewDesk>>,
     approval: &ApprovalPolicy,
-    agents: &Arc<crate::domain::agents::Agents>,
+    agents: &Arc<crate::domain::agents::agents::Agents>,
     id: u32,
 ) -> Result<ChatStreamOutcome, TurnError> {
     // The prompt variant the turn's Agent runs with — a helper inside such a
@@ -174,7 +174,7 @@ fn drive(
                     let step = explore_step(&call.name, &call.arguments);
                     if let Some(progress) = &progress {
                         progress(CommandEvent {
-                            stream: crate::domain::command_exec::OutputStream::Stdout,
+                            stream: crate::domain::chat::command_exec::OutputStream::Stdout,
                             chunk: format!("{step}\n"),
                         });
                     }
@@ -185,7 +185,7 @@ fn drive(
                 ChatEventPayload::WrapUpReminded { text, .. } => {
                     if let Some(progress) = &progress {
                         progress(CommandEvent {
-                            stream: crate::domain::command_exec::OutputStream::Stdout,
+                            stream: crate::domain::chat::command_exec::OutputStream::Stdout,
                             chunk: format!("{text}\n"),
                         });
                     }
@@ -199,14 +199,14 @@ fn drive(
                     // event and is not counted here; a counter on the helper's
                     // own provider wrapper if that ever shows.
                     let spent = u64::from(usage.prompt_tokens) + u64::from(usage.completion_tokens);
-                    let mut counts: Vec<crate::domain::metrics::Count> = Vec::new();
+                    let mut counts: Vec<crate::domain::ui::metrics::Count> = Vec::new();
                     if let Some(chat) = agents.chat() {
-                        counts.push((crate::domain::metrics::Metric::SubagentTokens, chat, spent));
+                        counts.push((crate::domain::ui::metrics::Metric::SubagentTokens, chat, spent));
                     }
                     // A helper's rounds are billed under the Agent prompt variant
                     // of the turn that started it.
                     if let Some(prompt) = prompt {
-                        counts.push((crate::domain::metrics::Metric::AgentPromptHelperTokens, prompt.as_str(), spent));
+                        counts.push((crate::domain::ui::metrics::Metric::AgentPromptHelperTokens, prompt.as_str(), spent));
                     }
                     if !counts.is_empty() {
                         crate::infra::daily_metrics::record(&counts);
@@ -309,14 +309,14 @@ fn drive(
 /// checked against the folder — or why it has none. The record is finished
 /// here, whoever started the run.
 pub(super) fn settle(
-    agents: &crate::domain::agents::Agents,
+    agents: &crate::domain::agents::agents::Agents,
     id: u32,
     outcome: Result<ChatStreamOutcome, TurnError>,
     stopped_by_caller: bool,
     scope: &ToolScope,
-) -> (crate::domain::agents::AgentState, Result<String, crate::domain::tools::ToolError>) {
-    use crate::domain::agents::AgentState;
-    use crate::domain::tools::ToolError;
+) -> (crate::domain::agents::agents::AgentState, Result<String, crate::domain::chat::tools::ToolError>) {
+    use crate::domain::agents::agents::AgentState;
+    use crate::domain::chat::tools::ToolError;
     let failed = |reason: String| (AgentState::Failed { reason: reason.clone() }, Err(ToolError::Explore(reason)));
     let (state, answer) = match outcome {
         Ok(ChatStreamOutcome::Done(ChatDone { limit_reached: Some(rounds), .. })) => failed(format!(
@@ -355,7 +355,7 @@ fn started(id: u32) -> String {
 /// Ends a run as failed unless its thread got to end it: a helper whose
 /// thread panics must not stay `Running` in the tab for ever.
 struct FinishOnDrop {
-    agents: Arc<crate::domain::agents::Agents>,
+    agents: Arc<crate::domain::agents::agents::Agents>,
     id: u32,
     armed: bool,
 }
@@ -371,7 +371,7 @@ impl Drop for FinishOnDrop {
         if self.armed {
             self.agents.finish(
                 self.id,
-                crate::domain::agents::AgentState::Failed { reason: "the helper's thread ended without an answer".to_string() },
+                crate::domain::agents::agents::AgentState::Failed { reason: "the helper's thread ended without an answer".to_string() },
                 None,
             );
         }
@@ -386,7 +386,7 @@ pub(super) fn start_in_background(
     brief: String,
     call: String,
     helpers: &super::background_helpers::BackgroundHelpers,
-) -> Result<u32, crate::domain::tools::ToolError> {
+) -> Result<u32, crate::domain::chat::tools::ToolError> {
     let (agents, id) = begin(&kit, &brief, &call);
     let held = helpers.hold(kit.scope.root().to_path_buf());
     let mut guard = FinishOnDrop { agents: Arc::clone(&agents), id, armed: true };
@@ -400,8 +400,8 @@ pub(super) fn start_in_background(
         let (state, answer) = settle(&agents, id, outcome, false, &kit.scope);
         // The chat that launched it is woken with what became of it.
         if let (Some(wake), Some(chat)) = (wake, agents.chat()) {
-            use crate::domain::agents::AgentState;
-            use crate::domain::wake::{Finished, Outcome};
+            use crate::domain::agents::agents::AgentState;
+            use crate::domain::agents::wake::{Finished, Outcome};
             let outcome = match (state, answer) {
                 (AgentState::Done, Ok(text)) => Outcome::Answered(text),
                 (AgentState::Stopped, _) => Outcome::Stopped,
@@ -417,7 +417,7 @@ pub(super) fn start_in_background(
     match spawned {
         Ok(_) => Ok(id),
         // The closure is dropped with its two guards: the run ends as failed and the folder is released.
-        Err(e) => Err(crate::domain::tools::ToolError::Explore(format!("the helper's thread could not start ({e})"))),
+        Err(e) => Err(crate::domain::chat::tools::ToolError::Explore(format!("the helper's thread could not start ({e})"))),
     }
 }
 
@@ -436,12 +436,12 @@ pub(super) fn start_in_background(
 /// and no call of that reply left without its result.
 pub(super) fn run_explore(
     turn: &Turn,
-    args: &crate::domain::tools::ExploreArgs,
+    args: &crate::domain::chat::tools::ExploreArgs,
     history: &[LlmMessage],
     progress: &CommandSink,
     call: &str,
-) -> Result<ToolResult, crate::domain::tools::ToolError> {
-    use crate::domain::tools::ToolError;
+) -> Result<ToolResult, crate::domain::chat::tools::ToolError> {
+    use crate::domain::chat::tools::ToolError;
     let task = args.task.as_str();
     if args.background {
         if args.fork {
@@ -480,15 +480,15 @@ pub(super) fn run_explore(
 /// rest still clears into its start. `plan` now takes the shortest run from
 /// the tail that pays for its miss, so it reaches back less often; what would
 /// settle this is the bench (`docs/71-result-clearing.md`).
-pub(super) fn fork_can_start(turn: &Turn, start: &[LlmMessage], reply: &[LlmMessage]) -> Result<(), crate::domain::tools::ToolError> {
-    use crate::domain::tools::ToolError;
+pub(super) fn fork_can_start(turn: &Turn, start: &[LlmMessage], reply: &[LlmMessage]) -> Result<(), crate::domain::chat::tools::ToolError> {
+    use crate::domain::chat::tools::ToolError;
     let ran = |id: &str| reply.iter().any(|m| m.tool_call_id.as_deref() == Some(id));
     let changed: Vec<String> = reply
         .first()
         .map(|asked| asked.tool_calls.as_slice())
         .unwrap_or_default()
         .iter()
-        .map(crate::domain::call_tool::resolved)
+        .map(crate::domain::chat::call_tool::resolved)
         .filter(|call| ran(&call.id) && ToolName::from_wire_name(&call.name).is_some_and(ToolName::is_mutating))
         .map(|call| call.name)
         .collect();
@@ -534,12 +534,12 @@ pub(super) fn helper_reads(steps: &[String]) -> Vec<String> {
 pub(super) fn run_review(
     turn: &Turn,
     brief: &str,
-    desk: Arc<crate::domain::review::ReviewDesk>,
-    range: crate::domain::review::ReviewRange,
+    desk: Arc<crate::domain::chat::review::ReviewDesk>,
+    range: crate::domain::chat::review::ReviewRange,
     progress: &CommandSink,
     call: &str,
-) -> Result<ToolResult, crate::domain::tools::ToolError> {
-    use crate::domain::agents::AgentState;
+) -> Result<ToolResult, crate::domain::chat::tools::ToolError> {
+    use crate::domain::agents::agents::AgentState;
     enum Close {
         Clean,
         Rounds,
@@ -590,7 +590,7 @@ pub(super) fn run_review(
             note(&format!("failed: {reason}"))
         }
     };
-    progress(CommandEvent { stream: crate::domain::command_exec::OutputStream::Stdout, chunk: format!("{line}\n") });
+    progress(CommandEvent { stream: crate::domain::chat::command_exec::OutputStream::Stdout, chunk: format!("{line}\n") });
     Ok(ToolResult::Reviewed { findings, text: text.trim().to_string(), range: range.description(), agent: id, tokens })
 }
 
@@ -600,40 +600,40 @@ pub(super) fn run_review(
 /// with them in the same round, nothing handed sideways.
 pub(super) fn run_review_tool(
     turn: &Turn,
-    args: &crate::domain::tools::ReviewArgs,
+    args: &crate::domain::chat::tools::ReviewArgs,
     progress: &CommandSink,
     call: &str,
-) -> Result<ToolResult, crate::domain::tools::ToolError> {
+) -> Result<ToolResult, crate::domain::chat::tools::ToolError> {
     // The turn's folder, never the app's global one: a chat working in a
     // worktree reviews the worktree.
-    let scope = turn.place.scope().ok_or_else(|| crate::domain::tools::ToolError::NoFolder("review".to_string()))?;
+    let scope = turn.place.scope().ok_or_else(|| crate::domain::chat::tools::ToolError::NoFolder("review".to_string()))?;
     let facts = crate::infra::git_changes::review_facts(scope.root(), args.to.as_deref(), turn.chat_head)
-        .map_err(|e| crate::domain::tools::ToolError::Git(e.to_string()))?;
-    let planned = crate::domain::review::plan(args.from.as_deref(), args.to.as_deref(), &facts)
-        .map_err(|e| crate::domain::tools::ToolError::Command(e.to_string()))?;
+        .map_err(|e| crate::domain::chat::tools::ToolError::Git(e.to_string()))?;
+    let planned = crate::domain::chat::review::plan(args.from.as_deref(), args.to.as_deref(), &facts)
+        .map_err(|e| crate::domain::chat::tools::ToolError::Command(e.to_string()))?;
     let files = crate::infra::git_changes::review_diffs(scope.root(), planned.from.as_deref(), planned.to.as_deref())
-        .map_err(|e| crate::domain::tools::ToolError::Git(e.to_string()))?;
-    let (kept, excluded) = crate::domain::review::select(files);
+        .map_err(|e| crate::domain::chat::tools::ToolError::Git(e.to_string()))?;
+    let (kept, excluded) = crate::domain::chat::review::select(files);
     if kept.is_empty() {
         // An empty answer to a range the caller named is a different refusal
         // from "the tree is clean": the ends met, and only the caller can
         // widen them.
         let why = if args.from.is_some() || args.to.is_some() {
-            crate::domain::review::empty_range()
+            crate::domain::chat::review::empty_range()
         } else {
-            crate::domain::review::nothing_to_review(excluded.len())
+            crate::domain::chat::review::nothing_to_review(excluded.len())
         };
-        return Err(crate::domain::tools::ToolError::Command(why));
+        return Err(crate::domain::chat::tools::ToolError::Command(why));
     }
-    let range = crate::domain::review::ReviewRange {
+    let range = crate::domain::chat::review::ReviewRange {
         root: scope.root().display().to_string(),
         from: planned.from.clone().unwrap_or_else(|| "HEAD".to_string()),
         to: planned.to.clone().unwrap_or_else(|| "working tree".to_string()),
         files: kept.len(),
         excluded,
     };
-    let brief = crate::domain::review::review_message(&kept, &range, crate::services::chat::llm_session::reply_language(), args.focus.as_deref());
-    let desk = Arc::new(crate::domain::review::ReviewDesk::new(kept));
+    let brief = crate::domain::chat::review::review_message(&kept, &range, crate::services::chat::llm_session::reply_language(), args.focus.as_deref());
+    let desk = Arc::new(crate::domain::chat::review::ReviewDesk::new(kept));
     run_review(turn, &brief, desk, range, progress, call)
 }
 
@@ -642,7 +642,7 @@ pub(super) fn run_review_tool(
 /// with no command named is the one that says the least.
 pub(super) fn explore_step(name: &str, arguments: &str) -> String {
     let args: serde_json::Value = serde_json::from_str(arguments).unwrap_or_default();
-    let paths = crate::domain::tools::read_paths(&args).join(", ");
+    let paths = crate::domain::chat::tools::read_paths(&args).join(", ");
     let target = (!paths.is_empty()).then_some(paths.as_str()).or_else(|| {
         ["pattern", "query", "command"].iter().find_map(|key| args.get(key).and_then(|v| v.as_str()))
     });

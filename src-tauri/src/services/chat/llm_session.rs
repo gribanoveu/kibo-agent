@@ -9,8 +9,8 @@ use std::sync::Arc;
 
 use secrecy::SecretString;
 
-use crate::domain::llm::{ChatRequest, ChatResponse, ChatStreamResult, LlmError, LlmModelInfo, LlmProvider, StreamEvent};
-use crate::domain::settings::{AgentPrompt, ProviderConfig, ReplyLanguage, SettingsError, TurnLimits, DEFAULT_CONTEXT_LIMIT};
+use crate::domain::llm::llm::{ChatRequest, ChatResponse, ChatStreamResult, LlmError, LlmModelInfo, LlmProvider, StreamEvent};
+use crate::domain::ui::settings::{AgentPrompt, ProviderConfig, ReplyLanguage, SettingsError, TurnLimits, DEFAULT_CONTEXT_LIMIT};
 use crate::infra::{daily_metrics, llm_credentials_store, llm_providers, settings_store};
 
 #[derive(Clone)]
@@ -25,11 +25,11 @@ pub struct LlmSession {
     /// stale copy of the flag mid-turn.
     pub debug_logging: bool,
     /// The model's context window, when it is known. See
-    /// `domain::compaction`.
+    /// `domain::chat::compaction`.
     pub context_limit: Option<u32>,
     /// What the model is told to write in — always a language, `Auto` being
     /// the interface's own, and passed as `Some` everywhere a turn builds a
-    /// message. See `domain::settings::ReplyLanguage`.
+    /// message. See `domain::ui::settings::ReplyLanguage`.
     pub reply_language: Option<&'static str>,
     /// A snapshot for the whole turn, including subsequent tool rounds.
     pub agent_prompt: AgentPrompt,
@@ -272,17 +272,17 @@ pub fn pin_model(provider_id: &str, model: &str) -> Result<(), SettingsError> {
 struct Counted(Arc<dyn LlmProvider>, String, Option<String>, Option<String>);
 
 impl Counted {
-    fn count(&self, usage: Option<&crate::domain::llm::ChatUsage>) {
+    fn count(&self, usage: Option<&crate::domain::llm::llm::ChatUsage>) {
         if let Some(usage) = usage {
             let hour = chrono::Local::now().format("%H").to_string();
             let spent = u64::from(usage.prompt_tokens) + u64::from(usage.completion_tokens);
             // One record, one transaction: a day never holds half of an answer.
-            let mut counts = crate::domain::metrics::of_usage(&self.1, &hour, usage).to_vec();
+            let mut counts = crate::domain::ui::metrics::of_usage(&self.1, &hour, usage).to_vec();
             if let Some(chat) = &self.2 {
-                counts.push((crate::domain::metrics::Metric::ChatTokens, chat, spent));
+                counts.push((crate::domain::ui::metrics::Metric::ChatTokens, chat, spent));
             }
             if let Some(folder) = &self.3 {
-                counts.push((crate::domain::metrics::Metric::FolderTokens, folder, spent));
+                counts.push((crate::domain::ui::metrics::Metric::FolderTokens, folder, spent));
             }
             daily_metrics::record(&counts);
         }
@@ -319,10 +319,10 @@ fn settings_error(e: SettingsError) -> LlmError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::llm::ChatUsage;
-    use crate::domain::metrics::{DailyMetric, Metric};
-    use crate::domain::chat_record::ChatModel;
-    use crate::domain::settings::{AppSettings, LlmSettings};
+    use crate::domain::llm::llm::ChatUsage;
+    use crate::domain::ui::metrics::{DailyMetric, Metric};
+    use crate::domain::chat::chat_record::ChatModel;
+    use crate::domain::ui::settings::{AppSettings, LlmSettings};
     use crate::infra::{chat_store, llm_credentials_store};
     use crate::testing::with_app_dir;
 
@@ -464,7 +464,7 @@ mod tests {
             configure(vec![provider("local", Some("qwen"))], None);
             llm_credentials_store::save_api_key("local", "sk").unwrap();
             let mut settings = settings_store::load().unwrap();
-            settings.ui_language = crate::domain::settings::UiLanguage::Russian;
+            settings.ui_language = crate::domain::ui::settings::UiLanguage::Russian;
             settings_store::save(&settings).unwrap();
             assert_eq!(resolve(None).unwrap().reply_language, Some("Russian"), "Auto, on a Russian window");
             // A meeting's notes are another question: nothing picked means the
@@ -588,7 +588,7 @@ mod tests {
 
             let session = resolve_for(None, Some("chat-1")).unwrap();
             let request = ChatRequest {
-                messages: vec![crate::domain::llm::LlmMessage::user("hi")],
+                messages: vec![crate::domain::llm::llm::LlmMessage::user("hi")],
                 tools: vec![],
                 model: session.model.clone(),
             };
@@ -657,7 +657,7 @@ mod tests {
     fn a_chat_mode_chat_resolves_its_own_pin() {
         with_app_dir("session-chat-plain", || {
             two_providers_keyed();
-            chat_store::save_plain("p1", crate::domain::chat_role::ChatRole::Assistant, None, &[], &serde_json::json!([])).unwrap();
+            chat_store::save_plain("p1", crate::domain::chat::chat_role::ChatRole::Assistant, None, &[], &serde_json::json!([])).unwrap();
             chat_store::set_model("p1", &ChatModel { provider: "local".into(), model: Some("llama".into()) }).unwrap();
 
             let session = resolve_for(None, Some("p1")).unwrap();

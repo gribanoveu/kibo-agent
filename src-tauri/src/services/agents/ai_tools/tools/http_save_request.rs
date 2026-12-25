@@ -7,9 +7,9 @@
 use serde_json::json;
 
 use super::http_send::{agent_send, stand};
-use crate::domain::http_client::{AgentSave, HttpError};
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::tools::{HttpSaveRequestArgs, ToolDeps, ToolError, ToolPreview, ToolResult};
+use crate::domain::pages::http_client::{AgentSave, HttpError};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::tools::{HttpSaveRequestArgs, ToolDeps, ToolError, ToolPreview, ToolResult};
 
 pub(super) fn definition() -> LlmToolDefinition {
     LlmToolDefinition {
@@ -77,7 +77,7 @@ pub fn preview(args: &HttpSaveRequestArgs) -> ToolPreview {
 mod tests {
     use super::*;
     use crate::services::agents::ai_tools::tools::http_send::tests::{opened_as, reading, unreadable, Canned};
-    use crate::domain::http_client::{AgentAccess, HttpStands};
+    use crate::domain::pages::http_client::{AgentAccess, HttpStands};
     use std::sync::Arc;
 
     fn deps(http: Option<Arc<dyn HttpStands>>) -> ToolDeps<'static> {

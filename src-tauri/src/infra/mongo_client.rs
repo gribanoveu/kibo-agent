@@ -4,7 +4,7 @@
 //! `data_policy::NETWORK_ALLOWED` names it, and the driver's paths anywhere
 //! else fail that test.
 //!
-//! In and out goes Extended JSON (`domain::mongo` reads and writes it as
+//! In and out goes Extended JSON (`domain::pages::mongo` reads and writes it as
 //! mongosh text): documents leave as canonical Extended JSON, so every BSON
 //! type keeps its name on the way to the window and back.
 
@@ -20,7 +20,7 @@ use mongodb::IndexModel;
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::{Map, Value};
 
-use crate::domain::mongo::{to_shell_line, CollectionInfo, DatabaseInfo, FindSpec, IndexView, MongoError};
+use crate::domain::pages::mongo::{to_shell_line, CollectionInfo, DatabaseInfo, FindSpec, IndexView, MongoError};
 
 /// How long a server may take to be found: a wrong host says so in seconds,
 /// not in the driver's thirty.
@@ -401,7 +401,7 @@ fn canonical(doc: Document) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::mongo::{Shape, parse, parse_document, to_shell};
+    use crate::domain::pages::mongo::{Shape, parse, parse_document, to_shell};
     use serde_json::json;
 
     /// The domain's text and the driver agree on every type: what `parse`
@@ -450,7 +450,7 @@ mod tests {
         let uri = std::env::var("KIBO_MONGO_RS_URI").unwrap_or_else(|_| "mongodb://localhost:27018/?directConnection=true".into());
         let client = open(&SecretString::from(format!("{uri}{}w=2&wtimeoutMS=500", if uri.contains('?') { '&' } else { '?' }))).unwrap();
         let (db, coll) = ("kibo_live_test", format!("w{}", std::process::id()));
-        let docs = crate::domain::mongo::parse_documents("[{ _id: 1 }, { _id: 2 }]").unwrap();
+        let docs = crate::domain::pages::mongo::parse_documents("[{ _id: 1 }, { _id: 2 }]").unwrap();
         let unconfirmed = insert(&client, db, &coll, docs);
         assert!(matches!(&unconfirmed, Err(MongoError::Unconfirmed { inserted: 2, reason }) if reason.contains("UnsatisfiableWriteConcern")), "{unconfirmed:?}");
         assert_eq!(count(&client, db, &coll, Map::new()).unwrap(), 2, "they stay in");
@@ -480,14 +480,14 @@ mod tests {
         assert!(collections(&client, db).unwrap().iter().any(|c| c.name == coll && c.kind == "collection"));
         assert!(databases(&client).unwrap().iter().any(|d| d.name == db));
 
-        let docs = crate::domain::mongo::parse_documents("[{ _id: 1, n: NumberLong(5), name: 'a' }, { _id: 2, name: 'b' }, { _id: 3, name: 'c' }]").unwrap();
+        let docs = crate::domain::pages::mongo::parse_documents("[{ _id: 1, n: NumberLong(5), name: 'a' }, { _id: 2, name: 'b' }, { _id: 3, name: 'c' }]").unwrap();
         assert_eq!(insert(&client, db, &coll, docs).unwrap(), 3);
         assert_eq!(count(&client, db, &coll, Map::new()).unwrap(), 3);
         // In order, up to the first refused: what went in before it is said, not a dump of the reply.
-        let partly = crate::domain::mongo::parse_documents("[{ _id: 20 }, { _id: 1 }, { _id: 21 }]").unwrap();
+        let partly = crate::domain::pages::mongo::parse_documents("[{ _id: 20 }, { _id: 1 }, { _id: 21 }]").unwrap();
         let refused = insert(&client, db, &coll, partly);
         assert!(matches!(&refused, Err(MongoError::PartlyInserted { inserted: 1, total: 3, reason }) if reason.ends_with("(code 11000)")), "{refused:?}");
-        let first = crate::domain::mongo::parse_documents("[{ _id: 1 }]").unwrap();
+        let first = crate::domain::pages::mongo::parse_documents("[{ _id: 1 }]").unwrap();
         assert!(matches!(insert(&client, db, &coll, first), Err(MongoError::Server(m)) if m.starts_with("E11000") && m.ends_with("(code 11000)")));
         delete(&client, db, &coll, json!(20)).unwrap();
         assert_eq!(count(&client, db, &coll, parse_document("{ name: /^[ab]$/ }", Shape::Filter).unwrap()).unwrap(), 2);
@@ -502,14 +502,14 @@ mod tests {
         replace(&client, db, &coll, json!(1), parse_document("{ _id: 1, name: 'z' }", Shape::Document).unwrap()).unwrap();
         assert!(matches!(replace(&client, db, &coll, json!(1), parse_document("{ _id: 9 }", Shape::Document).unwrap()), Err(MongoError::IdChanged)));
         let one = |keys: &[&str], text: &str| {
-            crate::domain::mongo::set_fields(&[crate::domain::mongo::FieldChange { path: keys.iter().map(|k| k.to_string()).collect(), text: text.into() }]).unwrap()
+            crate::domain::pages::mongo::set_fields(&[crate::domain::pages::mongo::FieldChange { path: keys.iter().map(|k| k.to_string()).collect(), text: text.into() }]).unwrap()
         };
         update(&client, db, &coll, json!(3), one(&["tags"], "['x', 'y']")).unwrap();
         update(&client, db, &coll, json!(3), one(&["tags", "1"], "NumberLong(7)")).unwrap();
         let third = clients.find(place(), db, &coll, FindSpec { filter: parse_document("{ _id: 3 }", Shape::Filter).unwrap(), limit: 1, ..Default::default() }).unwrap().documents;
         assert_eq!(third[0]["tags"], json!(["x", { "$numberLong": "7" }]), "one item of an array set, its type kept");
         assert!(matches!(update(&client, db, &coll, json!(99), one(&["name"], "'q'")), Err(MongoError::Gone)));
-        let grouped = aggregate(&client, db, &coll, crate::domain::mongo::parse_pipeline("[{ $match: { name: 'z' } }, { $project: { _id: 0, name: 1 } }]").unwrap(), 10, true).unwrap();
+        let grouped = aggregate(&client, db, &coll, crate::domain::pages::mongo::parse_pipeline("[{ $match: { name: 'z' } }, { $project: { _id: 0, name: 1 } }]").unwrap(), 10, true).unwrap();
         assert_eq!(grouped, vec![json!({ "name": "z" })]);
         assert_eq!(aggregate(&client, db, &coll, Vec::new(), 2, true).unwrap().len(), 2, "capped");
 
@@ -538,7 +538,7 @@ mod tests {
 
         // Pages read on from where the last stopped, and on again when the server let the cursor go.
         let more = (10..15).map(|id| format!("{{ _id: {id}, name: 'p' }}")).collect::<Vec<_>>().join(", ");
-        insert(&client, db, &coll, crate::domain::mongo::parse_documents(&format!("[{more}]")).unwrap()).unwrap();
+        insert(&client, db, &coll, crate::domain::pages::mongo::parse_documents(&format!("[{more}]")).unwrap()).unwrap();
         let by_id = |limit: usize| FindSpec { sort: parse_document("{ _id: 1 }", Shape::Sort).unwrap(), projection: parse_document("{ _id: 1 }", Shape::Projection).unwrap(), limit, ..Default::default() };
         let ids = |found: &Found| found.documents.iter().map(|d| d["_id"]["$numberInt"].as_str().unwrap().to_string()).collect::<Vec<_>>();
         let first = clients.find(place(), db, &coll, by_id(3)).unwrap();

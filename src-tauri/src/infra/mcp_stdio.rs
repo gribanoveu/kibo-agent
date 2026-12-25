@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::domain::mcp::{McpError, McpServerConfig};
+use crate::domain::agents::mcp::{McpError, McpServerConfig};
 use crate::infra::mcp_rmcp::{Failure, RmcpClient};
 use crate::infra::process_runner::{kill_tree, no_window, set_process_group};
 use crate::sync::lock;
@@ -147,7 +147,7 @@ fn keep_tail(stderr: impl std::io::Read + Send + 'static) -> Arc<Tail> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::mcp::{McpAnswer, McpClient};
+    use crate::domain::agents::mcp::{McpAnswer, McpClient};
     use serde_json::json;
     use std::collections::BTreeMap;
 

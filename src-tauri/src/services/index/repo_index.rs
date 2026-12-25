@@ -36,8 +36,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use thiserror::Error;
 
-use crate::domain::chunk_index::{build_chunks, ChunkBuildOptions};
-use crate::domain::repo_index::{detect_language, FileId, FileMetadata};
+use crate::domain::workspace::chunk_index::{build_chunks, ChunkBuildOptions};
+use crate::domain::workspace::repo_index::{detect_language, FileId, FileMetadata};
 use crate::infra::index_store::{IndexStore, IndexStoreError};
 use crate::infra::language_indexers::indexer_for;
 use crate::infra::workspace_scanner::scan_files;
@@ -73,7 +73,7 @@ pub enum RepoSyncError {
     Store(#[from] IndexStoreError),
 }
 
-impl crate::domain::ui_text::UiText for RepoSyncError {
+impl crate::domain::ui::ui_text::UiText for RepoSyncError {
     fn code(&self) -> &'static str {
         match self {
             Self::Scan(_) => "index.scan",
@@ -83,7 +83,7 @@ impl crate::domain::ui_text::UiText for RepoSyncError {
 
     fn params(&self) -> Vec<(&'static str, String)> {
         match self {
-            Self::Scan(e) => crate::domain::ui_text::reason(e),
+            Self::Scan(e) => crate::domain::ui::ui_text::reason(e),
             Self::Store(e) => e.params(),
         }
     }
@@ -475,12 +475,12 @@ mod tests {
         f.sync();
         let chunk = f.store.load_all_chunks().unwrap().remove(0);
         f.store
-            .upsert_embeddings("model", &[(chunk.id.clone(), chunk.hash, crate::domain::embeddings::QuantizedVector::quantize(&[1.0, 0.0]))])
+            .upsert_embeddings("model", &[(chunk.id.clone(), chunk.hash, crate::domain::workspace::embeddings::QuantizedVector::quantize(&[1.0, 0.0]))])
             .unwrap();
         // What an older tokenizer left behind: the same chunk, other derived
         // text. Only a real rewrite gets rid of it.
-        let outdated = crate::domain::chunk_index::Chunk {
-            metadata: crate::domain::chunk_index::ChunkMetadata {
+        let outdated = crate::domain::workspace::chunk_index::Chunk {
+            metadata: crate::domain::workspace::chunk_index::ChunkMetadata {
                 qualified_name: Some("stale_name".into()),
                 ..chunk.clone()
             },

@@ -1,8 +1,8 @@
 //! Main-thread model traffic only. No raw file contents in measurements.
 use super::{ChatEventPayload, ChatTurnEvent, LlmMessage, LlmSession};
-use crate::domain::compaction::estimate_text_tokens;
-use crate::domain::llm::ChatRequest;
-use crate::domain::tools::ToolResult;
+use crate::domain::chat::compaction::estimate_text_tokens;
+use crate::domain::llm::llm::ChatRequest;
+use crate::domain::chat::tools::ToolResult;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -164,7 +164,7 @@ fn overlapping_ranges_only_count_unchanged_lines() {
 
 #[test]
 fn sizes_follow_the_results_actually_retained_in_each_request() {
-    use crate::domain::turn::{ToolCallEvent, ToolResultEvent};
+    use crate::domain::chat::turn::{ToolCallEvent, ToolResultEvent};
     let event = |seq, event| ChatTurnEvent {
         seq,
         round: 1,
@@ -215,7 +215,7 @@ fn sizes_follow_the_results_actually_retained_in_each_request() {
 #[test]
 #[ignore = "requires a benchmark trace and a matching workspace"]
 fn replay_grep() {
-    use crate::domain::tools::{GrepArgs, ToolScope};
+    use crate::domain::chat::tools::{GrepArgs, ToolScope};
     use crate::services::agents::ai_tools::{model_text, tools::grep::grep};
     let root = std::path::PathBuf::from(std::env::var_os("AGENT_BENCH_REPO").unwrap());
     let scope = ToolScope::new(&root).unwrap();

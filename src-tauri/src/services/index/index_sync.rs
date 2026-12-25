@@ -36,9 +36,9 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use crate::domain::chunk_index::{ChunkBuildOptions, ChunkId};
-use crate::domain::embeddings::{EmbeddingError, EmbeddingProvider, LOCAL_MODEL_ID};
-use crate::domain::workspace_index::{IndexEvent, IndexEventSink};
+use crate::domain::workspace::chunk_index::{ChunkBuildOptions, ChunkId};
+use crate::domain::workspace::embeddings::{EmbeddingError, EmbeddingProvider, LOCAL_MODEL_ID};
+use crate::domain::workspace::workspace_index::{IndexEvent, IndexEventSink};
 use crate::infra::index_store::{IndexStore, IndexStoreError};
 use crate::services::index::embedding_index::{EmbeddingIndex, EMBEDDED_TEXT_VERSION};
 use crate::services::index::repo_index::{self, RepoSyncError};
@@ -150,7 +150,7 @@ impl RepoIndexer {
                 }
                 Err(error) => {
                     self.set_status(|status| status.syncing = false);
-                    sink(IndexEvent::Failed { error: crate::domain::ui_error::UiError::of(&error) });
+                    sink(IndexEvent::Failed { error: crate::domain::ui::ui_error::UiError::of(&error) });
                     return Err(error);
                 }
             }
@@ -304,7 +304,7 @@ fn cosine(a: &[f32], b: &[f32]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::embeddings::Embedding;
+    use crate::domain::workspace::embeddings::Embedding;
     use crate::testing::temp_dir;
     use std::fs;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -434,7 +434,7 @@ mod tests {
         assert!(status.embedding_error.as_deref().is_some_and(|e| e.contains("model.safetensors")), "{status:?}");
         let finished = events.lock().unwrap().last().cloned().unwrap();
         assert!(matches!(finished, IndexEvent::SyncFinished { embedding_error: Some(_), .. }));
-        let query = crate::domain::search_query::fts5_query("findable_by_keyword").unwrap();
+        let query = crate::domain::workspace::search_query::fts5_query("findable_by_keyword").unwrap();
         assert_eq!(indexer.store().search_bm25(&query, 5).unwrap().len(), 1);
     }
 
@@ -557,7 +557,7 @@ mod tests {
         fs::write(root.join("a.rs"), "fn saved_while_watched() {}\n").unwrap();
 
         assert!(matches!(synced.recv_timeout(std::time::Duration::from_secs(10)), Ok(Ok(true))));
-        let query = crate::domain::search_query::fts5_query("saved_while_watched").unwrap();
+        let query = crate::domain::workspace::search_query::fts5_query("saved_while_watched").unwrap();
         assert_eq!(indexer.store().search_bm25(&query, 5).unwrap().len(), 1);
     }
 }

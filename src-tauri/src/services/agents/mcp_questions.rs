@@ -11,7 +11,7 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use crate::domain::mcp::McpAnswer;
+use crate::domain::agents::mcp::McpAnswer;
 
 /// How often a waiting question looks at the turn's stop flag.
 const POLL: Duration = Duration::from_millis(50);

@@ -33,9 +33,9 @@ use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
 use super::openai_compatible::{header_value, ok_or_status_error};
-use crate::domain::image::ImagePart;
-use crate::domain::llm::StreamEvent as ReplyEvent;
-use crate::domain::llm::{
+use crate::domain::chat::image::ImagePart;
+use crate::domain::llm::llm::StreamEvent as ReplyEvent;
+use crate::domain::llm::llm::{
     ChatRequest, ChatResponse, ChatStreamResult, ChatUsage, LlmError, LlmMessage, LlmModelInfo,
     LlmProvider, LlmRole, LlmToolCall,
 };
@@ -586,9 +586,9 @@ fn parse_sse_line(line: &str) -> Result<Option<StreamEvent>, LlmError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::llm::LlmToolDefinition;
+    use crate::domain::llm::llm::LlmToolDefinition;
     use crate::infra::llm_providers::openai_compatible::tests::{serve, serve_capturing, serve_with_headers};
-    use crate::domain::settings::{ProviderConfig, ProviderKind};
+    use crate::domain::ui::settings::{ProviderConfig, ProviderKind};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
 
@@ -697,7 +697,7 @@ mod tests {
     }
 
     fn image(data: &str) -> ImagePart {
-        use crate::domain::image::ImageMediaType;
+        use crate::domain::chat::image::ImageMediaType;
         ImagePart { media_type: ImageMediaType::Jpeg, data: data.into(), width: 1, height: 1 }
     }
 
@@ -1146,7 +1146,7 @@ mod tests {
             .chat_stream(request(vec![]), &|_| {}, &|| false)
             .unwrap_err();
         server.join().ok();
-        assert!(crate::domain::compaction::is_context_length_error(&err.to_string()), "{err}");
+        assert!(crate::domain::chat::compaction::is_context_length_error(&err.to_string()), "{err}");
     }
 
     #[test]

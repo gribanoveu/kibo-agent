@@ -8,7 +8,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::domain::slash_commands::{self, CommandFile, CommandSource};
+use crate::domain::chat::slash_commands::{self, CommandFile, CommandSource};
 use crate::infra::{app_dir, skills_store};
 
 /// Past this a file is not a prompt someone wrote by hand, and all of it would

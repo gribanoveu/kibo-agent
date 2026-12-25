@@ -12,9 +12,9 @@
 use std::fs;
 use std::io::Write;
 
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::project_rules::{self, MAX_FACT_CHARS, MAX_RULE_CHARS, MEMORY_CHECK_PROMPT};
-use crate::domain::tools::{RememberArgs, ToolDeps, ToolError, ToolResult, ToolScope};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::agents::project_rules::{self, MAX_FACT_CHARS, MAX_RULE_CHARS, MEMORY_CHECK_PROMPT};
+use crate::domain::chat::tools::{RememberArgs, ToolDeps, ToolError, ToolResult, ToolScope};
 use crate::services::agents::project_rules::memory_path;
 
 pub fn remember(scope: &ToolScope, args: &RememberArgs, deps: &ToolDeps) -> Result<ToolResult, ToolError> {

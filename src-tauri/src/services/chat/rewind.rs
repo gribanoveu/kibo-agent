@@ -1,10 +1,10 @@
-//! Rewinding the files of the open folder — the rules are `domain::rewind`'s;
+//! Rewinding the files of the open folder — the rules are `domain::chat::rewind`'s;
 //! this reads what the files are now and writes them back.
 
 use std::fs;
 
-use crate::domain::rewind::{self, FileChange, FileRewind, FileState, Skip};
-use crate::domain::tools::ToolScope;
+use crate::domain::chat::rewind::{self, FileChange, FileRewind, FileState, Skip};
+use crate::domain::chat::tools::ToolScope;
 use crate::infra::file_history;
 use crate::services::agents::ai_tools::resolve::resolve_writable;
 
@@ -59,7 +59,7 @@ fn current(scope: &ToolScope, path: &str) -> FileState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::rewind::Action;
+    use crate::domain::chat::rewind::Action;
     use crate::testing::{temp_dir, with_app_dir};
 
     fn kept(content: &str) -> FileState {

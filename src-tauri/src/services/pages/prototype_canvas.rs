@@ -5,8 +5,8 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use serde::{Deserialize, Serialize};
 
-use crate::domain::prototype::canvas::{Canvas, Edge, Kind, Layout, Position, Source, StatusBar};
-use crate::domain::prototype::PrototypeError;
+use crate::domain::pages::prototype::canvas::{Canvas, Edge, Kind, Layout, Position, Source, StatusBar};
+use crate::domain::pages::prototype::PrototypeError;
 use crate::infra::{jsx_modules, prototype_store as store};
 
 #[derive(Deserialize)]
@@ -164,7 +164,7 @@ pub(crate) fn inspect(root: &Path) -> Result<Option<View>, PrototypeError> {
         }
     }
     let Some(canvas) = canvas else {
-        let (_, imports) = crate::domain::prototype::canvas::import_graph(&modules, None);
+        let (_, imports) = crate::domain::pages::prototype::canvas::import_graph(&modules, None);
         errors.extend(imports.into_iter().map(|e| e.to_string()));
         return Ok(Some(View {
             errors,
@@ -200,7 +200,7 @@ pub(crate) fn inspect(root: &Path) -> Result<Option<View>, PrototypeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::prototype::Manifest;
+    use crate::domain::pages::prototype::Manifest;
     use std::fs;
 
     #[test]

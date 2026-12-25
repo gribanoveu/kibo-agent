@@ -26,7 +26,7 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::infra::paths::canonicalize_plain;
 
-use crate::domain::tools::{ToolError, ToolScope};
+use crate::domain::chat::tools::{ToolError, ToolScope};
 
 impl ToolScope {
     /// Canonicalizes `root`. Fails if it does not exist — an access boundary

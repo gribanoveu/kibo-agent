@@ -6,14 +6,14 @@
 //! here, so it is one module; the split earns its keep again the day the UI
 //! grows its own search.
 
-use crate::domain::llm::LlmToolDefinition;
+use crate::domain::llm::llm::LlmToolDefinition;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use regex::RegexBuilder;
 
-use crate::domain::search_query::PathFilter;
-use crate::domain::tools::{GrepArgs, GrepMatch, ToolError, ToolResult, ToolScope};
+use crate::domain::workspace::search_query::PathFilter;
+use crate::domain::chat::tools::{GrepArgs, GrepMatch, ToolError, ToolResult, ToolScope};
 use crate::infra::workspace_scanner;
 
 use super::super::resolve::{relative_to_root, resolve_existing};
@@ -305,7 +305,7 @@ pub(super) fn definition() -> LlmToolDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::tools::{ReadFiles, ToolCall, ToolDeps};
+    use crate::domain::chat::tools::{ReadFiles, ToolCall, ToolDeps};
     use crate::services::agents::ai_tools::tools::execute_tool;
     use crate::testing::temp_dir;
 

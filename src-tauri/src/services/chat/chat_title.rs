@@ -3,11 +3,11 @@
 //! One request with no tools and no history: the model is shown the first
 //! message and nothing else, so the answer costs a few hundred tokens and
 //! never reaches the conversation. Until it comes back, and for good when it
-//! fails, the chat keeps the name `domain::chat_record::derive_title` took
+//! fails, the chat keeps the name `domain::chat::chat_record::derive_title` took
 //! from that message.
 
-use crate::domain::chat_record::{self, ChatError, TITLE_PROMPT, TITLE_QUESTION_CHARS};
-use crate::domain::llm::{ChatRequest, LlmMessage};
+use crate::domain::chat::chat_record::{self, ChatError, TITLE_PROMPT, TITLE_QUESTION_CHARS};
+use crate::domain::llm::llm::{ChatRequest, LlmMessage};
 use crate::infra::{chat_store, llm_debug_log};
 use crate::services::chat::llm_session::LlmSession;
 
@@ -47,7 +47,7 @@ fn ask(session: &LlmSession, question: &str) -> Result<Option<String>, ChatError
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::llm::{ChatResponse, ChatStreamResult, LlmError, LlmModelInfo, LlmProvider};
+    use crate::domain::llm::llm::{ChatResponse, ChatStreamResult, LlmError, LlmModelInfo, LlmProvider};
     use crate::testing::with_app_dir;
     use serde_json::json;
     use std::sync::{Arc, Mutex};
@@ -70,7 +70,7 @@ mod tests {
         fn chat_stream(
             &self,
             _: ChatRequest,
-            _on_event: &dyn Fn(crate::domain::llm::StreamEvent),
+            _on_event: &dyn Fn(crate::domain::llm::llm::StreamEvent),
             _: &dyn Fn() -> bool,
         ) -> Result<ChatStreamResult, LlmError> {
             unreachable!("a title is never streamed")

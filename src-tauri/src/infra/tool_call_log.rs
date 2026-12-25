@@ -12,10 +12,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{Connection, Row, ToSql, params};
 use thiserror::Error;
 
-use crate::domain::ui_text::UiText;
+use crate::domain::ui::ui_text::UiText;
 
-use crate::domain::request_marker::RequestRecord;
-use crate::domain::tool_call_log::{CallStatus, ToolCallLogEntry, ToolCallLogFilter, ToolCallLogPage, ToolCallLogRow};
+use crate::domain::llm::request_marker::RequestRecord;
+use crate::domain::chat::tool_call_log::{CallStatus, ToolCallLogEntry, ToolCallLogFilter, ToolCallLogPage, ToolCallLogRow};
 use crate::infra::app_dir;
 
 const FILE: &str = "tool_calls.db";
@@ -149,18 +149,18 @@ pub fn append(entry: &ToolCallLogEntry) {
 /// made in — `None` for a Chat-mode or Analyst turn, whose prompt is not the
 /// Agent's. When given, the call and its failure are counted under the
 /// variant too.
-pub fn recorder(agent_prompt: Option<crate::domain::settings::AgentPrompt>) -> impl Fn(&ToolCallLogEntry) {
+pub fn recorder(agent_prompt: Option<crate::domain::ui::settings::AgentPrompt>) -> impl Fn(&ToolCallLogEntry) {
     let enabled = crate::infra::settings_store::load().map_or(true, |s| s.tool_log.enabled);
     move |entry| {
-        let mut counts = vec![(crate::domain::metrics::Metric::ToolCalls, entry.tool.as_str(), 1)];
+        let mut counts = vec![(crate::domain::ui::metrics::Metric::ToolCalls, entry.tool.as_str(), 1)];
         // A refusal at the approval card is the user's choice, not a failure.
         if entry.status == CallStatus::Error {
-            counts.push((crate::domain::metrics::Metric::ToolErrors, entry.tool.as_str(), 1));
+            counts.push((crate::domain::ui::metrics::Metric::ToolErrors, entry.tool.as_str(), 1));
         }
         if let Some(prompt) = agent_prompt {
-            counts.push((crate::domain::metrics::Metric::AgentPromptToolCalls, prompt.as_str(), 1));
+            counts.push((crate::domain::ui::metrics::Metric::AgentPromptToolCalls, prompt.as_str(), 1));
             if entry.status == CallStatus::Error {
-                counts.push((crate::domain::metrics::Metric::AgentPromptToolErrors, prompt.as_str(), 1));
+                counts.push((crate::domain::ui::metrics::Metric::AgentPromptToolErrors, prompt.as_str(), 1));
             }
         }
         crate::infra::daily_metrics::record(&counts);
@@ -234,7 +234,7 @@ fn try_append_request(chat_id: &str, turn_id: &str, record: &RequestRecord) -> R
 /// row, never content. `None` when there is no such row, or its hashes cannot
 /// be read — an unreadable fingerprint must not pass as an empty prefix, which
 /// would compare Unchanged and double the count.
-pub fn last_anchor(chat_id: &str) -> Option<crate::domain::request_marker::Anchor> {
+pub fn last_anchor(chat_id: &str) -> Option<crate::domain::llm::request_marker::Anchor> {
     let conn = open().ok()?;
     let (prompt_tokens, provider_id, model, system, tools, hashes) = conn
         .query_row(
@@ -253,11 +253,11 @@ pub fn last_anchor(chat_id: &str) -> Option<crate::domain::request_marker::Ancho
             },
         )
         .ok()?;
-    Some(crate::domain::request_marker::Anchor {
+    Some(crate::domain::llm::request_marker::Anchor {
         prompt_tokens,
         provider_id,
         model,
-        fingerprint: crate::domain::request_marker::RequestFingerprint {
+        fingerprint: crate::domain::llm::request_marker::RequestFingerprint {
             system,
             tools,
             messages: serde_json::from_str(&hashes).ok()?,
@@ -379,7 +379,7 @@ mod tests {
             record(&entry("readFile", CallStatus::Error, now_ms()));
 
             assert_eq!(query(&ToolCallLogFilter::default()).unwrap().total, 0);
-            let calls = crate::infra::daily_metrics::read(&[crate::domain::metrics::Metric::ToolCalls]).unwrap();
+            let calls = crate::infra::daily_metrics::read(&[crate::domain::ui::metrics::Metric::ToolCalls]).unwrap();
             assert_eq!(calls.iter().map(|r| (r.key.as_str(), r.value)).collect::<Vec<_>>(), [("readFile", 2)]);
         });
     }
@@ -395,9 +395,9 @@ mod tests {
             record(&entry("readFile", CallStatus::Denied, now_ms()));
             record(&entry("grep", CallStatus::Error, now_ms()));
 
-            let errors = crate::infra::daily_metrics::read(&[crate::domain::metrics::Metric::ToolErrors]).unwrap();
+            let errors = crate::infra::daily_metrics::read(&[crate::domain::ui::metrics::Metric::ToolErrors]).unwrap();
             assert_eq!(errors.iter().map(|r| (r.key.as_str(), r.value)).collect::<Vec<_>>(), [("grep", 1), ("readFile", 1)]);
-            let calls = crate::infra::daily_metrics::read(&[crate::domain::metrics::Metric::ToolCalls]).unwrap();
+            let calls = crate::infra::daily_metrics::read(&[crate::domain::ui::metrics::Metric::ToolCalls]).unwrap();
             assert_eq!(calls.iter().map(|r| (r.key.as_str(), r.value)).collect::<Vec<_>>(), [("grep", 1), ("readFile", 3)]);
         });
     }
@@ -486,8 +486,8 @@ mod tests {
     #[test]
     fn a_calls_variant_counts_the_turns_prompt() {
         with_app_dir("log-prompt-variant", || {
-            use crate::domain::metrics::Metric;
-            use crate::domain::settings::AgentPrompt;
+            use crate::domain::ui::metrics::Metric;
+            use crate::domain::ui::settings::AgentPrompt;
             let record = recorder(Some(AgentPrompt::Variant2));
             record(&entry("readFile", CallStatus::Ok, now_ms()));
             record(&entry("grep", CallStatus::Error, now_ms()));
@@ -512,13 +512,13 @@ mod tests {
                 round: 2,
                 provider_id: "p".into(),
                 model: "m".into(),
-                usage: Some(crate::domain::llm::ChatUsage { prompt_tokens: 1000, completion_tokens: 5, total_tokens: 1005, cached_tokens: 900, reasoning_tokens: 0 }),
-                fingerprint: crate::domain::request_marker::RequestFingerprint {
+                usage: Some(crate::domain::llm::llm::ChatUsage { prompt_tokens: 1000, completion_tokens: 5, total_tokens: 1005, cached_tokens: 900, reasoning_tokens: 0 }),
+                fingerprint: crate::domain::llm::request_marker::RequestFingerprint {
                     system: "s".into(),
                     tools: "t".into(),
                     messages: vec!["a".into(), "b".into()],
                 },
-                cause: Some(crate::domain::request_marker::MissCause::History { from: 1, of: 2 }),
+                cause: Some(crate::domain::llm::request_marker::MissCause::History { from: 1, of: 2 }),
             };
             append_request("c1", "c1/turn-1", &record);
             append_request("c1", "c1/turn-2", &RequestRecord { round: 1, usage: None, cause: None, ..record.clone() });
@@ -558,7 +558,7 @@ mod tests {
                 provider_id: "p".into(),
                 model: "m".into(),
                 usage: None,
-                fingerprint: crate::domain::request_marker::RequestFingerprint { system: "s".into(), tools: "t".into(), messages: vec![] },
+                fingerprint: crate::domain::llm::request_marker::RequestFingerprint { system: "s".into(), tools: "t".into(), messages: vec![] },
                 cause: None,
             };
             append_request("c1", "t1", &record);
@@ -614,8 +614,8 @@ mod tests {
                 round: 1,
                 provider_id: "p".into(),
                 model: "m".into(),
-                usage: prompt.map(|p| crate::domain::llm::ChatUsage { prompt_tokens: p, completion_tokens: 2, total_tokens: p + 2, cached_tokens: 0, reasoning_tokens: 0 }),
-                fingerprint: crate::domain::request_marker::RequestFingerprint { system: "s".into(), tools: "t".into(), messages: vec!["a".into(), "b".into()] },
+                usage: prompt.map(|p| crate::domain::llm::llm::ChatUsage { prompt_tokens: p, completion_tokens: 2, total_tokens: p + 2, cached_tokens: 0, reasoning_tokens: 0 }),
+                fingerprint: crate::domain::llm::request_marker::RequestFingerprint { system: "s".into(), tools: "t".into(), messages: vec!["a".into(), "b".into()] },
                 cause: None,
             };
             assert!(last_anchor("c1").is_none());
@@ -645,7 +645,7 @@ mod tests {
                 provider_id: "p".into(),
                 model: "m".into(),
                 usage: None,
-                fingerprint: crate::domain::request_marker::RequestFingerprint { system: "s".into(), tools: "t".into(), messages: vec![] },
+                fingerprint: crate::domain::llm::request_marker::RequestFingerprint { system: "s".into(), tools: "t".into(), messages: vec![] },
                 cause: None,
             });
             assert_eq!(clear().unwrap(), 1);

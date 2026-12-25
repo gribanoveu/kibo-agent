@@ -283,7 +283,7 @@ fn root_of<'a>(chain: &'a [CertificateDer<'static>]) -> Option<&'a CertificateDe
 
 /// What the certificate says about itself, for the form to show beside the
 /// fingerprint: a name is what a person recognises, hex is what they compare.
-fn described(cert: &CertificateDer<'_>, chain: usize) -> Result<crate::domain::code_host::FetchedCert, TlsError> {
+fn described(cert: &CertificateDer<'_>, chain: usize) -> Result<crate::domain::workspace::code_host::FetchedCert, TlsError> {
     let (_, parsed) = x509_parser::parse_x509_certificate(cert.as_ref())
         .map_err(|e| TlsError(format!("the certificate cannot be read: {e}")))?;
     let name = |name: &x509_parser::x509::X509Name<'_>| {
@@ -298,7 +298,7 @@ fn described(cert: &CertificateDer<'_>, chain: usize) -> Result<crate::domain::c
         .map(|since| since.as_secs() as i64)
         .unwrap_or(0);
     let (valid_until, expired, not_yet_valid) = dates(parsed.validity(), now);
-    Ok(crate::domain::code_host::FetchedCert {
+    Ok(crate::domain::workspace::code_host::FetchedCert {
         pem: pem_of(cert),
         fingerprint: fingerprint_of(cert),
         chain,
@@ -334,7 +334,7 @@ fn dates(validity: &x509_parser::certificate::Validity, now: i64) -> (String, bo
 /// The root of the chain is what is offered ([`root_of`]); trusting it is what
 /// [`build_agent`] already knows how to do. A failure says what went wrong at
 /// [`FetchCertError`]'s two levels: nothing reached, or a certificate in doubt.
-pub fn fetch_cert(base: &str) -> Result<crate::domain::code_host::FetchedCert, FetchCertError> {
+pub fn fetch_cert(base: &str) -> Result<crate::domain::workspace::code_host::FetchedCert, FetchCertError> {
     let (host, port) = host_and_port(base).map_err(|e| FetchCertError::Unreachable(e.0))?;
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let chain = Arc::new(Mutex::new(Vec::<CertificateDer<'static>>::new()));

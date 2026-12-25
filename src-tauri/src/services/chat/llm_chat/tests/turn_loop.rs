@@ -253,7 +253,7 @@ fn a_plan_the_history_does_not_show_goes_into_it_once() {
 /// rather than leaving two of theirs in a row after the user's.
 #[test]
 fn the_plan_and_the_checklist_share_a_note() {
-    use crate::domain::tools::TodoStatus::InProgress;
+    use crate::domain::chat::tools::TodoStatus::InProgress;
     let mut history = vec![LlmMessage::user("go")];
     restore_plan(&mut history, Some("# Plan"));
     restore_checklist(&mut history, &[task("t1", "look", InProgress)]);

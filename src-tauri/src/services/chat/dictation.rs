@@ -11,8 +11,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::domain::dictation::{self, DictationError, DictationEvent, DictationEventSink, DictationLine, EndReason, Frame, Recognition, SoundIn, LONGEST_AUDIO};
-use crate::domain::features::Feature;
+use crate::domain::chat::dictation::{self, DictationError, DictationEvent, DictationEventSink, DictationLine, EndReason, Frame, Recognition, SoundIn, LONGEST_AUDIO};
+use crate::domain::ui::features::Feature;
 use crate::infra::dictation_process::Process;
 use crate::infra::microphone::Capture;
 use crate::infra::settings_store;
@@ -976,6 +976,6 @@ mod tests {
         std::thread::sleep(Duration::from_secs(1));
         let sound = mic.pull();
         assert!((14_000..18_000).contains(&sound.len()), "{}", sound.len());
-        assert!(crate::domain::recording::peak(&sound) > 0.0);
+        assert!(crate::domain::pages::recording::peak(&sound) > 0.0);
     }
 }

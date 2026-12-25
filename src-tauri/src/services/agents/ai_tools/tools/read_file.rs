@@ -18,12 +18,12 @@
 //! what is in it. Three 350 KB logs read whole put 145k tokens into one round
 //! of `log-forensics`, and the model went on to grep them anyway.
 
-use crate::domain::llm::LlmToolDefinition;
+use crate::domain::llm::llm::LlmToolDefinition;
 use std::fs;
 
-use crate::domain::chunk_index::qualified_name;
-use crate::domain::repo_index::{detect_language, extension_of, Language, Symbol};
-use crate::domain::tools::{ReadOne, OutlineEntry, ReadFileArgs, ReadFiles, ToolError, ToolResult, ToolScope};
+use crate::domain::workspace::chunk_index::qualified_name;
+use crate::domain::workspace::repo_index::{detect_language, extension_of, Language, Symbol};
+use crate::domain::chat::tools::{ReadOne, OutlineEntry, ReadFileArgs, ReadFiles, ToolError, ToolResult, ToolScope};
 use crate::infra::language_indexers::indexer_for;
 
 use super::super::resolve::{relative_to_root, resolve_existing};
@@ -215,7 +215,7 @@ fn outline_entries(symbols: &[Symbol]) -> Vec<OutlineEntry> {
 /// source. Charge a conservative allowance for the line numbers and separators.
 fn compact_outline(path: &str, content: &str, budget: usize) -> Option<(Vec<OutlineEntry>, usize)> {
     let threshold = AUTO_OUTLINE_LINES;
-    let threshold = if crate::domain::conversation_mode::ToolProfile::integrated() && content.len() >= 12_000 {
+    let threshold = if crate::domain::chat::conversation_mode::ToolProfile::integrated() && content.len() >= 12_000 {
         220
     } else {
         threshold
@@ -375,7 +375,7 @@ pub(super) fn definition() -> LlmToolDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::tools::{ReadFiles, ToolCall, ToolDeps, WriteBlocked};
+    use crate::domain::chat::tools::{ReadFiles, ToolCall, ToolDeps, WriteBlocked};
     use crate::services::agents::ai_tools::tools::execute_tool;
     use crate::testing::temp_dir;
     use std::path::PathBuf;
@@ -535,7 +535,7 @@ mod tests {
             call,
             ToolCall::ReadFile(args("src/main.rs", Some(10), None))
         );
-        assert_eq!(call.name(), crate::domain::tools::ToolName::ReadFile);
+        assert_eq!(call.name(), crate::domain::chat::tools::ToolName::ReadFile);
         assert!(!call.is_risky(), "reading changes nothing");
     }
 
@@ -769,7 +769,7 @@ mod tests {
 
     #[test]
     fn integrated_outlines_a_byte_heavy_source_but_honors_an_explicit_range() {
-        use crate::domain::conversation_mode::{BENCH_TOOLS, ToolProfile};
+        use crate::domain::chat::conversation_mode::{BENCH_TOOLS, ToolProfile};
         let (scope, root) = fixture("read-dense", "short");
         let body = format!("fn target() {{}}\n{}", "// detailed source line with a long explanation for the reader\n".repeat(240));
         std::fs::write(root.join("dense.rs"), &body).unwrap();
@@ -865,7 +865,7 @@ mod tests {
         }
     }
 
-    fn unwrap_files(result: ToolResult) -> Vec<crate::domain::tools::ReadOne> {
+    fn unwrap_files(result: ToolResult) -> Vec<crate::domain::chat::tools::ReadOne> {
         match result {
             ToolResult::Files { files } => files,
             other => panic!("expected files, got {other:?}"),
@@ -965,7 +965,7 @@ mod tests {
     /// As the model sends it: one string for a list of one, no `path`.
     #[test]
     fn paths_parses_without_path() {
-        let call = crate::domain::llm::LlmToolCall {
+        let call = crate::domain::llm::llm::LlmToolCall {
             id: "c".into(),
             name: "readFile".into(),
             arguments: r#"{"paths":"a.rs"}"#.into(),

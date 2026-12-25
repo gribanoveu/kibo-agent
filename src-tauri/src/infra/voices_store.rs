@@ -5,11 +5,11 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use crate::domain::meeting::MeetingError;
-use crate::domain::voices::VoiceBook;
+use crate::domain::pages::meeting::MeetingError;
+use crate::domain::chat::voices::VoiceBook;
 use crate::infra::app_dir;
 
-/// Under the app directory; the feature's `data` in `domain::features`.
+/// Under the app directory; the feature's `data` in `domain::ui::features`.
 pub const FILE: &str = "voices.json";
 
 /// From the read to the write: two changes at once would lose one.
@@ -77,7 +77,7 @@ mod tests {
         with_app_dir("voices-store", || {
             assert_eq!(update(false, |b| b.forget_meeting("m")).unwrap(), None);
             assert!(!path().unwrap().exists());
-            update(true, |b| b.hear("m", &[vec![1.0, 0.0]], &[crate::domain::voices::Speech { seconds: 60.0, words: 100 }])).unwrap();
+            update(true, |b| b.hear("m", &[vec![1.0, 0.0]], &[crate::domain::chat::voices::Speech { seconds: 60.0, words: 100 }])).unwrap();
             assert_eq!(read().unwrap().heard.len(), 1);
             update(false, |b| b.forget_meeting("m")).unwrap();
             assert_eq!(read().unwrap(), VoiceBook::default());

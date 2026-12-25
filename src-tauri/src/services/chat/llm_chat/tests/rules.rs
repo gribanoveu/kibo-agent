@@ -8,7 +8,7 @@ fn parallel_git_guard_is_asked_on_every_command() {
 
     h.parallel = vec!["other".into()];
     let refused = h.run(|turn| preflight(turn, &ReadFiles::default(), &checkout)).expect_err("a second turn protects the shared tree");
-    assert!(matches!(&refused, crate::domain::tools::ToolError::GitTreeDuringParallel(subcommand) if subcommand == "checkout"), "{refused}");
+    assert!(matches!(&refused, crate::domain::chat::tools::ToolError::GitTreeDuringParallel(subcommand) if subcommand == "checkout"), "{refused}");
     for command in ["git status", "git add src/lib.rs"] {
         let call = call("runCommand", &format!(r#"{{"command":"{command}"}}"#));
         h.run(|turn| preflight(turn, &ReadFiles::default(), &call)).unwrap_or_else(|error| panic!("{command}: {error}"));
@@ -118,7 +118,7 @@ fn a_repeated_search_is_replaced_by_its_own_note() {
     assert_eq!(second, REPEAT_SEARCH_NOTE);
 }
 
-pub(super) fn task(id: &str, title: &str, status: crate::domain::tools::TodoStatus) -> Task {
+pub(super) fn task(id: &str, title: &str, status: crate::domain::chat::tools::TodoStatus) -> Task {
     Task { id: id.into(), title: title.into(), status, note: None }
 }
 
@@ -159,7 +159,7 @@ fn with_a_todo_result_in_the_history_nothing_is_added_and_each_request_extends_t
 /// stays there: the next request extends it.
 #[test]
 fn a_list_the_history_does_not_show_goes_into_it_once() {
-    use crate::domain::tools::TodoStatus::{InProgress, Pending};
+    use crate::domain::chat::tools::TodoStatus::{InProgress, Pending};
     let todos = vec![task("t1", "look", InProgress), task("t2", "fix", Pending)];
     let h = harness("chat-checklist-restored", vec![asks(vec![wants("l", "listFiles", "{}")]), text("ok")]);
 
@@ -179,7 +179,7 @@ fn a_list_the_history_does_not_show_goes_into_it_once() {
 /// and the history ends with a result not yet sent: the list joins it.
 #[test]
 fn a_stale_list_is_superseded_on_the_unsent_tool_result() {
-    use crate::domain::tools::TodoStatus::{Completed, InProgress};
+    use crate::domain::chat::tools::TodoStatus::{Completed, InProgress};
     let todos = vec![task("t1", "look", Completed), task("t2", "fix", InProgress)];
     let history = vec![
         LlmMessage::user("go"),
@@ -204,7 +204,7 @@ fn a_stale_list_is_superseded_on_the_unsent_tool_result() {
 /// that shows something else.
 #[test]
 fn an_earlier_copy_of_the_list_does_not_count_once_a_later_one_differs() {
-    use crate::domain::tools::TodoStatus::{InProgress, Pending};
+    use crate::domain::chat::tools::TodoStatus::{InProgress, Pending};
     let todos = vec![task("t1", "look", InProgress)];
     let other = vec![task("t1", "look", InProgress), task("t2", "fix", Pending)];
     let history = vec![
@@ -224,7 +224,7 @@ fn an_earlier_copy_of_the_list_does_not_count_once_a_later_one_differs() {
 /// the retry carries the list, and the prompt's promise holds.
 #[test]
 fn a_list_folded_into_a_summary_comes_back_on_the_retry() {
-    use crate::domain::tools::TodoStatus::{InProgress, Pending};
+    use crate::domain::chat::tools::TodoStatus::{InProgress, Pending};
     let todos = vec![task("t1", "look", InProgress), task("t2", "fix", Pending)];
     let mut history = vec![
         LlmMessage::user("go"),
@@ -245,7 +245,7 @@ fn a_list_folded_into_a_summary_comes_back_on_the_retry() {
 /// The latest list is current, a hook's word after it: nothing to add.
 #[test]
 fn a_current_list_with_a_hooks_note_after_it_is_enough() {
-    use crate::domain::tools::TodoStatus::{InProgress, Pending};
+    use crate::domain::chat::tools::TodoStatus::{InProgress, Pending};
     let todos = vec![task("t1", "look", InProgress), task("t2", "fix", Pending)];
     let history = vec![
         LlmMessage::user("go"),
@@ -428,7 +428,7 @@ fn old_results_too_small_for_their_miss_are_not_cleared() {
 
     h.run(|turn| stream(turn, vec![LlmMessage::user("go")], vec![])).expect("turn");
     let requests = h.provider.requests();
-    let over = crate::domain::compaction::estimate_tokens(&requests[6].messages);
+    let over = crate::domain::chat::compaction::estimate_tokens(&requests[6].messages);
     assert!(over >= result_clearing::FALLBACK_TRIGGER_TOKENS, "the request is over the trigger: {over}");
     for (n, request) in requests.iter().enumerate() {
         let stubs = tool_contents(request).iter().filter(|c| c.starts_with(result_clearing::STUB_PREFIX)).count();

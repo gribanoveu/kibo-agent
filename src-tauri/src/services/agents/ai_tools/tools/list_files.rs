@@ -10,8 +10,8 @@
 //! deliberately never applied to the repository itself: a repo's own `test/`
 //! directory is exactly what someone may be asking about.
 
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::tools::{ListFilesArgs, ToolError, ToolFileEntry, ToolResult, ToolScope};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::tools::{ListFilesArgs, ToolError, ToolFileEntry, ToolResult, ToolScope};
 use crate::infra::workspace_scanner;
 
 use super::read_file::MAX_READ_BYTES;
@@ -90,7 +90,7 @@ pub fn list_files(scope: &ToolScope, args: &ListFilesArgs) -> Result<ToolResult,
     entries.truncate(MAX_ENTRIES);
     // After the cap: at most one stat per entry shown.
     let size_threshold = MAX_READ_BYTES as u64;
-    let size_threshold = if crate::domain::conversation_mode::ToolProfile::integrated() && entries.len() <= 32 {
+    let size_threshold = if crate::domain::chat::conversation_mode::ToolProfile::integrated() && entries.len() <= 32 {
         0
     } else {
         size_threshold
@@ -131,7 +131,7 @@ pub fn render_file_tree(entries: &[ToolFileEntry], truncated: bool) -> String {
     }
 
     let mut out = String::from("./\n");
-    if crate::domain::conversation_mode::ToolProfile::integrated() && entries.len() > 60 {
+    if crate::domain::chat::conversation_mode::ToolProfile::integrated() && entries.len() > 60 {
         render_compact(&root, "", &mut out);
         if truncated {
             out.push_str("[Listing truncated. Narrow with path or pattern.]\n");
@@ -248,7 +248,7 @@ pub(super) fn definition() -> LlmToolDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::tools::{ReadFiles, ToolCall, ToolDeps};
+    use crate::domain::chat::tools::{ReadFiles, ToolCall, ToolDeps};
     use crate::services::agents::ai_tools::tools::execute_tool;
     use crate::testing::temp_dir;
     use std::path::Path;
@@ -299,7 +299,7 @@ mod tests {
 
     #[test]
     fn integrated_listing_keeps_nested_paths_and_shows_small_sizes() {
-        use crate::domain::conversation_mode::{BENCH_TOOLS, ToolProfile};
+        use crate::domain::chat::conversation_mode::{BENCH_TOOLS, ToolProfile};
         let (scope, root) = fixture("list-integrated");
         write(&root, "src/lib/a.rs", "abc");
         BENCH_TOOLS.set(ToolProfile::Integrated);

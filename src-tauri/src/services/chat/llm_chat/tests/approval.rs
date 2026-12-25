@@ -455,7 +455,7 @@ fn the_event_stream_continues_across_a_pause() {
 /// pauses with the call needing an answer, and the server is not asked.
 #[test]
 fn a_pull_request_waits_for_the_user() {
-    use crate::domain::code_host::{AgentPullRequests, CodeHostError, PrStrip, PullRequest};
+    use crate::domain::workspace::code_host::{AgentPullRequests, CodeHostError, PrStrip, PullRequest};
     #[derive(Default)]
     struct Counting(Mutex<usize>);
     impl AgentPullRequests for Counting {
@@ -475,7 +475,7 @@ fn a_pull_request_waits_for_the_user() {
         ],
     );
     h.approval = asking();
-    h.features = crate::domain::features::Features::all();
+    h.features = crate::domain::ui::features::Features::all();
     // A narrow window keeps `toolSearch` offered: the pull request tool waits
     // behind the search.
     h.session.context_limit = Some(1_000);
@@ -497,7 +497,7 @@ fn integrated_edit_uses_existing_approval_and_preserves_the_model_call() {
 }
 
 fn check_edit_approval(name: &str) {
-    use crate::domain::conversation_mode::{BENCH_TOOLS, ToolProfile};
+    use crate::domain::chat::conversation_mode::{BENCH_TOOLS, ToolProfile};
     let mut h = harness("focused-edit", vec![
         asks(vec![wants("e", name, r#"{"path":"a","edits":[{"old":"old","new":"new"}]}"#)]),
         text("done"),
@@ -514,7 +514,7 @@ fn check_edit_approval(name: &str) {
     let ChatStreamOutcome::Done(done) = outcome else { panic!("expected completion") };
     let written = done.history.iter().flat_map(|m| &m.tool_calls).find(|c| c.id == "e").unwrap();
     assert_eq!(written.name, name);
-    assert_eq!(crate::domain::call_tool::resolved(written).name, "editFile");
+    assert_eq!(crate::domain::chat::call_tool::resolved(written).name, "editFile");
     assert_eq!(std::fs::read_to_string(h.root.join("a")).unwrap(), "new");
     BENCH_TOOLS.set(ToolProfile::Default);
 }

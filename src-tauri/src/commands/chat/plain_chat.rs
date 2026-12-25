@@ -3,7 +3,7 @@
 //! saves it. A saved one opens, archives and goes with `chat_load`,
 //! `chat_set_archived` and `chat_delete`, as the agent's do.
 
-use crate::domain::turn::TurnBusy;
+use crate::domain::chat::turn::TurnBusy;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -11,25 +11,25 @@ use std::sync::{Arc, Mutex};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime, State};
 
-use crate::domain::chat_record::{ChatSummary, NO_FOLDER};
-use crate::domain::chat_role::ChatRole;
-use crate::domain::kube::{KubeApi, KubePin, KubeSetup};
+use crate::domain::chat::chat_record::{ChatSummary, NO_FOLDER};
+use crate::domain::chat::chat_role::ChatRole;
+use crate::domain::pages::kube::{KubeApi, KubePin, KubeSetup};
 use crate::infra::kube_client::{ClusterApi, Clusters};
-use crate::domain::llm::{LlmMessage, LlmToolCall};
-use crate::domain::runbooks;
+use crate::domain::llm::llm::{LlmMessage, LlmToolCall};
+use crate::domain::pages::runbooks;
 use crate::infra::runbooks_store;
-use crate::domain::tools::{ApprovalPolicy, ToolPreview};
-use crate::domain::turn::{ChatStreamOutcome, PendingApproval, PendingToolCall, ToolCallDecision};
+use crate::domain::chat::tools::{ApprovalPolicy, ToolPreview};
+use crate::domain::chat::turn::{ChatStreamOutcome, PendingApproval, PendingToolCall, ToolCallDecision};
 use crate::services::chat::llm_chat::TurnError;
 use crate::services::chat::llm_session::LlmSession;
 use crate::infra::chat_store;
-use crate::domain::compaction::{ContextUsage, RequestFrame};
+use crate::domain::chat::compaction::{ContextUsage, RequestFrame};
 use crate::services::chat::turn_setup::{self, ChatTurnInput};
 use crate::services::chat::context_compaction;
 use crate::services::pages::kubeconfigs;
 use crate::services::chat::llm_session;
 use crate::services::chat::plain_chat;
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 
 use crate::commands::chat::chat::CompactedHistory;
 use crate::commands::chat::chat_events::chat_event_sink;
@@ -130,7 +130,7 @@ pub async fn plain_chat_send<R: Runtime>(
     session.cancel.store(false, Ordering::SeqCst);
     // Counted even if the turn's setup then fails; off the loop, detached —
     // the counter opens SQLite and waits on its lock (see chat_start).
-    tauri::async_runtime::spawn_blocking(|| crate::infra::daily_metrics::record(&crate::domain::metrics::of_prompt(env!("CARGO_PKG_VERSION"))));
+    tauri::async_runtime::spawn_blocking(|| crate::infra::daily_metrics::record(&crate::domain::ui::metrics::of_prompt(env!("CARGO_PKG_VERSION"))));
     run_turn(app, state, session, running, turn_id, chat_id, role, kube, move |chat| plain_chat::start(chat, messages)).await
 }
 
@@ -180,7 +180,7 @@ where
 {
     let events = chat_event_sink(&app, turn_id.clone());
     let clusters = app.state::<Arc<Clusters>>().inner().clone();
-    let board: Arc<dyn crate::domain::board::TaskBoard> = app.state::<Arc<crate::infra::board_store::Board>>().inner().clone();
+    let board: Arc<dyn crate::domain::pages::board::TaskBoard> = app.state::<Arc<crate::infra::board_store::Board>>().inner().clone();
     let embeddings = app.state::<Arc<crate::services::index::workspace_index::WorkspaceIndex>>().embeddings();
     let mongo = crate::commands::chat::chat::mongo_servers_of(&app);
     let kafka = crate::commands::chat::chat::kafka_servers_of(&app);
@@ -247,12 +247,12 @@ pub async fn plain_chat_compact<R: Runtime>(
 /// What the session spends is counted under `chat`, when there is one yet.
 fn chat_frame(clusters: &Clusters, role: ChatRole, kube: Option<&KubePin>, chat: Option<&str>) -> Result<(LlmSession, RequestFrame), UiError> {
     // Chat mode lives under no folder, saved or not.
-    let session = llm_session::resolve_in(None, chat, Some(crate::domain::chat_record::NO_FOLDER)).map_err(UiError::from)?;
+    let session = llm_session::resolve_in(None, chat, Some(crate::domain::chat::chat_record::NO_FOLDER)).map_err(UiError::from)?;
     let kube = kubeconfigs::setup(kube, clusters).map_err(UiError::from)?;
     let runbooks = runbooks::shelf_for_role(role).map(|shelf| runbooks::merged(shelf, runbooks_store::own(shelf))).unwrap_or_default();
     let frame = context_compaction::chat_request_frame(role, &kube, &runbooks,
         session.reply_language,
-        crate::services::pages::web_search::is_on(crate::domain::settings::WebSearchPlace::Chat),
+        crate::services::pages::web_search::is_on(crate::domain::ui::settings::WebSearchPlace::Chat),
         &crate::services::pages::features::enabled(),
     );
     Ok((session, frame))
@@ -301,7 +301,7 @@ pub async fn plain_chat_save(
     messages: Vec<LlmMessage>,
     blocks: serde_json::Value,
 ) -> Result<ChatSummary, UiError> {
-    crate::commands::blocking(move || -> Result<ChatSummary, crate::domain::chat_record::ChatError> {
+    crate::commands::blocking(move || -> Result<ChatSummary, crate::domain::chat::chat_record::ChatError> {
         let saved = chat_store::save_plain(&id, role, kube, &messages, &blocks)?;
         // The chat speaks through the provider it was begun on, as the
         // agent's does: the first save stamps it, later ones are a no-op.
@@ -370,7 +370,7 @@ mod tests {
             assert!(compacted.expect("compacted").is_some());
             assert_eq!(crate::testing::chat_tokens("p8"), 46);
             // The chat is not saved yet: Chat mode counts under no folder.
-            let folders = crate::infra::daily_metrics::read(&[crate::domain::metrics::Metric::FolderTokens]).unwrap();
+            let folders = crate::infra::daily_metrics::read(&[crate::domain::ui::metrics::Metric::FolderTokens]).unwrap();
             let counted: Vec<_> = folders.iter().map(|r| (r.key.as_str(), r.value)).collect();
             assert_eq!(counted, [("", 46)]);
         });
@@ -381,7 +381,7 @@ mod tests {
     #[test]
     fn a_plain_chats_meter_measures_its_own_provider() {
         crate::testing::with_app_dir("plain-meter-pin", || {
-            use crate::domain::settings::{AppSettings, LlmSettings, ProviderConfig};
+            use crate::domain::ui::settings::{AppSettings, LlmSettings, ProviderConfig};
             let provider = |id: &str, limit: u32| ProviderConfig {
                 id: id.into(),
                 base_url: format!("https://{id}.example/v1"),
@@ -400,7 +400,7 @@ mod tests {
             .unwrap();
             crate::infra::llm_credentials_store::save_api_key("a", "sk-a").unwrap();
             chat_store::save_plain("p1", ChatRole::Assistant, None, &[LlmMessage::user("hi")], &serde_json::json!([])).unwrap();
-            chat_store::set_model("p1", &crate::domain::chat_record::ChatModel { provider: "a".into(), model: Some("m".into()) }).unwrap();
+            chat_store::set_model("p1", &crate::domain::chat::chat_record::ChatModel { provider: "a".into(), model: Some("m".into()) }).unwrap();
             let app = tauri::test::mock_app();
             app.manage(Arc::new(Clusters::default()));
 
@@ -425,7 +425,7 @@ mod tests {
             .unwrap();
             assert_eq!(
                 chat_store::model("p1").unwrap(),
-                Some(crate::domain::chat_record::ChatModel { provider: "local".into(), model: Some("qwen".into()) })
+                Some(crate::domain::chat::chat_record::ChatModel { provider: "local".into(), model: Some("qwen".into()) })
             );
         });
     }

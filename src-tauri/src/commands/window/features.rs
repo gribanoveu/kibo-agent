@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
-use crate::domain::features::Feature;
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::features::Feature;
+use crate::domain::ui::ui_error::UiError;
 use crate::infra::kafka_client::KafkaClients;
 use crate::infra::kafka_waiters::Waits;
 use crate::infra::mongo_client::MongoClients;

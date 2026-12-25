@@ -1,6 +1,6 @@
 //! Optional main-agent command preview. Keep the window's result untouched.
-use crate::domain::command_exec::{truncate_output, CommandOutput};
-use crate::domain::tools::ToolResult;
+use crate::domain::chat::command_exec::{truncate_output, CommandOutput};
+use crate::domain::chat::tools::ToolResult;
 use crate::infra::command_output_store;
 use crate::services::agents::ai_tools::model_text;
 

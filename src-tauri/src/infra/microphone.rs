@@ -11,9 +11,9 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample, StreamInstant};
 use sherpa_onnx::LinearResampler;
 
-use crate::domain::dictation::SoundIn;
-use crate::domain::meeting::MeetingError;
-use crate::domain::recording::{self, Microphone, Source, RATE};
+use crate::domain::chat::dictation::SoundIn;
+use crate::domain::pages::meeting::MeetingError;
+use crate::domain::pages::recording::{self, Microphone, Source, RATE};
 
 /// How often, in tenth-of-a-second ticks, a side is checked for a device gone
 /// or the system's default moved: once a second.

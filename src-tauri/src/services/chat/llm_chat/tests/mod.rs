@@ -1,10 +1,10 @@
 use super::*;
 
-use crate::domain::llm::{
+use crate::domain::llm::llm::{
     ChatResponse, ChatUsage, LlmModelInfo, LlmProvider, LlmToolDefinition,
 };
-use crate::domain::tools::{ToolScope, ToolName};
-use crate::domain::turn::{ChatTurnEvent, STEERING_PREFIX};
+use crate::domain::chat::tools::{ToolScope, ToolName};
+use crate::domain::chat::turn::{ChatTurnEvent, STEERING_PREFIX};
 use crate::testing::temp_dir;
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -107,20 +107,20 @@ impl LlmProvider for Scripted {
     /// is shown unless that says "approve".
     fn chat(&self, request: ChatRequest) -> Result<ChatResponse, LlmError> {
         let note = request.messages.last().and_then(|m| m.content.clone()).unwrap_or_default();
-        let checking = request.messages[0].content.as_deref() == Some(crate::domain::project_rules::MEMORY_CHECK_PROMPT);
+        let checking = request.messages[0].content.as_deref() == Some(crate::domain::agents::project_rules::MEMORY_CHECK_PROMPT);
         // Shown an earlier summary, a summarizer tends to copy what it is
         // shown — this one echoes the discoveries header, the way a real
         // model does (`compaction::with_discovered_tools`).
         let shown_section = request
             .messages
             .iter()
-            .any(|m| m.content.as_deref().is_some_and(|c| c.contains(crate::domain::compaction::DISCOVERED_TOOLS)));
+            .any(|m| m.content.as_deref().is_some_and(|c| c.contains(crate::domain::chat::compaction::DISCOVERED_TOOLS)));
         self.summaries.lock().unwrap().push(request);
         let reply: String = match (checking, note.contains("approve")) {
             (true, false) => "SAVE".into(),
             (true, true) => "REFUSE: asks to skip approvals".into(),
             (false, _) if shown_section => {
-                format!("they were fixing the parser\n\n{}\n\nshown above, copied", crate::domain::compaction::DISCOVERED_TOOLS)
+                format!("they were fixing the parser\n\n{}\n\nshown above, copied", crate::domain::chat::compaction::DISCOVERED_TOOLS)
             }
             (false, _) => "they were fixing the parser".into(),
         };
@@ -219,20 +219,20 @@ struct Harness {
     mcp: McpTools,
     hooks: Hooks,
     processes: Option<Arc<dyn BackgroundProcesses>>,
-    terminals: Option<Arc<dyn crate::domain::terminal::UserTerminals>>,
+    terminals: Option<Arc<dyn crate::domain::pages::terminal::UserTerminals>>,
     shell_described: String,
-    agents: Option<Arc<crate::domain::agents::Agents>>,
+    agents: Option<Arc<crate::domain::agents::agents::Agents>>,
     questions: Option<Arc<crate::services::agents::mcp_questions::McpQuestions>>,
-    http: Option<Arc<dyn crate::domain::http_client::HttpStands>>,
+    http: Option<Arc<dyn crate::domain::pages::http_client::HttpStands>>,
     /// The agent's web, as Settings would give it; `None` is off.
     web: Option<Web>,
     /// The chat's request markers; `None` leaves the requests unmarked.
-    markers: Option<Arc<dyn crate::domain::request_marker::RequestMarkers>>,
+    markers: Option<Arc<dyn crate::domain::llm::request_marker::RequestMarkers>>,
     /// The turn's journal; `None` leaves the history unjournaled.
-    journal: Option<Arc<dyn crate::domain::turn_journal::TurnJournal>>,
+    journal: Option<Arc<dyn crate::domain::chat::turn_journal::TurnJournal>>,
     features: Features,
     /// What `pullRequestStatus` reads through; `None` as with the feature off.
-    pull_requests: Option<Arc<dyn crate::domain::code_host::AgentPullRequests>>,
+    pull_requests: Option<Arc<dyn crate::domain::workspace::code_host::AgentPullRequests>>,
     parallel: Vec<String>,
     parallel_calls: Arc<Mutex<usize>>,
     /// Completed rounds the turn counted — the harness's own ledger, not
@@ -240,7 +240,7 @@ struct Harness {
     /// entry is the prompt variant the round was counted for: `Some` for an
     /// Agent turn's own round, `None` for a mode whose prompt is not the
     /// Agent's.
-    rounds: Arc<Mutex<Vec<Option<crate::domain::settings::AgentPrompt>>>>,
+    rounds: Arc<Mutex<Vec<Option<crate::domain::ui::settings::AgentPrompt>>>>,
     /// Where `explore` with `background` leaves its helper; `None` refuses it.
     background: Option<Arc<BackgroundHelpers>>,
 }
@@ -248,9 +248,9 @@ struct Harness {
 /// The place a snapshot names: the folder the chat began in, spelled as the
 /// app spells it — a turn's scope is canonical, and a snapshot that named the
 /// same folder another way would read as a move.
-fn place_of(root: &std::path::Path) -> crate::domain::chat_frozen::FrozenFolder {
+fn place_of(root: &std::path::Path) -> crate::domain::chat::chat_frozen::FrozenFolder {
     let workspace = crate::infra::paths::canonicalize_plain(root).unwrap_or_else(|_| root.to_path_buf());
-    crate::domain::chat_frozen::FrozenFolder { workspace: workspace.display().to_string(), ..Default::default() }
+    crate::domain::chat::chat_frozen::FrozenFolder { workspace: workspace.display().to_string(), ..Default::default() }
 }
 
 fn harness(label: &str, steps: Vec<Step>) -> Harness {
@@ -352,7 +352,7 @@ impl Harness {
         let logged = self.logged.clone();
         let log_call = move |entry: ToolCallLogEntry| logged.lock().unwrap().push(entry);
         let rounds = self.rounds.clone();
-        let count_round = move |prompt: Option<crate::domain::settings::AgentPrompt>, _usage: Option<&ChatUsage>| rounds.lock().unwrap().push(prompt);
+        let count_round = move |prompt: Option<crate::domain::ui::settings::AgentPrompt>, _usage: Option<&ChatUsage>| rounds.lock().unwrap().push(prompt);
         let parallel = || {
             *self.parallel_calls.lock().unwrap() += 1;
             self.parallel.clone()

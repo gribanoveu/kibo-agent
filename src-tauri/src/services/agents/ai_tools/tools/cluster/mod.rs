@@ -1,7 +1,7 @@
 //! The Kubernetes role's tools (`docs/21-kubernetes-mode.md`). Each works on
 //! the cluster the chat is pinned to — none takes a kubeconfig or a context —
-//! through `domain::kube::KubeApi`, and shapes what it read with
-//! `domain::kube_view` before the model sees it. `read` holds the read tools,
+//! through `domain::pages::kube::KubeApi`, and shapes what it read with
+//! `domain::pages::kube_view` before the model sees it. `read` holds the read tools,
 //! `change` the ones that change the cluster, `definitions` what the model is
 //! told about each; the helpers they share are here.
 
@@ -21,11 +21,11 @@ use serde_json::Value;
 
 use crate::services::workspace::text_diff::diff_stats;
 
-use crate::domain::kube::{declared, merge_diff, resolve_kind, undoable, KubeChange, KubeError, ROLLOUT_RESTART, KubeKind, ListQuery, LogQuery, PinnedCluster};
-use crate::domain::kube_probe;
-use crate::domain::kube_view::{self, cap, FieldPath, PodLog, Rollout};
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::tools::{
+use crate::domain::pages::kube::{declared, merge_diff, resolve_kind, undoable, KubeChange, KubeError, ROLLOUT_RESTART, KubeKind, ListQuery, LogQuery, PinnedCluster};
+use crate::domain::pages::kube_probe;
+use crate::domain::pages::kube_view::{self, cap, FieldPath, PodLog, Rollout};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::tools::{
     ChangeDiff, FileDiffStats, KubeApplyArgs, KubeDeleteArgs,
     KubeDiagnoseArgs, KubeEventsArgs, KubeFieldHistoryArgs, KubeGetArgs, KubeListArgs, KubeLogsArgs, KubeProbeArgs, KubeRolloutRestartArgs, KubeRolloutUndoArgs, KubeScaleArgs, KubeSuspendArgs, KubeTopArgs, KubeWaitRolloutArgs,
     ToolCall, ToolError, ToolPreview, ToolResult,

@@ -203,7 +203,7 @@ pub fn kube_logs(kube: Option<PinnedCluster>, args: &KubeLogsArgs) -> Result<Too
     }
     // One pod, and it failed: that is the answer, not an empty log.
     if logs.is_empty() && failed.len() == 1 {
-        return Err(ToolError::Kube(crate::domain::kube::KubeError::Cluster(failed.remove(0))));
+        return Err(ToolError::Kube(crate::domain::pages::kube::KubeError::Cluster(failed.remove(0))));
     }
     let lines = kube_view::merge_logs(&logs, tail, grep.as_ref(), pods.len() > 1);
     let mut head = format!("Logs of {source}: {} pod{}", read, if read == 1 { "" } else { "s" });
@@ -446,7 +446,7 @@ pub fn kube_wait_rollout(kube: Option<PinnedCluster>, cancelled: Option<&dyn Fn(
 }
 
 /// `kubeProbe`: whether a pod reaches a name, a port or a URL, asked from
-/// inside the pod with a command this app wrote — `domain::kube_probe` has
+/// inside the pod with a command this app wrote — `domain::pages::kube_probe` has
 /// them. The next command is tried only when the image lacks the one before.
 pub fn kube_probe(kube: Option<PinnedCluster>, args: &KubeProbeArgs) -> Result<ToolResult, ToolError> {
     let cluster = cluster(kube)?;

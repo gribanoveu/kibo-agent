@@ -7,7 +7,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-use crate::domain::meeting::{MeetingError, Recognized, SidecarLine, Sound, Stage, SIDECAR_FLAG};
+use crate::domain::pages::meeting::{MeetingError, Recognized, SidecarLine, Sound, Stage, SIDECAR_FLAG};
 
 /// The process while one runs, for [`Running::stop`] to kill, and whether the
 /// job was stopped — a stop before the process starts keeps it from starting.
@@ -100,7 +100,7 @@ pub fn recognize(
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use crate::domain::meeting::Utterance;
+    use crate::domain::pages::meeting::Utterance;
     use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
     use std::sync::Arc;
@@ -144,7 +144,7 @@ echo '{"type":"result","utterances":[{"speaker":0,"start":0.0,"end":1.0,"text":"
 
     #[test]
     fn a_recorded_call_is_said_to_be_one_and_an_import_is_not() {
-        use crate::domain::meeting::{CALL_FLAG, DENOISED_CALL_FLAG};
+        use crate::domain::pages::meeting::{CALL_FLAG, DENOISED_CALL_FLAG};
         let exe = sidecar("sidecar-sound", &format!(r#"seconds=1.0; [ "$5" = {CALL_FLAG} ] && seconds=2.0; [ "$5" = {DENOISED_CALL_FLAG} ] && seconds=3.0
 echo "{{\"type\":\"result\",\"utterances\":[],\"seconds\":$seconds}}""#));
         let seconds = |sound| run_as(&Running::default(), &exe, sound).0.map(|r| r.seconds);

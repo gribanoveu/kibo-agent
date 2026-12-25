@@ -89,7 +89,7 @@ fn started() -> Sender<Job> {
 /// `Ok(None)`: the name is not Postman's, and comes back as written.
 fn made(sandbox: &Sandbox, name: &str) -> Result<Option<String>, ()> {
     let code = format!("pm.environment.set('made', pm.variables.replaceIn('{{{{${name}}}}}'));");
-    let ran = sandbox.run("prerequest", &code, "dynamic", json!({}), &mut |_| Err(crate::domain::http_client::HttpError::Script("no requests".into()))).map_err(|_| ())?;
+    let ran = sandbox.run("prerequest", &code, "dynamic", json!({}), &mut |_| Err(crate::domain::pages::http_client::HttpError::Script("no requests".into()))).map_err(|_| ())?;
     let values = ran.result["environment"]["values"].as_array().cloned().unwrap_or_default();
     let value = values.iter().find(|v| v["key"] == "made").and_then(|v| v["value"].as_str()).map(String::from);
     Ok(value.filter(|v| *v != format!("{{{{${name}}}}}")))

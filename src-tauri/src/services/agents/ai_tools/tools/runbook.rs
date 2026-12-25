@@ -1,10 +1,10 @@
 //! `kubeRunbook`: the text of one runbook the turn's prompt listed — a note of
-//! the Kubernetes role's shelf (`domain::runbooks`). It reads no cluster.
+//! the Kubernetes role's shelf (`domain::pages::runbooks`). It reads no cluster.
 //! `styleGuide` is the same in `guide.rs`.
 
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::runbooks::Runbook;
-use crate::domain::tools::{KubeRunbookArgs, ToolDeps, ToolError, ToolResult};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::pages::runbooks::Runbook;
+use crate::domain::chat::tools::{KubeRunbookArgs, ToolDeps, ToolError, ToolResult};
 
 /// One note by name: its text, and whose it is for the row in the transcript.
 /// A wrong name is told the ones there are.
@@ -47,7 +47,7 @@ pub(super) fn definition() -> LlmToolDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::runbooks::{merged, parse, Shelf};
+    use crate::domain::pages::runbooks::{merged, parse, Shelf};
 
     #[test]
     fn a_runbook_is_read_by_name_and_a_wrong_name_is_told_the_right_ones() {

@@ -2,7 +2,7 @@
 //! conversation, and which of it is switched on.
 
 use crate::services::agents::skills::{self, SkillsView};
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 
 /// The folder's skills and the user's; only the user's while `workspace` is
 /// `None` (Chat mode). The path is canonicalized and accepted only as an open
@@ -45,7 +45,7 @@ pub fn skills_set_enabled(name: String, enabled: bool) -> Result<(), UiError> {
 pub fn rules_list(
     workspace: Option<String>,
     state: tauri::State<'_, std::sync::Arc<crate::commands::agents::agent_state::AgentState>>,
-) -> Result<Vec<crate::domain::project_rules::RuleListItem>, UiError> {
+) -> Result<Vec<crate::domain::agents::project_rules::RuleListItem>, UiError> {
     let workspace = state.ui_workspace(&workspace)?;
     Ok(workspace.map(|root| crate::services::agents::project_rules::list(&root)).unwrap_or_default())
 }

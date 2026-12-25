@@ -9,7 +9,7 @@ use std::path::Path;
 
 use git2::{Repository, Sort};
 
-use crate::domain::code_search::CommitNote;
+use crate::domain::workspace::code_search::CommitNote;
 
 /// The commit HEAD points at, to tell whether history changed since it was
 /// last read. `None` outside a repository or before the first commit.

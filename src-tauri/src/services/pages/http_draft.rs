@@ -7,10 +7,10 @@
 use serde_json::Value;
 
 use crate::services::pages::http_client::{one_request, with_collections};
-use crate::domain::http_client::{credential_literals, DraftPlan, HttpError, Outcome, Outgoing, Prepared, Scope, Variable, SECRET_MASK};
-use crate::domain::http_draft::{draft_writes, fingerprint, hidden_named, masked_places, masked_strings, request_changes, AgentDraft, DraftReport, DraftSend, ScriptDraft, NOT_SENT};
-use crate::domain::http_scripts::{request_after, request_for_script, request_sent, response_for, ScriptVars};
-use crate::domain::postman::Collection;
+use crate::domain::pages::http_client::{credential_literals, DraftPlan, HttpError, Outcome, Outgoing, Prepared, Scope, Variable, SECRET_MASK};
+use crate::domain::pages::http_draft::{draft_writes, fingerprint, hidden_named, masked_places, masked_strings, request_changes, AgentDraft, DraftReport, DraftSend, ScriptDraft, NOT_SENT};
+use crate::domain::pages::http_scripts::{request_after, request_for_script, request_sent, response_for, ScriptVars};
+use crate::domain::pages::postman::Collection;
 use crate::infra::postman_sandbox::{Sandbox, LIMITS};
 use crate::infra::{http_collections, http_env_store};
 

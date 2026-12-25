@@ -4,9 +4,9 @@
 //! one makes the worktree and moves the chat's record into it, the other asks
 //! the wake executor for the turn that goes on in the new place.
 
-use crate::domain::git_branches::WorktreeError;
-use crate::domain::ui_error::UiError;
-use crate::domain::wake::Moved;
+use crate::domain::workspace::git_branches::WorktreeError;
+use crate::domain::ui::ui_error::UiError;
+use crate::domain::agents::wake::Moved;
 use crate::infra::{app_dir, chat_store, git_branches, git_head, paths};
 use crate::services::agents::wake::Wake;
 

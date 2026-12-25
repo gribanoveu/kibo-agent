@@ -5,9 +5,9 @@ use std::path::PathBuf;
 
 use tauri::ipc::{InvokeBody, Request};
 
-use crate::domain::image::ImagePart;
+use crate::domain::chat::image::ImagePart;
 use crate::services::chat::image_sanitize;
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 
 /// The picture's bytes arrive as the raw request body — a `Uint8Array`, not a
 /// JSON array of ten million numbers. Off the IPC loop: decoding and encoding

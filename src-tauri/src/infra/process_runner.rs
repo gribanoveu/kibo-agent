@@ -29,8 +29,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::domain::background::{BackgroundProcesses, Feed, MAX_RUNNING, ProcessInfo};
-use crate::domain::command_exec::{
+use crate::domain::pages::background::{BackgroundProcesses, Feed, MAX_RUNNING, ProcessInfo};
+use crate::domain::chat::command_exec::{
     CommandError, CommandEvent, CommandOutput, CommandRequest, CommandSink, OutputStream,
     MAX_OUTPUT_CHARS, Shell, ShellFound, collapse_redraws, truncate_output,
 };
@@ -45,7 +45,7 @@ const POLL: Duration = Duration::from_millis(25);
 ///
 /// `cwd` is absolute and must already have been checked against whatever
 /// boundary the caller keeps — this layer does not resolve paths. See
-/// `domain::command_exec`'s module doc for why that boundary is thinner here
+/// `domain::chat::command_exec`'s module doc for why that boundary is thinner here
 /// than for every other tool.
 pub fn run(
     shell: &Shell,
@@ -347,7 +347,7 @@ fn collect(
     (target, reader)
 }
 
-/// Asks the shell what it really is — see `domain::command_exec::describe_shell`.
+/// Asks the shell what it really is — see `domain::chat::command_exec::describe_shell`.
 /// `None` when it would not say: it failed to start, or it has no `-c` to ask
 /// with (`cmd.exe`).
 #[cfg(unix)]
@@ -493,7 +493,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_moved_command_feeds_its_streams_to_their_close() {
-        use crate::domain::background::ProcessState;
+        use crate::domain::pages::background::ProcessState;
         let fed = Arc::new(Mutex::new(Vec::<Option<String>>::new()));
         let adopted = Arc::new(Mutex::new(None::<(Child, String)>));
         let (sink, keep) = (Arc::clone(&fed), Arc::clone(&adopted));

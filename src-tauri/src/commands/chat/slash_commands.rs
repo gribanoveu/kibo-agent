@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use crate::domain::slash_commands::CommandFile;
+use crate::domain::chat::slash_commands::CommandFile;
 use crate::infra::slash_commands_store;
 use crate::services::workspace::folder_trust;
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 
 /// The folder's command files and the user's; only the user's while
 /// `workspace` is `None` (Chat mode), or while the folder is not trusted. The

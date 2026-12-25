@@ -3,10 +3,10 @@
 //! `deps.web.fetch`; this is the checking, and the one rule that matters: the
 //! address must already be in the conversation.
 
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::tools::{ToolDeps, ToolError, ToolResult, WebFetchArgs};
-use crate::domain::llm::LlmMessage;
-use crate::domain::web_search::{was_given, PageQuery, Web};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::tools::{ToolDeps, ToolError, ToolResult, WebFetchArgs};
+use crate::domain::llm::llm::LlmMessage;
+use crate::domain::pages::web_search::{was_given, PageQuery, Web};
 
 /// About 3 000 tokens: a guide's section, a release's notes, an issue's thread.
 pub const MAX_PAGE_CHARS: usize = 12_000;
@@ -65,8 +65,8 @@ Say which address each fact you use comes from."
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::llm::LlmMessage;
-    use crate::domain::web_search::{Web, WebPage, WebSearchError, WebSearchFn};
+    use crate::domain::llm::llm::LlmMessage;
+    use crate::domain::pages::web_search::{Web, WebPage, WebSearchError, WebSearchFn};
     use std::sync::{Arc, Mutex};
 
     type Asked = Arc<Mutex<Vec<(String, Option<String>, usize)>>>;

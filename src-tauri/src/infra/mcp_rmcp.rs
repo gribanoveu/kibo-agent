@@ -1,4 +1,4 @@
-//! `domain::mcp::McpClient` over `rmcp`, the protocol's official Rust SDK.
+//! `domain::agents::mcp::McpClient` over `rmcp`, the protocol's official Rust SDK.
 //!
 //! The protocol is the SDK's: both eras of it (a server of 2026-07-28 is asked
 //! `server/discover` and spoken to without a session; an older one gets the
@@ -41,7 +41,7 @@ use rmcp::ClientHandler;
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::domain::mcp::{
+use crate::domain::agents::mcp::{
     prompt, question, render_content, render_prompt, McpAnswer, McpCallResult, McpClient, McpError, McpPrompt,
     McpQuestion, McpTool, McpToolHints,
 };

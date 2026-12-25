@@ -1,8 +1,8 @@
 //! The Usage heatmap's counters, read for Settings.
 
-use crate::domain::metrics::{DailyMetric, Metric};
+use crate::domain::ui::metrics::{DailyMetric, Metric};
 use crate::infra::daily_metrics;
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 
 use crate::commands::blocking;
 

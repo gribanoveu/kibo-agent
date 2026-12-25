@@ -202,7 +202,7 @@ fn a_note_shown_as_a_command_tells_the_model_its_prompt() {
 /// sent it with the clarification, and the bubble is told to draw it.
 #[test]
 fn a_note_with_a_picture_sends_it_to_the_model() {
-    use crate::domain::image::{ImageMediaType, ImagePart};
+    use crate::domain::chat::image::{ImageMediaType, ImagePart};
 
     let picture = ImagePart {
         media_type: ImageMediaType::Jpeg,
@@ -241,7 +241,7 @@ fn a_note_with_a_picture_sends_it_to_the_model() {
 /// picture says what to do with it.
 #[test]
 fn a_note_that_is_only_a_picture_says_what_it_is() {
-    use crate::domain::image::{ImageMediaType, ImagePart};
+    use crate::domain::chat::image::{ImageMediaType, ImagePart};
 
     let picture = |n: u32| ImagePart {
         media_type: ImageMediaType::Png,
@@ -277,7 +277,7 @@ fn a_note_with_nothing_in_it_is_not_sent() {
 /// when `apply_steering` is handed the note directly.
 #[test]
 fn a_note_with_a_picture_reaches_the_model_with_it() {
-    use crate::domain::image::{ImageMediaType, ImagePart};
+    use crate::domain::chat::image::{ImageMediaType, ImagePart};
 
     let picture = ImagePart {
         media_type: ImageMediaType::Png,

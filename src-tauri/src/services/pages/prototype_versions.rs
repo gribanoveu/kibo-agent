@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Mutex;
 
-use crate::domain::prototype::{PrototypeError, Restored};
+use crate::domain::pages::prototype::{PrototypeError, Restored};
 use crate::infra::prototype_store;
 
 /// The chats whose folder a turn, a restore or a rewind is working in now.
@@ -58,7 +58,7 @@ pub fn restore(files: &Path, n: u32) -> Result<Restored, PrototypeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::tools::{EditFileArgs, FileEdit, ReadFileArgs, ReadFiles, ToolError, ToolScope};
+    use crate::domain::chat::tools::{EditFileArgs, FileEdit, ReadFileArgs, ReadFiles, ToolError, ToolScope};
     use crate::services::agents::ai_tools::tools::{edit_file, read_file};
     use std::fs;
     use std::path::PathBuf;
@@ -155,7 +155,7 @@ mod tests {
     #[test]
     fn a_rewind_puts_the_folder_back_and_leaves_the_versions() {
         crate::testing::with_app_dir("rewind-prototype", || {
-            use crate::domain::rewind::{FileChange, FileState};
+            use crate::domain::chat::rewind::{FileChange, FileState};
             use crate::infra::file_history;
             let (files, versions) = chat("rewind-prototype-chat");
             fs::write(files.join("index.html"), "before the message").unwrap();

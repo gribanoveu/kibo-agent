@@ -12,28 +12,28 @@ use std::time::Duration;
 
 use thiserror::Error;
 
-use crate::domain::agents::Agents;
-use crate::domain::background::BackgroundProcesses;
-use crate::domain::board::TaskBoard;
-use crate::domain::code_host::AgentPullRequests;
-use crate::domain::http_client::HttpStands;
-use crate::domain::mongo::MongoServers;
-use crate::domain::kafka::{KafkaServers, KafkaWaiters};
-use crate::domain::chat_frozen::FrozenFolder;
-use crate::domain::chat_role::ChatRole;
-use crate::domain::conversation_mode::{self, ConversationMode};
-use crate::domain::embeddings::EmbeddingProvider;
-use crate::domain::features::Feature;
-use crate::domain::hooks::{Hooks, HooksConfigError};
-use crate::domain::kube::{KubeApi, KubePin, KubeSetup};
-use crate::domain::llm::LlmError;
-use crate::domain::mcp::McpTools;
-use crate::domain::settings::{SettingsError, WebSearchPlace};
-use crate::domain::terminal::UserTerminals;
-use crate::domain::tool_call_log::ToolCallLogEntry;
-use crate::domain::tools::{ApprovalPolicy, CodeSearchFn, ToolError, ToolScope};
-use crate::domain::turn::{ChatEventSink, ChatStreamOutcome, SteeringNote};
-use crate::domain::web_search::WebSetupError;
+use crate::domain::agents::agents::Agents;
+use crate::domain::pages::background::BackgroundProcesses;
+use crate::domain::pages::board::TaskBoard;
+use crate::domain::workspace::code_host::AgentPullRequests;
+use crate::domain::pages::http_client::HttpStands;
+use crate::domain::pages::mongo::MongoServers;
+use crate::domain::pages::kafka::{KafkaServers, KafkaWaiters};
+use crate::domain::chat::chat_frozen::FrozenFolder;
+use crate::domain::chat::chat_role::ChatRole;
+use crate::domain::chat::conversation_mode::{self, ConversationMode};
+use crate::domain::workspace::embeddings::EmbeddingProvider;
+use crate::domain::ui::features::Feature;
+use crate::domain::agents::hooks::{Hooks, HooksConfigError};
+use crate::domain::pages::kube::{KubeApi, KubePin, KubeSetup};
+use crate::domain::llm::llm::LlmError;
+use crate::domain::agents::mcp::McpTools;
+use crate::domain::ui::settings::{SettingsError, WebSearchPlace};
+use crate::domain::pages::terminal::UserTerminals;
+use crate::domain::chat::tool_call_log::ToolCallLogEntry;
+use crate::domain::chat::tools::{ApprovalPolicy, CodeSearchFn, ToolError, ToolScope};
+use crate::domain::chat::turn::{ChatEventSink, ChatStreamOutcome, SteeringNote};
+use crate::domain::pages::web_search::WebSetupError;
 use crate::infra::kube_changes::ChangeStore;
 use crate::infra::kube_client::{ClusterApi, Clusters};
 use crate::infra::prototype_store;
@@ -70,10 +70,10 @@ pub enum TurnSetupError {
     Turn(#[from] TurnError),
     /// A Prototype chat's folder could not be made.
     #[error(transparent)]
-    ChatFolder(#[from] crate::domain::prototype::PrototypeError),
+    ChatFolder(#[from] crate::domain::pages::prototype::PrototypeError),
 }
 
-impl crate::domain::ui_text::UiText for TurnSetupError {
+impl crate::domain::ui::ui_text::UiText for TurnSetupError {
     fn code(&self) -> &'static str {
         match self {
             Self::Session(e) => e.code(),
@@ -91,12 +91,12 @@ impl crate::domain::ui_text::UiText for TurnSetupError {
     fn params(&self) -> Vec<(&'static str, String)> {
         match self {
             Self::Session(e) => e.params(),
-            Self::Folder(e) => crate::domain::ui_text::reason(e),
+            Self::Folder(e) => crate::domain::ui::ui_text::reason(e),
             Self::Hooks { error, path } => vec![("reason", error.to_string()), ("path", path.clone())],
-            Self::Web(e) => crate::domain::ui_text::reason(e),
+            Self::Web(e) => crate::domain::ui::ui_text::reason(e),
             Self::Settings(e) => e.params(),
             Self::Turn(e) => e.params(),
-            Self::ChatFolder(e) => crate::domain::ui_text::reason(e),
+            Self::ChatFolder(e) => crate::domain::ui::ui_text::reason(e),
         }
     }
 }
@@ -108,10 +108,10 @@ impl TurnSetupError {
             Self::Session(LlmError::Message("no model".into())),
             Self::Folder(ToolError::PathEscape("../x".into())),
             Self::Hooks { error: HooksConfigError::Read("locked".into()), path: "/hooks.json".into() },
-            Self::Web(WebSetupError::Keys(crate::domain::settings::CredentialsError::Save("disk full".into()))),
-            Self::Settings(crate::domain::settings::SettingsError::Write("disk full".into())),
+            Self::Web(WebSetupError::Keys(crate::domain::ui::settings::CredentialsError::Save("disk full".into()))),
+            Self::Settings(crate::domain::ui::settings::SettingsError::Write("disk full".into())),
             Self::Turn(TurnError::BadResume("no checkpoint".into())),
-            Self::ChatFolder(crate::domain::prototype::PrototypeError::NotAChatId("../x".into())),
+            Self::ChatFolder(crate::domain::pages::prototype::PrototypeError::NotAChatId("../x".into())),
         ]
     }
 }
@@ -137,10 +137,10 @@ pub struct FolderHandles {
     pub pull_requests: Option<Arc<dyn AgentPullRequests>>,
     /// The chat's request markers: its previous fingerprint in memory and
     /// the row on disk. `None` under a mock runtime, as the rest.
-    pub markers: Option<Arc<dyn crate::domain::request_marker::RequestMarkers>>,
+    pub markers: Option<Arc<dyn crate::domain::llm::request_marker::RequestMarkers>>,
     /// The turn's journal: history after each completed round, so a crash
     /// does not take the turn's work. `None` under a mock runtime.
-    pub journal: Option<Arc<dyn crate::domain::turn_journal::TurnJournal>>,
+    pub journal: Option<Arc<dyn crate::domain::chat::turn_journal::TurnJournal>>,
     /// Where `explore` with `background` leaves its helper running.
     pub background: Option<Arc<crate::services::chat::llm_chat::background_helpers::BackgroundHelpers>>,
 }
@@ -184,7 +184,7 @@ pub fn run_in_folder(
     let scope = ToolScope::new(workspace)?;
     let sleep = |d: Duration| std::thread::sleep(d);
     let shell = crate::infra::shells::for_commands();
-    let shell_described = crate::domain::command_exec::describe_shell(
+    let shell_described = crate::domain::chat::command_exec::describe_shell(
         &shell.program,
         crate::infra::process_runner::probe_shell(&shell).as_ref(),
     );
@@ -227,7 +227,7 @@ pub fn run_in_folder(
     let http = app.http.filter(|_| features.is_on(Feature::HttpClient));
     let pull_requests = app.pull_requests.filter(|_| features.is_on(Feature::PullRequests));
     let deepseek = app.embeddings.as_ref().and_then(|model| web_search::deepseek_for(&features, model));
-    let parallel = crate::domain::prompt::parallel_block(&(folder.parallel)(), folder.mode);
+    let parallel = crate::domain::agents::prompt::parallel_block(&(folder.parallel)(), folder.mode);
     let frozen = frozen_for(
         folder.chat_id,
         Frozen {
@@ -301,7 +301,7 @@ pub fn run_in_folder(
     // function, and the run that ends it is the one counted.
     if let Some(prompt) = prompt {
         if !matches!(outcome, Ok(ChatStreamOutcome::PendingApproval(_))) {
-            crate::infra::daily_metrics::record(&[(crate::domain::metrics::Metric::AgentPromptTurns, prompt.as_str(), 1)]);
+            crate::infra::daily_metrics::record(&[(crate::domain::ui::metrics::Metric::AgentPromptTurns, prompt.as_str(), 1)]);
         }
     }
     Ok(outcome?)
@@ -324,9 +324,9 @@ pub fn next_folder_frame(
     workspace: Option<&Path>,
     mode: ConversationMode,
     servers: Option<&McpServers>,
-    history: &[crate::domain::llm::LlmMessage],
+    history: &[crate::domain::llm::llm::LlmMessage],
     context_limit: Option<u32>,
-) -> (crate::domain::compaction::RequestFrame, Vec<crate::domain::llm::LlmMessage>, Vec<crate::domain::llm::LlmToolDefinition>) {
+) -> (crate::domain::chat::compaction::RequestFrame, Vec<crate::domain::llm::llm::LlmMessage>, Vec<crate::domain::llm::llm::LlmToolDefinition>) {
     let frozen = chat_id.and_then(frozen_known);
     // The catalog as the folder has it now: `skill` loads from it, so it is
     // offered only while it has something to load. The prompt lists the
@@ -355,16 +355,16 @@ pub fn next_folder_frame(
         None => chat_id.and_then(|id| crate::infra::chat_store::load(id).ok()).and_then(|record| record.worktree_base),
     };
     let shell = crate::infra::shells::for_commands();
-    let shell_described = crate::domain::command_exec::describe_shell(&shell.program, crate::infra::process_runner::probe_shell(&shell).as_ref());
+    let shell_described = crate::domain::chat::command_exec::describe_shell(&shell.program, crate::infra::process_runner::probe_shell(&shell).as_ref());
     let today = crate::services::chat::llm_chat::today();
     let features = features::enabled();
     let settings = crate::infra::settings_store::load().ok();
     // The section the chat's prompt names, with the live pool's counts — the
     // turn reads it the same way (`llm_chat::offer::notes`).
     let named = frozen.as_ref().and_then(|frozen| frozen.mcp.as_deref()).unwrap_or_else(|| mcp.notes());
-    let section = crate::domain::mcp::with_live_counts(named, mcp.notes());
+    let section = crate::domain::agents::mcp::with_live_counts(named, mcp.notes());
     crate::services::chat::context_compaction::request_parts(
-        &crate::domain::prompt::TurnContext {
+        &crate::domain::agents::prompt::TurnContext {
             mode,
             workspace: folder.map_or_else(|| workspace.unwrap_or(Path::new("")), |folder| Path::new(&folder.workspace)),
             shell: &shell_described,
@@ -500,7 +500,7 @@ pub fn run_in_chat(
     };
     // A role with a folder writes in it without a card (`ChatRole::approval`).
     let approval = chat.role.approval(&chat.approval);
-    let session = llm_session::resolve_in(None, Some(&chat.chat_id), Some(crate::domain::chat_record::NO_FOLDER))?;
+    let session = llm_session::resolve_in(None, Some(&chat.chat_id), Some(crate::domain::chat::chat_record::NO_FOLDER))?;
     // Asked every turn: a cluster that stopped answering, or a login that
     // expired, is what the model most needs to know. The client is kept,
     // so it is two quick requests, not a new login.
@@ -520,8 +520,8 @@ pub fn run_in_chat(
         record(&entry);
     };
     // Read each turn: a runbook the user just wrote is there for this answer.
-    let runbooks = match crate::domain::runbooks::shelf_for_role(chat.role) {
-        Some(shelf) => crate::domain::runbooks::merged(shelf, crate::infra::runbooks_store::own(shelf)),
+    let runbooks = match crate::domain::pages::runbooks::shelf_for_role(chat.role) {
+        Some(shelf) => crate::domain::pages::runbooks::merged(shelf, crate::infra::runbooks_store::own(shelf)),
         None => Vec::new(),
     };
     let web = web_search::web_for(WebSearchPlace::Chat, &chat.embeddings)?;
@@ -560,7 +560,7 @@ pub fn run_in_chat(
 /// The servers `mode` has any business with: their tools are its to offer. A
 /// turn starts them, the context meter counts them, and neither in another mode.
 pub(crate) fn servers_for<'a>(servers: Option<&'a McpServers>, mode: ConversationMode) -> Option<&'a McpServers> {
-    servers.filter(|_| conversation_mode::offers(mode, crate::domain::tools::ToolName::Mcp))
+    servers.filter(|_| conversation_mode::offers(mode, crate::domain::chat::tools::ToolName::Mcp))
 }
 
 /// Only a turn whose mode offers their tools starts servers: a server's start
@@ -589,7 +589,7 @@ fn with_git_aliases(mut policy: ApprovalPolicy, workspace: &Path) -> ApprovalPol
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::tools::ToolName;
+    use crate::domain::chat::tools::ToolName;
     use crate::testing::temp_dir;
 
     /// A chat's turn is given the board, MongoDB, Kafka and the HTTP stands
@@ -598,7 +598,7 @@ mod tests {
     fn a_chat_turn_gets_the_board_and_the_databases_only_while_they_are_on() {
         crate::testing::with_app_dir("turn-setup-chat", || {
             let mut settings = crate::infra::settings_store::load().unwrap();
-            settings.llm.providers = vec![crate::domain::settings::ProviderConfig {
+            settings.llm.providers = vec![crate::domain::ui::settings::ProviderConfig {
                 id: "local".into(),
                 base_url: "https://local.example/v1".into(),
                 model: Some("qwen".into()),
@@ -609,8 +609,8 @@ mod tests {
 
             struct NoModel;
             impl EmbeddingProvider for NoModel {
-                fn embed(&self, _: &[&str]) -> Result<Vec<crate::domain::embeddings::Embedding>, crate::domain::embeddings::EmbeddingError> {
-                    Err(crate::domain::embeddings::EmbeddingError::Invalid("no model in this test".into()))
+                fn embed(&self, _: &[&str]) -> Result<Vec<crate::domain::workspace::embeddings::Embedding>, crate::domain::workspace::embeddings::EmbeddingError> {
+                    Err(crate::domain::workspace::embeddings::EmbeddingError::Invalid("no model in this test".into()))
                 }
                 fn dimensions(&self) -> usize {
                     2
@@ -645,7 +645,7 @@ mod tests {
                 let mut seen = None;
                 run_in_chat(chat, |turn| {
                     seen = Some((turn.board.is_some(), turn.mongo.is_some(), turn.kafka.is_some(), turn.http.is_some()));
-                    Ok(ChatStreamOutcome::Done(crate::domain::turn::ChatDone {
+                    Ok(ChatStreamOutcome::Done(crate::domain::chat::turn::ChatDone {
                         result: Default::default(),
                         todos: Vec::new(),
                         history: Vec::new(),
@@ -667,7 +667,7 @@ mod tests {
     fn a_prototype_chat_turn_gets_its_folder_and_writes_without_a_card() {
         crate::testing::with_app_dir("turn-setup-prototype", || {
             let mut settings = crate::infra::settings_store::load().unwrap();
-            settings.llm.providers = vec![crate::domain::settings::ProviderConfig {
+            settings.llm.providers = vec![crate::domain::ui::settings::ProviderConfig {
                 id: "local".into(),
                 base_url: "https://local.example/v1".into(),
                 model: Some("qwen".into()),
@@ -678,8 +678,8 @@ mod tests {
 
             struct NoModel;
             impl EmbeddingProvider for NoModel {
-                fn embed(&self, _: &[&str]) -> Result<Vec<crate::domain::embeddings::Embedding>, crate::domain::embeddings::EmbeddingError> {
-                    Err(crate::domain::embeddings::EmbeddingError::Invalid("no model in this test".into()))
+                fn embed(&self, _: &[&str]) -> Result<Vec<crate::domain::workspace::embeddings::Embedding>, crate::domain::workspace::embeddings::EmbeddingError> {
+                    Err(crate::domain::workspace::embeddings::EmbeddingError::Invalid("no model in this test".into()))
                 }
                 fn dimensions(&self) -> usize {
                     2
@@ -711,7 +711,7 @@ mod tests {
                     // The folder is held while the turn runs: a restore now would be refused.
                     let held = prototype_versions::claim(id).is_err();
                     seen = Some((turn.scope.map(|scope| scope.root().to_path_buf()), asks, held));
-                    Ok(ChatStreamOutcome::Done(crate::domain::turn::ChatDone {
+                    Ok(ChatStreamOutcome::Done(crate::domain::chat::turn::ChatDone {
                         result: Default::default(),
                         todos: Vec::new(),
                         history: Vec::new(),
@@ -740,8 +740,8 @@ mod tests {
             crate::testing::spending_provider("ok", 10, 2);
             struct NoModel;
             impl EmbeddingProvider for NoModel {
-                fn embed(&self, _: &[&str]) -> Result<Vec<crate::domain::embeddings::Embedding>, crate::domain::embeddings::EmbeddingError> {
-                    Err(crate::domain::embeddings::EmbeddingError::Invalid("no model in this test".into()))
+                fn embed(&self, _: &[&str]) -> Result<Vec<crate::domain::workspace::embeddings::Embedding>, crate::domain::workspace::embeddings::EmbeddingError> {
+                    Err(crate::domain::workspace::embeddings::EmbeddingError::Invalid("no model in this test".into()))
                 }
                 fn dimensions(&self) -> usize {
                     2
@@ -749,10 +749,10 @@ mod tests {
             }
             let events: ChatEventSink = Arc::new(|_| {});
             let no = || false;
-            let guides = crate::infra::runbooks_store::dir(crate::domain::runbooks::Shelf::Prototype).unwrap();
+            let guides = crate::infra::runbooks_store::dir(crate::domain::pages::runbooks::Shelf::Prototype).unwrap();
             std::fs::create_dir_all(&guides).unwrap();
             std::fs::write(guides.join("landing.md"), "# Landing\n\nWhen: our landing page\nDo this.").unwrap();
-            let kube = crate::infra::runbooks_store::dir(crate::domain::runbooks::Shelf::Kubernetes).unwrap();
+            let kube = crate::infra::runbooks_store::dir(crate::domain::pages::runbooks::Shelf::Kubernetes).unwrap();
             std::fs::create_dir_all(&kube).unwrap();
             std::fs::write(kube.join("quota.md"), "Sign: pods are not created\nAsk the platform team.").unwrap();
             let notes = |role: ChatRole| {
@@ -775,7 +775,7 @@ mod tests {
                 let mut seen = None;
                 run_in_chat(chat, |turn| {
                     seen = Some(turn.runbooks.iter().map(|note| note.name.clone()).collect::<Vec<_>>());
-                    Ok(ChatStreamOutcome::Done(crate::domain::turn::ChatDone {
+                    Ok(ChatStreamOutcome::Done(crate::domain::chat::turn::ChatDone {
                         result: Default::default(),
                         todos: Vec::new(),
                         history: Vec::new(),
@@ -829,12 +829,12 @@ mod tests {
                     model: "m".into(),
                     tool: "readFile".into(),
                     args: serde_json::json!({}),
-                    status: crate::domain::tool_call_log::CallStatus::Ok,
+                    status: crate::domain::chat::tool_call_log::CallStatus::Ok,
                     error: None,
                     result: None,
                     duration_ms: 0,
                 });
-                Ok(ChatStreamOutcome::Done(crate::domain::turn::ChatDone {
+                Ok(ChatStreamOutcome::Done(crate::domain::chat::turn::ChatDone {
                     result: Default::default(),
                     todos: Vec::new(),
                     history: Vec::new(),
@@ -843,7 +843,7 @@ mod tests {
             })
             .unwrap();
 
-            let page = crate::infra::tool_call_log::query(&crate::domain::tool_call_log::ToolCallLogFilter::default()).unwrap();
+            let page = crate::infra::tool_call_log::query(&crate::domain::chat::tool_call_log::ToolCallLogFilter::default()).unwrap();
             assert_eq!(page.total, 1);
             assert_eq!(page.rows[0].entry.chat_id, "c9");
             assert_eq!(page.rows[0].entry.turn_id, "c9/turn-3");
@@ -859,11 +859,11 @@ mod tests {
         crate::testing::with_app_dir("turn-setup-spent", || {
             crate::testing::spending_provider("ok", 10, 2);
             let ask = |turn_session: &crate::services::chat::llm_session::LlmSession| {
-                let request = crate::domain::llm::ChatRequest { model: "qwen".into(), messages: vec![crate::domain::llm::LlmMessage::user("go")], tools: Vec::new() };
+                let request = crate::domain::llm::llm::ChatRequest { model: "qwen".into(), messages: vec![crate::domain::llm::llm::LlmMessage::user("go")], tools: Vec::new() };
                 turn_session.provider.chat(request).expect("the stub answers");
             };
             let done = || {
-                Ok(ChatStreamOutcome::Done(crate::domain::turn::ChatDone {
+                Ok(ChatStreamOutcome::Done(crate::domain::chat::turn::ChatDone {
                     result: Default::default(),
                     todos: Vec::new(),
                     history: Vec::new(),
@@ -896,8 +896,8 @@ mod tests {
 
             struct NoModel;
             impl EmbeddingProvider for NoModel {
-                fn embed(&self, _: &[&str]) -> Result<Vec<crate::domain::embeddings::Embedding>, crate::domain::embeddings::EmbeddingError> {
-                    Err(crate::domain::embeddings::EmbeddingError::Invalid("no model in this test".into()))
+                fn embed(&self, _: &[&str]) -> Result<Vec<crate::domain::workspace::embeddings::Embedding>, crate::domain::workspace::embeddings::EmbeddingError> {
+                    Err(crate::domain::workspace::embeddings::EmbeddingError::Invalid("no model in this test".into()))
                 }
                 fn dimensions(&self) -> usize {
                     2
@@ -931,12 +931,12 @@ mod tests {
 
             // Neither chat is saved yet: the folder comes from the setup,
             // the folder's own path and Chat mode's none.
-            let folders = crate::infra::daily_metrics::read(&[crate::domain::metrics::Metric::FolderTokens]).unwrap();
+            let folders = crate::infra::daily_metrics::read(&[crate::domain::ui::metrics::Metric::FolderTokens]).unwrap();
             let counted: Vec<_> = folders.iter().map(|r| (r.key.as_str(), r.value)).collect();
             assert_eq!(counted, [("", 24), (dir.display().to_string().as_str(), 12)]);
 
             // An Analyst turn's prompt is not the Agent's: no variant counted.
-            let turns = crate::infra::daily_metrics::read(&[crate::domain::metrics::Metric::AgentPromptTurns]).unwrap();
+            let turns = crate::infra::daily_metrics::read(&[crate::domain::ui::metrics::Metric::AgentPromptTurns]).unwrap();
             assert_eq!(turns, []);
         });
     }
@@ -949,7 +949,7 @@ mod tests {
         crate::testing::with_app_dir("turn-setup-prompt-turns", || {
             crate::testing::spending_provider("ok", 10, 2);
             let mut settings = crate::infra::settings_store::load().unwrap();
-            settings.llm.agent_prompt = crate::domain::settings::AgentPrompt::Variant2;
+            settings.llm.agent_prompt = crate::domain::ui::settings::AgentPrompt::Variant2;
             crate::infra::settings_store::save(&settings).unwrap();
             let events: ChatEventSink = Arc::new(|_| {});
             let (no, none, zero, keep) = (|| false, Vec::new, || 0, || {});
@@ -973,7 +973,7 @@ mod tests {
                 run_in_folder(folder, FolderHandles::default(), |_| end())
             };
             let done = || {
-                Ok(ChatStreamOutcome::Done(crate::domain::turn::ChatDone {
+                Ok(ChatStreamOutcome::Done(crate::domain::chat::turn::ChatDone {
                     result: Default::default(),
                     todos: Vec::new(),
                     history: Vec::new(),
@@ -981,7 +981,7 @@ mod tests {
                 }))
             };
             let turns = || {
-                let rows = crate::infra::daily_metrics::read(&[crate::domain::metrics::Metric::AgentPromptTurns]).unwrap();
+                let rows = crate::infra::daily_metrics::read(&[crate::domain::ui::metrics::Metric::AgentPromptTurns]).unwrap();
                 rows.iter().map(|r| (r.key.clone(), r.value)).collect::<Vec<_>>()
             };
 
@@ -989,7 +989,7 @@ mod tests {
             assert_eq!(turns(), [("variant-2".to_string(), 1)], "a finished run counts");
 
             let paused = run("t2", || {
-                Ok(ChatStreamOutcome::PendingApproval(crate::domain::turn::PendingApproval {
+                Ok(ChatStreamOutcome::PendingApproval(crate::domain::chat::turn::PendingApproval {
                     history: Vec::new(),
                     round: 1,
                     budget_used: 0,
@@ -1006,7 +1006,7 @@ mod tests {
             run("t2", done).unwrap();
             assert_eq!(turns(), [("variant-2".to_string(), 2)]);
 
-            let failed = run("t3", || Err(TurnError::Provider(crate::domain::llm::LlmError::Provider("boom".into()))));
+            let failed = run("t3", || Err(TurnError::Provider(crate::domain::llm::llm::LlmError::Provider("boom".into()))));
             assert!(failed.is_err());
             assert_eq!(turns(), [("variant-2".to_string(), 3)], "a failed run counts too — its rounds and calls already did");
         });
@@ -1019,7 +1019,7 @@ mod tests {
     fn a_turn_learns_the_head_its_chat_started_at() {
         crate::testing::with_app_dir("turn-setup-chat-head", || {
             let mut settings = crate::infra::settings_store::load().unwrap();
-            settings.llm.providers = vec![crate::domain::settings::ProviderConfig {
+            settings.llm.providers = vec![crate::domain::ui::settings::ProviderConfig {
                 id: "local".into(),
                 base_url: "https://local.example/v1".into(),
                 model: Some("qwen".into()),
@@ -1044,7 +1044,7 @@ mod tests {
                 crate::infra::chat_store::save(
                     chat,
                     workspace,
-                    &[crate::domain::llm::LlmMessage::user("hi")],
+                    &[crate::domain::llm::llm::LlmMessage::user("hi")],
                     &blocks,
                     &[],
                     None,
@@ -1075,7 +1075,7 @@ mod tests {
                 };
                 run_in_folder(folder, FolderHandles::default(), |turn| {
                     seen.push(turn.chat_head.map(str::to_string));
-                    Ok(ChatStreamOutcome::Done(crate::domain::turn::ChatDone {
+                    Ok(ChatStreamOutcome::Done(crate::domain::chat::turn::ChatDone {
                         result: Default::default(),
                         todos: Vec::new(),
                         history: Vec::new(),
@@ -1096,7 +1096,7 @@ mod tests {
     fn a_folder_turn_carries_what_the_folder_and_settings_say() {
         crate::testing::with_app_dir("turn-setup-folder", || {
             let mut settings = crate::infra::settings_store::load().unwrap();
-            settings.llm.providers = vec![crate::domain::settings::ProviderConfig {
+            settings.llm.providers = vec![crate::domain::ui::settings::ProviderConfig {
                 id: "local".into(),
                 base_url: "https://local.example/v1".into(),
                 model: Some("qwen".into()),
@@ -1137,14 +1137,14 @@ mod tests {
                 };
                 let board: Arc<dyn TaskBoard> = Arc::new(crate::infra::board_store::Board::new(None, Arc::new(|_| {})));
                 let mut seen = None;
-                let http: Arc<dyn crate::domain::http_client::HttpStands> = Arc::new(crate::services::pages::http_client::Stands { changed: Arc::new(|_| {}), chat: "c1".into() });
+                let http: Arc<dyn crate::domain::pages::http_client::HttpStands> = Arc::new(crate::services::pages::http_client::Stands { changed: Arc::new(|_| {}), chat: "c1".into() });
                 struct NoPullRequests;
                 impl AgentPullRequests for NoPullRequests {
-                    fn status(&self, _: &Path, _: Option<&str>) -> Result<crate::domain::code_host::PrStrip, crate::domain::code_host::CodeHostError> {
-                        Ok(crate::domain::code_host::PrStrip::NoRemote)
+                    fn status(&self, _: &Path, _: Option<&str>) -> Result<crate::domain::workspace::code_host::PrStrip, crate::domain::workspace::code_host::CodeHostError> {
+                        Ok(crate::domain::workspace::code_host::PrStrip::NoRemote)
                     }
-                    fn create(&self, _: &Path, _: &str, _: &str, _: Option<&str>, _: bool) -> Result<crate::domain::code_host::PullRequest, crate::domain::code_host::CodeHostError> {
-                        Err(crate::domain::code_host::CodeHostError::NoRemote)
+                    fn create(&self, _: &Path, _: &str, _: &str, _: Option<&str>, _: bool) -> Result<crate::domain::workspace::code_host::PullRequest, crate::domain::workspace::code_host::CodeHostError> {
+                        Err(crate::domain::workspace::code_host::CodeHostError::NoRemote)
                     }
                 }
                 let handles = FolderHandles {
@@ -1165,7 +1165,7 @@ mod tests {
                     assert_eq!(turn.frozen.and_then(|f| f.mcp.clone()), Some(turn.mcp.notes().to_vec()), "the servers the prompt names");
                     assert!(matches!(turn.place, Place::Folder { mode: ConversationMode::Analyst, web: None, .. }));
                     seen = Some((turn.board.is_some(), turn.mongo.is_some(), turn.http.is_some(), turn.pull_requests.is_some()));
-                    Ok(ChatStreamOutcome::Done(crate::domain::turn::ChatDone {
+                    Ok(ChatStreamOutcome::Done(crate::domain::chat::turn::ChatDone {
                         result: Default::default(),
                         todos: Vec::new(),
                         history: Vec::new(),
@@ -1193,7 +1193,7 @@ mod tests {
                 let counted = Arc::clone(&starts);
                 let servers = McpServers::new(Arc::new(move |_, _, _| {
                     counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    Err(crate::domain::mcp::McpError::NotStarted("test".into()))
+                    Err(crate::domain::agents::mcp::McpError::NotStarted("test".into()))
                 }), Arc::new(|_| {}));
                 mcp_for_turn(Some(&servers), mode, &root, &|| false);
                 starts.load(std::sync::atomic::Ordering::SeqCst)
@@ -1212,7 +1212,7 @@ mod tests {
     #[test]
     fn a_chat_keeps_the_files_its_first_turn_read() {
         crate::testing::with_app_dir("frozen-keeps", || {
-            use crate::domain::project_rules::RuleFile;
+            use crate::domain::agents::project_rules::RuleFile;
             let read = |text: &str| Frozen { rules: vec![RuleFile::new("AGENTS.md", text)], ..Frozen::default() };
             assert_eq!(frozen_for("frozen-chat", read("first")), read("first"));
             assert_eq!(frozen_for("frozen-chat", read("edited")), read("first"), "the chat's own is kept");
@@ -1244,7 +1244,7 @@ mod tests {
     #[test]
     fn a_chat_with_no_row_yet_is_stamped_once_it_is_saved() {
         crate::testing::with_app_dir("frozen-unsaved", || {
-            use crate::domain::project_rules::RuleFile;
+            use crate::domain::agents::project_rules::RuleFile;
             let read = |text: &str| Frozen { rules: vec![RuleFile::new("AGENTS.md", text)], ..Frozen::default() };
             assert_eq!(frozen_for("frozen-unsaved-chat", read("first")), read("first"));
             assert_eq!(crate::infra::chat_store::frozen("frozen-unsaved-chat").unwrap(), None, "no row to write to");
@@ -1268,10 +1268,10 @@ mod tests {
             let now = temp_dir("frozen-meter-now");
             std::fs::write(now.join("AGENTS.md"), "rules of the new folder").unwrap();
             save_chat("frozen-meter-chat", &now.display().to_string());
-            let parallel = crate::domain::prompt::parallel_block(&["a neighbour".to_string()], ConversationMode::Agent);
+            let parallel = crate::domain::agents::prompt::parallel_block(&["a neighbour".to_string()], ConversationMode::Agent);
             crate::infra::skills_store::test_support::write_skill("live-skill", "Of the folder now.", "");
-            let catalog = |name: &str| crate::domain::skills::Skill {
-                meta: crate::domain::skills::SkillMeta { name: name.to_string(), description: "Of the first folder.".to_string() },
+            let catalog = |name: &str| crate::domain::agents::skills::Skill {
+                meta: crate::domain::agents::skills::SkillMeta { name: name.to_string(), description: "Of the first folder.".to_string() },
                 dir: std::path::PathBuf::from("/skills").join(name),
             };
             crate::infra::chat_store::set_frozen(
@@ -1289,7 +1289,7 @@ mod tests {
             )
             .unwrap();
 
-            let says = |messages: &[crate::domain::llm::LlmMessage], text: &str| {
+            let says = |messages: &[crate::domain::llm::llm::LlmMessage], text: &str| {
                 messages.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains(text)))
             };
             let (_, measured, _) = next_folder_frame(Some("frozen-meter-chat"), Some(&now), ConversationMode::Agent, None, &[], None);
@@ -1355,12 +1355,12 @@ mod tests {
         crate::testing::with_app_dir("frozen-skill-tool", || {
             // The profile the app runs with: the one that combines the file
             // tools and offers `skill` only beside a catalog.
-            crate::domain::conversation_mode::BENCH_TOOLS.set(crate::domain::conversation_mode::ToolProfile::Focused);
-            let catalog = |name: &str| crate::domain::skills::Skill {
-                meta: crate::domain::skills::SkillMeta { name: name.to_string(), description: "Of the first folder.".to_string() },
+            crate::domain::chat::conversation_mode::BENCH_TOOLS.set(crate::domain::chat::conversation_mode::ToolProfile::Focused);
+            let catalog = |name: &str| crate::domain::agents::skills::Skill {
+                meta: crate::domain::agents::skills::SkillMeta { name: name.to_string(), description: "Of the first folder.".to_string() },
                 dir: std::path::PathBuf::from("/skills").join(name),
             };
-            let offers = |id: &str, workspace: &std::path::Path, frozen: Vec<crate::domain::skills::Skill>| {
+            let offers = |id: &str, workspace: &std::path::Path, frozen: Vec<crate::domain::agents::skills::Skill>| {
                 save_chat(id, &workspace.display().to_string());
                 crate::infra::chat_store::set_frozen(id, &Frozen { skills: frozen, ..Frozen::default() }).unwrap();
                 let (_, measured, tools) = next_folder_frame(Some(id), Some(workspace), ConversationMode::Agent, None, &[], None);
@@ -1378,7 +1378,7 @@ mod tests {
             let with = temp_dir("frozen-skill-tool-with");
             let (offered, _) = offers("frozen-skill-tool-appeared", &with, Vec::new());
             assert!(offered, "the folder's own skill is the turn's to load");
-            crate::domain::conversation_mode::BENCH_TOOLS.set(crate::domain::conversation_mode::ToolProfile::Default);
+            crate::domain::chat::conversation_mode::BENCH_TOOLS.set(crate::domain::chat::conversation_mode::ToolProfile::Default);
         });
     }
 
@@ -1440,7 +1440,7 @@ mod tests {
         crate::testing::with_app_dir("frozen-mcp-meter", || {
             let now = temp_dir("frozen-mcp-meter-now");
             save_chat("frozen-mcp-chat", &now.display().to_string());
-            let note = crate::domain::mcp::ServerNote {
+            let note = crate::domain::agents::mcp::ServerNote {
                 server: "tracker".to_string(),
                 instructions: Some("Find before you purge.".to_string()),
                 deferred: 0,
@@ -1452,15 +1452,15 @@ mod tests {
             )
             .unwrap();
 
-            let says = |messages: &[crate::domain::llm::LlmMessage], text: &str| {
+            let says = |messages: &[crate::domain::llm::llm::LlmMessage], text: &str| {
                 messages.iter().any(|m| m.content.as_deref().is_some_and(|c| c.contains(text)))
             };
             let (_, measured, _) = next_folder_frame(Some("frozen-mcp-chat"), Some(&now), ConversationMode::Agent, None, &[], None);
             assert!(says(&measured, "### tracker\n\nFind before you purge."), "the server the chat began with");
             // The very block the turn's own section is written with: the
             // meter and the request must not say two different things.
-            let named = crate::domain::mcp::with_live_counts(std::slice::from_ref(&note), &[]);
-            let expected = crate::domain::prompt::mcp_block(&crate::services::chat::llm_chat::rendered(&named, true)).expect("a section");
+            let named = crate::domain::agents::mcp::with_live_counts(std::slice::from_ref(&note), &[]);
+            let expected = crate::domain::agents::prompt::mcp_block(&crate::services::chat::llm_chat::rendered(&named, true)).expect("a section");
             assert!(measured.iter().any(|m| m.content.as_deref() == Some(expected.as_str())), "measured and sent say the same section");
 
             let (_, live, _) = next_folder_frame(None, Some(&now), ConversationMode::Agent, None, &[], None);
@@ -1473,7 +1473,7 @@ mod tests {
         crate::infra::chat_store::save(
             id,
             workspace,
-            &[crate::domain::llm::LlmMessage::user("hi")],
+            &[crate::domain::llm::llm::LlmMessage::user("hi")],
             &serde_json::json!([]),
             &[],
             None,

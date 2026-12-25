@@ -1,10 +1,10 @@
 //! `readTerminal` — the user's own terminal, the one in the Terminal tab,
 //! looked at.
 
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::command_exec::MAX_OUTPUT_CHARS;
-use crate::domain::terminal::{UserTerminals, SCREEN_HISTORY};
-use crate::domain::tools::{ReadTerminalArgs, ToolDeps, ToolError, ToolResult};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::command_exec::MAX_OUTPUT_CHARS;
+use crate::domain::pages::terminal::{UserTerminals, SCREEN_HISTORY};
+use crate::domain::chat::tools::{ReadTerminalArgs, ToolDeps, ToolError, ToolResult};
 
 /// About two screens: enough for a failing test's tail, not a whole log.
 const DEFAULT_LINES: usize = 60;
@@ -43,8 +43,8 @@ pub(super) fn read_definition() -> LlmToolDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::terminal::{TerminalError, TerminalInfo, TerminalScreen, TerminalState};
-    use crate::domain::tools::{ReadFiles, ToolCall, ToolScope};
+    use crate::domain::pages::terminal::{TerminalError, TerminalInfo, TerminalScreen, TerminalState};
+    use crate::domain::chat::tools::{ReadFiles, ToolCall, ToolScope};
     use crate::services::agents::ai_tools::tools::execute_tool;
     use crate::testing::temp_dir;
     use std::path::Path;
@@ -118,7 +118,7 @@ mod tests {
     fn a_line_typed_is_read_back() {
         let root = temp_dir("tool-term-real");
         let terminals = Arc::new(crate::infra::terminal::Terminals::with_shell("/bin/sh"));
-        let size = crate::domain::terminal::TerminalSize { cols: 80, rows: 24 };
+        let size = crate::domain::pages::terminal::TerminalSize { cols: 80, rows: 24 };
         let id = terminals.open(&root, size).unwrap().id;
         terminals.write(id, b"echo typed-$((6*7))\r".to_vec()).unwrap();
         let deps = ToolDeps { terminals: Some(terminals), ..ToolDeps::default() };

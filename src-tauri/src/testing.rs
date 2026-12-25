@@ -85,7 +85,7 @@ pub fn spending_reply(reply: &str, prompt: u32, completion: u32) -> String {
 /// a turn mid-flight is theirs to release.
 pub fn spending_provider_on(port: u16) {
     let mut settings = crate::infra::settings_store::load().expect("settings");
-    settings.llm.providers = vec![crate::domain::settings::ProviderConfig {
+    settings.llm.providers = vec![crate::domain::ui::settings::ProviderConfig {
         id: "local".into(),
         base_url: format!("http://127.0.0.1:{port}/v1"),
         model: Some("qwen".into()),
@@ -105,7 +105,7 @@ pub fn spending_provider(reply: &str, prompt: u32, completion: u32) {
 
 /// What `chat` has been counted as spending, every day together.
 pub fn chat_tokens(chat: &str) -> u64 {
-    use crate::domain::metrics::Metric;
+    use crate::domain::ui::metrics::Metric;
     crate::infra::daily_metrics::read(&[Metric::ChatTokens])
         .expect("metrics")
         .into_iter()
@@ -117,8 +117,8 @@ pub fn chat_tokens(chat: &str) -> u64 {
 /// A model that answers a chat turn from a script, one reply per request: for the
 /// checks of a live test's or a bench's check, which must pass the right turn and
 /// fail the wrong ones without a provider.
-pub fn scripted_session(replies: Vec<crate::domain::llm::ChatStreamResult>) -> crate::services::chat::llm_session::LlmSession {
-    use crate::domain::llm::{ChatRequest, ChatResponse, ChatStreamResult, LlmError, LlmModelInfo, LlmProvider, StreamEvent};
+pub fn scripted_session(replies: Vec<crate::domain::llm::llm::ChatStreamResult>) -> crate::services::chat::llm_session::LlmSession {
+    use crate::domain::llm::llm::{ChatRequest, ChatResponse, ChatStreamResult, LlmError, LlmModelInfo, LlmProvider, StreamEvent};
     use std::collections::VecDeque;
     use std::sync::Mutex;
 

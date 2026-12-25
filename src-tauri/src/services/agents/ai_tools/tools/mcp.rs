@@ -1,9 +1,9 @@
 //! A call to a connected MCP server's tool — through the same dispatcher,
 //! and so the same approval gate, budget and log, as every built-in tool.
 
-use crate::domain::command_exec::{truncate_output, MAX_OUTPUT_CHARS};
-use crate::domain::mcp::McpError;
-use crate::domain::tools::{McpCallArgs, ToolDeps, ToolError, ToolResult};
+use crate::domain::chat::command_exec::{truncate_output, MAX_OUTPUT_CHARS};
+use crate::domain::agents::mcp::McpError;
+use crate::domain::chat::tools::{McpCallArgs, ToolDeps, ToolError, ToolResult};
 use crate::infra::command_output_store;
 
 /// Past this, a result keeps its beginning and its end and loses the middle,
@@ -52,7 +52,7 @@ pub(super) fn fit(text: String, most: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::mcp::{ConnectedServer, McpCallResult, McpClient, McpTool, McpTools};
+    use crate::domain::agents::mcp::{ConnectedServer, McpCallResult, McpClient, McpTool, McpTools};
     use serde_json::{json, Value};
     use std::sync::{Arc, Mutex};
 
@@ -82,12 +82,12 @@ mod tests {
             name: &str,
             arguments: Value,
             cancelled: &dyn Fn() -> bool,
-            ask: &dyn Fn(&crate::domain::mcp::McpQuestion) -> crate::domain::mcp::McpAnswer,
+            ask: &dyn Fn(&crate::domain::agents::mcp::McpQuestion) -> crate::domain::agents::mcp::McpAnswer,
         ) -> Result<McpCallResult, McpError> {
             if name != "asks" {
                 return self.call_tool(name, arguments, cancelled);
             }
-            let answer = ask(&crate::domain::mcp::McpQuestion::Form { message: "Which?".into(), fields: vec![] });
+            let answer = ask(&crate::domain::agents::mcp::McpQuestion::Form { message: "Which?".into(), fields: vec![] });
             Ok(McpCallResult { text: answer.action().into(), is_error: false })
         }
     }
@@ -159,9 +159,9 @@ mod tests {
     #[test]
     fn a_servers_question_is_put_through_the_turn_with_the_servers_name() {
         let asked = Mutex::new(Vec::new());
-        let ask = |server: &str, _: &crate::domain::mcp::McpQuestion| {
+        let ask = |server: &str, _: &crate::domain::agents::mcp::McpQuestion| {
             asked.lock().unwrap().push(server.to_string());
-            crate::domain::mcp::McpAnswer::Decline
+            crate::domain::agents::mcp::McpAnswer::Decline
         };
         let with = ToolDeps { mcp: deps(Arc::new(Scripted::default())), ask: Some(&ask), ..ToolDeps::default() };
         assert_eq!(mcp(&call("mcp__gh__asks"), &with).unwrap(), ToolResult::Mcp { text: "decline".into() });

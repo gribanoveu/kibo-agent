@@ -7,12 +7,12 @@ use std::sync::Arc;
 
 use tauri::State;
 
-use crate::domain::prototype::PrototypeError;
-use crate::domain::rewind::{FileChange, FileRewind};
-use crate::domain::tools::ToolScope;
+use crate::domain::pages::prototype::PrototypeError;
+use crate::domain::chat::rewind::{FileChange, FileRewind};
+use crate::domain::chat::tools::ToolScope;
 use crate::infra::prototype_store;
 use crate::services::chat::rewind;
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 
 use crate::commands::blocking;
 use crate::commands::agents::agent_state::AgentState;
@@ -91,7 +91,7 @@ mod prototype_tests {
         crate::testing::with_app_dir("rewind-agent-root", || {
             let own = crate::testing::temp_dir("rewind-agent-own");
             let other = crate::testing::temp_dir("rewind-agent-other");
-            crate::infra::chat_store::save("c1", &own.display().to_string(), &[crate::domain::llm::LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
+            crate::infra::chat_store::save("c1", &own.display().to_string(), &[crate::domain::llm::llm::LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
             let state = crate::commands::agents::agent_state::AgentState::default();
             state.set_workspace_for_test(other);
 
@@ -110,8 +110,8 @@ mod prototype_tests {
             let scope = ToolScope::new(&files).unwrap();
             let change = FileChange {
                 path: "index.html".into(),
-                before: crate::domain::rewind::FileState::Absent,
-                after: crate::domain::rewind::FileState::Absent,
+                before: crate::domain::chat::rewind::FileState::Absent,
+                after: crate::domain::chat::rewind::FileState::Absent,
             };
             let turn = crate::services::pages::prototype_versions::claim(id).unwrap();
             assert!(matches!(apply(Some(id), &scope, &[change.clone()]), Err(PrototypeError::Busy)));

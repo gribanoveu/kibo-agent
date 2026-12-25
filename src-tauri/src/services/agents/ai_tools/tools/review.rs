@@ -4,13 +4,13 @@
 //! The helper sees the diff and nothing of this conversation; its findings
 //! come back in the result as `ToolResult::Reviewed`, and the turn goes on
 //! with them in hand. The range it reads is chosen without the model
-//! (`domain::review::plan`): `from`/`to` name it, and without them the app
+//! (`domain::chat::review::plan`): `from`/`to` name it, and without them the app
 //! takes uncommitted changes first, then this chat's work, then the branch.
 //! Running it needs the model, which the tool layer does not have —
 //! `ToolDeps::review_run` is the loop's port for it.
 
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::tools::{ReviewArgs, ToolDeps, ToolError, ToolResult};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::tools::{ReviewArgs, ToolDeps, ToolError, ToolResult};
 
 pub fn review(args: &ReviewArgs, deps: &ToolDeps) -> Result<ToolResult, ToolError> {
     let run = deps.review_run.ok_or_else(|| ToolError::Review("not available here".to_string()))?;

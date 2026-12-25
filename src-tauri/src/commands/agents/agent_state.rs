@@ -1,20 +1,20 @@
 //! What the window's turns are reached through: each chat's `SessionHandle`,
 //! the open folder, the approval policy and the mode — and who may start a turn.
 
-use crate::domain::turn::TurnBusy;
+use crate::domain::chat::turn::TurnBusy;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 
-use crate::domain::conversation_mode::{ConversationMode, PickedMode};
-use crate::domain::workspace::WorkspaceError;
-use crate::domain::tools::ApprovalPolicy;
-use crate::domain::next_prompt::{FinishedTurn, TurnFeatures};
-use crate::domain::turn::{ChatEventPayload, ChatStreamOutcome, PausedTurn};
+use crate::domain::chat::conversation_mode::{ConversationMode, PickedMode};
+use crate::domain::workspace::workspace::WorkspaceError;
+use crate::domain::chat::tools::ApprovalPolicy;
+use crate::domain::chat::next_prompt::{FinishedTurn, TurnFeatures};
+use crate::domain::chat::turn::{ChatEventPayload, ChatStreamOutcome, PausedTurn};
 use crate::services::chat::llm_chat::SteeringQueue;
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 
 /// What a running turn of one chat is reached through while it runs: its stop
 /// flag, the notes typed at it, and its side of the next-prompt journal. One
@@ -56,16 +56,16 @@ pub(crate) struct SessionHandle {
     /// its context are that folder's. Set once; a saved record wins.
     pub(crate) home: Mutex<Option<PathBuf>>,
     /// The chat's last request fingerprint, for the next one to compare
-    /// with (`domain::request_marker`). Outlives a turn on purpose: the
+    /// with (`domain::llm::request_marker`). Outlives a turn on purpose: the
     /// next turn's first request is the previous turn's continuation, and
     /// a miss between turns is the one most worth explaining. Gone with the
     /// process — after a restart there is nothing to compare with, and the
     /// idle cause is the true one anyway.
-    pub(crate) last_request: Mutex<Option<crate::domain::request_marker::RequestFingerprint>>,
+    pub(crate) last_request: Mutex<Option<crate::domain::llm::request_marker::RequestFingerprint>>,
     /// The last request that reported its cost, as the meter's anchor
     /// (docs/60). Beside the fingerprint and with the same lifetime: across
     /// turns, gone with the process — a reopen reads it from the marker row.
-    pub(crate) last_anchor: Mutex<Option<crate::domain::request_marker::Anchor>>,
+    pub(crate) last_anchor: Mutex<Option<crate::domain::llm::request_marker::Anchor>>,
 }
 
 /// Counted while a chat's turn runs; clears itself on drop, however the turn
@@ -247,7 +247,7 @@ impl AgentState {
     pub(crate) fn begin_running_inner(&self, chat_id: &str, limit: u32, workspace: &std::path::Path, resume: bool) -> Result<RunningTurn, UiError> {
         // A hand-edited zero would refuse every turn; one always runs.
         let limit = limit.max(1);
-        let _tree = crate::domain::command_risk::git_tree_lock();
+        let _tree = crate::domain::chat::command_risk::git_tree_lock();
         let mut sessions = self.sessions.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let handle = Arc::clone(sessions.entry(chat_id.to_string()).or_default());
         if handle.is_running() {
@@ -288,7 +288,7 @@ impl AgentState {
     pub(crate) fn ensure_chat_movable(&self, chat_id: &str) -> Result<(), UiError> {
         let session = self.session(chat_id);
         if session.is_running() || session.is_paused() {
-            Err(crate::domain::chat_record::ChatError::TurnRunning.into())
+            Err(crate::domain::chat::chat_record::ChatError::TurnRunning.into())
         } else {
             Ok(())
         }
@@ -486,7 +486,7 @@ impl AgentState {
     pub(crate) fn chat_workspace_in(&self, chat_id: &str, typed_in: Option<&str>) -> Result<(PathBuf, Option<String>), UiError> {
         let record = match crate::infra::chat_store::load(chat_id) {
             Ok(record) => Some(record),
-            Err(crate::domain::chat_record::ChatError::NotFound(_)) => None,
+            Err(crate::domain::chat::chat_record::ChatError::NotFound(_)) => None,
             Err(e) => return Err(e.into()),
         };
         let Some(record) = record else {
@@ -500,12 +500,12 @@ impl AgentState {
             return Ok((root, None));
         };
         let root = crate::infra::paths::canonicalize_plain(std::path::Path::new(&record.workspace))
-            .map_err(|e| crate::domain::workspace::WorkspaceError::CannotOpen {
+            .map_err(|e| crate::domain::workspace::workspace::WorkspaceError::CannotOpen {
                 path: record.workspace.clone(),
                 reason: e.to_string(),
             })?;
         if !root.is_dir() {
-            return Err(crate::domain::workspace::WorkspaceError::NotAFolder { path: record.workspace.clone() }.into());
+            return Err(crate::domain::workspace::workspace::WorkspaceError::NotAFolder { path: record.workspace.clone() }.into());
         }
         Ok((root, record.worktree_base))
     }
@@ -530,7 +530,7 @@ impl AgentState {
     pub(crate) fn chat_prompt_workspace(&self, chat_id: &str) -> Result<Option<PathBuf>, UiError> {
         match crate::infra::chat_store::load(chat_id) {
             Ok(_) => self.chat_workspace(chat_id).map(|(root, _)| Some(root)),
-            Err(crate::domain::chat_record::ChatError::NotFound(_)) => Ok(self.unsaved_home(chat_id).or_else(|| self.workspace().ok())),
+            Err(crate::domain::chat::chat_record::ChatError::NotFound(_)) => Ok(self.unsaved_home(chat_id).or_else(|| self.workspace().ok())),
             Err(e) => Err(e.into()),
         }
     }
@@ -565,7 +565,7 @@ impl AgentState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::turn::SteeringNote;
+    use crate::domain::chat::turn::SteeringNote;
     use std::sync::atomic::Ordering;
     
     use crate::testing::temp_dir;
@@ -579,7 +579,7 @@ mod tests {
 
     fn next_prompt_turn(session: &SessionHandle, id: &str, events: &[ChatEventPayload]) {
         events.iter().for_each(|event| session.observe(event));
-        let done = crate::domain::turn::ChatDone { result: Default::default(), todos: Vec::new(), history: Vec::new(), limit_reached: None };
+        let done = crate::domain::chat::turn::ChatDone { result: Default::default(), todos: Vec::new(), history: Vec::new(), limit_reached: None };
         session.end_turn(id.to_string(), &ChatStreamOutcome::Done(done));
     }
 
@@ -711,7 +711,7 @@ mod tests {
     #[test]
     fn turn_admission_waits_for_a_tree_mutation() {
         let state = state();
-        let tree = crate::domain::command_risk::git_tree_lock();
+        let tree = crate::domain::chat::command_risk::git_tree_lock();
         let (admitted, wait) = std::sync::mpsc::channel();
         std::thread::scope(|threads| {
             threads.spawn(|| {

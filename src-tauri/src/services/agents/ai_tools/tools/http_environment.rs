@@ -7,9 +7,9 @@ use serde_json::json;
 
 use super::http_send::stand;
 use super::mcp::fit;
-use crate::domain::http_client::{AgentAccess, HttpError, StandView};
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::tools::{HttpEnvironmentArgs, ToolDeps, ToolError, ToolResult};
+use crate::domain::pages::http_client::{AgentAccess, HttpError, StandView};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::tools::{HttpEnvironmentArgs, ToolDeps, ToolError, ToolResult};
 
 /// The most of a description the model gets at once; the rest waits in a file.
 const MOST: usize = 8000;
@@ -72,7 +72,7 @@ fn described(view: &StandView) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::tools::{ToolCall, ToolName};
+    use crate::domain::chat::tools::{ToolCall, ToolName};
     use crate::services::agents::ai_tools::tools::http_send::tests::{described_as, Canned};
 
     fn view(origins: &[&str], requests: &[&str]) -> StandView {

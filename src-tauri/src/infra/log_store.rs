@@ -1,5 +1,5 @@
 //! `<app dir>/logs.db`: the failures of the whole app — the window's own and
-//! the backend's — one row each (`domain::app_log`).
+//! the backend's — one row each (`domain::ui::app_log`).
 //!
 //! A table rather than the file this started as, for two reasons. Writers are
 //! serialised by SQLite itself: a panic on one thread, an internal failure on
@@ -19,8 +19,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::{Connection, params};
 use thiserror::Error;
 
-use crate::domain::app_log::LogRow;
-use crate::domain::backend_log::BackendFailure;
+use crate::domain::ui::app_log::LogRow;
+use crate::domain::ui::backend_log::BackendFailure;
 use crate::infra::app_dir;
 
 const FILE: &str = "logs.db";
@@ -123,7 +123,7 @@ fn is_busy(error: &rusqlite::Error) -> bool {
     matches!(error, rusqlite::Error::SqliteFailure(code, _) if code.code == rusqlite::ErrorCode::DatabaseBusy)
 }
 
-/// What a `UiError::internal` becomes: handed to `domain::ui_error` at startup
+/// What a `UiError::internal` becomes: handed to `domain::ui::ui_error` at startup
 /// (`lib.rs`), so every command's plumbing failure lands here as it is made.
 ///
 /// Off the caller's thread: this runs inside `UiError::internal`, which a tokio
@@ -155,9 +155,9 @@ pub fn install_panic_hook() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::app_log::{LogKind, LogOrigin};
-    use crate::domain::backend_log::MAX_MESSAGE as BACKEND_MESSAGE;
-    use crate::domain::frontend_log::{FrontendError, FrontendErrorKind, MAX_MESSAGE as WINDOW_MESSAGE};
+    use crate::domain::ui::app_log::{LogKind, LogOrigin};
+    use crate::domain::ui::backend_log::MAX_MESSAGE as BACKEND_MESSAGE;
+    use crate::domain::ui::frontend_log::{FrontendError, FrontendErrorKind, MAX_MESSAGE as WINDOW_MESSAGE};
     use crate::testing::{temp_dir, with_app_dir};
 
     type Row = (i64, String, String, String, Option<String>, Option<String>, Option<String>, Option<i64>);
@@ -245,7 +245,7 @@ mod tests {
         assert!(backend.starts_with("boom\n"), "the head is what is kept");
         assert_eq!(backend.chars().count(), BACKEND_MESSAGE + 1);
         assert_eq!(entries[1].3.chars().count(), WINDOW_MESSAGE + 1);
-        assert_eq!(entries[1].4.as_deref().unwrap().chars().count(), crate::domain::frontend_log::MAX_STACK + 1);
+        assert_eq!(entries[1].4.as_deref().unwrap().chars().count(), crate::domain::ui::frontend_log::MAX_STACK + 1);
     }
 
     /// The ceiling: past it the newest rows stay and the oldest go on the very

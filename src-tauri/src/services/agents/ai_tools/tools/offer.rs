@@ -7,9 +7,9 @@
 //! from HEAD, and implementing a plan needs one. Otherwise the model reads
 //! why not, and no button appears.
 
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::review;
-use crate::domain::tools::{OfferArgs, OfferKind, ToolDeps, ToolError, ToolResult, ToolScope};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::review;
+use crate::domain::chat::tools::{OfferArgs, OfferKind, ToolDeps, ToolError, ToolResult, ToolScope};
 use crate::infra::{git_branches, git_changes};
 
 /// A suggestion is a phrase or two, not a letter.

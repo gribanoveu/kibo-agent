@@ -15,13 +15,13 @@
 //! into another model call, with that cost and that variance. A failed anchor
 //! is already a precise, actionable error; the model can widen it and retry.
 
-use crate::domain::file_write::{in_endings, line_ending};
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::repo_index::{detect_language, Language};
+use crate::domain::chat::file_write::{in_endings, line_ending};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::workspace::repo_index::{detect_language, Language};
 use std::borrow::Cow;
 use std::fs;
 
-use crate::domain::tools::{
+use crate::domain::chat::tools::{
     EditFileArgs, FileEdit, ReadFiles, ToolError, ToolResult, ToolScope, WriteBlocked,
 };
 use crate::services::workspace::text_diff;
@@ -396,7 +396,7 @@ pub(super) fn definition() -> LlmToolDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::tools::{ReadFileArgs, ToolCall, ToolDeps};
+    use crate::domain::chat::tools::{ReadFileArgs, ToolCall, ToolDeps};
     use crate::services::agents::ai_tools::tools::{execute_tool, read_file::read_file};
     use crate::testing::temp_dir;
     use std::path::{Path, PathBuf};
@@ -796,7 +796,7 @@ mod tests {
 
         let err = super::super::write_file::write_file(
             &scope,
-            &crate::domain::tools::WriteFileArgs {
+            &crate::domain::chat::tools::WriteFileArgs {
                 path: "a.txt".into(),
                 content: "short\n".into(),
             },
@@ -851,7 +851,7 @@ mod tests {
         std::fs::write(root.join("a.txt"), "edited by a human\n").expect("writable");
         edit_file(&scope, &edits(&[("human", "robot")]), &mut reads).expect("the anchor is still there, once");
 
-        let replace = crate::domain::tools::WriteFileArgs { path: "a.txt".into(), content: "mine\n".into() };
+        let replace = crate::domain::chat::tools::WriteFileArgs { path: "a.txt".into(), content: "mine\n".into() };
         let err = super::super::write_file::write_file(&scope, &replace, &mut reads).expect_err("never saw the file as it is");
         assert!(matches!(err, ToolError::FileReadInPart(_)), "{err}");
         assert_eq!(on_disk(&root), "edited by a robot\n", "left as the edit left it");

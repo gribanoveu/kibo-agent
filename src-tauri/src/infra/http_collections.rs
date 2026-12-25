@@ -16,9 +16,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use zeroize::Zeroizing;
 
-use crate::domain::http_client::{trim_history, HistoryEntry, HttpError, SavedResponse};
-use crate::domain::http_draft::{keep_draft, ScriptDraft};
-use crate::domain::postman::{is_safe_id, Collection};
+use crate::domain::pages::http_client::{trim_history, HistoryEntry, HttpError, SavedResponse};
+use crate::domain::pages::http_draft::{keep_draft, ScriptDraft};
+use crate::domain::pages::postman::{is_safe_id, Collection};
 use crate::infra::app_dir;
 use crate::infra::master_key;
 use crate::infra::secret_store::{self, SecretPurpose};
@@ -28,7 +28,7 @@ const SUFFIX: &str = ".postman_collection.json";
 /// Saved responses together stay under this; the oldest go first.
 pub const RESPONSES_BYTES: u64 = 200 << 20;
 
-/// The feature's data folder (`domain::features`).
+/// The feature's data folder (`domain::ui::features`).
 pub fn dir() -> Result<PathBuf, HttpError> {
     Ok(app_dir::dir().map_err(|e| HttpError::Store(e.to_string()))?.join("http"))
 }
@@ -361,7 +361,7 @@ pub fn change_drafts<T>(edit: impl FnOnce(&mut Vec<ScriptDraft>) -> T) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::http_client::{Outcome, Outgoing, Prepared, HISTORY_ENTRIES};
+    use crate::domain::pages::http_client::{Outcome, Outgoing, Prepared, HISTORY_ENTRIES};
     use crate::testing::with_app_dir;
 
     const PROBE: &str = include_str!("testdata/postman/probe.postman_collection.json");

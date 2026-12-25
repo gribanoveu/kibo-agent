@@ -9,7 +9,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
 
-use crate::domain::dictation::{DictationError, DictationLine, Frame, Recognition, SIDECAR_FLAG};
+use crate::domain::chat::dictation::{DictationError, DictationLine, Frame, Recognition, SIDECAR_FLAG};
 
 pub struct Process {
     child: Child,

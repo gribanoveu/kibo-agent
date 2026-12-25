@@ -13,13 +13,13 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
-use crate::domain::kube::{resolve_kind, KubeApi, KubeChanges, KubeError, KubePin, ListQuery, LogQuery, PinnedCluster};
-use crate::domain::kube_page::{
+use crate::domain::pages::kube::{resolve_kind, KubeApi, KubeChanges, KubeError, KubePin, ListQuery, LogQuery, PinnedCluster};
+use crate::domain::pages::kube_page::{
     chosen_log, containers, deployment_row, fingerprint, manifest_yaml, page_setup, pod_detail, pod_row, save_target, unready, ChangeDone, ChangePreview, DeploymentRow, KubePageChanged,
     KubePageError, KubePageEventSink, Look, PageSetup, PodDetail, PodLogs, PodRow,
 };
-use crate::domain::tools::{KubeApplyArgs, KubeRolloutRestartArgs, KubeScaleArgs, ToolCall, ToolError, ToolResult};
-use crate::domain::ui_text::UiText;
+use crate::domain::chat::tools::{KubeApplyArgs, KubeRolloutRestartArgs, KubeScaleArgs, ToolCall, ToolError, ToolResult};
+use crate::domain::ui::ui_text::UiText;
 use crate::infra::kube_changes::ChangeStore;
 use crate::infra::kube_client::{ClusterApi, Clusters};
 use crate::services::agents::ai_tools::tools::cluster;
@@ -448,9 +448,9 @@ pub fn apply(pin: Option<&KubePin>, clusters: &Arc<Clusters>, name: &str, manife
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::kube::{ListPage, KubeKind};
-    use crate::domain::kube_page::KubePageError;
-    use crate::domain::ui_text::UiText;
+    use crate::domain::pages::kube::{ListPage, KubeKind};
+    use crate::domain::pages::kube_page::KubePageError;
+    use crate::domain::ui::ui_text::UiText;
     use serde_json::json;
     use std::sync::Mutex;
 
@@ -725,7 +725,7 @@ mod tests {
     /// Where the page's pin resolved to, as a change sees it.
     fn resolved() -> Resolved {
         Resolved {
-            config: crate::domain::settings::Kubeconfig { name: "prod".into(), path: "/k/prod".into(), production: false },
+            config: crate::domain::ui::settings::Kubeconfig { name: "prod".into(), path: "/k/prod".into(), production: false },
             context: "eks".into(),
             cluster: "eks".into(),
             namespace: "orders".into(),
@@ -736,16 +736,16 @@ mod tests {
     struct Full;
 
     impl KubeChanges for Full {
-        fn backup(&self, _: &crate::domain::kube::KubeChange, _: &Value) -> Result<(), String> {
+        fn backup(&self, _: &crate::domain::pages::kube::KubeChange, _: &Value) -> Result<(), String> {
             Err("no space left".into())
         }
-        fn audit(&self, _: &crate::domain::kube::KubeChange) -> Result<(), String> {
+        fn audit(&self, _: &crate::domain::pages::kube::KubeChange) -> Result<(), String> {
             Ok(())
         }
-        fn load(&self, _: &str) -> Result<(crate::domain::kube::KubeChange, Value), String> {
+        fn load(&self, _: &str) -> Result<(crate::domain::pages::kube::KubeChange, Value), String> {
             Err("none".into())
         }
-        fn history(&self) -> Result<Vec<crate::domain::kube::KubeChange>, String> {
+        fn history(&self) -> Result<Vec<crate::domain::pages::kube::KubeChange>, String> {
             Ok(Vec::new())
         }
     }

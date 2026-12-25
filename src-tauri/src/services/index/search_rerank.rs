@@ -8,9 +8,9 @@
 
 use std::sync::Arc;
 
-use crate::domain::code_search::CodeMatch;
-use crate::domain::llm::{ChatRequest, LlmMessage};
-use crate::domain::tools::CodeSearchFn;
+use crate::domain::workspace::code_search::CodeMatch;
+use crate::domain::llm::llm::{ChatRequest, LlmMessage};
+use crate::domain::chat::tools::CodeSearchFn;
 use crate::infra::llm_debug_log;
 use crate::services::chat::llm_session::LlmSession;
 
@@ -89,8 +89,8 @@ fn order(reply: &str, shown: usize) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::code_search::{CodeSearchResult, MatchSource, SearchFilter, SearchMeta};
-    use crate::domain::llm::{ChatResponse, ChatStreamResult, LlmError, LlmModelInfo, LlmProvider, StreamEvent};
+    use crate::domain::workspace::code_search::{CodeSearchResult, MatchSource, SearchFilter, SearchMeta};
+    use crate::domain::llm::llm::{ChatResponse, ChatStreamResult, LlmError, LlmModelInfo, LlmProvider, StreamEvent};
     use std::sync::Mutex;
 
     /// Answers every request with `answer`, keeping what it was asked.

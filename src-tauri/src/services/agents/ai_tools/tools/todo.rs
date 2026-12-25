@@ -7,8 +7,8 @@
 //! There is no read operation on purpose. The current checklist is part of the
 //! model's context already; a tool call to look at it would be a wasted round.
 
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::tools::{Task, TodoArgs, TodoStatus, ToolError, ToolResult};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::tools::{Task, TodoArgs, TodoStatus, ToolError, ToolResult};
 
 /// A checklist longer than this is not a plan, it is a different conversation.
 /// A write that would exceed it fails outright rather than silently truncating,
@@ -221,7 +221,7 @@ pub(super) fn definition() -> LlmToolDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::tools::{ToolCall, TodoUpdateStatus};
+    use crate::domain::chat::tools::{ToolCall, TodoUpdateStatus};
 
     /// `write` appends. A rule saying "send the whole list" made every write
     /// that followed it a duplicate of the list.

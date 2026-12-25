@@ -9,8 +9,8 @@
 use std::io::Write;
 use std::path::Path;
 
-pub use crate::domain::meeting::SIDECAR_FLAG as FLAG;
-use crate::domain::meeting::{SidecarLine, Sound, CALL_FLAG, DENOISED_CALL_FLAG};
+pub use crate::domain::pages::meeting::SIDECAR_FLAG as FLAG;
+use crate::domain::pages::meeting::{SidecarLine, Sound, CALL_FLAG, DENOISED_CALL_FLAG};
 use crate::infra::speech;
 
 /// The process's exit code.

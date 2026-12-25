@@ -7,10 +7,10 @@ use tauri::{AppHandle, Emitter, Runtime, State};
 
 use crate::commands::agents::agent_state::AgentState;
 use crate::commands::blocking;
-use crate::domain::background::{ProcessEvent, ProcessEventSink, ProcessInfo, ProcessView};
-use crate::domain::command_exec::collapse_redraws;
+use crate::domain::pages::background::{ProcessEvent, ProcessEventSink, ProcessInfo, ProcessView};
+use crate::domain::chat::command_exec::collapse_redraws;
 use crate::infra::background::Processes;
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 use crate::services::agents::wake::Wake;
 
 /// A background process started, wrote, ended or was stopped.
@@ -102,9 +102,9 @@ fn stop(processes: &Processes, id: u32, chat: &str) -> Result<Vec<ProcessView>, 
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use crate::domain::background::{BackgroundProcesses, Ended};
-    use crate::domain::command_exec::Shell;
-    use crate::domain::wake::{Notice, WakeError, WakePort};
+    use crate::domain::pages::background::{BackgroundProcesses, Ended};
+    use crate::domain::chat::command_exec::Shell;
+    use crate::domain::agents::wake::{Notice, WakeError, WakePort};
     use std::sync::Mutex;
     use std::sync::mpsc;
     use std::time::Duration;
@@ -212,7 +212,7 @@ mod tests {
         let shown = stop(&processes, 1, "c").unwrap();
         // Answered with the open chat's list, which the tab draws as it is.
         assert_eq!(shown.len(), 1);
-        assert_eq!(shown[0].info.state, crate::domain::background::ProcessState::Stopped);
+        assert_eq!(shown[0].info.state, crate::domain::pages::background::ProcessState::Stopped);
         let ended = ended.lock().unwrap();
         assert_eq!(ended.iter().map(|e| (e.chat.as_str(), e.info.id, e.ended)).collect::<Vec<_>>(), [("c", 1, Ended::StoppedByUser)]);
         assert!(stop(&processes, 7, "c").unwrap_err().message.contains("no background process #7"));

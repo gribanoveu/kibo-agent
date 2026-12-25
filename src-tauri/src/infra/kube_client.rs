@@ -21,7 +21,7 @@ use kube::config::{KubeConfigOptions, Kubeconfig};
 use kube::core::discovery::{verbs, Scope};
 use kube::{Client, Config, Discovery};
 
-use crate::domain::kube::{
+use crate::domain::pages::kube::{
     access_of, ExecOutput, KubeApi, KubeContext, KubeContexts, KubeError, KubeKind, ListPage, ListQuery, LogQuery, Reach, Rule,
 };
 use crate::infra::login_path;
@@ -459,7 +459,7 @@ mod tests {
     /// kind, with the server's sentence kept.
     #[test]
     fn a_refusal_no_connection_and_no_exec_are_told_apart() {
-        use crate::domain::kube::KubeError;
+        use crate::domain::pages::kube::KubeError;
         let status = |code| kube::Error::Api(kube::core::Status::failure("pods is forbidden: User u", "Forbidden").with_code(code).boxed());
         assert!(matches!(super::cluster_error(status(403)), KubeError::Forbidden(m) if m == "pods is forbidden: User u"));
         assert!(matches!(super::cluster_error(status(404)), KubeError::NotFound(_)));
@@ -574,7 +574,7 @@ users:
 
         let api = ClusterApi::new(clusters, &path, "orbstack");
         let kinds = api.kinds().unwrap();
-        let find = |name: &str| crate::domain::kube::resolve_kind(&kinds, name).unwrap().clone();
+        let find = |name: &str| crate::domain::pages::kube::resolve_kind(&kinds, name).unwrap().clone();
         assert!(find("deploy").namespaced && !find("nodes").namespaced, "scope comes from discovery");
 
         let query = ListQuery { namespace: Some("kube-system".into()), ..Default::default() };
@@ -602,7 +602,7 @@ users:
     fn live_cluster_dry_runs_without_changing_and_patches_for_real() {
         let path = dirs::home_dir().unwrap().join(".kube/config");
         let api = ClusterApi::new(Arc::new(Clusters::default()), &path, "orbstack");
-        let deployments = crate::domain::kube::resolve_kind(&api.kinds().unwrap(), "deploy").unwrap().clone();
+        let deployments = crate::domain::pages::kube::resolve_kind(&api.kinds().unwrap(), "deploy").unwrap().clone();
         let replicas = |object: &serde_json::Value| object["spec"]["replicas"].as_i64().unwrap();
 
         let before = api.get(&deployments, "kube-system", "coredns").unwrap();
@@ -632,12 +632,12 @@ users:
     #[test]
     #[ignore]
     fn live_cluster_watches_a_rollout_to_its_end() {
-        use crate::domain::kube_view::{rollout, Rollout};
+        use crate::domain::pages::kube_view::{rollout, Rollout};
         let Ok(target) = std::env::var("KIBO_TEST_DEPLOYMENT") else { return };
         let (namespace, name) = target.split_once('/').expect("namespace/name");
         let path = dirs::home_dir().unwrap().join(".kube/config");
         let api = ClusterApi::new(Arc::new(Clusters::default()), &path, "orbstack");
-        let deployments = crate::domain::kube::resolve_kind(&api.kinds().unwrap(), "deploy").unwrap().clone();
+        let deployments = crate::domain::pages::kube::resolve_kind(&api.kinds().unwrap(), "deploy").unwrap().clone();
         let was = api.get(&deployments, namespace, name).unwrap()["spec"]["replicas"].as_i64().unwrap();
         let minute = Duration::from_secs(60);
 

@@ -6,8 +6,8 @@ use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 
 use super::openai_compatible::ok_or_status_error;
-use crate::domain::llm::LlmError;
-use crate::domain::provider_meter::{Allowance, AllowanceWindow};
+use crate::domain::llm::llm::LlmError;
+use crate::domain::llm::provider_meter::{Allowance, AllowanceWindow};
 use crate::infra::http_agent;
 
 #[derive(Deserialize)]

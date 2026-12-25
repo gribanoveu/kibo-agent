@@ -35,13 +35,13 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use crate::services::bench::agent_bench::{cached_percent, session, var};
-use crate::domain::chat_role::ChatRole;
-use crate::domain::kube::{KubeApi, KubeSetup, KubeTarget};
-use crate::domain::llm::LlmMessage;
-use crate::domain::settings::Kubeconfig;
-use crate::domain::tool_call_log::{CallStatus, ToolCallLogEntry};
-use crate::domain::tools::{ApprovalPolicy, ToolName};
-use crate::domain::turn::{ChatEventPayload, ChatEventSink, ChatStreamOutcome, ChatTurnEvent};
+use crate::domain::chat::chat_role::ChatRole;
+use crate::domain::pages::kube::{KubeApi, KubeSetup, KubeTarget};
+use crate::domain::llm::llm::LlmMessage;
+use crate::domain::ui::settings::Kubeconfig;
+use crate::domain::chat::tool_call_log::{CallStatus, ToolCallLogEntry};
+use crate::domain::chat::tools::{ApprovalPolicy, ToolName};
+use crate::domain::chat::turn::{ChatEventPayload, ChatEventSink, ChatStreamOutcome, ChatTurnEvent};
 use crate::infra::kube_changes::ChangeStore;
 use crate::infra::kube_client::{ClusterApi, Clusters};
 use crate::services::chat::llm_session::LlmSession;
@@ -239,7 +239,7 @@ fn run_task(session: &LlmSession, clusters: &Arc<Clusters>, task: &Task, run: us
     let started = Instant::now();
     let cancelled = || started.elapsed() > limit;
     let approval = ApprovalPolicy { skip_all: true, ..ApprovalPolicy::default() };
-    let runbooks = crate::domain::runbooks::merged(crate::domain::runbooks::Shelf::Kubernetes, Vec::new());
+    let runbooks = crate::domain::pages::runbooks::merged(crate::domain::pages::runbooks::Shelf::Kubernetes, Vec::new());
 
     let chat = ChatTurn {
         chat_id: "kube-bench",

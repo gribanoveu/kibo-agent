@@ -6,8 +6,8 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use crate::domain::kube::{KubeContexts, KubePin, KubeSetup, KubeTarget};
-use crate::domain::settings::{KubeSettings, Kubeconfig, SettingsError};
+use crate::domain::pages::kube::{KubeContexts, KubePin, KubeSetup, KubeTarget};
+use crate::domain::ui::settings::{KubeSettings, Kubeconfig, SettingsError};
 use crate::infra::kube_client::{self, Clusters};
 use crate::infra::settings_store;
 
@@ -168,7 +168,7 @@ fn update(change: impl FnOnce(&mut KubeSettings)) -> Result<(), SettingsError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::kube::Reach;
+    use crate::domain::pages::kube::Reach;
     use crate::testing::with_app_dir;
 
     /// The page's place is its own: before anything is picked there it is what

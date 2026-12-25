@@ -5,8 +5,8 @@
 
 use base64::Engine;
 
-use crate::domain::image::{ImageMediaType, ImagePart};
-use crate::domain::prototype::{Asset, Assets, PrototypeError};
+use crate::domain::chat::image::{ImageMediaType, ImagePart};
+use crate::domain::pages::prototype::{Asset, Assets, PrototypeError};
 use crate::infra::prototype_store;
 use crate::services::pages::prototype_versions::claim;
 

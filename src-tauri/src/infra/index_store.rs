@@ -38,9 +38,9 @@ use std::time::{Duration, UNIX_EPOCH};
 use rusqlite::{Connection, OptionalExtension, params};
 use thiserror::Error;
 
-use crate::domain::chunk_index::{CHUNK_VERSION, Chunk, ChunkId, ChunkKind, ChunkMetadata};
-use crate::domain::embeddings::QuantizedVector;
-use crate::domain::repo_index::{FileId, FileMetadata, INDEX_VERSION, Language, Symbol};
+use crate::domain::workspace::chunk_index::{CHUNK_VERSION, Chunk, ChunkId, ChunkKind, ChunkMetadata};
+use crate::domain::workspace::embeddings::QuantizedVector;
+use crate::domain::workspace::repo_index::{FileId, FileMetadata, INDEX_VERSION, Language, Symbol};
 
 const DB_FILE_NAME: &str = "chunks.db";
 
@@ -108,7 +108,7 @@ CREATE INDEX IF NOT EXISTS idx_chunks_file_id ON chunks(file_id);
 -- query builder cuts longer terms to a stem and searches them as prefixes.
 -- `prefix = '4 5 6'` covers exactly the lengths that produces, so those
 -- lookups hit an index instead of walking the term list — the two have to
--- stay in step (`domain::search_query`, F-5.7).
+-- stay in step (`domain::workspace::search_query`, F-5.7).
 -- `qualified_name` is indexed beside the text and weighted above it at query
 -- time, so a query that is an identifier lands on the thing carrying the
 -- name rather than on prose mentioning it.
@@ -161,7 +161,7 @@ pub enum IndexStoreError {
     LockPoisoned,
 }
 
-impl crate::domain::ui_text::UiText for IndexStoreError {
+impl crate::domain::ui::ui_text::UiText for IndexStoreError {
     fn code(&self) -> &'static str {
         match self {
             Self::Sqlite(_) => "index.sqlite",
@@ -172,8 +172,8 @@ impl crate::domain::ui_text::UiText for IndexStoreError {
 
     fn params(&self) -> Vec<(&'static str, String)> {
         match self {
-            Self::Sqlite(e) => crate::domain::ui_text::reason(e),
-            Self::Io(e) => crate::domain::ui_text::reason(e),
+            Self::Sqlite(e) => crate::domain::ui::ui_text::reason(e),
+            Self::Io(e) => crate::domain::ui::ui_text::reason(e),
             Self::LockPoisoned => Vec::new(),
         }
     }
@@ -855,7 +855,7 @@ mod tests {
             size_bytes: content.len() as u64,
             modified_at: UNIX_EPOCH + Duration::from_secs(1_700_000_000),
             hash: blake3::hash(content.as_bytes()),
-            language: crate::domain::repo_index::detect_language(path),
+            language: crate::domain::workspace::repo_index::detect_language(path),
         }
     }
 
@@ -1141,7 +1141,7 @@ mod tests {
                 start_byte: start,
                 end_byte: end,
                 file_hash,
-                hash: crate::domain::chunk_index::chunk_hash(file_hash, start, end),
+                hash: crate::domain::workspace::chunk_index::chunk_hash(file_hash, start, end),
                 qualified_name: name.map(str::to_string),
                 ordinal: 0,
             },
@@ -1258,7 +1258,7 @@ mod tests {
     /// the slowdown nobody traces back to a constant.
     #[test]
     fn the_prefix_index_matches_the_prefixes_queries_use() {
-        use crate::domain::search_query::{FTS_PREFIX_MIN_CHARS, FTS_STEM_PREFIX_CHARS};
+        use crate::domain::workspace::search_query::{FTS_PREFIX_MIN_CHARS, FTS_STEM_PREFIX_CHARS};
         let expected: Vec<String> =
             (FTS_PREFIX_MIN_CHARS..=FTS_STEM_PREFIX_CHARS).map(|n| n.to_string()).collect();
         assert!(
@@ -1275,7 +1275,7 @@ mod tests {
         let (store, _dir) = store("store-query-syntax");
         with_two_chunks(&store);
         for typed in ["\"unclosed", "NOT", "a AND OR b", "col:value", "star*", "(paren", "уведомления", "compact_if_needed"] {
-            let query = crate::domain::search_query::fts5_query(typed).unwrap();
+            let query = crate::domain::workspace::search_query::fts5_query(typed).unwrap();
             assert!(store.search_bm25(&query, 5).is_ok(), "{typed:?} -> {query}");
         }
     }
@@ -1294,7 +1294,7 @@ mod tests {
             .replace_chunks_for_file(&FileId("b.md".into()), &[chunk("b.md", 0, 9, None, "Read the guide. The source is on GitHub, source maps too.")])
             .unwrap();
 
-        let query = crate::domain::search_query::fts5_query("readSource").unwrap();
+        let query = crate::domain::workspace::search_query::fts5_query("readSource").unwrap();
         let hits = store.search_bm25(&query, 5).unwrap();
         assert_eq!(hits.len(), 1, "{hits:?}");
         assert!(hits[0].0 .0.starts_with("a.rs#"));
@@ -1310,7 +1310,7 @@ mod tests {
             .replace_chunks_for_file(&FileId("guide.md".into()), &[chunk("guide.md", 0, 9, None, "Сроки рассмотрения уведомления")])
             .unwrap();
 
-        let query = crate::domain::search_query::fts5_query("уведомлений").unwrap();
+        let query = crate::domain::workspace::search_query::fts5_query("уведомлений").unwrap();
         assert_eq!(store.search_bm25(&query, 5).unwrap().len(), 1);
     }
 

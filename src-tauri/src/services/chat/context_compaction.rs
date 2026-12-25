@@ -1,22 +1,22 @@
 //! Folding the older part of a conversation into a summary, so the rest of it
 //! still fits.
 //!
-//! The rules are in `domain::compaction`; what is here is the one thing they
+//! The rules are in `domain::chat::compaction`; what is here is the one thing they
 //! cannot do, which is ask the model. Nothing decides here: the caller says
 //! how much to keep and this either comes back with a shorter history or with
 //! nothing at all.
 
-use crate::domain::compaction::{self, ContextUsage, RequestFrame, BRANCH_SUMMARY_INSTRUCTIONS, SUMMARY_INSTRUCTIONS};
-use crate::domain::llm::{ChatRequest, LlmError, LlmMessage, LlmToolDefinition};
-use crate::domain::request_marker::{Anchor, RequestFingerprint};
-use crate::domain::mcp::McpTools;
-use crate::domain::prompt;
-use crate::domain::tools::ToolName;
+use crate::domain::chat::compaction::{self, ContextUsage, RequestFrame, BRANCH_SUMMARY_INSTRUCTIONS, SUMMARY_INSTRUCTIONS};
+use crate::domain::llm::llm::{ChatRequest, LlmError, LlmMessage, LlmToolDefinition};
+use crate::domain::llm::request_marker::{Anchor, RequestFingerprint};
+use crate::domain::agents::mcp::McpTools;
+use crate::domain::agents::prompt;
+use crate::domain::chat::tools::ToolName;
 use crate::infra::llm_debug_log;
-use crate::domain::chat_role::ChatRole;
-use crate::domain::kube::KubeSetup;
-use crate::domain::runbooks::Runbook;
-use crate::domain::features::Features;
+use crate::domain::chat::chat_role::ChatRole;
+use crate::domain::pages::kube::KubeSetup;
+use crate::domain::pages::runbooks::Runbook;
+use crate::domain::ui::features::Features;
 
 use crate::services::chat::llm_chat::{tool_definitions_for, tool_definitions_for_role};
 use crate::services::chat::llm_session::LlmSession;
@@ -273,14 +273,14 @@ fn summarize(session: &LlmSession, instructions: &str, messages: &[LlmMessage]) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::compaction::SUMMARY_PREFIX;
-    use crate::domain::llm::{
+    use crate::domain::chat::compaction::SUMMARY_PREFIX;
+    use crate::domain::llm::llm::{
         ChatResponse, ChatStreamResult, LlmModelInfo, LlmProvider, LlmToolCall,
     };
-    use crate::domain::conversation_mode::ConversationMode;
-    use crate::domain::mcp::{ConnectedServer, McpCallResult, McpClient, McpError, McpTool};
-    use crate::domain::project_rules::RuleFile;
-    use crate::domain::skills::{Skill, SkillMeta};
+    use crate::domain::chat::conversation_mode::ConversationMode;
+    use crate::domain::agents::mcp::{ConnectedServer, McpCallResult, McpClient, McpError, McpTool};
+    use crate::domain::agents::project_rules::RuleFile;
+    use crate::domain::agents::skills::{Skill, SkillMeta};
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
 
@@ -325,7 +325,7 @@ mod tests {
     fn server() -> McpTools {
         McpTools::new(vec![ConnectedServer {
             name: "tracker".into(),
-            config: crate::domain::mcp::McpServerConfig { weight: Some(1), ..Default::default() },
+            config: crate::domain::agents::mcp::McpServerConfig { weight: Some(1), ..Default::default() },
             client: Arc::new(Idle),
             tools: vec![McpTool {
                 name: "find".into(),
@@ -343,10 +343,10 @@ mod tests {
     #[test]
     fn the_frame_of_a_searched_conversation_names_the_search() {
         let search = LlmMessage {
-            role: crate::domain::llm::LlmRole::Assistant,
+            role: crate::domain::llm::llm::LlmRole::Assistant,
             content: None,
             tool_call_id: None,
-            tool_calls: vec!(crate::domain::llm::LlmToolCall { id: "s1".into(), name: "toolSearch".into(), arguments: "{}".into() }),
+            tool_calls: vec!(crate::domain::llm::llm::LlmToolCall { id: "s1".into(), name: "toolSearch".into(), arguments: "{}".into() }),
             native_content: None,
             images: Vec::new(),
         };
@@ -354,7 +354,7 @@ mod tests {
         // one that counts (a refused or never-run one is no search).
         let searched = vec![search.clone(), LlmMessage::tool_result("s1", "Found `gitBlame` — call it with `callTool`.")];
         let frame = |history: &[LlmMessage], limit: Option<u32>| {
-            let ctx = crate::domain::prompt::TurnContext {
+            let ctx = crate::domain::agents::prompt::TurnContext {
                 mode: ConversationMode::Agent,
                 workspace: Path::new("/tmp/p"),
                 shell: "/bin/sh",
@@ -384,16 +384,16 @@ mod tests {
         // And the prompt follows the same decision: a conversation that has
         // searched keeps its server's deferred paragraph, however wide the
         // window — the frame's notes are the turn's.
-        let deferred = McpTools::new(vec![crate::domain::mcp::ConnectedServer {
+        let deferred = McpTools::new(vec![crate::domain::agents::mcp::ConnectedServer {
             name: "tracker".into(),
-            config: crate::domain::mcp::McpServerConfig { exposure: Some(crate::domain::mcp::Exposure::Deferred), ..Default::default() },
+            config: crate::domain::agents::mcp::McpServerConfig { exposure: Some(crate::domain::agents::mcp::Exposure::Deferred), ..Default::default() },
             client: Arc::new(Idle),
-            tools: vec![crate::domain::mcp::McpTool { name: "find".into(), description: "Finds issues.".into(), ..Default::default() }],
+            tools: vec![crate::domain::agents::mcp::McpTool { name: "find".into(), description: "Finds issues.".into(), ..Default::default() }],
             instructions: None,
         }]);
         let with_notes = |history: &[LlmMessage]| {
             let notes = deferred.notes().to_vec();
-            let ctx = crate::domain::prompt::TurnContext {
+            let ctx = crate::domain::agents::prompt::TurnContext {
                 mode: ConversationMode::Agent,
                 workspace: Path::new("/tmp/p"),
                 shell: "/bin/sh",
@@ -444,7 +444,7 @@ mod tests {
         let said = "Search before you open. ".repeat(40);
         let talkative = McpTools::new(vec![ConnectedServer {
             name: "tracker".into(),
-            config: crate::domain::mcp::McpServerConfig { weight: Some(1), ..Default::default() },
+            config: crate::domain::agents::mcp::McpServerConfig { weight: Some(1), ..Default::default() },
             client: Arc::new(Idle),
             tools: vec![],
             instructions: Some(said),
@@ -455,8 +455,8 @@ mod tests {
 
         let deferred = McpTools::new(vec![ConnectedServer {
             name: "tracker".into(),
-            config: crate::domain::mcp::McpServerConfig {
-                exposure: Some(crate::domain::mcp::Exposure::Deferred),
+            config: crate::domain::agents::mcp::McpServerConfig {
+                exposure: Some(crate::domain::agents::mcp::Exposure::Deferred),
                 ..Default::default()
             },
             client: Arc::new(Idle),
@@ -506,7 +506,7 @@ mod tests {
         fn chat_stream(
             &self,
             _: ChatRequest,
-            _on_event: &dyn Fn(crate::domain::llm::StreamEvent),
+            _on_event: &dyn Fn(crate::domain::llm::llm::StreamEvent),
             _: &dyn Fn() -> bool,
         ) -> Result<ChatStreamResult, LlmError> {
             unreachable!("compaction never streams")
@@ -899,7 +899,7 @@ mod tests {
             let root = crate::testing::temp_dir("measured-prompt");
             let (_, system, _) = crate::services::chat::turn_setup::next_folder_frame(None, Some(&root), ConversationMode::Agent, None, &[], None);
             let shell = crate::infra::shells::for_commands();
-            let described = crate::domain::command_exec::describe_shell(&shell.program, crate::infra::process_runner::probe_shell(&shell).as_ref());
+            let described = crate::domain::chat::command_exec::describe_shell(&shell.program, crate::infra::process_runner::probe_shell(&shell).as_ref());
             let skills = crate::services::agents::skills::enabled_catalog(Some(&root)).unwrap_or_default();
             let rules = crate::services::agents::project_rules::load(&root);
             let today = crate::services::chat::llm_chat::today();
@@ -917,7 +917,7 @@ mod tests {
                 language: crate::infra::settings_store::load().ok().map(|s| s.llm.reply_language.name(s.ui_language)),
                 mcp_servers: McpTools::default().notes(),
             });
-            let hash = |messages: &[LlmMessage]| crate::domain::request_marker::fingerprint(messages, &[], &[]).system;
+            let hash = |messages: &[LlmMessage]| crate::domain::llm::request_marker::fingerprint(messages, &[], &[]).system;
             assert_eq!(hash(&system), hash(&sent));
         });
     }
@@ -931,11 +931,11 @@ mod tests {
         let provider = Summarizer::saying("a summary");
         let session = session_with_window(provider.clone(), 100_000);
         let history = long();
-        let current = crate::domain::request_marker::fingerprint(&[], &[], &history);
+        let current = crate::domain::llm::request_marker::fingerprint(&[], &[], &history);
         let anchor = Anchor { prompt_tokens: 95_000, fingerprint: current.clone(), provider_id: "test".into(), model: "m".into() };
         assert!(compact_if_needed(&session, bare(), &history, false, &|| {}).unwrap().is_none(), "the estimate alone fits");
         assert!(anchored_compact_if_needed(&session, bare(), &history, false, &|| {}, Some(&anchor), &current).unwrap().is_some(), "the anchored total crosses 90%");
-        let stale = Anchor { fingerprint: crate::domain::request_marker::fingerprint(&[], &[], &conversation(2)), ..anchor.clone() };
+        let stale = Anchor { fingerprint: crate::domain::llm::request_marker::fingerprint(&[], &[], &conversation(2)), ..anchor.clone() };
         assert!(anchored_compact_if_needed(&session, bare(), &history, false, &|| {}, Some(&stale), &current).unwrap().is_none(), "a rewritten history falls back to the estimate");
     }
 
@@ -945,7 +945,7 @@ mod tests {
         let provider = Summarizer::saying("a summary");
         let session = session_with_window(provider, 100_000);
         let history = long();
-        let current = crate::domain::request_marker::fingerprint(&[], &[], &history);
+        let current = crate::domain::llm::request_marker::fingerprint(&[], &[], &history);
         let anchor = Anchor { prompt_tokens: 95_000, fingerprint: current.clone(), provider_id: "test".into(), model: "m".into() };
         let usage = anchored_usage(&session, bare(), &history, Some(&anchor), &current);
         assert_eq!(usage.total, 95_000);
@@ -974,7 +974,7 @@ mod tests {
         let provider = Summarizer::saying("a summary");
         let mut history = conversation(30);
         history.push(LlmMessage {
-            role: crate::domain::llm::LlmRole::Assistant,
+            role: crate::domain::llm::llm::LlmRole::Assistant,
             content: None,
             tool_call_id: None,
             tool_calls: vec![LlmToolCall {
@@ -987,7 +987,7 @@ mod tests {
         });
         for _ in 0..11 {
             history.push(LlmMessage {
-                role: crate::domain::llm::LlmRole::Tool,
+                role: crate::domain::llm::llm::LlmRole::Tool,
                 content: Some("ok".to_string()),
                 tool_call_id: Some("c1".to_string()),
                 tool_calls: Vec::new(),
@@ -1000,7 +1000,7 @@ mod tests {
             .unwrap()
             .expect("a shorter history");
 
-        assert_ne!(compacted.history[1].role, crate::domain::llm::LlmRole::Tool);
+        assert_ne!(compacted.history[1].role, crate::domain::llm::llm::LlmRole::Tool);
     }
 }
 

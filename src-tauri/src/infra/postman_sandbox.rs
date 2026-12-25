@@ -13,9 +13,9 @@ use rquickjs::context::EvalOptions;
 use rquickjs::{CatchResultExt, Coerced, Context, Ctx, FromJs, Function, Object, Persistent, Runtime};
 use serde_json::{json, Value};
 
-use crate::domain::http_client::HttpError;
-use crate::domain::http_scripts::{ConsoleLine, TestResult};
-use crate::domain::postman::text_of;
+use crate::domain::pages::http_client::HttpError;
+use crate::domain::pages::http_scripts::{ConsoleLine, TestResult};
+use crate::domain::pages::postman::text_of;
 
 const BOOTCODE: &str = include_str!("../../postman-sandbox/bootcode.js");
 const BRIDGE: &str = include_str!("../../postman-sandbox/bridge-client.js");
@@ -387,7 +387,7 @@ mod tests {
         // A request with all a script can find on one, and a response as a send hands it over.
         let mut context = context();
         context["request"] = json!({"url": "https://a.test/x", "method": "POST", "body": {"mode": "raw", "raw": "{}"}, "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "t"}]}});
-        context["response"] = crate::domain::http_scripts::response_for(200, &[], b"{}", 3);
+        context["response"] = crate::domain::pages::http_scripts::response_for(200, &[], b"{}", 3);
         let mut ran: Vec<TestResult> = Vec::new();
         for (listen, code) in [("test", &checks[0]), ("prerequest", &checks[1])] {
             let run = sandbox().run(listen, code, "r", context.clone(), &mut no_requests).unwrap();

@@ -1,12 +1,12 @@
 //! "Generate description" in the Changes tab: one request to the model, from
 //! what is staged, the branch's ticket key and the repository's recent
-//! subjects. The rules for what it is shown are in `domain::commit_message`.
+//! subjects. The rules for what it is shown are in `domain::workspace::commit_message`.
 
 use std::path::Path;
 
-use crate::domain::commit_message::{self, CommitContext, CommitMessageError, RECENT_SUBJECTS};
-use crate::domain::git_changes::GitChangesError;
-use crate::domain::llm::{ChatRequest, LlmMessage};
+use crate::domain::workspace::commit_message::{self, CommitContext, CommitMessageError, RECENT_SUBJECTS};
+use crate::domain::workspace::git_changes::GitChangesError;
+use crate::domain::llm::llm::{ChatRequest, LlmMessage};
 use crate::infra::{git_changes, git_head, llm_debug_log};
 use crate::services::chat::llm_session::LlmSession;
 use crate::services::agents::project_rules;
@@ -48,7 +48,7 @@ pub fn generate(session: &LlmSession, root: &Path, draft: &str) -> Result<String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::llm::{ChatResponse, ChatStreamResult, LlmError, LlmModelInfo, LlmProvider};
+    use crate::domain::llm::llm::{ChatResponse, ChatStreamResult, LlmError, LlmModelInfo, LlmProvider};
     use crate::testing::temp_dir;
     use git2::Repository;
     use std::fs;
@@ -68,7 +68,7 @@ mod tests {
         fn chat_stream(
             &self,
             _: ChatRequest,
-            _on_event: &dyn Fn(crate::domain::llm::StreamEvent),
+            _on_event: &dyn Fn(crate::domain::llm::llm::StreamEvent),
             _: &dyn Fn() -> bool,
         ) -> Result<ChatStreamResult, LlmError> {
             unreachable!("a commit message is never streamed")

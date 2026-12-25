@@ -66,7 +66,7 @@ use std::time::{Duration, Instant};
 
 use crate::infra::compact_unigram::CompactTokenizer;
 
-use crate::domain::embeddings::{Embedding, EmbeddingError, EmbeddingProvider};
+use crate::domain::workspace::embeddings::{Embedding, EmbeddingError, EmbeddingProvider};
 
 pub const DIMENSIONS: usize = 256;
 const MODEL_DIR_NAME: &str = "potion-multilingual-128M-int8-ru-en";

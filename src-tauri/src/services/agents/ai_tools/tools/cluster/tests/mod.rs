@@ -1,6 +1,6 @@
 use super::*;
-use crate::domain::tools::KubeUndoArgs;
-use crate::domain::kube::{KubeApi, KubeChanges, KubeError, ListPage};
+use crate::domain::chat::tools::KubeUndoArgs;
+use crate::domain::pages::kube::{KubeApi, KubeChanges, KubeError, ListPage};
 use serde_json::json;
 use std::sync::Mutex;
 
@@ -16,7 +16,7 @@ struct Fake {
     /// What a watched object becomes, change by change.
     later: Vec<Value>,
     /// What each program in the image answers; one not here is not in it.
-    programs: Vec<(String, crate::domain::kube::ExecOutput)>,
+    programs: Vec<(String, crate::domain::pages::kube::ExecOutput)>,
 }
 
 /// What was backed up and audited; `full` is a disk that takes no backup.
@@ -188,9 +188,9 @@ impl KubeApi for Fake {
         }
     }
 
-    fn exec(&self, namespace: &str, pod: &str, container: Option<&str>, command: &[String]) -> Result<crate::domain::kube::ExecOutput, KubeError> {
+    fn exec(&self, namespace: &str, pod: &str, container: Option<&str>, command: &[String]) -> Result<crate::domain::pages::kube::ExecOutput, KubeError> {
         self.asked.lock().unwrap().push(format!("exec {namespace} {pod} {container:?} {}", command.join(" ")));
-        let absent = crate::domain::kube::ExecOutput { code: 127, ..Default::default() };
+        let absent = crate::domain::pages::kube::ExecOutput { code: 127, ..Default::default() };
         Ok(self.programs.iter().find(|(program, _)| program == &command[0]).map_or(absent, |(_, output)| output.clone()))
     }
 

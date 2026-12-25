@@ -1,4 +1,4 @@
-//! The terminals themselves — see `domain::terminal`.
+//! The terminals themselves — see `domain::pages::terminal`.
 //!
 //! Each is a PTY with the user's login shell on its far side, and four
 //! threads: one reads the PTY, one gathers what it read into frames for the
@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use portable_pty::{native_pty_system, Child, ChildKiller, CommandBuilder, MasterPty, PtySize};
 
-use crate::domain::terminal::{
+use crate::domain::pages::terminal::{
     Scrollback, TerminalChanged, TerminalError, TerminalEventSink, TerminalInfo, TerminalOutputSink, TerminalScreen,
     TerminalSize, TerminalState, UserTerminals, SCREEN_HISTORY,
 };

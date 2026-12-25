@@ -19,7 +19,7 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::domain::code_host::{
+use crate::domain::workspace::code_host::{
     host_of, Build, BuildState, Call, CodeHost, CodeHostError, CodeHostServer, Comment, MergeCheck, PullRequest, ReviewStatus,
     Reviewer,
 };
@@ -766,7 +766,7 @@ struct Anchor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::code_host::{Call, CodeHostServer, RemoteRepo};
+    use crate::domain::workspace::code_host::{Call, CodeHostServer, RemoteRepo};
     use std::io::{Read, Write};
     use std::net::TcpListener;
 
@@ -1062,7 +1062,7 @@ mod tests {
         assert!(task.task && !task.resolved);
         assert_eq!((task.path.as_deref(), task.line), (Some("src/main.rs"), Some(10)));
         assert!(by_id(202).task && by_id(202).resolved, "a RESOLVED task is kept, flagged");
-        assert_eq!(crate::domain::code_host::open_comments(&remarks), 5);
+        assert_eq!(crate::domain::workspace::code_host::open_comments(&remarks), 5);
     }
 
     /// Two events of one comment in one millisecond: the greater event id is

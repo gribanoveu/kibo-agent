@@ -8,7 +8,7 @@
 use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID};
 use tauri::{AppHandle, Runtime};
 
-use crate::domain::settings::UiLanguage;
+use crate::domain::ui::settings::UiLanguage;
 
 /// The menu bar's Quit, given to the window to decide (`lib.rs` answers it).
 pub const QUIT: &str = "quit";

@@ -7,10 +7,10 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Runtime, State};
 
 use crate::commands::agents::agent_state::AgentState;
-use crate::domain::mcp::{self, McpChanged, McpConfig, McpEventSink, McpServerItem, McpServerState};
+use crate::domain::agents::mcp::{self, McpChanged, McpConfig, McpEventSink, McpServerItem, McpServerState};
 use crate::infra::mcp_config;
 use crate::services::agents::mcp_servers::McpServers;
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 
 /// A server started, ended, stopped or listed its tools anew: the tab reads
 /// its view again.
@@ -140,7 +140,7 @@ pub async fn mcp_server_connect(
 ) -> Result<McpView, UiError> {
     let workspace = state
         .ui_workspace(&workspace)?
-        .ok_or_else(|| UiError::from(crate::domain::workspace::WorkspaceError::NoFolderOpen))?;
+        .ok_or_else(|| UiError::from(crate::domain::workspace::workspace::WorkspaceError::NoFolderOpen))?;
     let (servers, state) = (Arc::clone(&servers), Arc::clone(&state));
     tauri::async_runtime::spawn_blocking(move || {
         let config = mcp_config::load().map_err(UiError::from)?;
@@ -158,7 +158,7 @@ pub async fn mcp_server_connect(
 pub struct McpPromptItem {
     pub server: String,
     #[serde(flatten)]
-    pub prompt: crate::domain::mcp::McpPrompt,
+    pub prompt: crate::domain::agents::mcp::McpPrompt,
 }
 
 /// The prompts of the servers running for the folder `workspace` names —
@@ -190,7 +190,7 @@ pub async fn mcp_prompts_start(
 ) -> Result<Vec<McpPromptItem>, UiError> {
     let workspace = state
         .ui_workspace(&workspace)?
-        .ok_or_else(|| UiError::from(crate::domain::workspace::WorkspaceError::NoFolderOpen))?;
+        .ok_or_else(|| UiError::from(crate::domain::workspace::workspace::WorkspaceError::NoFolderOpen))?;
     let (servers, state) = (Arc::clone(&servers), Arc::clone(&state));
     tauri::async_runtime::spawn_blocking(move || {
         if let Ok(config) = mcp_config::load() {
@@ -220,7 +220,7 @@ pub async fn mcp_prompt_get(
 ) -> Result<String, UiError> {
     let workspace = state
         .ui_workspace(&workspace)?
-        .ok_or_else(|| UiError::from(crate::domain::workspace::WorkspaceError::NoFolderOpen))?;
+        .ok_or_else(|| UiError::from(crate::domain::workspace::workspace::WorkspaceError::NoFolderOpen))?;
     let servers = Arc::clone(&servers);
     tauri::async_runtime::spawn_blocking(move || servers.get_prompt(&server, &name, &typed, &workspace).map_err(UiError::raw))
         .await
@@ -230,7 +230,7 @@ pub async fn mcp_prompt_get(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::mcp::{McpClient, McpError, McpTool};
+    use crate::domain::agents::mcp::{McpClient, McpError, McpTool};
 
     #[test]
     fn the_channel_name_is_pinned() {

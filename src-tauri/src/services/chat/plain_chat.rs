@@ -8,20 +8,20 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::domain::chat_role::ChatRole;
-use crate::domain::kube::{KubeApi, KubeChanges, KubeSetup, PinnedCluster};
-use crate::domain::runbooks::Runbook;
-use crate::domain::web_search::Web;
+use crate::domain::chat::chat_role::ChatRole;
+use crate::domain::pages::kube::{KubeApi, KubeChanges, KubeSetup, PinnedCluster};
+use crate::domain::pages::runbooks::Runbook;
+use crate::domain::pages::web_search::Web;
 
 use crate::services::agents::ai_tools::parse::parse_tool_call;
 use crate::services::agents::ai_tools::tools;
-use crate::domain::command_exec::Shell;
-use crate::domain::hooks::Hooks;
-use crate::domain::llm::{LlmMessage, LlmToolCall};
-use crate::domain::mcp::McpTools;
-use crate::domain::tool_call_log::ToolCallLogEntry;
-use crate::domain::tools::{ApprovalPolicy, ToolPreview, ToolScope};
-use crate::domain::turn::{ChatEventSink, ChatStreamOutcome, PendingApproval, SteeringNote, ToolCallDecision};
+use crate::domain::chat::command_exec::Shell;
+use crate::domain::agents::hooks::Hooks;
+use crate::domain::llm::llm::{LlmMessage, LlmToolCall};
+use crate::domain::agents::mcp::McpTools;
+use crate::domain::chat::tool_call_log::ToolCallLogEntry;
+use crate::domain::chat::tools::{ApprovalPolicy, ToolPreview, ToolScope};
+use crate::domain::chat::turn::{ChatEventSink, ChatStreamOutcome, PendingApproval, SteeringNote, ToolCallDecision};
 use crate::services::chat::llm_chat::{self, Place, Turn, TurnError};
 use crate::services::chat::llm_session::LlmSession;
 
@@ -48,26 +48,26 @@ pub struct ChatTurn<'a> {
     pub cancelled: &'a (dyn Fn() -> bool + Sync),
     pub log_call: Arc<dyn Fn(ToolCallLogEntry) + Send + Sync>,
     /// The board the Assistant's `board` keeps cards on.
-    pub board: Option<std::sync::Arc<dyn crate::domain::board::TaskBoard>>,
+    pub board: Option<std::sync::Arc<dyn crate::domain::pages::board::TaskBoard>>,
     /// The MongoDB servers `mongo` reads, while that feature is on.
-    pub mongo: Option<std::sync::Arc<dyn crate::domain::mongo::MongoServers>>,
+    pub mongo: Option<std::sync::Arc<dyn crate::domain::pages::mongo::MongoServers>>,
     /// The Kafka connections `kafka` reads, while that feature is on.
-    pub kafka: Option<std::sync::Arc<dyn crate::domain::kafka::KafkaServers>>,
+    pub kafka: Option<std::sync::Arc<dyn crate::domain::pages::kafka::KafkaServers>>,
     /// The Kafka waits `kafka` starts, while that feature is on.
-    pub kafka_waits: Option<std::sync::Arc<dyn crate::domain::kafka::KafkaWaiters>>,
+    pub kafka_waits: Option<std::sync::Arc<dyn crate::domain::pages::kafka::KafkaWaiters>>,
     /// The environments the `http*` tools reach, while that feature is on.
-    pub http: Option<std::sync::Arc<dyn crate::domain::http_client::HttpStands>>,
+    pub http: Option<std::sync::Arc<dyn crate::domain::pages::http_client::HttpStands>>,
     /// DeepSeek's search and page reader, while that feature is on.
     pub deepseek: Option<Web>,
     /// The features the user has on.
-    pub features: crate::domain::features::Features,
+    pub features: crate::domain::ui::features::Features,
 }
 
 /// Deletes any chat, the agent's or Chat mode's: its row and its runs' record,
 /// and with it a Prototype chat's folder — any other chat has none — and its HTTP
 /// script drafts. What it left running is stopped first: no tab would list it any
 /// more, and a stop saved after the delete would bring a row back.
-pub fn delete_chat(id: &str, processes: &crate::infra::background::Processes) -> Result<(), crate::domain::prototype::PrototypeError> {
+pub fn delete_chat(id: &str, processes: &crate::infra::background::Processes) -> Result<(), crate::domain::pages::prototype::PrototypeError> {
     processes.stop_chat(id);
     crate::infra::chat_store::delete(id)?;
     // A drafts file that does not open keeps no chat from being deleted: what it holds
@@ -112,8 +112,8 @@ pub fn preview(kube: &KubeSetup, cluster: Option<&dyn KubeApi>, calls: &[LlmTool
     calls
         .iter()
         .map(|call| match parse_tool_call(call) {
-            Ok(crate::domain::tools::ToolCall::HttpSend(args)) => tools::http_send::preview(&args),
-            Ok(crate::domain::tools::ToolCall::HttpSaveRequest(args)) => tools::http_save_request::preview(&args),
+            Ok(crate::domain::chat::tools::ToolCall::HttpSend(args)) => tools::http_send::preview(&args),
+            Ok(crate::domain::chat::tools::ToolCall::HttpSaveRequest(args)) => tools::http_save_request::preview(&args),
             Ok(parsed) => tools::cluster::preview(pinned, &parsed),
             Err(e) => ToolPreview::Failed { reason: e.to_string() },
         })
@@ -186,12 +186,12 @@ fn in_place<T>(chat: &ChatTurn, run: impl FnOnce(&Turn) -> T) -> T {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::llm::{
+    use crate::domain::llm::llm::{
         ChatRequest, ChatResponse, ChatStreamResult, LlmError, LlmModelInfo, LlmProvider, LlmRole, LlmToolCall,
     };
-    use crate::domain::kube::{Access, KubeChange, KubeError, KubeKind, KubeTarget, ListPage, ListQuery, LogQuery, Reach};
-    use crate::domain::turn::{ChatEventPayload, ChatTurnEvent};
-    use crate::domain::tools::ToolScope;
+    use crate::domain::pages::kube::{Access, KubeChange, KubeError, KubeKind, KubeTarget, ListPage, ListQuery, LogQuery, Reach};
+    use crate::domain::chat::turn::{ChatEventPayload, ChatTurnEvent};
+    use crate::domain::chat::tools::ToolScope;
     use std::collections::VecDeque;
     use std::sync::{Arc, Mutex};
 
@@ -210,14 +210,14 @@ mod tests {
         fn chat_stream(
             &self,
             request: ChatRequest,
-            on_event: &dyn Fn(crate::domain::llm::StreamEvent),
+            on_event: &dyn Fn(crate::domain::llm::llm::StreamEvent),
             _: &dyn Fn() -> bool,
         ) -> Result<ChatStreamResult, LlmError> {
             self.asked.lock().unwrap().push(request);
             let reply = self.replies.lock().unwrap().pop_front().expect("a reply left in the script");
             let (head, tail) = reply.text.split_at(reply.text.len() / 2);
-            on_event(crate::domain::llm::StreamEvent::Text(head));
-            on_event(crate::domain::llm::StreamEvent::Text(tail));
+            on_event(crate::domain::llm::llm::StreamEvent::Text(head));
+            on_event(crate::domain::llm::llm::StreamEvent::Text(tail));
             Ok(reply)
         }
 
@@ -248,12 +248,12 @@ mod tests {
         scope: Option<ToolScope>,
         approval: ApprovalPolicy,
         seen: Arc<Mutex<Vec<ChatTurnEvent>>>,
-        board: Option<Arc<dyn crate::domain::board::TaskBoard>>,
-        mongo: Option<Arc<dyn crate::domain::mongo::MongoServers>>,
-        kafka: Option<Arc<dyn crate::domain::kafka::KafkaServers>>,
-        kafka_waits: Option<Arc<dyn crate::domain::kafka::KafkaWaiters>>,
-        http: Option<Arc<dyn crate::domain::http_client::HttpStands>>,
-        features: crate::domain::features::Features,
+        board: Option<Arc<dyn crate::domain::pages::board::TaskBoard>>,
+        mongo: Option<Arc<dyn crate::domain::pages::mongo::MongoServers>>,
+        kafka: Option<Arc<dyn crate::domain::pages::kafka::KafkaServers>>,
+        kafka_waits: Option<Arc<dyn crate::domain::pages::kafka::KafkaWaiters>>,
+        http: Option<Arc<dyn crate::domain::pages::http_client::HttpStands>>,
+        features: crate::domain::ui::features::Features,
     }
 
     fn chat(replies: Vec<ChatStreamResult>, language: Option<&'static str>) -> Chat {
@@ -274,7 +274,7 @@ mod tests {
             kube: KubeSetup::NotSet,
             cluster: None,
             changes: None,
-            runbooks: crate::domain::runbooks::merged(crate::domain::runbooks::Shelf::Kubernetes, Vec::new()),
+            runbooks: crate::domain::pages::runbooks::merged(crate::domain::pages::runbooks::Shelf::Kubernetes, Vec::new()),
             web: None,
             scope: None,
             approval: ApprovalPolicy::default(),
@@ -327,7 +327,7 @@ mod tests {
         }
     }
 
-    fn done(outcome: ChatStreamOutcome) -> crate::domain::turn::ChatDone {
+    fn done(outcome: ChatStreamOutcome) -> crate::domain::chat::turn::ChatDone {
         match outcome {
             ChatStreamOutcome::Done(done) => done,
             other => panic!("the turn did not finish: {other:?}"),
@@ -350,13 +350,13 @@ mod tests {
             None,
         );
         chat.board = Some(board.clone());
-        chat.features = crate::domain::features::Features::from_settings(&[("board".to_string(), true)].into());
+        chat.features = crate::domain::ui::features::Features::from_settings(&[("board".to_string(), true)].into());
         let done = done(chat.start(ChatRole::Assistant, vec![LlmMessage::user("напомни создать заявку на память в wlbuh")]));
 
         let offered: Vec<String> = chat.asked()[0].tools.iter().map(|t| t.name.clone()).collect();
         assert_eq!(offered, ["board"]);
         assert_eq!(done.result.text, "Записал на доску.");
-        let cards = crate::domain::board::TaskBoard::cards(board.as_ref()).unwrap();
+        let cards = crate::domain::pages::board::TaskBoard::cards(board.as_ref()).unwrap();
         assert_eq!(cards.iter().map(|c| c.title.as_str()).collect::<Vec<_>>(), ["Заявка на память в wlbuh"]);
         assert!(tool_result(&done.history).contains("T1 Заявка на память в wlbuh"), "{}", tool_result(&done.history));
     }
@@ -366,7 +366,7 @@ mod tests {
     #[test]
     fn the_api_role_reads_a_stand_while_the_feature_is_on() {
         let mut chat = chat(vec![calls("httpSend", r#"{"request":"r1"}"#), said("It answers.")], None);
-        chat.features = crate::domain::features::Features::from_settings(&[("http-client".to_string(), true)].into());
+        chat.features = crate::domain::ui::features::Features::from_settings(&[("http-client".to_string(), true)].into());
         chat.http = Some(crate::services::agents::ai_tools::tools::http_send::tests::answering());
         let done = done(chat.start(ChatRole::Api, vec![LlmMessage::user("стенд жив?")]));
 
@@ -398,8 +398,8 @@ mod tests {
         let board = Arc::new(crate::infra::board_store::Board::new(Some(dir.clone()), Arc::new(|_| {})));
         let mut chat = chat(vec![calls("board", r#"{"op":"add","title":"x"}"#), said("No board here.")], None);
         chat.board = Some(board);
-        let kept = crate::domain::settings::OptOut { disabled: vec!["board".to_string()] };
-        chat.features = crate::domain::features::Features::from_settings(&[("board".to_string(), true)].into()).without_tools_of(&kept);
+        let kept = crate::domain::ui::settings::OptOut { disabled: vec!["board".to_string()] };
+        chat.features = crate::domain::ui::features::Features::from_settings(&[("board".to_string(), true)].into()).without_tools_of(&kept);
         let done = done(chat.start(ChatRole::Assistant, vec![LlmMessage::user("напомни")]));
 
         assert!(chat.asked()[0].tools.is_empty());
@@ -432,7 +432,7 @@ mod tests {
         let asked = chat.asked();
         let messages = &asked[0].messages;
         assert_eq!(messages[0], LlmMessage::system(ChatRole::Assistant.prompt()));
-        assert_eq!(messages[1], LlmMessage::system(crate::domain::prompt::NO_WEB_SEARCH));
+        assert_eq!(messages[1], LlmMessage::system(crate::domain::agents::prompt::NO_WEB_SEARCH));
         assert_eq!(messages[2], LlmMessage::system("Reply in Russian. Think in English."));
         assert_eq!(messages[3], LlmMessage::system(format!("Today is {}.", llm_chat::today())));
         assert_eq!(messages[4], LlmMessage::user("hi"));
@@ -483,7 +483,7 @@ mod tests {
     #[test]
     fn the_kubernetes_role_is_told_of_the_runbooks_and_reads_one_when_it_asks() {
         let mut chat = chat(vec![calls("kubeRunbook", r#"{"name":"quota"}"#), said("it is the quota")], None);
-        chat.runbooks = crate::domain::runbooks::merged(crate::domain::runbooks::Shelf::Kubernetes, vec![crate::domain::runbooks::parse(crate::domain::runbooks::Shelf::Kubernetes, "quota", "Sign: pods are not created\nAsk the platform team.", true).unwrap()]);
+        chat.runbooks = crate::domain::pages::runbooks::merged(crate::domain::pages::runbooks::Shelf::Kubernetes, vec![crate::domain::pages::runbooks::parse(crate::domain::pages::runbooks::Shelf::Kubernetes, "quota", "Sign: pods are not created\nAsk the platform team.", true).unwrap()]);
         let done = done(chat.start(ChatRole::Kubernetes, vec![LlmMessage::user("no pods")]));
 
         let system = system_text(&chat.asked()[0].messages);
@@ -498,9 +498,9 @@ mod tests {
     #[test]
     fn the_prototype_role_is_told_of_the_guides_and_reads_one_when_it_asks() {
         let mut chat = chat(vec![calls("styleGuide", r#"{"name":"landing"}"#), said("landing it is")], None);
-        chat.runbooks = crate::domain::runbooks::merged(
-            crate::domain::runbooks::Shelf::Prototype,
-            vec![crate::domain::runbooks::parse(crate::domain::runbooks::Shelf::Prototype, "landing", "# Landing\n\nWhen: our landing page\nAsk the design team.", true).unwrap()],
+        chat.runbooks = crate::domain::pages::runbooks::merged(
+            crate::domain::pages::runbooks::Shelf::Prototype,
+            vec![crate::domain::pages::runbooks::parse(crate::domain::pages::runbooks::Shelf::Prototype, "landing", "# Landing\n\nWhen: our landing page\nAsk the design team.", true).unwrap()],
         );
         let done = done(chat.start(ChatRole::Prototype, vec![LlmMessage::user("make a landing")]));
 
@@ -530,10 +530,10 @@ mod tests {
     type Searched = Arc<Mutex<Vec<String>>>;
 
     /// A search that answers with `hits`, and records the queries.
-    fn web_search(hits: Vec<crate::domain::web_search::WebHit>) -> (crate::domain::web_search::WebSearchFn, Searched) {
+    fn web_search(hits: Vec<crate::domain::pages::web_search::WebHit>) -> (crate::domain::pages::web_search::WebSearchFn, Searched) {
         let searched = Searched::default();
         let seen = searched.clone();
-        let search: crate::domain::web_search::WebSearchFn = Arc::new(move |q: &crate::domain::web_search::WebQuery| {
+        let search: crate::domain::pages::web_search::WebSearchFn = Arc::new(move |q: &crate::domain::pages::web_search::WebQuery| {
             seen.lock().unwrap().push(q.query.to_string());
             Ok(hits.clone())
         });
@@ -546,7 +546,7 @@ mod tests {
     fn a_saved_key_offers_the_web_search_and_its_pages_reach_the_model() {
         // With the key, nothing says search is missing.
         let mut chat = chat(vec![calls("webSearch", r#"{"query":"tokio 2 release date"}"#), said("in March")], None);
-        let page = crate::domain::web_search::WebHit {
+        let page = crate::domain::pages::web_search::WebHit {
             title: "Tokio 2.0".into(),
             url: "https://tokio.rs/blog/tokio-2".into(),
             content: "Tokio 2.0 was released in March.".into(),
@@ -579,16 +579,16 @@ mod tests {
             ],
             None,
         );
-        let page = crate::domain::web_search::WebHit {
+        let page = crate::domain::pages::web_search::WebHit {
             title: "Tokio 2.0".into(),
             url: "https://tokio.rs/blog/tokio-2".into(),
             content: "passage".into(),
         };
         let fetched = Searched::default();
         let seen = fetched.clone();
-        let fetch: crate::domain::web_search::WebFetchFn = Arc::new(move |q: &crate::domain::web_search::PageQuery| {
+        let fetch: crate::domain::pages::web_search::WebFetchFn = Arc::new(move |q: &crate::domain::pages::web_search::PageQuery| {
             seen.lock().unwrap().push(q.url.to_string());
-            Ok(crate::domain::web_search::WebPage {
+            Ok(crate::domain::pages::web_search::WebPage {
                 title: "Tokio 2.0".into(),
                 url: q.url.into(),
                 content: "Released on March 3.".into(),
@@ -683,7 +683,7 @@ mod tests {
         let done = done(chat.run(ChatRole::Tester, false, |turn| resume(turn, paused, deny)).unwrap());
         assert_eq!(
             tool_result(&done.history),
-            format!("Denied by the user: keep it\n{}", crate::domain::tools::AFTER_DENIAL)
+            format!("Denied by the user: keep it\n{}", crate::domain::chat::tools::AFTER_DENIAL)
         );
     }
 
@@ -893,7 +893,7 @@ mod tests {
 
     fn pinned(namespace: &str) -> KubeSetup {
         KubeSetup::Pinned(KubeTarget {
-            config: crate::domain::settings::Kubeconfig { name: "prod".into(), path: "/k/prod".into(), production: false },
+            config: crate::domain::ui::settings::Kubeconfig { name: "prod".into(), path: "/k/prod".into(), production: false },
             context: "eks".into(),
             cluster: "eks".into(),
             namespace: namespace.into(),
@@ -933,7 +933,7 @@ mod tests {
         let mut chat = chat(replies, None);
         chat.scope = Some(ToolScope::new(&folder).unwrap());
         chat.approval = ChatRole::Prototype.approval(&ApprovalPolicy::default());
-        chat.runbooks = crate::domain::runbooks::merged(crate::domain::runbooks::Shelf::Prototype, Vec::new());
+        chat.runbooks = crate::domain::pages::runbooks::merged(crate::domain::pages::runbooks::Shelf::Prototype, Vec::new());
         (chat, folder)
     }
 
@@ -955,7 +955,7 @@ mod tests {
             let changed = changed.expect("the write's result");
             assert_eq!(changed.len(), 1);
             assert_eq!(changed[0].path, "index.html");
-            assert_eq!(changed[0].before, crate::domain::rewind::FileState::Absent);
+            assert_eq!(changed[0].before, crate::domain::chat::rewind::FileState::Absent);
         });
     }
 
@@ -1011,14 +1011,14 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn deleting_a_chat_stops_what_it_left_running() {
-        use crate::domain::background::BackgroundProcesses;
+        use crate::domain::pages::background::BackgroundProcesses;
         crate::testing::with_app_dir("chat-delete-processes", || {
             let id = "6a1d3e2f-0b8c-4d4e-9f70-2b3c4d5e6f70";
             crate::infra::chat_store::save_plain(id, ChatRole::Assistant, None, &[LlmMessage::user("hi")], &serde_json::json!([]))
                 .unwrap();
             let processes = std::sync::Arc::new(crate::infra::background::Processes::default());
             let dir = crate::testing::temp_dir("chat-delete-processes");
-            let shell = crate::domain::command_exec::Shell::default();
+            let shell = crate::domain::chat::command_exec::Shell::default();
             processes.for_chat(id, &dir).start(&shell, "sleep 30", None, &dir, ".").unwrap();
             processes.for_chat("other", &dir).start(&shell, "sleep 30", None, &dir, ".").unwrap();
 
@@ -1039,7 +1039,7 @@ mod tests {
             let folder = crate::infra::prototype_store::files_dir(id).unwrap();
             std::fs::write(folder.join("index.html"), "<p>hi</p>").unwrap();
 
-            use crate::domain::http_draft::ScriptDraft;
+            use crate::domain::pages::http_draft::ScriptDraft;
             use crate::infra::http_collections::{drafts, save_draft};
             save_draft(ScriptDraft::of_chat(id)).unwrap();
             save_draft(ScriptDraft::of_chat("other")).unwrap();

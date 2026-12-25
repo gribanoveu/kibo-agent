@@ -6,10 +6,10 @@ use std::sync::Arc;
 use tauri::State;
 
 use crate::commands::agents::agent_state::AgentState;
-use crate::domain::file_tree::FolderListing;
-use crate::domain::file_write::FileSave;
+use crate::domain::workspace::file_tree::FolderListing;
+use crate::domain::chat::file_write::FileSave;
 use crate::infra::{file_tree, file_write};
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 
 /// `dir` is relative to the folder; empty for the folder itself. `workspace`
 /// is the folder the Files tab shows, from the window: canonicalized and
@@ -23,7 +23,7 @@ pub async fn workspace_list(
 ) -> Result<FolderListing, UiError> {
     let root = state
         .ui_workspace(&workspace)?
-        .ok_or_else(|| UiError::from(crate::domain::workspace::WorkspaceError::NoFolderOpen))?;
+        .ok_or_else(|| UiError::from(crate::domain::workspace::workspace::WorkspaceError::NoFolderOpen))?;
     tauri::async_runtime::spawn_blocking(move || file_tree::list(&root, &dir))
         .await
         .map_err(UiError::raw)?

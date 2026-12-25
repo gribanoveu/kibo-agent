@@ -13,7 +13,7 @@ use std::sync::Mutex;
 
 use rusqlite::{params, Connection, Transaction};
 
-use crate::domain::board::{apply, with_keys, BoardChange, BoardChanged, BoardError, BoardEventSink, Card, Column, Comment, TaskBoard};
+use crate::domain::pages::board::{apply, with_keys, BoardChange, BoardChanged, BoardError, BoardEventSink, Card, Column, Comment, TaskBoard};
 
 const FILE: &str = "board.db";
 /// Where the board was kept before, and what it is renamed once taken in.

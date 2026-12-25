@@ -7,11 +7,11 @@
 //! `SKILL.md` body and the list of files beside it, and asks for one of those
 //! by `path` only if the body points to it. Ported from Alfa Atlas
 //! `tools/skill.rs`, whose `search`/`load`/`read` ops became "name" and
-//! "name + path" — see `domain::skills` for why search went.
+//! "name + path" — see `domain::agents::skills` for why search went.
 
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::skills::SkillError;
-use crate::domain::tools::{SkillArgs, ToolDeps, ToolError, ToolResult};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::agents::skills::SkillError;
+use crate::domain::chat::tools::{SkillArgs, ToolDeps, ToolError, ToolResult};
 use crate::infra::skills_store;
 
 /// Only a skill the turn's own catalog lists — the folder's as it is now, not
@@ -91,7 +91,7 @@ Without path, returns the skill's instructions and the files it keeps beside the
 mod tests {
     use super::*;
     use crate::infra::skills_store::test_support::{write_skill, write_skill_in};
-    use crate::domain::skills::{Skill, SkillMeta};
+    use crate::domain::agents::skills::{Skill, SkillMeta};
     use crate::testing::{temp_dir, with_app_dir};
 
     /// Deps whose catalog lists `names` from the user's folder, as the turn's prompt would.

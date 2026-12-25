@@ -6,13 +6,13 @@
 //!
 //! The model names a connection by the name the user gave it, never by its
 //! URI, and sees only the ones ticked "Open to the agent". What it reads is
-//! redacted (`domain::mongo::redact_document`) and cut to size.
+//! redacted (`domain::pages::mongo::redact_document`) and cut to size.
 
 use serde_json::{json, Map, Value};
 
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::mongo::{self, ConnectionView, FindSpec, IndexView, MongoError, MongoServers, Target};
-use crate::domain::tools::{MongoArgs, MongoOp, ToolDeps, ToolError, ToolResult};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::pages::mongo::{self, ConnectionView, FindSpec, IndexView, MongoError, MongoServers, Target};
+use crate::domain::chat::tools::{MongoArgs, MongoOp, ToolDeps, ToolError, ToolResult};
 
 /// Most documents a find or an aggregation hands the model.
 const MOST: usize = 50;
@@ -316,7 +316,7 @@ pub(super) fn definition() -> LlmToolDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::mongo::{CollectionInfo, DatabaseInfo};
+    use crate::domain::pages::mongo::{CollectionInfo, DatabaseInfo};
     use std::sync::{Arc, Mutex};
 
     /// Servers in memory: `(connection id, database, collection)` rows, a

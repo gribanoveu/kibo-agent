@@ -15,7 +15,7 @@ use oxc::transformer::{JsxOptions, TransformOptions, Transformer};
 use thiserror::Error;
 use tree_sitter::{Node, Parser};
 
-use crate::domain::prototype::canvas::{relative_module, Module};
+use crate::domain::pages::prototype::canvas::{relative_module, Module};
 
 #[derive(Debug)]
 pub struct Prepared<'a> {
@@ -276,7 +276,7 @@ pub fn prepare<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::prototype::canvas::Canvas;
+    use crate::domain::pages::prototype::canvas::Canvas;
     use std::collections::BTreeMap;
 
     fn preview(source: &str) -> Prepared<'_> {

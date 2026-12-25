@@ -11,8 +11,8 @@ use std::time::Duration;
 use serde::Deserialize;
 use url::Url;
 
-use crate::domain::embeddings::EmbeddingProvider;
-use crate::domain::web_search::{
+use crate::domain::workspace::embeddings::EmbeddingProvider;
+use crate::domain::pages::web_search::{
     passages, PageQuery, TimeRange, PASSAGE_CHARS, Web, WebFetchFn, WebHit, WebPage, WebQuery, WebSearchError, WebSearchFn,
 };
 use crate::infra::http_agent::{self, TlsError};
@@ -541,8 +541,8 @@ mod tests {
     struct NoModel;
 
     impl EmbeddingProvider for NoModel {
-        fn embed(&self, _: &[&str]) -> Result<Vec<crate::domain::embeddings::Embedding>, crate::domain::embeddings::EmbeddingError> {
-            Err(crate::domain::embeddings::EmbeddingError::Invalid("none".into()))
+        fn embed(&self, _: &[&str]) -> Result<Vec<crate::domain::workspace::embeddings::Embedding>, crate::domain::workspace::embeddings::EmbeddingError> {
+            Err(crate::domain::workspace::embeddings::EmbeddingError::Invalid("none".into()))
         }
 
         fn dimensions(&self) -> usize {

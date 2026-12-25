@@ -9,11 +9,11 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use url::Url;
 
-use crate::domain::catalog::{self, CatalogError, CatalogItem, Installed, ItemKind, ItemState, ServerFile};
-use crate::domain::hooks::HooksConfig;
-use crate::domain::hooks::HookGroup;
-use crate::domain::mcp::{McpConfig, McpServerConfig};
-use crate::domain::runbooks::{self, Shelf};
+use crate::domain::ui::catalog::{self, CatalogError, CatalogItem, Installed, ItemKind, ItemState, ServerFile};
+use crate::domain::agents::hooks::HooksConfig;
+use crate::domain::agents::hooks::HookGroup;
+use crate::domain::agents::mcp::{McpConfig, McpServerConfig};
+use crate::domain::pages::runbooks::{self, Shelf};
 use crate::infra::catalog_http::{self, Fetched};
 use crate::infra::catalog_store::{self, CachedIndex};
 use crate::infra::{app_dir, hooks as hooks_file, mcp_config, settings_store};
@@ -778,7 +778,7 @@ mod tests {
     /// is the one read; removed, the app's own is back.
     #[test]
     fn a_style_guide_goes_to_the_prototypes_folder_and_replaces_the_apps_by_name() {
-        use crate::domain::runbooks::Shelf;
+        use crate::domain::pages::runbooks::Shelf;
         with_app_dir("catalog-guides", || {
             let views = listed_once(r#"{"version": 1, "items": [
                 {"id": "landing", "kind": "runbook", "role": "prototype", "name": "Landing", "rev": "1", "path": "runbooks/prototype/landing.md"},
@@ -789,7 +789,7 @@ mod tests {
             assert!(!views[1].replaces_built_in, "a guide of the user's own name replaces nothing");
 
             let read = || {
-                crate::domain::runbooks::merged(Shelf::Prototype, crate::infra::runbooks_store::own(Shelf::Prototype))
+                crate::domain::pages::runbooks::merged(Shelf::Prototype, crate::infra::runbooks_store::own(Shelf::Prototype))
                     .into_iter()
                     .find(|guide| guide.name == "landing")
                     .unwrap()

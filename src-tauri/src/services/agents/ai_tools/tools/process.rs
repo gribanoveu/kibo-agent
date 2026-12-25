@@ -3,9 +3,9 @@
 
 use std::time::{Duration, Instant};
 
-use crate::domain::background::BackgroundProcesses;
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::tools::{ProcessArgs, ReadOutputArgs, ToolDeps, ToolError, ToolResult};
+use crate::domain::pages::background::BackgroundProcesses;
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::tools::{ProcessArgs, ReadOutputArgs, ToolDeps, ToolError, ToolResult};
 
 /// The longest `waitSeconds` is taken at — `runCommand`'s own ceiling.
 const MAX_WAIT_SECONDS: u32 = 600;
@@ -101,9 +101,9 @@ pub(super) fn stop_definition() -> LlmToolDefinition {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use crate::domain::background::{BackgroundError, ProcessOutput, ProcessState};
-    use crate::domain::command_exec::CommandRequest;
-    use crate::domain::tools::{ReadFiles, ToolCall, ToolScope};
+    use crate::domain::pages::background::{BackgroundError, ProcessOutput, ProcessState};
+    use crate::domain::chat::command_exec::CommandRequest;
+    use crate::domain::chat::tools::{ReadFiles, ToolCall, ToolScope};
     use crate::infra::background::Processes;
     use crate::services::agents::ai_tools::tools::execute_tool;
     use crate::testing::temp_dir;
@@ -205,7 +205,7 @@ mod tests {
     fn with_the_background_full_a_command_is_killed_at_its_timeout() {
         let root = temp_dir("tool-move-full");
         let processes = Arc::new(Processes::default());
-        for _ in 0..crate::domain::background::MAX_RUNNING {
+        for _ in 0..crate::domain::pages::background::MAX_RUNNING {
             processes.start(&Default::default(), "sleep 30", None, &root, ".").unwrap();
         }
         let deps = ToolDeps { processes: Some(processes), ..ToolDeps::default() };
@@ -280,7 +280,7 @@ mod tests {
     fn with_the_background_full_a_note_lets_the_command_finish() {
         let root = temp_dir("tool-move-note-full");
         let processes = Arc::new(Processes::default());
-        for _ in 0..crate::domain::background::MAX_RUNNING {
+        for _ in 0..crate::domain::pages::background::MAX_RUNNING {
             processes.start(&Default::default(), "sleep 30", None, &root, ".").unwrap();
         }
         let typed = typed_after(Duration::from_millis(100));

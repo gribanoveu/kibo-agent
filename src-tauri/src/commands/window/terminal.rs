@@ -11,9 +11,9 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Runtime, State};
 
 use crate::commands::agents::agent_state::AgentState;
-use crate::domain::terminal::{TerminalChanged, TerminalEventSink, TerminalInfo, TerminalOutputSink, TerminalSize};
+use crate::domain::pages::terminal::{TerminalChanged, TerminalEventSink, TerminalInfo, TerminalOutputSink, TerminalSize};
 use crate::infra::terminal::Terminals;
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 
 /// A terminal opened, its shell ended, or it was closed.
 pub const TERMINAL_EVENT: &str = "terminals:changed";
@@ -51,7 +51,7 @@ pub fn terminal_open(
     let size = size(cols, rows)?;
     let root = state
         .ui_workspace(&workspace)?
-        .ok_or_else(|| UiError::from(crate::domain::workspace::WorkspaceError::NoFolderOpen))?;
+        .ok_or_else(|| UiError::from(crate::domain::workspace::workspace::WorkspaceError::NoFolderOpen))?;
     let opened = terminals.open(&root, size).map_err(UiError::raw)?;
     // Closed meanwhile: its close stopped the shells it found, and this one
     // was not among them yet. Closing takes the folder off the registry

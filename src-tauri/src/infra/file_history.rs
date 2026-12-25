@@ -1,5 +1,5 @@
 //! `<app dir>/file-history/`: the content of files as the agent found and left
-//! them, kept under their hash for a rewind (`domain::rewind`).
+//! them, kept under their hash for a rewind (`domain::chat::rewind`).
 //!
 //! Content-addressed, so a file written ten times over a morning costs one
 //! copy per version, and the chat only carries hashes. Nothing ties a copy to

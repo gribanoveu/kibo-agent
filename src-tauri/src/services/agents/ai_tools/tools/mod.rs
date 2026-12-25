@@ -18,8 +18,8 @@
 //! pause. Alfa Atlas also threads dependencies through here; those arrive with
 //! the tool that needs them.
 
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::tools::{
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::tools::{
     ReadFiles, Task, ToolCall, ToolDeps, ToolError, ToolName, ToolResult, ToolScope,
 };
 
@@ -170,7 +170,7 @@ pub fn definition_of(tool: ToolName) -> Option<LlmToolDefinition> {
 pub(super) fn closed(mut definition: LlmToolDefinition) -> LlmToolDefinition {
     close(&mut definition.parameters);
     #[cfg(test)]
-    if compact_descriptions::COMPACT.get() && !crate::domain::conversation_mode::ToolProfile::integrated() {
+    if compact_descriptions::COMPACT.get() && !crate::domain::chat::conversation_mode::ToolProfile::integrated() {
         compact_descriptions::apply(&mut definition);
     }
     definition
@@ -291,9 +291,9 @@ pub fn dispatch(
 #[cfg(test)]
 mod definition_tests {
     use super::*;
-    use crate::domain::llm::LlmToolCall;
-    use crate::domain::tools::WebSearchArgs;
-    use crate::domain::tools::{
+    use crate::domain::llm::llm::LlmToolCall;
+    use crate::domain::chat::tools::WebSearchArgs;
+    use crate::domain::chat::tools::{
         DeleteArgs, EditFileArgs, FileEdit, GitBlameArgs, GitDiffArgs, GitLogArgs,
         GrepArgs, ListFilesArgs, MoveArgs, ReadFileArgs, SemanticSearchArgs, SkillArgs, TodoArgs, WritePlanArgs, TodoUpdateStatus,
         WriteFileArgs,
@@ -304,7 +304,7 @@ mod definition_tests {
     use std::collections::BTreeSet;
 
     /// Every tool with a schema of its own. MCP tools are described by their
-    /// servers, at run time — see `domain::mcp::McpTools::definitions`.
+    /// servers, at run time — see `domain::agents::mcp::McpTools::definitions`.
     fn built_in() -> impl Iterator<Item = ToolName> {
         ToolName::ALL.iter().copied().filter(|t| *t != ToolName::Mcp)
     }
@@ -437,7 +437,7 @@ mod definition_tests {
             ),
             ToolName::RunCommand => (
                 r#"{"command":"cargo test"}"#,
-                vec![ToolCall::RunCommand(crate::domain::command_exec::CommandRequest {
+                vec![ToolCall::RunCommand(crate::domain::chat::command_exec::CommandRequest {
                     command: "cargo test".to_string(),
                     description: Some("run the crate's tests".to_string()),
                     cwd: Some("crate".to_string()),
@@ -464,20 +464,20 @@ mod definition_tests {
             ),
             ToolName::ReportFinding => (
                 r#"{"path":"a.rs","existingCode":"x","title":"t","body":"b","severity":"high","category":"bug"}"#,
-                vec![ToolCall::ReportFinding(crate::domain::review::FindingArgs {
+                vec![ToolCall::ReportFinding(crate::domain::chat::review::FindingArgs {
                     path: path(),
                     existing_code: "x".to_string(),
                     title: "t".to_string(),
                     body: "b".to_string(),
-                    severity: Some(crate::domain::review::Severity::High),
-                    category: Some(crate::domain::review::Category::Bug),
+                    severity: Some(crate::domain::chat::review::Severity::High),
+                    category: Some(crate::domain::chat::review::Category::Bug),
                     suggestion: Some("y".to_string()),
                 })],
             ),
             ToolName::Offer => (
                 r#"{"kind":"commit","reason":"the counter"}"#,
-                vec![ToolCall::Offer(crate::domain::tools::OfferArgs {
-                    kind: crate::domain::tools::OfferKind::Commit,
+                vec![ToolCall::Offer(crate::domain::chat::tools::OfferArgs {
+                    kind: crate::domain::chat::tools::OfferKind::Commit,
                     reason: "the counter".to_string(),
                     text: String::new(),
                     base: None,
@@ -485,11 +485,11 @@ mod definition_tests {
             ),
             ToolName::Explore => (
                 r#"{"task":"where is X"}"#,
-                vec![ToolCall::Explore(crate::domain::tools::ExploreArgs { task: "where is X".to_string(), fork: false, background: false })],
+                vec![ToolCall::Explore(crate::domain::chat::tools::ExploreArgs { task: "where is X".to_string(), fork: false, background: false })],
             ),
             ToolName::Review => (
                 r#"{"from":"main","focus":"the loader"}"#,
-                vec![ToolCall::Review(crate::domain::tools::ReviewArgs {
+                vec![ToolCall::Review(crate::domain::chat::tools::ReviewArgs {
                     from: Some("main".to_string()),
                     to: Some("abc1234".to_string()),
                     focus: Some("the loader".to_string()),
@@ -497,7 +497,7 @@ mod definition_tests {
             ),
             ToolName::Remember => (
                 r#"{"fact":"bench needs --release"}"#,
-                vec![ToolCall::Remember(crate::domain::tools::RememberArgs { fact: "bench needs --release".to_string() })],
+                vec![ToolCall::Remember(crate::domain::chat::tools::RememberArgs { fact: "bench needs --release".to_string() })],
             ),
             ToolName::Skill => (
                 r#"{"name":"release"}"#,
@@ -637,48 +637,48 @@ mod definition_tests {
                 vec![ToolCall::WebSearch(WebSearchArgs {
                     query: "tokio release".into(),
                     max_results: Some(3),
-                    time_range: Some(crate::domain::web_search::TimeRange::Month),
+                    time_range: Some(crate::domain::pages::web_search::TimeRange::Month),
                 })],
             ),
             ToolName::WebFetch => (
                 r#"{"url":"https://tokio.rs"}"#,
-                vec![ToolCall::WebFetch(crate::domain::tools::WebFetchArgs {
+                vec![ToolCall::WebFetch(crate::domain::chat::tools::WebFetchArgs {
                     url: "https://tokio.rs".into(),
                     query: Some("release".into()),
                 })],
             ),
             ToolName::DeepseekSearch => (
                 r#"{"query":"v4 site:github.com"}"#,
-                vec![ToolCall::DeepseekSearch(crate::domain::tools::DeepseekSearchArgs {
+                vec![ToolCall::DeepseekSearch(crate::domain::chat::tools::DeepseekSearchArgs {
                     query: "v4 site:github.com".into(),
                     max_results: Some(3),
                 })],
             ),
             ToolName::DeepseekFetch => (
                 r#"{"url":"https://tokio.rs"}"#,
-                vec![ToolCall::DeepseekFetch(crate::domain::tools::WebFetchArgs {
+                vec![ToolCall::DeepseekFetch(crate::domain::chat::tools::WebFetchArgs {
                     url: "https://tokio.rs".into(),
                     query: Some("release".into()),
                 })],
             ),
             ToolName::Board => (
                 r#"{"op":"list"}"#,
-                vec![ToolCall::Board(crate::domain::tools::BoardArgs {
-                    op: crate::domain::tools::BoardOp::Move,
+                vec![ToolCall::Board(crate::domain::chat::tools::BoardArgs {
+                    op: crate::domain::chat::tools::BoardOp::Move,
                     title: Some("file the request".into()),
                     note: Some("wlbuh".into()),
                     id: Some("c1".into()),
-                    column: Some(crate::domain::board::Column::Done),
+                    column: Some(crate::domain::pages::board::Column::Done),
                     due: None,
                 })],
             ),
             ToolName::HttpEnvironment => (
                 r#"{}"#,
-                vec![ToolCall::HttpEnvironment(crate::domain::tools::HttpEnvironmentArgs { environment: Some("Stage".into()) })],
+                vec![ToolCall::HttpEnvironment(crate::domain::chat::tools::HttpEnvironmentArgs { environment: Some("Stage".into()) })],
             ),
             ToolName::HttpSend => (
                 r#"{"request":"r1"}"#,
-                vec![ToolCall::HttpSend(crate::domain::tools::HttpSendArgs {
+                vec![ToolCall::HttpSend(crate::domain::chat::tools::HttpSendArgs {
                     request: "r1".into(),
                     environment: Some("Stage".into()),
                     method: Some("GET".into()),
@@ -693,11 +693,11 @@ mod definition_tests {
             ),
             ToolName::HttpReadRequest => (
                 r#"{"request":"r1"}"#,
-                vec![ToolCall::HttpReadRequest(crate::domain::tools::HttpReadRequestArgs { request: "r1".into(), environment: Some("Stage".into()) })],
+                vec![ToolCall::HttpReadRequest(crate::domain::chat::tools::HttpReadRequestArgs { request: "r1".into(), environment: Some("Stage".into()) })],
             ),
             ToolName::HttpSaveRequest => (
                 r#"{"from":"r1","name":"No auth"}"#,
-                vec![ToolCall::HttpSaveRequest(crate::domain::tools::HttpSaveRequestArgs {
+                vec![ToolCall::HttpSaveRequest(crate::domain::chat::tools::HttpSaveRequestArgs {
                     from: "r1".into(),
                     name: "No auth".into(),
                     folder: Some("Cases".into()),
@@ -712,7 +712,7 @@ mod definition_tests {
             ),
             ToolName::HttpDraftScript => (
                 r#"{"request":"r1","listen":"test","code":"pm.test('ok', () => {});"}"#,
-                vec![ToolCall::HttpDraftScript(crate::domain::tools::HttpDraftScriptArgs {
+                vec![ToolCall::HttpDraftScript(crate::domain::chat::tools::HttpDraftScriptArgs {
                     request: "r1".into(),
                     listen: "test".into(),
                     code: "pm.test('ok', () => {});".into(),
@@ -723,8 +723,8 @@ mod definition_tests {
             ),
             ToolName::Mongo => (
                 r#"{"op":"collections"}"#,
-                vec![ToolCall::Mongo(crate::domain::tools::MongoArgs {
-                    op: crate::domain::tools::MongoOp::Find,
+                vec![ToolCall::Mongo(crate::domain::chat::tools::MongoArgs {
+                    op: crate::domain::chat::tools::MongoOp::Find,
                     connection: Some("Local".into()),
                     database: Some("shop".into()),
                     collection: Some("orders".into()),
@@ -738,11 +738,11 @@ mod definition_tests {
             ),
             ToolName::PullRequestStatus => (
                 r#"{"branch":"release/1.2"}"#,
-                vec![ToolCall::PullRequestStatus(crate::domain::tools::PullRequestStatusArgs { branch: Some("release/1.2".into()) })],
+                vec![ToolCall::PullRequestStatus(crate::domain::chat::tools::PullRequestStatusArgs { branch: Some("release/1.2".into()) })],
             ),
             ToolName::PullRequestCreate => (
                 r#"{"title":"Fix it"}"#,
-                vec![ToolCall::PullRequestCreate(crate::domain::tools::PullRequestCreateArgs {
+                vec![ToolCall::PullRequestCreate(crate::domain::chat::tools::PullRequestCreateArgs {
                     title: "Fix it".into(),
                     body: Some("Why.".into()),
                     target: Some("master".into()),
@@ -752,18 +752,18 @@ mod definition_tests {
             ToolName::Present => (
                 r#"{"title":"Coffee shop"}"#,
                 vec![
-                    ToolCall::Present(crate::domain::tools::PresentArgs {
+                    ToolCall::Present(crate::domain::chat::tools::PresentArgs {
                         id: Some("home".into()), path: None, title: "Coffee shop".into(),
                     }),
-                    ToolCall::Present(crate::domain::tools::PresentArgs {
+                    ToolCall::Present(crate::domain::chat::tools::PresentArgs {
                         path: Some("index.html".into()), id: None, title: "Coffee shop".into(),
                     }),
                 ],
             ),
             ToolName::Kafka => (
                 r#"{"op":"topic"}"#,
-                vec![ToolCall::Kafka(crate::domain::tools::KafkaArgs {
-                    op: crate::domain::tools::KafkaOp::Read,
+                vec![ToolCall::Kafka(crate::domain::chat::tools::KafkaArgs {
+                    op: crate::domain::chat::tools::KafkaOp::Read,
                     connection: Some("Local".into()),
                     name: Some("ord".into()),
                     topic: Some("orders".into()),
@@ -778,7 +778,7 @@ mod definition_tests {
             ),
             ToolName::KafkaProduce => (
                 r#"{"topic":"orders"}"#,
-                vec![ToolCall::KafkaProduce(crate::domain::tools::KafkaProduceArgs {
+                vec![ToolCall::KafkaProduce(crate::domain::chat::tools::KafkaProduceArgs {
                     connection: Some("Local".into()),
                     topic: Some("orders".into()),
                     partition: Some(1),
@@ -789,7 +789,7 @@ mod definition_tests {
             ),
             ToolName::ToolSearch => (
                 r#"{"query":"create issue"}"#,
-                vec![ToolCall::ToolSearch(crate::domain::tools::ToolSearchArgs { query: "create issue".into(), limit: Some(3) })],
+                vec![ToolCall::ToolSearch(crate::domain::chat::tools::ToolSearchArgs { query: "create issue".into(), limit: Some(3) })],
             ),
             ToolName::Mcp => unreachable!("an MCP tool's schema is its server's; see built_in()"),
         }

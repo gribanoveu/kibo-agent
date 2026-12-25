@@ -21,12 +21,12 @@ use std::sync::Arc;
 
 use tauri::{AppHandle, Manager, Runtime, State};
 
-use crate::domain::compaction::{ContextUsage, RequestFrame};
-use crate::domain::image::ImagePart;
-use crate::domain::llm::{LlmMessage, LlmToolCall};
-use crate::domain::tools::{CodeSearchFn, Task, ToolPreview, ToolScope};
-use crate::domain::next_prompt::{self};
-use crate::domain::turn::{
+use crate::domain::chat::compaction::{ContextUsage, RequestFrame};
+use crate::domain::chat::image::ImagePart;
+use crate::domain::llm::llm::{LlmMessage, LlmToolCall};
+use crate::domain::chat::tools::{CodeSearchFn, Task, ToolPreview, ToolScope};
+use crate::domain::chat::next_prompt::{self};
+use crate::domain::chat::turn::{
     ChatEventPayload, ChatEventSink, ChatStreamOutcome, ChatTurnEvent, PausedTurn, PendingApproval, PendingToolCall, SteeringNote,
     ToolCallDecision, TurnBusy, TurnFailure, TurnRecovery,
 };
@@ -35,12 +35,12 @@ use crate::services::chat::llm_chat::{self, Turn, TurnError};
 use crate::services::chat::context_compaction;
 use crate::services::agents::mcp_questions::McpQuestions;
 use crate::services::agents::mcp_servers::McpServers;
-use crate::domain::mcp::McpAnswer;
+use crate::domain::agents::mcp::McpAnswer;
 use crate::infra::background::Processes;
 use crate::services::chat::llm_session;
 use crate::services::chat::turn_setup::{self, FolderHandles, FolderTurn, TurnSetupError};
 use crate::services::index::workspace_index::WorkspaceIndex;
-use crate::domain::ui_error::UiError;
+use crate::domain::ui::ui_error::UiError;
 
 use crate::commands::chat::chat_events::chat_event_sink;
 
@@ -83,20 +83,20 @@ struct ChatMarkers {
     turn_id: String,
 }
 
-impl crate::domain::request_marker::RequestMarkers for ChatMarkers {
-    fn previous(&self) -> Option<crate::domain::request_marker::RequestFingerprint> {
+impl crate::domain::llm::request_marker::RequestMarkers for ChatMarkers {
+    fn previous(&self) -> Option<crate::domain::llm::request_marker::RequestFingerprint> {
         self.session.last_request.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
-    fn record(&self, record: crate::domain::request_marker::RequestRecord) {
+    fn record(&self, record: crate::domain::llm::request_marker::RequestRecord) {
         *self.session.last_request.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(record.fingerprint.clone());
-        if let Some(anchor) = crate::domain::request_marker::Anchor::of(&record) {
+        if let Some(anchor) = crate::domain::llm::request_marker::Anchor::of(&record) {
             *self.session.last_anchor.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(anchor);
         }
         crate::infra::tool_call_log::append_request(&self.chat_id, &self.turn_id, &record);
     }
 
-    fn last_anchor(&self) -> Option<crate::domain::request_marker::Anchor> {
+    fn last_anchor(&self) -> Option<crate::domain::llm::request_marker::Anchor> {
         self.session.last_anchor.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 }
@@ -123,7 +123,7 @@ impl ChatJournal {
     }
 }
 
-impl crate::domain::turn_journal::TurnJournal for ChatJournal {
+impl crate::domain::chat::turn_journal::TurnJournal for ChatJournal {
     fn len(&self) -> usize {
         self.len.load(Ordering::SeqCst)
     }
@@ -190,7 +190,7 @@ pub async fn chat_start<R: Runtime>(
     // The prompt is counted even if the turn's setup then fails. The counter
     // opens SQLite and waits on its lock, so it runs off the loop, detached:
     // best-effort, and nothing downstream reads it.
-    tauri::async_runtime::spawn_blocking(|| crate::infra::daily_metrics::record(&crate::domain::metrics::of_prompt(env!("CARGO_PKG_VERSION"))));
+    tauri::async_runtime::spawn_blocking(|| crate::infra::daily_metrics::record(&crate::domain::ui::metrics::of_prompt(env!("CARGO_PKG_VERSION"))));
     run_off_the_event_loop(app, state, session, running, turn_id, chat_id, workspace, worktree_base, plan, move |turn| {
         llm_chat::stream(turn, messages, todos)
     })
@@ -304,7 +304,7 @@ pub async fn chat_compact<R: Runtime>(
         let session = llm_session::resolve_in(None, Some(&chat_id), folder_key.as_deref()).map_err(UiError::from)?;
         let (frame, system, tools) = next_request_frame(&app, &state, &chat_id, workspace, &messages, session.context_limit);
         let anchor = chat_anchor(&state, &chat_id);
-        let current = crate::domain::request_marker::fingerprint(&system, &tools, &messages);
+        let current = crate::domain::llm::request_marker::fingerprint(&system, &tools, &messages);
         compact_anchored(&session, frame, &messages, force, sink, anchor.as_ref(), &current)
     })
     .await
@@ -321,7 +321,7 @@ pub(crate) fn compact(
     force: bool,
     sink: ChatEventSink,
 ) -> Result<Option<CompactedHistory>, UiError> {
-    compact_anchored(session, frame, messages, force, sink, None, &crate::domain::request_marker::RequestFingerprint::empty())
+    compact_anchored(session, frame, messages, force, sink, None, &crate::domain::llm::request_marker::RequestFingerprint::empty())
 }
 
 /// The same pass with the provider's anchor: the threshold decides on the
@@ -332,8 +332,8 @@ pub(crate) fn compact_anchored(
     messages: &[LlmMessage],
     force: bool,
     sink: ChatEventSink,
-    anchor: Option<&crate::domain::request_marker::Anchor>,
-    current: &crate::domain::request_marker::RequestFingerprint,
+    anchor: Option<&crate::domain::llm::request_marker::Anchor>,
+    current: &crate::domain::llm::request_marker::RequestFingerprint,
 ) -> Result<Option<CompactedHistory>, UiError> {
     let started = || sink(ChatTurnEvent { seq: 1, round: 0, target_id: None, event: ChatEventPayload::HistoryCompacting });
     context_compaction::anchored_compact_if_needed(session, frame, messages, force, &started, anchor, current)
@@ -378,7 +378,7 @@ pub async fn chat_context_usage<R: Runtime>(
         let session = llm_session::resolve_for(None, Some(&chat_id)).map_err(UiError::from)?;
         let (frame, system, tools) = next_request_frame(&app, &state, &chat_id, workspace, &messages, session.context_limit);
         let anchor = chat_anchor(&state, &chat_id);
-        let current = crate::domain::request_marker::fingerprint(&system, &tools, &messages);
+        let current = crate::domain::llm::request_marker::fingerprint(&system, &tools, &messages);
         Ok::<_, UiError>(context_compaction::anchored_usage(&session, frame, &messages, anchor.as_ref(), &current))
     })
     .await
@@ -393,14 +393,14 @@ fn next_request_frame<R: Runtime>(
     workspace: Option<PathBuf>,
     history: &[LlmMessage],
     context_limit: Option<u32>,
-) -> (RequestFrame, Vec<LlmMessage>, Vec<crate::domain::llm::LlmToolDefinition>) {
+) -> (RequestFrame, Vec<LlmMessage>, Vec<crate::domain::llm::llm::LlmToolDefinition>) {
     let servers = app.try_state::<Arc<McpServers>>();
     turn_setup::next_folder_frame(Some(chat_id), workspace.as_deref(), state.mode(), servers.as_ref().map(|s| s.as_ref()), history, context_limit)
 }
 
 /// The chat's anchor for the meter: the session's last costed request, or the
 /// marker row after a reopen or a restart (docs/60).
-fn chat_anchor(state: &AgentState, chat_id: &str) -> Option<crate::domain::request_marker::Anchor> {
+fn chat_anchor(state: &AgentState, chat_id: &str) -> Option<crate::domain::llm::request_marker::Anchor> {
     state
         .session(chat_id)
         .last_anchor
@@ -445,7 +445,7 @@ pub fn chat_answer_mcp_question(id: String, answer: McpAnswer, questions: State<
     if questions.answer(&id, answer) {
         Ok(())
     } else {
-        Err(crate::domain::turn::DecisionError::Closed.into())
+        Err(crate::domain::chat::turn::DecisionError::Closed.into())
     }
 }
 
@@ -507,24 +507,24 @@ fn searcher_of<R: Runtime>(app: &AppHandle<R>, workspace: &std::path::Path) -> O
 
 /// The chat folder's shells, for the turn's terminal tool — not another open
 /// folder's (F-8.3).
-fn terminals_of<R: Runtime>(app: &AppHandle<R>, workspace: &std::path::Path) -> Option<Arc<dyn crate::domain::terminal::UserTerminals>> {
+fn terminals_of<R: Runtime>(app: &AppHandle<R>, workspace: &std::path::Path) -> Option<Arc<dyn crate::domain::pages::terminal::UserTerminals>> {
     let terminals = app.try_state::<Arc<crate::infra::terminal::Terminals>>()?;
     Some(Arc::new(terminals.for_workspace(workspace)))
 }
 
 /// The HTTP page's environments, as this chat's HTTP tools reach them.
-pub(crate) fn http_stands_of<R: Runtime>(app: &AppHandle<R>, chat_id: &str) -> Arc<dyn crate::domain::http_client::HttpStands> {
+pub(crate) fn http_stands_of<R: Runtime>(app: &AppHandle<R>, chat_id: &str) -> Arc<dyn crate::domain::pages::http_client::HttpStands> {
     Arc::new(crate::services::pages::http_client::Stands { changed: crate::commands::pages::http::http_event_sink(app), chat: chat_id.to_string() })
 }
 
 /// The MongoDB page's clients, as the agent's `mongo` tool reads through them.
-pub(crate) fn mongo_servers_of<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<dyn crate::domain::mongo::MongoServers>> {
+pub(crate) fn mongo_servers_of<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<dyn crate::domain::pages::mongo::MongoServers>> {
     let clients = app.try_state::<Arc<crate::infra::mongo_client::MongoClients>>()?;
     Some(Arc::new(crate::services::pages::mongo::Servers(Arc::clone(&clients))))
 }
 
 /// The Kafka page's clients, as the agent's `kafka` tool reads through them.
-pub(crate) fn kafka_servers_of<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<dyn crate::domain::kafka::KafkaServers>> {
+pub(crate) fn kafka_servers_of<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<dyn crate::domain::pages::kafka::KafkaServers>> {
     let clients = app.try_state::<Arc<crate::infra::kafka_client::KafkaClients>>()?;
     Some(Arc::new(crate::services::pages::kafka::Servers::new(
         Arc::clone(&clients),
@@ -533,9 +533,9 @@ pub(crate) fn kafka_servers_of<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<dyn
 }
 
 /// The Kafka waits the agent's `kafka` tool starts (`op: wait`).
-pub(crate) fn kafka_waits_of<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<dyn crate::domain::kafka::KafkaWaiters>> {
+pub(crate) fn kafka_waits_of<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<dyn crate::domain::pages::kafka::KafkaWaiters>> {
     let waits = app.try_state::<Arc<crate::infra::kafka_waiters::Waits>>()?;
-    Some(Arc::clone(&waits) as Arc<dyn crate::domain::kafka::KafkaWaiters>)
+    Some(Arc::clone(&waits) as Arc<dyn crate::domain::pages::kafka::KafkaWaiters>)
 }
 
 /// Assembles a turn and runs it on a blocking thread.
@@ -545,13 +545,13 @@ pub(crate) fn kafka_waits_of<R: Runtime>(app: &AppHandle<R>) -> Option<Arc<dyn c
 /// and the processes as `workspace`'s — the only ones the turn sees (F-8.3).
 fn chats_own(
     processes: Option<Arc<Processes>>,
-    agents: Option<Arc<crate::domain::agents::Agents>>,
+    agents: Option<Arc<crate::domain::agents::agents::Agents>>,
     chat_id: &str,
     workspace: &std::path::Path,
-) -> (Option<Arc<dyn crate::domain::background::BackgroundProcesses>>, Option<Arc<crate::domain::agents::Agents>>) {
+) -> (Option<Arc<dyn crate::domain::pages::background::BackgroundProcesses>>, Option<Arc<crate::domain::agents::agents::Agents>>) {
     (
         processes.map(|processes| {
-            Arc::new(processes.for_chat(chat_id, workspace)) as Arc<dyn crate::domain::background::BackgroundProcesses>
+            Arc::new(processes.for_chat(chat_id, workspace)) as Arc<dyn crate::domain::pages::background::BackgroundProcesses>
         }),
         agents.map(|agents| Arc::new(agents.for_chat(chat_id))),
     )
@@ -562,7 +562,7 @@ fn chats_own(
 pub(crate) fn parallel_limit() -> u32 {
     crate::infra::settings_store::load()
         .map(|settings| settings.llm.turn_limits.parallel)
-        .unwrap_or_else(|_| crate::domain::settings::TurnLimits::default().parallel)
+        .unwrap_or_else(|_| crate::domain::ui::settings::TurnLimits::default().parallel)
 }
 
 /// Off the event loop because the whole turn is synchronous — provider calls,
@@ -595,7 +595,7 @@ where
     let _running = running;
     let (processes, agents) = chats_own(
         app.try_state::<Arc<Processes>>().map(|processes| Arc::clone(&processes)),
-        app.try_state::<Arc<crate::domain::agents::Agents>>().map(|agents| Arc::clone(&agents)),
+        app.try_state::<Arc<crate::domain::agents::agents::Agents>>().map(|agents| Arc::clone(&agents)),
         &chat_id,
         &workspace,
     );
@@ -610,14 +610,14 @@ where
         terminals: terminals_of(&app, &workspace),
         board: app
             .try_state::<Arc<crate::infra::board_store::Board>>()
-            .map(|board| Arc::clone(&board) as Arc<dyn crate::domain::board::TaskBoard>),
+            .map(|board| Arc::clone(&board) as Arc<dyn crate::domain::pages::board::TaskBoard>),
         mongo: mongo_servers_of(&app),
         kafka: kafka_servers_of(&app),
         kafka_waits: kafka_waits_of(&app),
         http: Some(http_stands_of(&app, &chat_id)),
         pull_requests: app
             .try_state::<Arc<crate::services::pages::pull_requests::PullRequests>>()
-            .map(|prs| Arc::clone(&prs) as Arc<dyn crate::domain::code_host::AgentPullRequests>),
+            .map(|prs| Arc::clone(&prs) as Arc<dyn crate::domain::workspace::code_host::AgentPullRequests>),
         markers: Some(Arc::new(ChatMarkers {
             session: Arc::clone(&session),
             chat_id: chat_id.clone(),
@@ -632,8 +632,8 @@ where
 
     tauri::async_runtime::spawn_blocking(move || {
         // Built here, off the event loop: its count is read from the store.
-        let journal: Option<Arc<dyn crate::domain::turn_journal::TurnJournal>> =
-            ChatJournal::new(chat_id.clone(), turn_id.clone()).map(|j| Arc::new(j) as Arc<dyn crate::domain::turn_journal::TurnJournal>);
+        let journal: Option<Arc<dyn crate::domain::chat::turn_journal::TurnJournal>> =
+            ChatJournal::new(chat_id.clone(), turn_id.clone()).map(|j| Arc::new(j) as Arc<dyn crate::domain::chat::turn_journal::TurnJournal>);
         let handles = FolderHandles { search: searcher_of(&app, &workspace), journal, ..handles };
         let emit = chat_event_sink(&app, turn_id.clone());
         let observed = Arc::clone(&session);
@@ -747,7 +747,7 @@ mod tests {
         let terminals = Arc::new(crate::infra::terminal::Terminals::with_shell("/bin/sh"));
         tauri::Manager::manage(&app, Arc::clone(&terminals));
         let (mine, theirs) = (temp_dir("cmd-shells-mine"), temp_dir("cmd-shells-theirs"));
-        let size = crate::domain::terminal::TerminalSize::new(80, 24).unwrap();
+        let size = crate::domain::pages::terminal::TerminalSize::new(80, 24).unwrap();
         let own = terminals.open(&mine, size).unwrap();
         terminals.open(&theirs, size).unwrap();
 
@@ -761,10 +761,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn what_a_turn_starts_is_its_chats() {
-        let (processes, agents) = (Arc::new(Processes::default()), Arc::new(crate::domain::agents::Agents::default()));
+        let (processes, agents) = (Arc::new(Processes::default()), Arc::new(crate::domain::agents::agents::Agents::default()));
         let dir = crate::testing::temp_dir("cmd-chat-owned");
         let (theirs, helpers) = chats_own(Some(Arc::clone(&processes)), Some(Arc::clone(&agents)), "c1", &dir);
-        theirs.unwrap().start(&crate::domain::command_exec::Shell::default(), "sleep 30", None, &dir, ".").unwrap();
+        theirs.unwrap().start(&crate::domain::chat::command_exec::Shell::default(), "sleep 30", None, &dir, ".").unwrap();
         helpers.unwrap().start("where is X");
         assert_eq!((processes.list_for("c1").len(), agents.list_for("c1").len()), (1, 1));
         assert_eq!(processes.list_in(&dir).len(), 1, "and its folder's");
@@ -779,7 +779,7 @@ mod tests {
     #[test]
     fn the_meter_measures_the_chats_own_provider() {
         crate::testing::with_app_dir("cmd-chat-meter-pin", || {
-            use crate::domain::settings::{AppSettings, LlmSettings, ProviderConfig};
+            use crate::domain::ui::settings::{AppSettings, LlmSettings, ProviderConfig};
             let provider = |id: &str, limit: u32| ProviderConfig {
                 id: id.into(),
                 base_url: format!("https://{id}.example/v1"),
@@ -799,7 +799,7 @@ mod tests {
             crate::infra::llm_credentials_store::save_api_key("a", "sk-a").unwrap();
             let root = crate::infra::paths::canonicalize_plain(&temp_dir("cmd-chat-meter-pin-root")).unwrap();
             crate::infra::chat_store::save("c1", &root.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
-            crate::infra::chat_store::set_model("c1", &crate::domain::chat_record::ChatModel { provider: "a".into(), model: Some("m".into()) }).unwrap();
+            crate::infra::chat_store::set_model("c1", &crate::domain::chat::chat_record::ChatModel { provider: "a".into(), model: Some("m".into()) }).unwrap();
             let state = state();
             state.register_open(root);
             let app = tauri::test::mock_app();
@@ -831,7 +831,7 @@ mod tests {
             assert_eq!(crate::testing::chat_tokens("c8"), 46);
             // The chat is not saved yet: the folder comes from the state,
             // and the summary's tokens count under it too.
-            let folders = crate::infra::daily_metrics::read(&[crate::domain::metrics::Metric::FolderTokens]).unwrap();
+            let folders = crate::infra::daily_metrics::read(&[crate::domain::ui::metrics::Metric::FolderTokens]).unwrap();
             let counted: Vec<_> = folders.iter().map(|r| (r.key.as_str(), r.value)).collect();
             assert_eq!(counted, [(root.display().to_string().as_str(), 46)]);
         });
@@ -964,8 +964,8 @@ mod tests {
             crate::infra::chat_store::save("c1", &now.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
             crate::infra::chat_store::set_frozen(
                 "c1",
-                &crate::domain::chat_frozen::Frozen {
-                    folder: crate::domain::chat_frozen::FrozenFolder { workspace: began.display().to_string(), ..Default::default() },
+                &crate::domain::chat::chat_frozen::Frozen {
+                    folder: crate::domain::chat::chat_frozen::FrozenFolder { workspace: began.display().to_string(), ..Default::default() },
                     ..Default::default()
                 },
             )
@@ -997,7 +997,7 @@ mod tests {
             let mut history: Vec<_> = (0..40).map(|i| if i % 2 == 0 { LlmMessage::user(format!("question {i}")) } else { LlmMessage::assistant(format!("answer {i}")) }).collect();
             // Just under the threshold without the saved folder's rules, just
             // over with them: only the chat's own frame can trigger this pass.
-            let limit = Some(crate::domain::settings::DEFAULT_CONTEXT_LIMIT);
+            let limit = Some(crate::domain::ui::settings::DEFAULT_CONTEXT_LIMIT);
             let baseline = ContextUsage::new(other_frame, &history, limit);
             let threshold = baseline.compacts_at.unwrap();
             history[0] = LlmMessage::user("x".repeat((threshold - baseline.total + 1) * 4));
@@ -1059,7 +1059,7 @@ mod tests {
         let app = tauri::test::mock_app();
         app.manage(Arc::clone(&state));
         let picture = ImagePart {
-            media_type: crate::domain::image::ImageMediaType::Png,
+            media_type: crate::domain::chat::image::ImageMediaType::Png,
             data: "AA".into(),
             width: 3,
             height: 4,
@@ -1308,7 +1308,7 @@ mod tests {
     /// the tail from where the pause left it — and its writes land as rows.
     #[test]
     fn the_journal_adapter_counts_from_the_store_and_writes_rows() {
-        use crate::domain::turn_journal::TurnJournal;
+        use crate::domain::chat::turn_journal::TurnJournal;
         crate::testing::with_app_dir("cmd-journal-adapter", || {
             let msg = |text: &str| serde_json::to_value(vec![LlmMessage::user(text)]).unwrap();
             crate::infra::chat_store::journal_append("c1", "t1", "snapshot", &msg("go"), 1).unwrap();
@@ -1331,7 +1331,7 @@ mod tests {
     /// row lands on disk under the chat and turn that wrote it.
     #[test]
     fn the_chat_markers_remember_across_turns_and_write_the_row() {
-        use crate::domain::request_marker::{RequestFingerprint, RequestRecord, RequestMarkers};
+        use crate::domain::llm::request_marker::{RequestFingerprint, RequestRecord, RequestMarkers};
         crate::testing::with_app_dir("cmd-markers", || {
             let session = Arc::new(SessionHandle::default());
             let fp = |system: &str| RequestFingerprint { system: system.into(), tools: "t".into(), messages: vec![] };
@@ -1351,7 +1351,7 @@ mod tests {
             // it too survives the turn boundary; a request with no usage keeps it.
             assert!(second.last_anchor().is_none());
             let costed = RequestRecord {
-                usage: Some(crate::domain::llm::ChatUsage { prompt_tokens: 500, completion_tokens: 2, total_tokens: 502, cached_tokens: 0, reasoning_tokens: 0 }),
+                usage: Some(crate::domain::llm::llm::ChatUsage { prompt_tokens: 500, completion_tokens: 2, total_tokens: 502, cached_tokens: 0, reasoning_tokens: 0 }),
                 ..record("s3")
             };
             second.record(costed);
@@ -1377,8 +1377,8 @@ mod tests {
     /// marker row when the session has none — a reopen or a restart.
     #[test]
     fn the_meter_anchor_falls_back_to_the_marker_row() {
-        use crate::domain::llm::ChatUsage;
-        use crate::domain::request_marker::{RequestFingerprint, RequestRecord, RequestMarkers};
+        use crate::domain::llm::llm::ChatUsage;
+        use crate::domain::llm::request_marker::{RequestFingerprint, RequestRecord, RequestMarkers};
         crate::testing::with_app_dir("cmd-anchor-fallback", || {
             let state = state();
             assert!(chat_anchor(&state, "c1").is_none());
@@ -1425,7 +1425,7 @@ mod tests {
                 None,
                 move |_| {
                     Err(TurnError::Failed {
-                        error: crate::domain::llm::LlmError::Provider("peer closed connection".into()),
+                        error: crate::domain::llm::llm::LlmError::Provider("peer closed connection".into()),
                         history: vec![LlmMessage::user("go")],
                         todos: Vec::new(),
                         plan: Some("the plan".into()),
@@ -1478,7 +1478,7 @@ mod tests {
                 None,
                 move |turn| {
                     let asks = |tool| turn.approval.requires_approval(tool, true);
-                    *record.lock().unwrap() = Some((asks(crate::domain::tools::ToolName::WriteFile), asks(crate::domain::tools::ToolName::Delete)));
+                    *record.lock().unwrap() = Some((asks(crate::domain::chat::tools::ToolName::WriteFile), asks(crate::domain::chat::tools::ToolName::Delete)));
                     Err(TurnError::BadResume("only looking".into()))
                 },
             ));
@@ -1663,7 +1663,7 @@ mod tests {
     #[test]
     fn a_users_message_releases_a_wake_the_cap_held() {
         crate::testing::with_app_dir("cmd-user-turn-wake", || {
-            use crate::domain::wake::{Finished, Outcome, WakeError, WakePort};
+            use crate::domain::agents::wake::{Finished, Outcome, WakeError, WakePort};
             let provider = HeldProvider::start();
             provider.install();
             let state = state();
@@ -1681,7 +1681,7 @@ mod tests {
                 fn unsettled(&self, _: &str) -> bool {
                     false
                 }
-                fn offer(&self, chat: &str, _: &str, _: crate::domain::wake::Notice) -> Result<String, WakeError> {
+                fn offer(&self, chat: &str, _: &str, _: crate::domain::agents::wake::Notice) -> Result<String, WakeError> {
                     Ok(format!("{chat}/wake-1"))
                 }
                 fn taken(&self, _: &str) -> bool {
@@ -1690,7 +1690,7 @@ mod tests {
                 fn withdraw(&self, _: &str) -> bool {
                     true
                 }
-                fn start(&self, _: &str, note: &str, _notice: crate::domain::wake::Notice) -> Result<(), WakeError> {
+                fn start(&self, _: &str, note: &str, _notice: crate::domain::agents::wake::Notice) -> Result<(), WakeError> {
                     self.1.lock().unwrap().push(note.to_string());
                     Ok(())
                 }
@@ -1719,7 +1719,7 @@ mod tests {
                 told.lock().unwrap().len()
             };
             // The cap is reached, and one more wake is held.
-            for agent in 1..=crate::domain::wake::MAX_WOKEN_TURNS {
+            for agent in 1..=crate::domain::agents::wake::MAX_WOKEN_TURNS {
                 wake.finished(Finished { chat: "c1".into(), agent, task: "where is X".into(), outcome: Outcome::Answered(format!("answer {agent}")) });
                 assert_eq!(until(agent as usize), agent as usize, "wake {agent}");
             }
@@ -1904,7 +1904,7 @@ mod tests {
 
     #[test]
     fn a_turn_opens_the_search_of_its_folder() {
-        use crate::domain::embeddings::{Embedding, EmbeddingError, EmbeddingProvider};
+        use crate::domain::workspace::embeddings::{Embedding, EmbeddingError, EmbeddingProvider};
         struct NoModel;
         impl EmbeddingProvider for NoModel {
             fn embed(&self, _: &[&str]) -> Result<Vec<Embedding>, EmbeddingError> {

@@ -1,6 +1,6 @@
 use super::*;
 
-use crate::domain::mcp::{McpCallResult, McpClient, McpError, McpTool, McpToolHints};
+use crate::domain::agents::mcp::{McpCallResult, McpClient, McpError, McpTool, McpToolHints};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 // ------------------------------------------- the schema a call is checked by
@@ -36,7 +36,7 @@ fn typed_server(label: &str, steps: Vec<Step>) -> (Harness, Arc<AtomicUsize>) {
         hints,
         ..Default::default()
     };
-    h.mcp = McpTools::new(vec![crate::domain::mcp::ConnectedServer {
+    h.mcp = McpTools::new(vec![crate::domain::agents::mcp::ConnectedServer {
         name: "tracker".into(),
         config: Default::default(),
         client: Arc::new(Typed { calls: calls.clone() }),
@@ -370,7 +370,7 @@ fn a_found_tool_survives_a_compaction() {
         .iter()
         .flat_map(|r| &r.messages)
         .filter_map(|m| m.content.as_deref())
-        .any(|c| c.contains(crate::domain::compaction::DISCOVERED_TOOLS) && c.contains("mcp__tracker__find") && c.contains("arguments schema"));
+        .any(|c| c.contains(crate::domain::chat::compaction::DISCOVERED_TOOLS) && c.contains("mcp__tracker__find") && c.contains("arguments schema"));
     assert!(kept, "the summary lost the schema");
     assert!(tool_names(&requests[0]).contains(&"callTool".to_string()), "the mode flipped back: {:?}", tool_names(&requests[0]));
     assert_eq!(calls.load(Ordering::SeqCst), 1, "the found tool did not run");
@@ -399,7 +399,7 @@ fn an_echoed_header_does_not_take_the_files_out_of_a_compaction() {
         images: Vec::new(),
     };
     let mut history = long_conversation();
-    history.insert(2, crate::domain::compaction::summary_message(&crate::domain::compaction::with_discovered_tools("earlier", &[])) .into());
+    history.insert(2, crate::domain::chat::compaction::summary_message(&crate::domain::chat::compaction::with_discovered_tools("earlier", &[])) .into());
     history.insert(4, search);
     history.insert(5, LlmMessage::tool_result("s1", found));
     history.insert(6, write);
@@ -414,7 +414,7 @@ fn an_echoed_header_does_not_take_the_files_out_of_a_compaction() {
     let summary = done
         .history
         .iter()
-        .find(|m| m.content.as_deref().is_some_and(|c| c.starts_with(crate::domain::compaction::SUMMARY_PREFIX)))
+        .find(|m| m.content.as_deref().is_some_and(|c| c.starts_with(crate::domain::chat::compaction::SUMMARY_PREFIX)))
         .and_then(|m| m.content.clone())
         .expect("a summary");
     assert!(summary.contains("<modified-files>"), "the files went with the echo: {summary}");
@@ -471,7 +471,7 @@ fn an_unknown_name_says_to_search_first() {
 /// checkpoint carries the note beside the repaired call.
 #[test]
 fn a_repaired_call_approved_after_a_pause_still_says_so() {
-    use crate::domain::turn::ToolCallDecision;
+    use crate::domain::chat::turn::ToolCallDecision;
 
     let steps = vec![asks(vec![wants("m1", "mcp__tracker__close", r#"{"id":"7"}"#)]), text("done")];
     let (mut h, calls) = typed_server("schema-mcp-resume", steps);

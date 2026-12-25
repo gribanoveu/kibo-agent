@@ -15,12 +15,12 @@
 use chrono::DateTime;
 use serde_json::{json, Value};
 
-use crate::domain::kube_view::{redact_text, REDACTED};
-use crate::domain::kafka::{
+use crate::domain::pages::kube_view::{redact_text, REDACTED};
+use crate::domain::pages::kafka::{
     self, ConnectionView, KafkaError, KafkaServers, Message, MessagePage, ReadSpec, ScanPage, ScanSpec, TopicDetail, ValueView, WaitOutcome, WaitSeen, WaitSpec, WaitStarted,
 };
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::tools::{KafkaArgs, KafkaOp, ToolDeps, ToolError, ToolResult};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::tools::{KafkaArgs, KafkaOp, ToolDeps, ToolError, ToolResult};
 
 /// Most topics one answer lists; the rest are counted.
 const LISTED: usize = 200;
@@ -349,7 +349,7 @@ fn header(name: &str, bytes: &[u8]) -> String {
         return REDACTED.to_string();
     }
     let mut field = json!({ name: String::from_utf8_lossy(bytes) });
-    crate::domain::mongo::redact_document(&mut field);
+    crate::domain::pages::mongo::redact_document(&mut field);
     field[name].as_str().unwrap_or_default().to_string()
 }
 
@@ -366,7 +366,7 @@ fn value(bytes: Option<&[u8]>) -> (String, String) {
     // that limit nothing is parsed at all, as nothing is parsed for the page.
     if bytes.len() <= kafka::MAX_DECODE {
         if let Ok(mut document) = serde_json::from_slice::<Value>(bytes) {
-            crate::domain::mongo::redact_document(&mut document);
+            crate::domain::pages::mongo::redact_document(&mut document);
             return ("json".to_string(), cut(&serde_json::to_string(&document).unwrap_or_default(), true));
         }
     }
@@ -603,7 +603,7 @@ pub(super) fn definition() -> LlmToolDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::kafka::{ConfigView, KafkaWaiters, PartitionView, TopicList, TopicView};
+    use crate::domain::pages::kafka::{ConfigView, KafkaWaiters, PartitionView, TopicList, TopicView};
     use std::sync::{Arc, Mutex};
 
     /// How many topics one page of the search carries: wider than the page's
@@ -693,7 +693,7 @@ mod tests {
             };
             Ok(MessagePage { messages: self.messages.clone(), partitions, more: self.more })
         }
-        fn produce(&self, _: &str, _: crate::domain::kafka::ProduceSpec) -> Result<crate::domain::kafka::Produced, KafkaError> {
+        fn produce(&self, _: &str, _: crate::domain::pages::kafka::ProduceSpec) -> Result<crate::domain::pages::kafka::Produced, KafkaError> {
             unreachable!("the read tool sends nothing")
         }
         fn scan(&self, connection: &str, spec: ScanSpec) -> Result<ScanPage, KafkaError> {

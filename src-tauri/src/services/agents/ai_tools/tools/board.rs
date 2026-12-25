@@ -6,9 +6,9 @@
 //! user clears it. It edits one, so a detail added later lands on the card
 //! already there rather than on a second.
 
-use crate::domain::board::{BoardChange, BoardError};
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::tools::{BoardArgs, BoardOp, ToolDeps, ToolError, ToolResult};
+use crate::domain::pages::board::{BoardChange, BoardError};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::tools::{BoardArgs, BoardOp, ToolDeps, ToolError, ToolResult};
 
 pub fn board(args: &BoardArgs, deps: &ToolDeps) -> Result<ToolResult, ToolError> {
     let board = deps.board.as_ref().ok_or_else(|| BoardError::Store("there is no board in this chat".into()))?;
@@ -77,7 +77,7 @@ pub(super) fn definition() -> LlmToolDefinition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::board::{apply, Card, Column, TaskBoard};
+    use crate::domain::pages::board::{apply, Card, Column, TaskBoard};
     use std::sync::{Arc, Mutex};
 
     #[derive(Default)]

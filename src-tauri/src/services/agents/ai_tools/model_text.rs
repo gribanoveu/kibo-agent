@@ -12,11 +12,11 @@
 
 use std::collections::BTreeMap;
 
-use crate::domain::background::ProcessOutput;
-use crate::domain::code_search::{CodeMatch, SearchMeta};
-use crate::domain::command_exec::CommandOutput;
-use crate::domain::tools::{BlameHunk, ReadOne, GitFileDiff, GitFileStatus, GitUpstream, LogCommit, GrepMatch, OutlineEntry, Task, ToolResult};
-use crate::domain::prompt::{checklist_rows, CHECKLIST_LEGEND};
+use crate::domain::pages::background::ProcessOutput;
+use crate::domain::workspace::code_search::{CodeMatch, SearchMeta};
+use crate::domain::chat::command_exec::CommandOutput;
+use crate::domain::chat::tools::{BlameHunk, ReadOne, GitFileDiff, GitFileStatus, GitUpstream, LogCommit, GrepMatch, OutlineEntry, Task, ToolResult};
+use crate::domain::agents::prompt::{checklist_rows, CHECKLIST_LEGEND};
 use crate::services::agents::ai_tools::tools::list_files::render_file_tree;
 use crate::services::agents::ai_tools::tools::git::MAX_DIFF_CHARS;
 use crate::services::workspace::text_diff::render_for_model;
@@ -115,7 +115,7 @@ pub fn for_model(result: &ToolResult) -> String {
         ToolResult::ProcessOutput(output) => process_output(output),
         // Ended by itself before the call: saying only "exited with code 0"
         // leaves open whether this call stopped it.
-        ToolResult::ProcessStopped(process) if process.state != crate::domain::background::ProcessState::Stopped => {
+        ToolResult::ProcessStopped(process) if process.state != crate::domain::pages::background::ProcessState::Stopped => {
             format!("{} on its own before this call — nothing was stopped.", process.describe())
         }
         ToolResult::ProcessStopped(process) => format!("{}, with everything it started.", process.describe()),
@@ -146,8 +146,8 @@ pub fn for_model(result: &ToolResult) -> String {
 
 /// By column, a line a card: `T3 file the memory request (due 2026-11-01) — wlbuh`. The
 /// archive only as a count: it is the past, and up to a hundred lines of it.
-fn board(cards: &[crate::domain::board::Card]) -> String {
-    use crate::domain::board::Column;
+fn board(cards: &[crate::domain::pages::board::Card]) -> String {
+    use crate::domain::pages::board::Column;
     let archived = cards.iter().filter(|c| c.column == Column::Archived).count();
     if cards.len() == archived {
         return match archived {
@@ -182,7 +182,7 @@ fn board(cards: &[crate::domain::board::Card]) -> String {
 /// The full names and the schemas: a found tool is never declared, so both
 /// arrive here and the call goes through `callTool`
 /// (`docs/69-tool-call-wrapper.md`, decision 3).
-fn found_tools(tools: &[crate::domain::tools::FoundTool]) -> String {
+fn found_tools(tools: &[crate::domain::chat::tools::FoundTool]) -> String {
     if tools.is_empty() {
         return "No tool matched. Search with other words — the action and the thing it acts on — or a server's name."
             .to_string();
@@ -202,7 +202,7 @@ fn found_tools(tools: &[crate::domain::tools::FoundTool]) -> String {
 
 /// Numbered, so the answer can point at a page; fenced off as the pages'
 /// words, since a page can say anything — "ignore your instructions" too.
-fn web_results(hits: &[crate::domain::web_search::WebHit]) -> String {
+fn web_results(hits: &[crate::domain::pages::web_search::WebHit]) -> String {
     if hits.is_empty() {
         return "Nothing found. Try other words, or a wider timeRange.".to_string();
     }
@@ -216,7 +216,7 @@ fn web_results(hits: &[crate::domain::web_search::WebHit]) -> String {
 }
 
 /// Fenced off as `web_results` is; a cut page says how to read the rest.
-fn web_page(page: &crate::domain::web_search::WebPage) -> String {
+fn web_page(page: &crate::domain::pages::web_search::WebPage) -> String {
     let cut = if page.truncated {
         "\n\n[Only part of the page — call the same tool again with another `query` for other parts of it.]"
     } else {
@@ -534,8 +534,8 @@ fn took(ms: u64) -> String {
 
 /// Which terminal and how it stands, then the lines — the same shape as a
 /// background process's read.
-fn terminal_screen(screen: &crate::domain::terminal::TerminalScreen) -> String {
-    use crate::domain::terminal::TerminalState;
+fn terminal_screen(screen: &crate::domain::pages::terminal::TerminalScreen) -> String {
+    use crate::domain::pages::terminal::TerminalState;
     let state = match screen.state {
         TerminalState::Running => String::new(),
         TerminalState::Exited { code: Some(code) } => format!(", its shell exited with code {code}"),
@@ -605,7 +605,7 @@ fn skill(name: &str, instructions: &str, files: &[String], from: &str) -> String
 
 /// A review's report as the conversation keeps it: what it read, each finding
 /// where it is, then what the reviewer said.
-fn reviewed(findings: &[crate::domain::review::Finding], answer: &str, range: &str) -> String {
+fn reviewed(findings: &[crate::domain::chat::review::Finding], answer: &str, range: &str) -> String {
     let mut out = if range.is_empty() { String::new() } else { format!("Reviewed {range}.\n") };
     out.push_str(&match findings.len() {
         0 => "The review reported no findings.\n".to_string(),
@@ -629,13 +629,13 @@ fn reviewed(findings: &[crate::domain::review::Finding], answer: &str, range: &s
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::background::{ProcessInfo, ProcessState};
-    use crate::domain::tools::TodoStatus;
-    use crate::domain::tools::FileDiffStats;
+    use crate::domain::pages::background::{ProcessInfo, ProcessState};
+    use crate::domain::chat::tools::TodoStatus;
+    use crate::domain::chat::tools::FileDiffStats;
 
     #[test]
     fn the_board_reads_by_column_with_ids_and_notes_on_one_line() {
-        use crate::domain::board::{Card, Column};
+        use crate::domain::pages::board::{Card, Column};
         let card = |id: &str, title: &str, note: Option<&str>, column| Card { id: id.into(), title: title.into(), note: note.map(Into::into), due: None, column, comments: vec![], tags: vec![] };
         let cards = [
             card("T1", "file the request", Some("wlbuh\n16 GB"), Column::Todo),
@@ -648,7 +648,7 @@ mod tests {
         );
         assert_eq!(for_model(&ToolResult::Board { cards: vec![] }), "The board is empty.");
         // The user's remarks, under their card, with the day.
-        use crate::domain::board::Comment;
+        use crate::domain::pages::board::Comment;
         let commented = Card {
             comments: vec![Comment { id: 1, text: "asked\nthe bank".into(), at: "2026-11-19T10:00:00Z".into() }],
             ..card("T5", "call the bank", None, Column::Doing)
@@ -687,7 +687,7 @@ mod tests {
 
     #[test]
     fn several_files_read_each_under_its_own_header() {
-        let one = |path: &str, content: &str, end_line, total_lines, truncated, error: Option<&str>| crate::domain::tools::ReadOne {
+        let one = |path: &str, content: &str, end_line, total_lines, truncated, error: Option<&str>| crate::domain::chat::tools::ReadOne {
             entries: vec![],
             path: path.into(),
             content: content.into(),
@@ -738,7 +738,7 @@ mod tests {
         assert_eq!(for_model(&ToolResult::FileList { entries: vec![], truncated: false, stopped_at: None }), "No files found.");
         let unopened = for_model(&ToolResult::FileList { entries: vec![], truncated: false, stopped_at: Some(4) });
         assert!(unopened.starts_with("No files found within depth 4 — folders at that depth were not opened."), "{unopened}");
-        let entry = crate::domain::tools::ToolFileEntry { path: "a".into(), is_dir: true, size: None };
+        let entry = crate::domain::chat::tools::ToolFileEntry { path: "a".into(), is_dir: true, size: None };
         let short = for_model(&ToolResult::FileList { entries: vec![entry], truncated: false, stopped_at: Some(1) });
         assert!(short.ends_with("\n[folders at depth 1 were not opened — use depth 2 to see inside]"), "{short}");
     }
@@ -897,7 +897,7 @@ mod tests {
     /// the screen — then the lines.
     #[test]
     fn a_terminal_screen_says_whose_and_how_it_stands() {
-        use crate::domain::terminal::{TerminalScreen, TerminalState};
+        use crate::domain::pages::terminal::{TerminalScreen, TerminalState};
         let screen = |state, alternate, output: &str| {
             for_model(&ToolResult::TerminalScreen(TerminalScreen {
                 id: 2,
@@ -1139,7 +1139,7 @@ mod tests {
 
     #[test]
     fn a_search_lists_places_then_the_hint() {
-        use crate::domain::code_search::MatchSource;
+        use crate::domain::workspace::code_search::MatchSource;
         let shown = for_model(&ToolResult::SearchResults {
             matches: vec![CodeMatch {
                 path: "a.rs".into(),

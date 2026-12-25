@@ -23,11 +23,11 @@ use tauri::{AppHandle, Runtime, State};
 use crate::commands::agents::agent_state::{AgentState, RunningTurn, SessionHandle};
 use crate::commands::chat::chat::{parallel_limit, run_off_the_event_loop, ChatTurnError};
 use crate::commands::chat::chat_events::chat_event_sink;
-use crate::domain::chat_record::ChatRecord;
-use crate::domain::llm::LlmMessage;
-use crate::domain::turn::{ChatEventPayload, ChatStreamOutcome, ChatTurnEvent, TurnBusy};
-use crate::domain::ui_error::UiError;
-use crate::domain::wake::{Notice, Subject, WakeError, WakePort};
+use crate::domain::chat::chat_record::ChatRecord;
+use crate::domain::llm::llm::LlmMessage;
+use crate::domain::chat::turn::{ChatEventPayload, ChatStreamOutcome, ChatTurnEvent, TurnBusy};
+use crate::domain::ui::ui_error::UiError;
+use crate::domain::agents::wake::{Notice, Subject, WakeError, WakePort};
 use crate::infra::chat_store;
 use crate::services::chat::chat_recovery;
 
@@ -138,8 +138,8 @@ fn woken_text(notice: &Notice) -> String {
 /// The English text of the transcript's line about the mode a turn ran under,
 /// for a record no window translates, and the code a window draws it by. A
 /// turn that asks says nothing.
-fn mode_line(mode: crate::domain::tools::ApprovalMode) -> Option<(&'static str, &'static str)> {
-    use crate::domain::tools::ApprovalMode;
+fn mode_line(mode: crate::domain::chat::tools::ApprovalMode) -> Option<(&'static str, &'static str)> {
+    use crate::domain::chat::tools::ApprovalMode;
     match mode {
         ApprovalMode::Auto => Some(("Auto — from here the agent runs without asking, except what cannot be undone", "ui.chat.turn_auto")),
         ApprovalMode::Full => Some(("Full access — from here nothing asks, not even what cannot be undone", "ui.chat.turn_full")),
@@ -372,7 +372,7 @@ fn gone(state: &AgentState, turn_id: &str) -> UiError {
 mod tests {
     use super::*;
     use crate::commands::chat::chat_events::CHAT_TURN_EVENT;
-    use crate::domain::turn::{PausedTurn, PendingApproval};
+    use crate::domain::chat::turn::{PausedTurn, PendingApproval};
     use crate::testing::{temp_dir, with_app_dir};
     use std::sync::{Condvar, Mutex};
     use std::time::Duration;
@@ -409,13 +409,13 @@ mod tests {
     }
 
     /// A process as the notice carries it: what a card of it draws.
-    fn ended_info(id: u32) -> crate::domain::background::ProcessInfo {
-        crate::domain::background::ProcessInfo {
+    fn ended_info(id: u32) -> crate::domain::pages::background::ProcessInfo {
+        crate::domain::pages::background::ProcessInfo {
             id,
             command: "npm run dev".into(),
             description: None,
             cwd: ".".into(),
-            state: crate::domain::background::ProcessState::Exited { code: Some(0) },
+            state: crate::domain::pages::background::ProcessState::Exited { code: Some(0) },
         }
     }
 
@@ -470,7 +470,7 @@ mod tests {
             let state = state(&root);
             let app = tauri::test::mock_app();
             let wake = AppWake::new(app.handle().clone(), Arc::clone(&state), Arc::new(Offers::default()));
-            let todos = vec![crate::domain::tools::Task { id: "1".into(), title: "look".into(), status: crate::domain::tools::TodoStatus::Pending, note: None }];
+            let todos = vec![crate::domain::chat::tools::Task { id: "1".into(), title: "look".into(), status: crate::domain::chat::tools::TodoStatus::Pending, note: None }];
             chat_store::save(
                 "c1",
                 &root.display().to_string(),
@@ -620,7 +620,7 @@ mod tests {
             chat_store::save("c1", &root.display().to_string(), &[LlmMessage::user("hi")], &serde_json::json!([]), &[], None, None, None).unwrap();
             chat_store::relocate("c1", &root.display().to_string(), "main").unwrap();
 
-            let moved = crate::domain::wake::Moved { chat: "c1".into(), worktree: root.display().to_string(), base: "main".into() };
+            let moved = crate::domain::agents::wake::Moved { chat: "c1".into(), worktree: root.display().to_string(), base: "main".into() };
             let notice = Notice { subject: Subject::Moved, count: 1, processes: Vec::new(), waits: Vec::new() };
             wake.start("c1", &moved.note(), notice).expect("the turn runs");
 
@@ -675,9 +675,9 @@ mod tests {
     fn a_wake_refused_by_the_parallel_limit_waits_for_a_slot() {
         with_app_dir("wake-limit", || {
             let root = crate::infra::paths::canonicalize_plain(&temp_dir("wake-limit-ws")).unwrap();
-            crate::infra::settings_store::save(&crate::domain::settings::AppSettings {
-                llm: crate::domain::settings::LlmSettings {
-                    turn_limits: crate::domain::settings::TurnLimits { parallel: 1, ..Default::default() },
+            crate::infra::settings_store::save(&crate::domain::ui::settings::AppSettings {
+                llm: crate::domain::ui::settings::LlmSettings {
+                    turn_limits: crate::domain::ui::settings::TurnLimits { parallel: 1, ..Default::default() },
                     ..Default::default()
                 },
                 ..Default::default()
@@ -809,14 +809,14 @@ mod tests {
         assert_eq!(catalog["ui.chat.wokenProcess_other"].replace("{count}", "3"), woken_text(&processes(3)));
         assert_eq!(catalog["ui.chat.wokenMixed"], woken_text(&Notice { subject: Subject::Both, count: 2, processes: Vec::new(), waits: Vec::new() }));
         assert_eq!(catalog["ui.chat.wokenWorktree"], woken_text(&Notice { subject: Subject::Moved, count: 1, processes: Vec::new(), waits: Vec::new() }));
-        let one_wait = crate::domain::kafka::WaitEnded {
+        let one_wait = crate::domain::pages::kafka::WaitEnded {
             chat: "c1".into(),
             id: "w-1".into(),
             topic: "orders".into(),
             key: None,
             seconds: 30,
             starting: vec![(0, 10)],
-            outcome: crate::domain::kafka::WaitOutcome::TimedOut,
+            outcome: crate::domain::pages::kafka::WaitOutcome::TimedOut,
         };
         let waits = |count: u32| Notice { subject: Subject::Waits, count, processes: Vec::new(), waits: vec![one_wait.clone()] };
         assert_eq!(catalog["ui.chat.wokenWait_one"], woken_text(&waits(1)));
@@ -1049,7 +1049,7 @@ mod tests {
     #[test]
     #[ignore]
     fn background_explore_live_the_agent_ends_its_turn_and_goes_on_with_the_answer() {
-        use crate::domain::agents::{AgentState, Agents};
+        use crate::domain::agents::agents::{AgentState, Agents};
         with_app_dir("wake-live", || {
             let root = crate::infra::paths::canonicalize_plain(&temp_dir("wake-live-ws")).unwrap();
             std::fs::create_dir_all(root.join("src")).unwrap();
@@ -1069,7 +1069,7 @@ mod tests {
             let token = format!("sk-{:016x}", rand::random::<u64>());
             let port = crate::infra::llm_providers::forwarding_server(&base_url, &key, &token);
             let mut settings = crate::infra::settings_store::load().expect("settings");
-            settings.llm.providers = vec![crate::domain::settings::ProviderConfig {
+            settings.llm.providers = vec![crate::domain::ui::settings::ProviderConfig {
                 id: "local".into(),
                 base_url: format!("http://127.0.0.1:{port}/v1"),
                 model: Some(model),
@@ -1085,7 +1085,7 @@ mod tests {
             app.manage(Arc::clone(&agents));
             let offers = Arc::new(Offers::default());
             app.manage(Arc::clone(&offers));
-            let port: Arc<dyn crate::domain::wake::WakePort> = Arc::new(AppWake::new(app.handle().clone(), Arc::clone(&state), Arc::clone(&offers)));
+            let port: Arc<dyn crate::domain::agents::wake::WakePort> = Arc::new(AppWake::new(app.handle().clone(), Arc::clone(&state), Arc::clone(&offers)));
             let wake = Arc::new(crate::services::agents::wake::Wake::new(port).expect("the wake thread starts"));
             app.manage(Arc::clone(&wake));
             let helpers = Arc::new(crate::services::chat::llm_chat::background_helpers::BackgroundHelpers::new(Some(Arc::clone(&wake))));
@@ -1183,7 +1183,7 @@ mod tests {
             let last = said.last().copied().unwrap_or_default();
             assert!(last.contains("ports.rs") && last.contains("7421"), "the woken agent went on with the helper's answer: {last}");
             // The question was asked once: the woken agent did not start the helper again.
-            let page = crate::infra::tool_call_log::query(&crate::domain::tool_call_log::ToolCallLogFilter {
+            let page = crate::infra::tool_call_log::query(&crate::domain::chat::tool_call_log::ToolCallLogFilter {
                 tool: Some("explore".into()),
                 limit: Some(100),
                 ..Default::default()
@@ -1219,7 +1219,7 @@ mod tests {
             let token = format!("sk-{:016x}", rand::random::<u64>());
             let port = crate::infra::llm_providers::forwarding_server(&base_url, &key, &token);
             let mut settings = crate::infra::settings_store::load().expect("settings");
-            settings.llm.providers = vec![crate::domain::settings::ProviderConfig {
+            settings.llm.providers = vec![crate::domain::ui::settings::ProviderConfig {
                 id: "local".into(),
                 base_url: format!("http://127.0.0.1:{port}/v1"),
                 model: Some(model),
@@ -1234,10 +1234,10 @@ mod tests {
             state.approval.lock().unwrap().skip_all = true;
             let app = tauri::test::mock_app();
             app.manage(Arc::clone(&state));
-            app.manage(Arc::new(crate::domain::agents::Agents::default()));
+            app.manage(Arc::new(crate::domain::agents::agents::Agents::default()));
             let offers = Arc::new(Offers::default());
             app.manage(Arc::clone(&offers));
-            let port: Arc<dyn crate::domain::wake::WakePort> = Arc::new(AppWake::new(app.handle().clone(), Arc::clone(&state), Arc::clone(&offers)));
+            let port: Arc<dyn crate::domain::agents::wake::WakePort> = Arc::new(AppWake::new(app.handle().clone(), Arc::clone(&state), Arc::clone(&offers)));
             let wake = Arc::new(crate::services::agents::wake::Wake::new(port).expect("the wake thread starts"));
             app.manage(Arc::clone(&wake));
             // The processes, whose ends wake the chat that started them — the
@@ -1331,7 +1331,7 @@ mod tests {
             println!("--- what the woken agent said:\n{}", said[at + 1]);
 
             // One process, started once: the woken turn did not start it again.
-            let page = crate::infra::tool_call_log::query(&crate::domain::tool_call_log::ToolCallLogFilter {
+            let page = crate::infra::tool_call_log::query(&crate::domain::chat::tool_call_log::ToolCallLogFilter {
                 tool: Some("runCommand".into()),
                 limit: Some(100),
                 ..Default::default()
@@ -1386,7 +1386,7 @@ mod tests {
             let token = format!("sk-{:016x}", rand::random::<u64>());
             let port = crate::infra::llm_providers::forwarding_server(&base_url, &key, &token);
             let mut settings = crate::infra::settings_store::load().expect("settings");
-            settings.llm.providers = vec![crate::domain::settings::ProviderConfig {
+            settings.llm.providers = vec![crate::domain::ui::settings::ProviderConfig {
                 id: "local".into(),
                 base_url: format!("http://127.0.0.1:{port}/v1"),
                 model: Some(model),

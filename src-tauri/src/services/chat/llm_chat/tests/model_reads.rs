@@ -179,14 +179,14 @@ fn the_agent_is_offered_the_pull_request_only_while_the_feature_is_on() {
 #[test]
 fn the_pull_request_read_goes_through_the_turn_s_reader() {
     struct NoServer;
-    impl crate::domain::code_host::AgentPullRequests for NoServer {
-        fn status(&self, _: &std::path::Path, branch: Option<&str>) -> Result<crate::domain::code_host::PrStrip, crate::domain::code_host::CodeHostError> {
+    impl crate::domain::workspace::code_host::AgentPullRequests for NoServer {
+        fn status(&self, _: &std::path::Path, branch: Option<&str>) -> Result<crate::domain::workspace::code_host::PrStrip, crate::domain::workspace::code_host::CodeHostError> {
             assert_eq!(branch, Some("release/1.2"));
-            let remote = crate::domain::code_host::RemoteRepo::parse("ssh://git@git.corp.example/corp/tax-api.git").unwrap();
-            Ok(crate::domain::code_host::PrStrip::NotConnected { remote })
+            let remote = crate::domain::workspace::code_host::RemoteRepo::parse("ssh://git@git.corp.example/corp/tax-api.git").unwrap();
+            Ok(crate::domain::workspace::code_host::PrStrip::NotConnected { remote })
         }
-        fn create(&self, _: &std::path::Path, _: &str, _: &str, _: Option<&str>, _: bool) -> Result<crate::domain::code_host::PullRequest, crate::domain::code_host::CodeHostError> {
-            Err(crate::domain::code_host::CodeHostError::NoRemote)
+        fn create(&self, _: &std::path::Path, _: &str, _: &str, _: Option<&str>, _: bool) -> Result<crate::domain::workspace::code_host::PullRequest, crate::domain::workspace::code_host::CodeHostError> {
+            Err(crate::domain::workspace::code_host::CodeHostError::NoRemote)
         }
     }
     let mut h = harness(
@@ -294,7 +294,7 @@ fn the_agent_reads_a_stand_once_it_has_found_the_tool() {
 /// and a call to an environment not open asks nothing — the tool refuses it.
 #[test]
 fn a_write_to_a_stand_asks_by_its_mode() {
-    use crate::domain::http_client::AgentAccess;
+    use crate::domain::pages::http_client::AgentAccess;
     use crate::services::agents::ai_tools::tools::http_send::tests::opened_as;
     let run = |access: AgentAccess, approval: ApprovalPolicy, call: &str| {
         let script = vec![
@@ -357,7 +357,7 @@ fn a_write_to_a_stand_asks_by_its_mode() {
 /// tool refuses.
 #[test]
 fn a_case_saved_always_asks() {
-    use crate::domain::http_client::AgentAccess;
+    use crate::domain::pages::http_client::AgentAccess;
     use crate::services::agents::ai_tools::tools::http_send::tests::opened_as;
     let run = |http: bool, approval: ApprovalPolicy| {
         let script = vec![
@@ -392,7 +392,7 @@ fn a_case_saved_always_asks() {
 /// With the mode as it was, it runs.
 #[test]
 fn an_http_write_let_through_while_a_card_waited_asks_if_the_mode_changed() {
-    use crate::domain::http_client::AgentAccess;
+    use crate::domain::pages::http_client::AgentAccess;
     use crate::services::agents::ai_tools::tools::http_send::tests::opened_as;
     let resumed = |now: AgentAccess| {
         let script = vec![
@@ -528,9 +528,9 @@ fn losing_a_search_only_server_keeps_the_wrappers_declared() {
 fn a_summary_that_marks_the_search_keeps_the_search_mode() {
     let summary = format!(
         "they were fixing the parser\n\n{}\n\nNo tool is listed here — the search found none, or the tools were called by name.",
-        crate::domain::compaction::DISCOVERED_TOOLS
+        crate::domain::chat::compaction::DISCOVERED_TOOLS
     );
-    let history = vec![LlmMessage::user("go"), crate::domain::compaction::summary_message(&summary)];
+    let history = vec![LlmMessage::user("go"), crate::domain::chat::compaction::summary_message(&summary)];
     let mut h = harness("ratchet-mark", vec![text("hi")]);
     h.session.context_limit = Some(200_000);
 
@@ -545,7 +545,7 @@ fn a_summary_that_marks_the_search_keeps_the_search_mode() {
 /// hit — is not a search: the mode stays up front (`CW-5` review).
 #[test]
 fn a_quoted_header_in_a_tool_result_is_not_search_mode() {
-    let quoted = format!("line 240: pub const DISCOVERED_TOOLS: &str = \"{}\";", crate::domain::compaction::DISCOVERED_TOOLS);
+    let quoted = format!("line 240: pub const DISCOVERED_TOOLS: &str = \"{}\";", crate::domain::chat::compaction::DISCOVERED_TOOLS);
     let history = vec![
         LlmMessage::user("look at compaction"),
         LlmMessage {
@@ -576,9 +576,9 @@ fn a_quoted_header_in_a_tool_result_is_not_search_mode() {
 fn a_search_mark_beside_a_search_only_server_keeps_the_declared_set() {
     let summary = format!(
         "they were fixing the parser\n\n{}\n\nNo tool is listed here — the search found none, or the tools were called by name.",
-        crate::domain::compaction::DISCOVERED_TOOLS
+        crate::domain::chat::compaction::DISCOVERED_TOOLS
     );
-    let history = vec![LlmMessage::user("go"), crate::domain::compaction::summary_message(&summary)];
+    let history = vec![LlmMessage::user("go"), crate::domain::chat::compaction::summary_message(&summary)];
     let mut h = harness("ratchet-mark-big", vec![text("hi")]);
     h.session.context_limit = Some(200_000);
     h.mcp = super::mcp::big_and_small();
@@ -638,7 +638,7 @@ fn a_write_in_the_loop_reports_what_it_changed() {
                 .unwrap()
         };
         assert!(changes("r").is_empty());
-        let stored = |content: &[u8]| crate::domain::rewind::FileState::Stored { hash: crate::infra::file_history::hash(content) };
+        let stored = |content: &[u8]| crate::domain::chat::rewind::FileState::Stored { hash: crate::infra::file_history::hash(content) };
         assert_eq!(changes("w"), [FileChange { path: "a.rs".into(), before: stored(b"old"), after: stored(b"new") }]);
     });
 }

@@ -2,9 +2,9 @@
 //! since its training, an error message, a known issue (`docs/24-web-search.md`).
 //! The search is `deps.web`; this is the checking, the size, and the schema.
 
-use crate::domain::llm::LlmToolDefinition;
-use crate::domain::tools::{ToolDeps, ToolError, ToolResult, WebSearchArgs};
-use crate::domain::web_search::{Web, WebQuery};
+use crate::domain::llm::llm::LlmToolDefinition;
+use crate::domain::chat::tools::{ToolDeps, ToolError, ToolResult, WebSearchArgs};
+use crate::domain::pages::web_search::{Web, WebQuery};
 
 use super::semantic_search::shorten;
 
@@ -87,7 +87,7 @@ When the passages are not enough — a changelog, a guide, an issue's thread —
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::web_search::{TimeRange, WebHit, WebSearchError, WebSearchFn};
+    use crate::domain::pages::web_search::{TimeRange, WebHit, WebSearchError, WebSearchFn};
     use std::sync::{Arc, Mutex};
 
     type Asked = Arc<Mutex<Vec<(String, u32, Option<TimeRange>)>>>;
@@ -104,7 +104,7 @@ mod tests {
     }
 
     fn deps(web: Option<WebSearchFn>) -> ToolDeps<'static> {
-        ToolDeps { web: web.map(crate::domain::web_search::Web::search_only), ..ToolDeps::default() }
+        ToolDeps { web: web.map(crate::domain::pages::web_search::Web::search_only), ..ToolDeps::default() }
     }
 
     fn args(query: &str, max_results: Option<u32>) -> WebSearchArgs {
