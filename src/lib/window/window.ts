@@ -42,8 +42,8 @@ export const setWindowGlass = (side: "light" | "dark" | null) =>
       })
     : getCurrentWindow().clearEffects());
 
-/** In a Markdown viewer (`pages/viewer.html`), the file it was opened on: its name and its text. */
-export const viewerFile = () => invoke<{ name: string; text: string }>("viewer_file");
+/** In a Markdown viewer (`pages/viewer.html`), the file it was opened on: its name, its text and its folder. */
+export const viewerFile = () => invoke<{ name: string; text: string; dir: string }>("viewer_file");
 
 /** The viewers' text size as last set — `null` before any was — and setting it. */
 export const viewerTextScale = () => invoke<number | null>("viewer_text_scale_get");

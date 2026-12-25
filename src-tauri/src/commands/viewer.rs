@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, Runtime, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 /// The prefix of every viewer's label; the main window's is `main`.
 pub const LABEL: &str = "viewer-";
@@ -111,7 +111,14 @@ fn name_of(path: &Path) -> String {
 /// A viewer is framed as the main window is — its config entry, for the
 /// platform's: macOS's native traffic lights over the app's own bar, Windows'
 /// undecorated window with the app's caption buttons — at a reading size.
-fn open_one(app: &AppHandle, viewers: &Viewers, file: PathBuf) -> tauri::Result<()> {
+fn open_one<R: Runtime>(app: &AppHandle<R>, viewers: &Viewers, file: PathBuf) -> tauri::Result<()> {
+    // The document's pictures load through the asset protocol (`docs/91`): its
+    // folder, recursively — a README's images live in `docs/` beside it. The
+    // scope is not persisted, so every open grants it again; `Image` on the
+    // page is the first fence (no escape above the folder, no raw asset: src).
+    if let Some(dir) = file.parent() {
+        app.asset_protocol_scope().allow_directory(dir, true)?;
+    }
     let mut config = app
         .config()
         .app
@@ -134,17 +141,25 @@ fn open_one(app: &AppHandle, viewers: &Viewers, file: PathBuf) -> tauri::Result<
 pub struct ViewerFile {
     name: String,
     text: String,
+    /// The document's folder, for its relative pictures (`docs/91`); empty when
+    /// the file has none (a file at a filesystem root).
+    dir: PathBuf,
 }
 
-/// The file this viewer was opened on: its name, for the title bar, and its text.
+/// The file this viewer was opened on: its name, for the title bar, its text,
+/// and its folder — the base its relative image paths resolve against.
 #[tauri::command]
-pub async fn viewer_file(window: WebviewWindow, viewers: State<'_, Arc<Viewers>>) -> Result<ViewerFile, UiError> {
+pub async fn viewer_file<R: Runtime>(window: WebviewWindow<R>, viewers: State<'_, Arc<Viewers>>) -> Result<ViewerFile, UiError> {
     let path = viewers
         .file(window.label())
         .ok_or(crate::domain::viewer::ViewerError::NoFile)?;
+    let dir = match path.parent() {
+        Some(parent) => crate::infra::paths::canonicalize_plain(parent).map_err(UiError::raw)?,
+        None => PathBuf::new(),
+    };
     tauri::async_runtime::spawn_blocking(move || {
         let text = std::fs::read_to_string(&path).map_err(|e| UiError::internal(format!("{}: {e}", path.display())))?;
-        Ok(ViewerFile { name: name_of(&path), text })
+        Ok(ViewerFile { name: name_of(&path), text, dir })
     })
     .await
     .map_err(UiError::raw)?
@@ -301,5 +316,50 @@ mod tests {
         assert_eq!(viewers.file(&a), Some("a.md".into()));
         assert_eq!(viewers.file(&b), Some("b.md".into()));
         assert_eq!(viewers.file("main"), None);
+    }
+
+    #[test]
+    fn the_file_answer_carries_the_documents_directory() {
+        let dir = temp_dir("file-dir");
+        std::fs::write(dir.join("a.md"), "x").unwrap();
+        let app = tauri::test::mock_app();
+        let viewers = Arc::new(Viewers::default());
+        let label = viewers.add(dir.join("a.md"));
+        app.manage(Arc::clone(&viewers));
+        let window = WebviewWindowBuilder::new(app.handle(), &label, WebviewUrl::App("pages/viewer.html".into()))
+            .build()
+            .unwrap();
+        let file = tauri::async_runtime::block_on(viewer_file(window, app.state())).unwrap();
+        assert_eq!(file.name, "a.md");
+        assert_eq!(file.dir, crate::infra::paths::canonicalize_plain(&dir).unwrap());
+    }
+
+    #[test]
+    fn opening_a_viewer_allows_its_folder_recursively_and_no_other() {
+        let dir = temp_dir("scope");
+        std::fs::create_dir_all(dir.join("docs")).unwrap();
+        std::fs::write(dir.join("a.md"), "x").unwrap();
+        std::fs::write(dir.join("docs").join("logo.svg"), "<svg/>").unwrap();
+        let neighbour = temp_dir("scope-neighbour");
+        std::fs::write(neighbour.join("secret.png"), "x").unwrap();
+        let app = tauri::test::mock_app();
+        let viewers = Viewers::default();
+        open_one(app.handle(), &viewers, dir.join("a.md")).unwrap();
+        let scope = app.handle().asset_protocol_scope();
+        assert!(scope.is_allowed(dir.join("a.md")));
+        assert!(scope.is_allowed(dir.join("docs").join("logo.svg")));
+        assert!(!scope.is_allowed(neighbour.join("secret.png")));
+    }
+
+    #[test]
+    fn the_shipped_asset_scope_lets_dot_folders_match_on_unix() {
+        // `Scope::new` reads this option from the config; on Unix the default
+        // would hide `.github/assets` from the recursive grant (`docs/91`).
+        let config: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string("tauri.conf.json").unwrap()).unwrap();
+        let protocol = &config["app"]["security"]["assetProtocol"];
+        assert_eq!(protocol["enable"], serde_json::json!(true));
+        assert_eq!(protocol["scope"]["requireLiteralLeadingDot"], serde_json::json!(false));
+        assert_eq!(protocol["scope"]["allow"], serde_json::json!([]));
     }
 }

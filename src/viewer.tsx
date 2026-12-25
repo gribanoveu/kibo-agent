@@ -17,6 +17,7 @@ import { useShortcuts } from "./hooks/ui/useShortcuts";
 import { useViewerTextSize } from "./hooks/settings/useViewerTextSize";
 import { shortcutText } from "./lib/shortcuts";
 import { nativeFrame, nativeMenu, viewerFile, viewerUiLanguage, windowsFrame } from "./lib/window/window";
+import { fileAssetUrl } from "./lib/window/viewerImage";
 import { startLanguage, errorText, t, useT } from "./lib/ui/i18n";
 import { watchFrontendErrors } from "./lib/window/frontendLog";
 import { ErrorBoundary } from "./components/ui/ErrorBoundary";
@@ -35,7 +36,7 @@ function Viewer() {
   useT();
   const size = useViewerTextSize();
   useShortcuts({ textLarger: size.larger, textSmaller: size.smaller, textReset: size.reset });
-  const [file, setFile] = useState<{ name: string; text: string } | null>(null);
+  const [file, setFile] = useState<{ name: string; text: string; dir: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     viewerFile().then(setFile, (e: unknown) => setError(errorText(e)));
@@ -64,7 +65,7 @@ function Viewer() {
           {error !== null ? (
             <p className="viewer-error">{error}</p>
           ) : (
-            file !== null && size.scale !== null && <Markdown text={file.text} streaming={false} />
+            file !== null && size.scale !== null && <Markdown text={file.text} streaming={false} baseDir={file.dir} assetUrl={fileAssetUrl} />
           )}
         </article>
       </main>

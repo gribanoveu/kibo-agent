@@ -1,9 +1,10 @@
 import { cloneElement, isValidElement, memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { openExternal } from "../../lib/window/window";
+import { resolveViewerImage } from "../../lib/window/viewerImage";
 import { useCopied } from "../../hooks/ui/useCopied";
 import { createPortal } from "react-dom";
 import { Check, Code2, Copy, ImageOff, SquareTerminal, Workflow } from "lucide-react";
-import { defaultRemarkPlugins, Streamdown, useIsCodeFenceIncomplete, type Components } from "streamdown";
+import { defaultRemarkPlugins, defaultRehypePlugins, Streamdown, useIsCodeFenceIncomplete, type Components, type StreamdownProps } from "streamdown";
 import { highlight, splitLines, type Token } from "../../lib/ui/highlight";
 import { renderMermaid } from "../../lib/ui/mermaid";
 import { DiagramView } from "./DiagramView";
@@ -204,7 +205,6 @@ const components: Components = {
   hr: () => <hr className="md-hr" />,
   sup: ({ children }) => <sup>{children}</sup>,
   sub: ({ children }) => <sub>{children}</sub>,
-  img: ({ src, alt }) => <Image src={typeof src === "string" ? src : undefined} alt={alt} />,
   // A `<code>` under `<pre>` is a fenced block; Streamdown marks it the same way.
   pre: ({ children }) => (isValidElement(children) ? cloneElement(children, { "data-block": "true" } as object) : children),
 };
@@ -214,10 +214,31 @@ const components: Components = {
  * from Confluence: `/download/attachments/…`) points nowhere here. One that
  * does not load says so, by its alt text or else its file's name, rather than
  * leaving a gap.
+ *
+ * With `baseDir` (the viewer, `docs/91`) a relative src is the document's own
+ * picture: the remark plugin turns it into an asset URL under its folder, and
+ * an asset URL is honoured only under that folder — one the document names
+ * itself (a chat answer, say) points nowhere it may load.
  */
-function Image({ src, alt }: { src?: string; alt?: string }) {
-  const [failed, setFailed] = useState(!src);
-  if (!failed) return <img className="md-img" src={src} alt={alt} onError={() => setFailed(true)} />;
+function Image({ src, alt, baseDir, assetUrl }: { src?: string; alt?: string; baseDir?: string; assetUrl?: (path: string) => string }) {
+  const resolved = useMemo(() => {
+    if (!src) return null;
+    if (/^data:/i.test(src)) return src;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(src)) {
+      if (!/^asset:/i.test(src) && !src.startsWith("http://asset.localhost")) return src;
+      // An asset URL is ours to build (the remark plugin below), never the
+      // document's to name: honour it only under the document's own folder.
+      if (!baseDir || !assetUrl) return null;
+      const base = assetUrl(`${baseDir}/`);
+      return src.startsWith(base) ? src : null;
+    }
+    if (!baseDir) return src;
+    if (!assetUrl) return null;
+    const path = resolveViewerImage(baseDir, src);
+    return path === null ? null : assetUrl(path);
+  }, [src, baseDir, assetUrl]);
+  const [failed, setFailed] = useState(!resolved);
+  if (!failed && resolved) return <img className="md-img" src={resolved} alt={alt} onError={() => setFailed(true)} />;
   const name = alt || src?.split(/[?#]/)[0].split("/").pop() || "image";
   return (
     <span className="md-img-missing" title={src}>
@@ -237,7 +258,7 @@ const FILE_HREF = "#file:";
 const CLOBBERED = "#user-content-";
 const EXTERNAL = /^(https?:|mailto:|tel:|#)/i;
 
-type MdNode = { type: string; url?: string; value?: string; children?: MdNode[] };
+type MdNode = { type: string; url?: string; value?: string; identifier?: string; children?: MdNode[] };
 function fileLinks() {
   const walk = (node: MdNode) => {
     if ((node.type === "link" || node.type === "definition") && node.url && !EXTERNAL.test(node.url)) {
@@ -248,6 +269,45 @@ function fileLinks() {
   return walk;
 }
 const remarkPlugins = [...Object.values(defaultRemarkPlugins), fileLinks];
+
+/** A document's own pictures (`docs/91`): a relative image src becomes the
+ * asset URL of the file under its folder, before rehype-harden — which cannot
+ * parse a bare relative path — sees it. Reference-style images are folded into
+ * plain ones first (their definition stays for links), and a raw `<img src>`
+ * in HTML is rewritten in place. An escape above the folder is left as
+ * written, and `Image` refuses it. */
+function viewerImages(baseDir: string, assetUrl: (path: string) => string) {
+  const asset = (url: string) => {
+    const path = resolveViewerImage(baseDir, url);
+    return path === null ? url : assetUrl(path);
+  };
+  const relative = (url: string) => !/^[a-z][a-z0-9+.-]*:/i.test(url) && !url.startsWith("/");
+  const definitions = new Map<string, string>();
+  const collect = (node: MdNode) => {
+    if (node.type === "definition" && node.identifier && node.url) definitions.set(node.identifier, node.url);
+    node.children?.forEach(collect);
+  };
+  const walk = (node: MdNode) => {
+    if (node.type === "imageReference" && node.identifier) {
+      const url = definitions.get(node.identifier);
+      if (url !== undefined) {
+        node.type = "image";
+        node.url = url;
+      }
+    }
+    if (node.type === "image" && node.url && relative(node.url)) node.url = asset(node.url);
+    if (node.type === "html" && node.value) {
+      node.value = node.value.replace(/<img\b[^>]*?\bsrc=(["'])([^"']+)\1/gi, (whole, quote: string, src: string) =>
+        relative(src) ? whole.replace(`src=${quote}${src}${quote}`, `src=${quote}${asset(src)}${quote}`) : whole,
+      );
+    }
+    node.children?.forEach(walk);
+  };
+  return (tree: MdNode) => {
+    collect(tree);
+    walk(tree);
+  };
+}
 
 /** Single newlines as hard breaks (`breaks`): a note typed in a box reads line
  * by line, where Markdown would flow it into one paragraph. Only text nodes
@@ -291,6 +351,8 @@ export const Markdown = memo(function Markdown({
   breaks,
   onPaste,
   onOpenFile,
+  baseDir,
+  assetUrl,
 }: {
   text: string;
   streaming: boolean;
@@ -300,8 +362,37 @@ export const Markdown = memo(function Markdown({
   onPaste?: (command: string) => void;
   /** A link to a file hands its target here, as written; without it the link is plain text. */
   onOpenFile?: (link: string) => void;
+  /** The document's folder: its relative pictures resolve under it (`docs/91`); the viewer passes it. */
+  baseDir?: string;
+  /** The platform's file-to-URL converter (`convertFileSrc`); with `baseDir`, the viewer passes it. */
+  assetUrl?: (path: string) => string;
 }) {
-  const plugins = useMemo(() => (breaks ? [...remarkPlugins, hardBreaks] : remarkPlugins), [breaks]);
+  const plugins = useMemo(() => {
+    // The picture pass runs before fileLinks: it needs the definitions as
+    // written, not yet carried as `#file:` links.
+    const list = baseDir && assetUrl
+      ? [...Object.values(defaultRemarkPlugins), () => viewerImages(baseDir, assetUrl), fileLinks]
+      : [...remarkPlugins];
+    if (breaks) list.push(hardBreaks);
+    return list;
+  }, [breaks, baseDir, assetUrl]);
+  // The viewer's sanitize lets the asset protocol and data: pictures through
+  // to `Image`, which applies the folder rule; a chat answer keeps the
+  // defaults, where both are stripped before any component sees them.
+  const rehypePlugins = useMemo(() => {
+    if (!baseDir) return undefined;
+    type Rehype = NonNullable<StreamdownProps["rehypePlugins"]>;
+    const [sanitizePlugin, schema] = defaultRehypePlugins.sanitize as [
+      Rehype[number],
+      { protocols?: { src?: string[] } } & Record<string, unknown>,
+    ];
+    return [
+      defaultRehypePlugins.raw,
+      [sanitizePlugin, { ...schema, protocols: { ...schema.protocols, src: [...(schema.protocols?.src ?? []), "asset", "data"] } }],
+      defaultRehypePlugins.undoubleClobberPrefix,
+      defaultRehypePlugins.harden,
+    ] as Rehype;
+  }, [baseDir]);
   const bound = useMemo<Components>(
     () => ({
       ...components,
@@ -340,8 +431,9 @@ export const Markdown = memo(function Markdown({
           {children}
         </Code>
       ),
+      img: ({ src, alt }) => <Image src={typeof src === "string" ? src : undefined} alt={alt} baseDir={baseDir} assetUrl={assetUrl} />,
     }),
-    [onPaste, onOpenFile],
+    [onPaste, onOpenFile, baseDir, assetUrl],
   );
   return (
     <Streamdown
@@ -351,6 +443,7 @@ export const Markdown = memo(function Markdown({
       parseIncompleteMarkdown={streaming}
       linkSafety={{ enabled: false }}
       remarkPlugins={plugins}
+      rehypePlugins={rehypePlugins}
       components={bound}
     >
       {wrapAsciiTrees(text)}

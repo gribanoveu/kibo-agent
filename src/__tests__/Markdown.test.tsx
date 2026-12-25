@@ -272,3 +272,77 @@ describe("a drawn diagram's colours", () => {
     expect(themed("<html/>", [["bg", "#000"]])).toBe("<html/>");
   });
 });
+
+describe("a document's pictures (docs/91)", () => {
+  const img = (text: string, baseDir?: string) => {
+    const { container } = render(
+      <Markdown
+        text={text}
+        streaming={false}
+        baseDir={baseDir}
+        assetUrl={baseDir ? (path: string) => `asset://localhost/${encodeURIComponent(path)}` : undefined}
+      />,
+    );
+    return container;
+  };
+
+  test("a relative src with a base folder loads through the asset protocol", () => {
+    const c = img("![logo](docs/logo.svg)", "/repo/project");
+    const src = c.querySelector("img")?.getAttribute("src") ?? "";
+    expect(src).toMatch(/^(asset:\/\/localhost\/|http:\/\/asset\.localhost\/)/);
+    expect(src).toContain(encodeURIComponent("/repo/project/docs/logo.svg"));
+  });
+
+  test("an escape above the folder is a placeholder, not a request", () => {
+    const c = img("![x](../secret.png)", "/repo/project");
+    expect(c.querySelector("img")).toBeNull();
+    expect(c.querySelector(".md-img-missing")?.textContent).toContain("x");
+  });
+
+  test("a root-relative src has no base in the window and is a placeholder", () => {
+    const c = img("![x](/etc/passwd)", "/repo/project");
+    expect(c.querySelector("img")).toBeNull();
+    expect(c.querySelector(".md-img-missing")).toBeTruthy();
+  });
+
+  test("a raw asset: src is never honoured, with a base folder or without", () => {
+    const withBase = img("![x](asset://localhost/etc/passwd)", "/repo/project");
+    expect(withBase.querySelector("img")).toBeNull();
+    expect(withBase.querySelector(".md-img-missing")).toBeTruthy();
+    // Without a base folder the default sanitize strips the scheme before any
+    // component sees it: Streamdown's own indicator, and no request either way.
+    const without = img("![x](asset://localhost/etc/passwd)");
+    expect(without.querySelector("img")).toBeNull();
+  });
+
+  test("an outside src stays as written — the CSP refuses it, the placeholder explains", () => {
+    const c = img("![badge](https://img.shields.io/badge.png)", "/repo/project");
+    expect(c.querySelector("img")?.getAttribute("src")).toBe("https://img.shields.io/badge.png");
+  });
+
+  test("a data: src stays as written", () => {
+    const c = img("![p](data:image/png;base64,AAAA)", "/repo/project");
+    expect(c.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,AAAA");
+  });
+
+  test("without a base folder a relative src never loads — Streamdown blocks it", () => {
+    const c = img("![logo](docs/logo.svg)");
+    expect(c.querySelector("img")).toBeNull();
+  });
+
+  test("a reference-style picture loads, and its definition stays a file link", () => {
+    const c = img("![logo][ref]\n\n[the docs][ref]\n\n[ref]: docs/logo.svg", "/repo/project");
+    const src = c.querySelector("img")?.getAttribute("src") ?? "";
+    expect(src).toContain(encodeURIComponent("/repo/project/docs/logo.svg"));
+    // The definition was not turned into an asset URL: the link stays a file
+    // link, which the viewer (no folder open) draws as plain text.
+    expect(c.querySelector("a")).toBeNull();
+    expect(c.textContent).toContain("the docs");
+  });
+
+  test("a raw <img> with a relative src loads too", () => {
+    const c = img('<img src="docs/logo.svg" alt="logo">', "/repo/project");
+    const src = c.querySelector("img")?.getAttribute("src") ?? "";
+    expect(src).toContain(encodeURIComponent("/repo/project/docs/logo.svg"));
+  });
+});
