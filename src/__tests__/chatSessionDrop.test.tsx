@@ -11,6 +11,11 @@ const loads: string[] = [];
 let holdStart = false;
 let heldStart: ((outcome: unknown) => void) | null = null;
 const DONE = { status: "done", value: { text: "", truncated: false, todos: [], history: [] } };
+/** A fold or a save held in flight, so a test can close the tab first. */
+let holdCompact = false;
+let heldCompact: ((value: unknown) => void) | null = null;
+let holdSave = false;
+const heldSaves: ((value: unknown) => void)[] = [];
 const record = (id: string) => ({
   id,
   title: id,
@@ -33,6 +38,8 @@ mock.module("@tauri-apps/api/core", () => ({
     }
     // A turn started in a test never ends unless let go: its session must stay.
     if (command === "chat_start") return holdStart ? new Promise((resolve) => { heldStart = resolve; }) : new Promise(() => {});
+    if (command === "chat_compact") return holdCompact ? new Promise((resolve) => { heldCompact = resolve; }) : Promise.resolve(null);
+    if (command === "chat_save") return holdSave ? new Promise((resolve) => heldSaves.push(resolve)) : Promise.resolve(null);
     if (command === "plain_chat_list" || command === "plain_chat_roles") return Promise.resolve([]);
     return Promise.resolve(null);
   },
@@ -52,6 +59,10 @@ afterEach(() => {
   loads.length = 0;
   holdStart = false;
   heldStart = null;
+  holdCompact = false;
+  heldCompact = null;
+  holdSave = false;
+  heldSaves.length = 0;
   localStorage.clear();
 });
 
@@ -186,6 +197,61 @@ test("Chat mode lets a closed active chat go once its replacement lands", async 
   const before = loads.filter((id) => id === "a").length;
   await act(async () => { await result.current.open("a"); });
   expect(loads.filter((id) => id === "a").length).toBe(before + 1);
+});
+
+test("a reopened chat is not dropped by a later switch", async () => {
+  const { result } = renderHook(() => useAgentTurn());
+  await open(result, "a");
+  act(() => result.current.drop("a"));
+  // Reopened from the sidebar before any fallback landed: the mark must go.
+  await open(result, "a");
+  await open(result, "b");
+  expect(result.current.turns["a"]).toBeTruthy();
+});
+
+test("a chat folding its history keeps its session", async () => {
+  const { result } = renderHook(() => useAgentTurn());
+  await open(result, "a");
+  await open(result, "b");
+  holdCompact = true;
+  act(() => {
+    void result.current.compact(true);
+  });
+  await waitFor(() => expect(result.current.compacting).toBe(true));
+  await open(result, "a");
+
+  act(() => result.current.drop("b"));
+  expect(result.current.turns["b"]).toBeTruthy();
+});
+
+test("an unwritten save keeps its session until it lands", async () => {
+  const { result } = renderHook(() => useAgentTurn());
+  await open(result, "a");
+  holdSave = true;
+  act(() => result.current.editPlan("the plan"));
+  await open(result, "b");
+
+  act(() => result.current.drop("a"));
+  expect(result.current.turns["a"]).toBeTruthy();
+
+  await act(async () => {
+    heldSaves.shift()?.(null);
+  });
+  act(() => result.current.drop("a"));
+  expect(result.current.turns["a"]).toBeUndefined();
+});
+
+test("Chat mode clears the mark when the closed chat is reopened", async () => {
+  const { result } = renderHook(() => usePlainChat());
+  await act(async () => { await result.current.open("a"); });
+  act(() => result.current.drop("a"));
+  await act(async () => { await result.current.open("a"); });
+  await act(async () => { await result.current.open("b"); });
+
+  // The session survived the switch: opening it again reads nothing.
+  const before = loads.filter((id) => id === "a").length;
+  await act(async () => { await result.current.open("a"); });
+  expect(loads.filter((id) => id === "a").length).toBe(before);
 });
 
 test("a draft handed back to the box keeps its session", async () => {

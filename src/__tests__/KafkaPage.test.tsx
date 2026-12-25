@@ -553,6 +553,15 @@ describe("the Kafka page", () => {
     expect(await screen.findByText(/700 records were dropped/)).toBeTruthy();
   });
 
+  test("one dropped record is said in the singular", async () => {
+    render(<KafkaPage />);
+    fireEvent.click(await screen.findByText("orders"));
+    await pickWindow("Live");
+    await waitFor(() => expect(liveChannels).toHaveLength(1));
+    act(() => liveChannels[0].onmessage?.({ more: 0, missed: 1, failed: null, messages: [] }));
+    expect(await screen.findByText(/1 record was dropped/)).toBeTruthy();
+  });
+
   /// The model sent a record from a turn: the backend says so on `kafka:changed`,
   /// and the page reads its topics and the open topic's messages again — a
   /// signal to re-read, not the state.

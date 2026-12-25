@@ -127,6 +127,17 @@ type Session = {
   dropping: boolean;
 };
 
+/** What keeps a closed tab's session: a turn in flight, a fold under way,
+    an unwritten save, a draft handed back to the box. */
+const inFlight = (session: Session) =>
+  session.turn.status === "running" ||
+  session.turn.status === "awaitingApproval" ||
+  session.compacting ||
+  session.unsaved ||
+  session.savingAssets ||
+  session.writes.size > 0 ||
+  session.draft !== null;
+
 const fresh = (key: string = crypto.randomUUID(), role: ChatRoleId = "assistant", pinned: KubePin | null = null): Session => ({
   key,
   sendRevision: 0,
@@ -381,14 +392,13 @@ export function usePlainChat(
       const previous = active.current;
       if (previous !== session && previous.dropping) {
         previous.dropping = false;
-        if (
-          previous.turn.status !== "running" && previous.turn.status !== "awaitingApproval" &&
-          !previous.unsaved && !previous.savingAssets && previous.writes.size === 0 && !previous.draft
-        ) {
+        if (!inFlight(previous)) {
           stopListening(previous);
           sessions.current.delete(previous.key);
         }
       }
+      // Reopened before the fallback landed: its tab is back, the mark goes.
+      session.dropping = false;
       session.finished = false;
       active.current = session;
       setOpenId(session.chatId);
@@ -727,9 +737,7 @@ export function usePlainChat(
       its record stays — the same guards as the agent's `drop`. */
   const drop = (id: string) => {
     const session = sessions.current.get(id);
-    if (!session) return;
-    if (session.turn.status === "running" || session.turn.status === "awaitingApproval") return;
-    if (session.unsaved || session.savingAssets || session.writes.size > 0 || session.draft) return;
+    if (!session || inFlight(session)) return;
     if (session === active.current) {
       session.dropping = true;
       return;

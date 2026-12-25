@@ -140,6 +140,7 @@ type Session = {
 const inFlight = (session: Session) =>
   session.turn.status === "running" ||
   session.turn.status === "awaitingApproval" ||
+  session.compacting ||
   session.unsaved ||
   session.writes.size > 0 ||
   session.draft !== null ||
@@ -732,6 +733,8 @@ export function useAgentTurn({
           sessions.current.delete(previous.key);
         }
       }
+      // Reopened before the fallback landed: its tab is back, the mark goes.
+      session.dropping = false;
       session.finished = false;
       active.current = session;
       redraw();
@@ -895,8 +898,9 @@ export function useAgentTurn({
 
   /** A tab closed or pushed out of the strip: an idle chat's session goes,
       its record stays — opening it reads afresh. What is in flight keeps it:
-      the chat on screen (or under a page), a running or paused turn, an
-      unwritten save, a draft handed back to the box. */
+      a running or paused turn, a fold under way, an unwritten save, words
+      for the box — a draft, a queue, notes the turn never read. The chat on
+      screen is marked and goes when its replacement lands (`activate`). */
   const drop = useCallback(
     (id: string) => {
       const session = sessions.current.get(id);
